@@ -250,6 +250,7 @@ pub fn run_cursor_input_events_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn record_cursor_content_event(version_id : Int32) -> Unit =
   #| (versionId) => {
   #|   (globalThis.__cursorInputEventLog ??= []).push({
@@ -259,12 +260,14 @@ extern "js" fn record_cursor_content_event(version_id : Int32) -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn record_cursor_event(event_json : String) -> Unit =
   #| (eventJson) => {
   #|   (globalThis.__cursorInputEventLog ??= []).push(JSON.parse(eventJson));
   #| }
 
 ///|
+// language = javascript
 extern "js" fn install_cursor_input_controls(
   root : @rdom.Element,
   zone_text : @rdom.Element,

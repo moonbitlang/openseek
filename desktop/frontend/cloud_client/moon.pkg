@@ -1,9 +1,15 @@
 import {
+  "moonbitlang/async",
   "moonbitlang/async/http",
+  "moonbitlang/async/js_async",
   "moonbitlang/core/json",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/protocol",
   "openseek_desktop/uri",
 }
+
+import {
+  "moonbitlang/core/encoding/utf8",
+} for "wbtest"
 
 supported_targets = "js"

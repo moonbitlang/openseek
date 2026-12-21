@@ -21,7 +21,7 @@ test('standalone exports show embedded images and interactive artifacts', async 
   await viewer.openSession();
   for (const mode of ['Raw log', 'Model view']) {
     await page.getByRole('button', { name: mode, exact: true }).click();
-    await expect(page.locator('img[alt="Image"]').first()).toBeVisible();
+    await expect(page.locator('img[alt^="Image"]').first()).toBeVisible();
     const chart = page.frameLocator('iframe.workspace-artifact').getByRole('button');
     await chart.click();
     await expect(chart).toHaveText('Clicked');
@@ -153,6 +153,54 @@ test('session filters and argument modes change what the reader can see', async 
 });
 
 for (const mode of ['Raw log', 'Model view']) {
+  test(`an image tool result shows the image it read in ${mode}`, async ({ page }) => {
+    const viewer = new VizBrowserHarness(page);
+    viewer.events = viewer.eventLog([
+      {
+        sequence: 1,
+        item: { kind: 'user', payload: { content: 'Look at the logo' } },
+      },
+      {
+        sequence: 2,
+        item: {
+          kind: 'assistant',
+          payload: {
+            content: '',
+            tool_calls: [{ id: 'read-logo', name: 'image', arguments: '{"path":"assets/logo.png"}' }],
+          },
+        },
+      },
+      {
+        sequence: 3,
+        item: {
+          kind: 'tool_result',
+          payload: {
+            tool_call_id: 'read-logo',
+            tool_name: 'image',
+            content: [
+              { type: 'text', text: 'Image: /repo/assets/logo.png\nimage/png, 70 bytes' },
+              { type: 'image', media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==' },
+            ],
+            is_error: false,
+            brief: 'image logo.png',
+          },
+        },
+      },
+    ]);
+    await viewer.install();
+    await viewer.goto();
+    await viewer.openSession();
+    await page.getByRole('button', { name: mode, exact: true }).click();
+    const result = page.locator('details.card').filter({ has: page.locator('img[alt="Image logo.png"]') });
+    await result.locator(':scope > summary').click();
+    const image = result.getByRole('img', { name: 'Image logo.png' });
+    await expect(image).toBeVisible();
+    // The picture itself loads, not a placeholder in its place.
+    await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBe(1);
+    await expect(result.getByText('logo.png', { exact: true })).toBeVisible();
+    expect(viewer.pageErrors).toEqual([]);
+  });
+
   test(`build-error filter separates build diagnostics from other failures in ${mode}`, async ({ page }) => {
     const viewer = new VizBrowserHarness(page);
     const events = viewer.events.trim().split('\n').map(line => JSON.parse(line));
@@ -172,10 +220,7 @@ for (const mode of ['Raw log', 'Model view']) {
     await expect(buildFailure).toHaveClass(/\berror\b/);
     await expect(buildFailure.locator(':scope > summary')).toContainText('Tool error · mbtx');
     await buildFailure.locator(':scope > summary').click();
-    await expect(buildFailure.getByText(
-      mode === 'Raw log' ? '[Image: image/png, 70 bytes]' : '[Image]',
-      { exact: true },
-    )).toBeVisible();
+    await expect(buildFailure.getByRole('img', { name: 'Image (PNG)' })).toBeVisible();
     const buildCall = page.locator('summary.tool-call-name').filter({ hasText: 'Check <compiler> diagnostics' });
     const runtimeCall = page.locator('summary.tool-call-name').filter({ hasText: 'mbtx run' });
     await expect(buildCall).toBeVisible();
@@ -455,6 +500,41 @@ test('keyboard shortcut unfolds the nearest card', async ({ page }) => {
   await expect(command).toBeInViewport();
   await page.keyboard.press('u');
   await expect(command.getByText('hidden command marker', { exact: true })).toBeVisible();
+  expect(viewer.pageErrors).toEqual([]);
+});
+
+test('a multi-megabyte session log opens promptly', async ({ page }) => {
+  const viewer = new VizBrowserHarness(page);
+  // About 8 MB of tool output, the size of a session that has read a few
+  // images. Reading the body used to cost over a second per megabyte (a
+  // 27 MB log never finished); now the whole log opens in a few seconds.
+  const output = 'build log line\n'.repeat(550_000);
+  viewer.events = viewer.eventLog([
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Run the long build' } } },
+    {
+      sequence: 2,
+      item: {
+        kind: 'assistant',
+        payload: {
+          content: '',
+          tool_calls: [{ id: 'long-build', name: 'shell', arguments: '{"cmd":"make"}' }],
+        },
+      },
+    },
+    {
+      sequence: 3,
+      item: {
+        kind: 'tool_result',
+        payload: { tool_call_id: 'long-build', tool_name: 'shell', content: output, is_error: false },
+      },
+    },
+    { sequence: 4, item: { kind: 'assistant', payload: { content: 'Large log reply marker', tool_calls: [] } } },
+  ]);
+  await viewer.install();
+  await viewer.goto();
+  await page.locator('.session-item', { hasText: 'Inspect the session viewer' }).click();
+  await expect(page.locator('#seq-4').getByText('Large log reply marker', { exact: true }))
+    .toBeVisible({ timeout: 6_000 });
   expect(viewer.pageErrors).toEqual([]);
 });
 

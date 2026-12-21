@@ -100,9 +100,9 @@ pub fn DiagramRenderers::refresh(
 }
 
 ///|
-pub struct DiagramRenderers {
-  priv mut rendered : Array[MarkdownDiagram]
-  priv on_size_changed : () -> Unit
+struct DiagramRenderers {
+  mut rendered : Array[MarkdownDiagram]
+  on_size_changed : () -> Unit
 }
 
 ///|

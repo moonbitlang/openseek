@@ -1060,7 +1060,7 @@ async fn verify_review_swarm(repo : String, artifact : String) -> Unit {
     }
     assert_eq(report is Some(_), reports, msg=output)
     if report is Some(line) {
-      match @agent_review.ReviewReport::parse(@json.parse(line.to_owned())) {
+      match @agent_review.ReviewReport::parse(@json.parse(line)) {
         Ok(parsed) => assert_eq(parsed.validate(), [], msg=line.to_owned())
         Err(why) => fail("\{mode}: the merged report does not parse: \{why}")
       }

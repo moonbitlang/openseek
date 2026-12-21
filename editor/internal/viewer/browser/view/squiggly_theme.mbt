@@ -10,6 +10,7 @@
 ///|
 /// FFI gap-fill (no `getComputedStyle` binding exists in the vendored
 /// `@rdom` package — only `CSSStyleDeclaration::get_property_value`).
+// language = javascript
 extern "js" fn computed_style_property(
   el : @rdom.Element,
   property : String,

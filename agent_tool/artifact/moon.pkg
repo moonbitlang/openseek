@@ -1,0 +1,29 @@
+import {
+  "moonbitlang/openseek/agent_tool",
+  "moonbitlang/openseek/agent_tool/internal/error" @tool_error,
+  "moonbitlang/openseek/agent_tool/write_scope",
+  "moonbitlang/openseek/atomic_file",
+  "moonbitlang/openseek/internal/workspace_path",
+  "moonbitlang/openseek/workspace_file_ref",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/path",
+}
+
+import {
+  "moonbitlang/openseek/testkit/filesystem" @vfs,
+} for "test"
+
+warnings = "+unnecessary_annotation"
+
+supported_targets = "+wasm+native"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/os_error",
+  ],
+)

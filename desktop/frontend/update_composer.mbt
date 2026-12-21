@@ -122,7 +122,7 @@ fn open_host_mention(
   } else {
     target.range
   }
-  request_open_path(
+  request_open_workspace_path(
     dispatch,
     model,
     target.file,
@@ -322,7 +322,7 @@ fn update_cloud_composer_action(
         @mention_context.target(mention.ref_) is Some(target) else {
         return (@cmd.none, model)
       }
-      open_cloud_file(
+      open_cloud_workspace_file(
         dispatch,
         model,
         identity.owner,

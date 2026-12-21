@@ -22,55 +22,6 @@ test "source attributes preserve zero and reject incomplete or invalid ranges" {
 }
 
 ///|
-priv struct StatefulMarkdownFenceTokenizer {}
-
-///|
-let markdown_normal_state : @syntax.TokenizerState = TokenizerState()
-
-///|
-let markdown_comment_state : @syntax.TokenizerState = markdown_normal_state.push_mode(
-  b'c',
-)
-
-///|
-impl @syntax.LineTokenizer for StatefulMarkdownFenceTokenizer with fn initial_state(
-  _self,
-) {
-  markdown_normal_state
-}
-
-///|
-impl @syntax.LineTokenizer for StatefulMarkdownFenceTokenizer with fn tokenize_line(
-  _self,
-  line_text,
-  state,
-) {
-  let tokens : Array[@syntax.LineToken] = []
-  if state == markdown_comment_state {
-    let end = match line_text.find("*/") {
-      Some(index) => index + 2
-      None => line_text.length()
-    }
-    tokens.push({ start: 0, end, tag: Comment, })
-    return (
-      tokens,
-      if end == line_text.length() {
-        markdown_comment_state
-      } else {
-        markdown_normal_state
-      },
-    )
-  }
-  match line_text.find("/*") {
-    Some(start) => {
-      tokens.push({ start, end: line_text.length(), tag: Comment, })
-      (tokens, markdown_comment_state)
-    }
-    None => (tokens, markdown_normal_state)
-  }
-}
-
-///|
 fn projected_document_code_block(
   source : String,
 ) -> @markdown_core.MarkdownCodeBlock {
@@ -286,14 +237,15 @@ test "semantic wrapping keeps astral UTF-16 text and fails closed on isolated su
 
 ///|
 test "semantic line rendering preserves tokenization state across lines" {
-  let registration = @syntax.tokenization_registry.register("moonbit", StatefulMarkdownFenceTokenizer::{
-  })
-  defer registration.dispose()
+  // The injected JavaScript block comment opens on one `#|` line and closes
+  // on the next, so the second line is a comment only if state carries over.
   let block = projected_document_code_block(
     (
       #|```mbt check
-      #|let before = /* open
-      #|still comment */ let after = 1
+      #|let before =
+      #|  // language = javascript
+      #|  #|/* open
+      #|  #|still comment */ 1
       #|```
     ),
   )
@@ -303,7 +255,7 @@ test "semantic line rendering preserves tokenization state across lines" {
     MoonBitMarkdown,
   )
   assert_true(html.contains("data-markdown-code-line=\"0\""))
-  assert_true(html.contains("data-markdown-code-line=\"1\""))
+  assert_true(html.contains("data-markdown-code-line=\"3\""))
   assert_true(html.contains("class=\"mtk7\">still comment */"))
 }
 

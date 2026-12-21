@@ -75,7 +75,7 @@ async fn checkout_states(dir : @pathx.Absolute) -> Map[String, CheckoutState] {
       @os_error.OsError(NotFound, ..) => managed_root
       error => raise error
     }
-  let prefix = managed_root.trim_end(chars="/").to_owned() + "/"
+  let prefix = "\{managed_root.trim_end(chars="/")}/"
   let output = worktree_listing(dir)
   let states : Map[String, CheckoutState] = Map([])
   let mut current : String? = None

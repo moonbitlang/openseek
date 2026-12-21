@@ -2,9 +2,9 @@
 package "moonbitlang/editor/viewer/common/model"
 
 import {
+  "bobzhang/codemirror-lang/syntax",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
-  "moonbitlang/editor/syntax",
   "moonbitlang/editor/viewer/common/services",
   "moonbitlang/editor/viewer/common/tokens",
 }
@@ -14,7 +14,7 @@ pub fn compute_indent_level(String, Int32) -> Int32
 
 pub fn default_token_color_map() -> Array[String]
 
-pub fn line_tokens_from_lexer_tokens(String, Array[@syntax.LineToken], @services.LanguageIdCodec, language_id? : Int32) -> @tokens.LineTokens
+pub fn line_tokens_from_engine_tokens(String, ArrayView[@syntax.Token], @services.LanguageIdCodec, language_id? : Int32) -> @tokens.LineTokens
 
 // Errors
 

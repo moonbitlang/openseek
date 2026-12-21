@@ -19,15 +19,16 @@ This is the reference app's browser entry point, not an import surface. It is
 excluded from the published package.
 
 ```sh
-just dist-front-end   # production browser assets only
-just dev              # build, serve, and print Local/Network URLs
+moonx cli/just dist-front-end   # production browser assets only
+moonx cli/just dev              # build, serve, and print Local/Network URLs
 ```
 
 Application composition, browser FFI, URL/protocol selection, viewer mounting,
 and harness behavior stay in `internal/shell/workbench`. This package must remain
 an entrypoint rather than a shared domain layer.
 
-`scripts/build-web.mbtx` bundles it as `web/dist/editor.mjs`, generates the HTML,
-and assembles owner-adjacent CSS into `web/dist/style.css`; the host server
-serves those assets. Run `just dist-front-end` (or `just build`). Browser harness
-contracts are documented in `../../../docs/harness.md`.
+`scripts/build-web.mbtx` bundles it as `web/dist/editor.mjs`, generates the
+HTML, and assembles owner-adjacent CSS into `web/dist/style.css`; the host
+server serves those assets. Run `moonx cli/just dist-front-end` (or
+`moonx cli/just build`). Browser harness contracts are documented in
+`../../../docs/harness.md`.

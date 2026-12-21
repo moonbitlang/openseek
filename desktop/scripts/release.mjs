@@ -36,7 +36,7 @@ import { appendFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { windowsManifest, windowsSignature, verifyWindowsInstaller, verifyWindowsManifest } from "./windows-update.mjs";
+import { updateOrigin, windowsManifest, windowsSignature, verifyWindowsInstaller, verifyWindowsManifest } from "./windows-update.mjs";
 
 // Everything one release ships, in upload order. `file` is both the name in
 // dist/ and the asset name in the version's GitHub release; `label` names the
@@ -378,7 +378,7 @@ export class Release {
   windowsTarget(version) {
     return {
       version: version.replace(/^v/, ""),
-      url: `https://github.com/${this.repository()}/releases/download/${version}/${Windows.file}`,
+      url: `${updateOrigin}/${this.repository()}/releases/download/${version}/${Windows.file}`,
       publicKey: this.env("OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY"),
     };
   }
@@ -398,6 +398,8 @@ export class Release {
       return response;
     };
     const target = this.windowsTarget(version);
+    // Rollbacks may restore an installer signed before regional delivery.
+    if (channel === `download/${version}`) target.legacyUrl = `${base}/${Windows.file}`;
     const document = Buffer.from(await (await get(`${base}/${windowsManifest}`)).arrayBuffer());
     const signature = await (await get(`${base}/${windowsSignature}`)).text();
     const entry = verifyWindowsManifest(document, signature, target);

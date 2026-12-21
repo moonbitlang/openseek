@@ -105,3 +105,159 @@ async test "import loads through the normal session API and joins the selected w
     assert_true(fresh.record_guards.is_empty())
   })
 }
+
+///|
+#cfg(not(platform="windows"))
+async test "import restores session-scoped scratch artifacts and preserves them on re-export" {
+  with_worktree_fork_fixture((manager, repo, store, _checkout) => {
+    let workspace = repo.resource_path()
+    let root = @workspaces.store_root(repo)
+    let source_artifact_dir = root
+      .join("sessions")
+      .join("s-src")
+      .join("scratch")
+      .join("artifact")
+    let demo_html = "<!doctype html><title>Demo</title><p>Interactive</p>"
+    let second_html = "<!doctype html><title>Second</title><p>Sibling</p>"
+    let nested_svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"
+    let nested_extra = "<!doctype html><title>Nested</title><p>Sibling2</p>"
+    @fsx.ensure_dir(source_artifact_dir.join("nested").to_path())
+    @fs.write_text(
+      source_artifact_dir.join("demo.html").to_string(),
+      demo_html,
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      source_artifact_dir.join("second.html").to_string(),
+      second_html,
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      source_artifact_dir.join("nested").join("chart.svg").to_string(),
+      nested_svg,
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      source_artifact_dir.join("nested").join("extra.html").to_string(),
+      nested_extra,
+      create_mode=CreateOrTruncate,
+    )
+    let saved = store.load(SessionId("s-src"))
+    ignore(
+      store.append(
+        saved,
+        Assistant(
+          AssistantMessage(
+            "Here are all four artifacts:\n\n```openseek-file artifact\nscratch/artifact/demo.html\n```\n\n```openseek-file artifact\nscratch/artifact/second.html\n```\n\n```openseek-file artifact\nscratch/artifact/nested/chart.svg\n```\n\n```openseek-file artifact\nscratch/artifact/nested/extra.html\n```",
+          ),
+        ),
+      ),
+    )
+    let exported = ConversationExport::capture(
+      manager,
+      {
+        session: "s-src",
+        workspace,
+        title: "Artifact source",
+        archived: false,
+      },
+      "<script src=\"/viz_app.js\"></script>",
+      "",
+    )
+    assert_true(exported.json.contains("/api/artifacts/s-src"))
+    let imported_id = import_session(
+      manager,
+      { source: JsonFile(text=exported.json), workspace, worktree_of: None, },
+      on_created=_ => (),
+      on_worktree_changed=(_, _) => (),
+    )
+    let imported_session_root = root
+      .join("sessions")
+      .join(imported_id)
+      .resource_path()
+    for
+      (rel, expected) in [
+        ("scratch/artifact/demo.html", demo_html),
+        ("scratch/artifact/second.html", second_html),
+        ("scratch/artifact/nested/chart.svg", nested_svg),
+        ("scratch/artifact/nested/extra.html", nested_extra),
+      ] {
+      let read_reply = @files.read_file({
+        root: Some(imported_session_root),
+        path: rel,
+        max_bytes: Some(8 * 1024 * 1024),
+      })
+      assert_true(read_reply is Content(content~, ..) && content == expected)
+    }
+    // Re-exporting the imported session still embeds all restored artifacts.
+    let reexported = ConversationExport::capture(
+      manager,
+      {
+        session: imported_id,
+        workspace,
+        title: "Artifact source",
+        archived: false,
+      },
+      "<script src=\"/viz_app.js\"></script>",
+      "",
+    )
+    assert_true(reexported.json.contains("/api/artifacts/" + imported_id))
+    assert_true(reexported.json.contains("Interactive"))
+    assert_true(reexported.json.contains("Sibling2"))
+  })
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "export and import roundtrip restores canonical artifact/<name> and legacy scratch/artifact/<rel>" {
+  let dir = @fs.tmpdir(prefix="openseek-import-artifacts-")
+  defer @fs.remove(dir, recursive=true)
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/global"))
+  let workspace = attach_run_workspace(workspaces, Path(dir))
+  let store = @store.SessionStore("\{dir}/ws/.openseek")
+  let source : @agent_session.SessionId = SessionId("art-src")
+  let answer =
+    #|Here are both views:
+    #|
+    #|```openseek-file artifact
+    #|artifact/dashboard-v1.html
+    #|```
+    #|
+    #|```openseek-file artifact
+    #|scratch/artifact/legacy/old.svg
+    #|```
+  store.create(
+    @agent_session.Session(source, system_prompt="system")
+    .append(User(UserMessage(Content([Text("build views")]))))
+    .append(Terminal(Finished(answer))),
+  )
+  let canonical_dir = store.artifacts_dir(source)
+  @fsx.ensure_dir(Path(canonical_dir))
+  @fs.write_text("\{canonical_dir}/dashboard-v1.html", "<h1>canonical</h1>")
+  let legacy_dir = store.artifact_dir(source) + "/legacy"
+  @fsx.ensure_dir(Path(legacy_dir))
+  @fs.write_text("\{legacy_dir}/old.svg", "<svg>legacy</svg>")
+  let manager = new_engine_manager("unused", workspaces~)
+  manager.pump = Serving(sessions=Map([]))
+  let exported = ConversationExport::capture(
+    manager,
+    { session: "art-src", workspace, title: "Artifacts", archived: false, },
+    "<script src=\"/viz_app.js\"></script>",
+    "",
+  )
+  let imported_id = import_session(
+    manager,
+    { source: JsonFile(text=exported.json), workspace, worktree_of: None, },
+    on_created=_ => (),
+    on_worktree_changed=(_, _) => (),
+  )
+  let imported = @agent_session.SessionId(imported_id)
+  assert_eq(
+    @fs.read_text("\{store.artifacts_dir(imported)}/dashboard-v1.html"),
+    "<h1>canonical</h1>",
+  )
+  assert_eq(
+    @fs.read_text("\{store.artifact_dir(imported)}/legacy/old.svg"),
+    "<svg>legacy</svg>",
+  )
+}

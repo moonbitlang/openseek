@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub const MAX_LANGUAGE_ID : Int32 = 255
+
 pub let language_id_codec : LanguageIdCodec
 
 // Errors

@@ -1164,6 +1164,7 @@ fn main {
                 ArtifactFollowupRequested(slot~, prompt~, title~, snapshot~)
             }
           }),
+          cloud_unauthorized: emit.map(access => CloudArtifactExpired(access)),
           choose_project: emit.map(project => ProjectMenuProjectChosen(project)),
           new_project: emit(AddProjectRequested),
           toggle_project_menu: emit(ToggleSelectMenu(ProjectMenu(query=""))),
@@ -1249,6 +1250,7 @@ fn main {
         open_link: url => emit(ExternalLinkClicked(url)),
         open_external_link: url => open_external_link(emit, url),
         open_file: path => emit(OpenFile(path)),
+        open_workspace_file: uri => emit(OpenWorkspaceFile(uri)),
         reveal_file: path => emit(RevealFile(path)),
         share_file: path => emit(ShareFile(path)),
         download_file: path => emit(DownloadFile(path)),

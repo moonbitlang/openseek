@@ -188,7 +188,7 @@ registry 中已有的 ID；先前 turn 留下的服务不触发本 turn 的提�
 
 ## 7. 测试与验收
 
-真实 CLI 测试由 `just test`（或单独 `just test-turn-finish`）和 native CI 执行。
+真实 CLI 测试由 `moonx cli/just test`（或单独 `moonx cli/just test-turn-finish`）和 native CI 执行。
 
 使用可控的后台任务、事件队列和本地假模型服务测试，不依赖在线模型或长时间
 sleep。超时仅作为测试失败的上限，不作为生产等待机制。
@@ -213,7 +213,7 @@ sleep。超时仅作为测试失败的上限，不作为生产等待机制。
 确实进入模型上下文，而不只是验证通知入队。等待期间模型请求次数应保持不变。
 桌面补充输入和取消需要验证实际事件路径，而不只是输入框看起来可用。
 
-实现完成后按仓库要求运行 `just check`、`just test`、`just build`，最后更新
+实现完成后按仓库要求运行 `moonx cli/just check`、`moonx cli/just test`、`moonx cli/just build`，最后更新
 并检查生成接口与格式；涉及桌面展示时补充相应宿主/前端测试。
 
 ## 8. 两个 stacked PR

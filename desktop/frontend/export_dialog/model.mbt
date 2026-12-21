@@ -21,7 +21,12 @@ priv enum Source {
 #derive(Eq, Debug)
 pub(all) enum FileSource {
   HostFile(@interop.ChannelId, @protocol.ReadFilePayload)
-  CloudFile(account~ : String, session~ : String, path~ : String)
+  CloudFile(
+    account~ : String,
+    session~ : String,
+    path~ : String,
+    scope~ : @protocol.CloudFileScope,
+  )
 }
 
 ///|

@@ -5,9 +5,9 @@ can be checked with a real account, its devices and Cloud without publishing
 a bundle.
 
 ```sh
-just --justfile desktop/justfile console-proxy            # production relay
-just --justfile desktop/justfile console-proxy --demo     # no network
-just --justfile desktop/justfile console-proxy --relay https://staging.example --port 27191
+moonx cli/just --justfile desktop/justfile console-proxy            # production relay
+moonx cli/just --justfile desktop/justfile console-proxy --demo     # no network
+moonx cli/just --justfile desktop/justfile console-proxy --relay https://staging.example --port 27191
 ```
 
 The recipe builds `desktop/dist/browser` and serves it on

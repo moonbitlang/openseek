@@ -2,10 +2,13 @@ import {
   "moonbitlang/openseek_tui/tui/internal/geometry",
   "moonbitlang/openseek_tui/tui/internal/terminal_size",
   "moonbitlang/openseek_tui/tui/internal/surface",
-  "moonbitlang/openseek_tui/tui/style",
   "moonbit-community/tty",
   "moonbitlang/async",
 }
+
+import {
+  "moonbitlang/openseek_tui/tui/style",
+} for "wbtest"
 
 supported_targets = "+native+wasm"
 

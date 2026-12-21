@@ -165,10 +165,12 @@ fn merge_adjacent_ranges(
 let max_safe_small_integer : Int32 = 1 << 30
 
 ///|
+// language = javascript
 extern "js" fn new_handy_range_state() -> HandyRangeState =
   #| () => ({ range: null, createCount: 0, detachCount: 0 })
 
 ///|
+// language = javascript
 extern "js" fn read_client_rects_with_state(
   state : HandyRangeState,
   start_element : DomNode,

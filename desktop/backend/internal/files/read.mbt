@@ -275,6 +275,28 @@ pub async fn read_directory(
 }
 
 ///|
+/// Read at most `limit` bytes from an open file without trusting `size()` alone.
+/// Returns `None` if the stream yields more than `limit` bytes.
+async fn read_bounded(source : @fs.File, limit : Int32) -> Bytes? {
+  let cap = limit.to_int64()
+  let buffer = @buffer.Buffer()
+  let chunk = FixedArray::make(65536, b'\x00')
+  let mut total = 0L
+  for ;; {
+    let remaining = cap - total
+    let chunk_limit = Int64::min(chunk.length().to_int64(), remaining + 1L).to_int()
+    let read = source.read_into(chunk.mut_view(end=chunk_limit))
+    guard read > 0 else { break }
+    if read.to_int64() > remaining {
+      return None
+    }
+    total += read.to_int64()
+    buffer.write_bytesview(Bytes::from_array(chunk[:read]))
+  }
+  Some(buffer.to_bytes())
+}
+
+///|
 pub async fn read_file(
   payload : @protocol.ReadFilePayload,
 ) -> @protocol.ReadFileReply {
@@ -283,8 +305,14 @@ pub async fn read_file(
   } else {
     @pathx.Absolute::parse_resource_path(payload.path)
   }
+  guard @fs.kind(file.to_string()) is Regular else {
+    raise InvalidRequest("Only regular files can be read.")
+  }
   let source = @fs.open(file.to_string(), mode=ReadOnly)
   defer source.close()
+  guard source.kind() is Regular else {
+    raise InvalidRequest("Only regular files can be read.")
+  }
   let office_media_type = match office_media_type(file.to_string()) {
     Some(media_type) => Some(media_type)
     None => {
@@ -308,13 +336,17 @@ pub async fn read_file(
     None => MaxEditorFileBytes
   }
   let size_limit = payload.max_bytes.unwrap_or(default_limit)
-  guard size_limit > 0 else {
-    raise InvalidRequest("max_bytes must be positive")
+  guard size_limit > 0 && size_limit <= MaxOfficeFileBytes else {
+    raise InvalidRequest(
+      "max_bytes must be between 1 and \{MaxOfficeFileBytes}",
+    )
   }
   if source.size() > size_limit.to_int64() {
     return Oversized
   }
-  let bytes = source.read_all()
+  guard read_bounded(source, size_limit) is Some(bytes) else {
+    return Oversized
+  }
   // The change-detection baseline, from the same open handle as the content
   // so the two cannot disagree about which version of the file was read.
   let sig = file_stamp(source.mtime(), source.ctime(), source.size())
@@ -532,7 +564,7 @@ fn file_stamp(
 }
 
 ///|
-/// Capture source bytes without the editor's format conversion or preview limits.
+/// Capture source bytes within the workspace boundary and share size limit.
 pub async fn capture(payload : @protocol.ReadFilePayload) -> (String, Bytes) {
   guard payload.root is Some(root) else {
     raise InvalidRequest("Sharing requires a workspace root.")
@@ -542,10 +574,99 @@ pub async fn capture(payload : @protocol.ReadFilePayload) -> (String, Bytes) {
   guard root.contains(file) else {
     raise InvalidRequest("The file is outside the workspace.")
   }
-  let source = @fs.open(file.to_string(), mode=ReadOnly)
+  let real_root = @pathx.Path(@fs.realpath(root.to_string())).resolve()
+  let real_file = @pathx.Path(@fs.realpath(file.to_string())).resolve()
+  guard real_file.relative_to(root=real_root) is Some(_) else {
+    raise InvalidRequest("The file is outside the workspace.")
+  }
+  guard @fs.kind(real_file.to_string()) is Regular else {
+    raise InvalidRequest("Only files can be shared.")
+  }
+  let source = @fs.open(real_file.to_string(), mode=ReadOnly)
   defer source.close()
   guard source.kind() is Regular else {
     raise InvalidRequest("Only files can be shared.")
   }
-  (file.to_path().basename().to_owned(), source.read_all())
+  guard source.size() <= MaxShareFileBytes.to_int64() else {
+    raise InvalidRequest("The file exceeds the share size limit.")
+  }
+  guard read_bounded(source, MaxShareFileBytes) is Some(bytes) else {
+    raise InvalidRequest("The file exceeds the share size limit.")
+  }
+  (file.to_path().basename().to_owned(), bytes)
+}
+
+///|
+/// Read a bounded regular UTF-8 text file beneath `root` for export bundling,
+/// returning `(Some(content), bytes_read)` when the file fits `max_bytes` and
+/// is valid NUL-free UTF-8, or `(None, bytes_read)` with the exact byte count
+/// read when oversized, non-regular, or binary.
+pub async fn read_utf8_capped(
+  root : String,
+  path : String,
+  max_bytes : Int32,
+) -> (String?, Int64) {
+  guard max_bytes > 0 else { return (None, 0L) }
+  let root = @pathx.Absolute::parse_resource_path(root)
+  let file = resolve_wire_path(root, path)
+  guard root.contains(file) else { return (None, 0L) }
+  let real_root = @pathx.Path(@fs.realpath(root.to_string())).resolve()
+  let real_file = @pathx.Path(@fs.realpath(file.to_string())).resolve()
+  guard real_file.relative_to(root=real_root) is Some(_) else {
+    return (None, 0L)
+  }
+  guard @fs.kind(real_file.to_string()) is Regular else { return (None, 0L) }
+  let source = @fs.open(real_file.to_string(), mode=ReadOnly)
+  defer source.close()
+  guard source.kind() is Regular else { return (None, 0L) }
+  let limit = max_bytes.to_int64()
+  if source.size() > limit {
+    return (None, 0L)
+  }
+  let buffer = @buffer.Buffer()
+  let chunk = FixedArray::make(65536, b'\x00')
+  let mut bytes_read = 0L
+  for ;; {
+    let remaining = limit - bytes_read
+    let chunk_limit = Int64::min(chunk.length().to_int64(), remaining + 1L).to_int()
+    let read = source.read_into(chunk.mut_view(end=chunk_limit))
+    guard read > 0 else { break }
+    bytes_read += read.to_int64()
+    if read.to_int64() > remaining {
+      return (None, bytes_read)
+    }
+    buffer.write_bytesview(Bytes::from_array(chunk[:read]))
+  }
+  match @filekind.classify(buffer.to_bytes()) {
+    Utf8Text(content) if !content.contains_char('\u{0}') =>
+      (Some(content), bytes_read)
+    _ => (None, bytes_read)
+  }
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "read_utf8_capped rejects escaping symlinks and enforces exact read limits" {
+  let outer = @fs.tmpdir(prefix="openseek-read-capped-")
+  defer @fs.remove(outer, recursive=true)
+  let secret = "\{outer}/secret.txt"
+  @fs.write_text(secret, "top-secret", create_mode=CreateOrTruncate)
+  let workspace = "\{outer}/workspace"
+  @fs.mkdir(workspace, recursive=true)
+  @fs.symlink(target=secret, "\{workspace}/escape.html")
+  @fs.write_text(
+    "\{workspace}/ok.html",
+    "<h1>ok</h1>",
+    create_mode=CreateOrTruncate,
+  )
+  @fs.write_binary(
+    "\{workspace}/bin.html",
+    b"\xff\xfe\x00bad",
+    create_mode=CreateOrTruncate,
+  )
+  let root = @pathx.Path(workspace).resolve().resource_path()
+  assert_eq(read_utf8_capped(root, "escape.html", 1024), (None, 0L))
+  assert_eq(read_utf8_capped(root, "ok.html", 11), (Some("<h1>ok</h1>"), 11L))
+  assert_eq(read_utf8_capped(root, "ok.html", 10), (None, 0L))
+  assert_eq(read_utf8_capped(root, "bin.html", 1024), (None, 6L))
 }

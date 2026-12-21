@@ -362,6 +362,7 @@ fn CodeEditorWidget::is_agent_feedback_glyph_target(
 
 ///|
 /// FFI gap-fill (no `classList` binding in the vendored `@rdom`).
+// language = javascript
 extern "js" fn element_class_list_contains(
   element : @rdom.Element,
   class_name : String,

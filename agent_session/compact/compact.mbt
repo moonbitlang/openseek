@@ -14,6 +14,7 @@ const CompactionSystemPrompt : String =
   #|the handoff summary requested by the final user message.
 
 ///|
+// language = markdown
 const CompactionUserPrompt : String =
   #|You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff
   #|summary for another model that will resume this task.

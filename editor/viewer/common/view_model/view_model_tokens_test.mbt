@@ -5,8 +5,7 @@
 /// the view-model test files in this package.
 fn register_plain_moonbit() -> Unit {
   @syntax.tokenization_registry.register(
-    "moonbit",
-    @plain_tokenizer.PlainTokenizer(),
+    "moonbit", @plain_tokenizer.plain_tokenizer,
   )
   |> ignore
 }
@@ -45,62 +44,51 @@ fn line_has_token_class(
 }
 
 ///|
-/// Toy lexer for the multi-line coverage test: a leading `let` is a keyword,
-/// `/* ... */` block comments carry across lines through the tokenizer state.
-priv struct FrameToy {
-  calls : Ref[Int32]
-}
-
-///|
-let frame_toy_code : @syntax.TokenizerState = TokenizerState()
-
-///|
-let frame_toy_comment : @syntax.TokenizerState = frame_toy_code.push_mode(b'c')
-
-///|
-impl @syntax.LineTokenizer for FrameToy with fn initial_state(_self) {
-  frame_toy_code
-}
-
-///|
-impl @syntax.LineTokenizer for FrameToy with fn tokenize_line(
-  self,
-  line_text,
-  state,
-) {
-  self.calls.val += 1
-  let tokens : Array[@syntax.LineToken] = []
-  let mut at = 0
-  let mut in_comment = state == frame_toy_comment
-  if !in_comment &&
-    line_text.length() >= 3 &&
-    line_text[0] == 'l' &&
-    line_text[1] == 'e' &&
-    line_text[2] == 't' {
-    tokens.push({ start: 0, end: 3, tag: Keyword, })
-    at = 3
-  }
-  while at < line_text.length() {
-    if in_comment {
-      let close = find_marker(line_text, at, '*', '/')
-      let end = match close {
-        Some(index) => index + 2
-        None => line_text.length()
+/// Toy lexer factory for the multi-line coverage test: a leading `let` is a
+/// keyword, `/* ... */` block comments carry across lines through the
+/// tokenizer state (whether a line ends inside a comment). `calls` counts
+/// tokenized lines.
+fn frame_toy(calls : Ref[Int32]) -> () -> @highlight.Tokenizer {
+  () => {
+    @highlight.Mode::new("frame-toy", initial=false, tokenize_line=(
+      line_text,
+      state,
+      sink,
+    ) => {
+      calls.val += 1
+      let mut at = 0
+      let mut in_comment = state
+      if !in_comment &&
+        line_text.length() >= 3 &&
+        line_text[0] == 'l' &&
+        line_text[1] == 'e' &&
+        line_text[2] == 't' {
+        sink.push(0, 3, @highlight.Tag::new(Keyword))
+        at = 3
       }
-      tokens.push({ start: at, end, tag: Comment, })
-      in_comment = close is None
-      at = end
-    } else {
-      match find_marker(line_text, at, '/', '*') {
-        Some(index) => {
-          in_comment = true
-          at = index
+      while at < line_text.length() {
+        if in_comment {
+          let close = find_marker(line_text, at, '*', '/')
+          let end = match close {
+            Some(index) => index + 2
+            None => line_text.length()
+          }
+          sink.push(at, end, @highlight.Tag::new(Comment))
+          in_comment = close is None
+          at = end
+        } else {
+          match find_marker(line_text, at, '/', '*') {
+            Some(index) => {
+              in_comment = true
+              at = index
+            }
+            None => at = line_text.length()
+          }
         }
-        None => at = line_text.length()
       }
-    }
+      in_comment
+    }).tokenizer()
   }
-  (tokens, if in_comment { frame_toy_comment } else { frame_toy_code })
 }
 
 ///|
@@ -122,9 +110,10 @@ fn find_marker(
 ///|
 test "stabilized demand threads grammar state through the demanded final line" {
   let calls = Ref(0)
-  let registration = @syntax.tokenization_registry.register("frame-toy", FrameToy::{
-    calls,
-  })
+  let registration = @syntax.tokenization_registry.register(
+    "frame-toy",
+    frame_toy(calls),
+  )
   defer registration.dispose()
   let model = @model.TextModel(
     try! @base_common.Uri::from(

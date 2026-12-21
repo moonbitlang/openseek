@@ -282,13 +282,14 @@ its immutable leaf and all edit machinery are deliberately N-A. See
 execution plan for the frozen parity ledger.
 
 The tokenization-specific public slice is deliberately small: default color and
-lexer-token encoding helpers, attached-view demand, model token events,
+engine-token encoding helpers, attached-view demand, model token events,
 scheduler construction, passive line-token reads, and passive token counts.
 Stores, queues, backends, lifecycle helpers, and model-state access stay
 private; `pkg.generated.mbti` is the exhaustive package API.
 
-Production dependencies are `base/common`, `syntax`, `viewer/common/services`,
-and `viewer/common/tokens`. The package must not import language providers,
+Production dependencies are `base/common`, `syntax`, the highlighting engine
+`bobzhang/codemirror-lang/syntax`, `viewer/common/services`, and
+`viewer/common/tokens`. The package must not import language providers,
 view/view-model, DOM, workspace, server, or host effects. Run:
 
 ```sh

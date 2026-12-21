@@ -133,6 +133,7 @@ fn AnimationFrameCoordinator::run_frame(
 }
 
 ///|
+// language = javascript
 extern "js" fn request_native_animation_frame(callback : () -> Unit) -> Unit =
   #| (callback) => { globalThis.requestAnimationFrame(callback); }
 

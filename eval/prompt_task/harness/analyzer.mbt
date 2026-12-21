@@ -50,6 +50,7 @@ pub fn default_toml_validation_probes() -> Array[ValidationProbeSpec] {
       ],
       write_file=".openseek-file-probe.toml",
       write_content=(
+        // language = toml
         #|[owner]
         #|name = "Alice"
         #|age = 30

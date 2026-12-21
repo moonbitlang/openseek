@@ -89,7 +89,7 @@ pub fn run_viewer_api_test() -> Unit {
         markers=MarkerStore(markers.marker_service_handle()),
         log_service=log_handle,
       )
-      languages.set_tokens_provider("moonbit", @lang_moonbit.MoonBitTokenizer())
+      languages.set_tokens_provider("moonbit", scenario_moonbit_tokenizers())
       |> ignore
       let provider = ComponentHoverProvider::ComponentHoverProvider()
       languages.register_hover_provider(LanguageId("moonbit"), provider)
@@ -180,6 +180,7 @@ fn assert_container_contract(ctx : @support.BrowserTestContext) -> Unit {
 ///|
 /// Keep caller-owned marker delivery on the same browser microtask cadence as
 /// ViewerServices' built-in marker store.
+// language = javascript
 extern "js" fn component_queue_microtask(callback : () -> Unit) -> Unit =
   #| (callback) => globalThis.queueMicrotask(callback)
 
@@ -281,6 +282,7 @@ fn poll_rendered(
 ///|
 fn component_source_text() -> String {
   (
+    // language = moonbit
     #|///|
     #|pub fn component_answer() -> Int {
     #|  let really_long_component_identifier_name = "component_answer keeps this line long enough to wrap"

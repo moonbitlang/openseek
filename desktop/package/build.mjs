@@ -1,3 +1,4 @@
+import { updateOrigin, windowsManifest } from "../scripts/windows-update.mjs";
 import { cloudPage } from "./cloud-page.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -599,7 +600,7 @@ class Build {
     await this.stage(profile, engine, vendors);
     if (this.command === "windows" && !devIdentity && process.env.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY?.trim()) {
       const endpoint = process.env.OPENSEEK_WINDOWS_UPDATE_ENDPOINT?.trim()
-        || "https://github.com/moonbitlang/openseek/releases/latest/download/windows-update.json";
+        || `${updateOrigin}/desktop/releases/latest/${windowsManifest}`;
       await writeFile(join(this.desktop, "seekmoon/windows-update-channel.json"), JSON.stringify({
         endpoint, public_key: process.env.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY,
       }));

@@ -2,6 +2,7 @@
 <html lang="en" data-theme="system">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'none'; frame-src 'none'" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>OpenSeek session viewer</title>
   <style>
@@ -360,6 +361,21 @@
     .find-jump { padding: 4px 11px; font-family: ui-monospace, monospace; }
     .find-button:hover { border-color: var(--find-color); }
     .find-button.active { background: var(--find-color); color: var(--on-accent); border-color: var(--find-color); }
+    /* An image in a message or tool result: a thumbnail that opens to its
+       full width on click, with what it is underneath. */
+    .image-result { margin: 6px 0; }
+    .image-zoom > summary { display: inline-block; list-style: none; cursor: zoom-in; }
+    .image-zoom > summary::-webkit-details-marker { display: none; }
+    .image-zoom[open] > summary { display: block; cursor: zoom-out; }
+    .image-thumb {
+      display: block; max-width: min(100%, 360px); max-height: 240px;
+      border: 1px solid var(--border); border-radius: 6px;
+      background: repeating-conic-gradient(var(--border) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+    }
+    .image-zoom[open] .image-thumb { max-width: 100%; max-height: none; }
+    .image-zoom > summary:focus-visible .image-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .image-caption { margin-top: 4px; font: 12px ui-monospace, monospace; color: var(--muted); }
+    .image-name { color: var(--text); font-weight: 600; margin-right: .6em; }
     .find-empty { color: var(--muted); margin-top: 24px; }
     .turn-error-badge { color: var(--error); }
     .turn-steer-badge { color: var(--user); }

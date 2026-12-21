@@ -117,6 +117,7 @@ impl @language.HoverProvider for MarkdownDocumentHoverProvider with fn provide_h
 ///|
 fn markdown_document_source() -> String {
   (
+    // language = markdown
     #|# Readonly Markdown document
     #|
     #|The original source model remains the document of record. 🪐 [fixture link](https://example.test/docs)
@@ -150,6 +151,7 @@ fn markdown_document_source() -> String {
 ///|
 fn markdown_document_diagram_source() -> String {
   (
+    // language = markdown
     #|# Interactive Markdown diagrams
     #|
     #|```d2
@@ -176,6 +178,7 @@ fn markdown_document_diagram_source() -> String {
 ///|
 fn markdown_document_same_uri_source() -> String {
   (
+    // language = markdown
     #|# Same URI replacement model
     #|
     #|```mbt check
@@ -261,6 +264,7 @@ fn set_markdown_document_marker_policy_fixture(
 ///|
 fn markdown_document_replacement_source() -> String {
   (
+    // language = markdown
     #|# Replaced Markdown document
     #|
     #|The article target is reused while this projection is replaced.
@@ -303,7 +307,7 @@ pub fn run_markdown_document_test() -> Unit {
 
   let token_registration = @syntax.tokenization_registry.register(
     "moonbit",
-    @lang_moonbit.MoonBitTokenizer(),
+    scenario_moonbit_tokenizers(),
   )
   let hover_harness = MarkdownDocumentHoverHarness::MarkdownDocumentHoverHarness()
   let languages = @languages.Languages()
@@ -464,6 +468,7 @@ pub fn run_markdown_document_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn set_markdown_document_scroll_top(top : Double) -> Unit =
   #| (top) => {
   #|   const viewport = document.querySelector(
@@ -555,6 +560,7 @@ fn poll_markdown_document_ready(
 }
 
 ///|
+// language = javascript
 extern "js" fn install_markdown_document_controls(
   get_model_value : () -> String,
   show_diagrams : () -> Unit,

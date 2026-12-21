@@ -123,12 +123,22 @@ pub fn Conversation::is_sending_prompt(self : Conversation) -> Bool {
 pub fn Conversation::should_detach_pending_submission(
   self : Conversation,
 ) -> Bool {
-  self.is_sending_prompt() ||
+  (
+    self.notice is None &&
+    (
+      self.outgoing is Some({ input: Prompt(preserve_draft=false, ..), .. }) ||
+      (
+        self.sending &&
+        self.pending is Some(pending) &&
+        !pending.preserves_draft()
+      )
+    )
+  ) ||
   self.control_inputs.any(input => {
     Some(input.task_id) == self.task &&
     !input.acknowledged &&
     !input.unknown &&
-    input.result_id is None &&
+    !input.preserves_draft() &&
     input.draft is Some(_) &&
     !(input.operation is QueueSteer(..))
   })

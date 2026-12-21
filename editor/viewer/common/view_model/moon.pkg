@@ -10,11 +10,13 @@ import {
 }
 
 import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
   "moonbitlang/editor/syntax",
   "moonbitlang/editor/syntax/examples/plain_tokenizer",
 } for "test"
 
 import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
   "moonbitlang/editor/syntax",
   "moonbitlang/editor/syntax/examples/plain_tokenizer",
 } for "wbtest"

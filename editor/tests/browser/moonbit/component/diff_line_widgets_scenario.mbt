@@ -126,6 +126,7 @@ pub fn run_diff_line_widgets_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_line_widget_controls(
   action : (Bool) -> Unit,
   restrict : (Bool, Int32) -> Unit,

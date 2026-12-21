@@ -84,9 +84,9 @@ fn last_index_of(s : String, needle : String) -> Int32 {
 ///|
 /// JS `str.indexOf(<single char>, from)` (`-1` when absent).
 fn index_of_char(s : String, code : Int32, from : Int32) -> Int32 {
-  match
-    s.unsafe_view(start=from, end=s.length()).find_code_unit(code.to_uint16()) {
-    Some(i) => from + i
+  let rest = s[from:]
+  match rest.find_code_unit(code.to_uint16()) {
+    Some(i) => rest.start_offset() + i
     None => -1
   }
 }

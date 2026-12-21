@@ -133,6 +133,7 @@ pub fn GlobalPointerMoveMonitor::start_monitoring(
 /// A PointerEvent delivered by an iframe's owning window is therefore rejected
 /// even though it exposes the MouseEvent contract used by this monitor. Keep
 /// this structural conversion local to the known `pointermove` listener.
+// language = javascript
 extern "js" fn cross_realm_mouse_event(
   event : @rdom.Event,
 ) -> @js.Nullable[@rdom.MouseEvent] =
@@ -142,6 +143,7 @@ extern "js" fn cross_realm_mouse_event(
 /// Narrow gap-fill for `Element.setPointerCapture`. `false` is the source's
 /// exception fallback signal; the DOMException itself is intentionally not
 /// observable at this boundary.
+// language = javascript
 extern "js" fn try_set_pointer_capture(
   element : @rdom.Element,
   pointer_id : Int32,
@@ -158,6 +160,7 @@ extern "js" fn try_set_pointer_capture(
 ///|
 /// `releasePointerCapture` sometimes throws after the browser has already
 /// dropped capture; Monaco deliberately ignores that DOMException.
+// language = javascript
 extern "js" fn release_pointer_capture_ignoring_errors(
   element : @rdom.Element,
   pointer_id : Int32,
@@ -173,12 +176,14 @@ extern "js" fn release_pointer_capture_ignoring_errors(
 ///|
 /// PointerEvent.pointerId gap-fill. Pointer events are MouseEvent subclasses,
 /// which is the event type exposed by the current Rabbita binding.
+// language = javascript
 pub extern "js" fn mouse_event_pointer_id(event : @rdom.MouseEvent) -> Int32 =
   #| (event) => typeof event.pointerId === "number" ? event.pointerId : 0
 
 ///|
 /// `dom.getWindow(initialElement)` gap-fill. The global fallback only covers
 /// synthetic/test elements without an owner document.
+// language = javascript
 extern "js" fn owning_window_event_target(
   element : @rdom.Element,
 ) -> @rdom.EventTarget =

@@ -9,6 +9,7 @@ fn submit_answer_tool(
   @agent_kind.capture_tool(
     name="submit_answer",
     description=(
+      // language = markdown
       #|Submit the final explore report and end the run. Call this when the question is
       #|answered. Every workspace claim needs a file (and line when known) citation; put
       #|what you could not determine in `unresolved`. If a new instruction reaches you

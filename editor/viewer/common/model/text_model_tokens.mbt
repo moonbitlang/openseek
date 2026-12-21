@@ -14,23 +14,28 @@ const MAX_LINE_NUMBER_SENTINEL : Int32 = 0x7FFFFFFF
 /// Raw start-offset token words and carried state.
 priv struct EncodedTokenizationResult {
   tokens : Array[UInt32]
-  end_state : @syntax.TokenizerState
+  end_state : @highlight.TokenizerState
 }
 
 ///|
-/// Internal source-shaped tokenization adapter. Unlike public
-/// `syntax.LineTokenizer`, callbacks can fail and receive `has_eol`; tests may
-/// inject those behaviors without widening the public syntax API.
+/// Reads the lines after the one being tokenized: `next_line(1)` is the
+/// following line, and `None` means past the end of the document.
+type FollowingLines = (Int32) -> StringView?
+
+///|
+/// Internal source-shaped tokenization adapter. Unlike the public engine
+/// `Tokenizer`, callbacks can fail and receive `has_eol`; tests may inject
+/// those behaviors without widening a public API.
 priv struct InternalTokenizationSupportAdapter {
-  get_initial_state : () -> @syntax.TokenizerState raise
-  tokenize_encoded : (String, Bool, @syntax.TokenizerState) -> EncodedTokenizationResult raise
+  get_initial_state : () -> @highlight.TokenizerState raise
+  tokenize_encoded : (String, Bool, @highlight.TokenizerState, FollowingLines) -> EncodedTokenizationResult raise
 }
 
 ///|
 /// Creates an internal adapter from source-shaped callbacks.
 fn InternalTokenizationSupportAdapter::InternalTokenizationSupportAdapter(
-  initial_state~ : () -> @syntax.TokenizerState raise,
-  tokenize_encoded~ : (String, Bool, @syntax.TokenizerState) -> EncodedTokenizationResult raise,
+  initial_state~ : () -> @highlight.TokenizerState raise,
+  tokenize_encoded~ : (String, Bool, @highlight.TokenizerState, FollowingLines) -> EncodedTokenizationResult raise,
 ) -> InternalTokenizationSupportAdapter {
   { get_initial_state: initial_state, tokenize_encoded, }
 }
@@ -39,7 +44,7 @@ fn InternalTokenizationSupportAdapter::InternalTokenizationSupportAdapter(
 /// Acquires the initial carried state.
 fn InternalTokenizationSupportAdapter::initial_state(
   self : InternalTokenizationSupportAdapter,
-) -> @syntax.TokenizerState raise {
+) -> @highlight.TokenizerState raise {
   (self.get_initial_state)()
 }
 
@@ -49,39 +54,67 @@ fn InternalTokenizationSupportAdapter::tokenize(
   self : InternalTokenizationSupportAdapter,
   text : String,
   has_eol : Bool,
-  state : @syntax.TokenizerState,
+  state : @highlight.TokenizerState,
+  next_line : FollowingLines,
 ) -> EncodedTokenizationResult raise {
-  (self.tokenize_encoded)(text, has_eol, state)
+  (self.tokenize_encoded)(text, has_eol, state, next_line)
 }
 
 ///|
-/// Wraps the reduced public tokenizer; `has_eol` is intentionally ignored only here.
-fn public_tokenizer_adapter(
-  tokenizer : &@syntax.LineTokenizer,
+/// Wraps one model's engine tokenizer; `has_eol` is intentionally ignored
+/// only here. One sink is reused for every line; its read-ahead callback
+/// forwards to the lines after the line currently being tokenized.
+fn engine_tokenizer_adapter(
+  tokenizer : @highlight.Tokenizer,
   codec : @services.LanguageIdCodec,
   language_id : String,
 ) -> InternalTokenizationSupportAdapter {
-  InternalTokenizationSupportAdapter(
-    initial_state=() => tokenizer.initial_state(),
-    tokenize_encoded=(text, _has_eol, state) => {
-      let (tokens, end_state) = tokenizer.tokenize_line(text, state)
-      let encoded_language_id = codec.register(language_id)
-      {
-        tokens: encode_raw_start_offsets(
-          tokens,
-          text.length(),
-          language_id=encoded_language_id,
-        ),
-        end_state,
-      }
-    },
-  )
+  let following : Ref[FollowingLines] = Ref(_ => None)
+  let sink = @highlight.TokenSink::new(Repair, next_line=k => (following.val)(k))
+  InternalTokenizationSupportAdapter(initial_state=() => tokenizer.initial, tokenize_encoded=(
+    text,
+    _has_eol,
+    state,
+    next_line,
+  ) => {
+    following.val = next_line
+    sink.clear()
+    let end_state = tokenizer.tokenize_line(text, state, sink)
+    following.val = _ => None
+    let encoded_language_id = codec.register(language_id)
+    {
+      tokens: encode_raw_start_offsets(
+        sink.tokens(),
+        text.length(),
+        language_id=encoded_language_id,
+      ),
+      end_state,
+    }
+  })
+}
+
+///|
+/// Read-ahead over a model snapshot for the one-based `line_number`.
+/// `TextSnapshot::line_text` clamps out-of-range indexes, so lines past the
+/// end are reported as absent here.
+fn snapshot_following_lines(
+  snapshot : TextSnapshot,
+  line_number : Int32,
+) -> FollowingLines {
+  k => {
+    // Compare before adding: a mode may ask for any distance it declared.
+    if k < 1 || k > snapshot.line_count() - line_number {
+      None
+    } else {
+      Some(snapshot.line_text(line_number + k - 1))
+    }
+  }
 }
 
 ///|
 /// Dense one-based line-end-state storage.
 priv struct TokenizationStateStore {
-  line_end_states : Array[@syntax.TokenizerState?]
+  line_end_states : Array[@highlight.TokenizerState?]
 }
 
 ///|
@@ -95,7 +128,7 @@ fn TokenizationStateStore::TokenizationStateStore() -> TokenizationStateStore {
 fn TokenizationStateStore::get_end_state(
   self : TokenizationStateStore,
   line_number : Int32,
-) -> @syntax.TokenizerState? {
+) -> @highlight.TokenizerState? {
   if line_number < 0 || line_number >= self.line_end_states.length() {
     None
   } else {
@@ -108,7 +141,7 @@ fn TokenizationStateStore::get_end_state(
 fn TokenizationStateStore::set_end_state(
   self : TokenizationStateStore,
   line_number : Int32,
-  state : @syntax.TokenizerState,
+  state : @highlight.TokenizerState,
 ) -> Bool {
   match self.get_end_state(line_number) {
     Some(old_state) => if old_state == state { return false }
@@ -179,7 +212,7 @@ fn RangePriorityQueueImpl::add_range(
 /// Invalid-line record with its required carried start state.
 priv struct FirstInvalidLine {
   line_number : Int32
-  start_state : @syntax.TokenizerState
+  start_state : @highlight.TokenizerState
 }
 
 ///|
@@ -209,7 +242,7 @@ fn TrackingTokenizationStateStore::TrackingTokenizationStateStore(
 fn TrackingTokenizationStateStore::get_end_state(
   self : TrackingTokenizationStateStore,
   line_number : Int32,
-) -> @syntax.TokenizerState? {
+) -> @highlight.TokenizerState? {
   self.tokenization_state_store.get_end_state(line_number)
 }
 
@@ -218,7 +251,7 @@ fn TrackingTokenizationStateStore::get_end_state(
 fn TrackingTokenizationStateStore::set_end_state(
   self : TrackingTokenizationStateStore,
   line_number : Int32,
-  state : @syntax.TokenizerState,
+  state : @highlight.TokenizerState,
 ) -> Bool {
   self.invalid_end_states_line_numbers.delete(line_number)
   let changed = self.tokenization_state_store.set_end_state(line_number, state)
@@ -272,8 +305,8 @@ fn TrackingTokenizationStateStore::all_states_valid(
 fn TrackingTokenizationStateStore::get_start_state(
   self : TrackingTokenizationStateStore,
   line_number : Int32,
-  initial_state : @syntax.TokenizerState,
-) -> @syntax.TokenizerState? {
+  initial_state : @highlight.TokenizerState,
+) -> @highlight.TokenizerState? {
   if line_number == 1 {
     Some(initial_state)
   } else {
@@ -285,7 +318,7 @@ fn TrackingTokenizationStateStore::get_start_state(
 /// Resolves the first invalid line and asserts its predecessor-state invariant.
 fn TrackingTokenizationStateStore::get_first_invalid_line(
   self : TrackingTokenizationStateStore,
-  initial_state : @syntax.TokenizerState,
+  initial_state : @highlight.TokenizerState,
 ) -> FirstInvalidLine? {
   guard self.get_first_invalid_end_state_line_number() is Some(line_number) else {
     return None
@@ -299,7 +332,7 @@ fn TrackingTokenizationStateStore::get_first_invalid_line(
 ///|
 /// Tokenization support plus the initial/end-state tracker.
 priv struct TokenizerWithStateStore {
-  initial_state_value : @syntax.TokenizerState
+  initial_state_value : @highlight.TokenizerState
   tokenization_support : InternalTokenizationSupportAdapter
   store : TrackingTokenizationStateStore
 }
@@ -322,7 +355,7 @@ fn TokenizerWithStateStore::TokenizerWithStateStore(
 fn TokenizerWithStateStore::get_start_state(
   self : TokenizerWithStateStore,
   line_number : Int32,
-) -> @syntax.TokenizerState? {
+) -> @highlight.TokenizerState? {
   self.store.get_start_state(line_number, self.initial_state_value)
 }
 
@@ -377,9 +410,8 @@ fn TokenizerWithStateStoreAndTextModel::update_tokens_until_line(
       line_to_tokenize.line_number <= line_number else {
       break
     }
-    let text = self.model_state.snapshot.val.line_text(
-      line_to_tokenize.line_number - 1,
-    )
+    let snapshot = self.model_state.snapshot.val
+    let text = snapshot.line_text(line_to_tokenize.line_number - 1)
     let result = safe_tokenize(
       self.language_id_codec,
       self.model_state.language_id,
@@ -387,6 +419,7 @@ fn TokenizerWithStateStoreAndTextModel::update_tokens_until_line(
       text,
       true,
       line_to_tokenize.start_state,
+      snapshot_following_lines(snapshot, line_to_tokenize.line_number),
       self.model_state,
     )
     builder.add(line_to_tokenize.line_number, result.tokens)
@@ -422,7 +455,8 @@ fn TokenizerWithStateStoreAndTextModel::tokenize_heuristically(
   }
   let mut state = self.guess_start_state(start_line_number)
   for line_number in start_line_number..<=end_line_number {
-    let text = self.model_state.snapshot.val.line_text(line_number - 1)
+    let snapshot = self.model_state.snapshot.val
+    let text = snapshot.line_text(line_number - 1)
     let result = safe_tokenize(
       self.language_id_codec,
       self.model_state.language_id,
@@ -430,6 +464,7 @@ fn TokenizerWithStateStoreAndTextModel::tokenize_heuristically(
       text,
       true,
       state,
+      snapshot_following_lines(snapshot, line_number),
       self.model_state,
     )
     builder.add(line_number, result.tokens)
@@ -443,7 +478,7 @@ fn TokenizerWithStateStoreAndTextModel::tokenize_heuristically(
 fn TokenizerWithStateStoreAndTextModel::guess_start_state(
   self : TokenizerWithStateStoreAndTextModel,
   line_number : Int32,
-) -> @syntax.TokenizerState {
+) -> @highlight.TokenizerState {
   let relevant = find_likely_relevant_lines(
     self.model_state,
     line_number,
@@ -459,14 +494,16 @@ fn TokenizerWithStateStoreAndTextModel::guess_start_state(
         }
       }
   }
-  for line in relevant.likely_relevant_lines {
+  let snapshot = self.model_state.snapshot.val
+  for line_number in relevant.likely_relevant_lines {
     let result = safe_tokenize(
       self.language_id_codec,
       self.model_state.language_id,
       Some(self.base.tokenization_support),
-      line,
+      snapshot.line_text(line_number - 1),
       false,
       state,
+      snapshot_following_lines(snapshot, line_number),
       self.model_state,
     )
     state = result.end_state
@@ -475,10 +512,11 @@ fn TokenizerWithStateStoreAndTextModel::guess_start_state(
 }
 
 ///|
-/// Indentation-ancestor search result.
+/// Indentation-ancestor search result. Ancestors are one-based line numbers,
+/// so a replayed line can still read the real lines after it.
 priv struct LikelyRelevantLines {
-  likely_relevant_lines : Array[String]
-  initial_state : @syntax.TokenizerState?
+  likely_relevant_lines : Array[Int32]
+  initial_state : @highlight.TokenizerState?
 }
 
 ///|
@@ -492,8 +530,8 @@ fn find_likely_relevant_lines(
   let mut non_whitespace_column = model_state.snapshot.val.get_line_first_non_whitespace_column(
     line_number,
   )
-  let likely_relevant_lines : Array[String] = []
-  let mut initial_state : @syntax.TokenizerState? = None
+  let likely_relevant_lines : Array[Int32] = []
+  let mut initial_state : @highlight.TokenizerState? = None
   let mut i = line_number - 1
   while non_whitespace_column > 1 && i >= 1 {
     let new_non_whitespace_column = model_state.snapshot.val.get_line_first_non_whitespace_column(
@@ -501,7 +539,7 @@ fn find_likely_relevant_lines(
     )
     if new_non_whitespace_column != 0 &&
       new_non_whitespace_column < non_whitespace_column {
-      likely_relevant_lines.push(model_state.snapshot.val.line_text(i - 1))
+      likely_relevant_lines.push(i)
       non_whitespace_column = new_non_whitespace_column
       match store {
         Some(state_store) => {
@@ -529,13 +567,14 @@ fn safe_tokenize(
   support : InternalTokenizationSupportAdapter?,
   text : String,
   has_eol : Bool,
-  state : @syntax.TokenizerState,
+  state : @highlight.TokenizerState,
+  next_line : FollowingLines,
   model_state : TokenizationModelState,
 ) -> EncodedTokenizationResult {
   let mut result : EncodedTokenizationResult? = None
   match support {
     Some(tokenization_support) =>
-      try tokenization_support.tokenize(text, has_eol, state) catch {
+      try tokenization_support.tokenize(text, has_eol, state, next_line) catch {
         error => (model_state.report_unexpected_error)("\{Repr(error)}")
       } noraise {
         value => result = Some(value)
@@ -546,10 +585,7 @@ fn safe_tokenize(
     Some(value) => value
     None => {
       let encoded_language_id = language_id_codec.register(language_id)
-      {
-        tokens: [0, tag_to_metadata(Plain, language_id=encoded_language_id)],
-        end_state: state,
-      }
+      { tokens: [0, gap_metadata(encoded_language_id)], end_state: state, }
     }
   }
   start_offsets_to_end_offsets(encoded_result.tokens, text.length())

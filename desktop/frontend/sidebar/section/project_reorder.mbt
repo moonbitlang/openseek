@@ -98,6 +98,7 @@ fn auto_scroll_delta(
 }
 
 ///|
+// language = javascript
 extern "js" fn find_draggable_project(
   event : @dom.MouseEvent,
   container_id : String,
@@ -119,6 +120,7 @@ extern "js" fn find_draggable_project(
   #|}
 
 ///|
+// language = javascript
 extern "js" fn read_project_attr(
   el : @dom.Element,
   name : String,
@@ -126,6 +128,7 @@ extern "js" fn read_project_attr(
   #|(el, name) => el.getAttribute(name)
 
 ///|
+// language = javascript
 extern "js" fn reorderable_channel_projects(
   container_id : String,
   channel : String,
@@ -143,6 +146,7 @@ extern "js" fn reorderable_channel_projects(
   #|}
 
 ///|
+// language = javascript
 extern "js" fn clear_drag_markers(container_id : String) -> Unit =
   #|containerId => {
   #|  const container = document.getElementById(containerId);
@@ -154,6 +158,7 @@ extern "js" fn clear_drag_markers(container_id : String) -> Unit =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn clear_drop_markers(container_id : String) -> Unit =
   #|containerId => {
   #|  const container = document.getElementById(containerId);
@@ -164,6 +169,7 @@ extern "js" fn clear_drop_markers(container_id : String) -> Unit =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn find_scroll_pane(
   container_id : String,
 ) -> @js.Nullable[@dom.Element] =
@@ -173,6 +179,7 @@ extern "js" fn find_scroll_pane(
   #|}
 
 ///|
+// language = javascript
 extern "js" fn scroll_pane_by(pane : @dom.Element, delta_y : Double) -> Bool =
   #|(pane, deltaY) => {
   #|  const before = pane.scrollTop;
@@ -181,10 +188,12 @@ extern "js" fn scroll_pane_by(pane : @dom.Element, delta_y : Double) -> Bool =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn mouse_primary_held(event : @dom.MouseEvent) -> Bool =
   #|event => typeof event.buttons !== "number" || (event.buttons & 1) === 1
 
 ///|
+// language = javascript
 extern "js" fn event_is_escape(event : @dom.Event) -> Bool =
   #|event => event.key === "Escape"
 

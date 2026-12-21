@@ -120,14 +120,11 @@ fn default_worker_harness(
     _message => (),
   )
   let support = InternalTokenizationSupportAdapter(
-    initial_state=() => TokenizerState(),
-    tokenize_encoded=(text, _has_eol, _state) => {
+    initial_state=() => test_initial_state(),
+    tokenize_encoded=(text, _has_eol, _state, _next_line) => {
       lexer_calls.push(text)
       scheduling.trace.push("lex")
-      {
-        tokens: [0, tag_to_metadata(Plain)],
-        end_state: @syntax.TokenizerState().push_mode(b'l'),
-      }
+      { tokens: [0, gap_metadata(0)], end_state: test_state("l"), }
     },
   )
   let tokenizer = TokenizerWithStateStoreAndTextModel(
@@ -152,7 +149,7 @@ fn mark_worker_valid(worker : DefaultBackgroundTokenizer) -> Unit {
   for line_number in 1..<=line_count {
     worker.tokenizer_with_state_store.base.store.set_end_state(
       line_number,
-      @syntax.TokenizerState().push_mode(b'v'),
+      test_state("v"),
     )
     |> ignore
   }

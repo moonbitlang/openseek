@@ -52,7 +52,9 @@ cd desktop/e2e
 npx playwright test indexeddb.spec.js
 ```
 
-The browser suite uses the existing repository test server. See
-[repository browser-test guidance](https://github.com/moonbitlang/openseek/blob/main/desktop/e2e/README.md) for browser installation and
-frontend build prerequisites. `just desktop-test-browser` also builds these
-contracts before running the suite.
+The browser suite uses the existing repository test server. See [repository
+browser-test
+guidance](https://github.com/moonbitlang/openseek/blob/main/desktop/e2e/README.md)
+for browser installation and frontend build prerequisites.
+`moonx cli/just desktop-test-browser` also builds these contracts before running
+the suite.

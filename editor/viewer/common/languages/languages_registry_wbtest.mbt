@@ -50,17 +50,19 @@ async test "language handle prebinds logging and forwards the exact capability" 
 test "token providers dispose only the active registration" {
   let languages = Languages()
   let first = languages.set_tokens_provider(
-    "toy-dispose",
-    @plain_tokenizer.PlainTokenizer(),
+    "toy-dispose", @plain_tokenizer.plain_tokenizer,
   )
   let second = languages.set_tokens_provider(
-    "toy-dispose",
-    @plain_tokenizer.PlainTokenizer(),
+    "toy-dispose", @plain_tokenizer.plain_tokenizer,
   )
   first.dispose()
-  assert_true(@syntax.tokenization_registry.get("toy-dispose") is Some(_))
+  assert_true(
+    @syntax.tokenization_registry.create_tokenizer("toy-dispose") is Some(_),
+  )
   second.dispose()
-  assert_true(@syntax.tokenization_registry.get("toy-dispose") is None)
+  assert_true(
+    @syntax.tokenization_registry.create_tokenizer("toy-dispose") is None,
+  )
 }
 
 ///|

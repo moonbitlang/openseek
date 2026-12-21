@@ -1,9 +1,9 @@
 ///|
 /// Owns one read-only loopback process per preview tab.
-pub struct Server {
-  priv moonx : @moonbit.MoonxProvider
-  priv mut group : @async.TaskGroup?
-  priv tabs : Map[Int32, (@async.Queue[String], @async.Task[Unit])]
+struct Server {
+  moonx : @moonbit.MoonxProvider
+  mut group : @async.TaskGroup?
+  tabs : Map[Int32, (@async.Queue[String], @async.Task[Unit])]
 }
 
 ///|
@@ -26,7 +26,7 @@ async fn serve(
   ready : @async.Queue[String],
 ) -> Unit {
   let file = absolute(path)
-  guard file.to_path().extname().to_owned().to_lower() is (".html" | ".htm") else {
+  guard file.to_path().extname().to_lower() is (".html" | ".htm") else {
     fail("Preview requires an HTML or HTM file")
   }
   let directory = match root {

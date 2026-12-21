@@ -40,6 +40,20 @@ pub fn cloud_stdlib_root(
 }
 
 ///|
+/// Keep session-scoped interactive artifacts separate from workspace files.
+pub fn cloud_artifact_root(
+  origin : String,
+  account : String,
+  session : String,
+) -> @common.Uri? {
+  cloud_root(origin, account, session).bind(root => {
+    Some(root.with_(scheme="openseek-cloud-artifact")) catch {
+      _ => None
+    }
+  })
+}
+
+///|
 /// Bind a protocol resource path to the channel whose backend produced it.
 /// The backend has already converted its native absolute path and rejected
 /// UNC; this boundary independently rejects non-rooted and double-rooted
@@ -114,7 +128,8 @@ pub fn contains(root : @common.Uri, path : @common.Uri) -> Bool {
     (
       (
         root.scheme == "openseek-cloud" ||
-        root.scheme == "openseek-cloud-stdlib"
+        root.scheme == "openseek-cloud-stdlib" ||
+        root.scheme == "openseek-cloud-artifact"
       ) &&
       !root.authority.is_empty() &&
       root.query.is_empty() &&

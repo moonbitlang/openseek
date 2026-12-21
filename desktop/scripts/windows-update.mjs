@@ -6,6 +6,7 @@ import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+export const updateOrigin = "https://download.moonbitlang.cn";
 export const windowsManifest = "windows-update.json";
 export const windowsSignature = windowsManifest + ".sig";
 
@@ -67,7 +68,7 @@ export async function signWindowsUpdate({ version, path, url, privateKey, public
   await writeFile(join(dirname(path), windowsSignature), signature.toString("hex") + "\n");
 }
 
-export function verifyWindowsManifest(document, signature, { version, url, publicKey }) {
+export function verifyWindowsManifest(document, signature, { version, url, publicKey, legacyUrl }) {
   validateTarget(version, url);
   if (!verify("sha256", document, rsaPublicKey(publicKey), signatureBytes(signature.trim()))) {
     throw new Error("Invalid Windows manifest signature");
@@ -76,7 +77,7 @@ export function verifyWindowsManifest(document, signature, { version, url, publi
   const entry = manifest.platforms?.["win32-x64"];
   if (manifest.schema_version !== 3 || manifest.version !== version ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(manifest.published_at) ||
-      entry?.kind !== "full" || entry.url !== url ||
+      entry?.kind !== "full" || (entry.url !== url && (!legacyUrl || entry.url !== legacyUrl)) ||
       !Number.isSafeInteger(entry.size) || entry.size <= 0 || !/^[a-f0-9]{64}$/.test(entry.sha256)) {
     throw new Error(`Signed Windows manifest does not describe ${url} at version ${version}`);
   }

@@ -11,12 +11,76 @@ fn open_cloud_file(
 ) -> (@cmd.Cmd, Model) {
   let ctx = file_ctx(model)
   let office = @office_location.parse(path)
-  let target_path = office.map(reference => reference.path).unwrap_or(path)
-  guard model.cloud_identity() == Some(owner) &&
+  let without_office = office.map(reference => reference.path).unwrap_or(path)
+  let (target_path, parsed_range) = if office is Some(_) {
+    (without_office, None)
+  } else {
+    let (base_path, _, parsed_range) = parse_editor_position_suffix(
+      without_office,
+    )
+    (base_path, parsed_range)
+  }
+  let effective_range = match range {
+    Some(_) => range
+    None => parsed_range
+  }
+  guard owner is @interop.Cloud(account~, session~) &&
+    model.cloud_identity() == Some(owner) &&
     !target_path.contains("://") &&
     ctx.owner == owner &&
     ctx.cloud_files is Some(_) &&
-    ctx.root() is Some(root) &&
+    ctx.root() is Some(workspace_root) &&
+    @workspace_file_ref.parse(
+      @workspace_file_ref.FenceLanguage,
+      target_path,
+      closed=true,
+    )
+    is Some(reference) else {
+    return (@cmd.none, model)
+  }
+  let (root, relative) = match reference.artifact_path() {
+    Some(relative) => {
+      guard @resource.cloud_artifact_root(@cloud.cloud_origin, account, session)
+        is Some(artifact_root) else {
+        return (@cmd.none, model)
+      }
+      (artifact_root, @pathx.Relative(relative))
+    }
+    None => (workspace_root, @pathx.Relative(reference.normalized_path()))
+  }
+  open_cloud_relative(
+    dispatch,
+    model,
+    root,
+    relative,
+    effective_range,
+    annotation?,
+    office_target?=office.map(reference => reference.target),
+  )
+}
+
+///|
+/// Open a Cloud workspace file strictly under the workspace root without
+/// rerouting session artifact paths to the session artifact store.
+/// Used by workspace-indexed surfaces (search matches, `@`-mentions, and
+/// editor annotations) whose paths always name workspace entries.
+fn open_cloud_workspace_file(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  owner : @interop.ConversationIdentity,
+  path : String,
+  range : @common.Range?,
+  annotation? : String,
+) -> (@cmd.Cmd, Model) {
+  let ctx = file_ctx(model)
+  let office = @office_location.parse(path)
+  let target_path = office.map(reference => reference.path).unwrap_or(path)
+  guard owner is @interop.Cloud(..) &&
+    model.cloud_identity() == Some(owner) &&
+    !target_path.contains("://") &&
+    ctx.owner == owner &&
+    ctx.cloud_files is Some(_) &&
+    ctx.root() is Some(workspace_root) &&
     @workspace_file_ref.parse(
       @workspace_file_ref.FenceLanguage,
       target_path,
@@ -28,8 +92,8 @@ fn open_cloud_file(
   open_cloud_relative(
     dispatch,
     model,
-    root,
-    Relative(reference.path),
+    workspace_root,
+    @pathx.Relative(reference.normalized_path()),
     range,
     annotation?,
     office_target?=office.map(reference => reference.target),
@@ -105,7 +169,111 @@ fn Model::session_file_target(
 }
 
 ///|
-fn request_open_path(
+/// Parse a conventional trailing `:line[:column]` or `#Lline` editor position
+/// suffix into `(base_path, raw_suffix, range)` (1-based line/column matching
+/// the Host opener) so both Local and Cloud artifact/file lookup inspect only
+/// the underlying path while preserving editor navigation.
+fn parse_editor_position_suffix(
+  path : String,
+) -> (String, String, @common.Range?) {
+  fn parse_positive_digits(text : StringView) -> Int32? {
+    guard !text.is_empty() && text.all(ch => ch >= '0' && ch <= '9') else {
+      return None
+    }
+    let parsed = @string.parse_int(text, radix=10) catch { _ => 0 }
+    if parsed > 0 {
+      Some(parsed)
+    } else {
+      None
+    }
+  }
+
+  if path.rev_split_once("#L") is Some((base, line_text)) &&
+    !base.is_empty() &&
+    parse_positive_digits(line_text) is Some(line) {
+    return (
+      base.to_owned(),
+      "#L" + line_text.to_owned(),
+      Some(@common.Range(line, 1, line, 1)),
+    )
+  }
+  guard path.rev_split_once(":") is Some((before_last, last_text)) &&
+    !before_last.is_empty() &&
+    parse_positive_digits(last_text) is Some(last) else {
+    return (path, "", None)
+  }
+  if before_last.rev_split_once(":") is Some((base, line_text)) &&
+    !base.is_empty() &&
+    parse_positive_digits(line_text) is Some(line) {
+    return (
+      base.to_owned(),
+      ":\{line_text}:\{last_text}",
+      Some(@common.Range(line, last, line, last)),
+    )
+  }
+  (
+    before_last.to_owned(),
+    ":\{last_text}",
+    Some(@common.Range(last, 1, last, 1)),
+  )
+}
+
+///|
+/// Split a conventional trailing `:line[:column]` or `#Lline` editor position
+/// suffix so session-artifact resolution inspects only the underlying path
+/// before re-attaching the suffix for the Host opener.
+fn split_editor_position_suffix(path : String) -> (String, String) {
+  let (base, suffix, _) = parse_editor_position_suffix(path)
+  (base, suffix)
+}
+
+///|
+/// Resolve a Local desktop `RevealFile` target (`openseek://` workspace URI,
+/// transcript session-artifact path with optional Office/editor suffix, or
+/// checkout-relative workspace path) to `(cwd, relative)`.
+fn Model::reveal_file_target(
+  self : Model,
+  path : String,
+) -> (@common.Uri, String)? {
+  guard self.is_desktop &&
+    self.active_checkout() is Some(active) &&
+    active.owner.channel is Local else {
+    return None
+  }
+  if path.has_prefix("openseek://") {
+    let parsed = @common.Uri::parse(path) catch { _ => return None }
+    return active.placement
+      .bind(placement => placement.checkout_root())
+      .bind(root => {
+        match @resource.relative_to(parsed, root) {
+          Some(relative) if !relative.is_root() => Some((root, relative.0))
+          _ => None
+        }
+      })
+  }
+  let office = @office_location.parse(path)
+  let without_office = office.map(reference => reference.path).unwrap_or(path)
+  let (base_path, _) = if office is Some(_) {
+    (without_office, "")
+  } else {
+    split_editor_position_suffix(without_office)
+  }
+  match self.session_file_target(base_path) {
+    Some(target) => Some(target)
+    None =>
+      active.placement
+      .bind(placement => placement.checkout_root())
+      .map(root => (root, without_office))
+  }
+}
+
+///|
+/// Open a Local Host workspace path strictly against the active checkout root
+/// without rerouting session artifact paths (`artifact/<name>` or legacy
+/// `scratch/artifact/<rel>`) to the session store. Used by workspace-indexed
+/// surfaces (file tree, workspace search, Quick Open, `@`-mentions, and
+/// sent annotation chips).
+fn request_open_workspace_path(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   path : String,
@@ -113,29 +281,6 @@ fn request_open_path(
   annotation? : String,
   return_to? : @interop.ConversationKey,
 ) -> (@cmd.Cmd, Model) {
-  if model.session_file_target(path) is Some((root, relative)) {
-    guard model.active_checkout() is Some(active) else {
-      return (@cmd.none, model)
-    }
-    let model = model.begin_editor_navigation()
-    let context = FileOpenContext::new(
-      active.owner,
-      model.file_panel.file_link_generation,
-      range?,
-      annotation?,
-      return_to?,
-    )
-    return (
-      open_file(
-        dispatch,
-        context,
-        root,
-        relative,
-        preview_browser=model.is_desktop,
-      ),
-      model,
-    )
-  }
   guard model.active_checkout() is Some(active) &&
     active.placement is Some(placement) &&
     placement.is_ready() &&
@@ -173,6 +318,68 @@ fn request_open_path(
       preview_browser=model.is_desktop,
     ),
     model,
+  )
+}
+
+///|
+fn request_open_path(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  path : String,
+  range : @common.Range?,
+  annotation? : String,
+  return_to? : @interop.ConversationKey,
+) -> (@cmd.Cmd, Model) {
+  let office = @office_location.parse(path)
+  let without_office = office.map(reference => reference.path).unwrap_or(path)
+  let (base_path, line_suffix) = if office is Some(_) {
+    (without_office, "")
+  } else {
+    split_editor_position_suffix(without_office)
+  }
+  if model.session_file_target(base_path) is Some((root, relative)) {
+    guard model.active_checkout() is Some(active) else {
+      return (@cmd.none, model)
+    }
+    let model = if return_to is Some(owner) && owner != active.owner {
+      model
+    } else {
+      let dock = model.dock_state_for(@interop.Host(active.owner))
+      {
+        ..model,
+        file_panel: model.file_panel.prepare_owner(
+          @interop.Host(active.owner),
+          @dock.file_paths(dock),
+        ),
+      }
+    }
+    let model = model.begin_editor_navigation()
+    let context = FileOpenContext::new(
+      active.owner,
+      model.file_panel.file_link_generation,
+      range?,
+      annotation?,
+      return_to?,
+      office_target?=office.map(reference => reference.target),
+    )
+    return (
+      open_file(
+        dispatch,
+        context,
+        root,
+        relative + line_suffix,
+        preview_browser=model.is_desktop,
+      ),
+      model,
+    )
+  }
+  request_open_workspace_path(
+    dispatch,
+    model,
+    path,
+    range,
+    annotation?,
+    return_to?,
   )
 }
 

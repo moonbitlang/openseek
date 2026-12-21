@@ -25,6 +25,7 @@ priv type MermaidApi
 priv type MermaidRenderResult
 
 ///|
+// language = javascript
 extern "js" fn new_local_mermaid_module_loader() -> MermaidModuleLoader =
   #| () => (path) => import(new URL(path, document.baseURI).href)
 
@@ -32,6 +33,7 @@ extern "js" fn new_local_mermaid_module_loader() -> MermaidModuleLoader =
 let local_mermaid_module_loader : MermaidModuleLoader = new_local_mermaid_module_loader()
 
 ///|
+// language = javascript
 extern "js" fn new_markdown_target_registry() -> MarkdownTargetRegistry =
   #| () => {
   #|   const slot = Symbol.for(
@@ -46,6 +48,7 @@ let markdown_target_registry : MarkdownTargetRegistry = new_markdown_target_regi
 ///|
 /// Installs one active lifetime per reusable target without writing ownership
 /// state onto caller DOM.
+// language = javascript
 extern "js" fn install_markdown_target_lifetime(
   registry : MarkdownTargetRegistry,
   target : @rdom.Element,
@@ -60,6 +63,7 @@ extern "js" fn install_markdown_target_lifetime(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn clear_markdown_target_lifetime(
   registry : MarkdownTargetRegistry,
   target : @rdom.Element,
@@ -85,6 +89,7 @@ extern "js" fn markdown_owner_document(
 ///|
 /// Template content stays detached until MoonBit has removed or rewritten
 /// every policy-sensitive node.
+// language = javascript
 extern "js" fn parse_markdown_content(
   document : @rdom.Document,
   html : String,
@@ -111,6 +116,7 @@ extern "js" fn replace_target_with_markdown_content(
 extern "js" fn remove_markdown_element(element : @rdom.Element) -> Unit = "(element) => element.remove()"
 
 ///|
+// language = javascript
 extern "js" fn disable_markdown_input(element : @rdom.Element) -> Unit =
   #| (element) => {
   #|   element.disabled = true;
@@ -152,6 +158,7 @@ extern "js" fn same_mermaid_loader(
 ///|
 /// Only the registry is JS-owned. The value stored in it is the MoonBit
 /// runtime struct, preserving realm-wide serialization across bundle copies.
+// language = javascript
 extern "js" fn get_or_create_shared_mermaid_runtime(
   create : () -> MermaidRuntime,
 ) -> MermaidRuntime =
@@ -163,6 +170,7 @@ extern "js" fn get_or_create_shared_mermaid_runtime(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn with_mermaid_render_svg(
   result : MermaidRenderResult,
   commit : (String) -> Unit,
@@ -174,6 +182,7 @@ extern "js" fn with_mermaid_render_svg(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn try_bind_mermaid_result(
   result : MermaidRenderResult,
   wrapper : @rdom.Element,

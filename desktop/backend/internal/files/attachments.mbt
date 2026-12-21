@@ -45,15 +45,17 @@ async fn load_attachment(
       let path = resolve_attachment_file(path)
       let file = @fs.open(path.to_string(), mode=ReadOnly)
       defer file.close()
+      guard file.kind() is Regular else {
+        raise InvalidRequest("attachment must be a file")
+      }
       let size = file.size()
       guard size <= MaxOfficeFileBytes.to_int64() else {
         raise InvalidRequest("attachments must be 20 MiB or smaller")
       }
-      {
-        name: path.to_path().basename().to_owned(),
-        bytes: file.at(0).read_exactly(size.to_int()),
-        path: Some(path),
+      guard read_bounded(file, MaxOfficeFileBytes) is Some(bytes) else {
+        raise InvalidRequest("attachments must be 20 MiB or smaller")
       }
+      { name: path.to_path().basename().to_owned(), bytes, path: Some(path), }
     }
     AttachmentBytes(name~, data_base64~) => {
       guard data_base64.length() <= (MaxOfficeFileBytes + 2) / 3 * 4 else {
@@ -80,8 +82,13 @@ async fn load_attachment(
 ///|
 pub async fn prepare_attachment(
   payload : @protocol.PrepareAttachmentPayload,
+  workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.PrepareAttachmentReply {
-  let root = attachment_workspace(payload.session, payload.workspace)
+  let root = attachment_workspace(
+    payload.session,
+    payload.workspace,
+    workspaces~,
+  )
   if payload.source is AttachmentPath(raw_path) {
     let path = resolve_attachment_file(raw_path)
     if path.relative_to(root~) is Some(relative) {

@@ -1,0 +1,6 @@
+import {
+  "moonbitlang/openseek/agent_session/log" @session_log,
+  "moonbitlang/openseek/workspace_file_ref",
+}
+
+supported_targets = "native+wasm+js"

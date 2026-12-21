@@ -77,10 +77,10 @@ Commands below run from the repository root.
 | Pure CSS or static presentation assets | Rebuild/serve the frontend and inspect the affected UI in relevant themes, viewports, and interactions. Do not add assertions for presentation. No automatic MoonBit, backend/CLI, or root gates. |
 | MoonBit source | `moon check` and relevant `moon test` cases for affected packages/targets; review the generated interface diff and run `moon fmt` for those packages. |
 | CLI arguments, output, exit status, or requests | Owning package tests and matching document under `tests/cram/` or `openseek_tui/tests/cram/`. |
-| Background jobs, turn completion, or serve controls | Owning package tests and `just test-turn-finish`. |
+| Background jobs, turn completion, or serve controls | Owning package tests and `moonx cli/just test-turn-finish`. |
 | Subagents, review, or workers | Owning package tests and the matching integration script from `test-subagents` in [justfile](justfile). |
-| Bundled workflows | Relevant cram document, `just check-workflows` for compilation, or `just test-workflows` for hosted behavior. |
-| Service startup or engine resolution | Owning native package tests and `just test-app-server`. |
+| Bundled workflows | Relevant cram document, `moonx cli/just check-workflows` for compilation, or `moonx cli/just test-workflows` for hosted behavior. |
+| Service startup or engine resolution | Owning native package tests and `moonx cli/just test-app-server`. |
 | Editor, Desktop, or session-viewer UI/host integration | [Editor guidance](editor/AGENTS.md), [Desktop guidance](desktop/AGENTS.md), or [session-viewer browser tests](cmd/viz_app/e2e/README.md). |
 
 Command details: `moon test --help`,
@@ -88,10 +88,11 @@ Command details: `moon test --help`,
 Select packages/files/test names for MoonBit tests and individual scripts for
 CLI integration; script assertions in `main` require `moon run`, not `moon test`.
 
-Full gates remain available when justified or explicitly required: `just check`,
-`just test`, and `just build`; their individual test groups are in [justfile](justfile).
-Root gates exclude `desktop/app` and browser suites; use the host-specific
-entries in the linked guides. CI requirements are unchanged.
+Full gates remain available when justified or explicitly required:
+`moonx cli/just check`, `moonx cli/just test`, and `moonx cli/just build`; their
+individual test groups are in [justfile](justfile). Root gates exclude
+`desktop/app` and browser suites; use the host-specific entries in the linked
+guides. CI requirements are unchanged.
 
 ### When To Add End-To-End Tests
 

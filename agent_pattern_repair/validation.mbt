@@ -74,7 +74,7 @@ async fn run_pattern_repair_validator(
     let diagnostic = if detail.is_empty() {
       "Pattern validation failed without a diagnostic."
     } else if detail.length() > MaxPatternValidationDiagnosticUnits {
-      detail[:MaxPatternValidationDiagnosticUnits].to_owned() + "..."
+      "\{detail[:MaxPatternValidationDiagnosticUnits]}..."
     } else {
       detail
     }

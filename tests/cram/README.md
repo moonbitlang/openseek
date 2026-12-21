@@ -14,14 +14,15 @@ From the repository root:
 # One document while editing.
 moon cram test tests/cram/read-workflow.md --shell bash
 
-# All offline documentation tests; also included in just test and native CI.
-just test-cram
+# All offline documentation tests; also included in moonx cli/just test and native CI.
+moonx cli/just test-cram
 ```
 
-On Windows, `just test-cram` selects Git Bash from the standard Git installation;
-the transcript commands are shell commands, not PowerShell syntax. This selects
-the shell only: individual examples may still assume Unix filenames or OS error
-messages, as noted in the read guide. The cram CI job currently runs on Linux.
+On Windows, `moonx cli/just test-cram` selects Git Bash from the standard Git
+installation; the transcript commands are shell commands, not PowerShell syntax.
+This selects the shell only: individual examples may still assume Unix filenames
+or OS error messages, as noted in the read guide. The cram CI job currently runs
+on Linux.
 
 `moon cram test` builds the project's native executables and adds them to
 `PATH`. Standalone `.mbtx` examples invoke `moonx` themselves. They can also

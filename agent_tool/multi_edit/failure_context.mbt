@@ -135,7 +135,7 @@ fn line_text_at(
     content.length()
   }
   let end = if end > start && content[end - 1] == '\n' { end - 1 } else { end }
-  content.unsafe_substring(start~, end~)
+  content[start:end].to_owned()
 }
 
 ///|

@@ -11,10 +11,12 @@ priv struct PendingEdit {
 }
 
 ///|
+// language = javascript
 extern "js" fn editor_path() -> String =
   #|() => location.pathname
 
 ///|
+// language = javascript
 extern "js" fn attachment_file(
   name : String,
   mime : String,

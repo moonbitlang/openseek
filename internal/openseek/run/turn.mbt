@@ -21,6 +21,7 @@ async fn run_task_turn(
   child_session? : @agent_subrun.ChildSession,
   job_log_dir? : String,
   session_scratch_dir~ : String,
+  session_artifacts_dir? : String,
   delegate~ : Bool,
 ) -> Unit {
   turn.started_after = session.last_sequence()
@@ -92,6 +93,7 @@ async fn run_task_turn(
       subagents?,
       job_log_dir?,
       session_scratch_dir~,
+      session_artifacts_dir?,
     )
     let on_goal_met = if delegate && @options.review_gate_enabled(matches) {
       Some(

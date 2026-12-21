@@ -24,19 +24,19 @@ The recipe in the `justfile` is the supported entry point; it resolves the
 asset directory and defaults before invoking this package.
 
 ```sh
-just ROOT=. PORT=5173 dev      # build, serve, print Local/Network URLs
-just HOST=127.0.0.1 dev        # restrict the listener to loopback
-just HOST=0.0.0.0 BROWSE_ROOT=~/git dev  # scope the picker to ~/git
-just TARGET=native dev         # opt into the native target (Wasm is default)
-just ROOT=. PORT=5173 serve    # serve without rebuilding assets
+moonx cli/just ROOT=. PORT=5173 dev      # build, serve, print Local/Network URLs
+moonx cli/just HOST=127.0.0.1 dev        # restrict the listener to loopback
+moonx cli/just HOST=0.0.0.0 BROWSE_ROOT=~/git dev  # scope the picker to ~/git
+moonx cli/just TARGET=native dev         # opt into the native target (Wasm is default)
+moonx cli/just ROOT=. PORT=5173 serve    # serve without rebuilding assets
 ```
 
 **Warning:** the reference server has no authentication and exposes workspace
-source files. `just dev` defaults to `HOST=0.0.0.0` and is intended only for
-trusted LANs. With no `BROWSE_ROOT`, the repository picker may browse the whole
-host filesystem on a loopback bind, but is disabled on every other bind. An
-explicit `BROWSE_ROOT` enables the picker on either kind of bind and confines
-listing and workspace switching to that realpathed directory and its
+source files. `moonx cli/just dev` defaults to `HOST=0.0.0.0` and is intended
+only for trusted LANs. With no `BROWSE_ROOT`, the repository picker may browse
+the whole host filesystem on a loopback bind, but is disabled on every other
+bind. An explicit `BROWSE_ROOT` enables the picker on either kind of bind and
+confines listing and workspace switching to that realpathed directory and its
 descendants. `ROOT` still selects the initially served workspace; if it lies
 outside an explicit browse scope, the picker starts at `BROWSE_ROOT`.
 

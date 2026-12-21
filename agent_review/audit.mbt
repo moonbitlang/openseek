@@ -46,6 +46,7 @@ fn audit_task(
         )
       }
     None =>
+      // language = markdown
       (
         #|No baseline was captured for this goal: audit the worktree on its
         #|own terms (`git status --porcelain`, working-tree diffs, the files).

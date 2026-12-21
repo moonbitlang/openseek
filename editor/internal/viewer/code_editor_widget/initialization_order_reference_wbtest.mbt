@@ -6,29 +6,24 @@
 // - `workbench/contrib/files/browser/editors/textFileEditor.ts:129-156`
 
 ///|
-priv struct InitializationCountingTokenizer {
-  calls : Ref[Int32]
-}
-
-///|
-impl @syntax.LineTokenizer for InitializationCountingTokenizer with fn initial_state(
-  _self,
-) {
-  TokenizerState()
-}
-
-///|
-impl @syntax.LineTokenizer for InitializationCountingTokenizer with fn tokenize_line(
-  self,
-  line_text,
-  state,
-) {
-  self.calls.val += 1
-  let tokens : Array[@syntax.LineToken] = []
-  if line_text.length() > 0 {
-    tokens.push({ start: 0, end: 1, tag: Keyword, })
+/// A stateless tokenizer factory that tags each non-empty line's first
+/// character as a keyword and counts tokenized lines in `calls`.
+fn initialization_counting_tokenizer(
+  calls : Ref[Int32],
+) -> () -> @highlight.Tokenizer {
+  () => {
+    @highlight.Mode::new("initialization_counting_tokenizer", initial=(), tokenize_line=(
+      line_text,
+      state,
+      sink,
+    ) => {
+      calls.val += 1
+      if line_text.length() > 0 {
+        sink.push(0, 1, @highlight.Tag::new(Keyword))
+      }
+      state
+    }).tokenizer()
   }
-  (tokens, state)
 }
 
 ///|
@@ -36,7 +31,7 @@ test "headless model attach waits for explicit initialization" {
   let calls = Ref(0)
   let registration = @syntax.tokenization_registry.register(
     "initialization-order-headless",
-    InitializationCountingTokenizer::{ calls, },
+    initialization_counting_tokenizer(calls),
   )
   defer registration.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget(
@@ -61,13 +56,13 @@ test "initialization reentry does not initialize a replacement model" {
   let first_calls = Ref(0)
   let first_registration = @syntax.tokenization_registry.register(
     "initialization-order-reentry-first",
-    InitializationCountingTokenizer::{ calls: first_calls, },
+    initialization_counting_tokenizer(first_calls),
   )
   defer first_registration.dispose()
   let replacement_calls = Ref(0)
   let replacement_registration = @syntax.tokenization_registry.register(
     "initialization-order-reentry-replacement",
-    InitializationCountingTokenizer::{ calls: replacement_calls, },
+    initialization_counting_tokenizer(replacement_calls),
   )
   defer replacement_registration.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget()
