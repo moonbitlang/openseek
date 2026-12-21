@@ -1272,10 +1272,21 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    let revision = 0, queued = false, busy = false, timer;
   #|    let worker, renderTask, preferredRow;
   #|    // Start the PDF.js worker while the user positions the cursor.
-  #|    const pdfModule = import(new URL("/assets/vendor/pdfjs/build/pdf.js", document.baseURI).href);
-  #|    pdfModule.then(pdfjs => {
-  #|      if (!finished) worker = new pdfjs.PDFWorker();
-  #|    }).catch(() => { if (!finished) feedback.textContent = previewError; });
+  #|    const pdfModule = import(new URL("/assets/vendor/pdfjs/build/pdf.js", document.baseURI).href)
+  #|      .then(async pdfjs => {
+  #|        if (finished) return;
+  #|        const pending = new pdfjs.PDFWorker();
+  #|        // Escape or a quick commit can close the editor during the worker
+  #|        // handshake. PDF.js rejects its startup promise if destroyed early.
+  #|        await pending.promise;
+  #|        if (finished) {
+  #|          pending.destroy();
+  #|          return;
+  #|        }
+  #|        worker = pending;
+  #|        return pdfjs;
+  #|      });
+  #|    pdfModule.catch(() => { if (!finished) feedback.textContent = previewError; });
   #|    const payload = () => JSON.stringify({
   #|      page: line.page, line_id: line.line_id, line_ids: line.line_ids,
   #|      expected_text: line.text, expected_line_texts: line.expected_line_texts,
