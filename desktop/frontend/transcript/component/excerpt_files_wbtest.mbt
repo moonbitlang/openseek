@@ -245,3 +245,199 @@ test "excerpt store deduplicates reads across cards, handles retry/401, oversize
   )
   assert_true(returned.excerpt_store.views.is_empty())
 }
+
+///|
+test "excerpt_revision revalidates visible excerpts without flicker and replaces stale content on change" {
+  let access : @cloud_client.Access = { token: "ts_rev_secret", epoch: 1, }
+  let live = {
+    ..base_input(),
+    focused: None,
+    cloud_account: Some("user-1"),
+    cloud_access: Some(access),
+    active_session: "session-rev-1",
+    archived: false,
+    excerpt_revision: 0,
+  }
+  let owner = live.artifact_owner()
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let spec1 = @workspace_file_ref.parse_view(
+    @workspace_file_ref.ViewFenceLanguage,
+    "path: src/budget.mbt\nstart: L1-L2",
+    closed=true,
+  ).unwrap()
+  let spec2 = @workspace_file_ref.parse_view(
+    @workspace_file_ref.ViewFenceLanguage,
+    "path: src/budget.mbt\nstart: L2",
+    closed=true,
+  ).unwrap()
+  let specs : Map[String, @workspace_file_ref.FileExcerptRef] = Map([
+    (spec1.cache_key(), spec1),
+    (spec2.cache_key(), spec2),
+  ])
+
+  // Turn 1: observe and settle initial file content.
+  let (m1, _) = pinned_model(live).update(
+    live,
+    ExcerptVisible(spec1.cache_key()),
+    emit,
+    excerpt_specs=specs,
+  )
+  let (t1_ready, _) = m1.update(
+    live,
+    ExcerptResolved(
+      owner,
+      1,
+      "src/budget.mbt",
+      ArtifactReply(
+        @protocol.Content(
+          content="let x = 1\nlet y = 2",
+          absolute="/workspace/src/budget.mbt",
+          sig="etag-v1",
+        ),
+      ),
+    ),
+    emit,
+    excerpt_specs=specs,
+  )
+  guard t1_ready.excerpt_store.views.get(spec1.cache_key())
+    is Some(ExcerptReady(v1_content)) else {
+    fail("expected v1 ready")
+  }
+
+  // Turn 2 finishes: revision bumps to 1 while a new card (spec2) becomes visible BEFORE
+  // ExcerptRevisionChanged arrives. Existing view stays rendered (no flicker) while file
+  // enters RevalidatingExcerpt and spec2 waits for fresh payload instead of extracting v1.
+  let rev1 = { ..live, excerpt_revision: 1, }
+  let (revalidating, _) = t1_ready.update(
+    rev1,
+    ExcerptVisible(spec2.cache_key()),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_eq(revalidating.excerpt_revision, 1)
+  assert_true(
+    revalidating.excerpt_store.files.get("src/budget.mbt")
+    is Some(RevalidatingExcerpt(2, _)),
+  )
+  // Existing view stays ready during revalidation (zero skeleton flash), while new spec2 waits.
+  assert_true(
+    revalidating.excerpt_store.views.get(spec1.cache_key()) ==
+    Some(ExcerptReady(v1_content)),
+  )
+  assert_true(revalidating.excerpt_store.views.get(spec2.cache_key()) is None)
+
+  // Resolving with CHANGED content updates BOTH spec1 and spec2 to v2.
+  let (t2_ready, _) = revalidating.update(
+    rev1,
+    ExcerptResolved(
+      owner,
+      2,
+      "src/budget.mbt",
+      ArtifactReply(
+        @protocol.Content(
+          content="let x = 100\nlet y = 200",
+          absolute="/workspace/src/budget.mbt",
+          sig="etag-v2",
+        ),
+      ),
+    ),
+    emit,
+    excerpt_specs=specs,
+  )
+  guard t2_ready.excerpt_store.views.get(spec1.cache_key())
+    is Some(ExcerptReady(v2_content)) else {
+    fail("expected v2 ready")
+  }
+  assert_true(v2_content != v1_content)
+  assert_true(
+    t2_ready.excerpt_store.views.get(spec2.cache_key()) is Some(ExcerptReady(_)),
+  )
+
+  // Revision 2 with deleted file (404) clears stale views cleanly.
+  let rev2 = { ..live, excerpt_revision: 2, }
+  let (revalidating2, _) = t2_ready.update(
+    rev2,
+    ExcerptRevisionChanged,
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    revalidating2.excerpt_store.files.get("src/budget.mbt")
+    is Some(RevalidatingExcerpt(3, _)),
+  )
+  let (deleted, _) = revalidating2.update(
+    rev2,
+    ExcerptResolved(
+      owner,
+      3,
+      "src/budget.mbt",
+      ArtifactCloudError(Http(404), access),
+    ),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    deleted.excerpt_store.files.get("src/budget.mbt")
+    is Some(FailedExcerpt(Unavailable)),
+  )
+  assert_true(deleted.excerpt_store.views.get(spec1.cache_key()) is None)
+  assert_true(deleted.excerpt_store.views.get(spec2.cache_key()) is None)
+
+  // Unchanged payload on revalidation preserves ExcerptReady and retries transient ExcerptError;
+  // FailedExcerpt(CloudError(Unauthorized)) is not auto-retried on revision bumps.
+  let err_views = t2_ready.excerpt_store.views.copy()
+  err_views[spec2.cache_key()] = ExcerptError("transient extractor failure")
+  let with_err = {
+    ..t2_ready,
+    excerpt_store: { ..t2_ready.excerpt_store, views: err_views, },
+  }
+  let rev_unchanged = { ..live, excerpt_revision: 3, }
+  let (reval_same, _) = with_err.update(
+    rev_unchanged,
+    ExcerptRevisionChanged,
+    emit,
+    excerpt_specs=specs,
+  )
+  let (settled_same, _) = reval_same.update(
+    rev_unchanged,
+    ExcerptResolved(
+      owner,
+      3,
+      "src/budget.mbt",
+      ArtifactReply(
+        @protocol.Content(
+          content="let x = 100\nlet y = 200",
+          absolute="/workspace/src/budget.mbt",
+          sig="etag-v2",
+        ),
+      ),
+    ),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    settled_same.excerpt_store.views.get(spec1.cache_key()) ==
+    Some(ExcerptReady(v2_content)),
+  )
+  assert_true(
+    settled_same.excerpt_store.views.get(spec2.cache_key())
+    is Some(ExcerptReady(_)),
+  )
+  let unauth_files = settled_same.excerpt_store.files.copy()
+  unauth_files["src/budget.mbt"] = FailedExcerpt(CloudError(Unauthorized))
+  let with_unauth = {
+    ..settled_same,
+    excerpt_store: { ..settled_same.excerpt_store, files: unauth_files, },
+  }
+  let rev_unauth = { ..live, excerpt_revision: 4, }
+  let (after_unauth_rev, _) = with_unauth.update(
+    rev_unauth,
+    ExcerptRevisionChanged,
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    after_unauth_rev.excerpt_store.files.get("src/budget.mbt")
+    is Some(FailedExcerpt(CloudError(Unauthorized))),
+  )
+}

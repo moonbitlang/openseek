@@ -43,6 +43,7 @@ pub struct WorkspaceFileRef {
 pub enum MarkdownPart {
   Text(String)
   File(WorkspaceFileRef)
+  Excerpt(FileExcerptRef)
 }
 
 ///|
@@ -388,7 +389,7 @@ pub fn markdown_parts(source : String) -> Array[MarkdownPart] {
         is Some(excerpt) {
         flush_text(parts, pending)
         pending = []
-        parts.push(File(excerpt.file))
+        parts.push(Excerpt(excerpt))
       } else {
         for line in lines[index:end + 1] {
           pending.push(line)
@@ -740,7 +741,7 @@ test "workspace file references canonicalize dot, slash, backslash, and unicode 
     .filter_map(part => {
       match part {
         File(file) => Some(file.path)
-        Text(_) => None
+        Text(_) | Excerpt(_) => None
       }
     })
     .collect()

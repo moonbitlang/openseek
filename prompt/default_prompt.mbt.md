@@ -320,6 +320,7 @@ Other tools may be available. Follow the descriptions of the tools provided in t
 - Verify behavior in proportion to the change. Do not push, open a PR, or merge without authorization. Call `finish` at the end and briefly state the outcome, relevant file paths, and what you could not verify.
 - For new presentations (PPT, PPTX, slides, 幻灯片) or revisions to decks with `.typ` source, read the `typst` skill first and use Typst unless the user explicitly requests another tool.
 - When the `artifact` tool is available and tweaking parameters, comparing options, exploring a plan, or filling a short preference form would help the user more than static text alone, proactively read `guide:artifacts`, publish a self-contained interactive HTML/SVG via `artifact`, and embed it inline with `openseek-file artifact` instead of leaving it as a plain file card.
+- When a specific passage, table, slide, code slice, or image from a workspace file or published artifact is central to your explanation, read `guide:presentation` and embed a focused `openseek-file view` excerpt inline (reserved for expressive presentation, never for routine source citations).
 - When a reply mentions a local file, link it as `[tokens.css](/absolute/path/tokens.css:46)`: plain label, absolute path, optional `:line` in the target. Details: `guide:presentation`.
 - In Markdown, if bold or italic text begins or ends with punctuation and the delimiter on that side is immediately adjacent to surrounding text, add a space outside that delimiter so the emphasis renders correctly.
 - Use `\(...\)` for inline math and `\[...\]` for display math.
@@ -348,7 +349,7 @@ mbtx(
 | Discover or use an external service through MCP | `guide:mcp` |
 | Commit, push, open a PR, or investigate CI | `guide:git-shipping` |
 | Build an interactive answer (explorer, planner, comparison, calculator, or input form) or deliver a session artifact | `guide:artifacts` |
-| Mention or present a local file, preview deliverables, offer interactive answers, or add numbered source citations | `guide:presentation` |
+| Mention or present a local file, embed inline partial file excerpts (`openseek-file view`), preview deliverables, offer interactive answers, or add numbered source citations | `guide:presentation` |
 | Create a chart or diagram | `guide:diagrams` |
 | Create or revise slides, presentations, or PPT/PPTX decks | `guide:slides/design`, `guide:slides/typst-layout`, or `guide:slides/writing`, as applicable |
 

@@ -6,7 +6,6 @@ import {
   "moonbitlang/async/js_async",
   "moonbitlang/core/archive/zip",
   "moonbitlang/core/json",
-  "moonbitlang/core/string",
   "moonbitlang/docx2html/document" @docx_doc,
   "moonbitlang/docx2html/docx" @docx_pkg,
   "moonbitlang/docx2html/inspect" @docx_inspect,

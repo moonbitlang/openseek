@@ -282,6 +282,7 @@ fn update_cloud(
   let mut file_panel = model.file_panel
   let docks = model.docks.copy()
   let pending_previews = model.pending_previews.copy()
+  let excerpt_revisions = model.excerpt_revisions.copy()
   let file_commands : Array[@cmd.Cmd] = []
   let mut changes = model.changes
   if model.overview_conversation() is Some(Cloud(account~, session~) as owner) &&
@@ -362,6 +363,7 @@ fn update_cloud(
     }
     pending_previews.retain((owner, _) => keep(owner))
     docks.retain((owner, _) => keep(owner))
+    excerpt_revisions.retain((owner, _) => keep(owner))
   }
   if before.user_id is Some(account) {
     for session in removed {
@@ -372,8 +374,10 @@ fn update_cloud(
       )
       file_panel = panel
       file_commands.push(clear)
-      docks.remove(@interop.Cloud(account~, session~))
-      pending_previews.remove(@interop.Cloud(account~, session~))
+      let owner = @interop.Cloud(account~, session~)
+      docks.remove(owner)
+      pending_previews.remove(owner)
+      excerpt_revisions.remove(owner)
     }
   }
   let approval_owner = match model.cloud_draft_identity() {
@@ -383,6 +387,7 @@ fn update_cloud(
   let next = {
     ..model,
     changes,
+    excerpt_revisions,
     docks,
     pending_previews,
     file_panel,
@@ -453,22 +458,37 @@ fn update_cloud(
   // Streams may finish while another conversation is on screen. Retire that
   // session's file cache at the same transition as a foreground completion.
   let mut file_panel = next.file_panel
+  let mut next = next
   if before.user_id == next.cloud.user_id && before.user_id is Some(account) {
     for session, conversation in before.conversations {
       if conversation.generating &&
         next.cloud.conversations
         .get(session)
         .map_or(false, conversation => !conversation.generating) {
+        let owner = @interop.Cloud(account~, session~)
         let (refresh, panel) = @fileeditor.update(
           dispatch.map(msg => FileEditor(msg)),
-          @fileeditor.RunSettled(owner=@interop.Cloud(account~, session~)),
+          @fileeditor.RunSettled(owner~),
           file_panel,
           file_ctx(next),
         )
         file_commands.push(refresh)
         file_panel = panel
+        next = next.bump_excerpt_revision(owner)
       }
     }
+  }
+  if cloud.user_id is Some(account) &&
+    message
+    is @cloud.WatchEvent(epoch, id, stream, ArtifactsChanged(session~, ..)) &&
+    session == id &&
+    epoch == cloud.epoch &&
+    stream.active &&
+    cloud.conversations.get(id) is Some(conversation) &&
+    conversation.stream is Some(current_stream) &&
+    physical_equal(current_stream, stream) &&
+    before.conversations.get(id).bind(c => c.last_seq) != conversation.last_seq {
+    next = next.bump_excerpt_revision(@interop.Cloud(account~, session=id))
   }
   let next = { ..next, file_panel, }
   // Mobile command completion acknowledges dispatch, not the subsequent PATCH or DELETE.

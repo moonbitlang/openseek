@@ -1678,6 +1678,9 @@ priv struct Model {
   // The overview's changes card data: the pull requests and branches the
   // agent attached to a conversation.
   changes : @session_changes.State
+  // Monotonic per-conversation invalidation counter for inline file excerpts
+  // (`openseek-file view`), bumped on turn settlement and artifact changes.
+  excerpt_revisions : Map[@interop.ConversationIdentity, Int32]
   // Whether the conversation overview is on screen. A window preference, like
   // the detailed transcript: it stays across conversation switches and
   // launches. The stylesheet decides whether it is a rail or a panel.
@@ -3156,6 +3159,7 @@ fn initial_model(
     right_panel_expanded: false,
     jobs: @jobs.State::empty(),
     changes: @session_changes.State::initial(),
+    excerpt_revisions: Map([]),
     overview_open: false,
     folded_projects: [],
     moonbit365_privacy_notice: Pending,

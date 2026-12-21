@@ -7451,6 +7451,7 @@ fn update_device_msg(
       // `BridgeReady`, the rest when opened. Only a lifecycle state that still
       // exactly matches this request's per-session frontier may settle; live
       // Started/Finished transitions received meanwhile are newer truth.
+      let settled_sessions : Array[String] = []
       let settled = model.conversations.map(conv => {
         if conv.device != channel {
           return conv
@@ -7460,16 +7461,18 @@ fn update_device_msg(
             return match captured.state {
               SnapshotOpen(run_id~) if conv.run is Open(run_id=current, ..) &&
                 current == run_id &&
-                !live.contains(run_id) =>
+                !live.contains(run_id) => {
                 // The runs reply proves this run is over. Its submissions can
                 // no longer acquire a receipt, so they end with it; the
                 // transcript, not a local notice, says what the run recorded.
+                settled_sessions.push(conv.session_id)
                 {
                   ..conv.clear_streams().forget_steers_for_run(run_id),
                   prompt_previews: [],
                   run: NoRun(ended=None),
                   last_run_id: Some(run_id),
                 }
+              }
               SnapshotIdle(last_run_id=Some(run_id)) if conv.run is NoRun(..) &&
                 conv.last_run_id is Some(current) &&
                 current == run_id =>
@@ -7495,7 +7498,11 @@ fn update_device_msg(
         }
         conv
       })
-      (@cmd.none, { ..model, conversations: settled, })
+      let mut next = { ..model, conversations: settled, }
+      for session in settled_sessions {
+        next = next.bump_excerpt_revision(@interop.Host({ channel, session, }))
+      }
+      (@cmd.none, next)
     }
     ArtifactsChanged(session) => {
       let key : @interop.ConversationKey = { channel, session, }
@@ -7515,7 +7522,10 @@ fn update_device_msg(
       } else {
         @cmd.none
       }
-      (@cmd.batch([cmd, sync_cmd]), { ..model, changes, })
+      let next = model.bump_excerpt_revision(
+        @interop.Host({ channel, session, }),
+      )
+      (@cmd.batch([cmd, sync_cmd]), { ..next, changes, })
     }
     SessionArtifactsSynced(session~, result) =>
       match result {
@@ -8023,7 +8033,9 @@ fn update_device_msg(
             next,
           )
           commands.push(panel_cmd)
-          next = panel_next
+          next = panel_next.bump_excerpt_revision(
+            @interop.Host({ channel, session: conv.session_id, }),
+          )
           // The run just spent from the provider balance or MoonBit 365 quota;
           // re-read it so the composer can warn before the next turn fails.
           if channel == next.focused {

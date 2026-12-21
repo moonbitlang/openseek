@@ -79,7 +79,7 @@ extern "js" fn js_extract_pdf_page_blocks(
   #|    const mod = await import(pdfjsUrl);
   #|    const scriptUrl = new URL(pdfjsUrl, location.href);
   #|    const pdfBase = new URL("../", scriptUrl).href;
-  #|    if (mod.GlobalWorkerOptions && !mod.GlobalWorkerOptions.workerSrc) {
+  #|    if (mod.GlobalWorkerOptions && !mod.GlobalWorkerOptions.workerSrc && scriptUrl.origin === location.origin) {
   #|      mod.GlobalWorkerOptions.workerSrc = new URL("./pdf.worker.js", scriptUrl).href;
   #|    }
   #|    loadingTask = mod.getDocument({
@@ -145,6 +145,44 @@ extern "js" fn js_extract_pdf_page_blocks(
   #|}
 
 ///|
+fn is_safe_same_origin_asset_base(base : String) -> Bool {
+  guard !base.is_empty() && base.has_prefix("/") && !base.has_prefix("//") else {
+    return false
+  }
+  for ch in base {
+    let code = ch.to_int()
+    if code <= 0x20 || code == 0x7F || ch == '\\' || ch == '?' || ch == '#' {
+      return false
+    }
+  }
+  for seg in base.split("/") {
+    if seg == ".." {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn resolve_pdfjs_url(pdfjs_url : String, asset_base : String) -> String {
+  let mut end = asset_base.length()
+  while end > 0 && asset_base.code_unit_at(end - 1) == '/' {
+    end -= 1
+  }
+  let base = asset_base[0:end].to_owned()
+  if is_safe_same_origin_asset_base(base) && pdfjs_url.has_prefix("/assets/") {
+    "\{base}\{pdfjs_url}"
+  } else {
+    pdfjs_url
+  }
+}
+
+///|
+// language = javascript
+extern "js" fn current_asset_base() -> String =
+  #|() => typeof globalThis.__OPENSEEK_ASSET_BASE__ === "string" ? globalThis.__OPENSEEK_ASSET_BASE__ : ""
+
+///|
 /// Extract a bounded single-page PDF excerpt on demand (zero canvas layout).
 async fn extract_pdf_async(
   bytes : Bytes,
@@ -156,8 +194,9 @@ async fn extract_pdf_async(
     None if !has_explicit_bounds(excerpt) => 1
     _ => return Err("Unsupported PDF location")
   }
+  let resolved_url = resolve_pdfjs_url(pdfjs_url, current_asset_base())
   let raw_json = @js_async.Promise::wait(
-    js_extract_pdf_page_blocks(bytes, page_number, pdfjs_url),
+    js_extract_pdf_page_blocks(bytes, page_number, resolved_url),
   ) catch {
     _ => return Err("Failed to load PDF excerpt")
   }

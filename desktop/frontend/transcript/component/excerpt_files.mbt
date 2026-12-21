@@ -16,6 +16,7 @@ const ExcerptMaxBase64Chars : Int32 = (ExcerptMaxBytes + 2) / 3 * 4
 #derive(Eq)
 priv enum ExcerptFileState {
   LoadingExcerpt(Int32)
+  RevalidatingExcerpt(Int32, @file_excerpt.ExcerptPayload)
   ReadyExcerpt(@file_excerpt.ExcerptPayload)
   FailedExcerpt(ArtifactFailure)
 }
@@ -63,8 +64,10 @@ fn ExcerptStore::extract_spec(
   excerpt : @workspace_file_ref.FileExcerptRef,
   payload : @file_excerpt.ExcerptPayload,
   emit : @cmd.Emit[Msg],
+  force~ : Bool = false,
 ) -> (ExcerptStore, @cmd.Cmd, Bool) {
-  if self.views.contains(spec_key) {
+  if !force &&
+    self.views.get(spec_key) is Some(ExcerptReady(_) | ExcerptPending(_)) {
     return (self, @cmd.none, false)
   }
   let views = self.views.copy()
@@ -204,6 +207,76 @@ fn ExcerptStore::retry_read(
 }
 
 ///|
+fn ExcerptStore::invalidate(
+  self : ExcerptStore,
+  owner : ArtifactOwner,
+  cloud_access : @cloud_client.Access?,
+  next_request_id : Int32,
+  emit : @cmd.Emit[Msg],
+  fetches? : ArtifactFetchScope,
+) -> (ExcerptStore, @cmd.Cmd, Int32) {
+  if self.files.is_empty() {
+    return (self, @cmd.none, next_request_id)
+  }
+  let visible_paths : Map[String, Unit] = Map([])
+  for _, spec in self.visible {
+    visible_paths[spec.file.path] = ()
+  }
+  let files = self.files.copy()
+  let views = self.views.copy()
+  let cmds : Array[@cmd.Cmd] = []
+  let mut req_id = next_request_id
+  for reference, state in self.files {
+    if state is FailedExcerpt(CloudError(Unauthorized)) {
+      continue
+    }
+    if fetches is Some(scope) {
+      scope.abort(reference)
+    }
+    if !visible_paths.contains(reference) {
+      // Unobserved paths hold no active visible specs; drop their cached file
+      // state so any future observation fetches fresh content.
+      files.remove(reference)
+      continue
+    }
+    let previous_payload = match state {
+      ReadyExcerpt(payload) | RevalidatingExcerpt(_, payload) => Some(payload)
+      LoadingExcerpt(_) | FailedExcerpt(_) => None
+    }
+    match
+      start_transcript_file_read(
+        owner,
+        cloud_access,
+        reference,
+        max_bytes=ExcerptMaxBytes,
+        max_wire_bytes=ExcerptMaxWireBytes,
+        request_id=req_id,
+        emit~,
+        fetches?,
+        on_resolved=(o, id, r, res) => ExcerptResolved(o, id, r, res),
+      ) {
+      Ok(cmd) => {
+        files[reference] = match previous_payload {
+          Some(payload) => RevalidatingExcerpt(req_id, payload)
+          None => LoadingExcerpt(req_id)
+        }
+        req_id += 1
+        cmds.push(cmd)
+      }
+      Err(failure) => {
+        files[reference] = FailedExcerpt(failure)
+        for key, spec in self.visible {
+          if spec.file.path == reference {
+            views.remove(key)
+          }
+        }
+      }
+    }
+  }
+  ({ ..self, files, views, }, @cmd.batch(cmds), req_id)
+}
+
+///|
 fn ExcerptStore::settle(
   self : ExcerptStore,
   owner : ArtifactOwner,
@@ -213,11 +286,14 @@ fn ExcerptStore::settle(
   result : ArtifactReadResult,
   emit : @cmd.Emit[Msg],
 ) -> (ExcerptStore, @cmd.Cmd, Int32, @cloud_client.Access?) {
-  guard self.files.get(reference) is Some(LoadingExcerpt(expected)) &&
-    expected == request_id else {
-    return (self, @cmd.none, next_extract_id, None)
+  let previous_payload = match self.files.get(reference) {
+    Some(LoadingExcerpt(expected)) if expected == request_id => None
+    Some(RevalidatingExcerpt(expected, previous)) if expected == request_id =>
+      Some(previous)
+    _ => return (self, @cmd.none, next_extract_id, None)
   }
   let files = self.files.copy()
+  let views = self.views.copy()
   let mut unauthorized : @cloud_client.Access? = None
   let settled : @file_excerpt.ExcerptPayload? = match result {
     ArtifactReply(@protocol.Content(content~, ..)) =>
@@ -245,14 +321,28 @@ fn ExcerptStore::settle(
       None
     }
   }
-  let mut store = { ..self, files, }
+  if settled is None {
+    for key, spec in self.visible {
+      if spec.file.path == reference {
+        views.remove(key)
+      }
+    }
+  }
+  let mut store = { ..self, files, views, }
   let cmds : Array[@cmd.Cmd] = []
   let mut cur_extract_id = next_extract_id
   if settled is Some(payload) {
+    let payload_changed = previous_payload is Some(prev) && prev != payload
     for key, spec in store.visible {
       if spec.file.path == reference {
         let (next, cmd, started_async) = store.extract_spec(
-          owner, cur_extract_id, key, spec, payload, emit,
+          owner,
+          cur_extract_id,
+          key,
+          spec,
+          payload,
+          emit,
+          force=payload_changed,
         )
         store = next
         if started_async {
@@ -327,7 +417,10 @@ fn excerpt_file_view(
       }
       ("error", None, @html.div(class="chat-excerpt-status", kids))
     }
-    (Some(ReadyExcerpt(_)), Some(ExcerptReady(content))) =>
+    (
+      Some(ReadyExcerpt(_) | RevalidatingExcerpt(_, _)),
+      Some(ExcerptReady(content)),
+    ) =>
       (
         "ready",
         Some(content),
@@ -337,7 +430,7 @@ fn excerpt_file_view(
           [@file_excerpt.render_excerpt_html(content)],
         ),
       )
-    (Some(ReadyExcerpt(_)), Some(ExcerptError(_))) =>
+    (Some(ReadyExcerpt(_) | RevalidatingExcerpt(_, _)), Some(ExcerptError(_))) =>
       (
         "error",
         None,

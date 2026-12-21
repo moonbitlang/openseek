@@ -588,3 +588,35 @@ test "code_line_no_width expands gutter cleanly for 5+ digit line numbers" {
   assert_eq(code_line_no_width([mk(9999), mk(10000)]), Some("5.2ch"))
   assert_eq(code_line_no_width([mk(99999), mk(100000)]), Some("6.2ch"))
 }
+
+///|
+test "resolve_pdfjs_url applies release asset base safely while rejecting cross-origin prefixes" {
+  let default_url = "/assets/vendor/pdfjs/build/pdf.js"
+  assert_eq(resolve_pdfjs_url(default_url, ""), default_url)
+  assert_eq(
+    resolve_pdfjs_url(default_url, "/console/releases/2026.01.01"),
+    "/console/releases/2026.01.01/assets/vendor/pdfjs/build/pdf.js",
+  )
+  assert_eq(
+    resolve_pdfjs_url(default_url, "/console/releases/2026.01.01///"),
+    "/console/releases/2026.01.01/assets/vendor/pdfjs/build/pdf.js",
+  )
+  // Reject cross-origin / protocol-relative / backslash / control-char / query / fragment / traversal prefixes.
+  assert_eq(
+    resolve_pdfjs_url(default_url, "https://cdn.example.com"),
+    default_url,
+  )
+  assert_eq(resolve_pdfjs_url(default_url, "//cdn.example.com"), default_url)
+  assert_eq(resolve_pdfjs_url(default_url, "/\\evil.example"), default_url)
+  assert_eq(resolve_pdfjs_url(default_url, "/\t/evil.example"), default_url)
+  assert_eq(resolve_pdfjs_url(default_url, "/\n/evil.example"), default_url)
+  assert_eq(resolve_pdfjs_url(default_url, "/\r/evil.example"), default_url)
+  assert_eq(resolve_pdfjs_url(default_url, "/console?x=1"), default_url)
+  assert_eq(resolve_pdfjs_url(default_url, "/console#frag"), default_url)
+  assert_eq(resolve_pdfjs_url(default_url, "/console/../other"), default_url)
+  // Custom non-/assets/ URLs pass through untouched.
+  assert_eq(
+    resolve_pdfjs_url("/custom/pdf.js", "/console/releases/2026.01.01"),
+    "/custom/pdf.js",
+  )
+}

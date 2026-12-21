@@ -39,6 +39,7 @@ async test "artifact publish inline HTML, list, read, and immutability" {
     assert_false(published.is_error, msg=published.content)
     assert_true(published.content.contains("```openseek-file artifact"))
     assert_true(published.content.contains("artifact/demo-v1.html"))
+    assert_false(published.content.contains("openseek-file view"))
     assert_eq(@fs.read_text(artifacts + "/demo-v1.html"), html)
     // Re-publishing the same filename is refused (immutable).
     let dup = call_artifact(tool, {
@@ -87,6 +88,35 @@ async test "artifact publish from_path supports binary files and copy_to_scratch
       published.content.contains("```openseek-file\nartifact/deck-v1.pptx\n```"),
     )
     assert_false(published.content.contains("openseek-file artifact"))
+    assert_true(published.content.contains("openseek-file view"))
+    // Unsupported binary / legacy Office / OpenDocument / archive artifacts do not advertise openseek-file view;
+    // raster images do.
+    for
+      excluded in [
+        "raw.bin", "pack.zip", "old.doc", "sheet.ods", "doc.odt", "deck.odp", "note.rtf",
+      ] {
+      let excluded_path = scratch + "/\{excluded}"
+      @fs.write_binary(excluded_path, b"\x00\x01\x02\x03")
+      let pub_excluded = call_artifact(tool, {
+        "action": "publish",
+        "name": excluded,
+        "from_path": excluded_path,
+      })
+      assert_false(pub_excluded.is_error, msg=pub_excluded.content)
+      assert_false(
+        pub_excluded.content.contains("openseek-file view"),
+        msg="unexpected view hint for \{excluded}",
+      )
+    }
+    let png_path = scratch + "/chart.png"
+    @fs.write_binary(png_path, b"\x89PNG\r\n\x1a\n")
+    let pub_png = call_artifact(tool, {
+      "action": "publish",
+      "name": "chart.png",
+      "from_path": png_path,
+    })
+    assert_false(pub_png.is_error, msg=pub_png.content)
+    assert_true(pub_png.content.contains("openseek-file view"))
     assert_eq(@fs.read_binary(artifacts + "/deck-v1.pptx"), deck_bytes)
     // read rejects binary content with guidance toward copy_to_scratch.
     let read_bin = call_artifact(tool, {
@@ -391,6 +421,7 @@ async test "artifact enforces 20 MiB single-file, 64 MiB total, 8 MiB inline, an
       pub_html.content.contains("```openseek-file\nartifact/large.html\n```"),
     )
     assert_false(pub_html.content.contains("openseek-file artifact"))
+    assert_false(pub_html.content.contains("openseek-file view"))
     assert_true(pub_html.data is Some({ "inline_preview": False, .. }))
     // 20 MiB + 1 single file is rejected.
     let over_single_path = scratch + "/huge.bin"

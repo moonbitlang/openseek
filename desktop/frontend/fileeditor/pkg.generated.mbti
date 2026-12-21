@@ -551,6 +551,16 @@ pub struct OfficeZoomPreference {
   zoom : Int32
 }
 
+#derive(Eq, @debug.Debug)
+pub struct OversizedNavigation {
+  owner : @interop.ConversationIdentity
+  epoch : Int32
+  generation : Int32
+  path : @common.Uri
+  range : @common.Range?
+  annotation : String?
+}
+
 #derive(Eq)
 pub enum PackageGraphState {
   PackageGraphLoading(Int32)
@@ -739,6 +749,7 @@ pub(all) struct State {
   office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool
   office_navigation : OfficeCitationNavigation?
+  oversized_navigation : OversizedNavigation?
   office_selection : OfficeSelectionPreview?
   office_selection_comment : String?
   excel_copy_generation : Int32

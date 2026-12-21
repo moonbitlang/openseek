@@ -229,6 +229,17 @@ fn ArtifactFetchScope::finish(
 }
 
 ///|
+fn ArtifactFetchScope::abort(
+  self : ArtifactFetchScope,
+  reference : String,
+) -> Unit {
+  if self.0.get(reference) is Some(controller) {
+    self.0.remove(reference)
+    controller.abort()
+  }
+}
+
+///|
 fn ArtifactFetchScope::abort_all(self : ArtifactFetchScope) -> Unit {
   let controllers = self.0.values().collect()
   self.0.clear()

@@ -9,6 +9,44 @@ pub struct OfficeCitationNavigation {
 }
 
 ///|
+/// Preserves a pending line/annotation deep-link across the `TabOversized`
+/// confirmation gate so clicking "Preview anyway" still jumps to the clicked
+/// excerpt target.
+#derive(Eq, Debug)
+pub struct OversizedNavigation {
+  owner : @interop.ConversationIdentity
+  epoch : Int32
+  generation : Int32
+  path : @common.Uri
+  range : @common.Range?
+  annotation : String?
+}
+
+///|
+fn OversizedNavigation::is_current(
+  self : OversizedNavigation,
+  state : State,
+  ctx : Ctx,
+) -> Bool {
+  state.owner == Some(self.owner) &&
+  ctx.owner == self.owner &&
+  state.request_epoch == self.epoch &&
+  state.file_link_generation == self.generation &&
+  state.large_preview_file(ctx) is Some((current, _)) &&
+  current == self.path
+}
+
+///|
+fn State::sync_oversized_navigation(self : State, ctx : Ctx) -> State {
+  guard self.oversized_navigation is Some(pending) else { return self }
+  if pending.is_current(self, ctx) {
+    self
+  } else {
+    { ..self, oversized_navigation: None, }
+  }
+}
+
+///|
 fn OfficeCitationNavigation::is_current(
   self : OfficeCitationNavigation,
   state : State,
@@ -39,6 +77,13 @@ fn State::sync_office_navigation(
   }
   let page_command = match self.docs.get(navigation.path) {
     None | Some({ state: TabLoading, .. }) => return (@cmd.none, self)
+    Some({ state: TabOversized, stale: false, .. }) =>
+      if self.large_preview_file(ctx) is Some((current, _)) &&
+        current == navigation.path {
+        return (@cmd.none, self)
+      } else {
+        return (@cmd.none, { ..self, office_navigation: None, })
+      }
     Some({ state: TabPdf(document~, ..), stale: false, .. }) =>
       match document.status {
         PdfLoading | PdfPasswordRequired(..) => return (@cmd.none, self)

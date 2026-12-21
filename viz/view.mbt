@@ -494,7 +494,8 @@ fn event_card(
     Tool(result) => tool_card(seq, time, result, escalated, tags, subrun)
     Runtime(notice) => runtime_card(seq, time, notice.content())
     Summary(summary) => summary_card(seq, time, summary)
-    Terminal(terminal) => terminal_card(seq, time, terminal, step_label~)
+    Terminal(terminal) =>
+      terminal_card(seq, time, terminal, step_label~, session_id=subrun.parent)
   }
 }
 
@@ -1492,11 +1493,17 @@ fn summary_label(from~ : Int32, to~ : Int32) -> String {
 }
 
 ///|
+fn terminal_projects_files(terminal : @agent_session.TurnTerminal) -> Bool {
+  terminal is Finished(_)
+}
+
+///|
 fn terminal_card(
   seq : Int32,
   time : String,
   terminal : @agent_session.TurnTerminal,
   step_label~ : String,
+  session_id~ : String,
 ) -> @html.Html {
   let (kind, message) = match terminal {
     // A yield and step exhaustion keep the badges older logs rendered them
@@ -1507,10 +1514,15 @@ fn terminal_card(
     MaxStepsExhausted => ("failed", @agent_session.MaxStepsExhaustedMessage)
     Failed(message) => ("failed", message)
   }
+  let project_files = terminal_projects_files(terminal)
   let body : Array[@html.Html] = [
     @html.span(class="badge badge-\{kind}") <| kind,
     ..if !message.is_blank() {
-      [text_block(message)]
+      if project_files {
+        workspace_file_content(message, session_id~)
+      } else {
+        [text_block(message)]
+      }
     },
   ]
   card("terminal", "Turn ended", seq, time~, body, step_label~)
@@ -2584,6 +2596,7 @@ fn workspace_file_content(
           out.push(workspace_file_card(reference))
         }
       }
+      Excerpt(excerpt) => out.push(workspace_excerpt_card(excerpt))
     }
   }
   if out.is_empty() {
@@ -2628,6 +2641,55 @@ fn workspace_file_card(
           class="workspace-file-kind",
           workspace_file_kind_label(reference.kind),
         ),
+      ]),
+    ],
+  )
+}
+
+///|
+fn excerpt_card_subtitle(
+  excerpt : @workspace_file_ref.FileExcerptRef,
+) -> String {
+  let detail_parts : Array[String] = []
+  if excerpt.caption is Some(caption) {
+    detail_parts.push(caption)
+  }
+  if excerpt.location_summary() is Some(loc) && excerpt.caption != Some(loc) {
+    detail_parts.push(loc)
+  }
+  if detail_parts.is_empty() {
+    workspace_file_kind_label(excerpt.file.kind)
+  } else {
+    detail_parts.join(" · ")
+  }
+}
+
+///|
+/// Render an `openseek-file view` reference in a standalone export as a clean
+/// static card carrying filename, caption, and formatted location without
+/// embedding or fetching binary document bytes.
+fn workspace_excerpt_card(
+  excerpt : @workspace_file_ref.FileExcerptRef,
+) -> @html.Html {
+  let reference = excerpt.file
+  let kind_class = workspace_file_kind_class(reference.kind)
+  let subtitle = excerpt_card_subtitle(excerpt)
+  @html.div(
+    class="workspace-file-card \{kind_class} workspace-file-card-static",
+    attrs=@html.Attrs::build().aria_label("Workspace file: \{reference.path}"),
+    [
+      @html.span(
+        class="workspace-file-glyph \{kind_class}",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        [workspace_file_icon(reference.kind)],
+      ),
+      @html.span(class="workspace-file-copy", [
+        @html.span(
+          class="workspace-file-name",
+          title=reference.path,
+          reference.name,
+        ),
+        @html.span(class="workspace-file-kind", title=subtitle, subtitle),
       ]),
     ],
   )
