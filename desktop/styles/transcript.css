@@ -1311,7 +1311,6 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 .msg-content.markdown .chat-excerpt-title-link {
   display: flex;
   align-items: center;
-  gap: 7px;
   min-width: 0;
   flex: 1 1 auto;
   padding: 2px 0;
@@ -1347,10 +1346,12 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
+  margin-inline-end: 7px;
 }
 
 .msg-content.markdown :is(.chat-excerpt-name, .chat-excerpt-caption, .chat-excerpt-loc) {
   flex: 0 1 auto;
+  min-width: 0;
   font-size: var(--font-size-xs);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1358,7 +1359,6 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 }
 
 .msg-content.markdown .chat-excerpt-name {
-  min-width: 0;
   font-weight: var(--font-weight-control);
   color: var(--color-text-primary);
 }
@@ -1367,15 +1367,19 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   color: var(--color-text-muted);
 }
 
+.msg-content.markdown .chat-excerpt-caption {
+  flex-shrink: 100000;
+}
+
 .msg-content.markdown .chat-excerpt-loc {
   flex: 0 0 auto;
-  max-width: 48%;
+  max-width: 60%;
   font-variant-numeric: tabular-nums;
 }
 
 .msg-content.markdown :is(.chat-excerpt-caption, .chat-excerpt-loc)::before {
   content: "·";
-  margin-right: 7px;
+  margin-inline: 7px;
   opacity: 0.55;
 }
 
@@ -1558,11 +1562,12 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 }
 
 .msg-content.markdown .excerpt-line-no {
-  flex: 0 0 2.8em;
+  flex: 0 0 var(--excerpt-line-no-width, 2.8em);
   text-align: right;
   color: var(--color-text-muted);
   opacity: 0.65;
   user-select: none;
+  white-space: nowrap;
   font-size: 0.88em;
   font-variant-numeric: tabular-nums;
 }
@@ -1657,14 +1662,24 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   object-fit: contain;
 }
 
+@container (max-width: 620px) {
+  .msg-content.markdown .chat-excerpt-loc { max-width: 48%; }
+}
+
+@container (max-width: 360px) {
+  .msg-content.markdown .chat-excerpt-title-link:has(.chat-excerpt-loc) .chat-excerpt-caption { display: none; }
+}
+
 @media (max-width: 760px) {
   .msg-content.markdown .chat-excerpt-header { padding: 4px 6px 4px 10px; }
-  .msg-content.markdown .chat-excerpt-caption { display: none; }
+  .msg-content.markdown .chat-excerpt-title-link { min-height: 36px; }
+  .msg-content.markdown .chat-excerpt-title-link:has(.chat-excerpt-loc) .chat-excerpt-caption { display: none; }
+  .msg-content.markdown .chat-excerpt-loc { max-width: 48%; }
   .msg-content.markdown .chat-excerpt-body { max-height: min(360px, 50dvh); padding: 12px 14px; }
   .msg-content.markdown .chat-excerpt-card.presentation .chat-excerpt-body { padding: 14px; }
   .msg-content.markdown .chat-excerpt-open { width: 36px; height: 36px; }
   .msg-content.markdown .excerpt-code-line { gap: 10px; padding: 0 12px 0 8px; }
-  .msg-content.markdown .excerpt-line-no { flex: 0 0 2.2em; }
+  .msg-content.markdown .excerpt-line-no { flex: 0 0 var(--excerpt-line-no-width, 2.6em); }
   .msg-content.markdown .excerpt-table { font-size: 12.5px; }
   .msg-content.markdown .excerpt-table :is(th, td) { padding: 5px 8px; max-width: 170px; }
   .msg-content.markdown .excerpt-sheet-table th.excerpt-sheet-gutter { min-width: 28px; padding-inline: 5px; }

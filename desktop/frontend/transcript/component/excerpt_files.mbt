@@ -369,7 +369,7 @@ fn excerpt_file_view(
     @html.span(class="chat-excerpt-name", title=file.path, file.name),
   ]
   if excerpt.caption is Some(caption) {
-    meta.push(@html.span(class="chat-excerpt-caption", caption))
+    meta.push(@html.span(class="chat-excerpt-caption", title=caption, caption))
   }
   let loc = match content_loc {
     Some(_) => content_loc
@@ -377,7 +377,7 @@ fn excerpt_file_view(
   }
   if loc is Some(location) {
     let label = @file_excerpt.format_location(locale, location)
-    meta.push(@html.span(class="chat-excerpt-loc", label))
+    meta.push(@html.span(class="chat-excerpt-loc", title=label, label))
   }
   let ctx_attrs = @html.Attrs::build()
     .data_set("context-file", file.path)
