@@ -19,7 +19,9 @@ internal data class MobileShellPage(val href: String, val state: String, val inl
     }
 }
 
-internal data class AccountHistory(val account: String?, val chats: List<RecentChat>) {
+internal data class AccountHistory(
+    val account: String?, val chats: List<RecentChat>, val labels: HistoryLabels?, val undo: RecentChatId?,
+) {
     companion object {
         fun decode(data: JSONObject?): AccountHistory? = runCatching {
             val obj = requireNotNull(data)
@@ -27,25 +29,38 @@ internal data class AccountHistory(val account: String?, val chats: List<RecentC
                 JSONObject.NULL -> null
                 else -> (value as String).also { require(it.isNotEmpty()) }
             }
-            val chats = obj.getJSONArray("chats")
-            val rows = List(chats.length()) { index ->
-                val row = chats.getJSONObject(index)
-                val id = row.getJSONObject("id")
+            fun chatId(id: JSONObject): RecentChatId {
                 val owner = id.get("account") as String
                 val session = id.get("session") as String
                 require(owner == account && session.isNotEmpty())
+                return RecentChatId(owner, session)
+            }
+            val labels = obj.optJSONObject("labels")?.run {
+                HistoryLabels(
+                    get("pin") as String, get("unpin") as String, get("rename") as String,
+                    get("archive") as String, get("delete") as String, get("cancel") as String,
+                    get("save") as String, get("deleteTitle") as String, get("deleteBody") as String,
+                    get("archived") as String, get("undo") as String,
+                )
+            }
+            val chats = obj.getJSONArray("chats")
+            val rows = List(chats.length()) { index ->
+                val row = chats.getJSONObject(index)
                 val repository = (row.opt("repository") as? String)?.takeIf { it.isNotEmpty() }
                 val branch = (row.opt("branch") as? String)?.takeIf { it.isNotEmpty() }
                 RecentChat(
-                    RecentChatId(owner, session),
+                    chatId(row.getJSONObject("id")),
                     row.get("title") as String,
                     row.get("current") as Boolean,
                     repository = repository,
                     branch = branch,
+                    pinned = row.opt("pinned") == true,
+                    editable = row.opt("editable") == true,
+                    removable = row.opt("removable") == true,
                 )
             }
             require(rows.map { it.id }.distinct().size == rows.size)
-            AccountHistory(account, rows)
+            AccountHistory(account, rows, labels, obj.optJSONObject("undo")?.let(::chatId))
         }.getOrNull()
     }
 }
@@ -54,13 +69,14 @@ internal data class AccountHistory(val account: String?, val chats: List<RecentC
 internal class MobileAccountHistory {
     var account: String? = null
         private set
-    var chats: List<RecentChat> = emptyList()
+    var current: AccountHistory? = null
         private set
+    val chats get() = current?.chats.orEmpty()
     private var waiting: AccountHistory? = null
 
     fun identify(id: String?) {
         if (id != account || id == null) {
-            chats = waiting?.takeIf { id != null && it.account == id }?.chats.orEmpty()
+            current = waiting?.takeIf { id != null && it.account == id }
             waiting = null
         }
         account = id
@@ -69,10 +85,10 @@ internal class MobileAccountHistory {
     fun present(snapshot: AccountHistory?) {
         when {
             snapshot?.account == null -> {
-                chats = emptyList()
+                current = null
                 waiting = null
             }
-            snapshot.account == account -> chats = snapshot.chats
+            snapshot.account == account -> current = snapshot
             else -> waiting = snapshot
         }
     }

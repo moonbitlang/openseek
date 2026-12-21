@@ -47,7 +47,10 @@ import WebKit
     private lazy var edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(panFromEdge(_:)))
     private var model: NavigationModel?
     private var catalogID: UUID?
-    private var cloudChats: [ConsoleCloudChat] = []
+    private var history: History?
+    private var archiveNotice: UIButton? {
+        didSet { oldValue?.removeFromSuperview() }
+    }
     private var accountID: String?
     private var accountScope: String?
     private var pendingHistory: History?
@@ -132,6 +135,7 @@ import WebKit
         settings?.overrideUserInterfaceStyle = style
         welcome?.overrideUserInterfaceStyle = style
         drawer?.overrideUserInterfaceStyle = style
+        archiveNotice?.overrideUserInterfaceStyle = style
         jump?.style = style
         pageCanvas = rgb.flatMap { $0.count == 3 ? UIColor(red: $0[0]/255, green: $0[1]/255, blue: $0[2]/255, alpha: 1) : nil }
         parent?.setPageCanvas(pageCanvas)
@@ -166,10 +170,10 @@ import WebKit
         case .history(let history):
             guard let history else {
                 pendingHistory = nil
-                setCloudChats([])
+                setHistory(nil)
                 return
             }
-            if !shell.capabilities.contains("account") || history.account == accountID { setCloudChats(history.chats) }
+            if !shell.capabilities.contains("account") || history.account == accountID { setHistory(history) }
             else { pendingHistory = history }
         case .sidebar(let catalog): receiveCatalog(catalog)
         case .workspaces(let state):
@@ -311,7 +315,7 @@ extension ConsoleNavigation {
         accountID = id
         accountScope = scope
         if shell.capabilities.contains("cloudHistory") {
-            setCloudChats(pendingHistory?.account == id ? pendingHistory?.chats ?? [] : [])
+            setHistory(pendingHistory?.account == id ? pendingHistory : nil)
             pendingHistory = nil
         }
         if shell.capabilities.contains("workspaces") {
@@ -331,9 +335,48 @@ extension ConsoleNavigation {
         }
     }
 
-    private func setCloudChats(_ chats: [ConsoleCloudChat]) {
-        cloudChats = chats
-        if let model { model.cloudChats = chats.filter { $0.id.account == model.catalog.account } }
+    private func setHistory(_ next: History?) {
+        let previousUndo = history?.undo
+        if let selected = history?.chats.first(where: \.current)?.id, let next,
+           next.account == selected.account, !next.chats.contains(where: { $0.id == selected || $0.current }) {
+            drawer?.settle(open: false)
+        }
+        history = next
+        if let model {
+            model.cloudChats = next?.account == model.catalog.account ? next?.chats ?? [] : []
+            model.historyLabels = next?.account == model.catalog.account ? next?.labels : nil
+        }
+        guard next?.undo != previousUndo else { return }
+        archiveNotice = nil
+        guard let id = next?.undo, id.account == next?.account, id.account == accountID,
+              let labels = next?.labels else { return }
+        var config = UIButton.Configuration.filled()
+        config.cornerStyle = .capsule
+        config.buttonSize = .large
+        let title = labels.archived + "    " + labels.undo
+        let button = UIButton(configuration: config, primaryAction: UIAction(title: title) { [weak self] action in
+            guard let self, let button = action.sender as? UIButton, button === archiveNotice,
+                  history?.undo == id, accountID == id.account, let web, Console.isPage(web.url) else { return }
+            archiveNotice = nil
+            shell.send(.history(id, .undo), web: web)
+        })
+        button.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
+        button.translatesAutoresizingMaskIntoConstraints = false
+        archiveNotice = button
+        placeArchiveNotice()
+        UIAccessibility.post(notification: .announcement, argument: title)
+    }
+
+    // The drawer is accessibility-modal, so keep Undo inside it until dismissal.
+    private func placeArchiveNotice() {
+        guard let button = archiveNotice, let host = drawer?.view ?? parent?.view else { return }
+        button.removeFromSuperview()
+        host.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.centerXAnchor.constraint(equalTo: host.centerXAnchor),
+            button.widthAnchor.constraint(lessThanOrEqualTo: host.widthAnchor, constant: -32),
+            button.bottomAnchor.constraint(equalTo: host.keyboardLayoutGuide.topAnchor, constant: -12)
+        ])
     }
 
     private func setWorkspaces(_ state: ConsoleWorkspaces?) {
@@ -472,6 +515,7 @@ extension ConsoleNavigation {
         }
         if let notifications, notifications.rootView.panel.corner == panel.corner {
             notifications.rootView = content
+            parent.view.bringSubviewToFront(notifications.view)
             return
         }
         if notifications != nil { showNotifications(nil) }
@@ -677,7 +721,7 @@ extension ConsoleNavigation {
         accountScope = nil
         pendingHistory = nil
         pendingCatalog = nil
-        cloudChats = []
+        setHistory(nil)
         pendingWorkspaces = nil
         presentation = nil
         clearPresentationControls()
@@ -741,7 +785,8 @@ extension ConsoleNavigation {
             else {
                 let id = UUID()
                 catalogID = id
-                model = NavigationModel(catalog, cloudChats: cloudChats.filter { $0.id.account == catalog.account },
+                let current = history?.account == catalog.account ? history : nil
+                model = NavigationModel(catalog, cloudChats: current?.chats ?? [],
                     workspaces: workspaces.account == catalog.account ? workspaces : .waiting,
                     workspaceAction: { [weak self] action in
                         if self?.catalogID == id { self?.perform(.workspace(action)) }
@@ -752,6 +797,13 @@ extension ConsoleNavigation {
                         guard workspaces.account == account, workspaces.offersRefresh, let scope = workspaces.scope else { return }
                         _ = await shell.dispatch(.refreshDevices(account: account, scope: scope), web: web)
                     }
+                model?.historyLabels = current?.labels
+                model?.editCloudChat = { [weak self] chat, action in
+                    guard let self, catalogID == id, accountID == chat.account,
+                          history?.chats.contains(where: { $0.id == chat && $0.editable == true }) == true,
+                          let web, Console.isPage(web.url) else { return }
+                    shell.send(.history(chat, action), web: web)
+                }
             }
         }
         settings?.rootView.identity = catalog?.identity
@@ -805,6 +857,7 @@ extension ConsoleNavigation {
             drawer.view.removeFromSuperview()
             drawer.removeFromParent()
             self.drawer = nil
+            self.placeArchiveNotice()
             self.parent?.conversationView.accessibilityElementsHidden = self.welcome != nil || self.toolCoversPage
             let target: UIView? = self.settings?.view ?? self.skillsBar?.view ??
                 (self.menuButton?.isHidden == false ? self.menuButton : web)
@@ -817,6 +870,7 @@ extension ConsoleNavigation {
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         parent.view.addSubview(host.view)
         host.didMove(toParent: parent)
+        placeArchiveNotice()
         host.view.layoutIfNeeded()
         parent.conversationView.accessibilityElementsHidden = true
         return host
@@ -835,7 +889,7 @@ extension ConsoleNavigation {
         let closesDrawer: Bool
         switch action {
         case let .cloudChat(id):
-            guard model.catalog.account == id.account, cloudChats.contains(where: { $0.id == id }) else { return }
+            guard model.catalog.account == id.account, model.cloudChats.contains(where: { $0.id == id }) else { return }
             input = .open(id)
             closesDrawer = source != nil
         case let .workspace(action):

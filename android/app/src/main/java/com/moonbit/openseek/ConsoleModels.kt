@@ -23,6 +23,15 @@ internal data class RecentChat(
     val current: Boolean,
     val repository: String? = null,
     val branch: String? = null,
+    val pinned: Boolean = false,
+    val editable: Boolean = false,
+    val removable: Boolean = false,
+)
+
+internal data class HistoryLabels(
+    val pin: String, val unpin: String, val rename: String, val archive: String, val delete: String,
+    val cancel: String, val save: String, val deleteTitle: String, val deleteBody: String,
+    val archived: String, val undo: String,
 )
 
 internal data class CatalogProject(

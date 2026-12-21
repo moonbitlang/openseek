@@ -18,7 +18,7 @@ pub let chat_header : Endpoint[Control]
 
 pub fn close_transfer(String) -> @cmd.Cmd
 
-pub let cloud_history : Endpoint[CloudChatId]
+pub let cloud_history : Endpoint[HistoryCommand]
 
 pub let composer : Endpoint[ComposerCommand]
 
@@ -226,6 +226,20 @@ pub fn[A] Form::resolve(Self[A], String, String?) -> A?
 pub fn[A] Form::section(Self[A], String) -> Unit
 pub fn[A] Form::text(Self[A], String, detail? : String, error? : Bool) -> Unit
 pub fn[A] Form::toggle(Self[A], String, String, Bool, A, enabled? : Bool, detail? : String) -> Unit
+
+pub(all) enum HistoryAction {
+  Open
+  Pin(Bool)
+  Rename(String)
+  Archive(Bool)
+  Delete
+}
+
+pub struct HistoryCommand {
+  account : String
+  session : String
+  action : HistoryAction
+}
 
 pub(all) enum InlineSurfaceCommand {
   Quote(String)

@@ -35,6 +35,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -354,8 +358,8 @@ class MainActivity : ComponentActivity() {
         key(catalog.owner) {
             SidebarDrawerPanel(
                 open = shell.showSidebar || (shell.drawerOpen && shell.drawerAllowed),
-                catalog = catalog, recentChats = shell.cloudHistory,
-                onOpenChat = shell::openRecentChat,
+                catalog = catalog, history = shell.history,
+                onOpenChat = shell::openRecentChat, onHistoryAction = shell::historyAction,
                 onAction = { shell.sidebarAction(catalog, it) },
                 onNewCloudChat = { shell.sidebarAction(catalog, "newCloud", it) },
                 onOpenWorkspaces = {
@@ -575,6 +579,17 @@ class MainActivity : ComponentActivity() {
                 ))
             }
             ConsoleNotificationsOverlay(shell.notifications, { token, id -> shell.control(ControlDomain.NOTIFICATIONS, token, id) })
+            val history = shell.history
+            val undo = history?.undo
+            val labels = history?.labels
+            if (undo != null && labels != null) key(undo) {
+                val host = remember { SnackbarHostState() }
+                LaunchedEffect(host) {
+                    val result = host.showSnackbar(labels.archived, labels.undo, duration = SnackbarDuration.Indefinite)
+                    if (result == SnackbarResult.ActionPerformed) shell.historyAction(undo, HistoryAction.Undo)
+                }
+                SnackbarHost(host, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
+            }
         }
     }
 

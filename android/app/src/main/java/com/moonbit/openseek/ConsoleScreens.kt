@@ -1,6 +1,9 @@
 package com.moonbit.openseek
 
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -37,9 +40,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -67,6 +72,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -440,7 +446,13 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
             onDismissRequest = { expanded = false },
         ) {
             actions.forEach { action ->
-                DropdownMenuItem(
+                ConsoleMenuItem(
+                    icon = when (action.id) {
+                        "export" -> R.drawable.ic_download
+                        "overview" -> R.drawable.ic_grid
+                        "panel" -> R.drawable.ic_sidebar_right
+                        else -> null
+                    },
                     text = {
                         Text(
                             text = action.title,
@@ -467,8 +479,9 @@ private data class CloudChatGroup(
 internal fun SidebarDrawerPanel(
     open: Boolean,
     catalog: ConsoleCatalog,
-    recentChats: List<RecentChat>,
+    history: AccountHistory?,
     onOpenChat: (RecentChatId) -> Unit,
+    onHistoryAction: (RecentChatId, HistoryAction) -> Unit,
     onAction: (String) -> Unit,
     onNewCloudChat: (String?) -> Unit = { onAction("newCloud") },
     onOpenWorkspaces: () -> Unit,
@@ -482,6 +495,7 @@ internal fun SidebarDrawerPanel(
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFocus = remember { FocusRequester() }
     val hasQuery = query.isNotBlank()
+    val recentChats = history?.chats.orEmpty()
     val filteredChats = remember(recentChats, query) {
         if (!hasQuery) recentChats
         else recentChats.filter { chat ->
@@ -490,27 +504,16 @@ internal fun SidebarDrawerPanel(
         }
     }
     val cloudGroups = remember(filteredChats) {
-        val repoOrder = mutableListOf<String>()
-        val repoBuckets = LinkedHashMap<String, MutableList<RecentChat>>()
-        val loose = mutableListOf<RecentChat>()
-        for (chat in filteredChats) {
-            val repo = chat.repository?.takeIf { it.isNotEmpty() }
-            if (repo != null) {
-                val bucket = repoBuckets.getOrPut(repo) {
-                    repoOrder += repo
-                    mutableListOf()
-                }
-                bucket += chat
-            } else {
-                loose += chat
-            }
+        val groups = filteredChats.groupBy { it.repository?.ifEmpty { null } }
+        fun List<RecentChat>.pinnedFirst(): List<RecentChat> {
+            val (pinned, others) = partition { it.pinned }
+            return pinned + others
         }
         buildList {
-            for (repo in repoOrder) {
-                val chats = repoBuckets[repo].orEmpty()
-                if (chats.isNotEmpty()) add(CloudChatGroup("repo:$repo", repo, chats))
+            for ((repo, chats) in groups) {
+                if (repo != null) add(CloudChatGroup("repo:$repo", repo, chats.pinnedFirst()))
             }
-            if (loose.isNotEmpty()) add(CloudChatGroup("cloud:loose", null, loose))
+            groups[null]?.let { add(CloudChatGroup("cloud:loose", null, it.pinnedFirst())) }
         }
     }
     val newChatTool = remember(catalog.tools) {
@@ -734,8 +737,10 @@ internal fun SidebarDrawerPanel(
                         items(group.chats, key = { it.id }) { chat ->
                             DrawerChatRow(
                                 chat = chat,
-                                indented = true,
+                                labels = history?.labels,
+                                open = open,
                                 onClick = { onOpenChat(chat.id) },
+                                onAction = { onHistoryAction(chat.id, it) },
                             )
                         }
                     }
@@ -982,23 +987,91 @@ private fun DrawerCloudGroupHeader(
     }
 }
 
+private enum class ChatPopup { Menu, Rename, Delete }
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DrawerChatRow(
     chat: RecentChat,
-    indented: Boolean = false,
+    labels: HistoryLabels?,
+    open: Boolean,
     onClick: () -> Unit,
+    onAction: (HistoryAction) -> Unit,
 ) {
+    val view = LocalView.current
+    val editable = open && chat.editable && labels != null
+    var popup by remember(chat.id, editable) { mutableStateOf<ChatPopup?>(null) }
+    Box {
+        val click = Modifier.combinedClickable(
+            role = Role.Button, onClick = onClick,
+            onLongClick = if (!editable) null else ({
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                popup = ChatPopup.Menu
+            }),
+        )
+        DrawerChatContent(chat, click)
+        if (editable) {
+            ConsoleDropdownMenu(popup == ChatPopup.Menu, onDismissRequest = { popup = null }) {
+                ConsoleMenuItem(
+                    text = { Text(if (chat.pinned) labels.unpin else labels.pin) },
+                    icon = if (chat.pinned) R.drawable.ic_unpin else R.drawable.ic_pin,
+                ) {
+                    popup = null
+                    onAction(if (chat.pinned) HistoryAction.Unpin else HistoryAction.Pin)
+                }
+                ConsoleMenuItem(text = { Text(labels.rename) }, icon = R.drawable.ic_edit_square) {
+                    popup = ChatPopup.Rename
+                }
+                ConsoleMenuItem(text = { Text(labels.archive) }, icon = R.drawable.ic_archive, enabled = chat.removable) {
+                    popup = null
+                    onAction(HistoryAction.Archive)
+                }
+                ConsoleMenuItem(
+                    text = { Text(labels.delete) }, icon = R.drawable.ic_trash,
+                    enabled = chat.removable, destructive = true,
+                ) {
+                    popup = ChatPopup.Delete
+                }
+            }
+            if (popup == ChatPopup.Rename || popup == ChatPopup.Delete) {
+                val deleting = popup == ChatPopup.Delete
+                var title by remember { mutableStateOf(chat.title) }
+                AlertDialog(
+                    onDismissRequest = { popup = null },
+                    title = { Text(if (deleting) labels.deleteTitle else labels.rename) },
+                    text = {
+                        if (deleting) Text("${chat.title}\n\n${labels.deleteBody}")
+                        else OutlinedTextField(title, { title = it }, singleLine = true)
+                    },
+                    confirmButton = {
+                        TextButton(enabled = if (deleting) chat.removable else title.isNotBlank(), onClick = {
+                            popup = null
+                            onAction(if (deleting) HistoryAction.Delete else HistoryAction.Rename(title.trim()))
+                        }) {
+                            if (deleting) Text(labels.delete, color = MaterialTheme.colorScheme.error)
+                            else Text(labels.save)
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = { popup = null }) { Text(labels.cancel) } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerChatContent(chat: RecentChat, click: Modifier) {
     val background = if (chat.current) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(background)
             .semantics { selected = chat.current }
-            .clickable(role = Role.Button, onClick = onClick)
+            .then(click)
             .padding(
-                start = if (indented) 34.dp else 12.dp,
+                start = 34.dp,
                 end = 12.dp,
                 top = 9.dp,
                 bottom = 9.dp,
@@ -1013,6 +1086,9 @@ private fun DrawerChatRow(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary),
             )
+        }
+        if (chat.pinned) {
+            Icon(painterResource(R.drawable.ic_pin), null, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
             text = chat.title,

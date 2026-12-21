@@ -619,7 +619,7 @@ private fun PickerOption(option: ComposerPanel.Option, previousGroup: String?, s
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
         )
     }
-    DropdownMenuItem(
+    ConsoleMenuItem(
         text = { Column { OptionLabel(option) } },
         trailingIcon = {
             if (option.selected) {
@@ -650,8 +650,8 @@ private fun GitMenu(git: ToolbarControl.Git, onOpenUrl: (String) -> Unit) {
                 )
             }
             for (link in git.links) {
-                DropdownMenuItem(
-                    text = { Text(link.label) },
+                ConsoleMenuItem(
+                    text = { Text(link.label) }, icon = R.drawable.ic_open_in_new,
                     enabled = link.isWebLink(),
                     onClick = { expanded = false; onOpenUrl(link.url) },
                 )

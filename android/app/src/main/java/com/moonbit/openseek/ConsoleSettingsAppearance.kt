@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -102,7 +101,7 @@ private fun AppearancePicker(row: AppearanceRow, onSelect: (AppearanceOption) ->
         // Material's menu scrolls within the height of six choices plus its content padding.
         ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 304.dp)) {
             for (option in row.options) {
-                DropdownMenuItem(
+                ConsoleMenuItem(
                     text = { Text(option.label) },
                     trailingIcon = {
                         if (option.selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp))

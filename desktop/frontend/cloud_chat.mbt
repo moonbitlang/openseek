@@ -470,6 +470,33 @@ fn update_cloud(
     }
   }
   let next = { ..next, file_panel, }
+  // Mobile command completion acknowledges dispatch, not the subsequent PATCH or DELETE.
+  let next = if @mobile_shell.owns(CloudHistory) &&
+    @mobile_shell.owns(Notifications) &&
+    cloud.notice is Some(notice) &&
+    !cloud.needs_sign_in &&
+    (match message {
+      @cloud.EditFailed(epoch, id, request, _) =>
+        epoch == before.epoch &&
+        before.metadata_saves.get(id)
+        is Some({ request: pending, edit: Rename(_) | Archive(_), .. }) &&
+        pending == request &&
+        !cloud.retired.contains(id)
+      @cloud.DeleteFailed(epoch, id, request, _) =>
+        epoch == before.epoch &&
+        before.deletions.get(id) == Some(request) &&
+        !cloud.retired.contains(id)
+      _ => false
+    }) {
+    let (report, notified) = next.notify(
+      dispatch,
+      Raw(notice.text(next.locale)),
+    )
+    file_commands.push(report)
+    notified
+  } else {
+    next
+  }
   if message is @cloud.CreateFailed(epoch, request, failure) &&
     epoch == before.epoch &&
     before.creation is Some(creation) &&
