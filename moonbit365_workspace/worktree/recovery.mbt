@@ -12,6 +12,7 @@ fn worktree_salt() -> String? {
 }
 
 ///|
+#derive(Eq)
 priv enum WorktreeCheckout {
   Branch(String)
   Detached(String)

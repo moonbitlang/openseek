@@ -55,6 +55,7 @@ async fn Registry::lock_worktrees_file(
 }
 
 ///|
+#derive(Eq)
 priv struct WorktreeEntry {
   name : String
   checkout : WorktreeCheckout
@@ -1284,15 +1285,10 @@ pub async fn Host::remove(
   let entry = {
     worktree_registry_lock.acquire()
     defer worktree_registry_lock.release()
-    let entries = host.registry.read_worktrees_unlocked(dir)
-    let mut found : WorktreeEntry? = None
-    for entry in entries {
-      if entry.name == name {
-        found = Some(entry)
-        break
-      }
-    }
-    found
+    host.registry
+    .read_worktrees_unlocked(dir)
+    .iter()
+    .find_first(entry => entry.name == name)
   }
   guard entry is Some(entry) else {
     raise WorktreeError("no worktree named \{name} in this workspace")
@@ -1307,6 +1303,14 @@ pub async fn Host::remove(
   // registry row behind.
   let shared = host.registry.lock_worktrees_file(dir)
   defer shared.release()
+  // Other hosts can bind another session or replace the named checkout
+  // during the drain. Even force applies only to the row we drained.
+  let entries = host.registry.read_worktrees_unlocked(dir)
+  guard entries.contains(entry) else {
+    raise WorktreeError(
+      "worktree \{name} changed during removal; refresh the worktree list and retry",
+    )
+  }
   let target = worktree_dir(dir, name)
   let present = @fsx.is_dir(target.to_path()) catch { _ => false }
   if present {
@@ -1324,10 +1328,7 @@ pub async fn Host::remove(
     // The checkout is already gone; retain its last OpenSeek save point.
     remove_missing_checkout(dir, name)
   }
-  // Re-read after draining the bound sessions; keep unrelated placements.
-  let remaining = host.registry
-    .read_worktrees_unlocked(dir)
-    .filter(entry => entry.name != name)
+  let remaining = entries.filter(entry => entry.name != name)
   let mut infos : Array[@types.WorktreeInfo] = []
   @async.protect_from_cancel(() => {
     host.registry.write_worktrees(dir, remaining)
