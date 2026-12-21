@@ -24,7 +24,7 @@ fn Model::selected_conversation_title(self : Model) -> String {
     }
   }
   if self.find_conversation(selected.channel, selected.session) is Some(conv) &&
-    conv.project() == selected.workspace &&
+    conv.store() == selected.workspace &&
     conv.record == selected.record {
     return if self.conversation_is_new_chat(conv) {
       shell_text(self.locale, NewChatLabel)
@@ -50,7 +50,9 @@ fn Model::conversation_heading(
   if workspace is Some(workspace) &&
     !self
     .device_state(channel)
-    .map_or(false, dev => dev.is_chat_workspace(workspace)) {
+    .map_or(false, dev => {
+      dev.is_chat_workspace(workspace) || dev.is_independent_store(workspace)
+    }) {
     items.push(
       @html.span(class="topbar-workspace", title=workspace.path, [
         icon(icon_folder),

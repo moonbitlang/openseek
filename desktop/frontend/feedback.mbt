@@ -67,7 +67,7 @@ fn Model::submit_feedback(
             return Err(Diagnostic("The conversation is unavailable."))
           }
           let title = self
-            .activate(key.channel, key.session, conv.project())
+            .activate(key.channel, key.session, conv.store())
             .selected_conversation_title()
           let reply = @interop.bridge_request(
             key.channel,

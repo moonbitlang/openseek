@@ -29,7 +29,7 @@ fn send_session_command(
   id : String,
   command : @wire.Command,
 ) -> @cmd.Cmd {
-  let workspace = conv.project()
+  let workspace = conv.store()
   guard @resource.belongs_to(workspace, conv.device) else { return @cmd.none }
   let payload : @protocol.SessionCommandPayload = {
     command,

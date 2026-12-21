@@ -8,6 +8,11 @@ fn font_glyph(name : String) -> @html.Html {
 }
 
 ///|
+pub fn icon_new_folder() -> @html.Html {
+  font_glyph("new-folder")
+}
+
+///|
 pub fn icon_browser() -> @html.Html {
   font_glyph("browser")
 }

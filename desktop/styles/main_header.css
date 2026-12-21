@@ -242,7 +242,6 @@ main > .conversation-load-state {
   .topbar:has(.ssh-context) .run-status {
     display: none;
   }
-  .ssh-context-host > span:last-child,
   .ssh-context .ssh-status > span:last-child {
     display: none;
   }

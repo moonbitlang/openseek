@@ -179,7 +179,7 @@ test "signed-out Cloud New stays disabled and sign-in does not resume creation" 
 
 ///|
 test "Cloud blank selection survives a trip to Settings" {
-  let initial = integrated_cloud_model().with_active_project(
+  let initial = integrated_cloud_model().with_active_store(
     Some(@interop.ChannelId::Local.test_project()),
   )
   let (_, blank) = update(test_dispatch(), CloudAction(@cloud.Create), initial)

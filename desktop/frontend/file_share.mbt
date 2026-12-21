@@ -20,7 +20,7 @@ fn Model::host_session_artifact_root(
     !session.contains("\\") else {
     return None
   }
-  let project = conversation.project()
+  guard conversation.project() is Some(project) else { return None }
   let store = if conversation.is_archived_read_only() {
     ".openseek/archived"
   } else {

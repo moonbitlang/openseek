@@ -19,6 +19,7 @@ fn Msg::is_navigation_visit(self : Msg) -> Bool {
     | OpenCloudConversation(..)
     | CloudAction(@cloud.Create)
     | OpenSession(_, _)
+    | OpenSessionIn(_, _, _)
     | OpenSessionHere(_)
     | OpenArchivedSession(_, ..)
     | NotificationClicked(..)
@@ -127,6 +128,7 @@ fn observe_navigation(
     message
     is (NewChat
     | NewChatIn(_, _)
+    | NewIndependentChat
     | NewChatRequested
     | ProjectMenuProjectChosen(_)) ||
     (message is SessionRotated(_) && previous.navigation.new_chat_requested)
@@ -173,7 +175,10 @@ fn observe_navigation(
     session_rotated: message is SessionRotated(_),
     explicit,
     repeat_visit: message
-    is (Ssh(Open) | OpenSession(_, _) | OpenSessionHere(_)),
+    is (Ssh(Open)
+    | OpenSession(_, _)
+    | OpenSessionIn(_, _, _)
+    | OpenSessionHere(_)),
     retired,
     promotion,
     durable,

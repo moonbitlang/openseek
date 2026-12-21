@@ -52,6 +52,7 @@ pub fn Entry::conversations(Self) -> Array[@conversation.Input]
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
   id : String
+  header : (String, Action?)?
   project_row_scope : String?
   action : Action?
   secondary_actions : Array[SecondaryAction]
@@ -62,6 +63,7 @@ pub(all) struct Input {
 pub(all) enum Intent {
   PickProject(@interop.ChannelId)
   UnifiedNewConversation
+  NewIndependentConversation
   NewWorkConversation
   NewCloudConversation
   ImportCloudConversation

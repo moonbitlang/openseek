@@ -737,6 +737,22 @@ fn ContextComponent::render(
       }
       Some(@html.div(class="composer-context-row composer-notice", row))
     }
+    ConversationDirectoryNotice(text~, button~, recreate~) =>
+      Some(
+        @html.div(class="composer-context-row composer-notice", [
+          @html.span(class="composer-notice-text", text),
+          @rui.button(
+            id="conversation-directory-action",
+            variant=Ghost,
+            class="composer-notice-btn",
+            type_="button",
+            on_click=action_emit(
+              ConversationDirectoryRequested(identity~, recreate~),
+            ),
+            button,
+          ),
+        ]),
+      )
     WorktreePlacementNotice =>
       Some(
         @html.div(class="composer-context-row composer-notice", [

@@ -114,10 +114,12 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
   match self {
     OpenCloudConversation(..)
     | OpenSession(_, _)
+    | OpenSessionIn(_, _, _)
     | OpenArchivedSession(_, ..)
     | OpenSessionHere(_)
     | NewChat
     | NewChatIn(_, _)
+    | NewIndependentChat
     | CloudAction(@cloud.Create)
     | NewChatRequested
     | NewCloudRepoChat(_)
@@ -807,6 +809,9 @@ fn reconcile_update(
   let (navigation_cmd, model) = reconcile_navigation(
     dispatch, msg, previous, model,
   )
+  let (directory_cmd, model) = reconcile_conversation_directory(
+    dispatch, msg, previous, model,
+  )
   let (skills_cmd, model) = reconcile_skills_dialog(
     dispatch, msg, previous, model,
   )
@@ -842,7 +847,7 @@ fn reconcile_update(
   )
   (
     @cmd.batch([
-      history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, connectors_cmd,
+      directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, connectors_cmd,
       preferences_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd, right_panel_cmd,
       overview_terminal_jobs_cmd, browser_preview_cmd,
     ]),

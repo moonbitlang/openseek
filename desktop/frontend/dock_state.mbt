@@ -215,6 +215,7 @@ test "leaving an empty owner retires its temporary dock before returning" {
     on_home(
       ProjectsLoaded(
         [],
+        conversation_workspace=None,
         connection_generation=dev.connection_generation,
         request_generation=dev.projects_request_generation,
         chat_root=None,

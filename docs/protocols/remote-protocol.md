@@ -136,15 +136,17 @@ same ID does not prevent a second prompt.
 
 `agent.start` and `agent.command` require a `workspace` from the selected
 host. Use a registered project path for project conversations. For an
-independent conversation, call `conversation.workspace` with its `session`
-ID and pass the returned `workspace` unchanged. The same value identifies
-the group in `session.list` and search results. It grants no access to the
-parent folder and adds no entry to `workspace.list`. A missing or null
-`workspace` fails decoding. The host never infers a launch directory from
-a session ID.
+independent conversation, use the host's `conversation_workspace` field
+from `workspace.list`. Hosts include it outside the registered `workspaces`
+array, even when the user has no projects. The same value identifies the
+group in `session.list`, search results and the `workspace` field returned
+by `conversation.workspace`. It grants no access to the parent folder.
+A missing or null `workspace` fails decoding. The host never infers a
+launch directory from a session ID.
 
-The reply also includes `directory`, `missing` and `shared`. A new draft
-has a null directory and `missing: false`. The first run or attachment
+Call `conversation.workspace` with the `session` ID to obtain the current
+`directory`, `missing` and `shared` status. A new draft has a null
+directory and `missing: false`. The first run or attachment
 import allocates the folder on the host. If `missing` is true, history
 remains readable. Ask the user before repeating the query with
 `recreate: true` to create an empty folder. This cannot recover lost files.

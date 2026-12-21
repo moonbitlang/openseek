@@ -873,6 +873,10 @@ pub async fn list_workspaces(
   Workspaces(
     manager.workspaces.registered().map(path => path.resource_path()),
     chat_root=None,
+    conversation_workspace=@session_store.conversation_scope(manager.workspaces).map(scope => {
+        scope.workspace.resource_path()
+      },
+    ),
   )
 }
 
@@ -886,7 +890,11 @@ pub async fn attach_workspace(
   let paths = manager.workspaces.add(absolute.0, paths => {
     on_committed(paths.map(path => path.resource_path()))
   })
-  Workspaces(paths.map(path => path.resource_path()), chat_root=None)
+  Workspaces(
+    paths.map(path => path.resource_path()),
+    chat_root=None,
+    conversation_workspace=None,
+  )
 }
 
 ///|
@@ -903,7 +911,11 @@ pub async fn detach_workspace(
   let paths = manager.workspaces.remove(absolute.0, paths => {
     on_committed(paths.map(path => path.resource_path()))
   })
-  Workspaces(paths.map(path => path.resource_path()), chat_root=None)
+  Workspaces(
+    paths.map(path => path.resource_path()),
+    chat_root=None,
+    conversation_workspace=None,
+  )
 }
 
 ///|
@@ -919,7 +931,11 @@ pub async fn reorder_workspaces(
   let updated = manager.workspaces.reorder(raw_paths, ordered => {
     on_committed(ordered.map(path => path.resource_path()))
   })
-  Workspaces(updated.map(path => path.resource_path()), chat_root=None)
+  Workspaces(
+    updated.map(path => path.resource_path()),
+    chat_root=None,
+    conversation_workspace=None,
+  )
 }
 
 ///|
@@ -1898,7 +1914,9 @@ async test "workspace detach drains an idle writer and its follower first" {
       committed.val = true
     })
     assert_true(committed.val)
-    assert_true(detached is Workspaces([], chat_root=None))
+    assert_true(
+      detached is Workspaces([], chat_root=None, conversation_workspace=None),
+    )
     assert_true(@fsx.exists(exited))
     assert_true(manager.followers.get("s-detach-idle") is None)
     guard manager.pump is Serving(sessions~) else {

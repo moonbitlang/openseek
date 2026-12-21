@@ -242,7 +242,7 @@ fn Model::transcript_content(self : Model) -> TranscriptContent {
     {
       source: OpenSeek,
       session: self.active_session,
-      project: Some(conversation.project()),
+      project: conversation.project(),
       root: self
       .conversation_placement(conversation)
       .bind(value => value.checkout_root()),
@@ -385,7 +385,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
         if pending.source.matches_record(
             conversation.device,
             conversation.session_id,
-            conversation.project(),
+            conversation.store(),
             conversation.record,
           ) {
           if pending.kind is AfterAnswer(through~) {

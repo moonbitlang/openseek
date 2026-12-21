@@ -118,7 +118,7 @@ fn Model::inline_snapshot(
       shell_text(locale, AddProject),
       Open(AddProjectRequested),
     )
-    let current = self.active_conversation().map(conv => conv.project())
+    let current = self.active_conversation().bind(conv => conv.project())
     let projects : Array[Json] = []
     let filter = query.trim().to_lower()
     for project in self.transcript_projects() {

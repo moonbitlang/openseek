@@ -68,6 +68,7 @@ pub(all) struct Input {
   id : Id
   title : String
   label : String
+  origin : Origin?
   nested : Bool
   active : Bool
   pinned : Bool
@@ -82,6 +83,14 @@ pub(all) struct Input {
 }
 pub fn Input::id(Self) -> Id
 pub fn Input::menu_entries(locale? : @i18n.Locale, Self, Actions, scope? : String) -> Array[@action_menu.Entry]?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Origin {
+  Local(String)
+  Cloud
+  Ssh
+  Remote(String)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PullRequestBadge {

@@ -330,8 +330,7 @@ test "renaming SSH preserves connected projects and host ordering" {
   assert_eq(projects.length(), 1)
   assert_eq(projects[0].label, @resource.label(root))
   assert_true(
-    projects[0].host
-    is Some({ name: "Build server", online: true, details: true, }),
+    projects[0].host is Some({ name: "Build server", online: true, ssh: true, }),
   )
   assert_true(
     saved.device_by_id(profile.id)
@@ -793,7 +792,7 @@ test "opening an offline SSH project connects once and opens it after readiness"
   let (_, ready) = update(dispatch, ssh_ready_event(id, 1), repeated)
   assert_true(ready.ssh_online(id))
   assert_true(ready.ssh_ui.pending_open is None)
-  assert_eq(ready.focused_device().unwrap().active_project, Some(project))
+  assert_eq(ready.focused_device().unwrap().active_store, Some(project))
   @interop.set_ssh_epoch(channel, None)
 }
 
@@ -982,7 +981,7 @@ test "failed SSH project open retries its destination unless add project replace
         ready.project_picker is Some(picker) && picker.channel() == channel,
       )
     } else {
-      assert_eq(ready.focused_device().unwrap().active_project, Some(project))
+      assert_eq(ready.focused_device().unwrap().active_store, Some(project))
     }
     @interop.set_ssh_epoch(channel, None)
   }

@@ -2895,7 +2895,7 @@ pub impl @json.ToJson for WorkspacesChangedPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WorkspacesReply {
-  Workspaces(Array[String], chat_root~ : ChatWorkspaceRoot?)
+  Workspaces(Array[String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
   WorkspaceError(String)
 }
 pub fn WorkspacesReply::to_json(Self) -> @json.Json

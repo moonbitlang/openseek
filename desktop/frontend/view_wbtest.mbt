@@ -55,7 +55,7 @@ test "a fresh chat selects its project and materializes on first send" {
   let workspace = @interop.ChannelId::Local.test_project()
   let fresh = test_model().with_dev(dev => {
     ..dev,
-    active_project: Some(workspace),
+    active_store: Some(workspace),
   })
   let fresh_project = sidebar_project_for_test(fresh)
   assert_eq(fresh_project.activation, Some("desktop-test"))
@@ -145,7 +145,7 @@ test "subrun transcripts are omitted from the sidebar before and after inventory
       })
       .with_dev(dev => {
         ..dev,
-        active_project: Some(workspace),
+        active_store: Some(workspace),
         sessions: if parent_listed {
           [
             {
@@ -271,7 +271,7 @@ test "unsent workspace drafts never appear as sidebar rows even when off screen"
   let base = test_model()
     .with_dev(dev => {
       ..dev.with_workspaces([workspace, other]),
-      active_project: Some(workspace),
+      active_store: Some(workspace),
     })
     .replace_conversation({
       ..test_conversation(),

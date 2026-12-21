@@ -23,6 +23,7 @@ fn test_conversations(
       running: false,
       openable: true,
       rename: None,
+      origin: None,
       run_mark: @conversation.NoRunMark,
       pull_request: None,
       trailing: [],

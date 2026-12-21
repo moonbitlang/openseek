@@ -141,14 +141,25 @@ fn main {
           root + "/workspace",
         )
         @fs.remove(root + "/engine-cwd")
-        let draft = request(ws, 5, "conversation.workspace", {
+        let catalog = request(ws, 5, "workspace.list", {})
+        guard catalog
+          is {
+            "conversation_workspace": String(group),
+            "workspaces": Array(projects),
+            ..
+          } else {
+          fail(catalog.stringify())
+        }
+        assert_false(projects.contains(Json(group)))
+        let draft = request(ws, 6, "conversation.workspace", {
           "session": "independent",
         })
         guard draft is { "workspace": String(workspace), "missing": false, .. } else {
           fail(draft.stringify())
         }
+        assert_eq(workspace, group)
         ignore(
-          request(ws, 6, "agent.start", {
+          request(ws, 7, "agent.start", {
             "session": "independent",
             "workspace": workspace,
             "task": "fixture",

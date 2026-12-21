@@ -302,6 +302,7 @@ fn Entry::view(
       QueuedInputPanel(..) => "queue"
       CompactionNotice(..) => "compaction"
       ContextYieldNotice(..) => "context-yield"
+      ConversationDirectoryNotice(..) => "conversation-directory"
       WorktreePlacementNotice => "worktree-placement"
       MissingWorktreeNoticeComponent(_) => "missing-worktree"
     }

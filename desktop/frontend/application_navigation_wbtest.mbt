@@ -642,7 +642,7 @@ test "per-workspace drafts reuse existing drafts, ignore racing rotations, and c
     ..base.replace_device({
       ..dev.with_workspaces([proj_a, proj_b]),
       project_catalog: Some(Ok(())),
-      active_project: Some(proj_b),
+      active_store: Some(proj_b),
     }),
     is_desktop: true,
     conversations: [draft_a, draft_b],

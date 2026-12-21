@@ -378,17 +378,20 @@ fn conversation_open_message(id : @conversation.Id) -> Msg {
     )
   }
   match id.source() {
-    @conversation.OpenSeekLive => OpenSession(channel, id.conversation())
-    @conversation.OpenSeekArchived => {
+    @conversation.OpenSeekLive | @conversation.OpenSeekArchived => {
       // The row carries the store its record lives in; without one the click
       // would name a session id in no particular store.
       guard id.root() is Some(root) &&
         @resource.of_path(channel, root) is Some(workspace) else {
         return HostActionFailed(
-          "Sidebar open has no route for archived row with no store",
+          "Sidebar open has no route for row with no store",
         )
       }
-      OpenArchivedSession(channel, session=id.conversation(), workspace~)
+      if id.source() is @conversation.OpenSeekArchived {
+        OpenArchivedSession(channel, session=id.conversation(), workspace~)
+      } else {
+        OpenSessionIn(channel, id.conversation(), workspace)
+      }
     }
     source =>
       HostActionFailed("Sidebar open has no route for source \{Repr(source)}")
@@ -505,7 +508,6 @@ fn SidebarDispatcher::project_new(
       self.emit(NewChatIn(channel, Some(project)))
     }
     "cloud.github" => self.emit(NewCloudRepoChat(id.root()))
-    "cloud.chats" => self.emit(NewCloudRepoChat(""))
     source => self.unroutable("new chat", "\{source}@\{id.channel()}")
   }
 }
@@ -580,6 +582,7 @@ fn SidebarDispatcher::section_action(
     match intent {
       @section.PickProject(channel) => PickProject(channel)
       UnifiedNewConversation => NewChatRequested
+      NewIndependentConversation => NewIndependentChat
       NewWorkConversation => NewChat
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)
@@ -695,19 +698,14 @@ fn main {
   })
   let app = @rabbita.new(() => {
     // The native catalog and the web sidebar consume the same unfiltered project rows.
-    let mut last_overview : (Model, Array[@project.Input])? = None
-    fn workspace_overview(model : Model) -> Array[@project.Input] {
+    let mut last_overview : (Model, SidebarHostOverview)? = None
+    fn workspace_overview(model : Model) -> SidebarHostOverview {
       if last_overview is Some((previous, entries)) &&
         model.same_workspace_overview(previous) {
         last_overview = Some((model, entries))
         return entries
       }
-      let projects : Array[@project.Input] = []
-      for device in model.devices {
-        if device.state is Some(dev) {
-          projects.append(model.work_project_inputs(dev))
-        }
-      }
+      let projects = model.sidebar_host_overview()
       last_overview = Some((model, projects))
       projects
     }

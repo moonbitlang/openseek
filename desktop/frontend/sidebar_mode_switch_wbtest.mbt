@@ -1,7 +1,7 @@
 ///|
 fn work_after_cloud() -> Model raise {
   let model = integrated_cloud_model()
-    .with_active_project(Some(@interop.ChannelId::Local.test_project()))
+    .with_active_store(Some(@interop.ChannelId::Local.test_project()))
     .with_listed(["desktop-test"])
   let (_, model) = update(
     test_dispatch(),
@@ -63,9 +63,8 @@ test "unified sidebar groups Cloud GitHub repositories separately from no-projec
   assert_eq(repos.length(), 1)
   assert_eq(repos[0].label, "moonbitlang/core")
   assert_eq(repos[0].conversations[0].label, "Add binary search")
-  assert_true(loose is Some(_))
-  assert_eq(loose.unwrap().conversations.length(), 1)
-  assert_eq(loose.unwrap().conversations[0].label, "Weather today")
+  assert_eq(loose.length(), 1)
+  assert_eq(loose[0].1.label, "Weather today")
   let (_, draft) = update(
     test_dispatch(),
     NewCloudRepoChat("moonbitlang/core"),
@@ -80,12 +79,12 @@ test "unified sidebar groups Cloud GitHub repositories separately from no-projec
 ///|
 test "signed-out unified sidebar places Cloud sign-in hint at the very top" {
   let signed_out = { ..work_after_cloud(), account: None, }
-  let browse_entries = signed_out.sidebar_component_input().sections[0].entries
-  assert_true(browse_entries.length() >= 2)
+  let sections = signed_out.sidebar_component_input().sections
+  let browse_entries = sections[0].entries
   assert_true(
     browse_entries[0] is @section.Placeholder({ id: "cloud-sign-in", .. }),
   )
-  assert_true(browse_entries[1] is @section.Project(_))
+  assert_true(sections[1].entries[0] is @section.Project(_))
   let recent_model = {
     ..signed_out,
     display: { ..signed_out.display, work_sidebar_layout: RecentConversations, },
@@ -94,10 +93,30 @@ test "signed-out unified sidebar places Cloud sign-in hint at the very top" {
   assert_true(
     recent_entries[0] is @section.Placeholder({ id: "cloud-sign-in", .. }),
   )
+}
 
-  // Signing in replaces the top sign-in prompt in-place with Cloud conversation
-  // groups ahead of local projects instead of burying Cloud groups at the bottom.
-  let base_signed_in = work_after_cloud()
+///|
+test "independent sessions share one timeline across hosts and cloud, outside projects" {
+  let group = @interop.ChannelId::Local.test_resource(
+    "/host/conversation/workspaces",
+  )
+  let base_signed_in = work_after_cloud().with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(group),
+    sessions: [
+      ..dev.sessions,
+      {
+        ..archived_item("new-local"),
+        workspace: group,
+        updated_at_ms: Some(400.0),
+      },
+      {
+        ..archived_item("old-local"),
+        workspace: group,
+        updated_at_ms: Some(100.0),
+      },
+    ],
+  })
   let cloud_session : @cloud.Session = {
     github_resource: None,
     pull_requests: [],
@@ -114,16 +133,18 @@ test "signed-out unified sidebar places Cloud sign-in hint at the very top" {
     ..base_signed_in,
     cloud: { ..base_signed_in.cloud, sessions: [cloud_session], },
   }
-  let signed_in_entries = signed_in.sidebar_component_input().sections[0].entries
-  assert_true(signed_in_entries.length() >= 2)
+  let sections = signed_in.sidebar_component_input().sections
+  assert_eq(sections.map(s => s.id), [
+    "openseek.projects", "openseek.conversations",
+  ])
   assert_true(
-    signed_in_entries[0]
-    is @section.Project(
-      { kind: @project.CloudGithub | @project.CloudChats, .. },
-    ),
+    sections[0].entries is [@section.Project({ kind: @project.Workspace, .. })],
   )
+  let rows = sections[1].entries.map(entry => entry.conversations()[0])
+  assert_eq(rows.map(row => row.id.conversation()), [
+    "new-local", "cloud-top-1", "old-local",
+  ])
   assert_true(
-    signed_in_entries[signed_in_entries.length() - 1]
-    is @section.Project({ kind: @project.Workspace, .. }),
+    rows.map(row => row.origin) is [Some(Local(_)), Some(Cloud), Some(Local(_))],
   )
 }

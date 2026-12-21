@@ -576,17 +576,11 @@ priv enum SettlementFrontierMatch {
 }
 
 ///|
-/// The stored checkout binding a conversation belongs to. `Project` names a
-/// registered project root. `Worktree` retains both its owning project and
-/// registry name; the concrete checkout path itself remains registry-owned and
-/// is resolved into `@interop.CheckoutPlacement` only when an up-to-date row
-/// is available.
-///
-/// Every conversation has one. Which *directory* it resolves to can still be
-/// unknown while the worktree registry is in flight — that is
-/// `Model::conversation_placement`'s option, not this one.
+/// Host-side conversation identity. Independent conversations have a store
+/// but no project. The host resolves the working directory separately.
 #derive(Eq, Debug)
 priv enum CheckoutLocation {
+  Independent(store~ : @common.Uri)
   Project(root~ : @common.Uri)
   Worktree(project~ : @common.Uri, name~ : String)
 }
@@ -602,9 +596,22 @@ priv enum ConversationRecord {
 }
 
 ///|
-/// The registered project that owns this checkout location.
-fn CheckoutLocation::project(self : CheckoutLocation) -> @common.Uri {
+fn DeviceState::initial_location(
+  self : DeviceState,
+  store : @common.Uri,
+) -> CheckoutLocation {
+  if self.is_independent_store(store) {
+    Independent(store~)
+  } else {
+    Project(root=store)
+  }
+}
+
+///|
+/// Store identity for session requests, drafts and history.
+fn CheckoutLocation::store(self : CheckoutLocation) -> @common.Uri {
   match self {
+    Independent(store~) => store
     Project(root~) => root
     Worktree(project~, ..) => project
   }
@@ -615,7 +622,7 @@ fn CheckoutLocation::project(self : CheckoutLocation) -> @common.Uri {
 fn CheckoutLocation::worktree_name(self : CheckoutLocation) -> String? {
   match self {
     Worktree(name~, ..) => Some(name)
-    Project(..) => None
+    Independent(..) | Project(..) => None
   }
 }
 
@@ -1235,7 +1242,15 @@ priv struct DeviceState {
   // entry.
   workspaces : Array[Workspace]
   project_catalog : Result[Unit, String]?
+  // A live run named a store before workspace.list could identify it.
+  retry_runs_after_catalog : Bool
+  // Latest registry broadcast while the host's store metadata is in flight.
+  projects_before_list : (Array[@common.Uri], Result[@common.Uri, String]?)?
   chat_root : Result[@common.Uri, String]?
+  // Host-issued session store identifier. It is never a registered project or a file root.
+  conversation_workspace : @common.Uri?
+  directory_generation : Int32
+  conversation_directory : (String, ConversationDirectory)?
   // This host's engine endpoint settings (`settings.get`/`settings.set`,
   // kept fresh by `settings.changed`), mirrored per device so one host's
   // replies and broadcasts can only ever land on its own entry.
@@ -1243,11 +1258,9 @@ priv struct DeviceState {
   // This host's ChatGPT Plus/Pro OAuth sign-in state and live model catalog.
   openai_oauth : OpenAIOAuthState
   openai_oauth_generation : Int32
-  // The project the user last selected — where "New chat" lands. `None`
-  // means nothing has been selected on this device yet, not that a chat has
-  // nowhere to go: see `target_project`. A placement always retains its
-  // validated absolute-path provenance.
-  active_project : @common.Uri?
+  // Last selected destination for New, either a project or the independent
+  // store. None means this host has no selection yet.
+  active_store : @common.Uri?
 }
 
 ///|
@@ -1331,11 +1344,16 @@ fn empty_device_state(
     session_pull_requests: {},
     workspaces: [],
     project_catalog: None,
+    retry_runs_after_catalog: false,
+    projects_before_list: None,
     chat_root: None,
+    conversation_workspace: None,
+    directory_generation: 0,
+    conversation_directory: None,
     host_settings: HostSettingsMirror::loading(),
     openai_oauth: OpenAIOAuthState::empty(),
     openai_oauth_generation: 0,
-    active_project: None,
+    active_store: None,
   }
 }
 
@@ -2194,6 +2212,7 @@ priv enum Msg {
   // Open a conversation on one device's explicit channel, selecting that
   // channel first when it differs from the current one.
   OpenSession(@interop.ChannelId, String)
+  OpenSessionIn(@interop.ChannelId, String, @common.Uri)
   RetrySelectedConversation
   // Open a conversation on the channel already focused. A transcript link has
   // only a session id to go on — the child session a sub-run tool card names
@@ -2308,6 +2327,7 @@ priv enum Msg {
   // Start a fresh conversation in a device's project, selecting its explicit
   // channel first if needed. `None` leaves the device's own selection alone.
   NewChatIn(@interop.ChannelId, @common.Uri?)
+  NewIndependentChat
   // The archive-discard dialog's two exits: retry the archive with force
   // (discarding the worktree's uncommitted changes), or stand down.
   ConfirmArchiveDiscard
@@ -2670,9 +2690,15 @@ priv enum DeviceMsg {
   // generation rejects an older reply from the current connection.
   ProjectsLoaded(
     Array[@common.Uri],
+    conversation_workspace~ : @common.Uri?,
     chat_root~ : Result[@common.Uri, String]?,
     connection_generation~ : Int32,
     request_generation~ : Int32,
+  )
+  ConversationDirectoryLoaded(
+    session~ : String,
+    generation~ : Int32,
+    ConversationDirectory,
   )
   ProjectsLoadFailed(
     message~ : String,
@@ -2924,12 +2950,7 @@ priv enum DeviceMsg {
 }
 
 ///|
-/// A conversation with nothing in it yet, in the project that owns it. The
-/// project is required because a conversation is where work happens: it
-/// names the store its record lives in and the directory every run, file,
-/// and terminal request resolves against. A caller whose session is bound to
-/// one of that project's worktrees narrows `checkout_location` afterwards, once
-/// the registry row that proves the binding is in hand.
+/// Empty record before any worktree binding has been loaded.
 fn empty_conversation(
   channel : @interop.ChannelId,
   session_id : String,
@@ -3391,14 +3412,30 @@ fn Model::focused_connection_generation(self : Model) -> Int32 {
 
 ///|
 /// Move the focused channel's "New chat" placement.
-fn Model::with_active_project(self : Model, project : @common.Uri?) -> Model {
+fn Model::with_active_store(self : Model, store : @common.Uri?) -> Model {
   guard self.focused_device() is Some(dev) else { return self }
-  self.replace_device({ ..dev, active_project: project, })
+  self.replace_device({ ..dev, active_store: store, })
 }
 
 ///|
 fn DeviceState::workspace(self : DeviceState, uri : @common.Uri) -> Workspace? {
   self.workspaces.iter().find_first(ws => ws.uri == uri)
+}
+
+///|
+fn DeviceState::is_independent_store(
+  self : DeviceState,
+  uri : @common.Uri,
+) -> Bool {
+  self.conversation_workspace == Some(uri)
+}
+
+///|
+fn DeviceState::has_session_store(
+  self : DeviceState,
+  uri : @common.Uri,
+) -> Bool {
+  self.is_independent_store(uri) || self.has_workspace(uri)
 }
 
 ///|
@@ -3439,25 +3476,21 @@ fn DeviceState::with_workspaces(
 }
 
 ///|
-/// Where a new conversation lands on this device: the project last selected,
-/// or the first registered one when nothing has been selected yet — the
-/// state a freshly connected page is in, and the reason the app opens a chat
-/// instead of waiting for the user to pick a project first. `None` only when
-/// the device has no project at all, which is the onboarding state.
-fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
-  match self.active_project {
+/// Keep the selected conversation group or project. A fresh connection
+/// still opens the first registered project when one is available.
+fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
+  match self.active_store {
     Some(project) => Some(project)
     None => self.workspaces.get(0).map(ws => ws.uri)
   }
 }
 
 ///|
-/// The registered, non-chat project a workspace draft route may target:
-/// `active_project` only when it is still registered, otherwise the first
-/// registered work project.
-fn DeviceState::registered_draft_project(self : DeviceState) -> @common.Uri? {
-  if self.active_project is Some(project) &&
-    self.has_workspace(project) &&
+/// A draft route can reuse the host's independent group or any project
+/// still registered on the selected device.
+fn DeviceState::draft_store(self : DeviceState) -> @common.Uri? {
+  if self.active_store is Some(project) &&
+    self.has_session_store(project) &&
     !self.is_chat_workspace(project) {
     return Some(project)
   }
@@ -4191,12 +4224,12 @@ fn Model::matched_settlement_frontier(
 }
 
 ///|
-/// The registered project a session belongs to on `channel`: the sidebar list's
+/// The session store on `channel`: the sidebar list's
 /// grouping when the store knows the session, the live conversation's own
 /// placement otherwise (a fresh chat that has not reached the store yet).
 /// `None` when this page knows of neither — an id from a store it has not
 /// listed, which nothing here can place.
-fn Model::session_project(
+fn Model::session_store(
   self : Model,
   channel : @interop.ChannelId,
   session_id : String,
@@ -4211,7 +4244,7 @@ fn Model::session_project(
     }
   }
   match self.find_conversation(channel, session_id) {
-    Some(conv) => Some(conv.project())
+    Some(conv) => Some(conv.store())
     // A sub-run's child (`<parent>-sr-N`) lives in its parent's store by
     // construction, and it is usually NOT listed while it runs: the inventory
     // is refreshed at connect, archive and unarchive, not when a child record
@@ -4220,22 +4253,24 @@ fn Model::session_project(
     // sub-run probe keeps it moving on screen.
     None =>
       match @transcript.subrun_parent(session_id) {
-        Some(parent) => self.session_project(channel, parent)
+        Some(parent) => self.session_store(channel, parent)
         None => None
       }
   }
 }
 
 ///|
-/// Resolve a host-reported durable session root back to a registered project.
-/// Project conversations live at `<project>/.openseek`; a root outside every
-/// registered project matches nothing here. The lexical helper normalizes
-/// Windows separators.
-fn DeviceState::project_for_session_root(
+/// The independent group's history sits beside its working directories.
+/// Registered projects keep their history in their own .openseek folder.
+fn DeviceState::store_for_session_root(
   self : DeviceState,
   session_root : @common.Uri?,
 ) -> @common.Uri? {
   guard session_root is Some(session_root) else { return None }
+  if self.conversation_workspace is Some(group) &&
+    @common.ext_uri.dirname(group) == session_root {
+    return Some(group)
+  }
   for ws in self.workspaces {
     if @resource.relative_to(session_root, ws.uri) ==
       Some(@pathx.Relative(".openseek")) {
@@ -4246,18 +4281,13 @@ fn DeviceState::project_for_session_root(
 }
 
 ///|
-/// Classify a broadcast durable store root into its owning project. Every
-/// store belongs to one: the registry names it when that mirror has already
-/// arrived, and the store layout (`<project>/.openseek`) names it until then,
-/// so the classification is correct even while the projects reply is in
-/// flight. `None` is a foreign writer with an unexpected layout: nothing
-/// here can say where that record lives, so the event carrying it is dropped
-/// rather than attached to a guessed directory.
+/// Project broadcasts can arrive before the registry. Their .openseek
+/// layout identifies the project. Other stores require a host-issued group.
 fn DeviceState::placement_for_store_root(
   self : DeviceState,
   root : @common.Uri,
 ) -> @common.Uri? {
-  if self.project_for_session_root(Some(root)) is Some(project) {
+  if self.store_for_session_root(Some(root)) is Some(project) {
     return Some(project)
   }
   if @common.ext_uri.basename(root) == ".openseek" {
@@ -4338,7 +4368,10 @@ fn Model::can_reload_transcript(self : Model, conv : Conversation) -> Bool {
     return true
   }
   match self.device_state(conv.device) {
-    Some(dev) => dev.sessions.any(item => item.id == conv.session_id)
+    Some(dev) =>
+      dev.sessions.any(item => {
+        item.id == conv.session_id && item.workspace == conv.store()
+      })
     None => false
   }
 }
@@ -4402,6 +4435,9 @@ fn Model::stored_conversation(
         .unwrap_or(self.default_model),
       reasoning?=recorded.map(recorded => recorded.reasoning),
     ),
+    checkout_location: self
+    .device_state(channel)
+    .map_or(Project(root=project), dev => dev.initial_location(project)),
     record,
   }
 }
@@ -4502,7 +4538,7 @@ fn Model::conversation_selection(self : Model) -> ConversationSelection? {
       .map(active => {
         channel: active.device,
         session: active.session_id,
-        workspace: active.project(),
+        workspace: active.store(),
         record: if active.is_archived_read_only() {
           ArchivedRecord
         } else {
@@ -4552,7 +4588,7 @@ fn Model::can_choose_new_chat_project(self : Model) -> Bool {
 /// The visible unsent draft's project.
 fn Model::new_chat_project(self : Model) -> Result[@common.Uri?, String] {
   if self.composing_new_chat() {
-    Ok(self.active_conversation().map(conv => conv.project()))
+    Ok(self.active_conversation().bind(conv => conv.project()))
   } else {
     Ok(None)
   }
@@ -4566,7 +4602,7 @@ fn Model::conversation_is_new_chat(self : Model, conv : Conversation) -> Bool {
   }
   guard self.device_state(conv.device) is Some(dev) else { return true }
   !dev.sessions.any(item => {
-    item.id == conv.session_id && item.workspace == conv.project()
+    item.id == conv.session_id && item.workspace == conv.store()
   })
 }
 
@@ -4583,7 +4619,7 @@ fn Model::workspace_draft(
   .rev_iter()
   .find_first(conv => {
     conv.device == channel &&
-    conv.project() == workspace &&
+    conv.store() == workspace &&
     conv.sync is Synced &&
     self.loading_conversation != Some({ channel, session: conv.session_id, }) &&
     self.conversation_is_new_chat(conv)
@@ -4792,7 +4828,7 @@ fn Model::activate(
       HostSelection({
         channel,
         session: session_id,
-        workspace: conv.project(),
+        workspace: conv.store(),
         record: if conv.is_archived_read_only() {
           ArchivedRecord
         } else {
@@ -4831,12 +4867,17 @@ fn Conversation::worth_keeping(self : Conversation) -> Bool {
 }
 
 ///|
-/// The registered project this conversation works in — its own root, or the
-/// project that owns its worktree. Naming the project is not the same as
-/// having a directory: a worktree's checkout is resolved from the registry
-/// by `Model::conversation_placement`, which is what path-based work waits on.
-fn Conversation::project(self : Conversation) -> @common.Uri {
-  self.checkout_location.project()
+fn Conversation::store(self : Conversation) -> @common.Uri {
+  self.checkout_location.store()
+}
+
+///|
+fn Conversation::project(self : Conversation) -> @common.Uri? {
+  match self.checkout_location {
+    Independent(..) => None
+    Project(root~) => Some(root)
+    Worktree(project~, ..) => Some(project)
+  }
 }
 
 ///|

@@ -815,7 +815,7 @@ test "managed local Chats start Cloud even when browsing Work" {
   let managed = channel.test_resource("/app-data/workspaces/old-chat")
   let model = integrated_cloud_model().with_dev(dev => {
     ..dev.with_workspaces([managed]),
-    active_project: Some(managed),
+    active_store: Some(managed),
     chat_root: Some(Ok(root)),
   })
   let model = model.replace_conversation({
