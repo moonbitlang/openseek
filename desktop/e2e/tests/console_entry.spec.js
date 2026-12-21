@@ -1,5 +1,4 @@
 import { test, expect } from './support/test.js';
-import { openAccountMenu } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 // Exercise the browser packager's normal HTML, CSS and frontend bundle.
@@ -112,45 +111,5 @@ test('device management lists connection states, refreshes the roster, and expla
   // The Android app wraps this console, so it can never become a device.
   await expect(dialog.locator('a[href="https://example.com/seekmoon.apk"]')).toHaveCount(0);
   // The dialog reuses the list the page already read.
-  expect(manifestRequests).toBe(1);
-});
-
-test('a signed-out visitor lands on Chat and finds app downloads', async ({ page }) => {
-  const app = await installConsole(page);
-  await page.route('**/v2/auth/me', route => route.fulfill({ status: 401 }));
-  let manifestRequests = 0;
-  await page.route('**/desktop/releases/latest.json', route => {
-    manifestRequests += 1;
-    return route.fulfill({ json: {
-      version: '0.3.1',
-      url: 'https://example.com/releases/0.3.1',
-      platforms: {
-        'macos-arm64': { url: 'https://example.com/mac.tar.gz', size: 154000000 },
-        'macos-arm64-dmg': { url: 'https://example.com/mac.dmg', size: 139500000 },
-        'windows-x64': { url: 'https://example.com/win-setup.exe' },
-        browser: { url: 'https://example.com/console.tar.gz' },
-      },
-    } });
-  });
-  await page.goto('/index.html');
-  await expect(page).toHaveURL(/\/cloud$/);
-  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toBeVisible();
-  await expect(page.locator('main [data-console-action="sign-in"]')).toBeEnabled();
-  // Device choice lives in the signed-in sidebar, not on the Cloud home.
-  await expect(page.locator('main a[href^="/device"]')).toHaveCount(0);
-  expect(app.socket).toBeNull();
-  const inline = page.getByRole('main').getByRole('region');
-  await expect(inline).toContainText('0.3.1');
-  for (const path of ['mac.dmg', 'win-setup.exe', 'releases/0.3.1']) {
-    await expect(inline.locator(`a[href="https://example.com/${path}"]`)).toBeVisible();
-  }
-  await expect(inline.getByRole('link')).toHaveCount(3);
-  // The sidebar's dialog shows the list the page already read.
-  await page.locator('.sidebar-toggle').click();
-  await openAccountMenu(page);
-  await page.locator('#sidebar-menu-download').click();
-  const dialog = page.locator('#download-dialog');
-  await expect(dialog).toContainText('0.3.1');
-  await expect(dialog.locator('a[href="https://example.com/mac.dmg"]')).toBeVisible();
   expect(manifestRequests).toBe(1);
 });

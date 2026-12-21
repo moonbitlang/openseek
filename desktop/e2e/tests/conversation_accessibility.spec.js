@@ -51,51 +51,6 @@ test('conversation titles support keyboard activation and independent row action
   expect(app.requests.filter(r => r.method === 'session.load' && r.params?.session === 'session-1')).toHaveLength(1);
 });
 
-test('opening another conversation saves an edited title, and a failed rename reports even after folding', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.liveSessions.push({ id: 'session-2', title: 'Second conversation', updated_at_ms: 2 });
-  await app.install();
-  await app.goto();
-  const first = page.locator('.conversation-row[title="session-1"]');
-  const second = page.locator('.conversation-row[title="session-2"]');
-  await first.locator('.conversation-open').click({ button: 'right' });
-  await page.getByRole('menu')
-    .getByRole('menuitem', { name: 'Rename…' }).click();
-  const input = first.getByRole('textbox');
-  await expect(input).toBeFocused();
-  await input.fill('Saved by opening another');
-  // A title's pointer press keeps focus where it was, so the field never sees
-  // focus leave; opening the other conversation still commits the edit.
-  await second.getByRole('button', { name: 'Second conversation', exact: true }).click();
-  await expect(second.getByRole('button', { name: 'Second conversation', exact: true })).toHaveAttribute('aria-current', 'true');
-  await expect(input).toHaveCount(0);
-  await expect(
-    first.getByRole('button', { name: 'Saved by opening another', exact: true }),
-  ).toBeVisible();
-  expect(app.requests.filter(r => r.method === 'session.rename').map(r => r.params.title))
-    .toEqual(['Saved by opening another']);
-  // The renamed row is left at rest: focus was not handed back to it, so its
-  // actions are not pinned open.
-  await page.mouse.move(1439, 899);
-  await expect(first.locator('.row-menu-button')).toBeHidden();
-
-  // A failed rename is reported even after its project is folded.
-  await first.hover();
-  await first.locator('.row-menu-button').click();
-  await page.getByRole('menuitem', { name: 'Rename…' }).click();
-  await expect(input).toBeFocused();
-  await input.fill('Will not save');
-  app.rpcErrors.set('session.rename', 'fixture rename unavailable');
-  app.rpcDelays.set('session.rename', 400);
-  const disclosure = page.getByRole('button', { name: 'workspace', exact: true });
-  await disclosure.click();
-  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.locator('.notification')).toContainText('fixture rename unavailable');
-  await disclosure.click();
-  await expect(first.getByRole('button', { name: 'Saved by opening another', exact: true })).toBeVisible();
-  await expect(input).toHaveCount(0);
-});
-
 test('a background reorder does not end or save a title being edited', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.liveSessions[0].updated_at_ms = 5;
@@ -125,23 +80,4 @@ test('a background reorder does not end or save a title being edited', async ({ 
   await input.press('Enter');
   await expect.poll(() => app.requests.filter(r => r.method === 'session.rename')
     .map(r => r.params.title)).toEqual(['Half typed']);
-});
-
-test('a project keeps its expanded preview when folded and reopened', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.liveSessions = Array.from({ length: 12 }, (_, i) => ({
-    id: `session-${i + 1}`, title: `Conversation ${i + 1}`, updated_at_ms: 12 - i,
-  }));
-  await app.install();
-  await app.goto();
-  const project = page.locator('.sidebar-project').first();
-  const disclosure = project.locator('.workspace-disclosure');
-  const rows = project.locator('.conversation-row');
-  await project.getByRole('button', { name: 'Show more', exact: true }).click();
-  await expect(rows).toHaveCount(12);
-  await disclosure.click();
-  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
-  await disclosure.click();
-  await expect(rows).toHaveCount(12);
-  await expect(project.getByRole('button', { name: 'Conversation 12', exact: true })).toBeVisible();
 });

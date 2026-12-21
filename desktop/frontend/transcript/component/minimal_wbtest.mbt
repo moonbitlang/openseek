@@ -626,3 +626,245 @@ test "minimal activity group keys anchor to non-activity boundaries" {
     ),
   )
 }
+
+///|
+test "minimal calls extract supported image URLs from tool and PTC results" {
+  let png = "data:image/png;base64,iVBORw0KGgo="
+  let https_url = "https://example.com/chart.png"
+  let tool_call : @transcript.ToolCall = {
+    call_id: "img-tool",
+    trace: None,
+    children: [],
+    name: "imageView",
+    arguments: None,
+    outcome: Done(
+      content=Content([
+        Text("before"),
+        ImageUrl(url=png),
+        ImageUrl(url="javascript:alert(1)"),
+        ImageUrl(url="file:///tmp/secret.png"),
+        ImageUrl(url="data:image/svg+xml;base64,PHN2Zz4="),
+        ImageUrl(url=https_url),
+        File(file_id="file-1"),
+        Text("after"),
+      ]),
+      is_error=false,
+      brief=Some("Rendered chart"),
+    ),
+  }
+  let projected = MinimalCall::from_tool(tool_call)
+  assert_eq(projected.image_urls, [png, https_url])
+  assert_true(projected.status is Succeeded)
+  for
+    outcome in [
+      @transcript.ToolOutcome::Pending(output=Some("partial")),
+      Snapshot(content="Recorded output"),
+      Done(
+        content=Content([Text("tool failed")]),
+        is_error=true,
+        brief=Some("failed"),
+      ),
+    ] {
+    let other = MinimalCall::from_tool({ ..tool_call, outcome, })
+    assert_true(other.image_urls.is_empty())
+  }
+  let ptc_child : @transcript.ToolCall = {
+    call_id: "ptc-1/ptc/0",
+    trace: None,
+    children: [],
+    name: "imageView",
+    arguments: Some("{}"),
+    outcome: Done(
+      content=Content([Text("chart"), ImageUrl(url=png)]),
+      is_error=false,
+      brief=Some("Inspect chart"),
+    ),
+  }
+  let failed_child : @transcript.ToolCall = {
+    call_id: "ptc-1/ptc/1",
+    trace: None,
+    children: [],
+    name: "shell",
+    arguments: Some("{}"),
+    outcome: Done(
+      content=Content([Text("exit 1")]),
+      is_error=true,
+      brief=Some("failed"),
+    ),
+  }
+  let ptc_parent : @transcript.ToolCall = {
+    call_id: "ptc-1",
+    trace: None,
+    children: [ptc_child, failed_child],
+    name: "mbtx",
+    arguments: Some("{\"description\":\"Generate plot\"}"),
+    outcome: Done(
+      content=Content([Text("done")]),
+      is_error=false,
+      brief=Some("mbtx (exit=0)"),
+    ),
+  }
+  let blocks = minimal_test_input(
+      VisibleRow::history([
+        {
+          kind: User(content=Content([Text("Plot data")])),
+          ts: None,
+          sequence: Some(1),
+        },
+        {
+          kind: Assistant(
+            reasoning=None,
+            prose=None,
+            calls=[ptc_parent],
+            replay=false,
+            finished=false,
+            end_sequence=None,
+          ),
+          ts: None,
+          sequence: Some(2),
+        },
+      ]),
+    )
+    .minimal_blocks()
+    .to_array()
+  guard blocks[1].content
+    is Minimal(Messages([{ content: Activity(entries, ..), .. }])) else {
+    fail("expected a single activity group for the PTC parent and its children")
+  }
+  guard entries is [Call(parent_row), Call(child_row), Call(failed_row)] else {
+    fail("expected parent and two child minimal call entries")
+  }
+  assert_true(parent_row.image_urls.is_empty())
+  assert_eq(child_row.image_urls, [png])
+  assert_true(failed_row.image_urls.is_empty())
+  assert_true(failed_row.status is Failed)
+}
+
+///|
+test "minimal call keys stay stable when preceding PTC child rows are inserted" {
+  let png = "data:image/png;base64,iVBORw0KGgo="
+  let user : @transcript.TranscriptItem = {
+    kind: User(content=Content([Text("Run script and show chart")])),
+    ts: None,
+    sequence: Some(1),
+  }
+  let image_call : @transcript.ToolCall = {
+    call_id: "img-1",
+    trace: None,
+    children: [],
+    name: "imageView",
+    arguments: Some("{}"),
+    outcome: Done(
+      content=Content([ImageUrl(url=png)]),
+      is_error=false,
+      brief=Some("Show diagram"),
+    ),
+  }
+  let ptc_pending : @transcript.ToolCall = {
+    call_id: "ptc-1",
+    trace: None,
+    children: [],
+    name: "mbtx",
+    arguments: Some("{\"description\":\"Prepare data\"}"),
+    outcome: Pending(output=None),
+  }
+  let before_blocks = minimal_test_input(
+      VisibleRow::history([
+        user,
+        {
+          kind: Assistant(
+            reasoning=None,
+            prose=None,
+            calls=[ptc_pending, image_call],
+            replay=false,
+            finished=false,
+            end_sequence=None,
+          ),
+          ts: None,
+          sequence: Some(2),
+        },
+      ]),
+    )
+    .minimal_blocks()
+    .to_array()
+  guard before_blocks[1].content
+    is Minimal(Messages([{ content: Activity(before_entries, ..), .. }])) else {
+    fail("expected activity group before PTC completion")
+  }
+  let before_keys = before_entries.filter_map(entry => {
+    if entry is Call(call) {
+      Some(call.key)
+    } else {
+      None
+    }
+  })
+  assert_eq(before_keys, ["s2\u{0}0\u{0}ptc-1", "s2\u{0}1\u{0}img-1"])
+  let before_views = minimal_activity_views(locale=English, before_entries)
+  assert_true(before_views.get("call\u{0}s2\u{0}1\u{0}img-1") is Some(_))
+
+  let child = (index : Int32) => {
+    (
+      {
+        call_id: "ptc-1/ptc/\{index}",
+        trace: None,
+        children: [],
+        name: "read",
+        arguments: Some("{}"),
+        outcome: Done(
+          content=Content([Text("ok")]),
+          is_error=false,
+          brief=Some("Read input \{index}"),
+        ),
+      } : @transcript.ToolCall)
+  }
+  let ptc_done : @transcript.ToolCall = {
+    ..ptc_pending,
+    children: [child(0), child(1)],
+    outcome: Done(
+      content=Content([Text("done")]),
+      is_error=false,
+      brief=Some("mbtx (exit=0)"),
+    ),
+  }
+  let after_blocks = minimal_test_input(
+      VisibleRow::history([
+        user,
+        {
+          kind: Assistant(
+            reasoning=None,
+            prose=None,
+            calls=[ptc_done, image_call],
+            replay=false,
+            finished=false,
+            end_sequence=None,
+          ),
+          ts: None,
+          sequence: Some(2),
+        },
+      ]),
+    )
+    .minimal_blocks()
+    .to_array()
+  guard after_blocks[1].content
+    is Minimal(Messages([{ content: Activity(after_entries, ..), .. }])) else {
+    fail("expected activity group after PTC completion")
+  }
+  let after_keys = after_entries.filter_map(entry => {
+    if entry is Call(call) {
+      Some(call.key)
+    } else {
+      None
+    }
+  })
+  assert_eq(after_keys, [
+    "s2\u{0}0\u{0}ptc-1", "s2\u{0}0\u{0}child\u{0}0\u{0}ptc-1/ptc/0", "s2\u{0}0\u{0}child\u{0}1\u{0}ptc-1/ptc/1",
+    "s2\u{0}1\u{0}img-1",
+  ])
+  guard after_entries[3] is Call(settled_image) else {
+    fail("expected image call after inserted PTC children")
+  }
+  assert_eq(settled_image.key, "s2\u{0}1\u{0}img-1")
+  assert_eq(settled_image.image_urls, [png])
+  let after_views = minimal_activity_views(locale=English, after_entries)
+  assert_true(after_views.get("call\u{0}s2\u{0}1\u{0}img-1") is Some(_))
+}

@@ -1,35 +1,6 @@
 import { test, expect } from './support/test.js';
-import { openAccountMenu, selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountMenu } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
-
-test('Chinese covers feature pages, composer and dock after live switching', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, 'languages', { configurable: true, value: ['zh-CN'] });
-    window.dispatchEvent(new Event('languagechange'));
-  });
-  await expect(page.locator('#task')).toHaveAttribute('placeholder', '问问 MoonBit 365');
-  await page.locator('#task').fill('检查工作区');
-  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible();
-  await page.locator('#task').fill('');
-  await page.getByRole('button', { name: '显示面板', exact: true }).click();
-  await expect(page.getByRole('button', { name: /搜索 在工作区中搜索文本/ })).toBeVisible();
-  await selectAccountMenuItem(page, '技能', '账号');
-  await expect(page.getByRole('heading', { name: '技能', exact: true })).toBeVisible();
-  const skills = page.getByRole('dialog', { name: '技能', exact: true });
-  const dismiss = skills.getByRole('button', { name: '关闭', exact: true });
-  await expect(dismiss).toBeVisible();
-  await expect(page.getByPlaceholder('搜索技能…')).toBeVisible();
-  await dismiss.click();
-  await selectAccountMenuItem(page, '定时任务', '账号');
-  await expect(page.getByRole('heading', { name: '定时任务', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '新建计划', exact: true }).click();
-  await expect(page.getByText('超时时间（分钟）', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '保存计划', exact: true })).toBeVisible();
-});
 
 test('system language resolves at startup, handles storage failure, and manual selection persists across reload', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);

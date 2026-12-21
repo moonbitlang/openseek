@@ -220,3 +220,63 @@ test "domestic web hides GitHub import and GitHub right panel" {
   let (_, reconciled_cn) = update(dispatch, ToggleRightPanel, with_host_cn)
   assert_true(reconciled_cn.github.scope is None)
 }
+
+///|
+test "domestic Cloud renders ICP and support filing footer with or without an account while overseas omits it" {
+  let dispatch = test_dispatch()
+  let domestic_host = is_icp_filing_host(desktop=false, Some("moonbit365.cn"))
+  let overseas_host = is_icp_filing_host(desktop=false, Some("moonbit365.com"))
+  assert_true(domestic_host)
+  assert_false(overseas_host)
+  let cloud_home_location = @routes.parse("/cloud").to_option()
+  let signed_out_domestic = {
+    ..hostless_test_model(),
+    domestic_site: true,
+    show_icp_filing: domestic_host,
+    account: None,
+    selected_conversation: None,
+    navigation: {
+      ..hostless_test_model().navigation,
+      location: cloud_home_location,
+    },
+  }
+  let signed_out_overseas = {
+    ..signed_out_domestic,
+    domestic_site: false,
+    show_icp_filing: overseas_host,
+  }
+  assert_true(signed_out_domestic.cloud_icp_filing_visible())
+  assert_false(signed_out_overseas.cloud_icp_filing_visible())
+  let signed_out_footer = cloud_icp_filing_view(signed_out_domestic)
+  assert_true(signed_out_footer != @html.nothing)
+  assert_true(cloud_icp_filing_view(signed_out_overseas) == @html.nothing)
+  let signed_in_domestic = {
+    ..integrated_cloud_model(),
+    is_desktop: false,
+    domestic_site: true,
+    show_icp_filing: domestic_host,
+  }
+  let signed_in_overseas = {
+    ..signed_in_domestic,
+    domestic_site: false,
+    show_icp_filing: overseas_host,
+  }
+  assert_true(signed_in_domestic.cloud_icp_filing_visible())
+  assert_false(signed_in_overseas.cloud_icp_filing_visible())
+  assert_true(cloud_icp_filing_view(signed_in_domestic) != @html.nothing)
+  assert_true(cloud_icp_filing_view(signed_in_overseas) == @html.nothing)
+  let (_, draft_domestic) = update(
+    dispatch,
+    CloudAction(@cloud.Create),
+    signed_in_domestic,
+  )
+  assert_true(cloud_icp_filing_view(draft_domestic) != @html.nothing)
+  let non_cloud_domestic = {
+    ..test_model(),
+    is_desktop: false,
+    domestic_site: true,
+    show_icp_filing: domestic_host,
+  }
+  assert_false(non_cloud_domestic.cloud_icp_filing_visible())
+  assert_true(cloud_icp_filing_view(non_cloud_domestic) == @html.nothing)
+}

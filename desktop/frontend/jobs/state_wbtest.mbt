@@ -650,3 +650,70 @@ test "first-page polling drops loaded history once a live row leaves it" {
   assert_eq(reset.jobs.map(view => view.job.id), ["newest"])
   assert_eq(reset.next_offset, Some(100))
 }
+
+///|
+test "short_job_id expands colliding UUID suffixes and preserves legacy bg-N IDs" {
+  let uuid_a = "01950000-0000-7000-8000-111122223333"
+  let uuid_b = "01950000-0000-7000-8000-999922223333"
+  let uuid_c = "01950000-0000-7000-8001-111122223333"
+  let legacy = "bg-42"
+  let single = [fixture_job(uuid_a, Running), fixture_job(legacy, Exited(0))]
+  assert_eq(short_job_id(uuid_a, single), "bg-…22223333")
+  assert_eq(short_job_id(legacy, single), "bg-42")
+  assert_eq(short_job_id("custom-id", single), "custom-id")
+  // 8-char suffix collision expands by 4 characters to 12.
+  let colliding8 = [fixture_job(uuid_a, Running), fixture_job(uuid_b, Running)]
+  assert_eq(short_job_id(uuid_a, colliding8), "bg-…111122223333")
+  assert_eq(short_job_id(uuid_b, colliding8), "bg-…999922223333")
+  // 12-char suffix collision expands by another 4 characters to 16.
+  let colliding12 = [fixture_job(uuid_a, Running), fixture_job(uuid_c, Running)]
+  assert_eq(short_job_id(uuid_a, colliding12), "bg-…000-111122223333")
+  assert_eq(short_job_id(uuid_c, colliding12), "bg-…001-111122223333")
+}
+
+///|
+test "a controllable job without output_path keeps its full ID and Stop without reading logs" {
+  let emit : @cmd.Emit[Msg] = Emit(_ => @cmd.none)
+  let full_id = "01950000-0000-7000-8000-111122223333"
+  let job_without_log : @protocol.JobView = {
+    ..fixture_job(full_id, Running),
+    job: { ..fixture_job(full_id, Running).job, output_file: None, },
+    output_path: None,
+    controllable: true,
+  }
+  let base = {
+    ..State::empty(),
+    owner: Some(fixture_owner("one")),
+    watch: Panel,
+  }
+  let reply : @protocol.JobsListReply = {
+    jobs: [job_without_log],
+    selected: None,
+    next_offset: None,
+    errors: [],
+  }
+  let (_, listed) = update(emit, Listed(0, 0, Ok(reply)), base)
+  assert_eq(listed.selected, Some(("runtime", full_id)))
+  guard selected_job(listed) is Some(view) else {
+    fail("expected job without output_path to remain selected")
+  }
+  assert_eq(view.job.id, full_id)
+  assert_true(view.output_path is None)
+  assert_true(view.controllable)
+  assert_false(listed.reading)
+  // Polling and reloading never attempt a log read when output_path is absent.
+  let (_, polled) = update(emit, Poll, listed)
+  assert_false(polled.reading)
+  let (_, reloaded) = update(emit, Reload, polled)
+  assert_false(reloaded.reading)
+  // Stop remains available even without a log file.
+  let (_, stopping) = update(emit, Stop, reloaded)
+  assert_true(stopping.stopping)
+  let (_, stopped) = update(
+    emit,
+    Stopped(0, ("runtime", full_id), Ok({ outcome: Stopped, })),
+    stopping,
+  )
+  assert_false(stopped.stopping)
+  assert_true(stopped.control_error is None)
+}

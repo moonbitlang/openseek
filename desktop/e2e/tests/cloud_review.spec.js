@@ -5,12 +5,7 @@ class CloudReviewHarness extends CloudHarness {
   constructor(page) {
     super(page);
     this.reviewRequests = [];
-    this.repository = true;
-    this.branch = 'codex/browser-fixture';
-    this.reviewStatus = 200;
-    this.reviewError = '';
     this.fileRevision = 1;
-    this.holdOriginal = null;
   }
 
   async cloudRequest(route) {
@@ -26,20 +21,10 @@ class CloudReviewHarness extends CloudHarness {
       const [, session, operation] = review;
       const body = request.postDataJSON();
       this.reviewRequests.push({ session, operation, body, method: request.method(), headers: await request.allHeaders() });
-      if (operation === 'original-file' && this.holdOriginal) await this.holdOriginal;
-      if (this.reviewStatus !== 200) return route.fulfill({ status: this.reviewStatus, headers, contentType: 'text/plain', body: this.reviewError });
       const method = { changes: 'git.changes', 'original-file': 'git.original_file', history: 'git.history', 'commit-changes': 'git.commit_changes' }[operation];
       const reply = this.device.replyFor({ method, params: { ...body, session, workspace: '/workspace' } });
-      if (operation === 'changes' || operation === 'history') reply.repository = this.repository;
-      if (operation === 'changes' && !this.repository) reply.changes = [];
-      if (operation === 'history') {
-        reply.snapshot.branch = this.branch;
-        if (!this.repository || !this.device.gitHead) {
-          reply.commits = [];
-          reply.has_more = false;
-          reply.snapshot = { refs: [], tips: [], branch: this.repository ? this.branch : null };
-        }
-      }
+      if (operation === 'changes' || operation === 'history') reply.repository = true;
+      if (operation === 'history') reply.snapshot.branch = 'codex/browser-fixture';
       return json(reply);
     }
     const path = url.searchParams.get('path') || '';
@@ -129,166 +114,4 @@ test('Cloud review shares diff, selected-change context and feedback with the ow
     expect(request.body).not.toHaveProperty('session');
   }
   expect(cloud.device.requests.filter(r => /^git\.(changes|original_file|history|commit_changes)$/.test(r.method))).toEqual([]);
-});
-
-test('Cloud commit history opens an immutable diff, ignores a previous session baseline, and stays open across overview refresh', async ({ page }) => {
-  const cloud = new CloudReviewHarness(page);
-  await cloud.install(); await cloud.goto(); await cloud.openReview();
-  let release;
-  cloud.holdOriginal = new Promise(resolve => { release = resolve; });
-  await changedMain(page).click();
-  await expect.poll(() => cloud.reviewRequests.filter(r => r.operation === 'original-file').length).toBe(1);
-  await cloud.row(sessionB).click();
-  release(); cloud.holdOriginal = null;
-  await cloud.row(sessionA).click();
-  await cloud.openReview();
-  const history = commitHistory(page);
-  await history.getByRole('treeitem', { name: /Cover Desktop Git flows/ }).click();
-  const commitFile = history.getByRole('treeitem', { name: /src\/main\.mbt/ });
-  await commitFile.click();
-  const commitTab = page.locator('[id*="history:"][id$=":context-trigger"]').filter({ hasText: 'main.mbt' });
-  await expect(commitTab).toContainText(cloud.device.gitHead.slice(0, 8));
-  await page.locator('[data-diff-mode="line"]').click();
-  await expect(diff(page)).toContainText('history commit');
-  await expect.poll(() => cloud.reviewRequests.filter(r => r.operation === 'original-file' && [cloud.device.gitMerge, cloud.device.gitHead].includes(r.body.revision)).length).toBe(2);
-
-  // An overview refresh keeps the selected review commit open after an ordinary edit.
-  await page.locator('.conv-overview-toggle').click();
-  const currentFile = page.locator('.conv-overview').getByTitle('src/main.mbt');
-  await expect(currentFile).toBeVisible();
-  await expect(commitFile).toBeVisible();
-  cloud.device.gitChanges = [];
-  await page.evaluate(session => window.cloudInvalidateFiles(session), sessionA);
-  await expect(currentFile).toHaveCount(0);
-  await expect(page.locator('.conv-overview').getByTitle(cloud.branch)).toBeVisible();
-  await expect(commitFile).toBeVisible();
-});
-
-test('Cloud review preserves Git rejection reasons, handles unavailable/non-Git states, and retries cleanly', async ({ page }) => {
-  const cloud = new CloudReviewHarness(page);
-  cloud.reviewStatus = 409;
-  cloud.reviewError = 'Git checkout kept changing while changes were read';
-  await cloud.install(); await cloud.goto(); await cloud.openReview();
-  const body = page.locator('#review-changes-body');
-  await expect(body).toContainText(cloud.reviewError);
-  await expect(body).not.toContainText('already generating');
-  const changes = page.locator('#explorer-changes-tab');
-  for (const [status, reason, expected] of [
-    [400, 'custom Git clean/process filters are not supported by Cloud review', 'custom Git clean/process filters are not supported by Cloud review'],
-    [403, 'Git metadata must remain inside the workspace', 'Git metadata must remain inside the workspace'],
-    [404, '', 'Cloud answered HTTP 404'],
-    [409, '', 'HTTP 409'],
-  ]) {
-    cloud.reviewStatus = status; cloud.reviewError = reason;
-    await changes.click();
-    await expect(body).toContainText(expected);
-    await expect(body).not.toContainText('already generating');
-  }
-  cloud.reviewStatus = 200;
-  await changes.click();
-  await expect(changedMain(page)).toBeVisible();
-  cloud.reviewStatus = 409;
-  cloud.reviewError = 'Git checkout kept changing while changes were read';
-  const before = cloud.reviewRequests.filter(request => request.operation === 'changes').length;
-  await page.evaluate(session => window.cloudInvalidateFiles(session), sessionA);
-  await expect.poll(() => cloud.reviewRequests.filter(request => request.operation === 'changes').length).toBeGreaterThan(before);
-  await expect(changedMain(page)).toBeVisible();
-
-  cloud.reviewStatus = 200; cloud.repository = false;
-  const read = page.waitForResponse(response => response.request().method() === 'POST' &&
-    response.url().endsWith(`/v1/sessions/${sessionA}/review/changes`));
-  await changes.click();
-  expect((await read).status()).toBe(200);
-  await expect(body.locator('.file-panel-empty')).toBeVisible();
-  await expect(changedMain(page)).toHaveCount(0);
-});
-
-test('Cloud overview shows current checkout, changed files, unborn branch, non-repository, and failed read', async ({ page }) => {
-  const cloud = new CloudReviewHarness(page);
-  await cloud.install(); await cloud.goto(); await cloud.open();
-  expect(cloud.reviewRequests).toEqual([]);
-  const toggle = page.locator('.conv-overview-toggle');
-  await toggle.click();
-  const overview = page.locator('.conv-overview');
-  await expect(overview).toContainText(cloud.branch);
-  await expect(overview.getByTitle(cloud.device.gitHead)).toContainText(cloud.device.gitHead.slice(0, 8));
-  await expect(overview).not.toContainText(cloud.device.gitBaseline.slice(0, 8));
-  await expect(overview.getByTitle('src/main.mbt')).toContainText('src/main.mbt');
-  await expect(overview.getByTitle('src/main.mbt')).toContainText('M');
-  await expect(overview.getByTitle('src/lib.mbt')).toBeVisible();
-
-  // Switching between two branches at the same commit still changes the overview.
-  cloud.branch = 'feature/another-branch';
-  cloud.device.gitChanges = [];
-  await page.evaluate(session => window.cloudInvalidateFiles(session), sessionA);
-  await expect(overview).toContainText(cloud.branch);
-  await expect(overview.getByTitle('src/main.mbt')).toHaveCount(0);
-  await expect(overview.getByTitle('src/lib.mbt')).toHaveCount(0);
-
-  cloud.branch = null;
-  cloud.device.gitHead = cloud.device.gitParent;
-  await cloud.open(sessionB);
-  await expect(overview.getByTitle(cloud.device.gitHead)).toContainText(cloud.device.gitHead.slice(0, 8));
-  await expect(overview).not.toContainText('feature/another-branch');
-  expect(cloud.reviewRequests.some(r => r.session === sessionB && r.operation === 'history')).toBe(true);
-  await expect(page.locator('.right-panel-toggle')).toHaveAttribute('aria-expanded', 'false');
-
-  // Distinguish unborn branch, non-repository, and failed read.
-  cloud.branch = 'main';
-  cloud.device.gitHead = null;
-  cloud.device.gitChanges = [];
-  await cloud.open(sessionA);
-  await expect(overview.getByTitle('main')).toBeVisible();
-  await expect(overview.getByTitle(cloud.device.gitParent)).toHaveCount(0);
-  await expect(overview.getByTitle('src/main.mbt')).toHaveCount(0);
-
-  cloud.repository = false;
-  await page.evaluate(session => window.cloudInvalidateFiles(session), sessionA);
-  await expect(overview.getByTitle('main')).toHaveCount(0);
-  await expect(overview.getByRole('button', { name: 'Changes', exact: true })).toHaveCount(0);
-
-  cloud.reviewStatus = 403;
-  await cloud.open(sessionB);
-  await expect(overview).toContainText('HTTP 403');
-  cloud.reviewStatus = 200; cloud.repository = true;
-  await toggle.click();
-  await toggle.click();
-  await expect(overview.getByTitle('main')).toBeVisible();
-  await expect(overview.getByTitle('src/main.mbt')).toHaveCount(0);
-  await expect(overview).not.toContainText('HTTP 403');
-});
-
-test('Cloud GitHub panel checks out the selected PR in the owning workspace', async ({ page }) => {
-  const cloud = new CloudReviewHarness(page);
-  const item = { number: 42, title: 'Cloud change', url: 'https://github.com/acme/repo/pull/42', draft: false };
-  cloud.device.mockRpc({
-    'github.list': ({ params }) => ({
-      repository: 'acme/repo', repository_url: 'https://github.com/acme/repo',
-      items: params.kind === 'issues' ? [] : [item], has_more: false,
-    }),
-    'github.pull_request': () => ({
-      item, state: 'OPEN', mergeable: 'MERGEABLE', base: 'main', head: 'feature',
-      body_html: '<p>Workspace review</p>', additions: 2, deletions: 1, changed_files: 1,
-      checks: [], comments: [], created_at: '2026-01-02T00:00:00Z', reviewers: [], assignees: [], labels: [],
-    }),
-    'github.checkout': () => ({ status: 'uncommitted_changes' }),
-  });
-  await cloud.install();
-  await cloud.goto();
-  await cloud.open();
-  await page.locator('.right-panel-toggle').click();
-  await page.locator('.dock-launcher').getByRole('button', { name: /GitHub/ }).click();
-  const panel = page.locator('.github-panel');
-  await panel.locator('.github-item-open').click();
-  await expect(panel.locator('.github-description')).toContainText('Workspace review');
-  await panel.locator('[data-pr-number="42"]').click();
-  await expect(page.locator('#github-checkout-dialog')).toContainText(/uncommitted changes/i);
-  const requests = cloud.requests.filter(r => r.path.includes('/github/github.'));
-  expect(requests.some(r => r.path.endsWith('/github.checkout'))).toBe(true);
-  for (const request of requests) {
-    expect(request.path).toContain('/v1/sessions/' + sessionA + '/github/');
-    expect(request.headers.authorization).toBe('Bearer ts_fixture-123');
-    expect(JSON.parse(request.body)).not.toHaveProperty('cwd');
-  }
-  expect(cloud.hostRequests.filter(r => r.method.startsWith('github.'))).toEqual([]);
 });

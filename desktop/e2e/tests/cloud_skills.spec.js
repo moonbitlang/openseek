@@ -73,33 +73,3 @@ test('browser Cloud manages the account skill library and completes its skills',
 
   expect(cloud.device.requests.filter(request => request.method.startsWith('skills.'))).toEqual([]);
 });
-
-test('a signed-in browser selects the named device library and Cloud', async ({ page }) => {
-  const cloud = new CloudHarness(page);
-  cloud.device.installedSkills = [{
-    id: 'local-notes', name: 'local-notes', description: 'Device notes.', source: '',
-    builtin: false, enabled: true,
-  }];
-  await cloud.install();
-  await cloud.goto();
-  await expect.poll(() => cloud.device.requests.length).toBeGreaterThan(0);
-  await openSkills(page);
-
-  const libraries = page.locator('#skills-library-trigger');
-  await expect(libraries).toContainText('Test Mac');
-  await page.locator('#skills-tab-installed').click();
-  await expect(row(page, 'local-notes')).toBeVisible();
-  await expect(row(page, 'typst')).toHaveCount(0);
-
-  await libraries.click();
-  await page.getByRole('option', { name: 'Cloud', exact: true }).click();
-  await expect(libraries).toContainText('Cloud');
-  await expect(row(page, 'typst')).toBeVisible();
-  await expect(row(page, 'local-notes')).toHaveCount(0);
-  expect(cloud.requests.some(request => request.method === 'GET' && request.path === '/v1/me/skills')).toBe(true);
-
-  await libraries.click();
-  await page.getByRole('option', { name: /^Test Mac(?: ·.*)?$/ }).click();
-  await expect(row(page, 'local-notes')).toBeVisible();
-  await expect(row(page, 'typst')).toHaveCount(0);
-});

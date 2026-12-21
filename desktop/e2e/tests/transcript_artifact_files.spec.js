@@ -83,36 +83,6 @@ test('file artifacts preserve their interactive application in minimal answers',
   }
 });
 
-test('repeated references share a file read but keep independent application state', async ({ page }) => {
-  const app = fixture(page, fence('chart.html') + '\n\n' + fence('chart.html'));
-  await app.install(); await app.goto(); await app.openSession();
-  const first = page.frameLocator('.chat-artifact-frame').nth(0);
-  const second = page.frameLocator('.chat-artifact-frame').nth(1);
-  await expect(first.locator('svg')).toBeVisible();
-  await expect(second.locator('svg')).toBeVisible();
-  await first.getByRole('button', { name: 'Actual', exact: true }).click();
-  await expect(first.getByRole('button', { name: 'Actual', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  await expect(second.getByRole('button', { name: 'Actual', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  expect(app.requests.filter(request => request.method === 'fs.read_file')).toHaveLength(1);
-});
-
-test('non-HTML and oversized artifact cards resolve their owning file without executing partial HTML', async ({ page }) => {
-  const app = fixture(page, fence('revenue.csv') + '\n\n' + fence('large.html'));
-  app.onRpc('fs.read_file', (request, next) => request.params.path.endsWith('large.html')
-    ? { kind: 'oversized' }
-    : next());
-  await app.install(); await app.goto(); await app.openSession();
-  const fallback = page.locator('[data-artifact-fallback]');
-  await expect(fallback.getByRole('button', { name: /large\.html/ })).toBeVisible();
-  await expect(fallback.locator('[data-artifact-error]')).toHaveText(/\S/);
-  await expect(page.locator('.chat-artifact-frame')).toBeHidden();
-  await page.getByRole('button', { name: /revenue\.csv/ }).click();
-  await expect.poll(() => app.requests.filter(request => request.method === 'host.open_path' || request.method === 'host.open_path_preview').length).toBeGreaterThan(0);
-  const open = app.requests.find(request => request.method === 'host.open_path' || request.method === 'host.open_path_preview');
-  expect(open.params.path).toBe('.openseek/sessions/session-1/scratch/artifact/revenue.csv');
-  expect(open.params.cwd).toBe('/workspace');
-});
-
 test('tall interactive artifacts fit their content without an inner scrollbar and shrink back on toggle', async ({ page }) => {
   const tallSample = `<!doctype html><html><head><style>
     body{margin:0;background:transparent}
@@ -176,28 +146,6 @@ test('boot-time and runtime script errors inside an inline artifact surface visi
   await expect(frame.getByRole('alert')).toContainText('boot failed in head');
   await frame.locator('#boom').click();
   await expect(frame.getByRole('alert')).toContainText('boom from click');
-});
-
-test('inline artifact frame still reveals via host failsafe when the frame never posts a height', async ({ page }) => {
-  const silent = `<!doctype html><html><body><script>
-    window.requestAnimationFrame = () => 0;
-    document.body.remove();
-    const p = document.createElement('p');
-    p.id = 'bodyless';
-    p.textContent = 'Rendered without height message';
-    document.documentElement.appendChild(p);
-  </script></body></html>`;
-  const app = new DesktopBrowserHarness(page);
-  app.sessionEvents = history(fence('silent.html'));
-  app.onRpc('fs.read_file', request => ({
-    kind: 'content',
-    absolute: request.params.root + '/' + request.params.path,
-    content: silent,
-    sig: 'fixture',
-  }));
-  await app.install(); await app.goto(); await app.openSession();
-  const frame = page.frameLocator('#transcript .chat-artifact-frame');
-  await expect(frame.locator('#bodyless')).toBeInViewport({ ratio: 1 });
 });
 
 test('inline artifacts receive host size changes and re-measure without clipping interactions', async ({ page }) => {

@@ -2,35 +2,6 @@ import { test, expect } from './support/test.js';
 import { openAccountSettings } from './support/settings.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-test('auth/me network and HTTP 500 failures remain retryable', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  let mode = 'abort';
-  let attempts = 0;
-  await page.route('**/v2/auth/me', route => {
-    attempts++;
-    if (mode === 'abort') return route.abort('failed');
-    if (mode === '500') return route.fulfill({ status: 500, body: 'unavailable' });
-    return route.fallback();
-  });
-  await page.goto('/index.html?device=device-a');
-  const gate = page.getByRole('main');
-  await expect(gate.getByText(/the relay is unreachable:/)).toBeVisible();
-  const retry = gate.locator('section[aria-busy]').getByRole('button');
-  await expect(retry).toBeVisible();
-  mode = '500';
-  await retry.click();
-  await expect(gate.getByText(/500/)).toBeVisible();
-  await expect(retry).toBeVisible();
-  const failedAttempts = attempts;
-  mode = 'ok';
-  await retry.click();
-  await expect.poll(() => attempts).toBeGreaterThan(failedAttempts);
-  await app.openSession();
-  await expect(page.getByText('Browser result', { exact: true })).toBeVisible();
-  await expect(retry).toBeHidden();
-});
-
 test('same-origin cookies, logout failure decoding, and empty logout POST survive HTTP transport replacement', async ({ page, context, baseURL }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();

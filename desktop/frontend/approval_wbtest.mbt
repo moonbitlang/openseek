@@ -903,3 +903,121 @@ fn observe_approval_snapshot(model : Model, generation : Int32) -> Model {
   )
   next
 }
+
+///|
+test "approval_display_body decodes write content and preserves non-write or malformed bodies" {
+  assert_eq(
+    @engine_session.approval_display_body(
+      "write",
+      Some("{\"path\":\"src/main.mbt\",\"content\":\"fn main {}\"}"),
+    ),
+    Some("fn main {}"),
+  )
+  assert_eq(
+    @engine_session.approval_display_body("write", Some("{\"content\":\"\"}")),
+    Some(""),
+  )
+  assert_eq(
+    @engine_session.approval_display_body("write", Some("{\"content\":null}")),
+    Some("{\"content\":null}"),
+  )
+  assert_eq(
+    @engine_session.approval_display_body("write", Some("{\"path\":\"a.mbt\"}")),
+    Some("{\"path\":\"a.mbt\"}"),
+  )
+  assert_eq(
+    @engine_session.approval_display_body("write", Some("{not json")),
+    Some("{not json"),
+  )
+  assert_eq(@engine_session.approval_display_body("write", None), None)
+  assert_eq(
+    @engine_session.approval_display_body(
+      "mbtx",
+      Some("{\"content\":\"fn main {}\"}"),
+    ),
+    Some("{\"content\":\"fn main {}\"}"),
+  )
+}
+
+///|
+test "host message approvals survive turn completion while engine approvals take priority" {
+  let conv = running_conversation()
+  guard conv.run is Open(run_id~, ..) else { fail("expected an open run") }
+  let model = test_model().replace_conversation(conv)
+  let message_approval : RecoveredApproval = {
+    session: conv.session_id,
+    approval: {
+      id: "msg-ap-1",
+      run_id: None,
+      tool_name: "session.send",
+      detail: "other-session",
+      body: Some("hello from peer"),
+      answered: false,
+    },
+  }
+  let (_, with_message) = update_dev(
+    test_dispatch(),
+    ApprovalsChanged({ generation: 1, approvals: [message_approval], }),
+    model,
+  )
+  assert_true(
+    with_message.active().pending_approval
+    is Some({ id: "msg-ap-1", run_id: None, answered: false, .. }),
+  )
+  // A running engine approval takes priority over the background message card.
+  let with_engine = with_message.replace_conversation(
+    fold_engine(
+      with_message.active(),
+      ApprovalRequested(
+        id="eng-ap-1",
+        tool_name="mbtx",
+        detail="escalate",
+        body=None,
+      ),
+    ),
+  )
+  let preserved = with_engine.restore_message_approvals()
+  assert_true(
+    preserved.active().pending_approval
+    is Some({ id: "eng-ap-1", run_id: Some(r), .. }) &&
+    r == run_id,
+  )
+  // Clearing the engine approval restores the outstanding message approval.
+  let resolved = preserved
+    .replace_conversation(
+      fold_engine(preserved.active(), ApprovalResolved(id="eng-ap-1")),
+    )
+    .restore_message_approvals()
+  assert_true(
+    resolved.active().pending_approval
+    is Some({ id: "msg-ap-1", run_id: None, answered: false, .. }),
+  )
+  // Turn completion clears the run-owned card and keeps the message approval alive.
+  let (_, finished) = update_dev(
+    test_dispatch(),
+    Finished(run_id~, status="finished", answer=None),
+    preserved,
+  )
+  assert_true(finished.active().run is NoRun(..))
+  assert_true(
+    finished.active().pending_approval
+    is Some({ id: "msg-ap-1", run_id: None, answered: false, .. }),
+  )
+  // Answering the surviving message card is preserved across restoration.
+  let (_, answered) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.ApprovalAnswered(
+        id="msg-ap-1",
+        identity=finished.composer_input().identity,
+        allow=true,
+      ),
+    ),
+    finished,
+  )
+  let restored_answered = answered.restore_message_approvals()
+  assert_true(
+    restored_answered.active().pending_approval
+    is Some({ id: "msg-ap-1", run_id: None, answered: true, .. }),
+  )
+}
