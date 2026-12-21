@@ -760,6 +760,7 @@ pub impl @json.ToJson for EditPdfTextPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum EditPdfTextReply {
+  PdfTextPreview(data_base64~ : String, lines~ : Array[PdfEditableLine])
   PdfTextSaved(data_base64~ : String, sig~ : String, lines~ : Array[PdfEditableLine])
   PdfTextConflict(current_sig~ : String)
   PdfTextRefused(message~ : String)
@@ -1569,6 +1570,7 @@ pub impl @json.ToJson for PdfEditableLine
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PdfEditableSpan {
+  carets : Array[(Int32, Double)]
   span_index : Int32
   line_index : Int32
   text : String

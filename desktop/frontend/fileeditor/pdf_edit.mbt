@@ -151,71 +151,15 @@ fn submit_pdf_text_edit(
 }
 
 ///|
-fn decode_overlay_commit_msg(
-  owner : @interop.ConversationIdentity,
-  epoch : Int32,
+fn decode_overlay_edit(
   path : @common.Uri,
   sig : String,
-  generation : Int32,
   raw_json : String,
-) -> Msg? {
-  let parsed = @json.parse(raw_json) catch { _ => return None }
-  guard parsed is Object(obj) else { return None }
-  let page : Int32 = match obj.get("page") {
-    Some(v) => @json.from_json(v) catch { _ => return None }
-    None => return None
-  }
-  let line_id : String = match obj.get("line_id") {
-    Some(v) => @json.from_json(v) catch { _ => return None }
-    None => return None
-  }
-  let expected_text : String = match obj.get("expected_text") {
-    Some(v) => @json.from_json(v) catch { _ => "" }
-    None => ""
-  }
-  let replacement_text : String = match obj.get("replacement_text") {
-    Some(v) => @json.from_json(v) catch { _ => "" }
-    None => ""
-  }
-  let line_ids : Array[String] = match obj.get("line_ids") {
-    Some(v) => @json.from_json(v) catch { _ => [line_id] }
-    None => [line_id]
-  }
-  let expected_line_texts : Array[String] = match
-    obj.get("expected_line_texts") {
-    Some(v) => @json.from_json(v) catch { _ => [expected_text] }
-    None => [expected_text]
-  }
-  let segments : Array[@protocol.PdfEditSegment] = match obj.get("segments") {
-    Some(v) => @json.from_json(v) catch { _ => [] }
-    None => []
-  }
-  let wrap_width_user : Double? = match obj.get("wrap_width_user") {
-    Some(Null) | None => None
-    Some(v) => Some(@json.from_json(v) catch { _ => return None })
-  }
-  let line_leading_user : Double? = match obj.get("line_leading_user") {
-    Some(Null) | None => None
-    Some(v) => Some(@json.from_json(v) catch { _ => return None })
-  }
-  Some(
-    PdfTextEditCommitted(
-      owner~,
-      epoch~,
-      path~,
-      sig~,
-      generation~,
-      page~,
-      line_id~,
-      line_ids~,
-      expected_text~,
-      expected_line_texts~,
-      replacement_text~,
-      segments~,
-      wrap_width_user~,
-      line_leading_user~,
-    ),
-  )
+) -> @protocol.EditPdfTextPayload raise {
+  guard @json.parse(raw_json) is Object(obj) else { fail("Invalid PDF edit") }
+  obj["path"] = Json(path.path)
+  obj["expected_sig"] = Json(sig)
+  @json.from_json(Json::object(obj))
 }
 
 ///|
@@ -235,6 +179,8 @@ fn mount_pdf_edit_overlay_cmd(
   let saving_line_id = document.saving_line.unwrap_or("")
   let edit_label = ui(ctx.locale, PdfEditTextLineLabel)
   let readonly_label = ui(ctx.locale, PdfEditLineReadOnly)
+  guard owner is @interop.Host(host) else { return @cmd.none }
+  let preview_error = ui(ctx.locale, PdfPreviewFailed)
   @cmd.custom_cmd(
     scheduler => {
       mount_pdf_text_edit_overlay(
@@ -243,13 +189,50 @@ fn mount_pdf_edit_overlay_cmd(
         saving_line_id,
         edit_label,
         readonly_label,
-        commit_json => {
-          if decode_overlay_commit_msg(
-              owner, epoch, path, sig, generation, commit_json,
+        preview_error,
+        raw => {
+          @js.Promise::from_async(() => {
+            let edit = decode_overlay_edit(path, sig, raw)
+            let reply = @interop.bridge_request(
+              host.channel,
+              @commands.fs_preview_pdf_text,
+              edit,
             )
-            is Some(commit_msg) {
-            scheduler.add(dispatch(commit_msg))
+            match reply {
+              PdfTextConflict(..) =>
+                @protocol.EditPdfTextReply::PdfTextRefused(
+                  message=ui(ctx.locale, PdfEditConflict),
+                )
+                .to_json()
+                .stringify()
+              _ => reply.to_json().stringify()
+            }
+          })
+        },
+        commit_json => {
+          let edit = decode_overlay_edit(path, sig, commit_json) catch {
+            _ => return
           }
+          scheduler.add(
+            dispatch(
+              PdfTextEditCommitted(
+                owner~,
+                epoch~,
+                path~,
+                sig~,
+                generation~,
+                page=edit.page,
+                line_id=edit.line_id,
+                line_ids=edit.line_ids,
+                expected_text=edit.expected_text,
+                expected_line_texts=edit.expected_line_texts,
+                replacement_text=edit.replacement_text,
+                segments=edit.segments,
+                wrap_width_user=edit.wrap_width_user,
+                line_leading_user=edit.line_leading_user,
+              ),
+            ),
+          )
         },
         () => scheduler.add(dispatch(PdfEditUndoRequested)),
         () => scheduler.add(dispatch(PdfEditRedoRequested)),
@@ -825,6 +808,17 @@ fn update_pdf_edit_async(
           }
           (cmd, next_state)
         }
+        Ok(PdfTextPreview(..)) =>
+          recover_pdf_edit_failure(
+            dispatch,
+            state,
+            ctx,
+            path,
+            sig,
+            document,
+            is_active,
+            PdfPreviewFailed,
+          )
         Ok(PdfTextConflict(..)) => {
           let (recover_cmd, next_state) = recover_pdf_edit_failure(
             dispatch,
@@ -1048,11 +1042,13 @@ extern "js" fn mount_pdf_text_edit_overlay(
   saving_line_id : String,
   edit_label : String,
   readonly_label : String,
+  preview_error : String,
+  preview : (String) -> @js.Promise[String],
   on_commit_json : (String) -> Unit,
   on_undo : () -> Unit,
   on_redo : () -> Unit,
 ) -> Unit =
-  #|(surfaceId, linesJson, savingLineId, editLabel, readonlyLabel, onCommitJson, onUndo, onRedo) => {
+  #|(surfaceId, linesJson, savingLineId, editLabel, readonlyLabel, previewError, preview, onCommitJson, onUndo, onRedo) => {
   #|  if (typeof document !== "object") return;
   #|  const host = document.getElementById(surfaceId);
   #|  if (!host) return;
@@ -1075,11 +1071,6 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    list.push(line);
   #|    byPage.set(line.page, list);
   #|  }
-  #|  const safeRemove = (el) => {
-  #|    if (el && el.parentNode) {
-  #|      el.parentNode.removeChild(el);
-  #|    }
-  #|  };
   #|  const syncBoxDisabledState = () => {
   #|    const busy = isBusy();
   #|    for (const box of Array.from(host.querySelectorAll(".pdf-inplace-line-box"))) {
@@ -1091,374 +1082,6 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    committing = Boolean(locked);
   #|    syncBoxDisabledState();
   #|  };
-  #|  const cleanPdfFontName = (raw) => {
-  #|    if (!raw || typeof raw !== "string") return "";
-  #|    let s = raw.trim().replace(/^\//, "");
-  #|    if (/^[A-Z]{6}\+/.test(s)) s = s.slice(7);
-  #|    return s;
-  #|  };
-  #|  const resolveCssFontFamily = (item) => {
-  #|    const clean = cleanPdfFontName(item.font_family);
-  #|    const norm = clean.toLowerCase().replace(/[^a-z0-9]/g, "");
-  #|    const families = [];
-  #|    const push = (...names) => {
-  #|      for (const n of names) {
-  #|        if (n && !families.includes(n)) families.push(n);
-  #|      }
-  #|    };
-  #|    if (norm.includes("pingfang") || norm.includes("notosans") || norm.includes("sourcehansans")) {
-  #|      push('"Helvetica Neue"', '"PingFang SC"', '"Noto Sans SC Variable"', '"Hiragino Sans GB"');
-  #|    } else if (norm.includes("hiraginosans")) {
-  #|      push('"Helvetica Neue"', '"Hiragino Sans GB"');
-  #|    } else if (norm.includes("stheiti") || norm.includes("simhei") || norm.includes("heiti")) {
-  #|      push('"Helvetica Neue"', '"Heiti SC"', '"STHeiti"', '"SimHei"', '"Hiragino Sans GB"');
-  #|    } else if (norm.includes("yahei")) {
-  #|      push('"Microsoft YaHei"', '"Helvetica Neue"', '"Hiragino Sans GB"');
-  #|    } else if (norm.includes("dengxian")) {
-  #|      push('"DengXian"', '"Microsoft YaHei"', '"Hiragino Sans GB"');
-  #|    } else if (
-  #|      norm.includes("songti") ||
-  #|      norm.includes("stsong") ||
-  #|      norm.includes("simsun") ||
-  #|      norm.includes("fandolsong") ||
-  #|      norm.includes("sourcehanserif") ||
-  #|      norm.includes("notoserif")
-  #|    ) {
-  #|      push('"Times New Roman"', '"Songti SC"', '"STSong"', '"SimSun"', '"Noto Serif CJK SC"');
-  #|    } else if (norm.includes("kaiti") || norm.includes("stkaiti") || norm.includes("fandolkai")) {
-  #|      push('"Kaiti SC"', '"STKaiti"', '"KaiTi"', '"Songti SC"');
-  #|    } else if (norm.includes("fangsong")) {
-  #|      push('"FangSong"', '"STFangsong"', '"Songti SC"');
-  #|    } else if (norm.includes("times")) {
-  #|      push('"Times New Roman"', '"Times"', '"Liberation Serif"');
-  #|    } else if (
-  #|      norm.includes("libertinus") ||
-  #|      norm.includes("newcm") ||
-  #|      norm.includes("lmroman") ||
-  #|      norm.startsWith("cmr") ||
-  #|      norm.startsWith("cmbx") ||
-  #|      norm.startsWith("cmti")
-  #|    ) {
-  #|      push('"Libertinus Serif"', '"Latin Modern Roman"', '"Times New Roman"', '"Times"', '"Liberation Serif"');
-  #|    } else if (norm.includes("helveticaneue")) {
-  #|      push('"Helvetica Neue"', '"Helvetica"', '"Arial"', '"Liberation Sans"');
-  #|    } else if (norm.includes("helvetica")) {
-  #|      push('"Helvetica"', '"Helvetica Neue"', '"Arial"', '"Liberation Sans"');
-  #|    } else if (norm.includes("arial")) {
-  #|      push('"Arial"', '"Helvetica Neue"', '"Helvetica"', '"Liberation Sans"');
-  #|    } else if (norm.includes("calibri") || norm.includes("carlito")) {
-  #|      push('"Calibri"', '"Carlito"', '"Liberation Sans"');
-  #|    } else if (norm.includes("cambria")) {
-  #|      push('"Cambria"', '"Times New Roman"', '"Times"', '"Liberation Serif"');
-  #|    } else if (norm.includes("georgia")) {
-  #|      push('"Georgia"', '"Times New Roman"', '"Times"', '"Liberation Serif"');
-  #|    } else if (norm.includes("menlo")) {
-  #|      push('"Menlo"', '"Google Sans Code Variable"', '"Consolas"', '"Courier New"', '"Liberation Mono"');
-  #|    } else if (norm.includes("consolas")) {
-  #|      push('"Consolas"', '"Menlo"', '"Courier New"', '"Liberation Mono"');
-  #|    } else if (norm.includes("courier")) {
-  #|      push('"Courier New"', '"Courier"', '"Liberation Mono"', '"Menlo"');
-  #|    } else if (
-  #|      norm.includes("dejavusansmono") ||
-  #|      norm.includes("firamono") ||
-  #|      norm.includes("firacode") ||
-  #|      norm.includes("jetbrainsmono") ||
-  #|      norm.includes("inconsolata")
-  #|    ) {
-  #|      const stripped = clean.replace(/-(Regular|Bold|Italic|Oblique|Medium|Semibold|Light|Book).*$/i, "");
-  #|      if (stripped) push(`"${stripped.replace(/"/g, "")}"`);
-  #|      push('"Menlo"', '"Google Sans Code Variable"', '"Consolas"', '"DejaVu Sans Mono"', '"Liberation Mono"');
-  #|    } else if (clean) {
-  #|      const stripped = clean.replace(/-(Regular|Bold|Italic|Oblique|Medium|Semibold|Demi|Light|Thin|Black|Heavy|W[0-9]|PSMT|MT).*$/i, "");
-  #|      if (stripped) push(`"${stripped.replace(/"/g, "")}"`);
-  #|    }
-  #|    if (item.is_monospace) {
-  #|      push('"Menlo"', '"Google Sans Code Variable"', '"Consolas"', '"Courier New"', '"Courier"', '"DejaVu Sans Mono"', '"Liberation Mono"', '"Hiragino Sans GB"', '"Microsoft YaHei"', '"Noto Sans CJK SC"', "monospace");
-  #|    } else if (item.is_serif) {
-  #|      push('"Times New Roman"', '"Times"', '"Georgia"', '"Liberation Serif"', '"DejaVu Serif"', '"Songti SC"', '"STSong"', '"SimSun"', '"Noto Serif CJK SC"', "serif");
-  #|    } else {
-  #|      push('"Helvetica Neue"', '"Arial"', '"Calibri"', '"Carlito"', '"Liberation Sans"', '"PingFang SC"', '"Noto Sans SC Variable"', '"Hiragino Sans GB"', '"Heiti SC"', '"Microsoft YaHei"', '"Noto Sans CJK SC"', "sans-serif");
-  #|    }
-  #|    return families.join(", ");
-  #|  };
-  #|  const resolveFontWeight = (item) => {
-  #|    if (typeof item.font_weight === "number" && item.font_weight >= 100 && item.font_weight <= 900) {
-  #|      return String(item.font_weight);
-  #|    }
-  #|    const lower = cleanPdfFontName(item.font_family).toLowerCase();
-  #|    if (lower.includes("heavy") || lower.includes("black") || lower.includes("w8") || lower.includes("w9")) return "800";
-  #|    if (item.is_bold || lower.includes("bold") || lower.includes("w7")) return "700";
-  #|    if (lower.includes("semibold") || lower.includes("demi") || lower.includes("w6")) return "600";
-  #|    if (lower.includes("medium") || lower.includes("w5")) return "500";
-  #|    if (lower.includes("light") || lower.includes("w2")) return "300";
-  #|    return "400";
-  #|  };
-  #|  const resolveItemTypography = (item, scale) => {
-  #|    const fontSize = Math.max(4, (item.font_size_user || 12) * scale);
-  #|    const fontFamily = resolveCssFontFamily(item);
-  #|    const fontWeight = resolveFontWeight(item);
-  #|    const fontStyle = item.is_italic ? "italic" : "normal";
-  #|    const fontShorthand = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
-  #|    const textColor = typeof item.text_color === "string" ? item.text_color.trim() : "";
-  #|    return { fontSize, fontFamily, fontWeight, fontStyle, fontShorthand, textColor };
-  #|  };
-  #|  const normalizeLineSpans = (line) => {
-  #|    if (Array.isArray(line.spans) && line.spans.length > 0) {
-  #|      return line.spans;
-  #|    }
-  #|    return [{
-  #|      span_index: 0,
-  #|      line_index: 0,
-  #|      text: line.text || "",
-  #|      min_x: line.min_x,
-  #|      min_y: line.min_y,
-  #|      max_x: line.max_x,
-  #|      max_y: line.max_y,
-  #|      baseline_x: typeof line.baseline_x === "number" ? line.baseline_x : line.min_x,
-  #|      baseline_y: typeof line.baseline_y === "number" ? line.baseline_y : line.min_y + (line.max_y - line.min_y) * 0.2,
-  #|      font_size_user: line.font_size_user,
-  #|      font_weight: typeof line.font_weight === "number" ? line.font_weight : (line.is_bold ? 700 : 400),
-  #|      font_family: line.font_family || "",
-  #|      is_serif: Boolean(line.is_serif),
-  #|      is_monospace: Boolean(line.is_monospace),
-  #|      is_bold: Boolean(line.is_bold),
-  #|      is_italic: Boolean(line.is_italic),
-  #|      text_color: typeof line.text_color === "string" ? line.text_color : "#000000",
-  #|    }];
-  #|  };
-  #|  const dominantProseSpan = (spans, fallbackLine) => {
-  #|    let best = null;
-  #|    let bestLen = -1;
-  #|    for (const sp of spans) {
-  #|      if (!sp.is_monospace) {
-  #|        const n = (sp.text || "").trim().length;
-  #|        if (n > bestLen) {
-  #|          bestLen = n;
-  #|          best = sp;
-  #|        }
-  #|      }
-  #|    }
-  #|    if (best) return best;
-  #|    return spans[0] || fallbackLine;
-  #|  };
-  #|  const measureCanvas = document.createElement("canvas");
-  #|  const measureCtx = measureCanvas.getContext("2d");
-  #|  const measureTextPx = (text, typo) => {
-  #|    if (measureCtx) {
-  #|      measureCtx.font = typo.fontShorthand;
-  #|      return measureCtx.measureText(text || "").width;
-  #|    }
-  #|    let units = 0;
-  #|    for (const ch of (text || "")) {
-  #|      units += ch.codePointAt(0) > 0x2E7F ? 1.0 : 0.58;
-  #|    }
-  #|    return units * typo.fontSize;
-  #|  };
-  #|  const measureVerticalMetrics = (typo, fallbackHeight) => {
-  #|    if (measureCtx) {
-  #|      measureCtx.font = typo.fontShorthand;
-  #|      const m = measureCtx.measureText("Hg国");
-  #|      if (
-  #|        typeof m.fontBoundingBoxAscent === "number" &&
-  #|        typeof m.fontBoundingBoxDescent === "number" &&
-  #|        m.fontBoundingBoxAscent + m.fontBoundingBoxDescent > 0
-  #|      ) {
-  #|        return {
-  #|          ascent: m.fontBoundingBoxAscent,
-  #|          descent: m.fontBoundingBoxDescent,
-  #|        };
-  #|      }
-  #|      if (
-  #|        typeof m.actualBoundingBoxAscent === "number" &&
-  #|        typeof m.actualBoundingBoxDescent === "number" &&
-  #|        m.actualBoundingBoxAscent + m.actualBoundingBoxDescent > 0
-  #|      ) {
-  #|        return {
-  #|          ascent: m.actualBoundingBoxAscent * 1.08,
-  #|          descent: Math.max(m.actualBoundingBoxDescent * 1.15, typo.fontSize * 0.2),
-  #|        };
-  #|      }
-  #|    }
-  #|    const h = Math.max(fallbackHeight, typo.fontSize * 1.15);
-  #|    return { ascent: h * 0.8, descent: h * 0.2 };
-  #|  };
-  #|  const sampleCanvas = document.createElement("canvas");
-  #|  const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
-  #|  const sampleLineColors = (pageEl, left, top, width, height, exactFg) => {
-  #|    const hasExactFg = typeof exactFg === "string" && exactFg.length > 0;
-  #|    const defaultFg = hasExactFg ? exactFg : "#000000";
-  #|    const fallbackBg = hasExactFg && /^#(fff|ffffff)$/i.test(exactFg) ? "#0f172a" : "#ffffff";
-  #|    try {
-  #|      const canvas =
-  #|        pageEl?.querySelector?.(".canvasWrapper canvas:not(.hiddenCanvasElement)") ||
-  #|        pageEl?.querySelector?.(".canvasWrapper canvas");
-  #|      if (!canvas || !canvas.width || !canvas.height || !sampleCtx) {
-  #|        return { bg: fallbackBg, fg: defaultFg };
-  #|      }
-  #|      const cw = canvas.clientWidth || pageEl.clientWidth;
-  #|      const ch = canvas.clientHeight || pageEl.clientHeight;
-  #|      if (!cw || !ch) return { bg: fallbackBg, fg: defaultFg };
-  #|      const rx = canvas.width / cw;
-  #|      const ry = canvas.height / ch;
-  #|      const padX = Math.max(2, Math.round(3 * rx));
-  #|      const padY = Math.max(2, Math.round(3 * ry));
-  #|      const ix0 = Math.max(0, Math.floor(left * rx));
-  #|      const iy0 = Math.max(0, Math.floor(top * ry));
-  #|      const ix1 = Math.min(canvas.width, Math.ceil((left + width) * rx));
-  #|      const iy1 = Math.min(canvas.height, Math.ceil((top + height) * ry));
-  #|      const x0 = Math.max(0, ix0 - padX);
-  #|      const y0 = Math.max(0, iy0 - padY);
-  #|      const x1 = Math.min(canvas.width, ix1 + padX);
-  #|      const y1 = Math.min(canvas.height, iy1 + padY);
-  #|      const w = x1 - x0;
-  #|      const h = y1 - y0;
-  #|      if (w <= 0 || h <= 0 || w > 8192 || h > 4096) {
-  #|        return { bg: fallbackBg, fg: defaultFg };
-  #|      }
-  #|      sampleCanvas.width = w;
-  #|      sampleCanvas.height = h;
-  #|      sampleCtx.fillStyle = "#ffffff";
-  #|      sampleCtx.fillRect(0, 0, w, h);
-  #|      sampleCtx.drawImage(canvas, x0, y0, w, h, 0, 0, w, h);
-  #|      const data = sampleCtx.getImageData(0, 0, w, h).data;
-  #|      const ringLeft = Math.max(1, ix0 - x0);
-  #|      const ringTop = Math.max(1, iy0 - y0);
-  #|      const ringRight = Math.max(1, x1 - ix1);
-  #|      const ringBottom = Math.max(1, y1 - iy1);
-  #|      const bgBuckets = new Map();
-  #|      let bestBg = null;
-  #|      for (let py = 0; py < h; py++) {
-  #|        const onOuterY = py < ringTop || py >= h - ringBottom;
-  #|        for (let px = 0; px < w; px++) {
-  #|          if (!onOuterY && px >= ringLeft && px < w - ringRight) continue;
-  #|          const idx = (py * w + px) * 4;
-  #|          const r = data[idx];
-  #|          const g = data[idx + 1];
-  #|          const b = data[idx + 2];
-  #|          const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
-  #|          let entry = bgBuckets.get(key);
-  #|          if (!entry) {
-  #|            entry = { count: 0, sumR: 0, sumG: 0, sumB: 0 };
-  #|            bgBuckets.set(key, entry);
-  #|          }
-  #|          entry.count += 1;
-  #|          entry.sumR += r;
-  #|          entry.sumG += g;
-  #|          entry.sumB += b;
-  #|          if (!bestBg || entry.count > bestBg.count) bestBg = entry;
-  #|        }
-  #|      }
-  #|      const bgR = bestBg && bestBg.count > 0 ? Math.round(bestBg.sumR / bestBg.count) : 255;
-  #|      const bgG = bestBg && bestBg.count > 0 ? Math.round(bestBg.sumG / bestBg.count) : 255;
-  #|      const bgB = bestBg && bestBg.count > 0 ? Math.round(bestBg.sumB / bestBg.count) : 255;
-  #|      const bg = `rgb(${bgR}, ${bgG}, ${bgB})`;
-  #|      if (hasExactFg) {
-  #|        return { bg, fg: exactFg };
-  #|      }
-  #|      const innerLeft = Math.max(0, ix0 - x0);
-  #|      const innerTop = Math.max(0, iy0 - y0);
-  #|      const innerRight = Math.min(w, ix1 - x0);
-  #|      const innerBottom = Math.min(h, iy1 - y0);
-  #|      let maxD2 = 0;
-  #|      for (let py = innerTop; py < innerBottom; py++) {
-  #|        for (let px = innerLeft; px < innerRight; px++) {
-  #|          const idx = (py * w + px) * 4;
-  #|          const dr = data[idx] - bgR;
-  #|          const dg = data[idx + 1] - bgG;
-  #|          const db = data[idx + 2] - bgB;
-  #|          const d2 = dr * dr + dg * dg + db * db;
-  #|          if (d2 > maxD2) maxD2 = d2;
-  #|        }
-  #|      }
-  #|      const bgLum = 0.2126 * bgR + 0.7152 * bgG + 0.0722 * bgB;
-  #|      if (maxD2 < 625) {
-  #|        return { bg, fg: bgLum < 120 ? "#ffffff" : defaultFg };
-  #|      }
-  #|      const thresholdD2 = maxD2 * 0.62;
-  #|      const fgBuckets = new Map();
-  #|      let bestFg = null;
-  #|      for (let py = innerTop; py < innerBottom; py++) {
-  #|        for (let px = innerLeft; px < innerRight; px++) {
-  #|          const idx = (py * w + px) * 4;
-  #|          const r = data[idx];
-  #|          const g = data[idx + 1];
-  #|          const b = data[idx + 2];
-  #|          const dr = r - bgR;
-  #|          const dg = g - bgG;
-  #|          const db = b - bgB;
-  #|          const d2 = dr * dr + dg * dg + db * db;
-  #|          if (d2 < thresholdD2) continue;
-  #|          const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
-  #|          let entry = fgBuckets.get(key);
-  #|          if (!entry) {
-  #|            entry = { count: 0, peakD2: 0, peakR: r, peakG: g, peakB: b, hiCount: 0, hiR: 0, hiG: 0, hiB: 0 };
-  #|            fgBuckets.set(key, entry);
-  #|          }
-  #|          entry.count += 1;
-  #|          if (d2 > entry.peakD2) {
-  #|            entry.peakD2 = d2;
-  #|            entry.peakR = r;
-  #|            entry.peakG = g;
-  #|            entry.peakB = b;
-  #|          }
-  #|          if (d2 >= maxD2 * 0.97) {
-  #|            entry.hiCount += 1;
-  #|            entry.hiR += r;
-  #|            entry.hiG += g;
-  #|            entry.hiB += b;
-  #|          }
-  #|          if (!bestFg || entry.count > bestFg.count) bestFg = entry;
-  #|        }
-  #|      }
-  #|      if (!bestFg || bestFg.count === 0) {
-  #|        return { bg, fg: bgLum < 120 ? "#ffffff" : defaultFg };
-  #|      }
-  #|      const fgR = bestFg.hiCount > 0 ? Math.round(bestFg.hiR / bestFg.hiCount) : bestFg.peakR;
-  #|      const fgG = bestFg.hiCount > 0 ? Math.round(bestFg.hiG / bestFg.hiCount) : bestFg.peakG;
-  #|      const fgB = bestFg.hiCount > 0 ? Math.round(bestFg.hiB / bestFg.hiCount) : bestFg.peakB;
-  #|      return { bg, fg: `rgb(${fgR}, ${fgG}, ${fgB})` };
-  #|    } catch {
-  #|      return { bg: fallbackBg, fg: defaultFg };
-  #|    }
-  #|  };
-  #|  const baselineCache = new Map();
-  #|  const measureBoxBaselineOffset = (layer, typo, lineHeightCss) => {
-  #|    const key = `${typo.fontShorthand}|${lineHeightCss}`;
-  #|    const cached = baselineCache.get(key);
-  #|    if (typeof cached === "number") return cached;
-  #|    if (layer && layer.isConnected && typeof layer.getBoundingClientRect === "function") {
-  #|      const wrap = document.createElement("div");
-  #|      wrap.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;white-space:pre;";
-  #|      wrap.style.fontFamily = typo.fontFamily;
-  #|      wrap.style.fontWeight = typo.fontWeight;
-  #|      wrap.style.fontStyle = typo.fontStyle;
-  #|      wrap.style.fontSize = `${typo.fontSize}px`;
-  #|      wrap.style.lineHeight = lineHeightCss;
-  #|      const textSpan = document.createElement("span");
-  #|      textSpan.textContent = "Hg国";
-  #|      textSpan.style.verticalAlign = "baseline";
-  #|      const probeSpan = document.createElement("span");
-  #|      probeSpan.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline;overflow:hidden;";
-  #|      wrap.appendChild(textSpan);
-  #|      wrap.appendChild(probeSpan);
-  #|      layer.appendChild(wrap);
-  #|      const wrapRect = wrap.getBoundingClientRect();
-  #|      const spRect = probeSpan.getBoundingClientRect();
-  #|      const actualWrapH = wrap.offsetHeight || wrapRect.height;
-  #|      safeRemove(wrap);
-  #|      if (wrapRect.height > 0 && actualWrapH > 0) {
-  #|        const cssScale = wrapRect.height / actualWrapH;
-  #|        const rawDiff = (spRect.top - wrapRect.top) / (cssScale > 0 ? cssScale : 1);
-  #|        if (Number.isFinite(rawDiff) && rawDiff > 0 && rawDiff <= actualWrapH * 1.3) {
-  #|          baselineCache.set(key, rawDiff);
-  #|          return rawDiff;
-  #|        }
-  #|      }
-  #|    }
-  #|    const { ascent } = measureVerticalMetrics(typo, typo.fontSize * 1.2);
-  #|    baselineCache.set(key, ascent);
-  #|    return ascent;
-  #|  };
   #|  const stopSurfaceBubble = (ev) => {
   #|    ev.stopPropagation();
   #|  };
@@ -1469,237 +1092,79 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      layer.addEventListener(evtName, stopSurfaceBubble);
   #|    }
   #|  };
-  #|  const convertRectToCss = (viewport, cssScaleX, cssScaleY, minX, minY, maxX, maxY) => {
-  #|    const [rx1, ry1] = viewport.convertToViewportPoint(minX, minY);
-  #|    const [rx2, ry2] = viewport.convertToViewportPoint(maxX, maxY);
-  #|    const vx1 = rx1 * cssScaleX;
-  #|    const vy1 = ry1 * cssScaleY;
-  #|    const vx2 = rx2 * cssScaleX;
-  #|    const vy2 = ry2 * cssScaleY;
-  #|    return {
-  #|      left: Math.min(vx1, vx2),
-  #|      top: Math.min(vy1, vy2),
-  #|      width: Math.max(4, Math.abs(vx2 - vx1)),
-  #|      height: Math.max(4, Math.abs(vy2 - vy1)),
+  #|  // PDF coordinates drive both hit testing and painting, including page rotation.
+  #|  const geometry = (page, viewport) => {
+  #|    const sx = page.clientWidth / viewport.width;
+  #|    const sy = page.clientHeight / viewport.height;
+  #|    const point = (x, y) => {
+  #|      const [px, py] = viewport.convertToViewportPoint(x, y);
+  #|      return [px * sx, py * sy];
   #|    };
-  #|  };
-  #|  const computeLineGeometry = (pageEl, viewport, line) => {
-  #|    const cssScaleX = viewport.width > 0 && pageEl.clientWidth > 0 ? pageEl.clientWidth / viewport.width : 1;
-  #|    const cssScaleY = viewport.height > 0 && pageEl.clientHeight > 0 ? pageEl.clientHeight / viewport.height : 1;
-  #|    const full = convertRectToCss(viewport, cssScaleX, cssScaleY, line.min_x, line.min_y, line.max_x, line.max_y);
-  #|    const tMinX = typeof line.trimmed_min_x === "number" ? line.trimmed_min_x : line.min_x;
-  #|    const tMinY = typeof line.trimmed_min_y === "number" ? line.trimmed_min_y : line.min_y;
-  #|    const tMaxX = typeof line.trimmed_max_x === "number" ? line.trimmed_max_x : line.max_x;
-  #|    const tMaxY = typeof line.trimmed_max_y === "number" ? line.trimmed_max_y : line.max_y;
-  #|    const trimmed = convertRectToCss(viewport, cssScaleX, cssScaleY, tMinX, tMinY, tMaxX, tMaxY);
-  #|    const baseUserX = typeof line.baseline_x === "number" ? line.baseline_x : line.min_x;
-  #|    const baseUserY = typeof line.baseline_y === "number" ? line.baseline_y : line.min_y + (line.max_y - line.min_y) * 0.2;
-  #|    const [, rawBaseY] = viewport.convertToViewportPoint(baseUserX, baseUserY);
-  #|    const baseY = rawBaseY * cssScaleY;
-  #|    const scale = (viewport.scale || 1) * cssScaleY;
-  #|    const scaleX = (viewport.scale || 1) * cssScaleX;
-  #|    const spans = normalizeLineSpans(line);
-  #|    const domSpan = dominantProseSpan(spans, line);
-  #|    const typo = resolveItemTypography(domSpan, scale);
-  #|    return {
-  #|      full,
-  #|      trimmed,
-  #|      baseY,
-  #|      scale,
-  #|      scaleX,
-  #|      cssScaleX,
-  #|      cssScaleY,
-  #|      viewport,
-  #|      spans,
-  #|      typo,
+  #|    const rect = (l, b, r, t) => {
+  #|      const [x, y] = point(l, b), [xx, yy] = point(r, t);
+  #|      return { left: Math.min(x, xx), top: Math.min(y, yy), width: Math.abs(xx-x), height: Math.abs(yy-y) };
   #|    };
+  #|    return { rect, viewport };
   #|  };
-  #|  // The browser snaps a text baseline to a whole device pixel while PDF.js
-  #|  // draws at the exact fractional position, so a fixed `top` lands the
-  #|  // editor's baseline up to a pixel off. Measure the rendered baseline and
-  #|  // move the editor so it sits on the device pixel nearest the PDF baseline.
-  #|  const alignEditorBaseline = (layer, editor, baseY) => {
-  #|    if (!editor.isConnected || !layer.isConnected) return;
-  #|    const first = editor.querySelector(".pdf-inplace-rich-span") || editor;
-  #|    const layerRect = layer.getBoundingClientRect();
-  #|    const ratio = layer.offsetHeight > 0 ? layerRect.height / layer.offsetHeight : 1;
-  #|    if (!(ratio > 0) || !Number.isFinite(baseY)) return;
-  #|    const devicePx = (window.devicePixelRatio || 1) * ratio;
-  #|    const target = Math.round(baseY * devicePx) / devicePx;
-  #|    for (let pass = 0; pass < 2; pass++) {
-  #|      const probe = document.createElement("span");
-  #|      probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline;";
-  #|      first.insertBefore(probe, first.firstChild);
-  #|      const actual = (probe.getBoundingClientRect().top - layerRect.top) / ratio;
-  #|      probe.remove();
-  #|      const delta = target - actual;
-  #|      if (!Number.isFinite(delta) || Math.abs(delta) < 0.05 || Math.abs(delta) > 8) break;
-  #|      editor.style.top = `${(Number.parseFloat(editor.style.top) || 0) + delta}px`;
+  #|  const position = (el, rect) => {
+  #|    for (const key of ["left", "top", "width", "height"]) el.style[key] = rect[key] + "px";
+  #|  };
+  #|  const bounds = (geom, line) => geom.rect(line.trimmed_min_x, line.trimmed_min_y, line.trimmed_max_x, line.trimmed_max_y);
+  #|  // New text keeps the style at the insertion point. Keep empty span slots
+  #|  // because pdflite uses the original indices to identify unchanged runs.
+  #|  const replaceRange = (segments, start, end, inserted) => {
+  #|    let offset = 0;
+  #|    let placed = false;
+  #|    for (const segment of segments) {
+  #|      const text = segment.text;
+  #|      const next = offset + text.length;
+  #|      if (start <= next && end >= offset) {
+  #|        const prefix = text.slice(0, Math.max(0, start - offset));
+  #|        const suffix = text.slice(Math.max(0, end - offset));
+  #|        const here = !placed && (start < next || start === end || segment === segments.at(-1));
+  #|        segment.text = prefix + (here ? inserted : "") + suffix;
+  #|        placed ||= here;
+  #|      }
+  #|      offset = next;
   #|    }
   #|  };
-  #|  const applyEditorMetrics = (pageEl, layer, geom, line, editor, mask, colors, isInitialMount) => {
-  #|    const { full, trimmed, baseY, scale, scaleX, cssScaleX, cssScaleY, viewport, spans, typo } = geom;
-  #|    const isPara = Boolean(line.is_multiline_paragraph);
-  #|    const leadingPx = isPara
-  #|      ? Math.max(typo.fontSize * 1.1, (line.line_leading_user || line.font_size_user * 1.4) * scale)
-  #|      : 0;
-  #|    const lineHeightCss = isPara ? `${leadingPx}px` : "normal";
-  #|    const baselineOffset = measureBoxBaselineOffset(layer, typo, lineHeightCss);
-  #|    const indentPx = isPara ? Math.max(0, (line.first_line_indent_user || 0) * scaleX) : 0;
-  #|    const colLeftPx = isPara ? Math.max(0, trimmed.left - indentPx) : full.left;
-  #|    editor.style.left = `${colLeftPx}px`;
-  #|    editor.style.top = `${baseY - baselineOffset}px`;
-  #|    editor.style.fontFamily = typo.fontFamily;
-  #|    editor.style.fontWeight = typo.fontWeight;
-  #|    editor.style.fontStyle = typo.fontStyle;
-  #|    editor.style.fontSize = `${typo.fontSize}px`;
-  #|    editor.style.lineHeight = lineHeightCss;
-  #|    editor.style.color = colors.fg;
-  #|    editor.style.caretColor = colors.fg;
-  #|    if (isPara) {
-  #|      const wrapW = Math.max(typo.fontSize * 4, (line.wrap_width_user || (line.max_x - line.min_x)) * scaleX);
-  #|      editor.style.width = `${Math.ceil(wrapW) + 2}px`;
-  #|      editor.style.textIndent = indentPx > 0.5 ? `${indentPx}px` : "0px";
-  #|    } else {
-  #|      editor.style.width = "auto";
-  #|      editor.style.textIndent = "0px";
-  #|    }
-  #|    const spanEls = Array.from(editor.querySelectorAll(".pdf-inplace-rich-span"));
-  #|    for (const spanEl of spanEls) {
-  #|      const idx = Number.parseInt(spanEl.dataset.pdfSpanIdx || "-1", 10);
-  #|      const sp = spans.find(s => s.span_index === idx) || spans[0];
-  #|      if (!sp) continue;
-  #|      const spTypo = resolveItemTypography(sp, scale);
-  #|      spanEl.style.fontFamily = spTypo.fontFamily;
-  #|      spanEl.style.fontWeight = spTypo.fontWeight;
-  #|      spanEl.style.fontStyle = spTypo.fontStyle;
-  #|      spanEl.style.fontSize = `${spTypo.fontSize}px`;
-  #|      spanEl.style.color = spTypo.textColor || colors.fg;
-  #|      spanEl.style.caretColor = spTypo.textColor || colors.fg;
-  #|      if (isInitialMount && spanEl.textContent === sp.text) {
-  #|        const spRect = convertRectToCss(viewport, cssScaleX, cssScaleY, sp.min_x, sp.min_y, sp.max_x, sp.max_y);
-  #|        // A paragraph span may end with the synthetic space that joins it to
-  #|        // the next PDF line; that space has no width in the span's bounds.
-  #|        const fitText = isPara ? (sp.text || "").replace(/ $/, "") : (sp.text || "");
-  #|        const cssW = measureTextPx(fitText, spTypo);
-  #|        const glyphCount = [...fitText].length;
-  #|        if (glyphCount >= 1 && spRect.width > 2 && cssW > 2) {
-  #|          const rawTrack = (spRect.width - cssW) / glyphCount;
-  #|          const clamped = Math.max(-1.5, Math.min(2.2, rawTrack));
-  #|          if (Math.abs(clamped) >= 0.04) {
-  #|            spanEl.style.letterSpacing = `${clamped.toFixed(3)}px`;
-  #|            spanEl.dataset.calibratedText = sp.text;
-  #|          }
+  #|  const inputSegments = (segments, value, caret) => {
+  #|    const old = segments.map(s => s.text).join("");
+  #|    let start = 0, end = old.length, stop = value.length;
+  #|    while (start < caret && start < end && old[start] === value[start]) start++;
+  #|    while (end > start && stop > start && old[end-1] === value[stop-1]) { end--; stop--; }
+  #|    replaceRange(segments, start, end, value.slice(start, stop));
+  #|  };
+  #|  // Runs in a reflowed preview may omit a wrap space or include a synthetic
+  #|  // one. Map their glyph boundaries back to the textarea's UTF-16 offsets.
+  #|  const caretLayout = (block, text, geom) => {
+  #|    const stops = [];
+  #|    let offset = 0;
+  #|    for (const span of block.spans) {
+  #|      const offsets = [offset];
+  #|      for (const char of span.text) {
+  #|        if (!/\s/u.test(char)) {
+  #|          while (/\s/u.test(text[offset] || "")) offset++;
+  #|          offsets[offsets.length-1] = offset;
   #|        }
-  #|      } else if (spanEl.dataset.calibratedText && spanEl.textContent !== spanEl.dataset.calibratedText) {
-  #|        spanEl.style.letterSpacing = "normal";
-  #|        delete spanEl.dataset.calibratedText;
+  #|        if (text.startsWith(char, offset)) offset += char.length;
+  #|        if (char.length === 2) offsets.push(offset);
+  #|        offsets.push(offset);
+  #|      }
+  #|      for (const [k, x] of span.carets) {
+  #|        const rect = geom.rect(x, span.min_y, x, span.max_y);
+  #|        const horizontal = geom.viewport.rotation % 180 !== 0;
+  #|        if (horizontal) rect.height = 1.5;
+  #|        else rect.width = 1.5;
+  #|        stops.push({ ...rect, index: offsets[k], row: span.line_index, x, span });
   #|      }
   #|    }
-  #|    alignEditorBaseline(layer, editor, baseY);
-  #|    const editorW = editor.isConnected ? Math.max(editor.offsetWidth, editor.scrollWidth) : full.width;
-  #|    const editorH = editor.isConnected ? editor.offsetHeight : full.height;
-  #|    const maskLeft = Math.min(full.left, colLeftPx) - 0.5;
-  #|    const maskRight = Math.max(full.left + full.width, colLeftPx + editorW) + 0.5;
-  #|    mask.style.left = `${maskLeft}px`;
-  #|    mask.style.top = `${full.top}px`;
-  #|    mask.style.width = `${Math.max(4, maskRight - maskLeft)}px`;
-  #|    mask.style.height = `${isPara ? Math.max(full.height, editorH) : full.height}px`;
-  #|    mask.style.background = colors.bg;
+  #|    return stops;
   #|  };
-  #|  const extractSegmentsFromEditor = (editor, origSpans, defaultSpanIdx) => {
-  #|    const raw = [];
-  #|    const pushSeg = (spanIdx, txt) => {
-  #|      if (!txt) return;
-  #|      if (raw.length > 0 && raw[raw.length - 1].span_index === spanIdx) {
-  #|        raw[raw.length - 1].text += txt;
-  #|      } else {
-  #|        raw.push({ span_index: spanIdx, text: txt });
-  #|      }
-  #|    };
-  #|    const walk = (node, activeSpanIdx) => {
-  #|      if (node.nodeType === Node.TEXT_NODE) {
-  #|        pushSeg(activeSpanIdx, node.nodeValue || "");
-  #|        return;
-  #|      }
-  #|      if (node.nodeType !== Node.ELEMENT_NODE) return;
-  #|      const el = node;
-  #|      if (el.tagName === "BR") return;
-  #|      let nextIdx = activeSpanIdx;
-  #|      if (el.dataset && typeof el.dataset.pdfSpanIdx === "string") {
-  #|        const parsed = Number.parseInt(el.dataset.pdfSpanIdx, 10);
-  #|        if (Number.isInteger(parsed) && parsed >= 0) nextIdx = parsed;
-  #|      }
-  #|      for (const child of Array.from(el.childNodes)) {
-  #|        walk(child, nextIdx);
-  #|      }
-  #|    };
-  #|    walk(editor, defaultSpanIdx);
-  #|    // Reconcile against `origSpans` so completely emptied spans still keep
-  #|    // their ordered slot `{ span_index: k, text: "" }` for surgical single-line
-  #|    // deletion when the remaining spans are in monotonically increasing order.
-  #|    if (origSpans.length > 0) {
-  #|      let monotonic = true;
-  #|      let prevIdx = -1;
-  #|      for (const seg of raw) {
-  #|        if (typeof seg.span_index !== "number" || seg.span_index <= prevIdx || seg.span_index >= origSpans.length) {
-  #|          monotonic = false;
-  #|          break;
-  #|        }
-  #|        prevIdx = seg.span_index;
-  #|      }
-  #|      if (monotonic) {
-  #|        const byIdx = new Map(raw.map(s => [s.span_index, s.text]));
-  #|        return origSpans.map(sp => ({
-  #|          span_index: sp.span_index,
-  #|          text: byIdx.get(sp.span_index) || "",
-  #|        }));
-  #|      }
-  #|    }
-  #|    return raw;
-  #|  };
-  #|  const placeCaretAtPoint = (editor, clickPt) => {
-  #|    const sel = window.getSelection?.();
-  #|    if (!sel) return;
-  #|    if (clickPt && typeof clickPt.x === "number" && typeof clickPt.y === "number") {
-  #|      let range = null;
-  #|      if (typeof document.caretRangeFromPoint === "function") {
-  #|        try {
-  #|          range = document.caretRangeFromPoint(clickPt.x, clickPt.y);
-  #|        } catch {}
-  #|      } else if (typeof document.caretPositionFromPoint === "function") {
-  #|        try {
-  #|          const pos = document.caretPositionFromPoint(clickPt.x, clickPt.y);
-  #|          if (pos && pos.offsetNode) {
-  #|            range = document.createRange();
-  #|            range.setStart(pos.offsetNode, pos.offset);
-  #|            range.collapse(true);
-  #|          }
-  #|        } catch {}
-  #|      }
-  #|      if (range && editor.contains(range.startContainer)) {
-  #|        sel.removeAllRanges();
-  #|        sel.addRange(range);
-  #|        return;
-  #|      }
-  #|    }
-  #|    const all = document.createRange();
-  #|    all.selectNodeContents(editor);
-  #|    sel.removeAllRanges();
-  #|    sel.addRange(all);
-  #|  };
+  #|  const distance = (r, x, y) =>
+  #|    Math.hypot(Math.max(r.left-x, 0, x-r.left-r.width), Math.max(r.top-y, 0, y-r.top-r.height));
+  #|  const nearest = (list, score) => list.reduce((a,b) => score(a) <= score(b) ? a : b);
   #|  let activeInput = null;
-  #|  const editorHasUnsavedChange = (st) => {
-  #|    if (!st || !st.el) return false;
-  #|    const segs = extractSegmentsFromEditor(st.el, st.origSpans, st.defaultSpanIdx);
-  #|    const fullText = segs.map(s => s.text).join("");
-  #|    if (fullText !== st.line.text) return true;
-  #|    if (segs.length !== st.origSpans.length) return true;
-  #|    for (let i = 0; i < segs.length; i++) {
-  #|      if (segs[i].text !== st.origSpans[i].text) return true;
-  #|    }
-  #|    return false;
-  #|  };
   #|  const layoutBoxes = () => {
   #|    if (disposed) return;
   #|    const session = host.__officeViewerPdf;
@@ -1724,8 +1189,8 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      for (let pageLineIndex = 0; pageLineIndex < pageLines.length; pageLineIndex++) {
   #|        const line = pageLines[pageLineIndex];
   #|        seen.add(line.line_id);
-  #|        const geom = computeLineGeometry(pageEl, viewport, line);
-  #|        const { trimmed } = geom;
+  #|        const geom = geometry(pageEl, viewport);
+  #|        const trimmed = bounds(geom, line);
   #|        let box = layer.querySelector(`[data-pdf-edit-line="${CSS.escape(line.line_id)}"]`);
   #|        if (!box) {
   #|          box = document.createElement("button");
@@ -1745,7 +1210,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        box.onpointerdown = line.editable ? (ev) => {
   #|          ev.stopPropagation();
   #|          if (disposed || isBusy()) return;
-  #|          if (activeInput && activeInput.line.line_id !== line.line_id && editorHasUnsavedChange(activeInput)) {
+  #|          if (activeInput && activeInput.line !== line && activeInput.el.value !== activeInput.line.text) {
   #|            host.__openSeekPdfPendingEditTarget = {
   #|              page: line.page,
   #|              pageLineIndex,
@@ -1759,200 +1224,287 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|          ev.stopPropagation();
   #|          if (disposed || isBusy()) return;
   #|          const clickPt = ev.detail > 0 ? { x: ev.clientX, y: ev.clientY } : null;
-  #|          const latestGeom = computeLineGeometry(pageEl, viewport, line);
+  #|          const latestGeom = geometry(pageEl, viewport);
   #|          openInlineEditor(pageEl, layer, box, line, latestGeom, clickPt);
   #|        } : null;
-  #|        if (activeInput && activeInput.line.line_id === line.line_id && activeInput.el.isConnected) {
-  #|          activeInput.geom = geom;
-  #|          applyEditorMetrics(pageEl, layer, geom, line, activeInput.el, activeInput.mask, activeInput.colors, false);
+  #|        if (activeInput?.line === line && activeInput.el.isConnected) {
+  #|          activeInput.relayout(geom);
   #|        }
   #|      }
   #|      for (const child of Array.from(layer.querySelectorAll("[data-pdf-edit-line]"))) {
-  #|        if (!seen.has(child.dataset.pdfEditLine)) safeRemove(child);
+  #|        if (!seen.has(child.dataset.pdfEditLine)) child.remove();
   #|      }
   #|    }
   #|  };
-  #|  const closeActiveInput = (restoreFocus, keepAsHotSwapPreview = false) => {
-  #|    if (!activeInput) return;
-  #|    const prev = activeInput;
+  #|  const closeActiveInput = (restoreFocus, keepPreview = false) => {
+  #|    const active = activeInput;
+  #|    if (!active) return;
   #|    activeInput = null;
-  #|    prev.cancel();
-  #|    if (keepAsHotSwapPreview && prev.el.classList.contains("saving")) {
-  #|      delete prev.el.dataset.pdfEditInput;
-  #|      prev.el.removeAttribute("aria-label");
-  #|      prev.el.contentEditable = "false";
-  #|      prev.el.classList.add("pdf-inplace-hot-swap-preview");
-  #|      prev.mask.classList.add("pdf-inplace-hot-swap-preview");
-  #|      return;
-  #|    }
-  #|    safeRemove(prev.mask);
-  #|    safeRemove(prev.el);
-  #|    if (prev.box.isConnected) {
-  #|      prev.box.style.visibility = "";
-  #|      if (restoreFocus && !disposed) prev.box.focus({ preventScroll: true });
-  #|    }
+  #|    active.close(keepPreview);
+  #|    active.box.style.visibility = "";
+  #|    if (restoreFocus && !disposed) active.box.focus({ preventScroll: true });
   #|  };
-  #|  const openInlineEditor = (pageEl, layer, box, line, initialGeom, clickPt) => {
-  #|    if (disposed || isBusy()) return;
-  #|    if (activeInput && activeInput.line.line_id === line.line_id) return;
+  #|  const openInlineEditor = (pageEl, layer, box, line, geom, clickPt) => {
+  #|    if (disposed || isBusy() || activeInput?.line === line) return;
   #|    closeActiveInput(false);
-  #|    try {
-  #|      window.getSelection?.()?.removeAllRanges?.();
-  #|    } catch {}
-  #|    const colors = sampleLineColors(
-  #|      pageEl,
-  #|      initialGeom.full.left,
-  #|      initialGeom.full.top,
-  #|      initialGeom.full.width,
-  #|      initialGeom.full.height,
-  #|      initialGeom.typo.textColor,
-  #|    );
-  #|    const mask = document.createElement("div");
-  #|    // Until the text changes, keep the PDF's own rendering visible: the mask
-  #|    // stays hidden and the editor text is transparent, leaving only the caret
-  #|    // and selection on top of the page. A second renderer never matches PDF.js
-  #|    // pixel for pixel, so it is shown only once there is new text to show.
-  #|    mask.className = "pdf-inplace-edit-mask pdf-inplace-pristine";
-  #|    const editor = document.createElement("div");
-  #|    editor.contentEditable = "true";
-  #|    editor.setAttribute("role", "textbox");
-  #|    editor.className = line.is_multiline_paragraph
-  #|      ? "pdf-inplace-edit-input paragraph pdf-inplace-pristine"
-  #|      : "pdf-inplace-edit-input pdf-inplace-pristine";
+  #|    const segments = line.spans.map(({ span_index, text }) => ({ span_index, text }));
+  #|    const editor = document.createElement("textarea");
+  #|    editor.className = "pdf-inplace-edit-input";
   #|    editor.dataset.pdfEditInput = line.line_id;
-  #|    editor.spellcheck = false;
   #|    editor.setAttribute("aria-label", editLabel);
-  #|    const origSpans = initialGeom.spans;
-  #|    const domSpan = dominantProseSpan(origSpans, line);
-  #|    const defaultSpanIdx = typeof domSpan?.span_index === "number" ? domSpan.span_index : 0;
-  #|    let prevLineIndex = null;
-  #|    for (const sp of origSpans) {
-  #|      // Mirror the PDF's own line breaks while the text is unchanged, so the
-  #|      // transparent editor's caret lines up with the glyphs on the page.
-  #|      if (line.is_multiline_paragraph && prevLineIndex !== null && sp.line_index !== prevLineIndex) {
-  #|        const br = document.createElement("br");
-  #|        br.dataset.pdfPristineBreak = "true";
-  #|        editor.appendChild(br);
-  #|      }
-  #|      prevLineIndex = sp.line_index;
-  #|      const spanEl = document.createElement("span");
-  #|      spanEl.className = "pdf-inplace-rich-span";
-  #|      spanEl.dataset.pdfSpanIdx = String(sp.span_index);
-  #|      spanEl.textContent = sp.text || "";
-  #|      editor.appendChild(spanEl);
-  #|    }
+  #|    editor.spellcheck = false;
+  #|    editor.wrap = "off";
+  #|    editor.value = line.text;
+  #|    const frame = document.createElement("div");
+  #|    frame.className = "pdf-inplace-frame";
+  #|    const feedback = document.createElement("div");
+  #|    feedback.className = "pdf-inplace-feedback";
+  #|    feedback.setAttribute("role", "status");
+  #|    const marks = document.createElement("div");
+  #|    marks.className = "pdf-inplace-marks";
+  #|    let canvas = document.createElement("canvas");
+  #|    canvas.className = "pdf-inplace-preview";
+  #|    canvas.hidden = true;
+  #|    layer.append(canvas, frame, marks, feedback, editor);
   #|    box.style.visibility = "hidden";
-  #|    let composing = false;
-  #|    let finished = false;
-  #|    const state = {
-  #|      line,
-  #|      box,
-  #|      el: editor,
-  #|      mask,
-  #|      colors,
-  #|      geom: initialGeom,
-  #|      origSpans,
-  #|      defaultSpanIdx,
-  #|      cancel: () => { finished = true; },
+  #|    let block = line, rendered = line.text;
+  #|    let stops = [], composing = false, finished = false;
+  #|    let revision = 0, queued = false, busy = false, timer;
+  #|    let worker, renderTask, preferredRow;
+  #|    // Start the PDF.js worker while the user positions the cursor.
+  #|    const pdfModule = import(new URL("/assets/vendor/pdfjs/build/pdf.js", document.baseURI).href);
+  #|    pdfModule.then(pdfjs => {
+  #|      if (!finished) worker = new pdfjs.PDFWorker();
+  #|    }).catch(() => { if (!finished) feedback.textContent = previewError; });
+  #|    const payload = () => JSON.stringify({
+  #|      page: line.page, line_id: line.line_id, line_ids: line.line_ids,
+  #|      expected_text: line.text, expected_line_texts: line.expected_line_texts,
+  #|      replacement_text: editor.value, segments,
+  #|      wrap_width_user: line.is_multiline_paragraph ? line.wrap_width_user : null,
+  #|      line_leading_user: line.is_multiline_paragraph ? line.line_leading_user : null,
+  #|    });
+  #|    const focusOffset = () => editor.selectionDirection === "backward" ? editor.selectionStart : editor.selectionEnd;
+  #|    // Two visual rows can share one logical offset at a soft wrap.
+  #|    const stopAt = index => nearest(stops, s =>
+  #|      Math.abs(s.index - index) * 2 + (s.row === preferredRow ? 0 : 1));
+  #|    const paintSelection = () => {
+  #|      if (finished || !stops.length) return;
+  #|      const caret = stopAt(focusOffset());
+  #|      editor.style.left = caret.left + "px";
+  #|      editor.style.top = caret.top + "px";
+  #|      editor.style.height = caret.height + "px";
+  #|      feedback.style.left = caret.left + "px";
+  #|      feedback.style.top = caret.top + caret.height + "px";
+  #|      marks.replaceChildren();
+  #|      const mark = (rect, cls) => {
+  #|        const el = document.createElement("div");
+  #|        el.className = cls;
+  #|        position(el, rect);
+  #|        marks.appendChild(el);
+  #|      };
+  #|      const { selectionStart: start, selectionEnd: end } = editor;
+  #|      if (start === end || rendered !== editor.value) {
+  #|        mark(caret, "pdf-inplace-caret");
+  #|        return;
+  #|      }
+  #|      for (let i = 1; i < stops.length; i++) {
+  #|        const a = stops[i-1], b = stops[i];
+  #|        if (a.span !== b.span || a.index >= end || b.index <= start) continue;
+  #|        mark(geom.rect(a.x, a.span.min_y, b.x, a.span.max_y), "pdf-inplace-selection");
+  #|      }
   #|    };
-  #|    const syncMetrics = (isInit = false) => {
-  #|      applyEditorMetrics(pageEl, layer, state.geom, line, editor, mask, state.colors, isInit);
+  #|    const layout = () => {
+  #|      stops = caretLayout(block, rendered, geom);
+  #|      const rect = bounds(geom, block);
+  #|      position(frame, rect);
+  #|      paintSelection();
+  #|    };
+  #|    const hit = pt => {
+  #|      const r = layer.getBoundingClientRect();
+  #|      const x = (pt.x - r.left) * layer.clientWidth / r.width;
+  #|      const y = (pt.y - r.top) * layer.clientHeight / r.height;
+  #|      const stop = nearest(stops, s => distance(s, x, y));
+  #|      preferredRow = stop.row;
+  #|      return stop.index;
+  #|    };
+  #|    const select = (from, to) => {
+  #|      editor.setSelectionRange(Math.min(from, to), Math.max(from, to), from > to ? "backward" : "forward");
+  #|      paintSelection();
+  #|    };
+  #|    let anchor;
+  #|    frame.onpointerdown = ev => {
+  #|      ev.preventDefault();
+  #|      if (finished || composing) return;
+  #|      frame.setPointerCapture(ev.pointerId);
+  #|      const at = hit(ev);
+  #|      anchor = ev.shiftKey ? (editor.selectionDirection === "backward" ? editor.selectionEnd : editor.selectionStart) : at;
+  #|      select(anchor, at);
+  #|    };
+  #|    frame.onpointermove = ev => {
+  #|      if (frame.hasPointerCapture(ev.pointerId)) select(anchor, hit(ev));
+  #|    };
+  #|    frame.ondblclick = ev => {
+  #|      const at = hit(ev);
+  #|      const word = new Intl.Segmenter(undefined, {granularity:"word"}).segment(editor.value).containing(at);
+  #|      if (word) select(word.index, word.index + word.segment.length);
+  #|    };
+  #|    editor.addEventListener("selectionchange", paintSelection);
+  #|    editor.addEventListener("select", paintSelection);
+  #|    // One in-flight page, one pending draft. Render off screen and publish
+  #|    // the pixels and their matching caret map together, only for the latest edit.
+  #|    const render = async () => {
+  #|      if (busy || finished || !queued) return;
+  #|      queued = false;
+  #|      busy = true;
+  #|      const seq = revision;
+  #|      const current = () => !finished && seq === revision && layer.isConnected;
+  #|      const text = editor.value;
+  #|      let task;
+  #|      try {
+  #|        const reply = JSON.parse(await preview(payload()));
+  #|        if (!current()) return;
+  #|        if (reply.kind !== "preview") {
+  #|          feedback.textContent = reply.message || previewError;
+  #|          return;
+  #|        }
+  #|        const pdfjs = await pdfModule;
+  #|        if (!current()) return;
+  #|        const asset = name => new URL("/assets/vendor/pdfjs/" + name + "/", document.baseURI).href;
+  #|        task = pdfjs.getDocument({
+  #|          worker, data: Uint8Array.from(atob(reply.data_base64), c => c.charCodeAt(0)),
+  #|          cMapUrl: asset("cmaps"), cMapPacked: true, standardFontDataUrl: asset("standard_fonts"),
+  #|          wasmUrl: asset("wasm"), iccUrl: asset("iccs"), isEvalSupported: false, enableXfa: false,
+  #|        });
+  #|        const doc = await task.promise;
+  #|        const page = await doc.getPage(1);
+  #|        if (!current()) return;
+  #|        const source = pageEl.querySelector(".canvasWrapper canvas:not(.hiddenCanvasElement)");
+  #|        const next = document.createElement("canvas");
+  #|        next.width = source.width;
+  #|        next.height = source.height;
+  #|        const viewport = geom.viewport;
+  #|        renderTask = page.render({ canvasContext: next.getContext("2d"), viewport,
+  #|          transform: [next.width / viewport.width, 0, 0, next.height / viewport.height, 0, 0] });
+  #|        await renderTask.promise;
+  #|        if (!current()) return;
+  #|        next.className = canvas.className;
+  #|        canvas.replaceWith(next);
+  #|        canvas = next;
+  #|        rendered = text;
+  #|        const candidates = reply.lines.filter(b => b.spans.length);
+  #|        block = text.trim() && candidates.length ? nearest(candidates, b =>
+  #|          Math.hypot(b.baseline_x - line.baseline_x, b.baseline_y - line.baseline_y)) : line;
+  #|        feedback.textContent = "";
+  #|        layout();
+  #|      } catch (err) {
+  #|        if (current()) feedback.textContent = previewError;
+  #|      } finally {
+  #|        renderTask = null;
+  #|        if (task) await task.destroy();
+  #|        busy = false;
+  #|        if (finished) worker?.destroy();
+  #|        else if (queued) render();
+  #|      }
+  #|    };
+  #|    const schedulePreview = () => {
+  #|      revision++;
+  #|      renderTask?.cancel();
+  #|      clearTimeout(timer);
+  #|      queued = false;
+  #|      if (composing) return;
+  #|      feedback.textContent = "";
+  #|      if (editor.value === line.text) {
+  #|        canvas.hidden = true;
+  #|        block = line;
+  #|        rendered = line.text;
+  #|        layout();
+  #|        return;
+  #|      }
+  #|      queued = true;
+  #|      timer = setTimeout(render, 16);
+  #|    };
+  #|    const close = keepPreview => {
+  #|      finished = true;
+  #|      queued = false;
+  #|      clearTimeout(timer);
+  #|      renderTask?.cancel();
+  #|      if (!busy) worker?.destroy();
+  #|      editor.remove();
+  #|      frame.remove();
+  #|      marks.remove();
+  #|      feedback.remove();
+  #|      if (keepPreview && !canvas.hidden) canvas.classList.add("pdf-inplace-hot-swap-preview");
+  #|      else canvas.remove();
   #|    };
   #|    const commit = () => {
   #|      if (disposed || finished) return;
-  #|      finished = true;
-  #|      const segments = extractSegmentsFromEditor(editor, origSpans, defaultSpanIdx);
-  #|      const nextText = segments.map(s => s.text).join("");
-  #|      let anySpanChanged = nextText !== line.text || segments.length !== origSpans.length;
-  #|      if (!anySpanChanged) {
-  #|        for (let i = 0; i < segments.length; i++) {
-  #|          if (segments[i].text !== origSpans[i].text) {
-  #|            anySpanChanged = true;
-  #|            break;
-  #|          }
-  #|        }
-  #|      }
-  #|      if (!anySpanChanged) {
+  #|      if (editor.value === line.text) {
   #|        delete host.__openSeekPdfPendingEditTarget;
   #|        closeActiveInput(true);
   #|        return;
   #|      }
+  #|      finished = true;
+  #|      clearTimeout(timer);
   #|      setCommittingState(true);
-  #|      editor.contentEditable = "false";
+  #|      editor.readOnly = true;
   #|      editor.tabIndex = -1;
-  #|      editor.classList.add("saving");
-  #|      const payload = {
-  #|        page: line.page,
-  #|        line_id: line.line_id,
-  #|        line_ids: Array.isArray(line.line_ids) && line.line_ids.length > 0 ? line.line_ids : [line.line_id],
-  #|        expected_text: line.text,
-  #|        expected_line_texts: Array.isArray(line.expected_line_texts) && line.expected_line_texts.length > 0 ? line.expected_line_texts : [line.text],
-  #|        replacement_text: nextText,
-  #|        segments,
-  #|        wrap_width_user: line.is_multiline_paragraph ? line.wrap_width_user : null,
-  #|        line_leading_user: line.is_multiline_paragraph ? line.line_leading_user : null,
-  #|      };
-  #|      onCommitJson(JSON.stringify(payload));
+  #|      editor.blur();
+  #|      marks.replaceChildren();
+  #|      frame.classList.add("saving");
+  #|      onCommitJson(payload());
   #|    };
-  #|    const reveal = () => {
-  #|      if (!editor.classList.contains("pdf-inplace-pristine")) return;
-  #|      editor.classList.remove("pdf-inplace-pristine");
-  #|      mask.classList.remove("pdf-inplace-pristine");
+  #|    editor.oncompositionstart = () => { composing = true; schedulePreview(); };
+  #|    editor.oncompositionupdate = ev => { feedback.textContent = ev.data; };
+  #|    editor.oncompositionend = () => { composing = false; schedulePreview(); };
+  #|    editor.oninput = () => {
+  #|      inputSegments(segments, editor.value, editor.selectionStart);
+  #|      schedulePreview();
   #|    };
-  #|    // Drop the mirrored PDF line breaks once text changes so the paragraph
-  #|    // wraps live. Never mutate the DOM in the middle of an IME composition.
-  #|    const dropPristineBreaks = () => {
-  #|      if (composing) return;
-  #|      for (const br of Array.from(editor.querySelectorAll("br[data-pdf-pristine-break]"))) br.remove();
-  #|    };
-  #|    editor.addEventListener("beforeinput", reveal);
-  #|    editor.addEventListener("compositionstart", () => { composing = true; reveal(); });
-  #|    editor.addEventListener("compositionend", () => { composing = false; dropPristineBreaks(); syncMetrics(false); });
-  #|    editor.addEventListener("input", () => { reveal(); dropPristineBreaks(); syncMetrics(false); });
-  #|    editor.addEventListener("paste", (ev) => {
+  #|    editor.onpaste = ev => {
   #|      ev.preventDefault();
-  #|      const text = (ev.clipboardData?.getData("text/plain") || "").replace(/\r?\n+/g, " ");
+  #|      const text = ev.clipboardData.getData("text/plain").replace(/[\r\n]+/g, " ");
   #|      if (!text) return;
-  #|      const sel = window.getSelection?.();
-  #|      if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
-  #|        reveal();
-  #|        const range = sel.getRangeAt(0);
-  #|        range.deleteContents();
-  #|        const tn = document.createTextNode(text);
-  #|        range.insertNode(tn);
-  #|        range.setStartAfter(tn);
-  #|        range.collapse(true);
-  #|        sel.removeAllRanges();
-  #|        sel.addRange(range);
-  #|        dropPristineBreaks();
-  #|        syncMetrics(false);
-  #|      }
-  #|    });
-  #|    editor.addEventListener("keydown", (ev) => {
-  #|      ev.stopPropagation();
-  #|      if (ev.key === "Enter") {
-  #|        if (composing || ev.isComposing || ev.keyCode === 229) return;
+  #|      editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, "end");
+  #|      editor.oninput();
+  #|    };
+  #|    editor.onkeydown = ev => {
+  #|      if (composing || ev.isComposing || ev.keyCode === 229) return;
+  #|      if (ev.key === "Enter" || ev.key === "Escape") {
   #|        ev.preventDefault();
   #|        delete host.__openSeekPdfPendingEditTarget;
-  #|        commit();
-  #|      } else if (ev.key === "Escape") {
-  #|        if (composing || ev.isComposing || ev.keyCode === 229) return;
-  #|        ev.preventDefault();
-  #|        finished = true;
-  #|        delete host.__openSeekPdfPendingEditTarget;
-  #|        closeActiveInput(true);
+  #|        if (ev.key === "Enter") commit();
+  #|        else closeActiveInput(true);
+  #|        return;
   #|      }
-  #|    });
-  #|    editor.addEventListener("blur", () => {
-  #|      if (disposed || finished) return;
-  #|      commit();
-  #|    });
-  #|    layer.appendChild(mask);
-  #|    layer.appendChild(editor);
-  #|    activeInput = state;
-  #|    syncMetrics(true);
+  #|      if (["ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key) && !ev.metaKey && !ev.ctrlKey) {
+  #|        const focus = stopAt(focusOffset());
+  #|        const row = focus.row + (ev.key === "ArrowUp" ? -1 : ev.key === "ArrowDown" ? 1 : 0);
+  #|        const candidates = stops.filter(s => s.row === row);
+  #|        if (!candidates.length) return;
+  #|        ev.preventDefault();
+  #|        const to = ev.key === "Home" ? candidates[0] : ev.key === "End" ? candidates.at(-1) :
+  #|          nearest(candidates, s => Math.abs(s.x - focus.x));
+  #|        const from = editor.selectionDirection === "backward" ? editor.selectionEnd : editor.selectionStart;
+  #|        preferredRow = to.row;
+  #|        select(ev.shiftKey ? from : to.index, to.index);
+  #|      }
+  #|    };
+  #|    editor.onblur = commit;
+  #|    activeInput = {
+  #|      line, box, el: editor, close,
+  #|      relayout(next) {
+  #|        const changed = geom.viewport !== next.viewport;
+  #|        geom = next;
+  #|        layout();
+  #|        if (changed && !finished) schedulePreview();
+  #|      },
+  #|    };
+  #|    layout();
   #|    editor.focus({ preventScroll: true });
-  #|    placeCaretAtPoint(editor, clickPt);
+  #|    if (clickPt) {
+  #|      const index = hit(clickPt);
+  #|      select(index, index);
+  #|    } else select(0, editor.value.length);
   #|  };
   #|  const runHistory = (kind) => {
   #|    if (kind === "redo") onRedo();
@@ -2039,7 +1591,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      const pageView = session?.viewer?.getPageView?.(target.page - 1);
   #|      const viewport = pageView?.viewport;
   #|      if (pageEl && layer && box && viewport && typeof viewport.convertToViewportPoint === "function") {
-  #|        const geom = computeLineGeometry(pageEl, viewport, nextLine);
+  #|        const geom = geometry(pageEl, viewport);
   #|        openInlineEditor(pageEl, layer, box, nextLine, geom, target.clickPt || null);
   #|      }
   #|    }
@@ -2072,18 +1624,12 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      delete host.__openSeekPdfPendingHistory;
   #|      delete host.__openSeekPdfHotSwapping;
   #|      for (const layer of Array.from(host.querySelectorAll(".pdf-inplace-edit-layer"))) {
-  #|        safeRemove(layer);
+  #|        layer.remove();
   #|      }
   #|    } else {
-  #|      for (const staleInput of Array.from(host.querySelectorAll(".pdf-inplace-edit-input:not(.pdf-inplace-hot-swap-preview)"))) {
-  #|        safeRemove(staleInput);
-  #|      }
-  #|      for (const staleMask of Array.from(host.querySelectorAll(".pdf-inplace-edit-mask:not(.pdf-inplace-hot-swap-preview)"))) {
-  #|        safeRemove(staleMask);
-  #|      }
   #|      if (!keepPreview) {
   #|        for (const el of Array.from(host.querySelectorAll(".pdf-inplace-hot-swap-preview"))) {
-  #|          safeRemove(el);
+  #|          el.remove();
   #|        }
   #|      }
   #|      for (const box of Array.from(host.querySelectorAll(".pdf-inplace-line-box"))) {

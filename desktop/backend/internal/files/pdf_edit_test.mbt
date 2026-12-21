@@ -45,6 +45,22 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   assert_true(!lines[0].font_family.is_empty())
   assert_eq(lines[0].text_color, "#000000")
   assert_true(!lines[0].spans.is_empty())
+  let draft = plain_line_edit_payload(
+    uri_path,
+    initial_sig,
+    2,
+    lines[2].line_id,
+    lines[2].text,
+    "Draft on page two",
+  )
+  guard @files.edit_pdf_text(draft, preview=true)
+    is PdfTextPreview(data_base64=preview, lines=preview_lines) else {
+    fail("expected a one-page preview")
+  }
+  let preview_pdf = @pdf.pdf_read_document_from_bytes(@base64.decode(preview))
+  assert_eq(preview_pdf.endpage(), 1)
+  assert_eq(preview_lines[0].text, "Draft on page two")
+  assert_eq(@fs.read_binary(pdf_path), fixture_bytes)
   assert_true(
     lines[0].baseline_y >= lines[0].min_y &&
     lines[0].baseline_y <= lines[0].max_y,
@@ -82,6 +98,10 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   }
   // Stale expected_sig must refuse with PdfTextConflict without altering disk bytes
   let disk_before_conflict = @fs.read_binary(pdf_path)
+  assert_eq(
+    @files.edit_pdf_text(draft, preview=true),
+    PdfTextConflict(current_sig=new_sig),
+  )
   let conflict = @files.edit_pdf_text(
     plain_line_edit_payload(
       uri_path,
@@ -470,44 +490,50 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   assert_true(para.spans[1].is_monospace)
   assert_eq(para.spans[1].font_size_user, 9.0)
   assert_eq(para.spans[1].text_color, "#ffffff")
+  assert_eq(para.spans[0].carets.length(), para.spans[0].text.length() + 1)
+  assert_eq(para.spans[1].carets.length(), 8)
+  assert_true(
+    (para.spans[1].carets[1].1 - para.spans[1].min_x - 5.4).abs() < 0.001,
+  )
 
   // Lengthen prose span 2 (" to name" -> " to give a descriptive orem identifier for ")
   // so it reflows cleanly within `para.wrap_width_user` while keeping `theorem` 9pt monospace
   // and keeping `"orem"` 11pt proportional!
-  let edited = @files.edit_pdf_text(
-    {
-      path: uri_path,
-      expected_sig: sig0,
-      page: 1,
-      line_id: para.line_id,
-      line_ids: para.line_ids,
-      expected_text: para.text,
-      expected_line_texts: para.expected_line_texts,
-      replacement_text: "Write statement with theorem to give a descriptive orem identifier for it; kernel checks proof validity.",
-      segments: [
-        { span_index: Some(0), text: para.spans[0].text, },
-        { span_index: Some(1), text: "theorem", },
-        {
-          span_index: Some(2),
-          text: " to give a descriptive orem identifier for ",
-        },
-        { span_index: Some(3), text: "it; kernel checks proof validity.", },
-      ],
-      wrap_width_user: Some(para.wrap_width_user),
-      line_leading_user: Some(para.line_leading_user),
-      restore_data_base64: None,
-    },
-    allow_system_fonts=false,
-  )
-  guard edited
-    is PdfTextSaved(data_base64=edited_b64, sig=sig1, lines=blocks1) else {
+  let edit : @protocol.EditPdfTextPayload = {
+    path: uri_path,
+    expected_sig: sig0,
+    page: 1,
+    line_id: para.line_id,
+    line_ids: para.line_ids,
+    expected_text: para.text,
+    expected_line_texts: para.expected_line_texts,
+    replacement_text: "Write statement with theorem to give a descriptive orem identifier for it; kernel checks proof validity.",
+    segments: [
+      { span_index: Some(0), text: para.spans[0].text, },
+      { span_index: Some(1), text: "theorem", },
+      {
+        span_index: Some(2),
+        text: " to give a descriptive orem identifier for ",
+      },
+      { span_index: Some(3), text: "it; kernel checks proof validity.", },
+    ],
+    wrap_width_user: Some(para.wrap_width_user),
+    line_leading_user: Some(para.line_leading_user),
+    restore_data_base64: None,
+  }
+  guard @files.edit_pdf_text(edit, preview=true, allow_system_fonts=false)
+    is PdfTextPreview(lines=preview_lines, ..) else {
+    fail("expected rich preview")
+  }
+  assert_eq(@fs.read_binary(pdf_path), orig_bytes)
+  let edited = @files.edit_pdf_text(edit, allow_system_fonts=false)
+  guard edited is PdfTextSaved(data_base64=edited_b64, sig=sig1, lines=blocks1) else {
     fail("expected PdfTextSaved for rich paragraph edit")
   }
   assert_eq(blocks1.length(), 1)
+  assert_eq(preview_lines, blocks1)
   assert_true(blocks1[0].line_ids.length() >= 3)
-  let mono_spans = [
-    for s in blocks1[0].spans if s.is_monospace => s
-  ]
+  let mono_spans = [ for s in blocks1[0].spans if s.is_monospace => s ]
   assert_eq(mono_spans.length(), 1)
   assert_eq(mono_spans[0].text.trim(), "theorem")
   assert_eq(mono_spans[0].font_size_user, 9.0)

@@ -378,10 +378,18 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
 
   const inlineInput = page.locator('[data-pdf-edit-input="p2:s0:o3-3:l0"]');
   await expect(inlineInput).toBeVisible();
-  await expect(inlineInput).toHaveText('Second page selection');
+  await expect(inlineInput).toHaveValue('Second page selection');
 
   // Escape cancels without calling fs.edit_pdf_text
-  await inlineInput.fill('Discarded draft');
+  await inlineInput.fill('Discarded draft with a longer line');
+  await expect.poll(() => app.requests.find(r => r.method === 'fs.preview_pdf_text')?.params.replacement_text)
+    .toBe('Discarded draft with a longer line');
+  // End now follows the draft PDF's last insertion point, not the saved line.
+  await expect(async () => {
+    await inlineInput.press('Home');
+    await inlineInput.press('End');
+    expect(await inlineInput.evaluate(el => el.selectionStart)).toBe('Discarded draft with a longer line'.length);
+  }).toPass({ timeout: 5000 });
   await inlineInput.press('Escape');
   await expect(inlineInput).toHaveCount(0);
   expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(0);
@@ -390,8 +398,7 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
   await lineBox.click();
   await expect(inlineInput).toBeVisible();
   await inlineInput.evaluate(el => {
-    const span = el.querySelector('.pdf-inplace-rich-span') || el;
-    span.textContent = 'Second page updated';
+    el.value = 'Second page updated';
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));

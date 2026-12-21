@@ -325,6 +325,12 @@ pub let fs_inspect_pdf_text : Command[
 ] = Command("fs.inspect_pdf_text")
 
 ///|
+pub let fs_preview_pdf_text : Command[
+  @protocol.EditPdfTextPayload,
+  @protocol.EditPdfTextReply,
+] = Command("fs.preview_pdf_text")
+
+///|
 pub let fs_edit_pdf_text : Command[
   @protocol.EditPdfTextPayload,
   @protocol.EditPdfTextReply,

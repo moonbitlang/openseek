@@ -10,6 +10,8 @@ pub(all) struct InspectPdfTextPayload {
 /// per-run font size, weight, family, and fill color.
 #derive(Debug, Eq)
 pub(all) struct PdfEditableSpan {
+  // UTF-16 offset within this span and glyph origin in PDF page user space.
+  carets : Array[(Int32, Double)]
   span_index : Int32
   line_index : Int32
   text : String
@@ -104,9 +106,10 @@ pub(all) struct EditPdfTextPayload {
 }
 
 ///|
-/// Reply to `fs.edit_pdf_text`, discriminated on the wire by `kind`.
+/// Preview contains a one-page PDF. Only saved replies advance the file signature.
 #derive(Debug, Eq)
 pub(all) enum EditPdfTextReply {
+  PdfTextPreview(data_base64~ : String, lines~ : Array[PdfEditableLine])
   PdfTextSaved(
     data_base64~ : String,
     sig~ : String,
@@ -202,6 +205,10 @@ fn decode_nullable_finite_double(
 pub impl FromJson for PdfEditableSpan with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "PdfEditableSpan")
   let span_index = object.optional_int("span_index").unwrap_or(0)
+  let carets : Array[(Int32, Double)] = @json.from_json(
+    object.required_json("carets"),
+    path=path.add_key("carets"),
+  )
   let line_index = object.optional_int("line_index").unwrap_or(0)
   let text : String = @json.from_json(
     object.required_json("text"),
@@ -238,6 +245,7 @@ pub impl FromJson for PdfEditableSpan with fn from_json(json, path) {
   let is_italic = object.optional_bool("is_italic").unwrap_or(false)
   let text_color = object.optional_string("text_color").unwrap_or("#000000")
   {
+    carets,
     span_index,
     line_index,
     text,
@@ -261,6 +269,7 @@ pub impl FromJson for PdfEditableSpan with fn from_json(json, path) {
 ///|
 pub impl ToJson for PdfEditableSpan with fn to_json(self) {
   {
+    "carets": Json(self.carets),
     "span_index": Json(self.span_index),
     "line_index": Json(self.line_index),
     "text": Json(self.text),
@@ -598,6 +607,12 @@ pub impl ToJson for EditPdfTextPayload with fn to_json(self) {
 ///|
 pub impl ToJson for EditPdfTextReply with fn to_json(self) {
   match self {
+    PdfTextPreview(data_base64~, lines~) =>
+      {
+        "kind": "preview",
+        "data_base64": Json(data_base64),
+        "lines": Json(lines),
+      }
     PdfTextSaved(data_base64~, sig~, lines~) =>
       {
         "kind": "saved",
@@ -617,6 +632,16 @@ pub impl FromJson for EditPdfTextReply with fn from_json(json, path) {
     raise JsonDecodeError((path, "expected PDF text edit reply"))
   }
   match kind_ {
+    "preview" => {
+      guard fields.get("data_base64") is Some(String(data_base64)) &&
+        fields.get("lines") is Some(raw_lines) else {
+        raise JsonDecodeError((path, "malformed PDF text preview reply"))
+      }
+      PdfTextPreview(
+        data_base64~,
+        lines=@json.from_json(raw_lines, path=path.add_key("lines")),
+      )
+    }
     "saved" => {
       guard fields.get("data_base64") is Some(String(data_base64)) &&
         fields.get("sig") is Some(String(sig)) &&

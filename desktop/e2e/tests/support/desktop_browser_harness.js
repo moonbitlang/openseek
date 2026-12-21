@@ -1265,6 +1265,8 @@ export class DesktopBrowserHarness {
         };
       case 'fs.inspect_pdf_text':
         return this.inspectPdfText(request.params || {});
+      case 'fs.preview_pdf_text':
+        return this.editPdfText(request.params, true);
       case 'fs.edit_pdf_text':
         return this.editPdfText(request.params || {});
       case 'fs.prepare_attachment': {
@@ -1505,7 +1507,7 @@ export class DesktopBrowserHarness {
     ];
   }
 
-  buildTwoPagePdfBase64(lines) {
+  buildTwoPagePdfBase64(lines, singlePage = false) {
     const esc = text => text.replaceAll('\\', '\\\\').replaceAll('(', '\\(').replaceAll(')', '\\)');
     const p1 = lines.filter(l => l.page === 1);
     const p2 = lines.filter(l => l.page === 2);
@@ -1513,7 +1515,7 @@ export class DesktopBrowserHarness {
     const s2 = Buffer.from(`BT /F1 20 Tf 72 710 Td (${esc(p2[0]?.text ?? '')}) Tj 0 -36 Td (${esc(p2[1]?.text ?? '')}) Tj ET`, 'latin1');
     const objects = [
       Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
-      Buffer.from('<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>'),
+      Buffer.from(singlePage ? '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' : '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>'),
       Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>'),
       Buffer.concat([Buffer.from(`<< /Length ${s1.length} >>\nstream\n`), s1, Buffer.from('\nendstream')]),
       Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>'),
@@ -1540,6 +1542,12 @@ export class DesktopBrowserHarness {
     return Buffer.concat(chunks).toString('base64');
   }
 
+  pdfLineWithStops(line) {
+    const carets = Array.from({ length: line.text.length + 1 }, (_, i) =>
+      [i, line.min_x + (line.max_x - line.min_x) * i / line.text.length]);
+    return { ...line, spans: [{ ...line, span_index: 0, line_index: 0, carets }] };
+  }
+
   inspectPdfText(params) {
     const absolute = params.path || '';
     const prefix = '/workspace/';
@@ -1562,11 +1570,11 @@ export class DesktopBrowserHarness {
     return {
       kind: 'lines',
       sig: office.sig,
-      lines: office.pdfLines.map(line => ({ ...line })),
+      lines: office.pdfLines.map(line => this.pdfLineWithStops(line)),
     };
   }
 
-  editPdfText(params) {
+  editPdfText(params, preview = false) {
     const absolute = params.path || '';
     const prefix = '/workspace/';
     const rel = absolute.startsWith(prefix) ? absolute.slice(prefix.length) : absolute;
@@ -1616,6 +1624,11 @@ export class DesktopBrowserHarness {
           trimmed_max_x: nextMaxX,
         };
       });
+      if (preview) {
+        const lines = updatedLines.filter(l => l.page === params.page)
+          .map(l => this.pdfLineWithStops({ ...l, page: 1 }));
+        return { kind: 'preview', data_base64: this.buildTwoPagePdfBase64(lines, true), lines };
+      }
       updatedBase64 = this.buildTwoPagePdfBase64(updatedLines);
       office.pdfSnapshots.set(
         updatedBase64,
@@ -1641,7 +1654,7 @@ export class DesktopBrowserHarness {
       kind: 'saved',
       data_base64: office.data_base64,
       sig: office.sig,
-      lines: updatedLines,
+      lines: updatedLines.map(line => this.pdfLineWithStops(line)),
     };
   }
 

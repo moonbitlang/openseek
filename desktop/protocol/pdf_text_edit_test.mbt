@@ -8,6 +8,7 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
   )
   assert_eq(decoded_inspect, inspect_req)
   let span0 : @protocol.PdfEditableSpan = {
+    carets: [(0, 72.0), (1, 87.5)],
     span_index: 0,
     line_index: 0,
     text: "OpenSeek ",
@@ -27,6 +28,7 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     text_color: "#1e3a8a",
   }
   let span1 : @protocol.PdfEditableSpan = {
+    carets: [(0, 156.0)],
     span_index: 1,
     line_index: 0,
     text: "PDF preview",
@@ -123,6 +125,7 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
         PdfTextSaved(data_base64="JVBERi0xLjQK", sig="101:0:101:0:2100", lines=[
           line,
         ]),
+        PdfTextPreview(data_base64="JVBERi0xLjQK", lines=[line]),
         PdfTextConflict(current_sig="102:0:102:0:2048"),
         PdfTextRefused(message="missing glyph U+539F"),
       ] : Array[@protocol.EditPdfTextReply]) {

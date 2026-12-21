@@ -363,8 +363,7 @@ fn pdf_rgb_to_css_hex(r : Int32, g : Int32, b : Int32) -> String {
 ///|
 fn pdf_colour_to_css_hex(colour : @pdfcolour.PdfContentColour?) -> String {
   match colour {
-    // Non-solid fills (e.g. colored `/Pattern` or `/Separation /None`) emit `""`
-    // so the frontend falls back to rendered `<canvas>` glyph sampling.
+    // Non-solid fills have no single CSS colour.
     None => ""
     Some(PdfContentGrey(grey)) => {
       let v = clamp_unit_colour_byte(grey)
@@ -406,14 +405,66 @@ fn finite_rect_ok(b : @pdfgeom.PdfRectangle) -> Bool {
 }
 
 ///|
+/// The text editor groups glyphs into spans. Recover the original insertion
+/// points from the page operators before sending those spans to the viewer.
+priv struct PdfGlyph {
+  text : String
+  x : Double
+  y : Double
+}
+
+///|
+fn pdf_span_carets(
+  span : @textedit.EditableTextSpan,
+  glyphs : Array[PdfGlyph],
+) -> Array[(Int32, Double)] {
+  let box = span.bbox
+  let stops : Array[(Int32, Double)] = [(0, box.min_x)]
+  let mut low = 0
+  let mut high = glyphs.length()
+  while low < high {
+    let mid = (low + high) / 2
+    if glyphs[mid].x < box.min_x - 0.01 {
+      low = mid + 1
+    } else {
+      high = mid
+    }
+  }
+  let mut offset = 0
+  for i in low..<glyphs.length() {
+    let g = glyphs[i]
+    if g.x >= box.max_x || offset >= span.text.length() {
+      break
+    }
+    if g.y < box.min_y || g.y > box.max_y {
+      continue
+    }
+    // A TJ adjustment may be represented as a space with no glyph.
+    let mut start = offset
+    if span.text[start:].has_prefix(" ") && g.text != " " {
+      start += 1
+    }
+    if span.text[start:].has_prefix(g.text) {
+      if start > 0 {
+        stops.push((start, g.x))
+      }
+      offset = start + g.text.length()
+    }
+  }
+  stops.push((span.text.length(), box.max_x))
+  stops
+}
+
+///|
 fn extract_protocol_pdf_lines(
   doc : @pdf.PdfDocument,
 ) -> Result[Array[@protocol.PdfEditableLine], String] {
   let out : Array[@protocol.PdfEditableLine] = []
-  let total_pages = doc.endpage() catch {
+  let pages = doc.pages_of_pagetree() catch {
     err => return Err(@pdfcore.pdf_error_summary(err))
   }
-  for page in 1..<=total_pages {
+  for index, pdf_page in pages {
+    let page = index + 1
     let page_lines = @textedit.inspect_page_text_lines(doc, page) catch {
       err => return Err(pdf_textedit_error_message(err))
     }
@@ -424,6 +475,20 @@ fn extract_protocol_pdf_lines(
     let page_blocks = @textedit.inspect_page_text_blocks(doc, page) catch {
       err => return Err(pdf_textedit_error_message(err))
     }
+    if page_blocks.is_empty() {
+      continue
+    }
+    let entries = doc.content_entries_of_page(pdf_page) catch {
+      err => return Err(@pdfcore.pdf_error_summary(err))
+    }
+    let glyphs : Array[PdfGlyph] = []
+    for entry in entries {
+      if entry.object is PdfContentGlyphObject(_, _, text) && !text.is_empty() {
+        let b = entry.bounding_box
+        glyphs.push({ text, x: b.x0, y: (b.y0 + b.y1) / 2, })
+      }
+    }
+    glyphs.sort_by((a, b) => a.x.compare(b.x))
     for block in page_blocks {
       let b = block.bbox
       if block.block_id.is_empty() || !finite_rect_ok(b) {
@@ -446,11 +511,12 @@ fn extract_protocol_pdf_lines(
         base.y
       }
       let expected_line_texts : Array[String] = [
-        for lid in block.line_ids =>
+        for lid in block.line_ids => {
           match line_by_id.get(lid) {
             Some(l) => l.text
             None => ""
           }
+        }
       ]
       let proto_spans : Array[@protocol.PdfEditableSpan] = []
       let mut dom_span : @textedit.EditableTextSpan? = None
@@ -475,6 +541,7 @@ fn extract_protocol_pdf_lines(
         }
         let sprof = sp.font_profile
         proto_spans.push({
+          carets: pdf_span_carets(sp, glyphs),
           span_index: sp.span_index,
           line_index: sp.line_index,
           text: sp.text,
@@ -578,7 +645,7 @@ fn extract_protocol_pdf_lines(
         wrap_width_user: block.wrap_width_user,
         line_leading_user: block.line_leading_user,
         first_line_indent_user: block.first_line_indent_user,
-        editable: block.status is Editable,
+        editable: block.status is Editable && !proto_spans.is_empty(),
       })
     }
   }
@@ -687,10 +754,11 @@ pub async fn inspect_pdf_text(
 }
 
 ///|
-/// Surgically rewrite one PDF text line in place and atomically commit it
-/// when the target file's `sig` still matches `payload.expected_sig`.
+/// Preview uses the same edits and fonts as save, but returns a one-page
+/// document before the write path and never advances the on-disk signature.
 pub async fn edit_pdf_text(
   payload : @protocol.EditPdfTextPayload,
+  preview~ : Bool = false,
   bundled_fonts_dir? : String,
   extra_fonts~ : ArrayView[@textedit.FallbackFontData] = [],
   allow_system_fonts~ : Bool = true,
@@ -744,6 +812,9 @@ pub async fn edit_pdf_text(
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
   let out_bytes = if payload.restore_data_base64 is Some(restore_b64) {
+    if preview {
+      return PdfTextRefused(message="History restores cannot be previewed.")
+    }
     let restored = @base64.decode(restore_b64) catch {
       _ => return PdfTextRefused(message="Malformed PDF history snapshot.")
     }
@@ -773,8 +844,7 @@ pub async fn edit_pdf_text(
           expected_line_texts: effective_expected,
           segments: [
             for seg in payload.segments => {
-              span_index: seg.span_index,
-              text: seg.text,
+              { span_index: seg.span_index, text: seg.text, }
             }
           ],
           wrap_width_user: payload.wrap_width_user,
@@ -814,10 +884,7 @@ pub async fn edit_pdf_text(
           combined.push(f)
         }
         try
-          apply_with_resolver(
-            doc,
-            @textedit.FontResolver::from_fonts(combined),
-          )
+          apply_with_resolver(doc, @textedit.FontResolver::from_fonts(combined))
         catch {
           err => return PdfTextRefused(message=pdf_textedit_error_message(err))
         } noraise {
@@ -828,7 +895,14 @@ pub async fn edit_pdf_text(
     } noraise {
       ok => ok
     }
-    let written = @pdf.pdf_write_document(updated_doc) catch {
+    let output = if preview && expected_pages > 1 {
+      updated_doc.pdf_of_pages([payload.page]) catch {
+        err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+      }
+    } else {
+      updated_doc
+    }
+    let written = @pdf.pdf_write_document(output) catch {
       err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
     }
     written
@@ -845,12 +919,18 @@ pub async fn edit_pdf_text(
   let reparsed_pages = reparsed.endpage() catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
-  guard reparsed_pages == expected_pages else {
+  guard reparsed_pages == (if preview { 1 } else { expected_pages }) else {
     return PdfTextRefused(message="Edited PDF page count verification failed.")
   }
   let updated_lines = match extract_protocol_pdf_lines(reparsed) {
     Ok(lines) => lines
     Err(message) => return PdfTextRefused(message~)
+  }
+  if preview {
+    return PdfTextPreview(
+      data_base64=@base64.encode(out_bytes),
+      lines=updated_lines,
+    )
   }
   let mut conflict_sig : String? = None
   @atomic_file.write_atomic(

@@ -220,6 +220,12 @@ pub fn endpoints(
     Endpoint(@commands.fs_inspect_pdf_text, payload => {
       @files.inspect_pdf_text(payload)
     }),
+    Endpoint(@commands.fs_preview_pdf_text, payload => {
+      let bundled_fonts_dir = state.resources.share.map(share => {
+        share.join("../web/assets/fonts").to_string()
+      })
+      @files.edit_pdf_text(payload, bundled_fonts_dir?, preview=true)
+    }),
     Endpoint(@commands.fs_edit_pdf_text, payload => {
       let bundled_fonts_dir = state.resources.share.map(share => {
         share.join("../web/assets/fonts").to_string()

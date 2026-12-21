@@ -124,6 +124,8 @@ pub let fs_materialize_semantic_selection : Command[@protocol.MaterializeSemanti
 
 pub let fs_prepare_attachment : Command[@protocol.PrepareAttachmentPayload, @protocol.PrepareAttachmentReply]
 
+pub let fs_preview_pdf_text : Command[@protocol.EditPdfTextPayload, @protocol.EditPdfTextReply]
+
 pub let fs_read_directory : Command[@protocol.ReadDirPayload, @protocol.ReadDirReply]
 
 pub let fs_read_file : Command[@protocol.ReadFilePayload, @protocol.ReadFileReply]

@@ -1488,82 +1488,66 @@
   cursor: not-allowed;
 }
 
-.pdf-inplace-edit-mask {
+.pdf-inplace-preview,
+.pdf-inplace-marks {
   position: absolute;
-  z-index: 5;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.pdf-inplace-preview {
+  z-index: -1;
+}
+
+.pdf-inplace-frame {
+  position: absolute;
+  z-index: 1;
+  outline: 1px solid var(--color-accent) !important;
+  outline-offset: 1px;
+  cursor: text;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.pdf-inplace-frame.saving {
+  outline-style: dashed !important;
   pointer-events: none;
 }
 
 .pdf-inplace-edit-input {
   position: absolute;
-  z-index: 6;
-  pointer-events: auto;
-  /* The app shell uses grayscale smoothing; PDF.js page text does not, so the
-     editor would look lighter than the line it replaces. */
-  -webkit-font-smoothing: auto;
-  -moz-osx-font-smoothing: auto;
-  box-sizing: content-box;
-  min-width: 2px;
+  pointer-events: none;
+  opacity: 0;
+  width: 1px;
+  min-width: 0;
+  min-height: 0;
   padding: 0;
-  margin: 0;
-  border: 0;
-  border-radius: 1px;
-  box-shadow: none;
-  appearance: none;
-  -webkit-appearance: none;
-  background: transparent;
-  color: #000000;
-  caret-color: currentColor;
-  font-kerning: normal;
-  font-variant-ligatures: none;
-  line-height: normal;
-  white-space: pre;
-  outline: none;
+  border: none;
+  overflow: hidden;
+  resize: none;
 }
 
-.pdf-inplace-edit-input.paragraph {
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
+.pdf-inplace-marks,
+.pdf-inplace-feedback {
+  z-index: 2;
 }
 
-/* Unchanged text: show the PDF's own rendering under a transparent editor. */
-.pdf-inplace-edit-input.pdf-inplace-pristine,
-.pdf-inplace-edit-input.pdf-inplace-pristine .pdf-inplace-rich-span {
-  color: transparent !important;
+.pdf-inplace-selection,
+.pdf-inplace-caret {
+  position: absolute;
+  background: var(--color-accent);
 }
 
-.pdf-inplace-edit-mask.pdf-inplace-pristine {
-  visibility: hidden;
+.pdf-inplace-selection {
+  opacity: 0.3;
 }
 
-/* Unchanged paragraphs follow the PDF's own line breaks (mirrored with <br>). */
-.pdf-inplace-edit-input.paragraph.pdf-inplace-pristine {
-  white-space: pre;
-}
-
-.pdf-inplace-rich-span {
-  display: inline;
-  vertical-align: baseline;
-  caret-color: currentColor;
-}
-
-.pdf-inplace-edit-input::selection,
-.pdf-inplace-rich-span::selection {
-  background: rgba(59, 130, 246, 0.30);
-}
-
-.pdf-inplace-edit-input:focus {
-  outline: 1px solid color-mix(in srgb, var(--color-accent) 78%, transparent) !important;
-  outline-offset: 1px;
-}
-
-.pdf-inplace-edit-input.saving {
-  outline: 1px dashed color-mix(in srgb, var(--color-accent) 55%, transparent) !important;
-  outline-offset: 1px;
-  cursor: progress;
-}
-
-.pdf-inplace-hot-swap-preview {
-  pointer-events: none !important;
-  outline: none !important;
+.pdf-inplace-feedback:not(:empty) {
+  position: absolute;
+  pointer-events: none;
+  padding: 2px 5px;
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
 }
