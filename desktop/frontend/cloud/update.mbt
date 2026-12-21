@@ -1205,12 +1205,19 @@ pub fn update(
       }
       let retry = retry_observation(error)
       let request = state.sequence + 1
+      // Before the first snapshot, this connection has not supplied any
+      // state that the in-flight history request could have missed.
+      let interrupted = if retry &&
+        conversation.last_seq is None &&
+        conversation.history_reading {
+        conversation
+      } else {
+        conversation.fence_history(request)
+      }
       let next = state.replace(id, {
-        ..conversation.clear_progress().fence_history(request),
+        ..interrupted.clear_progress(),
         live_task: None,
         history_cache_request: conversation.pending_cache_after_failure(error),
-        // Fence history reads from the interrupted connection. Only a fresh
-        // snapshot can establish the run state for the following history read.
         stream: None,
         history_resume_baseline: None,
         watch_request: conversation.watch_request + 1,

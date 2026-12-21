@@ -3,8 +3,8 @@ priv struct BrowserHistoryCache {
   mutex : @async.Mutex
   mut epoch : Int32
   mut user : String?
-  mut cleanup_failed : Bool
-  mut running : @indexeddb.Transaction?
+  pending_cleanup : Set[String]
+  mut running : (@indexeddb.Transaction, @protocol.CloudHistoryCacheAction)?
   deleted : Map[String, Unit]
 }
 
@@ -13,9 +13,30 @@ let indexed_history_store : BrowserHistoryCache = {
   mutex: @async.Mutex(),
   epoch: 0,
   user: None,
-  cleanup_failed: false,
+  pending_cleanup: Set([]),
   running: None,
   deleted: Map([]),
+}
+
+///|
+// Record a confirmed removal before waiting for IndexedDB. A navigation can
+// otherwise discard the queued delete and expose the old page on the next load.
+fn history_cleanup_key(user : String, session? : String) -> String {
+  let scope : Json = [
+    @cloud_client.cloud_origin,
+    user,
+    session.map_or(Json::null(), id => Json(id)),
+  ]
+  "seekmoon.cloud-history.cleanup.v1." + scope.stringify()
+}
+
+///|
+fn BrowserHistoryCache::pending(
+  self : BrowserHistoryCache,
+  key : String,
+) -> Bool {
+  self.pending_cleanup.contains(key) ||
+  @base_browser.local_storage_get(key) is Ok(Some(_))
 }
 
 ///|
@@ -30,19 +51,24 @@ fn abort_history_transaction(tx : @indexeddb.Transaction) -> Unit {
 /// checks run again after opening IndexedDB, before any pages can be written.
 async fn BrowserHistoryCache::access(
   self : BrowserHistoryCache,
-  write~ : Bool,
+  action? : @protocol.CloudHistoryCacheAction,
   valid~ : () -> Bool,
-  cleanup~ : Bool = false,
+  cleanup? : String,
   stores~ : Array[String],
   operation : (String, @indexeddb.ObjectStore) -> @indexeddb.Request raise @indexeddb.IndexedDBError,
 ) -> Array[Json] {
+  if cleanup is Some(key) {
+    self.pending_cleanup.insert(key)
+    @base_browser.local_storage_set(key, "1") |> ignore
+  }
   self.mutex.acquire()
   defer self.mutex.release()
-  guard valid() && (!self.cleanup_failed || cleanup) else { return [] }
-  let timeout = if write {
-    HistoryCacheWriteTimeoutMs
-  } else {
+  guard valid() else { return [] }
+  let read = action is Some(a) && history_cache_read(a)
+  let timeout = if read {
     HistoryCacheReadTimeoutMs
+  } else {
+    HistoryCacheWriteTimeoutMs
   }
   @async.with_timeout(timeout, () => {
     let db = @indexeddb.open("seekmoon.cloud-history.v1", 4, upgrade=(
@@ -71,24 +97,21 @@ async fn BrowserHistoryCache::access(
     })
     defer db.close()
     guard valid() else { return [] }
-    let tx = db.transaction(stores, if write { ReadWrite } else { ReadOnly })
-    self.running = if cleanup { None } else { Some(tx) }
+    let tx = db.transaction(stores, if read { ReadOnly } else { ReadWrite })
+    self.running = if cleanup is None { action.map(a => (tx, a)) } else { None }
     defer {
       self.running = None
     }
     errdefer abort_history_transaction(tx)
     let queries = stores.map(name => operation(name, tx.store(name)))
     tx.wait()
+    if cleanup is Some(key) {
+      self.pending_cleanup.remove(key)
+      @base_browser.local_storage_remove(key) |> ignore
+    }
     queries.map(query => query.result().unwrap_or(Json::null()))
   }) catch {
-    _ => {
-      // A failed delete or logout may leave stale data behind. Ordinary
-      // storage failures only affect this operation, so the next read can retry.
-      if cleanup && valid() {
-        self.cleanup_failed = true
-      }
-      []
-    }
+    _ => []
   }
 }
 
@@ -97,19 +120,28 @@ fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     guard !native_history_cache() && ios_history_cache() is None else { return }
     let cache = indexed_history_store
-    if cache.running is Some(tx) {
+    if cache.running is Some((tx, _)) {
       abort_history_transaction(tx)
     }
     cache.epoch = self.epoch
     cache.user = self.user_id
     cache.deleted.clear()
-    if self.user_id is None && previous is Some(user) {
+    // Retry an interrupted sign-out before this account can read its cache.
+    let purge = match self.user_id {
+      None => previous
+      Some(user) =>
+        if cache.pending(history_cleanup_key(user)) {
+          Some(user)
+        } else {
+          None
+        }
+    }
+    if purge is Some(user) {
       @js.Promise::from_async(() => {
         ignore(
           cache.access(
-            write=true,
             valid=() => true,
-            cleanup=true,
+            cleanup=history_cleanup_key(user),
             stores=["pages", "minimalPages", "catalog", "titles"],
             (name, store) => {
               if name == "titles" {
@@ -148,6 +180,13 @@ async fn State::indexed_history_cache(
   }
   if action is Remove(session~) {
     cache.deleted[session] = ()
+    // Do not queue a deletion behind a slow catalog or the deleted page.
+    match cache.running {
+      Some((tx, List)) => abort_history_transaction(tx)
+      Some((tx, Read(session=id, ..))) if id == session =>
+        abort_history_transaction(tx)
+      _ => ()
+    }
   }
   let stores = match action {
     Read(view=Minimal, ..) | Write(view=Minimal, ..) => ["minimalPages"]
@@ -158,13 +197,21 @@ async fn State::indexed_history_cache(
   }
   let values = cache.access(
     stores~,
-    write=action is (Write(..) | Remove(_) | SaveTitles(_)),
-    cleanup=action is Remove(_),
+    action~,
+    cleanup?=if action is Remove(session~) {
+      Some(history_cleanup_key(user, session~))
+    } else {
+      None
+    },
     valid=() => {
-      current() &&
+      action is Remove(_) ||
       (
-        action is Remove(_) ||
-        !session.map_or(false, id => cache.deleted.contains(id))
+        current() &&
+        !cache.pending(history_cleanup_key(user)) &&
+        !session.map_or(false, id => {
+          cache.deleted.contains(id) ||
+          cache.pending(history_cleanup_key(user, session=id))
+        })
       )
     },
     (name, store) => {
@@ -225,7 +272,24 @@ async fn State::indexed_history_cache(
           }
         }
       }
-      Entries(entries.values().to_array())
+      // Retry interrupted removals without delaying the other offline rows.
+      Entries(
+        entries
+        .values()
+        .filter(entry => {
+          let session = entry.session
+          if cache.pending(history_cleanup_key(user, session~)) {
+            @js.Promise::from_async(() => {
+              ignore(self.indexed_history_cache(Remove(session~)))
+            })
+            |> ignore
+            false
+          } else {
+            !cache.deleted.contains(session)
+          }
+        })
+        .to_array(),
+      )
     }
     Read(..) =>
       Page(

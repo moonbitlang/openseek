@@ -28,16 +28,14 @@ async function openWhileOffline(cloud) {
   await failed;
 }
 
-test('a delayed IndexedDB page can restore a conversation after its refresh fails', async ({ page }) => {
-  const cloud = await offlineConversations(page);
-  // Keep a competing transaction alive until the frontend starts its network request.
-  await page.evaluate(() => new Promise((ready, reject) => {
+async function holdStore(page, storeName) {
+  await page.evaluate(name => new Promise((ready, reject) => {
     const open = indexedDB.open('seekmoon.cloud-history.v1');
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
-      const tx = db.transaction('minimalPages', 'readwrite');
-      const store = tx.objectStore('minimalPages');
+      const tx = db.transaction(name, 'readwrite');
+      const store = tx.objectStore(name);
       tx.oncomplete = () => db.close();
       tx.onabort = () => reject(tx.error);
       function hold() {
@@ -46,7 +44,12 @@ test('a delayed IndexedDB page can restore a conversation after its refresh fail
       }
       store.get(0).onsuccess = hold;
     };
-  }));
+  }), storeName);
+}
+
+test('a delayed IndexedDB page can restore a conversation after its refresh fails', async ({ page }) => {
+  const cloud = await offlineConversations(page);
+  await holdStore(page, 'minimalPages');
   await openWhileOffline(cloud);
   await page.evaluate(() => { window.releaseHistoryLock = true; });
   await expect(page.locator('#transcript')).toContainText('Saved reply A');
@@ -54,20 +57,63 @@ test('a delayed IndexedDB page can restore a conversation after its refresh fail
   await expect(page.locator('#transcript')).toContainText('Saved reply B');
 });
 
-test('an aborted IndexedDB read leaves other saved conversations available without reload', async ({ page }) => {
-  const cloud = await offlineConversations(page);
-  await page.evaluate(() => {
-    const get = IDBObjectStore.prototype.get;
-    IDBObjectStore.prototype.get = function (key) {
-      const request = get.call(this, key);
-      if (this.name === 'minimalPages' && this.transaction.mode === 'readonly') {
-        IDBObjectStore.prototype.get = get;
+async function abortOnce(page, operation) {
+  await page.evaluate(([method, id]) => {
+    const original = IDBObjectStore.prototype[method];
+    IDBObjectStore.prototype[method] = function (key) {
+      const request = original.call(this, key);
+      if (this.name === 'minimalPages' && key[2] === id) {
+        IDBObjectStore.prototype[method] = original;
         this.transaction.abort();
+        window.historyAborted = true;
       }
       return request;
     };
-  });
+  }, [operation, sessionA]);
+}
+
+test('an aborted IndexedDB read leaves other saved conversations available without reload', async ({ page }) => {
+  const cloud = await offlineConversations(page);
+  await abortOnce(page, 'get');
   await openWhileOffline(cloud);
+  await page.waitForFunction(() => window.historyAborted);
+  await cloud.row(sessionB).click();
+  await expect(page.locator('#transcript')).toContainText('Saved reply B');
+});
+
+async function deleteA(cloud) {
+  const row = cloud.rowContainer(sessionA);
+  await row.hover();
+  await row.locator('[id$=":actions-trigger"]').click();
+  await cloud.page.locator('[role="menuitem"][data-variant="destructive"]').click();
+  await cloud.page.locator('#delete-chat-dialog button[data-variant="destructive"]').click();
+  await expect(cloud.row(sessionA)).toHaveCount(0);
+}
+
+test('an interrupted local delete cannot restore a confirmed deletion on offline reload', async ({ page }) => {
+  const cloud = await offlineConversations(page);
+  // Another tab keeps the catalog read pending across navigation.
+  const blocker = await page.context().newPage();
+  const url = cloud.authOrigin + '/hold-history';
+  await blocker.route(url, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await blocker.goto(url);
+  await holdStore(blocker, 'titles');
+  await cloud.goto();
+  await deleteA(cloud);
+  cloud.listStatus = 503;
+  cloud.cached = false; // Do not wait for the deleted row in goto().
+  await cloud.goto();
+  await blocker.close();
+  await expect(cloud.row(sessionB)).toBeVisible();
+  await expect(cloud.row(sessionA)).toHaveCount(0);
+  await expect.poll(async () => (await historyCacheRows(page)).map(row => row.session)).toEqual([sessionB]);
+});
+
+test('failed local deletion of A leaves B readable in the same document', async ({ page }) => {
+  const cloud = await offlineConversations(page);
+  await abortOnce(page, 'delete');
+  await deleteA(cloud);
+  await page.waitForFunction(() => window.historyAborted);
   await cloud.row(sessionB).click();
   await expect(page.locator('#transcript')).toContainText('Saved reply B');
 });

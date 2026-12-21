@@ -96,6 +96,36 @@ test "a disconnect from the previous stream cannot cancel a retry's refresh" {
 }
 
 ///|
+test "losing the event stream before its baseline preserves a pending history refresh" {
+  let (loading, _, reply) = slow_history_read()
+  let cached = metadata_update(loading, reply)
+  let epoch = cached.epoch
+  let fresh = Msg::Loaded(
+    epoch,
+    "session",
+    loading.sequence,
+    history_test_page(1),
+  )
+  for
+    error in ([Unreachable, Http(503), Unauthorized, Http(403)] : Array[Failure]) {
+    let (watching, stream) = watch_fixture(cached)
+    let ended = metadata_update(
+      watching,
+      WatchEnded(epoch, "session", stream, Some(error)),
+    )
+    let result = metadata_update(ended, fresh)
+    if error is (Unreachable | Http(503)) {
+      let chat = result.conversations["session"]
+      assert_eq(chat.history_etag, Some("etag-1"))
+      assert_false(chat.history_reading)
+      assert_true(chat.watch_status is Reconnecting)
+    } else {
+      assert_true(result == ended)
+    }
+  }
+}
+
+///|
 test "account changes and denied history requests invalidate a late cache reply" {
   let (loading, _, reply) = slow_history_read()
   let epoch = loading.epoch
