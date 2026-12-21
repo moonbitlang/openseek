@@ -247,26 +247,33 @@ test "a reconnect snapshot replaces a stalled history refresh from before the fi
     watching,
     WatchEnded(epoch, "session", stream, Some(Unreachable)),
   )
-  let (reopened, current) = watch_fixture(ended)
-  let baseline = watch_snapshot(reopened, current, None, 1, {
-    ..controls_fixture().conversations["session"].control.unwrap(),
-    active_task_id: None,
-    status: Idle,
-  })
-  let request = baseline.conversations["session"].request
-  assert_true(request > old)
-  assert_false(baseline.can_send("session"))
-  let stale = Msg::Loaded(epoch, "session", old, history_test_page(1))
-  assert_true(metadata_update(baseline, stale) == baseline)
-  assert_true(
-    metadata_update(baseline, LoadFailed(epoch, "session", old, Http(403))) ==
-    baseline,
-  )
-  let fresh = metadata_update(
-    baseline,
-    Loaded(epoch, "session", request, history_test_page(2)),
-  )
-  assert_true(fresh.can_send("session"))
-  assert_eq(fresh.conversations["session"].history_etag, Some("etag-2"))
-  assert_true(metadata_update(fresh, stale) == fresh)
+  for revisit in [false, true] {
+    let resumed = if revisit {
+      metadata_update(ended, Open("session"))
+    } else {
+      ended
+    }
+    let (reopened, current) = watch_fixture(resumed)
+    let baseline = watch_snapshot(reopened, current, None, 1, {
+      ..controls_fixture().conversations["session"].control.unwrap(),
+      active_task_id: None,
+      status: Idle,
+    })
+    let request = baseline.conversations["session"].request
+    assert_true(request > old)
+    assert_false(baseline.can_send("session"))
+    let stale = Msg::Loaded(epoch, "session", old, history_test_page(1))
+    assert_true(metadata_update(baseline, stale) == baseline)
+    assert_true(
+      metadata_update(baseline, LoadFailed(epoch, "session", old, Http(403))) ==
+      baseline,
+    )
+    let fresh = metadata_update(
+      baseline,
+      Loaded(epoch, "session", request, history_test_page(2)),
+    )
+    assert_true(fresh.can_send("session"))
+    assert_eq(fresh.conversations["session"].history_etag, Some("etag-2"))
+    assert_true(metadata_update(fresh, stale) == fresh)
+  }
 }

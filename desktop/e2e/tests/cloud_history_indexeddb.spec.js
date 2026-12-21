@@ -139,16 +139,24 @@ test('saved messages open offline while the title catalog is blocked', async ({ 
   await blocker.close();
 });
 
+async function reloadOfflineAfterDelete(cloud) {
+  cloud.listStatus = 503;
+  cloud.cached = false; // Do not wait for the deleted row in goto().
+  await cloud.goto();
+}
+
+async function expectOnlyBListed(cloud) {
+  await expect(cloud.row(sessionB)).toBeVisible();
+  await expect(cloud.row(sessionA)).toHaveCount(0);
+}
+
 test('an interrupted local delete cannot restore a confirmed deletion on offline reload', async ({ page }) => {
   const cloud = await offlineConversations(page);
   const blocker = await reloadWithBlockedCatalog(cloud);
   await deleteA(cloud);
-  cloud.listStatus = 503;
-  cloud.cached = false; // Do not wait for the deleted row in goto().
-  await cloud.goto();
+  await reloadOfflineAfterDelete(cloud);
   await blocker.close();
-  await expect(cloud.row(sessionB)).toBeVisible();
-  await expect(cloud.row(sessionA)).toHaveCount(0);
+  await expectOnlyBListed(cloud);
   await expectOnlyBStored(page);
 });
 
@@ -177,6 +185,7 @@ for (const full of [false, true]) {
     await cloud.row(sessionA).click();
     const request = await requested;
     if (full) {
+      await holdStore(page, 'minimalPages');
       await other.page.evaluate(() => {
         const set = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key, value) {
@@ -188,6 +197,10 @@ for (const full of [false, true]) {
       });
     }
     await deleteA(other);
+    if (full) {
+      // Keep the delete queued past the short cleanup deadline without a durable marker.
+      await page.evaluate(() => { setTimeout(() => { window.releaseHistoryLock = true; }, 1600); });
+    }
     await expect.poll(async () => (await historyCacheRows(page)).length).toBe(0);
     const finished = settledResponse(page, response => response.request() === request);
     resume();
@@ -195,10 +208,7 @@ for (const full of [false, true]) {
     await expect(cloud.row(sessionA)).toHaveCount(0);
     await cloud.open(sessionB);
     await expectOnlyBStored(page);
-    other.listStatus = 503;
-    other.cached = false;
-    await other.goto();
-    await expect(other.row(sessionB)).toBeVisible();
-    await expect(other.row(sessionA)).toHaveCount(0);
+    await reloadOfflineAfterDelete(other);
+    await expectOnlyBListed(other);
   });
 }

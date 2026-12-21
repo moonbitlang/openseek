@@ -68,11 +68,21 @@ fn BrowserHistoryCache::cleanup_status(
 }
 
 ///|
+priv suberror CleanupLookupError {
+  CleanupLookupError
+}
+
+///|
 fn BrowserHistoryCache::allows_access(
   self : BrowserHistoryCache,
   key : String,
-) -> Bool {
-  !self.deleted.contains(key) && self.cleanup_status(key) is Clear
+) -> Bool raise CleanupLookupError {
+  guard !self.deleted.contains(key) else { return false }
+  match self.cleanup_status(key) {
+    Clear => true
+    CleanupPending => false
+    Unavailable => raise CleanupLookupError
+  }
 }
 
 ///|
@@ -157,10 +167,10 @@ fn abort_history_transaction(tx : @indexeddb.Transaction) -> Unit {
 async fn BrowserHistoryCache::access(
   self : BrowserHistoryCache,
   access : HistoryAccess,
-  valid~ : () -> Bool,
+  valid~ : () -> Bool raise CleanupLookupError,
   stores~ : Array[String],
   operation : (String, @indexeddb.ObjectStore) -> @indexeddb.Request raise @indexeddb.IndexedDBError,
-) -> Array[Json] {
+) -> Array[Json?] {
   if access is Cleanup(key) {
     guard !self.cleanups.contains(key) else { return [] }
     self.cleanups[key] = @async.CondVar::Cond()
@@ -177,7 +187,10 @@ async fn BrowserHistoryCache::access(
   let read = access is (ReadCatalog | ReadPage(_))
   // A fresh response can queue behind its own slow read in IndexedDB.
   // Give ordinary writes the same budget so they can replace stale pages.
-  let timeout = if access is Cleanup(_) {
+  // Without a durable marker, a new tab relies on the queued deletion
+  // completing. Give it the same budget as the writes ahead of it.
+  let timeout = if access is Cleanup(key) &&
+    !self.unpersisted_cleanup.contains(key) {
     HistoryCacheShortTimeoutMs
   } else {
     HistoryCacheTimeoutMs
@@ -224,7 +237,7 @@ async fn BrowserHistoryCache::access(
       }
     }
     guard !read || valid() else { return [] }
-    queries.map(query => query.result().unwrap_or(Json::null()))
+    queries.map(query => query.result())
   })
 }
 
@@ -387,9 +400,11 @@ async fn State::indexed_history_cache(
   }
   match action {
     List => {
-      guard values is [details, minimal, metadata] else { return Entries([]) }
+      guard values is [Some(details), Some(minimal), metadata] else {
+        return Entries([])
+      }
       let titles : Map[String, String] = match metadata {
-        { "titles": titles, .. } =>
+        Some({ "titles": titles, .. }) =>
           @json.from_json(titles) catch {
             _ => Map([])
           }
@@ -430,7 +445,7 @@ async fn State::indexed_history_cache(
     Read(..) =>
       Page(
         match values {
-          [{ "page": page, .. }] =>
+          [Some({ "page": page, .. })] =>
             Some(@json.from_json(page)) catch {
               _ => None
             }
