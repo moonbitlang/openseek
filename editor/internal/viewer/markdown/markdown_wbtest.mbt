@@ -46,7 +46,7 @@ test "code override receives MoonBit DTO, fence language, and active language" {
       observed_remainder = block.info_remainder.unwrap_or("")
       observed_source_line = block.code_lines[0].source_line_number
       observed_active = active_language_id.unwrap_or("")
-      "<pre data-rendered=\"yes\">override</pre>"
+      Some("<pre data-rendered=\"yes\">override</pre>")
     },
   )
   assert_eq(observed_code, "let answer = 42\n")

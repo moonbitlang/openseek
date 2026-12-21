@@ -176,7 +176,15 @@ fn MarkdownDocumentHoverWidget::show(
     self.hide()
     return
   }
-  let rows = render_hover_rows(parts, language_id)
+  let rows = render_hover_rows(
+    on_size_changed=() => {
+      if self.visible && !self.disposed {
+        self.layout(pointer_x, line_element, viewport)
+      }
+    },
+    parts,
+    language_id,
+  )
   match self.rows {
     Some(previous) => previous.dispose()
     None => ()
@@ -187,6 +195,16 @@ fn MarkdownDocumentHoverWidget::show(
   self.visible = true
   self.wrapper.set_attribute("data-markdown-hover-visible", "true")
   self.hover.set_attribute("class", "monaco-hover fade-in")
+  self.layout(pointer_x, line_element, viewport)
+}
+
+///|
+fn MarkdownDocumentHoverWidget::layout(
+  self : MarkdownDocumentHoverWidget,
+  pointer_x : Double,
+  line_element : @rdom.Element,
+  viewport : @rdom.Element,
+) -> Unit {
   let viewport_rect = viewport.get_bounding_client_rect()
   let max_width = (viewport_rect.get_width() - 8.0).max(0.0)
   let max_height = (viewport_rect.get_height() - 8.0).max(0.0)

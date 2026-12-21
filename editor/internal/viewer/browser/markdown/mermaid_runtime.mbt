@@ -178,7 +178,8 @@ fn MermaidRenderRequest::commit(
   |> ignore
   guard committed else { return }
   try_bind_mermaid_result(result, self.diagram.wrapper)
-  if self.is_current() && self.lifetime.on_size_changed is Some(on_size_changed) {
+  if self.is_current() &&
+    self.lifetime.options.on_size_changed is Some(on_size_changed) {
     on_size_changed()
   }
 }

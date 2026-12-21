@@ -12,11 +12,10 @@ fn register_hover_test_tokenizer() -> Unit {
 fn render_hover_markdown_for_test(
   markdown : String,
 ) -> @markdown.MarkdownRenderFact {
-  @markdown.render_markdown(
-    markdown,
-    language_id="moonbit",
-    code_block_renderer=render_hover_code_block,
-  )
+  @markdown.render_markdown(markdown, language_id="moonbit", code_block_renderer=(
+    block,
+    lang,
+  ) => Some(render_hover_code_block(block, lang)))
 }
 
 ///|

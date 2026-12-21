@@ -216,6 +216,7 @@ fn show_tab_impl(
         feedback_enabled=ctx.feedback_enabled,
         restore_scroll=true,
         markdown_source=markdown_source_selected(state, path, doc),
+        mbti_diagram=mbti_diagram_selected(state, path, doc),
         review_original?=doc.quick_diff_original(),
         diff?=doc.visible_diff(),
         search_highlights?,
@@ -3177,7 +3178,7 @@ fn update_inner(
       guard ctx.active_history_diff is None &&
         ctx.active_file is Some(path) &&
         state.docs.get(path)
-        is Some({ name, state: TabLoaded(..), review: None, .. }) &&
+        is Some({ name, state: TabLoaded(..), review: None, .. } as doc) &&
         uses_mbti_presentation(name) else {
         return (@cmd.none, state)
       }
@@ -3186,12 +3187,19 @@ fn update_inner(
       }
       let mbti_view_modes = state.mbti_view_modes.copy()
       mbti_view_modes[path] = mode
+      let state = { ..state, mbti_view_modes, }
       (
-        // A Viewer measured while hidden reports its minimum box. Switching
-        // back to Source must remeasure after the host becomes visible;
-        // Diagram is static SVG, so the same no-op-safe command is sufficient.
-        request_viewer_remeasure(),
-        { ..state, mbti_view_modes, },
+        show_tab_impl(
+          dispatch,
+          state,
+          ctx,
+          state.editor_search_highlights(ctx, path),
+          path,
+          doc,
+          false,
+          false,
+        ),
+        state,
       )
     }
     MarkdownViewModeSelected(mode) => {
@@ -3249,10 +3257,15 @@ fn update_inner(
         ) {
         package_graphs.remove(path)
       }
-      (
-        request_viewer_remeasure(),
-        { ..state, moon_mod_view_modes, package_graphs, },
-      )
+      let cmd = if mode is MoonModSource {
+        @cmd.batch([
+          request_viewer_remeasure(),
+          after_render_effect(clear_package_graph),
+        ])
+      } else {
+        request_viewer_remeasure()
+      }
+      (cmd, { ..state, moon_mod_view_modes, package_graphs, })
     }
     PackageGraphRequestLoaded(owner~, epoch~, path~, generation~, source~) =>
       if state.owner == Some(owner) &&
@@ -4529,6 +4542,7 @@ fn update_inner(
                 // position; only a genuinely fresh document opens at the top.
                 restore_scroll=previous is TabLoaded(..),
                 markdown_source=markdown_source_selected(state, path, next_doc),
+                mbti_diagram=mbti_diagram_selected(state, path, next_doc),
                 review_original?=doc.quick_diff_original(),
                 diff?=next_doc.visible_diff(),
                 search_highlights?=state.editor_search_highlights(ctx, path),
