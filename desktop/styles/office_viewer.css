@@ -1475,6 +1475,21 @@
   overflow-wrap: break-word;
 }
 
+/* Unchanged text: show the PDF's own rendering under a transparent editor. */
+.pdf-inplace-edit-input.pdf-inplace-pristine,
+.pdf-inplace-edit-input.pdf-inplace-pristine .pdf-inplace-rich-span {
+  color: transparent !important;
+}
+
+.pdf-inplace-edit-mask.pdf-inplace-pristine {
+  visibility: hidden;
+}
+
+/* Unchanged paragraphs follow the PDF's own line breaks (mirrored with <br>). */
+.pdf-inplace-edit-input.paragraph.pdf-inplace-pristine {
+  white-space: pre;
+}
+
 .pdf-inplace-rich-span {
   display: inline;
   vertical-align: baseline;

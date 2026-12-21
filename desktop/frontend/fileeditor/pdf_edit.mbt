@@ -1555,6 +1555,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    editor.style.fontSize = `${typo.fontSize}px`;
   #|    editor.style.lineHeight = lineHeightCss;
   #|    editor.style.color = colors.fg;
+  #|    editor.style.caretColor = colors.fg;
   #|    if (isPara) {
   #|      const wrapW = Math.max(typo.fontSize * 4, (line.wrap_width_user || (line.max_x - line.min_x)) * scaleX);
   #|      editor.style.width = `${Math.ceil(wrapW) + 2}px`;
@@ -1574,10 +1575,14 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      spanEl.style.fontStyle = spTypo.fontStyle;
   #|      spanEl.style.fontSize = `${spTypo.fontSize}px`;
   #|      spanEl.style.color = spTypo.textColor || colors.fg;
-  #|      if (!isPara && isInitialMount && spanEl.textContent === sp.text) {
+  #|      spanEl.style.caretColor = spTypo.textColor || colors.fg;
+  #|      if (isInitialMount && spanEl.textContent === sp.text) {
   #|        const spRect = convertRectToCss(viewport, cssScaleX, cssScaleY, sp.min_x, sp.min_y, sp.max_x, sp.max_y);
-  #|        const cssW = measureTextPx(sp.text, spTypo);
-  #|        const glyphCount = [...(sp.text || "")].length;
+  #|        // A paragraph span may end with the synthetic space that joins it to
+  #|        // the next PDF line; that space has no width in the span's bounds.
+  #|        const fitText = isPara ? (sp.text || "").replace(/ $/, "") : (sp.text || "");
+  #|        const cssW = measureTextPx(fitText, spTypo);
+  #|        const glyphCount = [...fitText].length;
   #|        if (glyphCount >= 1 && spRect.width > 2 && cssW > 2) {
   #|          const rawTrack = (spRect.width - cssW) / glyphCount;
   #|          const clamped = Math.max(-1.5, Math.min(2.2, rawTrack));
@@ -1586,7 +1591,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|            spanEl.dataset.calibratedText = sp.text;
   #|          }
   #|        }
-  #|      } else if (!isPara && spanEl.dataset.calibratedText && spanEl.textContent !== spanEl.dataset.calibratedText) {
+  #|      } else if (spanEl.dataset.calibratedText && spanEl.textContent !== spanEl.dataset.calibratedText) {
   #|        spanEl.style.letterSpacing = "normal";
   #|        delete spanEl.dataset.calibratedText;
   #|      }
@@ -1803,20 +1808,33 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      initialGeom.typo.textColor,
   #|    );
   #|    const mask = document.createElement("div");
-  #|    mask.className = "pdf-inplace-edit-mask";
+  #|    // Until the text changes, keep the PDF's own rendering visible: the mask
+  #|    // stays hidden and the editor text is transparent, leaving only the caret
+  #|    // and selection on top of the page. A second renderer never matches PDF.js
+  #|    // pixel for pixel, so it is shown only once there is new text to show.
+  #|    mask.className = "pdf-inplace-edit-mask pdf-inplace-pristine";
   #|    const editor = document.createElement("div");
   #|    editor.contentEditable = "true";
   #|    editor.setAttribute("role", "textbox");
   #|    editor.className = line.is_multiline_paragraph
-  #|      ? "pdf-inplace-edit-input paragraph"
-  #|      : "pdf-inplace-edit-input";
+  #|      ? "pdf-inplace-edit-input paragraph pdf-inplace-pristine"
+  #|      : "pdf-inplace-edit-input pdf-inplace-pristine";
   #|    editor.dataset.pdfEditInput = line.line_id;
   #|    editor.spellcheck = false;
   #|    editor.setAttribute("aria-label", editLabel);
   #|    const origSpans = initialGeom.spans;
   #|    const domSpan = dominantProseSpan(origSpans, line);
   #|    const defaultSpanIdx = typeof domSpan?.span_index === "number" ? domSpan.span_index : 0;
+  #|    let prevLineIndex = null;
   #|    for (const sp of origSpans) {
+  #|      // Mirror the PDF's own line breaks while the text is unchanged, so the
+  #|      // transparent editor's caret lines up with the glyphs on the page.
+  #|      if (line.is_multiline_paragraph && prevLineIndex !== null && sp.line_index !== prevLineIndex) {
+  #|        const br = document.createElement("br");
+  #|        br.dataset.pdfPristineBreak = "true";
+  #|        editor.appendChild(br);
+  #|      }
+  #|      prevLineIndex = sp.line_index;
   #|      const spanEl = document.createElement("span");
   #|      spanEl.className = "pdf-inplace-rich-span";
   #|      spanEl.dataset.pdfSpanIdx = String(sp.span_index);
@@ -1876,15 +1894,28 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      };
   #|      onCommitJson(JSON.stringify(payload));
   #|    };
-  #|    editor.addEventListener("compositionstart", () => { composing = true; });
-  #|    editor.addEventListener("compositionend", () => { composing = false; syncMetrics(false); });
-  #|    editor.addEventListener("input", () => syncMetrics(false));
+  #|    const reveal = () => {
+  #|      if (!editor.classList.contains("pdf-inplace-pristine")) return;
+  #|      editor.classList.remove("pdf-inplace-pristine");
+  #|      mask.classList.remove("pdf-inplace-pristine");
+  #|    };
+  #|    // Drop the mirrored PDF line breaks once text changes so the paragraph
+  #|    // wraps live. Never mutate the DOM in the middle of an IME composition.
+  #|    const dropPristineBreaks = () => {
+  #|      if (composing) return;
+  #|      for (const br of Array.from(editor.querySelectorAll("br[data-pdf-pristine-break]"))) br.remove();
+  #|    };
+  #|    editor.addEventListener("beforeinput", reveal);
+  #|    editor.addEventListener("compositionstart", () => { composing = true; reveal(); });
+  #|    editor.addEventListener("compositionend", () => { composing = false; dropPristineBreaks(); syncMetrics(false); });
+  #|    editor.addEventListener("input", () => { reveal(); dropPristineBreaks(); syncMetrics(false); });
   #|    editor.addEventListener("paste", (ev) => {
   #|      ev.preventDefault();
   #|      const text = (ev.clipboardData?.getData("text/plain") || "").replace(/\r?\n+/g, " ");
   #|      if (!text) return;
   #|      const sel = window.getSelection?.();
   #|      if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+  #|        reveal();
   #|        const range = sel.getRangeAt(0);
   #|        range.deleteContents();
   #|        const tn = document.createTextNode(text);
@@ -1893,6 +1924,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        range.collapse(true);
   #|        sel.removeAllRanges();
   #|        sel.addRange(range);
+  #|        dropPristineBreaks();
   #|        syncMetrics(false);
   #|      }
   #|    });
