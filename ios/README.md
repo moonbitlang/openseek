@@ -16,8 +16,9 @@ The Xcode build packages the browser frontend from the same checkout (or `SEEKMO
 
 - Bundle ID: `com.moonbit.moonbit365` · Display name: **MoonBit 365** · Team ID: `NYZ3LQ5QWC`.
 - Repository secrets for [iOS TestFlight](../.github/workflows/ios-testflight.yml): `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`.
-- Run **iOS TestFlight** once on the release commit. It runs the full simulator suite before archiving. The tests and archive use the same versioned browser build.
-- Uncheck **Upload to App Store Connect / TestFlight** to run the full tests and verify the unsigned archive without signing or uploading.
+- [iOS pull requests](../.github/workflows/ios.yml) and **iOS TestFlight** share [SwiftLint, resource validation, and Swift unit tests](../.github/actions/check-ios/action.yml). The PR workflow also builds a simulator app.
+- Run **iOS TestFlight** on the release commit to build the versioned browser bundle, archive the Release app, and verify its metadata and resources before signing and uploading.
+- Uncheck **Upload to App Store Connect / TestFlight** to stop after verifying the unsigned archive.
 
 ## Validation
 
@@ -34,7 +35,7 @@ swiftlint lint --strict
 plutil -lint Info.plist ExportOptions.plist MoonBit365/PrivacyInfo.xcprivacy MoonBit365/*.lproj/*.strings
 ```
 
-Full UIKit/WKWebView simulator tests (pick an available simulator from `xcrun simctl list devices available`):
+Run the full UIKit/WKWebView suite locally. CI does not run simulator tests. Pick an available simulator from `xcrun simctl list devices available`.
 
 ```sh
 xcodebuild -project ios/MoonBit365.xcodeproj -scheme MoonBit365 \
