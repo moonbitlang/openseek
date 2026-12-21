@@ -329,13 +329,11 @@ fn AppFontSize::base_pixels(self : AppFontSize) -> Int32 {
 }
 
 ///|
-/// Which chat-completions endpoint the engine talks to. SeekMoon runs are
-/// bring-your-own-key only: the hosted proxy is retired. `Deepseek` is the
-/// official endpoint and needs the user's own key; `OpenRouter` uses its
-/// fixed endpoint and independent credentials; `Custom` accepts any other
-/// OpenAI-compatible endpoint, whose key is optional. The retired hosted
-/// names (`openseek` / `openseek-staging`) parse as `Deepseek` so old
-/// stores and old clients land on the BYOK default instead of wedging.
+/// Which chat-completions endpoint the engine talks to. `Deepseek` is the
+/// official endpoint and needs the user's own key; `MoonBit365` proxies
+/// DeepSeek requests through the signed-in MoonBit 365 account; `OpenRouter`
+/// uses its fixed endpoint and independent credentials; `Custom` accepts any
+/// other OpenAI-compatible endpoint, whose key is optional.
 /// The setting (and its credentials) live on the host; this mirror is what
 /// `settings.get`/`set` replies and the `settings.changed` broadcast last
 /// reported.
@@ -402,7 +400,7 @@ fn ApiProvider::wire(self : ApiProvider) -> String {
 /// the app.
 fn ApiProvider::parse(value : String) -> ApiProvider {
   match value.trim() {
-    "openseek" | "openseek-staging" | "deepseek" => Deepseek
+    "deepseek" => Deepseek
     "moonbit365" => MoonBit365
     "openai_oauth" | "openai-oauth" => OpenAIOAuth
     "glm" => Glm

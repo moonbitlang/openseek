@@ -1,0 +1,36 @@
+---
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+}
+---
+
+///|
+fn extract_proton_version(manifest : String) -> String? {
+  let prefix = "\"moonbit-community/proton@"
+  guard manifest.find(prefix) is Some(start) else { return None }
+  let rest = manifest.unsafe_substring(
+    start=start + prefix.length(),
+    end=manifest.length(),
+  )
+  guard rest.find("\"") is Some(end) && end > 0 else { return None }
+  Some(rest.unsafe_substring(start=0, end~))
+}
+
+///|
+async fn main {
+  let manifest = @fs.read_text("desktop/app/moon.mod")
+  guard extract_proton_version(manifest) is Some(version) else {
+    fail("desktop/app/moon.mod does not pin moonbit-community/proton")
+  }
+  let code = @process.run(
+      "moonx",
+      ["moonbit-community/proton_cli@\{version}", "setup"],
+      stdin=Empty,
+    ).exit_code
+  if code != 0 {
+    @env.exit(code)
+  }
+}

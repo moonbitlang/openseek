@@ -109,14 +109,12 @@ export class CloudHarness {
     await this.device.install();
     await this.page.exposeFunction('cloudWaitForEvent', index => this.eventPauses?.get(index));
     await this.page.exposeFunction('cloudStreamCancelled', () => this.streamCancellations++);
-    await this.page.addInitScript(({ cached, authOrigin, cloudOrigin }) => {
+    await this.page.addInitScript(({ cached, cloudOrigin }) => {
       if (window !== window.top) return;
       window.cloudUnhandledRejections = [];
       window.addEventListener('unhandledrejection', event => window.cloudUnhandledRejections.push(String(event.reason)));
-      const key = 'seekmoon.cloud.token.v1';
       if (cached && !sessionStorage.getItem('fixture-cloud-seeded')) {
         sessionStorage.setItem('fixture-cloud-seeded', 'true');
-        localStorage.setItem(key, JSON.stringify({ auth_origin: authOrigin, cloud_origin: cloudOrigin, user_id: '123', token: 'legacy-cloud-token' }));
         localStorage.setItem('seekmoon.account.v1', JSON.stringify({ token: 'ts_fixture-123', user: { user_id: '123', login: 'octocat', avatar_url: '' } }));
       }
       const original = window.fetch;
@@ -196,7 +194,7 @@ export class CloudHarness {
         }
         return response;
       };
-    }, { cached: this.cached, authOrigin, cloudOrigin });
+    }, { cached: this.cached, cloudOrigin });
     await this.page.route(`${authOrigin}/console/**`, async route => {
       const path = new URL(route.request().url()).pathname.replace(/^\/console\/(?:releases\/v[^/]+\/)?/, '') || 'index.html';
       const contentType = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.html') ? 'text/html' : 'application/octet-stream';

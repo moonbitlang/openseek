@@ -12,7 +12,6 @@ import {
 // Types and methods
 pub(all) struct Resources {
   dir : @pathx.Path
-  packaged : Bool
 }
 
 // Type aliases
