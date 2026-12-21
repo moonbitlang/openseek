@@ -1514,6 +1514,29 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      typo,
   #|    };
   #|  };
+  #|  // The browser snaps a text baseline to a whole device pixel while PDF.js
+  #|  // draws at the exact fractional position, so a fixed `top` lands the
+  #|  // editor's baseline up to a pixel off. Measure the rendered baseline and
+  #|  // move the editor so it sits on the device pixel nearest the PDF baseline.
+  #|  const alignEditorBaseline = (layer, editor, baseY) => {
+  #|    if (!editor.isConnected || !layer.isConnected) return;
+  #|    const first = editor.querySelector(".pdf-inplace-rich-span") || editor;
+  #|    const layerRect = layer.getBoundingClientRect();
+  #|    const ratio = layer.offsetHeight > 0 ? layerRect.height / layer.offsetHeight : 1;
+  #|    if (!(ratio > 0) || !Number.isFinite(baseY)) return;
+  #|    const devicePx = (window.devicePixelRatio || 1) * ratio;
+  #|    const target = Math.round(baseY * devicePx) / devicePx;
+  #|    for (let pass = 0; pass < 2; pass++) {
+  #|      const probe = document.createElement("span");
+  #|      probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline;";
+  #|      first.insertBefore(probe, first.firstChild);
+  #|      const actual = (probe.getBoundingClientRect().top - layerRect.top) / ratio;
+  #|      probe.remove();
+  #|      const delta = target - actual;
+  #|      if (!Number.isFinite(delta) || Math.abs(delta) < 0.05 || Math.abs(delta) > 8) break;
+  #|      editor.style.top = `${(Number.parseFloat(editor.style.top) || 0) + delta}px`;
+  #|    }
+  #|  };
   #|  const applyEditorMetrics = (pageEl, layer, geom, line, editor, mask, colors, isInitialMount) => {
   #|    const { full, trimmed, baseY, scale, scaleX, cssScaleX, cssScaleY, viewport, spans, typo } = geom;
   #|    const isPara = Boolean(line.is_multiline_paragraph);
@@ -1568,6 +1591,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        delete spanEl.dataset.calibratedText;
   #|      }
   #|    }
+  #|    alignEditorBaseline(layer, editor, baseY);
   #|    const editorW = editor.isConnected ? Math.max(editor.offsetWidth, editor.scrollWidth) : full.width;
   #|    const editorH = editor.isConnected ? editor.offsetHeight : full.height;
   #|    const maskLeft = Math.min(full.left, colLeftPx) - 0.5;

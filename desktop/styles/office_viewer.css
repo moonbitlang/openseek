@@ -1447,6 +1447,10 @@
   position: absolute;
   z-index: 6;
   pointer-events: auto;
+  /* The app shell uses grayscale smoothing; PDF.js page text does not, so the
+     editor would look lighter than the line it replaces. */
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
   box-sizing: content-box;
   min-width: 2px;
   padding: 0;
