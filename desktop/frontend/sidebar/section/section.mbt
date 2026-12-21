@@ -65,6 +65,8 @@ pub fn Entry::conversations(self : Entry) -> Array[@conversation.Input] {
 #derive(Debug, Eq)
 pub(all) enum Intent {
   PickProject(@interop.ChannelId)
+  UnifiedNewConversation
+  NewIndependentConversation
   NewWorkConversation
   NewCloudConversation
   ImportCloudConversation
@@ -150,6 +152,7 @@ fn SecondaryAction::button(
 #derive(Debug, Eq)
 pub(all) struct Input {
   id : String
+  header : (String, Action?)?
   // In project focus, the recent list owns the unscoped keyboard search IDs.
   project_row_scope : String?
   action : Action?
@@ -168,8 +171,12 @@ pub(all) struct Actions {
 fn Actions::placeholder_component(
   self : Actions,
   input : @rabbita.Val[Placeholder],
+  search : @rabbita.Val[@conversation.Search],
 ) -> @rabbita.Val[(String, @html.Html)] {
-  input.map(row => {
+  input.map2(search, (row, search) => {
+    if !search.query.is_blank() {
+      return ("placeholder:\{row.id}", @html.nothing)
+    }
     let mut class = "conversation-row placeholder"
     if row.nested {
       class += " nested"
@@ -208,6 +215,7 @@ fn Actions::conversation_group_component(
   input : @rabbita.Val[ConversationGroup],
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
+  menu~ : @menu.Menu[String],
 ) -> @rabbita.Val[(String, @html.Html)] {
   let rows = input
     .map3(locale, search, (group, locale, search) => {
@@ -220,6 +228,7 @@ fn Actions::conversation_group_component(
           row.map(parts => parts.1),
           self.conversation,
           row.map(parts => parts.2),
+          menu~,
         )
       },
       by=row => row.1.id(),
@@ -273,6 +282,7 @@ fn Actions::entry_component(
   input : @rabbita.Val[Entry],
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
+  menu~ : @menu.Menu[String],
 ) -> @rabbita.Val[(String, @html.Html)] {
   input.switch_by(
     entry => {
@@ -290,6 +300,7 @@ fn Actions::entry_component(
             locale,
             search,
             focus?,
+            menu~,
           )
         }
         Conversation(initial) => {
@@ -304,6 +315,7 @@ fn Actions::entry_component(
             conversation_input,
             self.conversation,
             search,
+            menu~,
           )
         }
         ConversationGroup(initial) => {
@@ -313,7 +325,7 @@ fn Actions::entry_component(
               _ => initial
             }
           })
-          self.conversation_group_component(group, locale, search)
+          self.conversation_group_component(group, locale, search, menu~)
         }
         Placeholder(initial) => {
           let placeholder_input = input.map(entry => {
@@ -322,7 +334,7 @@ fn Actions::entry_component(
               _ => initial
             }
           })
-          self.placeholder_component(placeholder_input)
+          self.placeholder_component(placeholder_input, search)
         }
       }
     },
@@ -344,6 +356,7 @@ pub fn component(
   actions : Actions,
   locale : @rabbita.Val[@i18n.Locale],
   search : @rabbita.Val[@conversation.Search],
+  menu~ : @menu.Menu[String],
 ) -> @rabbita.Val[RenderedSection] {
   let drag = ProjectDragController::new()
   let drag_sub_id = fresh_project_drag_id()
@@ -381,6 +394,7 @@ pub fn component(
               entry.map(pair => pair.1),
               entry.map(pair => pair.0),
               entry.map(parts => parts.2),
+              menu~,
             )
           },
           by=entry => entry.1.key(),
@@ -393,7 +407,14 @@ pub fn component(
         }
       },
     )
-  input.map3(entry_rows, locale, (input, entry_rows, locale) => {
+  let (folded, set_folded) = @rabbita.create_variable(false)
+  input.map5(entry_rows, locale, folded, search, (
+    input,
+    entry_rows,
+    locale,
+    folded,
+    search,
+  ) => {
     // The shipped iPhone shell uses the legacy class and `section:<id>:` prefix.
     let key = "section:\{input.id}:group"
     let content_id = key + ":content"
@@ -410,23 +431,84 @@ pub fn component(
     for action in input.secondary_actions {
       tools.push(action.button(key, actions, locale))
     }
-    {
-      tools: @html.fragment(tools),
-      row: (
-        key,
+    let searching = !search.query.is_blank()
+    let collapsed = folded && !searching && input.header is Some(_)
+    let content = @html.div(
+      id=content_id,
+      class="sidebar-group-content sidebar-section-entries sidebar-disclosure-content",
+      attrs=@html.Attrs::build()
+        .aria_hidden(collapsed.to_string())
+        .inert(collapsed)
+        .on_mousedown(event => {
+          drag.handle_mousedown(
+            event,
+            container_id=content_id,
+            on_reorder=actions.project.reorder,
+          )
+        }),
+      Map::from_iter(entry_rows.iter()),
+    )
+    let row = match input.header {
+      None => content
+      Some(_) if searching && input.entries.is_empty() => @html.nothing
+      Some((title, action)) => {
+        let header = [
+          @rui.button(
+            variant=Ghost,
+            class="sidebar-section-toggle",
+            style=[
+              "justify-content:flex-start", "padding-inline:var(--space-4)", "height:2rem",
+              "font-size:var(--font-size-md)", "font-weight:var(--font-weight-emphasis)",
+              "background:transparent", "color:inherit",
+            ],
+            attrs=@html.Attrs::build()
+              .aria_expanded((!collapsed).to_string())
+              .aria_controls(content_id),
+            on_click=set_folded(value => !value),
+            disabled=searching,
+            [
+              @html.span(class="sidebar-label", title),
+              @html.span(
+                class="workspace-chevron",
+                @icons.icon(@icons.icon_chevron_down),
+              ),
+            ],
+          ),
+        ]
+        if action is Some(action) && !searching {
+          header.push(
+            @rui.button(
+              variant=Ghost,
+              size=IconSm,
+              class="sidebar-section-add",
+              id=input.id + "-add",
+              title=action.title,
+              attrs=@html.Attrs::build().aria_label(action.title),
+              disabled=action.disabled,
+              on_click=@cmd.batch([
+                set_folded(_ => false),
+                (actions.run)(action.intent),
+              ]),
+              @icons.icon(
+                match action.intent {
+                  PickProject(_) | ImportGithubRepository =>
+                    @icons.icon_new_folder
+                  _ => @icons.icon_add
+                },
+              ),
+            ),
+          )
+        }
         @html.div(
-          id=content_id,
-          class="sidebar-group-content sidebar-section-entries",
-          attrs=@html.Attrs::build().on_mousedown(event => {
-            drag.handle_mousedown(
-              event,
-              container_id=content_id,
-              on_reorder=actions.project.reorder,
-            )
-          }),
-          Map::from_iter(entry_rows.iter()),
-        ),
-      ),
+          class=if collapsed {
+            "sidebar-section sidebar-disclosure is-collapsed"
+          } else {
+            "sidebar-section sidebar-disclosure"
+          },
+          [@html.div(class="sidebar-section-heading", header), content],
+        )
+      }
     }
+    { tools: @html.fragment(tools), row: (key, row), }
   })
 }

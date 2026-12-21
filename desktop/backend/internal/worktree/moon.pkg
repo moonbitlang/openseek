@@ -1,20 +1,19 @@
 import {
-  "openseek_desktop/backend/entropy",
+  "moonbitlang/moonbit365_workspace/worktree" @core,
   "openseek_desktop/backend/internal/fsx",
   "moonbitlang/openseek/atomic_file" @openseek/atomic_file,
-  "openseek_desktop/backend/internal/gitx",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/protocol",
   "openseek_desktop/backend/internal/session_store",
   "openseek_desktop/backend/internal/workspaces",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
-  "moonbitlang/core/json",
-  "tonyfettes/xlog",
 }
 
 import {
+  "moonbitlang/core/json",
+  "moonbitlang/moonbit365_workspace/git" @gitx,
   "moonbitlang/core/env" @sys,
   "openseek_desktop/backend/internal/processx",
 } for "wbtest"

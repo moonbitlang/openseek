@@ -7,6 +7,7 @@
 ///|
 fn markdown_folding_source() -> String {
   (
+    // language = markdown
     #|# Folding fixture
     #|
     #|intro paragraph
@@ -84,7 +85,7 @@ pub fn run_markdown_folding_test() -> Unit {
   app.append_child(shell.as_node())
   let _token_registration = @syntax.tokenization_registry.register(
     "moonbit",
-    @lang_moonbit.MoonBitTokenizer(),
+    scenario_moonbit_tokenizers(),
   )
   let hover_harness = MarkdownDocumentHoverHarness::MarkdownDocumentHoverHarness()
   let languages = @languages.Languages()
@@ -116,10 +117,14 @@ pub fn run_markdown_folding_test() -> Unit {
   )
   viewer.set_model(Some(MarkdownViewerModel(model, MoonBitMarkdown))) |> ignore
   viewer.handle_initialized()
+  let current_model = Ref(model)
   install_markdown_folding_controls(
-    () => markdown_folding_facts_json(viewer, () => model.get_value()),
+    () => {
+      markdown_folding_facts_json(viewer, () => current_model.val.get_value())
+    },
     () => hover_harness.calls_json(),
     (call_id, outcome) => hover_harness.release(call_id, outcome),
+    changed => markdown_folding_reattach(viewer, current_model, changed),
   )
   // The initial seeded state is part of the report so the spec separates
   // "policy seeded wrongly" from "a later interaction broke it".
@@ -132,15 +137,52 @@ pub fn run_markdown_folding_test() -> Unit {
 }
 
 ///|
+/// Detaches the document and installs a fresh model the way a host returning
+/// to a tab does: save the view state, swap models, restore. `changed` edits
+/// the text first, so the saved folding no longer describes it.
+fn markdown_folding_reattach(
+  viewer : @viewer.MarkdownViewer,
+  current : Ref[@model.TextModel],
+  changed : Bool,
+) -> Unit {
+  let state = viewer.save_view_state()
+  let source = current.val.get_value()
+  let next_source = if changed {
+    source.replace(old="deep three", new="deep 3")
+  } else {
+    source
+  }
+  let version = current.val.get_version_id() + 1
+  let next = @model.TextModel(
+    current.val.uri,
+    "folding.mbt.md",
+    "moonbit",
+    version,
+    "markdown-folding-rev-\{version}",
+    next_source,
+  )
+  match viewer.set_model(None) {
+    Some(previous) => previous.model.dispose()
+    None => ()
+  }
+  viewer.set_model(Some(MarkdownViewerModel(next, MoonBitMarkdown))) |> ignore
+  current.val = next
+  viewer.restore_view_state(state)
+}
+
+///|
+// language = javascript
 extern "js" fn install_markdown_folding_controls(
   get_fold_facts : () -> String,
   get_hover_calls : () -> String,
   release_hover : (Int32, String) -> Bool,
+  reattach : (Bool) -> Unit,
 ) -> Unit =
-  #| (getFoldFacts, getHoverCalls, releaseHover) => {
+  #| (getFoldFacts, getHoverCalls, releaseHover, reattach) => {
   #|   globalThis.__markdownFoldingControls = {
   #|     getFoldFacts: () => JSON.parse(getFoldFacts()),
   #|     getHoverCalls: () => JSON.parse(getHoverCalls()),
   #|     releaseHover: (id, outcome) => releaseHover(id | 0, String(outcome)),
+  #|     reattach: (changed) => reattach(Boolean(changed)),
   #|   };
   #| }

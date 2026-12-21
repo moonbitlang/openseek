@@ -2,12 +2,14 @@
 /// High-resolution monotonic milliseconds for elapsed-time measurement. The
 /// wall clock is only a compatibility fallback for runtimes without
 /// `performance.now`.
+// language = javascript
 pub extern "js" fn monotonic_now_ms() -> Double =
   #| () => globalThis.performance?.now() ?? Date.now()
 
 ///|
 /// Wall-clock milliseconds for source paths whose behavior is defined in
 /// terms of `Date.now()`.
+// language = javascript
 pub extern "js" fn wall_clock_now_ms() -> Double =
   #| () => Date.now()
 
@@ -39,16 +41,19 @@ pub fn schedule_timeout(
 
 ///|
 /// Enqueues a callback in the browser microtask queue.
+// language = javascript
 pub extern "js" fn queue_microtask(callback : () -> Unit) -> Unit =
   #| (callback) => globalThis.queueMicrotask(callback)
 
 ///|
 /// Current CSS-to-device-pixel ratio, with the browser default outside a
 /// windowed environment.
+// language = javascript
 pub extern "js" fn device_pixel_ratio() -> Double =
   #| () => globalThis.devicePixelRatio || 1
 
 ///|
+// language = javascript
 extern "js" fn set_timeout_js(
   callback : () -> Unit,
   delay_ms : Int32,
@@ -56,5 +61,6 @@ extern "js" fn set_timeout_js(
   #| (callback, delayMs) => globalThis.setTimeout(callback, delayMs)
 
 ///|
+// language = javascript
 extern "js" fn clear_timeout_js(handle : Double) -> Unit =
   #| (handle) => globalThis.clearTimeout(handle)

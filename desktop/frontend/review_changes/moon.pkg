@@ -5,7 +5,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
   "moonbitlang/editor/base/browser" @base_browser,
-  "moonbitlang/editor/syntax/lang_moonbit",
+  "moonbitlang/editor/syntax/languages" @syntax_languages,
   "moonbitlang/editor/viewer/html" @syntax_html,
   "openseek_desktop/frontend/dismiss",
   "openseek_desktop/frontend/icons",

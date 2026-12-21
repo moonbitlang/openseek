@@ -2,14 +2,14 @@
 
 An ordinary MoonBit package for calling tools exposed by the current OpenSeek
 `mbtx` invocation. This module has no dependency on the agent, editor, or host
-implementation. SDK `moonbitlang/openseek_tools@0.4.2` uses
+implementation. SDK `moonbitlang/openseek_tools@0.5.0` uses
 `moonbitlang/core/async` and speaks PTC protocol version 1. The examples use
 MoonBit 0.10.22 or later to infer async and error effects in `fn main`.
 
 ```mbtx
 ---
 import {
-  "moonbitlang/openseek_tools@0.4.2" @tools,
+  "moonbitlang/openseek_tools@0.5.0" @tools,
 }
 ---
 
@@ -64,46 +64,57 @@ the next model request; preserve selected source URLs and relevant failures.
 
 The `moonbitlang/openseek_tools/mcp` package reaches the tools of the MCP
 servers the host has connected. **`@mcp.search(query?, server?, limit?,
-offset?)`** finds them and **`@mcp.call(server, tool, arguments)`** calls one by
-the server's own names. They talk to the host's MCP host, a service of its own
-beside PTC, whose capability the host provides in `OPENSEEK_MCP` to every
-sandboxed `mbtx` run, with or without `ptc=true`.
+offset?)`** finds lightweight tool summaries, **`@mcp.describe(server~, tool~)`**
+fetches one tool's full description and arguments schema on demand, and
+**`@mcp.call(server, tool, arguments)`** calls one by the server's own names.
+They talk to the host's MCP host, a service of its own beside PTC, whose
+capability the host provides in `OPENSEEK_MCP` to every sandboxed `mbtx` run,
+with or without `ptc=true`.
 
 ```mbtx
 ---
 import {
-  "moonbitlang/openseek_tools@0.4.2/mcp" @mcp,
+  "moonbitlang/openseek_tools@0.5.0/mcp" @mcp,
 }
 ---
 
 fn main {
-  // Print the page so the next model request sees the tools and schemas.
+  // 1. Search returns lightweight tool summaries (no JSON Schemas in page.text).
   let page = @mcp.search(query="list issues", server="github")
   println(page)
 }
 ```
 
-After this script returns, read the tool descriptions and schemas, select a tool
-for the task, and construct its arguments in the next script.
-
-Match `result.data` against the discovered output schema and print the fields or
-summary the task needs. For example, suppose discovery showed a `tracker`
-server with a `list_issues` tool taking `repo` and returning an `issues` array:
+Inspect a selected tool's full description and arguments schema with
+`@mcp.describe(server~, tool~)` before calling it:
 
 ```mbtx
 ---
 import {
-  "moonbitlang/openseek_tools@0.4.2/mcp" @mcp,
+  "moonbitlang/openseek_tools@0.5.0/mcp" @mcp,
+}
+---
+
+fn main {
+  let info = @mcp.describe(server="github", tool="list_issues")
+  println(info)
+}
+```
+
+Then call the tool and inspect `result.content` (or `result.data` when the
+server returns structured output):
+
+```mbtx
+---
+import {
+  "moonbitlang/openseek_tools@0.5.0/mcp" @mcp,
 }
 ---
 
 fn main {
   let result = @mcp.call("tracker", "list_issues", { "repo": "alpha" })
   if result.is_error { fail(result.content) }
-  guard result.data is Some({ "issues": Array(issues), .. }) else {
-    fail("Expected structured issues. Tool text: \{result.content}")
-  }
-  println("Issues on this page: \{issues.length()}")
+  println(result.content)
 }
 ```
 
@@ -123,16 +134,22 @@ alone lists that server's tools in order; `query` ranks tools with BM25 over
 their server, name, description, and the property names and descriptions in
 their schemas, within `server` when both are given; neither lists every tool.
 A blank string is the same as leaving the argument out. Pages hold at most
-`limit` tools (default 8) from `offset` (default 0), whose entries fit within
-40,000 characters of text; a server's instructions and the list of unavailable
-servers come on top.
+`limit` tools (default 8) from `offset` (default 0), budgeted to 36,000 UTF-8
+bytes; a server's instructions and the list of unavailable servers come on top.
 
 The returned `SearchPage` has the same tools twice:
-- `text`, rendered for the model once the script prints it: each tool's
-  description and the JSON Schemas of its arguments and result `data`;
-- `tools`, records of `server`, `name`, `description`, `input_schema : Json`,
-  and `output_schema : Json?` (the raw JSON Schemas) for the script to select
-  from.
+- `text`, rendered for the model once the script prints it: lightweight
+  summaries (`server / name — description`) with no raw JSON Schemas;
+- `tools`, `Array[ToolSummary]` records of `server`, `name`, and `description`.
+
+`describe(server~, tool~)` fetches a single tool's full, uncapped `description`,
+`input_schema : Json` (up to the host's 1 MiB UTF-8 byte describe limit), and
+bounded server `instructions : String?`. Its `text` is budgeted to 36,000 UTF-8
+bytes (falling back to an incrementally budgeted structural outline when
+`input_schema` is oversized) while `input_schema` always retains the complete
+raw `Json` for script-side filtering/inspection. On older hosts whose
+`OPENSEEK_MCP` handoff lacks `"describe"` in `"features"`, `describe` fails
+fast with `SearchError`.
 
 `total` counts every match, `next_offset` continues the listing, and
 `instructions` holds the named server's instructions on a first page. No match
@@ -140,10 +157,10 @@ is a page with no tools. A search naming an unavailable server is a page with
 its error, and a listing of every tool ends with the servers that are
 unavailable.
 
-An unknown server, a `limit` below 1, a negative or past-the-end `offset`, and a
-catalog that could not be downloaded (no MCP host, a transport failure) raise
-`SearchError` with the reason. A search changes nothing, so a script may simply
-run it again.
+An unknown server or tool, a `limit` below 1, a negative or past-the-end
+`offset`, an unsupported host feature, and a transport/protocol failure raise
+`SearchError` with the reason. Discovery changes nothing, so a script may
+simply run it again.
 
 `call` returns the `mcp` package's own `CallResult`: `content`, `is_error`,
 `data`, and `images`. A tool failure is a result with `is_error`, and a

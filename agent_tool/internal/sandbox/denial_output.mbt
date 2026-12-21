@@ -8,6 +8,7 @@
 ///
 /// Names the way forward without naming ways around it, for the same reason as
 /// `policy_refusal_feedback`.
+// language = markdown
 let source_write_denial_feedback : String =
   #|mbtx sandbox: the "Operation not permitted" failure above is this tool's
   #|sandbox denying a write to a protected MoonBit source file (`*.mbt`, `*.mbti`,

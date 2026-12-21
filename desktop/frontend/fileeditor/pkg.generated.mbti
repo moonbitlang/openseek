@@ -10,8 +10,8 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/viewer/diff_provider/moondiff",
-  "moonbitlang/moon_workspace/pathx",
-  "moonbitlang/moon_workspace/types",
+  "moonbitlang/moonbit365_workspace/moon/types",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/conversation_overview",
   "openseek_desktop/frontend/dock",
@@ -138,9 +138,7 @@ pub(all) struct ChangedFile {
 }
 
 #derive(Eq)
-pub struct ChangedFileReview {
-  // private fields
-}
+type ChangedFileReview
 
 #derive(Eq)
 pub(all) struct CloudFiles {
@@ -330,6 +328,12 @@ pub enum HistoryDiffSide {
 }
 
 #derive(Eq)
+pub(all) enum MarkdownViewMode {
+  MarkdownRendered
+  MarkdownSource
+}
+
+#derive(Eq)
 pub(all) enum MbtiViewMode {
   MbtiDiagram
   MbtiSource
@@ -467,6 +471,7 @@ pub(all) enum Msg {
   RevealSemanticReviewSectionChange(String, Bool)
   ToggleReviewProgress
   MbtiViewModeSelected(MbtiViewMode)
+  MarkdownViewModeSelected(MarkdownViewMode)
   MoonModViewModeSelected(MoonModViewMode)
   PackageGraphRequestLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, source~ : String)
   PackageGraphRequestFailed(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, message~ : String)
@@ -665,9 +670,7 @@ pub(all) struct ResizeHandles {
 pub fn ResizeHandles::empty() -> Self
 
 #derive(Eq)
-pub struct ReviewActiveHunk {
-  // private fields
-}
+type ReviewActiveHunk
 
 #derive(Eq)
 pub(all) enum ReviewBaseline {
@@ -699,22 +702,16 @@ pub enum ReviewFileProgress {
 }
 
 #derive(Eq)
-pub struct ReviewHunk {
-  // private fields
-}
+type ReviewHunk
 
 #derive(Eq)
-pub struct ReviewHunkPosition {
-  // private fields
-}
+type ReviewHunkPosition
 
 #derive(Eq)
 type ReviewNavigationDestination
 
 #derive(Eq)
-pub struct ReviewNavigationDisplay {
-  // private fields
-}
+type ReviewNavigationDisplay
 
 #derive(Eq)
 pub(all) struct ReviewState {
@@ -843,6 +840,7 @@ pub(all) struct State {
   download : @common.Uri?
   download_generation : Int32
   mbti_view_modes : Map[@common.Uri, MbtiViewMode]
+  markdown_view_modes : Map[@common.Uri, MarkdownViewMode]
   moon_mod_view_modes : Map[@common.Uri, MoonModViewMode]
   package_graphs : Map[@common.Uri, PackageGraphState]
   package_graph_generation : Int32

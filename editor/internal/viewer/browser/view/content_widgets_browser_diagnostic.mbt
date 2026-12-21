@@ -208,6 +208,7 @@ fn run_browser_content_widgets_diagnostic(
 ///|
 /// Offers the private renderer diagnostic to an explicitly installed browser
 /// test host. The callback is neither exported nor attached in product pages.
+// language = javascript
 extern "js" fn offer_browser_content_widgets_diagnostic(
   run : (@rdom.Document, @rdom.Element) -> String,
 ) -> Unit =

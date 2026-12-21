@@ -1,10 +1,10 @@
 import {
-  "moonbitlang/github_workspace" @workspace,
+  "moonbitlang/moonbit365_workspace/github" @workspace,
   "openseek_desktop/backend/internal/work_dir",
   "openseek_desktop/backend/internal/filekind",
   "openseek_desktop/backend/internal/files",
-  "moonbitlang/moon_workspace/pathx",
-  "openseek_desktop/backend/internal/gitx",
+  "moonbitlang/moonbit365_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/git" @gitx,
   "openseek_desktop/protocol",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",

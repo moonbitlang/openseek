@@ -35,3 +35,53 @@ test "old-account Cloud terminal readiness cannot open a terminal after sign-out
   )
   assert_true(ignored.terminal == signed_out.terminal)
 }
+
+///|
+test "Cloud hides the terminal button when allow_shell is false and shows it on drafts while pending" {
+  let dispatch = test_dispatch()
+  let has_terminal = (model : Model) => {
+    model
+    .chat_header_actions(model.chat_column())
+    .any(action => action is Terminal(..))
+  }
+  let base = integrated_cloud_model()
+  assert_eq(base.cloud.allow_shell, None)
+  assert_true(has_terminal(base))
+  let (_, draft) = update(dispatch, CloudAction(@cloud.Create), base)
+  assert_true(draft.cloud_draft_identity() is Some(_))
+  assert_eq(draft.cloud.allow_shell, None)
+  assert_true(has_terminal(draft))
+  let (_, refreshed) = update(dispatch, CloudAction(@cloud.Refresh), draft)
+  let (_, disallowed) = update(
+    dispatch,
+    CloudAction(
+      @cloud.Listed(
+        refreshed.cloud.epoch,
+        refreshed.cloud.list_request,
+        refreshed.cloud.sessions,
+        allow_shell=Some(false),
+        etag=None,
+        at_ms=100.0,
+      ),
+    ),
+    refreshed,
+  )
+  assert_eq(disallowed.cloud.allow_shell, Some(false))
+  assert_false(has_terminal(disallowed))
+  let (_, saved_disallowed) = update(
+    dispatch,
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    disallowed,
+  )
+  assert_false(has_terminal(saved_disallowed))
+  assert_true(
+    saved_disallowed
+    .chat_header_actions(saved_disallowed.chat_column())
+    .contains(CloudExport),
+  )
+  let saved_allowed = {
+    ..saved_disallowed,
+    cloud: { ..saved_disallowed.cloud, allow_shell: Some(true), },
+  }
+  assert_true(has_terminal(saved_allowed))
+}

@@ -9,16 +9,7 @@ fn reconcile_navigation(
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  let mut next = {
-    ..model,
-    conversations: model.conversations.map(conv => {
-      if !conv.draft_addressed && !conv.draft_empty() {
-        { ..conv, draft_addressed: true, }
-      } else {
-        conv
-      }
-    }),
-  }
+  let mut next = model
   // Browser URLs are account-neutral. A changed login re-resolves the URL;
   // desktop history retains its account-bound identity.
   if !next.is_desktop &&
@@ -41,7 +32,7 @@ fn reconcile_navigation(
       },
     }
   }
-  if previous.cloud.user_id != next.cloud.user_id &&
+  if previous.cloud.epoch != next.cloud.epoch &&
     next.navigation.location is Some({ target: Cloud, .. }) {
     next = { ..next, navigation: { ..next.navigation, phase: Waiting, }, }
   }

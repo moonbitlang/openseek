@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 29
+pub const HostProtocolRevision : Int32 = 30
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -51,6 +51,26 @@ pub suberror SshCommandError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AccountDeletePayload {
+  expected_user_id : String
+}
+pub impl @json.FromJson for AccountDeletePayload
+pub impl @json.ToJson for AccountDeletePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AccountDeleteReply {
+  Deleting(cleanup_error~ : String?)
+  ReauthenticationRequired
+  Busy(retry_after_seconds~ : Int32?)
+  Unavailable
+  Unauthorized(cleanup_error~ : String?)
+  TimedOut
+  Failed(String)
+}
+pub impl @json.FromJson for AccountDeleteReply
+pub impl @json.ToJson for AccountDeleteReply
+
 #derive(Eq)
 pub(all) struct AccountSession {
   token : String
@@ -256,19 +276,9 @@ pub impl @json.FromJson for ApprovalSnapshot
 pub impl @json.ToJson for ApprovalSnapshot
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ArchiveNeedsForceReply {
-  worktree : String
-  dirty_paths : Array[String]
-  dirty_path_count : Int32
-}
-pub fn ArchiveNeedsForceReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ArchiveNeedsForceReply
-pub impl @json.ToJson for ArchiveNeedsForceReply
-
-#derive(Eq, @debug.Debug)
 pub(all) enum ArchiveReply {
   Archived(SessionsReply)
-  NeedsForce(ArchiveNeedsForceReply)
+  NeedsForce(@moonbitlang/moonbit365_workspace/worktree/types.ArchiveNeedsForceReply)
 }
 pub fn ArchiveReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ArchiveReply
@@ -550,16 +560,6 @@ pub impl @json.FromJson for CheckUpdateReply
 pub impl @json.ToJson for CheckUpdateReply
 
 #derive(Eq, @debug.Debug)
-pub(all) struct CheckoutRemoval {
-  worktree : String
-  dirty_paths : Array[String]
-  dirty_path_count : Int32
-}
-pub fn CheckoutRemoval::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CheckoutRemoval
-pub impl @json.ToJson for CheckoutRemoval
-
-#derive(Eq, @debug.Debug)
 pub(all) struct ClearFileSearchCachePayload {
   cache_key : String
 }
@@ -581,6 +581,7 @@ pub(all) struct CloudFileDownloadPayload {
   account : String
   session : String
   path : String
+  scope : CloudFileScope
   cached : CloudFileCache?
 }
 pub fn CloudFileDownloadPayload::to_json(Self) -> @json.Json
@@ -595,6 +596,15 @@ pub(all) enum CloudFileDownloadReply {
 pub fn CloudFileDownloadReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudFileDownloadReply
 pub impl @json.ToJson for CloudFileDownloadReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CloudFileScope {
+  Workspace
+  Artifact
+}
+pub fn CloudFileScope::to_json(Self) -> @json.Json
+pub impl @json.FromJson for CloudFileScope
+pub impl @json.ToJson for CloudFileScope
 
 pub(all) enum CloudHistoryCacheAction {
   List
@@ -665,6 +675,26 @@ pub impl @json.FromJson for ConnectedPayload
 pub impl @json.ToJson for ConnectedPayload
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ConversationWorkspacePayload {
+  session : String
+  recreate : Bool
+}
+pub fn ConversationWorkspacePayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ConversationWorkspacePayload
+pub impl @json.ToJson for ConversationWorkspacePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConversationWorkspaceReply {
+  workspace : String
+  directory : String?
+  missing : Bool
+  shared : Bool
+}
+pub fn ConversationWorkspaceReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ConversationWorkspaceReply
+pub impl @json.ToJson for ConversationWorkspaceReply
+
+#derive(Eq, @debug.Debug)
 pub(all) struct CreateDirectoryPayload {
   parent : String
   name : String
@@ -686,7 +716,7 @@ pub impl @json.ToJson for CustomModel
 pub(all) struct DiagnosticsPayload {
   root : String
   path : String
-  diagnostics : Array[@moonbitlang/moon_workspace/types.LspDiagnostic]
+  diagnostics : Array[@moonbitlang/moonbit365_workspace/moon/types.LspDiagnostic]
 }
 pub fn DiagnosticsPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for DiagnosticsPayload
@@ -819,7 +849,7 @@ pub impl @json.ToJson for FinishedPayload
 pub(all) struct FsChangedPayload {
   root : String
   baseline : Bool
-  events : Array[@moonbitlang/moon_workspace/types.FsEventPayload]
+  events : Array[@moonbitlang/moonbit365_workspace/moon/types.FsEventPayload]
   generation : String
 }
 pub fn FsChangedPayload::to_json(Self) -> @json.Json
@@ -1042,7 +1072,7 @@ pub impl @json.ToJson for GithubPullRequestSummariesPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummariesReply {
-  pull_requests : Map[String, @moonbitlang/github_workspace/types.GitPullRequest]
+  pull_requests : Map[String, @moonbitlang/moonbit365_workspace/github/types.GitPullRequest]
 }
 pub fn GithubPullRequestSummariesReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubPullRequestSummariesReply
@@ -1058,7 +1088,7 @@ pub impl @json.ToJson for GithubPullRequestSummaryPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummaryReply {
-  pull_request : @moonbitlang/github_workspace/types.GitPullRequest?
+  pull_request : @moonbitlang/moonbit365_workspace/github/types.GitPullRequest?
 }
 pub fn GithubPullRequestSummaryReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubPullRequestSummaryReply
@@ -1305,7 +1335,7 @@ pub(all) enum Notification {
   SessionChanged(SessionChangedPayload)
   WorkspaceChanged(WorkspacesChangedPayload)
   WorkspaceSettingsChanged(WorkspaceSettingsPayload)
-  WorktreeChanged(WorktreeChangedPayload)
+  WorktreeChanged(@moonbitlang/moonbit365_workspace/worktree/types.WorktreeChangedPayload)
   SettingsChanged(SettingsStatusPayload)
   SessionArtifactsChanged(SessionArtifactsChangedPayload)
   SkillsChanged
@@ -2003,7 +2033,7 @@ pub(all) struct SessionCommandSettings {
   reasoning_effort : String?
   approval : OpenSeekApproval?
   max_steps : Int32?
-  workspace : String?
+  workspace : String
 }
 pub fn SessionCommandSettings::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SessionCommandSettings
@@ -2031,7 +2061,7 @@ pub impl @json.ToJson for SessionDeleteCheckPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SessionDeleteCheckReply {
-  checkout : CheckoutRemoval?
+  checkout : @moonbitlang/moonbit365_workspace/worktree/types.CheckoutRemoval?
 }
 pub fn SessionDeleteCheckReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SessionDeleteCheckReply
@@ -2051,7 +2081,7 @@ pub impl @json.ToJson for SessionDeletePayload
 #derive(Eq, @debug.Debug)
 pub(all) enum SessionDeleteReply {
   Deleted
-  Unconfirmed(CheckoutRemoval)
+  Unconfirmed(@moonbitlang/moonbit365_workspace/worktree/types.CheckoutRemoval)
 }
 pub fn SessionDeleteReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SessionDeleteReply
@@ -2662,7 +2692,7 @@ pub(all) struct StartPayload {
   approval : OpenSeekApproval?
   max_steps : Int32?
   session : String
-  workspace : String?
+  workspace : String
 }
 pub fn StartPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for StartPayload
@@ -2981,90 +3011,19 @@ pub impl @json.ToJson for WorkspacesChangedPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WorkspacesReply {
-  Workspaces(Array[String], chat_root~ : ChatWorkspaceRoot?)
+  Workspaces(Array[String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
   WorkspaceError(String)
 }
 pub fn WorkspacesReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for WorkspacesReply
 pub impl @json.ToJson for WorkspacesReply
 
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeChangedPayload {
-  workspace : String
-  worktrees : Array[WorktreeInfo]
-}
-pub fn WorktreeChangedPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeChangedPayload
-pub impl @json.ToJson for WorktreeChangedPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeCreatePayload {
-  workspace : String
-  session : String
-}
-pub fn WorktreeCreatePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeCreatePayload
-pub impl @json.ToJson for WorktreeCreatePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeCreateReply {
-  name : String
-  worktrees : Array[WorktreeInfo]
-}
-pub fn WorktreeCreateReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeCreateReply
-pub impl @json.ToJson for WorktreeCreateReply
-
-#derive(Eq, @debug.Debug)
-pub(all) enum WorktreeCreateResult {
-  WorktreeCreatedReply(WorktreeCreateReply)
-  WorktreeCreateError(String)
-}
-pub fn WorktreeCreateResult::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeCreateResult
-pub impl @json.ToJson for WorktreeCreateResult
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeInfo {
-  name : String
-  branch : String?
-  base : String
-  sessions : Array[String]
-  path : String
-  present : Bool
-}
-pub fn WorktreeInfo::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeInfo
-pub impl @json.ToJson for WorktreeInfo
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeListPayload {
-  workspace : String
-}
-pub fn WorktreeListPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeListPayload
-pub impl @json.ToJson for WorktreeListPayload
-
-#derive(Eq, @debug.Debug)
-pub struct WorktreeRemovePayload {
-  workspace : String
-  name : String
-  force : Bool?
-}
-pub fn WorktreeRemovePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeRemovePayload
-pub impl @json.ToJson for WorktreeRemovePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreesReply {
-  worktrees : Array[WorktreeInfo]
-}
-pub fn WorktreesReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreesReply
-pub impl @json.ToJson for WorktreesReply
-
 // Type aliases
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type ArchiveNeedsForceReply}
+
 pub using @openseek_protocol {type AskUserPayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type CheckoutRemoval}
 
 pub using @moonbitlang/openseek_connectors/types {type ConnectorAuthorization}
 
@@ -3074,99 +3033,99 @@ pub using @moonbitlang/openseek_connectors/types {type ConnectorReply}
 
 pub using @moonbitlang/openseek_connectors/types {type ConnectorRequest}
 
-pub using @moonbitlang/moon_workspace/types {type FsEventPayload}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type FsEventPayload}
 
-pub using @moonbitlang/github_workspace/types {type GitBranchReply}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GitBranchReply}
 
-pub using @moonbitlang/github_workspace/types {type GitChecks}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GitChecks}
 
-pub using @moonbitlang/github_workspace/types {type GitDiffStat}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GitDiffStat}
 
-pub using @moonbitlang/github_workspace/types {type GitPullRequest}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GitPullRequest}
 
-pub using @moonbitlang/github_workspace/types {type GitPullRequestReply}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GitPullRequestReply}
 
-pub using @moonbitlang/github_workspace/types {type GithubCheck}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubCheck}
 
-pub using @moonbitlang/github_workspace/types {type GithubCheckoutChanges}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubCheckoutChanges}
 
-pub using @moonbitlang/github_workspace/types {type GithubCheckoutPayload}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubCheckoutPayload}
 
-pub using @moonbitlang/github_workspace/types {type GithubCheckoutReply}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubCheckoutReply}
 
-pub using @moonbitlang/github_workspace/types {type GithubCheckoutStatus}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubCheckoutStatus}
 
-pub using @moonbitlang/github_workspace/types {type GithubComment}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubComment}
 
-pub using @moonbitlang/github_workspace/types {type GithubCommentableFile}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubCommentableFile}
 
-pub using @moonbitlang/github_workspace/types {type GithubItem}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubItem}
 
-pub using @moonbitlang/github_workspace/types {type GithubListKind}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubListKind}
 
-pub using @moonbitlang/github_workspace/types {type GithubListPayload}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubListPayload}
 
-pub using @moonbitlang/github_workspace/types {type GithubListReply}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubListReply}
 
-pub using @moonbitlang/github_workspace/types {type GithubPullRequestDetail}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubPullRequestDetail}
 
-pub using @moonbitlang/github_workspace/types {type GithubPullRequestPayload}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubPullRequestPayload}
 
-pub using @moonbitlang/github_workspace/types {type GithubReview}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReview}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewAction}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewAction}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewComment}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewComment}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewFile}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewFile}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewFilePayload}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewFilePayload}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewFileReply}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewFileReply}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewMutationPayload}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewMutationPayload}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewMutationReply}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewMutationReply}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewReply}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewReply}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewThread}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewThread}
 
-pub using @moonbitlang/github_workspace/types {type GithubReviewer}
+pub using @moonbitlang/moonbit365_workspace/github/types {type GithubReviewer}
 
-pub using @moonbitlang/moon_workspace/types {type LspDiagnostic}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type LspDiagnostic}
 
-pub using @moonbitlang/moon_workspace/types {type LspDiagnosticsReply}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type LspDiagnosticsReply}
 
-pub using @moonbitlang/moon_workspace/types {type LspHoverPayload}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type LspHoverPayload}
 
-pub using @moonbitlang/moon_workspace/types {type LspHoverReply}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type LspHoverReply}
 
-pub using @moonbitlang/moon_workspace/types {type LspOpenPayload}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type LspOpenPayload}
 
-pub using @moonbitlang/moon_workspace/types {type LspPosition}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type LspPosition}
 
-pub using @moonbitlang/moon_workspace/types {type LspRange}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type LspRange}
 
-pub using @moonbitlang/moon_workspace/types {type MoonIdeCodeLens}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonIdeCodeLens}
 
-pub using @moonbitlang/moon_workspace/types {type MoonIdeCodeLensAction}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonIdeCodeLensAction}
 
-pub using @moonbitlang/moon_workspace/types {type MoonIdeCodeLensPayload}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonIdeCodeLensPayload}
 
-pub using @moonbitlang/moon_workspace/types {type MoonIdeCodeLensReply}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonIdeCodeLensReply}
 
-pub using @moonbitlang/moon_workspace/types {type MoonIdeLocation}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonIdeLocation}
 
-pub using @moonbitlang/moon_workspace/types {type MoonIdeLocationsReply}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonIdeLocationsReply}
 
-pub using @moonbitlang/moon_workspace/types {type MoonIdeNavigationPayload}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonIdeNavigationPayload}
 
-pub using @moonbitlang/moon_workspace/types {type MoonIdeNavigationReply}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonIdeNavigationReply}
 
-pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphPayload}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonPackageGraphPayload}
 
-pub using @moonbitlang/moon_workspace/types {type MoonPackageGraphReply}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonPackageGraphReply}
 
 pub using @openseek_schedules {type PauseReason}
 
@@ -3198,11 +3157,11 @@ pub using @openseek_schedules {type ScheduleTiming}
 
 pub using @openseek_schedules {type SchedulesReply}
 
-pub using @moonbitlang/moon_workspace/types {type SymbolItem}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type SymbolItem}
 
-pub using @moonbitlang/moon_workspace/types {type SymbolPosition}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type SymbolPosition}
 
-pub using @moonbitlang/moon_workspace/types {type SymbolRange}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type SymbolRange}
 
 pub using @openseek_protocol {type UserQuestion}
 
@@ -3210,10 +3169,26 @@ pub using @openseek_protocol {type UserQuestionAnswer}
 
 pub using @openseek_protocol {type UserQuestionSnapshot}
 
-pub using @moonbitlang/moon_workspace/types {type WatchWorkspacePayload}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type WatchWorkspacePayload}
 
-pub using @moonbitlang/moon_workspace/types {type WorkspaceSymbolsPayload}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type WorkspaceSymbolsPayload}
 
-pub using @moonbitlang/moon_workspace/types {type WorkspaceSymbolsReply}
+pub using @moonbitlang/moonbit365_workspace/moon/types {type WorkspaceSymbolsReply}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeChangedPayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeCreatePayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeCreateReply}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeCreateResult}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeInfo}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeListPayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeRemovePayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreesReply}
 
 // Traits

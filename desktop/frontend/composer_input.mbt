@@ -119,13 +119,16 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       enabled: !conv.is_running(),
     }),
   )
-  if conv.git_presentation() is Some(presentation) {
-    status.push(
-      @composer.GitStatus({ presentation, open: self.git_details_open, }),
-    )
-  }
-  if self.worktree_control(conv) is Some(control) {
-    status.push(@composer.WorktreeStatus(control))
+  if !self.session_tray_editable() {
+    if conv.git_presentation(allow_links=!self.is_domestic_web())
+      is Some(presentation) {
+      status.push(
+        @composer.GitStatus({ presentation, open: self.git_details_open, }),
+      )
+    }
+    if self.worktree_control(conv) is Some(control) {
+      status.push(@composer.WorktreeStatus(control))
+    }
   }
   // The composer owns the stable container and every context view. The root
   // projects only typed state, so no caller-owned DOM or command can alter
@@ -293,6 +296,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     context.push(
       @composer.ShellCommandsRunning(
         commands=conv.shell_commands.map(pending => pending.command),
+        show_terminal=self.supports_terminal(),
       ),
     )
   }
@@ -316,6 +320,48 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     )
   }
   match checkout {
+    None if conv.checkout_location is Independent(..) &&
+      self.device_state(conv.device) is Some(dev) =>
+      match dev.directory_for(conv.session_id) {
+        Some(Missing) =>
+          context.push(
+            @composer.ConversationDirectoryNotice(
+              text=tray_text(
+                self.locale,
+                "The conversation folder is missing. Creating an empty folder won't restore its files.",
+                "对话目录已丢失。创建空目录无法恢复原有文件。",
+                "對話目錄已遺失。建立空目錄無法還原原有檔案。",
+                "会話フォルダーが見つかりません。空のフォルダーを作成してもファイルは復元されません。",
+                "Falta la carpeta de la conversación. Crear una carpeta vacía no recuperará los archivos.",
+              ),
+              button=tray_text(
+                self.locale,
+                "Create empty folder",
+                "创建空目录",
+                "建立空目錄",
+                "空のフォルダーを作成",
+                "Crear carpeta vacía",
+              ),
+              recreate=true,
+            ),
+          )
+        Some(Unavailable(message)) =>
+          context.push(
+            @composer.ConversationDirectoryNotice(
+              text=message,
+              button=tray_text(
+                self.locale,
+                "Retry",
+                "重试",
+                "重試",
+                "再試行",
+                "Reintentar",
+              ),
+              recreate=false,
+            ),
+          )
+        _ => ()
+      }
     None => context.push(@composer.WorktreePlacementNotice)
     Some(@interop.MissingWorktree(name~, ..)) =>
       context.push(
@@ -467,8 +513,34 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     presentation: {
       images_enabled: false,
       context: [],
-      status: [],
-      placeholder: "",
+      status: if self.cloud_selected() && self.session_tray_editable() {
+        self.cloud_draft_default_status()
+      } else {
+        []
+      },
+      placeholder: if self.session_tray_editable() {
+        if self.cloud_selected() && self.cloud_account() is None {
+          tray_text(
+            self.locale,
+            "Sign in above to start a Cloud conversation, or choose another environment below…",
+            "请先在上方登录以使用 Cloud，或在下方切换运行环境…",
+            "請先在上方登入以使用 Cloud，或在下方切換執行環境…",
+            "上でサインインして Cloud を使用するか、下で実行環境を切り替えてください…",
+            "Inicia sesión arriba para usar Cloud, o elige otro entorno abajo…",
+          )
+        } else {
+          tray_text(
+            self.locale,
+            "Choose a project folder below to start a conversation…",
+            "请先在下方选择项目文件夹以开始新对话…",
+            "請先在下方選擇專案資料夾以開始新對話…",
+            "下でプロジェクトフォルダを選択して会話を開始してください…",
+            "Elige una carpeta de proyecto abajo para iniciar una conversación…",
+          )
+        }
+      } else {
+        ""
+      },
       disabled: true,
       starting: false,
       primary_action: @composer.Send(available=false),
@@ -522,6 +594,7 @@ fn Conversation::sent_prompts(
 ///|
 /// What `/ultrareview [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const UltrareviewPrompt : String =
   #|Review the changes on this branch with the bundled review swarm.
   #|
@@ -534,6 +607,7 @@ const UltrareviewPrompt : String =
 ///|
 /// What `/simplify [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const SimplifyPrompt : String =
   #|Sweep this repository for safe simplifications with the bundled simplify workflow.
   #|
@@ -548,6 +622,7 @@ const SimplifyPrompt : String =
 ///|
 /// What `/shrink [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const ShrinkPrompt : String =
   #|Shrink this repository's public API to a fixed point with the bundled shrink workflow.
   #|
@@ -560,6 +635,7 @@ const ShrinkPrompt : String =
 ///|
 /// What `/dream [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const DreamPrompt : String =
   #|Consolidate recent OpenSeek sessions into durable project memory and reusable skills with the bundled dream workflow.
   #|

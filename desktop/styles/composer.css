@@ -78,6 +78,33 @@ main>.cloud-icp-filing {
   pointer-events: none;
 }
 
+/* Retract the fade once the transcript reaches the bottom (or does not scroll),
+   so `.transcript` does not need a tall bottom pad just to clear the overlay. */
+@supports (scroll-timeline: --x block) and (timeline-scope: --x) {
+  main {
+    timeline-scope: --transcript-scroll;
+  }
+  main > .transcript-stage > .transcript {
+    scroll-timeline: --transcript-scroll block;
+    padding-bottom: var(--space-4);
+  }
+  .composer::before {
+    transform: scaleY(0);
+    transform-origin: bottom;
+    animation: composer-edge-fade 1ms linear both reverse;
+    animation-timeline: --transcript-scroll;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+@keyframes composer-edge-fade {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
 .archived-read-only-bar {
   display: flex;
   align-items: center;
@@ -132,6 +159,551 @@ main>.cloud-icp-filing {
 
 .content.terminal-open .composer-context:not(:empty) {
   margin-bottom: var(--space-2);
+}
+
+/* Three-menu New Session launcher row mounted directly inside `.composer`
+   above `.composer-inner` ONLY on the New Session page. Active conversation
+   pages mount nothing here. */
+.composer-toolbar .custom-select-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.session-tray-bar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  max-width: var(--conversation-width);
+  min-width: 0;
+  margin: 0 auto var(--space-2);
+  padding: 0 var(--space-2);
+}
+
+.content.terminal-open .session-tray-bar {
+  flex: none;
+}
+
+.session-tray-menu-slot {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.session-tray-pill {
+  min-width: 0;
+  max-width: min(260px, 100%);
+  color: var(--color-text-secondary);
+}
+
+.session-tray-pill.muted {
+  color: var(--color-text-muted);
+}
+
+.session-tray-pill.open {
+  background-color: var(--color-hover-subtle);
+  color: var(--color-text-primary);
+}
+
+.session-tray-pill:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
+}
+
+.session-tray-pill-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.session-tray-pill-label {
+  min-width: 0;
+}
+
+.session-tray-pill-caret {
+  --icon-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--color-text-muted);
+  opacity: 0.78;
+}
+
+.session-tray-pill:hover:not(:disabled) .session-tray-pill-caret,
+.session-tray-pill.open .session-tray-pill-caret {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+.session-tray-pill.open .session-tray-pill-caret {
+  transform: rotate(180deg);
+}
+
+.session-tray-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: calc(var(--z-menu) + 2);
+}
+
+.session-tray-pane {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 2px;
+  width: 260px;
+  min-width: 220px;
+  max-width: calc(100vw - 24px);
+  max-height: min(27rem, calc(100dvh - 10.5rem));
+  overflow: hidden;
+  border-color: var(--color-composer-border);
+}
+
+/* Second-level submenus keep their full width and float in an upper layer.
+   When right-side viewport space is tight, `position_session_tray_surfaces`
+   shifts `left` inward so the subpane overlaps directly on top of the primary
+   pane (Antigravity / Radix Floating UI `shift()` behavior) without moving or
+   shrinking either surface. */
+.session-tray-subpane {
+  position: absolute;
+  left: calc(100% + 4px);
+  bottom: 0;
+  z-index: 3;
+  width: 276px;
+  min-width: 232px;
+  max-width: calc(100vw - 24px);
+}
+
+.session-tray-subpane[data-overlapping] {
+  box-shadow:
+    var(--shadow-surface),
+    0 14px 36px -6px rgba(0, 0, 0, 0.36),
+    0 0 0 1px color-mix(in srgb, var(--color-text-primary) 8%, transparent);
+}
+
+/* Invisible hover bridge across the 4px gap when placed side-by-side so
+   diagonal pointer movement never drops hover. Disabled while overlapping so
+   uncovered primary items remain directly interactive. */
+.session-tray-subpane:not([data-overlapping])::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: -6px;
+  width: 6px;
+}
+
+.session-tray-github-pane {
+  width: 312px;
+  max-width: calc(100vw - 24px);
+  overflow: visible;
+}
+
+.session-tray-section-title,
+.session-tray-subpane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex: none;
+  padding: 5px 10px 3px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-control);
+  line-height: 1.25;
+}
+
+.session-tray-subpane-header > .session-tray-section-title,
+.session-tray-subpane-title-group > .session-tray-section-title {
+  padding: 0;
+}
+
+.session-tray-subpane-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.session-tray-subpane-back {
+  --icon-size: var(--icon-sm);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.session-tray-subpane-back:hover {
+  background-image: var(--hover-layer);
+  color: var(--color-text-primary);
+}
+
+.session-tray-subpane[data-overlapping] .session-tray-subpane-back {
+  display: inline-flex;
+}
+
+.session-tray-divider {
+  flex: none;
+  height: 1px;
+  margin: 3px 4px;
+  background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
+}
+
+.session-tray-search-box {
+  --icon-size: var(--icon-sm);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin: 2px 2px 4px;
+  padding: 0 9px;
+  height: 1.875rem;
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg-select);
+  color: var(--color-text-muted);
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.session-tray-search-box:focus-within {
+  border-color: var(--color-focus-ring);
+  color: var(--color-text-secondary);
+}
+
+.session-tray-search-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.session-tray-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1.25;
+}
+
+.session-tray-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 2px 2px 4px;
+}
+
+.session-tray-filter-row > * {
+  min-width: 0;
+}
+
+.session-tray-filter-row > .session-tray-search-box {
+  flex: 1 1 0%;
+  margin: 0;
+}
+
+.session-tray-owner-dropdown {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  max-width: 48%;
+}
+
+.session-tray-owner-picker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  width: 100%;
+  min-width: 96px;
+  height: 1.875rem;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-control);
+  background-color: var(--color-bg-select);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1.25;
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+
+.session-tray-owner-picker:hover:not(:disabled),
+.session-tray-owner-picker.open {
+  background-image: var(--hover-layer);
+}
+
+.session-tray-owner-picker.open .session-tray-pill-caret {
+  transform: rotate(180deg);
+}
+
+.session-tray-owner-picker:focus-visible {
+  border-color: var(--color-focus-ring);
+  outline: none;
+}
+
+.session-tray-owner-picker:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.session-tray-owner-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+
+.session-tray-owner-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: calc(var(--z-menu) + 4);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: max(100%, 168px);
+  max-width: 240px;
+  max-height: 13rem;
+  overflow-y: auto;
+  border-color: var(--color-composer-border);
+}
+
+@media (max-width: 760px) {
+  .session-tray-search-input {
+    font-size: max(16px, var(--font-size-sm));
+  }
+}
+
+.session-tray-scroll-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-height: 0;
+  padding-block: 2px;
+  scroll-padding-block: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 160ms ease;
+}
+
+.session-tray-scroll-list:hover {
+  scrollbar-color: var(--color-scrollbar-thumb) transparent;
+}
+
+.session-tray-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  flex: none;
+  margin: 0;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-tray-option.compact {
+  padding: 6px 10px;
+}
+
+.session-tray-option:has(.session-tray-option-desc) {
+  align-items: flex-start;
+}
+
+.session-tray-option.selected {
+  background-color: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+}
+
+.session-tray-option.active-sub,
+.session-tray-option:hover:not(:disabled) {
+  background-image: var(--hover-layer);
+}
+
+.session-tray-option.action-link {
+  color: var(--color-text-secondary);
+}
+
+.session-tray-option.action-link:hover:not(:disabled) {
+  color: var(--color-text-primary);
+}
+
+.session-tray-option-icon {
+  --icon-size: var(--icon-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-secondary);
+}
+
+.session-tray-option:has(.session-tray-option-desc) > .session-tray-option-icon {
+  height: 1.35em;
+}
+
+.session-tray-option.selected .session-tray-option-icon,
+.session-tray-option:hover:not(:disabled) .session-tray-option-icon,
+.session-tray-option.active-sub .session-tray-option-icon {
+  color: var(--color-text-primary);
+}
+
+.session-tray-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.session-tray-option-title {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.35;
+}
+
+.session-tray-option > .session-tray-option-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.session-tray-option.action-link .session-tray-option-title {
+  color: inherit;
+}
+
+.session-tray-option-desc {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+}
+
+.session-tray-option-check,
+.session-tray-option-arrow {
+  --icon-size: var(--icon-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  flex: none;
+  width: 16px;
+}
+
+.session-tray-option-check {
+  color: var(--color-accent);
+}
+
+.session-tray-option-arrow {
+  color: var(--color-text-muted);
+}
+
+.session-tray-option.selected .session-tray-option-arrow {
+  color: var(--color-accent);
+}
+
+.session-tray-status-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.session-tray-option:has(.session-tray-option-desc) > .session-tray-status-dot {
+  margin-top: 0.44em;
+}
+
+.session-tray-status-dot.online {
+  background: var(--color-success);
+}
+
+.session-tray-status-dot.offline {
+  background: var(--color-text-muted);
+  opacity: 0.45;
+}
+
+.session-tray-empty {
+  padding: 12px 10px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  text-align: center;
+}
+
+.session-tray-subpane-actions {
+  display: flex;
+  justify-content: center;
+  padding: 2px 10px 8px;
+}
+
+.session-tray-error {
+  margin: 2px 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-control);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+}
+
+.session-tray-footer-note {
+  --icon-size: var(--icon-sm);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  flex: none;
+  padding: 5px 10px 4px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+}
+
+.session-tray-footer-note .github-detail-link {
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  transition: color 120ms ease;
+}
+
+.session-tray-footer-note .github-detail-link:hover {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
+.session-tray-connector-box {
+  padding: 6px;
+  min-width: 0;
+  overflow-y: auto;
 }
 
 /* The inline message editor shares the composer's field surface. */

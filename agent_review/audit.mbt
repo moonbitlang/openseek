@@ -46,6 +46,7 @@ fn audit_task(
         )
       }
     None =>
+      // language = markdown
       (
         #|No baseline was captured for this goal: audit the worktree on its
         #|own terms (`git status --porcelain`, working-tree diffs, the files).
@@ -71,14 +72,8 @@ fn audit_task(
 pub async fn run_goal_audit(
   goal~ : String,
   baseline~ : @agent_session.GoalBaseline?,
-  api_key~ : String,
-  auth? : @client.AuthSource,
-  model~ : @deepseek.Model,
+  client~ : @client.Client,
   max_steps~ : Int32,
-  thinking~ : @deepseek.ThinkingMode = Max,
-  api_url? : String,
-  retry_attempts? : Int32,
-  retry_backoff_ms? : Int32,
   workspace_root~ : String = ".",
   session_id~ : String = "goal-audit",
   append_item? : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
@@ -96,13 +91,7 @@ pub async fn run_goal_audit(
       ])
     },
     max_steps~,
-    api_key~,
-    auth?,
-    model~,
-    thinking~,
-    api_url?,
-    retry_attempts?,
-    retry_backoff_ms?,
+    client~,
     workspace_root~,
   )
 }

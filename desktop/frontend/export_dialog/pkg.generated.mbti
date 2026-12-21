@@ -18,6 +18,12 @@ import {
 // Errors
 
 // Types and methods
+pub(all) enum DownloadResult {
+  Saved(path~ : String?, opened~ : Bool)
+  Cancelled
+  Failed(Failure)
+}
+
 #derive(Eq)
 pub(all) enum Failure {
   Cloud(@cloud_client.Failure)
@@ -36,7 +42,7 @@ pub(all) enum Failure {
 #derive(Eq, @debug.Debug)
 pub(all) enum FileSource {
   HostFile(@interop.ChannelId, @protocol.ReadFilePayload)
-  CloudFile(account~ : String, session~ : String, path~ : String)
+  CloudFile(account~ : String, session~ : String, path~ : String, scope~ : @protocol.CloudFileScope)
 }
 
 #derive(Eq)
@@ -57,7 +63,7 @@ pub(all) enum Msg {
   Download
   Share
   SignIn
-  Downloaded(generation~ : Int32, Result[@protocol.SessionExportReply, Failure])
+  Downloaded(generation~ : Int32, DownloadResult)
   Progress(@protocol.SessionShareProgress)
   HostProgress(@interop.ChannelId, @protocol.SessionShareProgress)
   Published(generation~ : Int32, Result[@protocol.SessionShareReply, Failure])

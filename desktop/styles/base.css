@@ -541,6 +541,10 @@ html.native-titlebar-overlay .app :is(.sidebar-header, .topbar, .editor-tabsbar)
   content: "\eb15";
 }
 
+.codicon-new-folder::before {
+  content: "\ea80";
+}
+
 .codicon-pulse::before {
   content: "\eb31";
 }

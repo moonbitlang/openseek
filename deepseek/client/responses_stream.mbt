@@ -467,8 +467,8 @@ async fn read_responses_stream(
           if flush() {
             break
           }
-        } else if raw.has_prefix("event:") {
-          let name = raw[6:].trim().to_owned()
+        } else if raw.strip_prefix("event:") is Some(rest) {
+          let name = rest.trim().to_owned()
           current_event = if name.is_empty() { None } else { Some(name) }
         } else if sse_data_fragment(raw) is Some(data) {
           data_lines.push(data)

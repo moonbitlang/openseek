@@ -795,3 +795,144 @@ async test "a script that stops mid-call cancels the call on its server" {
     }
   })
 }
+
+///|
+async test "describe returns uncapped input_schema and instructions without waiting on other servers" {
+  @async.with_timeout(10000, () => {
+    @async.with_task_group() <| group => {
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0")) catch {
+        error if "\{error}".contains("Operation not permitted") => {
+          println("local TCP bind unavailable; skipping describe test")
+          return
+        }
+        error => raise error
+      }
+      let big_desc = "Detailed documentation. ".repeat(100)
+      let big_prop_desc = "y".repeat(20_000)
+      let big_input : Json = {
+        "type": "object",
+        "properties": {
+          "payload": { "type": "string", "description": big_prop_desc },
+        },
+        "required": ["payload"],
+      }
+      let big_output : Json = {
+        "type": "object",
+        "properties": { "result": { "type": "string" } },
+      }
+      group.spawn_bg(no_wait=true, allow_failure=true) <| () => {
+        server.run_forever(
+          (request, conn) => {
+            if request.path == "/stuck" {
+              @async.sleep(60000)
+              return
+            }
+            let message = @json.parse(conn.text.read_all()) catch { _ => null }
+            let id = match message {
+              { "id": id, .. } => id
+              _ => null
+            }
+            match message {
+              { "method": "server/discover", .. } =>
+                respond_json(conn, id, {
+                  "resultType": "complete",
+                  "supportedVersions": ["2026-07-28"],
+                  "_meta": {
+                    "io.modelcontextprotocol/serverInfo": {
+                      "name": "big",
+                      "version": "1",
+                    },
+                  },
+                  "instructions": "Prefer minimal output.",
+                  "capabilities": { "tools": {} },
+                })
+              { "method": "tools/list", .. } =>
+                respond_json(conn, id, {
+                  "tools": [
+                    {
+                      "name": "huge_tool",
+                      "description": big_desc,
+                      "inputSchema": big_input,
+                      "outputSchema": big_output,
+                    },
+                  ],
+                })
+              _ => conn.send_response(202, "Accepted")
+            }
+          },
+          max_connections=8,
+        )
+      }
+      let base = "http://127.0.0.1:\{server.local_addr().port}"
+      let configs : Array[@config.McpServer] = [
+        Http(
+          name="big",
+          url="\{base}/mcp",
+          headers=Map([]),
+          headers_helper=None,
+          oauth=None,
+        ),
+        Http(
+          name="stuck",
+          url="\{base}/stuck",
+          headers=Map([]),
+          headers_helper=None,
+          oauth=None,
+        ),
+      ]
+      let servers = configs.map(cfg => {
+        @tools.Server(group, cfg, client_name="openseek", client_version="0.1")
+      })
+      let host = @mcphost.Service::start(group, servers)
+      // Cold describe settles only `big`, never waiting on `stuck`.
+      let described = post_host(host, {
+        "version": 1,
+        "describe": { "server": "big", "tool": "huge_tool" },
+      })
+      guard described
+        is {
+          "is_error": false,
+          "data": {
+            "server": "big",
+            "instructions": "Prefer minimal output.",
+            "tool": {
+              "name": "huge_tool",
+              "description": String(desc),
+              "input_schema": input_schema,
+              ..
+            } as tool_json,
+            ..
+          },
+          ..
+        } else {
+        fail("expected describe result, got: \{described.stringify()}")
+      }
+      assert_eq(desc, big_desc)
+      assert_eq(input_schema, big_input)
+      // `describe` omits output_schema by design.
+      assert_false(tool_json is { "output_schema": _, .. })
+      // `stuck` was never started by describing `big`.
+      assert_false(servers[1].started())
+      // Unknown tool returns an explicit error.
+      let missing_tool = post_host(host, {
+        "version": 1,
+        "describe": { "server": "big", "tool": "nope" },
+      })
+      assert_true(
+        missing_tool is { "is_error": true, "content": String(msg), .. } &&
+        msg.contains("has no tool `nope`"),
+      )
+      // Unknown server lists configured servers.
+      let missing_server = post_host(host, {
+        "version": 1,
+        "describe": { "server": "other", "tool": "huge_tool" },
+      })
+      assert_true(
+        missing_server is { "is_error": true, "content": String(msg), .. } &&
+        msg.contains("`big`") &&
+        msg.contains("`stuck`"),
+      )
+      group.return_immediately()
+    }
+  })
+}

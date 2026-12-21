@@ -3,7 +3,7 @@ package "openseek_desktop/frontend/resource"
 
 import {
   "moonbitlang/editor/base/common",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/interop",
 }
 
@@ -13,6 +13,8 @@ pub const Scheme : String = "openseek"
 pub fn belongs_to(@common.Uri, @interop.ChannelId) -> Bool
 
 pub fn channel(@common.Uri) -> @interop.ChannelId?
+
+pub fn cloud_artifact_root(String, String, String) -> @common.Uri?
 
 pub fn cloud_root(String, String, String) -> @common.Uri?
 

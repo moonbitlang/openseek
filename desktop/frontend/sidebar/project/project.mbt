@@ -40,7 +40,7 @@ pub fn Id::key(self : Id) -> String {
 pub(all) struct Host {
   name : String
   online : Bool
-  details : Bool
+  ssh : Bool
 }
 
 ///|
@@ -52,8 +52,16 @@ pub(all) enum DropPlacement {
 
 ///|
 #derive(Debug, Eq)
+pub(all) enum Kind {
+  Workspace
+  CloudGithub
+}
+
+///|
+#derive(Debug, Eq)
 pub(all) struct Input {
   id : Id
+  kind : Kind
   title : String
   label : String
   host : Host?
@@ -253,12 +261,12 @@ pub fn Input::menu_entries(
       destructive: false,
       command: (actions.open_settings)(self.id),
     }),
-    ..if self.host is Some({ details: true, .. }) {
+    ..if self.host is Some({ ssh: true, .. }) {
       [
         @action_menu.Action({
           label: "Connection details",
           title: "Connection details",
-          icon: Some(@icons.icon(@icons.icon_server)),
+          icon: Some(@icons.icon(@icons.icon_vm)),
           enabled: true,
           destructive: false,
           command: (actions.host_details)(self.id),
@@ -287,11 +295,21 @@ pub fn disclosure_label(
   collapsed~ : Bool,
   toggle : @cmd.Cmd,
   channel? : String,
+  leading_icon? : () -> @html.Html,
 ) -> @html.Html {
   let attrs = @html.Attrs::build()
   let attrs = match channel {
     Some(channel) => attrs.data_set("channel", channel)
     None => attrs
+  }
+  let lead = match leading_icon {
+    None => @html.nothing
+    Some(icon) =>
+      @html.span(
+        class="workspace-lead-icon",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        [@icons.icon(icon)],
+      )
   }
   @html.div(
     class="workspace-content",
@@ -320,6 +338,7 @@ pub fn disclosure_label(
           @cmd.none
         }),
       [
+        lead,
         @html.span(class="sidebar-label", label),
         @html.span(
           class="workspace-chevron",
@@ -342,7 +361,9 @@ pub fn new_conversation_button(
     title~,
     disabled~,
     on_click=command,
-    attrs=@html.Attrs::build().aria_label(title),
+    attrs=@html.Attrs::build()
+      .aria_label(title)
+      .data_set("testid", "new-project-conversation"),
     @icons.icon(@icons.icon_new_chat),
   )
 }
@@ -408,6 +429,7 @@ pub fn disclosure_branch(
 /// disclosure belongs to the slot so it survives a change of project.
 /// Conversations stay mounted inside the branch while it animates closed.
 pub fn component(
+  menu~ : @menu.Menu[String],
   input : @rabbita.Val[Input],
   actions : Actions,
   locale : @rabbita.Val[@i18n.Locale],
@@ -448,92 +470,71 @@ pub fn component(
         actions.conversation,
         conversation.map(parts => parts.2),
         scope?,
+        menu~,
       )
     },
     by=conversation => conversation.1.id(),
   )
-  let menu = input
-    .map2(locale, (input, locale) => (input, locale))
-    .switch_by(
-      pair => {
-        let (input, locale) = pair
-        if !input.managed {
-          return @rabbita.Val::constant(@html.nothing)
-        }
-        @action_menu.dropdown(
-          input.id.key(),
-          {
-            label: @messages.text(locale, WorkspaceActions),
-            entries: input.menu_entries(actions, locale~),
-          },
-          class="row-archive workspace-menu-button",
-          @icons.icon(@icons.icon_more),
-        )
-      },
-      by=pair => {
-        Repr::Repr((pair.0.id, pair.0.managed, pair.0.host, pair.1)).to_string()
-      },
-    )
-  let input = input.map3(menu, folded, (input, menu, folded) => {
-    (input, menu, folded)
+  let expanded = input.map2(menu.target(), (project, target) => {
+    target is Some(active) && active == project.id.key()
   })
-  let rendered = preview_limit.map5(input, conversation_rows, locale, search, (
-    limit,
-    pair,
+  preview_limit.map7(
+    input,
+    folded,
     conversation_rows,
     locale,
     search,
-  ) => {
-    let (input, menu, folded) = pair
-    let searching = !search.query.is_blank()
-    let collapsed = !searching && folded
-    let key = input.id.key()
-    let trailing : Array[@html.Html] = []
-    if input.host is Some(host) {
-      let status = if host.online { "Connected" } else { "Disconnected" }
-      trailing.push(
-        @html.span(class="workspace-host", title="\{host.name} · \{status}", [
-          @html.span(class="workspace-host-name", host.name),
+    expanded,
+    (limit, input, folded, conversation_rows, locale, search, expanded) => {
+      let searching = !search.query.is_blank()
+      let collapsed = !searching && folded
+      let key = input.id.key()
+      let trailing : Array[@html.Html] = []
+      if input.host is Some(host) && !host.ssh {
+        let status = if host.online { "Connected" } else { "Disconnected" }
+        trailing.push(
           @html.span(
-            class=if host.online {
-              "workspace-host-status online"
-            } else {
-              "workspace-host-status offline"
-            },
-            attrs=@html.Attrs::build().aria_label(status),
-            "",
+            class="workspace-host",
+            title="\{host.name} · \{status}",
+            [
+              @html.span(class="workspace-host-name", host.name),
+              @html.span(
+                class=if host.online {
+                  "workspace-host-status online"
+                } else {
+                  "workspace-host-status offline"
+                },
+                attrs=@html.Attrs::build().aria_label(status),
+                "",
+              ),
+            ],
           ),
-        ]),
-      )
-    }
-    let controls : Array[@html.Html] = []
-    // Keep the action order aligned with the sidebar: menu first, new chat last.
-    if input.managed {
-      controls.push(menu)
-    }
-    if input.can_start {
-      controls.push(
-        new_conversation_button(
-          @messages.text(locale, NewProjectConversation),
-          (actions.new_conversation)(input.id),
-        ),
-      )
-    }
-    trailing.push(@html.div(class="workspace-actions", controls))
-    let context : @action_menu.RowContext = {
-      target: key,
-      revision: Repr::Repr(
-        (
-          input.id,
-          input.label,
-          input.title,
-          collapsed,
-          input.managed,
-          input.host,
-          locale,
-        ),
-      ).to_string(),
-      content: disclosure_label(
+        )
+      }
+      let controls : Array[@html.Html] = []
+      // Keep the action order aligned with the sidebar: menu first, new chat last.
+      if input.managed {
+        controls.push(
+          @action_menu.row_button(
+            menu,
+            open=expanded,
+            key,
+            @messages.text(locale, WorkspaceActions),
+            class="row-archive workspace-menu-button",
+            @icons.icon(@icons.icon_more),
+          ),
+        )
+      }
+      if input.can_start {
+        controls.push(
+          new_conversation_button(
+            @messages.text(locale, NewProjectConversation),
+            (actions.new_conversation)(input.id),
+          ),
+        )
+      }
+      trailing.push(@html.div(class="workspace-actions", controls))
+      let label = disclosure_label(
         key,
         input.label,
         input.title,
@@ -544,74 +545,54 @@ pub fn component(
           toggle
         },
         channel=input.id.channel(),
-      ),
-      definition: if input.managed {
-        Some({
-          label: @messages.text(locale, WorkspaceActions),
-          entries: input.menu_entries(actions, locale~),
-        })
-      } else {
-        None
-      },
-    }
-    let rows : Map[String, @html.Html] = Map([])
-    let visible = preview_visibility(limit, input.conversations)
-    let mut hidden = false
-    for index in 0..<conversation_rows.length() {
-      if searching || visible(index) {
-        let (key, row) = conversation_rows[index]
-        rows[key] = row
-      } else {
-        hidden = true
-      }
-    }
-    if hidden {
-      rows[key + ":more"] = @html.button(
-        class="project-show-more",
-        type_="button",
-        title=@messages.text(locale, ShowMoreChats),
-        on_click=show_more(()),
-        @messages.text(locale, ShowMore),
+        leading_icon=match input.kind {
+          Workspace if input.host is Some({ ssh: true, .. }) => @icons.icon_vm
+          Workspace => @icons.icon_folder
+          CloudGithub => @icons.icon_cloud
+        },
       )
-    }
-    (
-      key,
-      input.id,
-      focus is None && !searching && input.managed && input.reorderable,
-      input.activation is Some(_),
-      input.title,
-      context,
-      trailing,
-      rows,
-      collapsed,
-    )
-  })
-  let context = @action_menu.row_context(rendered.map(row => row.5))
-  rendered.map2(context, (row, context) => {
-    let (
-      id,
-      project_id,
-      reorderable,
-      active,
-      title,
-      _,
-      trailing,
-      rows,
-      collapsed,
-    ) = row
-    (
-      id,
-      disclosure_branch(
-        id,
-        title,
-        context,
-        trailing,
-        rows,
-        collapsed~,
-        active~,
-        project_id~,
-        reorderable~,
-      ),
-    )
-  })
+      let context = if input.managed {
+        @action_menu.row_context(menu, key, open=expanded, label)
+      } else {
+        label
+      }
+      let rows : Map[String, @html.Html] = Map([])
+      let visible = preview_visibility(limit, input.conversations)
+      let mut hidden = false
+      for index in 0..<conversation_rows.length() {
+        if searching || visible(index) {
+          let (key, row) = conversation_rows[index]
+          rows[key] = row
+        } else {
+          hidden = true
+        }
+      }
+      if hidden {
+        rows[key + ":more"] = @html.button(
+          class="project-show-more",
+          type_="button",
+          title=@messages.text(locale, ShowMoreChats),
+          on_click=show_more(()),
+          @messages.text(locale, ShowMore),
+        )
+      }
+      (
+        key,
+        disclosure_branch(
+          key,
+          input.title,
+          context,
+          trailing,
+          rows,
+          collapsed~,
+          active=input.activation is Some(_),
+          project_id=input.id,
+          reorderable=focus is None &&
+            !searching &&
+            input.managed &&
+            input.reorderable,
+        ),
+      )
+    },
+  )
 }

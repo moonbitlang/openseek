@@ -131,6 +131,8 @@ priv enum UiMessage {
   WorkspaceLabel
   DiagramLabel
   SourceLabel
+  RenderedLabel
+  MarkdownView
   MoonModuleView
   DependencyGraph
   LineLabel
@@ -497,55 +499,55 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, PdfCaptureHint) =>
       "Haz clic en texto o arrastra una región para anotar · Esc para cancelar"
     (English, PdfCaptureFailed) =>
-      "Could not capture this region. Wait for the PDF to finish rendering and try again."
+      "Capture failed. Wait for the PDF to finish rendering and retry."
     (SimplifiedChinese, PdfCaptureFailed) =>
-      "无法截取该区域，请等待 PDF 渲染完成后重试。"
+      "截图失败，请等待 PDF 渲染完成后重试。"
     (TraditionalChinese, PdfCaptureFailed) =>
-      "無法擷取此區域，請等待 PDF 完成繪製後重試。"
+      "截圖失敗，請等待 PDF 繪製完成後重試。"
     (Japanese, PdfCaptureFailed) =>
-      "範囲を撮影できませんでした。PDF の描画完了後に再試行してください。"
+      "撮影に失敗しました。PDF の描画完了後に再試行してください。"
     (Spanish, PdfCaptureFailed) =>
-      "No se pudo capturar la región. Espera a que termine de renderizarse el PDF e inténtalo de nuevo."
+      "Error al capturar. Espera a que cargue el PDF y reintenta."
     (English, PdfCaptureTooLarge) =>
-      "Screenshot is too large. Select a smaller region (maximum \{max_image_mib} MiB)."
+      "Screenshot too large (max \{max_image_mib} MiB). Select a smaller region."
     (English, PdfCaptureUnsupportedAnnotation) =>
-      "This form or annotation cannot be captured. Select another region."
+      "Can't capture this form or annotation. Pick another region."
     (SimplifiedChinese, PdfCaptureUnsupportedAnnotation) =>
-      "无法截取此表单或批注，请选择其他区域。"
+      "无法截取此表单或批注，请换个区域。"
     (TraditionalChinese, PdfCaptureUnsupportedAnnotation) =>
-      "無法擷取此表單或註解，請選擇其他區域。"
+      "無法擷取此表單或註解，請換個區域。"
     (Japanese, PdfCaptureUnsupportedAnnotation) =>
-      "このフォームまたは注釈は撮影できません。別の範囲を選択してください。"
+      "このフォーム・注釈は撮影できません。別の範囲を選んでください。"
     (Spanish, PdfCaptureUnsupportedAnnotation) =>
-      "No se puede capturar este formulario o anotación. Selecciona otra región."
+      "No se puede capturar este formulario o anotación. Elige otra región."
     (SimplifiedChinese, PdfCaptureTooLarge) =>
-      "截图过大，请缩小选区（最大 \{max_image_mib} MiB）。"
+      "截图过大（最大 \{max_image_mib} MiB），请缩小选区。"
     (TraditionalChinese, PdfCaptureTooLarge) =>
-      "截圖過大，請縮小選區（最大 \{max_image_mib} MiB）。"
+      "截圖過大（最大 \{max_image_mib} MiB），請縮小選區。"
     (Japanese, PdfCaptureTooLarge) =>
-      "画像が大きすぎます。範囲を小さくしてください（最大 \{max_image_mib} MiB）。"
+      "画像が大きすぎます（最大 \{max_image_mib} MiB）。範囲を小さくしてください。"
     (Spanish, PdfCaptureTooLarge) =>
-      "La captura es demasiado grande. Selecciona una región más pequeña (máximo \{max_image_mib} MiB)."
+      "Captura demasiado grande (máx. \{max_image_mib} MiB). Elige una región más pequeña."
     (English, PdfCaptureUnavailable) =>
-      "To attach a screenshot, open a conversation with an image-capable model."
+      "Open a chat with an image-capable model to attach screenshots."
     (SimplifiedChinese, PdfCaptureUnavailable) =>
-      "请在支持图片的模型对话中添加截图附件。"
+      "请切换到支持图片的模型对话以添加截图。"
     (TraditionalChinese, PdfCaptureUnavailable) =>
-      "請在支援圖片的模型對話中加入截圖附件。"
+      "請切換到支援圖片的模型對話以加入截圖。"
     (Japanese, PdfCaptureUnavailable) =>
-      "画像対応モデルの会話でスクリーンショットを添付してください。"
+      "画像を添付するには画像対応モデルの会話を開いてください。"
     (Spanish, PdfCaptureUnavailable) =>
-      "Para adjuntar una captura, abre una conversación con un modelo que admita imágenes."
+      "Abre un chat con un modelo que admita imágenes para adjuntar capturas."
     (English, PdfCaptureSubmissionFailed) =>
-      "Couldn't attach screenshot. Use an image-capable model in a regular message."
+      "Couldn't attach screenshot. Use an image-capable model in normal chat."
     (SimplifiedChinese, PdfCaptureSubmissionFailed) =>
-      "无法添加截图，请使用支持图片的模型和普通消息框重试。"
+      "无法添加截图，请在普通对话中使用支持图片的模型。"
     (TraditionalChinese, PdfCaptureSubmissionFailed) =>
-      "無法加入截圖，請使用支援圖片的模型和一般訊息框重試。"
+      "無法加入截圖，請在一般對話中使用支援圖片的模型。"
     (Japanese, PdfCaptureSubmissionFailed) =>
-      "スクリーンショットを追加できません。画像対応モデルと通常のメッセージ入力でお試しください。"
+      "スクリーンショットを追加できません。通常チャットで画像対応モデルを使用してください。"
     (Spanish, PdfCaptureSubmissionFailed) =>
-      "No se pudo adjuntar la captura. Usa un modelo compatible con imágenes en un mensaje normal."
+      "No se pudo adjuntar la captura. Usa un modelo con imágenes en un chat normal."
     (English, PdfFitWidth) => "Fit page width"
     (SimplifiedChinese, PdfFitWidth) => "适应页宽"
     (TraditionalChinese, PdfFitWidth) => "符合頁面寬度"
@@ -702,15 +704,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, PdfPreviewCancelled) =>
       "Vista del PDF cancelada. Vuelve a abrir el archivo para intentarlo de nuevo."
     (English, OfficeCitationUnavailable) =>
-      "Cited location not found in preview. Check page, heading, or cells in the open file."
+      "Citation not found in preview. Check page, heading, or cells in the file."
     (SimplifiedChinese, OfficeCitationUnavailable) =>
-      "无法定位引用；文件已打开，请核对页码、标题或单元格。"
+      "预览中未找到引用，请核对页码、标题或单元格。"
     (TraditionalChinese, OfficeCitationUnavailable) =>
-      "無法定位引用；檔案已開啟，請核對頁碼、標題或儲存格。"
+      "預覽中找不到引用，請核對頁碼、標題或儲存格。"
     (Japanese, OfficeCitationUnavailable) =>
-      "引用位置を特定できません。開いたファイルのページ・見出し・セル範囲をご確認ください。"
+      "引用位置が見つかりません。ページ・見出し・セル範囲をご確認ください。"
     (Spanish, OfficeCitationUnavailable) =>
-      "Ubicación citada no encontrada. Revisa la página, título o rango en el archivo."
+      "Cita no encontrada. Revisa la página, título o celdas en el archivo."
     (English, OfficeSelectionFailed) =>
       "Could not add this selection. Select the content again."
     (SimplifiedChinese, OfficeSelectionFailed) =>
@@ -1030,6 +1032,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, SourceLabel) => "源码"
     (TraditionalChinese, SourceLabel) => "原始碼"
     (Japanese, SourceLabel) => "ソース"
+    (English, RenderedLabel) => "Rendered"
+    (Spanish, RenderedLabel) => "Renderizado"
+    (SimplifiedChinese, RenderedLabel) => "渲染"
+    (TraditionalChinese, RenderedLabel) => "轉譯"
+    (Japanese, RenderedLabel) => "レンダリング"
+    (English, MarkdownView) => "Markdown view"
+    (Spanish, MarkdownView) => "Vista de Markdown"
+    (SimplifiedChinese, MarkdownView) => "Markdown 视图"
+    (TraditionalChinese, MarkdownView) => "Markdown 檢視"
+    (Japanese, MarkdownView) => "Markdown ビュー"
     (English, MoonModuleView) => "Moon module view"
     (Spanish, MoonModuleView) => "Vista de módulo MoonBit"
     (SimplifiedChinese, MoonModuleView) => "Moon 模块视图"
@@ -1411,15 +1423,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, MarkdownGutterHint) =>
       "レンダリングした Markdown ではソースの差分マークを表示しません"
     (English, NewMarkdownHint) =>
-      "New Markdown has no review baseline; its rendered preview does not expose diff decorations"
+      "New Markdown has no baseline; preview doesn't show diff markers"
     (Spanish, NewMarkdownHint) =>
-      "El nuevo Markdown no tiene una base de revisión; su vista renderizada no muestra indicadores de diferencias"
+      "El nuevo Markdown no tiene base; la vista previa no muestra diferencias"
     (SimplifiedChinese, NewMarkdownHint) =>
-      "新 Markdown 文件没有审阅基准，渲染预览不显示差异标记"
+      "新 Markdown 无审阅基准，预览不显示差异标记"
     (TraditionalChinese, NewMarkdownHint) =>
-      "新 Markdown 檔案沒有審閱基準，渲染預覽不顯示差異標記"
+      "新 Markdown 無審閱基準，預覽不顯示差異標記"
     (Japanese, NewMarkdownHint) =>
-      "新しい Markdown ファイルにはレビュー基準がなく、レンダリングプレビューに差分マークは表示されません"
+      "新規 Markdown は比較基準がないため、プレビューに差分は表示されません"
     (English, DiffBaseline) => "Diff vs baseline"
     (Spanish, DiffBaseline) => "Diferencias respecto a la base"
     (SimplifiedChinese, DiffBaseline) => "相对于基准的差异"
@@ -1583,44 +1595,44 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, NoStructuralToken) =>
       "構造上の変更はありません。テキストの変更を見るにはトークン差分に切り替えてください。"
     (English, NoDeclarationChanges) =>
-      "No declaration-owned token changes found. Switch to Line to inspect the complete file."
+      "No declaration token changes. Switch to Line to view the full file."
     (Spanish, NoDeclarationChanges) =>
-      "No se encontraron cambios en tokens de declaraciones. Cambia a Línea para examinar el archivo completo."
+      "Sin cambios en tokens de declaraciones. Cambia a Línea para ver el archivo."
     (SimplifiedChinese, NoDeclarationChanges) =>
-      "未发现声明内的词元更改。切换到行差异以检查完整文件。"
+      "无声明内词元更改，可切至行差异查看完整文件。"
     (TraditionalChinese, NoDeclarationChanges) =>
-      "未發現宣告內的詞元更改。切換到行差異以檢查完整檔案。"
+      "無宣告內詞元更改，可切至行差異檢視完整檔案。"
     (Japanese, NoDeclarationChanges) =>
-      "宣言内のトークンに変更はありません。ファイル全体を確認するには行差分に切り替えてください。"
+      "宣言内のトークン変更なし。全体は行差分で確認してください。"
     (English, ReorderedDeclarations) =>
-      "Top-level declarations are reordered; each declaration keeps its own diff view."
+      "Top-level declarations reordered; each keeps its own diff view."
     (Spanish, ReorderedDeclarations) =>
-      "Se ha cambiado el orden de las declaraciones de nivel superior; cada declaración conserva su propia vista de diferencias."
+      "Declaraciones reordenadas; cada una conserva su propia vista de diferencias."
     (SimplifiedChinese, ReorderedDeclarations) =>
-      "顶层声明顺序已调整，每个声明仍使用独立的差异视图。"
+      "顶层声明顺序已变，各声明仍保持独立差异视图。"
     (TraditionalChinese, ReorderedDeclarations) =>
-      "頂層宣告順序已調整，每個宣告仍使用獨立的差異檢視。"
+      "頂層宣告順序已變，各宣告仍保持獨立差異檢視。"
     (Japanese, ReorderedDeclarations) =>
-      "最上位宣言の順序が変更されています。各宣言は個別の差分ビューで表示されます。"
+      "最上位宣言の順序が変更されています（各宣言ごとに差分表示）。"
     (English, NoSectionChanges) =>
-      "No semantic section changes found. Switch to Line to inspect the complete file."
+      "No semantic section changes. Switch to Line to view the full file."
     (Spanish, NoSectionChanges) =>
-      "No se encontraron cambios en secciones semánticas. Cambia a Línea para examinar el archivo completo."
+      "Sin cambios en secciones semánticas. Cambia a Línea para ver el archivo."
     (SimplifiedChinese, NoSectionChanges) =>
-      "未发现语义分段更改。切换到行差异以检查完整文件。"
+      "无语义分段更改，可切至行差异查看完整文件。"
     (TraditionalChinese, NoSectionChanges) =>
-      "未發現語義分段更改。切換到行差異以檢查完整檔案。"
+      "無語義分段更改，可切至行差異檢視完整檔案。"
     (Japanese, NoSectionChanges) =>
-      "セマンティックなセクション変更はありません。ファイル全体を確認するには行差分に切り替えてください。"
+      "セクション変更なし。全体は行差分で確認してください。"
     (English, InvalidSemanticResult) =>
-      "The semantic result was invalid. Switch to Line to inspect the complete file."
+      "Invalid semantic diff. Switch to Line to view the full file."
     (Spanish, InvalidSemanticResult) =>
-      "El resultado semántico no es válido. Cambia a Línea para examinar el archivo completo."
+      "Resultado semántico no válido. Cambia a Línea para ver el archivo."
     (SimplifiedChinese, InvalidSemanticResult) =>
-      "语义结果无效。切换到行差异以检查完整文件。"
+      "语义差异无效，可切至行差异查看完整文件。"
     (TraditionalChinese, InvalidSemanticResult) =>
-      "語義結果無效。切換到行差異以檢查完整檔案。"
+      "語義差異無效，可切至行差異檢視完整檔案。"
     (Japanese, InvalidSemanticResult) =>
-      "セマンティック解析の結果が無効です。ファイル全体を確認するには行差分に切り替えてください。"
+      "セマンティック差分が無効です。全体は行差分で確認してください。"
   }
 }

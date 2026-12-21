@@ -85,10 +85,13 @@ async test "the reviewer sees the operation and the user's words, and its verdic
     guard approval_test_server(group, handle) is Some(url) else { return }
     let verdict = @agent_approval.run_approval_review(
       request=deletion_request(),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        thinking=Max,
+        api_url=url,
+      ),
       max_steps=4,
-      api_url=url,
     )
     guard verdict is Some(verdict) else { fail("expected a verdict") }
     assert_eq(verdict.decision(), Allow)
@@ -118,10 +121,13 @@ async test "a reviewer that never submits yields no verdict" {
     guard approval_test_server(group, handle) is Some(url) else { return }
     let verdict = @agent_approval.run_approval_review(
       request=deletion_request(),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        thinking=Max,
+        api_url=url,
+      ),
       max_steps=2,
-      api_url=url,
     )
     assert_true(verdict is None)
   }

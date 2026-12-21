@@ -42,18 +42,21 @@ fn unlisted_conversation_label(
       return title
     }
   }
-  let task = conv.task.trim().to_owned()
-  if task.is_empty() {
-    // The live draft text is component-local, so the root knows only that it
-    // exists. Keep the row's pre-submit label truthful without mirroring the
-    // text on every key; the durable User item supplies the real title.
-    if conv.composer_draft_present {
-      shell_text(locale, NewChatLabel)
-    } else {
-      "MoonBit 365"
+  if conv.shell_commands is [first, ..] {
+    let command = first.command.trim().to_owned()
+    if !command.is_empty() {
+      return "$ \{command}"
     }
+  }
+  let draft_title = user_display_text(
+      @composer.Draft::{ images: [], task: conv.task, mentions: conv.mentions, }.prompt(),
+    )
+    .trim()
+    .to_owned()
+  if draft_title.is_empty() {
+    shell_text(locale, NewChatLabel)
   } else {
-    task
+    draft_title
   }
 }
 
@@ -69,6 +72,7 @@ fn session_component_input(
   label : String,
   archivable~ : Bool = false,
   nested~ : Bool = false,
+  origin? : @conversation.Origin,
   pinned_keys? : Set[String],
   worktree? : String,
   root? : String,
@@ -76,7 +80,10 @@ fn session_component_input(
   let active = model.screen is Chat &&
     channel == model.focused &&
     session_id == model.active_session
-  let conv = model.find_conversation(channel, session_id)
+  let conv = match model.find_conversation(channel, session_id) {
+    Some(conv) if root is Some(path) && conv.store().path != path => None
+    known => known
+  }
   let running = conv is Some(conv) && conv.is_running()
   let unseen_outcome = match conv {
     Some(conv) if conv.unseen_finish =>
@@ -136,6 +143,7 @@ fn session_component_input(
     rename: None,
     // Keep the capability in the row input while a run is active: Proton
     // presents Archive disabled, while the browser fallback hides it.
+    origin,
     run_mark,
     pull_request: model.sidebar_pull_request_badge(channel, session_id),
     trailing: if archivable {
@@ -162,11 +170,10 @@ fn session_item_label(item : @transcript.SessionListItem) -> String {
 
 ///|
 /// One group's conversation inputs: the app-run-only (unlisted) conversations
-/// newest first, then the store's durable sessions in list order — the same
-/// ordering the flat sidebar always had, applied per group. A fresh chat on
-/// screen is represented by its active project instead of a redundant "New
-/// chat" child row. An off-screen unsent draft still gets a row so it remains
-/// recoverable, and a submitted conversation appears immediately while its
+/// that have begun, newest first, then the store's durable sessions in list
+/// order — the same ordering the flat sidebar always had, applied per group.
+/// Unsent drafts live at their workspace's compose entry and never manufacture
+/// sidebar child rows; a submitted conversation appears immediately while its
 /// first turn is starting.
 fn Model::push_group_component_inputs(
   self : Model,
@@ -175,9 +182,9 @@ fn Model::push_group_component_inputs(
   workspace : @common.Uri,
   listed~ : (String) -> Bool,
   archived~ : (String) -> Bool,
+  origin? : @conversation.Origin,
   pinned_keys? : Set[String],
 ) -> Unit {
-  let composing = self.composing_new_chat()
   // Every row in this group shares the group's store placement; it becomes
   // the `root` half of each conversation's component id.
   let root = workspace.path
@@ -185,28 +192,18 @@ fn Model::push_group_component_inputs(
   let local_worktrees : Map[String, String?] = Map([])
   for conv in self.conversations.rev_iter() {
     if conv.device != dev.channel ||
-      conv.project() != workspace ||
+      conv.store() != workspace ||
       listed(conv.session_id) ||
       archived(conv.session_id) ||
-      @transcript.subrun_parent(conv.session_id) is Some(_) {
-      continue
-    }
-    let worth_keeping = conv.worth_keeping()
-    let on_screen = self.screen is Chat &&
-      conv.device == self.focused &&
-      conv.session_id == self.active_session
-    // The new-chat page belongs to the highlighted project until it becomes
-    // real work. Do not manufacture a selected child row merely because its
-    // client-local session id already exists.
-    if composing && on_screen {
-      continue
-    }
-    if !worth_keeping {
+      @transcript.subrun_parent(conv.session_id) is Some(_) ||
+      !conv.has_begun() {
       continue
     }
     // A fresh worktree conversation knows its binding locally; once the
     // first turn is durable the registry mapping takes over.
-    let worktree = if conv.worktree_name() is Some(name) {
+    let worktree = if conv.checkout_location is Independent(..) {
+      None
+    } else if conv.worktree_name() is Some(name) {
       Some(name)
     } else {
       worktree_name_for(dev, workspace, conv.session_id)
@@ -261,10 +258,12 @@ fn Model::push_group_component_inputs(
           item.id,
           session_item_label(item),
           archivable=!local_worktrees.contains(item.id),
-          nested=true,
+          nested=origin is None,
+          origin?,
           pinned_keys?,
           worktree?=match local_worktrees.get(item.id) {
             Some(worktree) => worktree
+            None if dev.is_independent_store(workspace) => None
             None => worktree_name_for(dev, workspace, item.id)
           },
           root~,
@@ -380,10 +379,10 @@ fn Model::can_start_work_chat(self : Model, dev : DeviceState) -> Bool {
 }
 
 ///|
-fn Model::work_sidebar_projects(
+fn Model::host_sidebar_rows(
   self : Model,
   dev : DeviceState,
-) -> Array[WorkSidebarProject] {
+) -> (Array[WorkSidebarProject], Array[(RowStamp, @conversation.Input)]) {
   let channel = dev.channel.uri_authority()
   let listed_ids = Set::from_iter(dev.sessions.iter().map(item => item.id))
   let listed = (id : String) => listed_ids.contains(id)
@@ -402,51 +401,54 @@ fn Model::work_sidebar_projects(
   }
   let reorderable = dev.bridge is Connected && visible_projects >= 2
   let projects : Array[WorkSidebarProject] = []
-  for ws in dev.workspaces {
-    if dev.is_chat_workspace(ws.uri) {
-      continue
-    }
-    let stamped : Array[(RowStamp, @conversation.Input)] = []
+  let host : @project.Host? = if dev.channel == Local {
+    None
+  } else {
+    Some({
+      name: self.device(dev.channel).map_or("Remote", device => device.name),
+      online: dev.bridge is Connected,
+      ssh: @interop.is_native_ssh(dev.channel),
+    })
+  }
+  fn rows(
+    store : @common.Uri,
+    origin : @conversation.Origin?,
+  ) -> Array[(RowStamp, @conversation.Input)] {
+    let stamped = []
     self.push_group_component_inputs(
       stamped,
       dev,
-      ws.uri,
+      store,
       listed~,
       archived~,
+      origin?,
       pinned_keys~,
     )
-    let activation = if dev.active_project == Some(ws.uri) &&
-      chat_activation is Some(_) {
-      chat_activation
-    } else {
-      None
+    stamped
+  }
+  for ws in dev.workspaces {
+    let root = ws.uri
+    if dev.is_chat_workspace(root) {
+      continue
     }
-    let host_name = if dev.channel == Local {
-      None
-    } else {
-      self.device(dev.channel).map(host => host.name)
-    }
-    let id = @project.Id(source="openseek.projects", channel~, root=ws.uri.path)
+    let id = @project.Id(source="openseek.projects", channel~, root=root.path)
     projects.push({
-      workspace: ws.uri,
-      conversations: stamped,
+      workspace: root,
+      conversations: rows(root, None),
       row: {
         id,
-        title: match host_name {
-          None => ws.uri.path
-          Some(name) => name + " · " + ws.uri.path
+        kind: @project.Workspace,
+        title: match host {
+          None => root.path
+          Some(host) => host.name + " · " + root.path
         },
-        label: @resource.label(ws.uri),
-        host: if dev.channel == Local {
-          None
+        label: @resource.label(root),
+        host,
+        activation: if dev.active_store == Some(root) {
+          chat_activation
         } else {
-          Some({
-            name: host_name.unwrap_or("Remote"),
-            online: dev.bridge is Connected,
-            details: @interop.is_native_ssh(dev.channel),
-          })
+          None
         },
-        activation,
         can_start: self.can_start_work_chat(dev),
         managed: true,
         reorderable,
@@ -455,7 +457,13 @@ fn Model::work_sidebar_projects(
       },
     })
   }
-  projects
+  guard dev.conversation_workspace is Some(store) else { return (projects, []) }
+  let origin = match host {
+    Some({ ssh: true, .. }) => @conversation.Ssh
+    Some(host) => @conversation.Remote(host.name)
+    None => @conversation.Local(@source_selector.local_label(self.locale))
+  }
+  (projects, rows(store, Some(origin)))
 }
 
 ///|
@@ -463,7 +471,7 @@ fn Model::work_project_inputs(
   self : Model,
   dev : DeviceState,
 ) -> Array[@project.Input] {
-  self.work_sidebar_projects(dev).map(WorkSidebarProject::project_input)
+  self.host_sidebar_rows(dev).0.map(WorkSidebarProject::project_input)
 }
 
 ///|
@@ -504,7 +512,6 @@ fn Model::same_workspace_overview(self : Model, previous : Model) -> Bool {
     physical_equal(self.devices, previous.devices) &&
     self.is_desktop == previous.is_desktop &&
     physical_equal(self.ssh_ui.hosts, previous.ssh_ui.hosts) &&
-    self.sidebar_mode == previous.sidebar_mode &&
     physical_equal(self.folded_projects, previous.folded_projects) &&
     physical_equal(self.session_search_hosts, previous.session_search_hosts) &&
     self.screen == previous.screen &&
@@ -544,34 +551,123 @@ fn Model::work_overview_entries(
 }
 
 ///|
-fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
-  let mut current : @project.Input? = None
-  let recent : Array[(RowStamp, @conversation.Input)] = []
+
+///|
+fn Model::cloud_sidebar_status_entries(self : Model) -> Array[@section.Entry] {
+  if self.account is None {
+    let can_cancel = self.is_desktop && self.account_controls.login is Some(_)
+    [
+      @section.Placeholder({
+        id: "cloud-sign-in",
+        label: match self.account_controls.login {
+          Some(Cancelling(..)) => shell_text(self.locale, StatusCancelling)
+          Some(Waiting) => @settings.text(self.locale, WaitingBrowser)
+          None => @sidebar_messages.text(self.locale, CloudSidebarSignInHint)
+        },
+        class_name: "cloud-sign-in",
+        nested: false,
+        action: Some({
+          title: @settings.text(
+            self.locale,
+            if can_cancel {
+              Cancel
+            } else {
+              SignIn
+            },
+          ),
+          intent: if can_cancel {
+            CancelCloudSignIn
+          } else {
+            CloudSignIn
+          },
+          disabled: if can_cancel {
+            self.account_controls.login is Some(Cancelling(..))
+          } else {
+            self.account_controls.connecting
+          },
+        }),
+      }),
+    ]
+  } else if self.cloud_list_placeholder() is Some(row) {
+    [@section.Placeholder(row)]
+  } else {
+    []
+  }
+}
+
+///|
+priv struct SidebarHostOverview {
+  groups : Array[@project.Input]
+  independent : Array[(RowStamp, @conversation.Input)]
+}
+
+///|
+/// Keep the grouped inputs for native workspace controls. The browser
+/// merges independent rows with Cloud before applying its single sort.
+fn Model::sidebar_host_overview(self : Model) -> SidebarHostOverview {
+  let groups = []
+  let independent = []
   for device in self.devices {
     guard device.state is Some(dev) else { continue }
-    for project in self.work_sidebar_projects(dev) {
-      let is_current = dev.channel == self.focused &&
-        dev.active_project == Some(project.workspace)
-      if is_current {
-        current = Some(project.project_input())
+    let (projects, loose) = self.host_sidebar_rows(dev)
+    groups.append(projects.map(WorkSidebarProject::project_input))
+    independent.append(loose)
+  }
+  { groups, independent, }
+}
+
+///|
+fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
+  let mut current : @section.Entry? = None
+  let recent : Array[(RowStamp, @conversation.Input)] = []
+  fn independent_group(rows) -> @section.Entry {
+    @section.ConversationGroup({
+      id: "openseek.current-workspace",
+      label: @sidebar_messages.text(self.locale, NoProjectChats),
+      action: self.independent_chat_action(),
+      conversations: ordered_conversations(rows),
+    })
+  }
+  for device in self.devices {
+    guard device.state is Some(dev) else { continue }
+    let (projects, loose) = self.host_sidebar_rows(dev)
+    let focused = !self.cloud_selected() && dev.channel == self.focused
+    for project in projects {
+      if focused && dev.active_store == Some(project.workspace) {
+        current = Some(@section.Project(project.project_input()))
       }
       for (stamp, row) in project.conversations {
         recent.push((stamp, { ..row, nested: false, }))
       }
     }
+    if focused &&
+      dev.conversation_workspace is Some(store) &&
+      dev.active_store == Some(store) {
+      current = Some(independent_group(loose))
+    }
+    recent.append(loose)
   }
+  if self.cloud_selected() {
+    let (repo_groups, loose) = self.cloud_sidebar_groups()
+    if repo_groups.iter().find_first(group => group.activation is Some(_))
+      is Some(repo) {
+      current = Some(@section.Project(repo))
+    } else if loose.any(pair => pair.1.active) {
+      current = Some(independent_group(loose))
+    }
+  }
+  recent.append(self.cloud_chat_rows(grouped=false, nested=false))
   let current = match current {
-    Some(project) => @section.Project(project)
+    Some(entry) => entry
     None =>
       @section.ConversationGroup({
         id: "openseek.current-workspace",
         label: @sidebar_messages.text(self.locale, CurrentWorkspace),
         action: Some({
           title: @sidebar_messages.text(self.locale, NewConversation),
-          disabled: !self
-          .focused_device()
-          .map_or(false, dev => self.can_start_work_chat(dev)),
-          intent: NewWorkConversation,
+          disabled: !self.work_available() &&
+          !self.can_create_cloud_conversation(),
+          intent: UnifiedNewConversation,
         }),
         conversations: [],
       })
@@ -588,70 +684,107 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
 }
 
 ///|
-fn Model::work_sidebar_sections(
-  self : Model,
-  overview? : Array[@project.Input],
-) -> Array[@section.Input] {
-  // Older mobile shells need every project mounted to read its controls.
-  let project_focus = (!self.native_sidebar || overview is Some(_)) &&
-    self.display.work_sidebar_layout is RecentConversations
-  if !self.has_active_devices() && !project_focus {
-    return []
-  }
-  // A relay can browse projects from several devices, but can only add to
-  // the device the page is working on.
-  let picker_owner = if self.is_relay_console() {
-    self.focused_device()
+fn Model::independent_chat_action(self : Model) -> @section.Action? {
+  let enabled = if self.cloud_selected() || !self.work_available() {
+    guard self.cloud.user_id is Some(_) else { return None }
+    self.can_create_cloud_conversation()
   } else {
-    self.devices.get(0).bind(device => device.state)
+    guard self.focused_device() is Some(dev) &&
+      dev.conversation_workspace is Some(_) else {
+      return None
+    }
+    self.can_start_work_chat(dev)
   }
-  [
-    @section.Input::{
-      id: "openseek.projects",
-      action: picker_owner.map(dev => {
-        title: @sidebar_messages.text(self.locale, New),
-        disabled: false,
-        intent: PickProject(dev.channel),
-      }),
-      secondary_actions: [],
-      project_row_scope: if project_focus {
-        Some("openseek.current-workspace")
-      } else {
-        None
-      },
-      entries: if project_focus {
-        self.work_focus_entries()
-      } else if overview is Some(projects) {
-        projects.map(project => @section.Project(project))
-      } else {
-        let entries : Array[@section.Entry] = []
-        for device in self.devices {
-          if device.state is Some(dev) {
-            entries.append(self.work_overview_entries(dev))
-          }
-        }
-        entries
-      },
-    },
-  ]
+  Some({
+    title: @sidebar_messages.text(self.locale, NewConversation),
+    disabled: !enabled,
+    intent: NewIndependentConversation,
+  })
 }
 
 ///|
-/// The list holding the conversation on screen, with that conversation's
-/// identity; `None` on a page that shows no conversation. Cloud conversations
-/// belong to Chats; registered project conversations belong to Work. Cloud
-/// home and a Cloud draft claim no list, even while the host keeps its
-/// project's conversation behind them.
-fn Model::sidebar_activation(self : Model) -> (@sidebar.Mode, String)? {
-  if self.cloud_selected() {
-    return self.cloud_identity().map(owner => (ChatMode, owner.session()))
+fn Model::sidebar_add_project(self : Model) -> @section.Action? {
+  if self.cloud_selected() || !self.work_available() {
+    guard !self.is_domestic_web() && self.cloud_account() is Some(_) else {
+      return None
+    }
+    return Some({
+      title: @sidebar_messages.text(self.locale, ImportGithub),
+      intent: ImportGithubRepository,
+      disabled: false,
+    })
   }
   guard self.focused_device() is Some(dev) else { return None }
-  guard dev.active_project is Some(project) else { return None }
-  if dev.is_chat_workspace(project) {
-    return None
+  Some({
+    title: shell_text(self.locale, AddProject),
+    intent: PickProject(dev.channel),
+    disabled: !(dev.bridge is Connected),
+  })
+}
+
+///|
+fn Model::unified_sidebar_sections(
+  self : Model,
+  overview? : SidebarHostOverview,
+) -> Array[@section.Input] {
+  let status = self.cloud_sidebar_status_entries()
+  let primary : @section.Input = {
+    id: "openseek.projects",
+    header: None,
+    action: Some({
+      title: @sidebar_messages.text(self.locale, New),
+      disabled: !self.work_available() && !self.can_create_cloud_conversation(),
+      intent: UnifiedNewConversation,
+    }),
+    secondary_actions: [],
+    project_row_scope: None,
+    entries: status,
   }
-  Some((WorkMode, self.active_session))
+  // Older mobile shells need every project mounted to read its controls.
+  if (!self.native_sidebar || overview is Some(_)) &&
+    self.display.work_sidebar_layout is RecentConversations {
+    status.append(self.work_focus_entries())
+    return [
+      { ..primary, project_row_scope: Some("openseek.current-workspace"), },
+    ]
+  }
+  let sections : Array[@section.Input] = []
+  if !status.is_empty() {
+    sections.push({ ..primary, id: "openseek.status", action: None, })
+  }
+  let hosts = overview.unwrap_or_else(() => self.sidebar_host_overview())
+  let projects = hosts.groups.map(group => @section.Project(group))
+  let conversations = hosts.independent.copy()
+  let (repos, loose) = self.cloud_sidebar_groups()
+  for repo in repos {
+    projects.push(@section.Project(repo))
+  }
+  conversations.append(loose)
+  sections.push({
+    ..primary,
+    header: Some(
+      (
+        @sidebar_messages.text(self.locale, Projects),
+        self.sidebar_add_project(),
+      ),
+    ),
+    entries: projects,
+  })
+  sections.push({
+    ..primary,
+    id: "openseek.conversations",
+    action: None,
+    header: Some(
+      (
+        @sidebar_messages.text(self.locale, NoProjectChats),
+        self.independent_chat_action(),
+      ),
+    ),
+    entries: ordered_conversations(conversations).map(row => {
+      @section.Conversation(row)
+    }),
+  })
+  sections
 }
 
 ///|
@@ -662,7 +795,7 @@ fn Model::sidebar_activation(self : Model) -> (@sidebar.Mode, String)? {
 /// bounds which device this page is working on.
 fn Model::sidebar_component_input(
   self : Model,
-  overview? : Array[@project.Input],
+  overview? : SidebarHostOverview,
 ) -> @sidebar.Input {
   let notices : Array[String] = []
   if self.cloud.notice is Some(notice) {
@@ -684,17 +817,14 @@ fn Model::sidebar_component_input(
         }
     }
   }
-  let work_sections = self.work_sidebar_sections(overview?)
+  let sections = self.unified_sidebar_sections(overview?)
   @sidebar.Input::{
     search: self.session_search,
     search_state: self.sidebar_search_state(),
     notices,
     locale: self.locale,
-    mode: self.sidebar_mode,
-    work_available: self.work_available(),
     tools: self.sidebar_tools(),
-    chat_sections: self.chat_sidebar_sections(),
-    work_sections,
+    sections,
     update_label: self.self_update.sidebar_label(locale=self.locale),
     update_enabled: self.self_update.sidebar_enabled(),
     settings_active: self.settings_dialog_open(),
@@ -750,6 +880,9 @@ fn archived_read_only_view(
   restore : @cmd.Cmd,
   disabled~ : Bool = false,
 ) -> @html.Html {
+  if @mobile_shell.owns(ChatBanner) {
+    return @html.nothing
+  }
   @html.div(class="composer archived-read-only", [
     @html.div(class="archived-read-only-bar", [
       @html.span(
@@ -832,12 +965,19 @@ fn settings_account_banner(
       )
   }
   let controls = if account is Some(_) {
+    let disabled = model.connecting || busy || model.deletion.is_busy()
     [
       @rui.button(
         variant=Secondary,
-        disabled=model.connecting || busy,
+        disabled~,
         on_click=dispatch(RemoteDisconnectClicked),
         @settings.text(locale, SignOut),
+      ),
+      @rui.button(
+        variant=Destructive,
+        disabled~,
+        on_click=dispatch(AccountDeletion(Open)),
+        @settings.text(locale, DeleteAccount),
       ),
     ]
   } else {
@@ -1755,19 +1895,27 @@ fn run_indicator(
 ///|
 /// What `conv` runs in the background, for the overview's card; `None` while
 /// nothing runs. The jobs listing counts only while it is `conv`'s own.
+fn Model::overview_tasks(
+  self : Model,
+  conv : Conversation,
+) -> @conversation_overview.BackgroundTasks? {
+  let own_jobs = self.jobs.owner is Some(Host(channel, scope)) &&
+    channel == conv.device &&
+    scope.session == conv.session_id
+  @conversation_overview.BackgroundTasks::from_listing(
+    jobs=if own_jobs { self.jobs.jobs } else { [] },
+    more_jobs=own_jobs && self.jobs.next_offset is Some(_),
+    workflows=conv.workflows,
+  )
+}
+
+///|
 fn Model::overview_background(
   self : Model,
   dispatch : @cmd.Emit[Msg],
   conv : Conversation,
 ) -> @conversation_overview.Background? {
-  let own_jobs = self.jobs.owner is Some(Host(channel, scope)) &&
-    channel == conv.device &&
-    scope.session == conv.session_id
-  let tasks = @conversation_overview.BackgroundTasks::from_listing(
-    jobs=if own_jobs { self.jobs.jobs } else { [] },
-    more_jobs=own_jobs && self.jobs.next_offset is Some(_),
-    workflows=conv.workflows,
-  )
+  let tasks = self.overview_tasks(conv)
   // Each panel's link hides the side panel when it is the one on screen, as
   // the titlebar's panel toggles do.
   let active = if self.file_panel_visible() {
@@ -1812,6 +1960,7 @@ fn overview_view(
       rows: () => {
         @session_changes.rows(
           locale=model.locale,
+          allow_links=!model.is_domestic_web(),
           Host(key),
           checkout,
           model.changes,
@@ -1848,12 +1997,11 @@ fn Model::minimal_transcript_effective(self : Model) -> Bool {
 ///|
 /// The conversation identity and live run state precede the header controls.
 fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] {
-  let workspace = conv.project()
   let items = model.conversation_heading(
     conv.device,
     model.selected_conversation_title(),
     session_tooltip(model, conv),
-    Some(workspace),
+    conv.project(),
   )
   items.push(
     run_indicator(
@@ -1939,6 +2087,7 @@ fn app_shell_class(sidebar_open : Bool) -> String {
 /// navigation never closes terminal state or PTYs, but non-conversation pages
 /// have no active workspace surface to place the panel under.
 fn Model::terminal_panel_visible(self : Model) -> Bool {
+  self.supports_terminal() &&
   self.terminal.is_open() &&
   (
     !self.cloud_selected() ||
@@ -1960,7 +2109,7 @@ fn Model::selected_conversation_loaded(self : Model) -> Bool {
   }
   selected.channel == active.device &&
   selected.session == active.session_id &&
-  selected.workspace == active.project() &&
+  selected.workspace == active.store() &&
   selected.record == record
 }
 
@@ -2051,17 +2200,23 @@ fn web_topbar(
   model : Model,
   column : ChatColumn,
 ) -> @html.Html {
-  let header = if column is Access(Device(_)) || model.cloud_selected() {
+  let header = if column is Access(Device(_)) ||
+    model.cloud_selected() ||
+    model.session_tray_editable() {
     [
       @html.h1(
         class="topbar-title",
         if column is Access(Device(_)) {
           "MoonBit 365"
-        } else {
+        } else if model.cloud_selected() {
           model.cloud_title()
+        } else {
+          shell_text(model.locale, NewChatLabel)
         },
       ),
-      if model.cloud_selected() && model.cloud_display_status() is Some(status) {
+      if model.cloud_selected() &&
+        !model.session_tray_editable() &&
+        model.cloud_display_status() is Some(status) {
         run_indicator(
           status,
           status is (Running | Step(_)),
@@ -2086,13 +2241,69 @@ fn web_topbar(
       }
     }
   }
-  if @interop.is_native_ssh(model.focused) {
+  if !model.cloud_selected() && @interop.is_native_ssh(model.focused) {
     header.insert(0, ssh_context(dispatch, model))
   }
   for action in model.chat_header_actions(column) {
     header.push(action.button(model.locale, dispatch))
   }
   @html.div(class="topbar", header)
+}
+
+///|
+fn Model::page_notice(self : Model, column : ChatColumn) -> NavigationNotice? {
+  if !(column is Access(Device(_))) || self.navigation.phase is Invalid {
+    self.navigation_notice()
+  } else {
+    None
+  }
+}
+
+///|
+/// The native shell supplies every non-transcript surface. Keep the same page
+/// lifecycle and layout hooks as the full shell, including the loading paint.
+fn Model::transcript_only_view(
+  self : Model,
+  transcript : @html.Html,
+  native_page : NativePageLifecycle?,
+) -> @html.Html {
+  let column = self.chat_column()
+  let page = if self.page_notice(column) is Some(notice) {
+    notice.page
+  } else {
+    match column {
+      Access(gate) => gate.page()
+      LoadFailed(..) => ConsolePage::ChatError
+      Loading => Loading
+      Onboarding => Ready
+      Transcript(..) | CloudTranscript(..) => Chat
+    }
+  }
+  let editing = page is Chat && self.native_editor_presentation() is Editing(..)
+  let layout = native_page.bind(lifecycle => {
+    lifecycle.present(page, chat_visible=true, editor=editing)
+  })
+  @html.div(
+    class=app_shell_class(false),
+    attrs?=layout.map(value => {
+      @html.Attrs::build().data_set("native-page", value)
+    }),
+    @html.div(
+      class="content",
+      @html.main_(
+        class=if editing {
+          "mobile-chat-content native-composer"
+        } else {
+          "mobile-chat-content"
+        },
+        if page is Chat {
+          transcript
+        } else {
+          @html.nothing
+        },
+      ),
+    ),
+  )
 }
 
 ///|
@@ -2104,19 +2315,14 @@ fn view(
   right_panel_html : @html.Html,
   composer_html : @html.Html,
   sidebar_html : @html.Html,
-  shell_overlays : (@html.Html, @html.Html, @html.Html),
+  shell_overlays : (@html.Html, @html.Html),
   workspace_settings_html : @html.Html,
   native_page? : NativePageLifecycle,
   native_editor~ : Bool = false,
 ) -> @html.Html {
-  let (quick_open_html, selection_actions_html, project_source_html) = shell_overlays
+  let (quick_open_html, selection_actions_html) = shell_overlays
   let column = model.chat_column()
-  let host_gated = column is Access(Device(_))
-  let notice = if !host_gated || model.navigation.phase is Invalid {
-    model.navigation_notice()
-  } else {
-    None
-  }
+  let notice = model.page_notice(column)
   // The host supplies the cover, welcome screen or unavailable-route actions.
   // Ready exposes Web recovery actions. A host with only V1 still needs its DOM.
   let hosted_access = if @mobile_shell.owns(Page) {
@@ -2142,7 +2348,8 @@ fn view(
   } else {
     None
   }
-  let file_panel_visible = model.file_panel_visible()
+  let file_panel_visible = model.file_panel_visible() &&
+    !@mobile_shell.owns(WorkspacePanel)
   let terminal_panel_visible = model.terminal_panel_visible()
   // Loading and recovery have no native menu. Keep their Web actions in the
   // page body without bringing back the desktop conversation controls.
@@ -2173,6 +2380,7 @@ fn view(
           },
           cloud_icp_filing_view(model),
           if model.overview_open &&
+            !@mobile_shell.owns(Overview) &&
             model.cloud_identity() is Some(owner) &&
             model.file_panel.owner == Some(owner) {
             let workspace = model.file_panel.overview_changes(model.locale)
@@ -2198,6 +2406,7 @@ fn view(
                       workspace.map_or([], w => (w.rows)()) +
                       @session_changes.rows(
                         locale=model.locale,
+                        allow_links=!model.is_domestic_web(),
                         owner,
                         None,
                         model.changes,
@@ -2215,17 +2424,24 @@ fn view(
         (content, Chat)
       }
       Access(gate) => {
-        let body = match gate {
-          Cloud(account) => account.cloud_view(dispatch, model)
+        let items = match gate {
+          Cloud(account) =>
+            if model.session_tray_editable() && model.has_host() {
+              [account.cloud_view(dispatch, model), composer_html]
+            } else {
+              [account.cloud_view(dispatch, model)]
+            }
           Device(device) =>
-            device.web_view(
-              dispatch,
-              model.console,
-              model.locale,
-              mobile_page=native_page is Some(_),
-            )
+            [
+              device.web_view(
+                dispatch,
+                model.console,
+                model.locale,
+                mobile_page=native_page is Some(_),
+              ),
+            ]
         }
-        ([body], gate.page())
+        (items, gate.page())
       }
       LoadFailed(message~, retry~) =>
         (
@@ -2240,7 +2456,37 @@ fn view(
           ChatError,
         )
       Loading => ([conversation_loading_view(locale=model.locale)], Loading)
-      Onboarding => ([onboarding_view(dispatch, model)], Ready)
+      Onboarding =>
+        if model.session_tray_editable() {
+          (
+            [
+              @html.section(id="transcript", class="transcript", [
+                @html.div(class="stream", [
+                  @html.div(class="empty", [
+                    @html.div(class="empty-badge", [
+                      @icons.icon(@icons.icon_logo),
+                    ]),
+                    @html.h2(
+                      class="empty-title",
+                      tray_text(
+                        model.locale,
+                        "What would you like to build?",
+                        "想构建什么？",
+                        "想建構什麼？",
+                        "何を作りますか？",
+                        "¿Qué te gustaría construir?",
+                      ),
+                    ),
+                  ]),
+                ]),
+              ]),
+              composer_html,
+            ],
+            Ready,
+          )
+        } else {
+          ([onboarding_view(dispatch, model)], Ready)
+        }
       Transcript(conversation=conv, ..) => {
         let content = [
           transcript_html,
@@ -2250,6 +2496,9 @@ fn view(
               locale=model.locale,
               dispatch(UnarchiveSession(conv.device, conv.session_id)),
             )
+          } else if @mobile_shell.owns(ChatBanner) &&
+            model.scheduled_session_read_only(conv) {
+            @html.nothing
           } else if model.scheduled_session_read_only(conv) {
             @html.div(class="composer archived-read-only", [
               @html.div(class="archived-read-only-bar", [
@@ -2267,7 +2516,7 @@ fn view(
           } else {
             composer_html
           },
-          if model.overview_open {
+          if model.overview_open && !@mobile_shell.owns(Overview) {
             overview_view(dispatch, model, conv)
           } else {
             @html.nothing
@@ -2352,7 +2601,9 @@ fn view(
         @html.Attrs::build().inert(hosted_tool || hosted_access is Some(_))
       },
       [
-        if hosted_access is Some(_) || (hosted_header && !file_panel_visible) {
+        if @mobile_shell.owns(WorkspacePanel) ||
+          hosted_access is Some(_) ||
+          (hosted_header && !file_panel_visible) {
           @html.nothing
         } else {
           model.chat_panel_toggle().button(model.locale, dispatch)
@@ -2369,11 +2620,16 @@ fn view(
         } else {
           @html.main_(page_content)
         },
-        right_panel_html,
+        if @mobile_shell.owns(WorkspacePanel) {
+          @html.nothing
+        } else {
+          right_panel_html
+        },
         terminal_html,
       ],
     ),
     remove_device_dialog(dispatch, model),
+    delete_account_dialog(dispatch, model),
     delete_modal(
       locale=model.locale,
       dispatch,
@@ -2403,23 +2659,26 @@ fn view(
       dispatch.map(msg => FileShareDialog(msg)),
       allow_share=!model.is_domestic_web(),
     ),
-    model.downloads.dialog(
+    if model.show_app_downloads() {
+      model.downloads.dialog(model.locale)
+    } else {
+      @html.nothing
+    },
+    model.downloads.add_device_dialog(
       model.locale,
-      include_android=!model.is_domestic_web(),
+      include_downloads=!model.is_domestic_web(),
     ),
-    model.downloads.add_device_dialog(model.locale),
     ssh_modal(dispatch, model),
     @project_picker.view(
       locale=model.locale,
       dispatch.map(msg => ProjectPicker(msg)),
       model.project_picker,
-      location?=if model.is_desktop && model.project_picker is Some(_) {
-        Some(ssh_locations(dispatch, model, project_source_html))
-      } else {
-        None
-      },
     ),
-    artifact_followup_dialog(dispatch, model),
+    if @mobile_shell.owns(InlineSurfaces) {
+      @html.nothing
+    } else {
+      artifact_followup_dialog(dispatch, model)
+    },
     model.self_update.confirm_restart_modal(
       dispatch.map(m => SelfUpdate(m)),
       locale=model.locale,
@@ -2434,11 +2693,15 @@ fn view(
         confirm: dispatch(ConfirmArchiveDiscard),
       }),
     ),
-    @github.checkout_dialog(
-      locale=model.locale,
-      model.github,
-      dispatch.map(msg => Github(msg)),
-    ),
+    if @mobile_shell.owns(WorkspacePanel) {
+      @html.nothing
+    } else {
+      @github.checkout_dialog(
+        locale=model.locale,
+        model.github,
+        dispatch.map(msg => Github(msg)),
+      )
+    },
     quick_open_html,
     selection_actions_html,
   ]
@@ -2639,7 +2902,7 @@ test "project component receives the complete conversation list" {
 test "search finds a conversation once in project focus" {
   let workspace = @interop.ChannelId::Local.test_project()
   let model = test_model()
-    .with_dev(dev => { ..dev, active_project: Some(workspace), })
+    .with_dev(dev => { ..dev, active_store: Some(workspace), })
     .with_listed(["desktop-test"])
   let focus = {
     ..model,
@@ -2728,72 +2991,6 @@ fn Model::cloud_list_placeholder(self : Model) -> @section.Placeholder? {
       intent: RefreshCloudConversations,
     }),
   })
-}
-
-///|
-fn Model::can_create_cloud_conversation(self : Model) -> Bool {
-  self.cloud_account() is Some(_) && !self.cloud.creating_session()
-}
-
-///|
-fn Model::chat_sidebar_sections(self : Model) -> Array[@section.Input] {
-  let entries : Array[@section.Entry] = []
-  if self.account is None {
-    let can_cancel = self.is_desktop && self.account_controls.login is Some(_)
-    entries.push(
-      @section.Placeholder({
-        id: "cloud-sign-in",
-        label: match self.account_controls.login {
-          Some(Cancelling(..)) => shell_text(self.locale, StatusCancelling)
-          Some(Waiting) => @settings.text(self.locale, WaitingBrowser)
-          None => @sidebar_messages.text(self.locale, CloudSignInHint)
-        },
-        class_name: "cloud-sign-in",
-        nested: false,
-        action: Some({
-          title: @settings.text(
-            self.locale,
-            if can_cancel {
-              Cancel
-            } else {
-              SignIn
-            },
-          ),
-          intent: if can_cancel {
-            CancelCloudSignIn
-          } else {
-            CloudSignIn
-          },
-          disabled: if can_cancel {
-            self.account_controls.login is Some(Cancelling(..))
-          } else {
-            self.account_controls.connecting
-          },
-        }),
-      }),
-    )
-  } else if self.cloud_list_placeholder() is Some(row) {
-    entries.push(@section.Placeholder(row))
-  }
-  for row in ordered_conversations(self.cloud_chat_rows()) {
-    entries.push(@section.Conversation(row))
-  }
-  // Archived Cloud chats live on Settings' archived page.
-  let chats : @section.Input = {
-    id: "cloud.chats",
-    project_row_scope: None,
-    action: Some({
-      title: @sidebar_messages.text(self.locale, New),
-      disabled: !self.can_create_cloud_conversation(),
-      intent: NewCloudConversation,
-    }),
-    secondary_actions: [
-      GithubRepository(disabled=self.cloud_account() is None),
-      ImportConversation(disabled=self.cloud_account() is None),
-    ],
-    entries,
-  }
-  [chats]
 }
 
 ///|

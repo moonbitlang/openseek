@@ -107,9 +107,9 @@ openseek_tui --session <new-id> --session-root <root>
 
 ## Development
 
-The repository's root gates (`just check`, `just test`) cover this module
-along with the rest of the workspace. From the repository root, to work on the
-UI alone:
+The repository's root gates (`moonx cli/just check`, `moonx cli/just test`)
+cover this module along with the rest of the workspace. From the repository
+root, to work on the UI alone:
 
 ```bash
 moon check --target wasm --deny-warn $(git ls-files -- 'openseek_tui/*moon.pkg' | xargs -n1 dirname)
@@ -131,11 +131,11 @@ needs no API key.
 **Running the checkout's engine.** The workspace only changes what the UI
 compiles against; on its own the UI still spawns the pinned release through
 `moonx`, which may speak an older protocol than the one it was built against.
-From the repository root, `just tui` builds the wasm UI and the wasm engine
-and runs them under `moonrun`, with `--engine` pointing at this checkout's
-`openseek.wasm` (flags pass through, e.g. `just tui --continue`,
-`just tui -C ../other-project`). Wasm incremental rebuilds skip the native
-link, so this is the edit-and-rerun loop.
+From the repository root, `moonx cli/just tui` builds the wasm UI and the wasm
+engine and runs them under `moonrun`, with `--engine` pointing at this
+checkout's `openseek.wasm` (flags pass through, e.g.
+`moonx cli/just tui --continue`, `moonx cli/just tui -C ../other-project`). Wasm
+incremental rebuilds skip the native link, so this is the edit-and-rerun loop.
 
 To do the same by hand, including before that engine version is published:
 

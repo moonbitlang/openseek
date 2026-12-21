@@ -222,25 +222,25 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
         "\{count} comprobaciones con otro estado"
       }
     (English, BeforeCheckout(number)) =>
-      "Handle local changes before checking out PR #\{number}. Stash saves them; Discard deletes tracked changes (untracked files stay)."
+      "Local changes before PR #\{number} checkout: Stash saves them; Discard drops tracked changes (untracked stay)."
     (SimplifiedChinese, BeforeCheckout(number)) =>
-      "检出 PR #\{number} 前请处理本地更改：暂存可恢复，丢弃会永久删除已跟踪更改（未跟踪文件保留）。"
+      "检出 PR #\{number} 前需处理本地更改：暂存可恢复，丢弃会删除已跟踪更改（未跟踪文件保留）。"
     (TraditionalChinese, BeforeCheckout(number)) =>
-      "簽出 PR #\{number} 前請處理本機變更：暫存可還原，捨棄會永久刪除已追蹤變更（未追蹤檔案保留）。"
+      "簽出 PR #\{number} 前需處理本機變更：暫存可還原，捨棄會刪除已追蹤變更（未追蹤檔案保留）。"
     (Japanese, BeforeCheckout(number)) =>
-      "PR #\{number} チェックアウト前の変更処理：スタッシュで保存、破棄で追跡変更を完全削除（未追跡ファイルは保持）。"
+      "PR #\{number} 切替前の変更処理：スタッシュで保存、破棄で追跡変更を削除（未追跡は保持）。"
     (Spanish, BeforeCheckout(number)) =>
-      "Gestiona tus cambios antes de obtener la PR #\{number}. Stash los guarda; Descartar borra cambios rastreados (los no rastreados quedan)."
+      "Cambios locales antes de PR #\{number}: Stash los guarda; Descartar borra cambios rastreados (no rastreados quedan)."
     (English, BeforeUpdate(number)) =>
-      "Handle local changes before updating PR #\{number}. Stash saves them; Discard deletes tracked changes (untracked files stay)."
+      "Local changes before updating PR #\{number}: Stash saves them; Discard drops tracked changes (untracked stay)."
     (SimplifiedChinese, BeforeUpdate(number)) =>
-      "更新 PR #\{number} 前请处理本地更改：暂存可恢复，丢弃会永久删除已跟踪更改（未跟踪文件保留）。"
+      "更新 PR #\{number} 前需处理本地更改：暂存可恢复，丢弃会删除已跟踪更改（未跟踪文件保留）。"
     (TraditionalChinese, BeforeUpdate(number)) =>
-      "更新 PR #\{number} 前請處理本機變更：暫存可還原，捨棄會永久刪除已追蹤變更（未追蹤檔案保留）。"
+      "更新 PR #\{number} 前需處理本機變更：暫存可還原，捨棄會刪除已追蹤變更（未追蹤檔案保留）。"
     (Japanese, BeforeUpdate(number)) =>
-      "PR #\{number} 更新前の変更処理：スタッシュで保存、破棄で追跡変更を完全削除（未追跡ファイルは保持）。"
+      "PR #\{number} 更新前の変更処理：スタッシュで保存、破棄で追跡変更を削除（未追跡は保持）。"
     (Spanish, BeforeUpdate(number)) =>
-      "Gestiona tus cambios antes de actualizar la PR #\{number}. Stash los guarda; Descartar borra cambios rastreados (los no rastreados quedan)."
+      "Cambios locales antes de actualizar PR #\{number}: Stash los guarda; Descartar borra cambios rastreados (no rastreados quedan)."
     (English, RetryAvatars) => "Retry avatars"
     (SimplifiedChinese, RetryAvatars) => "重新加载头像"
     (TraditionalChinese, RetryAvatars) => "重新載入頭像"

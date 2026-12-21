@@ -177,6 +177,7 @@ fn office_search_command(
 }
 
 ///|
+// language = javascript
 extern "js" fn clear_office_search_current(surface_id : String) -> Unit =
   #|id => {
   #|  const host = typeof document === "object" ? document.getElementById(id) : null;
@@ -187,6 +188,7 @@ extern "js" fn clear_office_search_current(surface_id : String) -> Unit =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn office_search_navigate(
   surface_id : String,
   target_index : Int32,
@@ -285,7 +287,11 @@ fn office_zoom_preference(
 ) -> OfficeZoomPreference {
   state.office_zoom_preferences
   .get(path)
-  .unwrap_or({ fit_width: kind == Word, fit_page: false, zoom: 100, })
+  .unwrap_or({
+    fit_width: kind == Word || kind == PowerPoint,
+    fit_page: false,
+    zoom: 100,
+  })
 }
 
 ///|
@@ -347,6 +353,7 @@ fn office_slide_observer_command(
 }
 
 ///|
+// language = javascript
 extern "js" fn scroll_office_slide(surface_id : String, slide : Int32) -> Unit =
   #|(id, slide) => {
   #|  const host = typeof document === "object" ? document.getElementById(id) : null;
@@ -363,6 +370,7 @@ extern "js" fn scroll_office_slide(surface_id : String, slide : Int32) -> Unit =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn observe_office_slide(
   surface_id : String,
   list_id : String,
@@ -435,6 +443,7 @@ extern "js" fn observe_office_slide(
   #|}
 
 ///|
+// language = javascript
 extern "js" fn dispose_office_slide_observer(surface_id : String) -> Unit =
   #|id => {
   #|  const host = typeof document === "object" ? document.getElementById(id) : null;

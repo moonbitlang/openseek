@@ -1,7 +1,7 @@
 // The proton command extension: the desktop window's transport. Every
 // catalog method is registered as one bridge op that feeds the shared
 // dispatcher, so the webview and a remote browser speak the same names and
-// payloads (docs/remote-protocol.md) — only the envelope differs. The op
+// payloads (docs/protocols/remote-protocol.md) — only the envelope differs. The op
 // boundary stringifies raised errors into the rejection the webview
 // displays.
 

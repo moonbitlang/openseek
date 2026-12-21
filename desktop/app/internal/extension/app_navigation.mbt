@@ -6,9 +6,8 @@
 // the new-window handler, so this is where such links are caught.
 
 ///|
-/// The origin Proton serves an `Asset` entry from, in a packaged build and
-/// under `proton dev` alike (`PROTON_ENGINE_APP_ORIGIN` in Proton's
-/// `app_origin.h`).
+/// The origin Proton serves an `Asset` entry from in a packaged build
+/// (`PROTON_ENGINE_APP_ORIGIN` in Proton's `app_origin.h`).
 const AppOrigin = "https://proton.localhost"
 
 ///|

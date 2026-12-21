@@ -39,7 +39,7 @@ pub impl FromJson for StartPayload with fn from_json(json, path) {
     approval: object.optional_approval("approval"),
     max_steps: object.optional_int("max_steps"),
     session: object.required_string("session"),
-    workspace: object.optional_string("workspace"),
+    workspace: object.required_string("workspace"),
   }
 }
 
@@ -71,9 +71,7 @@ pub impl ToJson for StartPayload with fn to_json(self) {
   if self.max_steps is Some(max_steps) {
     fields["max_steps"] = Json(max_steps)
   }
-  if self.workspace is Some(workspace) {
-    fields["workspace"] = Json(workspace)
-  }
+  fields["workspace"] = Json(self.workspace)
   Json(fields)
 }
 
@@ -143,7 +141,7 @@ pub impl FromJson for SessionCommandSettings with fn from_json(json, path) {
     reasoning_effort: object.optional_string("reasoning_effort"),
     approval: object.optional_approval("approval"),
     max_steps: object.optional_int("max_steps"),
-    workspace: object.optional_string("workspace"),
+    workspace: object.required_string("workspace"),
   }
 }
 
@@ -168,9 +166,7 @@ pub impl ToJson for SessionCommandSettings with fn to_json(self) {
   if self.max_steps is Some(max_steps) {
     fields["max_steps"] = Json(max_steps)
   }
-  if self.workspace is Some(workspace) {
-    fields["workspace"] = Json(workspace)
-  }
+  fields["workspace"] = Json(self.workspace)
   Json(fields)
 }
 

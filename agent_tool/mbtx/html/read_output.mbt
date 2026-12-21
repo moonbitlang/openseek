@@ -83,8 +83,17 @@ fn moonbit_section(
     status.has_suffix("</system>") else {
     return None
   }
+  // A CRLF file's rows keep their `\r`; the tokenizer splits at CR too, so a
+  // trailing one would add a line and fail the count check below.
   let highlighted = @syntax_html.moonbit_source_lines(
-    numbered.map(pair => pair.1).join("\n"),
+    numbered
+    .map(pair => {
+      match pair.1.strip_suffix("\r") {
+        Some(source) => source.to_owned()
+        None => pair.1
+      }
+    })
+    .join("\n"),
   )
   guard highlighted.length() == numbered.length() else { return None }
   let children = [

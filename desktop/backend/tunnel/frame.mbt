@@ -1,5 +1,5 @@
 // The control messages exchanged by the desktop process and openseek-api on
-// the long-lived `/v1/tunnel` WebSocket (docs/remote-protocol.md). This package
+// the long-lived `/v1/tunnel` WebSocket (docs/protocols/remote-protocol.md). This package
 // only defines their JSON representation: socket ownership, authentication,
 // retries, and stream pairing live on their respective sides.
 //

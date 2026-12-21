@@ -34,7 +34,7 @@ fn Conversation::export_source(
 ) -> @protocol.SessionExportPayload {
   {
     session: self.session_id,
-    workspace: self.project().path,
+    workspace: self.store().path,
     title,
     archived: self.is_archived_read_only(),
   }

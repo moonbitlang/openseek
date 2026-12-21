@@ -3,6 +3,7 @@
 /// placement lock and reader lease keep the store attached and unarchived
 /// until the copy is durable; an active source may continue appending.
 ///
+/// Independent conversations share the original folder with their forks.
 /// A fork of a workspace-root conversation works in the workspace root too.
 /// A fork of a worktree conversation gets a worktree of its own, detached at
 /// the source checkout's HEAD; the engine's fork notice names the paths the
@@ -78,20 +79,26 @@ async fn fork_session_in(
   defer manager.workspace_lifecycle_lock.release()
   let lease = manager.begin_record_read(payload.session)
   defer manager.end_record_read(payload.session, lease)
-  let requested = @pathx.Absolute::parse_resource_path(payload.workspace)
-  guard manager.workspaces.registered_dir(requested) is Some(workspace) else {
-    raise EngineError("workspace is not a registered workspace")
-  }
-  let root = @workspaces.store_root(workspace)
+  let scope = @session_store.Scope::for_workspace(
+    payload.workspace,
+    workspaces=manager.workspaces,
+  )
+  let workspace = scope.workspace
+  let root = scope.root
   let store = @store.SessionStore(root.to_string())
   // A side chat joins its conversation's family, which another host
   // attached to this project may be archiving or deleting. Those moves take
   // this lock on the store's archive and re-read the family under it, so
   // holding it until the side chat exists means the move either takes the
   // side chat along or finds its conversation gone here first.
-  let shared = if side_chat { Some(lock_archived_store(root)) } else { None }
+  let shared = if side_chat || scope.standalone {
+    Some(lock_archived_store(root))
+  } else {
+    None
+  }
   defer (if shared is Some(lock) { lock.release() })
-  guard !side_chat || store.exists(SessionId(payload.session)) else {
+  guard !(side_chat || scope.standalone) ||
+    store.exists(SessionId(payload.session)) else {
     raise EngineError("this conversation was archived or deleted")
   }
   // A side chat's token only has to differ from its siblings'; draw again on
@@ -201,35 +208,45 @@ async fn fork_session_in(
       }
     }
 
-    match placement {
-      OwnWorktree =>
-        @worktree.add_session_to_new_worktree(
-          workspace,
-          session~,
-          worktree_of=payload.session,
-          checkout => {
-            match checkout {
-              WorkspaceRoot(dir) => engine_fork(dir, None)
-              NewWorktree(dir~, uncommitted~, omitted~) =>
-                engine_fork(
-                  dir,
-                  Some(new_worktree_notice(uncommitted~, omitted~)),
-                )
-            }
-          },
-          record_exists=() => @fs.exists(store.session_file(id)),
-          worktrees => on_worktree_changed(workspace_token, worktrees),
-          workspaces=manager.workspaces,
-        )
-      SharedWorktree =>
-        @worktree.add_session_to_worktree(
-          workspace,
-          session~,
-          worktree_of=payload.session,
-          dir => engine_fork(dir, None),
-          record_exists=() => @fs.exists(store.session_file(id)),
-          worktrees => on_worktree_changed(workspace_token, worktrees),
-        )
+    if scope.standalone {
+      let dir = scope.share_directory(payload.session, session)
+      errdefer @async.protect_from_cancel(() => {
+        if !@fs.exists(store.session_file(id)) {
+          scope.release_directory(session)
+        }
+      })
+      engine_fork(dir, None)
+    } else {
+      match placement {
+        OwnWorktree =>
+          @worktree.add_session_to_new_worktree(
+            workspace,
+            session~,
+            worktree_of=payload.session,
+            checkout => {
+              match checkout {
+                WorkspaceRoot(dir) => engine_fork(dir, None)
+                NewWorktree(dir~, uncommitted~, omitted~) =>
+                  engine_fork(
+                    dir,
+                    Some(new_worktree_notice(uncommitted~, omitted~)),
+                  )
+              }
+            },
+            record_exists=() => @fs.exists(store.session_file(id)),
+            worktrees => on_worktree_changed(workspace_token, worktrees),
+            workspaces=manager.workspaces,
+          )
+        SharedWorktree =>
+          @worktree.add_session_to_worktree(
+            workspace,
+            session~,
+            worktree_of=payload.session,
+            dir => engine_fork(dir, None),
+            record_exists=() => @fs.exists(store.session_file(id)),
+            worktrees => on_worktree_changed(workspace_token, worktrees),
+          )
+      }
     }
   }
   @async.protect_from_cancel(() => announce())
@@ -338,7 +355,7 @@ async test "fork validates its request before spawning and releases its reader l
     )
     None
   } catch {
-    @worktree.WorktreeError(detail) => Some(detail)
+    @worktree.WorktreeError::WorktreeError(detail) => Some(detail)
     error => raise error
   }
   assert_eq(

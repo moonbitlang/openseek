@@ -62,7 +62,7 @@ async fn download(input : String) -> String {
     }
     let bytes = @buffer.Buffer()
     while client.read() is Some(chunk) {
-      guard bytes.length() + chunk.length() <= MaxBytes else {
+      guard bytes.length() + chunk.length() <= MaxImportBytes else {
         raise SessionImportError("JSON must be no larger than 16 MiB.")
       }
       bytes.write_bytesview(chunk)

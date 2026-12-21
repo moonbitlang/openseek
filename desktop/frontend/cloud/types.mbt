@@ -58,6 +58,7 @@ pub struct Submission {
   // Earliest turn that could contain this send, captured before the request.
   first_history_offset : Int32
   result_id : String?
+  preserve_draft : Bool
 }
 
 ///|
@@ -260,6 +261,8 @@ fn Conversation::empty() -> Conversation {
 pub struct Creation {
   // A page-local composer entry, never sent as a Cloud session ID.
   id : String
+  creation_id : String
+  github_resource : (String, String)?
   request : Int32
   navigation : Int32
   approval : String
@@ -284,6 +287,7 @@ pub enum CommandInput {
     content~ : @wire.Content,
     draft~ : @composer.Draft,
     attachments~ : Array[@protocol.AttachmentSource],
+    preserve_draft~ : Bool,
   )
 }
 
@@ -393,9 +397,11 @@ pub(all) enum Msg {
   Refresh
   ForegroundRefresh(now_ms~ : Double)
   Create
+  SetDraftGithubResource((String, String)?)
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
+  DeletedInAnotherTab(Int32, String)
   DeleteFailed(Int32, String, Int32, Failure)
   Edit(account~ : String, session~ : String, edit~ : SessionEdit)
   Edited(Int32, String, Int32)
@@ -422,6 +428,7 @@ pub(all) enum Msg {
   Created(Int32, Int32, String)
   CreateFailed(Int32, Int32, Failure)
   Loaded(Int32, String, Int32, History)
+  HistoryCacheSlow(Int32, String, Int32)
   CachedHistoryLoaded(Int32, String, Int32, History?)
   LoadOlder(String)
   OlderLoaded(Int32, String, Int32, History)
@@ -625,9 +632,27 @@ fn decode_event(json : Json) -> Event raise RequestError {
 
 ///|
 pub fn State::draft_identity(self : State) -> @interop.ConversationIdentity? {
-  if self.user_id is Some(account) && self.creation is Some(creation) {
-    Some(@interop.Cloud(account~, session=creation.id))
-  } else {
-    None
+  // A draft can exist before login. Its local owner never enters the
+  // account catalog or the history cache.
+  self.creation.map(creation => {
+    @interop.Cloud(account=self.user_id.unwrap_or(""), session=creation.id)
+  })
+}
+
+///|
+pub fn State::draft_github_resource(self : State) -> (String, String)? {
+  self.creation.bind(creation => creation.github_resource)
+}
+
+///|
+pub fn State::session_github_resource(
+  self : State,
+  id : String,
+) -> (String, String)? {
+  for item in self.sidebar_sessions() {
+    if item.id == id {
+      return item.github_resource
+    }
   }
+  None
 }

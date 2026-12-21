@@ -8,6 +8,7 @@ async fn save_script(
   source : String,
   read_only~ : Bool,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   scratch_dir? : String,
 ) -> String {
   guard !read_only else {
@@ -26,7 +27,8 @@ async fn save_script(
       !(scratch_scope is Some(scratch) && scratch.deny_reason(path) is None) {
       fail("save blocked: \{reason}")
     }
-    if write_scope is Some(worker) && worker.deny_reason(path) is Some(reason) {
+    if @write_scope.deny_write(write_scope?, denied_writes?, path)
+      is Some(reason) {
       fail("save blocked: \{reason}")
     }
   }
@@ -46,6 +48,10 @@ async fn save_script(
     return path
   }
   if @workspace_path.parent_dir(path) is Some(dir) && dir != "." {
+    if denied_writes is Some(denied) &&
+      denied.deny_mkdir_reason(dir) is Some(reason) {
+      fail("save blocked: \{reason}")
+    }
     @fs.mkdir(dir, recursive=true, allow_existing=true)
   }
   check_scope()

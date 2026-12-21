@@ -1,4 +1,6 @@
 import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
+  "bobzhang/codemirror-lang/syntax/fold",
   "moonbitlang/editor/base/common" @base_common,
   "moonbitlang/editor/viewer/common/core",
   "moonbitlang/editor/viewer/common/editor_api",

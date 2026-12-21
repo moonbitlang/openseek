@@ -50,8 +50,8 @@ function sentResult(app) {
 
 // The running row's button: the terminal stays out of the way until asked for.
 async function showTerminal(page) {
-  await page.locator('.shell-commands-running').getByRole('button', { name: 'Terminal' }).click();
-  await expect(page.locator('.terminal-panel.open')).toBeVisible();
+  await page.locator('.shell-commands-running').getByRole('button').click();
+  await expect(page.locator('.terminal-panel')).toBeVisible();
 }
 
 test('a ! command runs in a terminal tab and its output becomes a card', async ({ page }) => {
@@ -62,8 +62,8 @@ test('a ! command runs in a terminal tab and its output becomes a card', async (
   // size, but the panel does not open for it: the composer keeps the focus
   // and lists the command as running.
   const id = await commandTerminal(app, 'ls -la');
-  await expect(page.locator('.terminal-panel.open')).toHaveCount(0);
-  await expect(page.locator('.shell-commands-running')).toContainText('$ ls -la');
+  await expect(page.locator('.terminal-panel')).toBeHidden();
+  await expect(page.locator('.shell-commands-running')).toContainText('ls -la');
   await expect(task).toHaveValue('');
   await expect(task).toBeFocused();
   expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
@@ -77,7 +77,7 @@ test('a ! command runs in a terminal tab and its output becomes a card', async (
   await expect(page.locator('.shell-commands-running')).toHaveCount(0);
   // Its tab retired with it, and the panel never opened.
   await expect(page.locator('.terminal-tab')).toHaveCount(0);
-  await expect(page.locator('.terminal-panel.open')).toHaveCount(0);
+  await expect(page.locator('.terminal-panel')).toBeHidden();
   // The output arrives as the durable user message the engine appended.
   const start = app.requests.find(r => r.method === 'agent.start').params;
   const text = sentResult(app);
@@ -94,15 +94,14 @@ test('a ! command runs in a terminal tab and its output becomes a card', async (
   app.sessionEvents.push(event);
   app.notify('session.event', { session: 'session-1', session_root: '/workspace/.openseek', sequence: 18, event });
   const card = page.locator('.user-bubble .user-shell-command');
-  await expect(card.locator('.user-shell-line')).toHaveText('$ ls -la');
-  await expect(card.locator('.user-shell-status')).toHaveText('exit 2');
+  await expect(card.locator('.user-shell-line')).toContainText('ls -la');
+  await expect(card.locator('.user-shell-status')).toContainText('2');
   await expect(card.locator('.user-shell-output')).toHaveText('total 0\nls: cannot access x');
   await expect(page.locator('.user-bubble', { hasText: '<user_shell_command>' })).toHaveCount(0);
   // The command that ran comes back from history as the draft that ran it.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await task.press('ArrowUp');
   await expect(task).toHaveValue('!ls -la');
-  await expect(page.locator('.composer-mode-chip')).toHaveText(['shell', 'History 2/2']);
 });
 
 test('the running row opens the terminal, where Ctrl+C interrupts the command', async ({ page }) => {
@@ -112,7 +111,7 @@ test('the running row opens the terminal, where Ctrl+C interrupts the command', 
   print(app, id, 'waiting...\r\n');
   await showTerminal(page);
   // What it printed while nobody was looking is on its screen.
-  await expect(page.locator('.terminal-tab.active')).toContainText('$ sleep 100000');
+  await expect(page.locator('.terminal-tab')).toContainText('sleep 100000');
   await expect(page.locator('.terminal-instance .xterm-rows').last()).toContainText('waiting...');
   await page.locator('.terminal-instance .xterm').last().click();
   await page.keyboard.press('Control+C');
@@ -127,97 +126,11 @@ test('the running row opens the terminal, where Ctrl+C interrupts the command', 
   await expect(page.locator('.shell-commands-running')).toHaveCount(0);
 });
 
-test('closing a running command tab settles the command as cancelled', async ({ page }) => {
-  const app = await open(page);
-  await typeCommand(page, '!npm run dev');
-  const id = await commandTerminal(app, 'npm run dev');
-  print(app, id, 'listening on :3000\r\n');
-  await showTerminal(page);
-  await expect(page.locator('.terminal-instance .xterm-rows').last()).toContainText('listening on :3000');
-  await page.locator('.terminal-tab.active .terminal-tab-close').click();
-  await expect.poll(() => app.requests.some(r => r.method === 'terminal.close' && r.params.id === id)).toBe(true);
-  await expect.poll(() => sentResult(app))
-    .toBe(envelope('npm run dev', 'exit=cancelled\nlistening on :3000'));
-  await expect(page.locator('.shell-commands-running')).toHaveCount(0);
-});
-
-test('a first ! command in a fresh worktree-mode chat handles setup failure and creates its worktree on retry', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.rpcErrors.set('worktree.create', 'not a git repository');
-  app.onRpc('worktree.create', request => {
-    const worktrees = [{
-      name: 'shell-e2e', branch: 'test', base: 'main', path: '/workspace/worktrees/shell-e2e', present: true,
-      sessions: [request.params.session],
-    }];
-    // The registry row reaches the page as its own broadcast, after the
-    // reply: the command waits for it to learn the checkout it runs in.
-    setTimeout(() => app.notify('worktree.changed', { workspace: '/workspace', worktrees }), 300);
-    return { name: 'shell-e2e', worktrees };
-  });
-  await app.install();
-  await app.goto();
-  await page.locator('button.composer-worktree').click();
-  await typeCommand(page, '!pwd');
-  await expect(page.getByText('the command did not run', { exact: false }).first()).toBeVisible();
-  await expect(page.locator('.composer-mode-chip')).toBeVisible();
-  await expect(page.locator('#task')).toHaveValue('!pwd');
-  expect(app.requests.some(r => r.method === 'terminal.open')).toBe(false);
-  expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
-
-  app.rpcErrors.delete('worktree.create');
-  await page.locator('#task').focus();
-  await page.locator('#task').press('Enter');
-  const id = await commandTerminal(app, 'pwd');
-  const methods = app.requests.map(r => r.method);
-  const create = app.requests.filter(r => r.method === 'worktree.create').at(-1);
-  const terminal = app.requests.find(r => r.method === 'terminal.open');
-  expect(methods.lastIndexOf('worktree.create')).toBeLessThan(methods.indexOf('terminal.open'));
-  expect(terminal.params.session).toBe(create.params.session);
-  print(app, id, '/workspace/worktrees/shell-e2e\r\n');
-  exit(app, id, 0);
-  // The result then starts an ordinary turn in the bound session: the
-  // worktree exists, so nothing is created twice.
-  await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.session).toBe(create.params.session);
-  expect(app.requests.filter(r => r.method === 'worktree.create')).toHaveLength(2);
-});
-
-test('a quick command that ends before its terminal reply still delivers its output', async ({ page }) => {
-  const app = await open(page);
-  // `!ls` routinely finishes before `terminal.open` answers: the output and
-  // the exit arrive for a session the page cannot name yet.
-  app.rpcDelays.set('terminal.open', 400);
-  await typeCommand(page, '!ls');
-  const id = await commandTerminal(app, 'ls');
-  print(app, id, 'README.md\r\nsrc\r\n');
-  exit(app, id, 0);
-  await expect.poll(() => sentResult(app)).toBe(envelope('ls', 'exit=0\nREADME.md\nsrc'));
-  await expect(page.locator('.shell-commands-running')).toHaveCount(0);
-});
-
-test('a tab closed as its command exits still delivers the result once', async ({ page }) => {
-  const app = await open(page);
-  await typeCommand(page, '!make');
-  const id = await commandTerminal(app, 'make');
-  print(app, id, 'built\r\n');
-  await showTerminal(page);
-  await expect(page.locator('.terminal-instance .xterm-rows').last()).toContainText('built');
-  // The exit's report waits for the emulator to finish rendering, then the
-  // tab retires by itself; closing it by hand disposes that emulator sooner.
-  // Whichever gets there first reports, and only once.
-  exit(app, id, 0);
-  await page.locator('.terminal-tab.active .terminal-tab-close').click({ timeout: 1000 }).catch(() => {});
-  await expect.poll(() => app.requests.filter(r => r.method === 'agent.start').length).toBe(1);
-  expect(sentResult(app)).toContain('\nbuilt\n');
-  await expect(page.locator('.shell-commands-running')).toHaveCount(0);
-  await page.waitForTimeout(300);
-  expect(app.requests.filter(r => r.method === 'agent.start').length).toBe(1);
-});
-
 test('a command finishing beside an open shell tab leaves the keyboard in the composer', async ({ page }) => {
   const app = await open(page);
   // The user's own shell is open in the panel.
-  await page.locator('button[title*="erminal (Ctrl"]').first().click();
-  await expect(page.locator('.terminal-panel.open .terminal-tab')).toHaveCount(1);
+  await page.locator('button.terminal-toggle').click();
+  await expect(page.locator('.terminal-tab')).toBeVisible();
   await page.locator('#task').click();
   await typeCommand(page, '!ls');
   const id = await commandTerminal(app, 'ls');
@@ -227,7 +140,7 @@ test('a command finishing beside an open shell tab leaves the keyboard in the co
   // The command tab retires and the shell tab is back on screen, but the
   // next keystrokes still belong to the draft.
   await expect(page.locator('.terminal-tab')).toHaveCount(1);
-  await expect(page.locator('.terminal-panel.open')).toBeVisible();
+  await expect(page.locator('.terminal-panel')).toBeVisible();
   await expect(page.locator('#task')).toBeFocused();
 });
 

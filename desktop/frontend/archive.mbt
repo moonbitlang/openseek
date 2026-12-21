@@ -19,6 +19,7 @@ priv struct DeleteConfirm {
   key : ArchiveRecordKey
   title : String
   target : DeleteTarget
+  project : Bool
 }
 
 ///|
@@ -131,7 +132,7 @@ fn Model::confirm_delete(
   }
   for conv in self.conversations {
     if conv.device == channel &&
-      conv.project() == key.workspace &&
+      conv.store() == key.workspace &&
       conv.record == record &&
       is_family_descendant(conv.session_id, key.session) &&
       !family.contains(conv.session_id) {
@@ -474,7 +475,14 @@ fn DeleteConfirm::message(
         )
       LiveChat(checkout=Some({ worktree, .. })) =>
         DDeleteWorktreeConversation(title, worktree)
-      LiveChat(checkout=None) | ArchivedChat(..) => DDeleteConversation(title)
+      // Older hosts list independent records without advertising their
+      // store. Only registered projects guarantee that files survive.
+      LiveChat(checkout=None) | ArchivedChat(..) =>
+        if self.project {
+          DDeleteConversation(title)
+        } else {
+          DDeleteIndependentConversation(title)
+        }
     },
   )
 }
@@ -532,6 +540,7 @@ fn delete_modal(
           shell_text(locale, CancelLabel),
         ),
         @rui.button(
+          id="delete-chat-confirm",
           variant=Destructive,
           disabled=!enabled,
           on_click=dispatch(ConfirmDeleteSession),

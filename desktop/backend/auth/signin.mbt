@@ -1,4 +1,4 @@
-// The loopback OAuth sign-in (docs/remote-protocol.md, "Desktop sign-in"):
+// The loopback OAuth sign-in (docs/protocols/remote-protocol.md, "Desktop sign-in"):
 // a one-shot listener on 127.0.0.1:<ephemeral>, the system browser driven
 // through GitHub account selection, then a code-for-account-token exchange.
 // Device registration is an independent remote-access action.
@@ -214,6 +214,7 @@ async fn respond_html(
 /// This response cannot load the app stylesheet, so it owns a small
 /// self-contained copy of the semantic palette and typography tokens while
 /// keeping the same names and values.
+// language = htmlmixed
 const SignInPageStyle : String =
   #|<style>
   #|  :root {

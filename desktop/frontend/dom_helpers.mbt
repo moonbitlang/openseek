@@ -40,6 +40,7 @@ fn host_prefers_dark(is_desktop : Bool) -> Bool {
 
 ///|
 /// Read the semantic canvas palette even while the WebView backing is transparent.
+// language = javascript
 extern "js" fn canvas_channels(effective : String) -> FixedArray[Int32] =
   #|effective => {
   #|  const style = getComputedStyle(document.documentElement);
@@ -109,7 +110,7 @@ fn apply_app_font_size(font_size : AppFontSize?) -> @cmd.Cmd {
     }
     scheduler.add(
       @fileeditor.apply_font_size(
-        AppFontSize::current().base_pixels().to_double(),
+        (AppFontSize::current().base_pixels() - 1).to_double(),
       ),
     )
     // The terminal intentionally uses the compact scale, not the code/diff

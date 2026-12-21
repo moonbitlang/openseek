@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 29;
+    this.hostProtocol = 30;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -1366,11 +1366,14 @@ export class DesktopBrowserHarness {
     return this.page.locator('.workspace-row').filter({ has: trigger });
   }
 
-  async openSession() {
-    await this.page.getByText('Rabbita browser fixture', { exact: true }).first().click();
-    await this.page.locator('.transcript .msg-content', {
-      hasText: 'Show the browser fixture',
-    }).waitFor();
+  async openSession(sessionId) {
+    const fixture = sessionId
+      ? this.liveSessions.find(session => session.id === sessionId)
+      : this.liveSessions.find(session => session.title === 'Rabbita browser fixture') ?? this.liveSessions[0];
+    const id = sessionId ?? fixture?.id ?? 'session-1';
+    const title = fixture?.title ?? 'Rabbita browser fixture';
+    await this.page.getByText(title, { exact: true }).first().click();
+    await this.page.locator(`#transcript[data-transcript-session=${JSON.stringify(id)}]`).waitFor();
   }
 
   async openQuickOpen() {

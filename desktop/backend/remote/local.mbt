@@ -4,7 +4,7 @@
 // independent browser account login via `/v2/auth/login` and `/cb`,
 // `/v1/devices` roster naming this host as device `host`, and
 // `/v1/devices/host/ws` upgraded into the JSON-RPC connection a relayed
-// browser gets (docs/remote-protocol.md). The page is the same bundle and
+// browser gets (docs/protocols/remote-protocol.md). The page is the same bundle and
 // document the window loads, so a browser here runs the console exactly as
 // it would against the relay, with the relay out of the loop. The window
 // itself never uses this origin; it stays on the proton bridge.
@@ -49,6 +49,7 @@ priv enum Route {
   AccountLogin
   AccountCallback
   AccountLogout
+  AccountDelete
   Devices
   // Compatibility routes for the shared console's account controls.
   Login
@@ -71,6 +72,7 @@ fn route(meth : @http.RequestMethod, path : String, entry~ : String) -> Route {
     (Get, "/v2/auth/login") => AccountLogin
     (Get, "/cb") => AccountCallback
     (Post, "/v2/auth/logout") => AccountLogout
+    (Delete, "/v2/auth/account") => AccountDelete
     (Get, "/v1/devices") => Devices
     (Get, "/v1/auth/login") => Login
     (Post, "/v1/auth/logout") => Logout
@@ -155,6 +157,36 @@ async fn LocalConsole::handle(
         }
       }
       respond_account_page(conn, body.text(), code=response.code, html=false)
+    }
+    AccountDelete => {
+      guard request.headers.get("authorization") is Some(authorization) else {
+        respond_status(conn, 401, "Unauthorized")
+        return
+      }
+      let (response, body) = @http.request_binary(
+        Delete,
+        self.account_origin + "/v2/auth/account",
+        b"",
+        headers={ "Authorization": authorization },
+      ) catch {
+        _ => {
+          respond_status(conn, 502, "Bad Gateway")
+          return
+        }
+      }
+      let payload = @utf8.decode_lossy(body.binary(), ignore_bom=true)
+      let extra : Map[@http.CaseInsensitiveString, String] = {
+        "Content-Type": "application/json",
+        "Content-Length": @utf8.encode(payload).length().to_string(),
+        "Cache-Control": "no-store",
+        "Connection": "close",
+      }
+      if response.headers.get("retry-after") is Some(retry_after) {
+        extra["Retry-After"] = retry_after
+      }
+      conn.send_response(response.code, "Account", extra_headers=extra)
+      conn.text.write(payload)
+      conn.end_response()
     }
     Devices =>
       respond_json(conn, {
@@ -411,7 +443,7 @@ test "routes: the entry, the console's account routes, then the bundle" {
   )
   assert_true(route(Get, "/?token=sesame", entry="index.html") is Home)
   assert_true(route(Get, "/", entry="index.html") is Home)
-  assert_true(route(Get, "/?device=host", entry="desktop-dev.html") is Home)
+  assert_true(route(Get, "/?device=host", entry="index.html") is Home)
   assert_true(route(Get, "/v1/auth/me", entry="index.html") is AuthMe)
   assert_true(route(Get, "/v1/devices", entry="index.html") is Devices)
   assert_true(route(Post, "/v1/auth/logout", entry="index.html") is Logout)

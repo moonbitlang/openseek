@@ -1,9 +1,9 @@
 import {
   "openseek_desktop/file_search_policy",
   "openseek_desktop/file_search_score",
-  "openseek_desktop/backend/internal/gitx",
+  "moonbitlang/moonbit365_workspace/git" @gitx,
   "openseek_desktop/backend/moonbit",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/protocol",
   "openseek_desktop/protocol/message_context",
   "moonbitlang/openseek_protocol/command_context",

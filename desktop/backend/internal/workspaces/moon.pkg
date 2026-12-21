@@ -1,9 +1,9 @@
 import {
   "openseek_desktop/backend/internal/fsx",
   "moonbitlang/openseek/atomic_file" @openseek/atomic_file,
-  "openseek_desktop/backend/internal/gitx",
+  "moonbitlang/moonbit365_workspace/git" @gitx,
   "openseek_desktop/backend/internal/home",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/protocol",
   "openseek_desktop/backend/internal/userdirs",
   "moonbitlang/core/async",

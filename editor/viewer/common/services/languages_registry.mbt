@@ -16,6 +16,13 @@ let builtin_language_ids : Array[String] = [
 ]
 
 ///|
+/// Largest numeric language id the codec allocates. A token metadata word
+/// carries the language in its low 8 bits (`METADATA_LANGUAGEID_MASK`), so ids
+/// above this value would spill into the token-type, bracket and font-style
+/// fields. Monaco's codec does not bound allocation; this port does.
+pub const MAX_LANGUAGE_ID : Int32 = 255
+
+///|
 /// Encoding half of `ILanguageIdCodec` (`languagesRegistry.ts`). Seeded with
 /// the built-in languages; `register` extends it.
 struct LanguageIdCodec {
@@ -55,12 +62,18 @@ pub let language_id_codec : LanguageIdCodec = LanguageIdCodec()
 /// Registers `language`, returning its numeric id (the existing id if already
 /// registered). Mirrors Monaco's `register` + `encodeLanguageId` allocation:
 /// ids are handed out sequentially, so the first registered language is `0`.
+///
+/// Once ids `0..=MAX_LANGUAGE_ID` are all allocated, a new `language` is not
+/// recorded and gets `0`, the null language — the same id
+/// `encode_language_id` gives any unregistered language. Its tokens keep their
+/// colour, token type and font style and only lose the language tag.
 pub fn LanguageIdCodec::register(
   self : LanguageIdCodec,
   language : String,
 ) -> Int32 {
   match self.language_to_language_id.get(language) {
     Some(id) => id
+    None if self.next_language_id > MAX_LANGUAGE_ID => 0
     None => {
       let id = self.next_language_id
       self.next_language_id = id + 1

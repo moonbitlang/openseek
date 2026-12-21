@@ -12,6 +12,10 @@ import {
 }
 
 // Values
+pub fn artifacts_dir_override(@argparse.Matches, workspace_root? : String) -> String? raise
+
+pub fn artifacts_disabled(@argparse.Matches) -> Bool
+
 pub async fn capture_goal_baseline(String) -> String
 
 pub async fn configured_system_prompt(@argparse.Matches, @deepseek.Model, base_prompt? : String, workspace_root? : String, session_scratch_dir? : String, resources? : @resources.Resources) -> String
@@ -52,10 +56,11 @@ pub struct ResolvedChatRuntime {
   thinking : @deepseek.ThinkingMode
   reasoning_effort : String?
   api_url : String?
-  api_key : String
-  auth : @client.AuthSource?
+  auth : @client.AuthSource
 }
+pub fn ResolvedChatRuntime::client(Self, retry_attempts? : Int32, retry_backoff_ms? : Int32) -> @client.Client
 pub fn ResolvedChatRuntime::session_model(Self) -> @store.SessionModel
+pub fn ResolvedChatRuntime::static_api_key(Self) -> String?
 
 type SessionWriter
 pub fn SessionWriter::SessionWriter(@store.SessionStore, @agent_session.SessionId, @store.SessionModel, @store.SessionModel?) -> Self

@@ -8,35 +8,41 @@ async fn session_listing_groups(
   models~ : Bool = true,
   artifacts~ : Bool = true,
 ) -> @protocol.SessionsReply {
-  let workspaces = workspaces.registered()
   let groups : Array[@protocol.SessionGroup] = []
-  for workspace in workspaces {
-    let root = @workspaces.store_root(workspace)
-    groups.push(
-      session_group(
-        workspace,
-        if archived {
-          @session_store.archived_root(root)
-        } else {
-          root
-        },
-        models~,
-        artifacts~,
-      ),
-    )
+  for scope in @session_store.scopes(workspaces~) {
+    let root = if archived {
+      @session_store.archived_root(scope.root)
+    } else {
+      scope.root
+    }
+    let group = session_group(scope, root, models~, artifacts~)
+    if !scope.standalone ||
+      !group.sessions.is_empty() ||
+      !group.error.is_empty() {
+      groups.push(group)
+    }
   }
   { groups, }
 }
 
 ///|
+fn session_group_name(scope : @session_store.Scope) -> String {
+  if scope.standalone {
+    "Conversations"
+  } else {
+    scope.workspace.to_path().basename().to_owned()
+  }
+}
+
+///|
 async fn session_group(
-  workspace : @pathx.Absolute,
+  scope : @session_store.Scope,
   root : @pathx.Absolute,
   models~ : Bool,
   artifacts~ : Bool,
 ) -> @protocol.SessionGroup {
-  let name = workspace.to_path().basename().to_owned()
-  let workspace = workspace.resource_path()
+  let name = session_group_name(scope)
+  let workspace = scope.workspace.resource_path()
   let native_root = root.to_string()
   let sessions_dir = root.join("sessions")
   let root = root.resource_path()

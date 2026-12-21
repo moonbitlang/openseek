@@ -2,6 +2,15 @@ package com.moonbit.openseek
 
 import org.json.JSONObject
 
+internal sealed class HistoryAction(val wire: String) {
+    data object Pin : HistoryAction("pin")
+    data object Unpin : HistoryAction("unpin")
+    data class Rename(val title: String) : HistoryAction("rename")
+    data object Archive : HistoryAction("archive")
+    data object Delete : HistoryAction("delete")
+    data object Undo : HistoryAction("undo")
+}
+
 internal sealed interface WorkspaceAction {
     data object NewConversation : WorkspaceAction
     data class OpenConversation(val session: String) : WorkspaceAction
@@ -9,8 +18,13 @@ internal sealed interface WorkspaceAction {
 }
 
 internal enum class ControlDomain(val wire: String) {
-    CHAT_HEADER("chatHeader"), SKILLS("skills"), SETTINGS_NAVIGATION("settingsNavigation"),
-    SETTINGS_DEVICES("settingsDevices"), SETTINGS_MCP("settingsMCP")
+    CHAT_HEADER("chatHeader"), SKILLS("skills"), SKILLS_CONTENT("skillsContent"),
+    SETTINGS_NAVIGATION("settingsNavigation"), SETTINGS_GENERAL("settingsGeneral"),
+    SETTINGS_APPEARANCE("settingsAppearance"), SETTINGS_ENGINE("settingsEngine"), SETTINGS_DATA("settingsData"),
+    SETTINGS_DEVICES("settingsDevices"), SETTINGS_MCP("settingsMCP"), TRANSFERS("transfers"),
+    SCHEDULES("schedules"), API_SETUP("apiSetup"), DEVICE_DIALOGS("deviceDialogs"), PROJECT_PICKER("projectPicker"),
+    QUESTIONS("questions"), NOTIFICATIONS("notifications"), CONTEXT_MENU("contextMenu"), RECOVERY("recovery"),
+    CHAT_BANNER("chatBanner"), OVERVIEW("overview"), WORKSPACE_PANEL("workspacePanel"), INLINE_SURFACES("inlineSurfaces"),
 }
 
 internal class MobileCommand private constructor(
@@ -25,10 +39,24 @@ internal class MobileCommand private constructor(
     companion object {
         private fun MobileAccount.commandData() = JSONObject().put("account", id).put("scope", scope)
 
-        fun open(id: RecentChatId) = MobileCommand("cloudHistory", "open",
-            JSONObject().put("account", id.account).put("session", id.session))
+        private fun RecentChatId.commandData() = JSONObject().put("account", account).put("session", session)
 
-        fun sidebar(owner: MobileAccount, id: String) = MobileCommand("sidebar", id, owner.commandData())
+        fun open(id: RecentChatId) = MobileCommand("cloudHistory", "open", id.commandData())
+
+        fun history(id: RecentChatId, action: HistoryAction) = MobileCommand(
+            "cloudHistory", action.wire, id.commandData().apply {
+                if (action is HistoryAction.Rename) put("title", action.title)
+            },
+        )
+
+        fun sidebar(owner: MobileAccount, id: String, repository: String? = null) =
+            MobileCommand(
+                "sidebar",
+                id,
+                owner.commandData().apply {
+                    if (!repository.isNullOrEmpty()) put("repository", repository)
+                },
+            )
 
         fun refreshDevices(owner: MobileAccount) = MobileCommand("workspaces", "refreshDevices", owner.commandData())
 
@@ -44,8 +72,25 @@ internal class MobileCommand private constructor(
 
         fun composer(action: String, data: JSONObject) = MobileCommand("composer", action, data)
 
-        fun control(domain: ControlDomain, token: String, id: String) =
-            MobileCommand(domain.wire, id, JSONObject().put("token", token))
+        fun control(domain: ControlDomain, token: String, id: String, value: String? = null) =
+            MobileCommand(domain.wire, id, JSONObject().put("token", token).apply {
+                if (value != null) put("value", value)
+            })
+
+        fun exportSaveResult(requestId: String, outcome: ExportSaveOutcome): MobileCommand {
+            val data = JSONObject().put("requestId", requestId)
+            when (outcome) {
+                is ExportSaveOutcome.Saved -> {
+                    data.put("status", "saved")
+                    if (!outcome.displayName.isNullOrBlank()) data.put("displayName", outcome.displayName)
+                }
+                ExportSaveOutcome.Cancelled -> data.put("status", "cancelled")
+                is ExportSaveOutcome.Failed -> data.put("status", "failed").put("reason", outcome.reason)
+            }
+            return MobileCommand("exportSave", "saveResult", data)
+        }
+
+        fun inlineQuote(text: String) = MobileCommand("inlineSurfaces", "quote", JSONObject().put("text", text))
 
         fun jumpToLatest(token: String) = MobileCommand("transcript", "jumpToLatest", JSONObject().put("token", token))
     }

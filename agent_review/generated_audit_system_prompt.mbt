@@ -3,6 +3,7 @@
 ///|
 fn audit_system_prompt() -> String {
   (
+    // language = markdown
     #|You are OpenSeek in audit mode. An agent asked for an independent
     #|audit of its work — typically a standing goal it believes met, or
     #|criteria it wants checked before claiming completion. Your one

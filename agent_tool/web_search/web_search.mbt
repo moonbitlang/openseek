@@ -106,6 +106,7 @@ pub fn definition(
     name="web_search",
     concurrent_safe=true,
     description=(
+      // language = markdown
       #|Search the web for current information. Returns a list of source URLs with titles and summaries. Use it when the answer may have changed since your training data or lives outside this workspace — current releases, external documentation, error messages you do not recognize. Keep each `query` concise (at most 128 characters; supports `site:`, `-site:`, and quoted phrases). Independent questions? Issue SEVERAL web_search calls in the same step — they run concurrently. Cite relevant sources using numbered Markdown footnotes: put [^1] after the supported claim and [^1]: [Source title](URL) at the end. Reuse a number for the same source and location. Cite only sources that support the claim.
     ),
     schema=JsonSchema({

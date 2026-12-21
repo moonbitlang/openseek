@@ -447,14 +447,16 @@ fn api_settings_notice(
   title~ : String,
 ) -> @html.Html {
   @html.div(class="composer-context-row composer-notice", [
-    @html.span(class="composer-notice-text", text),
-    @html.button(
-      class="composer-notice-btn",
-      type_="button",
-      title~,
-      on_click=open_settings,
-      button,
-    ),
+    @html.span(class="composer-notice-text", [
+      @html.text(text),
+      @html.text(" "),
+      @ui.ghost_control(
+        class="composer-notice-inline-action",
+        title~,
+        on_click=open_settings,
+        button,
+      ),
+    ]),
   ])
 }
 
@@ -659,7 +661,7 @@ fn ContextComponent::render(
       }
       Some(@html.div(class="queued-inputs", rows))
     }
-    ShellCommandsRunning(commands~) =>
+    ShellCommandsRunning(commands~, show_terminal~) =>
       Some(
         @html.div(
           class="shell-commands-running",
@@ -680,17 +682,19 @@ fn ContextComponent::render(
                     ui(locale, ShellRunning),
                   ),
                 ]),
-                // The command runs in a terminal tab that stays out of the way
-                // until asked for: this is where it is watched and interrupted.
-                @html.button(
-                  class="composer-notice-btn",
-                  type_="button",
-                  title=ui(locale, ShellShowTerminalHint),
-                  on_click=action_emit(
-                    ShellTerminalRequested(identity~, index~),
-                  ),
-                  ui(locale, ShellShowTerminal),
-                ),
+                if show_terminal {
+                  @html.button(
+                    class="composer-notice-btn",
+                    type_="button",
+                    title=ui(locale, ShellShowTerminalHint),
+                    on_click=action_emit(
+                      ShellTerminalRequested(identity~, index~),
+                    ),
+                    ui(locale, ShellShowTerminal),
+                  )
+                } else {
+                  @html.nothing
+                },
               ],
             )
           }),
@@ -733,6 +737,22 @@ fn ContextComponent::render(
       }
       Some(@html.div(class="composer-context-row composer-notice", row))
     }
+    ConversationDirectoryNotice(text~, button~, recreate~) =>
+      Some(
+        @html.div(class="composer-context-row composer-notice", [
+          @html.span(class="composer-notice-text", text),
+          @rui.button(
+            id="conversation-directory-action",
+            variant=Ghost,
+            class="composer-notice-btn",
+            type_="button",
+            on_click=action_emit(
+              ConversationDirectoryRequested(identity~, recreate~),
+            ),
+            button,
+          ),
+        ]),
+      )
     WorktreePlacementNotice =>
       Some(
         @html.div(class="composer-context-row composer-notice", [
@@ -924,6 +944,7 @@ fn View::render(
   self : View,
   emit : @cmd.Emit[Msg],
   native~ : Bool = false,
+  header~ : @html.Html = @html.nothing,
 ) -> @html.Html {
   ignore(locale)
   // Key the actions by id. Rabbita diffs array children by position, so Stop
@@ -1033,6 +1054,7 @@ fn View::render(
   }
   @html.section(class="composer", [
     @html.div(class="composer-context", self.before_inner),
+    header,
     @html.div(class="composer-inner", attrs~, inner),
     @html.div(class="composer-toolbar", [
       @html.div(class="composer-status", self.leading),
@@ -1160,6 +1182,7 @@ fn EditorControls::key_attrs(
 ///|
 /// Safari can deliver the confirming Enter after compositionend. That keydown
 /// still carries the IME process key code even though isComposing is false.
+// language = javascript
 extern "js" fn has_ime_key_code(event : @dom.KeyboardEvent) -> Bool =
   #|(event) => event.keyCode === 229
 

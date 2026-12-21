@@ -54,4 +54,26 @@ test "Cloud resource identity binds origin, account and session without a Host c
     assert_false(@resource.contains(other, file))
   }
   assert_false(@resource.contains(@resource.of_path(Local, "/").unwrap(), file))
+
+  let artifact_root = @resource.cloud_artifact_root(
+    "https://cloud.example", "Account", "session",
+  ).unwrap()
+  let artifact_file = @resource.join_relative(
+    artifact_root,
+    Relative("speedup-v1.html"),
+  )
+  assert_eq(artifact_file.scheme, "openseek-cloud-artifact")
+  assert_true(@resource.channel(artifact_file) is None)
+  assert_eq(
+    @resource.relative_to(artifact_file, artifact_root),
+    Some(Relative("speedup-v1.html")),
+  )
+  assert_false(@resource.contains(root, artifact_file))
+  assert_false(@resource.contains(artifact_root, file))
+  assert_false(
+    @resource.contains(
+      @resource.cloud_stdlib_root("https://cloud.example", "Account", "session").unwrap(),
+      artifact_file,
+    ),
+  )
 }

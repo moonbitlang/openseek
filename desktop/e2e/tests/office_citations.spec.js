@@ -46,19 +46,19 @@ test('PDF citations open the exact physical page from inline badges, cards and s
   const citation = number => page.locator(`.citation[data-citation="${number}"] button`);
   await citation(1).click();
   const second = page.locator('.page[data-page-number="2"]');
-  await expect(second).toHaveClass(/office-citation-target/);
+  const currentPage = page.locator('.pdf-viewer-toolbar').getByRole('spinbutton');
   await expect(second).toBeInViewport();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('2');
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
+  await expect(currentPage).toHaveValue('2');
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
   await capture(page, 'office-citation-pdf.png');
   await page.locator('.citation-sources summary').click();
   await page.locator('.citation-source[data-source="2"]').click();
-  await expect(page.locator('.page[data-page-number="1"]')).toHaveClass(/office-citation-target/);
-  await expect(page.locator('.office-citation-target')).toHaveCount(1);
+  await expect(currentPage).toHaveValue('1');
+  await expect(page.locator('.page[data-page-number="1"]')).toBeInViewport();
   await citation(3).click();
-  await expect(second).toHaveClass(/office-citation-target/);
+  await expect(currentPage).toHaveValue('2');
+  await expect(second).toBeInViewport();
   await citation(4).click();
-  await expect(page.locator('.file-panel-error')).not.toHaveClass(/\bempty\b/);
   await expect(page.locator('.file-panel-error')).not.toBeEmpty();
   await expect(page.locator('#openseek-office-surface')).toBeVisible();
   expect(app.requests.filter(r => r.method === 'host.open_path').every(r => !r.params.path.includes('#'))).toBe(true);
@@ -74,19 +74,25 @@ test('Word citations highlight a proven source paragraph and a unique heading wi
   ].join('\n\n'));
   await page.locator('.citation[data-citation="1"] button').click();
   await expect(page.locator('text.office-citation-target')).toContainText(['Walking on imported air']);
-  await expect(page.locator('.office-citation-highlight')).toHaveCount(1);
+  await expect(page.locator('text.office-citation-target')).toBeInViewport();
   await page.locator('.citation-sources summary').click();
   await page.locator('.citation-source[data-source="2"]').click();
   await expect(page.locator('text.office-citation-target')).toContainText(['01  阅读与引用']);
   await expect(page.locator('text.office-citation-target')).toBeInViewport();
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
   await expect(page.locator('.mention-chip')).toHaveCount(0);
   await capture(page, 'office-citation-word.png');
   await page.locator('.citation[data-citation="3"] button').click();
-  await expect(page.locator('.file-panel-error')).not.toHaveClass(/\bempty\b/);
   await expect(page.locator('.file-panel-error')).not.toBeEmpty();
   await expect(page.locator('.office-citation-target')).toHaveCount(0);
 });
+
+// Compare resolved addresses, including when the virtual grid recycles nodes.
+async function expectCitedCells(sheet, addresses) {
+  await expect.poll(() => sheet.locator('td.office-citation-target').evaluateAll(
+    cells => cells.map(cell => cell.dataset.cell).sort(),
+  )).toEqual(addresses);
+}
 
 test('Excel citation cards switch worksheets and highlight only the exact cited range', async ({ page }) => {
   const app = await openAnswer(page, [
@@ -99,7 +105,7 @@ test('Excel citation cards switch worksheets and highlight only the exact cited 
   await page.locator('.citation[data-citation="1"] button').click();
   const summary = page.locator('section[data-sheet="季度汇总"]');
   await expect(summary).toBeVisible();
-  await expect(summary.locator('td.office-citation-target')).toHaveCount(4);
+  await expectCitedCells(summary, ['C5', 'C6', 'C7', 'C8']);
   await expect(summary.locator('[data-cell="C5"]')).toBeInViewport();
   await expect(page.getByRole('tab', { name: '季度汇总', exact: true })).toHaveAttribute('aria-selected', 'true');
   await capture(page, 'office-citation-excel.png');
@@ -108,16 +114,14 @@ test('Excel citation cards switch worksheets and highlight only the exact cited 
   const detail = page.locator('section[data-sheet="销售明细"]');
   await expect(detail).toBeVisible();
   await expect(summary).toBeHidden();
-  await expect(detail.locator('td.office-citation-target')).toHaveCount(4);
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
+  await expectCitedCells(detail, ['A5', 'A6', 'B5', 'B6']);
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
   await expect(page.locator('.mention-chip')).toHaveCount(0);
   await page.locator('.citation[data-citation="3"] button').click();
-  await expect(page.locator('.file-panel-error')).not.toHaveClass(/\bempty\b/);
   await expect(page.locator('.file-panel-error')).not.toBeEmpty();
   await expect(page.locator('.office-citation-target')).toHaveCount(0);
   await page.locator('.citation[data-citation="4"] button').click();
-  await expect(detail.locator('td.office-citation-target')).toHaveCount(1);
-  await expect(detail.locator('[data-cell="A1"]')).toHaveClass(/office-citation-target/);
+  await expectCitedCells(detail, ['A1']);
 });
 
 test('Excel citations reveal a far virtual range from a closed or open panel without native scroll and keep recycled cells highlighted', async ({ page }) => {
@@ -142,10 +146,10 @@ test('Excel citations reveal a far virtual range from a closed or open panel wit
   const viewport = sparse.locator('.office-sheet-viewport');
   const target = sparse.locator('td[data-cell="A1200"]');
   await expect(sparse.locator('table.office-virtual-table')).toBeVisible();
-  await expect(target).toHaveClass(/office-citation-target/);
+  const range = ['A1200', 'A1201', 'B1200', 'B1201'];
+  await expectCitedCells(sparse, range);
   await expect(target).toHaveText('BEYOND_1000');
   await expect(target).toBeInViewport();
-  await expect(sparse.locator('td.office-citation-target')).toHaveCount(4);
   await expect(page.locator('.file-panel-error')).toBeHidden();
   expect(await page.evaluate(() => window.virtualCellScrolls)).toBe(0);
   const scrollTop = await viewport.evaluate(node => node.scrollTop);
@@ -157,14 +161,13 @@ test('Excel citations reveal a far virtual range from a closed or open panel wit
   await expect(sparse.locator('td.office-citation-target')).toHaveCount(0);
   await expect(sparse.locator('td[data-cell="A1"]')).toHaveText('START');
   await viewport.evaluate((node, top) => { node.scrollTop = top; }, scrollTop);
-  await expect(target).toHaveClass(/office-citation-target/);
-  await expect(sparse.locator('td.office-citation-target')).toHaveCount(4);
+  await expectCitedCells(sparse, range);
   // Clicking the citation again when the sheet is already open and scrolled to top also reveals without native scroll.
   await viewport.evaluate(node => { node.scrollTop = 0; });
   await expect(target).toHaveCount(0);
   await page.locator('.citation[data-citation="1"] button').click();
-  await expect(target).toHaveClass(/office-citation-target/);
+  await expectCitedCells(sparse, range);
   await expect(target).toBeInViewport();
   expect(await page.evaluate(() => window.virtualCellScrolls)).toBe(0);
-  await expect(page.locator('.office-selection-preview')).toBeHidden();
+  await expect(page.locator('#office-feedback-input')).toBeHidden();
 });

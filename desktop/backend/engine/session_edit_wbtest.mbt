@@ -7,10 +7,7 @@ async test "edit cleanup requires its durable receipt and an unchanged source" {
   let workspace = @pathx.Path(attach_run_workspace(workspaces, root))
     .resolve()
     .resource_path()
-  let selected = @session_store.ArchivedStore::for_workspace(
-    workspace,
-    workspaces~,
-  )
+  let selected = @session_store.Scope::for_workspace(workspace, workspaces~)
   let store = @store.SessionStore(selected.root.to_string())
   let source = @agent_session.Session(SessionId("source"), system_prompt="test")
     .append(User(UserMessage(Content([Text("original")]))))
@@ -174,10 +171,7 @@ async test "single edit waits for the submitted message before deleting its sour
   let workspace = @pathx.Path(attach_run_workspace(workspaces, root))
     .resolve()
     .resource_path()
-  let selected = @session_store.ArchivedStore::for_workspace(
-    workspace,
-    workspaces~,
-  )
+  let selected = @session_store.Scope::for_workspace(workspace, workspaces~)
   let store = @store.SessionStore(selected.root.to_string())
   let source = @agent_session.Session(SessionId("source"), system_prompt="test")
     .append(User(UserMessage(Content([Text("original")]))))
@@ -281,10 +275,7 @@ async test "delete_records rolls back the moved family when post-move edit valid
   let workspace = @pathx.Path(attach_run_workspace(workspaces, root))
     .resolve()
     .resource_path()
-  let selected = @session_store.ArchivedStore::for_workspace(
-    workspace,
-    workspaces~,
-  )
+  let selected = @session_store.Scope::for_workspace(workspace, workspaces~)
   let store = @store.SessionStore(selected.root.to_string())
   let source = @agent_session.Session(SessionId("source"), system_prompt="test")
     .append(User(UserMessage(Content([Text("original")]))))

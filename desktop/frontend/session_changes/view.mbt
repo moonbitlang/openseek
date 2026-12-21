@@ -107,6 +107,7 @@ pub fn summary(
 /// that unfolds into theirs. Each pull request or branch with a page opens it.
 pub fn rows(
   locale~ : @i18n.Locale = English,
+  allow_links~ : Bool = true,
   conversation : @interop.ConversationIdentity,
   checkout : Checkout?,
   state : State,
@@ -114,7 +115,7 @@ pub fn rows(
 ) -> Array[@html.Html] {
   let rows : Array[@html.Html] = []
   if checkout is Some(checkout) {
-    rows.push(checkout_row(locale, checkout))
+    rows.push(checkout_row(locale, checkout, allow_links~))
   }
   let merged : Array[@html.Html] = []
   let merged_artifacts : Array[@protocol.SessionArtifact] = []
@@ -129,7 +130,7 @@ pub fn rows(
     } else {
       None
     }
-    let row = attached_row(locale, artifact, pull_request, remove)
+    let row = attached_row(locale, artifact, pull_request, remove, allow_links~)
     if pull_request is Some({ state: Merged, .. }) {
       merged.push(row)
       merged_artifacts.push(artifact)
@@ -172,7 +173,11 @@ pub fn rows(
 }
 
 ///|
-fn checkout_row(locale : @i18n.Locale, checkout : Checkout) -> @html.Html {
+fn checkout_row(
+  locale : @i18n.Locale,
+  checkout : Checkout,
+  allow_links~ : Bool = true,
+) -> @html.Html {
   let current = @html.span(class="conv-overview-tag", text(locale, Current))
   match checkout.pull_request {
     Some(pull_request) => {
@@ -180,8 +185,12 @@ fn checkout_row(locale : @i18n.Locale, checkout : Checkout) -> @html.Html {
       item(
         tone~,
         image~,
-        href=Some(pull_request.url),
-        title="#\{pull_request.number} \{pull_request.title}\n\{state}\n\{pull_request.url}",
+        href=if allow_links { Some(pull_request.url) } else { None },
+        title=if allow_links {
+          "#\{pull_request.number} \{pull_request.title}\n\{state}\n\{pull_request.url}"
+        } else {
+          "#\{pull_request.number} \{pull_request.title}\n\{state}"
+        },
         [
           @html.span(class="conv-changes-number", "#\{pull_request.number}"),
           @html.span(class="conv-changes-name", pull_request.title),
@@ -269,14 +278,19 @@ fn attached_row(
   artifact : @protocol.SessionArtifact,
   pull_request : PullRequest?,
   remove : @cmd.Cmd?,
+  allow_links~ : Bool = true,
 ) -> @html.Html {
   if pull_request is Some(pull_request) {
     let (tone, image, state) = pull_request.state.look(locale)
     return item(
       tone~,
       image~,
-      href=Some(artifact.url),
-      title="#\{pull_request.number} \{pull_request.title}\n\{state}\n\{artifact.url}",
+      href=if allow_links { Some(artifact.url) } else { None },
+      title=if allow_links {
+        "#\{pull_request.number} \{pull_request.title}\n\{state}\n\{artifact.url}"
+      } else {
+        "#\{pull_request.number} \{pull_request.title}\n\{state}"
+      },
       [
         @html.span(class="conv-changes-number", "#\{pull_request.number}"),
         @html.span(class="conv-changes-name", pull_request.title),
@@ -320,8 +334,8 @@ fn attached_row(
   item(
     tone="",
     image~,
-    href=Some(artifact.url),
-    title=artifact.url,
+    href=if allow_links { Some(artifact.url) } else { None },
+    title=if allow_links { artifact.url } else { place },
     label,
     aside=[],
     remove=Some(remove),

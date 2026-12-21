@@ -1,5 +1,5 @@
-// Deliberate exports with no in-repo production consumer (see
-// shrink_package.md). Each entry documents its reason.
+// Deliberate exports with no in-repo production consumer.
+// Each entry documents its reason.
 //
 // `integrate_continue`, `integrate_abort`, `resume_running`: the
 // conflict-resolution and continue halves of the slice lifecycle. Their

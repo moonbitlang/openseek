@@ -1,6 +1,7 @@
 // Browser capabilities not exposed by the current DOM bindings.
 
 ///|
+// language = javascript
 extern "js" fn append_context_menu_to_body(element : @rdom.Element) -> Bool =
   #| (element) => {
   #|   const body = element?.ownerDocument?.body ?? globalThis.document?.body;
@@ -10,16 +11,19 @@ extern "js" fn append_context_menu_to_body(element : @rdom.Element) -> Bool =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn context_menu_active_element(
   element : @rdom.Element,
 ) -> @rdom.Element =
   #| (element) => element?.ownerDocument?.activeElement ?? element
 
 ///|
+// language = javascript
 extern "js" fn context_menu_has_active_element(element : @rdom.Element) -> Bool =
   #| (element) => Boolean(element?.ownerDocument?.activeElement)
 
 ///|
+// language = javascript
 extern "js" fn context_menu_event_inside(
   event : @rdom.Event,
   element : @rdom.Element,
@@ -30,6 +34,7 @@ extern "js" fn context_menu_event_inside(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn context_menu_viewport_width(element : @rdom.Element) -> Double =
   #| (element) => {
   #|   const doc = element?.ownerDocument;
@@ -42,6 +47,7 @@ extern "js" fn context_menu_viewport_width(element : @rdom.Element) -> Double =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn context_menu_viewport_height(element : @rdom.Element) -> Double =
   #| (element) => {
   #|   const doc = element?.ownerDocument;
@@ -54,6 +60,7 @@ extern "js" fn context_menu_viewport_height(element : @rdom.Element) -> Double =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn context_menu_add_window_blur_listener(
   element : @rdom.Element,
   listener : () -> Unit,
@@ -64,6 +71,7 @@ extern "js" fn context_menu_add_window_blur_listener(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn context_menu_remove_window_blur_listener(
   element : @rdom.Element,
   listener : () -> Unit,

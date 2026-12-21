@@ -148,13 +148,20 @@ test "failed Cloud creation retains the composer owner and retries only on submi
 ///|
 test "signed-out Cloud New stays disabled and sign-in does not resume creation" {
   let initial = integrated_cloud_model()
-  let model = { ..initial, account: None, cloud: @cloud.State::empty(), }
+  let model = {
+    ..initial,
+    is_desktop: false,
+    console: { ..initial.console, page_device: None, },
+    devices: [],
+    account: None,
+    cloud: @cloud.State::empty(),
+  }
   assert_true(
     model
-    .chat_sidebar_sections()
+    .unified_sidebar_sections()
     .any(section => {
       section.action
-      is Some({ intent: NewCloudConversation, disabled: true, .. })
+      is Some({ intent: UnifiedNewConversation, disabled: true, .. })
     }),
   )
   let (_, ignored) = update(test_dispatch(), CloudAction(@cloud.Create), model)
@@ -171,28 +178,16 @@ test "signed-out Cloud New stays disabled and sign-in does not resume creation" 
 }
 
 ///|
-test "Cloud blank selection survives a trip to Work and Settings" {
-  let initial = integrated_cloud_model().with_active_project(
+test "Cloud blank selection survives a trip to Settings" {
+  let initial = integrated_cloud_model().with_active_store(
     Some(@interop.ChannelId::Local.test_project()),
   )
   let (_, blank) = update(test_dispatch(), CloudAction(@cloud.Create), initial)
-  assert_true(blank.sidebar_mode is ChatMode)
   let identity = blank.composer_input().identity.owner
-  let (_, work) = update(test_dispatch(), SidebarModeSelected(WorkMode), blank)
-  assert_true(work.sidebar_mode is WorkMode)
-  assert_false(work.cloud_selected())
-  let (_, browsed) = update(
-    test_dispatch(),
-    SidebarModeSelected(ChatMode),
-    work,
-  )
-  assert_true(browsed.cloud_selected())
-  assert_true(browsed.active_conversation() is None)
-  assert_eq(browsed.composer_input().identity.owner, identity)
-  let (_, repeated) = update(test_dispatch(), NewChatRequested, browsed)
+  let (_, repeated) = update(test_dispatch(), NewChatRequested, blank)
   assert_true(repeated.cloud_selected())
   assert_eq(repeated.composer_input().identity.owner, identity)
-  let (_, settings) = update(test_dispatch(), OpenSetup, browsed)
+  let (_, settings) = update(test_dispatch(), OpenSetup, blank)
   let (_, back) = update(test_dispatch(), CloseSettings, settings)
   assert_true(back.screen is Chat && back.cloud_selected())
   assert_eq(back.composer_input().identity.owner, identity)
@@ -322,4 +317,165 @@ test "Cloud composer stays editable while creating a session and sending turns" 
     starting,
   )
   assert_false(admitted.composer_input().presentation.disabled)
+}
+
+///|
+test "new Cloud draft from an existing session projects to /cloud and promotes on creation" {
+  let dispatch = test_dispatch()
+  let initial = {
+    ..integrated_cloud_model(),
+    is_desktop: false,
+    devices: [],
+    console: { ..integrated_cloud_model().console, page_device: None, },
+  }
+  assert_true(
+    initial.navigation.location
+    is Some({ target: CloudSession(session="cloud-a", ..), .. }),
+  )
+  let (_, blank) = update(dispatch, CloudAction(@cloud.Create), initial)
+  let (_, blank_again) = update(dispatch, CloudAction(@cloud.Create), initial)
+  assert_true(blank.navigation == blank_again.navigation)
+  assert_true(
+    blank.navigation.location is Some({ device: None, target: Cloud, }),
+  )
+  assert_eq(blank.navigation.location.unwrap().path(), Some("/cloud"))
+  assert_true(blank.navigation.phase is Active)
+  assert_true(blank.cloud_draft_identity() is Some(_))
+  // Leaving /cloud and returning via browser navigation reuses the live draft.
+  let (_, reopened) = update(
+    dispatch,
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    blank,
+  )
+  let (_, back) = update(
+    dispatch,
+    Navigation(Browser({ path: "/cloud", })),
+    reopened,
+  )
+  assert_true(
+    back.navigation.location is Some({ device: None, target: Cloud, }),
+  )
+  assert_true(back.navigation.phase is Active)
+  assert_true(back.cloud_draft_identity() == blank.cloud_draft_identity())
+  // Sending from /cloud promotes the location in place to the created session.
+  let sending = submit_blank_cloud(back)
+  let request = sending.cloud.creation.unwrap().request
+  let (_, created) = update(
+    dispatch,
+    CloudAction(@cloud.Created(3, request, "new-cloud")),
+    sending,
+  )
+  assert_true(
+    created.navigation.location
+    is Some(
+      {
+        device: None,
+        target: CloudSession(account=Some("fixture-user"), session="new-cloud"),
+      },
+    ),
+  )
+  assert_true(created.navigation.phase is Active)
+  assert_eq(created.navigation.revision, sending.navigation.revision)
+}
+
+///|
+test "stale CloudDraft URL recovers to /cloud instead of Missing" {
+  let dispatch = test_dispatch()
+  let base = integrated_cloud_model()
+  let web_signed_in = {
+    ..base,
+    is_desktop: false,
+    devices: [],
+    console: { ..base.console, page_device: None, },
+    selected_conversation: None,
+    navigation: AppNavigation::empty(),
+  }
+  // Reloading /cloud/draft/<id> while signed in with no in-memory draft falls
+  // back to /cloud and creates a fresh draft instead of showing Missing.
+  let snapshot : @navigation_browser.Snapshot = {
+    path: "/cloud/draft/draft%3A2",
+  }
+  let (_, recovered) = update(
+    dispatch,
+    Navigation(Browser(snapshot)),
+    web_signed_in,
+  )
+  let (_, repeated) = update(
+    dispatch,
+    Navigation(Browser(snapshot)),
+    web_signed_in,
+  )
+  assert_true(recovered.navigation == repeated.navigation)
+  assert_true(
+    recovered.navigation.location is Some({ device: None, target: Cloud, }),
+  )
+  assert_true(recovered.navigation.phase is Active)
+  assert_true(recovered.navigation_notice() is None)
+  assert_true(recovered.cloud_draft_identity() is Some(_))
+  // Reloading /cloud/draft/<id> before authentication completes also normalizes
+  // to /cloud so subsequent sign-in activates a fresh Cloud draft cleanly.
+  let web_signed_out = {
+    ..web_signed_in,
+    account: None,
+    cloud: @cloud.State::empty(),
+  }
+  let (_, pre_login) = update(
+    dispatch,
+    Navigation(Browser(snapshot)),
+    web_signed_out,
+  )
+  assert_true(
+    pre_login.navigation.location is Some({ device: None, target: Cloud, }),
+  )
+  assert_true(pre_login.navigation.phase is Active)
+  let (_, after_login) = update(
+    dispatch,
+    AccountLoaded(pre_login.account_epoch, Ok(base.account)),
+    pre_login,
+  )
+  assert_true(
+    after_login.navigation.location is Some({ device: None, target: Cloud, }),
+  )
+  assert_true(after_login.navigation.phase is Active)
+  assert_true(after_login.cloud_draft_identity() is Some(_))
+  // A live matching in-memory CloudDraft still activates directly.
+  let (_, live_draft) = update(dispatch, CloudAction(@cloud.Create), base)
+  let live_id = live_draft.cloud.creation.unwrap().id
+  let (_, activated) = activate_navigation(dispatch, {
+    ..live_draft,
+    selected_conversation: None,
+    navigation: {
+      ..live_draft.navigation,
+      location: Some({
+        device: None,
+        target: CloudDraft(account=Some("fixture-user"), id=live_id),
+      }),
+      phase: Waiting,
+    },
+  })
+  assert_true(activated.navigation.phase is Active)
+  assert_true(
+    activated.cloud_draft_identity() == live_draft.cloud_draft_identity(),
+  )
+  // Another account's bound CloudDraft stays isolated as Missing.
+  let other_account = {
+    ..base,
+    selected_conversation: None,
+    account: Some({
+      token: "ts_other",
+      user: { user_id: "other-user", login: "other", avatar_url: "", },
+    }),
+    cloud: { ..@cloud.State::empty(), user_id: Some("other-user"), },
+    navigation: {
+      ..base.navigation,
+      location: Some({
+        device: None,
+        target: CloudDraft(account=Some("fixture-user"), id="draft:2"),
+      }),
+      phase: Waiting,
+    },
+  }
+  let (_, isolated) = activate_navigation(dispatch, other_account)
+  assert_true(isolated.navigation.phase is Missing)
+  assert_true(isolated.cloud_draft_identity() is None)
 }

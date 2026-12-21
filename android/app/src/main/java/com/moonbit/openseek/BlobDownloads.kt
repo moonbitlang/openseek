@@ -3,7 +3,10 @@ package com.moonbit.openseek
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.util.Log
 import android.webkit.URLUtil
 import android.webkit.WebView
 import android.widget.Toast
@@ -19,6 +22,75 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.Executors
 
+internal sealed interface ExportSaveOutcome {
+    data class Saved(val displayName: String?) : ExportSaveOutcome
+    data object Cancelled : ExportSaveOutcome
+    data class Failed(val reason: String) : ExportSaveOutcome
+}
+
+internal data class PendingExportMeta(
+    val requestId: String,
+    val documentId: String,
+)
+
+internal data class PendingDownloadState(
+    val filePath: String,
+    val export: PendingExportMeta? = null,
+)
+
+internal object BlobDownloadStateCodec {
+    const val AWAITING = "awaiting"
+    const val AWAITING_REQUEST_ID = "awaitingRequestId"
+    const val AWAITING_DOCUMENT_ID = "awaitingDocumentId"
+
+    fun exportMeta(requestId: String?, documentId: String?): PendingExportMeta? =
+        if (requestId.isNullOrBlank() || documentId.isNullOrBlank()) null
+        else PendingExportMeta(requestId, documentId)
+
+    fun encode(state: PendingDownloadState): Map<String, String> = buildMap {
+        put(AWAITING, state.filePath)
+        exportMeta(state.export?.requestId, state.export?.documentId)?.let {
+            put(AWAITING_REQUEST_ID, it.requestId)
+            put(AWAITING_DOCUMENT_ID, it.documentId)
+        }
+    }
+
+    fun decode(getString: (String) -> String?): PendingDownloadState? {
+        val path = getString(AWAITING) ?: return null
+        val export = exportMeta(getString(AWAITING_REQUEST_ID), getString(AWAITING_DOCUMENT_ID))
+        return PendingDownloadState(path, export)
+    }
+
+    fun shouldReportToDocument(meta: PendingExportMeta, activeDocumentId: String?): Boolean =
+        activeDocumentId != null && meta.documentId == activeDocumentId
+}
+
+internal typealias ExportSaveResultHandler = (
+    requestId: String,
+    documentId: String,
+    outcome: ExportSaveOutcome,
+    onSettled: (consumedByPage: Boolean) -> Unit,
+) -> Unit
+
+/** Only the originating document can take responsibility for user feedback. */
+internal fun routeDownloadOutcome(
+    export: PendingExportMeta?,
+    outcome: ExportSaveOutcome,
+    activeDocumentId: () -> String?,
+    onExportSaveResult: ExportSaveResultHandler,
+    showFallbackToast: (ExportSaveOutcome) -> Unit,
+) {
+    if (export == null) {
+        if (outcome != ExportSaveOutcome.Cancelled) showFallbackToast(outcome)
+    } else if (!BlobDownloadStateCodec.shouldReportToDocument(export, activeDocumentId())) {
+        showFallbackToast(outcome)
+    } else {
+        onExportSaveResult(export.requestId, export.documentId, outcome) { consumedByPage ->
+            if (!consumedByPage) showFallbackToast(outcome)
+        }
+    }
+}
+
 /**
  * Saves the downloads a page starts with `<a download href="blob:…">`, as a
  * browser does. WebView reports such a download to its DownloadListener but
@@ -29,12 +101,22 @@ import java.util.concurrent.Executors
  * blob anchor the page activates, with its name, and starts reading the blob
  * at once, before the page may revoke its URL. When WebView then reports the
  * download, the script hands the bytes to this class, which asks where to
- * save them. The shell relies on the web platform's download anchor only,
- * never on the frontend's DOM.
+ * save them. Export anchors can also identify the request and document
+ * waiting for the save result.
  */
-internal class BlobDownloads(private val activity: ComponentActivity, private val webView: WebView) {
+internal class BlobDownloads(
+    private val activity: ComponentActivity,
+    private val webView: WebView,
+    private val activeDocumentId: () -> String? = { null },
+    private val onExportSaveResult: ExportSaveResultHandler = { _, _, _, onSettled -> onSettled(false) },
+) {
+    var isSupported: Boolean = false
+        private set
+
     /** A download read from the page, staged in its own file until saved. */
-    private class Staged(val file: File, val name: String, val type: String)
+    private class Staged(val file: File, val name: String, val type: String, val export: PendingExportMeta?)
+
+    private class AwaitingDownload(val file: File, val export: PendingExportMeta?)
 
     private val directory = File(activity.cacheDir, "downloads")
 
@@ -48,47 +130,67 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
      * The file whose save dialog is open. Saved state carries it across the
      * activity's recreation, so the dialog's result still finds its bytes.
      */
-    private var awaiting: File? = activity.savedStateRegistry.consumeRestoredStateForKey(STATE)
-        ?.getString(AWAITING)?.let(::File)
+    private var awaiting: AwaitingDownload? = null
 
     private val save = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val file = awaiting
+        val current = awaiting
         awaiting = null
         val target = result.data?.data
-        if (file != null) {
+        if (current != null) {
             if (result.resultCode == Activity.RESULT_OK && target != null) {
                 staging.execute {
                     val saved = runCatching {
-                        activity.contentResolver.openOutputStream(target, "wt")!!.use { output ->
-                            file.inputStream().use { it.copyTo(output) }
+                        checkNotNull(activity.contentResolver.openOutputStream(target, "wt")).use { output ->
+                            current.file.inputStream().use { it.copyTo(output) }
+                            output.flush()
                         }
                     }.isSuccess
-                    file.delete()
+                    val displayName = if (saved) savedDisplayName(target) else null
+                    current.file.delete()
                     activity.runOnUiThread {
-                        toast(
-                            activity.getString(
-                                if (saved) R.string.download_saved else R.string.download_save_failed
-                            )
-                        )
+                        val outcome = if (saved) ExportSaveOutcome.Saved(displayName)
+                        else failure(R.string.download_save_failed)
+                        reportOutcome(current.export, outcome)
                     }
                 }
             } else {
-                staging.execute { file.delete() }
+                staging.execute { current.file.delete() }
+                reportOutcome(current.export, ExportSaveOutcome.Cancelled)
             }
         }
         next()
     }
 
+    private fun savedDisplayName(target: Uri): String? = try {
+        activity.contentResolver.query(target, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (column >= 0 && cursor.moveToFirst()) cursor.getString(column)?.takeIf { it.isNotBlank() }
+            else null
+        }
+    } catch (e: RuntimeException) {
+        // A provider may allow writing but not reading metadata. The save already succeeded.
+        Log.w("BlobDownloads", "Unable to query the saved display name", e)
+        null
+    }
+
     init {
+        awaiting = activity.savedStateRegistry.consumeRestoredStateForKey(STATE)
+            ?.let { BlobDownloadStateCodec.decode(it::getString) }
+            ?.let { AwaitingDownload(File(it.filePath), it.export) }
         activity.lifecycle.addObserver(LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) next()
         })
         activity.savedStateRegistry.registerSavedStateProvider(STATE) {
-            Bundle().apply { awaiting?.let { putString(AWAITING, it.path) } }
+            Bundle().apply {
+                awaiting?.let { current ->
+                    val state = PendingDownloadState(current.file.path, current.export)
+                    BlobDownloadStateCodec.encode(state).forEach { (key, value) -> putString(key, value) }
+                }
+            }
         }
         // Downloads still queued when a previous activity ended are dropped
         // with it; only an open save dialog's file is kept.
-        val kept = awaiting
+        val kept = awaiting?.file
         staging.execute { directory.listFiles()?.filter { it != kept }?.forEach(File::delete) }
     }
 
@@ -96,9 +198,13 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
      * A WebView too old to hand a page's blobs to the shell keeps doing nothing
      * on a blob download.
      */
-    fun install() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    fun install(): Boolean {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        ) {
+            isSupported = false
+            return false
+        }
         val origins = setOf(ConsoleOrigin.ORIGIN)
         WebViewCompat.addDocumentStartJavaScript(webView, SCRIPT, origins)
         WebViewCompat.addWebMessageListener(webView, CHANNEL, origins) { _, message, _, isMainFrame, reply ->
@@ -109,6 +215,8 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
                 webView.evaluateJavascript("$SAVE(${JSONObject.quote(url)})", null)
             }
         }
+        isSupported = true
+        return true
     }
 
     /**
@@ -142,6 +250,11 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
      */
     private val abandoned = HashSet<String>()
 
+    private fun JSONObject.exportMeta(): PendingExportMeta? = BlobDownloadStateCodec.exportMeta(
+        opt("requestId") as? String,
+        opt("documentId") as? String,
+    )
+
     /**
      * The page sends a download as base64 chunks, then an end message with its
      * name and type, so no whole-file copy is held in memory: Cloud files are
@@ -170,6 +283,7 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
             message.optBoolean("end") -> {
                 // An empty Blob sends no chunk.
                 val download = receiving.remove(id) ?: Receiving(File(directory, UUID.randomUUID().toString()))
+                val export = message.exportMeta()
                 val url = message.getString("url")
                 // A Blob without a type reports "".
                 val type = Intent.normalizeMimeType(message.getString("type")).takeUnless { it.isNullOrEmpty() }
@@ -185,11 +299,11 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
                     if (download.failed) download.file.delete()
                     activity.runOnUiThread {
                         if (download.failed) {
-                            toast(activity.getString(R.string.download_read_failed))
+                            reportOutcome(export, failure(R.string.download_read_failed))
                         } else if (activity.isDestroyed) {
                             staging.execute { download.file.delete() }
                         } else {
-                            queue.addLast(Staged(download.file, name, type))
+                            queue.addLast(Staged(download.file, name, type, export))
                             next()
                         }
                     }
@@ -197,7 +311,7 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
             }
             else -> {
                 receiving.remove(id)?.let { download -> staging.execute { download.file.delete() } }
-                toast(activity.getString(R.string.download_read_failed))
+                reportOutcome(message.exportMeta(), failure(R.string.download_read_failed))
             }
         }
     }
@@ -215,25 +329,37 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(download.type)
             .putExtra(Intent.EXTRA_TITLE, download.name)
-        awaiting = download.file
+        awaiting = AwaitingDownload(download.file, download.export)
         try {
             save.launch(intent)
         } catch (_: ActivityNotFoundException) {
             awaiting = null
             staging.execute { download.file.delete() }
-            toast(activity.getString(R.string.download_no_app))
+            reportOutcome(download.export, failure(R.string.download_no_app))
             next()
         }
     }
 
-    private fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+    private fun failure(reason: Int) = ExportSaveOutcome.Failed(activity.getString(reason))
+
+    private fun reportOutcome(export: PendingExportMeta?, outcome: ExportSaveOutcome) {
+        routeDownloadOutcome(export, outcome, activeDocumentId, onExportSaveResult, ::showFallbackToast)
+    }
+
+    private fun showFallbackToast(outcome: ExportSaveOutcome) {
+        val text = when (outcome) {
+            is ExportSaveOutcome.Saved -> activity.getString(R.string.download_saved)
+            ExportSaveOutcome.Cancelled -> activity.getString(R.string.download_cancelled)
+            is ExportSaveOutcome.Failed -> outcome.reason
+        }
+        Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
+    }
 
     private companion object {
         const val CHANNEL = "openseekDownloads"
         const val SAVE = "__openseekSaveDownload"
 
         const val STATE = "com.moonbit.openseek.downloads"
-        const val AWAITING = "awaiting"
 
         /**
          * Staging-file work, in the order the UI thread queued it. Process-wide,
@@ -253,7 +379,12 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
               const remember = anchor => {
                 if (anchor.protocol !== 'blob:' || !anchor.hasAttribute('download') || reads.has(anchor.href)) return;
                 const url = anchor.href;
-                reads.set(url, { name: anchor.download, blob: fetch(url).then(response => response.blob()) });
+                reads.set(url, {
+                  name: anchor.download,
+                  blob: fetch(url).then(response => response.blob()),
+                  requestId: anchor.dataset.exportRequestId || null,
+                  documentId: anchor.dataset.exportDocumentId || null,
+                });
                 setTimeout(() => reads.delete(url), 60000);
               };
               const click = HTMLElement.prototype.click;
@@ -291,9 +422,10 @@ internal class BlobDownloads(private val activity: ComponentActivity, private va
                         post({ data: await encode(blob.slice(start, start + CHUNK)) });
                         await written;
                       }
-                      post({ end: true, url, name: read.name, type: blob.type });
+                      post({ end: true, url, name: read.name, type: blob.type,
+                             requestId: read.requestId, documentId: read.documentId });
                     })
-                    .catch(() => post({ error: true }));
+                    .catch(() => post({ error: true, requestId: read.requestId, documentId: read.documentId }));
                 },
               });
             })();

@@ -14,18 +14,20 @@ pub fn copy_button(locale? : @i18n.Locale, String, class~ : String, title~ : Str
 
 pub fn linkified_text_nodes(String) -> Array[@html.Html]
 
-pub fn markdown_nodes(locale? : @i18n.Locale, String, open_file? : (String) -> @cmd.Cmd, artifact_view? : (@workspace_file_ref.WorkspaceFileRef) -> @html.Html, defer_artifacts? : Bool, render_math? : (String, Bool) -> @html.Html) -> Array[@html.Html]
+pub fn markdown_nodes(locale? : @i18n.Locale, String, open_file? : (String) -> @cmd.Cmd, artifact_view? : (@workspace_file_ref.WorkspaceFileRef) -> @html.Html, defer_artifacts? : Bool, excerpt_view? : (@workspace_file_ref.FileExcerptRef) -> @html.Html, defer_excerpts? : Bool, render_math? : (String, Bool) -> @html.Html) -> Array[@html.Html]
+
+pub fn open_file_title(@i18n.Locale, String) -> String
 
 pub fn user_markdown_nodes(locale? : @i18n.Locale, String) -> Array[@html.Html]
 
 pub fn workspace_file_card(@i18n.Locale, @workspace_file_ref.WorkspaceFileRef, ((String) -> @cmd.Cmd)?) -> @html.Html
 
+pub fn workspace_file_kind_class(@workspace_file_ref.FileKind) -> String
+
 // Errors
 
 // Types and methods
-pub struct DiagramRenderers {
-  // private fields
-}
+type DiagramRenderers
 pub fn DiagramRenderers::DiagramRenderers(() -> Unit) -> Self
 pub fn DiagramRenderers::dispose(Self) -> Unit
 pub fn DiagramRenderers::refresh(Self, @dom.Element, dark_mode~ : Bool) -> Unit

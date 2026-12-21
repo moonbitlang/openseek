@@ -206,6 +206,7 @@ fn excel_nodes(
 /// Calls `ready` once, after `node` has a non-zero client size. A size that is
 /// already non-zero produces the initial observation, so a layout between the
 /// caller's measurement and `observe` is not missed.
+// language = javascript
 extern "js" fn observe_layout(node : @js.Value, ready : () -> Unit) -> Unit =
   #| (node, ready) => {
   #|   const observer = new ResizeObserver(() => {

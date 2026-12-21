@@ -277,8 +277,10 @@ fn Entry::view(
   action_emit : @cmd.Emit[Action],
   input : Input,
   native~ : Bool = false,
+  header~ : @html.Html = @html.nothing,
 ) -> @html.Html {
-  if native && @mobile_shell.owns(ComposerControls) {
+  if @mobile_shell.owns(TranscriptOnly) ||
+    (native && @mobile_shell.owns(ComposerControls)) {
     return @html.nothing
   }
   let editor = self.editor_controls(locale, input)
@@ -300,6 +302,7 @@ fn Entry::view(
       QueuedInputPanel(..) => "queue"
       CompactionNotice(..) => "compaction"
       ContextYieldNotice(..) => "context-yield"
+      ConversationDirectoryNotice(..) => "conversation-directory"
       WorktreePlacementNotice => "worktree-placement"
       MissingWorktreeNoticeComponent(_) => "missing-worktree"
     }
@@ -437,7 +440,7 @@ fn Entry::view(
     .map(menu => self.followup_menu(locale~, menu, emit)),
     overlay: completion.map(completion => completion.view(locale~, emit)),
   }
-  view.render(locale~, native~, emit)
+  view.render(locale~, native~, header~, emit)
 }
 
 ///|

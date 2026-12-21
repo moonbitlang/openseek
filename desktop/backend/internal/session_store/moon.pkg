@@ -1,8 +1,11 @@
 import {
+  "moonbitlang/moonbit365_workspace/conversation",
+  "moonbitlang/openseek/atomic_file" @openseek/atomic_file,
+  "moonbitlang/core/async/os_error",
   "moonbitlang/openseek_protocol" @wire,
   "openseek_desktop/protocol" @desktop_protocol,
   "openseek_desktop/backend/internal/fsx",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/backend/internal/workspaces",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/json",
@@ -19,6 +22,7 @@ supported_targets = "+native"
 options(
   "allow-experimental-packages": [
     "moonbitlang/core/async",
+    "moonbitlang/core/async/os_error",
     "moonbitlang/core/async/fs",
   ],
 )

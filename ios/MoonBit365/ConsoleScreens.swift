@@ -40,18 +40,42 @@ struct ConsoleCloudChat: Decodable, Identifiable {
     struct ID: Decodable, Hashable {
         let account, session: String
     }
+    struct Labels: Decodable {
+        let pin, unpin, rename, archive, delete, cancel, save, deleteTitle, deleteBody, archived, undo: String
+    }
+    enum Action {
+        case open, pin, unpin, rename(String), archive, delete, undo
+
+        var name: String {
+            switch self {
+            case .open: "open"
+            case .pin: "pin"
+            case .unpin: "unpin"
+            case .rename: "rename"
+            case .archive: "archive"
+            case .delete: "delete"
+            case .undo: "undo"
+            }
+        }
+    }
     let id: ID
     let title: String
     let current: Bool
+    let repository: String?
+    let branch: String?
+
+    let pinned: Bool?
+    let editable: Bool?
+    let removable: Bool?
 }
 
 struct ConsoleCatalog: Decodable {
     enum Action: Equatable {
-        case newCloud, importCloud, retry, tool(String)
+        case newCloud, newCloudIn(String), importCloud, retry, tool(String)
 
         var id: String {
             switch self {
-            case .newCloud: "newCloud"
+            case .newCloud, .newCloudIn: "newCloud"
             case .importCloud: "importCloud"
             case .retry: "retry"
             case let .tool(id): id
@@ -95,6 +119,8 @@ struct ConsoleCatalog: Decodable {
 final class NavigationModel: ObservableObject {
     @Published var catalog: ConsoleCatalog
     @Published var cloudChats: [ConsoleCloudChat]
+    @Published var historyLabels: ConsoleCloudChat.Labels?
+    var editCloudChat: @MainActor (ConsoleCloudChat.ID, ConsoleCloudChat.Action) -> Void = { _, _ in }
     @Published var workspaces: ConsoleWorkspaces
     let workspaceAction: @MainActor (ConsoleWorkspaces.Action) -> Void
     let openCloudChat: @MainActor (ConsoleCloudChat.ID) -> Void
@@ -112,6 +138,63 @@ final class NavigationModel: ObservableObject {
     }
 }
 
+private struct CloudChatRow: View {
+    let chat: ConsoleCloudChat
+    let model: NavigationModel
+    let labels: ConsoleCloudChat.Labels?
+    @State private var renaming = false
+    @State private var deleting = false
+    @State private var title = ""
+
+    var body: some View {
+        let pinned = chat.pinned == true
+        let row = Button { model.openCloudChat(chat.id) } label: {
+            Text(verbatim: chat.title)
+                .font(.body.weight(chat.current ? .medium : .regular))
+                .lineLimit(1).truncationMode(.tail)
+                .padding(.leading, 40).padding(.trailing, 16).padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    if pinned {
+                        Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary).padding(.leading, 18)
+                    }
+                }
+                .background(chat.current ? Color(uiColor: .tertiarySystemFill) : .clear,
+                            in: RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(chat.current ? .isSelected : [])
+        .accessibilityIdentifier("navigation.recentChat")
+
+        if let labels, chat.editable == true {
+            row.contextMenu {
+                Button(pinned ? labels.unpin : labels.pin, systemImage: pinned ? "pin.slash" : "pin") {
+                    model.editCloudChat(chat.id, pinned ? .unpin : .pin)
+                }
+                Button(labels.rename, systemImage: "pencil.line") {
+                    title = chat.title
+                    renaming = true
+                }
+                Button(labels.archive, systemImage: "archivebox") { model.editCloudChat(chat.id, .archive) }
+                    .disabled(chat.removable != true)
+                Button(labels.delete, systemImage: "trash", role: .destructive) { deleting = true }
+                    .disabled(chat.removable != true)
+            }
+            .alert(labels.rename, isPresented: $renaming) {
+                TextField(labels.rename, text: $title)
+                Button(labels.cancel, role: .cancel) {}
+                Button(labels.save) { model.editCloudChat(chat.id, .rename(title)) }
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .alert(labels.deleteTitle, isPresented: $deleting) {
+                Button(labels.cancel, role: .cancel) {}
+                Button(labels.delete, role: .destructive) { model.editCloudChat(chat.id, .delete) }
+                    .disabled(chat.removable != true)
+            } message: { Text(verbatim: chat.title + "\n\n" + labels.deleteBody) }
+        } else { row }
+    }
+}
+
 struct ConsoleNavigator: View {
     @ObservedObject var model: NavigationModel
     let perform: (ConsoleCatalog.Action) -> Void
@@ -119,9 +202,48 @@ struct ConsoleNavigator: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var query = ""
     @State private var showsSearch = false
+    @State private var foldedGroups: Set<String> = []
     @FocusState private var searchFocused: Bool
 
+    private struct CloudGroup: Identifiable {
+        let id: String
+        let repository: String?
+        let chats: [ConsoleCloudChat]
+    }
+
+    private func filteredCloudGroups() -> ([ConsoleCloudChat], [CloudGroup]) {
+        func pinnedFirst(_ chats: [ConsoleCloudChat]) -> [ConsoleCloudChat] {
+            chats.filter { $0.pinned == true } + chats.filter { $0.pinned != true }
+        }
+        let recent = model.cloudChats.filter { chat in
+            query.isEmpty ||
+                chat.title.localizedCaseInsensitiveContains(query) ||
+                (chat.repository?.localizedCaseInsensitiveContains(query) == true)
+        }
+        var repoOrder: [String] = []
+        var repoBuckets: [String: [ConsoleCloudChat]] = [:]
+        var loose: [ConsoleCloudChat] = []
+        for chat in recent {
+            if let repo = chat.repository, !repo.isEmpty {
+                if repoBuckets[repo] == nil { repoOrder.append(repo) }
+                repoBuckets[repo, default: []].append(chat)
+            } else {
+                loose.append(chat)
+            }
+        }
+        var groups: [CloudGroup] = repoOrder.compactMap { repo in
+            guard let chats = repoBuckets[repo], !chats.isEmpty else { return nil }
+            return CloudGroup(id: "repo:" + repo, repository: repo, chats: pinnedFirst(chats))
+        }
+        if !loose.isEmpty {
+            groups.append(CloudGroup(id: "cloud:loose", repository: nil, chats: pinnedFirst(loose)))
+        }
+        return (recent, groups)
+    }
+
     var body: some View {
+        let (recent, groups) = filteredCloudGroups()
+        let canCreateCloud = model.catalog.action("newCloud") != nil
         VStack(spacing: 0) {
             header.padding(.top, 4).padding(.bottom, 8)
             ScrollView {
@@ -130,23 +252,61 @@ struct ConsoleNavigator: View {
                         shortcuts
                         Divider().padding(.horizontal, 16).padding(.vertical, 12)
                     }
-                    Text("Recent chats").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 16).padding(.vertical, 6)
-                        .accessibilityAddTraits(.isHeader)
-                    let recent = model.cloudChats.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
-                    ForEach(recent) { chat in
-                        Button { model.openCloudChat(chat.id) } label: {
-                            Text(verbatim: chat.title)
-                                .font(.body.weight(chat.current ? .medium : .regular))
-                                .lineLimit(1).truncationMode(.tail)
-                                .padding(.horizontal, 16).padding(.vertical, 6)
-                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                                .background(chat.current ? Color(uiColor: .tertiarySystemFill) : .clear,
-                                            in: RoundedRectangle(cornerRadius: 14))
+                    ForEach(groups) { group in
+                        let expanded = !query.isEmpty || !foldedGroups.contains(group.id)
+                        HStack(spacing: 4) {
+                            Button {
+                                guard query.isEmpty else { return }
+                                if expanded { foldedGroups.insert(group.id) }
+                                else { foldedGroups.remove(group.id) }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: group.repository != nil ? "arrow.triangle.branch" : "icloud")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 20)
+                                        .accessibilityHidden(true)
+                                    Group {
+                                        if let repo = group.repository {
+                                            Text(verbatim: repo)
+                                        } else {
+                                            Text("Conversations")
+                                        }
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityHidden(true)
+                                }
+                                .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 6)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
+                            }
+                            .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
+                            .accessibilityIdentifier("navigation.cloudGroup")
+
+                            if canCreateCloud {
+                                Button {
+                                    if let repo = group.repository { perform(.newCloudIn(repo)) }
+                                    else { perform(.newCloud) }
+                                } label: {
+                                    Image(systemName: "square.and.pencil")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .frame(minWidth: 44, minHeight: 44)
+                                }
+                                .accessibilityLabel(group.repository.map { Text("New chat in \($0)") } ?? Text("Start a cloud conversation"))
+                                .accessibilityIdentifier("navigation.newGroupChat")
+                            }
                         }
-                        .accessibilityAddTraits(chat.current ? .isSelected : [])
-                        .accessibilityIdentifier("navigation.recentChat")
+
+                        if expanded {
+                            ForEach(group.chats) { chat in
+                                CloudChatRow(chat: chat, model: model, labels: model.historyLabels)
+                            }
+                        }
                     }
                     if let notice = model.catalog.notice {
                         Text(verbatim: notice).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16)
@@ -248,9 +408,9 @@ struct ConsoleNavigator: View {
                     Label {
                         Text(verbatim: create.title)
                     } icon: { Image(systemName: "square.and.pencil") }
-                        .font(.headline).foregroundStyle(.white)
+                        .font(.headline).foregroundStyle(Color(uiColor: .systemBackground))
                 }
-                .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.indigo)
+                .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.primary)
                 .accessibilityHint("Start a cloud conversation")
                 .accessibilityIdentifier("navigation.newCloud")
             }

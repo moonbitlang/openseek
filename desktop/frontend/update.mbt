@@ -14,8 +14,8 @@ fn session_snapshot_command(
   activate_on_success : Bool,
 ) -> @cmd.Cmd {
   let (workspace, archived) = match model.find_conversation(channel, session) {
-    Some(conv) => (Some(conv.project()), conv.is_archived_read_only())
-    None => (model.session_project(channel, session), false)
+    Some(conv) => (Some(conv.store()), conv.is_archived_read_only())
+    None => (model.session_store(channel, session), false)
   }
   if activate_on_success {
     open_session(dispatch, channel, session, workspace~, generation~, archived~)
@@ -143,15 +143,22 @@ fn open_session_on(
   channel : @interop.ChannelId,
   model : Model,
   session_id : String,
+  workspace? : @common.Uri,
 ) -> (@cmd.Cmd, Model) {
   let owner : @interop.ConversationKey = { channel, session: session_id, }
-  if session_id == model.active_session {
+  let known = model.find_conversation(channel, session_id)
+  // Like opening an archived twin, switching stores requires a fresh
+  // transcript generation even if the session ID hasn't changed.
+  let switching = workspace is Some(store) &&
+    known is Some(conv) &&
+    conv.store() != store
+  if !switching && session_id == model.active_session {
     let base = { ..model, screen: Chat, }.mark_visible_conversation_read()
     // Re-selecting is an explicit catch-up point for writes made by an
     // idle CLI or another client. It also restarts an exhausted retry
     // round; an existing request stays single-flight. A fresh chat has no
     // durable record to read, including when returning here from Skills.
-    match model.find_conversation(channel, session_id) {
+    match known {
       Some(conv) if !(conv.sync is Reloading(..)) &&
         model.can_reload_transcript(conv) => {
         let (next, generation) = base.begin_transcript_reload(conv)
@@ -182,7 +189,7 @@ fn open_session_on(
           },
         )
     }
-  } else if model.find_conversation(channel, session_id) is Some(conv) {
+  } else if !switching && known is Some(conv) {
     // Switching focus; the transcript re-pins at the tail. The store is
     // also re-read behind the switch — the local copy may date from
     // before a reconnect, or another client may be driving this
@@ -196,14 +203,14 @@ fn open_session_on(
       (model.replace_conversation(conv), None)
     }
     let next = {
-      ..model.activate(channel, session_id, conv.project()),
+      ..model.activate(channel, session_id, conv.store()),
       screen: Chat,
       loading_conversation: if generation is Some(_) {
         Some(owner)
       } else {
         None
       },
-    }.with_active_project(Some(conv.project()))
+    }.with_active_store(Some(conv.store()))
     let commands : Array[@cmd.Cmd] = []
     if generation is Some(generation) {
       commands.push(
@@ -222,7 +229,11 @@ fn open_session_on(
     // A session this page can place in no project is not openable: there is
     // no store to read it from. That is a row on its way out — its project
     // was detached — so the click is dropped rather than reported.
-    guard model.session_project(channel, session_id) is Some(project) else {
+    guard (match workspace {
+        Some(_) => workspace
+        None => model.session_store(channel, session_id)
+      })
+      is Some(project) else {
       return (@cmd.none, model)
     }
     // Reopening a stored conversation recovers the model its session
@@ -254,31 +265,31 @@ fn open_session_on(
       conversation
     }
     let (model, generation) = model.begin_transcript_reload(conversation)
-    let next = { ..model, screen: Chat, loading_conversation: Some(owner), }.with_active_project(
+    let next = { ..model, screen: Chat, loading_conversation: Some(owner), }.with_active_store(
       Some(project),
     )
+    let commands : Array[@cmd.Cmd] = []
     if generation is Some(generation) {
-      (
+      commands.push(
         session_snapshot_command(
           dispatch, channel, next, session_id, generation, true,
         ),
-        next,
       )
-    } else {
-      (@cmd.none, next)
     }
+    if switching && next.device_state(channel) is Some(dev) {
+      // A run belonging to this record could not be applied while its
+      // same-ID twin occupied the transcript slot.
+      commands.push(
+        fetch_runs(
+          dispatch,
+          channel,
+          next.run_snapshot_frontier(channel),
+          dev.connection_generation,
+        ),
+      )
+    }
+    (@cmd.batch(commands), next)
   }
-}
-
-///|
-fn Model::live_selection(
-  self : Model,
-  channel : @interop.ChannelId,
-  session : String,
-) -> ConversationSelection? {
-  self
-  .session_project(channel, session)
-  .map(workspace => { channel, session, workspace, record: LiveRecord, })
 }
 
 ///|
@@ -297,7 +308,7 @@ fn Model::open_archived_session_on(
   let owner : @interop.ConversationKey = { channel, session: session_id, }
   let known = self.find_conversation(channel, session_id)
   let conversation = match known {
-    Some(conv) if conv.is_archived_read_only() && conv.project() == workspace =>
+    Some(conv) if conv.is_archived_read_only() && conv.store() == workspace =>
       conv
     _ =>
       self.stored_conversation(channel, session_id, workspace, ArchivedRecord)
@@ -320,7 +331,7 @@ fn Model::open_archived_session_on(
     ..model.activate(channel, session_id, workspace),
     screen: Chat,
     loading_conversation: Some(owner),
-  }.with_active_project(Some(workspace))
+  }.with_active_store(Some(workspace))
   if generation is Some(generation) {
     (
       session_snapshot_command(
@@ -442,13 +453,16 @@ fn adopt_projects(
       (Some(target), { ..model, pending_project_adoption: None, })
     _ => (None, model)
   }
+  let retained = (uri : @common.Uri) => {
+    dev.is_independent_store(uri) || paths.contains(uri)
+  }
   let selected_detached = channel == model.focused &&
     model.conversation_selection() is Some(selected) &&
     selected.channel == channel &&
-    !paths.contains(selected.workspace)
-  let active_project = if dev.active_project is None ||
-    (dev.active_project is Some(active) && paths.contains(active)) {
-    dev.active_project
+    !retained(selected.workspace)
+  let active_store = if dev.active_store is None ||
+    (dev.active_store is Some(active) && retained(active)) {
+    dev.active_store
   } else {
     None
   }
@@ -517,10 +531,10 @@ fn adopt_projects(
   // The old whole-session snapshots can outlive the workspace commit
   // broadcast. Prune them immediately so neither the sidebar nor fallback
   // selection can retain a conversation whose store is no longer attached.
-  let sessions = dev.sessions.filter(item => paths.contains(item.workspace))
-  let archived = dev.archived.filter(item => paths.contains(item.workspace))
+  let sessions = dev.sessions.filter(item => retained(item.workspace))
+  let archived = dev.archived.filter(item => retained(item.workspace))
   let conversations = model.conversations.filter(conv => {
-    conv.device != channel || paths.contains(conv.project())
+    conv.device != channel || retained(conv.store())
   })
   let loading_conversation = if model.loading_conversation is Some(owner) &&
     owner.channel == channel &&
@@ -537,7 +551,7 @@ fn adopt_projects(
       sessions,
       archived,
       project_catalog: Some(Ok(())),
-      active_project,
+      active_store,
       worktrees_request_generation,
       workspace_settings_request_generation,
     }),
@@ -579,7 +593,7 @@ fn adopt_projects(
       // while the snapshot is in flight.
       let activated = next
         .activate(channel, fallback.id, fallback.workspace)
-        .with_active_project(Some(fallback.workspace))
+        .with_active_store(Some(fallback.workspace))
       // The session list names only the project store. Reconcile that broad
       // placement with the registry and any already-known conversation before
       // reloading: a retained Worktree must not be downgraded to Project, while
@@ -609,7 +623,7 @@ fn adopt_projects(
     }
     // Nothing is left to select on this device. Session ids are generated
     // inside a Cmd so update remains pure: clear the dead identity now, and
-    // rotate a fresh chat into a project that survived (`target_project`
+    // rotate a fresh chat into a project that survived (`target_store`
     // picks one). With no project left there is nowhere to rotate into, and
     // the view falls to onboarding until one is attached.
     if !paths.is_empty() {
@@ -781,12 +795,12 @@ fn apply_session_snapshot(
     model.loading_conversation is Some(loading_owner) &&
     loading_owner == owner {
     next = {
-      ..next.activate(channel, session, conv.project()),
+      ..next.activate(channel, session, conv.store()),
       loading_conversation: None,
       conversation_load_failure: None,
     }
     if next.fork_focus is Some(target) &&
-      target.matches_record(channel, session, conv.project(), conv.record) {
+      target.matches_record(channel, session, conv.store(), conv.record) {
       commands.push(@composer.focus_message_end())
       next = { ..next, fork_focus: None, }
     }
@@ -1325,6 +1339,14 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     Some(conv) => (conv.engine_model, model.conversation_reasoning(conv))
     None => (model.default_model, model.reasoning_for(model.default_model))
   }
+  // The native overview consumes the same changes inventory as the dock.
+  // A host inventory needs the root watch or every reply looks stale.
+  let device_overview = @mobile_shell.owns(Overview) &&
+    model.overview_open &&
+    model.screen is Chat &&
+    active.placement is Some(p) &&
+    p.is_ready() &&
+    !model.right_panel_open
   let file_body_visible = match model.dock_state().active {
     Some(File(_)) | Some(GitDiff(_)) | Some(FilePicker) => true
     None | Some(Browser(_)) | Some(Workflows) | Some(Jobs) | Some(Github) =>
@@ -1336,9 +1358,12 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // stable owner lets an interrupted changed-file review resume after Repair
     // without ever treating the project root as a fallback checkout.
     owner: model.dock_owner(),
-    cloud_overview_open: model.overview_open &&
-    model.screen is Chat &&
-    model.cloud_identity() is Some(_),
+    cloud_overview_open: device_overview ||
+    (
+      model.overview_open &&
+      model.screen is Chat &&
+      model.cloud_identity() is Some(_)
+    ),
     feedback_enabled: model.editor_feedback_enabled(),
     cloud_files: if model.cloud_selected() &&
       model.cloud_identity() is Some(@interop.Cloud(account~, ..)) &&
@@ -1370,7 +1395,7 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // dock can instead show its browser or empty-strip launcher. CSS hides the
     // file body in all three cases. Report actual visibility so the file
     // subsystem parks its workspace watches and Changes refreshes off-screen.
-    panel_open: model.right_panel_open && file_body_visible,
+    panel_open: device_overview || (model.right_panel_open && file_body_visible),
     open_files: @dock.file_paths(model.dock_state()),
     preview_files: model.preview.local_files(),
     preview_rechecks: model.preview.files_to_check(),
@@ -1505,7 +1530,7 @@ fn replace_removed_selection(
     .find_first(conv => {
       conv.device == channel &&
       conv.session_id == session &&
-      conv.project() == workspace &&
+      conv.store() == workspace &&
       conv.is_archived_read_only() == (record is ArchivedRecord)
     })
     is Some(_) else {
@@ -1514,14 +1539,14 @@ fn replace_removed_selection(
   let conversations = model.conversations.filter(conv => {
     conv.device != channel ||
     conv.session_id != session ||
-    conv.project() != workspace ||
+    conv.store() != workspace ||
     conv.is_archived_read_only() != (record is ArchivedRecord)
   })
   let fallback = conversations
     .rev_iter()
     .find_first(conv => {
       conv.device == channel &&
-      conv.project() == workspace &&
+      conv.store() == workspace &&
       model.conversation_is_new_chat(conv) &&
       conv.worth_keeping()
     })
@@ -1531,7 +1556,7 @@ fn replace_removed_selection(
   }
   let activated = { ..model, conversations, }
     .activate(channel, fallback_session, workspace)
-    .with_active_project(Some(workspace))
+    .with_active_store(Some(workspace))
   let activated = match fallback {
     Some(_) => activated
     None =>
@@ -1558,6 +1583,16 @@ fn update(
   msg : Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  if msg
+    is (Terminal(@terminal.ToggleTerminal)
+    | ComposerAction(@composer.ShellTerminalRequested(..))) &&
+    !model.supports_terminal() {
+    return (@cmd.none, model)
+  }
+  if msg is (QuickOpenOpen(_) | ToggleKeyboardShortcuts) &&
+    @mobile_shell.owns(TranscriptOnly) {
+    return (@cmd.none, model)
+  }
   // The authorized business action owns navigation and its browser history entry.
   if msg is MobileAction(_, _, _) {
     return update_msg(dispatch, msg, model)
@@ -1684,8 +1719,8 @@ fn update_msg(
             model.is_desktop,
             model.account_epoch,
             local_console=model.is_local_console(),
+            allow_guest=model.supports_guest(),
           ),
-          @cmd.custom_cmd(_ => @cloud.discard_legacy_credential()),
           device,
           load_saved_settings(is_desktop=model.is_desktop, dispatch),
           watch_color_scheme(dispatch, model.is_desktop),
@@ -1730,7 +1765,7 @@ fn update_msg(
         loading_conversation: None,
         pending_project_adoption: None,
         project_picker: None,
-        sidebar_mode: @sidebar.ChatMode,
+        cloud_new_session_pending: false,
         select_menu: None,
       })
       (@cmd.batch([@dialog.close("project-picker-dialog"), command]), next)
@@ -1740,11 +1775,11 @@ fn update_msg(
       guard token == model.account.map(account => account.token) else {
         return (@cmd.none, model)
       }
-      expire_account(dispatch, model)
+      reset_account(dispatch, model)
     }
     Console(msg) => update_console_msg(dispatch, msg, model)
     LanguageLoaded(preference, languages) => {
-      let language = preference.unwrap_or(@i18n.Preference::System)
+      let language = preference.unwrap_or(model.display.language)
       let locale = language.resolve(languages)
       (
         apply_language(is_desktop=model.is_desktop, dispatch, locale),
@@ -1898,7 +1933,7 @@ fn update_msg(
     // apply it once the last write settles.
     ComposerAction(action) => update_composer_action(dispatch, action, model)
     JumpToLocation(path~, range~, annotation~) =>
-      request_open_path(dispatch, model, path, range, annotation?)
+      request_open_workspace_path(dispatch, model, path, range, annotation?)
     TranscriptReviewChangesOpened(slot~, selection~) => {
       guard model.transcript_slot().map(active => active.key()) == Some(slot) else {
         return (@cmd.none, model)
@@ -1933,6 +1968,10 @@ fn update_msg(
       fail_semantic_materialization(
         dispatch, model, owner, submission_id, message,
       )
+    FileEditor(ChangedFileSelected(_) as msg) if @mobile_shell.owns(Overview) &&
+      model.overview_open &&
+      !model.right_panel_open =>
+      update_file_editor(dispatch, msg, { ..model, right_panel_open: true, })
     FileEditor(msg) => update_file_editor(dispatch, msg, model)
     QuickOpenOpen(provider) => open_quick_open(dispatch, model, provider)
     QuickOpen(msg) => update_quick_open(dispatch, model, msg)
@@ -1956,14 +1995,13 @@ fn update_msg(
         model.new_chat_project() is Ok(Some(current)) else {
         return (@cmd.none, closed)
       }
-      // The selected row is still actionable so keyboard and pointer behavior
-      // are uniform, but choosing it must not rotate a second empty session.
       if current == workspace {
         (@cmd.none, closed)
       } else {
         update_msg(dispatch, NewChatIn(model.focused, Some(workspace)), closed)
       }
     }
+    SessionTray(tray_msg) => update_session_tray(dispatch, model, tray_msg)
     ModelPicked(value) => {
       guard ModelChoice::parse(value) is Some(OpenSeekModel(parsed_model)) else {
         return (@cmd.none, model)
@@ -2327,6 +2365,17 @@ fn update_msg(
         @cmd.none,
         { ..model, notifications: model.notifications.filter(t => t.id != id), },
       )
+    GuestLoaded(epoch, session, action) =>
+      guest_loaded(dispatch, model, epoch, session, action)
+    GuestReplaced(epoch, account) =>
+      account_loaded(
+        dispatch,
+        model,
+        epoch,
+        Ok(Some(account)),
+        guest=false,
+        replaced_guest=true,
+      )
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
     AccountPreferencesChanged(setting, enabled) =>
@@ -2335,7 +2384,7 @@ fn update_msg(
       account_preferences_loaded(setting, dispatch, model, request, result)
     CloudSkillsLoaded(access, result) =>
       cloud_skills_loaded(dispatch, model, access, result)
-    CloudSkillsExpired(access) =>
+    CloudSkillsExpired(access) | CloudArtifactExpired(access) =>
       if model.cloud_skills_access() == Some(access) {
         expire_account(dispatch, model)
       } else {
@@ -2343,7 +2392,9 @@ fn update_msg(
       }
     WebPush(msg) => {
       // Relay calls are the account's; a reply after sign-out has none.
-      guard model.account is Some(account) else { return (@cmd.none, model) }
+      guard model.relay_account() is Some(account) else {
+        return (@cmd.none, model)
+      }
       let (web_push, command) = model.account_controls.web_push.update(
         msg,
         { token: account.token, locale: model.locale.tag(), },
@@ -2364,7 +2415,9 @@ fn update_msg(
     }
     RemoteStatusLoaded(status) =>
       (
-        if model.is_desktop && !model.account_controls.connecting {
+        if model.is_desktop &&
+          !model.account_controls.connecting &&
+          !model.account_controls.deletion.is_busy() {
           fetch_account(dispatch, true, model.account_epoch)
         } else {
           @cmd.none
@@ -2388,6 +2441,7 @@ fn update_msg(
           model.is_desktop,
           epoch,
           local_console=model.is_local_console(),
+          allow_guest=model.supports_guest(),
         ),
         {
           ..model,
@@ -2478,6 +2532,7 @@ fn update_msg(
       )
     }
     RemoteDisconnectClicked => sign_out_account(dispatch, model)
+    AccountDeletion(msg) => update_account_deletion(dispatch, msg, model)
     RemoteAccessSetFailed(message) =>
       (@cmd.none, { ..model, remote_access_error: Some(message), })
     AppInfoLoaded(version~, console_url~) =>
@@ -2510,7 +2565,9 @@ fn update_msg(
         },
       )
     CloudConnectors(epoch, msg) => {
-      guard model.cloud.epoch == epoch && model.account is Some(account) else {
+      guard !model.is_domestic_web() &&
+        model.cloud.epoch == epoch &&
+        model.account is Some(account) else {
         return (@cmd.none, model)
       }
       let (cmd, cloud_connectors) = @connectors.update(
@@ -2544,7 +2601,7 @@ fn update_msg(
           } else {
             @cmd.none
           },
-          if model.account is Some(_) {
+          if !model.is_domestic_web() && model.account is Some(_) {
             dispatch(CloudConnectors(model.cloud.epoch, Refresh))
           } else {
             @cmd.none
@@ -2679,52 +2736,14 @@ fn update_msg(
       }
     ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
-    SidebarModeSelected(sidebar_mode) => {
-      guard model.work_available() else {
-        return (@cmd.none, { ..model, sidebar_mode: ChatMode, })
-      }
-      if model.mode_switch_moves_column(sidebar_mode) {
-        let location : @routes.Location = match sidebar_mode {
-          ChatMode => { device: None, target: Cloud, }
-          WorkMode => { device: model.console.page_device, target: ChatNew, }
-        }
-        let next = if sidebar_mode is WorkMode {
-          { ..model, selected_conversation: None, }
-        } else {
-          model
-        }
-        let (cmd, next) = enter_location(
-          dispatch,
-          next,
-          location,
-          replace=false,
-        )
-        (
-          cmd,
-          {
-            ..next,
-            sidebar_mode,
-            sidebar_revealed: None,
-            sidebar: model.sidebar,
-          },
-        )
+    NewCloudRepoChat(repo) => {
+      let resource = if repo.is_empty() {
+        None
       } else {
-        (@cmd.none, { ..model, sidebar_mode, })
+        Some((repo, model.latest_cloud_repo_branch(repo)))
       }
+      switch_draft_to_cloud(dispatch, model, github_resource=resource)
     }
-    // A conversation already on screen has claimed the list, and a Cloud
-    // destination shows the Chat list; the stored pick only decides what any
-    // other empty page shows.
-    SidebarModeLoaded(sidebar_mode) =>
-      if !model.work_available() {
-        (@cmd.none, { ..model, sidebar_mode: ChatMode, })
-      } else if model.sidebar_revealed is None &&
-        !(model.navigation.location is Some(location) &&
-        location.target.is_cloud()) {
-        (@cmd.none, { ..model, sidebar_mode, })
-      } else {
-        (@cmd.none, model)
-      }
     WindowFocusChanged(focused, at_ms~) => {
       // Returning to a visible transcript marks its completed turn read.
       // Permission questions remain actionable until answered and therefore
@@ -2825,12 +2844,14 @@ fn update_msg(
     }
     SaveApiKey => model.commit_staged_api_key(dispatch, settle_setup=true)
     OpenDownloads => {
+      guard model.show_app_downloads() else { return (@cmd.none, model) }
       let (cmd, downloads) = model.downloads.open(fetch_downloads(dispatch))
       (cmd, { ..model, downloads, })
     }
     OpenAddDevice => {
       let (cmd, downloads) = model.downloads.open_add_device(
         fetch_downloads(dispatch),
+        include_downloads=!model.is_domestic_web(),
       )
       (
         cmd,
@@ -2978,31 +2999,41 @@ fn update_msg(
       )
     }
     NewChatRequested => {
+      if model.cloud_selected() || !model.work_available() {
+        if model.can_create_cloud_conversation() {
+          let active_repo = match model.cloud_identity() {
+            Some(@interop.Cloud(session~, ..)) =>
+              model.cloud
+              .sidebar_sessions()
+              .iter()
+              .find_first(item => item.id == session)
+              .bind(item => item.github_resource)
+            _ => model.cloud.draft_github_resource()
+          }
+          return switch_draft_to_cloud(
+            dispatch,
+            model,
+            github_resource=active_repo,
+          )
+        } else if model.work_available() {
+          return update(dispatch, NewChat, model)
+        } else {
+          return update(dispatch, CloudAction(@cloud.Create), model)
+        }
+      }
       let target = model
         .conversation_selection()
         .map(selection => (selection.channel, selection.workspace))
-      let mode : @sidebar.Mode = if model.cloud_identity() is Some(_) ||
-        model.cloud_draft_identity() is Some(_) {
-        ChatMode
-      } else if target is Some((channel, project)) {
-        if model
-          .device_state(channel)
-          .map_or(false, dev => dev.is_chat_workspace(project)) {
-          ChatMode
-        } else {
-          WorkMode
-        }
-      } else {
-        model.sidebar_mode
-      }
-      if mode is @sidebar.WorkMode {
-        match target {
-          Some((channel, project)) =>
+      match target {
+        Some((channel, project)) =>
+          if model
+            .device_state(channel)
+            .map_or(false, dev => dev.is_chat_workspace(project)) {
+            update(dispatch, CloudAction(@cloud.Create), model)
+          } else {
             update(dispatch, NewChatIn(channel, Some(project)), model)
-          None => update(dispatch, NewChat, model)
-        }
-      } else {
-        update(dispatch, CloudAction(@cloud.Create), model)
+          }
+        None => update(dispatch, NewChat, model)
       }
     }
     TranscriptLinkOpened(slot~, path~) => {
@@ -3019,12 +3050,13 @@ fn update_msg(
         guard model.cloud_identity() is Some(owner) else {
           return (@cmd.none, model)
         }
-        return open_cloud_file(
+        return open_cloud_workspace_file(
           dispatch,
           model,
           owner,
           target.file,
           target.range,
+          annotation?=target.annotation,
         )
       }
       update_msg(
@@ -3038,39 +3070,72 @@ fn update_msg(
       )
     }
     NewChat => {
-      if model.at_blank_new_page() {
-        return (@cmd.none, model)
+      if model.cloud_selected() {
+        return switch_draft_to_host_channel(dispatch, model, model.focused)
       }
-      let model = model.request_new_navigation()
-      // A fresh conversation can start at any time: the current one keeps
-      // running in the background and stays one sidebar click away. It lands
-      // in the active workspace — the one the on-screen conversation uses.
-      let model = { ..model, selected_conversation: None, }
-      (
-        rotate_session(dispatch, model.focused, model.navigation.revision),
-        { ..model, loading_conversation: None, },
-      )
+      let model = { ..model, cloud_new_session_pending: false, }
+      match model.focused_device().bind(dev => dev.draft_store()) {
+        Some(project) =>
+          update_msg(dispatch, NewChatIn(model.focused, Some(project)), model)
+        None => {
+          let model = model.request_new_navigation()
+          (
+            @cmd.none,
+            {
+              ..model,
+              active_session: "",
+              selected_conversation: None,
+              loading_conversation: None,
+            },
+          )
+        }
+      }
     }
+    NewIndependentChat => start_independent_chat(dispatch, model)
     NewChatIn(channel, workspace) => {
-      let blank = model.at_blank_new_page()
-      let current_project = model
-        .active_conversation()
-        .map(conv => conv.project())
-      if blank && model.focused == channel && current_project == workspace {
+      let model = { ..model, cloud_new_session_pending: false, }
+      // A workspace owns at most one draft. Re-entering its compose action
+      // reuses that workspace's existing draft until a turn begins; only when
+      // none exists does it rotate a fresh session id.
+      guard model.device_state(channel) is Some(dev) else {
         return (@cmd.none, model)
+      }
+      let target = match workspace {
+        Some(project) => Some(project)
+        None => dev.draft_store()
+      }
+      guard target is Some(project) else { return (@cmd.none, model) }
+      if model.workspace_draft(channel, project) is Some(draft) {
+        let already_active = model.screen is Chat &&
+          !model.cloud_selected() &&
+          model.focused == channel &&
+          model.active_session == draft.session_id &&
+          model.loading_conversation is None &&
+          model.conversation_load_failure is None &&
+          model.conversation_selection().map(selection => selection.session) ==
+          Some(draft.session_id) &&
+          model.navigation.phase is Active
+        if already_active {
+          return (@cmd.none, model)
+        }
+        let (focus_cmd, model) = focus_channel(dispatch, model, channel)
+        let activated = model
+          .activate(channel, draft.session_id, project)
+          .with_active_store(Some(project))
+        return (
+          focus_cmd,
+          {
+            ..activated,
+            screen: Chat,
+            loading_conversation: None,
+            conversation_load_failure: None,
+          },
+        )
       }
       let model = model.request_new_navigation()
-      // A workspace section's own "new chat": the fresh conversation lands in
-      // that project, and the workspace stays active for the next one. The
-      // sidebar components reveal the active row themselves, so no disclosure
-      // state needs unfolding here. The explicit channel lets this handler
-      // move device selection before creating the chat.
-      guard model.device_state(channel) is Some(_) else {
-        return (@cmd.none, model)
-      }
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
       let model = {
-        ..model.with_active_project(workspace),
+        ..model.with_active_store(Some(project)),
         selected_conversation: None,
         loading_conversation: None,
       }
@@ -3200,18 +3265,36 @@ fn update_msg(
       // A delayed rotation is owned by the channel that requested it. A focus
       // switch overtakes it; activating the old owner's id here would yank the
       // user back to the host they already left.
-      // A chat happens in a project. A rotation that arrives with none to
-      // land in — every project was detached while it was in flight — has
-      // nowhere to put the fresh session, and the view stays on onboarding.
+      // The selected host must still have a destination for this draft.
       guard owner.channel == model.focused &&
         model.device_state(owner.channel) is Some(dev) &&
-        dev.target_project() is Some(project) else {
+        dev.target_store() is Some(project) else {
         return (@cmd.none, model)
+      }
+      // Each workspace holds at most one draft: if a startup or racing rotation
+      // arrives while this workspace already has a non-empty draft, activate
+      // that draft instead of creating a second one alongside it.
+      if model.workspace_draft(owner.channel, project) is Some(draft) &&
+        draft.session_id != owner.session &&
+        !draft.draft_empty() {
+        let activated = model
+          .activate(owner.channel, draft.session_id, project)
+          .with_active_store(Some(project))
+        return (
+          @cmd.none,
+          {
+            ..activated,
+            screen: Chat,
+            loading_conversation: None,
+            conversation_load_failure: None,
+            cloud_new_session_pending: false,
+          },
+        )
       }
       let existing = model.find_conversation(owner.channel, owner.session)
       let activated = model
         .activate(owner.channel, owner.session, project)
-        .with_active_project(Some(project))
+        .with_active_store(Some(project))
       // A rotation creates the conversation, so stamp it with the workspace
       // it was asked into and that workspace's saved default. An existing
       // conversation keeps its own choice if the reply is replayed.
@@ -3222,7 +3305,7 @@ fn update_msg(
           !conv.is_running() {
           {
             ..conv,
-            checkout_location: Project(root=project),
+            checkout_location: dev.initial_location(project),
             worktree_mode: if existing is Some(existing) {
               existing.worktree_mode
             } else {
@@ -3240,6 +3323,7 @@ fn update_msg(
           conversations,
           screen: Chat,
           loading_conversation: None,
+          cloud_new_session_pending: false,
         },
       )
     }
@@ -3591,6 +3675,7 @@ fn update_msg(
             HostDelete({
               channel,
               key,
+              project: dev.has_workspace(key.workspace),
               title: session_item_label(item),
               target: ArchivedChat(sessions~),
             }),
@@ -3674,10 +3759,14 @@ fn update_msg(
         model.conversation_by_run(Local, run_id)
       }
       if conv is Some(conv) {
-        update_msg(dispatch, OpenSession(conv.device, conv.session_id), {
-          ..model.close_sidebar_tool_dialogs(),
-          chat_navigation_generation: model.chat_navigation_generation + 1,
-        })
+        update_msg(
+          dispatch,
+          OpenSessionIn(conv.device, conv.session_id, conv.store()),
+          {
+            ..model.close_sidebar_tool_dialogs(),
+            chat_navigation_generation: model.chat_navigation_generation + 1,
+          },
+        )
       } else {
         (@cmd.none, model)
       }
@@ -3711,7 +3800,7 @@ fn update_msg(
     // ordinary durable session, and `OpenSession` is how one is opened.
     OpenSessionHere(session_id) =>
       update_msg(dispatch, OpenSession(model.focused, session_id), model)
-    OpenSession(channel, session_id) =>
+    OpenSession(channel, session_id) | OpenSessionIn(channel, session_id, _) =>
       // Selecting a conversation always returns to the chat — including
       // re-selecting the active one from the Skills page. The explicit channel
       // may also move device selection before the focused-scoped mirrors
@@ -3725,16 +3814,33 @@ fn update_msg(
           return (@cmd.none, model)
         }
         let (focus_cmd, model) = focus_channel(dispatch, model, channel)
-        guard model.live_selection(channel, session_id) is Some(target) else {
-          return (@cmd.none, model)
+        guard (match msg {
+            OpenSessionIn(_, _, store) => Some(store)
+            _ => model.session_store(channel, session_id)
+          })
+          is Some(workspace) else {
+          return (focus_cmd, model)
+        }
+        let target : ConversationSelection = {
+          channel,
+          session: session_id,
+          workspace,
+          record: LiveRecord,
         }
         let model = {
           ..model,
           selected_conversation: Some(HostSelection(target)),
           conversation_load_failure: None,
+          cloud_new_session_pending: false,
           screen: Chat,
         }
-        let (cmd, model) = open_session_on(dispatch, channel, model, session_id)
+        let (cmd, model) = open_session_on(
+          dispatch,
+          channel,
+          model,
+          session_id,
+          workspace~,
+        )
         (@cmd.batch([focus_cmd, cmd]), model)
       }
     RetrySelectedConversation => {
@@ -3749,7 +3855,11 @@ fn update_msg(
         Some(selection) if selection.record is LiveRecord =>
           update_msg(
             dispatch,
-            OpenSession(selection.channel, selection.session),
+            OpenSessionIn(
+              selection.channel,
+              selection.session,
+              selection.workspace,
+            ),
             { ..model, conversation_load_failure: None, },
           )
         Some(selection) if selection.record is ArchivedRecord =>
@@ -3784,6 +3894,7 @@ fn update_msg(
           HostSelection({ channel, session, workspace, record: ArchivedRecord, }),
         ),
         conversation_load_failure: None,
+        cloud_new_session_pending: false,
         screen: Chat,
       }
       let (cmd, model) = model.open_archived_session_on(
@@ -3880,20 +3991,45 @@ fn update_msg(
       }
       request_open_path(dispatch, model, path, None)
     }
-    RevealFile(path) => {
-      guard model.is_desktop &&
-        model.active_checkout() is Some(active) &&
-        active.owner.channel is Local else {
+    OpenWorkspaceFile(uri) => {
+      let parsed = @common.Uri::parse(uri) catch {
+        _ => return (@cmd.none, model)
+      }
+      if model.cloud_selected() {
+        guard model.cloud_identity() is Some(owner) else {
+          return (@cmd.none, model)
+        }
+        let ctx = file_ctx(model)
+        guard ctx.owner == owner &&
+          ctx.cloud_files is Some(_) &&
+          ctx.root() is Some(workspace_root) &&
+          @resource.relative_to(parsed, workspace_root) is Some(relative) &&
+          !relative.is_root() else {
+          return (@cmd.none, model)
+        }
+        return open_cloud_relative(
+          dispatch,
+          model,
+          workspace_root,
+          relative,
+          None,
+        )
+      }
+      guard model.active_checkout() is Some(active) &&
+        active.placement is Some(placement) &&
+        placement.is_ready() &&
+        placement.checkout_root() is Some(workspace_root) &&
+        @resource.relative_to(parsed, workspace_root) is Some(relative) &&
+        !relative.is_root() else {
         return (@cmd.none, model)
       }
-      let target = match model.session_file_target(path) {
-        Some(target) => Some(target)
-        None =>
-          active.placement
-          .bind(placement => placement.checkout_root())
-          .map(root => (root, path))
+      request_open_workspace_path(dispatch, model, relative.0, None)
+    }
+    RevealFile(path) => {
+      guard model.active_checkout() is Some(active) &&
+        model.reveal_file_target(path) is Some((cwd, relative)) else {
+        return (@cmd.none, model)
       }
-      guard target is Some((cwd, relative)) else { return (@cmd.none, model) }
       (
         reveal_file(
           dispatch,
@@ -3974,6 +4110,10 @@ fn update_msg(
           transcript_scroll: model.transcript_scroll.insert(slot, scroll),
         },
       )
+    ToggleRightPanel if @mobile_shell.owns(WorkspacePanel) &&
+      !model.right_panel_open &&
+      model.dock_state().active is None =>
+      open_explorer(dispatch, model, ExplorerFiles)
     ToggleRightPanel => {
       let opening = !model.right_panel_open
       // A direct visibility toggle has no later semantic action to fence old
@@ -4368,6 +4508,11 @@ fn update_msg(
           github
         },
       }
+      if @mobile_shell.owns(WorkspacePanel) &&
+        github.checkout is Some({ phase: Confirming, .. }) &&
+        !model.right_panel_open {
+        return (cmd, { ..model, right_panel_open: true, })
+      }
       guard completed else { return (cmd, model) }
       let (git_cmd, model) = if model.active_conversation() is Some(conv) {
         probe_branch(
@@ -4402,13 +4547,15 @@ fn update_msg(
       }
       (@cmd.batch([cmd, git_cmd, review_cmd, update_cmd]), model)
     }
-    GithubRequested =>
+    GithubRequested => {
+      guard !model.is_domestic_web() else { return (@cmd.none, model) }
       (
         @cmd.none,
         { ..model, right_panel_open: true, right_panel_menu_open: false, }.with_dock_state(
           @dock.open_github(model.dock_state()),
         ),
       )
+    }
     JobsRequested =>
       (
         @cmd.none,
@@ -4720,8 +4867,9 @@ fn Model::reject_start(
   let (notice, updated) = self
     .replace_conversation(next)
     .notify_error(dispatch, message)
-  if updated.device_state(channel) is Some(dev) &&
-    dev.has_workspace(conv.project()) {
+  if conv.project() is Some(project) &&
+    updated.device_state(channel) is Some(dev) &&
+    dev.has_workspace(project) {
     // A checkout deleted outside the app cannot publish a registry
     // notification. Refresh placement after every rejected workspace start;
     // a newly missing row then exposes Repair/Archive immediately.
@@ -4732,7 +4880,7 @@ fn Model::reject_start(
         fetch_worktrees(
           dispatch,
           channel,
-          conv.project(),
+          project,
           dev.connection_generation,
           request_generation,
         ),
@@ -4816,6 +4964,19 @@ fn update_device_msg(
     return (@cmd.none, model)
   }
   match msg {
+    ConversationDirectoryLoaded(session~, generation~, status) => {
+      guard dev.directory_generation == generation &&
+        dev.directory_for(session) is Some(Checking) else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        model.replace_device({
+          ..dev,
+          conversation_directory: Some((session, status)),
+        }),
+      )
+    }
     InstalledSkillsLoaded(items, builtin_errors~) => {
       let shown = model.skills_input().library == Host(channel)
       let model = {
@@ -4920,7 +5081,7 @@ fn update_device_msg(
       let commands = [
         // In-flight runs, so a page that joined (or reconnected) mid-run
         // learns each live run's identity — the resync half of the
-        // protocol's reconnect story (docs/remote-protocol.md).
+        // protocol's reconnect story (docs/protocols/remote-protocol.md).
         fetch_runs(dispatch, channel, run_frontier, connection_generation),
         @user_questions.fetch(
           channel,
@@ -5011,6 +5172,9 @@ fn update_device_msg(
         archive_overrides: [],
         session_pull_requests: {},
         project_catalog: None,
+        retry_runs_after_catalog: false,
+        projects_before_list: None,
+        conversation_directory: None,
         // Worktree and settings notifications are not replayed across a
         // connection gap. Clear both mirrors on every workspace until this
         // connection returns fresh lists (or newer broadcasts) instead of
@@ -5672,21 +5836,44 @@ fn update_device_msg(
       connection_generation~,
       request_generation~,
       chat_root~,
+      conversation_workspace~,
     ) => {
       guard connection_generation == dev.connection_generation &&
         request_generation == dev.projects_request_generation else {
         return (@cmd.none, model)
       }
+      let (paths, chat_root) = dev.projects_before_list.unwrap_or(
+        (paths, chat_root),
+      )
       // The registry snapshot is also the authority for what this page may
       // keep open. `adopt_projects` drops conversations from detached
       // stores; their durable records remain on disk and return through the
       // next session list after the workspace is attached again.
-      adopt_projects(
+      let (catalog, next) = adopt_projects(
         dispatch,
         channel,
-        model.replace_device({ ..dev, chat_root, }),
+        model.replace_device({
+          ..dev,
+          chat_root,
+          conversation_workspace,
+          retry_runs_after_catalog: false,
+          projects_before_list: None,
+        }),
         paths,
       )
+      if dev.retry_runs_after_catalog {
+        // Observe the current runs again. A run that finished while the
+        // catalog was in flight must not be revived by replaying Started.
+        let runs = fetch_runs(
+          dispatch,
+          channel,
+          next.run_snapshot_frontier(channel),
+          connection_generation,
+        )
+        (@cmd.batch([catalog, runs]), next)
+      } else {
+        (catalog, next)
+      }
     }
     ProjectsLoadFailed(message~, connection_generation~, request_generation~) => {
       guard connection_generation == dev.connection_generation &&
@@ -5696,10 +5883,25 @@ fn update_device_msg(
       // A failed read preserves the last inventory and any independent add
       // still waiting for its commit. Only mutation failures settle an add.
       model
-      .replace_device({ ..dev, project_catalog: Some(Err(message)), })
+      .replace_device({
+        ..dev,
+        project_catalog: Some(Err(message)),
+        projects_before_list: None,
+      })
       .notify_notice(dispatch, WorkspaceFailure(message))
     }
     ProjectsChanged(paths, chat_root~) => {
+      // Only workspace.list identifies the independent store. Keep the latest
+      // registry and wait for that reply before restoring any session.
+      if dev.project_catalog is None {
+        return (
+          @cmd.none,
+          model.replace_device({
+            ..dev,
+            projects_before_list: Some((paths, chat_root)),
+          }),
+        )
+      }
       // The post-commit broadcast is newer than every list request issued so
       // far. Advance the token before applying it, so an older list reply can
       // never roll any client back after this canonical mutation order.
@@ -6024,7 +6226,7 @@ fn update_device_msg(
       let archive_confirm = match next.archive_confirm {
         Some(confirm) if confirm.channel == channel &&
           next.find_conversation(channel, confirm.session) is Some(conv) &&
-          conv.project() == workspace &&
+          conv.store() == workspace &&
           !rows.any(row => row.sessions.contains(confirm.session)) => None
         other => other
       }
@@ -6080,6 +6282,7 @@ fn update_device_msg(
             HostDelete({
               channel,
               key,
+              project: dev.has_workspace(key.workspace),
               title: session_item_label(item),
               target: LiveChat(checkout~),
             }),
@@ -6155,7 +6358,7 @@ fn update_device_msg(
       }
       let conversations = next.conversations.filter(conv => {
         conv.device != channel ||
-        !archived_now(conv.session_id, conv.project()) ||
+        !archived_now(conv.session_id, conv.store()) ||
         conv.is_archived_read_only()
       })
       guard next.device_state(channel) is Some(ndev) else {
@@ -6224,7 +6427,7 @@ fn update_device_msg(
       }
       let conversations = tombstoned.conversations.filter(conv => {
         conv.device != channel ||
-        conv.project() != key.workspace ||
+        conv.store() != key.workspace ||
         !sessions.contains(conv.session_id)
       })
       update_device_msg(
@@ -6337,7 +6540,7 @@ fn update_device_msg(
           editing_source ||
           conv.device != channel ||
           conv.session_id != key.session ||
-          conv.project() != key.workspace
+          conv.store() != key.workspace
         })
         let confirm = match changed.delete_confirm {
           Open(HostDelete(confirm)) if confirm.channel == channel &&
@@ -6396,7 +6599,7 @@ fn update_device_msg(
         // generation settles; only the record source and composer capability
         // change immediately.
         if next.find_conversation(channel, key.session) is Some(conv) &&
-          conv.project() == key.workspace &&
+          conv.store() == key.workspace &&
           conv.is_archived_read_only() {
           let (next, generation) = next.begin_transcript_reload({
             ..conv,
@@ -6406,7 +6609,7 @@ fn update_device_msg(
           if generation is Some(generation) {
             let foreground = channel == next.focused &&
               next.active_session == key.session &&
-              next.session_project(channel, key.session)
+              next.session_store(channel, key.session)
               is Some(session_workspace) &&
               session_workspace == key.workspace
             let next = if foreground {
@@ -6446,7 +6649,7 @@ fn update_device_msg(
       let conversations = model.conversations.filter(conv => {
         conv.device != channel ||
         conv.session_id != key.session ||
-        conv.project() != key.workspace ||
+        conv.store() != key.workspace ||
         conv.is_archived_read_only()
       })
       let archived = dev.archived.copy()
@@ -6560,7 +6763,7 @@ fn update_device_msg(
       // so the commit is dropped rather than attached to a guess.
       guard (match dev.bridge {
           Connected => dev.placement_for_store_root(session_root)
-          _ => model.session_project(channel, session)
+          _ => model.session_store(channel, session)
         })
         is Some(commit_project) else {
         return (@cmd.none, model)
@@ -6583,7 +6786,7 @@ fn update_device_msg(
       // conversation placed in the committed store can have seen them.
       let first_commit_unseen = match
         model.find_conversation(channel, session) {
-        Some(conv) if conv.project() == commit_project =>
+        Some(conv) if conv.store() == commit_project =>
           !conv.has_seen_durable_sequence(sequence)
         _ => true
       }
@@ -6611,7 +6814,9 @@ fn update_device_msg(
         model
       }
       let (commit_cmd, next) = if model.find_conversation(channel, session)
-        is Some(conv) {
+        is Some(conv) &&
+        conv.store() == commit_project &&
+        !conv.is_archived_read_only() {
         let commit : BufferedCommit = { sequence, ts, item, }
         match conv.sync {
           // A read is in flight: buffer — its snapshot's watermark decides
@@ -6821,7 +7026,18 @@ fn update_device_msg(
         session_root is Some(root) {
         dev.placement_for_store_root(root)
       } else {
-        dev.project_for_session_root(session_root)
+        dev.store_for_session_root(session_root)
+      }
+      if dev.bridge is Connected &&
+        session_root is Some(_) &&
+        started_project is None {
+        if dev.project_catalog is None {
+          return (
+            @cmd.none,
+            model.replace_device({ ..dev, retry_runs_after_catalog: true, }),
+          )
+        }
+        return (@cmd.none, model)
       }
       // A delete tombstone outranks unversioned list replies and replayed
       // commits, but it must not hide a later same-id incarnation forever.
@@ -6850,6 +7066,9 @@ fn update_device_msg(
       // the same open id is idempotent; a distinct id replacing a stale open
       // run is foreign and first settles that old run's transient state.
       let existing = match model.find_conversation(channel, session) {
+        Some(conv) if started_project is Some(store) &&
+          (conv.store() != store || conv.is_archived_read_only()) =>
+          return (@cmd.none, model)
         Some(conv) => conv
         None => {
           // A conversation is created inside a project. With neither the
@@ -6858,12 +7077,12 @@ fn update_device_msg(
           // run is left alone rather than materialized nowhere.
           guard (match started_project {
               Some(project) => Some(project)
-              None => model.session_project(channel, session)
+              None => model.session_store(channel, session)
             })
             is Some(project) else {
             return (@cmd.none, model)
           }
-          empty_conversation(
+          let fresh = empty_conversation(
             channel,
             session,
             project,
@@ -6878,6 +7097,7 @@ fn update_device_msg(
               .recorded_model(channel, session, project, LiveRecord)
               .map(recorded => recorded.reasoning),
           )
+          { ..fresh, checkout_location: dev.initial_location(project), }
         }
       }
       let existing = match started_project {
@@ -7984,7 +8204,6 @@ fn test_model() -> Model {
     ],
     focused: @interop.ChannelId::Local,
     console: local_console_state(login_return_to="/console/"),
-    sidebar_mode: WorkMode,
     active_session: "desktop-test",
     conversations: [test_conversation()],
   }
@@ -8267,36 +8486,6 @@ test "Cloud preferences are local while device settings retain their owner" {
 }
 
 ///|
-test "device-less sidebar mode stays Chat for loaded and selected Work preferences" {
-  let dispatch = test_dispatch()
-  let base = test_model()
-  let cloud = {
-    ..base,
-    devices: [],
-    console: { ..base.console, page_device: None, },
-    sidebar_mode: WorkMode,
-  }
-  for message in [SidebarModeLoaded(WorkMode), SidebarModeSelected(WorkMode)] {
-    let (_, once) = update_msg(dispatch, message, cloud)
-    let (_, twice) = update_msg(dispatch, message, cloud)
-    assert_true(once.sidebar_mode is ChatMode)
-    assert_true(once.sidebar_mode == twice.sidebar_mode)
-    for host in [base, { ..base, devices: [], }] {
-      let (_, selected) = update_msg(dispatch, message, {
-        ..host,
-        sidebar_mode: ChatMode,
-      })
-      let (_, repeated) = update_msg(dispatch, message, {
-        ..host,
-        sidebar_mode: ChatMode,
-      })
-      assert_true(selected.sidebar_mode is WorkMode)
-      assert_true(selected.sidebar_mode == repeated.sidebar_mode)
-    }
-  }
-}
-
-///|
 test "the narrow drawer closes when navigation lands elsewhere" {
   let dispatch = test_dispatch()
   let (_, narrow) = update(dispatch, ViewportResized(width=390), test_model())
@@ -8359,7 +8548,7 @@ fn encoded_start_workspace(conv : Conversation) -> String? {
     "1000",
     conv.session_id,
     "test-submission",
-    workspace=conv.project(),
+    workspace=conv.store(),
     approval=ApprovalAsk,
     system_prompt?=conv.system_prompt,
   )
@@ -9656,7 +9845,7 @@ test "sessions loaded replaces the sidebar list" {
 }
 
 ///|
-test "session list assigns a commit-first conversation to its durable workspace" {
+test "a same-ID list row cannot move a rooted commit to another store" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/work/foreign")
   let (_, committed) = update_dev(
@@ -9680,8 +9869,7 @@ test "session list assigns a commit-first conversation to its durable workspace"
     is Some(provisional) else {
     fail("commit did not materialize its conversation")
   }
-  // The commit's own store places it immediately; the listing that follows
-  // is what moves it to the project the host groups it under.
+  // The commit names its own durable store before the list arrives.
   assert_eq(
     provisional.checkout_location,
     Project(root=@interop.ChannelId::Local.test_project()),
@@ -9712,9 +9900,9 @@ test "session list assigns a commit-first conversation to its durable workspace"
     is Some(reconciled) else {
     fail("listed conversation disappeared")
   }
-  assert_eq(reconciled.checkout_location, Project(root=workspace))
-  assert_eq(listed.dev().active_project, Some(workspace))
-  assert_true(encoded_start_workspace(reconciled) is Some("/work/foreign"))
+  assert_eq(reconciled.store(), provisional.store())
+  assert_eq(listed.dev().active_store, Some(provisional.store()))
+  assert_eq(encoded_start_workspace(reconciled), Some(provisional.store().path))
 }
 
 ///|
@@ -9932,7 +10120,7 @@ test "a commit for an unlisted store refreshes past a same-id watermark" {
 }
 
 ///|
-test "a background session list updates only its channel's same-id workspace" {
+test "a background list cannot redirect a same-ID conversation on either host" {
   let dispatch = test_dispatch()
   let remote : @interop.ChannelId = Remote("d-remote")
   let local_conv = {
@@ -9994,12 +10182,12 @@ test "a background session list updates only its channel's same-id workspace" {
   )
   assert_true(
     remote_conv.checkout_location is Project(root=workspace) &&
-    workspace.path == "/remote-new",
+    workspace.path == "/remote-old",
   )
 }
 
 ///|
-test "session list assigns a Started-first conversation to its durable workspace" {
+test "a same-ID list row cannot move a running conversation to another store" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/work/started-first")
   let (_, started) = update_dev(
@@ -10021,8 +10209,6 @@ test "session list assigns a Started-first conversation to its durable workspace
     is Some(provisional) else {
     fail("Started did not materialize its conversation")
   }
-  // The run's own store places it immediately; the listing that follows is
-  // what moves it to the project the host groups it under.
   assert_eq(
     provisional.checkout_location,
     Project(root=@interop.ChannelId::Local.test_project()),
@@ -10049,10 +10235,8 @@ test "session list assigns a Started-first conversation to its durable workspace
     is Some(reconciled) else {
     fail("listed conversation disappeared")
   }
-  assert_eq(reconciled.checkout_location, Project(root=workspace))
-  assert_true(
-    encoded_start_workspace(reconciled) is Some("/work/started-first"),
-  )
+  assert_eq(reconciled.store(), provisional.store())
+  assert_eq(encoded_start_workspace(reconciled), Some(provisional.store().path))
 }
 
 ///|
@@ -10116,23 +10300,14 @@ fn apply_sessions_loaded(
       }
     }
   }
-  // A commit or Started broadcast can materialize a conversation before
-  // session.list tells this page which durable store owns it. Reconcile
-  // that provisional placement from the list before any later send: an
-  // empty workspace hint here would otherwise fork the same session into
-  // the default store.
+  // The list can refine a checkout within a store, but a same-ID row in
+  // another store never owns this transcript or its watermark.
   let conversations = model.conversations.map(conv => {
     if conv.device == channel {
-      let mut project = conv.project()
-      for item in items {
-        if item.id == conv.session_id {
-          project = item.workspace
-        }
-      }
       {
         ..conv,
         checkout_location: dev.conversation_checkout_location(
-          project,
+          conv.store(),
           conv.session_id,
           conv.checkout_location,
         ),
@@ -10141,16 +10316,15 @@ fn apply_sessions_loaded(
       conv
     }
   })
-  let mut active_project = dev.active_project
-  if channel == model.focused {
-    for item in items {
-      if item.id == model.active_session {
-        active_project = Some(item.workspace)
-      }
-    }
+  let active_store = if channel == model.focused &&
+    dev.active_store is None &&
+    model.active_conversation() is Some(active) {
+    Some(active.store())
+  } else {
+    dev.active_store
   }
   let mut next = {
-    ..model.replace_device({ ..dev, sessions: items, active_project, }),
+    ..model.replace_device({ ..dev, sessions: items, active_store, }),
     conversations,
   }
   let commands : Array[@cmd.Cmd] = []
@@ -10162,7 +10336,7 @@ fn apply_sessions_loaded(
   for conv in next.conversations {
     let key : ArchiveRecordKey = {
       session: conv.session_id,
-      workspace: conv.project(),
+      workspace: conv.store(),
     }
     if conv.device == channel &&
       conv.is_archived_read_only() &&
@@ -10205,7 +10379,9 @@ fn apply_sessions_loaded(
     if conv.device == channel &&
       conv.awaits_durable_proof() &&
       !(conv.sync is Reloading(..)) &&
-      items.any(item => item.id == conv.session_id) {
+      items.any(item => {
+        item.id == conv.session_id && item.workspace == conv.store()
+      }) {
       let (updated, generation) = next.begin_transcript_reload(conv)
       next = updated
       if generation is Some(generation) {
@@ -10362,7 +10538,7 @@ test "a sub-run child opens through its parent before the store lists it" {
   let dispatch = test_dispatch()
   let model = test_model()
   assert_true(
-    model.session_project(@interop.ChannelId::Local, "desktop-test-sr-2")
+    model.session_store(@interop.ChannelId::Local, "desktop-test-sr-2")
     is Some(_),
   )
   let (_, next) = update(dispatch, OpenSessionHere("desktop-test-sr-2"), model)
@@ -14188,12 +14364,12 @@ test "host settings edits wait for the focused host snapshot" {
 ///|
 test "an unusable first settings snapshot opens the setup modal" {
   let dispatch = test_dispatch()
-  // A hosted-provider value left by an older build parses as the BYOK
-  // default: keyless DeepSeek, which needs setup.
+  // An unknown stored provider value falls back to the BYOK default:
+  // keyless DeepSeek, which needs setup.
   let (_, zero_config) = update_dev(
     dispatch,
     HostSettingsLoaded(
-      host_settings(provider="openseek"),
+      host_settings(provider="unknown"),
       connection_generation=None,
     ),
     test_model(),
@@ -15399,7 +15575,7 @@ test "a newer peer broadcast beats a delayed local settings reply" {
   let (_, settled) = update_dev(
     dispatch,
     HostSettingsApplied(
-      host_settings(provider="openseek", revision=6),
+      host_settings(provider="deepseek", revision=6),
       connection_generation=0,
     ),
     broadcast,
@@ -16858,13 +17034,14 @@ test "the delete confirmation states what the host reported" {
         workspace: @interop.ChannelId::Local.test_project(),
       },
       title: "Fix the parser",
+      project: true,
       target,
     }
     confirm.message()
   }
   let plain = body(LiveChat(checkout=None))
   assert_true(plain.contains("Fix the parser"))
-  assert_true(plain.contains("Project files and Git branches remain."))
+  assert_true(plain.contains("Files and Git branches remain."))
   assert_false(plain.contains("worktree"))
   assert_true(body(ArchivedChat(sessions=["desktop-parent"])) == plain)
   let clean = body(
@@ -16884,7 +17061,9 @@ test "the delete confirmation states what the host reported" {
       }),
     ),
   )
-  assert_true(dirty.contains("Uncommitted changes will be lost."))
+  assert_true(
+    dirty.contains("Uncommitted, untracked, and ignored files will be lost."),
+  )
   assert_true(dirty.contains("Changed paths: notes.txt, todo.md, and 3 more."))
 }
 
@@ -17296,7 +17475,7 @@ test "archive facts rotate the open conversation's exact store" {
     workspace_name: "project",
     updated_at_ms: None,
   }
-  // The other store's row deliberately comes first: session_project("shared")
+  // The other store's row deliberately comes first: session_store("shared")
   // resolves to it, while the conversation actually open on screen belongs to
   // the project store being archived.
   let model = {
@@ -17380,7 +17559,7 @@ test "archive broadcast invalidates the active send target before list replies" 
     is None,
   )
   inspect(invalidated.active().session_id, content="desktop-fresh")
-  assert_eq(invalidated.dev().active_project, Some(workspace))
+  assert_eq(invalidated.dev().active_store, Some(workspace))
   assert_eq(invalidated.active().checkout_location, Project(root=workspace))
   assert_true(invalidated.active().worktree_mode)
   inspect(invalidated.active().task, content="")
@@ -17649,6 +17828,7 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
     dispatch,
     ProjectsLoaded(
       [@interop.ChannelId::Local.test_project()],
+      conversation_workspace=None,
       connection_generation=1,
       request_generation=1,
       chat_root=None,
@@ -19563,13 +19743,8 @@ test "switching the chat provider leaves the update answer alone" {
     ),
     test_model(),
   )
-  // A retired hosted-provider value lands on the BYOK default and the
-  // update channel no longer derives from the chat provider.
-  let (_, switched) = update(
-    dispatch,
-    ProviderChanged("openseek-staging"),
-    available,
-  )
+  // The update channel does not derive from the chat provider.
+  let (_, switched) = update(dispatch, ProviderChanged("deepseek"), available)
   assert_true(switched.api_provider() is Deepseek)
   assert_eq(switched.self_update, available.self_update)
   let (_, kept) = update(dispatch, ProviderChanged("custom"), available)

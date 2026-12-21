@@ -227,7 +227,7 @@ pub fn endpoints(
       @files.edit_pdf_text(payload, bundled_fonts_dir?)
     }),
     Endpoint(@commands.fs_prepare_attachment, payload => {
-      @files.prepare_attachment(payload)
+      @files.prepare_attachment(payload, workspaces=manager.workspaces())
     }),
     Endpoint(@commands.fs_import_attachment, payload => {
       @files.import_attachment(payload, workspaces=manager.workspaces())

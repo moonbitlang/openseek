@@ -12,6 +12,7 @@ fn Model::cloud_selected(self : Model) -> Bool {
   (
     self.cloud_identity() is Some(_) ||
     self.cloud_draft_identity() is Some(_) ||
+    self.cloud_new_session_pending ||
     (
       self.selected_conversation is None &&
       self.navigation.location.map_or(false, location => {
@@ -147,7 +148,16 @@ fn update_cloud(
     )
     return (command, { ..model, terminal, })
   }
-  if message is @cloud.Create && model.cloud_account() is None {
+  // Reopening an existing draft also uses Create, including during first Send.
+  if (
+      message is @cloud.Create &&
+      model.cloud.creation is None &&
+      !model.can_create_cloud_conversation()
+    ) ||
+    (
+      message is @cloud.SetDraftGithubResource(_) &&
+      model.cloud_account() is None
+    ) {
     return (@cmd.none, model)
   }
   let before = model.cloud
@@ -218,6 +228,7 @@ fn update_cloud(
   }
   let deleted = message
     is (@cloud.Deleted(_, _, _)
+    | @cloud.DeletedInAnotherTab(_, _)
     | @cloud.DeleteFailed(_, _, _, @cloud.Failure::Http(404)))
   let mut navigation = model.navigation
   if before.user_id is Some(account) {
@@ -375,10 +386,16 @@ fn update_cloud(
     docks,
     pending_previews,
     file_panel,
-    screen: if message is @cloud.Create {
+    screen: if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
       Chat
     } else {
       model.screen
+    },
+    cloud_new_session_pending: if message
+      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
+      false
+    } else {
+      model.cloud_new_session_pending
     },
     cloud,
     navigation,
@@ -391,18 +408,13 @@ fn update_cloud(
     } else {
       model.select_menu
     },
-    sidebar_mode: if message is @cloud.Create {
-      @sidebar.ChatMode
-    } else {
-      model.sidebar_mode
-    },
     delete_confirm: match model.delete_confirm {
       Open(CloudDelete(account~, session~, ..)) if cloud.user_id !=
         Some(account) ||
         cloud.retired.contains(session) => model.delete_confirm.close()
       other => other
     },
-    api_setup: if message is @cloud.Create {
+    api_setup: if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
       model.api_setup.close()
     } else {
       model.api_setup
@@ -416,7 +428,8 @@ fn update_cloud(
       other => other
     },
     composer_entry_changes: retirements,
-    selected_conversation: if message is @cloud.Create &&
+    selected_conversation: if message
+      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) &&
       cloud.draft_identity() is Some(@interop.Cloud(account~, session=id)) {
       Some(CloudDraftSelection(account~, id~))
     } else if removed_selection ||
@@ -427,7 +440,8 @@ fn update_cloud(
           model.cloud_identity() is Some(_) ||
           model.cloud_draft_identity() is Some(_)
         )
-      ) {
+      ) ||
+      (before.epoch != cloud.epoch && model.cloud_draft_identity() is Some(_)) {
       None
     } else if created is Some(session) &&
       model.cloud_draft_identity() is Some(@interop.Cloud(account~, ..)) {
@@ -457,6 +471,33 @@ fn update_cloud(
     }
   }
   let next = { ..next, file_panel, }
+  // Mobile command completion acknowledges dispatch, not the subsequent PATCH or DELETE.
+  let next = if @mobile_shell.owns(CloudHistory) &&
+    @mobile_shell.owns(Notifications) &&
+    cloud.notice is Some(notice) &&
+    !cloud.needs_sign_in &&
+    (match message {
+      @cloud.EditFailed(epoch, id, request, _) =>
+        epoch == before.epoch &&
+        before.metadata_saves.get(id)
+        is Some({ request: pending, edit: Rename(_) | Archive(_), .. }) &&
+        pending == request &&
+        !cloud.retired.contains(id)
+      @cloud.DeleteFailed(epoch, id, request, _) =>
+        epoch == before.epoch &&
+        before.deletions.get(id) == Some(request) &&
+        !cloud.retired.contains(id)
+      _ => false
+    }) {
+    let (report, notified) = next.notify(
+      dispatch,
+      Raw(notice.text(next.locale)),
+    )
+    file_commands.push(report)
+    notified
+  } else {
+    next
+  }
   if message is @cloud.CreateFailed(epoch, request, failure) &&
     epoch == before.epoch &&
     before.creation is Some(creation) &&
@@ -657,7 +698,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         None
       },
     ),
-    shell_available: conversation.queue_edit is None,
+    shell_available: self.account is Some(_) && conversation.queue_edit is None,
     prediction: if conversation.shell_commands.is_empty() {
       conversation.prediction
     } else {
@@ -698,6 +739,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
           context.push(
             @composer.ShellCommandsRunning(
               commands=conversation.shell_commands.map(p => p.command),
+              show_terminal=self.supports_terminal(),
             ),
           )
         }
@@ -724,10 +766,15 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         }
         context
       },
-      status: [],
+      status: if self.cloud_draft_identity() == Some(owner) &&
+        self.session_tray_editable() {
+        self.cloud_draft_default_status()
+      } else {
+        []
+      },
       placeholder: shell_text(self.locale, AskPlaceholder),
-      starting: false,
-      disabled: false,
+      starting: self.account is None && self.account_controls.connecting,
+      disabled: self.account is None && self.account_controls.connecting,
       primary_action: if conversation.generating ||
         conversation.sending ||
         conversation.queue_edit is Some(_) {
@@ -739,19 +786,31 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
           },
         )
       } else {
-        @composer.Send(
-          available=self.account is Some(_) &&
-            self.cloud.can_send(owner.session()),
-        )
+        @composer.Send(available=self.cloud.can_send(owner.session()))
       },
     },
   })
 }
 
 ///|
+fn Model::latest_cloud_repo_branch(self : Model, repo : String) -> String {
+  for item in self.cloud.sidebar_sessions() {
+    if !item.archived &&
+      item.github_resource is Some((item_repo, branch)) &&
+      item_repo == repo &&
+      !branch.is_empty() {
+      return branch
+    }
+  }
+  "main"
+}
+
+///|
 fn Model::cloud_chat_rows(
   self : Model,
   archived~ : Bool = false,
+  grouped~ : Bool = false,
+  nested~ : Bool = false,
 ) -> Array[(RowStamp, @conversation.Input)] {
   guard self.cloud.user_id is Some(account) else { return [] }
   let pinned_keys = Set::from_array(self.pinned_conversations)
@@ -776,6 +835,8 @@ fn Model::cloud_chat_rows(
       self.cloud.metadata_saves.contains(item.id),
       self.conversation_rename,
       pinned=pinned_keys.contains(row_id.key()),
+      grouped~,
+      nested~,
       pull_request=pull_request_badge(
         self.changes,
         self.locale,
@@ -787,12 +848,111 @@ fn Model::cloud_chat_rows(
 }
 
 ///|
+fn Model::cloud_sidebar_groups(
+  self : Model,
+) -> (Array[@project.Input], Array[(RowStamp, @conversation.Input)]) {
+  guard self.cloud.user_id is Some(account) else { return ([], []) }
+  let pinned_keys = Set::from_array(self.pinned_conversations)
+  let active_session = match (self.screen, self.cloud_identity()) {
+    (Chat, Some(@interop.Cloud(account=owner, session~))) if owner == account =>
+      Some(session)
+    _ => None
+  }
+  let can_start = self.can_create_cloud_conversation()
+  let repo_order : Array[String] = []
+  let repo_rows : Map[String, Array[(RowStamp, @conversation.Input)]] = Map([])
+  let loose_rows : Array[(RowStamp, @conversation.Input)] = []
+  for item in self.cloud.sidebar_sessions() {
+    if item.archived {
+      continue
+    }
+    let row_id = @conversation.Id(
+      source=@conversation.CloudLive,
+      channel=account,
+      conversation=item.id,
+    )
+    let is_repo = item.github_resource is Some(_)
+    let stamped = cloud_chat_row(
+      item,
+      account,
+      self.locale,
+      !self.cloud.sessions.is_empty(),
+      active_session == Some(item.id),
+      self.cloud.conversations.get(item.id),
+      self.cloud.deletions.contains(item.id) ||
+      self.cloud.metadata_saves.contains(item.id),
+      self.conversation_rename,
+      pinned=pinned_keys.contains(row_id.key()),
+      grouped=is_repo,
+      nested=is_repo,
+      pull_request=pull_request_badge(
+        self.changes,
+        self.locale,
+        item.pull_requests,
+        owner=@interop.Cloud(account~, session=item.id),
+      ),
+    )
+    match item.github_resource {
+      Some((repo, _)) =>
+        match repo_rows.get(repo) {
+          Some(existing) => existing.push(stamped)
+          None => {
+            repo_order.push(repo)
+            repo_rows[repo] = [stamped]
+          }
+        }
+      None => loose_rows.push(stamped)
+    }
+  }
+  let stamped_repos : Array[(RowStamp, @project.Input)] = []
+  for repo in repo_order {
+    guard repo_rows.get(repo) is Some(stamped) && !stamped.is_empty() else {
+      continue
+    }
+    let newest = ordered_by_recency(stamped.map(pair => (pair.0, pair.0)))[0]
+    let conversations = ordered_conversations(stamped)
+    let id = @project.Id(source="cloud.github", channel=account, root=repo)
+    let activation = if conversations.any(c => c.active) {
+      active_session
+    } else {
+      None
+    }
+    stamped_repos.push(
+      (
+        newest,
+        {
+          id,
+          kind: @project.CloudGithub,
+          title: repo,
+          label: repo,
+          host: None,
+          activation,
+          can_start,
+          managed: false,
+          reorderable: false,
+          initial_folded: self.folded_projects.contains(id.key()),
+          conversations,
+        },
+      ),
+    )
+  }
+  (ordered_by_recency(stamped_repos), loose_rows)
+}
+
+///|
 fn cloud_chat_stamp(item : @cloud.Session) -> RowStamp {
   item.updated_at.map_or(ComposingNow, ms => ActiveAt(ms))
 }
 
 ///|
-fn cloud_chat_title(item : @cloud.Session, locale : @i18n.Locale) -> String {
+fn cloud_chat_title(
+  item : @cloud.Session,
+  locale : @i18n.Locale,
+  grouped~ : Bool = false,
+) -> String {
+  if grouped {
+    return item.title.unwrap_or(shell_text(locale, NewChatLabel))
+  }
   match (item.title, item.github_resource) {
     (Some(title), Some((repo, _))) =>
       title + " · " + repo.split("/").last().unwrap().to_owned()
@@ -812,6 +972,8 @@ fn cloud_chat_row(
   pending : Bool,
   rename : ConversationRename?,
   pinned~ : Bool = false,
+  grouped~ : Bool = false,
+  nested~ : Bool = false,
   pull_request~ : @conversation.PullRequestBadge? = None,
 ) -> (RowStamp, @conversation.Input) {
   let archived = item.archived
@@ -829,10 +991,14 @@ fn cloud_chat_row(
     {
       id,
       title: item.title.unwrap_or(
-        item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0),
+        if grouped {
+          shell_text(locale, NewChatLabel)
+        } else {
+          item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0)
+        },
       ),
-      label: cloud_chat_title(item, locale),
-      nested: false,
+      label: cloud_chat_title(item, locale, grouped~),
+      nested,
       active,
       pinned: !archived && pinned,
       loading: active && conversation is Some({ loading: true, .. }),
@@ -863,6 +1029,11 @@ fn cloud_chat_row(
         []
       },
       pull_request,
+      origin: if !archived && item.github_resource is None {
+        Some(Cloud)
+      } else {
+        None
+      },
       run_mark: @conversation.RunMark::for_task(
         running=item.generating ||
           conversation.map_or(false, conversation => {

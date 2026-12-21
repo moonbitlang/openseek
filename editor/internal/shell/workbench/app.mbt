@@ -338,26 +338,12 @@ pub fn start_app() -> Unit {
 }
 
 ///|
-/// Languages are compile-time packages composed here by import; the
+/// The editor's highlighting languages are composed here by import; the
 /// viewer library itself renders unregistered languages as plain text.
 fn install_language_tokenizers(services : WorkbenchServices) -> Unit {
-  services.languages.set_tokens_provider(
-    "moonbit",
-    @lang_moonbit.MoonBitTokenizer(),
-  )
-  |> ignore
-  services.languages.set_tokens_provider("json", @lang_json.JsonTokenizer())
-  |> ignore
-  services.languages.set_tokens_provider(
-    "moonbit-config",
-    @lang_moon_config.MoonConfigTokenizer(),
-  )
-  |> ignore
-  let javascript = @lang_javascript.JavascriptTokenizer()
-  services.languages.set_tokens_provider("javascript", javascript) |> ignore
-  // TypeScript reads acceptably through the JavaScript rules until a
-  // dedicated package exists.
-  services.languages.set_tokens_provider("typescript", javascript) |> ignore
+  @syntax_languages.register_editor_languages((language_id, create) => {
+    services.languages.set_tokens_provider(language_id, create) |> ignore
+  })
 }
 
 ///|

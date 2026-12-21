@@ -8,26 +8,27 @@ is no fake-DOM mounted Viewer layer between them.
 ## Commands
 
 ```sh
-just test                    # MoonBit correctness
-just test-browser-smoke      # browser correctness: smoke + component
+moonx cli/just test                    # MoonBit correctness
+moonx cli/just test-browser-smoke      # browser correctness: smoke + component
 ```
 
-`just test-browser` is an alias for `just test-browser-smoke`.
+`moonx cli/just test-browser` is an alias for
+`moonx cli/just test-browser-smoke`.
 
 Focused build and development commands are:
 
 ```sh
-just build                       # production assets + default Wasm server
-just dist-front-end              # production browser assets only
-just build-browser-tests         # single browser-correctness scenario runner
-just                             # build and serve with repository defaults
-just test-browser-component      # direct Viewer subset of browser correctness
-just ROOT=. PORT=5173 dev        # build, serve, and print Local/Network URLs
-just HOST=127.0.0.1 dev          # explicitly restrict access to loopback
-just TARGET=native dev           # opt into the native server backend
-just ROOT=~/git/other-repo dev   # browse another MoonBit repo with this viewer
-just HOST=0.0.0.0 BROWSE_ROOT=~/git dev  # LAN access scoped to one subtree
-just list                        # list every available recipe
+moonx cli/just build                       # production assets + default Wasm server
+moonx cli/just dist-front-end              # production browser assets only
+moonx cli/just build-browser-tests         # single browser-correctness scenario runner
+moonx cli/just                             # build and serve with repository defaults
+moonx cli/just test-browser-component      # direct Viewer subset of browser correctness
+moonx cli/just ROOT=. PORT=5173 dev        # build, serve, and print Local/Network URLs
+moonx cli/just HOST=127.0.0.1 dev          # explicitly restrict access to loopback
+moonx cli/just TARGET=native dev           # opt into the native server backend
+moonx cli/just ROOT=~/git/other-repo dev   # browse another MoonBit repo with this viewer
+moonx cli/just HOST=0.0.0.0 BROWSE_ROOT=~/git dev  # LAN access scoped to one subtree
+moonx cli/just list                        # list every available recipe
 ```
 
 Playwright owns `http://127.0.0.1:5174` by default and uses the deterministic
@@ -35,13 +36,14 @@ Playwright owns `http://127.0.0.1:5174` by default and uses the deterministic
 running server explicitly; only that opt-in path may reuse an existing server.
 The direct Playwright CLI starts the default Wasm server without rebuilding
 assets and assumes the browser bundles have already been staged; use the
-`just test-browser-*` recipes when bundle freshness matters.
+`moonx cli/just test-browser-*` recipes when bundle freshness matters.
 
-`just dev` defaults to `HOST=0.0.0.0`: it binds every IPv4 interface and prints
-reachable Local and detected Network URLs. Set `HOST=127.0.0.1` (before the
-recipe name: `just HOST=127.0.0.1 dev`) to restrict the listener and startup
-output to the Local URL. The server target defaults to Wasm; set
-`TARGET=native` explicitly when native-host behavior is the subject under test.
+`moonx cli/just dev` defaults to `HOST=0.0.0.0`: it binds every IPv4 interface
+and prints reachable Local and detected Network URLs. Set `HOST=127.0.0.1`
+(before the recipe name: `moonx cli/just HOST=127.0.0.1 dev`) to restrict the
+listener and startup output to the Local URL. The server target defaults to
+Wasm; set `TARGET=native` explicitly when native-host behavior is the subject
+under test.
 
 `ROOT` selects the repository served at startup. The workbench's **Open
 Repository...** picker can re-root the running server without a restart. On a
@@ -49,34 +51,24 @@ loopback listener it may browse the host filesystem; on any other bind it is
 disabled unless `BROWSE_ROOT` grants one realpathed directory and its
 descendants. `ROOT` may be outside that scope, but the picker starts at
 `BROWSE_ROOT` and cannot navigate above it. The reusable server API, direct CLI,
-and lower-level `just serve` recipe remain loopback-only by default.
+and lower-level `moonx cli/just serve` recipe remain loopback-only by default.
 
 **Warning:** the reference server has no authentication and exposes workspace
-source files. The default `just dev` launcher is intended only for trusted LANs.
+source files. The default `moonx cli/just dev` launcher is intended only for
+trusted LANs.
 
 ## Test Layers
 
 ### MoonBit package tests
 
-Use ordinary tests for DOM-free algorithms and `*_reference_test.mbt` /
-`*_reference_wbtest.mbt` for traceable Monaco conformance ports. See
-`docs/quality.md` for the reference-test contract.
+Use ordinary tests for DOM-free algorithms. For traceable conformance ports,
+follow the [reference-test contract](quality.md#reference-tests).
 
 ### Headless Viewer tests
 
-`viewer/test_viewer_harness_wbtest.mbt` provides the package-private fixture;
-`viewer/test_viewer_wbtest.mbt` and the owning contribution `_wbtest.mbt`
-files use it to construct a real, unattached `Viewer`, install a `TextModel`,
-and exercise synchronous model/view-model/cursor/layout state. No browser
-`View`, DOM measurement, or animation frame is created.
-
-Useful white-box seams are:
-
-- `with_test_viewer`
-- `test_view_model` and `test_cursor`
-- `test_window`
-- `test_set_soft_wrap_column`
-- `test_set_viewport`
+Use the package-private `with_test_viewer` fixture to exercise a real,
+unattached `Viewer` with a `TextModel`. No browser `View`, DOM measurement,
+or animation frame is created.
 
 Use this layer for positions, selections, wrapping, model/view conversion,
 visible windows, scroll/reveal math, decoration inputs, and contribution state.
@@ -95,8 +87,8 @@ The browser-correctness gate runs both `smoke/` and `component/`. Their
 directory names describe how they reach the browser surface, not separate
 top-level quality gates. Playwright does not retry failed tests locally or in
 GitHub Actions: a flaky first attempt is a failed gate, not a green run hidden
-behind a fresh worker. Unexpected console errors, page errors, failed requests,
-and HTTP responses at status 400 or above also fail the current test.
+behind a fresh worker. See [Failure Evidence](#failure-evidence) for errors
+that fail a test even if its assertions pass.
 
 Every component case must justify why its contract needs Chromium. The retained
 surface is limited to real font/Range/iframe geometry, native
@@ -170,10 +162,8 @@ catalog in this cross-cutting harness guide.
 
 ## Failure Evidence
 
-`tests/browser/support/test.js` writes `runner.log` and a failure screenshot;
-the Playwright configuration retains failure traces and screenshots under
-`test-results/browser/**`. Component suites also attach their JSON
-reports. Shared listeners record console messages, uncaught page errors, failed
+The Playwright fixtures retain `runner.log`, failure traces, and screenshots
+under `test-results/browser/**`. Component suites also attach their JSON reports. Shared listeners record console messages, uncaught page errors, failed
 requests, and HTTP responses at status 400 or above for diagnosis. If the test
 body otherwise passes, any of those events still fails the test at fixture
 teardown so a green result cannot hide a browser or network failure. Set
@@ -183,6 +173,3 @@ The current monorepo [editor workflow](../../.github/workflows/editor.yml) runs
 the browser gate but does not upload `test-results/**` as CI artifacts. Traces,
 `runner.log`, attached reports, and failure screenshots are therefore local to
 the CI job rather than downloadable after it finishes.
-
-Package globals, selectors, and scenario-authoring details live in
-`tests/browser/README.md`.

@@ -1,11 +1,12 @@
 import {
+  "openseek_desktop/frontend/ui/menu",
   "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/frontend/i18n",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/svg",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/editor/base/common",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/icons",

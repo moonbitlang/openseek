@@ -18,7 +18,7 @@ fn Model::jobs_owner(self : Model) -> @jobs.Owner? {
   Some(
     Host(conv.device, {
       session: conv.session_id,
-      workspace: Some(conv.project().path),
+      workspace: Some(conv.store().path),
       archived: conv.is_archived_read_only(),
     }),
   )

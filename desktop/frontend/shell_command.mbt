@@ -88,7 +88,7 @@ fn run_shell_command(
     return (@cmd.none, model)
   }
   let target = {
-    ..model.activate(channel, session, conv.project()),
+    ..model.activate(channel, session, conv.store()),
     screen: Chat,
   }
   match

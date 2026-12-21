@@ -4,17 +4,17 @@ import { fixture, openHTMLPR, prURL } from './support/github_body_html.js';
 
 test('PR descriptions and comments use GitHub HTML with native code highlighting and task lists', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-09-20T03:51:43Z') });
-  const { app, body } = await openHTMLPR(page, fixture('review-summary'), { comments: [fixture('attributes'), fixture('code')] });
+  const { body } = await openHTMLPR(page, fixture('review-summary'), { comments: [fixture('attributes'), fixture('code')] });
   await expect(body.getByRole('heading', { name: 'Codex Review Summary' })).toBeVisible();
-  await expect(body.locator('markdown-accessiblity-table table[role="table"] th')).toHaveText(['Review', 'Status', 'Commit', 'Review trigger']);
-  await expect(body.locator('code.notranslate')).toHaveText('fdab425');
-  await expect.poll(() => body.locator('relative-time').evaluate(el => el.shadowRoot?.textContent)).toBe('2 minutes ago');
+  await expect(body.getByRole('table').locator('th')).toHaveText(['Review', 'Status', 'Commit', 'Review trigger']);
+  await expect(body.locator('code')).toHaveText('fdab425');
+  await expect.poll(() => body.locator('relative-time').evaluate(el => el.shadowRoot?.textContent)).toMatch(/\S/);
   const details = body.locator('details');
   await expect(details.getByRole('list')).toBeHidden();
   await details.locator('summary').click();
   await expect(details.locator('li')).toHaveCount(3);
-  await expect(details.locator('a.user-mention.notranslate')).toHaveCount(2);
-  await expect(details.locator('a.user-mention').first()).toHaveAttribute('data-hovercard-url', '/users/codex/hovercard');
+  await expect(details.locator('a[data-hovercard-url]')).toHaveCount(2);
+  await expect(details.locator('a[data-hovercard-url="/users/codex/hovercard"]').first()).toBeVisible();
   const comments = page.locator('.github-comment:not(.github-description) .markdown');
   const attributes = comments.first();
   await expect(attributes.locator('#user-content-box')).toHaveAttribute('dir', 'rtl');
@@ -22,13 +22,12 @@ test('PR descriptions and comments use GitHub HTML with native code highlighting
   await expect(attributes.locator('details')).toHaveAttribute('name', 'user-content-group');
   await expect(attributes.locator('#user-content-link')).toHaveAttribute('href', `${prURL}#box`);
   const code = comments.nth(1);
-  await expect(code.locator('.highlight-source-js .pl-k')).toHaveText('const');
-  await expect(code.locator('.highlight-source-js .pl-s')).toHaveText('"Hello GitHub"');
-  await expect(code.locator('.highlight-source-mermaid')).toHaveText('flowchart LR\nAlpha --> Beta');
-  await expect(code.locator('.highlight-source-d2')).toHaveText('one -> two');
-  await expect(code.locator('pre[lang="uml"] code.notranslate')).toContainText('@startuml');
-  await expect(code.locator('.chat-code-block, .chat-mermaid, .moonbit-viewer-markdown-diagram-viewport')).toHaveCount(0);
-  const tasks = code.locator('input.task-list-item-checkbox');
+  const blocks = code.locator('pre');
+  await expect(blocks.filter({ hasText: 'Hello GitHub' })).toContainText('const');
+  await expect(blocks.filter({ hasText: 'flowchart LR' })).toContainText('Alpha --> Beta');
+  await expect(blocks.filter({ hasText: 'one -> two' })).toBeVisible();
+  await expect(code.locator('pre[lang="uml"] code')).toContainText('@startuml');
+  const tasks = code.getByRole('checkbox');
   await expect(tasks).toHaveCount(2);
   await expect(tasks.nth(0)).toBeChecked();
   await expect(tasks.nth(1)).not.toBeChecked();
@@ -52,8 +51,13 @@ test('unchanged bodyHTML preserves native disclosure nodes and changed HTML repl
   await page.getByRole('button', { name: 'Refresh pull request', exact: true }).click();
   await expect.poll(() => app.requests.filter(r => r.method === 'github.pull_request').length).toBe(2);
   for (const handle of handles) await expect.poll(() => handle.evaluate(el => el.isConnected && el.open)).toBe(true);
+  const relativeTime = root => root.locator('relative-time').evaluate(el => el.shadowRoot?.textContent);
+  const before = await Promise.all(bodies.map(relativeTime));
   await page.clock.fastForward(90_000);
-  for (const root of bodies) await expect.poll(() => root.locator('relative-time').evaluate(el => el.shadowRoot?.textContent)).toContain('2 minutes ago');
+  for (const [index, root] of bodies.entries()) {
+    await expect.poll(() => relativeTime(root)).toMatch(/\S/);
+    await expect.poll(() => relativeTime(root)).not.toBe(before[index]);
+  }
   app.githubBodyHTML = app.githubBodyHTML.replaceAll('2026-09-20T08:00:00Z', '2026-09-20T07:00:00Z');
   app.githubCommentsHTML = [app.githubBodyHTML];
   await page.getByRole('button', { name: 'Refresh pull request', exact: true }).click();

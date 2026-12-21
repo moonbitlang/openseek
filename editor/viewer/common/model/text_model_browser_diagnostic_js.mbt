@@ -3,6 +3,7 @@
 // browser side effect outside the focused fixture.
 
 ///|
+// language = javascript
 extern "js" fn offer_text_model_browser_diagnostic(
   get_attached_count : (TextModel) -> Int32,
 ) -> Unit =

@@ -1,6 +1,6 @@
 name = "moonbitlang/editor"
 
-version = "0.4.6"
+version = "0.5.0"
 
 readme = "README.md"
 
@@ -26,9 +26,9 @@ import {
   "moonbit-community/casefold@0.1.7",
   "moonbit-community/diago@0.6.5",
   "moonbitlang/async@0.22.11",
-  "moonbit-community/rabbita@0.18.0",
+  "moonbit-community/rabbita@0.19.0",
   "moonbitlang/x@0.5.10",
   "moonbit-community/uml@0.4.4",
-  "moonbitlang/lexer@0.4.5",
+  "bobzhang/codemirror-lang@0.3.2",
   "moonbit-community/graphviz@0.1.11",
 }

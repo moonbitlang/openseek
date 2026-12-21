@@ -224,10 +224,12 @@ fn poll_code_lens_ready(
 }
 
 ///|
+// language = javascript
 extern "js" fn code_lens_controls_installed() -> Bool =
   #| () => Boolean(globalThis.__codeLensControls)
 
 ///|
+// language = javascript
 extern "js" fn install_code_lens_controls(
   state_json : () -> String,
   expand : () -> Unit,

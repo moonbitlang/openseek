@@ -313,8 +313,9 @@ fn expand_text_search_view_globs(value : String) -> Array[String] {
       push_unique_text_search_glob(expanded, seen, "./**")
       continue
     }
-    if entry.has_prefix("./") || entry.has_prefix(".\\") {
-      let rooted = entry.replace_all(old="\\", new="/")[2:]
+    if entry =~ (re"^\.[/\\]", after~) {
+      let rooted = after
+        .replace_all(old="\\", new="/")
         .trim_end(chars="/")
         .to_owned()
       if rooted.is_empty() {
@@ -1281,6 +1282,7 @@ test "include adaptation mirrors VS Code getRgArgs vectors" {
 
 ///|
 test "ripgrep byte ranges become one-based UTF-16 emoji columns" {
+  // language = json
   let json =
     #|{"type":"match","data":{"path":{"text":"src/main.mbt"},"lines":{"text":"a🌙moon\r\n"},"line_number":3,"absolute_offset":0,"submatches":[{"match":{"text":"moon"},"start":5,"end":9}]}}
   guard parse_ripgrep_match(json) is Some(parsed) else {
@@ -1405,6 +1407,7 @@ test "ripgrep fatal errors match VS Code classifications and partial results" {
 
 ///|
 test "one CRLF ripgrep line preserves multiple occurrence ranges" {
+  // language = json
   let json =
     #|{"type":"match","data":{"path":{"text":"src\\main.mbt"},"lines":{"text":"moon moon\r\n"},"line_number":7,"submatches":[{"match":{"text":"moon"},"start":0,"end":4},{"match":{"text":"moon"},"start":5,"end":9}]}}
   guard parse_ripgrep_match(json) is Some(parsed) else {
@@ -1431,6 +1434,7 @@ test "one CRLF ripgrep line preserves multiple occurrence ranges" {
 
 ///|
 test "ripgrep byte records and empty submatches remain visible" {
+  // language = json
   let bytes_json =
     #|{"type":"match","data":{"path":{"bytes":"c3JjL21haW4ubWJ0"},"lines":{"bytes":"bW9vbgo="},"line_number":4,"submatches":[]}}
   guard parse_ripgrep_match(bytes_json) is Some(parsed) else {

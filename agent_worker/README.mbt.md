@@ -11,7 +11,7 @@ side — worktree provisioning, launch, scope validation, commit, and
 integration — requires a host-side worker controller. The former workflow
 adapter was removed because it had no product caller. The worktree lifecycle
 primitives remain in `agent_subtask`, but the bundled hosted workflows do not
-provision worker slices (design history: `docs/plans/subtask-worker-subagents.md`).
+provision worker slices.
 
 The report is advisory by design: the controller validates the worker's
 actual changed paths and diffs at the git level; `status`/`summary`/

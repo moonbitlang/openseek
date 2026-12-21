@@ -100,4 +100,21 @@ test "window-local path previews are absent from the shared catalog" {
   assert_true(
     !endpoints.any(endpoint => endpoint.name() == "host.open_path_preview"),
   )
+  assert_true(
+    !endpoints.any(endpoint => endpoint.name() == "auth.delete_account"),
+  )
+}
+
+///|
+async test "local account deletion endpoint rejects signed-out callers" {
+  let state = @api.ApiState(engine="unused-test-engine")
+  let reply : @protocol.AccountDeleteReply = @json.from_json(
+    invoke_shared(
+      state,
+      "auth.delete_account",
+      { "expected_user_id": "123" },
+      local_share=true,
+    ),
+  )
+  assert_true(reply is Unauthorized(cleanup_error=None))
 }

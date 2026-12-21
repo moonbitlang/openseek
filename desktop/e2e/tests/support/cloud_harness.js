@@ -31,9 +31,29 @@ export function settledResponse(page, predicate) {
   });
 }
 
+export const guest = { token: 'ts_fixture-guest', user: { user_id: '789', login: 'Guest', avatar_url: '' } };
+
+export async function domesticGuest(page, { claimStatus = 201, Harness = CloudHarness } = {}) {
+  const cloud = new Harness(page, { cached: false, domestic: true });
+  cloud.sessionIds = [];
+  const claims = [];
+  // Keep all requests on the fixture, including optional release metadata.
+  await page.route('https://moonbit365.cn/**', route => route.fulfill({ status: 404, body: '' }));
+  await cloud.install();
+  await page.route('https://moonbit365.cn/v1/auth/guest', async route => {
+    claims.push({ method: route.request().method(), headers: await route.request().allHeaders() });
+    await route.fulfill({ status: claimStatus, json: claimStatus === 201
+      ? { ...guest, expires_at: new Date(Date.now() + 86400000).toISOString() }
+      : { error: 'guest_limited' } });
+  });
+  return { cloud, claims };
+}
+
 export class CloudHarness {
-  constructor(page, { desktop = false, cached = true, allowShell = false } = {}) {
+  constructor(page, { desktop = false, cached = true, allowShell = false, domestic = false } = {}) {
     this.page = page;
+    this.authOrigin = domestic ? 'https://moonbit365.cn' : authOrigin;
+    this.cloudOrigin = domestic ? 'https://cloud.moonbit365.cn' : cloudOrigin;
     this.desktop = desktop;
     this.allowShell = allowShell;
     this.cached = cached;
@@ -85,16 +105,16 @@ export class CloudHarness {
   }
 
   async install() {
+    const { authOrigin, cloudOrigin } = this;
     await this.device.install();
     await this.page.exposeFunction('cloudWaitForEvent', index => this.eventPauses?.get(index));
     await this.page.exposeFunction('cloudStreamCancelled', () => this.streamCancellations++);
-    await this.page.addInitScript(({ cached, authOrigin, cloudOrigin }) => {
+    await this.page.addInitScript(({ cached, cloudOrigin }) => {
+      if (window !== window.top) return;
       window.cloudUnhandledRejections = [];
       window.addEventListener('unhandledrejection', event => window.cloudUnhandledRejections.push(String(event.reason)));
-      const key = 'seekmoon.cloud.token.v1';
       if (cached && !sessionStorage.getItem('fixture-cloud-seeded')) {
         sessionStorage.setItem('fixture-cloud-seeded', 'true');
-        localStorage.setItem(key, JSON.stringify({ auth_origin: authOrigin, cloud_origin: cloudOrigin, user_id: '123', token: 'legacy-cloud-token' }));
         localStorage.setItem('seekmoon.account.v1', JSON.stringify({ token: 'ts_fixture-123', user: { user_id: '123', login: 'octocat', avatar_url: '' } }));
       }
       const original = window.fetch;
@@ -174,7 +194,7 @@ export class CloudHarness {
         }
         return response;
       };
-    }, { cached: this.cached, authOrigin, cloudOrigin });
+    }, { cached: this.cached, cloudOrigin });
     await this.page.route(`${authOrigin}/console/**`, async route => {
       const path = new URL(route.request().url()).pathname.replace(/^\/console\/(?:releases\/v[^/]+\/)?/, '') || 'index.html';
       const contentType = path.endsWith('.js') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.html') ? 'text/html' : 'application/octet-stream';
@@ -217,7 +237,7 @@ export class CloudHarness {
       throw new Error(`Unexpected account request: ${path}`);
     });
     await this.page.route(`${cloudOrigin}/**`, route => this.cloudRequest(route));
-    await this.page.routeWebSocket('wss://cloud.moonbit365.com/v1/sessions/*/mcp', socket => {
+    await this.page.routeWebSocket(cloudOrigin.replace('https:', 'wss:') + '/v1/sessions/*/mcp', socket => {
       const session = new URL(socket.url()).pathname.split('/')[3];
       this.mcpSockets.set(session, socket);
       socket.onMessage(async raw => {
@@ -284,7 +304,7 @@ export class CloudHarness {
   async cloudRequest(route) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'Access-Control-Expose-Headers': 'ETag, x-fixture-event-boundaries' };
+    const headers = { 'Access-Control-Allow-Origin': this.authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'Access-Control-Expose-Headers': 'ETag, x-fixture-event-boundaries' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     this.requests.push({ side: 'cloud', url: request.url(), path, method: request.method(), body: request.postData(), headers: await request.allHeaders() });
     const json = (data, status = 200) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
@@ -305,6 +325,7 @@ export class CloudHarness {
       return json(this.device.replyFor({ method: remove ? 'session.artifacts_remove' : 'session.artifacts_list',
         params: { session: artifacts[1], artifact: remove ? request.postDataJSON() : undefined } }));
     }
+    if (path === '/v1/me/github/repos') return json({ connected: true, repos: [], has_more: false, authorize_url: null });
     if (path === '/v1/me/connectors/list') return json({ connectors: [], authorization: null, error: null });
     const moonide = path.match(/^\/v1\/sessions\/[^/]+\/moonide\/(hover|definition|references|diagnostics|codelens)$/);
     if (moonide && request.method() === 'POST') {
@@ -673,7 +694,8 @@ export class CloudHarness {
     } else {
       await expect(dismiss).toHaveCount(0);
     }
-    await this.page.getByRole('button', { name: 'Cloud', exact: true }).click();
+    await this.page.locator('#session-tray-env-trigger').click();
+    await this.page.locator('.session-tray-popover').getByRole('button', { name: /^Cloud/ }).click();
     if (this.cached && !this.archived.has(sessionA)) await this.row(sessionA).waitFor();
   }
 
@@ -687,18 +709,28 @@ export class CloudHarness {
 
   async open(id = sessionA) {
     await this.row(id).click();
-    // Wait on the main pane, not the row's sidebar state: every Cloud spec
-    // opens through here, and a sidebar regression belongs to the specs that
-    // assert it rather than to all of them.
-    await expect(this.page.locator('main .topbar-title')).toHaveText(this.titles.get(id) || 'New chat');
+    // Wait on the mounted transcript session rather than sidebar or localized
+    // title text so every Cloud spec stays independent of copy and locale.
+    await this.page.locator(`#transcript[data-transcript-session=${JSON.stringify(id)}]`).waitFor();
     await this.page.locator('#task').waitFor();
   }
 
   async create() {
-    // Resolve New only after the mode render; the old list's button stays mounted.
-    await expect(this.page.getByRole('button', { name: 'Cloud', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await this.page.locator('aside').getByRole('button', { name: 'New', exact: true }).click();
-    await expect(this.page.locator('main .topbar-title')).toHaveText('New chat');
+    if (!new URL(this.page.url()).pathname.startsWith('/cloud')) {
+      const envTrigger = this.page.locator('#session-tray-env-trigger');
+      if (await envTrigger.count() === 0) {
+        await this.page.locator('aside').getByRole('button', { name: 'New', exact: true }).click();
+      }
+      await envTrigger.click();
+      await this.page.locator('.session-tray-popover').getByRole('button', { name: /^Cloud/ }).click();
+    } else {
+      await this.page.locator('aside').getByRole('button', { name: 'New', exact: true }).click();
+    }
+    const existing = new Set([...this.sessionIds, sessionA, sessionB, sessionC, importedSession]);
+    await expect.poll(async () => {
+      const id = await this.page.locator('#transcript').getAttribute('data-transcript-session');
+      return !id || !existing.has(id);
+    }).toBe(true);
     await expect(this.page.locator('#task')).toBeEnabled();
   }
 

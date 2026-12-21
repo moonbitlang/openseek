@@ -117,7 +117,7 @@ async test "SSH never forwards OpenAI OAuth tokens and local OpenAI OAuth resolv
       approval: None,
       max_steps: None,
       session: "s-openai-oauth",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_eq(config.model, "gpt-6.2-sol")
     assert_eq(config.context_window, Some(500_000))
@@ -143,7 +143,7 @@ async test "SSH never forwards OpenAI OAuth tokens and local OpenAI OAuth resolv
       approval: None,
       max_steps: None,
       session: "s-openai-oauth",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_eq(medium_config.reasoning_effort, Some("medium"))
     assert_true(engine_fingerprint(config) != engine_fingerprint(medium_config))
@@ -161,7 +161,7 @@ async test "SSH never forwards OpenAI OAuth tokens and local OpenAI OAuth resolv
       approval: None,
       max_steps: None,
       session: "s-openai-oauth",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_eq(unsupported_config.reasoning_effort, Some("low"))
   })

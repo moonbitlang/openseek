@@ -253,6 +253,7 @@ pub fn PackageGraph::depends_on(
 /// `d`, plus a registry dependency without a directory.
 fn sample_graph_json() -> String {
   (
+    // language = json
     #|{"version":2,"status":"success","error":null,"root":[0,1,2,3],"nodes":[{"module":"tmp/reach","version":"0.0.0","source":{"kind":"local","path":"/private/tmp/reach"},"rel":"a"},{"module":"tmp/reach","version":"0.0.0","source":{"kind":"local","path":"/private/tmp/reach"},"rel":"b"},{"module":"tmp/reach","version":"0.0.0","source":{"kind":"local","path":"/private/tmp/reach"},"rel":"c"},{"module":"tmp/reach","version":"0.0.0","source":{"kind":"local","path":"/private/tmp/reach"},"rel":"d"},{"module":"x/registry","version":"0.3.0","source":{"kind":"registry"},"rel":""}],"edges":[{"from":1,"to":0,"alias":"a","kinds":["source"]},{"from":2,"to":3,"alias":"d","kinds":["source"]},{"from":2,"to":4,"alias":"registry","kinds":["blackbox-test"]}],"logs":[]}
   )
 }
@@ -317,9 +318,11 @@ test "parse_module_source reads modern and legacy manifests" {
 
 ///|
 test "decode_package_graph refuses a failed status or a malformed edge" {
+  // language = json
   let failed =
     #|{"version":2,"status":"error","error":"boom","nodes":[],"edges":[]}
   assert_true(decode_package_graph(failed) is None)
+  // language = json
   let dangling =
     #|{"status":"success","nodes":[{"rel":"a","source":{"kind":"local","path":"/r"}}],"edges":[{"from":0,"to":7}]}
   assert_true(decode_package_graph(dangling) is None)

@@ -10,6 +10,7 @@ priv enum GithubRequest {
 #derive(Eq)
 priv struct GithubPicker {
   dialog_id : String
+  native_open : Bool
   loading_repos : Bool
   busy : GithubRequest?
   connected : Bool
@@ -133,56 +134,88 @@ fn GithubPicker::list_reply(
 }
 
 ///|
+fn GithubPicker::fresh() -> GithubPicker {
+  {
+    dialog_id: @repo_uuid.mint(),
+    native_open: false,
+    loading_repos: false,
+    busy: None,
+    connected: false,
+    authorize: None,
+    sso: None,
+    partial: false,
+    login: "",
+    repos: [],
+    query: "",
+    owner: "",
+    selected: None,
+    branches: [],
+    next_branch_page: None,
+    branch: "",
+    creation_id: None,
+    error: None,
+  }
+}
+
+///|
 fn update_github_picker(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   msg : GithubPickerMsg,
 ) -> (@cmd.Cmd, Model) {
-  guard model.cloud_account() is Some(account) else {
+  guard !model.is_domestic_web() && model.cloud_account() is Some(account) else {
     return (@cmd.none, model)
   }
   if msg is Show {
-    let picker : GithubPicker = {
-      dialog_id: @repo_uuid.mint(),
-      loading_repos: false,
-      busy: None,
-      connected: false,
-      authorize: None,
-      sso: None,
-      partial: false,
-      login: "",
-      repos: [],
-      query: "",
-      owner: "",
-      selected: None,
-      branches: [],
-      next_branch_page: None,
-      branch: "",
-      creation_id: None,
-      error: None,
+    if native_mobile_shell() {
+      let picker = { ..GithubPicker::fresh(), native_open: true, }
+      let (cmd, next) = picker.load(Repositories(1), dispatch, model)
+      return (
+        @cmd.batch([
+          if @mobile_shell.owns(Transfers) {
+            @cmd.none
+          } else {
+            @dialog.show("github-import-dialog")
+          },
+          cmd,
+          dispatch(CloudConnectors(model.cloud.epoch, Refresh)),
+        ]),
+        next,
+      )
+    } else {
+      let (cloud_cmd, cloud_draft) = switch_draft_to_cloud(dispatch, model)
+      let opened = {
+        ..cloud_draft,
+        select_menu: Some(
+          TrayProjectMenu(
+            query="",
+            github_open=true,
+            owner_open=false,
+            hover_seq=0,
+          ),
+        ),
+      }
+      let (gh_cmd, loaded) = ensure_github_picker_loaded(dispatch, opened)
+      return (@cmd.batch([cloud_cmd, gh_cmd]), loaded)
     }
-    let (cmd, next) = picker.load(Repositories(1), dispatch, model)
-    return (
-      @cmd.batch([
-        if @mobile_shell.owns(Transfers) {
-          @cmd.none
-        } else {
-          @dialog.show("github-import-dialog")
-        },
-        cmd,
-        dispatch(CloudConnectors(model.cloud.epoch, Refresh)),
-      ]),
-      next,
-    )
   }
   guard model.github_import is Some(p) else { return (@cmd.none, model) }
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
-    (@cmd.none, { ..model, github_import: Some(p), })
+    let cmd = if model.select_menu is Some(TrayProjectMenu(..) | TrayBranchMenu) {
+      position_session_tray_cmd()
+    } else {
+      @cmd.none
+    }
+    (cmd, { ..model, github_import: Some(p), })
   }
   match msg {
     Show => (@cmd.none, model)
     Close if p.busy is Some(Create(_, _, _)) => (@cmd.none, model)
-    Close => (@cmd.none, { ..model, github_import: None, })
+    Close =>
+      (
+        @cmd.none,
+        { ..model, github_import: Some({ ..p, native_open: false, }), },
+      )
     Received(id, request, reply) => {
       guard id == p.dialog_id else { return (@cmd.none, model) }
       // Repository pages can arrive while loading branches or creating a chat.
@@ -214,13 +247,18 @@ fn update_github_picker(
             if next.loading_repos {
               next.load(Repositories(page + 1), dispatch, model)
             } else {
-              save(next)
+              let (cmd, saved) = save(next)
+              if saved.select_menu is Some(TrayProjectMenu(..)) {
+                (@cmd.batch([cmd, sync_session_tray_overlay_cmd()]), saved)
+              } else {
+                (cmd, saved)
+              }
             }
           }
           Branches(repo, page) => {
             let result : @github_types.BranchPage = @json.from_json(json)
             let rows = result.branches.filter(b => b != repo.default_branch)
-            save({
+            let (cmd, saved) = save({
               ..p,
               branches: (if page == 1 {
                 [repo.default_branch]
@@ -234,6 +272,11 @@ fn update_github_picker(
                 None
               },
             })
+            if saved.select_menu is Some(TrayBranchMenu) {
+              (@cmd.batch([cmd, sync_session_tray_overlay_cmd()]), saved)
+            } else {
+              (cmd, saved)
+            }
           }
           Create(_, _, _) => {
             guard json is { "id": String(session), .. } else {
@@ -358,11 +401,16 @@ fn github_failure(
 }
 
 ///|
+/// Fallback Web dialog used only by mobile shells that own `Sidebar` without
+/// native `Transfers` (e.g. Android's drawer `From GitHub repository` action).
+/// Desktop/Web leaves `native_open` false and uses the New Session tray menu.
 fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  if @mobile_shell.owns(Transfers) {
+  if model.is_domestic_web() || @mobile_shell.owns(Transfers) {
     return @html.nothing
   }
-  guard model.github_import is Some(p) else { return @html.nothing }
+  guard model.github_import is Some(p) && p.native_open else {
+    return @html.nothing
+  }
   let locale = model.locale
   let emit = dispatch.map(m => GithubImport(m))
   let busy = p.busy is Some(_)

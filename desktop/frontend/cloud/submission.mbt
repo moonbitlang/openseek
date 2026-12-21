@@ -18,6 +18,11 @@ pub fn Conversation::prompt_previews(
 }
 
 ///|
+fn Submission::preserves_draft(self : Submission) -> Bool {
+  self.preserve_draft || self.result_id is Some(_)
+}
+
+///|
 fn Conversation::admit_prompt(
   self : Conversation,
   task : String?,
@@ -43,7 +48,7 @@ fn Conversation::admit_prompt(
       },
     ]
   }
-  let submitted_draft = prompt.result_id is None
+  let submitted_draft = !prompt.preserves_draft()
   (
     {
       ..self,
@@ -260,6 +265,15 @@ fn State::submit_command(
     { ..conversation, outgoing: Some(submission), notice: None, },
   )
   if self.creation is Some(creation) && creation.id == session {
+    let body : Json = match creation.github_resource {
+      Some((repo, branch)) =>
+        {
+          "creation_id": Json(creation.creation_id),
+          "approval": Json(creation.approval),
+          "github_resource": { "repo": Json(repo), "branch": Json(branch) },
+        }
+      None => { "approval": Json(creation.approval) }
+    }
     return (
       {
         ..next,
@@ -270,9 +284,7 @@ fn State::submit_command(
           self.epoch,
           submission.request,
           required_string(
-            request(cloud_origin, "/v1/sessions", Post, token~, body={
-              "approval": Json(creation.approval),
-            }),
+            request(cloud_origin, "/v1/sessions", Post, token~, body~),
             "id",
           ),
         ) catch {
@@ -318,7 +330,7 @@ fn State::send_pending(
   }
   let conversation = match submission.input {
     Native(_) | Terminal(_) => conversation
-    Prompt(content~, draft~, attachments~) => {
+    Prompt(content~, draft~, attachments~, preserve_draft~) => {
       let tasks = conversation.records
         .filter(record => record.kind == "user")
         .map(record => record.task_id)
@@ -346,6 +358,7 @@ fn State::send_pending(
           known_tasks: tasks,
           first_history_offset: conversation.history_window.first_prompt_offset(),
           result_id: None,
+          preserve_draft,
         }),
       }
     }

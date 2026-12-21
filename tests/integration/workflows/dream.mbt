@@ -27,6 +27,7 @@ fn dream_child(mode : String, arguments : Json) -> Result[Json, String] raise {
     "bad-slug" =>
       Ok({
         "answer": (
+          // language = json
           #|{"summary":"escape","memory_index":null,"topics":[{"slug":"../escape","content":"nope"}],"prune_topics":[],"skills":[]}
         ),
         "citations": [],
@@ -87,6 +88,7 @@ async fn verify_dream(root : String, temp : String) -> Unit {
     write(topics_dir + "/obsolete.md", "# Old\n")
     write(
       sess_dir + "/openseek_session-sess-1.jsonl",
+      // language = jsonl
       (
         #|{"version":1,"id":"sess-1","system_prompt":"test"}
         #|{"sequence":1,"ts":1758700001000,"item":{"kind":"user","payload":{"content":"run tests"}}}

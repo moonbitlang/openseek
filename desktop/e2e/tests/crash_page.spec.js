@@ -25,7 +25,8 @@ test('unhandled rejection shows a crash page without interpreting HTML', async (
   await page.evaluate(() => window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', {
     promise: Promise.resolve(), reason: 'rejected <tag>',
   })));
-  await expect(page.getByRole('heading', { name: 'MoonBit 365 stopped unexpectedly' })).toBeVisible();
+  await expect(page.locator('#frontend-crash').getByRole('heading')).toBeVisible();
+  await expect(page.locator('#frontend-crash-reload')).toBeEnabled();
   const detail = page.locator('#frontend-crash-detail');
   await expect(detail).toHaveText('rejected <tag>');
   await expect(detail.locator('tag')).toHaveCount(0);

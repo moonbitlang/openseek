@@ -1,16 +1,20 @@
 ///|
+// language = javascript
 extern "js" fn pathname() -> String =
   #|() => location.pathname
 
 ///|
+// language = javascript
 extern "js" fn search() -> String =
   #|() => location.search
 
 ///|
+// language = javascript
 extern "js" fn reload() -> Unit =
   #|() => location.reload()
 
 ///|
+// language = javascript
 extern "js" fn write_history(path : String, replace~ : Bool) -> Unit =
   #|(path, replace) => {
   #|  if (replace) history.replaceState(history.state, '', path);
@@ -18,6 +22,7 @@ extern "js" fn write_history(path : String, replace~ : Bool) -> Unit =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn install_handlers(
   visit : (String, Bool) -> Unit,
   promote : (String, String) -> Unit,
@@ -39,6 +44,7 @@ extern "js" fn install_handlers(
   #|}
 
 ///|
+// language = javascript
 extern "js" fn dispose(handle : @js.Value) -> Unit =
   #|handle => {
   #|  window.removeEventListener('popstate', handle.pop);
@@ -47,9 +53,11 @@ extern "js" fn dispose(handle : @js.Value) -> Unit =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn visit_raw(path : String, replace : Bool) -> Unit =
   #|(path, replace) => window.__seekmoonApplicationHistory.visit(path, replace)
 
 ///|
+// language = javascript
 extern "js" fn promote_raw(old_path : String, new_path : String) -> Unit =
   #|(oldPath, newPath) => window.__seekmoonApplicationHistory.promote(oldPath, newPath)

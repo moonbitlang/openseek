@@ -143,6 +143,7 @@ fn sync_account_preferences(
     }
     if model.settings_dialog_open() &&
       !controls.connecting &&
+      !controls.deletion.is_busy() &&
       !model.console.busy &&
       !state.pending &&
       (
@@ -150,7 +151,7 @@ fn sync_account_preferences(
         !previous.settings_dialog_open() ||
         (state.value is None && state.error is None)
       ) &&
-      model.account is Some(account) {
+      model.relay_account() is Some(account) {
       let request = state.request + 1
       commands.push(
         request_account_preferences(
@@ -185,7 +186,7 @@ fn change_account_preferences(
   enabled : Bool,
 ) -> (@cmd.Cmd, Model) {
   let preferences = model.account_controls.setting(setting)
-  guard model.account is Some(account) &&
+  guard model.relay_account() is Some(account) &&
     !model.account_controls.connecting &&
     !model.console.busy &&
     !preferences.pending &&

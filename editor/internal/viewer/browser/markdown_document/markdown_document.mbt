@@ -502,6 +502,7 @@ fn markdown_semantic_line_downgrade_attributes() -> Array[String] {
 }
 
 ///|
+// language = javascript
 extern "js" fn markdown_semantic_line_text(element : @rdom.Element) -> String =
   #| (element) => String(element.textContent || "")
 

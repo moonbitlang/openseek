@@ -795,6 +795,7 @@ test "text search payload rejects missing and invalid required fields" {
 test "workspace replies keep success compatible and carry refusals" {
   let success : @protocol.WorkspacesReply = Workspaces(
     ["/home/u/proj"],
+    conversation_workspace=None,
     chat_root=None,
   )
   @debug.assert_eq(success.to_json(), { "workspaces": ["/home/u/proj"] })
@@ -878,6 +879,52 @@ test "auth action replies keep status shape and carry errors" {
     JsonDecodeError(_) => true
   }
   assert_true(non_string_error_rejected)
+}
+
+///|
+test "account deletion payload and replies round-trip" {
+  let payload : @protocol.AccountDeletePayload = { expected_user_id: "42", }
+  @debug.assert_eq(ToJson::to_json(payload), { "expected_user_id": "42" })
+  let decoded_payload : @protocol.AccountDeletePayload = @json.from_json(
+    ToJson::to_json(payload),
+  )
+  @debug.assert_eq(decoded_payload, payload)
+  let blank_payload_rejected = try {
+    let _ : @protocol.AccountDeletePayload = @json.from_json({
+      "expected_user_id": "  ",
+    })
+    false
+  } catch {
+    JsonDecodeError(_) => true
+  }
+  assert_true(blank_payload_rejected)
+  let delete_cases : Array[(@protocol.AccountDeleteReply, Json)] = [
+    (Deleting(cleanup_error=None), { "status": "deleting" }),
+    (
+      Deleting(cleanup_error=Some("could not remove auth.json")),
+      { "status": "deleting", "cleanup_error": "could not remove auth.json" },
+    ),
+    (ReauthenticationRequired, { "status": "reauthentication_required" }),
+    (
+      Busy(retry_after_seconds=Some(1)),
+      { "status": "busy", "retry_after_seconds": 1 },
+    ),
+    (Busy(retry_after_seconds=None), { "status": "busy" }),
+    (Unavailable, { "status": "unavailable" }),
+    (Unauthorized(cleanup_error=None), { "status": "unauthorized" }),
+    (
+      Unauthorized(cleanup_error=Some("could not clear cache")),
+      { "status": "unauthorized", "cleanup_error": "could not clear cache" },
+    ),
+    (TimedOut, { "status": "timed_out" }),
+    (Failed("network error"), { "status": "failed", "error": "network error" }),
+  ]
+  for entry in delete_cases {
+    let (reply, expected_json) = entry
+    @debug.assert_eq(ToJson::to_json(reply), expected_json)
+    let decoded : @protocol.AccountDeleteReply = @json.from_json(expected_json)
+    @debug.assert_eq(decoded, reply)
+  }
 }
 
 ///|
@@ -1865,6 +1912,7 @@ test "workspace snapshots preserve managed chat roots and reject malformed metad
   let root = "/app-data/workspaces"
   let reply : @protocol.WorkspacesReply = Workspaces(
     [root + "/one"],
+    conversation_workspace=Some("/home/user/.openseek/conversation/workspaces"),
     chat_root=Some(Ready(root)),
   )
   let decoded : @protocol.WorkspacesReply = @json.from_json(reply.to_json())
@@ -1908,6 +1956,7 @@ test "workspace snapshots preserve managed chat roots and reject malformed metad
 test "chat metadata failure remains distinct from a failed workspace snapshot" {
   let reply : @protocol.WorkspacesReply = Workspaces(
     ["/user/project"],
+    conversation_workspace=None,
     chat_root=Some(Failed("permission denied")),
   )
   let decoded : @protocol.WorkspacesReply = @json.from_json(reply.to_json())

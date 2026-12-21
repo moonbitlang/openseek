@@ -94,7 +94,7 @@ export class BackgroundJobsHarness extends DesktopBrowserHarness {
   async openJobs() {
     const show = this.page.getByRole('button', { name: 'Show panel', exact: true });
     if (await show.isVisible()) await show.click();
-    await this.page.getByRole('button', { name: /Jobs Follow background/ }).click();
+    await this.page.getByRole('button', { name: /^Jobs\b/ }).click();
     await this.page.locator('.jobs-panel').waitFor();
   }
   async cleanup() {

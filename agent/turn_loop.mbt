@@ -2,9 +2,6 @@
 priv struct AgentLoop {
   runtime : @agent_runtime.AgentRuntime
   client : @client.Client
-  /// Client for auto-compaction checkpoint summaries: thinking=No where the
-  /// model honors the control — a handoff summary needs no reasoning budget.
-  summary_client : @client.Client
   tools : @agent_tool.Tools
   jobs_before_turn : Array[String]
   append_item : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session
@@ -38,7 +35,6 @@ priv struct AgentLoop {
 fn AgentLoop::AgentLoop(
   runtime~ : @agent_runtime.AgentRuntime,
   client~ : @client.Client,
-  summary_client~ : @client.Client,
   tools~ : @agent_tool.Tools,
   append_item~ : async (@agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session,
   session~ : @agent_session.Session,
@@ -48,7 +44,6 @@ fn AgentLoop::AgentLoop(
   {
     runtime,
     client,
-    summary_client,
     tools,
     jobs_before_turn: match tools.background_job_runtime() {
       Some(jobs) => jobs.list().map(job => job.id)

@@ -1,5 +1,5 @@
-// Deliberate exports with no in-repo production consumer (see
-// shrink_package.md). Each entry documents its reason.
+// Deliberate exports with no in-repo production consumer.
+// Each entry documents its reason.
 //
 // `goal_set`, `goal_clear`: test seam — the `desktop/backend` engine tests
 // drive the command queue, the write-failure path and the discard path with

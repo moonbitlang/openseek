@@ -286,6 +286,9 @@ pub fn endpoints(
     @endpoint.Endpoint::sync(@commands.agent_runs, payload => {
       state.hub.runs(known?=payload.known)
     }),
+    Endpoint(@commands.conversation_workspace, payload => {
+      @engine.conversation_workspace(state.manager, payload)
+    }),
     Endpoint(@commands.session_list, _ => @engine.list_sessions(state.manager)),
     Endpoint(@commands.session_snapshot, payload => {
       let files = state.capture_conversation(payload)
@@ -471,7 +474,8 @@ pub fn endpoints(
         error => raise error
       }
       match reply {
-        Workspaces(paths, ..) => Workspaces(paths, chat_root~)
+        Workspaces(paths, conversation_workspace~, ..) =>
+          Workspaces(paths, chat_root~, conversation_workspace~)
         WorkspaceError(message) => WorkspaceError(message)
       }
     }),
@@ -545,7 +549,8 @@ pub fn endpoints(
           publish_worktree_changed(state, payload.workspace, worktrees)
         },
       ) catch {
-        @worktree.WorktreeError(message) => return WorktreeCreateError(message)
+        @worktree.WorktreeError::WorktreeError(message) =>
+          return WorktreeCreateError(message)
         @engine.EngineError(message) => return WorktreeCreateError(message)
         @pathx.UnsupportedResourcePath as error =>
           return WorktreeCreateError("\{error}")
@@ -606,6 +611,13 @@ pub fn endpoints(
       state.publish(SkillsChanged)
     }) {
     endpoints.push(endpoint)
+  }
+  if local_share {
+    endpoints.push(
+      Endpoint(@commands.auth_delete_account, payload => {
+        auth_delete_account(state, payload)
+      }),
+    )
   }
   if local_feedback {
     endpoints.push(
@@ -680,10 +692,22 @@ async fn ApiState::run_schedules(self : ApiState) -> Unit {
 }
 
 ///|
+const ShareMultipartArtifactCap : Int32 = 20 * 1024 * 1024 - 512 * 1024
+
+///|
 async fn ApiState::capture_conversation(
   self : ApiState,
   source : @protocol.SessionExportPayload,
+  include_artifacts~ : Bool = true,
+  max_multipart_bytes? : Int32,
 ) -> @engine.ConversationExport {
   let (shell, bundle) = self.host_state().viz_assets().read()
-  @engine.ConversationExport::capture(self.manager(), source, shell, bundle)
+  @engine.ConversationExport::capture(
+    self.manager(),
+    source,
+    shell,
+    bundle,
+    include_artifacts~,
+    max_multipart_bytes?,
+  )
 }

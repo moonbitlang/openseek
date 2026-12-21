@@ -1,12 +1,12 @@
 # OpenSeek Agent Session Store
 
-`moonbitlang/openseek/agent_session/store` is the native filesystem persistence
+`moonbitlang/openseek/agent_session/store` is the filesystem persistence
 layer for typed OpenSeek sessions. It wraps `agent_session.Session` with the
 filesystem rules needed to save, resume, list, compact, and fork durable
 conversations.
 
-The package is native-only because it uses `moonbitlang/async/fs` for files,
-directory mtimes, and advisory locks.
+The package supports Wasm and native targets. It uses `moonbitlang/core/async/fs`
+for files, directory mtimes, and advisory locks.
 
 ## Layout
 

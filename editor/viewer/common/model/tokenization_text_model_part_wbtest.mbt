@@ -4,58 +4,46 @@
 
 ///|
 /// Toy two-state tokenizer: `/* ... */` block comments carried across lines,
-/// a leading `let` tagged as a keyword, everything else untokenized.
-priv struct BlockCommentToy {}
-
-///|
-let toy_code : @syntax.TokenizerState = TokenizerState()
-
-///|
-let toy_comment : @syntax.TokenizerState = toy_code.push_mode(b'c')
-
-///|
-impl @syntax.LineTokenizer for BlockCommentToy with fn initial_state(_self) {
-  toy_code
-}
-
-///|
-impl @syntax.LineTokenizer for BlockCommentToy with fn tokenize_line(
-  _self,
-  line_text,
-  state,
-) {
-  let tokens : Array[@syntax.LineToken] = []
-  let mut at = 0
-  let mut in_comment = state == toy_comment
-  if !in_comment &&
-    line_text.length() >= 3 &&
-    line_text[0] == 'l' &&
-    line_text[1] == 'e' &&
-    line_text[2] == 't' {
-    tokens.push({ start: 0, end: 3, tag: Keyword, })
-    at = 3
-  }
-  while at < line_text.length() {
-    if in_comment {
-      let close = find_marker(line_text, at, '*', '/')
-      let end = match close {
-        Some(index) => index + 2
-        None => line_text.length()
-      }
-      tokens.push({ start: at, end, tag: Comment, })
-      in_comment = close is None
-      at = end
-    } else {
-      match find_marker(line_text, at, '/', '*') {
-        Some(index) => {
-          in_comment = true
-          at = index
+/// a leading `let` tagged as a keyword, everything else untokenized. The state
+/// is whether the line ends inside a comment.
+fn block_comment_toy() -> @highlight.Tokenizer {
+  @highlight.Mode::new("block-comment-toy", initial=false, tokenize_line=(
+    line_text,
+    state,
+    sink,
+  ) => {
+    let mut at = 0
+    let mut in_comment = state
+    if !in_comment &&
+      line_text.length() >= 3 &&
+      line_text[0] == 'l' &&
+      line_text[1] == 'e' &&
+      line_text[2] == 't' {
+      sink.push(0, 3, @highlight.Tag::new(Keyword))
+      at = 3
+    }
+    while at < line_text.length() {
+      if in_comment {
+        let close = find_marker(line_text, at, '*', '/')
+        let end = match close {
+          Some(index) => index + 2
+          None => line_text.length()
         }
-        None => at = line_text.length()
+        sink.push(at, end, @highlight.Tag::new(Comment))
+        in_comment = close is None
+        at = end
+      } else {
+        match find_marker(line_text, at, '/', '*') {
+          Some(index) => {
+            in_comment = true
+            at = index
+          }
+          None => at = line_text.length()
+        }
       }
     }
-  }
-  (tokens, if in_comment { toy_comment } else { toy_code })
+    in_comment
+  }).tokenizer()
 }
 
 ///|
@@ -79,7 +67,7 @@ fn toy_part(
   text : String,
   language_id : String,
 ) -> (TokenizationTextModelPart, AttachedViewImpl) {
-  @syntax.tokenization_registry.register(language_id, BlockCommentToy::{ })
+  @syntax.tokenization_registry.register(language_id, block_comment_toy)
   |> ignore
   let lines : Array[String] = []
   let mut start = 0
@@ -227,8 +215,7 @@ test "registry changes reset the part and fire on_did_change_tokens" {
   // Registry miss reads one passive default token without warming state.
   assert_eq(part.get_line_tokens(1).get_count(), 1)
   let registration = @syntax.tokenization_registry.register(
-    "part-registry-sub",
-    BlockCommentToy::{ },
+    "part-registry-sub", block_comment_toy,
   )
   // The part observed the registration itself: memo dropped, whole-document
   // change announced.
@@ -243,8 +230,7 @@ test "registry changes reset the part and fire on_did_change_tokens" {
   assert_eq(part.get_line_tokens(1).get_count(), 2)
   // Other languages' registrations do not touch the part.
   let other = @syntax.tokenization_registry.register(
-    "part-registry-sub-other",
-    BlockCommentToy::{ },
+    "part-registry-sub-other", block_comment_toy,
   )
   assert_eq(events.length(), 2)
   other.dispose()

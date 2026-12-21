@@ -65,7 +65,12 @@ fn viewport_subscription(model : Model, emit : @cmd.Emit[Msg]) -> @sub.Sub {
 
 ///|
 priv suberror AppShortcutSubscription {
-  AppShortcutSubscription(@cmd.Emit[Msg], files~ : Bool, symbols~ : Bool)
+  AppShortcutSubscription(
+    @cmd.Emit[Msg],
+    files~ : Bool,
+    symbols~ : Bool,
+    terminal~ : Bool,
+  )
 }
 
 ///|
@@ -74,7 +79,7 @@ fn app_shortcut_sub_loader(
   scheduler : &Scheduler,
 ) -> @sub.RunningSub? {
   match payload {
-    AppShortcutSubscription(emit, files~, symbols~) => {
+    AppShortcutSubscription(emit, files~, symbols~, terminal~) => {
       let mut emit = emit
       let mut files = files
       let mut symbols = symbols
@@ -83,6 +88,13 @@ fn app_shortcut_sub_loader(
       let listener : @dom.Listener = event => {
         guard event.to_keyboard_event() is Some(keyboard) &&
           app_shortcut_message(keyboard, is_apple) is Some(message) else {
+          return
+        }
+        if (message is Terminal(@terminal.ToggleTerminal) && !terminal) ||
+          (
+            message is (QuickOpenOpen(_) | ToggleKeyboardShortcuts) &&
+            @mobile_shell.owns(TranscriptOnly)
+          ) {
           return
         }
         if (message is QuickOpenOpen(@quick_open.Files) && !files) ||
@@ -132,6 +144,7 @@ fn app_shortcut_sub_loader(
               next,
               files=new_files,
               symbols=new_symbols,
+              ..
             ) else {
             return
           }
@@ -162,6 +175,7 @@ fn app_shortcut_subscription(emit : @cmd.Emit[Msg], model : Model) -> @sub.Sub {
       emit,
       files=target is Some(_),
       symbols=target is Some(input) && input.supports(@quick_open.Symbols),
+      terminal=model.supports_terminal(),
     ),
     app_shortcut_sub_loader,
   )
@@ -364,17 +378,20 @@ fn conversation_open_message(id : @conversation.Id) -> Msg {
     )
   }
   match id.source() {
-    @conversation.OpenSeekLive => OpenSession(channel, id.conversation())
-    @conversation.OpenSeekArchived => {
+    @conversation.OpenSeekLive | @conversation.OpenSeekArchived => {
       // The row carries the store its record lives in; without one the click
       // would name a session id in no particular store.
       guard id.root() is Some(root) &&
         @resource.of_path(channel, root) is Some(workspace) else {
         return HostActionFailed(
-          "Sidebar open has no route for archived row with no store",
+          "Sidebar open has no route for row with no store",
         )
       }
-      OpenArchivedSession(channel, session=id.conversation(), workspace~)
+      if id.source() is @conversation.OpenSeekArchived {
+        OpenArchivedSession(channel, session=id.conversation(), workspace~)
+      } else {
+        OpenSessionIn(channel, id.conversation(), workspace)
+      }
     }
     source =>
       HostActionFailed("Sidebar open has no route for source \{Repr(source)}")
@@ -477,11 +494,12 @@ fn SidebarDispatcher::project_new(
   self : SidebarDispatcher,
   id : @project.Id,
 ) -> @cmd.Cmd {
-  guard @interop.ChannelId::from_uri_authority(id.channel()) is Some(channel) else {
-    return self.unroutable("new chat", "channel \{id.channel()}")
-  }
   match id.source() {
     "openseek.projects" => {
+      guard @interop.ChannelId::from_uri_authority(id.channel())
+        is Some(channel) else {
+        return self.unroutable("new chat", "channel \{id.channel()}")
+      }
       // A click racing the project's detach loses its registry entry; that is
       // a dead row on its way out, not a wiring defect.
       guard @resource.of_path(channel, id.root()) is Some(project) else {
@@ -489,6 +507,7 @@ fn SidebarDispatcher::project_new(
       }
       self.emit(NewChatIn(channel, Some(project)))
     }
+    "cloud.github" => self.emit(NewCloudRepoChat(id.root()))
     source => self.unroutable("new chat", "\{source}@\{id.channel()}")
   }
 }
@@ -562,6 +581,8 @@ fn SidebarDispatcher::section_action(
   self.emit(
     match intent {
       @section.PickProject(channel) => PickProject(channel)
+      UnifiedNewConversation => NewChatRequested
+      NewIndependentConversation => NewIndependentChat
       NewWorkConversation => NewChat
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)
@@ -618,7 +639,6 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     sign_in: self.emit(RemoteConnectClicked),
     cancel_sign_in: self.emit(RemoteCancelClicked),
     open_downloads: self.emit(OpenDownloads),
-    select_mode: mode => self.emit(SidebarModeSelected(mode)),
     section,
   }
 }
@@ -668,7 +688,8 @@ fn main {
   let native_sidebar = @mobile_shell.owns(Sidebar)
   // The input device is independent of window width: a narrow desktop
   // window still supports accepting a prediction with Tab.
-  let mobile = !desktop && (android || user_agent.contains("Mobi"))
+  let mobile = !desktop &&
+    (android || user_agent.contains("Mobi") || user_agent.contains("Android"))
   @crash_page.install(on_show=() => {
     if native_page is Some(page) {
       page.show_crash()
@@ -677,19 +698,14 @@ fn main {
   })
   let app = @rabbita.new(() => {
     // The native catalog and the web sidebar consume the same unfiltered project rows.
-    let mut last_overview : (Model, Array[@project.Input])? = None
-    fn workspace_overview(model : Model) -> Array[@project.Input] {
+    let mut last_overview : (Model, SidebarHostOverview)? = None
+    fn workspace_overview(model : Model) -> SidebarHostOverview {
       if last_overview is Some((previous, entries)) &&
         model.same_workspace_overview(previous) {
         last_overview = Some((model, entries))
         return entries
       }
-      let projects : Array[@project.Input] = []
-      for device in model.devices {
-        if device.state is Some(dev) {
-          projects.append(model.work_project_inputs(dev))
-        }
-      }
+      let projects = model.sidebar_host_overview()
       last_overview = Some((model, projects))
       projects
     }
@@ -701,7 +717,9 @@ fn main {
     let composer_result : Ref[@cmd.Emit[@composer.CommandResult]] = Ref(
       @cmd.Emit(_ => @cmd.none),
     )
-    let (state, emit) = @rabbita.create_state_with_init(
+    let workspace = @mobile_shell.owns(WorkspacePanel)
+    let inline = @mobile_shell.owns(InlineSurfaces)
+    let (state, emit, inline_emit) = create_shell_state(
       // Init flows through `update` like any other message, as
       // `with_init(dispatch(Init))` did before the 0.13 migration.
       init=emit => {
@@ -710,6 +728,7 @@ fn main {
             desktop~,
             local_console~,
             android~,
+            mobile~,
             native_sidebar~,
             is_apple=app_shortcut_platform_is_apple(),
           ),
@@ -855,11 +874,20 @@ fn main {
           )
         }
         match model.select_menu {
+          Some(ProjectMenu(..)) if inline => ()
           Some(ProjectMenu(..)) =>
             subs.push(
               @dismiss.on_outside_click(
                 "empty-project-menu-dismiss",
                 trigger=".empty-project-trigger, .empty-project-menu",
+                emit.map((_ : Unit) => CloseSelectMenu),
+              ),
+            )
+          Some(TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) =>
+            subs.push(
+              @dismiss.on_outside_click(
+                "session-tray-menu-dismiss",
+                trigger=".session-tray-menu-slot",
                 emit.map((_ : Unit) => CloseSelectMenu),
               ),
             )
@@ -919,7 +947,7 @@ fn main {
         subs.push(
           @sub.on_url_request(emit.map(request => Navigation(Link(request)))),
         )
-        if model.file_panel.highlighted is Some(directory) {
+        if !workspace && model.file_panel.highlighted is Some(directory) {
           subs.push(
             @dismiss.on_outside_click(
               "breadcrumb-picker-dismiss",
@@ -943,8 +971,38 @@ fn main {
             emit.map(msg => FileEditor(msg)),
           ),
         )
-        if @mobile_shell.owns(Presentation) {
+        if @mobile_shell.owns(Presentation) && !inline {
           subs.push(model.mobile_presentation_subscription())
+        }
+        if @mobile_shell.owns(ChatBanner) {
+          subs.push(
+            model.surface_subscription(
+              emit,
+              "native-chat-banner",
+              @mobile_shell.chat_banner,
+              Model::native_chat_banner,
+            ),
+          )
+        }
+        if @mobile_shell.owns(Overview) && model.overview_open {
+          subs.push(
+            model.surface_subscription(
+              emit,
+              "native-overview",
+              @mobile_shell.overview,
+              Model::native_overview,
+            ),
+          )
+        }
+        if workspace && model.file_panel_visible() {
+          subs.push(
+            model.surface_subscription(
+              emit,
+              "native-workspace-panel",
+              @mobile_shell.workspace_panel,
+              Model::native_workspace_panel,
+            ),
+          )
         }
         if @mobile_shell.owns(CloudHistory) || @mobile_shell.owns(Account) {
           subs.push(native_cloud_history_subscription(model, emit))
@@ -1021,55 +1079,57 @@ fn main {
         @sub.batch(subs)
       },
     )
-    let right_panel_input = state.map(model => model.right_panel_input())
-    let right_panel_html = @right_panel.component(
-      state.map(model => model.locale),
-      right_panel_input,
-      {
-        dock: emit.map(msg => Dock(msg)),
-        file_editor: emit.map(msg => FileEditor(msg)),
-        browser_tab: emit(BrowserTabRequested),
-        search: emit(ExplorerRequested(ExplorerSearch)),
-        files: emit(ExplorerRequested(ExplorerFiles)),
-        review: emit(ExplorerRequested(ExplorerChanges)),
-        workflows: emit(WorkflowsRequested),
-        jobs: emit(JobsRequested),
-        github: emit(GithubRequested),
-        github_events: emit.map(msg => Github(msg)),
-        open_link: url => emit(ExternalLinkClicked(url)),
-        job_events: emit.map(msg => Jobs(msg)),
-        open_child: (owner, child) => {
-          match owner {
-            Cloud(..) => emit(OpenCloudTranscriptChild(owner, child))
-            Host(_) => emit(OpenSessionHere(child))
-          }
+    let right_panel_html = if workspace {
+      @rabbita.Val::constant(@html.nothing)
+    } else {
+      let right_panel_input = state.map(model => model.right_panel_input())
+      @right_panel.component(
+        state.map(model => model.locale),
+        right_panel_input,
+        {
+          dock: emit.map(msg => Dock(msg)),
+          file_editor: emit.map(msg => FileEditor(msg)),
+          browser_tab: emit(BrowserTabRequested),
+          search: emit(ExplorerRequested(ExplorerSearch)),
+          files: emit(ExplorerRequested(ExplorerFiles)),
+          review: emit(ExplorerRequested(ExplorerChanges)),
+          workflows: emit(WorkflowsRequested),
+          jobs: emit(JobsRequested),
+          github: emit(GithubRequested),
+          github_events: emit.map(msg => Github(msg)),
+          open_link: url => emit(ExternalLinkClicked(url)),
+          job_events: emit.map(msg => Jobs(msg)),
+          open_child: (owner, child) => {
+            match owner {
+              Cloud(..) => emit(OpenCloudTranscriptChild(owner, child))
+              Host(_) => emit(OpenSessionHere(child))
+            }
+          },
+          browser_annotation: emit.map(msg => Browser(Annotation(msg))),
+          browser_input: emit.map(value => Browser(AddressEdited(value))),
+          browser_submit: emit(Browser(NavigateSubmitted)),
+          browser_back: emit(Browser(Back)),
+          browser_forward: emit(Browser(Forward)),
+          browser_reload: emit(Browser(Reload)),
+          browser_open_external: emit(Browser(OpenExternal)),
+          reveal_file: path => emit(RevealFile(path)),
+          share_file: path => emit(ShareFile(path)),
+          preview_file: path => emit(PreviewFile(path)),
+          toggle_menu: emit(ToggleRightPanelMenu),
+          toggle_expanded: emit(ToggleRightPanelExpanded),
+          close_tabs: emit.map(selection => CloseDockTabs(selection)),
+          tab_menu_changed: emit.map(open => DockTabMenuChanged(open)),
+          close_menu: emit(CloseRightPanelMenu),
         },
-        browser_annotation: emit.map(msg => Browser(Annotation(msg))),
-        browser_input: emit.map(value => Browser(AddressEdited(value))),
-        browser_submit: emit(Browser(NavigateSubmitted)),
-        browser_back: emit(Browser(Back)),
-        browser_forward: emit(Browser(Forward)),
-        browser_reload: emit(Browser(Reload)),
-        browser_open_external: emit(Browser(OpenExternal)),
-        reveal_file: path => emit(RevealFile(path)),
-        share_file: path => emit(ShareFile(path)),
-        preview_file: path => emit(PreviewFile(path)),
-        toggle_menu: emit(ToggleRightPanelMenu),
-        toggle_expanded: emit(ToggleRightPanelExpanded),
-        close_tabs: emit.map(selection => CloseDockTabs(selection)),
-        tab_menu_changed: emit.map(open => DockTabMenuChanged(open)),
-        close_menu: emit(CloseRightPanelMenu),
-      },
-    )
-    let terminal_input = state.map(model => model.terminal_input())
-    let terminal_state = state.map(model => model.terminal)
-    let terminal_emit = emit.map(msg => Terminal(msg))
-    let terminal_html = @terminal.component(
-      state.map(model => model.locale),
-      terminal_input,
-      terminal_state,
-      terminal_emit,
-    )
+      )
+    }
+    let subagents = if inline {
+      @rabbita.Val::constant(@html.nothing)
+    } else {
+      state
+      .map(model => (model.locale, model.cloud_subagents))
+      .map(input => cloud_subagents_dialog(emit, input.0, input.1))
+    }
     let transcript_actions = (source : TranscriptSlot) => {
       let slot = source.key()
       (
@@ -1088,6 +1148,9 @@ fn main {
             let (sequence, draft) = request
             UserMessageEditRequested(slot~, sequence~, draft~)
           }),
+          show_review_changes: inline_emit.map(changes => {
+            ShowReview(slot, changes)
+          }),
           open_review_changes: emit.map(selection => {
             TranscriptReviewChangesOpened(slot~, selection~)
           }),
@@ -1099,6 +1162,7 @@ fn main {
                 ArtifactFollowupRequested(slot~, prompt~, title~, snapshot~)
             }
           }),
+          cloud_unauthorized: emit.map(access => CloudArtifactExpired(access)),
           choose_project: emit.map(project => ProjectMenuProjectChosen(project)),
           new_project: emit(AddProjectRequested),
           toggle_project_menu: emit(ToggleSelectMenu(ProjectMenu(query=""))),
@@ -1152,6 +1216,18 @@ fn main {
         },
       }
     })
+    let session_tray_html = state
+      .map(model => model.session_tray_editable())
+      .switch_by(
+        editable => {
+          if editable {
+            state.map(model => render_editable_session_tray(emit, model))
+          } else {
+            @rabbita.Val::constant(@html.nothing)
+          }
+        },
+        by=editable => editable.to_string(),
+      )
     let (composer_html, composer_quote, command_result) = @composer.component(
       state.map(model => model.locale),
       composer_input,
@@ -1161,9 +1237,53 @@ fn main {
       } else {
         None
       },
+      header=session_tray_html,
     )
     composer_reply.val = composer_quote
     composer_result.val = command_result
+    let context_menu = @action_menu.context_component(
+      state.map(model => model.locale),
+      state.map(model => model.context_menu_input()),
+      {
+        open_link: url => emit(ExternalLinkClicked(url)),
+        open_external_link: url => open_external_link(emit, url),
+        open_file: path => emit(OpenFile(path)),
+        open_workspace_file: uri => emit(OpenWorkspaceFile(uri)),
+        reveal_file: path => emit(RevealFile(path)),
+        share_file: path => emit(ShareFile(path)),
+        download_file: path => emit(DownloadFile(path)),
+        preview_file: path => emit(PreviewFile(path)),
+      },
+    )
+    if @mobile_shell.owns(TranscriptOnly) {
+      // These two headless views keep the composer store and long-press
+      // subscriptions mounted even when the current page has no transcript.
+      return state.view4(transcript_html, composer_html, context_menu, (
+        model,
+        transcript,
+        composer,
+        menu,
+      ) => {
+        @rui.theme(
+          style=["display:contents"],
+          @html.fragment([
+            model.transcript_only_view(transcript, native_page),
+            composer,
+            menu,
+          ]),
+        )
+      })
+    }
+    let terminal_html = if mobile || native_mobile_shell() {
+      @rabbita.Val::constant(@html.nothing)
+    } else {
+      @terminal.component(
+        state.map(model => model.locale),
+        state.map(model => model.terminal_input()),
+        state.map(model => model.terminal),
+        emit.map(msg => Terminal(msg)),
+      )
+    }
     let sidebar_html = if native_sidebar {
       @rabbita.Val::constant(@html.nothing)
     } else {
@@ -1370,24 +1490,10 @@ fn main {
         },
       },
     )
-    let project_source_html = @source_selector.component(
-      state.map(model => model.project_sources()),
-      id="project-source",
-      class="project-source-select",
-      @cmd.Emit(source => {
-        match source {
-          Device(channel) => emit(Ssh(Select(channel)))
-          Cloud => @cmd.none
-        }
-      }),
-    )
-    let shell_overlays = @rabbita.Val::map3(
+    let shell_overlays = @rabbita.Val::map2(
       quick_open_html,
       selection_actions_html,
-      project_source_html,
-      (quick_open, selection_actions, project_source) => {
-        (quick_open, selection_actions, project_source)
-      },
+      (quick_open, selection_actions) => (quick_open, selection_actions),
     )
     let shell = state.view8(
       terminal_html,
@@ -1422,22 +1528,6 @@ fn main {
         )
       },
     )
-    let context_menu = @action_menu.context_component(
-      state.map(model => model.locale),
-      state.map(model => model.context_menu_input()),
-      {
-        open_link: url => emit(ExternalLinkClicked(url)),
-        open_external_link: url => open_external_link(emit, url),
-        open_file: path => emit(OpenFile(path)),
-        reveal_file: path => emit(RevealFile(path)),
-        share_file: path => emit(ShareFile(path)),
-        download_file: path => emit(DownloadFile(path)),
-        preview_file: path => emit(PreviewFile(path)),
-      },
-    )
-    let subagents = state
-      .map(model => (model.locale, model.cloud_subagents))
-      .map(input => cloud_subagents_dialog(emit, input.0, input.1))
     let device = focused_device_value(state)
     let api = api_settings_value(state, device)
     let locale = state.map(model => model.locale)

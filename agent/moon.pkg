@@ -1,6 +1,8 @@
 import {
+  "moonbitlang/openseek/agent_tool/artifact",
   "moonbitlang/openseek/agent_tool/image",
   "moonbitlang/openseek/agent_tool/ptc",
+  "moonbitlang/openseek/agent_tool/write_scope",
   "moonbitlang/openseek/mcp/host" @mcphost,
   "moonbitlang/core/async/os_error",
   "moonbitlang/openseek/agent_session",

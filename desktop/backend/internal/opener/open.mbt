@@ -268,7 +268,7 @@ async test "open_path returns workspace editor positions without a system open" 
 ///|
 async test "macOS application bundles bypass the workspace Files tree" {
   let dir = @fs.tmpdir(prefix="openseek-host-open-app-bundle-")
-  let bundle = "\{dir}/SeekMoon.app"
+  let bundle = "\{dir}/MoonBit365.app"
   @fs.mkdir("\{bundle}/Contents", recursive=true)
   @fs.write_text(
     "\{bundle}/Contents/Info.plist",

@@ -10,10 +10,11 @@ import {
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/sidebar/conversation",
   "openseek_desktop/frontend/sidebar/project",
+  "openseek_desktop/frontend/ui/menu",
 }
 
 // Values
-pub fn component(@rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[@conversation.Search]) -> @rabbita.Val[RenderedSection]
+pub fn component(@rabbita.Val[Input], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[@conversation.Search], menu~ : @menu.Menu[String]) -> @rabbita.Val[RenderedSection]
 
 // Errors
 
@@ -51,6 +52,7 @@ pub fn Entry::conversations(Self) -> Array[@conversation.Input]
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
   id : String
+  header : (String, Action?)?
   project_row_scope : String?
   action : Action?
   secondary_actions : Array[SecondaryAction]
@@ -60,6 +62,8 @@ pub(all) struct Input {
 #derive(Eq, @debug.Debug)
 pub(all) enum Intent {
   PickProject(@interop.ChannelId)
+  UnifiedNewConversation
+  NewIndependentConversation
   NewWorkConversation
   NewCloudConversation
   ImportCloudConversation

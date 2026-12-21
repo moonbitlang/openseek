@@ -3,8 +3,7 @@
 /// global registry lives for the test binary).
 fn register_hover_test_tokenizer() -> Unit {
   @syntax.tokenization_registry.register(
-    "moonbit",
-    @plain_tokenizer.PlainTokenizer(),
+    "moonbit", @plain_tokenizer.plain_tokenizer,
   )
   |> ignore
 }

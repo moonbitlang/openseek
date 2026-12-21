@@ -337,6 +337,7 @@ fn MouseHandler::apply_touch_scroll_translation(
 }
 
 ///|
+// language = javascript
 extern "js" fn touch_input_supported() -> Bool =
   #| () => {
   #|   const targetWindow = globalThis.window ?? globalThis;
@@ -345,6 +346,7 @@ extern "js" fn touch_input_supported() -> Bool =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn add_non_passive_touch_listener_js(
   element : @rdom.Element,
   event_type : String,
@@ -360,11 +362,13 @@ extern "js" fn add_non_passive_touch_listener_js(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn touch_list_length(event : @rdom.Event, changed : Bool) -> Int32 =
   #| (event, changed) =>
   #|   (changed ? event.changedTouches : event.targetTouches)?.length ?? 0
 
 ///|
+// language = javascript
 extern "js" fn touch_identifier(
   event : @rdom.Event,
   changed : Bool,
@@ -374,6 +378,7 @@ extern "js" fn touch_identifier(
   #|   (changed ? event.changedTouches : event.targetTouches).item(index).identifier
 
 ///|
+// language = javascript
 extern "js" fn touch_page_x(
   event : @rdom.Event,
   changed : Bool,
@@ -383,6 +388,7 @@ extern "js" fn touch_page_x(
   #|   (changed ? event.changedTouches : event.targetTouches).item(index).pageX
 
 ///|
+// language = javascript
 extern "js" fn touch_page_y(
   event : @rdom.Event,
   changed : Bool,

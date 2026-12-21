@@ -14,8 +14,6 @@ async function openWorkbook(page) {
   app.searchFiles = ['docs/large-workbook.xlsx'];
   await app.install(); await app.goto(); await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('large-workbook.xlsx');
   await page.getByRole('option', { name: /large-workbook\.xlsx/ }).click();
@@ -27,11 +25,13 @@ async function openWorkbook(page) {
 // (office-viewer tools/excel-virtual.test.mjs). Desktop sizes the viewport
 // with its own CSS, so the search case below keeps the node bound.
 test('Excel search and typed feedback retain source addresses beyond the old preview window and across virtual scrolls', async ({ page }) => {
-  const app = await openWorkbook(page);
-  const search = page.locator('.office-viewer-find input');
-  const feedback = page.locator('.office-selection-preview');
+  await openWorkbook(page);
+  const search = page.locator('.office-viewer-toolbar').getByRole('searchbox');
+  const feedback = page.locator('#office-feedback-input');
   await search.fill('BEYOND_1000');
-  await expect(page.locator('td.office-search-hit')).toHaveText('BEYOND_1000');
+  const first = page.locator('td[data-cell="A1200"]');
+  await expect(first).toHaveText('BEYOND_1000');
+  await expect(first).toBeInViewport();
   await expect(page.locator('td[data-cell="B1200"]')).toHaveAttribute('data-formula', '21*2');
   await page.locator('td[data-cell="A1200"]').click();
   await expect(feedback).toHaveAttribute('title', /Sparse!A1200/);
@@ -39,7 +39,7 @@ test('Excel search and typed feedback retain source addresses beyond the old pre
   await expect(feedback).toHaveAttribute('title', /Sparse!B1200/);
   await search.click();
   await search.fill('COLUMN_TAIL');
-  await expect(page.locator('td.office-search-hit')).toHaveAttribute('data-cell', 'IW1201');
+  await expect(page.locator('td[data-cell="IW1201"]')).toBeInViewport();
   await expect.poll(() => page.locator('td[data-cell]').count()).toBeLessThan(3000);
   await page.locator('td[data-cell="IW1201"]').click();
   await expect(feedback).toHaveAttribute('title', /Sparse!IW1201/);
@@ -52,7 +52,7 @@ test('Excel search and typed feedback retain source addresses beyond the old pre
   await feedback.locator('textarea').fill('Inspect this sparse row');
   await search.click();
   await search.fill('LAST_CELL');
-  await expect(page.locator('td.office-search-hit')).toHaveAttribute('data-cell', 'XFD1048576');
+  await expect(page.locator('td[data-cell="XFD1048576"]')).toBeInViewport();
   await search.click();
   await search.fill('BEYOND_1000');
   await expect(feedback.locator('textarea')).toBeVisible();

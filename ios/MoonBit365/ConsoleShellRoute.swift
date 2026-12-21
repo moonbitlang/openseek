@@ -34,6 +34,8 @@ extension ConsoleNavigation {
     struct History: Decodable {
         let account: String?
         let chats: [ConsoleCloudChat]
+        let undo: ConsoleCloudChat.ID?
+        let labels: ConsoleCloudChat.Labels?
     }
 
     static func decode<T: Decodable>(_ type: T.Type, _ payload: Any?) -> T? {

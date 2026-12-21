@@ -1,7 +1,8 @@
 import {
+  "moonbitlang/moonbit365_workspace/fsx" @workspace_fs,
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/fs",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/core/async",
 }
 

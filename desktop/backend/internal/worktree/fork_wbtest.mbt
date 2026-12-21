@@ -11,7 +11,7 @@ async test "a fork gets its own checkout at the source's HEAD, without its uncom
     for n in 1..<=21 {
       @fsx.write_text(source.join("draft-\{n}.txt").to_path(), "uncommitted")
     }
-    guard read_worktrees_unlocked(repo) is [source_row] else {
+    guard fixture_rows(repo) is [source_row] else {
       fail("expected the source row")
     }
     let published : Array[Array[@protocol.WorktreeInfo]] = []
@@ -24,7 +24,7 @@ async test "a fork gets its own checkout at the source's HEAD, without its uncom
       checkout => {
         seen.push(checkout)
         // The fork's row is committed before its record is created.
-        for row in read_worktrees_unlocked(repo) {
+        for row in fixture_rows(repo) {
           members_at_creation.push(row.sessions)
         }
       },
@@ -45,7 +45,7 @@ async test "a fork gets its own checkout at the source's HEAD, without its uncom
     assert_true(uncommitted.all(path => path.has_prefix("draft-")))
     // The source checkout is left as it was.
     assert_true(@fsx.exists(source.join("draft-1.txt").to_path()))
-    guard read_worktrees_unlocked(repo) is [first, fork] else {
+    guard fixture_rows(repo) is [first, fork] else {
       fail("expected the source's row and the fork's")
     }
     assert_eq(first.sessions, ["first"])
@@ -57,7 +57,11 @@ async test "a fork gets its own checkout at the source's HEAD, without its uncom
       Some(dir.to_string()),
     )
     // Committed and announced: the provisioning lock is gone.
-    assert_true(worktree_lock_reason(repo, fork.name) is None)
+    assert_false(
+      @gitx.output(repo, ["worktree", "list", "--porcelain"]).contains(
+        "\nlocked",
+      ),
+    )
     guard published is [[_, reported]] else {
       fail("the new worktree must be reported once")
     }
@@ -77,7 +81,7 @@ async test "a fork gets its own checkout at the source's HEAD, without its uncom
     )
     assert_true(in_root)
     assert_eq(published.length(), 1)
-    assert_eq(read_worktrees_unlocked(repo).length(), 2)
+    assert_eq(fixture_rows(repo).length(), 2)
   })
 }
 
@@ -95,7 +99,7 @@ async test "a fork whose record was not written leaves no worktree behind" {
         worktree_of="first",
         checkout => {
           made.push(checkout.dir())
-          raise WorktreeError("record failed")
+          raise @core.WorktreeError("record failed")
         },
         record_exists=() => false,
         rows => published.push(rows),
@@ -103,19 +107,26 @@ async test "a fork whose record was not written leaves no worktree behind" {
       )
       false
     } catch {
-      WorktreeError(_) => true
+      @core.WorktreeError(_) => true
       error => raise error
     }
     assert_true(failed)
     guard made is [dir] else { fail("the record was attempted once") }
     assert_false(@fsx.exists(dir.to_path()))
     assert_eq(published.length(), 0)
-    guard read_worktrees_unlocked(repo) is [row] else {
+    guard fixture_rows(repo) is [row] else {
       fail("only the source's row may remain")
     }
     assert_eq(row.name, created.name)
     // Neither its git registration nor its recovery reference survives.
-    assert_eq(checkout_states(repo).length(), 1)
+    let listing = @gitx.output(repo, ["worktree", "list", "--porcelain", "-z"])
+    assert_eq(
+      listing
+      .split("\u{0}")
+      .filter(field => field.has_prefix("worktree "))
+      .count(),
+      2,
+    )
     let refs = @gitx.run(repo, [
       "for-each-ref",
       "--format=%(refname)",
@@ -130,14 +141,14 @@ async test "a fork whose record was not written leaves no worktree behind" {
         repo,
         session="late",
         worktree_of="first",
-        _ => raise WorktreeError("the writer failed after the record"),
+        _ => raise @core.WorktreeError("the writer failed after the record"),
         record_exists=() => true,
         rows => published.push(rows),
         workspaces=host.workspaces,
       )
       false
     } catch {
-      WorktreeError(_) => true
+      @core.WorktreeError(_) => true
       error => raise error
     }
     assert_true(failed_late)
@@ -146,7 +157,11 @@ async test "a fork whose record was not written leaves no worktree behind" {
     }
     assert_eq(late.sessions, ["late"])
     assert_true(late.present)
-    assert_true(worktree_lock_reason(repo, late.name) is None)
+    assert_false(
+      @gitx.output(repo, ["worktree", "list", "--porcelain"]).contains(
+        "\nlocked",
+      ),
+    )
   })
 }
 
@@ -169,12 +184,17 @@ async test "a source whose checkout is gone is refused before anything is made" 
       )
       None
     } catch {
-      WorktreeError(detail) => Some(detail)
+      @core.WorktreeError(detail) => Some(detail)
       error => raise error
     }
-    assert_eq(refused, Some(missing_checkout_refusal(created.name)))
+    assert_eq(
+      refused,
+      Some(
+        "worktree \{created.name} for this conversation is gone; rebuild it or archive the conversation",
+      ),
+    )
     assert_false(asked)
-    guard read_worktrees_unlocked(repo) is [row] else {
+    guard fixture_rows(repo) is [row] else {
       fail("the source row must survive a refused fork")
     }
     assert_eq(row.sessions, ["first"])

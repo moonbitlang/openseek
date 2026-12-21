@@ -140,6 +140,41 @@ fn main {
           @fs.read_file(root + "/engine-cwd").text().trim(),
           root + "/workspace",
         )
+        @fs.remove(root + "/engine-cwd")
+        let catalog = request(ws, 5, "workspace.list", {})
+        guard catalog
+          is {
+            "conversation_workspace": String(group),
+            "workspaces": Array(projects),
+            ..
+          } else {
+          fail(catalog.stringify())
+        }
+        assert_false(projects.contains(Json(group)))
+        let draft = request(ws, 6, "conversation.workspace", {
+          "session": "independent",
+        })
+        guard draft is { "workspace": String(workspace), "missing": false, .. } else {
+          fail(draft.stringify())
+        }
+        assert_eq(workspace, group)
+        ignore(
+          request(ws, 7, "agent.start", {
+            "session": "independent",
+            "workspace": workspace,
+            "task": "fixture",
+            "images": [],
+            "model": "deepseek-flash",
+            "max_steps": 1,
+          }),
+        )
+        while !@fs.exists(root + "/engine-cwd") {
+          @async.sleep(10)
+        }
+        assert_eq(
+          @fs.read_file(root + "/engine-cwd").text().trim(),
+          root + "/.openseek/conversation/workspaces/independent",
+        )
         ws.close()
         assert_eq(child.wait(), 0)
         @fs.remove(root + "/engine-cwd")

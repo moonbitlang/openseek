@@ -1,6 +1,4 @@
-// Lifecycle regressions use isolated workspace registries. Private access is
-// needed to inspect recovery refs and exercise rollback ownership without
-// publishing those implementation details.
+// Lifecycle regressions use isolated workspace registries and real Git refs.
 
 ///|
 #cfg(not(platform="windows"))
@@ -38,7 +36,7 @@ async fn create_refusal(
     )
     "no error"
   } catch {
-    WorktreeError(detail) => detail
+    @core.WorktreeError(detail) => detail
     error => "\{error}"
   }
 }
@@ -55,7 +53,7 @@ async fn remove_refusal(
     ignore(remove(host, workspace, name, force, _ => ()))
     "no error"
   } catch {
-    WorktreeError(detail) => detail
+    @core.WorktreeError(detail) => detail
     error => "\{error}"
   }
 }
@@ -82,10 +80,10 @@ async test "archive refuses to delete checkout when saving HEAD fails" {
   with_recovery_fixture((repo, host) => {
     let owner = WorktreeOwner::openseek("save-failure")
     let created = create(host, repo, owner, _ => ())
-    guard read_worktrees_unlocked(repo) is [entry] else { fail("missing row") }
+    guard fixture_rows(repo) is [entry] else { fail("missing row") }
     let checkout = worktree_dir(repo, created.name)
     let head = commit_recovery_fixture(checkout, "must survive failed save")
-    let lock_path = repo.join(".git").join(entry.checkout.revision() + ".lock")
+    let lock_path = repo.join(".git").join(entry.recovery_ref + ".lock")
     @fsx.write_text(lock_path.to_path(), "held by another writer")
     let refused = try {
       ignore(owner.archive_checkout(host, false, workspace=repo))
@@ -181,6 +179,35 @@ async test "detached archive survives GC and later user-created branches" {
 
 ///|
 #cfg(not(platform="windows"))
+async test "an unreadable registry cannot redirect a session or replace its placement" {
+  with_recovery_fixture((repo, host) => {
+    ignore(create(host, repo, WorktreeOwner::openseek("first"), _ => ()))
+    let checkout = run_dir(repo, "first")
+    let file = worktrees_file(repo).to_path()
+    let before = @fsx.read_text(file)
+    // The file is unreadable but its parent still permits atomic replacement.
+    @fs.chmod(file.to_string(), 0)
+    let (run_refused, create_error) = {
+      defer @async.protect_from_cancel(() => @fs.chmod(file.to_string(), 0o644))
+      let run_refused = try {
+        ignore(run_dir(repo, "first"))
+        false
+      } catch {
+        @core.WorktreeError(_) => true
+        error => raise error
+      }
+      (run_refused, create_refusal(host, repo, "second", "another"))
+    }
+    assert_eq(@fsx.read_text(file), before)
+    assert_true(run_refused)
+    assert_true(create_error.contains("could not read the worktree list"))
+    assert_false(@fsx.exists(worktree_dir(repo, "another").to_path()))
+    assert_eq(run_dir(repo, "first"), checkout)
+  })
+}
+
+///|
+#cfg(not(platform="windows"))
 async test "failed registry publication rolls back only its own locked checkout" {
   with_recovery_fixture((repo, host) => {
     // A competing tool's worktree can have the same detached base commit.
@@ -197,14 +224,21 @@ async test "failed registry publication rolls back only its own locked checkout"
         "HEAD",
       ]),
     )
-    rollback_worktree_checkout(repo, "other", "our invocation")
     assert_true(@fsx.is_dir(other.to_path()))
-    assert_eq(worktree_lock_reason(repo, "other"), Some("other tool"))
-    // A directory where the registry file belongs reads as an empty registry
-    // and refuses the rename that publishes a new one, so the create fails
-    // at publication, after its checkout exists.
-    @fsx.ensure_dir(worktrees_file(repo).to_path())
-    let refused = create_refusal(host, repo, "failed", "failed")
+    assert_true(
+      @gitx.output(repo, ["worktree", "list", "--porcelain"]).contains(
+        "locked other tool",
+      ),
+    )
+    // Leave registry reads and locking available. Only staging the new file
+    // should fail, after Git has provisioned the checkout.
+    lock_worktrees_file(repo).release()
+    let store = @workspaces.store_root(repo).to_string()
+    @fs.chmod(store, 0o555)
+    let refused = {
+      defer @async.protect_from_cancel(() => @fs.chmod(store, 0o755))
+      create_refusal(host, repo, "failed", "failed")
+    }
     assert_true(refused.contains("could not save the worktree list"))
     assert_false(@fsx.exists(worktree_dir(repo, "failed").to_path()))
     assert_eq(
@@ -215,7 +249,7 @@ async test "failed registry publication rolls back only its own locked checkout"
       ]),
       "",
     )
-    assert_eq(read_worktrees_unlocked(repo).length(), 0)
+    assert_true(list(repo, workspaces=host.workspaces).worktrees.is_empty())
     assert_true(@fsx.is_dir(other.to_path()))
   })
 }
@@ -236,13 +270,14 @@ async test "legacy branch registry still archives and restores its branch" {
       ]),
     )
     let head = commit_recovery_fixture(checkout, "legacy work")
-    let row : WorktreeEntry = {
-      name: "legacy",
-      checkout: Branch("openseek/legacy"),
-      base,
-      sessions: ["legacy"],
-    }
-    write_worktrees(repo, [row])
+    write_fixture(repo, [
+      {
+        "name": "legacy",
+        "branch": "openseek/legacy",
+        "base": base,
+        "sessions": ["legacy"],
+      },
+    ])
     let owner = WorktreeOwner::openseek("legacy")
     assert_eq(owner.archive_checkout(host, false, workspace=repo), None)
     assert_false(@fsx.exists(checkout.to_path()))
@@ -364,12 +399,12 @@ async test "worktree create names the holder in every refusal" {
   let elsewhere = root.join("elsewhere")
   @fsx.ensure_dir(elsewhere.to_path())
   ignore(workspaces.add(elsewhere.to_string(), _ => ()))
-  write_worktrees(elsewhere, [
+  write_fixture(elsewhere, [
     {
-      name: "wt-e",
-      checkout: Branch("openseek/wt-e"),
-      base: "abc",
-      sessions: ["s-elsewhere"],
+      "name": "wt-e",
+      "branch": "openseek/wt-e",
+      "base": "abc",
+      "sessions": ["s-elsewhere"],
     },
   ])
   assert_true(
@@ -439,9 +474,7 @@ async test "worktree remove enforces the dirty check and keeps recovery referenc
     remove_refusal(host, repo, "w1", false).contains("uncommitted changes"),
   )
   assert_eq(list(repo, workspaces~).worktrees.length(), 1)
-  guard read_worktrees_unlocked(repo) is [w1_entry] else {
-    fail("missing first row")
-  }
+  guard fixture_rows(repo) is [w1_entry] else { fail("missing first row") }
   let committed : Ref[Int32] = Ref(-1)
   let forced = remove(host, repo, "w1", true, infos => {
     committed.val = infos.length()
@@ -451,20 +484,13 @@ async test "worktree remove enforces the dirty check and keeps recovery referenc
   assert_false(@fsx.exists(repo.join(".worktrees/w1").to_path()))
   // Committed work remains reachable after removal.
   assert_true(
-    @gitx.probe(repo, [
-      "show-ref",
-      "--verify",
-      "--quiet",
-      w1_entry.checkout.revision(),
-    ])
+    @gitx.probe(repo, ["show-ref", "--verify", "--quiet", w1_entry.recovery_ref])
     is Some(_),
   )
   ignore(
     create(host, repo, WorktreeOwner::openseek("s-w2"), _ => (), name="w2"),
   )
-  guard read_worktrees_unlocked(repo) is [w2_entry] else {
-    fail("missing second row")
-  }
+  guard fixture_rows(repo) is [w2_entry] else { fail("missing second row") }
   let committed_head = commit_recovery_fixture(
     worktree_dir(repo, "w2"),
     "keep removed work",
@@ -472,17 +498,12 @@ async test "worktree remove enforces the dirty check and keeps recovery referenc
   ignore(remove(host, repo, "w2", false, _ => ()))
   collect_recovery_fixture(repo)
   assert_eq(
-    @gitx.run(repo, ["rev-parse", w2_entry.checkout.revision()]),
+    @gitx.run(repo, ["rev-parse", w2_entry.recovery_ref]),
     committed_head,
   )
   assert_eq(list(repo, workspaces~).worktrees.length(), 0)
   assert_true(
-    @gitx.probe(repo, [
-      "show-ref",
-      "--verify",
-      "--quiet",
-      w2_entry.checkout.revision(),
-    ])
+    @gitx.probe(repo, ["show-ref", "--verify", "--quiet", w2_entry.recovery_ref])
     is Some(_),
   )
 }
@@ -541,14 +562,14 @@ async test "unsupported Git worktree listing refuses creation before publication
       ignore(create(host, repo, WorktreeOwner::openseek("old-git"), _ => ()))
       None
     } catch {
-      WorktreeError(message) => Some(message)
+      @core.WorktreeError(message) => Some(message)
       error => raise error
     }
     guard error is Some(message) else { fail("unsupported listing accepted") }
     assert_true(message.contains("git worktree list --porcelain -z"))
     assert_true(message.contains("unknown switch z"))
-    assert_true(read_worktrees_unlocked(repo).is_empty())
-    assert_true(!@fsx.exists(repo.join(WorktreesDirName).to_path()))
+    assert_false(@fsx.exists(worktrees_file(repo).to_path()))
+    assert_false(@fsx.exists(repo.join(".worktrees").to_path()))
     assert_eq(
       @gitx.run(repo, [
         "for-each-ref",

@@ -43,7 +43,7 @@ pub async fn edit_session(
     on_created~,
     on_worktree_changed~,
   )
-  let selected = @session_store.ArchivedStore::for_workspace(
+  let selected = @session_store.Scope::for_workspace(
     payload.workspace,
     workspaces=manager.workspaces,
   )
@@ -52,7 +52,7 @@ pub async fn edit_session(
   start({
     system_prompt: saved_session_prompt(store, SessionId(reply.session)),
     session: reply.session,
-    workspace: Some(payload.workspace),
+    workspace: payload.workspace,
     task: payload.task,
     images: payload.images,
     model: Some(payload.model),
@@ -143,10 +143,16 @@ async fn prepare_session_edit(
   defer manager.workspace_lifecycle_lock.release()
   let lease = manager.begin_record_read(payload.session)
   defer manager.end_record_read(payload.session, lease)
-  let selected = @session_store.ArchivedStore::for_workspace(
+  let selected = @session_store.Scope::for_workspace(
     payload.workspace,
     workspaces=manager.workspaces,
   )
+  let lock = if selected.standalone {
+    Some(lock_archived_store(selected.root))
+  } else {
+    None
+  }
+  defer (if lock is Some(lock) { lock.release() })
   ignore(@session_record.read_document(selected.root, payload.session))
   let session = "desktop-\{@uuid.mint()}"
   let store = @store.SessionStore(selected.root.to_string())
@@ -158,24 +164,35 @@ async fn prepare_session_edit(
         on_created(session)
       }
     })
-    @worktree.add_session_to_worktree(
-      selected.workspace,
-      session~,
-      worktree_of=payload.session,
-      _ => {
-        // Keep an unsent edit discoverable using the existing directory/title
-        // layout. The first prompt creates its JSONL through the normal path.
-        let directory = selected.root.join("sessions").join(session)
-        @fsx.ensure_dir(directory.to_path())
-        ignore(capture_session_prompt(store, id, source_prompt))
-        @openseek/atomic_file.write_text_atomic(
-          directory.join("session-title").to_string(),
-          payload.source_title.trim().to_owned(),
-        )
-      },
-      record_exists=() => store.exists(id),
-      worktrees => on_worktree_changed(payload.workspace, worktrees),
-    )
+    async fn prepare_record() -> Unit {
+      // Keep an unsent edit discoverable using the existing directory/title
+      // layout. The first prompt creates its JSONL through the normal path.
+      let directory = selected.root.join("sessions").join(session)
+      @fsx.ensure_dir(directory.to_path())
+      ignore(capture_session_prompt(store, id, source_prompt))
+      @openseek/atomic_file.write_text_atomic(
+        directory.join("session-title").to_string(),
+        payload.source_title.trim().to_owned(),
+      )
+    }
+    if selected.standalone {
+      ignore(selected.share_directory(payload.session, session))
+      errdefer @async.protect_from_cancel(() => {
+        if !store.exists(id) {
+          selected.release_directory(session)
+        }
+      })
+      prepare_record()
+    } else {
+      @worktree.add_session_to_worktree(
+        selected.workspace,
+        session~,
+        worktree_of=payload.session,
+        _ => prepare_record(),
+        record_exists=() => store.exists(id),
+        worktrees => on_worktree_changed(payload.workspace, worktrees),
+      )
+    }
   }
   on_created(session)
   { session, title: payload.source_title, }

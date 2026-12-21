@@ -195,7 +195,7 @@ test "saved review jumps distinguish a missing change from an inventory failure"
   assert_eq(missing.notifications.length(), 1)
   assert_eq(
     missing.notifications[0].message.text(English),
-    "This selection belongs to a review that is no longer available. Its saved context is unchanged.",
+    "This review is no longer available. Saved context kept.",
   )
   // A failed refresh can leave an older cached list visible. That list is
   // useful for browsing but must not turn this failed jump into a success.

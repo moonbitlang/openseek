@@ -207,30 +207,29 @@ test "blank new entries gain a stable draft identity only after content" {
   )
   assert_true(cleared.navigation.location == draft.navigation.location)
   assert_true(
-    cleared.active_conversation() is Some(conv) && conv.worth_keeping(),
+    cleared.active_conversation() is Some(conv) && !conv.worth_keeping(),
   )
   let (_, other) = update(
     dispatch,
     SessionRotated({ channel: Local, session: "other", }),
     cleared,
   )
-  assert_true(other.find_conversation(Local, "desktop-test") is Some(_))
+  assert_true(other.find_conversation(Local, "desktop-test") is None)
 }
 
 ///|
-test "expired draft replaces its entry with a fresh new page" {
+test "expired draft reuses existing workspace draft or opens a fresh new page" {
   let dispatch = test_dispatch()
   let expired : @routes.Location = {
     device: Some("local"),
     target: ChatDraft("expired"),
   }
-  let base = {
+  let with_existing = {
     ..test_model(),
     is_desktop: true,
     conversations: test_model().conversations.map(conv => {
       ..conv,
       task: "Keep existing input",
-      draft_addressed: true,
     }),
     navigation: {
       ..AppNavigation::empty(),
@@ -238,7 +237,25 @@ test "expired draft replaces its entry with a fresh new page" {
       phase: Waiting,
     },
   }
-  let (_, pending) = activate_navigation(dispatch, base)
+  let (_, reused) = activate_navigation(dispatch, with_existing)
+  assert_true(reused.navigation.phase is Active)
+  assert_true(
+    reused.navigation.location
+    is Some({ target: ChatDraft("desktop-test"), .. }),
+  )
+  assert_eq(reused.active_session, "desktop-test")
+  let empty = {
+    ..test_model(),
+    is_desktop: true,
+    conversations: [],
+    active_session: "",
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some(expired),
+      phase: Waiting,
+    },
+  }
+  let (_, pending) = activate_navigation(dispatch, empty)
   assert_true(pending.navigation.location is Some({ target: ChatNew, .. }))
   assert_true(pending.navigation.phase is PreparingNew)
   let (_, fresh) = update(
@@ -256,10 +273,6 @@ test "expired draft replaces its entry with a fresh new page" {
   assert_eq(fresh.active_session, "fresh")
   assert_true(fresh.host_selection() is Some({ session: "fresh", .. }))
   assert_true(fresh.active_conversation() is Some(conv) && conv.draft_empty())
-  assert_true(
-    fresh.find_conversation(Local, "desktop-test") is Some(conv) &&
-    conv.task == "Keep existing input",
-  )
 }
 
 ///|
@@ -606,4 +619,278 @@ test "device-less data settings is a management dialog" {
   let (_, closed) = update(test_dispatch(), CloseSettings, opened)
   assert_true(!closed.settings_open)
   assert_true(closed.screen == model.screen)
+}
+
+///|
+test "per-workspace drafts reuse existing drafts, ignore racing rotations, and clear failed loads" {
+  let dispatch = test_dispatch()
+  let proj_a = @common.Uri::file("/project-a")
+  let proj_b = @common.Uri::file("/project-b")
+  let base = test_model()
+  guard base.focused_device() is Some(dev) else { fail("no device") }
+  let draft_a = {
+    ..empty_conversation(Local, "draft-a", proj_a),
+    task: "Draft in A",
+    composer_draft_present: true,
+  }
+  let draft_b = {
+    ..empty_conversation(Local, "draft-b", proj_b),
+    task: "Draft in B",
+    composer_draft_present: true,
+  }
+  let model = {
+    ..base.replace_device({
+      ..dev.with_workspaces([proj_a, proj_b]),
+      project_catalog: Some(Ok(())),
+      active_store: Some(proj_b),
+    }),
+    is_desktop: true,
+    conversations: [draft_a, draft_b],
+    active_session: "draft-b",
+    selected_conversation: Some(
+      HostSelection({
+        channel: Local,
+        session: "draft-b",
+        workspace: proj_b,
+        record: LiveRecord,
+      }),
+    ),
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({ device: Some("local"), target: ChatDraft("draft-b"), }),
+      phase: Active,
+    },
+  }
+  // Re-entering project A reuses draft-a and updates navigation to its route.
+  let (_, back_a) = update(dispatch, NewChatIn(Local, Some(proj_a)), model)
+  assert_eq(back_a.active_session, "draft-a")
+  assert_true(
+    back_a.navigation.location is Some({ target: ChatDraft("draft-a"), .. }),
+  )
+  // A racing rotation for project A activates draft-a instead of adding a second draft.
+  let (_, raced) = update(
+    dispatch,
+    SessionRotated({ channel: Local, session: "raced-a", }),
+    back_a,
+  )
+  assert_eq(raced.active_session, "draft-a")
+  assert_true(raced.find_conversation(Local, "raced-a") is None)
+  // Re-entering project A while a failed stored-session load covers draft-a clears the error.
+  let failed_target : ConversationSelection = {
+    channel: Local,
+    session: "missing-session",
+    workspace: proj_a,
+    record: LiveRecord,
+  }
+  let failed_load = {
+    ..back_a,
+    selected_conversation: Some(HostSelection(failed_target)),
+    conversation_load_failure: Some({ target: failed_target, message: "boom", }),
+  }
+  let (_, recovered) = update(
+    dispatch,
+    NewChatIn(Local, Some(proj_a)),
+    failed_load,
+  )
+  assert_eq(recovered.active_session, "draft-a")
+  assert_true(recovered.conversation_load_failure is None)
+  assert_true(
+    recovered.conversation_selection().map(s => s.session) == Some("draft-a"),
+  )
+  // Switching project or environment via Session Tray keeps drafts independent (no Move).
+  let (_, via_tray_b) = update(
+    dispatch,
+    SessionTray(ChooseHostProject(Local, proj_b)),
+    recovered,
+  )
+  assert_eq(via_tray_b.active_session, "draft-b")
+  assert_true(via_tray_b.composer_entry_changes.is_empty())
+  let (_, via_tray_cloud) = update(
+    dispatch,
+    SessionTray(ChooseCloudEnvironment),
+    via_tray_b,
+  )
+  assert_true(via_tray_cloud.composer_entry_changes.is_empty())
+}
+
+///|
+test "failed, errored, worktree-bound, and previously run conversations are not reused as workspace drafts" {
+  let workspace = @interop.ChannelId::Local.test_project()
+  let rejected = {
+    ..empty_conversation(Local, "rejected", workspace),
+    run: NoRun(ended=Some(RunFailed)),
+    checkout_location: Worktree(project=workspace, name="wt-rejected"),
+  }
+  let errored = {
+    ..empty_conversation(Local, "errored", workspace),
+    run: NoRun(ended=Some(RunErrored)),
+  }
+  let settled_after_reconnect = {
+    ..empty_conversation(Local, "settled-run", workspace),
+    run: NoRun(ended=None),
+    last_run_id: Some("run-1"),
+  }
+  for conv in [rejected, errored, settled_after_reconnect] {
+    assert_true(conv.has_begun())
+    assert_true(conv.worth_keeping())
+  }
+  let model = {
+    ..test_model(),
+    conversations: [rejected, errored, settled_after_reconnect],
+    active_session: "rejected",
+  }
+  assert_true(model.workspace_draft(Local, workspace) is None)
+}
+
+///|
+test "archived session deep links report load errors and recover on retry" {
+  let dispatch = test_dispatch()
+  let deep_link : @routes.Location = {
+    device: Some("local"),
+    target: Session("arch-1"),
+  }
+  let initial = {
+    ..test_model(),
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some(deep_link),
+      phase: Waiting,
+    },
+  }
+  // Live catalog resolves empty while archived catalog fails: report the
+  // failure with retry available instead of marking the deep link missing.
+  let dev = initial.dev()
+  let (_, after_live) = update_dev(
+    dispatch,
+    SessionsLoaded(
+      [],
+      connection_generation=dev.connection_generation,
+      request_generation=dev.sessions_request_generation,
+    ),
+    initial,
+  )
+  let (_, catalog_failed) = update_dev(
+    dispatch,
+    ArchivedFailed(
+      message="Archive store offline",
+      connection_generation=dev.connection_generation,
+      request_generation=dev.archived_request_generation,
+    ),
+    after_live,
+  )
+  assert_true(
+    catalog_failed.navigation.phase is Failed("Archive store offline"),
+  )
+  assert_true(
+    catalog_failed.navigation_notice()
+    is Some({ message: "Archive store offline", can_retry: true, .. }),
+  )
+  // Retrying reloads both catalogs and opens the archived session once listed.
+  let (_, retrying_catalog) = update(
+    dispatch,
+    Navigation(Retry),
+    catalog_failed,
+  )
+  assert_true(retrying_catalog.navigation.phase is Waiting)
+  assert_true(retrying_catalog.navigation.sessions is None)
+  assert_true(retrying_catalog.navigation.archived is None)
+  let retry_dev = retrying_catalog.dev()
+  let (_, after_retry_live) = update_dev(
+    dispatch,
+    SessionsLoaded(
+      [],
+      connection_generation=retry_dev.connection_generation,
+      request_generation=retry_dev.sessions_request_generation,
+    ),
+    retrying_catalog,
+  )
+  let (_, opened) = update_dev(
+    dispatch,
+    ArchivedLoaded(
+      [placed_archived_item("arch-1")],
+      connection_generation=retry_dev.connection_generation,
+      request_generation=retry_dev.archived_request_generation,
+      fresh_session="fresh",
+    ),
+    after_retry_live,
+  )
+  assert_true(opened.navigation.phase is Active)
+  assert_true(
+    opened.host_selection()
+    is Some({ session: "arch-1", record: ArchivedRecord, .. }),
+  )
+  assert_true(
+    opened.loading_conversation == Some({ channel: Local, session: "arch-1", }),
+  )
+  guard opened.active_conversation() is Some(conv) &&
+    conv.is_archived_read_only() &&
+    conv.sync is Reloading(generation=first_generation, ..) else {
+    fail("expected archived deep link to start reloading")
+  }
+  // Exhausting transcript load attempts surfaces a retryable load error for the
+  // archived deep link.
+  let mut load_failed = opened
+  for _ in 0..<TranscriptReloadMaxAttempts {
+    load_failed = update_dev(
+        dispatch,
+        SessionLoadFailed(
+          session="arch-1",
+          message="Archive read failed",
+          generation=first_generation,
+        ),
+        load_failed,
+      ).1
+  }
+  assert_true(load_failed.loading_conversation is None)
+  assert_true(
+    load_failed.notifications.any(toast => {
+      toast.message ==
+      Raw("\{TranscriptRefreshFailedNotice} (Archive read failed)")
+    }),
+  )
+  assert_true(
+    load_failed.active_conversation() is Some(failed_conv) &&
+    failed_conv.sync is ReloadFailed(..),
+  )
+  // Retrying the failed archived conversation clears the error, starts a fresh
+  // reload generation, and recovers the archived read-only transcript.
+  let (_, retrying_load) = update(
+    dispatch,
+    RetrySelectedConversation,
+    load_failed,
+  )
+  assert_true(retrying_load.conversation_load_failure is None)
+  assert_true(
+    retrying_load.loading_conversation ==
+    Some({ channel: Local, session: "arch-1", }),
+  )
+  guard retrying_load.active_conversation() is Some(reloading_conv) &&
+    reloading_conv.sync is Reloading(generation=retry_generation, ..) &&
+    retry_generation > first_generation else {
+    fail("expected retry to allocate a fresh reload generation")
+  }
+  let (_, recovered) = update_dev(
+    dispatch,
+    SessionLoaded(
+      session="arch-1",
+      items=[],
+      watermark=0,
+      goal=None,
+      user_submissions=[],
+      goal_markers=[],
+      prediction=None,
+      generation=retry_generation,
+    ),
+    retrying_load,
+  )
+  assert_true(recovered.loading_conversation is None)
+  assert_true(recovered.conversation_load_failure is None)
+  assert_true(recovered.navigation.phase is Active)
+  assert_eq(recovered.active_session, "arch-1")
+  assert_true(
+    recovered.active_conversation() is Some(loaded_conv) &&
+    loaded_conv.is_archived_read_only() &&
+    loaded_conv.sync is Synced,
+  )
+  assert_true(recovered.chat_column() is Transcript(..))
 }

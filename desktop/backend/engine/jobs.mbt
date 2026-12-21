@@ -9,7 +9,7 @@ async fn jobs_directory(
   }
   let root = match scope.workspace {
     Some(hint) => {
-      let store = @session_store.ArchivedStore::for_workspace(hint, workspaces~)
+      let store = @session_store.Scope::for_workspace(hint, workspaces~)
       store.root
     }
     None => {

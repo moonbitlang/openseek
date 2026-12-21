@@ -1,6 +1,6 @@
 package com.moonbit.openseek
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,31 +10,28 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,140 +39,103 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConsoleSettingsOverlay(
     page: ConsoleSettings,
-    darkTheme: Boolean,
     onOverview: () -> Unit,
     onAction: (String) -> Unit,
     modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
+    formPage: FormPage? = null,
+    appearancePage: SettingsAppearancePage? = null,
+    instanceKey: String = "",
+    onFormEdit: (String, String) -> Unit = { _, _ -> },
+    onFormAction: (String) -> Unit = {},
+    onAppearanceSelect: (token: String, optionId: String) -> Unit = { _, _ -> },
+    onOpenUrl: (String) -> Unit = {},
+    wideLayout: Boolean = false,
 ) {
-    val groupedBg = ConsoleTheme.colors.groupedBackground
-
-    if (page.showsWebContent) {
-        Surface(
-            color = groupedBg,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            modifier = modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.statusBarsPadding()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .padding(horizontal = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = page.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 56.dp),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = onOverview) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_back),
-                                contentDescription = stringResource(R.string.back),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { onAction(page.close) }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = stringResource(R.string.close),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-        }
-        return
-    }
-
-    val topTitle = if (page.overview) stringResource(R.string.settings) else page.title
-
+    val close = { onAction(page.close) }
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = groupedBg,
+        containerColor = ConsoleTheme.colors.groupedBackground,
         topBar = {
-            Column {
-                CenterAlignedTopAppBar(
-                    title = {
-                        Text(
-                            text = topTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        if (page.overview) {
-                            IconButton(onClick = { onAction(page.close) }) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_close),
-                                    contentDescription = stringResource(R.string.close),
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        } else {
-                            IconButton(onClick = onOverview) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_arrow_back),
-                                    contentDescription = stringResource(R.string.back),
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    },
-                    actions = {
-                        if (!page.overview) {
-                            IconButton(onClick = { onAction(page.close) }) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_close),
-                                    contentDescription = stringResource(R.string.close),
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = groupedBg,
-                    ),
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
+            ConsoleTopBar(
+                title = if (page.overview) stringResource(R.string.settings) else page.title,
+                contentModifier = contentModifier,
+                leading = {
+                    if (page.overview) {
+                        ConsoleBarButton(R.drawable.ic_close, stringResource(R.string.close), close)
+                    } else {
+                        ConsoleBarButton(R.drawable.ic_arrow_back, stringResource(R.string.back), onOverview)
+                    }
+                },
+                trailing = {
+                    if (!page.overview) {
+                        ConsoleBarButton(R.drawable.ic_close, stringResource(R.string.close), close)
+                    }
+                },
+            )
         },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            if (page.overview) SettingsHomeContent(page, onAction)
-            else SettingsFormContent(page, darkTheme, onAction)
+    ) { padding ->
+        Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            if (wideLayout || page.overview) {
+                SettingsColumn(if (wideLayout) Modifier.width(280.dp) else Modifier) {
+                    SettingsHomeContent(page, onAction)
+                }
+            }
+            if (wideLayout) VerticalDivider()
+            if (wideLayout || !page.overview) {
+                Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
+                    when {
+                        page.overview -> Icon(
+                            painterResource(R.drawable.ic_settings), stringResource(R.string.settings),
+                            modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline,
+                        )
+                        appearancePage != null -> ConsoleSettingsAppearanceContent(appearancePage, onAppearanceSelect)
+                        formPage != null -> {
+                            ConsoleToolForm(
+                                page = formPage,
+                                instanceKey = instanceKey,
+                                onEdit = onFormEdit,
+                                onAction = onFormAction,
+                                onOpenUrl = onOpenUrl,
+                                modifier = Modifier.fillMaxSize(),
+                                archiveContent = { archive ->
+                                    ConsoleArchiveSettings(archive, instanceKey, onFormEdit, onFormAction)
+                                },
+                            )
+                            ConsoleArchiveConfirmation(formPage, onFormAction)
+                        }
+                        page.hosted -> Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator()
+                            Text(stringResource(R.string.loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        else -> SettingsColumn { SettingsFormContent(page, onAction) }
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun SettingsColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) { content() }
 }
 
 @Composable
@@ -183,27 +143,31 @@ private fun SettingsHomeContent(
     page: ConsoleSettings,
     onAction: (String) -> Unit,
 ) {
+    // MobileShellPanels derives the detail title from the current navigation section.
+    val active = page.sections.singleOrNull { !page.overview && it.label == page.title }
     val accountSection = page.sections.firstOrNull { it.id == "general" }
     val otherSections = page.sections.filter { it.id != accountSection?.id }
 
     if (accountSection != null) {
-        SettingsCard {
+        ConsoleGroupCard {
             SettingsSectionRow(
                 section = accountSection,
                 identity = page.identity,
                 isAccount = true,
+                active = accountSection == active,
                 onClick = { onAction(accountSection.id) },
             )
         }
     }
 
     if (otherSections.isNotEmpty()) {
-        SettingsCard {
+        ConsoleGroupCard {
             otherSections.forEachIndexed { index, section ->
                 SettingsSectionRow(
                     section = section,
                     identity = page.identity,
                     isAccount = false,
+                    active = section == active,
                     onClick = { onAction(section.id) },
                 )
                 if (index < otherSections.lastIndex) {
@@ -222,13 +186,17 @@ private fun SettingsSectionRow(
     section: SettingsControl,
     identity: AccountIdentity,
     isAccount: Boolean,
+    active: Boolean,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clickable(enabled = !section.disabled, role = Role.Button, onClick = onClick)
+            .then(
+                if (active) Modifier.background(MaterialTheme.colorScheme.secondaryContainer).semantics { selected = true }
+                else Modifier.clickable(enabled = !section.disabled, role = Role.Button, onClick = onClick),
+            )
             .alpha(if (section.disabled) 0.45f else 1f)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -246,21 +214,22 @@ private fun SettingsSectionRow(
                 )
             }
         }
-        Text(
-            text = section.label,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (isAccount && identity.name.isNotEmpty()) {
+        Column(Modifier.weight(1f)) {
             Text(
-                text = identity.name,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = section.label,
+                style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (isAccount && identity.name.isNotEmpty()) {
+                Text(
+                    text = identity.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Icon(
             painter = painterResource(R.drawable.ic_chevron_right),
@@ -275,7 +244,6 @@ private fun SettingsSectionRow(
 @Composable
 private fun SettingsFormContent(
     page: ConsoleSettings,
-    darkTheme: Boolean,
     onAction: (String) -> Unit,
 ) {
     val successColor = ConsoleTheme.colors.success
@@ -300,7 +268,7 @@ private fun SettingsFormContent(
     }
 
     page.rows.forEach { row ->
-        SettingsCard {
+        ConsoleGroupCard {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -436,27 +404,12 @@ private fun SettingsControlsRow(
     }
 }
 
-@Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = ConsoleTheme.colors.cardSurface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            content()
-        }
-    }
-}
-
 private fun sectionIconRes(id: String): Int = when (id) {
     "account" -> R.drawable.ic_person
     "general" -> R.drawable.ic_settings
-    "appearance" -> R.drawable.ic_tune
-    "devices", "remote" -> R.drawable.ic_laptop
-    "connectors" -> R.drawable.ic_extension
+    "appearance" -> R.drawable.ic_palette
+    "devices", "remote" -> R.drawable.ic_server
+    "connectors" -> R.drawable.ic_plug
     "archived-chats", "data" -> R.drawable.ic_archive
     "engine" -> R.drawable.ic_memory
     else -> R.drawable.ic_settings

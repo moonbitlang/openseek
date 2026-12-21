@@ -107,33 +107,6 @@
   }
 }
 
-.ssh-locations {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
-
-.project-source-select {
-  flex: 0 1 15rem;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.ssh-add-host {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
-.ssh-add-host:hover {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
-}
-
 /* OpenSSH output includes fingerprints and fixed-column warning banners.
    Preserve its lines; scrolling must not reflow them into misleading fragments. */
 .ssh-output,

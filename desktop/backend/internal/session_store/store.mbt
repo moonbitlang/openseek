@@ -1,5 +1,5 @@
 // Where a conversation's durable record lives. Every store the desktop can
-// reach — the global Scratch root and one `.openseek` per attached workspace —
+// reach — the conversation store and one `.openseek` per attached workspace —
 // has the engine CLI's own layout: live records under `sessions/<id>`, archived
 // ones under `archived/sessions/<id>`, and records condemned by a committed
 // deletion under `archived/deleting/<id>`.
@@ -49,22 +49,19 @@ pub fn deleting_root(root : @pathx.Absolute) -> @pathx.Absolute {
 }
 
 ///|
-/// Every store that can own a session id — one per attached workspace.
+/// Every store that can own a session id.
 /// Correlation and stale-client defenses must search all of them: request
 /// hints are optional and cannot be trusted to identify where an existing
 /// record lives.
 pub async fn known_roots(
   workspaces~ : @workspaces.Registry,
 ) -> Array[@pathx.Absolute] {
-  [
-    for path in workspaces.registered() => @workspaces.store_root(path)
-  ]
+  scopes(workspaces~).map(scope => scope.root)
 }
 
 ///|
 /// Whether a session id can serve as a single path component under a store or
-/// the workspace root. Path separators and dot segments could escape the root —
-/// those conversations work in the home directory instead.
+/// the workspace root. Path separators and dot segments could escape the root.
 pub fn safe_session_id(session : String) -> Bool {
   !session.is_empty() &&
   session != "." &&
@@ -112,43 +109,57 @@ pub async fn workspace_of(
 }
 
 ///|
-/// The session store root holding `session`'s durable record: the in-project
-/// store of the registered workspace that claims it. `None` when no attached
-/// workspace holds the record — the client must name the workspace, or attach
-/// it, rather than have the host guess a store.
+/// Resolve history independently of whether the working directory still exists.
 pub async fn root_of(
   session : String,
   workspaces~ : @workspaces.Registry,
 ) -> @pathx.Absolute? {
-  workspace_of(session, workspaces~).map(@workspaces.store_root)
+  live_root_of(session, workspaces~)
 }
 
 ///|
-/// The exact archived store selected by a host-produced sidebar row. Every
-/// durable record lives in a registered workspace's store, and paths are
-/// accepted only while that workspace is registered. Naming the store this
-/// exactly is what prevents a same-ID record in another one from being chosen
-/// by search order.
-pub struct ArchivedStore {
+/// One history store. The standalone group's workspace token identifies the
+/// group in session requests. It never grants access to the whole directory.
+pub struct Scope {
   root : @pathx.Absolute
   workspace : @pathx.Absolute
-  workspace_token : String
+  standalone : Bool
 }
 
 ///|
-pub async fn ArchivedStore::for_workspace(
+fn project_scope(workspace : @pathx.Absolute) -> Scope {
+  { root: @workspaces.store_root(workspace), workspace, standalone: false, }
+}
+
+///|
+pub fn conversation_scope(workspaces : @workspaces.Registry) -> Scope? raise {
+  guard workspaces.global_store_root() is Some(global) else { return None }
+  let root = global.join("conversation")
+  Some({ root, workspace: root.join("workspaces"), standalone: true, })
+}
+
+///|
+pub async fn scopes(workspaces~ : @workspaces.Registry) -> Array[Scope] {
+  let result = workspaces.registered().map(project_scope)
+  if conversation_scope(workspaces) is Some(scope) {
+    result.push(scope)
+  }
+  result
+}
+
+///|
+pub async fn Scope::for_workspace(
   workspace : String,
   workspaces~ : @workspaces.Registry,
-) -> ArchivedStore {
+) -> Scope {
   let path = @pathx.Absolute::parse_resource_path(workspace)
+  if conversation_scope(workspaces) is Some(scope) && path == scope.workspace {
+    return scope
+  }
   guard workspaces.registered_dir(path) is Some(registered) else {
     raise StoreError("\{workspace} is not a registered workspace")
   }
-  {
-    root: @workspaces.store_root(registered),
-    workspace: registered,
-    workspace_token: registered.resource_path(),
-  }
+  project_scope(registered)
 }
 
 ///|
@@ -158,13 +169,36 @@ pub async fn archived_root_of(
   session : String,
   workspaces~ : @workspaces.Registry,
 ) -> @pathx.Absolute? {
-  guard !session.is_empty() else { return None }
+  guard safe_session_id(session) else { return None }
   for root in known_roots(workspaces~) {
     if record_present(archived_root(root).join("sessions").join(session)) {
       return Some(root)
     }
   }
   None
+}
+
+///|
+/// Host tools address an existing session by ID. Refuse ambiguity before
+/// delivery instead of choosing a project by its order in the sidebar.
+pub async fn unique_live_scope(
+  session : String,
+  workspaces~ : @workspaces.Registry,
+) -> Scope {
+  guard safe_session_id(session) else { raise StoreError("invalid session id") }
+  let mut found = None
+  for scope in scopes(workspaces~) {
+    if record_present(scope.root.join("sessions").join(session)) {
+      guard found is None else {
+        raise StoreError("multiple workspaces hold this conversation")
+      }
+      found = Some(scope)
+    }
+  }
+  guard found is Some(scope) else {
+    raise StoreError("no saved conversation for this session")
+  }
+  scope
 }
 
 ///|
@@ -177,10 +211,18 @@ pub async fn live_root_of(
   session : String,
   workspaces~ : @workspaces.Registry,
 ) -> @pathx.Absolute? {
-  guard !session.is_empty() else { return None }
-  for root in known_roots(workspaces~) {
-    if record_present(root.join("sessions").join(session)) {
-      return Some(root)
+  live_scope_of(session, workspaces~).map(scope => scope.root)
+}
+
+///|
+pub async fn live_scope_of(
+  session : String,
+  workspaces~ : @workspaces.Registry,
+) -> Scope? {
+  guard safe_session_id(session) else { return None }
+  for scope in scopes(workspaces~) {
+    if record_present(scope.root.join("sessions").join(session)) {
+      return Some(scope)
     }
   }
   None
@@ -197,6 +239,15 @@ pub async fn ensure_not_archived(
 }
 
 ///|
+fn parent_session(session : String) -> String? {
+  if @wire.split_child_session_id(session) is Some((parent, _)) {
+    Some(parent)
+  } else {
+    @desktop_protocol.split_side_chat_id(session)
+  }
+}
+
+///|
 /// Whether `candidate` is a record descended from `ancestor`: a sub-run
 /// transcript or a side chat, or one of theirs. Walk the structural `-sr-N`
 /// and `-sc-N` suffixes instead of matching a textual prefix: a user-chosen
@@ -204,13 +255,7 @@ pub async fn ensure_not_archived(
 fn is_descendant(candidate : String, ancestor : String) -> Bool {
   let mut current = candidate
   for ;; {
-    let parent = if @wire.split_child_session_id(current) is Some((parent, _)) {
-      parent
-    } else if @desktop_protocol.split_side_chat_id(current) is Some(parent) {
-      parent
-    } else {
-      return false
-    }
+    guard parent_session(current) is Some(parent) else { return false }
     if parent == ancestor {
       return true
     }

@@ -87,7 +87,7 @@ fn EmptyProjectControl::dismiss_on_blur(
   self : EmptyProjectControl,
   event : @dom.FocusEvent,
 ) -> @cmd.Cmd {
-  if !self.open {
+  if !self.open || @mobile_shell.owns(InlineSurfaces) {
     return @cmd.none
   }
   if event.related_target() is Some(target) &&
@@ -145,7 +145,7 @@ fn EmptyProjectControl::render(
       @html.text(suffix),
     ]),
   ]
-  if self.open {
+  if self.open && !@mobile_shell.owns(InlineSurfaces) {
     let visible = projects.filter(project => project.matches(self.query))
     let rows : Array[@html.Html] = []
     for project in visible {
@@ -269,7 +269,7 @@ fn EmptyContent::render(
   let project_menu : EmptyProjectControl = {
     open: self.project_menu_open,
     query: self.project_query,
-    toggle: if self.project_menu_open {
+    toggle: if self.project_menu_open || @mobile_shell.owns(InlineSurfaces) {
       actions.toggle_project_menu
     } else {
       @cmd.batch([
@@ -521,6 +521,20 @@ fn Block::has_live_minimal_process(self : Block) -> Bool {
 }
 
 ///|
+fn Block::has_file_excerpts(self : Block) -> Bool {
+  match self.content {
+    Minimal(content) => content.has_file_excerpts()
+    Item(item~, ..) =>
+      match item.kind {
+        Assistant(prose=Some(text), ..) | Answer(text) =>
+          text.contains(@workspace_file_ref.ViewFenceLanguage)
+        _ => false
+      }
+    _ => false
+  }
+}
+
+///|
 /// The block's Html. The parent's actions are captured by the component and
 /// passed through here; a block never stores them.
 fn Block::render(
@@ -535,6 +549,7 @@ fn Block::render(
   begin_edit~ : @cmd.Cmd,
   user_markdown~ : UserMarkdown,
   artifact_view? : (@workspace_file_ref.WorkspaceFileRef) -> @html.Html,
+  excerpt_view? : (@workspace_file_ref.FileExcerptRef) -> @html.Html,
 ) -> @html.Html {
   let on_open = path => (actions.open)(path)
   match self.content {
@@ -547,6 +562,7 @@ fn Block::render(
         content_version~,
         live_version~,
         artifact_view?,
+        excerpt_view?,
       )
     Item(
       item~,
@@ -560,6 +576,7 @@ fn Block::render(
     ) =>
       transcript_item_view(
         artifact_view?,
+        excerpt_view?,
         locale~,
         item,
         on_open,
@@ -581,6 +598,7 @@ fn Block::render(
     Live(prose~, reasoning~, reasoning_complete~, step_label~, assistant_name~) =>
       assistant_view(
         artifact_view?,
+        excerpt_view?,
         locale~,
         on_open,
         prose?,

@@ -89,7 +89,7 @@ fn Model::finish_fork(
         })
       guard model.device_state(pending.source.channel) is Some(dev) &&
         dev.connection_generation == pending.connection_generation &&
-        dev.has_workspace(pending.source.workspace) else {
+        dev.has_session_store(pending.source.workspace) else {
         return (
           @cmd.none,
           model.retire_deleted_edit_source(pending, fresh_session),
@@ -143,7 +143,7 @@ fn Model::finish_fork(
             !pending.source.matches_record(
               conv.device,
               conv.session_id,
-              conv.project(),
+              conv.store(),
               conv.record,
             )
           }),
@@ -200,7 +200,7 @@ fn Model::retire_deleted_edit_source(
     conversations: model.conversations.filter(conv => {
       conv.device != source.channel ||
       conv.session_id != source.session ||
-      conv.project() != source.workspace
+      conv.store() != source.workspace
     }),
   }
 }
@@ -256,7 +256,7 @@ test "fork is unavailable for archived records and subruns" {
     (
       {
         ..conv,
-        checkout_location: Worktree(project=conv.project(), name="example"),
+        checkout_location: Worktree(project=conv.store(), name="example"),
       } : Conversation).can_fork(),
   )
   for session_id in ["desktop-test-sr-1", "desktop-test-sr-1-sr-2"] {
@@ -370,7 +370,7 @@ test "fork and message editing are pure and preserve navigation" {
     )
     let deleted = requested.with_archive_override(
       source.device,
-      { session: source.session_id, workspace: source.project(), },
+      { session: source.session_id, workspace: source.store(), },
       ArchiveDeleted,
     )
     let (_, retired) = deleted.finish_fork(
@@ -388,7 +388,7 @@ test "fork and message editing are pure and preserve navigation" {
     // Only a still-current deletion fact may retire the source.
     let live = deleted.with_archive_override(
       source.device,
-      { session: source.session_id, workspace: source.project(), },
+      { session: source.session_id, workspace: source.store(), },
       ArchiveLive,
     )
     let (_, retained) = live.finish_fork(

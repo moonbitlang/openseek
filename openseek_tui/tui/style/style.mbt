@@ -1,17 +1,19 @@
 ///|
 /// Terminal styling applied while a span is written.
 ///
-/// A style can set foreground color, background color, and underline. Terminal
-/// styling is reset after each span is emitted.
+/// A style can set foreground color, background color, bold, italic and
+/// underline. Terminal styling is reset after each span is emitted.
 #derive(Eq, Debug)
 pub struct Style {
   foreground : @tty/color.Color
   background : @tty/color.Color
+  bold : Bool
+  italic : Bool
   underline : Bool
 }
 
 ///|
-/// The terminal's own colors, no underline — text with no styling applied.
+/// The terminal's own colors with no attributes — text with no styling applied.
 pub let default : Style = Style()
 
 ///|
@@ -20,9 +22,11 @@ pub let default : Style = Style()
 pub fn Style::Style(
   foreground~ : @tty/color.Color = Default,
   background~ : @tty/color.Color = Default,
+  bold~ : Bool = false,
+  italic~ : Bool = false,
   underline~ : Bool = false,
 ) -> Style {
-  { foreground, background, underline, }
+  { foreground, background, bold, italic, underline, }
 }
 
 ///|

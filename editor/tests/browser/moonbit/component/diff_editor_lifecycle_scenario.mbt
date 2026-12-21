@@ -332,6 +332,7 @@ pub fn run_diff_editor_lifecycle_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_diff_editor_lifecycle_controls(
   set_fixture : (String) -> Unit,
   set_digit_line_count : (Int32) -> Unit,

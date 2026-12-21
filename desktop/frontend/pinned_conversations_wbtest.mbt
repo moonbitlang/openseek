@@ -27,7 +27,7 @@ fn pinned_work_model() -> (Model, @common.Uri) {
     pinned_work_session(workspace, "s-new", "Newest chat", 300.0),
   ]
   (
-    base.replace_device({ ..dev, sessions, active_project: Some(workspace), }),
+    base.replace_device({ ..dev, sessions, active_store: Some(workspace), }),
     workspace,
   )
 }
@@ -133,13 +133,15 @@ test "pinned Cloud conversations float to the top of Chats" {
     PinnedConversationsLoaded([old_key]),
     model,
   )
-  let sections = loaded.chat_sidebar_sections()
+  let sections = loaded.unified_sidebar_sections()
   let ids : Array[String] = []
   let flags : Array[Bool] = []
-  for entry in sections[0].entries {
-    if entry is @section.Conversation(row) {
-      ids.push(row.id.conversation())
-      flags.push(row.pinned)
+  for section in sections {
+    for entry in section.entries {
+      if entry is @section.Conversation(row) {
+        ids.push(row.id.conversation())
+        flags.push(row.pinned)
+      }
     }
   }
   assert_eq(ids, ["cloud-old", "cloud-new"])

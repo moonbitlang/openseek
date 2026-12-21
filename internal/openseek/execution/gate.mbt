@@ -49,9 +49,7 @@ fn review_subrun_input(
 /// enough steps to inspect the claim even after the model delegated other work.
 pub fn build_goal_met_gate(
   self_exe~ : String,
-  model~ : @deepseek.Model,
-  auth? : @client.AuthSource,
-  api_url~ : String?,
+  chat~ : @setup.ResolvedChatRuntime,
   workspace_root~ : String,
   review_deadline_ms~ : Int32 = GateDeadlineMs,
   child_session? : @agent_subrun.ChildSession,
@@ -73,10 +71,10 @@ pub fn build_goal_met_gate(
       "--result-file",
       @spawn.ResultFilePlaceholder,
       "--model",
-      "\{model}",
+      "\{chat.model}",
       "--max-steps",
       "\{@agent_review.default_audit_max_steps}",
-      ..if api_url is Some(url) {
+      ..if chat.api_url is Some(url) {
         ["--api-url", url]
       },
     ]
@@ -90,7 +88,7 @@ pub fn build_goal_met_gate(
       kind="review",
       label=@agent_tool.brief_line(goal, limit=48),
       cwd=workspace_root,
-      extra_env=child_model_env(model, auth?),
+      extra_env=child_model_env(chat),
       child_session?,
     )
     match result.value() {

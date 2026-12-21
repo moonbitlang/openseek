@@ -42,7 +42,7 @@ test "Chats exclude retired local history and user named workspaces remain proje
   let model = test_model().with_dev(dev => {
     ..dev.with_workspaces([named, managed, prefix_sibling]),
     chat_root: Some(Ok(root)),
-    active_project: Some(managed),
+    active_store: Some(managed),
     archived: [
       {
         id: "archived-local",
@@ -81,57 +81,6 @@ test "Chats exclude retired local history and user named workspaces remain proje
 }
 
 ///|
-test "the sidebar mode follows the conversation on screen and keeps a manual pick" {
-  let dispatch = test_dispatch()
-  let channel = @interop.ChannelId::Local
-  let root = channel.test_resource("/app-data/workspaces")
-  let managed = channel.test_resource("/app-data/workspaces/Unnamed workspace")
-  let named = channel.test_resource("/user/project")
-  let model = test_model().with_dev(dev => {
-    ..dev.with_workspaces([named, managed]),
-    chat_root: Some(Ok(root)),
-    active_project: Some(named),
-  })
-  assert_eq(model.sidebar_activation(), Some((WorkMode, model.active_session)))
-  // The first transition stamps the conversation already on screen.
-  let (_, model) = update(dispatch, ToggleSidebar, model)
-  assert_true(model.sidebar_mode is WorkMode)
-  // Browsing the other list does not move the conversation, and the pick
-  // survives unrelated messages while that conversation stays on screen.
-  let (_, browsing) = update(dispatch, SidebarModeSelected(ChatMode), model)
-  assert_true(browsing.sidebar_mode is ChatMode)
-  assert_eq(browsing.active_session, model.active_session)
-  let (_, settled) = update(dispatch, ToggleSidebar, browsing)
-  assert_true(settled.sidebar_mode is ChatMode)
-  // A dialog preserves the conversation's list and the manual pick.
-  let (_, settings) = update(dispatch, OpenSetup, settled)
-  assert_true(settings.sidebar_activation() == settled.sidebar_activation())
-  assert_true(settings.sidebar_mode is ChatMode)
-  // Retired standalone chats no longer claim a sidebar list.
-  let in_work = { ..model, sidebar_mode: WorkMode, }
-  let (_, revealed) = update(
-    dispatch,
-    ToggleSidebar,
-    in_work.with_active_project(Some(managed)),
-  )
-  assert_true(revealed.sidebar_activation() is None)
-  let (_, ignored) = update(dispatch, SidebarModeLoaded(WorkMode), revealed)
-  assert_true(ignored.sidebar_mode is WorkMode)
-  let empty = test_model().with_dev(dev => { ..dev, active_project: None, })
-  let (_, restored) = update(dispatch, SidebarModeLoaded(ChatMode), empty)
-  assert_true(restored.sidebar_mode is ChatMode)
-}
-
-///|
-test "the stored sidebar mode round-trips and rejects unknown text" {
-  for mode in ([ChatMode, WorkMode] : Array[@sidebar.Mode]) {
-    assert_eq(parse_sidebar_mode(sidebar_mode_wire(mode)), Some(mode))
-  }
-  assert_true(parse_sidebar_mode("") is None)
-  assert_true(parse_sidebar_mode("code") is None)
-}
-
-///|
 test "stale workspace snapshots cannot move Chats back into Projects" {
   let dispatch = test_dispatch()
   let root = @interop.ChannelId::Local.test_resource("/app-data/workspaces")
@@ -145,6 +94,7 @@ test "stale workspace snapshots cannot move Chats back into Projects" {
     dispatch,
     ProjectsLoaded(
       [chat],
+      conversation_workspace=None,
       chat_root=None,
       connection_generation=0,
       request_generation=0,
@@ -162,6 +112,7 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
     dispatch,
     ProjectsLoaded(
       [project],
+      conversation_workspace=None,
       chat_root=Some(Err("permission denied")),
       connection_generation=0,
       request_generation=0,
@@ -284,4 +235,229 @@ test "restoring a Host session waits for workspace classification and reports it
   assert_true(retry.dev().project_catalog is None)
   assert_true(retry.navigation.phase is Waiting)
   assert_eq(retry.dev().projects_request_generation, 1)
+}
+
+///|
+test "project broadcasts cannot supersede the host's independent conversation store" {
+  let dispatch = test_dispatch()
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let first = channel.test_resource("/first")
+  let second = channel.test_resource("/second")
+  let initial = test_model().with_dev(dev => {
+    ..dev,
+    project_catalog: None,
+    connection_generation: 2,
+    projects_request_generation: 1,
+  })
+  let (_, added) = update_dev(
+    dispatch,
+    ProjectsChanged([first], chat_root=None),
+    initial,
+  )
+  let (_, latest) = update_dev(
+    dispatch,
+    ProjectsChanged([first, second], chat_root=None),
+    added,
+  )
+  fn listed(connection) {
+    ProjectsLoaded(
+      [],
+      conversation_workspace=Some(group),
+      connection_generation=connection,
+      request_generation=1,
+      chat_root=None,
+    )
+  }
+  let (_, old) = update_dev(dispatch, listed(1), latest)
+  assert_true(old.independent_chat_action() is None)
+  // A deep link must not restore history with a provisional project root.
+  assert_true(old.dev().project_catalog is None)
+  let (_, ready) = update_dev(dispatch, listed(2), old)
+  assert_eq(ready.dev().workspace_uris(), [first, second])
+  assert_true(ready.independent_chat_action() is Some({ disabled: false, .. }))
+}
+
+///|
+test "independent conversations address their host group but only open their own folder" {
+  let dispatch = test_dispatch()
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let root = channel.test_resource("/host/conversation")
+  let folder = channel.test_resource("/host/conversation/workspaces/original")
+  let project = channel.test_project()
+  let model = test_model().with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(group),
+  })
+  let (_, selected) = update(dispatch, NewIndependentChat, model)
+  assert_eq(selected.dev().active_store, Some(group))
+  assert_eq(model.dev().placement_for_store_root(root), Some(group))
+  assert_eq(model.dev().workspace_uris(), [project])
+  let (_, draft) = update(
+    dispatch,
+    SessionRotated({ channel, session: "one", }),
+    selected,
+  )
+  assert_eq(draft.active().store(), group)
+  assert_true(draft.active().project() is None)
+  assert_true(draft.transcript_content().project is None)
+  assert_false(draft.active().wants_fresh_worktree())
+  assert_true(draft.worktree_control(draft.active()) is None)
+  assert_true(draft.conversation_root(draft.active()) is None)
+  let (_, ready) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="one",
+      generation=draft.dev().directory_generation,
+      Available(None),
+    ),
+    draft,
+  )
+  assert_true(
+    ready.conversation_placement(ready.active())
+    is Some(@interop.Scratch(root=None)),
+  )
+  // Setting a goal can allocate the first folder without starting a turn.
+  let (_, accepted) = update_dev(
+    dispatch,
+    SessionCommandDelivered(
+      session="one",
+      id="set-goal",
+      command=@wire.GoalSet(text="build", auto=false),
+      delivery=@engine_session.Accepted,
+      message=None,
+    ),
+    ready,
+  )
+  assert_true(accepted.dev().directory_for("one") is Some(Checking))
+  let (_, switched) = update(
+    dispatch,
+    SessionRotated({ channel, session: "fork", }),
+    ready,
+  )
+  let (_, stale) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="one",
+      generation=draft.dev().directory_generation,
+      Available(Some(folder)),
+    ),
+    switched,
+  )
+  assert_true(stale.conversation_placement(stale.active()) is None)
+  let (_, loaded) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="fork",
+      generation=switched.dev().directory_generation,
+      Available(Some(folder)),
+    ),
+    stale,
+  )
+  assert_eq(loaded.conversation_root(loaded.active()), Some(folder))
+  assert_eq(loaded.active().store(), group)
+}
+
+///|
+test "a same-ID independent conversation cannot take over a project transcript" {
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let root = channel.test_resource("/host/conversation")
+  let dispatch = test_dispatch()
+  let item = archived_item("desktop-test")
+  let model = test_model().with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(group),
+    sessions: [item, { ..item, workspace: group, }],
+  })
+  let (_, committed) = update_dev(
+    dispatch,
+    SessionCommitted(
+      session=item.id,
+      session_root=root,
+      sequence=1,
+      ts=None,
+      item=@protocol.User({
+        content: Content([Text("independent")]),
+        submission_id: None,
+      }),
+    ),
+    model,
+  )
+  assert_eq(committed.active().watermark, 0)
+  let (_, started) = update_dev(
+    dispatch,
+    Started(
+      session=item.id,
+      session_root=Some(root),
+      run_id="independent",
+      model=Deepseek(V4Pro),
+      max_steps=1000,
+      submission_id=None,
+    ),
+    committed,
+  )
+  assert_false(started.active().is_running())
+  assert_eq(started.active().store(), item.workspace)
+  let row = started.sidebar_host_overview().independent[0].1
+  let (_, opened) = update(dispatch, conversation_open_message(row.id), started)
+  assert_eq(opened.active().store(), group)
+  assert_true(opened.active().sync is Reloading(..))
+  let (_, listed) = update(dispatch, sessions_loaded([item]), opened)
+  assert_eq(listed.active().store(), group)
+}
+
+///|
+test "removing a project keeps independent history, archives and their deletion warning" {
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let item = { ..archived_item("independent"), workspace: group, }
+  let archived = { ..item, id: "independent-archive", }
+  let model = test_model().with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(group),
+    sessions: [item],
+    archived: [archived],
+  })
+  let dispatch = test_dispatch()
+  let (_, detached) = update_dev(
+    dispatch,
+    ProjectsChanged([], chat_root=None),
+    model,
+  )
+  assert_true(detached.dev().workspace_uris().is_empty())
+  let overview = detached.sidebar_host_overview()
+  assert_true(overview.groups.is_empty())
+  assert_eq(overview.independent.map(row => row.1.id.conversation()), [item.id])
+  assert_eq(detached.dev().archived.map(row => row.id), [archived.id])
+  let (_, opened) = update(
+    dispatch,
+    DeleteSession(
+      channel,
+      { session: archived.id, workspace: group, },
+      ArchivedRecord,
+    ),
+    detached,
+  )
+  guard opened.delete_confirm is Open(HostDelete(confirm)) else {
+    fail("expected confirmation")
+  }
+  assert_false(confirm.project)
+  assert_false(confirm.message().contains("Files and Git branches remain"))
+  // A revision 29 host can list the same record without advertising the
+  // independent store in workspace.list.
+  let (_, legacy) = update(
+    dispatch,
+    DeleteSession(
+      channel,
+      { session: archived.id, workspace: group, },
+      ArchivedRecord,
+    ),
+    model.with_dev(dev => { ..dev, conversation_workspace: None, }),
+  )
+  guard legacy.delete_confirm is Open(HostDelete(warning)) else {
+    fail("expected confirmation for an older host")
+  }
+  assert_eq(warning.message(), confirm.message())
 }

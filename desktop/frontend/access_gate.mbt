@@ -135,7 +135,7 @@ fn AccountGate::cloud_view(
         attrs=@html.Attrs::build().aria_label(
           @sidebar_messages.text(locale, DownloadApps),
         ),
-        model.downloads.list(locale, include_android=!model.is_domestic_web()),
+        model.downloads.list(locale),
       ),
     )
   }

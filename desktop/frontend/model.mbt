@@ -217,10 +217,6 @@ const GlmReasoningStorageKey : String = "openseek.glm_reasoning_effort"
 const OpenAIOAuthReasoningStorageKey : String = "openseek.openai_oauth_reasoning_effort"
 
 ///|
-/// The sidebar list (Chat or Work) this page last showed.
-const SidebarModeStorageKey : String = "openseek.sidebar_mode"
-
-///|
 /// Browser Cloud preferences must not replace any connected host's settings.
 const CloudFollowupBehaviorStorageKey : String = "openseek.cloud_followup_behavior"
 
@@ -333,13 +329,11 @@ fn AppFontSize::base_pixels(self : AppFontSize) -> Int32 {
 }
 
 ///|
-/// Which chat-completions endpoint the engine talks to. SeekMoon runs are
-/// bring-your-own-key only: the hosted proxy is retired. `Deepseek` is the
-/// official endpoint and needs the user's own key; `OpenRouter` uses its
-/// fixed endpoint and independent credentials; `Custom` accepts any other
-/// OpenAI-compatible endpoint, whose key is optional. The retired hosted
-/// names (`openseek` / `openseek-staging`) parse as `Deepseek` so old
-/// stores and old clients land on the BYOK default instead of wedging.
+/// Which chat-completions endpoint the engine talks to. `Deepseek` is the
+/// official endpoint and needs the user's own key; `MoonBit365` proxies
+/// DeepSeek requests through the signed-in MoonBit 365 account; `OpenRouter`
+/// uses its fixed endpoint and independent credentials; `Custom` accepts any
+/// other OpenAI-compatible endpoint, whose key is optional.
 /// The setting (and its credentials) live on the host; this mirror is what
 /// `settings.get`/`set` replies and the `settings.changed` broadcast last
 /// reported.
@@ -406,7 +400,7 @@ fn ApiProvider::wire(self : ApiProvider) -> String {
 /// the app.
 fn ApiProvider::parse(value : String) -> ApiProvider {
   match value.trim() {
-    "openseek" | "openseek-staging" | "deepseek" => Deepseek
+    "deepseek" => Deepseek
     "moonbit365" => MoonBit365
     "openai_oauth" | "openai-oauth" => OpenAIOAuth
     "glm" => Glm
@@ -580,17 +574,11 @@ priv enum SettlementFrontierMatch {
 }
 
 ///|
-/// The stored checkout binding a conversation belongs to. `Project` names a
-/// registered project root. `Worktree` retains both its owning project and
-/// registry name; the concrete checkout path itself remains registry-owned and
-/// is resolved into `@interop.CheckoutPlacement` only when an up-to-date row
-/// is available.
-///
-/// Every conversation has one. Which *directory* it resolves to can still be
-/// unknown while the worktree registry is in flight — that is
-/// `Model::conversation_placement`'s option, not this one.
+/// Host-side conversation identity. Independent conversations have a store
+/// but no project. The host resolves the working directory separately.
 #derive(Eq, Debug)
 priv enum CheckoutLocation {
+  Independent(store~ : @common.Uri)
   Project(root~ : @common.Uri)
   Worktree(project~ : @common.Uri, name~ : String)
 }
@@ -606,9 +594,22 @@ priv enum ConversationRecord {
 }
 
 ///|
-/// The registered project that owns this checkout location.
-fn CheckoutLocation::project(self : CheckoutLocation) -> @common.Uri {
+fn DeviceState::initial_location(
+  self : DeviceState,
+  store : @common.Uri,
+) -> CheckoutLocation {
+  if self.is_independent_store(store) {
+    Independent(store~)
+  } else {
+    Project(root=store)
+  }
+}
+
+///|
+/// Store identity for session requests, drafts and history.
+fn CheckoutLocation::store(self : CheckoutLocation) -> @common.Uri {
   match self {
+    Independent(store~) => store
     Project(root~) => root
     Worktree(project~, ..) => project
   }
@@ -619,7 +620,7 @@ fn CheckoutLocation::project(self : CheckoutLocation) -> @common.Uri {
 fn CheckoutLocation::worktree_name(self : CheckoutLocation) -> String? {
   match self {
     Worktree(name~, ..) => Some(name)
-    Project(..) => None
+    Independent(..) | Project(..) => None
   }
 }
 
@@ -739,10 +740,8 @@ priv struct Conversation {
   images : Array[@composer.Image]
   // Whether the component-local composer currently holds unsent writing.
   // Only empty/non-empty transitions update this flag; the text itself stays
-  // outside the root Model. It keeps a fresh conversation reachable when the
-  // user switches away without putting every keystroke through root update.
-  // Once exposed in a draft URL, clearing its content keeps its identity.
-  draft_addressed : Bool
+  // outside the root Model. It lets each workspace retain its single unsent
+  // draft across navigation without putting every keystroke through root update.
   composer_draft_present : Bool
   // Where this conversation's run stands; see `RunPhase`. Replaces the old
   // `running`/`active_run_id`/`status` trio, whose redundant encodings could
@@ -1241,7 +1240,15 @@ priv struct DeviceState {
   // entry.
   workspaces : Array[Workspace]
   project_catalog : Result[Unit, String]?
+  // A live run named a store before workspace.list could identify it.
+  retry_runs_after_catalog : Bool
+  // Latest registry broadcast while the host's store metadata is in flight.
+  projects_before_list : (Array[@common.Uri], Result[@common.Uri, String]?)?
   chat_root : Result[@common.Uri, String]?
+  // Host-issued session store identifier. It is never a registered project or a file root.
+  conversation_workspace : @common.Uri?
+  directory_generation : Int32
+  conversation_directory : (String, ConversationDirectory)?
   // This host's engine endpoint settings (`settings.get`/`settings.set`,
   // kept fresh by `settings.changed`), mirrored per device so one host's
   // replies and broadcasts can only ever land on its own entry.
@@ -1249,11 +1256,9 @@ priv struct DeviceState {
   // This host's ChatGPT Plus/Pro OAuth sign-in state and live model catalog.
   openai_oauth : OpenAIOAuthState
   openai_oauth_generation : Int32
-  // The project the user last selected — where "New chat" lands. `None`
-  // means nothing has been selected on this device yet, not that a chat has
-  // nowhere to go: see `target_project`. A placement always retains its
-  // validated absolute-path provenance.
-  active_project : @common.Uri?
+  // Last selected destination for New, either a project or the independent
+  // store. None means this host has no selection yet.
+  active_store : @common.Uri?
 }
 
 ///|
@@ -1337,11 +1342,16 @@ fn empty_device_state(
     session_pull_requests: {},
     workspaces: [],
     project_catalog: None,
+    retry_runs_after_catalog: false,
+    projects_before_list: None,
     chat_root: None,
+    conversation_workspace: None,
+    directory_generation: 0,
+    conversation_directory: None,
     host_settings: HostSettingsMirror::loading(),
     openai_oauth: OpenAIOAuthState::empty(),
     openai_oauth_generation: 0,
-    active_project: None,
+    active_store: None,
   }
 }
 
@@ -1361,12 +1371,22 @@ priv enum SelectMenu {
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
   ProjectMenu(query~ : String)
+  TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
+  TrayProjectMenu(
+    query~ : String,
+    github_open~ : Bool,
+    owner_open~ : Bool,
+    hover_seq~ : Int32,
+  )
+  TrayBranchMenu
 }
 
 ///|
 fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
   match (self, other) {
     (ProjectMenu(..), ProjectMenu(..)) => true
+    (TrayEnvironmentMenu(..), TrayEnvironmentMenu(..)) => true
+    (TrayProjectMenu(..), TrayProjectMenu(..)) => true
     _ => self == other
   }
 }
@@ -1579,6 +1599,7 @@ priv struct Model {
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   github_import : GithubPicker?
+  cloud_new_session_pending : Bool
   session_import_dialog : @session_import.Model
   cloud_subagents : CloudSubagents?
   cloud_subagents_generation : Int32
@@ -1602,6 +1623,8 @@ priv struct Model {
   // The APK still uses the relay console, but already has the app installed.
   // Read from the shell's User-Agent token once at startup.
   is_android_app : Bool
+  // Device capabilities do not change when rotation crosses NarrowBreakpoint.
+  mobile : Bool
   // Mobile shells with native navigation (iOS and Android) build Workspaces
   // from the mounted project tree.
   native_sidebar : Bool
@@ -1640,12 +1663,6 @@ priv struct Model {
   narrow : Bool
   // Wide-column and narrow-drawer visibility for the left sidebar.
   sidebar : SidebarState
-  // Which list the sidebar shows. The switch in its header sets this, and it
-  // follows the conversation on screen: `sidebar_revealed` is the activation
-  // the mode last followed, so only a different one moves it again and a
-  // manual pick holds while the same conversation stays up.
-  sidebar_mode : @sidebar.Mode
-  sidebar_revealed : (@sidebar.Mode, String)?
   // Right-panel visibility is shared by the shell grid, file-editor lifecycle,
   // and native Browser geometry, so the application root is its single owner.
   // The right-panel component receives these values as read-only input.
@@ -1827,6 +1844,8 @@ priv struct Model {
   // The host's relay sign-in mirror (`auth.status` reply / `auth.changed`
   // broadcast), None until the first reply. Desktop-window-only UI.
   account : @protocol.AccountSession?
+  // Guest mode includes the local draft before the first send obtains a session.
+  is_guest : Bool
   account_epoch : Int32
   account_controls : AccountControls
   remote_access : RemoteAccess?
@@ -1843,6 +1862,7 @@ priv struct AccountControls {
   connecting : Bool
   login : AccountLogin?
   error : @account_failure.Failure?
+  deletion : AccountDeletion
   preferences : AccountPreferences
   background_access : AccountPreferences
   web_push : @web_push.State
@@ -1854,6 +1874,7 @@ fn AccountControls::initial() -> AccountControls {
     connecting: false,
     login: None,
     error: None,
+    deletion: Idle,
     preferences: AccountPreferences::empty(),
     background_access: AccountPreferences::empty(),
     web_push: @web_push.State(),
@@ -2028,6 +2049,7 @@ priv enum Msg {
   CloseSelectMenu
   ProjectMenuQueryChanged(String)
   ProjectMenuProjectChosen(@common.Uri)
+  SessionTray(SessionTrayMsg)
   // A pick in the unified model chip, as a `ModelChoice` wire value. Within
   // the visible conversation's own agent it selects that conversation's
   // model; on a composing conversation a cross-agent pick hands the fresh
@@ -2067,6 +2089,8 @@ priv enum Msg {
     Int32,
     Result[@protocol.AccountSession?, @account_failure.Failure],
   )
+  GuestLoaded(Int32, @protocol.AccountSession?, @composer.Action?)
+  GuestReplaced(Int32, @protocol.AccountSession)
   AccountPreferencesChanged(PrivacySetting, Bool)
   AccountPreferencesLoaded(
     PrivacySetting,
@@ -2079,6 +2103,7 @@ priv enum Msg {
     Result[Array[@skills.InstalledItem], String],
   )
   CloudSkillsExpired(@cloud_client.Access)
+  CloudArtifactExpired(@cloud_client.Access)
   WebPush(@web_push.Msg)
   DeviceAccountExpired(@interop.ChannelId, Int32, String)
   RemoteAccessSet(Bool)
@@ -2098,6 +2123,7 @@ priv enum Msg {
   AccountCancelFinished(Int32)
   // The account's Sign out button.
   RemoteDisconnectClicked
+  AccountDeletion(AccountDeletionMsg)
   // A failed Remote access switch (success arrives as `RemoteStatusLoaded`
   // via the op's reply).
   RemoteAccessSetFailed(String)
@@ -2121,10 +2147,7 @@ priv enum Msg {
   // The API-setup modal's explicit "Done" button once Custom setup is usable.
   FinishApiSetup
   ToggleSidebar
-  // The sidebar header's Chat/Work switch, and the stored pick read back at
-  // startup.
-  SidebarModeSelected(@sidebar.Mode)
-  SidebarModeLoaded(@sidebar.Mode)
+  NewCloudRepoChat(String)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])
   ConversationPinToggled(String, Bool)
@@ -2187,6 +2210,7 @@ priv enum Msg {
   // Open a conversation on one device's explicit channel, selecting that
   // channel first when it differs from the current one.
   OpenSession(@interop.ChannelId, String)
+  OpenSessionIn(@interop.ChannelId, String, @common.Uri)
   RetrySelectedConversation
   // Open a conversation on the channel already focused. A transcript link has
   // only a session id to go on — the child session a sub-run tool card names
@@ -2301,6 +2325,7 @@ priv enum Msg {
   // Start a fresh conversation in a device's project, selecting its explicit
   // channel first if needed. `None` leaves the device's own selection alone.
   NewChatIn(@interop.ChannelId, @common.Uri?)
+  NewIndependentChat
   // The archive-discard dialog's two exits: retry the archive with force
   // (discarding the worktree's uncommitted changes), or stand down.
   ConfirmArchiveDiscard
@@ -2341,6 +2366,10 @@ priv enum Msg {
   // use the system opener. Each click spends a generation before the
   // asynchronous request, so only the newest click may steer the panel.
   OpenFile(String)
+  // Open an explicit Cloud workspace resource URI from a workspace-scoped UI
+  // surface (such as the file tree context menu) without rerouting
+  // `scratch/artifact/` paths to the session artifact store.
+  OpenWorkspaceFile(String)
   // Show a transcript file reference in this Desktop's file manager. The menu
   // exposes this only for a local checkout; resolution still stays host-side
   // so relative paths and editor-position suffixes match `OpenFile` exactly.
@@ -2659,9 +2688,15 @@ priv enum DeviceMsg {
   // generation rejects an older reply from the current connection.
   ProjectsLoaded(
     Array[@common.Uri],
+    conversation_workspace~ : @common.Uri?,
     chat_root~ : Result[@common.Uri, String]?,
     connection_generation~ : Int32,
     request_generation~ : Int32,
+  )
+  ConversationDirectoryLoaded(
+    session~ : String,
+    generation~ : Int32,
+    ConversationDirectory,
   )
   ProjectsLoadFailed(
     message~ : String,
@@ -2913,12 +2948,7 @@ priv enum DeviceMsg {
 }
 
 ///|
-/// A conversation with nothing in it yet, in the project that owns it. The
-/// project is required because a conversation is where work happens: it
-/// names the store its record lives in and the directory every run, file,
-/// and terminal request resolves against. A caller whose session is bound to
-/// one of that project's worktrees narrows `checkout_location` afterwards, once
-/// the registry row that proves the binding is in hand.
+/// Empty record before any worktree binding has been loaded.
 fn empty_conversation(
   channel : @interop.ChannelId,
   session_id : String,
@@ -2941,7 +2971,6 @@ fn empty_conversation(
     task: "",
     images: [],
     mentions: [],
-    draft_addressed: false,
     composer_draft_present: false,
     workflows: [],
     run: NoRun(ended=None),
@@ -2991,6 +3020,7 @@ fn initial_model(
   desktop~ : Bool,
   local_console~ : Bool = false,
   android~ : Bool = false,
+  mobile~ : Bool = false,
   native_sidebar~ : Bool = false,
   is_apple~ : Bool = false,
   domestic_site~ : Bool = @cloud_client.domestic_site,
@@ -3044,6 +3074,11 @@ fn initial_model(
   } else {
     ("/console/", false)
   }
+  let language : @i18n.Preference = if !desktop && domestic_site {
+    SimplifiedChinese
+  } else {
+    System
+  }
   {
     // The desktop window owns its host outright, so its one channel is in
     // place from the start; a browser page starts empty and fills `devices`
@@ -3084,6 +3119,7 @@ fn initial_model(
     is_desktop: desktop,
     domestic_site,
     is_android_app: android,
+    mobile: mobile || android,
     native_sidebar,
     window_focused: !desktop || @interop.page_has_focus(),
     page_hidden: !desktop && document_hidden(),
@@ -3102,24 +3138,18 @@ fn initial_model(
     system_dark: host_prefers_dark(desktop),
     display: {
       theme: System,
-      language: System,
+      language,
       app_font_size: None,
       minimal_transcript: true,
       notification_corner: BottomRight,
       tree_layout: RightSidebar,
       work_sidebar_layout: BrowseByProject,
     },
-    locale: English,
+    locale: language.resolve([]),
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
     sidebar: { desktop_open: !native_sidebar, drawer_open: false, },
-    sidebar_mode: if !desktop && page_device is None {
-      ChatMode
-    } else {
-      WorkMode
-    },
-    sidebar_revealed: None,
     right_panel_open: false,
     right_panel_menu_open: false,
     dock_tab_menu_open: false,
@@ -3191,6 +3221,7 @@ fn initial_model(
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     github_import: None,
+    cloud_new_session_pending: false,
     session_import_dialog: @session_import.Model(),
     cloud_subagents: None,
     cloud_subagents_generation: 0,
@@ -3199,6 +3230,7 @@ fn initial_model(
     downloads: @downloads.Model(),
     workspace_settings_dialog: None,
     account: None,
+    is_guest: false,
     account_epoch: 0,
     account_controls: AccountControls::initial(),
     remote_access: None,
@@ -3263,6 +3295,10 @@ fn Model::toggle_select_menu(self : Model, menu : SelectMenu) -> Model {
   if menu is ProjectMenu(..) && !self.can_choose_new_chat_project() {
     return self
   }
+  if menu is (TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) &&
+    !self.session_tray_editable() {
+    return self
+  }
   let select_menu = if self.select_menu is Some(open_menu) &&
     open_menu.same_menu(menu) {
     None
@@ -3287,7 +3323,7 @@ fn Model::is_relay_console(self : Model) -> Bool {
 
 ///|
 fn Model::show_app_downloads(self : Model) -> Bool {
-  self.is_relay_console() && !self.is_android_app
+  self.is_relay_console() && !self.is_android_app && !self.is_domestic_web()
 }
 
 ///|
@@ -3374,14 +3410,30 @@ fn Model::focused_connection_generation(self : Model) -> Int32 {
 
 ///|
 /// Move the focused channel's "New chat" placement.
-fn Model::with_active_project(self : Model, project : @common.Uri?) -> Model {
+fn Model::with_active_store(self : Model, store : @common.Uri?) -> Model {
   guard self.focused_device() is Some(dev) else { return self }
-  self.replace_device({ ..dev, active_project: project, })
+  self.replace_device({ ..dev, active_store: store, })
 }
 
 ///|
 fn DeviceState::workspace(self : DeviceState, uri : @common.Uri) -> Workspace? {
   self.workspaces.iter().find_first(ws => ws.uri == uri)
+}
+
+///|
+fn DeviceState::is_independent_store(
+  self : DeviceState,
+  uri : @common.Uri,
+) -> Bool {
+  self.conversation_workspace == Some(uri)
+}
+
+///|
+fn DeviceState::has_session_store(
+  self : DeviceState,
+  uri : @common.Uri,
+) -> Bool {
+  self.is_independent_store(uri) || self.has_workspace(uri)
 }
 
 ///|
@@ -3422,16 +3474,28 @@ fn DeviceState::with_workspaces(
 }
 
 ///|
-/// Where a new conversation lands on this device: the project last selected,
-/// or the first registered one when nothing has been selected yet — the
-/// state a freshly connected page is in, and the reason the app opens a chat
-/// instead of waiting for the user to pick a project first. `None` only when
-/// the device has no project at all, which is the onboarding state.
-fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
-  match self.active_project {
+/// Keep the selected conversation group or project. A fresh connection
+/// still opens the first registered project when one is available.
+fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
+  match self.active_store {
     Some(project) => Some(project)
     None => self.workspaces.get(0).map(ws => ws.uri)
   }
+}
+
+///|
+/// A draft route can reuse the host's independent group or any project
+/// still registered on the selected device.
+fn DeviceState::draft_store(self : DeviceState) -> @common.Uri? {
+  if self.active_store is Some(project) &&
+    self.has_session_store(project) &&
+    !self.is_chat_workspace(project) {
+    return Some(project)
+  }
+  self.workspaces
+  .iter()
+  .find_first(ws => !self.is_chat_workspace(ws.uri))
+  .map(ws => ws.uri)
 }
 
 ///|
@@ -4158,12 +4222,12 @@ fn Model::matched_settlement_frontier(
 }
 
 ///|
-/// The registered project a session belongs to on `channel`: the sidebar list's
+/// The session store on `channel`: the sidebar list's
 /// grouping when the store knows the session, the live conversation's own
 /// placement otherwise (a fresh chat that has not reached the store yet).
 /// `None` when this page knows of neither — an id from a store it has not
 /// listed, which nothing here can place.
-fn Model::session_project(
+fn Model::session_store(
   self : Model,
   channel : @interop.ChannelId,
   session_id : String,
@@ -4178,7 +4242,7 @@ fn Model::session_project(
     }
   }
   match self.find_conversation(channel, session_id) {
-    Some(conv) => Some(conv.project())
+    Some(conv) => Some(conv.store())
     // A sub-run's child (`<parent>-sr-N`) lives in its parent's store by
     // construction, and it is usually NOT listed while it runs: the inventory
     // is refreshed at connect, archive and unarchive, not when a child record
@@ -4187,22 +4251,24 @@ fn Model::session_project(
     // sub-run probe keeps it moving on screen.
     None =>
       match @transcript.subrun_parent(session_id) {
-        Some(parent) => self.session_project(channel, parent)
+        Some(parent) => self.session_store(channel, parent)
         None => None
       }
   }
 }
 
 ///|
-/// Resolve a host-reported durable session root back to a registered project.
-/// Project conversations live at `<project>/.openseek`; a root outside every
-/// registered project matches nothing here. The lexical helper normalizes
-/// Windows separators.
-fn DeviceState::project_for_session_root(
+/// The independent group's history sits beside its working directories.
+/// Registered projects keep their history in their own .openseek folder.
+fn DeviceState::store_for_session_root(
   self : DeviceState,
   session_root : @common.Uri?,
 ) -> @common.Uri? {
   guard session_root is Some(session_root) else { return None }
+  if self.conversation_workspace is Some(group) &&
+    @common.ext_uri.dirname(group) == session_root {
+    return Some(group)
+  }
   for ws in self.workspaces {
     if @resource.relative_to(session_root, ws.uri) ==
       Some(@pathx.Relative(".openseek")) {
@@ -4213,18 +4279,13 @@ fn DeviceState::project_for_session_root(
 }
 
 ///|
-/// Classify a broadcast durable store root into its owning project. Every
-/// store belongs to one: the registry names it when that mirror has already
-/// arrived, and the store layout (`<project>/.openseek`) names it until then,
-/// so the classification is correct even while the projects reply is in
-/// flight. `None` is a foreign writer with an unexpected layout: nothing
-/// here can say where that record lives, so the event carrying it is dropped
-/// rather than attached to a guessed directory.
+/// Project broadcasts can arrive before the registry. Their .openseek
+/// layout identifies the project. Other stores require a host-issued group.
 fn DeviceState::placement_for_store_root(
   self : DeviceState,
   root : @common.Uri,
 ) -> @common.Uri? {
-  if self.project_for_session_root(Some(root)) is Some(project) {
+  if self.store_for_session_root(Some(root)) is Some(project) {
     return Some(project)
   }
   if @common.ext_uri.basename(root) == ".openseek" {
@@ -4305,7 +4366,10 @@ fn Model::can_reload_transcript(self : Model, conv : Conversation) -> Bool {
     return true
   }
   match self.device_state(conv.device) {
-    Some(dev) => dev.sessions.any(item => item.id == conv.session_id)
+    Some(dev) =>
+      dev.sessions.any(item => {
+        item.id == conv.session_id && item.workspace == conv.store()
+      })
     None => false
   }
 }
@@ -4369,6 +4433,9 @@ fn Model::stored_conversation(
         .unwrap_or(self.default_model),
       reasoning?=recorded.map(recorded => recorded.reasoning),
     ),
+    checkout_location: self
+    .device_state(channel)
+    .map_or(Project(root=project), dev => dev.initial_location(project)),
     record,
   }
 }
@@ -4469,7 +4536,7 @@ fn Model::conversation_selection(self : Model) -> ConversationSelection? {
       .map(active => {
         channel: active.device,
         session: active.session_id,
-        workspace: active.project(),
+        workspace: active.store(),
         record: if active.is_archived_read_only() {
           ArchivedRecord
         } else {
@@ -4519,7 +4586,7 @@ fn Model::can_choose_new_chat_project(self : Model) -> Bool {
 /// The visible unsent draft's project.
 fn Model::new_chat_project(self : Model) -> Result[@common.Uri?, String] {
   if self.composing_new_chat() {
-    Ok(self.active_conversation().map(conv => conv.project()))
+    Ok(self.active_conversation().bind(conv => conv.project()))
   } else {
     Ok(None)
   }
@@ -4533,7 +4600,27 @@ fn Model::conversation_is_new_chat(self : Model, conv : Conversation) -> Bool {
   }
   guard self.device_state(conv.device) is Some(dev) else { return true }
   !dev.sessions.any(item => {
-    item.id == conv.session_id && item.workspace == conv.project()
+    item.id == conv.session_id && item.workspace == conv.store()
+  })
+}
+
+///|
+/// The single unsent draft conversation for `workspace` on `channel`, if one
+/// exists. Each workspace owns at most one draft; returning to that workspace's
+/// compose entry or draft route reuses it until its first turn begins.
+fn Model::workspace_draft(
+  self : Model,
+  channel : @interop.ChannelId,
+  workspace : @common.Uri,
+) -> Conversation? {
+  self.conversations
+  .rev_iter()
+  .find_first(conv => {
+    conv.device == channel &&
+    conv.store() == workspace &&
+    conv.sync is Synced &&
+    self.loading_conversation != Some({ channel, session: conv.session_id, }) &&
+    self.conversation_is_new_chat(conv)
   })
 }
 
@@ -4739,7 +4826,7 @@ fn Model::activate(
       HostSelection({
         channel,
         session: session_id,
-        workspace: conv.project(),
+        workspace: conv.store(),
         record: if conv.is_archived_read_only() {
           ArchivedRecord
         } else {
@@ -4769,23 +4856,26 @@ fn Model::activate(
 /// The goal halves count because `/goal` moves the user's text out of `task`:
 /// without them a fresh conversation looks abandoned while holding the only
 /// copy of a goal, and activating a neighbour would prune it away.
-/// Whether this conversation is worth keeping once focus moves elsewhere:
-/// it has begun, or it still holds writing that was never sent.
-///
-/// Retention and the sidebar row ask this same question, and have to. Keeping
-/// one the list cannot reach does not save the draft, it strands it — the
-/// conversation lives on in memory with no way back to it.
+/// Whether this conversation is worth keeping in memory once focus moves
+/// elsewhere: it has begun, or it still holds unsent draft content for its
+/// workspace. Empty drafts are dropped on leave and recreated when that
+/// workspace's draft is revisited.
 fn Conversation::worth_keeping(self : Conversation) -> Bool {
-  self.has_begun() || self.draft_addressed || !self.draft_empty()
+  self.has_begun() || !self.draft_empty()
 }
 
 ///|
-/// The registered project this conversation works in — its own root, or the
-/// project that owns its worktree. Naming the project is not the same as
-/// having a directory: a worktree's checkout is resolved from the registry
-/// by `Model::conversation_placement`, which is what path-based work waits on.
-fn Conversation::project(self : Conversation) -> @common.Uri {
-  self.checkout_location.project()
+fn Conversation::store(self : Conversation) -> @common.Uri {
+  self.checkout_location.store()
+}
+
+///|
+fn Conversation::project(self : Conversation) -> @common.Uri? {
+  match self.checkout_location {
+    Independent(..) => None
+    Project(root~) => Some(root)
+    Worktree(project~, ..) => Some(project)
+  }
 }
 
 ///|
@@ -4851,9 +4941,11 @@ fn Conversation::durable_frontier(self : Conversation) -> Int32 {
 
 ///|
 fn Conversation::has_begun(self : Conversation) -> Bool {
-  self.is_running() ||
+  !(self.run is NoRun(ended=None)) ||
+  self.last_run_id is Some(_) ||
   !self.messages.is_empty() ||
   !self.pending_steers.is_empty() ||
+  self.worktree_name() is Some(_) ||
   // A `!` command in flight is about to become transcript.
   !self.shell_commands.is_empty()
 }

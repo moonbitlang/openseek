@@ -1,3 +1,7 @@
+import {
+  "moonbitlang/core/string",
+}
+
 supported_targets = "native+wasm+js"
 
 warnings = "+missing_doc+unnecessary_annotation"

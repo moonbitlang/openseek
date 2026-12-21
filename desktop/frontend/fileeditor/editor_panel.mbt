@@ -335,27 +335,14 @@ fn working_feedback_message(
 }
 
 ///|
-/// Register syntax highlighting for the languages the panel can recognize.
-/// MoonBit source and standalone `.mbtx` scripts share a tokenizer and language
-/// services. Files of any other type render as plain text.
+/// Register syntax highlighting for the languages the panel can recognize:
+/// the editor's highlighting languages. MoonBit source and standalone `.mbtx`
+/// scripts share a tokenizer and language services. Files of any other type
+/// render as plain text.
 fn register_tokenizers() -> Unit {
-  @languages.languages.set_tokens_provider(
-    "moonbit",
-    @lang_moonbit.MoonBitTokenizer(),
-  )
-  |> ignore
-  @languages.languages.set_tokens_provider(
-    "javascript",
-    @lang_javascript.JavascriptTokenizer(),
-  )
-  |> ignore
-  @languages.languages.set_tokens_provider("json", @lang_json.JsonTokenizer())
-  |> ignore
-  @languages.languages.set_tokens_provider(
-    "moonbit-config",
-    @lang_moon_config.MoonConfigTokenizer(),
-  )
-  |> ignore
+  @syntax_languages.register_editor_languages((language_id, create) => {
+    @languages.languages.set_tokens_provider(language_id, create) |> ignore
+  })
   install_moonbit_markdown_comment_provider()
 }
 
@@ -382,6 +369,20 @@ fn uses_moon_mod_presentation(name : String) -> Bool {
 }
 
 ///|
+/// The model language for the code or rich Markdown Viewer. A Markdown file
+/// shown as source is coloured as Markdown, including a literate `.mbt.md`
+/// whose rendered model stays `moonbit` for its code blocks. Only the language
+/// differs: the text, and so every offset hover and navigation resolve, is the
+/// file's own.
+fn viewer_language_id(name : String, markdown_source~ : Bool) -> String {
+  if markdown_source && uses_markdown_presentation(name) {
+    "markdown"
+  } else {
+    language_id(name)
+  }
+}
+
+///|
 fn markdown_resource_kind(name : String) -> @viewer.MarkdownResourceKind {
   if name.to_lower().has_suffix(".mbt.md") {
     @viewer.MoonBitMarkdown
@@ -391,9 +392,9 @@ fn markdown_resource_kind(name : String) -> @viewer.MarkdownResourceKind {
 }
 
 ///|
-/// The language for diff-editor models. Markdown documents diff as
-/// unhighlighted source: tokenizing them as code (e.g. `.mbt.md` as MoonBit)
-/// would paint prose like source code.
+/// The language for diff-editor models. Markdown documents diff as Markdown
+/// source: tokenizing them as code (e.g. `.mbt.md` as MoonBit) would paint
+/// prose like source code.
 fn diff_language_id(name : String) -> String {
   if uses_markdown_presentation(name) {
     "markdown"
@@ -1007,7 +1008,12 @@ fn show_history_diff_in_viewer(
       dispose_diff_comparison_models(previous)
     }
   })
-  @cmd.batch([clear_office_surface(), show, request_viewer_remeasure()])
+  @cmd.batch([
+    park_markdown_view_state(),
+    clear_office_surface(),
+    show,
+    request_viewer_remeasure(),
+  ])
 }
 
 ///|
@@ -1187,6 +1193,7 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
         mount_generated_svg_viewport(host, svg),
       )
     None => {
+      // language = htmlmixed
       let message =
         #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
       host.set_inner_html(
@@ -1359,6 +1366,7 @@ fn show_file_in_viewer(
   range~ : @common.Range? = None,
   annotation? : String,
   restore_scroll~ : Bool = false,
+  markdown_source~ : Bool = false,
   review_original? : String,
   diff? : (String, String),
   search_highlights? : @grep_search.EditorHighlights,
@@ -1372,7 +1380,7 @@ fn show_file_in_viewer(
       viewer_state.markdown_viewer is Some(markdown_viewer) else {
       return
     }
-    let show_markdown = uses_markdown_presentation(name)
+    let show_markdown = uses_markdown_presentation(name) && !markdown_source
     // The URI is the file's absolute path and host identity. The hover
     // provider pairs it with the active navigation root. A notice document
     // (withheld binary/oversized file) has no file behind it, so its inert
@@ -1445,7 +1453,10 @@ fn show_file_in_viewer(
         if code_model is Some(_) && viewer.save_view_state() is Some(view_state) {
           viewer_state.view_states[prev.to_string()] = view_state
         }
+        // A hidden rendered host has no offsets to read; its position was
+        // parked before the render that hid it.
         if markdown_model is Some(_) &&
+          editor_surface_host_visible(MarkdownViewerHostId) &&
           markdown_viewer.save_view_state() is Some(view_state) {
           viewer_state.markdown_view_states[prev.to_string()] = view_state
         }
@@ -1455,7 +1466,7 @@ fn show_file_in_viewer(
       let text_model = @model.TextModel(
         uri,
         name,
-        language_id(name),
+        viewer_language_id(name, markdown_source~),
         version,
         "v\{version}",
         content,
@@ -1553,7 +1564,10 @@ fn show_file_in_viewer(
       // resource's feedback permission.
       services.feedback.set_feedback_enabled(
         uri,
-        live && feedback_enabled && document.scheme != "openseek-cloud-stdlib",
+        live &&
+        feedback_enabled &&
+        document.scheme != "openseek-cloud-stdlib" &&
+        document.scheme != "openseek-cloud-artifact",
       )
       if live && !show_markdown {
         // A fresh document view starts with no bubbles (comments become
@@ -1622,7 +1636,12 @@ fn show_file_in_viewer(
       }
     }
   })
-  @cmd.batch([clear_office_surface(), show, request_viewer_remeasure()])
+  @cmd.batch([
+    park_markdown_view_state(),
+    clear_office_surface(),
+    show,
+    request_viewer_remeasure(),
+  ])
 }
 
 ///|
@@ -1674,15 +1693,34 @@ fn clear_viewer() -> @cmd.Cmd {
   let clear = @cmd.custom_cmd(_scheduler => {
     detach_viewer_models()
     viewer_state.view_states.retain((key, _) => {
-      key.has_prefix("openseek-cloud:")
+      key.has_prefix("openseek-cloud:") ||
+      key.has_prefix("openseek-cloud-artifact:")
     })
     viewer_state.markdown_view_states.retain((key, _) => {
-      key.has_prefix("openseek-cloud:")
+      key.has_prefix("openseek-cloud:") ||
+      key.has_prefix("openseek-cloud-artifact:")
     })
     clear_diff_comparison()
     clear_semantic_review_editors()
   })
   @cmd.batch([clear, clear_office_surface()])
+}
+
+///|
+/// Save the rendered Markdown reading position while its host is still
+/// visible. A show runs after the next render, and a render that hides the
+/// host (the tab switched to Source, a file shown as code, or a comparison)
+/// leaves the widget measuring a hidden viewport whose offsets read as zero.
+fn park_markdown_view_state() -> @cmd.Cmd {
+  @cmd.custom_cmd(_scheduler => {
+    if viewer_state.document is Some(document) &&
+      viewer_state.markdown_viewer is Some(markdown_viewer) &&
+      markdown_viewer.get_model() is Some(_) &&
+      editor_surface_host_visible(MarkdownViewerHostId) &&
+      markdown_viewer.save_view_state() is Some(view_state) {
+      viewer_state.markdown_view_states[document.to_string()] = view_state
+    }
+  })
 }
 
 ///|
@@ -1768,8 +1806,9 @@ fn apply_diagnostics(
 
 ///|
 /// The viewer language id for a file name. MoonBit source (`.mbt`, `.mbti`,
-/// `.mbt.md`, `.mbtx`), MoonBit manifests, JavaScript, JSON, and JSONL have
-/// tokenizers; everything else falls back to unhighlighted plain text.
+/// `.mbt.md`, `.mbtx`), MoonBit manifests, JavaScript, TypeScript, JSON,
+/// JSONL, CSS, SCSS, Less, HTML, SQL, TOML and YAML have tokenizers;
+/// everything else falls back to unhighlighted plain text.
 /// Standalone scripts use the same MoonBit language services as package source.
 fn language_id(name : String) -> String {
   let lower = name.to_lower()
@@ -1784,8 +1823,26 @@ fn language_id(name : String) -> String {
     lower.has_suffix(".mjs") ||
     lower.has_suffix(".cjs") {
     "javascript"
+  } else if lower.has_suffix(".ts") ||
+    lower.has_suffix(".mts") ||
+    lower.has_suffix(".cts") {
+    "typescript"
   } else if lower.has_suffix(".json") || lower.has_suffix(".jsonl") {
     "json"
+  } else if lower.has_suffix(".css") {
+    "css"
+  } else if lower.has_suffix(".scss") {
+    "scss"
+  } else if lower.has_suffix(".less") {
+    "less"
+  } else if lower.has_suffix(".html") || lower.has_suffix(".htm") {
+    "html"
+  } else if lower.has_suffix(".sql") {
+    "sql"
+  } else if lower.has_suffix(".toml") {
+    "toml"
+  } else if lower.has_suffix(".yaml") || lower.has_suffix(".yml") {
+    "yaml"
   } else if lower.has_suffix(".md") {
     "markdown"
   } else {
@@ -1796,7 +1853,11 @@ fn language_id(name : String) -> String {
 ///|
 /// Save value-only reading positions before the mounted model is disposed.
 fn park_cloud_view_state() -> Unit {
-  guard viewer_state.document is Some(path) && path.scheme == "openseek-cloud" else {
+  guard viewer_state.document is Some(path) &&
+    (
+      path.scheme == "openseek-cloud" ||
+      path.scheme == "openseek-cloud-artifact"
+    ) else {
     return
   }
   if viewer_state.viewer is Some(viewer) &&
@@ -1817,6 +1878,23 @@ fn forget_cloud_view_states(root : @common.Uri) -> @cmd.Cmd {
     let prefix = root.to_string()
     viewer_state.view_states.retain((key, _) => !key.has_prefix(prefix))
     viewer_state.markdown_view_states.retain((key, _) => !key.has_prefix(prefix))
+  })
+}
+
+///|
+fn forget_unmatched_cloud_view_states(
+  surviving_roots : Array[String],
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => {
+    let keep = (key : String) => {
+      (
+        !key.has_prefix("openseek-cloud://") &&
+        !key.has_prefix("openseek-cloud-artifact://")
+      ) ||
+      surviving_roots.any(prefix => key.has_prefix(prefix))
+    }
+    viewer_state.view_states.retain((key, _) => keep(key))
+    viewer_state.markdown_view_states.retain((key, _) => keep(key))
   })
 }
 

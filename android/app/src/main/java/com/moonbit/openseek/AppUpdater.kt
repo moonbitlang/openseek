@@ -1,7 +1,6 @@
 package com.moonbit.openseek
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.DownloadManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -15,6 +14,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -46,7 +48,9 @@ internal class AppUpdater(private val activity: Activity) {
     private val downloads by lazy { activity.getSystemService(DownloadManager::class.java) }
     private val prefs by lazy { activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     private var awaitingPermission: File? = null
-    private var offerDialog: AlertDialog? = null
+    var pendingOffer by mutableStateOf<AppUpdate.Release?>(null)
+        private set
+
     private val downloadComplete = object : BroadcastReceiver() {
         // Anyone can send this action; the download manager's own record decides.
         override fun onReceive(context: Context, intent: Intent) = finishDownload()
@@ -106,31 +110,30 @@ internal class AppUpdater(private val activity: Activity) {
         // A download of this very release finishes on its own.
         if (release != null && pending?.version == release.version) return
         pending?.let { discard(it) }
-        if (release != null) {
-            offer(release)
-        } else {
+        if (!activity.isFinishing && !activity.isDestroyed) pendingOffer = release
+        if (release == null) {
             // Up to date: any downloaded APK is installed or superseded.
             updatesDir()?.listFiles()?.forEach { it.delete() }
         }
     }
 
-    private fun offer(release: AppUpdate.Release) {
-        if (activity.isFinishing || activity.isDestroyed || offerDialog?.isShowing == true) return
-        offerDialog = AlertDialog.Builder(activity)
-            .setTitle("Update available")
-            .setMessage("Version ${release.version} is available. Download and install it now? MoonBit 365 closes while it installs; open it again afterwards.")
-            .setPositiveButton("Update") { _, _ -> download(release) }
-            .setNegativeButton("Later", null)
-            .show()
+    fun acceptOffer(release: AppUpdate.Release) {
+        if (pendingOffer != release) return
+        dismissOffer()
+        download(release)
+    }
+
+    fun dismissOffer() {
+        pendingOffer = null
     }
 
     private fun download(release: AppUpdate.Release) {
         if (updatesDir() == null) {
-            Toast.makeText(activity, "Unable to download the update", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, R.string.update_download_failed, Toast.LENGTH_LONG).show()
             return
         }
         val request = DownloadManager.Request(release.url.toUri())
-            .setTitle("MoonBit 365 ${release.version}")
+            .setTitle(activity.getString(R.string.update_download_title, release.version))
             .setMimeType(APK_MIME_TYPE)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationInExternalFilesDir(activity, UPDATES_DIR, "MoonBit365-${release.version}.apk")
@@ -140,7 +143,7 @@ internal class AppUpdater(private val activity: Activity) {
             putString(KEY_VERSION, release.version)
             putString(KEY_SHA256, release.sha256)
         }
-        Toast.makeText(activity, "Downloading the update", Toast.LENGTH_SHORT).show()
+        Toast.makeText(activity, R.string.update_downloading, Toast.LENGTH_SHORT).show()
     }
 
     /** Hands a completed download to the installer, or reports a failed one. */
@@ -167,7 +170,7 @@ internal class AppUpdater(private val activity: Activity) {
                     activity.runOnUiThread {
                         if (digest != pending.sha256) {
                             apk.delete()
-                            Toast.makeText(activity, "The downloaded update is damaged", Toast.LENGTH_LONG).show()
+                            Toast.makeText(activity, R.string.update_damaged, Toast.LENGTH_LONG).show()
                         } else if (!activity.isFinishing && !activity.isDestroyed) {
                             install(apk)
                         }
@@ -176,7 +179,7 @@ internal class AppUpdater(private val activity: Activity) {
             }
             DownloadManager.STATUS_FAILED -> {
                 discard(pending)
-                Toast.makeText(activity, "Unable to download the update", Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, R.string.update_download_failed, Toast.LENGTH_LONG).show()
             }
             else -> Unit
         }
@@ -222,7 +225,7 @@ internal class AppUpdater(private val activity: Activity) {
         if (activity.packageManager.canRequestPackageInstalls()) {
             install(apk)
         } else {
-            Toast.makeText(activity, "Allow installs from MoonBit 365 to update it", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, R.string.update_allow_installs, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -241,7 +244,7 @@ internal class AppUpdater(private val activity: Activity) {
             } catch (e: Exception) {
                 Log.w(TAG, "update install failed", e)
                 activity.runOnUiThread {
-                    Toast.makeText(context, "Unable to install the update", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, R.string.update_install_failed, Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -311,7 +314,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Log.w("AppUpdater", "update install failed: $message")
-                Toast.makeText(context, "Unable to install the update", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, R.string.update_install_failed, Toast.LENGTH_LONG).show()
             }
         }
     }

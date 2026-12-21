@@ -119,7 +119,7 @@ fn office_pages_command(
       } else {
         OfficePageListId
       },
-      enabled=config.kind == Some(PowerPoint) || state.office_pages_open,
+      enabled=state.office_pages_open,
       // Root-absolute: the page route never moves the shared resources.
       runtime_url="/assets/page-thumbnails.js",
     ),
@@ -157,6 +157,7 @@ fn dispose_office_pages() -> @cmd.Cmd {
 
 ///|
 // Only the embedding panel's responsive layout belongs to OpenSeek.
+// language = javascript
 extern "js" fn observe_office_page_layout(rail_id : String) =
   #| id => {
   #|   const rail = document.getElementById(id), slot = rail?.parentElement;
@@ -169,6 +170,7 @@ extern "js" fn observe_office_page_layout(rail_id : String) =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn dispose_office_page_layout(rail_id : String) =
   #| id => {
   #|   const rail = document.getElementById(id);

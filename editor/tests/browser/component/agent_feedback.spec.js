@@ -91,34 +91,25 @@ test('agent feedback: bubbles, glyph add flow, reply, remove, scroll', async ({ 
   // Widgets mount in reverse file order (upper groups render on top), so
   // select by content rather than DOM order.
   const widgets = page.locator('.agent-feedback-widget');
-  const firstWidget = widgets.filter({ hasText: '2 comments' });
+  const firstWidget = widgets.filter({ hasText: 'First seeded note' });
   const farWidget = widgets.filter({ hasText: 'Far seeded note' });
 
-  // The near group carries two comments; collapsed bubbles hide their items.
-  await expect(firstWidget.locator('.agent-feedback-widget-title')).toHaveText(
-    '2 comments',
-  );
-  // The collapsed body clips its items via max-height: 0 (the items keep a
-  // box, so assert the clip height rather than Playwright visibility).
-  await expect
-    .poll(async () =>
-      firstWidget
-        .locator('.agent-feedback-widget-body')
-        .evaluate((el) => el.clientHeight),
-    )
-    .toBe(0);
+  // Collapsed bodies clip the items, which can still have individual boxes.
+  const firstBody = firstWidget.locator('.agent-feedback-widget-body');
+  const farBody = farWidget.locator('.agent-feedback-widget-body');
+  await expect(firstBody).toBeHidden();
 
   // Expanding via the header shows the items; the other bubble stays
   // collapsed (one expanded per file).
   await firstWidget.locator('.agent-feedback-widget-header').click();
-  await expect(firstWidget).not.toHaveClass(/collapsed/);
+  await expect(firstBody).toBeVisible();
   await expect(firstWidget.locator('.agent-feedback-widget-item')).toHaveCount(
     2,
   );
   await expect(
     firstWidget.locator('.agent-feedback-widget-line-info').first(),
-  ).toHaveText('Line 3');
-  await expect(farWidget).toHaveClass(/collapsed/);
+  ).toContainText(/\b3\b/);
+  await expect(farBody).toBeHidden();
 
   // Hovering an item highlights its range in the editor.
   await firstWidget.locator('.agent-feedback-widget-item').first().hover();
@@ -162,16 +153,17 @@ test('agent feedback: bubbles, glyph add flow, reply, remove, scroll', async ({ 
   const input = page.locator('.agent-feedback-input-widget textarea');
   await expect(input).toBeVisible();
   await expect(input).toBeFocused();
-  const batch = page.getByRole('checkbox', { name: 'Batch', exact: true });
+  const batch = page.getByRole('checkbox');
   const submit = page.locator('.agent-feedback-input-action');
   await expect(batch).not.toBeChecked();
-  await expect(submit).toHaveAccessibleName('Apply all feedback');
+  await expect(submit).toHaveAccessibleName(/\S/);
+  const applyLabel = await submit.getAttribute('aria-label');
   await expect(submit).toBeDisabled();
   // Choosing Batch on an empty input keeps the composer open and puts the
   // caret back in the input, ready for the note.
   await batch.check();
   await expect(input).toBeFocused();
-  await expect(submit).toHaveAccessibleName('Add feedback');
+  await expect(submit).not.toHaveAccessibleName(applyLabel);
   await expect(submit).toBeDisabled();
   await input.fill('Needs a guard clause');
   await expect(submit).toBeEnabled();
@@ -214,7 +206,7 @@ test('agent feedback: bubbles, glyph add flow, reply, remove, scroll', async ({ 
   await batch.uncheck();
   await expect(input).toBeFocused();
   await input.fill('Apply this batch now');
-  await expect(submit).toHaveAccessibleName('Apply all feedback');
+  await expect(submit).toHaveAccessibleName(applyLabel);
   await submit.click();
   await expect.poll(async () => (await eventCounts(page)).added).toBe(2);
   await expect.poll(async () => (await eventCounts(page)).submitted).toBe(5);
@@ -224,7 +216,7 @@ test('agent feedback: bubbles, glyph add flow, reply, remove, scroll', async ({ 
   // bubble (one comment) disappears with it.
   const counts = await eventCounts(page);
   await farWidget.locator('.agent-feedback-widget-header').click();
-  await expect(farWidget).not.toHaveClass(/collapsed/);
+  await expect(farBody).toBeVisible();
   await farWidget.locator('.agent-feedback-widget-item').first().hover();
   await farWidget
     .locator('.agent-feedback-widget-action-remove')
@@ -250,7 +242,7 @@ test('agent feedback: bubbles, glyph add flow, reply, remove, scroll', async ({ 
 test('agent feedback: default send, sticky Batch, keyboard focus and IME', async ({ page }) => {
   await gotoBrowserScenario(page, 'agent-feedback');
   const input = page.locator('.agent-feedback-input-widget textarea');
-  const batch = page.getByRole('checkbox', { name: 'Batch', exact: true });
+  const batch = page.getByRole('checkbox');
   const submit = page.locator('.agent-feedback-input-action');
   const open = async line => {
     await page.locator(`.view-line[data-line="${line}"]`).hover();

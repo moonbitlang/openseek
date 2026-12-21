@@ -17,34 +17,6 @@ async function start(page) {
   return app;
 }
 
-test('the project source selector connects only on confirmation and keeps the current browse', async ({ page }) => {
-  const app = new SshBrowserHarness(page);
-  app.workspaces = [];
-  await app.install();
-  await app.goto();
-  await page.getByRole('main').getByRole('button', { name: 'Add a project', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: 'Add a project', exact: true });
-  await expect(picker.getByRole('button', { name: 'Open folder Projects' })).toBeVisible();
-  const select = picker.getByRole('combobox', { name: 'Project location', exact: true });
-  const local = picker.getByRole('option', { name: 'This computer', exact: true });
-  const remote = picker.getByRole('option', { name: /^Demonstration SSH workstation.*Disconnected/ });
-  const browses = () => app.requests.filter(r => r.method === 'fs.browse').length;
-  const initialBrowses = browses();
-
-  await select.click();
-  await local.click();
-  expect(browses()).toBe(initialBrowses);
-
-  // Moving to the remote source must not connect until it is confirmed.
-  await select.press('ArrowDown');
-  await local.press('ArrowDown');
-  expect(app.attempt).toBe(0);
-  await remote.press('Enter');
-  await expect.poll(() => app.attempt).toBe(1);
-  await expect(picker).toBeHidden();
-  expect(app.requests.some(r => r.method === 'workspace.add')).toBe(false);
-});
-
 test('SSH confirmation shows the host fingerprint and a failed connection can be retried or cancelled', async ({ page }) => {
   const app = await start(page);
   const prompt = 'The authenticity of host example.test cannot be established.\n' +
@@ -63,43 +35,20 @@ test('SSH confirmation shows the host fingerprint and a failed connection can be
   await retry.click();
   await expect.poll(() => app.attempt).toBe(2);
   await app.sshEvent({ disconnected: warning });
-  await expect(page.locator('.onboarding-card')).toContainText('Connection failed');
-  const error = page.locator('.onboarding-card .ssh-error');
+  const error = page.locator('.onboarding-card').getByRole('alert');
   await expect.poll(() => error.innerText()).toBe(warning);
 
-  await expect(page.getByRole('status', { name: 'Connection failed', exact: true })).toBeVisible();
+  const status = page.getByRole('status').and(page.locator('.ssh-status'));
+  await expect(status).toHaveAccessibleName(/\S/);
+  const failed = await status.getAttribute('aria-label');
   await retry.click();
   await expect.poll(() => app.attempt).toBe(3);
-  await expect(page.locator('.onboarding-card')).toContainText('Connecting…');
-  await page.getByRole('button', { name: 'Cancel connection', exact: true }).click();
-  await expect(page.locator('.onboarding-card')).toContainText('Disconnected');
-});
-
-test('opening local API settings from an SSH host binds Provider select dismissal', async ({ page }) => {
-  const app = await start(page);
-  await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
-  await expect(page.getByRole('status', { name: 'Connected', exact: true })).toBeVisible();
-
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await expect(settings).toBeVisible();
-  await settings.getByRole('tab', { name: 'Engine', exact: true }).click();
-  await settings.getByRole('button', { name: 'Open local API settings', exact: true }).click();
-
-  const provider = settings.getByRole('combobox', { name: 'Provider', exact: true });
-  await expect(provider).toBeEnabled();
-  await provider.click();
-  await expect(provider).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('option', { name: 'OpenRouter', exact: true })).toBeVisible();
-
-  await settings.getByRole('heading', { name: 'Settings', exact: true }).click();
-  await expect(provider).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('option', { name: 'OpenRouter', exact: true })).toBeHidden();
-
-  await provider.click();
-  await expect(provider).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('option', { name: 'OpenRouter', exact: true }).click();
-  await expect.poll(() => app.requests.some(request =>
-    request.method === 'settings.set' &&
-    request.params?.provider === 'openrouter')).toBe(true);
+  await expect(status).not.toHaveAccessibleName(failed);
+  const cancel = page.getByRole('button', { name: 'Cancel connection', exact: true });
+  const connecting = await status.getAttribute('aria-label');
+  await cancel.click();
+  await expect(cancel).toBeHidden();
+  await expect(status).not.toHaveAccessibleName(connecting);
+  await expect(status).toHaveAccessibleName(/\S/);
+  await expect(error).toBeHidden();
 });

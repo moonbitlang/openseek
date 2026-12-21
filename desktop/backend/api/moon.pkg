@@ -18,7 +18,7 @@ import {
   "openseek_desktop/backend/internal/shares",
   "openseek_desktop/backend/user_questions",
   "openseek_desktop/backend/internal/session_catalog",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/protocol",
   "openseek_desktop/backend/uuid",
   "openseek_desktop/backend/internal/work_dir",
@@ -30,8 +30,8 @@ import {
 }
 
 import {
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/openseek_protocol" @wire,
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",

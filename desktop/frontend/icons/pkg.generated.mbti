@@ -136,6 +136,8 @@ pub fn icon_more() -> @html.Html
 
 pub fn icon_new_chat() -> @html.Html
 
+pub fn icon_new_folder() -> @html.Html
+
 pub fn icon_newline() -> @html.Html
 
 pub fn icon_organization() -> @html.Html
@@ -159,6 +161,8 @@ pub fn icon_pulse() -> @html.Html
 pub fn icon_question() -> @html.Html
 
 pub fn icon_region_capture() -> @html.Html
+
+pub fn icon_rename() -> @html.Html
 
 pub fn icon_repo() -> @html.Html
 

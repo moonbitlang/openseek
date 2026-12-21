@@ -215,6 +215,7 @@ fn show_tab_impl(
         live=true,
         feedback_enabled=ctx.feedback_enabled,
         restore_scroll=true,
+        markdown_source=markdown_source_selected(state, path, doc),
         review_original?=doc.quick_diff_original(),
         diff?=doc.visible_diff(),
         search_highlights?,
@@ -1225,11 +1226,31 @@ pub fn close_document(
   docs.remove(path)
   let mbti_view_modes = state.mbti_view_modes.copy()
   mbti_view_modes.remove(path)
+  let markdown_view_modes = state.markdown_view_modes.copy()
+  markdown_view_modes.remove(path)
   let moon_mod_view_modes = state.moon_mod_view_modes.copy()
   moon_mod_view_modes.remove(path)
   let package_graphs = state.package_graphs.copy()
   package_graphs.remove(path)
-  let state = { ..state, mbti_view_modes, moon_mod_view_modes, package_graphs, }
+  let office_outlines = state.office_outlines.copy()
+  office_outlines.remove(path)
+  let office_slide_notes = state.office_slide_notes.copy()
+  office_slide_notes.remove(path)
+  let office_slides = state.office_slides.copy()
+  office_slides.remove(path)
+  let office_zoom_preferences = state.office_zoom_preferences.copy()
+  office_zoom_preferences.remove(path)
+  let state = {
+    ..state,
+    mbti_view_modes,
+    markdown_view_modes,
+    moon_mod_view_modes,
+    package_graphs,
+    office_outlines,
+    office_slide_notes,
+    office_slides,
+    office_zoom_preferences,
+  }
   // Closing a tab is useful local state even while placement is parked, but
   // promoting its neighbor must not address the missing checkout. Recovery's
   // sync pass restores whichever surviving tab the dock made active.
@@ -2173,6 +2194,21 @@ pub fn sync(
         ),
       )
     }
+    let office_slide_notes = retain_settled_document_uris(
+      state.office_slide_notes,
+      docs,
+      cloud_documents,
+    )
+    let office_outlines = retain_settled_document_uris(
+      state.office_outlines,
+      docs,
+      cloud_documents,
+    )
+    let markdown_view_modes = retain_settled_document_uris(
+      state.markdown_view_modes,
+      docs,
+      cloud_documents,
+    )
     (
       {
         ..State::empty(),
@@ -2188,13 +2224,13 @@ pub fn sync(
         tree_open: state.tree_open,
         office_zoom: state.office_zoom,
         office_zoom_preferences: state.office_zoom_preferences,
-        office_slide_notes: state.office_slide_notes,
+        office_slide_notes,
         office_notes_open: state.office_notes_open,
-        office_outlines: state.office_outlines,
+        office_outlines,
+        markdown_view_modes,
         office_pages_open: state.office_pages_open,
         office_pages_tab: state.office_pages_tab,
         pdf_invert_dark: state.pdf_invert_dark,
-        office_query: state.office_query,
         office_prefer_system_fonts: state.office_prefer_system_fonts,
         pdf_generation: state.pdf_generation,
         excel_copy_generation: state.excel_copy_generation,
@@ -3162,6 +3198,38 @@ fn update_inner(
         // Diagram is static SVG, so the same no-op-safe command is sufficient.
         request_viewer_remeasure(),
         { ..state, mbti_view_modes, },
+      )
+    }
+    MarkdownViewModeSelected(mode) => {
+      guard ctx.active_history_diff is None &&
+        ctx.active_file is Some(path) &&
+        state.docs.get(path)
+        is Some({ name, state: TabLoaded(..), review: None, .. } as doc) &&
+        uses_markdown_presentation(name) else {
+        return (@cmd.none, state)
+      }
+      if state.markdown_view_mode(path) == mode {
+        return (@cmd.none, state)
+      }
+      let markdown_view_modes = state.markdown_view_modes.copy()
+      markdown_view_modes[path] = mode
+      let state = { ..state, markdown_view_modes, }
+      // Rendered and Source are separate widgets that never share a model, so
+      // the same text moves to the other one. Each keeps this tab's reading
+      // position under the file's URI, and the show ends with a layout pass
+      // for the host that has just become visible.
+      (
+        show_tab_impl(
+          dispatch,
+          state,
+          ctx,
+          state.editor_search_highlights(ctx, path),
+          path,
+          doc,
+          false,
+          false,
+        ),
+        state,
       )
     }
     MoonModViewModeSelected(mode) => {
@@ -4536,6 +4604,7 @@ fn update_inner(
                 // A reload of a document already on screen keeps the reading
                 // position; only a genuinely fresh document opens at the top.
                 restore_scroll=previous is TabLoaded(..),
+                markdown_source=markdown_source_selected(state, path, next_doc),
                 review_original?=doc.quick_diff_original(),
                 diff?=next_doc.visible_diff(),
                 search_highlights?=state.editor_search_highlights(ctx, path),

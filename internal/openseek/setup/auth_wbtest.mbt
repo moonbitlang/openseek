@@ -69,10 +69,10 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
   let auto = resolve_chat_runtime(run_matches, None)
   assert_eq(auto.model, Custom("gpt-6.2-sol", context_window=500_000))
   assert_eq(auto.reasoning_effort, Some("low"))
-  assert_eq(auto.api_key, "")
+  assert_eq(auto.static_api_key(), None)
   assert_eq(auto.api_url, None)
   assert_true(
-    auto.auth is Some(OpenAIOAuth(store_path=p, supports_images=Some(true), ..)) &&
+    auto.auth is OpenAIOAuth(store_path=p, supports_images=Some(true), ..) &&
     p == store_path,
   )
 
@@ -90,9 +90,7 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
   }
   let explicit = resolve_chat_runtime(explicit_matches, None)
   assert_eq(explicit.model, Custom("gpt-6.1-terra", context_window=350_000))
-  assert_true(
-    explicit.auth is Some(OpenAIOAuth(supports_images=Some(false), ..)),
-  )
+  assert_true(explicit.auth is OpenAIOAuth(supports_images=Some(false), ..))
 
   // Ambient OPENSEEK_API_URL and non-OpenAI OPENSEEK_MODEL are ignored;
   // explicit --api-url is rejected so OAuth tokens never leak to arbitrary URLs.
@@ -148,7 +146,7 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
   )
   assert_eq(resumed.model, Custom("gpt-6.1-terra", context_window=350_000))
   assert_eq(resumed.thinking, Max)
-  assert_true(resumed.auth is Some(OpenAIOAuth(..)))
+  assert_true(resumed.auth is OpenAIOAuth(..))
 
   // Empty OPENSEEK_MODEL="" must not crash dynamic OpenAI OAuth model resolution.
   let parsed_empty_model = @argparse.parse(
@@ -186,8 +184,8 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
     }),
   )
   assert_eq(switched.model, Deepseek(V4Flash))
-  assert_eq(switched.api_key, "sk-test")
-  assert_true(switched.auth is None)
+  assert_eq(switched.static_api_key(), Some("sk-test"))
+  assert_true(switched.auth is StaticApiKey("sk-test"))
 
   // Explicit --reasoning-effort wins over default; CLI --thinking beats ambient
   // OPENSEEK_REASONING_EFFORT; OPENSEEK_REASONING_EFFORT beats ambient OPENSEEK_THINKING.
@@ -246,7 +244,5 @@ async test "resolve_chat_runtime resolves openai-oauth dynamically from cached m
       provider: Some("openai_oauth"),
     }),
   )
-  assert_true(
-    resumed_uncached.auth is Some(OpenAIOAuth(supports_images=None, ..)),
-  )
+  assert_true(resumed_uncached.auth is OpenAIOAuth(supports_images=None, ..))
 }

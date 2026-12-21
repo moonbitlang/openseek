@@ -19,7 +19,9 @@ internal data class MobileShellPage(val href: String, val state: String, val inl
     }
 }
 
-internal data class AccountHistory(val account: String?, val chats: List<RecentChat>) {
+internal data class AccountHistory(
+    val account: String?, val chats: List<RecentChat>, val labels: HistoryLabels?, val undo: RecentChatId?,
+) {
     companion object {
         fun decode(data: JSONObject?): AccountHistory? = runCatching {
             val obj = requireNotNull(data)
@@ -27,17 +29,38 @@ internal data class AccountHistory(val account: String?, val chats: List<RecentC
                 JSONObject.NULL -> null
                 else -> (value as String).also { require(it.isNotEmpty()) }
             }
-            val chats = obj.getJSONArray("chats")
-            val rows = List(chats.length()) { index ->
-                val row = chats.getJSONObject(index)
-                val id = row.getJSONObject("id")
+            fun chatId(id: JSONObject): RecentChatId {
                 val owner = id.get("account") as String
                 val session = id.get("session") as String
                 require(owner == account && session.isNotEmpty())
-                RecentChat(RecentChatId(owner, session), row.get("title") as String, row.get("current") as Boolean)
+                return RecentChatId(owner, session)
+            }
+            val labels = obj.optJSONObject("labels")?.run {
+                HistoryLabels(
+                    get("pin") as String, get("unpin") as String, get("rename") as String,
+                    get("archive") as String, get("delete") as String, get("cancel") as String,
+                    get("save") as String, get("deleteTitle") as String, get("deleteBody") as String,
+                    get("archived") as String, get("undo") as String,
+                )
+            }
+            val chats = obj.getJSONArray("chats")
+            val rows = List(chats.length()) { index ->
+                val row = chats.getJSONObject(index)
+                val repository = (row.opt("repository") as? String)?.takeIf { it.isNotEmpty() }
+                val branch = (row.opt("branch") as? String)?.takeIf { it.isNotEmpty() }
+                RecentChat(
+                    chatId(row.getJSONObject("id")),
+                    row.get("title") as String,
+                    row.get("current") as Boolean,
+                    repository = repository,
+                    branch = branch,
+                    pinned = row.opt("pinned") == true,
+                    editable = row.opt("editable") == true,
+                    removable = row.opt("removable") == true,
+                )
             }
             require(rows.map { it.id }.distinct().size == rows.size)
-            AccountHistory(account, rows)
+            AccountHistory(account, rows, labels, obj.optJSONObject("undo")?.let(::chatId))
         }.getOrNull()
     }
 }
@@ -46,13 +69,14 @@ internal data class AccountHistory(val account: String?, val chats: List<RecentC
 internal class MobileAccountHistory {
     var account: String? = null
         private set
-    var chats: List<RecentChat> = emptyList()
+    var current: AccountHistory? = null
         private set
+    val chats get() = current?.chats.orEmpty()
     private var waiting: AccountHistory? = null
 
     fun identify(id: String?) {
         if (id != account || id == null) {
-            chats = waiting?.takeIf { id != null && it.account == id }?.chats.orEmpty()
+            current = waiting?.takeIf { id != null && it.account == id }
             waiting = null
         }
         account = id
@@ -61,10 +85,10 @@ internal class MobileAccountHistory {
     fun present(snapshot: AccountHistory?) {
         when {
             snapshot?.account == null -> {
-                chats = emptyList()
+                current = null
                 waiting = null
             }
-            snapshot.account == account -> chats = snapshot.chats
+            snapshot.account == account -> current = snapshot
             else -> waiting = snapshot
         }
     }
@@ -77,6 +101,7 @@ internal class MobileShellSession(
     private val send: (JSONObject, (Boolean) -> Unit) -> Unit,
     private val update: (ConsoleBridgeEvent) -> Unit,
     private val scheduleTimeout: (Runnable) -> Runnable,
+    private val offeredCapabilities: Set<String> = CAPABILITIES,
 ) {
     private data class Candidate(val domains: Set<String>, val queued: MutableList<JSONObject> = mutableListOf())
     private class Request(val domain: String, val cancelTimeout: Runnable, val done: (Boolean) -> Unit) {
@@ -89,8 +114,9 @@ internal class MobileShellSession(
     private val requests = mutableMapOf<String, Request>()
     private var committed = false
     private var document: String? = null
+    val documentId: String? get() = document
     private var domains: Set<String> = emptySet()
-    private var account: String? = null
+    private var account: MobileAccount? = null
     var crashed = false
         private set
 
@@ -141,7 +167,7 @@ internal class MobileShellSession(
             val supported = buildSet {
                 for (index in 0 until offered.length()) {
                     val name = offered.opt(index) as? String ?: return
-                    if (name !in CAPABILITIES || !add(name)) return
+                    if (name !in offeredCapabilities || !add(name)) return
                 }
             }
             if (supported.isEmpty()) return
@@ -162,9 +188,9 @@ internal class MobileShellSession(
             "state" -> {
                 val data = message.optJSONObject("data")
                 if (domain == "account") {
-                    val id = (data?.opt("id") as? String)?.takeIf { it.isNotEmpty() }
-                    if (account != id) cancelRequests()
-                    account = id
+                    val next = MobileAccount.decode(data)
+                    if (account != next) cancelRequests()
+                    account = next
                 }
                 if (domain == "page" && MobileShellPage.decode(data)?.state == "crashed") {
                     crashed = true
@@ -204,12 +230,20 @@ internal class MobileShellSession(
     }
 
     companion object {
-        val CAPABILITIES = setOf("appearance", "page", "account", "cloudHistory", "sidebar", "workspaces", "presentation",
-            "skills", "chatHeader", "transcript", "settingsNavigation", "settingsDevices", "settingsMCP",
-            "composer", "composerControls", "composerCloudOnly")
+        val CAPABILITIES = setOf(
+            "appearance", "page", "account", "cloudHistory", "sidebar", "workspaces", "presentation",
+            "skills", "skillsContent", "schedules", "transfers", "apiSetup", "deviceDialogs", "projectPicker",
+            "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
+            "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
+            "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
+            "workspacePanel", "inlineSurfaces", "transcriptOnly",
+        )
 
-        fun descriptor(): String {
-            val host = JSONObject().put("version", 2).put("capabilities", JSONArray(CAPABILITIES))
+        fun capabilities(downloadsSupported: Boolean): Set<String> =
+            if (downloadsSupported) CAPABILITIES else CAPABILITIES - "exportSave"
+
+        fun descriptor(downloadsSupported: Boolean = true): String {
+            val host = JSONObject().put("version", 2).put("capabilities", JSONArray(capabilities(downloadsSupported)))
             return "if (window === window.top && (/^\\/(cloud(?:\\/|$)|device\\/)/.test(location.pathname) || " +
                 "location.pathname === '/console/android/index.html')) window.seekMoonMobileShellHost = $host;"
         }

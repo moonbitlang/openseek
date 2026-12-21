@@ -1,14 +1,10 @@
 ///|
 fn Model::navigation_location(self : Model) -> @routes.Location? {
   let device = self.console.page_device
-  let target : @routes.Target = if self.cloud_draft_identity()
-    is Some(@interop.Cloud(account~, session=id)) {
-    // The landing draft can be recreated after a reload at /cloud.
-    if self.navigation.location is Some({ target: Cloud, .. }) {
-      Cloud
-    } else {
-      CloudDraft(account=Some(account), id~)
-    }
+  let target : @routes.Target = if self.cloud_draft_identity() is Some(_) {
+    // Unsent Cloud drafts are page-local; keep the durable /cloud route so
+    // reloads recreate a fresh draft cleanly.
+    Cloud
   } else if self.cloud_identity() is Some(@interop.Cloud(account~, session~)) {
     CloudSession(account=Some(account), session~)
   } else if self.cloud_selected() {
@@ -25,7 +21,7 @@ fn Model::navigation_location(self : Model) -> @routes.Location? {
         dev.archived.any(item => item.id == conv.session_id)
       }) {
       Session(conv.session_id)
-    } else if conv.draft_addressed || !conv.draft_empty() {
+    } else if !conv.draft_empty() {
       ChatDraft(conv.session_id)
     } else {
       ChatNew

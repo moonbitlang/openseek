@@ -81,7 +81,7 @@ jobs:
         if: matrix.target == 'native'
         run: |
           set -euo pipefail
-          for mod in github_workspace moon_workspace connectors schedules; do
+          for mod in moonbit365_workspace connectors schedules; do
             staged="$RUNNER_TEMP/${mod}-standalone"
             node scripts/publish.mjs "$mod" --stage-only "$staged"
             (cd "$staged" && MOON_WORK=off moon test --target native --deny-warn)
@@ -255,6 +255,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           moon test --target native @packages
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Test Desktop background job paths and retained reads
+        shell: pwsh
+        env:
+          CL: /bigobj
+        run: moon test desktop/backend/engine/jobs_wbtest.mbt --target native
 
   # cmd/viz_app is a separate MoonBit module and owns its browser test runner.
   # Keep it out of Desktop's recipe so either application can be tested alone.

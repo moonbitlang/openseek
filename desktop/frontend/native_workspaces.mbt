@@ -1,12 +1,22 @@
 ///|
-/// The component consumes the project inputs before web filtering, disclosure
-/// and layout. Device IDs come from the signed-in account's roster.
+/// The mobile wire format puts all device groups under "projects".
+/// Only this adapter groups independent conversations by host.
+#derive(Eq)
+priv struct NativeWorkspaceGroup {
+  id : @project.Id
+  label : String
+  current : Bool
+  can_start : Bool
+  conversations : Array[@conversation.Input]
+}
+
+///|
 #derive(Eq)
 priv struct NativeWorkspacesInput {
   account : String?
   account_epoch : Int32
   devices : Array[NativeWorkspaceDevice]
-  projects : Array[@project.Input]
+  projects : Array[NativeWorkspaceGroup]
   loading : Bool
   error : String?
   busy : Bool
@@ -17,7 +27,7 @@ priv struct NativeWorkspacesInput {
 ///|
 fn Model::native_workspaces_input(
   self : Model,
-  overview : Array[@project.Input],
+  overview : SidebarHostOverview,
 ) -> NativeWorkspacesInput {
   let account = if self.console.auth is AuthSignedIn(..) {
     self.account.map(account => account.user.user_id)
@@ -25,23 +35,53 @@ fn Model::native_workspaces_input(
     None
   }
   let devices : Array[NativeWorkspaceDevice] = []
-  let available : Set[String] = Set([])
+  let projects : Array[NativeWorkspaceGroup] = []
   if account is Some(_) {
     for device in self.devices {
       guard device.channel is Remote(_) else { continue }
       // A held channel can reconnect after the last roster response.
       let online = device.is_online() || device.bridge() is Some(Connected)
       devices.push(device.workspace_device(self.locale, online~))
-      if online && !(device.bridge() is Some(HostIncompatible)) {
-        available.insert(device.channel.uri_authority())
+      guard online && !(device.bridge() is Some(HostIncompatible)) else {
+        continue
       }
+      let channel = device.channel.uri_authority()
+      for row in overview.groups {
+        if row.id.channel == channel {
+          projects.push({
+            id: row.id,
+            label: row.label,
+            current: row.activation is Some(_),
+            can_start: row.can_start,
+            conversations: row.conversations,
+          })
+        }
+      }
+      guard device.state is Some(dev) &&
+        dev.conversation_workspace is Some(store) else {
+        continue
+      }
+      let loose = overview.independent.filter(pair => {
+        pair.1.id.channel == channel
+      })
+      if loose.is_empty() {
+        continue
+      }
+      projects.push({
+        id: @project.Id(source="openseek.projects", channel~, root=store.path),
+        label: @sidebar_messages.text(self.locale, NoProjectChats),
+        current: self.work_sidebar_chat_activation(dev) is Some(_) &&
+        dev.active_store == Some(store),
+        can_start: self.can_start_work_chat(dev),
+        conversations: ordered_conversations(loose),
+      })
     }
   }
   {
     account,
     account_epoch: self.account_epoch,
     devices,
-    projects: overview.filter(project => available.contains(project.id.channel)),
+    projects,
     loading: self.console.roster_sync.loading(),
     error: self.workspace_roster_error(),
     busy: self.console.busy,
@@ -77,7 +117,7 @@ fn NativeWorkspacesInput::snapshot(
     projects.push({
       id: { account, channel: project.id.channel, root: project.id.root, },
       title: project.label,
-      current: project.activation is Some(_),
+      current: project.current,
       can_create: project.can_start,
       chats,
       has_more: more,
@@ -102,7 +142,7 @@ priv suberror NativeWorkspacesBinding {
 ///|
 fn native_workspaces_subscription(
   model : Model,
-  overview : Array[@project.Input],
+  overview : SidebarHostOverview,
   emit : @cmd.Emit[Msg],
   publish : (Json) -> Unit,
 ) -> @sub.Sub {
@@ -154,12 +194,7 @@ fn native_workspaces_subscription(
                     model.console.auth is AuthSignedIn(..) &&
                     model.account is Some(identity) &&
                     identity.user.user_id == account &&
-                    @interop.ChannelId::from_uri_authority(channel)
-                    is Some(owner) &&
-                    model.device_state(owner) is Some(dev) &&
-                    model.native_workspaces_input(
-                      model.work_project_inputs(dev),
-                    ).projects
+                    model.native_workspaces_input(model.sidebar_host_overview()).projects
                     .iter()
                     .find_first(row => row.id == project.id)
                     is Some(live) else {

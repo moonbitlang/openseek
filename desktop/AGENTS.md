@@ -48,8 +48,23 @@
   differs only by its identity suffix and the development-only behavior gated
   on it.
 - For behavior that depends on the Desktop host or packaging, reproduce and
-  validate it in the packaged development app. Unpackaged launch paths are
-  historical; their removal belongs to a task that includes that cleanup.
+  validate it in the packaged development app.
+
+## Desktop UI Icons
+
+Choose the first suitable option in this order.
+
+1. Reuse an existing `@icons` function from [frontend/icons](frontend/icons/).
+2. Check the [bundled Codicon font](../editor/viewer/browser/view/codicon/codicon.ttf)
+   directly. A glyph may exist even if it has no MoonBit wrapper or CSS rule.
+   If available, use `font_glyph` and add any missing codepoint mapping in
+   [styles/base.css](styles/base.css).
+3. If the font lacks the icon, reuse the SVG from
+   [upstream Codicons](https://github.com/microsoft/vscode-codicons/tree/main/src/icons).
+4. Draw a custom SVG only when none of the above fits the action.
+
+Render SVGs as virtual DOM nodes and avoid `inner_html`, as described in
+[icons.mbt](frontend/icons/icons.mbt).
 
 ## Validation By Change Scope
 
@@ -62,21 +77,27 @@ selects, menu surfaces, segmented controls, and form/dialog layouts) instead of
 adding raw `class="button"`/`class="icon-button"` markup or duplicating
 primitive base CSS in feature packages.
 
+For any UI, visual, or presentation change, explicitly notify the user to
+inspect the rendered UI. Do not rebuild the browser bundle or run browser
+previews/Playwright specs by default; run them only when the user asks or when
+verifying non-visual browser workflows that unit tests cannot cover.
+
 | Change | Targeted checks |
 | --- | --- |
-| CSS or presentation assets | Rebuild the browser bundle and preview affected UI or run a focused Playwright spec. |
-| Frontend MoonBit source | JS checks and relevant model/package tests; browser cases for changed rendering, events, or user workflows. |
+| CSS or presentation assets | Explicitly notify the user to visually inspect the affected UI. Do not rebuild the browser bundle or add assertions for presentation unless requested. |
+| Frontend MoonBit source | JS checks and relevant model/package tests. If the change affects UI or rendering, explicitly notify the user to inspect it; run browser cases only when explicitly requested or when non-visual browser behavior needs verification. |
 | Protocol/codecs or backend behavior | Owning package and affected consumer checks/tests; exercise changed frontend/backend flows. |
-| Proton window host or contracts it consumes | Check/test affected packages from `app/moon.work`; validate host-dependent behavior in the packaged development app. |
+| Proton window host or contracts it consumes | Check/test affected packages from `app/moon.work`; validate host-dependent behavior in the packaged development app when needed. |
 | Build scripts or packaging | Affected script syntax/tests or build-package checks, then inspect the affected artifact. |
 
 Command details: [browser tests](e2e/README.md), [host checks](README.md), and
 [packaging](package/README.md). Browser fixtures replace HTTP/WebSocket sources;
 use real backend/host checks when those layers change.
 
-Full entries from the repository root: `just desktop-test-browser`,
-`just desktop-app-check`, `just desktop-app-test`, and
-`just desktop-build-scripts-check`, when justified or explicitly required.
+Full entries from the repository root: `moonx cli/just desktop-test-browser`,
+`moonx cli/just desktop-app-check`, `moonx cli/just desktop-app-test`, and
+`moonx cli/just desktop-build-scripts-check`, when justified or explicitly
+required.
 
 ## Child Processes
 

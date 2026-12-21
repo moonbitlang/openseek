@@ -78,13 +78,16 @@ async test "a standing goal from a prior turn is re-surfaced at turn start" {
     let result = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("next chunk")]),
       append_item=(session, item) => session.append(item),
       max_steps=3,
-      api_url=url,
       tools=goal_probe_tools(),
     )
     // Two rounds: the answer, then the once-per-turn goal check's follow-up.
@@ -122,13 +125,16 @@ async test "a freshly set goal is not double-announced" {
     let _ = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("get started")]),
       append_item=(session, item) => session.append(item),
       max_steps=3,
-      api_url=url,
       tools=goal_probe_tools(),
     )
     // Two rounds: the goal check still fires for a fresh goal; only the
@@ -156,13 +162,16 @@ async test "a long turn is reminded exactly once, at the start" {
     let _ = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("keep going")]),
       append_item=(session, item) => session.append(item),
       max_steps=40,
-      api_url=url,
       tools=goal_probe_tools(),
     )
     // 31 probe rounds, the first final answer, then the goal check's
@@ -197,13 +206,16 @@ async test "a goal steered in mid-turn is announced once, not reminded" {
     let result = @agent.run_turn_in_scope(
       runtime~,
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("start")]),
       append_item=(session, item) => session.append(item),
       max_steps=4,
-      api_url=url,
       tools=goal_probe_tools(),
     )
     // Probe round, first final answer, goal-check follow-up.
@@ -236,13 +248,16 @@ async test "a cleared goal produces no reminders" {
     let _ = @agent.run_turn_in_scope(
       runtime=AgentRuntime(),
       scope=AgentTaskScope(group),
-      api_key="test-key",
-      model=Deepseek(V4Flash),
+      client=Client(
+        api_key="test-key",
+        model=Deepseek(V4Flash),
+        api_url=url,
+        thinking=Max,
+      ),
       session~,
       content=Content([Text("just answer")]),
       append_item=(session, item) => session.append(item),
       max_steps=2,
-      api_url=url,
       tools=goal_probe_tools(),
     )
     assert_eq(bodies.length(), 1)

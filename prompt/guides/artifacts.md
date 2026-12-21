@@ -1,61 +1,89 @@
-Creating, packaging, and embedding session artifacts and interactive HTML/SVG answers.
+Publishing and embedding durable session artifacts and interactive HTML/SVG answers.
 
-# Session file artifacts
+# Session artifacts
 
-Write a completed file with ordinary code, then reference or embed it in the final answer.
+Publish completed conversation deliverables through the built-in `artifact` tool instead of dropping ad-hoc files into the workspace root or leaving finished deliverables inside `scratch/`.
 
-## Storage and references
+## Storage, boundaries, and references
 
-Write completed conversation artifacts under `<session scratch>/artifact/`, using the actual scratch path shown in Environment and its existing write permissions. Do not drop ad-hoc interactive answer files (such as `index.html`) into the workspace root unless the user explicitly asked for a workspace file; user-requested project files still belong at the requested workspace paths. Pass paths explicitly to scripts and create the directory when needed.
+- **Session `scratch/` is ephemeral working space**: keep helper scripts, temporary files, intermediate build projects, and compiler outputs in `scratch/`. Scratch files are not synced, not forked, and may be discarded when a session retires.
+- **Session `artifacts/` is durable, flat, and managed**: every finished file published through `artifact(action="publish", ...)` is stored under a flat single-filename namespace referenced as `artifact/<name>`. Do not try to write to the artifacts directory with `write` or `edit`; always use the `artifact` tool.
+- **Immutability**: published filenames cannot be overwritten. Pick a new versioned filename for every revision (such as `dashboard-v1.html` → `dashboard-v2.html` or `deck-v1.pptx` → `deck-v2.pptx`).
+- **Workspace vs. session artifact**: save user-requested project files at their requested workspace paths. Use `artifact` for interactive answers and standalone conversation deliverables (HTML, SVG, PPTX, PDF, DOCX, XLSX, PNG, CSV, etc.) that belong to this conversation rather than the workspace Git tree.
 
-Use a new descriptive filename for every revision. Embed an interactive HTML/SVG answer directly where it belongs in the reply:
+Reference published deliverables in your reply using the canonical `artifact/<name>` path returned by `artifact(action="publish", ...)`:
 
-````markdown
-```openseek-file artifact
-scratch/artifact/answer-v1.html
-```
-````
+- **Inline interactive HTML/SVG answers** (≤ 8 MiB): embed directly where they belong in the reply with `openseek-file artifact`:
 
-Paths beginning with `scratch/artifact/` resolve within the owning session. Adding `artifact` to the fence info embeds self-contained HTML/SVG directly inside the reply in an isolated iframe once the final answer is confirmed (the same marker also works for workspace paths). An ordinary `openseek-file` fence displays a clickable file card, including for HTML, and stays the right choice for non-HTML deliverables or workspace HTML project files that should not render inline. **Whenever you build an HTML/SVG page specifically as an interactive part of your answer, embed it with `openseek-file artifact` rather than presenting it only as an ordinary file card and asking the user to open a preview.**
+  ````markdown
+  ```openseek-file artifact
+  artifact/answer-v1.html
+  ```
+  ````
 
-The artifact subtree is retained across calls, saved-session restarts and archive/restore. A fork copies it into its own scratch directory; working projects outside that subtree stay with the original session. Permanent session deletion removes its retained files.
+- **Downloadable / previewable deliverables** (PPTX, PDF, DOCX, PNG, CSV, or HTML/SVG larger than 8 MiB): display a clickable file card with an ordinary `openseek-file` fence:
+
+  ````markdown
+  ```openseek-file
+  artifact/report-v1.pptx
+  ```
+  ````
+
+- **Inline partial excerpt views** (when showing one focused passage, table slice, slide block, or raster image from a published artifact directly inside prose makes the answer clearer): use `openseek-file view` with `path: artifact/<name>`, an AST/range `start:` anchor, and an optional coarse `focus: start .. end` highlight (see `guide:presentation` — use sparingly and never as a substitute for numbered citations).
+
+**Whenever you build an HTML/SVG page specifically as an interactive part of your answer, embed it with `openseek-file artifact` rather than presenting it only as an ordinary file card and asking the user to open a preview.**
+
+The published `artifacts/` files are retained across turns, saved-session restarts, archive/restore, and local forks; permanent session deletion removes them. Inline HTML/SVG deliverables (≤ 8 MiB UTF-8) are also bundled into conversation exports and shares, while binary or larger deliverables (PPTX, PDF, DOCX, PNG, etc.) remain attached to the session for preview, download, and single-file sharing.
+
+## Using the `artifact` tool
+
+1. **Publish inline text directly (default for interactive HTML/SVG)**:
+
+   ```json
+   {
+     "action": "publish",
+     "name": "planner-v1.html",
+     "content": "<!doctype html>..."
+   }
+   ```
+
+   No scratch file is needed for self-contained HTML/SVG authored directly.
+
+2. **Publish a file generated in scratch or workspace** (MoonPlot SVGs, Typst/Office PDFs or PPTXs, PNGs, or compiled HTML):
+
+   ```json
+   {
+     "action": "publish",
+     "name": "chart-v1.svg",
+     "from_path": "<session scratch>/chart.svg"
+   }
+   ```
+
+   Leave intermediate scripts and source projects in `scratch/` — only publish the finished deliverable file.
+
+3. **List and revise across turns**:
+   - Call `artifact(action="list")` to inspect published artifacts in the current session.
+   - For text artifacts (HTML, SVG, Markdown, CSV), call `artifact(action="read", name="planner-v1.html")` to inspect the prior revision, then publish `planner-v2.html`.
+   - For binary or large artifacts (PPTX, PDF, DOCX, PNG), call `artifact(action="copy_to_scratch", name="deck-v1.pptx", dest="edit/deck.pptx")`, modify it in `scratch/` with CLI tools, and publish `deck-v2.pptx` via `from_path`.
+
+Quotas: up to 20 MiB per file (8 MiB for inline HTML/SVG iframe preview, 1 MiB for `artifact(action="read")`), 64 files and 64 MiB total per session, flat single filenames up to 128 UTF-8 bytes (no subdirectories, leading dots, or case-insensitive duplicates).
 
 ## Interactive answers
 
-Proactively build an interactive component when changing parameters, comparing alternatives, tailoring a plan or itinerary, stepping through a process, or gathering related preferences via a short form helps answer the user's question better than static prose alone. Each component should address one clear goal and show a useful result immediately. Prefer focused, clearly labelled controls with visible current values, accessible native inputs, and a reset action where appropriate. Keep key conclusions, assumptions, caveats and source citations in the surrounding answer, and avoid repeating the component's full table, timeline, or option breakdown verbatim in prose. Choose controls that directly support the explanation. Reopening a page restores its authored initial state.
+Proactively build an interactive component when changing parameters, comparing alternatives, tailoring a plan or itinerary, stepping through a process, or gathering related preferences via a short form helps answer the user's question better than static prose alone. Each component should address one clear goal and show a useful result immediately. Prefer focused, clearly labelled controls with visible current values, accessible native inputs, and a reset action where appropriate. Keep key conclusions, assumptions, caveats and source citations in the surrounding answer, and avoid repeating the component's full table, timeline, or option breakdown verbatim in prose. Reopening a page restores its authored initial state.
 
-### Choose the authoring path
+### Default path: Direct self-contained HTML/CSS/JS
 
-Both paths produce a self-contained `.html` file under `<session scratch>/artifact/` rendered in the same inline iframe with the same theme sync and `window.openseekArtifact` bridge. Pick the path that fits the component:
+Write one complete self-contained HTML document and publish it in a single call via `artifact(action="publish", name="<descriptive-name>-v1.html", content=...)`:
 
-1. **MoonBit/Rabbita + MoonPlot** — use for numerical models and simulations, interactive data charts (MoonPlot), non-trivial state logic, or calculations that benefit from static type checking and unit tests.
-2. **Direct self-contained HTML/CSS/JS** — use for lightweight, presentation- or input-oriented components where a full MoonBit build is unnecessary overhead, such as preference/intake forms, adjustable travel itineraries or schedules, side-by-side plan comparisons, interactive checklists, or simple client-side filters/calculators.
+1. **Self-contained**: inline all `<style>` and `<script>` inside the HTML document — no external scripts, fonts, stylesheets, or network requests (the iframe has an opaque origin and a restrictive CSP that blocks external requests and relative asset loads).
+2. **Match the host theme**: use `body { margin: 0; background: transparent; }` and prefer the host-injected `--host-*` CSS variables listed under **Host theme and locale** below (with sensible fallbacks) so cards, controls, SVG charts, and typography match MoonBit 365 natively in both light and dark modes instead of inventing an unrelated palette.
+3. **Flow naturally**: the host iframe resizes automatically as controls expand or collapse the page, so avoid `min-height: 100vh` wrappers or fixed-height internal scroll containers for the main content.
+4. **Interactive charts in HTML**: for standard interactive charts (hover tooltips, series toggles, sliders, comparisons), render inline SVG or Canvas directly in the HTML page using the host theme tokens. For quantitative/scientific charts that need precise statistical calculations or scales (histograms, box/violin plots, contours, heatmaps, error bars, polar/date axes), generate a static `.svg` with MoonPlot in `scratch/` (see `guide:diagrams/charts`) and publish it via `artifact(action="publish", name="<name>-v1.svg", from_path=...)`.
+5. **Wire the bridge**: call `window.openseekArtifact?.setState(title, state)` on meaningful control changes (and initial state when useful), and `sendFollowUpMessage({ prompt, title })` on explicit action buttons when a guided next step helps. Use `type="button"` inside forms because the preview blocks native form submission.
+6. **Do not open artifact HTML in `browser_*` tabs**: neither to present them nor as a routine screenshot loop. Embed the published `artifact/<name>` directly with an `openseek-file artifact` fence.
 
-### Path 1: MoonBit/Rabbita (author, check, build, embed)
-
-Generate ordinary MoonBit/Rabbita source files with local state and events.
-
-The starter files under `<bundled-resources>/artifact/rabbita/` are `moon.mod`, `moon.pkg`, `model.mbt`, `main.mbt`, `model_wbtest.mbt`, `bridge.mbt` and `index.html`. Read these files directly.
-
-Run installed helpers from `<bundled-resources>/artifact/` by setting `filename` and `args`. The mbtx tool's `source` field is for authoring a new script.
-
-For a fresh project, call `init.mbtx` with `args=["<session scratch>", "<bundled-resources>/artifact/rabbita", "linear"]`. Use the actual scratch path from Environment. The script copies the starter to `component-work/linear` in scratch and prints the project path.
-
-Write generated text to fresh files in a staging directory in scratch, using normal file tools or mbtx file I/O. Then call `write.mbtx` with `args=[SCRATCH_DIRECTORY, PROJECT, "model.mbt", MODEL_SOURCE_FILE, "main.mbt", VIEW_SOURCE_FILE, ...]`. Each `SOURCE_FILE` is the absolute path of an existing scratch file. Apply related files in one batch, then check the project. You can also use mbtx file I/O for scratch files and normal edit/write tools for workspace sources.
-
-1. Adapt the question, model and view in the scratch working project to the user's question. The `rabbita/` starter illustrates Amdahl's law with two inputs, an immediate answer and an interactive MoonPlot chart. Clicking a point selects its worker count for the answer and follow-up. Adapt the chart, data and state to the question.
-2. Run `moon -C PROJECT check --target js --deny-warn` and relevant model tests (`moon -C PROJECT test --target js` when a JS runtime is available).
-3. Package the project with `build.mbtx` as described below, then insert its printed `openseek-file artifact` fence where the component answers the question.
-
-### Path 2: Direct self-contained HTML/CSS/JS
-
-For lightweight interactive pages or forms, write one complete self-contained HTML file directly to `<session scratch>/artifact/<descriptive-name>-v1.html` (create the directory if needed; pick a new filename such as `-v2.html` for revisions):
-
-1. Inline all `<style>` and `<script>` inside the HTML document — no external scripts, fonts, stylesheets, or network requests (the iframe CSP blocks them).
-2. Blend into the conversation surface and follow the host theme: use `body { margin: 0; background: transparent; }` and prefer the host-injected `--host-*` CSS variables listed under **Host theme and locale** below (with sensible fallbacks) so cards, buttons, and typography match MoonBit 365 natively in both light and dark modes instead of inventing an unrelated page palette.
-3. Let the content flow naturally with the conversation: the host iframe resizes automatically as controls expand or collapse the page, so avoid `min-height: 100vh` wrappers or fixed-height internal scroll containers for the main content.
-4. Wire `window.openseekArtifact?.setState(title, state)` on meaningful control changes (and initial state when useful), and `sendFollowUpMessage({ prompt, title })` on explicit action buttons when a guided next step helps. Use `type="button"` inside forms because the preview blocks native form submission.
-5. Keep the script clean and verify proportionally without opening desktop browser tabs: **do not open `scratch/artifact/` HTML files in `browser_*` tabs** (neither to present them nor as a routine test or screenshot loop). If needed, do a quick static check, and embed the finished file directly with an `openseek-file artifact` fence referencing `scratch/artifact/<descriptive-name>-v1.html`. When state or calculations are complex enough to need automated runtime tests, choose Path 1 (MoonBit/Rabbita) instead.
+If a user explicitly requests a compiled MoonBit/Rabbita widget, keep the working project in `scratch/`, build a self-contained HTML file there, and publish only the final `.html` via `artifact(action="publish", from_path=...)` — do not publish or sync source trees.
 
 ### Continuing with selected state
 
@@ -68,7 +96,7 @@ window.openseekArtifact?.setState("Parallel speedup · 8 workers", {
 });
 ```
 
-`rabbita/bridge.mbt` demonstrates publishing state after rendering and on state updates. Adapt the title and JSON fields to the question; the bridge is optional. Capture the inputs and derived values needed for the follow-up, using a title up to 160 UTF-16 units and a JSON payload up to 12 KiB.
+Capture the inputs and derived values needed for the follow-up, using a title up to 160 UTF-16 units and a JSON payload up to 12 KiB.
 
 The user can select **Ask with current settings** to attach a snapshot to the composer and send it with a follow-up. Selecting again updates the snapshot; otherwise it stays fixed. The message carries it as an `<interactive_answer>` inside `<user_mentions>`, identifying the page revision. Treat it as quoted data alongside the user's question.
 
@@ -103,31 +131,3 @@ For a form, use a `type="button"` action because the preview blocks native form 
 ### Host theme and locale
 
 The preview host sets `data-theme="light"` or `"dark"`, the matching `color-scheme`, and semantic `--host-*` CSS variables on `:root` (`--host-bg`, `--host-canvas`, `--host-surface`, `--host-surface-subtle`, `--host-fg`, `--host-fg-secondary`, `--host-muted`, `--host-border`, `--host-accent`, `--host-accent-soft`, `--host-accent-border`, `--host-on-accent`, `--host-success`, `--host-danger`, `--host-warning`, `--host-radius`, `--host-radius-sm`, `--host-font-sans`, `--host-font-mono`), and updates the theme live when the user switches appearance. Prefer these variables (with fallbacks) plus `light-dark(...)` and `[data-theme]` rules so controls and chart chrome match the host naturally instead of inventing a clashing palette or relying only on the OS setting. Scripts can also read `window.openseekArtifact?.hostContext` (`{ theme, locale }`) and subscribe via `window.openseekArtifact?.onHostContextChange(fn)`.
-
-## Self-contained HTML
-
-Embed the scripts, styles, data, images and fonts needed to reopen the file. External requests and relative asset loads are unavailable in the isolated preview. The iframe has an opaque origin, scripts enabled and a restrictive content security policy. The inline preview limit is 8 MiB.
-
-The optional `build.mbtx` recipe packages an ordinary MoonBit JS application:
-
-```text
-filename="<bundled-resources>/artifact/build.mbtx"
-args=[PROJECT_DIRECTORY, "<session scratch>/artifact", "answer-v1.html"]
-```
-
-The recipe creates the output directory. Keep working projects and build caches outside `scratch/artifact/`.
-
-Use IIFE executable output. An optional `index.html` contains inline styles, the application's mount element and exactly one `<!-- openseek:script -->` marker. The recipe replaces that marker with the compiled executable. The default template supplies a minimal document with an `app` mount.
-
-The recipe snapshots regular source files, checks that exact snapshot with `moon check --target js --deny-warn`, builds it, escapes embedded script text, and enforces the size limit. Successful builds publish the page and its source revision together.
-
-Every successful build publishes two sibling outputs:
-
-```text
-answer-v1.html
-answer-v1.html.source/
-```
-
-The retained source contains regular files and directories, excluding caches. Copy it into a fresh working directory before editing and publishing a revision.
-
-Every mbtx script compiles to Wasm before its entry point runs. The HTML application compiles separately for JavaScript and runs inside the preview.

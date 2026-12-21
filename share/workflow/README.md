@@ -143,8 +143,7 @@ Swarm mode prints the merged report in the same JSON shape, one line per
 lens, the refuted findings, and
 `findings=N blockers=M tokens=T lenses=R/L verified=V refuted=X unverified=U`.
 It fails on a remaining blocker, and when any lens was refused or did not
-report: an incomplete swarm is never a clean result. The design is in
-[docs/plans/review-swarm.md](../../docs/plans/review-swarm.md).
+report: an incomplete swarm is never a clean result.
 
 The other two start read-only `explore` children together, wait for all of
 them, and read each report. Change review runs three scouts, allowing 16 steps each.
@@ -191,8 +190,7 @@ timeouts and reported failures, skipped checks, and retry outcomes even when
 a change was accepted. The last line gives
 `packages=N chosen=K prs=P accepted=A rejected=R skipped=S tokens=T`. It fails
 when a child or publication failure remains unresolved at the end. Two consecutive
-launch refusals stop new launches. The workflow collects results from running children. The design is in
-[docs/plans/simplify-swarm.md](../../docs/plans/simplify-swarm.md).
+launch refusals stop new launches. The workflow collects results from running children.
 
 `shrink.mbtx` requires a repository-root checkout with clean tracked files.
 For publication HEAD must be an ancestor of `origin/HEAD` (with `--stack-on
@@ -219,8 +217,7 @@ the rounds end. The run ends at the fixed point, at `--rounds N`, or when the
 branch to check out and a JSON array to pass as the next mbtx call's `args`.
 It checks out each round's commit in the session's checkout and
 checks out the starting branch again at the end, so run it in a checkout of
-its own. The design is in
-[docs/plans/shrink-fixed-point.md](../../docs/plans/shrink-fixed-point.md).
+its own.
 
 For MoonBit, scouts start with the selected package’s `moon.pkg` and
 `pkg.generated.mbti`, then use its dependencies and public API to choose
@@ -262,8 +259,8 @@ limit. The children are OpenSeek's own subagents, so they are accounted for
 and shown in the desktop. Compile them with `moon run --build-only --target
 wasm share/workflow/repo-map.mbtx`; execute them through OpenSeek.
 
-Maintainers: `just test-workflows` exercises all three scripts against an
-offline fake host that speaks the PTC protocol, including partial failure, a
+Maintainers: `moonx cli/just test-workflows` exercises all three scripts against
+an offline fake host that speaks the PTC protocol, including partial failure, a
 missing host and a full session.
 
 ## GitHub CI monitor
@@ -309,21 +306,21 @@ Two stable polls reduce registration races but do not prove that all expected
 checks exist. Each gh request has a 30-second timeout and a 1 MiB output bound.
 
 `tests/integration/workflows` exercises the actual Wasm script using a local
-native MoonBit `gh` fixture, including pending-to-success, delayed registration, late failure,
-head replacement, external statuses, unknown states, and timeouts. It runs in
-`just test-workflows` and the native CI job. The mbtx package also checks bundled
-argument forwarding without requiring GitHub credentials.
+native MoonBit `gh` fixture, including pending-to-success, delayed registration,
+late failure, head replacement, external statuses, unknown states, and timeouts.
+It runs in `moonx cli/just test-workflows` and the native CI job. The mbtx
+package also checks bundled argument forwarding without requiring GitHub
+credentials.
 
 All bundled-workflow fixtures run in MoonBit; they require no Python runtime.
 
 ## Validation
 
-Run `just check-workflows` (`scripts/check-workflows.mbtx`) to type-check every
-`.mbtx` under `share/workflow` against its declared imports with
-`moon check --target wasm --deny-warn`.
-This does not execute the scripts. `just check` includes this gate, and CI
-runs it in the independent `bundled workflow checks` job. Newly added scripts
-are discovered automatically.
+Run `moonx cli/just check-workflows` (`scripts/check-workflows.mbtx`) to
+type-check every `.mbtx` under `share/workflow` against its declared imports
+with `moon check --target wasm --deny-warn`. This does not execute the scripts.
+`moonx cli/just check` includes this gate, and CI runs it in the independent
+`bundled workflow checks` job. Newly added scripts are discovered automatically.
 
-`just test-workflows` separately compiles and executes the review,
+`moonx cli/just test-workflows` separately compiles and executes the review,
 repository mapping, change review, CI watch, simplify, shrink, and dream scripts with offline fixtures.

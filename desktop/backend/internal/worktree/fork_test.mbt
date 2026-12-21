@@ -40,7 +40,7 @@ async test "fork preserves checkout probe errors without creating a member" {
       _ => published = true,
     )
   catch {
-    @worktree.WorktreeError(_) as error => raise error
+    @worktree.WorktreeError::WorktreeError(_) as error => raise error
     error => assert_eq("\{error}", expected)
   } noraise {
     _ => fail("a failed checkout probe must refuse the fork")

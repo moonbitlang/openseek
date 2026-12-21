@@ -1,15 +1,4 @@
 ///|
-/// Whether picking `mode` in the sidebar header moves the main column: the
-/// page on screen belongs to the other mode. Picking the mode already on
-/// screen only changes the list, and a page without a host shows Chat alone.
-fn Model::mode_switch_moves_column(self : Model, mode : @sidebar.Mode) -> Bool {
-  self.has_host() &&
-  self.navigation.location is Some(location) &&
-  (if location.target.is_cloud() { @sidebar.ChatMode } else { WorkMode }) !=
-  mode
-}
-
-///|
 /// Enter `location`: record it in history, then activate it.
 fn enter_location(
   dispatch : @cmd.Emit[Msg],
@@ -58,14 +47,9 @@ fn activate_navigation(
       selected_conversation: None,
       loading_conversation: None,
       api_setup: model.api_setup.close(),
-      sidebar_mode: @sidebar.ChatMode,
       navigation: { ..model.navigation, phase: Active, },
     }
-    if next.account is Some(account) &&
-      next.cloud.user_id == Some(account.user.user_id) {
-      return update_cloud(dispatch, @cloud.Create, next)
-    }
-    return (@cmd.none, next)
+    return update_cloud(dispatch, @cloud.Create, next)
   }
   if location.target is CloudSession(account=owner, session~) {
     guard model.account is Some(account) &&
@@ -99,13 +83,20 @@ fn activate_navigation(
     )
   }
   if location.target is CloudDraft(account=owner, id~) {
+    if owner is None && model.account is None {
+      return enter_location(
+        dispatch,
+        model,
+        { device: None, target: Cloud, },
+        replace=true,
+      )
+    }
     guard model.account is Some(account) &&
       model.cloud.user_id == Some(account.user.user_id) else {
       return (@cmd.none, { ..model, selected_conversation: None, })
     }
     let account = account.user.user_id
-    guard (owner is None || owner == Some(account)) &&
-      model.cloud.draft_identity() == Some(@interop.Cloud(account~, session=id)) else {
+    if owner is Some(owner) && owner != account {
       return (
         @cmd.none,
         {
@@ -113,6 +104,15 @@ fn activate_navigation(
           selected_conversation: None,
           navigation: { ..model.navigation, phase: Missing, },
         },
+      )
+    }
+    guard model.cloud.draft_identity() ==
+      Some(@interop.Cloud(account~, session=id)) else {
+      return enter_location(
+        dispatch,
+        model,
+        { device: None, target: Cloud, },
+        replace=true,
       )
     }
     return (
@@ -155,37 +155,48 @@ fn activate_navigation(
     Cloud | CloudSession(..) | CloudDraft(..) => (@cmd.none, model, Active)
     Chat => return replace_with_new_navigation(dispatch, model, ChatNew)
     ChatNew =>
-      if model.active_conversation() is Some(conv) &&
-        !conv.has_begun() &&
-        !conv.draft_addressed &&
-        conv.draft_empty() &&
-        model.loading_conversation is None {
-        (
-          @cmd.none,
-          model
-          .activate(model.focused, conv.session_id, conv.project())
-          .with_active_project(Some(conv.project())),
-          Active,
-        )
-      } else if dev.target_project() is None {
-        (@cmd.none, model, Active)
-      } else {
-        let next = model.request_new_navigation()
-        (
-          rotate_session(dispatch, next.focused, next.navigation.revision),
-          next,
-          PreparingNew,
-        )
+      match dev.draft_store() {
+        Some(project) =>
+          match model.workspace_draft(model.focused, project) {
+            Some(draft) if !draft.draft_empty() =>
+              return replace_with_new_navigation(
+                dispatch,
+                model,
+                ChatDraft(draft.session_id),
+              )
+            Some(draft) =>
+              (
+                @cmd.none,
+                {
+                  ..model.activate(model.focused, draft.session_id, project),
+                  screen: Chat,
+                  loading_conversation: None,
+                  conversation_load_failure: None,
+                }.with_active_store(Some(project)),
+                Active,
+              )
+            None => {
+              let next = model
+                .with_active_store(Some(project))
+                .request_new_navigation()
+              (
+                rotate_session(dispatch, next.focused, next.navigation.revision),
+                next,
+                PreparingNew,
+              )
+            }
+          }
+        None => (@cmd.none, model, Active)
       }
     ChatDraft(id) =>
       if model.find_conversation(model.focused, id) is Some(conv) {
         (
           @cmd.none,
           {
-            ..model.activate(model.focused, id, conv.project()),
+            ..model.activate(model.focused, id, conv.store()),
             screen: Chat,
             loading_conversation: None,
-          }.with_active_project(Some(conv.project())),
+          }.with_active_store(Some(conv.store())),
           Active,
         )
       } else {
@@ -201,16 +212,16 @@ fn activate_navigation(
           )
         }
         let next = {
-          ..model.activate(model.focused, id, conv.project()),
+          ..model.activate(model.focused, id, conv.store()),
           screen: Chat,
           loading_conversation: if conv.sync is Reloading(..) {
             Some({ channel: model.focused, session: id, })
           } else {
             None
           },
-        }.with_active_project(Some(conv.project()))
+        }.with_active_store(Some(conv.store()))
         (@cmd.none, next, Active)
-      } else if model.session_project(model.focused, id) is Some(_) {
+      } else if model.session_store(model.focused, id) is Some(_) {
         let (cmd, next) = update_msg(
           dispatch,
           OpenSession(model.focused, id),

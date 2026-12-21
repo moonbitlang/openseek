@@ -1,11 +1,11 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 default:
-    just --list
+    moonx cli/just --list
 
 # Parse the shared build program and type-check every compatibility entry.
 build-scripts-check:
-    moon check package/internal/cli package/macos package/windows package/linux package/browser package/dev --target native
+    moon check package/internal/cli package/macos package/windows package/linux package/browser --target native
     node --check package/build.mjs
     node --test pwa/sw.test.mjs
     node --test package/resources.test.mjs
@@ -13,6 +13,7 @@ build-scripts-check:
     node --test package/office_fonts.test.mjs
     node --test package/office_pdf.test.mjs
     node --test package/precompress.test.mjs
+    node --test package/cloud-page.test.mjs
     node --check scripts/release.mjs
     node --test scripts/release.test.mjs
 
@@ -35,10 +36,6 @@ app-test:
 # Build the current host's debug package through its historical Moon command.
 package:
     {{ if os() == "macos" { "moon run package/macos --target native -- --no-open" } else if os() == "linux" { "moon run package/linux --target native" } else { "moon run package/windows --target native" } }}
-
-# Build and launch the unbundled native host with proton_cli dev.
-dev:
-    moon run package/dev --target native
 
 # Build the browser console and serve it on loopback against the production
 # relay; see backend/internal/console_proxy/README.md (`--relay`, `--port`, `--demo`).

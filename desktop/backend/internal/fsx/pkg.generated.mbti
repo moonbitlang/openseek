@@ -2,7 +2,7 @@
 package "openseek_desktop/backend/internal/fsx"
 
 import {
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
 }
 
 // Values
@@ -44,10 +44,7 @@ type DirectoryEntry
 pub fn DirectoryEntry::is_dir(Self) -> Bool
 pub fn DirectoryEntry::name(Self) -> String
 
-type FileLock
-pub async fn FileLock::acquire(@pathx.Path) -> Self
-pub fn FileLock::release(Self) -> Unit
-
 // Type aliases
+pub using @moonbitlang/moonbit365_workspace/fsx {type FileLock}
 
 // Traits

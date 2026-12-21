@@ -11,11 +11,11 @@ Run this page from the repository root:
 moon cram test tests/cram/read-workflow.md --shell bash
 ```
 
-These transcripts assume Unix filesystem behavior. On Windows, `just test-cram`
-selects Git Bash, but that alone does not make this page portable: the `log:12`
-fixture is not an ordinary Windows filename, and OS error text can differ.
-The page has been verified locally on macOS; the cram CI job runs on Linux,
-with no Windows cram job currently configured.
+These transcripts assume Unix filesystem behavior. On Windows,
+`moonx cli/just test-cram` selects Git Bash, but that alone does not make this
+page portable: the `log:12` fixture is not an ordinary Windows filename, and OS
+error text can differ. The page has been verified locally on macOS; the cram CI
+job runs on Linux, with no Windows cram job currently configured.
 
 In OpenSeek, the equivalent of the first example below is:
 

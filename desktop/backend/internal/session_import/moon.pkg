@@ -1,5 +1,6 @@
 import {
   "moonbitlang/openseek/agent_session",
+  "moonbitlang/openseek/workspace_file_ref",
   "openseek_desktop/protocol",
   "openseek_desktop/backend/uuid",
   "moonbitlang/openseek/agent_session/log",

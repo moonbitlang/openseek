@@ -55,7 +55,7 @@ test "a fresh chat selects its project and materializes on first send" {
   let workspace = @interop.ChannelId::Local.test_project()
   let fresh = test_model().with_dev(dev => {
     ..dev,
-    active_project: Some(workspace),
+    active_store: Some(workspace),
   })
   let fresh_project = sidebar_project_for_test(fresh)
   assert_eq(fresh_project.activation, Some("desktop-test"))
@@ -145,7 +145,7 @@ test "subrun transcripts are omitted from the sidebar before and after inventory
       })
       .with_dev(dev => {
         ..dev,
-        active_project: Some(workspace),
+        active_store: Some(workspace),
         sessions: if parent_listed {
           [
             {
@@ -262,4 +262,158 @@ test "ICP filing link only shows on moonbit365.cn Cloud views" {
     show_icp_filing: true,
   }
   assert_true(signed_in_cloud.cloud_icp_filing_visible())
+}
+
+///|
+test "unsent workspace drafts never appear as sidebar rows even when off screen" {
+  let workspace = @interop.ChannelId::Local.test_project()
+  let other = @interop.ChannelId::Local.test_resource("/other-project")
+  let base = test_model()
+    .with_dev(dev => {
+      ..dev.with_workspaces([workspace, other]),
+      active_store: Some(workspace),
+    })
+    .replace_conversation({
+      ..test_conversation(),
+      task: "Unsent draft in project A",
+      composer_draft_present: true,
+    })
+    .replace_conversation({
+      ..empty_conversation(Local, "other-draft", other),
+      mentions: [{ ref_: File(path="src/main.mbt"), range: None, }],
+    })
+  // Switch to the other project so project A's draft is off screen.
+  let switched = base.activate(Local, "other-draft", other)
+  assert_true(switched.find_conversation(Local, "desktop-test") is Some(_))
+  let entries = switched.work_overview_entries(switched.dev())
+  for entry in entries {
+    if entry is @section.Project(project) {
+      assert_true(project.conversations.is_empty())
+    }
+  }
+}
+
+///|
+test "unlisted conversation labels never fall back to the product name" {
+  let empty = test_conversation()
+  assert_eq(unlisted_conversation_label(locale=English, empty), "New chat")
+  assert_eq(
+    unlisted_conversation_label(locale=SimplifiedChinese, empty),
+    "新建对话",
+  )
+  let shell_running = {
+    ..empty,
+    shell_commands: [{ id: "sub-1", command: "moon test", }],
+  }
+  assert_eq(
+    unlisted_conversation_label(locale=English, shell_running),
+    "$ moon test",
+  )
+  let mention_only = {
+    ..empty,
+    mentions: [{ ref_: File(path="src/main.mbt"), range: None, }],
+  }
+  assert_eq(
+    unlisted_conversation_label(locale=English, mention_only),
+    "@src/main.mbt",
+  )
+}
+
+///|
+test "selected_conversation_title retains the selected conversation title during loading and failure" {
+  let dispatch = test_dispatch()
+  let workspace = @interop.ChannelId::Local.test_project()
+  let base = test_model().with_dev(dev => {
+    ..dev,
+    sessions: [
+      {
+        id: "desktop-loading",
+        title: Some("Investigate parser bug"),
+        workspace,
+        workspace_name: "work",
+        updated_at_ms: Some(1.0),
+        model_settings: None,
+        pull_requests: [],
+      },
+    ],
+    archived: [
+      {
+        id: "desktop-archived",
+        title: Some("Old release notes"),
+        workspace,
+        workspace_name: "work",
+        updated_at_ms: Some(1.0),
+        model_settings: None,
+        pull_requests: [],
+      },
+    ],
+  })
+  // Live host conversation keeps its catalog title while loading and after load failure.
+  let (_, loading) = update(
+    dispatch,
+    OpenSession(@interop.ChannelId::Local, "desktop-loading"),
+    base,
+  )
+  assert_true(
+    loading.loading_conversation
+    is Some({ channel: Local, session: "desktop-loading", }),
+  )
+  assert_eq(loading.selected_conversation_title(), "Investigate parser bug")
+  let failure = SessionLoadFailed(
+    session="desktop-loading",
+    message="no such file",
+    generation=1,
+  )
+  let (_, retry2) = update_dev(dispatch, failure, loading)
+  assert_eq(retry2.selected_conversation_title(), "Investigate parser bug")
+  let (_, retry3) = update_dev(dispatch, failure, retry2)
+  let (_, failed) = update_dev(dispatch, failure, retry3)
+  assert_true(failed.conversation_load_failure is Some(_))
+  assert_eq(failed.selected_conversation_title(), "Investigate parser bug")
+  // Archived host conversation also retains its catalog title while loading and after failure.
+  let (_, loading_archived) = update(
+    dispatch,
+    OpenArchivedSession(
+      @interop.ChannelId::Local,
+      session="desktop-archived",
+      workspace~,
+    ),
+    base,
+  )
+  assert_eq(loading_archived.selected_conversation_title(), "Old release notes")
+  let archived_failure = SessionLoadFailed(
+    session="desktop-archived",
+    message="archive unreadable",
+    generation=1,
+  )
+  let (_, a2) = update_dev(dispatch, archived_failure, loading_archived)
+  let (_, a3) = update_dev(dispatch, archived_failure, a2)
+  let (_, archived_failed) = update_dev(dispatch, archived_failure, a3)
+  assert_true(
+    archived_failed.find_conversation(
+      @interop.ChannelId::Local,
+      "desktop-archived",
+    )
+    is Some({ sync: ReloadFailed(..), .. }),
+  )
+  assert_eq(archived_failed.selected_conversation_title(), "Old release notes")
+  // Cloud conversation retains its sidebar title while loading and after load failure.
+  let cloud_base = {
+    ..integrated_cloud_model(),
+    selected_conversation: None,
+    cloud: { ..integrated_cloud_model().cloud, conversations: Map([]), },
+  }
+  let (_, cloud_loading) = update(
+    dispatch,
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    cloud_base,
+  )
+  assert_eq(cloud_loading.selected_conversation_title(), "Cloud conversation")
+  let request = cloud_loading.cloud.conversations.get("cloud-a").unwrap().request
+  let (_, cloud_failed) = update(
+    dispatch,
+    CloudAction(@cloud.LoadFailed(3, "cloud-a", request, Unreachable)),
+    cloud_loading,
+  )
+  assert_eq(cloud_failed.selected_conversation_title(), "Cloud conversation")
 }

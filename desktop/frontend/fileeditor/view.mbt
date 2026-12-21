@@ -249,9 +249,12 @@ pub fn body_view(
     !use_office_surface &&
     (match ctx.active_file {
       Some(path) =>
-        uses_markdown_presentation(
-          state.docs.get(path).map(doc => doc.name).unwrap_or(path.path),
-        )
+        match state.docs.get(path) {
+          Some(doc) =>
+            uses_markdown_presentation(doc.name) &&
+            !markdown_source_selected(state, path, doc)
+          None => uses_markdown_presentation(path.path)
+        }
       None => false
     })
   let use_mbti_surface = !use_diff_surface &&
@@ -299,11 +302,24 @@ pub fn body_view(
     },
   )
   let presentation = office_document is Some({ kind: Some(PowerPoint), .. })
+  let slide_rail_open = presentation && state.office_pages_open
+  let slide_count = if presentation && ctx.active_file is Some(path) {
+    match state.docs.get(path) {
+      Some({ state: TabOffice(document~, ..), .. }) => Some(document.item_count)
+      _ => None
+    }
+  } else {
+    None
+  }
   let invert_pdf = office_document is Some({ kind: Some(Pdf), .. }) &&
     state.pdf_invert_dark
   let office_surface = @html.div(
     class=if presentation {
-      "office-surface-layout office-presentation-layout"
+      if slide_rail_open {
+        "office-surface-layout office-presentation-layout"
+      } else {
+        "office-surface-layout office-presentation-layout is-slide-rail-hidden"
+      }
     } else if invert_pdf {
       "office-surface-layout office-pdf-invert"
     } else {
@@ -312,9 +328,30 @@ pub fn body_view(
     [
       @html.nav(
         class="office-slide-rail",
-        hidden=!presentation,
+        hidden=!slide_rail_open,
         attrs=@html.Attrs::build().aria_label(ui(locale, OfficePages)),
-        [@office_viewer.render_page_thumbnails(OfficeSlideListId)],
+        [
+          @html.div(class="office-slide-rail-heading", [
+            @html.span(
+              class="office-page-count",
+              ui(locale, OfficePageCount).replace(
+                old="{count}",
+                new=slide_count.map(value => value.to_string()).unwrap_or("…"),
+              ),
+            ),
+            @ui.icon_button(
+              ui(locale, OfficeClosePages),
+              @icons.icon(@icons.icon_layout_sidebar_left),
+              class="office-viewer-control",
+              on_click=dispatch(OfficePagesToggled),
+            ),
+          ]),
+          @office_viewer.render_page_thumbnails(
+            OfficeSlideListId,
+            page_label=ui(locale, OfficePageLabel),
+            unavailable_label=ui(locale, OfficePageUnavailable),
+          ),
+        ],
       ),
       office_surface,
       office_notes_drawer_view(locale~, dispatch, state, ctx),
@@ -2043,7 +2080,7 @@ fn office_viewer_toolbar(
       .role("group")
       .aria_label(ui(locale, OfficeControls)),
     [
-      if config.kind == Some(Word) || pdf {
+      if config.kind == Some(Word) || config.kind == Some(PowerPoint) || pdf {
         @ui.icon_button(
           ui(locale, OfficePages),
           @icons.icon(@icons.icon_layout_sidebar_left),
@@ -2222,6 +2259,11 @@ fn office_viewer_toolbar(
 }
 
 ///|
+fn crumb_path(crumbs : Array[@html.Html]) -> @html.Html {
+  @html.div(class="crumb-path", @html.span(class="crumb-path-track", crumbs))
+}
+
+///|
 /// The breadcrumb under the tab bar: the active file's path as
 /// `dir › dir › file` (the file segment emphasized) behind a leading
 /// ui(locale, WorkspaceLabel) crumb. Every crumb but the last opens a VS Code-style picker
@@ -2246,7 +2288,7 @@ pub fn breadcrumb_view(
       class="viewer-breadcrumb review-toolbar history-breadcrumb",
       [
         @html.div(class="viewer-breadcrumb-row", [
-          @html.div(class="crumb-path", [
+          crumb_path([
             @html.span(
               class="crumb history-commit-crumb",
               short_commit(diff.commit),
@@ -2316,6 +2358,15 @@ pub fn breadcrumb_view(
             )
           }
         }
+      } else if ctx.cloud_artifact_root() is Some(artifact_root) &&
+        @resource.relative_to(file, artifact_root) is Some(path) &&
+        !path.is_root() {
+        crumbs.push(
+          @html.span(
+            class="crumb crumb-file",
+            @workspace_file_ref.artifact_display_path(path.0),
+          ),
+        )
       } else {
         crumbs.push(@html.span(class="crumb crumb-file", file.path))
       }
@@ -2325,20 +2376,19 @@ pub fn breadcrumb_view(
       )
   }
   let review = review_toolbar_visible(state, ctx)
-  let path_row : Array[@html.Html] = [@html.div(class="crumb-path", crumbs)]
+  let path_row : Array[@html.Html] = [crumb_path(crumbs)]
   path_row.push(
     @html.span(
       if preview is Some(command) &&
         ctx.active_file is Some(path) &&
-        is_html_file(path.path) {
-        let label = ui(locale, PreviewHtml)
-        @html.button(
-          type_="button",
-          class="file-reveal-button",
-          title=label,
-          attrs=@html.Attrs::build().aria_label(label),
+        is_html_file(path.path) &&
+        (!(ctx.owner is @interop.Cloud(..)) || ctx.relative(path) is Some(_)) {
+        @ui.icon_button(
+          ui(locale, PreviewHtml),
+          @icons.icon_eye(),
+          compact=true,
+          class="breadcrumb-action",
           on_click=command,
-          [@icons.icon_eye(), @html.text(label)],
         )
       } else {
         @html.nothing
@@ -2359,6 +2409,9 @@ pub fn breadcrumb_view(
   if mbti_view_available(state, ctx) {
     path_row.push(mbti_view_toolbar(locale~, dispatch, state, ctx))
   }
+  if markdown_view_available(state, ctx) {
+    path_row.push(markdown_view_toolbar(locale~, dispatch, state, ctx))
+  }
   if moon_mod_view_available(state, ctx) {
     path_row.push(moon_mod_view_toolbar(locale~, dispatch, state, ctx))
   }
@@ -2367,33 +2420,36 @@ pub fn breadcrumb_view(
   path_row.push(
     @html.span(
       if share is Some(command) &&
-        ctx.active_file is Some(_) &&
-        ctx.root() is Some(_) {
-        let label = ui(locale, ShareFile)
-        @html.button(
-          type_="button",
-          class="file-reveal-button",
-          title=label,
-          attrs=@html.Attrs::build().aria_label(label),
+        ctx.active_file is Some(path) &&
+        ctx.root() is Some(_) &&
+        (
+          !(ctx.owner is @interop.Cloud(..)) ||
+          ctx.cloud_file_target(path) is Some(_)
+        ) {
+        @ui.icon_button(
+          ui(locale, ShareFile),
+          @icons.icon_link(),
+          compact=true,
+          class="breadcrumb-action",
           on_click=command,
-          [@icons.icon_link(), @html.text(label)],
         )
       } else {
         @html.nothing
       },
     ),
   )
-  if ctx.owner is @interop.Cloud(..) && ctx.active_file is Some(path) {
+  if ctx.owner is @interop.Cloud(..) &&
+    ctx.active_file is Some(path) &&
+    ctx.cloud_file_target(path) is Some(_) {
     path_row.push(download_button(locale~, dispatch, state, path, desktop~))
   } else if reveal is Some((label, command)) {
     path_row.push(
-      @html.button(
-        type_="button",
-        class="file-reveal-button",
-        title=label,
+      @ui.icon_button(
+        label,
+        @icons.icon_link_external(),
+        compact=true,
+        class="breadcrumb-action",
         on_click=command,
-        attrs=@html.Attrs::build().aria_label(label),
-        [icon(@icons.icon_folder_opened), @html.text(label)],
       ),
     )
   }
@@ -2535,6 +2591,86 @@ fn mbti_view_toolbar(
         ui(locale, DiagramLabel),
       ),
       mbti_view_button(dispatch, selected, MbtiSource, ui(locale, SourceLabel)),
+    ],
+  )
+}
+
+///|
+/// Whether `doc` at `path` is shown as Markdown source in the code Viewer
+/// rather than rendered. Only an ordinary tab follows its Rendered/Source
+/// selection; review and deleted-file previews keep the rendered surface.
+/// The view's surface choice and the show command both ask this, so the
+/// visible host always holds the model.
+fn markdown_source_selected(
+  state : State,
+  path : @common.Uri,
+  doc : Doc,
+) -> Bool {
+  doc.review is None &&
+  uses_markdown_presentation(doc.name) &&
+  state.markdown_view_mode(path) == MarkdownSource
+}
+
+///|
+/// Only an ordinary, loaded Markdown file offers Rendered and Source.
+/// Reviews and historical comparisons keep their own surfaces.
+fn markdown_view_available(state : State, ctx : Ctx) -> Bool {
+  guard ctx.active_history_diff is None && ctx.active_file is Some(path) else {
+    return false
+  }
+  state.docs.get(path) is Some({ name, state: TabLoaded(..), review: None, .. }) &&
+  uses_markdown_presentation(name)
+}
+
+///|
+fn markdown_view_button(
+  dispatch : @cmd.Emit[Msg],
+  selected : MarkdownViewMode,
+  mode : MarkdownViewMode,
+  label : String,
+) -> @html.Html {
+  let active = selected == mode
+  @ui.segmented_option(
+    active~,
+    class="review-mode-button",
+    on_click=if active {
+      @cmd.none
+    } else {
+      dispatch(MarkdownViewModeSelected(mode))
+    },
+    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
+    label,
+  )
+}
+
+///|
+fn markdown_view_toolbar(
+  locale~ : @i18n.Locale = English,
+  dispatch : @cmd.Emit[Msg],
+  state : State,
+  ctx : Ctx,
+) -> @html.Html {
+  guard ctx.active_file is Some(path) else { return @html.nothing }
+  let selected = state.markdown_view_mode(path)
+  @ui.segmented_control(
+    variant=Tinted,
+    class="review-mode-toolbar markdown-view-toolbar",
+    attrs=@html.Attrs::build()
+      .role("group")
+      .aria_label(ui(locale, MarkdownView)),
+    [
+      markdown_view_button(
+        dispatch,
+        selected,
+        MarkdownRendered,
+        ui(locale, RenderedLabel),
+      ),
+      markdown_view_button(
+        dispatch,
+        selected,
+        MarkdownSource,
+        ui(locale, SourceLabel),
+      ),
     ],
   )
 }
@@ -3649,7 +3785,15 @@ fn tree_row(
     attrs
   }
   let attrs = if entry.is_dir {
-    attrs.aria_expanded(expanded.to_string())
+    let attrs = attrs.aria_expanded(expanded.to_string())
+    match ctx.root() {
+      Some(root) =>
+        attrs.data_set(
+          "context-workspace-dir",
+          @resource.join_relative(root, entry.path).to_string(),
+        )
+      None => attrs
+    }
   } else if ctx.root() is Some(root) {
     attrs.data_set(
       "context-workspace-file",

@@ -2,7 +2,7 @@
 package "openseek_desktop/backend/resources"
 
 import {
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
 }
 
 // Values
@@ -12,7 +12,6 @@ import {
 // Types and methods
 pub(all) struct Resources {
   dir : @pathx.Path
-  packaged : Bool
 }
 
 // Type aliases

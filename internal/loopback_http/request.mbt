@@ -92,7 +92,7 @@ pub async fn RequestReader::head(self : RequestReader) -> Map[String, String] {
     guard line.find(":") is Some(colon) && colon > 0 else {
       fail("Invalid HTTP header")
     }
-    let name = line[:colon].to_owned().to_lower()
+    let name = line[:colon].to_lower().to_owned()
     guard name
       .iter()
       .all(c => {

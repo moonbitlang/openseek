@@ -1,0 +1,46 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/editor/viewer/diagrams"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn is_configured(DiagramKind) -> Bool
+
+pub async fn load(DiagramKind) -> Renderer?
+
+pub fn register(DiagramKind, Renderer) -> Unit
+
+pub fn register_lazy(DiagramKind, LazyModule[Renderer]) -> Unit
+
+pub fn try_get(DiagramKind) -> Renderer?
+
+pub fn unregister(DiagramKind) -> Unit
+
+pub fn use_module(String) -> Unit
+
+// Errors
+
+// Types and methods
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum DiagramKind {
+  Diago
+  Uml
+  Mbti
+  PackageDeps
+}
+
+type LazyModule[T]
+pub async fn[T] LazyModule::get(Self[T]) -> T
+pub fn[T, U] LazyModule::map(Self[T], (T) -> U) -> Self[U]
+pub fn[T] LazyModule::new(async () -> T) -> Self[T]
+pub fn[T] LazyModule::ready(T) -> Self[T]
+pub fn[T] LazyModule::try_get(Self[T]) -> T?
+
+pub(all) struct Renderer((String) -> String?)
+pub fn Renderer::render(Self, String) -> String?
+
+// Type aliases
+
+// Traits
