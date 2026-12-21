@@ -64,20 +64,25 @@ fn State::list(
 }
 
 ///|
+priv enum PendingHistory {
+  Reuse
+  RefreshAfter
+  Supersede
+}
+
+///|
 fn State::load(
   self : State,
   id : String,
   token : String?,
   emit : @cmd.Emit[Msg],
-  reuse~ : Bool = false,
+  pending~ : PendingHistory = RefreshAfter,
 ) -> (State, @cmd.Cmd) {
   guard token is Some(token) else { return (self, @cmd.none) }
   let conversation = self.conversations.get(id).unwrap_or(Conversation::empty())
-  if conversation.history_reading {
-    // One latest-page read at a time. A revisit shares it. A durable SSE
-    // boundary needs a snapshot that started after it, so the settled read
-    // is applied and then followed by exactly one more read.
-    return if reuse {
+  if conversation.history_reading && !(pending is Supersede) {
+    // Revisits share a read. A durable event needs one follow-up after it.
+    return if pending is Reuse {
       (self, @cmd.none)
     } else {
       (
@@ -523,7 +528,11 @@ pub fn update(
       }
       (
         next,
-        @cmd.batch([next.cache_account_changed(state.user_id), command, catalog]),
+        @cmd.batch([
+          next.cache_account_changed(state.user_id, emit),
+          command,
+          catalog,
+        ]),
         None,
       )
     }
@@ -1019,6 +1028,12 @@ pub fn update(
         None,
       )
     }
+    DeletedInAnotherTab(epoch, id) => {
+      guard epoch == state.epoch && !state.retired.contains(id) else {
+        return (state, @cmd.none, None)
+      }
+      (state.forget(id), @cmd.none, None)
+    }
     Deleted(epoch, id, request) => {
       guard epoch == state.epoch && state.deletions.get(id) == Some(request) else {
         return (state, @cmd.none, None)
@@ -1138,10 +1153,12 @@ pub fn update(
             let (next, command) = next.send_pending(id, token, emit)
             return (next, command, None)
           }
-          if admitted ||
-            promoted ||
-            (baseline && conversation.watch_status == Reconnecting) ||
-            refresh_history {
+          if baseline && conversation.watch_status == Reconnecting {
+            // A pre-baseline GET may still be hung on the old connection.
+            // Only a read started after this snapshot can finish recovery.
+            let (next, command) = next.load(id, token, emit, pending=Supersede)
+            (next, command, None)
+          } else if admitted || promoted || refresh_history {
             let (next, command) = next.load(id, token, emit)
             (next, command, None)
           } else {
@@ -1297,7 +1314,7 @@ pub fn update(
       let (next, command) = if read_cache && token is Some(token) {
         next.read_persistent_history(id, token, emit)
       } else {
-        next.load(id, token, emit, reuse=true)
+        next.load(id, token, emit, pending=Reuse)
       }
       (next, command, None)
     }

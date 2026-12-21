@@ -1,10 +1,20 @@
 ///|
+priv enum HistoryAccess {
+  ReadCatalog
+  ReadPage(String)
+  WriteTitles
+  WritePage(String)
+  Cleanup(String)
+}
+
+///|
 priv struct BrowserHistoryCache {
   cleanups : Map[String, @async.CondVar]
   mut epoch : Int32
   mut user : String?
   unpersisted_cleanup : Set[String]
-  running : Array[(@indexeddb.Transaction, @protocol.CloudHistoryCacheAction)]
+  running : Array[(@indexeddb.Transaction, HistoryAccess)]
+  mut notify_cleanup : (String) -> Unit
   deleted : Set[String]
 }
 
@@ -15,6 +25,7 @@ let indexed_history_store : BrowserHistoryCache = {
   user: None,
   unpersisted_cleanup: Set([]),
   running: [],
+  notify_cleanup: _ => (),
   deleted: Set([]),
 }
 
@@ -65,22 +76,72 @@ fn BrowserHistoryCache::allows_access(
 }
 
 ///|
-// A different tab can finish deleting while this one is still waiting for
-// /messages. Remember the removal for this account epoch even after commit.
-fn BrowserHistoryCache::listen_for_cleanup(self : BrowserHistoryCache) -> Unit {
-  @dom.window()
-  .as_event_target()
-  .add_event_listener("storage", event => {
-    let event = @js.Value::cast_from(event)
-    guard self.user is Some(_) &&
-      @interop.js_prop(event, "newValue") is Some(_) &&
-      @interop.js_prop(event, "key") is Some(value) &&
-      (@js.Cast::into(value) : String?) is Some(key) &&
-      key.has_prefix(HistoryCleanupPrefix) else {
-      return
+// Install once per document. A failed localStorage write emits no storage
+// event, so use a separate channel to reach the other live tabs in that case.
+// language = javascript
+extern "js" fn listen_for_history_cleanup(
+  prefix : String,
+  receive : (String) -> Unit,
+) -> (String) -> Unit =
+  #| (prefix, receive) => {
+  #|   const accept = key => {
+  #|     if (typeof key === "string") receive(key);
+  #|   };
+  #|   window.addEventListener("storage", event => {
+  #|     if (event.newValue !== null) accept(event.key);
+  #|   });
+  #|   if (typeof BroadcastChannel === "undefined") return () => {};
+  #|   let channel;
+  #|   try {
+  #|     channel = new BroadcastChannel(prefix);
+  #|   } catch (error) {
+  #|     if (error.name === "SecurityError") return () => {};
+  #|     throw error;
+  #|   }
+  #|   channel.onmessage = event => accept(event.data);
+  #|   return key => channel.postMessage(key);
+  #| }
+
+///|
+fn BrowserHistoryCache::receive_cleanup(
+  self : BrowserHistoryCache,
+  key : String,
+  on_delete : (String) -> Unit,
+) -> Unit {
+  guard self.user is Some(user) &&
+    key.strip_prefix(HistoryCleanupPrefix) is Some(raw) else {
+    return
+  }
+  let scope = @json.parse(raw.to_owned()) catch { _ => return }
+  guard scope is [String(origin), String(account), session] &&
+    origin == @cloud_client.cloud_origin &&
+    account == user else {
+    return
+  }
+  match session {
+    String(id) => {
+      self.invalidate_page(key)
+      on_delete(id)
     }
-    self.deleted.insert(key)
-  })
+    Null => self.deleted.insert(key)
+    _ => ()
+  }
+}
+
+///|
+// A write may already be queued behind deletion in another tab.
+fn BrowserHistoryCache::invalidate_page(
+  self : BrowserHistoryCache,
+  key : String,
+) -> Unit {
+  self.deleted.insert(key)
+  for (tx, active) in self.running {
+    match active {
+      ReadPage(page) | WritePage(page) if page == key =>
+        abort_history_transaction(tx)
+      _ => ()
+    }
+  }
 }
 
 ///|
@@ -95,29 +156,28 @@ fn abort_history_transaction(tx : @indexeddb.Transaction) -> Unit {
 /// the marker, so a duplicate cannot clear it while deletion is still pending.
 async fn BrowserHistoryCache::access(
   self : BrowserHistoryCache,
-  action? : @protocol.CloudHistoryCacheAction,
+  access : HistoryAccess,
   valid~ : () -> Bool,
-  cleanup? : String,
   stores~ : Array[String],
   operation : (String, @indexeddb.ObjectStore) -> @indexeddb.Request raise @indexeddb.IndexedDBError,
 ) -> Array[Json] {
-  if cleanup is Some(key) {
+  if access is Cleanup(key) {
     guard !self.cleanups.contains(key) else { return [] }
     self.cleanups[key] = @async.CondVar::Cond()
     if @base_browser.local_storage_set(key, "1") is Err(_) {
-      // Quota errors still allow us to fence this document.
       self.unpersisted_cleanup.insert(key)
+      (self.notify_cleanup)(key)
     }
   }
-  defer (if cleanup is Some(key) &&
+  defer (if access is Cleanup(key) &&
     self.cleanups.remove_and_get(key) is Some(done) {
     done.broadcast()
   })
   guard valid() else { return [] }
-  let read = action is Some(a) && history_cache_read(a)
+  let read = access is (ReadCatalog | ReadPage(_))
   // A fresh response can queue behind its own slow read in IndexedDB.
   // Give ordinary writes the same budget so they can replace stale pages.
-  let timeout = if cleanup is Some(_) {
+  let timeout = if access is Cleanup(_) {
     HistoryCacheShortTimeoutMs
   } else {
     HistoryCacheTimeoutMs
@@ -151,14 +211,14 @@ async fn BrowserHistoryCache::access(
     // A delete or sign-out can supersede this operation during open().
     guard valid() else { return [] }
     let tx = db.transaction(stores, if read { ReadOnly } else { ReadWrite })
-    if cleanup is None && action is Some(a) {
-      self.running.push((tx, a))
+    if !(access is Cleanup(_)) {
+      self.running.push((tx, access))
     }
     defer self.running.retain(entry => !physical_equal(entry.0, tx))
     errdefer abort_history_transaction(tx)
     let queries = stores.map(name => operation(name, tx.store(name)))
     tx.wait()
-    if cleanup is Some(key) {
+    if access is Cleanup(key) {
       if @base_browser.local_storage_remove(key) is Ok(_) {
         self.unpersisted_cleanup.remove(key)
       }
@@ -169,12 +229,20 @@ async fn BrowserHistoryCache::access(
 }
 
 ///|
-fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => {
+fn State::cache_account_changed(
+  self : State,
+  previous : String?,
+  emit : @cmd.Emit[Msg],
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(scheduler => {
     guard !native_history_cache() && ios_history_cache() is None else { return }
     let cache = indexed_history_store
     if cache.epoch == 0 {
-      cache.listen_for_cleanup()
+      cache.notify_cleanup = listen_for_history_cleanup(HistoryCleanupPrefix, key => {
+        cache.receive_cleanup(key, id => {
+          scheduler.add(emit(DeletedInAnotherTab(cache.epoch, id)))
+        })
+      })
     }
     for (tx, _) in cache.running {
       abort_history_transaction(tx)
@@ -196,8 +264,8 @@ fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
       @js.Promise::from_async(() => {
         ignore(
           cache.access(
+            Cleanup(history_cleanup_key(user)),
             valid=() => true,
-            cleanup=history_cleanup_key(user),
             stores=["pages", "minimalPages", "catalog", "titles"],
             (name, store) => {
               if name == "titles" {
@@ -233,21 +301,30 @@ async fn State::indexed_history_cache(
     cache.epoch == self.epoch && cache.user == Some(user)
   }
   guard current() else { return Done }
-  let session = match action {
-    List | SaveTitles(_) => None
-    Read(session~, ..) | Write(session~, ..) | Remove(session~) => Some(session)
-  }
   let account_key = history_cleanup_key(user)
-  let page_key = session.map(id => history_cleanup_key(user, session=id))
-  if action is Remove(session~) {
-    cache.deleted.insert(history_cleanup_key(user, session~))
-    // Do not queue a deletion behind a slow catalog or the deleted page.
+  let (access, stores) : (HistoryAccess, Array[String]) = match action {
+    List => (ReadCatalog, ["pages", "minimalPages", "titles"])
+    SaveTitles(_) => (WriteTitles, ["titles"])
+    Read(session~, view~) | Write(session~, view~, ..) => {
+      let key = history_cleanup_key(user, session~)
+      let store = match view {
+        Minimal => "minimalPages"
+        Detail => "pages"
+      }
+      (if action is Read(..) { ReadPage(key) } else { WritePage(key) }, [store])
+    }
+    Remove(session~) =>
+      (
+        Cleanup(history_cleanup_key(user, session~)),
+        ["pages", "minimalPages", "catalog"],
+      )
+  }
+  if access is Cleanup(key) {
+    cache.invalidate_page(key)
+    // Do not queue a local deletion behind a slow catalog.
     for (tx, active) in cache.running {
-      match active {
-        List => abort_history_transaction(tx)
-        Read(session=id, ..) | Write(session=id, ..) if id == session =>
-          abort_history_transaction(tx)
-        _ => ()
+      if active is ReadCatalog {
+        abort_history_transaction(tx)
       }
     }
   } else if cache.cleanups.get(account_key) is Some(done) {
@@ -255,31 +332,27 @@ async fn State::indexed_history_cache(
     // the epoch and the marker after the purge succeeds or fails.
     done.wait()
   }
-  let stores = match action {
-    Read(view=Minimal, ..) | Write(view=Minimal, ..) => ["minimalPages"]
-    Read(view=Detail, ..) | Write(view=Detail, ..) => ["pages"]
-    SaveTitles(_) => ["titles"]
-    List => ["pages", "minimalPages", "titles"]
-    Remove(_) => ["pages", "minimalPages", "catalog"]
-  }
   let values = cache.access(
+    access,
     stores~,
-    action~,
-    cleanup?=if action is Remove(_) { page_key } else { None },
     valid=() => {
-      action is Remove(_) ||
-      (
-        current() &&
-        cache.allows_access(account_key) &&
-        page_key.map_or(true, key => cache.allows_access(key))
-      )
+      if access is Cleanup(_) {
+        return true
+      }
+      guard current() && cache.allows_access(account_key) else { return false }
+      match access {
+        ReadPage(key) | WritePage(key) => cache.allows_access(key)
+        _ => true
+      }
     },
     (name, store) => {
-      let key : @indexeddb.Key = Array([
-        String(@cloud_client.cloud_origin),
-        String(user),
-        String(session.unwrap_or("")),
-      ])
+      fn page_key(session : String) -> @indexeddb.Key {
+        Array([
+          String(@cloud_client.cloud_origin),
+          String(user),
+          String(session),
+        ])
+      }
       match action {
         List => {
           let account : @indexeddb.Key = Array([
@@ -292,7 +365,7 @@ async fn State::indexed_history_cache(
             store.index("account").get_all_keys(account)
           }
         }
-        Read(..) => store.get(key)
+        Read(session~, ..) => store.get(page_key(session))
         SaveTitles(titles) =>
           store.put({
             "origin": @cloud_client.cloud_origin,
@@ -306,7 +379,7 @@ async fn State::indexed_history_cache(
             "session": session,
             "page": page.to_json(),
           })
-        Remove(_) => store.delete(key)
+        Remove(session~) => store.delete(page_key(session))
       }
     },
   ) catch {

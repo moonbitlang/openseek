@@ -10,14 +10,6 @@ const HistoryRefreshDelayMs = 1000
 const HistoryCacheTimeoutMs = 15000
 
 ///|
-fn history_cache_read(action : @protocol.CloudHistoryCacheAction) -> Bool {
-  match action {
-    Read(..) | List => true
-    Write(..) | Remove(_) | SaveTitles(_) => false
-  }
-}
-
-///|
 fn History::cache_page(self : History) -> @protocol.CloudHistoryCachePage {
   {
     session: self.session,
@@ -97,10 +89,9 @@ async fn State::history_cache(
     }
   } else if ios_history_cache() is Some(handler) {
     let request : @protocol.CloudHistoryCacheRequest = { token, action, }
-    let timeout = if history_cache_read(action) {
-      HistoryCacheTimeoutMs
-    } else {
-      HistoryCacheShortTimeoutMs
+    let timeout = match action {
+      Read(..) | List => HistoryCacheTimeoutMs
+      _ => HistoryCacheShortTimeoutMs
     }
     try {
       let reply = @interop.js_method_promise(

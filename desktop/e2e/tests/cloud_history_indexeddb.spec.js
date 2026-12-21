@@ -114,15 +114,14 @@ test('an aborted IndexedDB read leaves other saved conversations available witho
 });
 
 async function deleteA(cloud) {
-  const row = cloud.rowContainer(sessionA);
-  await row.hover();
-  await row.locator('[id$=":actions-trigger"]').click();
+  await cloud.row(sessionA).hover();
+  await cloud.page.locator(`[id="conversation:cloud.live:${cloud.userId}:${sessionA}::actions-trigger"]`).click();
   await cloud.page.getByTestId('destructive-action').click();
   await cloud.page.locator('#delete-chat-confirm').click();
   await expect(cloud.row(sessionA)).toHaveCount(0);
 }
 
-async function blockCatalog(cloud) {
+async function reloadWithBlockedCatalog(cloud) {
   // Another tab keeps the catalog read pending across navigation.
   const blocker = await cloud.page.context().newPage();
   const url = cloud.authOrigin + '/hold-history';
@@ -135,14 +134,14 @@ async function blockCatalog(cloud) {
 
 test('saved messages open offline while the title catalog is blocked', async ({ page }) => {
   const cloud = await offlineConversations(page);
-  const blocker = await blockCatalog(cloud);
+  const blocker = await reloadWithBlockedCatalog(cloud);
   await expectOfflineB(cloud);
   await blocker.close();
 });
 
 test('an interrupted local delete cannot restore a confirmed deletion on offline reload', async ({ page }) => {
   const cloud = await offlineConversations(page);
-  const blocker = await blockCatalog(cloud);
+  const blocker = await reloadWithBlockedCatalog(cloud);
   await deleteA(cloud);
   cloud.listStatus = 503;
   cloud.cached = false; // Do not wait for the deleted row in goto().
@@ -161,28 +160,45 @@ test('failed local deletion of A leaves B readable in the same document', async 
   await expectOfflineB(cloud);
 });
 
-test('a late history response cannot cache a conversation deleted in another tab', async ({ page }) => {
-  const other = new CloudHarness(await page.context().newPage());
-  await other.install();
-  await other.goto();
-  await other.open(sessionA);
-  await expect.poll(async () => (await historyCacheRows(other.page)).length).toBe(1);
+for (const full of [false, true]) {
+  test(`a late response cannot restore a conversation deleted in another tab (storage full: ${full})`, async ({ page }) => {
+    const other = new CloudHarness(await page.context().newPage());
+    await other.install();
+    await other.goto();
+    await other.open(sessionA);
+    await expect.poll(async () => (await historyCacheRows(other.page)).length).toBe(1);
 
-  const cloud = new CloudHarness(page);
-  await cloud.install();
-  await cloud.goto();
-  let resume;
-  cloud.pauseHistory = new Promise(resolve => { resume = resolve; });
-  const requested = page.waitForRequest(isHistoryRequestA);
-  await cloud.row(sessionA).click();
-  const request = await requested;
-  await deleteA(other);
-  await expect.poll(async () => (await historyCacheRows(page)).length).toBe(0);
-
-  const finished = settledResponse(page, response => response.request() === request);
-  resume();
-  await finished;
-  // The following write is ordered behind any write of the stale response.
-  await cloud.open(sessionB);
-  await expectOnlyBStored(page);
-});
+    const cloud = new CloudHarness(page);
+    await cloud.install();
+    await cloud.goto();
+    let resume;
+    cloud.pauseHistory = new Promise(resolve => { resume = resolve; });
+    const requested = page.waitForRequest(isHistoryRequestA);
+    await cloud.row(sessionA).click();
+    const request = await requested;
+    if (full) {
+      await other.page.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key.startsWith('seekmoon.cloud-history.cleanup.')) {
+            throw new DOMException('Storage is full', 'QuotaExceededError');
+          }
+          return set.call(this, key, value);
+        };
+      });
+    }
+    await deleteA(other);
+    await expect.poll(async () => (await historyCacheRows(page)).length).toBe(0);
+    const finished = settledResponse(page, response => response.request() === request);
+    resume();
+    await finished;
+    await expect(cloud.row(sessionA)).toHaveCount(0);
+    await cloud.open(sessionB);
+    await expectOnlyBStored(page);
+    other.listStatus = 503;
+    other.cached = false;
+    await other.goto();
+    await expect(other.row(sessionB)).toBeVisible();
+    await expect(other.row(sessionA)).toHaveCount(0);
+  });
+}

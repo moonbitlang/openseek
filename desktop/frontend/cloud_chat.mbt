@@ -228,6 +228,7 @@ fn update_cloud(
   }
   let deleted = message
     is (@cloud.Deleted(_, _, _)
+    | @cloud.DeletedInAnotherTab(_, _)
     | @cloud.DeleteFailed(_, _, _, @cloud.Failure::Http(404)))
   let mut navigation = model.navigation
   if before.user_id is Some(account) {
