@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moonbit365_workspace/types"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum Location {
+  Standalone
+  Project(ProjectId)
+  Worktree(ProjectId, WorktreeId)
+}
+pub fn Location::project_id(Self) -> ProjectId?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Project {
+  id : ProjectId
+  name : String
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) struct ProjectId(String)
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) struct WorktreeId(String)
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,21 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/editor/viewer/diagrams/svg"
+
+// Values
+pub fn register_bundled() -> Unit
+
+pub fn render_diago(String) -> String?
+
+pub fn render_mbti(String) -> String?
+
+pub fn render_package_deps(String) -> String?
+
+pub fn render_uml(String) -> String?
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

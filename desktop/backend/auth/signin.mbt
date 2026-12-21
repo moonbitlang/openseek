@@ -214,6 +214,7 @@ async fn respond_html(
 /// This response cannot load the app stylesheet, so it owns a small
 /// self-contained copy of the semantic palette and typography tokens while
 /// keeping the same names and values.
+// language = htmlmixed
 const SignInPageStyle : String =
   #|<style>
   #|  :root {

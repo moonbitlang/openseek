@@ -2,6 +2,7 @@
 package "moonbitlang/editor/internal/viewer/contrib/folding/browser"
 
 import {
+  "bobzhang/codemirror-lang/syntax",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/viewer/common/core",
@@ -11,9 +12,13 @@ import {
 }
 
 // Values
+pub const COMMENT_RUN_FOLDING_RANGE_TYPE : String = "editor.commentRun"
+
 pub const FOLDING_CONTROLLER_ID : String = "editor.contrib.folding"
 
 pub const MAX_FOLDING_REGIONS : Int32 = 0xFFFF
+
+pub const OUTLINE_BODY_CONTENTS_FOLDING_RANGE_TYPE : String = "editor.outlineBodyContents"
 
 pub const OUTLINE_BODY_FOLDING_RANGE_TYPE : String = "editor.outlineBody"
 
@@ -38,7 +43,7 @@ pub(all) struct FoldingController {
   mut folding_model : FoldingModel?
   mut hidden_range_model : HiddenRangeModel?
   mut folding_decoration_provider : FoldingDecorationProvider?
-  mut range_provider : IndentRangeProvider?
+  mut range_provider : RangeProvider?
   mut mouse_down_info : FoldingMouseDownInfo?
   mut restoring_view_state : Bool
   local_to_dispose : Array[@common.Disposable]
@@ -108,10 +113,20 @@ pub(all) struct LineRange {
   end_line_number : Int32
 }
 
+pub(all) enum RangeProvider {
+  Indent(IndentRangeProvider)
+  Syntax(SyntaxRangeProvider)
+}
+pub fn RangeProvider::compute(Self) -> FoldingRegions
+
 type RegionFilter
 pub fn RegionFilter::RegionFilter((FoldingRegion) -> Bool) -> Self
 
 type SelectedLines
+
+type SyntaxRangeProvider
+pub fn SyntaxRangeProvider::SyntaxRangeProvider(@model.TextModel, @syntax.Tokenizer, FoldingLimitReporter, tab_size? : Int32) -> Self
+pub fn SyntaxRangeProvider::compute(Self) -> FoldingRegions
 
 // Type aliases
 

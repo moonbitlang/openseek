@@ -41,6 +41,7 @@ pub(all) struct ContextActions {
   open_link : (String) -> @cmd.Cmd
   open_external_link : (String) -> @cmd.Cmd
   open_file : (String) -> @cmd.Cmd
+  open_workspace_file : (String) -> @cmd.Cmd
   reveal_file : (String) -> @cmd.Cmd
   share_file : (String) -> @cmd.Cmd
   preview_file : (String) -> @cmd.Cmd

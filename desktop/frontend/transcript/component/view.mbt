@@ -1406,8 +1406,34 @@ fn transcript_view(
   // created per conversation. The attribute is a test hook only: a draft
   // rotation has no other visible signal (`rabbita_dom.spec.js`, "new-chat
   // project title filters and switches registered projects").
+  let attrs = @action_menu.transcript_context_attrs()
+  // Read the resolved src at tap time: local Markdown images are populated
+  // lazily after the message has rendered. Linked images keep their link.
+  let attrs = if @mobile_shell.owns(InlineSurfaces) {
+    attrs.on_click(event => {
+      guard event.target().to_element() is Some(target) &&
+        target.closest("img") is Some(image) &&
+        image.closest("a, button") is None &&
+        image.get_attribute("src") is Some(src) &&
+        supported_image_content_url(src) else {
+        return @cmd.none
+      }
+      let alt = image.get_attribute("alt").unwrap_or("")
+      @cmd.custom_cmd(_ => {
+        ignore(
+          @mobile_shell.event(InlineSurfaces, {
+            "event": "openMedia",
+            "src": src,
+            "alt": alt,
+          }),
+        )
+      })
+    })
+  } else {
+    attrs
+  }
   let scroller = @html.section(
-    attrs=@action_menu.transcript_context_attrs()
+    attrs=attrs
       .id("transcript")
       .class("transcript")
       // Text selected here gets the shell's floating reply.

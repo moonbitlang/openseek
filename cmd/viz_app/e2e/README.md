@@ -20,11 +20,11 @@ npx playwright install chromium
 From `cmd/viz_app/` or this directory (Just finds the parent `justfile`):
 
 ```sh
-just test-browser
+moonx cli/just test-browser
 ```
 
-The repository root keeps `just viz-test-browser` as an alias. After the
-bundle has been built, `npm test` in this directory runs Playwright alone.
+The repository root keeps `moonx cli/just viz-test-browser` as an alias. After
+the bundle has been built, `npm test` in this directory runs Playwright alone.
 
 Prefer accessible roles, labels, and visible text. Use classes only for
 product DOM whose presentation contract is itself under test. Mock network

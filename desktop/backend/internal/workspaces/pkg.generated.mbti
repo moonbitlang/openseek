@@ -3,7 +3,7 @@ package "openseek_desktop/backend/internal/workspaces"
 
 import {
   "moonbitlang/core/debug",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/protocol",
 }
 

@@ -218,7 +218,7 @@ pub fn endpoints(
     }),
     Endpoint(@commands.fs_read_file, payload => @files.read_file(payload)),
     Endpoint(@commands.fs_prepare_attachment, payload => {
-      @files.prepare_attachment(payload)
+      @files.prepare_attachment(payload, workspaces=manager.workspaces())
     }),
     Endpoint(@commands.fs_import_attachment, payload => {
       @files.import_attachment(payload, workspaces=manager.workspaces())

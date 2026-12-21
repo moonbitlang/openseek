@@ -6,33 +6,25 @@
 priv struct RenderInvalidationHoverProvider {}
 
 ///|
-priv struct RenderInvalidationTokenizer {}
-
-///|
-impl @syntax.LineTokenizer for RenderInvalidationTokenizer with fn initial_state(
-  _self,
-) {
-  TokenizerState()
-}
-
-///|
-impl @syntax.LineTokenizer for RenderInvalidationTokenizer with fn tokenize_line(
-  _self,
-  line_text,
-  state,
-) {
-  let tokens : Array[@syntax.LineToken] = []
-  if line_text.length() > 0 {
-    tokens.push({ start: 0, end: 1, tag: Keyword, })
-    if line_text.length() > 1 {
-      tokens.push({
-        start: line_text.length() - 1,
-        end: line_text.length(),
-        tag: Keyword,
-      })
+/// Tags each line's first and last characters as keywords.
+fn render_invalidation_tokenizer() -> @highlight.Tokenizer {
+  @highlight.Mode::new("render-invalidation", initial=(), tokenize_line=(
+    line_text,
+    state,
+    sink,
+  ) => {
+    if line_text.length() > 0 {
+      sink.push(0, 1, @highlight.Tag::new(Keyword))
+      if line_text.length() > 1 {
+        sink.push(
+          line_text.length() - 1,
+          line_text.length(),
+          @highlight.Tag::new(Keyword),
+        )
+      }
     }
-  }
-  (tokens, state)
+    state
+  }).tokenizer()
 }
 
 ///|
@@ -210,8 +202,9 @@ pub fn run_render_invalidation_test() -> Unit {
         registration.dispose()
       }
       token_registration = Some(
-        languages.set_tokens_provider("plaintext", RenderInvalidationTokenizer::{
-        }),
+        languages.set_tokens_provider(
+          "plaintext", render_invalidation_tokenizer,
+        ),
       )
     },
   )
@@ -247,6 +240,7 @@ fn poll_render_invalidation_ready(
 }
 
 ///|
+// language = javascript
 extern "js" fn install_render_invalidation_controls(
   set_whitespace : (String) -> Unit,
   set_control : (Bool) -> Unit,

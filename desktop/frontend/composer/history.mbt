@@ -88,6 +88,7 @@ fn Entry::history_label(
 /// rows. A selection is never an edge, so extending or collapsing one keeps its
 /// ordinary meaning. Rows are read from a hidden mirror of the whole text, with
 /// a marker at the caret, so wrapping matches the real width and font.
+// language = javascript
 extern "js" fn caret_at_edge(id : String, up~ : Bool) -> Bool =
   #| (id, up) => {
   #|   const input = document.getElementById(id)

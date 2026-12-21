@@ -189,6 +189,7 @@ fn feedback_source_text() -> String {
     filler <+ "// filler line \{index}\n"
   }
   (
+    // language = moonbit
     #|// feedback fixture
     #|fn reviewed_area() -> Int {
     #|  let alpha = 1

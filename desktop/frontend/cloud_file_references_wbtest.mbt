@@ -279,3 +279,864 @@ test "session file cards resolve menu actions against the same durable project p
   )
   assert_true(model.workspace_file("scratch/artifact/../other.html") is None)
 }
+
+///|
+test "Cloud interactive follow-ups submit with preserved draft and close when archived or expired" {
+  let model = integrated_cloud_model()
+  let slot = model.transcript_slot().unwrap().key()
+  let snapshot = @mention_context.artifact_snapshot(
+    "scratch/artifact/speedup-v1.html", "{\"title\":\"Parallel speedup · 50% sequential\",\"state\":{\"serial_percent\":50,\"workers\":8}}",
+  ).unwrap()
+  // Live Cloud transcript and unsent Cloud draft project distinct inputs.
+  let live_input = model.transcript_input()
+  assert_false(model.cloud_archived())
+  let (_, draft_model) = update(
+    test_dispatch(),
+    CloudAction(@cloud.Create),
+    model,
+  )
+  assert_true(draft_model.cloud_draft_identity() is Some(_))
+  assert_true(live_input != draft_model.transcript_input())
+
+  // Idle Cloud conversation accepts ArtifactFollowupRequested and sends with preserved draft.
+  let user_draft : @composer.Draft = {
+    task: "Keep my draft",
+    mentions: [],
+    images: [],
+  }
+  let conv = model.cloud.conversations["cloud-a"]
+  let with_draft = {
+    ..model,
+    cloud: model.cloud.replace("cloud-a", {
+      ..conv,
+      initial_submission: Some(user_draft),
+    }),
+  }
+  let (_, opened) = update(
+    test_dispatch(),
+    ArtifactFollowupRequested(
+      slot~,
+      prompt="Why is it 1.78x?",
+      title="Explain this speedup",
+      snapshot=Some(snapshot),
+    ),
+    with_draft,
+  )
+  assert_true(opened.artifact_followup is Some(_))
+  let (_, sent) = update(test_dispatch(), ArtifactFollowupConfirmed, opened)
+  assert_true(sent.artifact_followup is None)
+  let sent_conv = sent.cloud.conversations["cloud-a"]
+  assert_true(
+    sent_conv.pending
+    is Some({ preserve_draft: true, result_id: None, content, .. }) &&
+    content.text().contains("Why is it 1.78x?") &&
+    content.text().contains("<interactive_answer>"),
+  )
+  assert_eq(sent_conv.initial_submission, Some(user_draft))
+
+  // Archiving a Cloud conversation via real Edit/Edited dismisses an open follow-up dialog and blocks new requests.
+  let (_, archiving) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.Edit(account="fixture-user", session="cloud-a", edit=Archive(true)),
+    ),
+    opened,
+  )
+  let archive_request = archiving.cloud.metadata_saves["cloud-a"].request
+  let (_, archived) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.Edited(archiving.cloud.epoch, "cloud-a", archive_request),
+    ),
+    archiving,
+  )
+  assert_true(archived.cloud.is_archived("cloud-a"))
+  assert_true(archived.artifact_followup is None)
+  let (_, reopened_archived) = update(
+    test_dispatch(),
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    archived,
+  )
+  assert_true(reopened_archived.cloud_archived())
+  let archived_slot = reopened_archived.transcript_slot().unwrap().key()
+  let (_, ignored) = update(
+    test_dispatch(),
+    ArtifactFollowupRequested(
+      slot=archived_slot,
+      prompt="Should not open",
+      title="Archived",
+      snapshot=Some(snapshot),
+    ),
+    reopened_archived,
+  )
+  assert_true(ignored.artifact_followup is None)
+
+  // Unrelated session retirement advances composer_entry_changes without breaking an open follow-up dialog.
+  let second_session : @cloud.Session = {
+    ..opened.cloud.sessions[0],
+    id: "cloud-b",
+    title: Some("Other Cloud session"),
+  }
+  let with_two_sessions = {
+    ..opened,
+    cloud: {
+      ..opened.cloud,
+      sessions: [opened.cloud.sessions[0], second_session],
+    },
+  }
+  let (_, deleting_b) = update(
+    test_dispatch(),
+    CloudAction(@cloud.Delete("cloud-b")),
+    with_two_sessions,
+  )
+  let delete_b_request = deleting_b.cloud.deletions["cloud-b"]
+  let (_, after_other_deleted) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.Deleted(deleting_b.cloud.epoch, "cloud-b", delete_b_request),
+    ),
+    deleting_b,
+  )
+  assert_true(after_other_deleted.composer_entry_changes.length() > 0)
+  assert_true(
+    after_other_deleted.artifact_followup is Some(followup) &&
+    after_other_deleted.artifact_followup_matches(followup) is Some(_),
+  )
+  let (_, confirmed_after_unrelated_retire) = update(
+    test_dispatch(),
+    ArtifactFollowupConfirmed,
+    after_other_deleted,
+  )
+  assert_true(confirmed_after_unrelated_retire.artifact_followup is None)
+  assert_true(
+    confirmed_after_unrelated_retire.cloud.conversations["cloud-a"].pending
+    is Some({ preserve_draft: true, .. }),
+  )
+
+  // Account sign-out / change immediately dismisses an open Cloud follow-up dialog.
+  let (_, signed_out) = update(
+    test_dispatch(),
+    AccountLoaded(opened.account_epoch, Ok(None)),
+    opened,
+  )
+  assert_true(signed_out.account is None)
+  assert_true(signed_out.artifact_followup is None)
+
+  // CloudArtifactExpired expires only the matching access token+epoch.
+  let current_access = model.cloud_skills_access().unwrap()
+  let stale_token_access : @cloud_client.Access = {
+    token: "stale-token",
+    epoch: current_access.epoch,
+  }
+  let stale_epoch_access : @cloud_client.Access = {
+    token: current_access.token,
+    epoch: current_access.epoch - 1,
+  }
+  for stale in [stale_token_access, stale_epoch_access] {
+    let (_, kept) = update(test_dispatch(), CloudArtifactExpired(stale), model)
+    assert_true(kept.account is Some(_))
+  }
+  let (_, expired) = update(
+    test_dispatch(),
+    CloudArtifactExpired(current_access),
+    model,
+  )
+  assert_true(expired.account is None)
+
+  // transcript_input() omits cloud_access when account user_id mismatches cloud.user_id.
+  let mismatched_account = {
+    ..model,
+    account: Some({
+      token: "ts_other",
+      user: { user_id: "other-user", login: "other", avatar_url: "", },
+    }),
+  }
+  let without_account = { ..model, account: None, }
+  assert_true(
+    mismatched_account.transcript_input() == without_account.transcript_input(),
+  )
+  assert_true(mismatched_account.transcript_input() != model.transcript_input())
+
+  // Session artifact paths resolve under openseek-cloud-artifact:// and keep workspace paths distinct.
+  let artifact_root = @resource.cloud_artifact_root(
+    @cloud.cloud_origin, "fixture-user", "cloud-a",
+  ).unwrap()
+  let expected_artifact = @resource.join_relative(
+    artifact_root,
+    Relative("page.html"),
+  )
+  assert_eq(
+    model.workspace_file("scratch\\artifact\\page.html"),
+    Some(expected_artifact),
+  )
+  assert_eq(
+    model.workspace_file(expected_artifact.to_string()),
+    Some(expected_artifact),
+  )
+  let (_, opened_file) = update(
+    test_dispatch(),
+    OpenFile("scratch\\artifact\\page.html"),
+    model,
+  )
+  assert_eq(
+    @dock.active_file(opened_file.dock_state()),
+    Some(expected_artifact),
+  )
+  // Cloud artifact downloads and shares accept both markdown paths and artifact URIs.
+  let (_, downloading) = update(
+    test_dispatch(),
+    DownloadFile("scratch/artifact/page.html"),
+    model,
+  )
+  assert_eq(downloading.file_panel.download, Some(expected_artifact))
+  let (_, sharing) = update(
+    test_dispatch(),
+    ShareFile(expected_artifact.to_string()),
+    model,
+  )
+  assert_true(sharing.file_share_dialog.is_open())
+  // Workspace HTML preview does not apply to Cloud session artifacts.
+  let workspace_root = file_ctx(model).root().unwrap()
+  assert_true(@resource.relative_to(expected_artifact, workspace_root) is None)
+  let expected_workspace = @resource.join_relative(
+    workspace_root,
+    Relative("reports/page.html"),
+  )
+  assert_eq(
+    @resource.relative_to(expected_workspace, workspace_root),
+    Some(@pathx.Relative("reports/page.html")),
+  )
+  assert_eq(
+    model.workspace_file("reports\\page.html"),
+    Some(expected_workspace),
+  )
+}
+
+///|
+test "Host FollowupQueue rejects artifact follow-ups while cancelling or unready" {
+  let running = running_model().with_host_endpoint(
+    followup_behavior=FollowupQueue,
+  )
+  let slot = running.transcript_slot().unwrap().key()
+  // Ready running Host turn in FollowupQueue mode accepts artifact follow-ups.
+  assert_true(
+    running.composer_input().presentation.primary_action
+    is @composer.Running(
+      steer_available=true,
+      queue_available=true,
+      submit=Queue,
+      ..
+    ),
+  )
+  let (_, opened) = update(
+    test_dispatch(),
+    ArtifactFollowupRequested(
+      slot~,
+      prompt="Queue on Host",
+      title="Host Queue",
+      snapshot=None,
+    ),
+    running,
+  )
+  assert_true(opened.artifact_followup is Some(_))
+  // Transitioning the running Host turn to Cancelling makes steer_available=false
+  // while queue_available remains true; artifact_followup_target must reject it.
+  let cancelling = opened.replace_conversation({
+    ..opened.active_conversation().unwrap(),
+    run: Open(run_id="run-1", stage=Cancelling),
+  })
+  assert_true(
+    cancelling.composer_input().presentation.primary_action
+    is @composer.Running(
+      steer_available=false,
+      queue_available=true,
+      submit=Queue,
+      ..
+    ),
+  )
+  assert_true(cancelling.artifact_followup_target(slot) is None)
+  let (_, dismissed_on_confirm) = update(
+    test_dispatch(),
+    ArtifactFollowupConfirmed,
+    cancelling,
+  )
+  assert_true(dismissed_on_confirm.artifact_followup is None)
+  assert_true(
+    dismissed_on_confirm.active_conversation().unwrap().queued_inputs.is_empty(),
+  )
+  let (_, rejected_new) = update(
+    test_dispatch(),
+    ArtifactFollowupRequested(
+      slot~,
+      prompt="Should not open while cancelling",
+      title="Blocked",
+      snapshot=None,
+    ),
+    dismissed_on_confirm,
+  )
+  assert_true(rejected_new.artifact_followup is None)
+}
+
+///|
+test "Cloud synchronous file opens suppress duplicate panel reconciliation reads while Host stays async" {
+  let cloud = integrated_cloud_model()
+  let host = test_model()
+  let identity = cloud.composer_input().identity
+  let slot = cloud.transcript_slot().unwrap().key()
+  let workspace_root = file_ctx(cloud).root().unwrap()
+  let workspace_uri = @resource.join_relative(
+    workspace_root,
+    Relative("scratch/artifact/demo.html"),
+  )
+  let range = @common.Range(1, 1, 1, 5)
+  let cloud_open_msgs : Array[Msg] = [
+    OpenFile("scratch/artifact/demo.html"),
+    OpenWorkspaceFile(workspace_uri.to_string()),
+    CloudSubagentLink("scratch/artifact/demo.html"),
+    TranscriptLinkOpened(slot~, path="scratch/artifact/demo.html"),
+    TranscriptLocationOpened(
+      slot~,
+      @mention_context.target(
+        Symbol(name="chart", file="scratch/artifact/demo.html", line=1),
+      ).unwrap(),
+    ),
+    ComposerAction(
+      @composer.MentionOpened(identity~, mention={
+        ref_: File(path="scratch/artifact/demo.html"),
+        range: None,
+      }),
+    ),
+    FileEditor(
+      @fileeditor.SearchMatchSelected(path="scratch/artifact/demo.html", range~),
+    ),
+    FileEditor(
+      @fileeditor.FileSelected(
+        path=Relative("scratch/artifact/demo.html"),
+        name="demo.html",
+      ),
+    ),
+    FileEditor(
+      @fileeditor.OpenNavigationLocation(
+        owner=identity.owner,
+        path=workspace_uri,
+        range~,
+        cloud_epoch=Some(file_ctx(cloud).cloud_files.unwrap().epoch),
+      ),
+    ),
+    QuickOpen(@quick_open.Pick(0)),
+  ]
+  for msg in cloud_open_msgs {
+    assert_true(msg.opens_file_before_panel_reconciliation(cloud))
+    assert_false(msg.opens_file_before_panel_reconciliation(host))
+  }
+  assert_false(ToggleRightPanel.opens_file_before_panel_reconciliation(cloud))
+
+  // ToggleRightPanel (closed -> open) with an active file tab in TabReadFailed must
+  // still run panel_toggle_cmds(opening=true) and retry loading on both Cloud and Host.
+  let (_, cloud_opened) = update(
+    test_dispatch(),
+    OpenWorkspaceFile(workspace_uri.to_string()),
+    cloud,
+  )
+  let cloud_failed_docs = cloud_opened.file_panel.docs.copy()
+  cloud_failed_docs[workspace_uri] = {
+    ..cloud_failed_docs[workspace_uri],
+    state: TabReadFailed(@fileeditor.Cloud(Unreachable)),
+    stale: true,
+  }
+  let (_, cloud_closed) = update(test_dispatch(), ToggleRightPanel, {
+    ..cloud_opened,
+    file_panel: { ..cloud_opened.file_panel, docs: cloud_failed_docs, },
+  })
+  assert_false(cloud_closed.right_panel_open)
+  assert_true(
+    cloud_closed.file_panel.docs[workspace_uri].state is TabReadFailed(_),
+  )
+  let (_, cloud_reopened) = update(
+    test_dispatch(),
+    ToggleRightPanel,
+    cloud_closed,
+  )
+  assert_true(cloud_reopened.right_panel_open)
+  assert_true(cloud_reopened.file_panel.docs[workspace_uri].state is TabLoading)
+  assert_false(cloud_reopened.file_panel.docs[workspace_uri].stale)
+
+  let (_, host_pending) = update(
+    test_dispatch(),
+    OpenFile("src/main.mbt"),
+    host,
+  )
+  let host_opened = host_pending.test_resolve_editor("src/main.mbt")
+  let host_file = host.test_file("src/main.mbt")
+  let host_failed_docs = host_opened.file_panel.docs.copy()
+  host_failed_docs[host_file] = {
+    ..host_failed_docs[host_file],
+    state: TabReadFailed(@fileeditor.Cloud(Unreachable)),
+    stale: true,
+  }
+  let (_, host_closed) = update(test_dispatch(), ToggleRightPanel, {
+    ..host_opened,
+    file_panel: { ..host_opened.file_panel, docs: host_failed_docs, },
+  })
+  assert_false(host_closed.right_panel_open)
+  assert_true(host_closed.file_panel.docs[host_file].state is TabReadFailed(_))
+  let (_, host_reopened) = update(
+    test_dispatch(),
+    ToggleRightPanel,
+    host_closed,
+  )
+  assert_true(host_reopened.right_panel_open)
+  assert_true(host_reopened.file_panel.docs[host_file].state is TabLoading)
+  assert_false(host_reopened.file_panel.docs[host_file].stale)
+}
+
+///|
+test "Cloud workspace surfaces keep scratch/artifact paths in workspace while Markdown links open session artifacts" {
+  let model = integrated_cloud_model()
+  let identity = model.composer_input().identity
+  let workspace_root = file_ctx(model).root().unwrap()
+  let artifact_root = @resource.cloud_artifact_root(
+    @cloud.cloud_origin, "fixture-user", "cloud-a",
+  ).unwrap()
+  let expected_workspace = @resource.join_relative(
+    workspace_root,
+    Relative("scratch/artifact/demo.html"),
+  )
+  let expected_artifact = @resource.join_relative(
+    artifact_root,
+    Relative("demo.html"),
+  )
+  let range = @common.Range(2, 1, 2, 10)
+  let slot = model.transcript_slot().unwrap().key()
+
+  // SearchMatchSelected, MentionOpened, TranscriptLocationOpened (sent chips),
+  // and OpenWorkspaceFile strictly target workspace/.
+  let workspace_msgs : Array[Msg] = [
+    FileEditor(
+      @fileeditor.SearchMatchSelected(path="scratch/artifact/demo.html", range~),
+    ),
+    ComposerAction(
+      @composer.MentionOpened(identity~, mention={
+        ref_: File(path="scratch/artifact/demo.html"),
+        range: None,
+      }),
+    ),
+    TranscriptLocationOpened(
+      slot~,
+      @mention_context.target(
+        Annotation(
+          file="scratch/artifact/demo.html",
+          start_line=2,
+          end_line=2,
+          quote="demo",
+          comment="Inspect workspace copy",
+          side=WorkingRevision,
+        ),
+      ).unwrap(),
+    ),
+    OpenWorkspaceFile(expected_workspace.to_string()),
+  ]
+  for msg in workspace_msgs {
+    let (_, opened) = update(test_dispatch(), msg, model)
+    assert_eq(@dock.active_file(opened.dock_state()), Some(expected_workspace))
+    assert_true(opened.right_panel_open)
+    assert_true(opened.file_panel.docs.contains(expected_workspace))
+    assert_false(opened.file_panel.docs.contains(expected_artifact))
+  }
+
+  // Markdown OpenFile routes canonical `artifact/<name>` and legacy `scratch/artifact/` references to session artifacts.
+  for
+    markdown_path in [
+      "artifact/demo.html", "./artifact/./demo.html", "artifact\\demo.html", "scratch/artifact/demo.html",
+      "./scratch/artifact/./demo.html", "scratch\\artifact\\demo.html",
+    ] {
+    let (_, opened) = update(test_dispatch(), OpenFile(markdown_path), model)
+    assert_eq(@dock.active_file(opened.dock_state()), Some(expected_artifact))
+    assert_true(opened.file_panel.docs.contains(expected_artifact))
+    assert_false(opened.file_panel.docs.contains(expected_workspace))
+  }
+
+  // Non-HTML canonical session deliverables (`artifact/<name>`) also route to the artifact store,
+  // while nested `artifact/sub/demo.html` stays in the workspace.
+  let expected_deck = @resource.join_relative(
+    artifact_root,
+    Relative("deck-v1.pptx"),
+  )
+  let (_, opened_deck) = update(
+    test_dispatch(),
+    OpenFile("artifact/deck-v1.pptx"),
+    model,
+  )
+  assert_eq(@dock.active_file(opened_deck.dock_state()), Some(expected_deck))
+  let expected_nested_ws = @resource.join_relative(
+    workspace_root,
+    Relative("artifact/sub/demo.html"),
+  )
+  let (_, opened_nested) = update(
+    test_dispatch(),
+    OpenFile("artifact/sub/demo.html"),
+    model,
+  )
+  assert_eq(
+    @dock.active_file(opened_nested.dock_state()),
+    Some(expected_nested_ws),
+  )
+
+  // OpenFile still rejects explicit URIs, and OpenWorkspaceFile rejects foreign or artifact URIs.
+  let foreign_root = @resource.cloud_root(
+    @cloud.cloud_origin, "other-account", "cloud-a",
+  ).unwrap()
+  let foreign_uri = @resource.join_relative(
+    foreign_root,
+    Relative("scratch/artifact/demo.html"),
+  )
+  let (_, ignored_open) = update(
+    test_dispatch(),
+    OpenFile(expected_workspace.to_string()),
+    model,
+  )
+  assert_true(ignored_open.docks == model.docks)
+  for
+    rejected_uri in [
+      foreign_uri.to_string(),
+      expected_artifact.to_string(),
+      workspace_root.to_string(),
+    ] {
+    let (_, ignored) = update(
+      test_dispatch(),
+      OpenWorkspaceFile(rejected_uri),
+      model,
+    )
+    assert_true(ignored.docks == model.docks)
+  }
+}
+
+///|
+test "split_editor_position_suffix isolates line and column suffixes before artifact lookup" {
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html:12"),
+    ("artifact/demo.html", ":12"),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html:12:4"),
+    ("artifact/demo.html", ":12:4"),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html#L15"),
+    ("artifact/demo.html", "#L15"),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html"),
+    ("artifact/demo.html", ""),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html:0"),
+    ("artifact/demo.html:0", ""),
+  )
+  assert_eq(
+    split_editor_position_suffix("artifact/demo.html#L0"),
+    ("artifact/demo.html#L0", ""),
+  )
+}
+
+///|
+test "Local worktree supports session artifact Share/Preview URIs and isolates OpenWorkspaceFile" {
+  let project_uri = @interop.ChannelId::Local.test_resource("/work/project")
+  let worktree_uri = @interop.ChannelId::Local.test_resource(
+    "/work/project/.worktrees/wt-art",
+  )
+  let conv = test_conversation()
+  let model = {
+    ..test_model()
+    .replace_conversation({
+      ..conv,
+      checkout_location: Worktree(project=project_uri, name="wt-art"),
+    })
+    .with_dev(dev => {
+      dev
+      .with_workspaces([project_uri])
+      .with_worktrees(
+        project_uri,
+        [
+          {
+            name: "wt-art",
+            sessions: [conv.session_id],
+            path: Some(worktree_uri),
+            present: true,
+          },
+        ],
+        generation=1,
+      )
+    }),
+    is_desktop: true,
+    account: Some({
+      token: "ts_local",
+      user: { user_id: "local-user", login: "local", avatar_url: "", },
+    }),
+  }
+  let session_artifact_uri = @resource.join_relative(
+    project_uri,
+    Relative(
+      ".openseek/sessions/\{conv.session_id}/artifacts/dashboard-v1.html",
+    ),
+  )
+  let legacy_artifact_uri = @resource.join_relative(
+    project_uri,
+    Relative(
+      ".openseek/sessions/\{conv.session_id}/scratch/artifact/sub/view.html",
+    ),
+  )
+  let sibling_artifact_uri = @resource.join_relative(
+    project_uri,
+    Relative(".openseek/sessions/other-session/artifacts/dashboard-v1.html"),
+  )
+  let workspace_artifact_uri = @resource.join_relative(
+    worktree_uri,
+    Relative("artifact/dashboard-v1.html"),
+  )
+  assert_eq(
+    model.host_session_artifact_root(session_artifact_uri),
+    Some(project_uri),
+  )
+  assert_eq(
+    model.host_session_artifact_root(legacy_artifact_uri),
+    Some(project_uri),
+  )
+  assert_eq(model.host_session_artifact_root(sibling_artifact_uri), None)
+  assert_eq(model.host_session_artifact_root(workspace_artifact_uri), None)
+  // workspace_file accepts both transcript relative path and open worktree editor URI.
+  assert_eq(
+    model.workspace_file("artifact/dashboard-v1.html"),
+    Some(session_artifact_uri),
+  )
+  assert_eq(
+    model.workspace_file(session_artifact_uri.to_string()),
+    Some(session_artifact_uri),
+  )
+  // ShareFile opens dialog for both transcript path and worktree editor artifact URI.
+  let (_, share_from_card) = update(
+    test_dispatch(),
+    ShareFile("artifact/dashboard-v1.html"),
+    model,
+  )
+  assert_true(share_from_card.file_share_dialog.is_open())
+  let (_, share_from_uri) = update(
+    test_dispatch(),
+    ShareFile(session_artifact_uri.to_string()),
+    model,
+  )
+  assert_true(share_from_uri.file_share_dialog.is_open())
+  // PreviewFile opens a browser tab for both transcript artifact and open editor artifact URI.
+  let (_, preview_from_card) = update(
+    test_dispatch(),
+    PreviewFile("artifact/dashboard-v1.html"),
+    model,
+  )
+  assert_true(preview_from_card.right_panel_open)
+  assert_true(
+    preview_from_card.dock_state().active is Some(@dock.DockTab::Browser(..)),
+  )
+  let (_, preview_from_uri) = update(
+    test_dispatch(),
+    PreviewFile(session_artifact_uri.to_string()),
+    model,
+  )
+  assert_true(preview_from_uri.right_panel_open)
+  assert_true(
+    preview_from_uri.dock_state().active is Some(@dock.DockTab::Browser(..)),
+  )
+  // OpenWorkspaceFile accepts openseek:// URIs under the worktree checkout and rejects foreign URIs.
+  let gen_before = model.file_panel.file_link_generation
+  let (_, opened_ws) = update(
+    test_dispatch(),
+    OpenWorkspaceFile(workspace_artifact_uri.to_string()),
+    model,
+  )
+  assert_eq(opened_ws.file_panel.file_link_generation, gen_before + 1)
+  let (_, rejected_ws) = update(
+    test_dispatch(),
+    OpenWorkspaceFile(sibling_artifact_uri.to_string()),
+    model,
+  )
+  assert_eq(rejected_ws.file_panel.file_link_generation, gen_before)
+}
+
+///|
+test "Mobile native_viewer formats Cloud artifact display paths and hides previewAction" {
+  let model = integrated_cloud_model()
+  let artifact_root = @resource.cloud_artifact_root(
+    @cloud.cloud_origin, "fixture-user", "cloud-a",
+  ).unwrap()
+  let flat_uri = @resource.join_relative(
+    artifact_root,
+    Relative("dashboard-v1.html"),
+  )
+  let legacy_uri = @resource.join_relative(
+    artifact_root,
+    Relative("sub/chart.svg"),
+  )
+  let ws_root = file_ctx(model).root().unwrap()
+  let ws_html_uri = @resource.join_relative(
+    ws_root,
+    Relative("reports/demo.html"),
+  )
+  let docs = model.file_panel.docs.copy()
+  docs[flat_uri] = {
+    name: "dashboard-v1.html",
+    state: TabLoaded(content="<h1>hi</h1>", sig="s1"),
+    review: None,
+    stale: false,
+  }
+  docs[legacy_uri] = {
+    name: "chart.svg",
+    state: TabLoaded(content="<svg/>", sig="s2"),
+    review: None,
+    stale: false,
+  }
+  docs[ws_html_uri] = {
+    name: "demo.html",
+    state: TabLoaded(content="<h1>ws</h1>", sig="s3"),
+    review: None,
+    stale: false,
+  }
+  let with_docs = { ..model, file_panel: { ..model.file_panel, docs, }, }
+  let flat_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
+  let flat_viewer = with_docs.native_viewer(flat_form, File(path=flat_uri))
+  assert_true(
+    flat_viewer
+    is {
+      "path": "artifact/dashboard-v1.html",
+      "previewAction": Null,
+      "shareAction": Object(_),
+      "downloadAction": Object(_),
+      ..
+    },
+    msg=flat_viewer.stringify(),
+  )
+  let legacy_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
+  let legacy_viewer = with_docs.native_viewer(
+    legacy_form,
+    File(path=legacy_uri),
+  )
+  assert_true(
+    legacy_viewer
+    is { "path": "scratch/artifact/sub/chart.svg", "previewAction": Null, .. },
+    msg=legacy_viewer.stringify(),
+  )
+  let ws_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
+  let ws_viewer = with_docs.native_viewer(ws_form, File(path=ws_html_uri))
+  assert_true(
+    ws_viewer is { "path": "reports/demo.html", "previewAction": Object(_), .. },
+    msg=ws_viewer.stringify(),
+  )
+}
+
+///|
+test "Cloud OpenFile strips :line[:col] and #Lline suffixes for both session artifacts and workspace files" {
+  let model = integrated_cloud_model()
+  let artifact_root = @resource.cloud_artifact_root(
+    @cloud.cloud_origin, "fixture-user", "cloud-a",
+  ).unwrap()
+  let ws_root = file_ctx(model).root().unwrap()
+  let (_, after_flat) = update(
+    test_dispatch(),
+    OpenFile("artifact/foo.html:10:2"),
+    model,
+  )
+  assert_eq(
+    @dock.active_file(after_flat.dock_state()),
+    Some(@resource.join_relative(artifact_root, Relative("foo.html"))),
+  )
+  let (_, after_legacy) = update(
+    test_dispatch(),
+    OpenFile("scratch/artifact/bar.html#L5"),
+    model,
+  )
+  assert_eq(
+    @dock.active_file(after_legacy.dock_state()),
+    Some(@resource.join_relative(artifact_root, Relative("bar.html"))),
+  )
+  let (_, after_ws) = update(
+    test_dispatch(),
+    OpenFile("artifact/sub/ws.html:10"),
+    model,
+  )
+  assert_eq(
+    @dock.active_file(after_ws.dock_state()),
+    Some(@resource.join_relative(ws_root, Relative("artifact/sub/ws.html"))),
+  )
+  assert_eq(
+    parse_editor_position_suffix("artifact/foo.html:10:2"),
+    ("artifact/foo.html", ":10:2", Some(@common.Range(10, 2, 10, 2))),
+  )
+  assert_eq(
+    parse_editor_position_suffix("scratch/artifact/bar.html#L5"),
+    ("scratch/artifact/bar.html", "#L5", Some(@common.Range(5, 1, 5, 1))),
+  )
+}
+
+///|
+test "Local reveal_file_target strips editor and office suffixes and isolates openseek:// worktree dirs" {
+  let project_uri = @interop.ChannelId::Local.test_resource("/work/project")
+  let worktree_uri = @interop.ChannelId::Local.test_resource(
+    "/work/project/.worktrees/wt-rev",
+  )
+  let conv = test_conversation()
+  let model = {
+    ..test_model()
+    .replace_conversation({
+      ..conv,
+      checkout_location: Worktree(project=project_uri, name="wt-rev"),
+    })
+    .with_dev(dev => {
+      dev
+      .with_workspaces([project_uri])
+      .with_worktrees(
+        project_uri,
+        [
+          {
+            name: "wt-rev",
+            sessions: [conv.session_id],
+            path: Some(worktree_uri),
+            present: true,
+          },
+        ],
+        generation=1,
+      )
+    }),
+    is_desktop: true,
+  }
+  assert_eq(
+    model.reveal_file_target("artifact/demo.html:10:2"),
+    Some(
+      (project_uri, ".openseek/sessions/\{conv.session_id}/artifacts/demo.html"),
+    ),
+  )
+  assert_eq(
+    model.reveal_file_target("scratch/artifact/bar.html#L5"),
+    Some(
+      (
+        project_uri,
+        ".openseek/sessions/\{conv.session_id}/scratch/artifact/bar.html",
+      ),
+    ),
+  )
+  assert_eq(
+    model.reveal_file_target("artifact/deck.pptx#slide=3"),
+    Some(
+      (project_uri, ".openseek/sessions/\{conv.session_id}/artifacts/deck.pptx"),
+    ),
+  )
+  assert_eq(
+    model.reveal_file_target("docs/report.pdf#page=2"),
+    Some((worktree_uri, "docs/report.pdf")),
+  )
+  let ws_dir_uri = @resource.join_relative(
+    worktree_uri,
+    Relative("artifact/sub"),
+  )
+  assert_eq(
+    model.reveal_file_target(ws_dir_uri.to_string()),
+    Some((worktree_uri, "artifact/sub")),
+  )
+}

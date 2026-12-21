@@ -3,28 +3,20 @@
 /// `viewLinesViewportData.ts` in the checked-in vscode source.
 
 ///|
-priv struct ViewportCountingTokenizer {
-  calls : Ref[Int32]
-}
-
-///|
-let viewport_counting_state : @syntax.TokenizerState = TokenizerState()
-
-///|
-impl @syntax.LineTokenizer for ViewportCountingTokenizer with fn initial_state(
-  _self,
-) {
-  viewport_counting_state
-}
-
-///|
-impl @syntax.LineTokenizer for ViewportCountingTokenizer with fn tokenize_line(
-  self,
-  _line_text,
-  _state,
-) {
-  self.calls.val += 1
-  ([], viewport_counting_state)
+/// A stateless tokenizer factory that counts tokenized lines in `calls`.
+fn viewport_counting_tokenizer(
+  calls : Ref[Int32],
+) -> () -> @highlight.Tokenizer {
+  () => {
+    @highlight.Mode::new("viewport-counting", initial=(), tokenize_line=(
+      _,
+      state,
+      _,
+    ) => {
+      calls.val += 1
+      state
+    }).tokenizer()
+  }
 }
 
 ///|
@@ -32,7 +24,7 @@ test "real viewport uses one batch, one passive read per projected model line, a
   let calls = Ref(0)
   let registration = @syntax.tokenization_registry.register(
     "viewport-counting",
-    ViewportCountingTokenizer::{ calls, },
+    viewport_counting_tokenizer(calls),
   )
   defer registration.dispose()
   let model = @model.TextModel(

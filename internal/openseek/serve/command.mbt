@@ -5,6 +5,7 @@ pub async fn run_serve_command(matches : @argparse.Matches) -> Unit {
   // Serve is ephemeral by default (durable only with --session); --no-session
   // makes that explicit and, as in every mode, contradicts an explicit --session.
   @options.reject_session_contradiction(matches)
+  @options.reject_artifacts_contradiction(matches)
   @execution.with_jsonl_stdout(() => {
     let workspace_root = @setup.prepare_workspace_root(
       matches,

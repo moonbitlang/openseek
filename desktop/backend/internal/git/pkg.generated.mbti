@@ -2,8 +2,8 @@
 package "openseek_desktop/backend/internal/git"
 
 import {
-  "moonbitlang/github_workspace/types",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/github/types",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/protocol",
 }
 

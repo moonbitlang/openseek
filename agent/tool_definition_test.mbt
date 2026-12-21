@@ -65,3 +65,89 @@ async test "registered mbtx receives the session scratch write permission" {
     assert_true(@fs.exists("\{scratch}/helper.mbtx"))
   })
 }
+
+///|
+async test "build_tools registers artifact gatekeeper and blocks direct writes to artifacts_dir" {
+  @vfs.with_tmpdir(root => {
+    let workspace = "\{root}/project"
+    let scratch = "\{root}/session/scratch"
+    let artifacts = "\{root}/session/artifacts"
+    @fs.mkdir(workspace)
+    @async.with_task_group(group => {
+      let without_artifacts = @agent.build_tools(
+        AgentRuntime(workspace_root=workspace),
+        AgentTaskScope(group),
+      )
+      assert_true(without_artifacts.find("artifact") is None)
+      let tools = @agent.build_tools(
+        AgentRuntime(workspace_root=workspace),
+        AgentTaskScope(group),
+        session_scratch_dir=scratch,
+        session_artifacts_dir=artifacts,
+      )
+      assert_true(tools.find("artifact") is Some(_))
+      // General write is blocked from targeting artifacts_dir even before it exists.
+      let blocked_write = @agent_tool.execute_tool_call(
+        @agent_tool.AgentToolCall::from_arguments("write", {
+          "path": "\{artifacts}/sneak.html",
+          "content": "<h1>nope</h1>",
+        }),
+        tools,
+      )
+      guard blocked_write is Respond(out) else {
+        fail("expected write response")
+      }
+      assert_true(out.is_error)
+      assert_true(out.content.contains("artifact tool"))
+      assert_false(@fs.exists(artifacts))
+      // Publishing through the artifact tool succeeds cleanly.
+      let published = @agent_tool.execute_tool_call(
+        @agent_tool.AgentToolCall::from_arguments("artifact", {
+          "action": "publish",
+          "name": "ok-v1.html",
+          "content": "<h1>ok</h1>",
+        }),
+        tools,
+      )
+      guard published is Respond(pub_out) else {
+        fail("expected artifact response")
+      }
+      assert_false(pub_out.is_error, msg=pub_out.content)
+      assert_eq(@fs.read_text("\{artifacts}/ok-v1.html"), "<h1>ok</h1>")
+      // edit and multi_edit are also blocked on published artifacts.
+      let blocked_edit = @agent_tool.execute_tool_call(
+        @agent_tool.AgentToolCall::from_arguments("edit", {
+          "path": "\{artifacts}/ok-v1.html",
+          "old_string": "ok",
+          "new_string": "tampered",
+          "start_line": 1,
+        }),
+        tools,
+      )
+      guard blocked_edit is Respond(edit_out) else {
+        fail("expected edit response")
+      }
+      assert_true(edit_out.is_error)
+      assert_true(edit_out.content.contains("artifact tool"))
+      let blocked_multi = @agent_tool.execute_tool_call(
+        @agent_tool.AgentToolCall::from_arguments("multi_edit", {
+          "edits": [
+            {
+              "file": "\{artifacts}/ok-v1.html",
+              "old_string": "ok",
+              "new_string": "tampered",
+              "start_line": 1,
+            },
+          ],
+        }),
+        tools,
+      )
+      guard blocked_multi is Respond(multi_out) else {
+        fail("expected multi_edit response")
+      }
+      assert_true(multi_out.is_error)
+      assert_true(multi_out.content.contains("artifact tool"))
+      assert_eq(@fs.read_text("\{artifacts}/ok-v1.html"), "<h1>ok</h1>")
+    })
+  })
+}

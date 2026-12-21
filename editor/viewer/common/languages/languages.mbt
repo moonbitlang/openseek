@@ -344,13 +344,14 @@ pub fn default_languages() -> Languages {
 /// `monaco.languages.setTokensProvider` forwarding into
 /// `TokenizationRegistry.register`. Tokenizers are global even for isolated
 /// `Languages` instances, as in Monaco; disposing the returned handle clears
-/// the provider only if it is still the active registration.
+/// the provider only if it is still the active registration. `create` returns
+/// a fresh engine tokenizer for each model that highlights `language_id`.
 pub fn Languages::set_tokens_provider(
   _self : Languages,
   language_id : String,
-  tokenizer : &@syntax.LineTokenizer,
+  create : () -> @highlight.Tokenizer,
 ) -> @base_common.Disposable {
-  @syntax.tokenization_registry.register(language_id, tokenizer)
+  @syntax.tokenization_registry.register(language_id, create)
 }
 
 ///|

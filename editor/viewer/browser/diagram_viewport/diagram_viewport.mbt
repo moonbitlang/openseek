@@ -1458,6 +1458,7 @@ fn restore_element_style(
 ///|
 /// `ownerDocument` and `defaultView` are not exposed by the vendored Rabbita
 /// DOM bindings. The callback keeps nullable browser values out of MoonBit.
+// language = javascript
 extern "js" fn with_diagram_viewport_environment(
   wrapper : @rdom.Element,
   fallback_target : @rdom.Element,
@@ -1491,6 +1492,7 @@ extern "js" fn element_attribute_or_empty(
 ///|
 /// `Document.body` is not exposed by the current Rabbita DOM bindings. The
 /// coordinator and lease themselves remain MoonBit-owned.
+// language = javascript
 extern "js" fn with_document_body(
   document : @rdom.Document,
   callback : (@rdom.Element) -> Unit,
@@ -1511,6 +1513,7 @@ extern "js" fn same_document(
 ///|
 /// Wheel zoom must be non-passive so it can suppress browser scrolling after
 /// a modifier gesture has been accepted.
+// language = javascript
 extern "js" fn add_non_passive_event_listener(
   target : @rdom.EventTarget,
   event_type : String,
@@ -1521,6 +1524,7 @@ extern "js" fn add_non_passive_event_listener(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn remove_non_passive_event_listener(
   target : @rdom.EventTarget,
   event_type : String,

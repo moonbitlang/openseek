@@ -78,6 +78,7 @@ import {
   "moonbitlang/openseek/agent_runtime",
   "moonbitlang/openseek/agent_tool/bgjobs",
   "moonbitlang/openseek/testkit/filesystem" @vfs,
+  "moonbitlang/openseek/agent_tool/artifact",
   "moonbitlang/openseek/agent_tool/edit",
   "moonbitlang/openseek/agent_tool/multi_edit",
   "moonbitlang/openseek/agent_tool/write",

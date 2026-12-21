@@ -8,7 +8,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol",
   "openseek_desktop/frontend/cloud_client",
@@ -127,7 +127,7 @@ pub(all) enum ContextComponent {
   MoonBit365PrivacyNotice
   ApprovalRequest(ApprovalNotice)
   PendingSteerPanel(items~ : Array[PendingSteerInput])
-  ShellCommandsRunning(commands~ : Array[String])
+  ShellCommandsRunning(commands~ : Array[String], show_terminal~ : Bool)
   QueuedInputPanel(items~ : Array[QueuedInput], enabled~ : Bool)
   CompactionNotice(queued~ : Bool)
   ContextYieldNotice(continue_available~ : Bool)
@@ -198,7 +198,7 @@ pub(all) struct GitControl {
 
 #derive(Eq)
 type GitPresentation
-pub fn GitPresentation::GitPresentation(branch~ : String, changes? : GitChanges, pull_request? : GitPullRequest, compare_url? : String, missing_pull_request? : String) -> Self
+pub fn GitPresentation::GitPresentation(branch~ : String, changes? : GitChanges, pull_request? : GitPullRequest, compare_url? : String, missing_pull_request? : String, allow_links? : Bool) -> Self
 pub fn GitPresentation::tone(Self) -> String
 
 #derive(Eq)

@@ -242,6 +242,7 @@ pub async fn share(
   session : String,
   idempotency_key : String,
   path? : String,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> String {
   let response = request(
     cloud_origin,
@@ -250,7 +251,16 @@ pub async fn share(
     Post,
     token~,
     body=match path {
-      Some(path) => { "path": path, "idempotency_key": idempotency_key }
+      Some(path) =>
+        match scope {
+          Workspace => { "path": path, "idempotency_key": idempotency_key }
+          Artifact =>
+            {
+              "path": path,
+              "idempotency_key": idempotency_key,
+              "scope": "artifact",
+            }
+        }
       None => { "idempotency_key": idempotency_key }
     },
   ) catch {

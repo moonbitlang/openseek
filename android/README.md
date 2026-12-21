@@ -107,22 +107,29 @@ renders, with Retry and Open Cloud recovery on slow or failed loads. The last
 visited Cloud or device path is restored across restarts, falling back to Cloud
 if a saved route is no longer available.
 
-Tap the top-left menu button on a Cloud chat to open the native sidebar drawer
-with recent-chat search, New chat, Import conversation, Workspaces, Skills,
-Scheduled and account settings. The top-right menu offers conversation
-actions such as Export or opening the file panel. Choose **Workspaces** (or tap
-the menu button inside a remote chat) for the full-screen remote workspace
-browser with device filters, online/offline and protocol-compatibility status,
-expandable project threads, new-chat shortcuts and pull-to-refresh. Compose
-renders Settings navigation, Devices and MCP. General, Appearance and other
-hosted settings share the responsive Web forms with Desktop. These forms and
-Skills sit beneath a native top bar.
+On phones, swipe between the sidebar and chat (`ViewPager2`) or tap
+**Navigation** in a Cloud chat. At widths of 600 dp or more, the sidebar can
+stay open beside the chat. Settings and the workspace file viewer use split
+panes on wide screens.
 
-Back dismisses a native drawer or full-screen native panel first. In a hosted
-Settings or Skills page, `openseek-back` lets the Web menu close before the
-native toolbar navigates away. A menu keeps the page's toolbar and inset;
-a modal dialog takes over the screen. When no layer handles Back, the app
-navigates WebView history or moves the task to the background.
+- Search recent chats, start a chat, import a conversation or browse a GitHub
+  repository from the sidebar. Choose **Workspaces** (or **Navigation** in a
+  device chat) to filter computers, check connectivity and compatibility,
+  expand project threads, start a chat or pull to refresh.
+- Type, attach files, send and stop from the same native composer in Cloud and
+  device chats. Select transcript text and choose **Quote** to bring it into
+  an editable draft. Archived and scheduled read-only chats show a status bar
+  with any available action instead of the editor.
+- Open **Conversation actions** for available tools such as **Export**,
+  **Overview** and **Show panel**. Use the workspace panel to switch tabs,
+  browse files and inspect changes. Mobile devices do not support Terminal.
+- Open **Skills** to browse installed skills and read their documentation,
+  **Scheduled** to manage schedules and runs, or **Settings** to change the
+  theme, manage devices under **Remote** and authorize MCP connectors.
+
+Back dismisses the active native menu, sheet or dialog before leaving its
+page. It also returns from detail pages and closes the drawer. With no
+remaining layer, Back uses WebView history or backgrounds the task.
 
 ## Authentication and assets
 
@@ -165,21 +172,57 @@ capabilities before the frontend mounts. The `appearance` domain supplies the
 theme preference and canvas RGB channels to Compose. Android does not inject
 CSS; the bundled frontend owns all Web styling.
 
-With the bridge installed, Android keeps the launch screen until it verifies
-the document's handshake. If the document negotiates `page`, Android waits for
-page state before revealing the UI. Otherwise the Web UI handles loading,
-sign-in and recovery. A stalled handshake or main-frame load error still
-offers Retry and Open Cloud.
+[ShellState](app/src/main/java/com/moonbit/openseek/ShellState.kt) is the
+single source of truth for native shell state, including navigation, active
+presentations, composer visibility and recovery. `MainActivity` owns the
+WebView lifecycle and platform integrations. The shared frontend still owns
+conversation data, validation, streaming, requests, history and reconnection.
+Compose handles keyboard and system-bar insets, Back and native controls.
 
-The shared frontend owns the Web editor, streaming, approvals, stop,
-conversation history and WebSocket reconnection. Android owns keyboard and
-system-bar insets, theme-synced system bars, file selection, downloads, Back
-and WebView lifecycle. Notifications and background services are not guaranteed.
+In `transcriptOnly` mode, `TranscriptWebView` displays only the transcript and
+its inline content. Android adds **Quote** to the selection `ActionMode` when
+editing is available. Covering the transcript removes it from interaction and
+accessibility traversal. Android does not offer `hostedSurfaces` or
+`composerCloudOnly`.
+
+The [Android offer](app/src/main/java/com/moonbit/openseek/MobileShellSession.kt)
+uses the [V2 contracts](../desktop/frontend/mobile_shell/README.md):
+
+- `page`, `account`, `cloudHistory`, `sidebar`, `workspaces` and `presentation`
+  drive native navigation. `chatHeader` and `transcript` provide conversation
+  actions and Jump to latest.
+- `ConsoleComposer` and `ComposerControls` render `composer` and
+  `composerControls` for both chat types, including model, reasoning, approval,
+  worktree and Git controls when offered. `chatBanner` and the editor are
+  mutually exclusive.
+- `questions`, in-app `notifications`, `contextMenu` and `recovery` are native.
+  `inlineSurfaces` covers subagent transcripts, artifact follow-ups, project
+  menus, review changes and Quote. Its `openMedia` event opens the native
+  media viewer (`mediaViewer`), not a separate V2 domain. `overview` renders
+  the conversation form; `workspacePanel` renders tabs, launcher, content,
+  file/diff viewer and confirmations on demand.
+- Native Settings includes navigation, General and account deletion, Appearance,
+  Engine, Data and archive management, Devices and MCP. `deviceDialogs` handles
+  adding and removing devices; `apiSetup` handles initial engine setup.
+  Skills navigation and content (`skills`, `skillsContent`), `schedules` and
+  `projectPicker` also use native pages.
+- `transfers` uses bottom sheets for `export`, `file` sharing and conversation
+  `import`, and a full-screen `github` repository picker.
+
+Android waits for a verified handshake and page state. A missing bridge
+prompts the user to update Android System WebView. A stalled handshake,
+main-frame failure, renderer exit or unexpected `web` presentation in
+`transcriptOnly` mode leads to native recovery with Retry or Open Cloud,
+not a full-screen Web fallback.
 
 WebView cannot fetch a `blob:` download and drops the anchor's `download`
 name. A document-start script on the application origin remembers each blob
 anchor the page activates and reads it before the page revokes its URL; the
-shell then offers Android's save dialog (`BlobDownloads.kt`).
+shell then opens Android's Storage Access Framework (SAF) save dialog
+(`BlobDownloads.kt`). When downloads are supported, Android negotiates
+`exportSave` and reports one `saveResult` for the export's `requestId`:
+`saved` after writing, `cancelled` or `failed`. Without download support,
+Download is disabled and the sheet explains how to update WebView.
 
 The launcher icon uses the white rabbit paths from
 `desktop/package/macos/appicon.svg` and the blue background (`#3B6EF5`) from
@@ -201,22 +244,23 @@ return URL's state check, denial and rejection of other returns. The code is
 redeemed only after the browser has returned to the app, since Android 15 and
 later fail a backgrounded app's network requests.
 Origin tests cover arbitrary frontend paths and reject other origins.
-On a test emulator with the Connect debug APK running:
+Install the `desktop/e2e` dependencies and launch the Connect debug APK on an
+English-language phone emulator with the on-screen keyboard enabled, a current
+Android System WebView and no personal account:
 
 ```sh
 ANDROID_SERIAL=emulator-5580 node android/smoke.mjs
 ANDROID_SERIAL=emulator-5580 node android/mobile_drawer_smoke.mjs
 ```
 
-The Android smoke uses demo account/host responses, chooses the demo device
-from the sidebar's device selector, verifies real keyboard insets, Back,
-sending/stopping and that an export's Download opens Android's save dialog,
-then reloads the real entry page. It preserves application data and credentials.
-The drawer smoke uses the installed debug APK's WebView and taps Compose controls
-to open same-title chats, import a repository or a JSON conversation, expand a
-workspace, refresh an empty device list and switch the system bars between
-light and dark appearance. Set `SHELL_WEB_SHA256` to the digest
-of the expected `desktop/dist/browser/assets/frontend.js` to verify the served bundle.
+Both scripts use fixture services and tap native controls through UIAutomator.
+The Android smoke opens a device chat through Workspaces, captures the keyboard,
+sends and stops a turn, dismisses the Git menu and cancels an export in the
+system save picker. It then reloads the real entry page. The drawer smoke
+checks same-title chats, Cloud and device sends and stops, workspace navigation,
+transfer forms, Settings, theme changes, device setup, MCP and Skills. Set
+`SHELL_WEB_SHA256` to the digest of the expected
+`desktop/dist/browser/assets/frontend.js` to verify the served bundle.
 These fixture checks do not establish an end-to-end run on your real computer;
 that requires signing into GitHub and choosing your online device.
 

@@ -3,7 +3,7 @@ package "openseek_desktop/backend/static_preview"
 
 import {
   "moonbitlang/core/async",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
 }
 
 // Values
@@ -11,9 +11,7 @@ import {
 // Errors
 
 // Types and methods
-pub struct Server {
-  // private fields
-}
+type Server
 pub fn Server::Server(engine? : String, runtime_dir? : @pathx.Path) -> Self
 pub fn Server::clear(Self) -> Unit
 pub fn Server::close(Self, Int32) -> Unit

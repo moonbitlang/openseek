@@ -23,9 +23,7 @@ pub fn workspace_file_card(@i18n.Locale, @workspace_file_ref.WorkspaceFileRef, (
 // Errors
 
 // Types and methods
-pub struct DiagramRenderers {
-  // private fields
-}
+type DiagramRenderers
 pub fn DiagramRenderers::DiagramRenderers(() -> Unit) -> Self
 pub fn DiagramRenderers::dispose(Self) -> Unit
 pub fn DiagramRenderers::refresh(Self, @dom.Element, dark_mode~ : Bool) -> Unit

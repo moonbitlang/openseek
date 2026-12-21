@@ -25,16 +25,16 @@ From the repository root:
 
 ```sh
 # Current host's debug package
-just desktop-package
+moonx cli/just desktop-package
 
 # Development host
-just desktop-dev
+moonx cli/just desktop-dev
 
 # Browser console
 moon run ./desktop/package/browser
 
 # Static checks for the build program and Moon entry packages
-just desktop-build-scripts-check
+moonx cli/just desktop-build-scripts-check
 ```
 
 The platform commands remain compatible:
@@ -80,6 +80,58 @@ unminified MoonBit output is always in
 `--notarize` requires `--sign` and `--target dmg`. `--sign` requires a
 distribution target (`dmg` or `zip`). A failed SHA-256 check deletes the
 invalid archive and stops immediately.
+
+## Regional desktop updates
+
+Keep one installer per platform. These rules only route public updates.
+Sign-in and Cloud traffic keep their existing origins.
+
+### Before enabling the release workflow
+
+1. Deploy the regional release endpoints on both API hosts. Copy the current
+   and rollback versions of the five files in [upload-updates.sh](scripts/upload-updates.sh)
+   from their original GitHub releases to the matching OSS keys. Preserve the
+   original signed bytes. Set `OPENSEEK_UPDATES_REDIRECT_URL` on both hosts
+   to `https://download.moonbitlang.cn/moonbitlang/openseek/releases/download`
+   once the versioned edge route below works.
+2. Keep the GitHub OIDC trust restricted to the release repository and main.
+   Grant the role in `DESKTOP_DOWNLOAD_ROLE_ARN` `oss:PutObject` on those five
+   names below `moonbitlang/openseek/releases/download/v*/` in `DESKTOP_OSS_BUCKET`.
+   Allow `oss:ListParts` on the three large archives for checkpoint recovery.
+   Grant `esa:PreloadCaches` and `esa:DescribePreloadTasks` on `ESA_SITE_ID`.
+   Expire abandoned multipart uploads with a bucket lifecycle rule.
+3. On the existing download host, add these dynamic **302** rules before the
+   catch-all release redirect. Keep the trailing-slash rule disabled for this
+   host. Exclude the three check paths from the catch-all. Keep the private OSS
+   origin and immutable cache rule for versioned files only.
+
+| Match on `http.host eq "download.moonbitlang.cn"` | Target expression |
+| --- | --- |
+| `ip.geoip.country ne "CN" and starts_with(http.request.uri.path, "/moonbitlang/openseek/releases/download/v")` | `concat("https://github.com", http.request.uri.path)` |
+| Check path and `ip.geoip.country eq "CN"` | `concat("https://moonbit365.cn", http.request.uri.path)` |
+| Check path and `ip.geoip.country ne "CN"` | `concat("https://moonbit365.com", http.request.uri.path)` |
+
+Use this exact check path expression for both regions. Bypass caching for
+these paths and their temporary redirects.
+
+```text
+http.request.uri.path in {"/desktop/releases/latest.json" "/desktop/releases/latest/windows-update.json" "/desktop/releases/latest/windows-update.json.sig"}
+```
+
+Before shipping, follow all three redirects from both regions. Compare the
+manifest version with the regional release and both Windows files with the
+signed assets at that tag. Check a full ZIP and EXE against their SHA-256
+digests. Existing Windows installations still check GitHub until they take
+an update. The signed installer URL in a new release already uses the mirror.
+
+### Recovery
+
+The publish job stages all five files from the verified draft before making
+it current. A failed transfer resumes within the job. On failure, rerun the
+publish job for the same commit. A new runner starts with fresh checkpoints.
+A failed ESA preload is reported separately and leaves OSS available on a
+cache miss. For a rollback, select the same target on both release origins.
+Keep the original signatures, including older manifests with GitHub URLs.
 
 ## Cloud browser releases
 

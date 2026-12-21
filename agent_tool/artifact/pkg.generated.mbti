@@ -1,0 +1,29 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/agent_tool/artifact"
+
+import {
+  "moonbitlang/openseek/agent_tool",
+}
+
+// Values
+pub const InlinePreviewLimitBytes : Int32 = 8388608
+
+pub const MaxArtifactFileBytes : Int32 = 20971520
+
+pub const MaxArtifactReadBytes : Int32 = 1048576
+
+pub const MaxSessionArtifactBytes : Int64 = 67108864
+
+pub const MaxSessionArtifactFiles : Int32 = 64
+
+pub fn definition(artifacts_dir~ : String, workspace_root? : String, scratch_dir? : String) -> @agent_tool.AgentToolDefinition
+
+pub fn validate_artifact_name(String) -> String raise
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

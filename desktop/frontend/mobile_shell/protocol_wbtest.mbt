@@ -30,7 +30,83 @@ test "the production command and result codecs use the shared host fixture" {
 }
 
 ///|
-test "the shared examples cover every negotiated state domain" {
+let phase_d_domains : Array[(Domain, String, String)] = [
+  (ChatBanner, "chatBanner", "none"),
+  (Overview, "overview", "overview"),
+  (WorkspacePanel, "workspacePanel", "workspacePanel"),
+  (InlineSurfaces, "inlineSurfaces", "inlineSurfaces"),
+]
+
+///|
+test "each Phase D surface requires only presentation and follows its foreground" {
+  for (domain, wire, kind) in phase_d_domains {
+    assert_eq(domain.name(), wire)
+    assert_true(negotiate([wire]).is_empty())
+    let accepted = negotiate([wire, "presentation"])
+    assert_true(accepted == [Presentation, domain])
+    assert_true(domain.initially_empty() && domain.presentation_scoped())
+    with_shell(accepted, (_, messages) => {
+      for
+        layer in [
+          "none", "overview", "workspacePanel", "inlineSurfaces", "web", "settings",
+        ] {
+        present(layer, None, 1, transcript_visible=false)
+        guard foreground.val is Some(current) else { fail("missing layer") }
+        assert_eq(
+          current.visible(domain),
+          layer == kind || (domain == InlineSurfaces && layer == "none"),
+          msg=wire + ":" + layer,
+        )
+        if current.visible(domain) {
+          state(domain, { "token": "token" })
+          assert_true(
+            messages.last()
+            is Some(
+              {
+                "domain": String(name),
+                "data": {
+                  "token": String("token"),
+                  "presentationId": String(id),
+                  ..
+                },
+                ..
+              },
+            ) &&
+            name == wire &&
+            id == current.id,
+          )
+        }
+      }
+    })
+  }
+}
+
+///|
+test "transcriptOnly requires the full native UI, not hosted surfaces or export save" {
+  let required = domains.filter(d => {
+    !(d is (HostedSurfaces | ExportSave | TranscriptOnly))
+  })
+  fn accepted(offer : Array[Domain]) -> Array[Domain] {
+    negotiate(FixedArray::makei(offer.length(), i => offer[i].name()))
+  }
+  assert_eq(TranscriptOnly.name(), "transcriptOnly")
+  assert_false(accepted(required).contains(TranscriptOnly))
+  let complete = required + [TranscriptOnly]
+  assert_true(accepted(complete) == complete)
+  for domain in required {
+    let partial = complete.filter(d => d != domain)
+    assert_false(accepted(partial).contains(TranscriptOnly), msg=domain.name())
+  }
+}
+
+///|
+test "terminal is not a mobile domain" {
+  assert_false(domains.any(domain => domain.name() == "terminal"))
+  assert_true(negotiate(["presentation", "terminal"]) == [Presentation])
+}
+
+///|
+test "the shared examples cover the pre-Phase D state domains" {
   let fixtures = shell_fixtures()
   let covered : Set[String] = Set([])
   let scoped : Set[String] = Set([])
@@ -52,7 +128,12 @@ test "the shared examples cover every negotiated state domain" {
       scoped.insert(name)
     }
   }
-  for domain in domains {
+  // Command-only capabilities and rendering modes have no state schema.
+  let state_domains = domains.filter(domain => {
+    !(domain is (ExportSave | TranscriptOnly)) &&
+    !phase_d_domains.any(entry => entry.0 == domain)
+  })
+  for domain in state_domains {
     assert_true(covered.contains(domain.name()), msg=domain.name())
     assert_eq(
       scoped.contains(domain.name()),
@@ -60,7 +141,47 @@ test "the shared examples cover every negotiated state domain" {
       msg=domain.name(),
     )
   }
-  assert_eq(covered.length(), domains.length())
+  assert_eq(covered.length(), state_domains.length())
+}
+
+///|
+test "export save results require presentation and transfers but not an active overlay" {
+  let negotiated = negotiate(["exportSave", "transfers", "presentation"])
+  assert_true(negotiated == [Presentation, Transfers, ExportSave])
+  assert_false(negotiate(["exportSave", "transfers"]).contains(ExportSave))
+  assert_false(negotiate(["exportSave", "presentation"]).contains(ExportSave))
+  assert_true(ExportSave.initially_empty())
+  assert_false(ExportSave.presentation_scoped())
+  with_shell(negotiated, (current, replies) => {
+    assert_eq(current_document_id(), Some("doc-a"))
+    ignore(
+      export_save.bind((_, done) => {
+        done(Completed)
+        true
+      }),
+    )
+    fn result(document : String) -> String {
+      let command : Json = {
+        "version": 2,
+        "type": "command",
+        "documentId": document,
+        "requestId": "command",
+        "domain": "exportSave",
+        "action": "saveResult",
+        "data": { "requestId": "save", "status": "cancelled" },
+      }
+      command.stringify()
+    }
+    assert_false(current.dispatch(result("doc-b")))
+    assert_true(current.dispatch(result("doc-a")))
+    assert_true(
+      replies is [{ "status": "accepted", .. }, { "status": "completed", .. }],
+    )
+    retire()
+    assert_true(current_document_id() is None)
+    assert_false(allows(ExportSave))
+    assert_false(current.dispatch(result("doc-a")))
+  })
 }
 
 ///|

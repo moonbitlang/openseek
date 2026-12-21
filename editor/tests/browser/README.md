@@ -13,8 +13,8 @@ component/  Playwright drivers/assertions for direct MoonBit scenarios
 moonbit/    js-target scenario libraries plus the single runner executable
 ```
 
-`just test-browser-smoke` is the routine browser-correctness gate and runs both
-the `smoke/` and `component/` directories.
+`moonx cli/just test-browser-smoke` is the routine browser-correctness gate and
+runs both the `smoke/` and `component/` directories.
 
 - Smoke tests prefer real gestures and visible outcomes. Use helpers from
   `support/app.js`; do not call deterministic state-control globals when a
@@ -141,8 +141,7 @@ and screenshots on failure, and component reporters attach compact JSON evidence
 `test-results/browser/**`. Set `READONLY_EDITOR_TEST_VERBOSE=1` or
 `PW_VERBOSE=1` to mirror logs to the terminal.
 
-The current monorepo
-[editor workflow](../../../.github/workflows/editor.yml) runs
-`just test-browser-smoke` but does not upload `test-results/**`. CI traces,
-`runner.log`, attached reports, and failure screenshots are therefore not
-downloadable after the job finishes.
+The current monorepo [editor workflow](../../../.github/workflows/editor.yml)
+runs `moonx cli/just test-browser-smoke` but does not upload `test-results/**`.
+CI traces, `runner.log`, attached reports, and failure screenshots are therefore
+not downloadable after the job finishes.

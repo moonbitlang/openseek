@@ -42,18 +42,21 @@ fn unlisted_conversation_label(
       return title
     }
   }
-  let task = conv.task.trim().to_owned()
-  if task.is_empty() {
-    // The live draft text is component-local, so the root knows only that it
-    // exists. Keep the row's pre-submit label truthful without mirroring the
-    // text on every key; the durable User item supplies the real title.
-    if conv.composer_draft_present {
-      shell_text(locale, NewChatLabel)
-    } else {
-      "MoonBit 365"
+  if conv.shell_commands is [first, ..] {
+    let command = first.command.trim().to_owned()
+    if !command.is_empty() {
+      return "$ \{command}"
     }
+  }
+  let draft_title = user_display_text(
+      @composer.Draft::{ images: [], task: conv.task, mentions: conv.mentions, }.prompt(),
+    )
+    .trim()
+    .to_owned()
+  if draft_title.is_empty() {
+    shell_text(locale, NewChatLabel)
   } else {
-    task
+    draft_title
   }
 }
 
@@ -162,11 +165,10 @@ fn session_item_label(item : @transcript.SessionListItem) -> String {
 
 ///|
 /// One group's conversation inputs: the app-run-only (unlisted) conversations
-/// newest first, then the store's durable sessions in list order — the same
-/// ordering the flat sidebar always had, applied per group. A fresh chat on
-/// screen is represented by its active project instead of a redundant "New
-/// chat" child row. An off-screen unsent draft still gets a row so it remains
-/// recoverable, and a submitted conversation appears immediately while its
+/// that have begun, newest first, then the store's durable sessions in list
+/// order — the same ordering the flat sidebar always had, applied per group.
+/// Unsent drafts live at their workspace's compose entry and never manufacture
+/// sidebar child rows; a submitted conversation appears immediately while its
 /// first turn is starting.
 fn Model::push_group_component_inputs(
   self : Model,
@@ -177,7 +179,6 @@ fn Model::push_group_component_inputs(
   archived~ : (String) -> Bool,
   pinned_keys? : Set[String],
 ) -> Unit {
-  let composing = self.composing_new_chat()
   // Every row in this group shares the group's store placement; it becomes
   // the `root` half of each conversation's component id.
   let root = workspace.path
@@ -188,20 +189,8 @@ fn Model::push_group_component_inputs(
       conv.project() != workspace ||
       listed(conv.session_id) ||
       archived(conv.session_id) ||
-      @transcript.subrun_parent(conv.session_id) is Some(_) {
-      continue
-    }
-    let worth_keeping = conv.worth_keeping()
-    let on_screen = self.screen is Chat &&
-      conv.device == self.focused &&
-      conv.session_id == self.active_session
-    // The new-chat page belongs to the highlighted project until it becomes
-    // real work. Do not manufacture a selected child row merely because its
-    // client-local session id already exists.
-    if composing && on_screen {
-      continue
-    }
-    if !worth_keeping {
+      @transcript.subrun_parent(conv.session_id) is Some(_) ||
+      !conv.has_begun() {
       continue
     }
     // A fresh worktree conversation knows its binding locally; once the
@@ -799,6 +788,9 @@ fn archived_read_only_view(
   restore : @cmd.Cmd,
   disabled~ : Bool = false,
 ) -> @html.Html {
+  if @mobile_shell.owns(ChatBanner) {
+    return @html.nothing
+  }
   @html.div(class="composer archived-read-only", [
     @html.div(class="archived-read-only-bar", [
       @html.span(
@@ -1811,19 +1803,27 @@ fn run_indicator(
 ///|
 /// What `conv` runs in the background, for the overview's card; `None` while
 /// nothing runs. The jobs listing counts only while it is `conv`'s own.
+fn Model::overview_tasks(
+  self : Model,
+  conv : Conversation,
+) -> @conversation_overview.BackgroundTasks? {
+  let own_jobs = self.jobs.owner is Some(Host(channel, scope)) &&
+    channel == conv.device &&
+    scope.session == conv.session_id
+  @conversation_overview.BackgroundTasks::from_listing(
+    jobs=if own_jobs { self.jobs.jobs } else { [] },
+    more_jobs=own_jobs && self.jobs.next_offset is Some(_),
+    workflows=conv.workflows,
+  )
+}
+
+///|
 fn Model::overview_background(
   self : Model,
   dispatch : @cmd.Emit[Msg],
   conv : Conversation,
 ) -> @conversation_overview.Background? {
-  let own_jobs = self.jobs.owner is Some(Host(channel, scope)) &&
-    channel == conv.device &&
-    scope.session == conv.session_id
-  let tasks = @conversation_overview.BackgroundTasks::from_listing(
-    jobs=if own_jobs { self.jobs.jobs } else { [] },
-    more_jobs=own_jobs && self.jobs.next_offset is Some(_),
-    workflows=conv.workflows,
-  )
+  let tasks = self.overview_tasks(conv)
   // Each panel's link hides the side panel when it is the one on screen, as
   // the titlebar's panel toggles do.
   let active = if self.file_panel_visible() {
@@ -1868,6 +1868,7 @@ fn overview_view(
       rows: () => {
         @session_changes.rows(
           locale=model.locale,
+          allow_links=!model.is_domestic_web(),
           Host(key),
           checkout,
           model.changes,
@@ -1995,6 +1996,7 @@ fn app_shell_class(sidebar_open : Bool) -> String {
 /// navigation never closes terminal state or PTYs, but non-conversation pages
 /// have no active workspace surface to place the panel under.
 fn Model::terminal_panel_visible(self : Model) -> Bool {
+  self.supports_terminal() &&
   self.terminal.is_open() &&
   (
     !self.cloud_selected() ||
@@ -2158,6 +2160,62 @@ fn web_topbar(
 }
 
 ///|
+fn Model::page_notice(self : Model, column : ChatColumn) -> NavigationNotice? {
+  if !(column is Access(Device(_))) || self.navigation.phase is Invalid {
+    self.navigation_notice()
+  } else {
+    None
+  }
+}
+
+///|
+/// The native shell supplies every non-transcript surface. Keep the same page
+/// lifecycle and layout hooks as the full shell, including the loading paint.
+fn Model::transcript_only_view(
+  self : Model,
+  transcript : @html.Html,
+  native_page : NativePageLifecycle?,
+) -> @html.Html {
+  let column = self.chat_column()
+  let page = if self.page_notice(column) is Some(notice) {
+    notice.page
+  } else {
+    match column {
+      Access(gate) => gate.page()
+      LoadFailed(..) => ConsolePage::ChatError
+      Loading => Loading
+      Onboarding => Ready
+      Transcript(..) | CloudTranscript(..) => Chat
+    }
+  }
+  let editing = page is Chat && self.native_editor_presentation() is Editing(..)
+  let layout = native_page.bind(lifecycle => {
+    lifecycle.present(page, chat_visible=true, editor=editing)
+  })
+  @html.div(
+    class=app_shell_class(false),
+    attrs?=layout.map(value => {
+      @html.Attrs::build().data_set("native-page", value)
+    }),
+    @html.div(
+      class="content",
+      @html.main_(
+        class=if editing {
+          "mobile-chat-content native-composer"
+        } else {
+          "mobile-chat-content"
+        },
+        if page is Chat {
+          transcript
+        } else {
+          @html.nothing
+        },
+      ),
+    ),
+  )
+}
+
+///|
 fn view(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -2173,12 +2231,7 @@ fn view(
 ) -> @html.Html {
   let (quick_open_html, selection_actions_html) = shell_overlays
   let column = model.chat_column()
-  let host_gated = column is Access(Device(_))
-  let notice = if !host_gated || model.navigation.phase is Invalid {
-    model.navigation_notice()
-  } else {
-    None
-  }
+  let notice = model.page_notice(column)
   // The host supplies the cover, welcome screen or unavailable-route actions.
   // Ready exposes Web recovery actions. A host with only V1 still needs its DOM.
   let hosted_access = if @mobile_shell.owns(Page) {
@@ -2204,7 +2257,8 @@ fn view(
   } else {
     None
   }
-  let file_panel_visible = model.file_panel_visible()
+  let file_panel_visible = model.file_panel_visible() &&
+    !@mobile_shell.owns(WorkspacePanel)
   let terminal_panel_visible = model.terminal_panel_visible()
   // Loading and recovery have no native menu. Keep their Web actions in the
   // page body without bringing back the desktop conversation controls.
@@ -2235,6 +2289,7 @@ fn view(
           },
           cloud_icp_filing_view(model),
           if model.overview_open &&
+            !@mobile_shell.owns(Overview) &&
             model.cloud_identity() is Some(owner) &&
             model.file_panel.owner == Some(owner) {
             let workspace = model.file_panel.overview_changes(model.locale)
@@ -2260,6 +2315,7 @@ fn view(
                       workspace.map_or([], w => (w.rows)()) +
                       @session_changes.rows(
                         locale=model.locale,
+                        allow_links=!model.is_domestic_web(),
                         owner,
                         None,
                         model.changes,
@@ -2349,6 +2405,9 @@ fn view(
               locale=model.locale,
               dispatch(UnarchiveSession(conv.device, conv.session_id)),
             )
+          } else if @mobile_shell.owns(ChatBanner) &&
+            model.scheduled_session_read_only(conv) {
+            @html.nothing
           } else if model.scheduled_session_read_only(conv) {
             @html.div(class="composer archived-read-only", [
               @html.div(class="archived-read-only-bar", [
@@ -2366,7 +2425,7 @@ fn view(
           } else {
             composer_html
           },
-          if model.overview_open {
+          if model.overview_open && !@mobile_shell.owns(Overview) {
             overview_view(dispatch, model, conv)
           } else {
             @html.nothing
@@ -2451,7 +2510,9 @@ fn view(
         @html.Attrs::build().inert(hosted_tool || hosted_access is Some(_))
       },
       [
-        if hosted_access is Some(_) || (hosted_header && !file_panel_visible) {
+        if @mobile_shell.owns(WorkspacePanel) ||
+          hosted_access is Some(_) ||
+          (hosted_header && !file_panel_visible) {
           @html.nothing
         } else {
           model.chat_panel_toggle().button(model.locale, dispatch)
@@ -2468,7 +2529,11 @@ fn view(
         } else {
           @html.main_(page_content)
         },
-        right_panel_html,
+        if @mobile_shell.owns(WorkspacePanel) {
+          @html.nothing
+        } else {
+          right_panel_html
+        },
         terminal_html,
       ],
     ),
@@ -2518,7 +2583,11 @@ fn view(
       dispatch.map(msg => ProjectPicker(msg)),
       model.project_picker,
     ),
-    artifact_followup_dialog(dispatch, model),
+    if @mobile_shell.owns(InlineSurfaces) {
+      @html.nothing
+    } else {
+      artifact_followup_dialog(dispatch, model)
+    },
     model.self_update.confirm_restart_modal(
       dispatch.map(m => SelfUpdate(m)),
       locale=model.locale,
@@ -2533,11 +2602,15 @@ fn view(
         confirm: dispatch(ConfirmArchiveDiscard),
       }),
     ),
-    @github.checkout_dialog(
-      locale=model.locale,
-      model.github,
-      dispatch.map(msg => Github(msg)),
-    ),
+    if @mobile_shell.owns(WorkspacePanel) {
+      @html.nothing
+    } else {
+      @github.checkout_dialog(
+        locale=model.locale,
+        model.github,
+        dispatch.map(msg => Github(msg)),
+      )
+    },
     quick_open_html,
     selection_actions_html,
   ]

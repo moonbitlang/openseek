@@ -18,7 +18,7 @@ test "dialog updates are pure and late replies cannot cross openings" {
     SignIn,
     Close,
     Published(generation=first.generation, Ok(SignInRequired)),
-    Downloaded(generation=first.generation, Err(Diagnostic("failed"))),
+    Downloaded(generation=first.generation, Failed(Diagnostic("failed"))),
     SignedIn(generation=first.generation, Ok(())),
     ClipboardFinished(generation=first.generation, Ok(())),
   ]
@@ -101,10 +101,7 @@ test "share login failure success and clipboard feedback transitions" {
         let (_, downloading) = first.advance(emit, Download)
         let (_, downloaded) = downloading.advance(
           emit,
-          Downloaded(
-            generation=first.generation,
-            Ok({ path: None, opened: false, }),
-          ),
+          Downloaded(generation=downloading.generation, Cancelled),
         )
         assert_true(
           downloaded.content
@@ -155,7 +152,13 @@ test "download cancellation and saved but not opened remain distinct" {
       Ok({ path: Some("/exports/a.html"), opened: true, }),
       Err(Diagnostic("No access")),
     ] {
-    let msg = Downloaded(generation=pending.generation, result)
+    let msg = Downloaded(
+      generation=pending.generation,
+      match result {
+        Ok(reply) => DownloadResult::from_reply(reply)
+        Err(failure) => Failed(failure)
+      },
+    )
     let (_, done) = pending.advance(emit, msg)
     let (_, again) = pending.advance(emit, msg)
     assert_true(done == again)
@@ -177,6 +180,90 @@ test "download cancellation and saved but not opened remain distinct" {
         )
     }
   }
+}
+
+///|
+test "a native save consumes one terminal result and retries with a fresh generation" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let (_, open) = Model().open_cloud(session="chat")
+  let cases : Array[(@mobile_shell.ExportSaveOutcome, Operation)] = [
+    (
+      Saved(display_name=Some("chat.html")),
+      Saved(path=Some("chat.html"), opened=false),
+    ),
+    (Saved(display_name=None), Saved(path=None, opened=false)),
+    (Cancelled, Ready),
+    (Failed(reason="disk full"), Failed(Diagnostic("disk full"))),
+  ]
+  for (outcome, expected) in cases {
+    let (_, pending) = open.update(emit, Download, desktop=false)
+    assert_true(pending.generation > open.generation)
+    let messages : Array[Msg] = []
+    pending.begin_save(msg => messages.push(msg))
+    let request_id = pending.register_save().unwrap()
+    assert_true(pending.content is Some({ operation: Downloading, .. }))
+    assert_true(messages.is_empty())
+    let replies : Array[@mobile_shell.Outcome] = []
+    let command : @mobile_shell.ExportSaveCommand = { request_id, outcome, }
+    let done = reply => replies.push(reply)
+    assert_false(complete_save({ ..command, request_id: "unknown", }, done))
+    assert_true(complete_save(command, done))
+    assert_false(complete_save(command, done))
+    assert_true(replies is [Completed])
+    guard messages is [message] else { fail("expected one terminal result") }
+    let (_, finished) = pending.update(emit, message, desktop=false)
+    assert_true(
+      finished.content is Some({ operation, .. }) && operation == expected,
+    )
+    if outcome is Failed(..) {
+      let (_, retry) = finished.update(emit, Download, desktop=false)
+      assert_true(retry.generation > pending.generation)
+      assert_true(retry.content is Some({ operation: Downloading, .. }))
+      let (_, stale) = retry.update(emit, message, desktop=false)
+      assert_true(stale == retry)
+    }
+  }
+}
+
+///|
+test "closing, changing account or replacing the export rejects late native saves" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let (_, open) = Model().open_cloud(session="chat")
+  let (_, pending) = open.update(emit, Download, desktop=false)
+  let retire : Array[(Model) -> (@cmd.Cmd, Model)] = [
+    model => model.update(emit, Close, desktop=false),
+    model => model.account_changed(Ok(())),
+    model => model.open_cloud(session="other"),
+    model => {
+      model.open({
+        session: "other",
+        workspace: "/workspace",
+        title: "Other",
+        archived: false,
+      })
+    },
+    model => {
+      model.open_file(
+        CloudFile(account="123", session="other", path="file", scope=Workspace),
+      )
+    },
+  ]
+  for reset in retire {
+    let mut called = false
+    pending.begin_save(_ => called = true)
+    let request_id = pending.register_save().unwrap()
+    let (_, next) = reset(pending)
+    assert_true(next.generation > pending.generation)
+    assert_false(
+      complete_save({ request_id, outcome: Saved(display_name=None), }, _ => {
+        called = true
+      }),
+    )
+    assert_false(called)
+  }
+  pending.begin_save(_ => ())
+  ignore(pending.update(emit, Close, desktop=false))
+  assert_true(pending.register_save() is None)
 }
 
 ///|
@@ -375,7 +462,7 @@ test "file sharing survives dismissal and reopening without starting another ope
 test "file share failures allow explicit retry and account changes fence hidden responses" {
   let emit : @cmd.Emit[Msg] = _ => @cmd.none
   let (_, opened) = Model().open_file(
-    CloudFile(account="123", session="cloud", path="data.bin"),
+    CloudFile(account="123", session="cloud", path="data.bin", scope=Workspace),
   )
   let (_, pending) = opened.advance(emit, Share)
   let (_, failed) = pending.advance(

@@ -3,7 +3,7 @@ import {
   "openseek_desktop/backend/internal/processx",
   "openseek_desktop/backend/internal/search",
   "openseek_desktop/backend/moonbit",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/protocol",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",

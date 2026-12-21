@@ -46,37 +46,41 @@ The Desktop window host (`desktop/app`) is the only module that depends on
 Proton, so it is left out of the root workspace and builds in its own
 `desktop/app/moon.work`; root commands therefore need no Proton runtime.
 
-A fresh checkout needs the MoonBit toolchain and `just`. Recipes use Windows
-PowerShell on Windows and the default POSIX shell on macOS/Linux. The root
-integration gates are:
+A fresh checkout needs only the MoonBit toolchain: run the `justfile` recipes
+with `moonx cli/just <recipe>`, which fetches the just-compatible `cli/just`
+runner from the MoonBit registry on first use. Recipes that run other recipes
+call `moonx cli/just` too, so an installed `just` also works but is not
+required. Recipes use Windows PowerShell on Windows and the default POSIX shell
+on macOS/Linux. The root integration gates are:
 
 ```sh
-just check              # native + JS workspace checks and formatting
-just test               # native + JS workspace tests and OpenSeek cram tests
-just build              # native + JS MoonBit builds
-just editor-build       # editor web distribution and server
-just editor-test        # editor-only tests on every supported target
-just editor-test-browser
-just desktop-app-check  # Proton window host, in desktop/app/moon.work
-just desktop-app-test
+moonx cli/just check              # native + JS workspace checks and formatting
+moonx cli/just test               # native + JS workspace tests and OpenSeek cram tests
+moonx cli/just build              # native + JS MoonBit builds
+moonx cli/just editor-build       # editor web distribution and server
+moonx cli/just editor-test        # editor-only tests on every supported target
+moonx cli/just editor-test-browser
+moonx cli/just desktop-app-check  # Proton window host, in desktop/app/moon.work
+moonx cli/just desktop-app-test
 ```
 
 The `desktop-app-*` recipes need Proton's CEF runtime; install it once with
-`just cef-setup`.
+`moonx cli/just cef-setup`.
 
-The CLI lifecycle test (`just test-turn-finish`, also included in `just test`)
-runs as a standalone MoonBit script and needs no Python runtime.
-When passing editor paths containing spaces, quote the whole assignment:
-`just --justfile editor/justfile "ROOT=C:/Users/me/My Project" dev`.
+The CLI lifecycle test (`moonx cli/just test-turn-finish`, also included in
+`moonx cli/just test`) runs as a standalone MoonBit script and needs no Python
+runtime. When passing editor paths containing spaces, quote the whole
+assignment:
+`moonx cli/just --justfile editor/justfile "ROOT=C:/Users/me/My Project" dev`.
 
-The cram documentation tests (`just test-cram`, included in `just test`) use
-Bash. On Windows, `just test` selects Git for Windows' Bash at
-`%ProgramFiles%/Git/bin/bash.exe`, avoiding the WSL launcher on `PATH`.
-For a custom Git installation, set
-`just "CRAM_SHELL=D:/Git/bin/bash.exe" test`.
+The cram documentation tests (`moonx cli/just test-cram`, included in
+`moonx cli/just test`) use Bash. On Windows, `moonx cli/just test` selects Git
+for Windows' Bash at `%ProgramFiles%/Git/bin/bash.exe`, avoiding the WSL
+launcher on `PATH`. For a custom Git installation, set
+`moonx cli/just "CRAM_SHELL=D:/Git/bin/bash.exe" test`.
 
-Windows installer packaging (`just desktop-package`) also needs NSIS with
-`makensis.exe` on `PATH` (usually under `C:/Program Files (x86)/NSIS`).
+Windows installer packaging (`moonx cli/just desktop-package`) also needs NSIS
+with `makensis.exe` on `PATH` (usually under `C:/Program Files (x86)/NSIS`).
 
 The editor browser suites additionally need Node.js 18 or newer, the locked npm
 dependencies, and a Playwright-managed Chromium installation:
@@ -303,7 +307,7 @@ A `command` entry is launched as a stdio subprocess (in the agent's workspace,
 inheriting the environment plus any `env` overrides); a `url` entry speaks the
 Streamable HTTP transport. The servers' tools form a catalog that the agent's
 mbtx scripts search and call through the tools SDK's `mcp` package
-(`@mcp.search`, `@mcp.call(server, tool, arguments)`), for `run`, `serve`, and
+(`@mcp.search`, `@mcp.describe(server=..., tool=...)`, `@mcp.call(server, tool, arguments)`), for `run`, `serve`, and
 the TUI (which forwards `OPENSEEK_MCP_CONFIG` to its engine). They are not in
 the model's function list, so the request stays the same size however many
 servers are configured. A server that fails to start, handshake, or list its

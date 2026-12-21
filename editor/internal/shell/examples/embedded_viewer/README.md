@@ -61,8 +61,8 @@ browser internals.
 
 ## Validation
 
-`just dist-front-end` emits `web/dist/embed.{html,mjs}`. The host server serves
-`/embed.html`; `tests/browser/smoke/embed.spec.js` covers explicit Code and
-Markdown routing, DiffEditor responsive/Inline/navigation/accessibility
+`moonx cli/just dist-front-end` emits `web/dist/embed.{html,mjs}`. The host
+server serves `/embed.html`; `tests/browser/smoke/embed.spec.js` covers explicit
+Code and Markdown routing, DiffEditor responsive/Inline/navigation/accessibility
 contracts, lazy expansion, stale ready callbacks, and the absence of a
 WebSocket.

@@ -8,26 +8,27 @@ is no fake-DOM mounted Viewer layer between them.
 ## Commands
 
 ```sh
-just test                    # MoonBit correctness
-just test-browser-smoke      # browser correctness: smoke + component
+moonx cli/just test                    # MoonBit correctness
+moonx cli/just test-browser-smoke      # browser correctness: smoke + component
 ```
 
-`just test-browser` is an alias for `just test-browser-smoke`.
+`moonx cli/just test-browser` is an alias for
+`moonx cli/just test-browser-smoke`.
 
 Focused build and development commands are:
 
 ```sh
-just build                       # production assets + default Wasm server
-just dist-front-end              # production browser assets only
-just build-browser-tests         # single browser-correctness scenario runner
-just                             # build and serve with repository defaults
-just test-browser-component      # direct Viewer subset of browser correctness
-just ROOT=. PORT=5173 dev        # build, serve, and print Local/Network URLs
-just HOST=127.0.0.1 dev          # explicitly restrict access to loopback
-just TARGET=native dev           # opt into the native server backend
-just ROOT=~/git/other-repo dev   # browse another MoonBit repo with this viewer
-just HOST=0.0.0.0 BROWSE_ROOT=~/git dev  # LAN access scoped to one subtree
-just list                        # list every available recipe
+moonx cli/just build                       # production assets + default Wasm server
+moonx cli/just dist-front-end              # production browser assets only
+moonx cli/just build-browser-tests         # single browser-correctness scenario runner
+moonx cli/just                             # build and serve with repository defaults
+moonx cli/just test-browser-component      # direct Viewer subset of browser correctness
+moonx cli/just ROOT=. PORT=5173 dev        # build, serve, and print Local/Network URLs
+moonx cli/just HOST=127.0.0.1 dev          # explicitly restrict access to loopback
+moonx cli/just TARGET=native dev           # opt into the native server backend
+moonx cli/just ROOT=~/git/other-repo dev   # browse another MoonBit repo with this viewer
+moonx cli/just HOST=0.0.0.0 BROWSE_ROOT=~/git dev  # LAN access scoped to one subtree
+moonx cli/just list                        # list every available recipe
 ```
 
 Playwright owns `http://127.0.0.1:5174` by default and uses the deterministic
@@ -35,13 +36,14 @@ Playwright owns `http://127.0.0.1:5174` by default and uses the deterministic
 running server explicitly; only that opt-in path may reuse an existing server.
 The direct Playwright CLI starts the default Wasm server without rebuilding
 assets and assumes the browser bundles have already been staged; use the
-`just test-browser-*` recipes when bundle freshness matters.
+`moonx cli/just test-browser-*` recipes when bundle freshness matters.
 
-`just dev` defaults to `HOST=0.0.0.0`: it binds every IPv4 interface and prints
-reachable Local and detected Network URLs. Set `HOST=127.0.0.1` (before the
-recipe name: `just HOST=127.0.0.1 dev`) to restrict the listener and startup
-output to the Local URL. The server target defaults to Wasm; set
-`TARGET=native` explicitly when native-host behavior is the subject under test.
+`moonx cli/just dev` defaults to `HOST=0.0.0.0`: it binds every IPv4 interface
+and prints reachable Local and detected Network URLs. Set `HOST=127.0.0.1`
+(before the recipe name: `moonx cli/just HOST=127.0.0.1 dev`) to restrict the
+listener and startup output to the Local URL. The server target defaults to
+Wasm; set `TARGET=native` explicitly when native-host behavior is the subject
+under test.
 
 `ROOT` selects the repository served at startup. The workbench's **Open
 Repository...** picker can re-root the running server without a restart. On a
@@ -49,10 +51,11 @@ loopback listener it may browse the host filesystem; on any other bind it is
 disabled unless `BROWSE_ROOT` grants one realpathed directory and its
 descendants. `ROOT` may be outside that scope, but the picker starts at
 `BROWSE_ROOT` and cannot navigate above it. The reusable server API, direct CLI,
-and lower-level `just serve` recipe remain loopback-only by default.
+and lower-level `moonx cli/just serve` recipe remain loopback-only by default.
 
 **Warning:** the reference server has no authentication and exposes workspace
-source files. The default `just dev` launcher is intended only for trusted LANs.
+source files. The default `moonx cli/just dev` launcher is intended only for
+trusted LANs.
 
 ## Test Layers
 

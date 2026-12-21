@@ -75,6 +75,7 @@ let channels : Map[ChannelId, RpcSession] = Map([])
 /// Build a deferred promise without `Promise.withResolvers`, which older
 /// WebKit versions (including mobile Safari before 17.4) do not provide.
 /// The Promise constructor itself is available on every browser we support.
+// language = javascript
 pub extern "js" fn new_deferred() -> @js.Value =
   #| () => {
   #|   let resolve;
@@ -462,6 +463,7 @@ test "only marked browser RPC errors are definitive refusals" {
 
 ///|
 /// Throw the original JS value so Error_::wrap preserves its rejection metadata.
+// language = javascript
 extern "js" fn js_throw(value : @js.Value) -> @js.Value =
   #| (value) => { throw value; }
 

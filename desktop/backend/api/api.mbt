@@ -687,10 +687,22 @@ async fn ApiState::run_schedules(self : ApiState) -> Unit {
 }
 
 ///|
+const ShareMultipartArtifactCap : Int32 = 20 * 1024 * 1024 - 512 * 1024
+
+///|
 async fn ApiState::capture_conversation(
   self : ApiState,
   source : @protocol.SessionExportPayload,
+  include_artifacts~ : Bool = true,
+  max_multipart_bytes? : Int32,
 ) -> @engine.ConversationExport {
   let (shell, bundle) = self.host_state().viz_assets().read()
-  @engine.ConversationExport::capture(self.manager(), source, shell, bundle)
+  @engine.ConversationExport::capture(
+    self.manager(),
+    source,
+    shell,
+    bundle,
+    include_artifacts~,
+    max_multipart_bytes?,
+  )
 }

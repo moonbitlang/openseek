@@ -19,7 +19,17 @@ fn panel_view(
           Some(doc) => (doc.name, doc.state is TabDeleted)
           None => (@resource.label(path), false)
         }
-        { tab, label, title: path.path, missing, }
+        let title = if path.scheme == "openseek-cloud-artifact" {
+          let rel = path.path.strip_prefix("/").unwrap_or(path.path).to_owned()
+          if rel.is_empty() {
+            path.path
+          } else {
+            @workspace_file_ref.artifact_display_path(rel)
+          }
+        } else {
+          path.path
+        }
+        { tab, label, title, missing, }
       }
       GitDiff(diff~) => {
         let short = @fileeditor.short_commit(diff.commit)
@@ -82,7 +92,8 @@ fn panel_view(
     } else {
       None
     },
-    github: if host_tools || input.file_ctx.cloud_files is Some(_) {
+    github: if input.allow_github &&
+      (host_tools || input.file_ctx.cloud_files is Some(_)) {
       Some(@cmd.batch([actions.github, actions.close_menu]))
     } else {
       None
@@ -219,12 +230,16 @@ fn panel_view(
         open_child: child => (actions.open_child)(input.file_ctx.owner, child),
       }),
       @dock.launcher_pane(locale~, launcher),
-      @github.panel(
-        locale~,
-        input.github,
-        actions.github_events,
-        actions.open_link,
-      ),
+      if input.allow_github {
+        @github.panel(
+          locale~,
+          input.github,
+          actions.github_events,
+          actions.open_link,
+        )
+      } else {
+        @html.nothing
+      },
       tab_menu,
     ],
   )

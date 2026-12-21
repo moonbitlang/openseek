@@ -1,107 +1,4 @@
 ///|
-/// Carried lexer state between lines, the `IState` of Monaco's tokenization
-/// contract. An empty state is the canonical normal state; the persistent list
-/// contains only open lexer modes. Stack edits share unchanged tails
-/// while cached states remain isolated from later edits. Derived equality is
-/// what callers use to detect re-tokenization convergence.
-#derive(Eq)
-struct TokenizerState {
-  modes : @list.List[Byte]
-}
-
-///|
-/// Creates the canonical normal tokenizer state.
-pub fn TokenizerState::TokenizerState() -> TokenizerState {
-  { modes: List([]), }
-}
-
-///|
-/// Top mode, or `None` for an empty state.
-pub fn TokenizerState::last_mode(self : TokenizerState) -> Byte? {
-  self.modes.head()
-}
-
-///|
-/// Returns a new state with `mode` pushed. The receiver remains unchanged.
-pub fn TokenizerState::push_mode(
-  self : TokenizerState,
-  mode : Byte,
-) -> TokenizerState {
-  { modes: self.modes.prepend(mode), }
-}
-
-///|
-/// Returns a new state without its top mode. An empty state is returned as-is.
-/// The receiver remains unchanged.
-pub fn TokenizerState::pop_mode(self : TokenizerState) -> TokenizerState {
-  match self.modes {
-    More(_, tail~) => { modes: tail, }
-    Empty => self
-  }
-}
-
-///|
-/// Uses a compact bottom-first debug form, reversing the top-first list only
-/// when diagnostics or snapshots request it.
-pub impl Debug for TokenizerState with fn to_repr(self) {
-  let encoded = StringBuilder()
-  for mode in self.modes.rev() {
-    encoded.write_char(mode.to_char())
-  }
-  Repr::ctor("TokenizerState", [(None, Repr(encoded.to_string()))])
-}
-
-///|
-/// Highlight classification, widened toward Monaco's standard token
-/// types. Existing tags and class names are stable for specs; new tags
-/// extend the set for the per-language lexers.
-#derive(Eq, Debug)
-pub(all) enum HighlightTag {
-  Keyword
-  Identifier
-  String
-  Number
-  Comment
-  Punctuation
-  Plain
-  Operator
-  Delimiter
-  Type
-  Function
-  Variable
-  Constant
-  StringEscape
-  CommentDoc
-  Regexp
-  Tag
-  Attribute
-  Invalid
-}
-
-///|
-/// One highlighted span within a single line, in line-local UTF-16
-/// code-unit offsets. Token ranges must never split a surrogate pair: the
-/// viewer slices the document text at these offsets.
-#derive(Eq, Debug)
-pub(all) struct LineToken {
-  start : Int32
-  end : Int32
-  tag : HighlightTag
-}
-
-///|
-/// Line-at-a-time tokenization, Monaco's `ITokenizationSupport`: the
-/// driver feeds lines in document order, threading the returned state
-/// into the next call. Gaps between tokens render as plain text.
-pub(open) trait LineTokenizer {
-  fn initial_state(Self) -> TokenizerState
-  fn tokenize_line(Self, line_text : StringView, state : TokenizerState) -> (
-    Array[LineToken],
-    TokenizerState,
-  )
-}
-
-///|
 /// Registration change notification, the ported subset of Monaco's
 /// `ITokenizationSupportChangedEvent`
 /// (`vscode/src/vs/editor/common/languages.ts:2503-2506`).
@@ -113,7 +10,7 @@ pub struct TokenizationChangedEvent {
 ///|
 priv struct TokenizationSupportEntry {
   id : Int32
-  tokenizer : &LineTokenizer
+  create : () -> @highlight.Tokenizer
 }
 
 ///|
@@ -126,8 +23,12 @@ priv struct TokenizationSupportEntry {
 /// Deviation: Monaco stores `Color[] | null`; the viewer's existing styling
 /// boundary consumes CSS expressions, so this package stores
 /// `Array[String]?` without parsing, copying, or adding `Color` object
-/// behavior. Lazy tokenization factories are not part of the synchronous
-/// `LineTokenizer` API and are intentionally absent.
+/// behavior.
+///
+/// Deviation: Monaco stores one tokenization support object per language. The
+/// shared engine's `@highlight.Tokenizer` interns its states, and its state ids
+/// mean nothing to another tokenizer, so each language registers a factory and
+/// every model (or standalone rendering) creates its own tokenizer from it.
 struct TokenizationRegistry {
   tokenizers : Map[String, TokenizationSupportEntry]
   next_id : Ref[Int32]
@@ -168,15 +69,16 @@ fn TokenizationRegistry::handle_change_impl(
 /// (`vscode/src/vs/editor/common/tokenizationRegistry.ts:33-43`); disposing the
 /// returned handle removes the support only if it is still the active
 /// registration (Monaco's `=== support` identity check, kept as a registration
-/// id so trait objects need no identity comparison).
+/// id so factories need no identity comparison). `create` must return a fresh
+/// tokenizer on every call.
 pub fn TokenizationRegistry::register(
   self : TokenizationRegistry,
   language_id : String,
-  tokenizer : &LineTokenizer,
+  create : () -> @highlight.Tokenizer,
 ) -> @base_common.Disposable {
   let id = self.next_id.val
   self.next_id.val = id + 1
-  self.tokenizers[language_id] = { id, tokenizer, }
+  self.tokenizers[language_id] = { id, create, }
   // The pinned source installs before notification; the disposer returns
   // immediately when a newer registration owns the key.
   self.handle_change_impl([language_id])
@@ -189,15 +91,16 @@ pub fn TokenizationRegistry::register(
 }
 
 ///|
-/// The tokenization support for `language_id`, or `None` when unregistered
-/// (Monaco's null tokenization fallback is the caller's choice). Mirrors
-/// `TokenizationRegistry.get`
-/// (`vscode/src/vs/editor/common/tokenizationRegistry.ts:45-47`).
-pub fn TokenizationRegistry::get(
+/// A fresh tokenizer for `language_id`, or `None` when unregistered (Monaco's
+/// null tokenization fallback is the caller's choice). The factory
+/// counterpart of `TokenizationRegistry.get`
+/// (`vscode/src/vs/editor/common/tokenizationRegistry.ts:45-47`). Callers
+/// keep the returned tokenizer for as long as they keep its states.
+pub fn TokenizationRegistry::create_tokenizer(
   self : TokenizationRegistry,
   language_id : String,
-) -> &LineTokenizer? {
-  self.tokenizers.get(language_id).map(entry => entry.tokenizer)
+) -> @highlight.Tokenizer? {
+  self.tokenizers.get(language_id).map(entry => (entry.create)())
 }
 
 ///|
@@ -208,13 +111,10 @@ pub fn TokenizationRegistry::get(
 /// lazy-factory API there is no pending state, so both registered and missing
 /// languages are resolved.
 fn TokenizationRegistry::is_resolved_impl(
-  self : TokenizationRegistry,
-  language_id : String,
+  _self : TokenizationRegistry,
+  _language_id : String,
 ) -> Bool {
-  match self.get(language_id) {
-    Some(_) => true
-    None => true
-  }
+  true
 }
 
 ///|
@@ -273,34 +173,3 @@ pub fn TokenizationRegistry::on_did_change(
 /// singleton (`common/languages.ts`). `Languages::set_tokens_provider`
 /// (the `monaco.languages.setTokensProvider` analog) registers into it.
 pub let tokenization_registry : TokenizationRegistry = TokenizationRegistry::new_impl()
-
-///|
-/// Whether `word` begins with an uppercase ASCII letter (`A`–`Z`), the shared
-/// lexer heuristic for classifying an identifier as a type. Shared by the
-/// language lexers (`lang_*`), which otherwise carry identical copies.
-pub fn is_capitalized(word : StringView) -> Bool {
-  let unit = word[0].to_int()
-  65 <= unit && unit <= 90
-}
-
-///|
-/// Append `start`..`end` tagged `tag`, coalescing it into the previous token
-/// when that token carries the same tag and ends exactly where this one
-/// begins. Contiguous same-tag lexemes therefore render as one span — a
-/// quoted string arrives as quote, content, quote and leaves as a single
-/// `String` token. Shared by the language lexers (`lang_*`), which otherwise
-/// carry identical copies.
-pub fn push_token(
-  tokens : Array[LineToken],
-  start : Int32,
-  end : Int32,
-  tag : HighlightTag,
-) -> Unit {
-  if tokens is [.., last] && last.tag == tag && last.end == start {
-    tokens[tokens.length() - 1] = { start: last.start, end, tag, }
-    return
-  }
-  tokens.push({ start, end, tag, })
-}
-
-///|

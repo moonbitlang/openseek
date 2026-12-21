@@ -110,6 +110,14 @@ pub fn State::park(Self) -> Self
 pub fn State::reset_checkout(Self, text_only? : Bool) -> Self
 pub fn State::selected_semantic_reference(Self, String) -> @mention_context.SemanticSearchReference?
 pub fn State::subscription(Self, Input, @cmd.Emit[Msg]) -> @sub.Sub
+pub fn State::text_results(Self, @i18n.Locale) -> TextResults
+
+pub struct TextResults {
+  query : String
+  hits : Array[@protocol.TextSearchMatch]
+  more : Bool
+  error : String?
+}
 
 #derive(Eq)
 type TextSearchState

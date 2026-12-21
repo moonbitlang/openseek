@@ -4,6 +4,7 @@
 ///|
 fn markdown_feedback_source() -> String {
   (
+    // language = markdown
     #|# Feedback fixture
     #|
     #|这个功能支持 **自动保存**，也支持手动保存。
@@ -125,6 +126,7 @@ pub fn run_markdown_feedback_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_markdown_feedback_controls(
   get_feedback : () -> String,
   get_source : () -> String,

@@ -14,12 +14,17 @@ fn covering_overlay(model : Model) -> Bool {
 
 ///|
 /// Overlays that also take precedence over a sidebar tool's native controls.
-fn Model::covering_tool_overlay(model : Model) -> Bool {
+fn Model::covering_tool_overlay(
+  model : Model,
+  web_only~ : Bool = false,
+) -> Bool {
   model.project_picker is Some(_) ||
   model.ssh_ui.editor_open ||
   model.ssh_ui.details is Some(_) ||
-  model.cloud_subagents is Some(_) ||
-  model.artifact_followup is Some(_) ||
+  (
+    (model.cloud_subagents is Some(_) || model.artifact_followup is Some(_)) &&
+    (!web_only || !@mobile_shell.owns(InlineSurfaces))
+  ) ||
   model.export_dialog.is_open() ||
   model.file_share_dialog.is_open() ||
   model.session_import_dialog.is_open() ||
@@ -36,9 +41,12 @@ fn Model::covering_tool_overlay(model : Model) -> Bool {
 
 ///|
 fn Model::native_toolbar_uncovered(self : Model) -> Bool {
-  !self.covering_tool_overlay() &&
+  !self.covering_tool_overlay(web_only=true) &&
   !(self.console.device_removal is Confirming(_)) &&
-  !(self.github.checkout is Some({ phase: Confirming, .. }))
+  (
+    @mobile_shell.owns(WorkspacePanel) ||
+    !(self.github.checkout is Some({ phase: Confirming, .. }))
+  )
 }
 
 ///|
@@ -121,14 +129,30 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
 
 ///|
 /// Host file selections first ask the host to classify the path, so only the
-/// resolved editor reply opens a document during this transition. A Cloud
-/// Quick Open pick names an indexed file and opens it synchronously.
+/// resolved editor reply opens a document during this transition. Cloud file
+/// opens resolve directly into `show_editor_resource` synchronously and must
+/// not trigger a second untagged read during panel reconciliation.
 fn Msg::opens_file_before_panel_reconciliation(
   self : Msg,
   model : Model,
 ) -> Bool {
   self is OpenPathResolved(_, Editor(_)) ||
-  (model.cloud_selected() && self is QuickOpen(@quick_open.Pick(_)))
+  (
+    model.cloud_selected() &&
+    self
+    is (OpenFile(_)
+    | OpenWorkspaceFile(_)
+    | CloudSubagentLink(_)
+    | TranscriptLinkOpened(..)
+    | TranscriptLocationOpened(_, ..)
+    | ComposerAction(@composer.MentionOpened(..))
+    | FileEditor(
+      @fileeditor.SearchMatchSelected(..)
+      | @fileeditor.FileSelected(..)
+      | @fileeditor.OpenNavigationLocation(..),
+    )
+    | QuickOpen(@quick_open.Pick(_)))
+  )
 }
 
 ///|
@@ -190,13 +214,14 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
     ),
     (
       CloudSubagentsDialog,
-      previous.cloud_subagents is Some(_),
-      model.cloud_subagents is Some(_),
+      !@mobile_shell.owns(InlineSurfaces) && previous.cloud_subagents is Some(_),
+      !@mobile_shell.owns(InlineSurfaces) && model.cloud_subagents is Some(_),
     ),
     (
       "artifact-followup-dialog",
+      !@mobile_shell.owns(InlineSurfaces) &&
       previous.artifact_followup is Some(_),
-      model.artifact_followup is Some(_),
+      !@mobile_shell.owns(InlineSurfaces) && model.artifact_followup is Some(_),
     ),
     (
       "chat-worktree-archive-dialog",
@@ -229,6 +254,9 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
 /// Synchronize every root-owned native `<dialog>` element from the before/after
 /// model diff so no handler can forget a `@dialog.show` or `@dialog.close`.
 fn sync_native_dialogs(previous : Model, model : Model) -> @cmd.Cmd {
+  if @mobile_shell.owns(TranscriptOnly) {
+    return @cmd.none
+  }
   let commands = native_dialog_ops(previous, model).map(op => {
     match op {
       Show(id) => @dialog.show(id)
@@ -274,6 +302,7 @@ fn reconcile_pre_navigation_invariants(
       desktop=model.is_desktop,
       host=model.has_host(),
       account=model.relay_account() is Some(_),
+      connectors=!model.is_domestic_web(),
     ) {
     { ..model, settings_section: General, select_menu: None, }
   } else {
@@ -364,7 +393,14 @@ fn reconcile_transient_overlays(
     model
   }
   let model = if model.artifact_followup is Some(followup) &&
-    model.transcript_slot().map(slot => slot.key()) != Some(followup.slot) {
+    (
+      model.transcript_slot().map(slot => slot.key()) != Some(followup.slot) ||
+      !model.accepts_composer_action(followup.identity) ||
+      (
+        followup.identity.owner is @interop.Cloud(..) &&
+        (account_changed || model.cloud_archived())
+      )
+    ) {
     { ..model, artifact_followup: None, }
   } else {
     model
@@ -558,15 +594,19 @@ fn reconcile_right_panel_and_github(
   }
   let ctx = file_ctx(model)
   let owns_panel = model.file_panel.owner == Some(ctx.owner)
-  let source : (@github.GithubHost, String)? = match ctx.owner {
-    Host(owner) =>
-      ctx.placement
-      .bind(placement => placement.checkout_root())
-      .map(root => (@github.Desktop(owner.channel), root.path))
-    Cloud(account~, session~) =>
-      ctx.cloud_files.map(files => {
-        (@github.Cloud(account~, session~, token=files.token), "/")
-      })
+  let source : (@github.GithubHost, String)? = if model.is_domestic_web() {
+    None
+  } else {
+    match ctx.owner {
+      Host(owner) =>
+        ctx.placement
+        .bind(placement => placement.checkout_root())
+        .map(root => (@github.Desktop(owner.channel), root.path))
+      Cloud(account~, session~) =>
+        ctx.cloud_files.map(files => {
+          (@github.Cloud(account~, session~, token=files.token), "/")
+        })
+    }
   }
   let checkout = source.map(source => {
     let (host, cwd) = source
@@ -587,7 +627,8 @@ fn reconcile_right_panel_and_github(
       },
     }
   })
-  let github_visible = model.file_panel_visible() &&
+  let github_visible = !model.is_domestic_web() &&
+    model.file_panel_visible() &&
     (match ctx.owner {
       Cloud(..) => ctx.cloud_files is Some(_)
       Host(owner) =>

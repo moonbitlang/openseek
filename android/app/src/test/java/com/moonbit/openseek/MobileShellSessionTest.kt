@@ -96,7 +96,83 @@ class MobileShellSessionTest {
         assertEquals("link", row.controls.single { it.id == "authorize" }.kind)
     }
 
-    @Test fun onlyTheMatchingTerminalResultSettlesARequest() {
+    @Test fun androidOfferAndNegotiationFollowDownloadAvailability() {
+        val expected = setOf(
+            "appearance", "page", "account", "cloudHistory", "sidebar", "workspaces", "presentation",
+            "skills", "skillsContent", "schedules", "transfers", "apiSetup", "deviceDialogs", "projectPicker",
+            "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
+            "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
+            "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
+            "workspacePanel", "inlineSurfaces", "transcriptOnly",
+        )
+        assertEquals(35, expected.size)
+        assertEquals(expected, MobileShellSession.CAPABILITIES)
+        for (supported in listOf(true, false)) {
+            val offered = MobileShellSession.capabilities(supported)
+            assertEquals(if (supported) expected else expected - "exportSave", offered)
+            val script = MobileShellSession.descriptor(supported)
+            val host = JSONObject(script.substringAfter("seekMoonMobileShellHost = ").removeSuffix(";"))
+            assertEquals(offered, host.getJSONArray("capabilities").toList().toSet())
+            val session = MobileShellSession({ _, reply -> reply(true) }, { _, _ -> }, {}, ::scheduleTimeout, offered)
+            session.documentCommitted()
+            fun hello(names: Set<String>) = session.receive(JSONObject(sample("hello"))
+                .put("capabilities", org.json.JSONArray(names)).toString())
+            for (excluded in setOf("terminal", "composerCloudOnly", "hostedSurfaces") + (expected - offered)) {
+                hello(offered + excluded)
+                assertNull(session.documentId)
+            }
+            hello(offered)
+            assertEquals("doc-a", session.documentId)
+            assertEquals(supported, session.owns("exportSave"))
+            session.navigationStarted()
+            assertNull(session.documentId)
+        }
+    }
+
+    @Test fun presentationKindsOnlyAcceptTheirOwnPages() {
+        fun target(kind: String, page: String? = null) = MobileShellPanels.presentation(
+            data("conversation").put("kind", kind).put("page", page),
+        )?.target
+        assertEquals(PresentationTarget.None, target("none"))
+        assertEquals(PresentationTarget.Web, target("web"))
+        assertEquals(PresentationTarget.Settings("remote"), target("settings", "remote"))
+        assertEquals(PresentationTarget.Skills(true), target("skills", "detail"))
+        assertEquals(PresentationTarget.Skills(false), target("skills", "list"))
+        for (page in TransferPage.entries) assertEquals(PresentationTarget.Transfers(page), target("transfers", page.name.lowercase()))
+        for (page in DeviceDialogPage.entries) assertEquals(PresentationTarget.DeviceDialogs(page), target("deviceDialogs", page.name.lowercase()))
+        for (page in SchedulesPage.entries) assertEquals(PresentationTarget.Schedules(page), target("schedules", page.name.lowercase()))
+        assertEquals(PresentationTarget.ApiSetup, target("apiSetup"))
+        assertEquals(PresentationTarget.ProjectPicker, target("projectPicker"))
+        assertEquals(PresentationTarget.Overview, target("overview"))
+        assertEquals(PresentationTarget.WorkspacePanel("changes"), target("workspacePanel", "changes"))
+        assertEquals(PresentationTarget.InlineSurfaces("projectMenu"), target("inlineSurfaces", "projectMenu"))
+        assertEquals(PresentationTarget.WorkspacePanel(null), target("workspacePanel"))
+        assertEquals(PresentationTarget.InlineSurfaces(null), target("inlineSurfaces"))
+        assertNull(target("terminal"))
+        for (kind in listOf("skills", "settings", "deviceDialogs", "schedules", "transfers")) assertNull(target(kind))
+        for (kind in listOf("none", "web", "overview", "projectPicker", "apiSetup", "skills", "settings", "deviceDialogs",
+            "schedules", "transfers", "workspacePanel", "inlineSurfaces")) assertNull(target(kind, "unknown"))
+    }
+
+    @Test fun controlQuoteAndSaveResultUseTheV2Envelope() {
+        fun check(command: MobileCommand, domain: String, action: String, data: String) {
+            val wire = command.encode("doc", "command")
+            assertEquals(domain, wire.getString("domain"))
+            assertEquals(action, wire.getString("action"))
+            assertTrue(JSONObject(data).similar(wire.getJSONObject("data")))
+        }
+        check(MobileCommand.control(ControlDomain.TRANSFERS, "t", "link", ""), "transfers", "link",
+            """{"token":"t","value":""}""")
+        check(MobileCommand.inlineQuote("line\n二"), "inlineSurfaces", "quote", """{"text":"line\n二"}""")
+        fun save(outcome: ExportSaveOutcome, expected: String) =
+            check(MobileCommand.exportSaveResult("job", outcome), "exportSave", "saveResult", expected)
+        save(ExportSaveOutcome.Saved("a.html"), """{"requestId":"job","status":"saved","displayName":"a.html"}""")
+        save(ExportSaveOutcome.Saved(null), """{"requestId":"job","status":"saved"}""")
+        save(ExportSaveOutcome.Cancelled, """{"requestId":"job","status":"cancelled"}""")
+        save(ExportSaveOutcome.Failed("write"), """{"requestId":"job","status":"failed","reason":"write"}""")
+    }
+
+    @Test fun onlyTheMatchingFinalResultSettlesARequest() {
         val sent = mutableListOf<JSONObject>()
         val admissions = mutableListOf<(Boolean) -> Unit>()
         val outcomes = mutableListOf<Boolean>()
@@ -132,6 +208,20 @@ class MobileShellSessionTest {
         shell.receive(reply("completed").toString())
         admissions.last()(true)
         assertEquals(listOf(false, false, false), outcomes)
+        assertTrue(timeouts.isEmpty())
+    }
+
+    @Test fun newScopeRetiresRequestsEvenWhenTheLoginIdIsUnchanged() {
+        val completed = mutableListOf<Boolean>()
+        val session = MobileShellSession({ _, reply -> reply(true) }, { _, admit -> admit(true) }, {}, ::scheduleTimeout)
+        session.documentCommitted()
+        session.receive(sample("hello"))
+        session.receive(sample("account"))
+        session.command(openChat, completed::add)
+        session.receive(sample("account"))
+        assertTrue(completed.isEmpty())
+        session.receive(JSONObject(sample("account")).put("data", data("account").put("scope", "8")).toString())
+        assertEquals(listOf(false), completed)
         assertTrue(timeouts.isEmpty())
     }
 

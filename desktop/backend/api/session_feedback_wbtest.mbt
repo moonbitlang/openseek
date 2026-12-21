@@ -23,6 +23,17 @@ async test "feedback uploads metadata and both complete files from one conversat
     }
     records.write_string(event.stringify() + "\n")
   }
+  records.write_string(
+    (
+      #|{"sequence":81,"ts":81,"item":{"kind":"terminal","payload":{"kind":"finished","message":"~~~openseek-file artifact\nartifact/private.html\n~~~"}}}
+      #|
+    ),
+  )
+  @fs.mkdir(record_dir.join("artifacts").to_string())
+  @fs.write_text(
+    record_dir.join("artifacts/private.html").to_string(),
+    "PRIVATE_VIEW",
+  )
   @fs.write_text(
     record_dir.join("openseek_session-session-1.jsonl").to_string(),
     records.to_string(),
@@ -115,6 +126,7 @@ async test "feedback uploads metadata and both complete files from one conversat
         payload.source,
         "<html><script src=\"/viz_app.js\"></script></html>",
         "/* bundled visualizer */",
+        include_artifacts=false,
       )
       for
         (index, name, mime, content) in [
@@ -128,6 +140,7 @@ async test "feedback uploads metadata and both complete files from one conversat
           ),
         )
         assert_true(headers.contains(mime))
+        assert_false(body.contains("PRIVATE_VIEW"))
         assert_eq(body.strip_suffix("\r\n").unwrap().to_owned(), content)
         for turn in 1..<=80 {
           assert_true(body.contains("Persisted question (\{turn})"))

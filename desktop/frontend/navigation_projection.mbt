@@ -21,7 +21,7 @@ fn Model::navigation_location(self : Model) -> @routes.Location? {
         dev.archived.any(item => item.id == conv.session_id)
       }) {
       Session(conv.session_id)
-    } else if conv.draft_addressed || !conv.draft_empty() {
+    } else if !conv.draft_empty() {
       ChatDraft(conv.session_id)
     } else {
       ChatNew

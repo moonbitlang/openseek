@@ -1571,6 +1571,12 @@ pub fn update(
         history_cache_request: None,
         loading: false,
         history_required: false,
+        pending: if !conversation.sending &&
+          conversation.pending.map_or(true, p => p.result_id is None) {
+          None
+        } else {
+          conversation.pending
+        },
         watch_status: if observing && conversation.last_seq is Some(_) {
           Watching
         } else {
@@ -1848,12 +1854,12 @@ pub fn update(
         state.replace(id, {
           ..conversation,
           pending: Some({ ..pending, content, }),
-          initial_submission: if pending.result_id is None {
+          initial_submission: if !pending.preserves_draft() {
             conversation.initial_submission.map(_ => draft)
           } else {
             conversation.initial_submission
           },
-          initial_attachments: if pending.result_id is None {
+          initial_attachments: if !pending.preserves_draft() {
             []
           } else {
             conversation.initial_attachments
@@ -1947,7 +1953,8 @@ fn State::submit(
       | ReviewChanges(_)
       | SemanticSearch(_)
       | BrowserAnnotation(..)
-      | SemanticSearchArtifact(_))
+      | SemanticSearchArtifact(_)
+      | InteractiveAnswer(_))
     }) else {
     return (state, @cmd.none, None)
   }
@@ -1966,7 +1973,7 @@ fn State::submit(
     id,
     {
       request: state.sequence + 1,
-      input: Prompt(content~, draft~, attachments~),
+      input: Prompt(content~, draft~, attachments~, preserve_draft=false),
     },
     emit,
     token,

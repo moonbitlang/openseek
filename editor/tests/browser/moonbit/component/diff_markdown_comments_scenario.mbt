@@ -27,6 +27,7 @@ fn diff_markdown_comment_model(
 ///|
 fn diff_markdown_comment_unchanged_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// ## Shared comment
     #|/// The same rendered Markdown block is present in both panes.
@@ -39,6 +40,7 @@ fn diff_markdown_comment_unchanged_source() -> String {
 ///|
 fn diff_markdown_comment_original_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// ## Original comment
     #|/// The old rendered block is intentionally short.
@@ -50,6 +52,7 @@ fn diff_markdown_comment_original_source() -> String {
 ///|
 fn diff_markdown_comment_modified_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// ## Modified comment
     #|/// The replacement is deliberately longer so its rich ViewZone has a
@@ -64,6 +67,7 @@ fn diff_markdown_comment_modified_source() -> String {
 ///|
 fn diff_markdown_comment_partial_original_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// Tiny
     #|/// words
@@ -78,6 +82,7 @@ fn diff_markdown_comment_partial_original_source() -> String {
 ///|
 fn diff_markdown_comment_partial_modified_source() -> String {
   (
+    // language = moonbit
     #|let before = 1
     #|/// Tiny
     #|/// words
@@ -135,19 +140,11 @@ impl @language.MarkdownCommentProvider for DiffMarkdownCommentProvider with fn p
       continue
     }
     let start_line_number = line_number
-    let markdown : Array[String] = []
+    let markdown : Array[StringView] = []
     while line_number <= snapshot.line_count() {
-      let line = snapshot.get_line_content(line_number).trim().to_owned()
-      if !line.has_prefix("///") {
-        break
-      }
-      let mut content_start = 3
-      if content_start < line.length() && line[content_start].to_int() == 32 {
-        content_start += 1
-      }
-      markdown.push(
-        line.unsafe_substring(start=content_start, end=line.length()),
-      )
+      let line = snapshot.get_line_content(line_number).trim()
+      guard line =~ (re"^/// ?", after=content) else { break }
+      markdown.push(content)
       line_number += 1
     }
     blocks.push({
@@ -178,7 +175,7 @@ pub fn run_diff_markdown_comments_test() -> Unit {
     }),
     folding_rules: None,
   })
-  languages.set_tokens_provider("moonbit", @lang_moonbit.MoonBitTokenizer())
+  languages.set_tokens_provider("moonbit", scenario_moonbit_tokenizers())
   |> ignore
   languages.register_markdown_comment_provider(
     LanguageId("moonbit"),
@@ -317,6 +314,7 @@ pub fn run_diff_markdown_comments_test() -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_diff_markdown_comments_controls(
   set_fixture : (String) -> Unit,
   set_layout : (String) -> Unit,

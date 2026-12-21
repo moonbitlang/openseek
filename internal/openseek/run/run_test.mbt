@@ -227,3 +227,40 @@ async test "--inspect is refused with --no-session, before a workspace exists" {
     fail("--inspect with --no-session started a run")
   })
 }
+
+///|
+async test "invalid or contradictory artifact options are rejected before workspace creation" {
+  @vfs.with_tmpdir(prefix="openseek-run-artifacts-opt-", root => {
+    for
+      case in [
+        (
+          ["--no-artifacts", "--artifacts-dir", "out", "--dir"],
+          "--no-artifacts contradicts --artifacts-dir",
+        ),
+        (["--artifacts-dir", "", "--dir"], "--artifacts-dir must not be empty"),
+        (
+          [
+            "--input-format", "json", "--cancel-on-stdin-eof", "--artifacts-dir",
+            "out", "--dir",
+          ],
+          "does not take --artifacts-dir",
+        ),
+      ] {
+      let (prefix, expected_err) = case
+      let workspace = "\{root}/ws-\{expected_err.length()}"
+      let argv : Array[String] = [..prefix, workspace, "say", "hi"]
+      let parsed = @testkit.run_matches(argv~, env={ "DEEPSEEK": "test-key" })
+      let _ = @run.run_task_command(parsed) catch {
+        error => {
+          assert_true(
+            "\{error}".contains(expected_err),
+            msg="expected \{expected_err}, got: \{error}",
+          )
+          assert_false(@fs.exists(workspace))
+          continue
+        }
+      }
+      fail("expected \{expected_err} to fail before workspace creation")
+    }
+  })
+}

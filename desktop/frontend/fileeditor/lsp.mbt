@@ -50,7 +50,9 @@ fn model_uri_path(uri : @common.Uri) -> @common.Uri? {
 /// Desktop language features are revision-sensitive today: host operations
 /// read live workspace/toolchain sources. Token/Tree's Modified
 /// fragments opt in through their distinct scheme and an explicit coordinate
-/// projection; Original and historical schemes remain excluded.
+/// projection; Original and historical schemes remain excluded. A literate
+/// `.mbt.md` shown as source is a `markdown` model, matched by its path so an
+/// ordinary Markdown file offers no MoonBit navigation.
 fn moon_ide_model_selector() -> @language.LanguageSelector {
   LanguageSelectorList([
     LanguageFilter(LanguageFilter(language="moonbit", scheme=@resource.Scheme)),
@@ -58,10 +60,41 @@ fn moon_ide_model_selector() -> @language.LanguageSelector {
     LanguageFilter(
       LanguageFilter(language="moonbit", scheme="openseek-cloud-stdlib"),
     ),
+    literate_moonbit_filter(@resource.Scheme),
+    literate_moonbit_filter("openseek-cloud"),
+    literate_moonbit_filter("openseek-cloud-stdlib"),
     LanguageFilter(
       LanguageFilter(language="moonbit", scheme=SemanticReviewModifiedScheme),
     ),
   ])
+}
+
+///|
+/// The file extension of literate MoonBit, as `moon` recognises it.
+const LiterateMoonBitSuffix = ".mbt.md"
+
+///|
+fn literate_moonbit_filter(scheme : String) -> @language.LanguageSelector {
+  LanguageFilter(
+    LanguageFilter(
+      language="markdown",
+      scheme~,
+      pattern="*\{LiterateMoonBitSuffix}",
+    ),
+  )
+}
+
+///|
+/// Whether `model` is MoonBit to the host's `moon ide`: MoonBit source, or a
+/// literate `.mbt.md` shown as Markdown source. The rendered `.mbt.md` model
+/// is already `moonbit`; its source view holds the same text under the same
+/// URI, so hover and navigation positions are unchanged.
+fn uses_moon_ide(model : @model.TextModel) -> Bool {
+  model.language_id == "moonbit" ||
+  (
+    model.language_id == "markdown" &&
+    model.uri.path.has_suffix(LiterateMoonBitSuffix)
+  )
 }
 
 ///|
@@ -75,7 +108,7 @@ impl @language.HoverProvider for LspHoverProvider with fn provide_hover(
   token,
 ) {
   // v1 covers MoonBit only; other languages have no tooling behind the op.
-  guard model.language_id == "moonbit" else { return None }
+  guard uses_moon_ide(model) else { return None }
   guard !token.is_cancellation_requested() else { return None }
   // The provider is registry-global, so resolve either the live full model or
   // a currently mounted semantic Modified projection before addressing the

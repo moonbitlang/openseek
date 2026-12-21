@@ -138,6 +138,7 @@ fn open_auto_popover() -> @dom.Element? {
 ///|
 // A native drawer can open a modal without moving focus out of the WebView's
 // body. Lower modal dialogs are inert, so only the top one can receive focus.
+// language = javascript
 extern "js" fn top_modal() -> @js.Nullable[@dom.Element] =
   #|() => {
   #|  const focused = document.activeElement?.closest('dialog:modal');
@@ -160,6 +161,7 @@ fn native_dialog_for_back() -> @dom.HTMLDialogElement? {
 }
 
 ///|
+// language = javascript
 extern "js" fn has_visible_custom_menu(element : @dom.Element) -> Bool =
   #|(element) => Array.from(element.querySelectorAll('[role="menu"], [popover="manual"]:popover-open'))
   #|  .some(menu => menu.checkVisibility())
@@ -198,6 +200,7 @@ fn close_auto_popover() -> Bool {
 }
 
 ///|
+// language = javascript
 extern "js" fn request_dialog_close(dialog : @dom.HTMLDialogElement) -> Unit =
   #|dialog => {
   #|  if (typeof dialog.requestClose === 'function') dialog.requestClose();
@@ -246,6 +249,7 @@ let back_listener : @dom.Listener = event => {
 /// `on_close` has not run yet: a layer opened in between replaced this watcher,
 /// and the request must not close the layer the person has not seen. Where the
 /// browser has no `CloseWatcher`, it does nothing.
+// language = javascript
 extern "js" fn watch_close_request(on_close : (Bool) -> Unit) -> () -> Unit =
   #|(onClose) => {
   #|  if (typeof CloseWatcher !== 'function') return () => {};

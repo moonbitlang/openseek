@@ -888,3 +888,43 @@ async test "multi_edit caps file context blocks when many edits fail in one batc
     )
   })
 }
+
+///|
+async test "multi_edit blocks denied_writes roots via symlink .. and file symlink" {
+  @vfs.with_tmpdir(ws => {
+    let artifacts = "\{ws}/.openseek/sessions/s1/artifacts"
+    let scratch = "\{ws}/.openseek/sessions/s1/scratch"
+    @fs.mkdir(artifacts, recursive=true)
+    @fs.mkdir(scratch, recursive=true)
+    let published = "\{artifacts}/v1.html"
+    @fs.write_text(published, "<p>original</p>\n", create_mode=CreateOrTruncate)
+    let scratch_link = "\{ws}/scratch-link"
+    @fs.symlink(target=scratch, scratch_link)
+    let alias_file = "\{ws}/alias.html"
+    @fs.symlink(target=published, alias_file)
+    let denied = @write_scope.DeniedWriteRoots(
+      [artifacts],
+      reason="artifacts directory is managed by the artifact tool",
+    )
+    let tool = @multi_edit.definition(workspace_root=ws, denied_writes=denied)
+    guard tool.execute is Async(run) else { fail("expected async multi_edit") }
+    for file in ["\{ws}/scratch-link/../artifacts/v1.html", "alias.html"] {
+      guard run({
+          "edits": [
+            {
+              "file": Json(file),
+              "old_string": "original",
+              "new_string": "pwned",
+              "start_line": 1,
+            },
+          ],
+        })
+        is Respond(output) else {
+        fail("expected Respond")
+      }
+      assert_true(output.is_error)
+      assert_true(output.content.contains("write blocked"))
+    }
+    assert_eq(@fs.read_text(published), "<p>original</p>\n")
+  })
+}

@@ -2,9 +2,9 @@
 /// One hunk's true changed lines in full-file coordinates. The same normalized
 /// value also stores accumulated Line/Token/Tree review coverage.
 #derive(Eq)
-pub struct ReviewHunk {
-  priv old_ranges : Array[@common.LineRange]
-  priv new_ranges : Array[@common.LineRange]
+struct ReviewHunk {
+  old_ranges : Array[@common.LineRange]
+  new_ranges : Array[@common.LineRange]
 }
 
 ///|
@@ -101,9 +101,9 @@ pub enum ReviewFileProgress {
 
 ///|
 #derive(Eq)
-pub struct ChangedFileReview {
-  priv change : ChangedFile
-  priv progress : ReviewFileProgress
+struct ChangedFileReview {
+  change : ChangedFile
+  progress : ReviewFileProgress
 }
 
 ///|
@@ -115,22 +115,22 @@ priv enum ReviewCompletionState {
 
 ///|
 #derive(Eq)
-pub struct ReviewActiveHunk {
-  priv change : ChangedFile
-  priv review_generation : Int32
-  priv surface_generation : Int32
-  priv hunk : ReviewHunk
+struct ReviewActiveHunk {
+  change : ChangedFile
+  review_generation : Int32
+  surface_generation : Int32
+  hunk : ReviewHunk
   // The complete Line diff is the file-level review universe. Semantic hunks
   // project into it, but never redefine it when filters or grouping change.
-  priv file_changes : ReviewHunk?
-  priv position : ReviewHunkPosition?
+  file_changes : ReviewHunk?
+  position : ReviewHunkPosition?
 }
 
 ///|
 #derive(Eq)
-pub struct ReviewHunkPosition {
-  priv current : Int32
-  priv total : Int32
+struct ReviewHunkPosition {
+  current : Int32
+  total : Int32
 }
 
 ///|

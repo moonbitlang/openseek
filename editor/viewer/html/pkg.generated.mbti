@@ -2,11 +2,11 @@
 package "moonbitlang/editor/viewer/html"
 
 import {
-  "moonbitlang/editor/syntax",
+  "bobzhang/codemirror-lang/syntax",
 }
 
 // Values
-pub fn diff_preview(Array[DiffLine], label~ : String, tokenizer? : &@syntax.LineTokenizer) -> @moonbit-community/rabbita/html.Html
+pub fn diff_preview(Array[DiffLine], label~ : String, tokenizer? : @syntax.Tokenizer) -> @moonbit-community/rabbita/html.Html
 
 pub fn moonbit_numbered_source(String) -> @moonbit-community/rabbita/html.Html
 
@@ -14,7 +14,7 @@ pub fn moonbit_source_code(String) -> @moonbit-community/rabbita/html.Html
 
 pub fn moonbit_source_lines(String) -> Array[@moonbit-community/rabbita/html.Html]
 
-pub fn numbered_source(String, tokenizer? : &@syntax.LineTokenizer) -> @moonbit-community/rabbita/html.Html
+pub fn numbered_source(String, tokenizer? : @syntax.Tokenizer) -> @moonbit-community/rabbita/html.Html
 
 // Errors
 

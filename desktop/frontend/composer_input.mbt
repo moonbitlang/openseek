@@ -120,7 +120,8 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     }),
   )
   if !self.session_tray_editable() {
-    if conv.git_presentation() is Some(presentation) {
+    if conv.git_presentation(allow_links=!self.is_domestic_web())
+      is Some(presentation) {
       status.push(
         @composer.GitStatus({ presentation, open: self.git_details_open, }),
       )
@@ -295,6 +296,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     context.push(
       @composer.ShellCommandsRunning(
         commands=conv.shell_commands.map(pending => pending.command),
+        show_terminal=self.supports_terminal(),
       ),
     )
   }
@@ -550,6 +552,7 @@ fn Conversation::sent_prompts(
 ///|
 /// What `/ultrareview [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const UltrareviewPrompt : String =
   #|Review the changes on this branch with the bundled review swarm.
   #|
@@ -562,6 +565,7 @@ const UltrareviewPrompt : String =
 ///|
 /// What `/simplify [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const SimplifyPrompt : String =
   #|Sweep this repository for safe simplifications with the bundled simplify workflow.
   #|
@@ -576,6 +580,7 @@ const SimplifyPrompt : String =
 ///|
 /// What `/shrink [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const ShrinkPrompt : String =
   #|Shrink this repository's public API to a fixed point with the bundled shrink workflow.
   #|
@@ -588,6 +593,7 @@ const ShrinkPrompt : String =
 ///|
 /// What `/dream [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const DreamPrompt : String =
   #|Consolidate recent OpenSeek sessions into durable project memory and reusable skills with the bundled dream workflow.
   #|

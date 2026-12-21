@@ -6,7 +6,7 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/x/crypto",
   "openseek_desktop/backend/internal/httpx",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
 }
 
 import {

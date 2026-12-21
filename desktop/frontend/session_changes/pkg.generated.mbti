@@ -5,7 +5,7 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
-  "moonbitlang/github_workspace/types",
+  "moonbitlang/moonbit365_workspace/github/types",
   "openseek_desktop/frontend/github",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
@@ -13,7 +13,7 @@ import {
 }
 
 // Values
-pub fn rows(locale? : @i18n.Locale, @interop.ConversationIdentity, Checkout?, State, @cmd.Emit[Msg]) -> Array[@html.Html]
+pub fn rows(locale? : @i18n.Locale, allow_links? : Bool, @interop.ConversationIdentity, Checkout?, State, @cmd.Emit[Msg]) -> Array[@html.Html]
 
 pub fn summary(locale? : @i18n.Locale, @interop.ConversationIdentity, Checkout?, State) -> String?
 

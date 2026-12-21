@@ -51,20 +51,6 @@ fn tray_text(
 }
 
 ///|
-fn Model::current_draft_composer_owner(
-  self : Model,
-) -> @interop.ConversationIdentity? {
-  if self.cloud_draft_identity() is Some(owner) {
-    Some(owner)
-  } else if self.composing_new_chat() &&
-    self.active_conversation() is Some(conv) {
-    Some(@interop.Host({ channel: conv.device, session: conv.session_id, }))
-  } else {
-    None
-  }
-}
-
-///|
 fn Model::with_composer_draft_moved(
   self : Model,
   from : @interop.ConversationIdentity?,
@@ -78,6 +64,7 @@ fn Model::with_composer_draft_moved(
 }
 
 ///|
+// language = javascript
 extern "js" fn position_session_tray_surfaces() -> Unit =
   #|() => {
   #|  if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -195,6 +182,7 @@ fn position_session_tray_cmd() -> @cmd.Cmd {
 }
 
 ///|
+// language = javascript
 extern "js" fn scroll_selected_tray_options() -> Unit =
   #|() => {
   #|  if (typeof requestAnimationFrame !== "function") return;
@@ -264,7 +252,9 @@ fn ensure_github_picker_loaded(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  guard model.cloud_account() is Some(_) else { return (@cmd.none, model) }
+  guard !model.is_domestic_web() && model.cloud_account() is Some(_) else {
+    return (@cmd.none, model)
+  }
   match model.github_import {
     None => {
       let picker = GithubPicker::fresh()
@@ -296,8 +286,7 @@ fn switch_draft_to_cloud(
   model : Model,
   github_resource? : (String, String)?,
 ) -> (@cmd.Cmd, Model) {
-  let prev_owner = model.current_draft_composer_owner()
-  let base = { ..model, select_menu: None, pending_draft_move_from: None, }
+  let base = { ..model, select_menu: None, }
   if base.can_create_cloud_conversation() {
     let base = { ..base, cloud_new_session_pending: false, }
     let (route_cmd, routed) = if base.navigation.location is Some(location) &&
@@ -317,12 +306,7 @@ fn switch_draft_to_cloud(
         update_cloud(dispatch, @cloud.SetDraftGithubResource(resource), created)
       None => (@cmd.none, created)
     }
-    let moved = match with_res.cloud_draft_identity() {
-      Some(cloud_owner) =>
-        with_res.with_composer_draft_moved(prev_owner, cloud_owner)
-      None => with_res
-    }
-    (@cmd.batch([route_cmd, create_cmd, res_cmd]), moved)
+    (@cmd.batch([route_cmd, create_cmd, res_cmd]), with_res)
   } else if base.navigation.location is Some(location) &&
     !location.target.is_cloud() {
     enter_location(
@@ -353,13 +337,7 @@ fn switch_draft_to_host_channel(
   channel : @interop.ChannelId,
   explicit_workspace? : @common.Uri,
 ) -> (@cmd.Cmd, Model) {
-  let prev_owner = model.current_draft_composer_owner()
-  let base = {
-    ..model,
-    select_menu: None,
-    cloud_new_session_pending: false,
-    pending_draft_move_from: prev_owner,
-  }
+  let base = { ..model, select_menu: None, cloud_new_session_pending: false, }
   let (route_cmd, base) = if base.navigation.location is Some(location) &&
     location.target.is_cloud() {
     let device_param = match channel {
@@ -532,7 +510,8 @@ fn update_session_tray(
     }
     AddSshHost => update(dispatch, Ssh(Open), { ..model, select_menu: None, })
     ToggleProjectMenu => {
-      let github_default = model.cloud_selected() &&
+      let github_default = !model.is_domestic_web() &&
+        model.cloud_selected() &&
         model.cloud.draft_github_resource() is Some(_)
       let toggled = model.toggle_select_menu(
         TrayProjectMenu(
@@ -568,7 +547,8 @@ fn update_session_tray(
       } else {
         (@cmd.none, model)
       }
-    SetProjectGithubOpen(github_open) =>
+    SetProjectGithubOpen(github_open) => {
+      let github_open = github_open && !model.is_domestic_web()
       if model.select_menu is Some(TrayProjectMenu(query~, hover_seq~, ..)) {
         let next = {
           ..model,
@@ -590,6 +570,7 @@ fn update_session_tray(
       } else {
         (@cmd.none, model)
       }
+    }
     ToggleGithubOwnerMenu =>
       if model.select_menu
         is Some(TrayProjectMenu(query~, github_open~, owner_open~, hover_seq~)) {
@@ -1568,6 +1549,7 @@ fn render_tray_project_popover(
       @cmd.none
     }
   }
+  let allow_github = !model.is_domestic_web()
   let primary : Array[@html.Html] = []
 
   if is_cloud {
@@ -1588,27 +1570,29 @@ fn render_tray_project_popover(
       ),
     )
     primary.push(tray_divider())
-    primary.push(
-      tray_option(
-        title=tray_text(
-          locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
-          "GitHub リポジトリから", "Desde GitHub",
+    if allow_github {
+      primary.push(
+        tray_option(
+          title=tray_text(
+            locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
+            "GitHub リポジトリから", "Desde GitHub",
+          ),
+          leading=tray_icon(@icons.icon_github),
+          selected=model.cloud.draft_github_resource() is Some(_),
+          active_sub=github_open,
+          arrow=true,
+          on_enter=() => {
+            if !github_open {
+              emit(SetProjectGithubOpen(true))
+            } else {
+              emit(KeepProjectGithubOpen)
+            }
+          },
+          on_click=emit(SetProjectGithubOpen(!github_open)),
         ),
-        leading=tray_icon(@icons.icon_github),
-        selected=model.cloud.draft_github_resource() is Some(_),
-        active_sub=github_open,
-        arrow=true,
-        on_enter=() => {
-          if !github_open {
-            emit(SetProjectGithubOpen(true))
-          } else {
-            emit(KeepProjectGithubOpen)
-          }
-        },
-        on_click=emit(SetProjectGithubOpen(!github_open)),
-      ),
-    )
-    primary.push(tray_divider())
+      )
+      primary.push(tray_divider())
+    }
     primary.push(
       tray_option(
         title=@sidebar_messages.text(locale, ImportConversation),
@@ -1687,7 +1671,7 @@ fn render_tray_project_popover(
   let panes : Array[@html.Html] = [
     @html.div(class="menu-surface session-tray-pane", primary),
   ]
-  if is_cloud && github_open {
+  if is_cloud && allow_github && github_open {
     panes.push(render_tray_github_subpane(dispatch, model, owner_open))
   }
   @html.div(class="session-tray-popover", panes)

@@ -5,7 +5,7 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/json",
-  "moonbitlang/github_workspace/types",
+  "moonbitlang/moonbit365_workspace/github/types",
   "openseek_desktop/commands",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
@@ -36,6 +36,7 @@ pub(all) struct Checkout {
   phase : CheckoutPhase
   show_details : Bool
 }
+pub fn Checkout::native_confirmation(Self, @i18n.Locale, (String, String, Msg, Bool) -> @json.Json) -> @json.Json
 pub fn Checkout::notice(Self, @i18n.Locale) -> CheckoutNotice?
 
 #derive(Eq)

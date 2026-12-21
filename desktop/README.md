@@ -299,8 +299,9 @@ override like this in `~/.openseek/mcp.json`:
 }
 ```
 
-The agent's scripts reach the tools as `@mcp.call("seekmoon", tool, arguments)`
-and find them with `@mcp.search(server="seekmoon")`. The host supplies the
+The agent's scripts find the tools with `@mcp.search(server="seekmoon")`,
+inspect a tool's arguments with `@mcp.describe(server="seekmoon", tool=...)`,
+and call them with `@mcp.call("seekmoon", tool, arguments)`. The host supplies the
 address and conversation token in the engine's environment; no relay process
 or credentials on disk are needed. The generated configuration stores only the
 placeholders shown above. Outside a desktop-launched engine the variables are
@@ -401,8 +402,13 @@ conversation's engine process on the next prompt.
 
 ## Updates
 
-The installed Windows app checks the signed `windows-update.json` and
-`windows-update.json.sig` assets on the latest GitHub release. Proton verifies
+Desktop checks for updates through `https://download.moonbitlang.cn`.
+The edge redirects checks to the regional Desktop release and serves versioned
+files from OSS in mainland China or GitHub Releases elsewhere. The same builds
+and signatures are used in both regions. See [release setup](BUILD.md#regional-desktop-updates).
+
+The Windows installer embeds `/desktop/releases/latest/windows-update.json`
+on this host. Proton also requests `windows-update.json.sig` and verifies
 the manifest and the installer during the background download. Choosing
 **Restart to install** hands shutdown and relaunch to Proton. The portable
 ZIP directs users to the download page for manual updates.
@@ -413,7 +419,7 @@ the Actions secret `OPENSEEK_WINDOWS_UPDATE_PRIVATE_KEY` with the matching
 private key.
 
 On macOS, after the webview connects, the host fetches the hosted release manifest
-(`/desktop/releases/latest.json` on the SeekMoon relay origin, see
+(`/desktop/releases/latest.json` on the update host, see
 `internal/version` for the version it compares against) in the background.
 When the manifest lists a `macos-arm64` package and the running
 bundle is Developer ID signed, the host downloads the zip, checks its
@@ -450,7 +456,7 @@ Proton is an ordinary registry dependency (`moonbit-community/proton` in
 any other package. Only the window host depends on it, and that module builds
 in its own `app/moon.work` instead of the root workspace, so the root gates
 never run Proton's prebuild. Check and test the host with
-`just desktop-app-check` and `just desktop-app-test`.
+`moonx cli/just desktop-app-check` and `moonx cli/just desktop-app-test`.
 
 The desktop frontend imports the `moonbitlang/editor` workspace member from
 `../editor`. Packaging reads its reusable CSS and codicon font from that same
@@ -558,11 +564,11 @@ and stages `seekmoon/`, and Proton owns the final package. Check the shared
 program and all Moon compatibility entries with:
 
 ```sh
-just desktop-build-scripts-check
+moonx cli/just desktop-build-scripts-check
 ```
 
-Build the current host's debug package with `just desktop-package`. The
-`just` recipe selects the existing platform-specific Moon entry, and that
+Build the current host's debug package with `moonx cli/just desktop-package`.
+The `just` recipe selects the existing platform-specific Moon entry, and that
 entry forwards its arguments unchanged to `package/build.mjs`. See
 [BUILD.md](BUILD.md) for file ownership, execution order, caching, and
 validation limits.
@@ -580,7 +586,7 @@ settings remain host-owned files.
 From the monorepo root, run:
 
 ```sh
-just desktop-dev
+moonx cli/just desktop-dev
 ```
 
 The shared program builds the frontend, viz application, and engine, then runs
@@ -627,13 +633,13 @@ Assert actions against observable UI or host-boundary outcomes, not private
 DOM/CSS, `data-*` attributes, timing or ordering constants, or copied fixture
 text unless the user names it as part of the contract.
 
-`just test-browser` from `desktop/` builds the browser-console bundle and
-mounts the Desktop Rabbita application in Playwright Chromium. It checks
+`moonx cli/just test-browser` from `desktop/` builds the browser-console bundle
+and mounts the Desktop Rabbita application in Playwright Chromium. It checks
 rendered DOM, keyboard and focus behavior, composer send/stop, conversation
 creation/archive/restore, settings persistence, skill installation, OpenAI
 (ChatGPT OAuth) sign-in and live model selection, approval decisions, and
-narrow-viewport layout without requiring a packaged Desktop host. The
-repository root also exposes `just desktop-test-browser` as an alias.
+narrow-viewport layout without requiring a packaged Desktop host. The repository
+root also exposes `moonx cli/just desktop-test-browser` as an alias.
 
 When adding another command-line binary to the Desktop bundle, follow
 [`package/README.md`](package/README.md). Copying a file into the package is
@@ -695,7 +701,7 @@ It delegates the App layout, CEF runtime, helper bundles, package metadata,
 signing, ZIP, and DMG to `proton_cli package`. Build a debug app with:
 
 ```sh
-just desktop-package
+moonx cli/just desktop-package
 # Equivalent macOS entry from the repository root:
 moon run ./desktop/package/macos
 ```
@@ -754,7 +760,7 @@ then asks Proton to create the AppDir, CEF/runtime layout, launcher, RPATH, meta
 final AppImage under `desktop/dist/`. Build debug artifacts with:
 
 ```sh
-just desktop-package
+moonx cli/just desktop-package
 ```
 
 For an optimized AppImage, invoke the Linux entry from `desktop/`:

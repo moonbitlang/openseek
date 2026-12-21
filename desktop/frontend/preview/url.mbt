@@ -105,7 +105,7 @@ fn all_digits(text : StringView) -> Bool {
 /// fragment — where a scheme or port would live.
 fn head_of(text : StringView) -> String {
   match text.find_by(ch => ch is ('/' | '?' | '#')) {
-    Some(end) => text.unsafe_view(start=0, end~).to_owned()
+    Some(end) => text[:end].to_owned()
     None => text.to_owned()
   }
 }

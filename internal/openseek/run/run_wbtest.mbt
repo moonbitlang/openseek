@@ -116,3 +116,23 @@ test "only the launcher's messages with something to say are presented" {
   // A run that is nobody's child presents nothing at all.
   assert_true(launcher_instructions(messages, None) is [])
 }
+
+///|
+test "delegated runs accept --no-artifacts and reject --artifacts-dir" {
+  let allowed = @testkit.run_matches(
+    argv=["--input-format", "json", "--cancel-on-stdin-eof", "--no-artifacts"],
+    env={},
+  )
+  restrict_delegated_run(allowed)
+  let rejected = @testkit.run_matches(
+    argv=[
+      "--input-format", "json", "--cancel-on-stdin-eof", "--artifacts-dir", "out",
+    ],
+    env={},
+  )
+  try restrict_delegated_run(rejected) catch {
+    err => assert_true("\{err}".contains("does not take --artifacts-dir"))
+  } noraise {
+    _ => fail("expected delegated run to reject --artifacts-dir")
+  }
+}

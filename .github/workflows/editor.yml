@@ -70,13 +70,10 @@ jobs:
         with:
           working-directory: editor
 
-      - name: Install just
-        run: brew install just
-
       - name: Install Playwright
         run: |
           npm ci
           npx playwright install --with-deps chromium
 
       - name: Browser smoke suite
-        run: just test-browser-smoke
+        run: moonx cli/just test-browser-smoke

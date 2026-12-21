@@ -208,6 +208,7 @@ fn quota_period_label(
 }
 
 ///|
+// language = javascript
 extern "js" fn format_expiry_timestamp_in_zone(
   value : String,
   locale : String,

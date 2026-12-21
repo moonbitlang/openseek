@@ -56,6 +56,7 @@ fn Model::native_sidebar_catalog(self : Model) -> NativeSidebarCatalog? {
 }
 
 ///|
+// language = javascript
 extern "js" fn native_sidebar_avatar(src : String) -> @js.Nullable[String] =
   #|src => {
   #|  if (!src) return null;

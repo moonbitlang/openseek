@@ -35,3 +35,9 @@ test "read workflow rendering leaves malformed and non-source results plain" {
     assert_true(@html.read_workflow_output(content) is None)
   }
 }
+
+///|
+test "read workflow highlights numbered rows read from a CRLF file" {
+  let content = "=== \"main.mbt\" ===\n1 |fn main {\r\n2 |  println(1)\r\n3 |}\r\n<system>start_line=1 shown_lines=3 total_lines=3 truncated=false</system>\n"
+  assert_true(@html.read_workflow_output(content) is Some(_))
+}

@@ -11,10 +11,21 @@ import org.json.JSONObject
 
 internal class ConsoleBridge(
     private val webView: WebView,
-    scope: CoroutineScope,
-    onEvent: (ConsoleBridgeEvent) -> Unit,
+    private val scope: CoroutineScope,
+    private val onEvent: (ConsoleBridgeEvent) -> Unit,
 ) {
-    val shell = MobileShellSession(
+    lateinit var shell: MobileShellSession
+        private set
+
+    private var closed = false
+
+    fun close() {
+        closed = true
+        shell.navigationStarted()
+    }
+
+    private fun session(downloadsSupported: Boolean) = MobileShellSession(
+        offeredCapabilities = MobileShellSession.capabilities(downloadsSupported),
         verifyDocument = { id, result ->
             evaluateAction("window.consoleMobileShellV2?.documentId === ${JSONObject.quote(id)}", result)
         },
@@ -36,14 +47,15 @@ internal class ConsoleBridge(
         },
     )
 
-    fun install(): Boolean {
+    fun install(downloadsSupported: Boolean = true): Boolean {
+        shell = session(downloadsSupported)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
         val origins = setOf(ConsoleOrigin.ORIGIN)
         WebViewCompat.addWebMessageListener(webView, "openseekAndroidMobileShellV2", origins) { _, message, _, top, _ ->
-            if (top) message.data?.let(shell::receive)
+            if (!closed && top) message.data?.let(shell::receive)
         }
-        WebViewCompat.addDocumentStartJavaScript(webView, MobileShellSession.descriptor(), origins)
+        WebViewCompat.addDocumentStartJavaScript(webView, MobileShellSession.descriptor(downloadsSupported), origins)
         return true
     }
 
@@ -52,7 +64,7 @@ internal class ConsoleBridge(
     }
 
     private fun evaluateAction(script: String, onResult: (Boolean) -> Unit) {
-        if (!ConsoleOrigin.contains(webView.url)) {
+        if (closed || !ConsoleOrigin.contains(webView.url)) {
             onResult(false)
             return
         }

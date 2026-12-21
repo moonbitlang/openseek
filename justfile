@@ -4,12 +4,12 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 CRAM_SHELL := if os() == "windows" { env_var("ProgramFiles") / "Git/bin/bash.exe" } else { "bash" }
 
 default:
-    just --list
+    moonx cli/just --list
 
 # Check the two production targets together and verify repository formatting.
 check:
-    just check-workflows
-    just check-prompt
+    moonx cli/just check-workflows
+    moonx cli/just check-prompt
     moon check --target native --deny-warn
     moon check --target js --deny-warn
     moon fmt --check
@@ -32,15 +32,15 @@ cef-setup:
     moonx moonbit-community/proton_cefsetup
 
 # Serve recorded sessions in the browser; flags pass through to the server
-# (e.g. just inspect --session-root path/to/sessions --port 8081).
+# (e.g. moonx cli/just inspect --session-root path/to/sessions --port 8081).
 inspect *args:
     moon build cmd/viz_app --target js
     moon run inspect -- {{ args }}
 
 # Build this checkout's wasm UI and engine, then run the UI under moonrun
 # with --engine pointing at the wasm engine. Wasm incremental rebuilds skip
-# the native link. Flags pass through to the UI
-# (e.g. just tui --continue, just tui -C ../other-project). It runs in the
+# the native link. Flags pass through to the UI (e.g. moonx cli/just tui
+# --continue, moonx cli/just tui -C ../other-project). It runs in the
 # invoking directory, so a relative -C resolves against it like any other
 # command's, with absolute paths to this checkout. The `--` before the UI
 # flags belongs to moonrun.
@@ -101,19 +101,19 @@ update-docs commit="latest":
 
 # Build the editor's web distribution and reference server in its scoped workspace.
 editor-build:
-    just --justfile editor/justfile build
+    moonx cli/just --justfile editor/justfile build
 
 # Run the editor's MoonBit tests on every target supported by its scoped workspace.
 editor-test:
-    just --justfile editor/justfile test
+    moonx cli/just --justfile editor/justfile test
 
 # Run the editor's required Playwright smoke and component suites.
 editor-test-browser:
-    just --justfile editor/justfile test-browser-smoke
+    moonx cli/just --justfile editor/justfile test-browser-smoke
 
 # Run Desktop's Rabbita views in Chromium through the browser-console bundle.
 desktop-test-browser:
-    just --justfile desktop/justfile test-browser
+    moonx cli/just --justfile desktop/justfile test-browser
 
 # Build the frontend and exercise file artifact previews with fixture transport.
 desktop-test-artifacts:
@@ -121,27 +121,27 @@ desktop-test-artifacts:
 
 # Check the Proton window host, which builds in its own desktop/app/moon.work.
 desktop-app-check:
-    just --justfile desktop/justfile app-check
+    moonx cli/just --justfile desktop/justfile app-check
 
 # Run the Proton window host's tests in its own workspace.
 desktop-app-test:
-    just --justfile desktop/justfile app-test
+    moonx cli/just --justfile desktop/justfile app-test
 
 # Parse Desktop's checked-in build scripts.
 desktop-build-scripts-check:
-    just --justfile desktop/justfile build-scripts-check
+    moonx cli/just --justfile desktop/justfile build-scripts-check
 
 # Build the current host's Desktop package.
 desktop-package:
-    just --justfile desktop/justfile package
+    moonx cli/just --justfile desktop/justfile package
 
 # Build and launch the unbundled Desktop host.
 desktop-dev:
-    just --justfile desktop/justfile dev
+    moonx cli/just --justfile desktop/justfile dev
 
 # Run the session viewer's Rabbita views in Chromium.
 viz-test-browser:
-    just --justfile cmd/viz_app/justfile test-browser
+    moonx cli/just --justfile cmd/viz_app/justfile test-browser
 
 # Exercise bundled agent workflows against an offline child contract.
 test-workflows:

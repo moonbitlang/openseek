@@ -3,7 +3,7 @@ package "openseek_desktop/backend/engine"
 
 import {
   "moonbitlang/core/debug",
-  "moonbitlang/moon_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/openseek/viz_export",
   "moonbitlang/openseek_schedules",
   "openseek_desktop/backend/internal/workspaces",
@@ -106,7 +106,7 @@ pub struct ConversationExport {
   json : String
 }
 pub fn ConversationExport::ConversationExport(@viz_export.StandaloneExport, Array[@viz_export.Session]) -> Self raise
-pub async fn ConversationExport::capture(EngineManager, @protocol.SessionExportPayload, String, String) -> Self
+pub async fn ConversationExport::capture(EngineManager, @protocol.SessionExportPayload, String, String, include_artifacts? : Bool, max_multipart_bytes? : Int32) -> Self
 
 type EditReplacement
 

@@ -14,6 +14,7 @@ import {
   "openseek_desktop/frontend/workflow",
   "openseek_desktop/frontend/fileeditor",
   "openseek_desktop/frontend/preview",
+  "moonbitlang/openseek/workspace_file_ref",
 }
 
 supported_targets = "js"

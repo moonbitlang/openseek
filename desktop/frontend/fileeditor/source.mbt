@@ -15,8 +15,17 @@ fn reference_file(
 ) -> String {
   match owner {
     Host(_) => path.path
-    Cloud(..) =>
-      path.path.strip_prefix("/").unwrap_or(path.path.clamped_view()).to_owned()
+    Cloud(..) => {
+      let relative = path.path
+        .strip_prefix("/")
+        .unwrap_or(path.path.clamped_view())
+        .to_owned()
+      if path.scheme == "openseek-cloud-artifact" {
+        @workspace_file_ref.artifact_display_path(relative)
+      } else {
+        relative
+      }
+    }
   }
 }
 
@@ -80,13 +89,23 @@ async fn check_source(
     @resource.relative_to(path, root) is Some(_) {
     return false
   }
-  guard owner is @interop.Cloud(account~, session~) &&
-    cloud is Some(cloud) &&
-    @resource.cloud_root(@cloud.cloud_origin, account, session) is Some(root) &&
-    @resource.relative_to(path, root) is Some(relative) else {
+  guard owner is @interop.Cloud(account~, session~) && cloud is Some(cloud) else {
     raise SourceError(CloudFileOwnershipLost)
   }
-  @cloud.file_unchanged(cloud.token, session, relative.0, sig) catch {
+  let (relative, scope) = if @resource.cloud_root(
+      @cloud.cloud_origin, account, session,
+    )
+    is Some(root) &&
+    @resource.relative_to(path, root) is Some(relative) {
+    (relative, @protocol.CloudFileScope::Workspace)
+  } else if @resource.cloud_artifact_root(@cloud.cloud_origin, account, session)
+    is Some(root) &&
+    @resource.relative_to(path, root) is Some(relative) {
+    (relative, @protocol.CloudFileScope::Artifact)
+  } else {
+    raise SourceError(CloudFileOwnershipLost)
+  }
+  @cloud.file_unchanged(cloud.token, session, relative.0, sig, scope~) catch {
     @cloud.RequestError::RequestError(failure) =>
       raise SourceError(Cloud(failure))
     _ => raise SourceError(Cloud(@cloud.Failure::Unreachable))
@@ -122,6 +141,18 @@ async fn read_source(
           is Some(root) &&
           @resource.relative_to(path, root) is Some(relative) {
           @cloud.read_file(cloud.token, session, relative.0, allow_large~)
+        } else if @resource.cloud_artifact_root(
+            @cloud.cloud_origin, account, session,
+          )
+          is Some(root) &&
+          @resource.relative_to(path, root) is Some(relative) {
+          @cloud.read_file(
+            cloud.token,
+            session,
+            relative.0,
+            allow_large~,
+            scope=Artifact,
+          )
         } else if @resource.cloud_stdlib_root(
             @cloud.cloud_origin, account, session,
           )

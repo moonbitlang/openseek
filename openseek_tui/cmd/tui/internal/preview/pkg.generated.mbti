@@ -1,0 +1,21 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek_tui/cmd/tui/internal/preview"
+
+import {
+  "moonbitlang/openseek_tui/tui/highlight",
+}
+
+// Values
+pub fn compact_lines(String, Int32) -> Array[String]
+
+pub fn split_output_lines(String) -> Array[String]
+
+pub fn tool_output(String, Int32) -> Array[Array[@highlight.Segment]]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

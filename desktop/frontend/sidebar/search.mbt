@@ -19,7 +19,7 @@ fn matching_rows(
 ///|
 /// Filter the unified sidebar list before applying compact project previews.
 pub fn Input::filtered(self : Input) -> Input {
-  let query = self.search.query().trim().to_owned().to_lower()
+  let query = self.search.query().trim().to_lower().to_owned()
   if query.is_empty() {
     return self
   }
@@ -85,7 +85,7 @@ fn push_results(
 /// Keyboard order follows the list, visiting each session only once.
 pub fn Input::search_results(self : Input) -> Array[@conversation.Id] {
   let results : Array[@conversation.Id] = []
-  let query = self.search.query().trim().to_owned().to_lower()
+  let query = self.search.query().trim().to_lower().to_owned()
   if query.is_empty() {
     return results
   }

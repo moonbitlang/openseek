@@ -1,6 +1,7 @@
 // Browser primitives only; public contracts and schema policy live in MoonBit.
 
 ///|
+// language = javascript
 extern "js" fn catch_ffi(
   body : () -> Value,
   ok : (Value) -> Unit,
@@ -9,6 +10,7 @@ extern "js" fn catch_ffi(
   #| (body, ok, fail) => { try { ok(body()); } catch (e) { fail(e.name || 'Error', e.message || String(e)); } }
 
 ///|
+// language = javascript
 extern "js" fn open_ffi(
   name : String,
   version : Int32,
@@ -37,10 +39,12 @@ extern "js" fn open_ffi(
   #| })
 
 ///|
+// language = javascript
 pub extern "js" fn Database::close(self : Database) -> Unit =
   #| db => db.close()
 
 ///|
+// language = javascript
 extern "js" fn Database::create_store_ffi(
   self : Database,
   name : String,
@@ -49,6 +53,7 @@ extern "js" fn Database::create_store_ffi(
   #| (db, name, path) => { const keyPath = JSON.parse(path); return db.createObjectStore(name, keyPath === null ? {} : { keyPath }); }
 
 ///|
+// language = javascript
 extern "js" fn ObjectStore::create_index_ffi(
   self : ObjectStore,
   name : String,
@@ -57,6 +62,7 @@ extern "js" fn ObjectStore::create_index_ffi(
   #| (store, name, path) => store.createIndex(name, JSON.parse(path))
 
 ///|
+// language = javascript
 extern "js" fn Database::transaction_ffi(
   self : Database,
   stores : String,
@@ -65,6 +71,7 @@ extern "js" fn Database::transaction_ffi(
   #| (db, stores, write) => db.transaction(JSON.parse(stores), write ? 'readwrite' : 'readonly')
 
 ///|
+// language = javascript
 extern "js" fn RawTransaction::store_ffi(
   self : RawTransaction,
   name : String,
@@ -72,10 +79,12 @@ extern "js" fn RawTransaction::store_ffi(
   #| (tx, name) => tx.objectStore(name)
 
 ///|
+// language = javascript
 extern "js" fn RawTransaction::abort_ffi(self : RawTransaction) -> Unit =
   #| tx => tx.abort()
 
 ///|
+// language = javascript
 extern "js" fn RawTransaction::completion_ffi(
   self : RawTransaction,
   ok : () -> Result[Unit, IndexedDBError],
@@ -87,6 +96,7 @@ extern "js" fn RawTransaction::completion_ffi(
   #| })
 
 ///|
+// language = javascript
 extern "js" fn ObjectStore::get_ffi(
   self : ObjectStore,
   key : String,
@@ -94,6 +104,7 @@ extern "js" fn ObjectStore::get_ffi(
   #| (store, key) => store.get(JSON.parse(key))
 
 ///|
+// language = javascript
 extern "js" fn ObjectStore::put_ffi(
   self : ObjectStore,
   value : String,
@@ -102,6 +113,7 @@ extern "js" fn ObjectStore::put_ffi(
   #| (store, value, key) => { key = JSON.parse(key); return key === null ? store.put(JSON.parse(value)) : store.put(JSON.parse(value), key); }
 
 ///|
+// language = javascript
 extern "js" fn ObjectStore::delete_ffi(
   self : ObjectStore,
   key : String,
@@ -109,6 +121,7 @@ extern "js" fn ObjectStore::delete_ffi(
   #| (store, key) => store.delete(JSON.parse(key))
 
 ///|
+// language = javascript
 extern "js" fn ObjectStore::index_ffi(
   self : ObjectStore,
   name : String,
@@ -116,10 +129,12 @@ extern "js" fn ObjectStore::index_ffi(
   #| (store, name) => store.index(name)
 
 ///|
+// language = javascript
 extern "js" fn Index::get_all_ffi(self : Index, key : String) -> RawRequest =
   #| (index, key) => { key = JSON.parse(key); return index.getAll(key === null ? undefined : IDBKeyRange.only(key)); }
 
 ///|
+// language = javascript
 extern "js" fn Index::get_all_keys_ffi(
   self : Index,
   key : String,
@@ -127,10 +142,12 @@ extern "js" fn Index::get_all_keys_ffi(
   #| (index, key) => index.getAllKeys(JSON.parse(key))
 
 ///|
+// language = javascript
 extern "js" fn Index::read_only_ffi(self : Index) -> Bool =
   #| index => index.objectStore.transaction.mode === 'readonly'
 
 ///|
+// language = javascript
 extern "js" fn Index::delete_all_ffi(self : Index, key : String) -> RawRequest =
   #| (index, key) => {
   #|   key = JSON.parse(key);
@@ -143,6 +160,7 @@ extern "js" fn Index::delete_all_ffi(self : Index, key : String) -> RawRequest =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn RawRequest::result_ffi(
   self : RawRequest,
   found : (String) -> Unit,

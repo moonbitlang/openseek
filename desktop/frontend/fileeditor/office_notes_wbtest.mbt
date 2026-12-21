@@ -49,3 +49,18 @@ test "PDF fit-page, invert, and speaker notes preferences update and survive own
   assert_true(switched.pdf_invert_dark)
   assert_true(switched.office_notes_open)
 }
+
+///|
+test "PowerPoint defaults to fit-width with slide thumbnails hidden until toggled" {
+  let (state, ctx, path, _) = pdf_fixture()
+  let pref = office_zoom_preference(state, path, @office_viewer.PowerPoint)
+  assert_true(pref.fit_width)
+  assert_false(pref.fit_page)
+  assert_eq(pref.zoom, 100)
+  assert_false(state.office_pages_open)
+
+  let (_, opened) = update(test_emit(), OfficePagesToggled, state, ctx)
+  assert_true(opened.office_pages_open)
+  let (_, closed) = update(test_emit(), OfficePagesToggled, opened, ctx)
+  assert_false(closed.office_pages_open)
+}

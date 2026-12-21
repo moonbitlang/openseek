@@ -202,31 +202,24 @@ test "model change fires before outgoing owner decorations are swept" {
 }
 
 ///|
-/// Single-state toy tokenizer tagging the first character as a keyword — the
-/// encoder's gap fill makes every non-empty line exactly two tokens, so the
-/// token count discriminates a registry hit (2) from the null fallback (1).
-priv struct FirstCharKeywordToy {
-  calls : Ref[Int32]
-}
-
-///|
-let first_char_toy_state : @syntax.TokenizerState = TokenizerState()
-
-///|
-impl @syntax.LineTokenizer for FirstCharKeywordToy with fn initial_state(_self) {
-  first_char_toy_state
-}
-
-///|
-impl @syntax.LineTokenizer for FirstCharKeywordToy with fn tokenize_line(
-  self,
-  line_text,
-  state,
-) {
-  self.calls.val += 1
-  ignore(line_text)
-  let tokens : Array[@syntax.LineToken] = [{ start: 0, end: 1, tag: Keyword, }]
-  (tokens, state)
+/// Single-state toy tokenizer factory tagging the first character as a
+/// keyword — the encoder's gap fill makes every non-empty line exactly two
+/// tokens, so the token count discriminates a registry hit (2) from the null
+/// fallback (1). `calls` counts tokenized lines.
+fn first_char_keyword_toy(calls : Ref[Int32]) -> () -> @highlight.Tokenizer {
+  () => {
+    @highlight.Mode::new("first_char_keyword_toy", initial=(), tokenize_line=(
+      line_text,
+      state,
+      sink,
+    ) => {
+      calls.val += 1
+      if line_text.length() > 0 {
+        sink.push(0, 1, @highlight.Tag::new(Keyword))
+      }
+      state
+    }).tokenizer()
+  }
 }
 
 ///|
@@ -238,7 +231,7 @@ test "initial-build and token-change telemetry read token counts passively" {
   let calls = Ref(0)
   let registration = @syntax.tokenization_registry.register(
     "telemetry-passive-toy",
-    FirstCharKeywordToy::{ calls, },
+    first_char_keyword_toy(calls),
   )
   defer registration.dispose()
   let viewer = CodeEditorWidget::CodeEditorWidget()
@@ -278,9 +271,10 @@ test "tokenizer registration stays passive until explicit demand" {
   // per line.
   assert_eq(model.tokenization.token_count(), 2)
   let calls = Ref(0)
-  let registration = @syntax.tokenization_registry.register("recolor-toy", FirstCharKeywordToy::{
-    calls,
-  })
+  let registration = @syntax.tokenization_registry.register(
+    "recolor-toy",
+    first_char_keyword_toy(calls),
+  )
   // Registry change emits view/outgoing events, but neither they nor the
   // Build-observation `token_count` telemetry must not invoke the lexer.
   assert_eq(calls.val, 0)

@@ -652,6 +652,7 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 .msg-content :is(.chat-code-toolbar,
   .moonbit-viewer-markdown-diagram-controls,
   .chat-artifact-context,
+  .chat-artifact-retry,
   .workspace-file-card) {
   -webkit-user-select: none;
   user-select: none;
@@ -1217,41 +1218,69 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   }
 }
 
+.msg-content.markdown .chat-artifact-error-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 .msg-content.markdown .chat-artifact-error {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: var(--font-size-xs);
   line-height: var(--line-height-normal);
   color: var(--color-danger);
   overflow-wrap: anywhere;
 }
 
+.msg-content.markdown .chat-artifact-retry,
 .msg-content.markdown .chat-artifact-context {
   display: inline-flex;
   align-items: center;
-  margin: 8px 0 0;
-  padding: 5px 11px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   font-family: var(--font-family-sans);
-  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-control);
   line-height: var(--line-height-normal);
   cursor: pointer;
 }
 
+.msg-content.markdown .chat-artifact-retry {
+  padding: 2px 9px;
+  font-size: var(--font-size-xs);
+}
+
+.msg-content.markdown .chat-artifact-context {
+  margin: 8px 0 0;
+  padding: 5px 11px;
+  font-size: var(--font-size-sm);
+}
+
+.msg-content.markdown .chat-artifact-retry:hover:not(:disabled),
 .msg-content.markdown .chat-artifact-context:hover:not(:disabled) {
   background-image: var(--hover-layer);
 }
 
+.msg-content.markdown .chat-artifact-retry:focus-visible,
 .msg-content.markdown .chat-artifact-context:focus-visible {
   background-color: var(--color-bg-subtle);
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
 }
 
+.msg-content.markdown .chat-artifact-retry:disabled,
 .msg-content.markdown .chat-artifact-context:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+@media (max-width: 760px) {
+  .msg-content.markdown .chat-artifact-retry {
+    min-height: 36px;
+    padding: 6px 12px;
+  }
 }
 
 .workspace-file-card {
