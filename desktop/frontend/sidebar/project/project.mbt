@@ -297,7 +297,7 @@ pub fn disclosure_label(
   collapsed~ : Bool,
   toggle : @cmd.Cmd,
   channel? : String,
-  kind~ : Kind = Workspace,
+  kind? : Kind,
 ) -> @html.Html {
   let attrs = @html.Attrs::build()
   let attrs = match channel {
@@ -305,25 +305,20 @@ pub fn disclosure_label(
     None => attrs
   }
   let lead = match kind {
-    Workspace => @html.nothing
-    CloudGithub =>
+    None => @html.nothing
+    Some(kind) => {
+      let icon = match kind {
+        Workspace => @icons.icon_folder
+        CloudGithub => @icons.icon_github
+        HostChats => @icons.icon_comment_discussion
+        CloudChats => @icons.icon_cloud
+      }
       @html.span(
         class="workspace-lead-icon",
         attrs=@html.Attrs::build().aria_hidden("true"),
-        [@icons.icon(@icons.icon_github)],
+        [@icons.icon(icon)],
       )
-    HostChats =>
-      @html.span(
-        class="workspace-lead-icon",
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        [@icons.icon(@icons.icon_comment_discussion)],
-      )
-    CloudChats =>
-      @html.span(
-        class="workspace-lead-icon",
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        [@icons.icon(@icons.icon_cloud)],
-      )
+    }
   }
   @html.div(
     class="workspace-content",
