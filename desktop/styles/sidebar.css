@@ -223,6 +223,14 @@
   white-space: nowrap;
 }
 
+.conversation-content:has(> .workspace-cloud-badge) {
+  gap: var(--space-3);
+
+  & > .sidebar-label {
+    flex-grow: 0;
+  }
+}
+
 .conversation-row>.sidebar-notice {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -485,6 +493,13 @@
 
   &:not(.loading) .row-trailing:has(.row-actions) .row-status {
     visibility: hidden;
+  }
+
+  /* Let long titles shrink before the menu reaches the cloud icon. */
+  &:not(.loading):has(.workspace-cloud-badge) .row-actions {
+    position: static;
+    padding: 0;
+    background: none;
   }
 }
 
