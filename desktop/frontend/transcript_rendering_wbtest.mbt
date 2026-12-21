@@ -329,3 +329,83 @@ test "promoted queued follow-up and applied steer stay visible without duplicati
     2,
   )
 }
+
+///|
+test "streaming reasoning stays incomplete during reasoning_delta and completes on reasoning_message" {
+  let dispatch = test_dispatch()
+  let snippet = "Checking helper:\n\n```\nfn main {\n  println(1)\n}\n```"
+  let (_, first_delta) = update_dev(
+    dispatch,
+    Engine(
+      Some("r7"),
+      @wire.ReasoningDelta(content="Checking helper:\n\n```\nfn main {\n"),
+      session="desktop-test",
+    ),
+    running_model(),
+  )
+  let (_, streaming) = update_dev(
+    dispatch,
+    Engine(
+      Some("r7"),
+      @wire.ReasoningDelta(content="  println(1)\n}\n```"),
+      session="desktop-test",
+    ),
+    first_delta,
+  )
+  assert_eq(streaming.active().reasoning_for_render(), (Some(snippet), false))
+  let live_content = streaming.transcript_content()
+  assert_eq(live_content.streaming_reasoning, Some(snippet))
+  assert_false(live_content.reasoning_complete)
+
+  let (_, completed) = update_dev(
+    dispatch,
+    Engine(
+      Some("r7"),
+      @wire.ReasoningMessage(content=snippet),
+      session="desktop-test",
+    ),
+    streaming,
+  )
+  assert_eq(completed.active().reasoning_for_render(), (Some(snippet), true))
+  let completed_content = completed.transcript_content()
+  assert_eq(completed_content.streaming_reasoning, Some(snippet))
+  assert_true(completed_content.reasoning_complete)
+  assert_true(streaming.transcript_input() != completed.transcript_input())
+
+  // A late delta after ReasoningMessage cannot reopen thinking or alter text.
+  let (_, after_late) = update_dev(
+    dispatch,
+    Engine(
+      Some("r7"),
+      @wire.ReasoningDelta(content=" trailing"),
+      session="desktop-test",
+    ),
+    completed,
+  )
+  assert_eq(after_late.active().reasoning_for_render(), (Some(snippet), true))
+
+  // Once the durable Assistant row commits with the same reasoning, the
+  // provisional preview retires cleanly in favor of the durable highlighted row.
+  let (_, committed) = update_dev(
+    dispatch,
+    SessionCommitted(
+      session="desktop-test",
+      sequence=1,
+      ts=None,
+      item=@protocol.Assistant({
+        content: "",
+        reasoning_content: Some(snippet),
+        tool_calls: None,
+        is_replay: None,
+      }),
+      session_root=@interop.ChannelId::Local.test_store_root(),
+    ),
+    after_late,
+  )
+  assert_eq(committed.active().reasoning_for_render(), (None, true))
+  assert_true(
+    committed.active().messages
+    is [{ kind: Assistant(reasoning=Some(thought), ..), .. }] &&
+    thought == snippet,
+  )
+}

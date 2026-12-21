@@ -711,10 +711,9 @@ export class CloudHarness {
 
   async open(id = sessionA) {
     await this.row(id).click();
-    // Wait on the main pane, not the row's sidebar state: every Cloud spec
-    // opens through here, and a sidebar regression belongs to the specs that
-    // assert it rather than to all of them.
-    await expect(this.page.locator('main .topbar-title')).toHaveText(this.titles.get(id) || 'New chat');
+    // Wait on the mounted transcript session rather than sidebar or localized
+    // title text so every Cloud spec stays independent of copy and locale.
+    await this.page.locator(`#transcript[data-transcript-session=${JSON.stringify(id)}]`).waitFor();
     await this.page.locator('#task').waitFor();
   }
 
@@ -729,7 +728,11 @@ export class CloudHarness {
     } else {
       await this.page.locator('aside').getByRole('button', { name: 'New', exact: true }).click();
     }
-    await expect(this.page.locator('main .topbar-title')).toHaveText('New chat');
+    const existing = new Set([...this.sessionIds, sessionA, sessionB, sessionC, importedSession]);
+    await expect.poll(async () => {
+      const id = await this.page.locator('#transcript').getAttribute('data-transcript-session');
+      return !id || !existing.has(id);
+    }).toBe(true);
     await expect(this.page.locator('#task')).toBeEnabled();
   }
 

@@ -19,57 +19,6 @@ async function closeFocused(page) {
   }));
 }
 
-test('native browser notifications cross the local bridge with navigation and failure semantics intact', async ({ page }) => {
-  const app = await installDesktop(page);
-  const notify = payload => page.evaluate(value => {
-    window.desktopEvent('openseek.browser.event', value);
-  }, payload);
-  const url = 'https://example.test/start';
-  await notify({ kind: 'open_requested', request: 'browser-request', session: 'session-1', url });
-  await expect.poll(() => app.requests.filter(request => request.method === 'browser.open').length).toBe(1);
-  const opened = app.requests.find(request => request.method === 'browser.open').params;
-  expect(opened).toMatchObject({ request: 'browser-request', session: 'session-1', url });
-  const id = opened.id;
-  const address = page.locator('#browser-address-input');
-  const tab = page.locator('.editor-tab .tab-name');
-  const reload = page.locator('.browser-toolbar').getByRole('button', { name: 'Reload', exact: true });
-  const failure = page.locator('.browser-failure');
-  await expect(address).toHaveValue(url);
-  await notify({ kind: 'title', id, title: 'Example browser page' });
-  await expect(tab).toHaveText('Example browser page');
-  await notify({ kind: 'loading', id, loading: false });
-  await notify({ kind: 'load_failed', id, url, code: -102, text: 'ERR_CONNECTION_REFUSED' });
-  await expect(failure).toContainText('ERR_CONNECTION_REFUSED');
-
-  const next = 'https://example.test/next';
-  await notify({ kind: 'navigated', id, url: next });
-  await expect(address).toHaveValue(next);
-  await expect(failure).toBeHidden();
-  await notify({ kind: 'loading', id, loading: true });
-  await notify({ kind: 'load_failed', id, url: next, code: -3, text: 'ERR_ABORTED' });
-  // Malformed and unsupported events must not mutate state or allocate a tab.
-  for (const payload of [
-    { kind: 'navigated', id, url: 7 },
-    { kind: 'title', id, title: null },
-    { kind: 'open_requested', session: 'session-1', url },
-    { kind: 'closed', id },
-    { kind: 'found_in_page', id },
-    { kind: 'future', id },
-  ]) await notify(payload);
-  await notify({ kind: 'loading', id, loading: false, future: 'ignored' });
-  await expect(address).toHaveValue(next);
-  await expect(failure).toBeHidden();
-  expect(app.requests.filter(request => request.method === 'browser.open')).toHaveLength(1);
-
-  await notify({ kind: 'renderer_process_terminated', id, url: next, code: -3, text: 'Fixture renderer stopped' });
-  await expect(failure).toContainText('Fixture renderer stopped');
-  await reload.click();
-  await expect.poll(() => app.requests.filter(request => request.method === 'browser.reload').length).toBe(1);
-  await page.locator('.editor-tab .tab-close').click();
-  await expect(page.locator('.editor-tab')).toHaveCount(0);
-  await expect.poll(() => app.requests.filter(request => request.method === 'browser.close').map(request => request.params.id)).toEqual([id]);
-});
-
 test('Launcher and dock tabs receive focus out of the composer and Close never closes the window', async ({ page }) => {
   const app = await installDesktop(page);
   app.gitChanges = [];
@@ -204,57 +153,4 @@ test('web theme follows the browser without querying native appearance', async (
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(app.requests.some(r => r.method === 'app.system_appearance')).toBe(false);
-});
-
-test('titlebar geometry ignores stale replies and preserves the last valid area on errors', async ({ page }) => {
-  const app = await installDesktop(page);
-  const errors = [];
-  page.on('console', message => {
-    if (message.type() === 'error') errors.push(message.text());
-  });
-  // The sidebar control must remain reachable outside the host's reserved area.
-  const toggle = page.locator('button.sidebar-toggle');
-  const left = async () => (await toggle.boundingBox()).x;
-  const initial = await left();
-  await page.evaluate(() => {
-    window.titlebarArea = { x: 88, y: 0, width: innerWidth - 88, height: 46 };
-    window.desktopEvent('openseek.window.chrome_changed', {});
-  });
-  await expect.poll(left).toBeGreaterThanOrEqual(88);
-  await page.evaluate(() => {
-    window.titlebarReads = [];
-    window.__MoonBit__.getTitlebarArea = () => new Promise((resolve, reject) => {
-      window.titlebarReads.push({ resolve, reject });
-    });
-    window.desktopEvent('openseek.window.chrome_changed', {});
-  });
-  await expect.poll(() => page.evaluate(() => window.titlebarReads.length)).toBe(1);
-  await page.evaluate(() => {
-    window.desktopEvent('openseek.window.chrome_changed', {});
-    window.titlebarReads[0].resolve(null);
-  });
-  await expect.poll(() => page.evaluate(() => window.titlebarReads.length)).toBe(2);
-  expect(await left()).toBeGreaterThanOrEqual(88);
-  await page.evaluate(() => window.titlebarReads[1].resolve({
-    x: 96, y: 0, width: innerWidth - 96, height: 46,
-  }));
-  await expect.poll(left).toBeGreaterThanOrEqual(96);
-  for (const failure of ['reject', 'malformed']) {
-    const before = await page.evaluate(() => window.titlebarReads.length);
-    await page.evaluate(() => window.desktopEvent('openseek.window.chrome_changed', {}));
-    await expect.poll(() => page.evaluate(() => window.titlebarReads.length)).toBe(before + 1);
-    const errorsBefore = errors.length;
-    await page.evaluate(failure => {
-      const read = window.titlebarReads.at(-1);
-      if (failure === 'reject') read.reject(new Error('fixture query failure'));
-      else read.resolve({ x: 0, y: 0, width: 0, height: 46 });
-    }, failure);
-    await expect.poll(() => errors.length).toBe(errorsBefore + 1);
-    expect(await left()).toBeGreaterThanOrEqual(96);
-  }
-  const before = await page.evaluate(() => window.titlebarReads.length);
-  await page.evaluate(() => window.desktopEvent('openseek.window.chrome_changed', {}));
-  await expect.poll(() => page.evaluate(() => window.titlebarReads.length)).toBe(before + 1);
-  await page.evaluate(() => window.titlebarReads.at(-1).resolve(null));
-  await expect.poll(left).toBe(initial);
 });

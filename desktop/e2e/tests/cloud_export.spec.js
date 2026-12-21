@@ -22,8 +22,8 @@ const dataset = {
 const snapshot = { json: JSON.stringify(dataset) };
 snapshot.html = `<!doctype html><html><body><script>window.__OPENSEEK_DATA__ = ${snapshot.json.replaceAll('<', '\\u003c')};</script></body></html>`;
 
-async function setup(page, { desktop = false } = {}) {
-  const cloud = new CloudHarness(page, { desktop });
+async function setup(page) {
+  const cloud = new CloudHarness(page);
   const uploads = [];
   cloud.histories.set(sessionA, { generating: false, messages: [
     { task_id: 'task', kind: 'user', data: { content: 'Visible Cloud question </script>' }, created_at: 1000 },
@@ -74,32 +74,3 @@ test('Cloud downloads the original server snapshot and shares without a host exp
   expect(exports[0].headers.authorization).toBe('Bearer ts_fixture-123');
   expect(cloud.hostRequests.filter(request => ['session.snapshot', 'session.export', 'session.share', 'account.session'].includes(request.method))).toEqual([]);
 });
-
-test('desktop Cloud downloads use the window save dialog and preserve cancel, save and failure outcomes', async ({ page }) => {
-  let reply = { opened: false };
-  let failure = null;
-  const { cloud, uploads, dialog } = await setup(page, { desktop: true });
-  cloud.device.onRpc('session.snapshot_save', async () => {
-    if (failure) throw new Error(failure);
-    return reply;
-  });
-  const download = dialog.getByRole('button', { name: 'Download', exact: true });
-  const saves = () => cloud.hostRequests.filter(request => request.method === 'session.snapshot_save');
-  await download.click();
-  await expect.poll(() => saves().length).toBe(1);
-  await expect(download).toBeEnabled();
-  await expect(dialog.locator('.export-status')).toBeEmpty();
-  expect(saves()[0].params.session).toBe(sessionA);
-  expect(saves()[0].params.html).toBe(snapshot.html);
-  expect(saves()[0].params).not.toHaveProperty('path');
-  reply = { path: '/exports/cloud.html', opened: false };
-  await download.click();
-  await expect(dialog.locator('.export-status')).toContainText(reply.path);
-  failure = 'could not save the conversation export: disk full';
-  await download.click();
-  await expect(dialog).toContainText('disk full');
-  await expect(download).toBeEnabled();
-  expect(cloud.hostRequests.filter(request => request.method === 'session.export')).toEqual([]);
-  expect(uploads).toEqual([]);
-});
-

@@ -119,3 +119,43 @@ test "another rename cannot replace one whose save is pending" {
   )
   assert_true(requested.conversation_rename == saving.conversation_rename)
 }
+
+///|
+test "committing a rename on blur and opening another conversation keeps both transitions intact" {
+  let dispatch = test_dispatch()
+  let base = test_model().with_listed(["chat-1", "chat-2"])
+  let id = test_conversation_id()
+  let (_, editing) = update(
+    dispatch,
+    ConversationRenameRequested(id~, label="Original", scope=None),
+    base,
+  )
+  let (_, typed) = update(
+    dispatch,
+    ConversationRenameEdited(id~, edit=Typed("Renamed")),
+    editing,
+  )
+  // Clicking another conversation row blurs the rename field (`Left`), which
+  // commits the draft before `OpenSession` selects the clicked conversation.
+  let (_, committed) = update(
+    dispatch,
+    ConversationRenameEdited(id~, edit=Left),
+    typed,
+  )
+  guard committed.conversation_rename is Some(saving) else {
+    fail("expected rename draft to commit when focus left for another row")
+  }
+  assert_true(saving.saving)
+  assert_true(saving.focus_left)
+  assert_eq(saving.draft, "Renamed")
+  let (_, opened) = update(
+    dispatch,
+    OpenSession(@interop.ChannelId::Local, "chat-2"),
+    committed,
+  )
+  assert_eq(opened.host_selection().map(sel => sel.session), Some("chat-2"))
+  assert_true(opened.conversation_rename == committed.conversation_rename)
+  let (_, settled) = update(dispatch, ConversationRenameSucceeded(id), opened)
+  assert_true(settled.conversation_rename is None)
+  assert_eq(settled.host_selection().map(sel => sel.session), Some("chat-2"))
+}

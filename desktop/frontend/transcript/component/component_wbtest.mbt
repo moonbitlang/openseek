@@ -292,3 +292,166 @@ test "ScrollPosition compares logical anchors by value" {
   assert_true(a != Unpinned(PixelOffset(1200.0)))
   assert_true(a != Pinned)
 }
+
+///|
+test "inline edit preserves image attachments and file mention chips on send" {
+  let image_url = "data:image/png;base64,iVBORw0KGgo="
+  let file_mention : @mention_context.MentionRef = File(path="src/main.mbt")
+  let encoded = @mention_context.encode([file_mention], "original question")
+  let input = {
+    ..base_input(),
+    can_fork: true,
+    editable_users: [1],
+    items: [
+      {
+        identity: "s1",
+        turn: None,
+        streaming: false,
+        item: {
+          kind: User(content=Content([Text(encoded), ImageUrl(url=image_url)])),
+          sequence: Some(1),
+          ts: None,
+        },
+      },
+    ],
+  }
+  guard stream_blocks(input).get(0) is Some(block) else { fail("user block") }
+  let sent : Array[(Int32, @composer.Draft)] = []
+  let send : @cmd.Emit[(Int32, @composer.Draft)] = @cmd.Emit(payload => {
+    sent.push(payload)
+    @cmd.none
+  })
+  let (opened, _) = MessageEditor::EditorClosed.update(
+    block,
+    BeginEdit,
+    send,
+    unpin=@cmd.none,
+  )
+  guard opened is EditorDraft(initial) else { fail("expected opened draft") }
+  assert_eq(initial.task, "original question")
+  @debug.assert_eq(initial.images, [{ name: "Image", url: image_url, }])
+  @debug.assert_eq(initial.mentions, [{ ref_: file_mention, range: None, }])
+  let (edited, _) = opened.update(
+    block,
+    EditText("updated question"),
+    send,
+    unpin=@cmd.none,
+  )
+  let (submitted_editor, _) = edited.update(
+    block,
+    SendEdit,
+    send,
+    unpin=@cmd.none,
+  )
+  assert_true(submitted_editor == edited)
+  guard sent is [(1, submitted)] else {
+    fail("expected one sent edit for sequence 1")
+  }
+  assert_eq(submitted.task, "updated question")
+  @debug.assert_eq(submitted.images, [{ name: "Image", url: image_url, }])
+  @debug.assert_eq(submitted.mentions, [{ ref_: file_mention, range: None, }])
+  assert_true(submitted.prompt().contains("<file path=\"src/main.mbt\"/>"))
+  assert_true(submitted.prompt().has_prefix("updated question"))
+  assert_true(
+    submitted.user_item()
+    is User(content=Content([Text(prompt), ImageUrl(url~)])) &&
+    prompt == submitted.prompt() &&
+    url == image_url,
+  )
+}
+
+///|
+test "inline edit removes only a deselected code quote, blocks blank send, and restores on cancel" {
+  let quote_a : @mention_context.MentionRef = Annotation(
+    file="a.mbt",
+    start_line=1,
+    end_line=2,
+    quote="let a = 1",
+    comment="fix a",
+    side=WorkingRevision,
+  )
+  let quote_b : @mention_context.MentionRef = Annotation(
+    file="b.mbt",
+    start_line=5,
+    end_line=6,
+    quote="let b = 2",
+    comment="fix b",
+    side=WorkingRevision,
+  )
+  let encoded = @mention_context.encode([quote_a, quote_b], "check both")
+  let input = {
+    ..base_input(),
+    can_fork: true,
+    editable_users: [1],
+    items: [
+      {
+        identity: "s1",
+        turn: None,
+        streaming: false,
+        item: {
+          kind: User(content=Content([Text(encoded)])),
+          sequence: Some(1),
+          ts: None,
+        },
+      },
+    ],
+  }
+  guard stream_blocks(input).get(0) is Some(block) else { fail("user block") }
+  let sent : Array[(Int32, @composer.Draft)] = []
+  let send : @cmd.Emit[(Int32, @composer.Draft)] = @cmd.Emit(payload => {
+    sent.push(payload)
+    @cmd.none
+  })
+  let (opened, _) = MessageEditor::EditorClosed.update(
+    block,
+    BeginEdit,
+    send,
+    unpin=@cmd.none,
+  )
+  let (one_removed, _) = opened.update(
+    block,
+    RemoveAnnotation(0),
+    send,
+    unpin=@cmd.none,
+  )
+  let (_, _) = one_removed.update(block, SendEdit, send, unpin=@cmd.none)
+  guard sent is [(1, submitted)] else {
+    fail("expected send with remaining quote")
+  }
+  assert_eq(submitted.task, "check both")
+  @debug.assert_eq(submitted.mentions, [{ ref_: quote_b, range: None, }])
+  assert_true(submitted.prompt().contains("b.mbt"))
+  assert_false(submitted.prompt().contains("a.mbt"))
+
+  // Removing the last quote and clearing text makes the draft blank: Send must
+  // not emit, and Cancel must restore the original message on re-open.
+  let (no_quotes, _) = one_removed.update(
+    block,
+    RemoveAnnotation(0),
+    send,
+    unpin=@cmd.none,
+  )
+  let (blank, _) = no_quotes.update(
+    block,
+    EditText("   "),
+    send,
+    unpin=@cmd.none,
+  )
+  guard blank is EditorDraft(blank_draft) else { fail("expected blank draft") }
+  assert_true(blank_draft.is_blank())
+  let (held, _) = blank.update(block, SendEdit, send, unpin=@cmd.none)
+  assert_true(held == blank)
+  assert_eq(sent.length(), 1)
+
+  let (cancelled, _) = blank.update(block, CancelEdit, send, unpin=@cmd.none)
+  assert_true(cancelled is EditorClosed)
+  let (reopened, _) = cancelled.update(block, BeginEdit, send, unpin=@cmd.none)
+  guard reopened is EditorDraft(restored) else {
+    fail("expected restored draft after cancel")
+  }
+  assert_eq(restored.task, "check both")
+  @debug.assert_eq(restored.mentions, [
+    { ref_: quote_a, range: None, },
+    { ref_: quote_b, range: None, },
+  ])
+}

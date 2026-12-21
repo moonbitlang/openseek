@@ -455,3 +455,287 @@ test "Host composer is disabled while a turn is Starting and unlocks when Open o
   assert_true(second_starting.active().run is Starting(..))
   assert_true(second_starting.composer_input().presentation.disabled)
 }
+
+///|
+test "editing a queued Cloud message omits /feedback from slash commands" {
+  let base = integrated_cloud_model()
+  assert_true(
+    base.composer_input().slash_commands.any(cmd => cmd.command == "feedback"),
+  )
+  assert_true(base.composer_input().shell_available)
+  let control : @cloud.ControlState = @json.from_json({
+    "active_task_id": "task-1",
+    "status": "running",
+    "paused": false,
+    "queue": [{ "id": "queued-1", "content": "original queued prompt" }],
+    "steers": [],
+  })
+  let conversations = base.cloud.conversations.copy()
+  conversations["cloud-a"] = {
+    ..conversations["cloud-a"],
+    control: Some(control),
+    task: Some("task-1"),
+    generating: true,
+    queue_edit: Some("queued-1"),
+  }
+  let editing = { ..base, cloud: { ..base.cloud, conversations, }, }
+  let input = editing.composer_input()
+  assert_false(input.slash_commands.any(cmd => cmd.command == "feedback"))
+  assert_true(input.slash_commands.any(cmd => cmd.command == "goal"))
+  assert_false(input.shell_available)
+  // Host queued edits enforce the same boundary.
+  let host = running_model()
+  assert_true(
+    host.composer_input().slash_commands.any(cmd => cmd.command == "feedback"),
+  )
+  let host_editing = host.replace_conversation({
+    ..host.active(),
+    queued_inputs: [{ id: "queued", content: "original", images: [], }],
+    queue_edit: Some(Editing(id="queued")),
+  })
+  assert_false(
+    host_editing.composer_input().slash_commands.any(cmd => {
+      cmd.command == "feedback"
+    }),
+  )
+  assert_false(host_editing.composer_input().shell_available)
+}
+
+///|
+fn large_semantic_reference(
+  id : String,
+  pattern : String,
+) -> @mention_context.SemanticSearchReference {
+  {
+    id,
+    root: "/work/project",
+    patterns: [pattern],
+    include_glob: "",
+    exclude_glob: "",
+    matches: [
+      {
+        rule_id: "rule-1",
+        description: Some("match"),
+        file: "src/main.mbt",
+        start_line: 1,
+        start_column: 1,
+        end_line: 1,
+        end_column: 10,
+        matched_source: "x".repeat(25000),
+      },
+    ],
+  }
+}
+
+///|
+fn small_semantic_reference(
+  id : String,
+  pattern : String,
+) -> @mention_context.SemanticSearchReference {
+  {
+    id,
+    root: "/work/project",
+    patterns: [pattern],
+    include_glob: "",
+    exclude_glob: "",
+    matches: [
+      {
+        rule_id: "rule-2",
+        description: None,
+        file: "src/other.mbt",
+        start_line: 2,
+        start_column: 1,
+        end_line: 2,
+        end_column: 8,
+        matched_source: "let x = 1",
+      },
+    ],
+  }
+}
+
+///|
+test "large semantic preparation preserves concurrent selection changes across failure and retry" {
+  let ref1 = large_semantic_reference("sem-1", "fn first")
+  assert_false(ref1.is_inlineable())
+  let ref2 = small_semantic_reference("sem-2", "fn second")
+  let mention1 : Mention = {
+    ref_: @mention_context.SemanticSearch(ref1),
+    range: None,
+  }
+  let mention2 : Mention = {
+    ref_: @mention_context.SemanticSearch(ref2),
+    range: None,
+  }
+  let base = test_model()
+  let owner : @interop.ConversationKey = {
+    channel: @interop.ChannelId::Local,
+    session: base.active().session_id,
+  }
+  let (_, preparing) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.DraftSubmitted(identity=base.composer_input().identity, draft={
+        task: "first attempt",
+        images: [],
+        mentions: [mention1],
+      }),
+    ),
+    base,
+  )
+  guard preparing.active().pending_semantic_submission is Some(pending1) else {
+    fail("expected large semantic selection to enter pending preparation")
+  }
+  assert_true(preparing.composer_input().presentation.disabled)
+  // User changes the live Search selection while preparation is in flight.
+  let (_, changed) = update(
+    test_dispatch(),
+    FileEditor(
+      @fileeditor.SemanticSelectionChanged(owner~, reference=Some(ref2)),
+    ),
+    preparing,
+  )
+  assert_eq(changed.active().mentions, [mention2])
+  // Failed preparation unlocks the composer and keeps the latest selection.
+  let (_, failed) = update(
+    test_dispatch(),
+    SemanticSelectionMaterializationFailed(
+      owner~,
+      submission_id=pending1.submission_id,
+      message="disk full",
+    ),
+    changed,
+  )
+  assert_true(failed.active().pending_semantic_submission is None)
+  assert_false(failed.composer_input().presentation.disabled)
+  assert_eq(failed.active().mentions, [mention2])
+  assert_eq(failed.notifications.length(), 1)
+  // Retry captures a fresh frozen draft; concurrent selection changes survive.
+  let (_, retrying) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.DraftSubmitted(identity=failed.composer_input().identity, draft={
+        task: "retry frozen draft",
+        images: [],
+        mentions: [mention1],
+      }),
+    ),
+    failed,
+  )
+  guard retrying.active().pending_semantic_submission is Some(pending2) else {
+    fail("expected retry to start a new pending semantic submission")
+  }
+  assert_true(pending2.submission_id != pending1.submission_id)
+  let (_, changed_again) = update(
+    test_dispatch(),
+    FileEditor(
+      @fileeditor.SemanticSelectionChanged(owner~, reference=Some(ref2)),
+    ),
+    retrying,
+  )
+  // A stale failure from the earlier attempt must be ignored.
+  let (_, ignored_stale) = update(
+    test_dispatch(),
+    SemanticSelectionMaterializationFailed(
+      owner~,
+      submission_id=pending1.submission_id,
+      message="stale",
+    ),
+    changed_again,
+  )
+  assert_true(
+    ignored_stale.active().pending_semantic_submission == Some(pending2),
+  )
+  let artifact : @mention_context.SemanticSearchArtifact = {
+    path: ".openseek/semantic-sem-1.jsonl",
+    pattern_count: 1,
+    match_count: 1,
+  }
+  let (_, sent) = update(
+    test_dispatch(),
+    SemanticSelectionMaterialized(
+      owner~,
+      submission_id=pending2.submission_id,
+      artifact~,
+    ),
+    ignored_stale,
+  )
+  assert_true(sent.active().pending_semantic_submission is None)
+  assert_true(sent.active().run is Starting(..))
+  guard sent.active().pending_prompt is Some(prompt) else {
+    fail("expected materialized retry to start the turn")
+  }
+  assert_eq(prompt.draft, "retry frozen draft")
+  assert_eq(prompt.mentions, [
+    { ref_: @mention_context.SemanticSearchArtifact(artifact), range: None, },
+  ])
+  assert_eq(sent.active().mentions, [mention2])
+}
+
+///|
+test "queued message Edit waits while semantic preparation is pending" {
+  let ref1 = large_semantic_reference("sem-queued", "fn queued")
+  let mention1 : Mention = {
+    ref_: @mention_context.SemanticSearch(ref1),
+    range: None,
+  }
+  let base = running_model()
+  let base = base.replace_conversation({
+    ..base.active(),
+    queued_inputs: [{ id: "queued-1", content: "queued text", images: [], }],
+  })
+  let owner : @interop.ConversationKey = {
+    channel: @interop.ChannelId::Local,
+    session: base.active().session_id,
+  }
+  let (_, preparing) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.FollowupSubmitted(
+        identity=base.composer_input().identity,
+        draft={ task: "audit selection", images: [], mentions: [mention1], },
+        attachments=[],
+        choice=@composer.QueueNext,
+      ),
+    ),
+    base,
+  )
+  guard preparing.active().pending_semantic_submission is Some(pending) else {
+    fail("expected pending semantic submission on running conversation")
+  }
+  let (_, blocked_edit) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.QueuedInputEditRequested(
+        identity=preparing.composer_input().identity,
+        id="queued-1",
+      ),
+    ),
+    preparing,
+  )
+  assert_true(blocked_edit.active().queue_edit is None)
+  assert_true(
+    blocked_edit.active().pending_semantic_submission == Some(pending),
+  )
+  // Once preparation settles, editing the queued message succeeds.
+  let (_, cleared) = update(
+    test_dispatch(),
+    SemanticSelectionMaterializationFailed(
+      owner~,
+      submission_id=pending.submission_id,
+      message="temporary error",
+    ),
+    blocked_edit,
+  )
+  let (_, editing) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.QueuedInputEditRequested(
+        identity=cleared.composer_input().identity,
+        id="queued-1",
+      ),
+    ),
+    cleared,
+  )
+  assert_true(editing.active().queue_edit is Some(Editing(id="queued-1")))
+  assert_eq(editing.active().task, "queued text")
+}

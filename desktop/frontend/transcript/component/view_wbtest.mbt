@@ -280,3 +280,268 @@ test "tool output truncation keeps the head and tail around a skip marker" {
   assert_true(bounded.has_suffix("x".repeat(8_000)))
   assert_true(bounded.contains("10000 UTF-16 code units skipped"))
 }
+
+///|
+test "saved user citations render Office feedback inline and keep code feedback hover-only with literal script text" {
+  let script = "<script>alert(1)</script>"
+  let office_json : Json = {
+    "schema": "office.selection.materialized.v1",
+    "selection": { "text": "Revenue rose 12%", "pages": [2] },
+    "source": { "file": "docs/report.pdf" },
+    "comment": script,
+  }
+  let office : @mention_context.MentionRef = OfficeSelection(
+    materialized=office_json.stringify(),
+  )
+  let office_plain_json : Json = {
+    "schema": "office.selection.materialized.v1",
+    "selection": { "text": "Revenue rose 12%", "pages": [2] },
+    "source": { "file": "docs/report.pdf" },
+  }
+  let office_plain : @mention_context.MentionRef = OfficeSelection(
+    materialized=office_plain_json.stringify(),
+  )
+  let code_citation : @mention_context.MentionRef = Annotation(
+    file="src/main.mbt",
+    start_line=10,
+    end_line=12,
+    quote="fn main {}",
+    comment=script,
+    side=WorkingRevision,
+  )
+
+  let office_encoded = @mention_context.encode([office], "")
+  guard @mention_context.parse(office_encoded) is Some(parsed_office) else {
+    fail("expected parsed Office citation")
+  }
+  assert_eq(parsed_office.mentions[0].comment(), Some(script))
+  let (office_nodes, office_markdown) = user_text_nodes(
+    locale=English,
+    office_encoded,
+    markdown=false,
+  )
+  assert_false(office_markdown)
+  // One mention tray plus one inline feedback block for Office selection.
+  assert_eq(office_nodes.length(), 2)
+
+  let (plain_office_nodes, _) = user_text_nodes(
+    locale=English,
+    @mention_context.encode([office_plain], ""),
+    markdown=false,
+  )
+  assert_eq(plain_office_nodes.length(), 1)
+
+  let code_encoded = @mention_context.encode([code_citation], "")
+  guard @mention_context.parse(code_encoded) is Some(parsed_code) else {
+    fail("expected parsed code citation")
+  }
+  assert_eq(parsed_code.mentions[0].comment(), Some(script))
+  let (code_nodes, code_markdown) = user_text_nodes(
+    locale=English,
+    code_encoded,
+    markdown=false,
+  )
+  assert_false(code_markdown)
+  // Code feedback stays hover-only in the chip title, never an inline body block.
+  assert_eq(code_nodes.length(), 1)
+
+  let (combined_nodes, combined_markdown) = user_text_nodes(
+    locale=English,
+    @mention_context.encode([office, code_citation], ""),
+    markdown=false,
+  )
+  assert_false(combined_markdown)
+  assert_eq(combined_nodes.length(), 2)
+
+  let (with_task_nodes, with_task_markdown) = user_text_nodes(
+    locale=English,
+    @mention_context.encode([office, code_citation], "Please revise"),
+    markdown=false,
+  )
+  assert_true(with_task_markdown)
+  assert_eq(with_task_nodes.length(), 3)
+  assert_eq(inline_code_nodes(script).length(), 1)
+
+  let saved_items : Array[@transcript.TranscriptItem] = [
+    {
+      kind: User(
+        content=Content([
+          Text(@mention_context.encode([office, code_citation], "")),
+        ]),
+      ),
+      ts: None,
+      sequence: Some(1),
+    },
+  ]
+  assert_false(
+    saved_items_view(English, saved_items, _ => @cmd.none, preview=None, toggle=_ => {
+      @cmd.none
+    }) ==
+    @html.nothing,
+  )
+}
+
+///|
+test "tool_result and mbtx PTC items preserve text-image-text content order" {
+  let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+  let png_url = "data:image/png;base64," + png_b64
+  let assistant_item : @protocol.SessionItem = @json.from_json({
+    "kind": "assistant",
+    "payload": {
+      "content": "",
+      "tool_calls": [
+        { "id": "c1", "name": "imageView", "arguments": "{\"path\":\"a.png\"}" },
+        {
+          "id": "c2",
+          "name": "mbtx",
+          "arguments": "{\"description\":\"Render chart\",\"source\":\"fn main {}\"}",
+        },
+      ],
+    },
+  })
+  let image_result : @protocol.SessionItem = @json.from_json({
+    "kind": "tool_result",
+    "payload": {
+      "tool_call_id": "c1",
+      "tool_name": "imageView",
+      "content": [
+        { "type": "text", "text": "before" },
+        { "type": "image", "media_type": "image/png", "data": png_b64 },
+        { "type": "text", "text": "after" },
+      ],
+      "is_error": false,
+      "brief": "Viewed a.png",
+    },
+  })
+  let mbtx_result : @protocol.SessionItem = @json.from_json({
+    "kind": "tool_result",
+    "payload": {
+      "tool_call_id": "c2",
+      "tool_name": "mbtx",
+      "content": [
+        { "type": "text", "text": "step 1" },
+        { "type": "image", "media_type": "image/png", "data": png_b64 },
+        { "type": "text", "text": "step 2" },
+      ],
+      "is_error": false,
+      "brief": "mbtx (exit=0)",
+      "data": {
+        "ptc_calls": [
+          {
+            "name": "edit",
+            "arguments": { "path": "chart.mbt" },
+            "status": "done",
+            "result": { "content": "ok", "is_error": false },
+          },
+        ],
+      },
+    },
+  })
+  let items : Array[@transcript.TranscriptItem] = []
+  assert_true(@transcript.apply_session_item(items, assistant_item, sequence=1))
+  assert_true(@transcript.apply_session_item(items, image_result, sequence=2))
+  assert_true(@transcript.apply_session_item(items, mbtx_result, sequence=3))
+  guard items is [{ kind: Assistant(calls=[img_call, mbtx_call], ..), .. }] else {
+    fail("expected one assistant row with two settled tool calls")
+  }
+  assert_true(
+    img_call.outcome
+    is Done(
+      content=Content([Text("before"), ImageUrl(url~), Text("after")]),
+      is_error=false,
+      brief=Some("Viewed a.png"),
+    ) &&
+    url == png_url,
+  )
+  assert_true(
+    mbtx_call.outcome
+    is Done(
+      content=Content([Text("step 1"), ImageUrl(url=mbtx_url), Text("step 2")]),
+      is_error=false,
+      brief=Some("mbtx (exit=0)"),
+    ) &&
+    mbtx_url == png_url,
+  )
+  assert_eq(mbtx_call.children.map(child => child.call_id), ["c2/ptc/0"])
+  assert_true(tool_result_row_is_visible(img_call))
+  assert_true(tool_result_row_is_visible(mbtx_call))
+  assert_false(image_content_view(locale=English, png_url) == @html.nothing)
+  assert_true(
+    image_content_view(locale=English, "javascript:alert(1)") == @html.nothing,
+  )
+  let burst_keys = tool_run_views(
+      locale=English,
+      [img_call, mbtx_call],
+      sequence=1,
+    )
+    .keys()
+    .to_array()
+  assert_eq(burst_keys, [
+    "request\u{0}c1\u{0}0", "request\u{0}c2\u{0}1", "result\u{0}c1\u{0}0", "result\u{0}c2\u{0}1",
+  ])
+  let lone_keys = tool_run_views(locale=English, [mbtx_call], sequence=1)
+    .keys()
+    .to_array()
+  assert_eq(lone_keys, ["request\u{0}c2\u{0}0", "result\u{0}c2\u{0}0"])
+}
+
+///|
+test "tool_call_tabs_key keeps distinct radio group identities across calls" {
+  let first = tool_call_tabs_key("call-1", Some(10))
+  let second = tool_call_tabs_key("call-2", Some(10))
+  assert_true(first.has_prefix("call-"))
+  assert_true(second.has_prefix("call-"))
+  assert_true(first != second)
+  // A non-empty call id takes priority over the event sequence.
+  assert_eq(tool_call_tabs_key("call-1", None), first)
+  assert_eq(tool_call_tabs_key("call-1", Some(99)), first)
+  // Legacy calls without an id fall back to sequence, then the empty hash.
+  assert_eq(tool_call_tabs_key("", Some(1)), "sequence-1")
+  assert_eq(tool_call_tabs_key("", Some(2)), "sequence-2")
+  assert_eq(tool_call_tabs_key("", None), "call-\{"".hash()}")
+
+  let dup : @transcript.ToolCall = {
+    call_id: "dup",
+    trace: None,
+    children: [],
+    name: "read",
+    arguments: Some("{}"),
+    outcome: Pending(output=None),
+  }
+  assert_true(
+    tool_run_row_key(dup, 0, "request") != tool_run_row_key(dup, 1, "request"),
+  )
+  assert_true(
+    tool_run_row_key(dup, 0, "request") != tool_run_row_key(dup, 0, "result"),
+  )
+}
+
+///|
+test "assistant_view keeps live thinking raw until reasoning_complete" {
+  let reasoning = "Inspect [main.mbt](main.mbt):\n\n```\nfn main {\n  println(1)\n}\n```"
+  let opened : Array[String] = []
+  let on_open = path => {
+    opened.push(path)
+    @cmd.none
+  }
+  ignore(
+    assistant_view(
+      locale=English,
+      on_open,
+      reasoning~,
+      live=true,
+      reasoning_complete=false,
+    ),
+  )
+  assert_true(opened.is_empty())
+  ignore(
+    assistant_view(
+      locale=English,
+      on_open,
+      reasoning~,
+      live=true,
+      reasoning_complete=true,
+    ),
+  )
+  assert_eq(opened, ["main.mbt"])
+}
