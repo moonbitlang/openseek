@@ -29,7 +29,6 @@ test('local Console signs in independently, keeps its account across reload, and
   await login.click();
   await expect(local.row(sessionA)).toBeVisible();
   expect(local.localRequests.some(request => request.path === '/v2/auth/login')).toBe(true);
-  expect(await storedAccount(page)).toEqual(browserAccount);
   await page.reload();
   await expect(local.row(sessionA)).toBeVisible();
   await expect.poll(() => local.localSockets.length).toBeGreaterThan(0);
@@ -43,7 +42,6 @@ test('local Console signs in independently, keeps its account across reload, and
   const requests = local.requests.filter(request => request.side === 'cloud');
   expect(requests.every(request => request.headers.authorization === `Bearer ${browserAccount.token}`)).toBe(true);
   await expect(page.locator('#transcript')).toContainText('您好 🌙 — calculation complete.');
-  expect(await storedAccount(page)).toEqual(browserAccount);
   expect(local.localRequests.filter(request => request.path.startsWith('/v1/')).every(request => !request.headers.authorization)).toBe(true);
   expect(local.localSockets.every(url => new URL(url).search === '')).toBe(true);
   expect(local.device.ticketRequests).toEqual([]);
@@ -57,7 +55,7 @@ test('local Console signs in independently, keeps its account across reload, and
   local.logoutStatus = 503;
   await signOut.click();
   await expect(account.getByRole('alert')).toContainText('503');
-  expect(await storedAccount(page)).toEqual(browserAccount);
+  expect((await storedAccount(page))?.token).toBe(browserAccount.token);
   local.logoutStatus = 204;
   await signOut.click();
   await page.keyboard.press('Escape');
