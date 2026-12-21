@@ -587,8 +587,6 @@ fn SidebarDispatcher::section_action(
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)
       ImportCloudConversation => OpenCloudImport
-      CloudSignIn => RemoteConnectClicked
-      CancelCloudSignIn => RemoteCancelClicked
       RefreshCloudConversations => CloudAction(@cloud.Refresh)
     },
   )
