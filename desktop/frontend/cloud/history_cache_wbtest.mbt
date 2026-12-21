@@ -242,12 +242,18 @@ test "a reconnect snapshot replaces a stalled history refresh from before the fi
   let (loading, _, reply) = slow_history_read()
   let epoch = loading.epoch
   let old = loading.sequence
-  let (watching, stream) = watch_fixture(metadata_update(loading, reply))
-  let ended = metadata_update(
-    watching,
-    WatchEnded(epoch, "session", stream, Some(Unreachable)),
-  )
-  for revisit in [false, true] {
+  for
+    (error, revisit) in [
+      (Failure::Unreachable, false),
+      (Unreachable, true),
+      (Malformed, true),
+      (Http(400), true),
+    ] {
+    let (watching, stream) = watch_fixture(metadata_update(loading, reply))
+    let ended = metadata_update(
+      watching,
+      WatchEnded(epoch, "session", stream, Some(error)),
+    )
     let resumed = if revisit {
       metadata_update(ended, Open("session"))
     } else {

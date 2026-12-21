@@ -133,7 +133,10 @@ fn BrowserHistoryCache::receive_cleanup(
       self.invalidate_page(key)
       on_delete(id)
     }
-    Null => self.deleted.insert(key)
+    Null => {
+      self.deleted.insert(key)
+      self.abort_running(_ => true)
+    }
     _ => ()
   }
 }
@@ -145,11 +148,23 @@ fn BrowserHistoryCache::invalidate_page(
   key : String,
 ) -> Unit {
   self.deleted.insert(key)
-  for (tx, active) in self.running {
+  self.abort_running(active => {
     match active {
-      ReadPage(page) | WritePage(page) if page == key =>
-        abort_history_transaction(tx)
-      _ => ()
+      ReadPage(page) | WritePage(page) => page == key
+      _ => false
+    }
+  })
+}
+
+///|
+// Only ordinary transactions are tracked. A cleanup must survive sign-out.
+fn BrowserHistoryCache::abort_running(
+  self : BrowserHistoryCache,
+  matches : (HistoryAccess) -> Bool,
+) -> Unit {
+  for (tx, active) in self.running {
+    if matches(active) {
+      abort_history_transaction(tx)
     }
   }
 }
@@ -257,9 +272,7 @@ fn State::cache_account_changed(
         })
       })
     }
-    for (tx, _) in cache.running {
-      abort_history_transaction(tx)
-    }
+    cache.abort_running(_ => true)
     cache.epoch = self.epoch
     cache.user = self.user_id
     cache.deleted.clear()
@@ -335,11 +348,7 @@ async fn State::indexed_history_cache(
   if access is Cleanup(key) {
     cache.invalidate_page(key)
     // Do not queue a local deletion behind a slow catalog.
-    for (tx, active) in cache.running {
-      if active is ReadCatalog {
-        abort_history_transaction(tx)
-      }
-    }
+    cache.abort_running(active => active is ReadCatalog)
   } else if cache.cleanups.get(account_key) is Some(done) {
     // A returning account may still be clearing its previous login. Recheck
     // the epoch and the marker after the purge succeeds or fails.

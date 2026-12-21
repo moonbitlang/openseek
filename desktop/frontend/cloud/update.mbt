@@ -1303,10 +1303,10 @@ pub fn update(
             conversation.history_resume_baseline
           },
           watch_request: conversation.watch_request + 1,
-          // A revisit can share the old GET while waiting for the reconnect
-          // snapshot. Keep recovery active so that snapshot replaces the GET.
+          // Both automatic retries and explicit reopens after a disconnect
+          // must replace a shared GET when the new snapshot arrives.
           watch_status: if conversation.history_reading &&
-            conversation.watch_status == Reconnecting {
+            conversation.watch_status != Watching {
             Reconnecting
           } else {
             Watching

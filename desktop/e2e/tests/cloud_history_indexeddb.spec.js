@@ -64,6 +64,12 @@ async function holdStore(page, storeName) {
   }), storeName);
 }
 
+async function scheduleStoreRelease(page) {
+  await page.evaluate(() => {
+    setTimeout(() => { window.releaseHistoryLock = true; }, 1600);
+  });
+}
+
 test('a delayed IndexedDB page can restore a conversation after its refresh fails', async ({ page }) => {
   const cloud = await offlineConversations(page);
   await holdStore(page, 'minimalPages');
@@ -81,9 +87,7 @@ test('an online refresh replaces the saved page even when its write queues behin
   await cloud.row(sessionA).click();
   await expect(page.locator('#transcript')).toContainText('Fresh reply A');
   // Keep the store busy past the old one-second write deadline.
-  await page.evaluate(() => {
-    setTimeout(() => { window.releaseHistoryLock = true; }, 1600);
-  });
+  await scheduleStoreRelease(page);
   await expect.poll(async () => {
     const rows = await historyCacheRows(page);
     return rows.find(row => row.session === sessionA)?.page.messages[0]?.data.content;
@@ -199,7 +203,7 @@ for (const full of [false, true]) {
     await deleteA(other);
     if (full) {
       // Keep the delete queued past the short cleanup deadline without a durable marker.
-      await page.evaluate(() => { setTimeout(() => { window.releaseHistoryLock = true; }, 1600); });
+      await scheduleStoreRelease(page);
     }
     await expect.poll(async () => (await historyCacheRows(page)).length).toBe(0);
     const finished = settledResponse(page, response => response.request() === request);
