@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn directory(@pathx.Absolute, String) -> @pathx.Absolute raise DirectoryError
+
 pub async fn ensure_directory(@pathx.Absolute, String) -> @pathx.Absolute
 
 pub async fn remove_directory(@pathx.Absolute, String) -> Unit

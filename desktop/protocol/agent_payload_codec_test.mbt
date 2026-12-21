@@ -36,8 +36,14 @@ test "agent start preserves all engine settings" {
 ///|
 test "system prompt distinguishes omission from empty text" {
   let cases : Array[Json] = [
-    { "task": "inspect", "images": [], "session": "s" },
-    { "task": "inspect", "images": [], "session": "s", "system_prompt": "" },
+    { "task": "inspect", "images": [], "session": "s", "workspace": "/project" },
+    {
+      "task": "inspect",
+      "images": [],
+      "session": "s",
+      "workspace": "/project",
+      "system_prompt": "",
+    },
   ]
   for json in cases {
     let payload : @protocol.StartPayload = @json.from_json(json)
@@ -48,6 +54,7 @@ test "system prompt distinguishes omission from empty text" {
       "task": "inspect",
       "images": [],
       "session": "s",
+      "workspace": "/project",
       "system_prompt": false,
     }),
   ) catch {
@@ -121,9 +128,32 @@ test "agent payload optional fields accept null and encode absence by omission" 
     "thinking": null,
     "approval": null,
     "max_steps": null,
-    "workspace": null,
+    "workspace": "/project",
   })
-  @debug.assert_eq(compact.to_json(), { "session": "session-1" })
+  @debug.assert_eq(compact.to_json(), {
+    "session": "session-1",
+    "workspace": "/project",
+  })
+}
+
+///|
+test "engine starts and commands require an explicit workspace" {
+  let cases : Array[Json] = [
+    { "session": "s", "task": "x", "images": [] },
+    { "session": "s", "task": "x", "images": [], "workspace": null },
+  ]
+  for value in cases {
+    let start : @protocol.StartPayload? = Some(@json.from_json(value)) catch {
+      _ => None
+    }
+    let settings : @protocol.SessionCommandSettings? = Some(
+      @json.from_json(value),
+    ) catch {
+      _ => None
+    }
+    assert_true(start is None)
+    assert_true(settings is None)
+  }
 }
 
 ///|
@@ -133,6 +163,7 @@ test "agent payload codecs reject malformed known and missing required fields" {
       "task": "inspect",
       "images": [],
       "session": "session-1",
+      "workspace": "/project",
       "thinking": 7,
     }),
   ) catch {
@@ -140,7 +171,7 @@ test "agent payload codecs reject malformed known and missing required fields" {
   }
   assert_true(malformed_thinking is None)
   let missing_session : @protocol.SessionCommandSettings? = Some(
-    @json.from_json({ "thinking": "high" }),
+    @json.from_json({ "thinking": "high", "workspace": "/project" }),
   ) catch {
     _ => None
   }
@@ -154,6 +185,7 @@ test "agent payload codecs reject unsupported thinking values uniformly" {
       "task": "inspect",
       "images": [],
       "session": "session-1",
+      "workspace": "/project",
       "thinking": "invalid",
     }),
   ) catch {
@@ -161,7 +193,11 @@ test "agent payload codecs reject unsupported thinking values uniformly" {
   }
   assert_true(start is None)
   let compact : @protocol.SessionCommandSettings? = Some(
-    @json.from_json({ "session": "session-1", "thinking": "invalid" }),
+    @json.from_json({
+      "session": "session-1",
+      "workspace": "/project",
+      "thinking": "invalid",
+    }),
   ) catch {
     _ => None
   }
@@ -171,6 +207,7 @@ test "agent payload codecs reject unsupported thinking values uniformly" {
       "task": "inspect",
       "images": [],
       "session": "session-1",
+      "workspace": "/project",
       "thinking": " high ",
     }),
   ) catch {
@@ -349,7 +386,12 @@ test "agent events carry the engine submission id without a wrapper" {
 test "start and steer require a typed image array" {
   for images in [null, Json("image"), Json([Json(1)])] {
     let start : @protocol.StartPayload? = Some(
-      @json.from_json({ "task": "", "session": "session", "images": images }),
+      @json.from_json({
+        "task": "",
+        "session": "session",
+        "workspace": "/project",
+        "images": images,
+      }),
     ) catch {
       _ => None
     }
@@ -362,7 +404,11 @@ test "start and steer require a typed image array" {
     assert_true(steer is None)
   }
   let missing : @protocol.StartPayload? = Some(
-    @json.from_json({ "task": "", "session": "session" }),
+    @json.from_json({
+      "task": "",
+      "session": "session",
+      "workspace": "/project",
+    }),
   ) catch {
     _ => None
   }
@@ -468,6 +514,7 @@ test "agent payload codecs reject unsupported approval values" {
         "task": "inspect",
         "images": [],
         "session": "session-1",
+        "workspace": "/project",
         "approval": value,
       }),
     ) catch {

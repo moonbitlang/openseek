@@ -3,15 +3,14 @@
 priv struct SessionExport {
   manager : EngineManager
   session : String
-  workspace : @pathx.Absolute
+  root_label : String
   root : @pathx.Absolute
   title : String
 }
 
 ///|
-/// Validate a window request and bind it to one registered live or archived
-/// store. The workspace path comes from a host-produced conversation row, but
-/// is still checked against the current registry before any file is read.
+/// Validate the requested project or conversation group and bind the export
+/// to its live or archived store before reading any files.
 async fn SessionExport::SessionExport(
   manager : EngineManager,
   payload : @protocol.SessionExportPayload,
@@ -20,11 +19,11 @@ async fn SessionExport::SessionExport(
   guard @session_store.safe_session_id(session) else {
     raise EngineError("session id is not safe for export")
   }
-  let requested = @pathx.Absolute::parse_resource_path(payload.workspace)
-  guard manager.workspaces.registered_dir(requested) is Some(workspace) else {
-    raise EngineError("\{payload.workspace} is not a registered workspace")
-  }
-  let live = @workspaces.store_root(workspace)
+  let scope = @session_store.Scope::for_workspace(
+    payload.workspace,
+    workspaces=manager.workspaces,
+  )
+  let live = scope.root
   let root = if payload.archived {
     @session_store.archived_root(live)
   } else {
@@ -39,7 +38,13 @@ async fn SessionExport::SessionExport(
       },
     )
   }
-  { manager, session, workspace, root, title: payload.title, }
+  {
+    manager,
+    session,
+    root_label: session_group_name(scope),
+    root,
+    title: payload.title,
+  }
 }
 
 ///|
@@ -260,7 +265,6 @@ async fn SessionExport::sessions(
   let entries : Array[(String, String)] = []
   let base_sessions : Array[@viz_export.Session] = []
   let root_str = self.root.to_string()
-  let root_label = self.workspace.to_path().basename().to_owned()
   for entry_id in family {
     if !self.includes(entry_id) {
       continue
@@ -274,7 +278,7 @@ async fn SessionExport::sessions(
         key~,
         id=entry_id,
         root=root_str,
-        root_label~,
+        root_label=self.root_label,
         is_marker=true,
         // The standalone export does not sort a catalog of unrelated sessions;
         // omit the live server's cosmetic last-active timestamp and avoid an
@@ -318,7 +322,7 @@ async fn SessionExport::sessions(
         key~,
         id=entry_id,
         root=root_str,
-        root_label~,
+        root_label=self.root_label,
         is_marker=true,
         last_active=None,
         first_prompt=if entry_id == self.session { self.title } else { "" },

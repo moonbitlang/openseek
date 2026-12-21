@@ -286,6 +286,9 @@ pub fn endpoints(
     @endpoint.Endpoint::sync(@commands.agent_runs, payload => {
       state.hub.runs(known?=payload.known)
     }),
+    Endpoint(@commands.conversation_workspace, payload => {
+      @engine.conversation_workspace(state.manager, payload)
+    }),
     Endpoint(@commands.session_list, _ => @engine.list_sessions(state.manager)),
     Endpoint(@commands.session_snapshot, payload => {
       let files = state.capture_conversation(payload)

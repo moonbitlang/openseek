@@ -155,9 +155,13 @@ async fn ApiState::send_session_message(
   // Validate both records before asking. In particular, sending must not
   // silently create a new conversation for a mistyped target id.
   for session in [sender, target] {
+    let scope = @session_store.unique_live_scope(
+      session,
+      workspaces=self.manager.workspaces(),
+    )
     let loaded = @engine.load_session(self.manager, {
       session,
-      workspace: None,
+      workspace: Some(scope.workspace.resource_path()),
     })
     guard loaded.session.events is Some(events) && !events.is_empty() else {
       raise @mcp.ToolError("conversation \{session} has no saved history")

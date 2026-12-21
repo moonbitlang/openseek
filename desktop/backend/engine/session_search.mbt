@@ -77,11 +77,12 @@ pub async fn search_sessions(
     .unwrap_or(DefaultSessionSearchLimit)
     .max(1)
     .min(MaxSessionSearchLimit)
-  let workspaces = manager.workspaces
-    .registered()
-    .filter(workspace => {
-      !is_excluded_chat_workspace(workspace.resource_path(), exclude_chat_root)
-    })
+  let scopes = @session_store.scopes(workspaces=manager.workspaces).filter(scope => {
+    !is_excluded_chat_workspace(
+      scope.workspace.resource_path(),
+      exclude_chat_root,
+    )
+  })
   let hits_by_key : Map[String, @protocol.SessionSearchHit] = Map([])
   let metadata : Map[String, (String, Double?)] = Map([])
   let stores_by_scope : Map[String, @store.SessionStore] = Map([])
@@ -89,14 +90,14 @@ pub async fn search_sessions(
   let errors : Array[String] = []
   for
     archived in (if payload.include_archived { [false, true] } else { [false] }) {
-    for workspace in workspaces {
-      let base_root = @workspaces.store_root(workspace)
+    for scope in scopes {
+      let base_root = scope.root
       let store_root = if archived {
         @session_store.archived_root(base_root)
       } else {
         base_root
       }
-      let workspace_path = workspace.resource_path()
+      let workspace_path = scope.workspace.resource_path()
       stores_by_scope[store_scope_key(workspace_path, archived)] = SessionStore(
         store_root.to_string(),
       )
@@ -109,7 +110,7 @@ pub async fn search_sessions(
         continue
       }
       let group = session_group(
-        workspace,
+        scope,
         store_root,
         models=false,
         artifacts=false,

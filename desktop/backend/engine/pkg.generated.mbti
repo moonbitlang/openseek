@@ -7,6 +7,7 @@ import {
   "moonbitlang/moonbit365_workspace/worktree/types",
   "moonbitlang/openseek/viz_export",
   "moonbitlang/openseek_schedules",
+  "openseek_desktop/backend/internal/session_store",
   "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/backend/internal/worktree",
   "openseek_desktop/backend/mcp",
@@ -26,6 +27,8 @@ pub async fn archived_sessions(EngineManager) -> @protocol.SessionsReply
 pub async fn attach_workspace(EngineManager, String, (Array[String]) -> Unit) -> @protocol.WorkspacesReply
 
 pub fn cancel_run(EngineManager, @protocol.CancelPayload) -> @protocol.CancelReply raise EngineError
+
+pub async fn conversation_workspace(EngineManager, @protocol.ConversationWorkspacePayload) -> @protocol.ConversationWorkspaceReply
 
 pub async fn delete_archived_session(EngineManager, String, String, (String, String) -> Unit, on_worktree_changed? : (String, Array[@types.WorktreeInfo]) -> Unit) -> @protocol.SessionsReply
 
@@ -87,7 +90,7 @@ pub fn steer_run(EngineManager, @protocol.SteerPayload) -> @protocol.SteerReply
 
 pub async fn stop_job(EngineManager, @protocol.JobTarget) -> @protocol.JobStopReply
 
-pub async fn submit_session_message(EngineManager, EventSink, String, String, String, (MessageReceipt) -> Unit) -> MessageSubmission
+pub async fn submit_session_message(EngineManager, EventSink, String, @session_store.Scope, String, String, (MessageReceipt) -> Unit) -> MessageSubmission
 
 pub async fn test_api_connection(EngineManager, @protocol.ApiConnectionProbePayload) -> @protocol.ApiConnectionProbeReply
 

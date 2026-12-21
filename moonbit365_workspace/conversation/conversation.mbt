@@ -8,7 +8,7 @@ pub(all) suberror DirectoryError {
 ///|
 /// The ID must name one child on both Unix and Windows. Windows can strip
 /// trailing dots and spaces or interpret a colon as a drive prefix.
-fn directory(
+pub fn directory(
   root : @pathx.Absolute,
   conversation : String,
 ) -> @pathx.Absolute raise DirectoryError {

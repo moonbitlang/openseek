@@ -101,11 +101,9 @@ pub(all) struct StartPayload {
   // Every desktop run belongs to a durable conversation. The engine rejects
   // a blank id before it acquires that conversation's record lease.
   session : String
-  // The registered workspace directory this conversation works in. A
-  // session bound to one of that workspace's worktrees (`worktree.create`
-  // binds at creation) runs in that checkout — the start itself never names
-  // or mutates worktrees.
-  workspace : String?
+  // Required host-issued project or conversation group path. The host resolves
+  // the actual checkout or conversation directory for this session.
+  workspace : String
 }
 
 ///|
@@ -187,7 +185,7 @@ pub(all) struct SessionCommandSettings {
   // Who answers the engine's permission questions; absent means ask.
   approval : OpenSeekApproval?
   max_steps : Int32?
-  workspace : String?
+  workspace : String
 }
 
 ///|
@@ -199,7 +197,7 @@ pub(all) struct LoadSessionPayload {
 }
 
 ///|
-/// Export one exact conversation from one registered workspace. Download and
+/// Export one exact conversation from one history store. Download and
 /// Share use the same identity; the native process chooses the save destination
 /// or the login's issuing server. Neither destination crosses this boundary.
 #derive(Debug, Eq)
@@ -246,9 +244,8 @@ pub(all) struct SessionPayload {
 
 ///|
 /// Permanent deletion addresses one archived record in one exact store.
-/// `workspace` is the host-reported project resource path; the host validates
-/// it against its registry instead of trusting the client to choose an
-/// arbitrary directory.
+/// The host validates the project path or conversation group against its
+/// own stores before looking up the record.
 #derive(Debug, Eq)
 pub(all) struct ArchivedSessionPayload {
   session : String
@@ -1485,7 +1482,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 28
+pub const HostProtocolRevision : Int32 = 29
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads

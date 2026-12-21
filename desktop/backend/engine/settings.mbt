@@ -1156,7 +1156,7 @@ async test "run config resolves the endpoint from the stored provider" {
       approval: None,
       max_steps: None,
       session: "s-settings-default",
-      workspace: Some(workspace),
+      workspace,
     })
     // The official endpoint is the engine default: no URL override.
     assert_true(config.api_url is None)
@@ -1185,7 +1185,7 @@ async test "run config resolves the endpoint from the stored provider" {
       approval: None,
       max_steps: None,
       session: "s-settings-glm",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_true(glm.api_url is None)
     assert_eq(glm.api_key, "glm-stored")
@@ -1211,7 +1211,7 @@ async test "run config resolves the endpoint from the stored provider" {
       approval: None,
       max_steps: None,
       session: "s-settings-custom",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_true(
       custom.api_url is Some("https://proxy.example/chat/completions"),
@@ -1367,7 +1367,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
       approval: None,
       max_steps: None,
       session: "s-moonbit365-flash",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_true(flash_run.supports_images())
     let pro_run = run_config(manager, {
@@ -1381,7 +1381,7 @@ async test "MoonBit 365 proxy resolves account session and rejects manual keys" 
       approval: None,
       max_steps: None,
       session: "s-moonbit365-pro",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_false(pro_run.supports_images())
   })
@@ -1406,7 +1406,7 @@ async test "a custom provider without a URL refuses to start" {
         approval: None,
         max_steps: None,
         session: "s-settings-missing-url",
-        workspace: None,
+        workspace: "/workspace",
       })
     catch {
       EngineError(message) => message

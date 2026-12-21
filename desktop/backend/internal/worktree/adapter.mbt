@@ -105,7 +105,7 @@ async fn has_history(
   let global_record : @pathx.Absolute? = workspaces
     .global_store_root()
     .map(root => root.join("sessions").join(session))
-  if @session_store.workspace_of(session, workspaces~) is Some(_) {
+  if @session_store.root_of(session, workspaces~) is Some(_) {
     true
   } else if global_record is Some(record) {
     @fsx.is_dir(record.to_path()) catch {
