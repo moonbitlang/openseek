@@ -1,13 +1,13 @@
 ///|
-const HistoryCacheTimeoutMs = 1000
+const HistoryCacheWriteTimeoutMs = 1000
 
 ///|
 // Allow the refresh to proceed without a validator after this delay.
 const HistoryRefreshDelayMs = 1000
 
 ///|
-// Bound the WebKit wait independently of when the user can retry.
-const IOSHistoryReadTimeoutMs = 15000
+// A slow read can still supply an offline page after the refresh starts.
+const HistoryCacheReadTimeoutMs = 15000
 
 ///|
 fn History::cache_page(self : History) -> @protocol.CloudHistoryCachePage {
@@ -90,8 +90,8 @@ async fn State::history_cache(
   } else if ios_history_cache() is Some(handler) {
     let request : @protocol.CloudHistoryCacheRequest = { token, action, }
     let timeout = match action {
-      Read(..) | List => IOSHistoryReadTimeoutMs
-      _ => HistoryCacheTimeoutMs
+      Read(..) | List => HistoryCacheReadTimeoutMs
+      _ => HistoryCacheWriteTimeoutMs
     }
     try {
       let reply = @interop.js_method_promise(
@@ -154,14 +154,17 @@ fn State::read_persistent_history(
     }),
     @cmd.custom_cmd(scheduler => {
       @js.Promise::from_async(() => {
-        // Start the refresh early only for the iOS cache bridge.
-        let timer = ios_history_cache().map(_ => {
+        let timer = if native_history_cache() {
+          None
+        } else {
           let slow = Msg::HistoryCacheSlow(self.epoch, session, request)
-          @base_browser.schedule_timeout(
-            () => scheduler.add(emit(slow)),
-            HistoryRefreshDelayMs,
+          Some(
+            @base_browser.schedule_timeout(
+              () => scheduler.add(emit(slow)),
+              HistoryRefreshDelayMs,
+            ),
           )
-        })
+        }
         defer (if timer is Some(timer) { timer.dispose() })
         let history = match
           self.history_cache(token, Read(session~, view=self.history_view)) {

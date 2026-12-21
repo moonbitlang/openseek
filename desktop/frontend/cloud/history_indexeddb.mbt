@@ -3,7 +3,7 @@ priv struct BrowserHistoryCache {
   mutex : @async.Mutex
   mut epoch : Int32
   mut user : String?
-  mut unavailable : Bool
+  mut cleanup_failed : Bool
   mut running : @indexeddb.Transaction?
   deleted : Map[String, Unit]
 }
@@ -13,7 +13,7 @@ let indexed_history_store : BrowserHistoryCache = {
   mutex: @async.Mutex(),
   epoch: 0,
   user: None,
-  unavailable: false,
+  cleanup_failed: false,
   running: None,
   deleted: Map([]),
 }
@@ -38,8 +38,13 @@ async fn BrowserHistoryCache::access(
 ) -> Array[Json] {
   self.mutex.acquire()
   defer self.mutex.release()
-  guard valid() && (!self.unavailable || cleanup) else { return [] }
-  @async.with_timeout(HistoryCacheTimeoutMs, () => {
+  guard valid() && (!self.cleanup_failed || cleanup) else { return [] }
+  let timeout = if write {
+    HistoryCacheWriteTimeoutMs
+  } else {
+    HistoryCacheReadTimeoutMs
+  }
+  @async.with_timeout(timeout, () => {
     let db = @indexeddb.open("seekmoon.cloud-history.v1", 4, upgrade=(
       db,
       _,
@@ -77,8 +82,10 @@ async fn BrowserHistoryCache::access(
     queries.map(query => query.result().unwrap_or(Json::null()))
   }) catch {
     _ => {
-      if valid() {
-        self.unavailable = true
+      // A failed delete or logout may leave stale data behind. Ordinary
+      // storage failures only affect this operation, so the next read can retry.
+      if cleanup && valid() {
+        self.cleanup_failed = true
       }
       []
     }

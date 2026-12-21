@@ -44,7 +44,7 @@ export default defineConfig({
       use: { browserName: 'webkit' },
     },
     { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'webkit-indexeddb', testMatch: '**/indexeddb.spec.js', use: { browserName: 'webkit' } },
+    { name: 'webkit-indexeddb', testMatch: '**/*indexeddb.spec.js', use: { browserName: 'webkit' } },
   ],
   reporter: [
     ['list'],
