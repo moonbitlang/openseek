@@ -347,7 +347,7 @@ private fun FormPicker(item: FormItem.Picker, onAction: (String) -> Unit) {
             enabled, icon = R.drawable.ic_unfold_more) { expanded = true }
         if (item.options.size <= 6) {
             ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                for (option in item.options) DropdownMenuItem(
+                for (option in item.options) ConsoleMenuItem(
                     text = { Text(option.label) },
                     trailingIcon = { if (option.selected) OptionCheckmark() },
                     modifier = Modifier.semantics { selected = option.selected },

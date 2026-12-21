@@ -170,8 +170,17 @@ private fun WorkspaceLauncher(controls: List<FormControl>, onAction: (String) ->
     Box {
         ConsoleBarButton(R.drawable.ic_add, stringResource(R.string.more_options), { expanded = true })
         ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            for (control in controls) DropdownMenuItem(
+            for (control in controls) ConsoleMenuItem(
                 text = { Text(control.label) }, enabled = control.enabled,
+                icon = when (control.id) {
+                    "files" -> R.drawable.ic_folder_outline
+                    "changes" -> R.drawable.ic_edit_square
+                    "search" -> R.drawable.ic_search
+                    "github" -> R.drawable.ic_git_branch
+                    "jobs" -> R.drawable.ic_schedule
+                    "workflows" -> R.drawable.ic_grid
+                    else -> null
+                },
                 onClick = {
                     expanded = false
                     onAction(control.id)

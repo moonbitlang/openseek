@@ -8,7 +8,8 @@ enum MobileCommand {
         case transfers, apiSetup, deviceDialogs, projectPicker
     }
 
-    case open(ConsoleCloudChat.ID)
+    case history(ConsoleCloudChat.ID, ConsoleCloudChat.Action)
+    static func open(_ id: ConsoleCloudChat.ID) -> Self { .history(id, .open) }
     case sidebar(ConsoleCatalog.Action, account: String, scope: String)
     case workspace(ConsoleWorkspaces.Action, scope: String)
     case refreshDevices(account: String, scope: String)
@@ -21,8 +22,10 @@ enum MobileCommand {
 
     var wire: (domain: String, action: String, data: [String: Any]) {
         switch self {
-        case let .open(id):
-            return ("cloudHistory", "open", ["account": id.account, "session": id.session])
+        case let .history(id, action):
+            var data = ["account": id.account, "session": id.session]
+            if case let .rename(title) = action { data["title"] = title }
+            return ("cloudHistory", action.name, data)
         case let .sidebar(action, account, scope):
             var data: [String: Any] = ["account": account, "scope": scope]
             if case let .newCloudIn(repository) = action { data["repository"] = repository }

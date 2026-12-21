@@ -32,16 +32,42 @@ pub impl ToJson for WorkspaceProjectId with fn to_json(self) {
 }
 
 ///|
-pub let cloud_history : Endpoint[CloudChatId] = {
+pub(all) enum HistoryAction {
+  Open
+  Pin(Bool)
+  Rename(String)
+  Archive(Bool)
+  Delete
+}
+
+///|
+pub struct HistoryCommand {
+  account : String
+  session : String
+  action : HistoryAction
+}
+
+///|
+pub let cloud_history : Endpoint[HistoryCommand] = {
   domain: CloudHistory,
   decode: (action, data) => {
-    guard action == "open" &&
-      data is { "account": String(account), "session": String(session), .. } &&
+    guard data is { "account": String(account), "session": String(session), .. } &&
       !account.is_blank() &&
       !session.is_blank() else {
       return None
     }
-    Some({ account, session, })
+    let action : HistoryAction = match action {
+      "open" => Open
+      "pin" => Pin(true)
+      "unpin" => Pin(false)
+      "rename" if data is { "title": String(title), .. } && !title.is_blank() =>
+        Rename(title.trim().to_owned())
+      "archive" => Archive(true)
+      "undo" => Archive(false)
+      "delete" => Delete
+      _ => return None
+    }
+    Some({ account, session, action, })
   },
 }
 

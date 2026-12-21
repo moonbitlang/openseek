@@ -126,11 +126,11 @@ private fun ArchiveChatRow(row: ArchiveRow, onAction: (String) -> Unit) {
                 }
                 ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                     for (action in row.actions) {
-                        DropdownMenuItem(
+                        ConsoleMenuItem(
                             text = { Text(action.label) },
+                            icon = if (action.danger) R.drawable.ic_trash else R.drawable.ic_restore,
                             enabled = action.enabled,
-                            colors = if (action.danger) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error)
-                                else MenuDefaults.itemColors(),
+                            destructive = action.danger,
                             onClick = {
                                 expanded = false
                                 onAction(action.id)
