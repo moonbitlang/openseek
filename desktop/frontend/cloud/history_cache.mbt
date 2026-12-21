@@ -61,6 +61,7 @@ fn ios_history_cache() -> @js.Value? {
 ///|
 // WKScriptMessageHandler has no abort signal. Promise.wait() shields such a
 // call from cancellation, so bound the promise itself before awaiting it.
+// language = javascript
 extern "js" fn bound_ios_cache_reply(
   reply : @js.Promise[@js.Value],
   timeout_ms : Int32,

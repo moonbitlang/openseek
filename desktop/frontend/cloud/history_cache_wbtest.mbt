@@ -69,6 +69,33 @@ test "retry starts a fresh cache read even if the original bridge reply is still
 }
 
 ///|
+test "a disconnect from the previous stream cannot cancel a retry's refresh" {
+  let (loading, _, _) = slow_history_read()
+  let epoch = loading.epoch
+  let failed = metadata_update(
+    loading,
+    LoadFailed(epoch, "session", loading.sequence, Unreachable),
+  )
+  let stream = StreamLease::new()
+  let watching = metadata_update(failed, WatchOpened(epoch, "session", stream))
+  let retry = metadata_update(watching, Open("session"))
+  let ended = metadata_update(
+    retry,
+    WatchEnded(epoch, "session", stream, Some(Unreachable)),
+  )
+  let slow = Msg::HistoryCacheSlow(epoch, "session", retry.sequence)
+  let refreshing = metadata_update(ended, slow)
+  assert_true(refreshing.conversations["session"].history_reading)
+  assert_eq(refreshing.sequence, retry.sequence + 1)
+  assert_true(metadata_update(refreshing, slow) == refreshing)
+  let loaded = metadata_update(
+    refreshing,
+    Loaded(epoch, "session", refreshing.sequence, history_test_page(1)),
+  )
+  assert_eq(loaded.conversations["session"].history_etag, Some("etag-1"))
+}
+
+///|
 test "account changes and denied history requests invalidate a late cache reply" {
   let (loading, _, reply) = slow_history_read()
   let epoch = loading.epoch
