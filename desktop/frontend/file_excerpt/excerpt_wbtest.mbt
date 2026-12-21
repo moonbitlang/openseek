@@ -574,3 +574,17 @@ test "8x5 invariant closure: cmark crash containment, full AST nodes, bounded mi
     is Some({ target: ExcelRange(sheet="Summary", range="A1:B2"), .. }),
   )
 }
+
+///|
+test "code_line_no_width expands gutter cleanly for 5+ digit line numbers" {
+  let mk = (n : Int32) => CodeLine::{
+    number: n,
+    runs: [],
+    target: false,
+    has_focus: false,
+  }
+  assert_eq(code_line_no_width([]), None)
+  assert_eq(code_line_no_width([mk(1), mk(9999)]), None)
+  assert_eq(code_line_no_width([mk(9999), mk(10000)]), Some("5.2ch"))
+  assert_eq(code_line_no_width([mk(99999), mk(100000)]), Some("6.2ch"))
+}
