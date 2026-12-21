@@ -3,9 +3,9 @@ priv struct BrowserHistoryCache {
   mutex : @async.Mutex
   mut epoch : Int32
   mut user : String?
-  pending_cleanup : Set[String]
+  unpersisted_cleanup : Set[String]
   mut running : (@indexeddb.Transaction, @protocol.CloudHistoryCacheAction)?
-  deleted : Map[String, Unit]
+  deleted : Set[String]
 }
 
 ///|
@@ -13,10 +13,13 @@ let indexed_history_store : BrowserHistoryCache = {
   mutex: @async.Mutex(),
   epoch: 0,
   user: None,
-  pending_cleanup: Set([]),
+  unpersisted_cleanup: Set([]),
   running: None,
-  deleted: Map([]),
+  deleted: Set([]),
 }
+
+///|
+const HistoryCleanupPrefix = "seekmoon.cloud-history.cleanup.v1."
 
 ///|
 // Record a confirmed removal before waiting for IndexedDB. A navigation can
@@ -27,16 +30,49 @@ fn history_cleanup_key(user : String, session? : String) -> String {
     user,
     session.map_or(Json::null(), id => Json(id)),
   ]
-  "seekmoon.cloud-history.cleanup.v1." + scope.stringify()
+  HistoryCleanupPrefix + scope.stringify()
 }
 
 ///|
-fn BrowserHistoryCache::pending(
+priv enum CleanupStatus {
+  Clear
+  CleanupPending
+  Unavailable
+}
+
+///|
+// A failed lookup authorizes neither reading a page nor purging it.
+fn BrowserHistoryCache::cleanup_status(
   self : BrowserHistoryCache,
   key : String,
-) -> Bool {
-  self.pending_cleanup.contains(key) ||
-  @base_browser.local_storage_get(key) is Ok(Some(_))
+) -> CleanupStatus {
+  if self.unpersisted_cleanup.contains(key) {
+    return CleanupPending
+  }
+  match @base_browser.local_storage_get(key) {
+    Ok(None) => Clear
+    Ok(Some(_)) => CleanupPending
+    Err(_) => Unavailable
+  }
+}
+
+///|
+// A different tab can finish deleting while this one is still waiting for
+// /messages. Remember the removal for this account epoch even after commit.
+fn BrowserHistoryCache::listen_for_cleanup(self : BrowserHistoryCache) -> Unit {
+  @dom.window()
+  .as_event_target()
+  .add_event_listener("storage", event => {
+    let event = @js.Value::cast_from(event)
+    guard self.user is Some(_) &&
+      @interop.js_prop(event, "newValue") is Some(_) &&
+      @interop.js_prop(event, "key") is Some(value) &&
+      (@js.Cast::into(value) : String?) is Some(key) &&
+      key.has_prefix(HistoryCleanupPrefix) else {
+      return
+    }
+    self.deleted.insert(key)
+  })
 }
 
 ///|
@@ -58,18 +94,16 @@ async fn BrowserHistoryCache::access(
   operation : (String, @indexeddb.ObjectStore) -> @indexeddb.Request raise @indexeddb.IndexedDBError,
 ) -> Array[Json] {
   if cleanup is Some(key) {
-    self.pending_cleanup.insert(key)
-    @base_browser.local_storage_set(key, "1") |> ignore
+    if @base_browser.local_storage_set(key, "1") is Err(_) {
+      // Quota errors still allow us to fence this document.
+      self.unpersisted_cleanup.insert(key)
+    }
   }
   self.mutex.acquire()
   defer self.mutex.release()
   guard valid() else { return [] }
   let read = action is Some(a) && history_cache_read(a)
-  let timeout = if read {
-    HistoryCacheReadTimeoutMs
-  } else {
-    HistoryCacheWriteTimeoutMs
-  }
+  let timeout = history_cache_timeout(read~)
   @async.with_timeout(timeout, () => {
     let db = @indexeddb.open("seekmoon.cloud-history.v1", 4, upgrade=(
       db,
@@ -106,13 +140,13 @@ async fn BrowserHistoryCache::access(
     let queries = stores.map(name => operation(name, tx.store(name)))
     tx.wait()
     if cleanup is Some(key) {
-      self.pending_cleanup.remove(key)
-      @base_browser.local_storage_remove(key) |> ignore
+      if @base_browser.local_storage_remove(key) is Ok(_) {
+        self.unpersisted_cleanup.remove(key)
+      }
     }
+    guard !read || valid() else { return [] }
     queries.map(query => query.result().unwrap_or(Json::null()))
-  }) catch {
-    _ => []
-  }
+  })
 }
 
 ///|
@@ -120,6 +154,9 @@ fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     guard !native_history_cache() && ios_history_cache() is None else { return }
     let cache = indexed_history_store
+    if cache.epoch == 0 {
+      cache.listen_for_cleanup()
+    }
     if cache.running is Some((tx, _)) {
       abort_history_transaction(tx)
     }
@@ -130,7 +167,7 @@ fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
     let purge = match self.user_id {
       None => previous
       Some(user) =>
-        if cache.pending(history_cleanup_key(user)) {
+        if cache.cleanup_status(history_cleanup_key(user)) is CleanupPending {
           Some(user)
         } else {
           None
@@ -155,7 +192,10 @@ fn State::cache_account_changed(self : State, previous : String?) -> @cmd.Cmd {
                 key=Array([String(@cloud_client.cloud_origin), String(user)]),
               )
             },
-          ),
+          ) catch {
+            // Keep the marker so the next sign-in can retry the purge.
+            _ => return
+          },
         )
       })
       |> ignore
@@ -178,8 +218,10 @@ async fn State::indexed_history_cache(
     List | SaveTitles(_) => None
     Read(session~, ..) | Write(session~, ..) | Remove(session~) => Some(session)
   }
+  let account_key = history_cleanup_key(user)
+  let page_key = session.map(id => history_cleanup_key(user, session=id))
   if action is Remove(session~) {
-    cache.deleted[session] = ()
+    cache.deleted.insert(history_cleanup_key(user, session~))
     // Do not queue a deletion behind a slow catalog or the deleted page.
     match cache.running {
       Some((tx, List)) => abort_history_transaction(tx)
@@ -198,19 +240,15 @@ async fn State::indexed_history_cache(
   let values = cache.access(
     stores~,
     action~,
-    cleanup?=if action is Remove(session~) {
-      Some(history_cleanup_key(user, session~))
-    } else {
-      None
-    },
+    cleanup?=if action is Remove(_) { page_key } else { None },
     valid=() => {
       action is Remove(_) ||
       (
         current() &&
-        !cache.pending(history_cleanup_key(user)) &&
-        !session.map_or(false, id => {
-          cache.deleted.contains(id) ||
-          cache.pending(history_cleanup_key(user, session=id))
+        !cache.deleted.contains(account_key) &&
+        cache.cleanup_status(account_key) is Clear &&
+        page_key.map_or(true, key => {
+          !cache.deleted.contains(key) && cache.cleanup_status(key) is Clear
         })
       )
     },
@@ -278,14 +316,17 @@ async fn State::indexed_history_cache(
         .values()
         .filter(entry => {
           let session = entry.session
-          if cache.pending(history_cleanup_key(user, session~)) {
-            @js.Promise::from_async(() => {
-              ignore(self.indexed_history_cache(Remove(session~)))
-            })
-            |> ignore
-            false
-          } else {
-            !cache.deleted.contains(session)
+          let key = history_cleanup_key(user, session~)
+          match cache.cleanup_status(key) {
+            Clear => !cache.deleted.contains(key)
+            Unavailable => false
+            CleanupPending => {
+              @js.Promise::from_async(() => {
+                ignore(self.indexed_history_cache(Remove(session~)))
+              })
+              |> ignore
+              false
+            }
           }
         })
         .to_array(),

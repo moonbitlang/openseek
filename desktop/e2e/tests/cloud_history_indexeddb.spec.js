@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { CloudHarness, cloudOrigin, sessionA, sessionB } from './support/cloud_harness.js';
+import { CloudHarness, cloudOrigin, sessionA, sessionB, settledResponse } from './support/cloud_harness.js';
 import { historyCacheRows } from './support/cloud_history_cache.js';
 
 async function offlineConversations(page) {
@@ -28,6 +28,11 @@ async function openWhileOffline(cloud) {
   await failed;
 }
 
+async function expectOfflineB(cloud) {
+  await cloud.row(sessionB).click();
+  await expect(cloud.page.locator('#transcript')).toContainText('Saved reply B');
+}
+
 async function holdStore(page, storeName) {
   await page.evaluate(name => new Promise((ready, reject) => {
     const open = indexedDB.open('seekmoon.cloud-history.v1');
@@ -53,8 +58,7 @@ test('a delayed IndexedDB page can restore a conversation after its refresh fail
   await openWhileOffline(cloud);
   await page.evaluate(() => { window.releaseHistoryLock = true; });
   await expect(page.locator('#transcript')).toContainText('Saved reply A');
-  await cloud.row(sessionB).click();
-  await expect(page.locator('#transcript')).toContainText('Saved reply B');
+  await expectOfflineB(cloud);
 });
 
 async function abortOnce(page, operation) {
@@ -77,16 +81,15 @@ test('an aborted IndexedDB read leaves other saved conversations available witho
   await abortOnce(page, 'get');
   await openWhileOffline(cloud);
   await page.waitForFunction(() => window.historyAborted);
-  await cloud.row(sessionB).click();
-  await expect(page.locator('#transcript')).toContainText('Saved reply B');
+  await expectOfflineB(cloud);
 });
 
 async function deleteA(cloud) {
   const row = cloud.rowContainer(sessionA);
   await row.hover();
   await row.locator('[id$=":actions-trigger"]').click();
-  await cloud.page.locator('[role="menuitem"][data-variant="destructive"]').click();
-  await cloud.page.locator('#delete-chat-dialog button[data-variant="destructive"]').click();
+  await cloud.page.getByTestId('destructive-action').click();
+  await cloud.page.locator('#delete-chat-confirm').click();
   await expect(cloud.row(sessionA)).toHaveCount(0);
 }
 
@@ -114,6 +117,32 @@ test('failed local deletion of A leaves B readable in the same document', async 
   await abortOnce(page, 'delete');
   await deleteA(cloud);
   await page.waitForFunction(() => window.historyAborted);
-  await cloud.row(sessionB).click();
-  await expect(page.locator('#transcript')).toContainText('Saved reply B');
+  await expectOfflineB(cloud);
+});
+
+test('a late history response cannot cache a conversation deleted in another tab', async ({ page }) => {
+  const other = new CloudHarness(await page.context().newPage());
+  await other.install();
+  await other.goto();
+  await other.open(sessionA);
+  await expect.poll(async () => (await historyCacheRows(other.page)).length).toBe(1);
+
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  await cloud.goto();
+  let resume;
+  cloud.pauseHistory = new Promise(resolve => { resume = resolve; });
+  const requested = page.waitForRequest(request =>
+    request.method() === 'GET' && new URL(request.url()).pathname.endsWith(`/${sessionA}/messages`));
+  await cloud.row(sessionA).click();
+  const request = await requested;
+  await deleteA(other);
+  await expect.poll(async () => (await historyCacheRows(page)).length).toBe(0);
+
+  const finished = settledResponse(page, response => response.request() === request);
+  resume();
+  await finished;
+  // The following write is ordered behind any write of the stale response.
+  await cloud.open(sessionB);
+  await expect.poll(async () => (await historyCacheRows(page)).map(row => row.session)).toEqual([sessionB]);
 });

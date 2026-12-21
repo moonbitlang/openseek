@@ -18,6 +18,15 @@ fn history_cache_read(action : @protocol.CloudHistoryCacheAction) -> Bool {
 }
 
 ///|
+fn history_cache_timeout(read~ : Bool) -> Int32 {
+  if read {
+    HistoryCacheReadTimeoutMs
+  } else {
+    HistoryCacheWriteTimeoutMs
+  }
+}
+
+///|
 fn History::cache_page(self : History) -> @protocol.CloudHistoryCachePage {
   {
     session: self.session,
@@ -97,11 +106,7 @@ async fn State::history_cache(
     }
   } else if ios_history_cache() is Some(handler) {
     let request : @protocol.CloudHistoryCacheRequest = { token, action, }
-    let timeout = if history_cache_read(action) {
-      HistoryCacheReadTimeoutMs
-    } else {
-      HistoryCacheWriteTimeoutMs
-    }
+    let timeout = history_cache_timeout(read=history_cache_read(action))
     try {
       let reply = @interop.js_method_promise(
         handler,

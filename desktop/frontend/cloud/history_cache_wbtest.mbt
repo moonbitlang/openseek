@@ -107,20 +107,27 @@ test "losing the event stream before its baseline preserves a pending history re
     history_test_page(1),
   )
   for
-    error in ([Unreachable, Http(503), Unauthorized, Http(403)] : Array[Failure]) {
+    error in (
+      [Unreachable, Http(503), Malformed, Http(400), Unauthorized, Http(403)] :
+      Array[Failure]) {
     let (watching, stream) = watch_fixture(cached)
     let ended = metadata_update(
       watching,
       WatchEnded(epoch, "session", stream, Some(error)),
     )
     let result = metadata_update(ended, fresh)
-    if error is (Unreachable | Http(503)) {
+    if error is (Unauthorized | Http(403)) {
+      assert_true(result == ended)
+    } else {
       let chat = result.conversations["session"]
       assert_eq(chat.history_etag, Some("etag-1"))
       assert_false(chat.history_reading)
-      assert_true(chat.watch_status is Reconnecting)
-    } else {
-      assert_true(result == ended)
+      if error is (Malformed | Http(400)) {
+        assert_true(chat.watch_status is Disconnected)
+        assert_false(result.can_send("session"))
+      } else {
+        assert_true(chat.watch_status is Reconnecting)
+      }
     }
   }
 }

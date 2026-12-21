@@ -532,6 +532,7 @@ fn delete_modal(
           shell_text(locale, CancelLabel),
         ),
         @rui.button(
+          id="delete-chat-confirm",
           variant=Destructive,
           disabled=!enabled,
           on_click=dispatch(ConfirmDeleteSession),

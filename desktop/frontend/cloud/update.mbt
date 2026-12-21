@@ -199,13 +199,19 @@ fn State::load_older(
 }
 
 ///|
+fn history_access_denied(error : Failure?) -> Bool {
+  error is Some(Unauthorized | Http(403))
+}
+
+///|
 fn Conversation::pending_cache_after_failure(
   self : Conversation,
   error : Failure?,
 ) -> Int32? {
-  match error {
-    Some(Unauthorized | Http(403)) => None
-    _ => self.history_cache_request
+  if history_access_denied(error) {
+    None
+  } else {
+    self.history_cache_request
   }
 }
 
@@ -1207,7 +1213,7 @@ pub fn update(
       let request = state.sequence + 1
       // Before the first snapshot, this connection has not supplied any
       // state that the in-flight history request could have missed.
-      let interrupted = if retry &&
+      let interrupted = if !history_access_denied(error) &&
         conversation.last_seq is None &&
         conversation.history_reading {
         conversation
