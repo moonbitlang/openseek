@@ -8,6 +8,7 @@ priv enum DynamicMessage {
   DConnecting(String)
   DOffline(String)
   DDeleteConversation(String)
+  DDeleteIndependentConversation(String)
   DDeleteCloudConversation(String)
   DDeleteWorktreeConversation(String, String)
   DDeleteDirtyWorktreeConversation(String, String, String)
@@ -74,6 +75,16 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
       "永久刪除“\{p0}”？已發布的分享會保留。"
     (Japanese, DDeleteCloudConversation(p0)) =>
       "「\{p0}」を完全削除しますか？公開済みの共有は残ります。"
+    (English, DDeleteIndependentConversation(p0)) =>
+      "Permanently delete “\{p0}” and its subagent history? Its files will also be deleted unless another conversation, including an archived one, still uses them."
+    (SimplifiedChinese, DDeleteIndependentConversation(p0)) =>
+      "永久删除“\{p0}”及子智能体记录？如果没有其他对话（包括已归档对话）共用此目录，目录中的文件也会被永久删除。"
+    (TraditionalChinese, DDeleteIndependentConversation(p0)) =>
+      "永久刪除「\{p0}」及子代理程式記錄？如果沒有其他對話（包括已封存對話）共用此目錄，目錄中的檔案也會被永久刪除。"
+    (Japanese, DDeleteIndependentConversation(p0)) =>
+      "「\{p0}」とサブエージェント履歴を完全に削除しますか？アーカイブ済みを含む他の会話がこのフォルダーを使用していない場合、ファイルも完全に削除されます。"
+    (Spanish, DDeleteIndependentConversation(p0)) =>
+      "¿Eliminar «\{p0}» y su historial de subagentes? Si ninguna otra conversación, incluidas las archivadas, usa esta carpeta, también se eliminarán sus archivos permanentemente."
     (English, DDeleteConversation(p0)) =>
       "Permanently delete “\{p0}” and subagent history? Files and Git branches remain."
     (Spanish, DDeleteConversation(p0)) =>

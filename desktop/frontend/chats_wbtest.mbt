@@ -94,6 +94,7 @@ test "stale workspace snapshots cannot move Chats back into Projects" {
     dispatch,
     ProjectsLoaded(
       [chat],
+      conversation_workspace=None,
       chat_root=None,
       connection_generation=0,
       request_generation=0,
@@ -111,6 +112,7 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
     dispatch,
     ProjectsLoaded(
       [project],
+      conversation_workspace=None,
       chat_root=Some(Err("permission denied")),
       connection_generation=0,
       request_generation=0,
@@ -233,4 +235,116 @@ test "restoring a Host session waits for workspace classification and reports it
   assert_true(retry.dev().project_catalog is None)
   assert_true(retry.navigation.phase is Waiting)
   assert_eq(retry.dev().projects_request_generation, 1)
+}
+
+///|
+test "independent conversations address their host group but only open their own folder" {
+  let dispatch = test_dispatch()
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let root = channel.test_resource("/host/conversation")
+  let folder = channel.test_resource("/host/conversation/workspaces/original")
+  let project = channel.test_project()
+  let model = test_model().with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(group),
+    active_project: Some(group),
+  })
+  assert_eq(model.dev().placement_for_store_root(root), Some(group))
+  assert_eq(model.dev().workspace_uris(), [project])
+  let (_, draft) = update(
+    dispatch,
+    SessionRotated({ channel, session: "one", }),
+    model,
+  )
+  assert_eq(draft.active().project(), group)
+  assert_true(draft.worktree_control(draft.active()) is None)
+  assert_true(draft.conversation_root(draft.active()) is None)
+  let (_, ready) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="one",
+      generation=draft.dev().directory_generation,
+      Available(None),
+    ),
+    draft,
+  )
+  assert_true(
+    ready.conversation_placement(ready.active())
+    is Some(@interop.Scratch(root=None)),
+  )
+  let (_, switched) = update(
+    dispatch,
+    SessionRotated({ channel, session: "fork", }),
+    ready,
+  )
+  let (_, stale) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="one",
+      generation=draft.dev().directory_generation,
+      Available(Some(folder)),
+    ),
+    switched,
+  )
+  assert_true(stale.conversation_placement(stale.active()) is None)
+  let (_, loaded) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="fork",
+      generation=switched.dev().directory_generation,
+      Available(Some(folder)),
+    ),
+    stale,
+  )
+  assert_eq(loaded.conversation_root(loaded.active()), Some(folder))
+  assert_eq(loaded.active().project(), group)
+}
+
+///|
+test "removing a project keeps independent history, archives and their deletion warning" {
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let item = { ..archived_item("independent"), workspace: group, }
+  let archived = { ..item, id: "independent-archive", }
+  let model = test_model().with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(group),
+    sessions: [item],
+    archived: [archived],
+  })
+  let dispatch = test_dispatch()
+  let (_, detached) = update_dev(
+    dispatch,
+    ProjectsChanged([], chat_root=None),
+    model,
+  )
+  assert_true(detached.dev().workspace_uris().is_empty())
+  assert_true(
+    detached.work_project_inputs(detached.dev())
+    is [
+      {
+        kind: @project.HostChats,
+        managed: false,
+        reorderable: false,
+        conversations: [_],
+        ..
+      },
+    ],
+  )
+  assert_eq(detached.dev().archived.map(row => row.id), [archived.id])
+  let (_, opened) = update(
+    dispatch,
+    DeleteSession(
+      channel,
+      { session: archived.id, workspace: group, },
+      ArchivedRecord,
+    ),
+    detached,
+  )
+  guard opened.delete_confirm is Open(HostDelete(confirm)) else {
+    fail("expected confirmation")
+  }
+  assert_true(confirm.independent)
+  assert_false(confirm.message().contains("Files and Git branches remain"))
 }

@@ -94,6 +94,7 @@ pub(all) enum Kind {
   Workspace
   CloudGithub
   CloudChats
+  HostChats
 }
 
 // Type aliases

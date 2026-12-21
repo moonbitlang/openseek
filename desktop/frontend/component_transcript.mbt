@@ -456,7 +456,11 @@ fn cloud_transcript_run(
 
 ///|
 fn Model::project_display_label(self : Model, project : @common.Uri) -> String? {
-  if self.focused_device() is Some(dev) && dev.is_chat_workspace(project) {
+  if self.focused_device() is Some(dev) &&
+    (
+      dev.is_chat_workspace(project) ||
+      dev.conversation_workspace == Some(project)
+    ) {
     None
   } else {
     Some(@resource.label(project))

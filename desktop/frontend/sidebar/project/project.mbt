@@ -56,6 +56,7 @@ pub(all) enum Kind {
   Workspace
   CloudGithub
   CloudChats
+  HostChats
 }
 
 ///|
@@ -311,6 +312,12 @@ pub fn disclosure_label(
         attrs=@html.Attrs::build().aria_hidden("true"),
         [@icons.icon(@icons.icon_github)],
       )
+    HostChats =>
+      @html.span(
+        class="workspace-lead-icon",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        [@icons.icon(@icons.icon_comment_discussion)],
+      )
     CloudChats =>
       @html.span(
         class="workspace-lead-icon",
@@ -542,7 +549,14 @@ pub fn component(
       if input.can_start {
         controls.push(
           new_conversation_button(
-            @messages.text(locale, NewProjectConversation),
+            @messages.text(
+              locale,
+              if input.kind is HostChats {
+                NewConversation
+              } else {
+                NewProjectConversation
+              },
+            ),
             (actions.new_conversation)(input.id),
           ),
         )

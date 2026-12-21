@@ -89,7 +89,7 @@ fn Model::finish_fork(
         })
       guard model.device_state(pending.source.channel) is Some(dev) &&
         dev.connection_generation == pending.connection_generation &&
-        dev.has_workspace(pending.source.workspace) else {
+        dev.has_session_store(pending.source.workspace) else {
         return (
           @cmd.none,
           model.retire_deleted_edit_source(pending, fresh_session),

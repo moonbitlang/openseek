@@ -9,6 +9,7 @@ priv struct DeviceArchive {
   channel : @interop.ChannelId
   name : String
   chat_root : Result[@common.Uri, String]?
+  conversation_workspace : @common.Uri?
   archived : Array[@transcript.SessionListItem]
 }
 
@@ -18,6 +19,7 @@ fn Device::archive(self : Device) -> DeviceArchive? {
     channel: self.channel,
     name: self.name,
     chat_root: dev.chat_root,
+    conversation_workspace: dev.conversation_workspace,
     archived: dev.archived,
   })
 }
@@ -146,7 +148,11 @@ fn archived_groups(
     match projects.search_by(entry => entry.0 == key) {
       Some(index) => projects[index].2.push(row)
       None => {
-        let label = @resource.label(workspace)
+        let label = if dev.conversation_workspace == Some(workspace) {
+          @sidebar_messages.text(locale, NoProjectChats)
+        } else {
+          @resource.label(workspace)
+        }
         // The desktop window lists several devices together; a browser page
         // shows only its own.
         let label = if !desktop || dev.channel == Local {

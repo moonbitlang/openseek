@@ -1236,6 +1236,10 @@ priv struct DeviceState {
   workspaces : Array[Workspace]
   project_catalog : Result[Unit, String]?
   chat_root : Result[@common.Uri, String]?
+  // Host-issued session store identifier. It is never a registered project or a file root.
+  conversation_workspace : @common.Uri?
+  directory_generation : Int32
+  conversation_directory : (String, ConversationDirectory)?
   // This host's engine endpoint settings (`settings.get`/`settings.set`,
   // kept fresh by `settings.changed`), mirrored per device so one host's
   // replies and broadcasts can only ever land on its own entry.
@@ -1332,6 +1336,9 @@ fn empty_device_state(
     workspaces: [],
     project_catalog: None,
     chat_root: None,
+    conversation_workspace: None,
+    directory_generation: 0,
+    conversation_directory: None,
     host_settings: HostSettingsMirror::loading(),
     openai_oauth: OpenAIOAuthState::empty(),
     openai_oauth_generation: 0,
@@ -2670,9 +2677,15 @@ priv enum DeviceMsg {
   // generation rejects an older reply from the current connection.
   ProjectsLoaded(
     Array[@common.Uri],
+    conversation_workspace~ : @common.Uri?,
     chat_root~ : Result[@common.Uri, String]?,
     connection_generation~ : Int32,
     request_generation~ : Int32,
+  )
+  ConversationDirectoryLoaded(
+    session~ : String,
+    generation~ : Int32,
+    ConversationDirectory,
   )
   ProjectsLoadFailed(
     message~ : String,
@@ -3402,6 +3415,14 @@ fn DeviceState::workspace(self : DeviceState, uri : @common.Uri) -> Workspace? {
 }
 
 ///|
+fn DeviceState::has_session_store(
+  self : DeviceState,
+  uri : @common.Uri,
+) -> Bool {
+  self.conversation_workspace == Some(uri) || self.has_workspace(uri)
+}
+
+///|
 fn DeviceState::has_workspace(self : DeviceState, uri : @common.Uri) -> Bool {
   self.workspaces.any(ws => ws.uri == uri)
 }
@@ -3439,11 +3460,8 @@ fn DeviceState::with_workspaces(
 }
 
 ///|
-/// Where a new conversation lands on this device: the project last selected,
-/// or the first registered one when nothing has been selected yet — the
-/// state a freshly connected page is in, and the reason the app opens a chat
-/// instead of waiting for the user to pick a project first. `None` only when
-/// the device has no project at all, which is the onboarding state.
+/// Keep the selected conversation group or project. A fresh connection
+/// still opens the first registered project when one is available.
 fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
   match self.active_project {
     Some(project) => Some(project)
@@ -3452,12 +3470,11 @@ fn DeviceState::target_project(self : DeviceState) -> @common.Uri? {
 }
 
 ///|
-/// The registered, non-chat project a workspace draft route may target:
-/// `active_project` only when it is still registered, otherwise the first
-/// registered work project.
+/// A draft route can reuse the host's independent group or any project
+/// still registered on the selected device.
 fn DeviceState::registered_draft_project(self : DeviceState) -> @common.Uri? {
   if self.active_project is Some(project) &&
-    self.has_workspace(project) &&
+    self.has_session_store(project) &&
     !self.is_chat_workspace(project) {
     return Some(project)
   }
@@ -4227,15 +4244,17 @@ fn Model::session_project(
 }
 
 ///|
-/// Resolve a host-reported durable session root back to a registered project.
-/// Project conversations live at `<project>/.openseek`; a root outside every
-/// registered project matches nothing here. The lexical helper normalizes
-/// Windows separators.
+/// The independent group's history sits beside its working directories.
+/// Registered projects keep their history in their own .openseek folder.
 fn DeviceState::project_for_session_root(
   self : DeviceState,
   session_root : @common.Uri?,
 ) -> @common.Uri? {
   guard session_root is Some(session_root) else { return None }
+  if self.conversation_workspace is Some(group) &&
+    @common.ext_uri.dirname(group) == session_root {
+    return Some(group)
+  }
   for ws in self.workspaces {
     if @resource.relative_to(session_root, ws.uri) ==
       Some(@pathx.Relative(".openseek")) {
@@ -4246,13 +4265,8 @@ fn DeviceState::project_for_session_root(
 }
 
 ///|
-/// Classify a broadcast durable store root into its owning project. Every
-/// store belongs to one: the registry names it when that mirror has already
-/// arrived, and the store layout (`<project>/.openseek`) names it until then,
-/// so the classification is correct even while the projects reply is in
-/// flight. `None` is a foreign writer with an unexpected layout: nothing
-/// here can say where that record lives, so the event carrying it is dropped
-/// rather than attached to a guessed directory.
+/// Project broadcasts can arrive before the registry. Their .openseek
+/// layout identifies the project. Other stores require a host-issued group.
 fn DeviceState::placement_for_store_root(
   self : DeviceState,
   root : @common.Uri,

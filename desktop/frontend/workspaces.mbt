@@ -27,8 +27,9 @@ fn fetch_projects(
         }
       }
       // Decode the wire workspace paths into validated channel-scoped URIs.
-      let (listed, chat_root) = match reply {
-        Workspaces(listed, chat_root~) => (listed, chat_root)
+      let (listed, chat_root, conversation_workspace) = match reply {
+        Workspaces(listed, chat_root~, conversation_workspace~) =>
+          (listed, chat_root, conversation_workspace)
         WorkspaceError(message) => {
           scheduler.add(
             dispatch(
@@ -59,6 +60,9 @@ fn fetch_projects(
         dispatch(
           ProjectsLoaded(
             projects,
+            conversation_workspace=conversation_workspace.bind(path => {
+              @resource.of_path(channel, path)
+            }),
             connection_generation~,
             request_generation~,
             chat_root~,
@@ -342,6 +346,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
     dispatch,
     ProjectsLoaded(
       [kept_workspace],
+      conversation_workspace=None,
       connection_generation=0,
       request_generation=0,
       chat_root=None,
@@ -362,6 +367,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
     dispatch,
     ProjectsLoaded(
       [kept_workspace],
+      conversation_workspace=None,
       connection_generation=0,
       request_generation=0,
       chat_root=None,
@@ -381,6 +387,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
     dispatch,
     ProjectsLoaded(
       [kept_workspace],
+      conversation_workspace=None,
       connection_generation=0,
       request_generation=0,
       chat_root=None,
@@ -540,6 +547,7 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
     dispatch,
     ProjectsLoaded(
       [current],
+      conversation_workspace=None,
       connection_generation=0,
       request_generation=2,
       chat_root=None,
@@ -553,6 +561,7 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
     dispatch,
     ProjectsLoaded(
       [old],
+      conversation_workspace=None,
       connection_generation=0,
       request_generation=1,
       chat_root=None,
@@ -587,6 +596,7 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
     dispatch,
     ProjectsLoaded(
       [current],
+      conversation_workspace=None,
       connection_generation=0,
       request_generation=2,
       chat_root=None,
@@ -1145,6 +1155,7 @@ test "a stale list read cannot eat a resolved focus" {
     dispatch,
     ProjectsLoaded(
       [],
+      conversation_workspace=None,
       connection_generation=0,
       request_generation=0,
       chat_root=None,

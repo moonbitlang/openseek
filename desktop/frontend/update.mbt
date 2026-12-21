@@ -442,12 +442,15 @@ fn adopt_projects(
       (Some(target), { ..model, pending_project_adoption: None, })
     _ => (None, model)
   }
+  let retained = (uri : @common.Uri) => {
+    dev.conversation_workspace == Some(uri) || paths.contains(uri)
+  }
   let selected_detached = channel == model.focused &&
     model.conversation_selection() is Some(selected) &&
     selected.channel == channel &&
-    !paths.contains(selected.workspace)
+    !retained(selected.workspace)
   let active_project = if dev.active_project is None ||
-    (dev.active_project is Some(active) && paths.contains(active)) {
+    (dev.active_project is Some(active) && retained(active)) {
     dev.active_project
   } else {
     None
@@ -517,10 +520,10 @@ fn adopt_projects(
   // The old whole-session snapshots can outlive the workspace commit
   // broadcast. Prune them immediately so neither the sidebar nor fallback
   // selection can retain a conversation whose store is no longer attached.
-  let sessions = dev.sessions.filter(item => paths.contains(item.workspace))
-  let archived = dev.archived.filter(item => paths.contains(item.workspace))
+  let sessions = dev.sessions.filter(item => retained(item.workspace))
+  let archived = dev.archived.filter(item => retained(item.workspace))
   let conversations = model.conversations.filter(conv => {
-    conv.device != channel || paths.contains(conv.project())
+    conv.device != channel || retained(conv.project())
   })
   let loading_conversation = if model.loading_conversation is Some(owner) &&
     owner.channel == channel &&
@@ -3251,9 +3254,7 @@ fn update_msg(
       // A delayed rotation is owned by the channel that requested it. A focus
       // switch overtakes it; activating the old owner's id here would yank the
       // user back to the host they already left.
-      // A chat happens in a project. A rotation that arrives with none to
-      // land in — every project was detached while it was in flight — has
-      // nowhere to put the fresh session, and the view stays on onboarding.
+      // The selected host must still have a destination for this draft.
       guard owner.channel == model.focused &&
         model.device_state(owner.channel) is Some(dev) &&
         dev.target_project() is Some(project) else {
@@ -3663,6 +3664,7 @@ fn update_msg(
             HostDelete({
               channel,
               key,
+              independent: dev.conversation_workspace == Some(key.workspace),
               title: session_item_label(item),
               target: ArchivedChat(sessions~),
             }),
@@ -4926,6 +4928,19 @@ fn update_device_msg(
     return (@cmd.none, model)
   }
   match msg {
+    ConversationDirectoryLoaded(session~, generation~, status) => {
+      guard dev.directory_generation == generation &&
+        dev.directory_for(session) is Some(Checking) else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        model.replace_device({
+          ..dev,
+          conversation_directory: Some((session, status)),
+        }),
+      )
+    }
     InstalledSkillsLoaded(items, builtin_errors~) => {
       let shown = model.skills_input().library == Host(channel)
       let model = {
@@ -5121,6 +5136,7 @@ fn update_device_msg(
         archive_overrides: [],
         session_pull_requests: {},
         project_catalog: None,
+        conversation_directory: None,
         // Worktree and settings notifications are not replayed across a
         // connection gap. Clear both mirrors on every workspace until this
         // connection returns fresh lists (or newer broadcasts) instead of
@@ -5782,6 +5798,7 @@ fn update_device_msg(
       connection_generation~,
       request_generation~,
       chat_root~,
+      conversation_workspace~,
     ) => {
       guard connection_generation == dev.connection_generation &&
         request_generation == dev.projects_request_generation else {
@@ -5794,7 +5811,7 @@ fn update_device_msg(
       adopt_projects(
         dispatch,
         channel,
-        model.replace_device({ ..dev, chat_root, }),
+        model.replace_device({ ..dev, chat_root, conversation_workspace, }),
         paths,
       )
     }
@@ -5839,7 +5856,20 @@ fn update_device_msg(
         chat_root,
         projects_request_generation: dev.projects_request_generation + 1,
       })
-      adopt_projects(dispatch, channel, next, paths)
+      let (adopt, next) = adopt_projects(dispatch, channel, next, paths)
+      // A registry broadcast can supersede the initial list before it
+      // supplies the independent group. Only workspace.list includes it.
+      if dev.project_catalog is None && dev.conversation_workspace is None {
+        let reload = fetch_projects(
+          dispatch,
+          channel,
+          dev.connection_generation,
+          dev.projects_request_generation + 1,
+        )
+        (@cmd.batch([adopt, reload]), next)
+      } else {
+        (adopt, next)
+      }
     }
     ProjectAddCommitted(added~, paths~) => {
       // Identity resolution for a pending add-and-focus. This reply is the
@@ -6190,6 +6220,7 @@ fn update_device_msg(
             HostDelete({
               channel,
               key,
+              independent: dev.conversation_workspace == Some(key.workspace),
               title: session_item_label(item),
               target: LiveChat(checkout~),
             }),
@@ -16937,6 +16968,7 @@ test "the delete confirmation states what the host reported" {
         workspace: @interop.ChannelId::Local.test_project(),
       },
       title: "Fix the parser",
+      independent: false,
       target,
     }
     confirm.message()
@@ -17730,6 +17762,7 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
     dispatch,
     ProjectsLoaded(
       [@interop.ChannelId::Local.test_project()],
+      conversation_workspace=None,
       connection_generation=1,
       request_generation=1,
       chat_root=None,

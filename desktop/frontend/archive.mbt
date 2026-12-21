@@ -19,6 +19,7 @@ priv struct DeleteConfirm {
   key : ArchiveRecordKey
   title : String
   target : DeleteTarget
+  independent : Bool
 }
 
 ///|
@@ -462,6 +463,9 @@ fn DeleteConfirm::message(
   self : DeleteConfirm,
 ) -> String {
   let title = self.title
+  if self.independent {
+    return dynamic_text(locale, DDeleteIndependentConversation(title))
+  }
   dynamic_text(
     locale,
     match self.target {

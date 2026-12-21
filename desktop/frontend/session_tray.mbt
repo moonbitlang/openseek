@@ -1532,6 +1532,14 @@ fn render_tray_github_subpane(
 }
 
 ///|
+fn no_project_label(locale : @i18n.Locale) -> String {
+  tray_text(
+    locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
+    "Sin proyecto",
+  )
+}
+
+///|
 fn render_tray_project_popover(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -1555,10 +1563,7 @@ fn render_tray_project_popover(
   if is_cloud {
     primary.push(
       tray_option(
-        title=tray_text(
-          locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
-          "Sin proyecto",
-        ),
+        title=no_project_label(locale),
         desc=tray_text(
           locale, "Clean Cloud sandbox environment", "纯净云端沙箱环境",
           "純淨雲端沙箱環境", "クリーンなクラウド環境", "Entorno limpio en la nube",
@@ -1619,6 +1624,19 @@ fn render_tray_project_popover(
     )
     let q = query.trim().to_lower()
     let current_project = model.active_conversation().map(c => c.project())
+    if model.focused_device()
+      is Some({ conversation_workspace: Some(group), .. }) &&
+      (q.is_empty() || no_project_label(locale).to_lower().contains(q)) {
+      primary.push(
+        tray_option(
+          title=no_project_label(locale),
+          leading=tray_icon(@icons.icon_comment_discussion),
+          selected=current_project == Some(group),
+          on_click=emit(ChooseHostProject(channel, group)),
+        ),
+      )
+      primary.push(tray_divider())
+    }
     let project_rows : Array[@html.Html] = []
     for uri in model.host_projects_for_channel(channel) {
       let label = @resource.label(uri)
@@ -1852,18 +1870,13 @@ fn render_editable_session_tray(
   let (proj_icon, proj_label, proj_muted) : (() -> @html.Html, String, Bool) = if is_cloud {
     match model.cloud.draft_github_resource() {
       Some((repo, _)) => (@icons.icon_github, repo, false)
-      None =>
-        (
-          @icons.icon_comment_discussion,
-          tray_text(
-            locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
-            "Sin proyecto",
-          ),
-          true,
-        )
+      None => (@icons.icon_comment_discussion, no_project_label(locale), true)
     }
   } else {
     match model.active_conversation().map(c => c.project()) {
+      Some(uri) if model.focused_device() is Some(dev) &&
+        dev.conversation_workspace == Some(uri) =>
+        (@icons.icon_comment_discussion, no_project_label(locale), true)
       Some(uri) => (@icons.icon_folder, @resource.label(uri), false)
       None =>
         (

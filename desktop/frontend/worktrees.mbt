@@ -626,6 +626,13 @@ fn Model::conversation_placement(
   self : Model,
   conv : Conversation,
 ) -> @interop.CheckoutPlacement? {
+  if self.device_state(conv.device) is Some(dev) &&
+    dev.conversation_workspace == Some(conv.project()) {
+    return match dev.directory_for(conv.session_id) {
+      Some(Available(root)) => Some(@interop.Scratch(root~))
+      _ => None
+    }
+  }
   match conv.checkout_location {
     Project(root~) => {
       guard self.device_state(conv.device) is Some(dev) &&
@@ -718,7 +725,10 @@ fn Conversation::wants_fresh_worktree(self : Conversation) -> Bool {
 /// conversation is being pinned.
 fn Model::can_choose_launch_mode(self : Model, conv : Conversation) -> Bool {
   if self.device_state(conv.device) is Some(dev) &&
-    dev.is_chat_workspace(conv.project()) {
+    (
+      dev.is_chat_workspace(conv.project()) ||
+      dev.conversation_workspace == Some(conv.project())
+    ) {
     return false
   }
   guard conv.checkout_location is Project(root~) &&
@@ -752,7 +762,10 @@ fn Model::worktree_control(
 ) -> @composer.WorktreeControl? {
   guard conv.messages.is_empty() else { return None }
   if self.device_state(conv.device) is Some(dev) &&
-    dev.is_chat_workspace(conv.project()) {
+    (
+      dev.is_chat_workspace(conv.project()) ||
+      dev.conversation_workspace == Some(conv.project())
+    ) {
     return None
   }
   let choice = match conv.checkout_location {
@@ -1636,6 +1649,7 @@ test "worktree events wait for workspace adoption and retry reloads projects" {
     dispatch,
     ProjectsLoaded(
       [workspace],
+      conversation_workspace=None,
       connection_generation=0,
       request_generation=retried_catalog.dev().projects_request_generation,
       chat_root=None,

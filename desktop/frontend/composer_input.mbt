@@ -320,6 +320,48 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     )
   }
   match checkout {
+    None if self.device_state(conv.device) is Some(dev) &&
+      dev.conversation_workspace == Some(conv.project()) =>
+      match dev.directory_for(conv.session_id) {
+        Some(Missing) =>
+          context.push(
+            @composer.ConversationDirectoryNotice(
+              text=tray_text(
+                self.locale,
+                "The conversation folder is missing. Creating an empty folder won't restore its files.",
+                "对话目录已丢失。创建空目录无法恢复原有文件。",
+                "對話目錄已遺失。建立空目錄無法還原原有檔案。",
+                "会話フォルダーが見つかりません。空のフォルダーを作成してもファイルは復元されません。",
+                "Falta la carpeta de la conversación. Crear una carpeta vacía no recuperará los archivos.",
+              ),
+              button=tray_text(
+                self.locale,
+                "Create empty folder",
+                "创建空目录",
+                "建立空目錄",
+                "空のフォルダーを作成",
+                "Crear carpeta vacía",
+              ),
+              recreate=true,
+            ),
+          )
+        Some(Unavailable(message)) =>
+          context.push(
+            @composer.ConversationDirectoryNotice(
+              text=message,
+              button=tray_text(
+                self.locale,
+                "Retry",
+                "重试",
+                "重試",
+                "再試行",
+                "Reintentar",
+              ),
+              recreate=false,
+            ),
+          )
+        _ => ()
+      }
     None => context.push(@composer.WorktreePlacementNotice)
     Some(@interop.MissingWorktree(name~, ..)) =>
       context.push(

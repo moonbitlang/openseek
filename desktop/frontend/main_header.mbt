@@ -50,7 +50,10 @@ fn Model::conversation_heading(
   if workspace is Some(workspace) &&
     !self
     .device_state(channel)
-    .map_or(false, dev => dev.is_chat_workspace(workspace)) {
+    .map_or(false, dev => {
+      dev.is_chat_workspace(workspace) ||
+      dev.conversation_workspace == Some(workspace)
+    }) {
     items.push(
       @html.span(class="topbar-workspace", title=workspace.path, [
         icon(icon_folder),

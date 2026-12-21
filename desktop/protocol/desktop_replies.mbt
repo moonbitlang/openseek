@@ -926,7 +926,11 @@ pub impl ToJson for SessionExportReply with fn to_json(self) {
 /// bridge summarizes raised handler errors down to "op <name> failed".
 #derive(Debug, Eq)
 pub(all) enum WorkspacesReply {
-  Workspaces(Array[String], chat_root~ : ChatWorkspaceRoot?)
+  Workspaces(
+    Array[String],
+    chat_root~ : ChatWorkspaceRoot?,
+    conversation_workspace~ : String?,
+  )
   WorkspaceError(String)
 }
 
@@ -1014,10 +1018,13 @@ pub impl FromJson for AuthActionReply with fn from_json(json, path) {
 ///|
 pub impl ToJson for WorkspacesReply with fn to_json(self) {
   match self {
-    Workspaces(workspaces, chat_root~) => {
+    Workspaces(workspaces, chat_root~, conversation_workspace~) => {
       let fields : Map[String, Json] = { "workspaces": Json(workspaces) }
       if chat_root is Some(root) {
         fields["chat_root"] = root.to_json()
+      }
+      if conversation_workspace is Some(group) {
+        fields["conversation_workspace"] = Json(group)
       }
       Json(fields)
     }
@@ -1043,6 +1050,9 @@ pub impl FromJson for WorkspacesReply with fn from_json(json, path) {
       Workspaces(
         @json.from_json(listed),
         chat_root=decode_chat_workspace_root(JsonObject::of(fields, path)),
+        conversation_workspace=JsonObject::of(fields, path).optional_string(
+          "conversation_workspace",
+        ),
       )
     }
   }

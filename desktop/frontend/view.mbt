@@ -391,20 +391,28 @@ fn Model::work_sidebar_projects(
   }
   let reorderable = dev.bridge is Connected && visible_projects >= 2
   let projects : Array[WorkSidebarProject] = []
-  for ws in dev.workspaces {
-    if dev.is_chat_workspace(ws.uri) {
+  let roots = dev.workspace_uris()
+  if dev.conversation_workspace is Some(group) {
+    roots.push(group)
+  }
+  for root in roots {
+    if dev.is_chat_workspace(root) {
       continue
     }
     let stamped : Array[(RowStamp, @conversation.Input)] = []
     self.push_group_component_inputs(
       stamped,
       dev,
-      ws.uri,
+      root,
       listed~,
       archived~,
       pinned_keys~,
     )
-    let activation = if dev.active_project == Some(ws.uri) &&
+    let independent = dev.conversation_workspace == Some(root)
+    if independent && stamped.is_empty() {
+      continue
+    }
+    let activation = if dev.active_project == Some(root) &&
       chat_activation is Some(_) {
       chat_activation
     } else {
@@ -415,18 +423,31 @@ fn Model::work_sidebar_projects(
     } else {
       self.device(dev.channel).map(host => host.name)
     }
-    let id = @project.Id(source="openseek.projects", channel~, root=ws.uri.path)
+    let label = if independent {
+      @sidebar_messages.text(self.locale, NoProjectChats)
+    } else {
+      @resource.label(root)
+    }
+    let id = @project.Id(source="openseek.projects", channel~, root=root.path)
     projects.push({
-      workspace: ws.uri,
+      workspace: root,
       conversations: stamped,
       row: {
         id,
-        kind: @project.Workspace,
-        title: match host_name {
-          None => ws.uri.path
-          Some(name) => name + " · " + ws.uri.path
+        kind: if independent {
+          @project.HostChats
+        } else {
+          @project.Workspace
         },
-        label: @resource.label(ws.uri),
+        title: if independent {
+          label
+        } else {
+          match host_name {
+            None => root.path
+            Some(name) => name + " · " + root.path
+          }
+        },
+        label,
         host: if dev.channel == Local {
           None
         } else {
@@ -438,8 +459,8 @@ fn Model::work_sidebar_projects(
         },
         activation,
         can_start: self.can_start_work_chat(dev),
-        managed: true,
-        reorderable,
+        managed: !independent,
+        reorderable: !independent && reorderable,
         initial_folded: self.folded_projects.contains(id.key()),
         conversations: [],
       },

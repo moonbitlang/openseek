@@ -204,6 +204,15 @@ fn ContextComponent::native_notice(
           []
         },
       )
+    ConversationDirectoryNotice(text~, button~, recreate~) =>
+      notice(form, "conversation-directory", text, actions=[
+        notice_button(
+          form,
+          "resolve",
+          button,
+          ConversationDirectoryRequested(identity~, recreate~),
+        ),
+      ])
     WorktreePlacementNotice =>
       notice(form, "placement", ui(locale, WaitingPlacement), actions=[
         notice_button(
