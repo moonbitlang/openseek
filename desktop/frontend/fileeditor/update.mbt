@@ -1160,6 +1160,7 @@ pub fn open_file(
       path,
       target,
     }),
+    oversized_navigation: None,
   }
   (@cmd.batch([mount_cmds(dispatch), cmd]), state)
 }
@@ -2511,6 +2512,7 @@ pub fn sync(
   let state = state.sync_office_selection(ctx)
   let (capture_cmd, state) = state.sync_pdf_capture(ctx)
   let (region_cmd, state) = state.sync_office_region(ctx)
+  let state = state.sync_oversized_navigation(ctx)
   let (office_navigation_cmd, state) = state.sync_office_navigation(
     dispatch, ctx,
   )
@@ -2695,6 +2697,22 @@ fn update_inner(
         return (@cmd.none, state)
       }
       let generation = state.file_link_generation + 1
+      let office_navigation = match state.office_navigation {
+        Some(nav) if nav.owner == owner &&
+          nav.epoch == epoch &&
+          nav.path == path &&
+          nav.generation == state.file_link_generation =>
+          Some({ ..nav, generation, })
+        _ => None
+      }
+      let (range, annotation) = match state.oversized_navigation {
+        Some(pending) if pending.owner == owner &&
+          pending.epoch == epoch &&
+          pending.path == path &&
+          pending.generation == state.file_link_generation =>
+          (pending.range, pending.annotation)
+        _ => (None, None)
+      }
       let docs = state.docs.copy()
       docs[path] = { ..doc, state: TabLoading, }
       (
@@ -2706,13 +2724,21 @@ fn update_inner(
             epoch,
             path,
             doc.name,
-            range=None,
+            range~,
+            annotation?,
             cloud?=ctx.cloud_files,
             allow_large=true,
             file_link_generation=generation,
           ),
         ]),
-        { ..state, docs, error: None, file_link_generation: generation, },
+        {
+          ..state,
+          docs,
+          error: None,
+          file_link_generation: generation,
+          office_navigation,
+          oversized_navigation: None,
+        },
       )
     }
     ExcelSelectionCopyRequested(preview, format) =>
@@ -4621,6 +4647,29 @@ fn update_inner(
               state.office_slide_notes
             }
         }
+        let oversized_navigation = if doc_state is TabOversized {
+          if !stale_file_link &&
+            (reveal_range is Some(_) || reveal_annotation is Some(_)) {
+            Some({
+              owner,
+              epoch,
+              generation: state.file_link_generation,
+              path,
+              range: reveal_range,
+              annotation: reveal_annotation,
+            })
+          } else if state.oversized_navigation is Some(existing) &&
+            existing.path == path {
+            None
+          } else {
+            state.oversized_navigation
+          }
+        } else if state.oversized_navigation is Some(existing) &&
+          existing.path == path {
+          None
+        } else {
+          state.oversized_navigation
+        }
         (
           cmd,
           {
@@ -4628,6 +4677,7 @@ fn update_inner(
             docs,
             office_outlines,
             office_slide_notes,
+            oversized_navigation,
             pdf_generation: if doc_state is TabPdf(..) {
               state.pdf_generation + 1
             } else {

@@ -31,6 +31,7 @@ fn pinned_model(input : Input) -> Model {
     next_artifact_request_id: 1,
     excerpt_store: ExcerptStore::empty(),
     next_excerpt_request_id: 1,
+    excerpt_revision: input.excerpt_revision,
   }
 }
 
