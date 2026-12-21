@@ -126,11 +126,7 @@ fn observe_navigation(
     cloud_opened ||
     fork_opened ||
     message
-    is (NewChat
-    | NewChatIn(_, _)
-    | NewIndependentChat
-    | NewChatRequested
-    | ProjectMenuProjectChosen(_)) ||
+    is (NewChat | NewChatIn(_, _) | NewIndependentChat | NewChatRequested) ||
     (message is SessionRotated(_) && previous.navigation.new_chat_requested)
   // Conversations this page itself deleted. Their replacement draft takes
   // over the current entry; a delete from elsewhere is only observed through
