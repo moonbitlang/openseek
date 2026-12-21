@@ -79,6 +79,23 @@ async function removeBuildTree(path) {
   throw new Error(`could not remove build output at ${path}`);
 }
 
+async function cleanPackageOutput(output, { staging = false, backups = false }) {
+  let entries;
+  try {
+    entries = await readdir(output, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  for (const entry of entries) {
+    const lower = entry.name.toLowerCase();
+    const isStaging = staging && entry.isDirectory() && lower.startsWith(".moonbit365") && lower.endsWith(".staging");
+    const bare = lower.startsWith(".") ? lower.slice(1) : lower;
+    const isBackup = backups && bare.startsWith("moonbit365") && bare.endsWith(".backup");
+    if (isStaging || isBackup) await removeBuildTree(join(output, entry.name));
+  }
+}
+
 
 // Shipped from desktop/pwa/ under /assets/; sw.js goes to the root, and the
 // SVG sources, README and test stay behind.
@@ -594,6 +611,12 @@ class Build {
     // staying a separate app from the shipped one.
     const devIdentity = !options.release || options.devIdentity;
     const product = devIdentity ? DevelopmentProduct : "MoonBit365";
+    const output = join(this.desktop, "dist");
+    // Proton's promote() renames a prior bundle to `<product>.app.backup` and
+    // swallows deletion failures. A partially deleted backup loses its bundled
+    // `lib/core/moon.mod` boundary and breaks MoonBit package discovery, so clear
+    // leftover backups before running `moon build`.
+    await cleanPackageOutput(output, { backups: true });
     await this.web(profile);
     const engine = await this.native(profile);
     const vendors = await this.vendors();
@@ -638,18 +661,9 @@ class Build {
     // Proton reuses its staging directory inside the output folder. A run that
     // failed midway leaves build output there, and the next run then signs over
     // files that are not part of the new app — which surfaces as
-    // "a sealed resource is missing or invalid". Clearing it first makes every
-    // package run independent of the previous one.
-    try {
-      const output = join(this.desktop, "dist");
-      for (const entry of await readdir(output, { withFileTypes: true })) {
-        if (entry.isDirectory() && (entry.name.startsWith(".moonbit365") || entry.name.startsWith(".seekmoon")) && entry.name.endsWith(".staging")) {
-          await removeBuildTree(join(output, entry.name));
-        }
-      }
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
+    // "a sealed resource is missing or invalid". Clearing staging and leftover
+    // backups first makes every package run independent of the previous one.
+    await cleanPackageOutput(output, { staging: true, backups: true });
     try {
       const args = ["-C", ".", "package", "--config", config];
       for (const target of new Set(formats)) args.push("--format", target);
@@ -671,8 +685,15 @@ class Build {
           console.error(`Could not retrieve Apple notarization report: ${diagnosticError.message}`);
         }
       }
+      await cleanPackageOutput(output, { backups: true }).catch(cleanupError => {
+        console.error(`Could not clean leftover package backup: ${cleanupError.message}`);
+      });
       throw error;
     }
+    // Proton's promote() ignores remove_tree errors on `<artifact>.backup`.
+    // Retry cleanup here and fail loudly if a backup tree still remains (for
+    // example, while an older app bundle is still running).
+    await cleanPackageOutput(output, { backups: true });
     const bundle = `dist/${product}.app`;
     if (this.command === "macos" && options.open) await this.commandRun("open", [join(this.desktop, bundle)]);
   }
@@ -683,8 +704,12 @@ class Build {
     }
     const options = this.parse();
     if (!options) return;
-    if (this.command === "browser") return await this.web(options.release ? "release" : "debug", true);
+    if (this.command === "browser") {
+      await cleanPackageOutput(join(this.desktop, "dist"), { backups: true });
+      return await this.web(options.release ? "release" : "debug", true);
+    }
     if (this.command === "dev") {
+      await cleanPackageOutput(join(this.desktop, "dist"), { backups: true });
       await this.web("debug");
       await this.commandRun("moon", ["build", ".", "--target", "native"], { cwd: this.repo });
       // The same development identity a packaged development build gets, for
