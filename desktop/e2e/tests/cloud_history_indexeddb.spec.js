@@ -21,9 +21,16 @@ async function offlineConversations(page) {
   return cloud;
 }
 
+function isHistoryRequestA(request) {
+  return request.method() === 'GET' && new URL(request.url()).pathname.endsWith(`/${sessionA}/messages`);
+}
+
+async function expectOnlyBStored(page) {
+  await expect.poll(async () => (await historyCacheRows(page)).map(row => row.session)).toEqual([sessionB]);
+}
+
 async function openWhileOffline(cloud) {
-  const failed = cloud.page.waitForEvent('requestfailed', request =>
-    request.method() === 'GET' && new URL(request.url()).pathname.endsWith(`/${sessionA}/messages`));
+  const failed = cloud.page.waitForEvent('requestfailed', isHistoryRequestA);
   await cloud.row(sessionA).click();
   await failed;
 }
@@ -109,7 +116,7 @@ test('an interrupted local delete cannot restore a confirmed deletion on offline
   await blocker.close();
   await expect(cloud.row(sessionB)).toBeVisible();
   await expect(cloud.row(sessionA)).toHaveCount(0);
-  await expect.poll(async () => (await historyCacheRows(page)).map(row => row.session)).toEqual([sessionB]);
+  await expectOnlyBStored(page);
 });
 
 test('failed local deletion of A leaves B readable in the same document', async ({ page }) => {
@@ -132,8 +139,7 @@ test('a late history response cannot cache a conversation deleted in another tab
   await cloud.goto();
   let resume;
   cloud.pauseHistory = new Promise(resolve => { resume = resolve; });
-  const requested = page.waitForRequest(request =>
-    request.method() === 'GET' && new URL(request.url()).pathname.endsWith(`/${sessionA}/messages`));
+  const requested = page.waitForRequest(isHistoryRequestA);
   await cloud.row(sessionA).click();
   const request = await requested;
   await deleteA(other);
@@ -144,5 +150,5 @@ test('a late history response cannot cache a conversation deleted in another tab
   await finished;
   // The following write is ordered behind any write of the stale response.
   await cloud.open(sessionB);
-  await expect.poll(async () => (await historyCacheRows(page)).map(row => row.session)).toEqual([sessionB]);
+  await expectOnlyBStored(page);
 });

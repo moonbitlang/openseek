@@ -57,6 +57,14 @@ fn BrowserHistoryCache::cleanup_status(
 }
 
 ///|
+fn BrowserHistoryCache::allows_access(
+  self : BrowserHistoryCache,
+  key : String,
+) -> Bool {
+  !self.deleted.contains(key) && self.cleanup_status(key) is Clear
+}
+
+///|
 // A different tab can finish deleting while this one is still waiting for
 // /messages. Remember the removal for this account epoch even after commit.
 fn BrowserHistoryCache::listen_for_cleanup(self : BrowserHistoryCache) -> Unit {
@@ -245,11 +253,8 @@ async fn State::indexed_history_cache(
       action is Remove(_) ||
       (
         current() &&
-        !cache.deleted.contains(account_key) &&
-        cache.cleanup_status(account_key) is Clear &&
-        page_key.map_or(true, key => {
-          !cache.deleted.contains(key) && cache.cleanup_status(key) is Clear
-        })
+        cache.allows_access(account_key) &&
+        page_key.map_or(true, key => cache.allows_access(key))
       )
     },
     (name, store) => {

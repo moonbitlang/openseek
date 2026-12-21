@@ -1505,8 +1505,9 @@ pub fn update(
         } else {
           conversation.pending
         },
-        // A successful read does not mean the failed send was admitted.
+        // History alone cannot confirm a failed send or restore a lost stream.
         notice: if conversation.pending is Some(_) ||
+          conversation.watch_status == Disconnected ||
           (!observed && conversation.control is Some(_)) {
           conversation.notice
         } else {

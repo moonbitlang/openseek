@@ -124,6 +124,7 @@ test "losing the event stream before its baseline preserves a pending history re
       assert_false(chat.history_reading)
       if error is (Malformed | Http(400)) {
         assert_true(chat.watch_status is Disconnected)
+        assert_true(chat.notice is Some(Failure(reason)) && reason == error)
         assert_false(result.can_send("session"))
       } else {
         assert_true(chat.watch_status is Reconnecting)
