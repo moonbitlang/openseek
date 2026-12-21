@@ -401,6 +401,7 @@ pub(all) enum Msg {
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
+  DeletedInAnotherTab(Int32, String)
   DeleteFailed(Int32, String, Int32, Failure)
   Edit(account~ : String, session~ : String, edit~ : SessionEdit)
   Edited(Int32, String, Int32)

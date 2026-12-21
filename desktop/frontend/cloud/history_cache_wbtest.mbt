@@ -96,6 +96,44 @@ test "a disconnect from the previous stream cannot cancel a retry's refresh" {
 }
 
 ///|
+test "losing the event stream before its baseline preserves a pending history refresh" {
+  let (loading, _, reply) = slow_history_read()
+  let cached = metadata_update(loading, reply)
+  let epoch = cached.epoch
+  let fresh = Msg::Loaded(
+    epoch,
+    "session",
+    loading.sequence,
+    history_test_page(1),
+  )
+  for
+    error in (
+      [Unreachable, Http(503), Malformed, Http(400), Unauthorized, Http(403)] :
+      Array[Failure]) {
+    let (watching, stream) = watch_fixture(cached)
+    let ended = metadata_update(
+      watching,
+      WatchEnded(epoch, "session", stream, Some(error)),
+    )
+    let result = metadata_update(ended, fresh)
+    if error is (Unauthorized | Http(403)) {
+      assert_true(result == ended)
+    } else {
+      let chat = result.conversations["session"]
+      assert_eq(chat.history_etag, Some("etag-1"))
+      assert_false(chat.history_reading)
+      if error is (Malformed | Http(400)) {
+        assert_true(chat.watch_status is Disconnected)
+        assert_true(chat.notice is Some(Failure(reason)) && reason == error)
+        assert_false(result.can_send("session"))
+      } else {
+        assert_true(chat.watch_status is Reconnecting)
+      }
+    }
+  }
+}
+
+///|
 test "account changes and denied history requests invalidate a late cache reply" {
   let (loading, _, reply) = slow_history_read()
   let epoch = loading.epoch
@@ -196,5 +234,52 @@ test "switching Cloud history view fences delayed page reads and validators" {
         TurnLoaded(epoch, "session", 5, stale),
       ] : Array[Msg]) {
     assert_true(metadata_update(detail, msg) == detail)
+  }
+}
+
+///|
+test "a reconnect snapshot replaces a stalled history refresh from before the first baseline" {
+  let (loading, _, reply) = slow_history_read()
+  let epoch = loading.epoch
+  let old = loading.sequence
+  for
+    (error, revisit) in [
+      (Failure::Unreachable, false),
+      (Unreachable, true),
+      (Malformed, true),
+      (Http(400), true),
+    ] {
+    let (watching, stream) = watch_fixture(metadata_update(loading, reply))
+    let ended = metadata_update(
+      watching,
+      WatchEnded(epoch, "session", stream, Some(error)),
+    )
+    let resumed = if revisit {
+      metadata_update(ended, Open("session"))
+    } else {
+      ended
+    }
+    let (reopened, current) = watch_fixture(resumed)
+    let baseline = watch_snapshot(reopened, current, None, 1, {
+      ..controls_fixture().conversations["session"].control.unwrap(),
+      active_task_id: None,
+      status: Idle,
+    })
+    let request = baseline.conversations["session"].request
+    assert_true(request > old)
+    assert_false(baseline.can_send("session"))
+    let stale = Msg::Loaded(epoch, "session", old, history_test_page(1))
+    assert_true(metadata_update(baseline, stale) == baseline)
+    assert_true(
+      metadata_update(baseline, LoadFailed(epoch, "session", old, Http(403))) ==
+      baseline,
+    )
+    let fresh = metadata_update(
+      baseline,
+      Loaded(epoch, "session", request, history_test_page(2)),
+    )
+    assert_true(fresh.can_send("session"))
+    assert_eq(fresh.conversations["session"].history_etag, Some("etag-2"))
+    assert_true(metadata_update(fresh, stale) == fresh)
   }
 }
