@@ -76,14 +76,16 @@ Start with the smallest checks that exercise the changed behavior. Expand to
 consumers, integration paths, or more targets when shared behavior/styles,
 public contracts, dependencies, or build configuration affect them; explain why.
 Report checks, results, failures, and remaining gaps. A green backend suite does
-not establish UI correctness.
+not establish UI correctness. For any UI, visual, or presentation change,
+explicitly notify the user to inspect the rendered UI rather than rebuilding
+frontend/browser bundles or running browser previews by default.
 
 Commands below run from the repository root.
 
 | Change | Targeted checks |
 | --- | --- |
 | Documentation only | Diff and referenced paths/commands; affected cram document if executable examples change. |
-| Pure CSS or static presentation assets | Rebuild/serve the frontend and inspect the affected UI in relevant themes, viewports, and interactions. Do not add assertions for presentation. No automatic MoonBit, backend/CLI, or root gates. |
+| Pure CSS or static presentation assets | Explicitly notify the user to visually inspect the affected UI in relevant themes, viewports, and interactions. Do not rebuild/serve the frontend by default, and do not add assertions for presentation. No automatic MoonBit, backend/CLI, or root gates. |
 | MoonBit source | `moon check` and relevant `moon test` cases for affected packages/targets; review the generated interface diff and run `moon fmt` for those packages. |
 | CLI arguments, output, exit status, or requests | Owning package tests and matching document under `tests/cram/` or `openseek_tui/tests/cram/`. |
 | Background jobs, turn completion, or serve controls | Owning package tests and `moonx cli/just test-turn-finish`. |
@@ -116,7 +118,7 @@ not add the end-to-end assertion. Keep state permutations in unit/model tests.
   that can legitimately change without breaking behavior — including colors,
   spacing, decorative node counts, CSS classes, keyframes, animation timing,
   localized UI wording/translations, or incidental ordering/formatting.
-  Review presentation in a preview; assert only durable behavior (e.g.,
+  Have the user inspect presentation directly; assert only durable behavior (e.g.,
   finishing a task removes its live status row, not its wording or dot count).
 - **Use stable selectors and retrying assertions**: target controls via
   stable `id`, explicit `data-testid`, or structural/landmark roles rather

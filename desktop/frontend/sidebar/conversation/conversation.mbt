@@ -334,7 +334,7 @@ fn Input::menu_entries_for_kind(
         Action({
           label: ui(locale, RenameLabel),
           title: ui(locale, RenameConversation),
-          icon: None,
+          icon: Some(@icons.icon(@icons.icon_rename)),
           enabled: true,
           destructive: false,
           command: (actions.rename)(self.id, self.label, scope),

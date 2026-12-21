@@ -159,6 +159,31 @@ pub fn icon_edit() -> @html.Html {
 }
 
 ///|
+/// A slim pencil over a baseline for renaming an item in place. Lighter and
+/// more compact than `icon_edit` so its stroke weight and visual box match
+/// the pin, archive, and trash glyphs in row action menus.
+pub fn icon_rename() -> @html.Html {
+  @svg.svg(
+    width=16,
+    height=16,
+    view_box="0 0 16 16",
+    attrs=@svg.Attrs::build()
+      .fill("none")
+      .stroke("currentColor")
+      .stroke_width("1.15")
+      .stroke_linecap("round")
+      .stroke_linejoin("round"),
+    [
+      @svg.path(
+        d="M10.4 3.1a1.27 1.27 0 0 1 1.8 1.8l-7.3 7.3-2.65.75.75-2.65 7.4-7.2Z",
+      ),
+      @svg.path(d="M9.4 4.1 11.2 5.9"),
+      @svg.path(d="M8 13.25h5.75"),
+    ],
+  )
+}
+
+///|
 /// A compose glyph for starting a conversation: the page outline separates
 /// this action from every add-project control, which intentionally keeps the
 /// plain plus. Stroke geometry matches the quiet outline style of the project

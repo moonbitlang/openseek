@@ -62,12 +62,17 @@ selects, menu surfaces, segmented controls, and form/dialog layouts) instead of
 adding raw `class="button"`/`class="icon-button"` markup or duplicating
 primitive base CSS in feature packages.
 
+For any UI, visual, or presentation change, explicitly notify the user to
+inspect the rendered UI. Do not rebuild the browser bundle or run browser
+previews/Playwright specs by default; run them only when the user asks or when
+verifying non-visual browser workflows that unit tests cannot cover.
+
 | Change | Targeted checks |
 | --- | --- |
-| CSS or presentation assets | Rebuild the browser bundle and preview affected UI or run a focused Playwright spec. |
-| Frontend MoonBit source | JS checks and relevant model/package tests; browser cases for changed rendering, events, or user workflows. |
+| CSS or presentation assets | Explicitly notify the user to visually inspect the affected UI. Do not rebuild the browser bundle or add assertions for presentation unless requested. |
+| Frontend MoonBit source | JS checks and relevant model/package tests. If the change affects UI or rendering, explicitly notify the user to inspect it; run browser cases only when explicitly requested or when non-visual browser behavior needs verification. |
 | Protocol/codecs or backend behavior | Owning package and affected consumer checks/tests; exercise changed frontend/backend flows. |
-| Proton window host or contracts it consumes | Check/test affected packages from `app/moon.work`; validate host-dependent behavior in the packaged development app. |
+| Proton window host or contracts it consumes | Check/test affected packages from `app/moon.work`; validate host-dependent behavior in the packaged development app when needed. |
 | Build scripts or packaging | Affected script syntax/tests or build-package checks, then inspect the affected artifact. |
 
 Command details: [browser tests](e2e/README.md), [host checks](README.md), and

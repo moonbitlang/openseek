@@ -160,6 +160,8 @@ pub fn icon_question() -> @html.Html
 
 pub fn icon_region_capture() -> @html.Html
 
+pub fn icon_rename() -> @html.Html
+
 pub fn icon_repo() -> @html.Html
 
 pub fn icon_robot() -> @html.Html
