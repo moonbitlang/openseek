@@ -14,7 +14,7 @@ on:
         required: false
         type: string
       upload:
-        description: Upload to App Store Connect / TestFlight (uncheck to run tests and archive verification only)
+        description: Upload to App Store Connect / TestFlight (uncheck to stop after verifying the unsigned archive)
         required: false
         default: true
         type: boolean
@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   testflight:
-    name: Build, test, and upload iOS
+    name: Check, archive, and upload iOS
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -92,6 +92,8 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      - uses: ./.github/actions/check-ios
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -105,7 +107,7 @@ jobs:
           path: ${{ runner.temp }}/seekmoon-browser/target/vendor-web/cache
           key: ios-browser-${{ runner.arch }}-${{ hashFiles('desktop/package/build.mjs') }}
 
-      - name: Build the versioned browser for tests and archive
+      - name: Build the versioned browser for the archive
         env:
           SEEKMOON_BROWSER_RELEASE: ${{ steps.config.outputs.version }} (${{ steps.config.outputs.build_number }})
         run: |
@@ -114,31 +116,6 @@ jobs:
           node desktop/package/build.mjs browser --release --staging-dir "$staging"
           test -s "$staging/browser/index.html"
           echo "SEEKMOON_BROWSER_DIR=$staging/browser" >> "$GITHUB_ENV"
-
-      - name: Run full iOS simulator suite
-        run: |
-          set -euo pipefail
-          sim_id="$(xcrun simctl list devices available --json | jq -er '
-            [.devices | to_entries[] | select(.key | contains("SimRuntime.iOS-"))
-             | (.key | split("iOS-")[1] | split("-") | map(tonumber)) as $version
-             | .value[] | select(.name | startswith("iPhone")) | { $version, name, udid }]
-            | max_by(.version, .name).udid // error("No available iPhone simulator")
-          ')"
-          result="$RUNNER_TEMP/MoonBit365.xcresult"
-          xcodebuild test \
-            -project ios/MoonBit365.xcodeproj \
-            -scheme MoonBit365 \
-            -destination "platform=iOS Simulator,id=$sim_id" \
-            -derivedDataPath "$RUNNER_TEMP/derived-sim" \
-            -resultBundlePath "$result" \
-            -parallel-testing-enabled NO \
-            ONLY_ACTIVE_ARCH=YES \
-            MARKETING_VERSION="${{ steps.config.outputs.version }}" \
-            CURRENT_PROJECT_VERSION="${{ steps.config.outputs.build_number }}" \
-            SEEKMOON_BROWSER_DIR="$SEEKMOON_BROWSER_DIR"
-          xcrun xcresulttool get test-results summary --path "$result" |
-            jq -er 'if .passedTests > 0 then "\(.passedTests) simulator tests passed"
-                    else error("No simulator tests passed") end' | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Archive Release build
         run: |
@@ -219,6 +196,6 @@ jobs:
             if [[ "${{ inputs.upload }}" == "true" ]]; then
               echo "- **Status**: Uploaded to App Store Connect (TestFlight processing typically takes 5–15 minutes)."
             else
-              echo "- **Status**: Dry run succeeded (tests passed and archive verified; upload skipped)."
+              echo "- **Status**: Dry run succeeded. Lint and Swift unit tests passed. Unsigned archive verified."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
