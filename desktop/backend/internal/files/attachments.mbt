@@ -84,6 +84,12 @@ pub async fn prepare_attachment(
   payload : @protocol.PrepareAttachmentPayload,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.PrepareAttachmentReply {
+  if @session_store.conversation_scope(workspaces) is Some(scope) &&
+    payload.workspace == scope.workspace.resource_path() &&
+    scope.conversation_directory(payload.session) is None {
+    let file = load_attachment(payload.source)
+    return AttachmentUploadRequired(name=file.name)
+  }
   let root = attachment_workspace(
     payload.session,
     payload.workspace,
@@ -132,6 +138,10 @@ pub async fn import_attachment(
   payload : @protocol.PrepareAttachmentPayload,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.ImportAttachmentReply {
+  if @session_store.conversation_scope(workspaces) is Some(scope) &&
+    payload.workspace == scope.workspace.resource_path() {
+    ignore(scope.ensure_conversation(payload.session))
+  }
   let root = attachment_workspace(
     payload.session,
     payload.workspace,
@@ -175,7 +185,13 @@ pub async fn stage_attachments(
     payload.workspace,
     workspaces~,
   )
-  let source_root = @pathx.Absolute::parse_resource_path(payload.source_root)
+  let source_root = if payload.source_root == payload.workspace &&
+    @session_store.conversation_scope(workspaces) is Some(scope) &&
+    payload.workspace == scope.workspace.resource_path() {
+    root
+  } else {
+    @pathx.Absolute::parse_resource_path(payload.source_root)
+  }
   let source_root = @pathx.Path(@fs.realpath(source_root.to_string())).resolve()
   for relative in payload.paths {
     guard relative.split("/").collect()

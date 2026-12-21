@@ -211,7 +211,7 @@ async test "a bound session routes every start through its checkout" {
     approval: None,
     max_steps: None,
     session: "s-bind",
-    workspace: Some(ws.to_string()),
+    workspace: ws.resource_path(),
   })
   assert_eq(
     first.cwd.map(dir => dir.to_string()),
@@ -222,7 +222,7 @@ async test "a bound session routes every start through its checkout" {
     first.session_root.map(dir => dir.to_string()),
     Some(ws.join(".openseek").to_string()),
   )
-  // A hint-less resume goes through the durable record and the mapping.
+  // A resumed run still follows the binding in the selected project.
   @fsx.ensure_dir(ws.join(".openseek/sessions/s-bind").to_path())
   let resumed = run_config(manager, {
     system_prompt: None,
@@ -235,7 +235,7 @@ async test "a bound session routes every start through its checkout" {
     approval: None,
     max_steps: None,
     session: "s-bind",
-    workspace: None,
+    workspace: ws.resource_path(),
   })
   assert_eq(
     resumed.cwd.map(dir => dir.to_string()),
@@ -369,8 +369,7 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
   // Someone deletes the checkout outside the app; the registry row survives,
   // which is what distinguishes this from our own removal.
   @fs.remove(checkout.to_string(), recursive=true)
-  // The durable record is how a hint-less resume recovers its registered
-  // workspace after an app restart.
+  // Session-only file lookups recover the registered project from the record.
   @fsx.ensure_dir(
     @workspaces.store_root(repo).join("sessions").join("s-vanish").to_path(),
   )
@@ -402,7 +401,7 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
     error => "\{error}"
   }
   assert_true(refusal.contains("wt") && refusal.contains("gone"))
-  let hinted_refusal = try {
+  let start_refusal = try {
     ignore(
       run_config(manager, {
         system_prompt: None,
@@ -415,7 +414,7 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
         approval: None,
         max_steps: None,
         session: "s-vanish",
-        workspace: Some(repo.to_string()),
+        workspace: repo.resource_path(),
       }),
     )
     "no error"
@@ -423,31 +422,7 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
     EngineError(detail) => detail
     error => "\{error}"
   }
-  assert_true(hinted_refusal.contains("wt") && hinted_refusal.contains("gone"))
-  let resumed_refusal = try {
-    ignore(
-      run_config(manager, {
-        system_prompt: None,
-        images: [],
-        task: "resume",
-        submission_id: None,
-        model: None,
-        thinking: None,
-        reasoning_effort: None,
-        approval: None,
-        max_steps: None,
-        session: "s-vanish",
-        workspace: None,
-      }),
-    )
-    "no error"
-  } catch {
-    EngineError(detail) => detail
-    error => "\{error}"
-  }
-  assert_true(
-    resumed_refusal.contains("wt") && resumed_refusal.contains("gone"),
-  )
+  assert_true(start_refusal.contains("wt") && start_refusal.contains("gone"))
   // Recreating repairs the same detached environment at its saved commit.
   let repaired = @worktree.create(
     manager.worktree_host(),

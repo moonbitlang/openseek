@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 28
+pub const HostProtocolRevision : Int32 = 29
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -673,6 +673,26 @@ pub(all) struct ConnectedPayload {
 pub fn ConnectedPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ConnectedPayload
 pub impl @json.ToJson for ConnectedPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConversationWorkspacePayload {
+  session : String
+  recreate : Bool
+}
+pub fn ConversationWorkspacePayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ConversationWorkspacePayload
+pub impl @json.ToJson for ConversationWorkspacePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConversationWorkspaceReply {
+  workspace : String
+  directory : String?
+  missing : Bool
+  shared : Bool
+}
+pub fn ConversationWorkspaceReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ConversationWorkspaceReply
+pub impl @json.ToJson for ConversationWorkspaceReply
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CreateDirectoryPayload {
@@ -1897,7 +1917,7 @@ pub(all) struct SessionCommandSettings {
   reasoning_effort : String?
   approval : OpenSeekApproval?
   max_steps : Int32?
-  workspace : String?
+  workspace : String
 }
 pub fn SessionCommandSettings::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SessionCommandSettings
@@ -2556,7 +2576,7 @@ pub(all) struct StartPayload {
   approval : OpenSeekApproval?
   max_steps : Int32?
   session : String
-  workspace : String?
+  workspace : String
 }
 pub fn StartPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for StartPayload

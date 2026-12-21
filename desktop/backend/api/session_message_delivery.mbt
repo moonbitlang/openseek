@@ -45,6 +45,12 @@ async fn ApiState::try_deliver_session_input(
   text : String,
   id : String,
 ) -> Bool {
+  let scope = @session_store.unique_live_scope(
+    session,
+    workspaces=self.manager.workspaces(),
+  )
+  let workspace = Some(scope.workspace.resource_path())
+  let session_root = scope.root.resource_path()
   let mut delivered = true
   @async.with_task_group(group => {
     let events : @async.Queue[MessageDeliveryInput] = Queue(kind=Blocking(64))
@@ -52,8 +58,8 @@ async fn ApiState::try_deliver_session_input(
       events,
       map=notification => {
         match notification {
-          SessionEvent(commit) if commit.session == session =>
-            Some(Event(notification))
+          SessionEvent(commit) if commit.session == session &&
+            commit.session_root == session_root => Some(Event(notification))
           AgentFinished(_) | AgentConnected(_) => Some(Event(notification))
           _ => None
         }
@@ -61,10 +67,7 @@ async fn ApiState::try_deliver_session_input(
       on_lag=_ => group.spawn_bg(no_wait=true, () => events.put(Resync)),
     )
     defer subscription.close()
-    let loaded = @engine.load_session(self.manager, {
-      session,
-      workspace: None,
-    })
+    let loaded = @engine.load_session(self.manager, { session, workspace, })
     if message_committed(loaded.session, id) {
       return
     }
@@ -75,6 +78,7 @@ async fn ApiState::try_deliver_session_input(
       self.manager,
       self.sink(),
       session,
+      scope,
       text,
       id,
       result => group.spawn_bg(no_wait=true, () => events.put(Receipt(result))),
@@ -89,7 +93,7 @@ async fn ApiState::try_deliver_session_input(
           }
           let loaded = @engine.load_session(self.manager, {
             session,
-            workspace: None,
+            workspace,
           })
           if message_committed(loaded.session, id) {
             return
@@ -102,7 +106,7 @@ async fn ApiState::try_deliver_session_input(
           subscription.resume_delivery()
           let loaded = @engine.load_session(self.manager, {
             session,
-            workspace: None,
+            workspace,
           })
           if message_committed(loaded.session, id) {
             return
@@ -126,7 +130,8 @@ async fn ApiState::try_deliver_session_input(
         }
         Event(notification) =>
           match notification {
-            SessionEvent(commit) if commit.session == session =>
+            SessionEvent(commit) if commit.session == session &&
+              commit.session_root == session_root =>
               if commit.event.item is User(user) &&
                 user.submission_id == Some(id) {
                 return
@@ -134,7 +139,7 @@ async fn ApiState::try_deliver_session_input(
             AgentFinished(finished) if submitted.run_id == finished.run_id => {
               let loaded = @engine.load_session(self.manager, {
                 session,
-                workspace: None,
+                workspace,
               })
               if message_committed(loaded.session, id) {
                 return
@@ -156,7 +161,7 @@ async fn ApiState::try_deliver_session_input(
             AgentConnected(_) => {
               let loaded = @engine.load_session(self.manager, {
                 session,
-                workspace: None,
+                workspace,
               })
               if message_committed(loaded.session, id) {
                 return

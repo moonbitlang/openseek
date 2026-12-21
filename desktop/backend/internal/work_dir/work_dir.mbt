@@ -111,24 +111,20 @@ pub async fn resolve_host_workspace_authorization(
 }
 
 ///|
-/// Per-conversation workspace directory: the registered workspace whose
-/// durable store holds this session's record. The directory follows from the
-/// session id and what's on disk, so resuming a conversation — even from a
-/// fresh app launch — lands in the same directory without recording it
-/// anywhere. `None` when no registered workspace claims the session or a
-/// bound checkout is missing. Callers reject every unavailable root instead
-/// of moving the run elsewhere.
+/// Resolve the actual working directory from the saved conversation.
+/// Missing standalone folders and worktrees require explicit recovery.
 pub async fn of_session(
   session : String,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @pathx.Path? {
-  guard @session_store.workspace_of(session, workspaces~) is Some(workspace) else {
+  guard @session_store.live_scope_of(session, workspaces~) is Some(scope) else {
     return None
   }
-  // A session bound to one of the workspace's worktrees works in that
-  // checkout while it exists. A retained binding whose checkout is missing
-  // refuses every workspace operation until the user rebuilds it.
-  @worktree.tree_dir(workspace, session).map(dir => dir.to_path())
+  if scope.standalone {
+    scope.conversation_directory(session).map(dir => dir.to_path())
+  } else {
+    @worktree.tree_dir(scope.workspace, session).map(dir => dir.to_path())
+  }
 }
 
 ///|
@@ -142,9 +138,6 @@ pub async fn session_cwd(
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @pathx.Absolute? {
   guard of_session(session, workspaces~) is Some(dir) else { return None }
-  // `session_workspace_dir` is assembled from the absolute home directory.
-  // Keep the validation here so that callers never regain the old `""`
-  // sentinel or an unclassified string.
   dir.to_absolute()
 }
 
@@ -166,12 +159,9 @@ pub async fn session_review_base(
 ///|
 /// Resolve a workspace-relative `relative` against the session's workspace
 /// directory, returning the absolute path or `None` when the session id is
-/// unsafe or `relative` would escape the workspace. The client supplies only
-/// `relative` and (optionally) a `workspace` hint — honored only when the
-/// path is a registered workspace, covering a fresh workspace conversation
-/// whose durable record does not exist on disk yet. Deriving the root
-/// host-side keeps the trust boundary here: a crafted `..` path or workspace
-/// cannot reach outside directories the user attached.
+/// unsafe or `relative` would escape the workspace. Before a session record
+/// exists, the host resolves an explicit project or a standalone binding.
+/// The standalone group path itself never becomes the root for file access.
 pub async fn resolve_in_workspace(
   session : String,
   relative : String,
@@ -182,7 +172,14 @@ pub async fn resolve_in_workspace(
     let workspace = @pathx.Absolute::parse_resource_path(workspace) catch {
       InvalidResourcePath => return None
     }
-    if workspaces.registered_dir(workspace) is Some(dir) {
+    if @session_store.conversation_scope(workspaces) is Some(scope) &&
+      scope.workspace.contains(workspace) {
+      guard scope.conversation_directory(session) is Some(dir) &&
+        (workspace == scope.workspace || workspace == dir) else {
+        return None
+      }
+      Some(dir.to_path())
+    } else if workspaces.registered_dir(workspace) is Some(dir) {
       // A session bound to a worktree still roots in that checkout.
       @worktree.tree_dir(dir, session).map(root => root.to_path())
     } else {

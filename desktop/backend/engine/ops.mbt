@@ -65,7 +65,7 @@ pub async fn start_run(
   // global placement critical section and continue concurrently.
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  ensure_run_cwd(config)
+  ensure_run_cwd(manager, config)
   let need_spawn = if slot.live() is Some(live) {
     live.spec_key != engine_fingerprint(config)
   } else {
@@ -158,9 +158,13 @@ pub fn cancel_run(
 }
 
 ///|
-/// Create the run's working directory so the spawn cannot fail on a missing
-/// cwd.
-async fn ensure_run_cwd(config : RunConfig) -> Unit {
+/// Standalone folders are created at first use. Only the explicit recovery
+/// operation may replace a missing one.
+async fn ensure_run_cwd(manager : EngineManager, config : RunConfig) -> Unit {
+  if @session_store.conversation_scope(manager.workspaces) is Some(scope) &&
+    config.session_root == Some(scope.root) {
+    return
+  }
   if config.cwd is Some(cwd) {
     @fsx.ensure_dir(cwd) catch {
       error =>
@@ -253,7 +257,7 @@ async fn submit_compaction(
       }
   }
   if replacement is Some(config) {
-    ensure_run_cwd(config)
+    ensure_run_cwd(manager, config)
     request_spawn(manager, claim, config)
     claim.require_current(manager)
   }
@@ -445,7 +449,7 @@ async fn submit_session_command(
       }
   }
   if replacement is Some(config) {
-    ensure_run_cwd(config)
+    ensure_run_cwd(manager, config)
     request_spawn(manager, claim, config)
     claim.require_current(manager)
   }
@@ -654,8 +658,8 @@ async fn engine_stdout(manager : EngineManager, args : Array[String]) -> String 
 }
 
 ///|
-/// The sidebar's conversations, one group per registered workspace's
-/// in-project store, in registration order. A group whose listing fails
+/// List projects in registration order, then independent conversations
+/// when present. A group whose listing fails
 /// reports the failure in its `error` field rather than failing the whole
 /// reply.
 pub async fn list_sessions(manager : EngineManager) -> @protocol.SessionsReply {
@@ -676,18 +680,18 @@ pub async fn rename_session(
     raise EngineError("session id must not be empty")
   }
   guard !title.is_empty() else { raise EngineError("title must not be empty") }
-  let requested = @pathx.Absolute::parse_resource_path(payload.workspace)
-  guard manager.workspaces.registered_dir(requested) is Some(workspace) else {
-    raise EngineError("workspace is not a registered workspace")
-  }
   manager.workspace_lifecycle_lock.acquire()
   let mut placement_locked = true
   defer (if placement_locked { manager.workspace_lifecycle_lock.release() })
+  let scope = @session_store.Scope::for_workspace(
+    payload.workspace,
+    workspaces=manager.workspaces,
+  )
   let record_guard = manager.begin_record_op(session)
   defer manager.end_record_op(session, record_guard)
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  let store = @store.SessionStore(@workspaces.store_root(workspace).to_string())
+  let store = @store.SessionStore(scope.root.to_string())
   let id : @agent_session.SessionId = SessionId(session)
   ignore(store.set_title(id, title)) catch {
     error => raise EngineError("session rename failed: \{error}")
@@ -708,15 +712,13 @@ pub async fn load_session(
   // B's archive after a host restart.
   let record_guard = manager.begin_record_read(session)
   defer manager.end_record_read(session, record_guard)
-  // The client's workspace hint says which registered store to read. A
+  // The client's workspace hint says which store to read. A
   // detached workspace is rejected instead of silently probing another
   // store, which could return a different history for the same session id.
   let root = if payload.workspace is Some(hint) && !hint.is_blank() {
-    let absolute = @pathx.Absolute::parse_resource_path(hint)
-    guard manager.workspaces.registered_dir(absolute) is Some(workspace) else {
-      raise EngineError("\{hint} is not a registered workspace")
-    }
-    Some(@workspaces.store_root(workspace))
+    Some(
+      @session_store.Scope::for_workspace(hint, workspaces=manager.workspaces).root,
+    )
   } else {
     @session_store.root_of(session, workspaces=manager.workspaces)
   }
@@ -798,15 +800,15 @@ pub async fn load_archived_session(
   }
   let record_guard = manager.begin_record_read(session)
   defer manager.end_record_read(session, record_guard)
-  // A workspace hint selects that registered store's archived twin. Without
+  // A workspace hint selects that store's archived twin. Without
   // one, find the archived record across all attached stores and the global
   // store, matching the placement rules of the archived index.
   let root = if payload.workspace is Some(hint) && !hint.is_blank() {
-    let absolute = @pathx.Absolute::parse_resource_path(hint)
-    guard manager.workspaces.registered_dir(absolute) is Some(workspace) else {
-      raise EngineError("\{hint} is not a registered workspace")
-    }
-    Some(@session_store.archived_root(@workspaces.store_root(workspace)))
+    let scope = @session_store.Scope::for_workspace(
+      hint,
+      workspaces=manager.workspaces,
+    )
+    Some(@session_store.archived_root(scope.root))
   } else {
     @session_store.archived_root_of(session, workspaces=manager.workspaces).map(
       @session_store.archived_root,
@@ -966,7 +968,7 @@ fn commit_terminal_sh() -> String {
 /// registered workspace in `workspaces`.
 /// Every run belongs to a workspace now, so a test that starts one registers
 /// a real directory rather than relying on the removed scratch fallback.
-/// Returns the path to send as the start payload's workspace hint.
+/// Returns the path to send as the start payload's workspace.
 async fn attach_run_workspace(
   workspaces : @workspaces.Registry,
   root : @pathx.Path,
@@ -1043,7 +1045,7 @@ fn test_start_payload(
     approval: None,
     max_steps: None,
     session,
-    workspace: Some(workspace),
+    workspace,
   }
 }
 
@@ -1188,7 +1190,7 @@ async test "native commands share writer delivery and preserve turn ownership" {
       reasoning_effort: None,
       approval: None,
       max_steps: None,
-      workspace: Some(workspace),
+      workspace,
     }
     for
       command in (
@@ -1926,7 +1928,7 @@ async test "a goal request is refused before it can reach the wrong engine" {
             reasoning_effort: None,
             approval: None,
             max_steps: None,
-            workspace: None,
+            workspace: "/project",
           },
         }),
       )

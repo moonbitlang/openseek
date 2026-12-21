@@ -13,6 +13,8 @@ pub fn archived_root(@pathx.Absolute) -> @pathx.Absolute
 
 pub async fn archived_root_of(String, workspaces~ : @workspaces.Registry) -> @pathx.Absolute?
 
+pub fn conversation_scope(@workspaces.Registry) -> Scope? raise
+
 pub fn deleting_root(@pathx.Absolute) -> @pathx.Absolute
 
 pub async fn ensure_not_archived(String, workspaces~ : @workspaces.Registry) -> Unit
@@ -25,11 +27,17 @@ pub async fn list_artifacts(String, workspaces~ : @workspaces.Registry) -> @prot
 
 pub async fn live_root_of(String, workspaces~ : @workspaces.Registry) -> @pathx.Absolute?
 
+pub async fn live_scope_of(String, workspaces~ : @workspaces.Registry) -> Scope?
+
 pub async fn read_artifacts(@pathx.Absolute) -> @protocol.SessionArtifacts
 
 pub async fn root_of(String, workspaces~ : @workspaces.Registry) -> @pathx.Absolute?
 
 pub fn safe_session_id(String) -> Bool
+
+pub async fn scopes(workspaces~ : @workspaces.Registry) -> Array[Scope]
+
+pub async fn unique_live_scope(String, workspaces~ : @workspaces.Registry) -> Scope
 
 pub async fn workspace_of(String, workspaces~ : @workspaces.Registry) -> @pathx.Absolute?
 
@@ -40,12 +48,17 @@ pub suberror StoreError {
 }
 
 // Types and methods
-pub struct ArchivedStore {
+pub struct Scope {
   root : @pathx.Absolute
   workspace : @pathx.Absolute
-  workspace_token : String
+  standalone : Bool
 }
-pub async fn ArchivedStore::for_workspace(String, workspaces~ : @workspaces.Registry) -> Self
+pub async fn Scope::conversation_directory(Self, String) -> @pathx.Absolute?
+pub async fn Scope::ensure_conversation(Self, String) -> @pathx.Absolute
+pub async fn Scope::for_workspace(String, workspaces~ : @workspaces.Registry) -> Self
+pub async fn Scope::inspect_conversation(Self, String, recreate~ : Bool) -> @protocol.ConversationWorkspaceReply
+pub async fn Scope::release_directory(Self, String) -> Unit
+pub async fn Scope::share_directory(Self, String, String) -> @pathx.Absolute
 
 // Type aliases
 

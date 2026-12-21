@@ -98,6 +98,8 @@ pub let connectors_list : Command[@protocol.EmptyPayload, @moonbitlang/openseek_
 
 pub let connectors_poll : Command[@moonbitlang/openseek_connectors/types.ConnectorRequest, @moonbitlang/openseek_connectors/types.ConnectorReply]
 
+pub let conversation_workspace : Command[@protocol.ConversationWorkspacePayload, @protocol.ConversationWorkspaceReply]
+
 pub let extension_contract : @proton_contract.ExtensionContract
 
 pub let fs_browse : Command[@protocol.BrowseDirectoryPayload, @protocol.BrowseDirectoryReply]

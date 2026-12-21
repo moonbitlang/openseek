@@ -2103,7 +2103,7 @@ test "a start payload keeps launch choices without naming a worktree" {
   assert_true(
     payload.to_json() is Object(fields) && fields.get("worktree") is None,
   )
-  assert_eq(payload.workspace, Some("/proj"))
+  assert_eq(payload.workspace, "/proj")
   assert_eq(payload.thinking, Some(ThinkingMax))
   assert_eq(payload.approval, Some(ApprovalReview))
   assert_eq(payload.system_prompt, Some("Custom instructions\n中文"))
