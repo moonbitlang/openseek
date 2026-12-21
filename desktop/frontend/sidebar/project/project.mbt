@@ -309,9 +309,8 @@ pub fn disclosure_label(
     Some(kind) => {
       let icon = match kind {
         Workspace => @icons.icon_folder
-        CloudGithub => @icons.icon_github
+        CloudGithub | CloudChats => @icons.icon_cloud
         HostChats => @icons.icon_comment_discussion
-        CloudChats => @icons.icon_cloud
       }
       @html.span(
         class="workspace-lead-icon",
@@ -515,15 +514,6 @@ pub fn component(
                 "",
               ),
             ],
-          ),
-        )
-      } else if input.kind is CloudGithub {
-        trailing.push(
-          @html.span(
-            class="workspace-host workspace-cloud-badge",
-            title=@messages.text(locale, Cloud),
-            attrs=@html.Attrs::build().aria_hidden("true"),
-            [@icons.icon(@icons.icon_cloud)],
           ),
         )
       }
