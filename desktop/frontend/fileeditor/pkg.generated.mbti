@@ -422,7 +422,7 @@ pub(all) enum Msg {
   PdfEditRedoRequested
   PdfTextLinesLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, result~ : Result[@protocol.InspectPdfTextReply, Failure])
   PdfTextEditCommitted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, line_id~ : String, line_ids~ : Array[String], expected_text~ : String, expected_line_texts~ : Array[String], replacement_text~ : String, segments~ : Array[@protocol.PdfEditSegment], wrap_width_user~ : Double?, line_leading_user~ : Double?)
-  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, history_kind~ : PdfEditHistoryKind, result~ : Result[@protocol.EditPdfTextReply, Failure])
+  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, history_kind~ : PdfEditHistoryKind, interrupted_draft~ : String?, result~ : Result[@protocol.EditPdfTextReply, Failure])
   ChangeExtensionToggled(String?)
   ChangeFiltersCleared
   ChangePathFilterChanged(String)
@@ -597,6 +597,8 @@ pub(all) struct PdfDocument {
   edit_mode : Bool
   text_lines : PdfTextLinesState
   saving_line : String?
+  pending_edits : Array[(Int32, @protocol.EditPdfTextPayload)]
+  failed_edits : Array[String]
   known_sigs : Array[String]
   undo_stack : Array[Bytes]
   redo_stack : Array[Bytes]

@@ -214,6 +214,49 @@ let cached_host_system_fonts : Ref[Array[@textedit.FallbackFontData]?] = Ref(
 )
 
 ///|
+// Keep only the most recently edited document. A draft belongs to this
+// exact source and is never used as the base for the next keystroke.
+priv struct PdfEditSource {
+  target : String
+  sig : String
+  digest : String
+  doc : @pdf.PdfDocument
+  lines : Array[@protocol.PdfEditableLine]?
+  mut draft : PdfDraft?
+}
+
+///|
+priv enum PdfInput {
+  Cached(PdfEditSource)
+  Disk(Bytes)
+}
+
+///|
+priv struct PdfDraft {
+  payload : @protocol.EditPdfTextPayload
+  bundled_fonts_dir : String?
+  allow_system_fonts : Bool
+  doc : @pdf.PdfDocument
+}
+
+///|
+let pdf_edit_source : Ref[PdfEditSource?] = Ref(None)
+
+///|
+fn remember_pdf_source(
+  target : String,
+  sig : String,
+  digest : String,
+  doc : @pdf.PdfDocument,
+  lines : Array[@protocol.PdfEditableLine]?,
+) -> PdfEditSource {
+  record_pdf_sig_sha256_digest(target, sig, digest)
+  let source : PdfEditSource = { target, sig, digest, doc, lines, draft: None, }
+  pdf_edit_source.val = Some(source)
+  source
+}
+
+///|
 let pdf_sig_sha256_order : Array[String] = []
 
 ///|
@@ -458,6 +501,7 @@ fn pdf_span_carets(
 ///|
 fn extract_protocol_pdf_lines(
   doc : @pdf.PdfDocument,
+  reuse? : (Int32, Array[@protocol.PdfEditableLine]),
 ) -> Result[Array[@protocol.PdfEditableLine], String] {
   let out : Array[@protocol.PdfEditableLine] = []
   let pages = doc.pages_of_pagetree() catch {
@@ -465,6 +509,11 @@ fn extract_protocol_pdf_lines(
   }
   for index, pdf_page in pages {
     let page = index + 1
+    // pdflite rewrites the edited page with new streams and resources.
+    // Retain the page order and skip indexing every untouched page.
+    if reuse is Some((changed, _)) && page != changed {
+      continue
+    }
     let page_lines = @textedit.inspect_page_text_lines(doc, page) catch {
       err => return Err(pdf_textedit_error_message(err))
     }
@@ -649,6 +698,16 @@ fn extract_protocol_pdf_lines(
       })
     }
   }
+  if reuse is Some((changed, original)) {
+    let lines = [ for l in original if l.page < changed => l ]
+    lines.append(out)
+    for l in original {
+      if l.page > changed {
+        lines.push(l)
+      }
+    }
+    return Ok(lines)
+  }
   Ok(out)
 }
 
@@ -690,11 +749,21 @@ async fn load_host_system_fonts() -> Array[@textedit.FallbackFontData] {
 }
 
 ///|
+let cached_pdf_fonts : Ref[(String?, Bool, Array[@textedit.FallbackFontData])?] = Ref(
+  None,
+)
+
+///|
 async fn load_bundled_and_system_fonts(
   bundled_fonts_dir : String?,
   include_system_fonts : Bool,
 ) -> Array[@textedit.FallbackFontData] {
   let fonts : Array[@textedit.FallbackFontData] = []
+  if cached_pdf_fonts.val is Some((dir, system, cached)) &&
+    dir == bundled_fonts_dir &&
+    system == include_system_fonts {
+    return cached
+  }
   if include_system_fonts {
     for f in load_host_system_fonts() {
       fonts.push(f)
@@ -712,6 +781,7 @@ async fn load_bundled_and_system_fonts(
       fonts.push({ basefont_name, bytes, face_index: 0, })
     }
   }
+  cached_pdf_fonts.val = Some((bundled_fonts_dir, include_system_fonts, fonts))
   fonts
 }
 
@@ -734,7 +804,6 @@ pub async fn inspect_pdf_text(
   }
   let bytes = source.read_all()
   let sig = file_stamp(source.mtime(), source.ctime(), source.size())
-  record_pdf_sig_sha256(target, sig, bytes)
   let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
     err => {
       let summary = @pdfcore.pdf_error_summary(err)
@@ -748,7 +817,18 @@ pub async fn inspect_pdf_text(
     return PdfTextEncrypted
   }
   match extract_protocol_pdf_lines(doc) {
-    Ok(lines) => PdfTextLines(sig~, lines~)
+    Ok(lines) => {
+      ignore(
+        remember_pdf_source(
+          target,
+          sig,
+          pdf_sha256_hex(bytes),
+          doc,
+          Some(lines),
+        ),
+      )
+      PdfTextLines(sig~, lines~)
+    }
     Err(message) => PdfTextInspectFailed(message~)
   }
 }
@@ -767,7 +847,7 @@ pub async fn edit_pdf_text(
   let target = @fs.realpath(file.to_string()) catch {
     err => return PdfTextRefused(message="\{err}")
   }
-  let (bytes, current_sig) = {
+  let (data, current_sig) = {
     let source = @fs.open(target, mode=ReadOnly) catch {
       err => return PdfTextRefused(message="\{err}")
     }
@@ -778,36 +858,55 @@ pub async fn edit_pdf_text(
     if source.size() > MaxOfficeFileBytes.to_int64() {
       return PdfTextRefused(message="PDF exceeds maximum supported size.")
     }
-    let data = source.read_all()
     let sig = file_stamp(source.mtime(), source.ctime(), source.size())
+    // Preview only needs a fresh stamp. Writes always verify the disk bytes.
+    let data = if preview &&
+      pdf_edit_source.val is Some(cached) &&
+      cached.target == target &&
+      cached.sig == sig {
+      Cached(cached)
+    } else {
+      Disk(source.read_all())
+    }
     (data, sig)
   }
-  let disk_sha256 = pdf_sha256_hex(bytes)
-  record_pdf_sig_sha256_digest(target, current_sig, disk_sha256)
-  if current_sig != payload.expected_sig {
-    let content_matches = match
-      lookup_pdf_sig_sha256(target, payload.expected_sig) {
-      Some(expected_sha) => expected_sha == disk_sha256
-      None => same_pdf_mtime_and_size(current_sig, payload.expected_sig)
-    }
-    if !content_matches {
-      return PdfTextConflict(current_sig~)
-    }
+  let disk_sha256 = match data {
+    Cached(cached) => cached.digest
+    Disk(bytes) => pdf_sha256_hex(bytes)
   }
-  let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
-    err => {
-      let summary = @pdfcore.pdf_error_summary(err)
-      if summary.has_prefix("Encryption") {
+  let expected = lookup_pdf_sig_sha256(target, payload.expected_sig)
+  let content_matches = match expected {
+    Some(digest) => digest == disk_sha256
+    None =>
+      current_sig == payload.expected_sig ||
+      same_pdf_mtime_and_size(current_sig, payload.expected_sig)
+  }
+  if !content_matches {
+    return PdfTextConflict(current_sig~)
+  }
+  let source = match data {
+    Cached(cached) => cached
+    Disk(_) if pdf_edit_source.val is Some(cached) &&
+      cached.target == target &&
+      cached.digest == disk_sha256 => {
+      record_pdf_sig_sha256_digest(target, current_sig, disk_sha256)
+      let refreshed = { ..cached, sig: current_sig, }
+      pdf_edit_source.val = Some(refreshed)
+      refreshed
+    }
+    Disk(bytes) => {
+      let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
+        err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+      }
+      if doc.is_encrypted() {
         return PdfTextRefused(
           message="Encrypted PDFs cannot be edited in place.",
         )
       }
-      return PdfTextRefused(message=summary)
+      remember_pdf_source(target, current_sig, disk_sha256, doc, None)
     }
   }
-  if doc.is_encrypted() {
-    return PdfTextRefused(message="Encrypted PDFs cannot be edited in place.")
-  }
+  let doc = source.doc
   let expected_pages = doc.endpage() catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
@@ -863,37 +962,60 @@ pub async fn edit_pdf_text(
         @textedit.apply_text_edits(target_doc, [edit_req], fonts=resolver)
       }
     }
-    let (updated_doc, _) = try
-      apply_with_resolver(
-        doc.copy(),
-        @textedit.FontResolver::from_fonts(extra_fonts),
-      )
-    catch {
-      FallbackGlyphMissing(..) as missing_err => {
-        if !allow_system_fonts && bundled_fonts_dir is None {
-          return PdfTextRefused(message=pdf_textedit_error_message(missing_err))
+    let updated_doc = if extra_fonts.is_empty() &&
+      source.draft is Some(draft) &&
+      draft.payload == payload &&
+      draft.bundled_fonts_dir == bundled_fonts_dir &&
+      draft.allow_system_fonts == allow_system_fonts {
+      draft.doc
+    } else {
+      let (edited, _) = try
+        apply_with_resolver(
+          doc.copy(),
+          @textedit.FontResolver::from_fonts(extra_fonts),
+        )
+      catch {
+        FallbackGlyphMissing(..) as missing_err => {
+          if !allow_system_fonts && bundled_fonts_dir is None {
+            return PdfTextRefused(
+              message=pdf_textedit_error_message(missing_err),
+            )
+          }
+          let combined : Array[@textedit.FallbackFontData] = []
+          for f in extra_fonts {
+            combined.push(f)
+          }
+          for
+            f in load_bundled_and_system_fonts(
+              bundled_fonts_dir, allow_system_fonts,
+            ) {
+            combined.push(f)
+          }
+          try
+            apply_with_resolver(
+              doc.copy(),
+              @textedit.FontResolver::from_fonts(combined),
+            )
+          catch {
+            err =>
+              return PdfTextRefused(message=pdf_textedit_error_message(err))
+          } noraise {
+            ok => ok
+          }
         }
-        let combined : Array[@textedit.FallbackFontData] = []
-        for f in extra_fonts {
-          combined.push(f)
-        }
-        for
-          f in load_bundled_and_system_fonts(
-            bundled_fonts_dir, allow_system_fonts,
-          ) {
-          combined.push(f)
-        }
-        try
-          apply_with_resolver(doc, @textedit.FontResolver::from_fonts(combined))
-        catch {
-          err => return PdfTextRefused(message=pdf_textedit_error_message(err))
-        } noraise {
-          ok => ok
-        }
+        err => return PdfTextRefused(message=pdf_textedit_error_message(err))
+      } noraise {
+        ok => ok
       }
-      err => return PdfTextRefused(message=pdf_textedit_error_message(err))
-    } noraise {
-      ok => ok
+      if preview && extra_fonts.is_empty() {
+        source.draft = Some({
+          payload,
+          bundled_fonts_dir,
+          allow_system_fonts,
+          doc: edited,
+        })
+      }
+      edited
     }
     let output = if preview && expected_pages > 1 {
       updated_doc.pdf_of_pages([payload.page]) catch {
@@ -922,7 +1044,12 @@ pub async fn edit_pdf_text(
   guard reparsed_pages == (if preview { 1 } else { expected_pages }) else {
     return PdfTextRefused(message="Edited PDF page count verification failed.")
   }
-  let updated_lines = match extract_protocol_pdf_lines(reparsed) {
+  let reuse = if !preview && payload.restore_data_base64 is None {
+    source.lines.map(lines => (payload.page, lines))
+  } else {
+    None
+  }
+  let updated_lines = match extract_protocol_pdf_lines(reparsed, reuse?) {
     Ok(lines) => lines
     Err(message) => return PdfTextRefused(message~)
   }
@@ -966,7 +1093,15 @@ pub async fn edit_pdf_text(
   }
   defer saved.close()
   let new_sig = file_stamp(saved.mtime(), saved.ctime(), saved.size())
-  record_pdf_sig_sha256(target, new_sig, out_bytes)
+  ignore(
+    remember_pdf_source(
+      target,
+      new_sig,
+      pdf_sha256_hex(out_bytes),
+      reparsed,
+      Some(updated_lines),
+    ),
+  )
   PdfTextSaved(
     data_base64=@base64.encode(out_bytes),
     sig=new_sig,

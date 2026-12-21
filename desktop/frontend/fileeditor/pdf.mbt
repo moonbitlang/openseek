@@ -40,6 +40,9 @@ pub(all) struct PdfDocument {
   edit_mode : Bool
   text_lines : PdfTextLinesState
   saving_line : String?
+  // The head owns the in-flight write, including across a tab remount.
+  pending_edits : Array[(Int32, @protocol.EditPdfTextPayload)]
+  failed_edits : Array[String]
   known_sigs : Array[String]
   undo_stack : Array[Bytes]
   redo_stack : Array[Bytes]
@@ -93,6 +96,8 @@ fn decode_pdf_document(
     edit_mode: false,
     text_lines: PdfTextLinesIdle,
     saving_line: None,
+    pending_edits: [],
+    failed_edits: [],
     known_sigs,
     undo_stack: [],
     redo_stack: [],
@@ -236,7 +241,11 @@ fn Doc::prepare_pdf_runtime(self : Doc, generation : Int32) -> Doc {
         status: PdfLoading,
         outline: [],
         password: "",
-        saving_line: None,
+        saving_line: if document.pending_edits.is_empty() {
+          None
+        } else {
+          document.saving_line
+        },
       }
       { ..self, state: TabPdf(document~, sig~), }
     }

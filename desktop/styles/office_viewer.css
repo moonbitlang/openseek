@@ -1452,6 +1452,16 @@
   user-select: none;
 }
 
+.pdf-unsaved-text {
+  max-height: 8rem;
+  overflow: auto;
+}
+
+.pdf-unsaved-text pre {
+  user-select: text;
+  white-space: pre-wrap;
+}
+
 .pdf-inplace-edit-layer {
   position: absolute;
   inset: 0;
@@ -1509,11 +1519,6 @@
   cursor: text;
   pointer-events: auto;
   touch-action: none;
-}
-
-.pdf-inplace-frame.saving {
-  outline-style: dashed !important;
-  pointer-events: none;
 }
 
 .pdf-inplace-edit-input {

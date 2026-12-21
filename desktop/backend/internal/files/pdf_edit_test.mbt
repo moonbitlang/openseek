@@ -594,3 +594,64 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   assert_eq(blocks3.length(), 1)
   assert_eq(blocks3[0].text, blocks1[0].text)
 }
+
+///|
+async test "preview drafts are isolated and cached pages match fresh inspection after a save" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-cache-")
+  defer @fs.remove(dir, recursive=true)
+  let file = "\{dir}/draft.pdf"
+  let original = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  @fs.write_binary(file, original, create_mode=CreateOrTruncate)
+  let path = @pathx.Path(@fs.realpath(file))
+    .to_absolute()
+    .unwrap()
+    .to_uri_path()
+    .unwrap()
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+    fail("inspect")
+  }
+  let edit = plain_line_edit_payload(
+    path,
+    sig,
+    2,
+    lines[2].line_id,
+    lines[2].text,
+    "Final",
+  )
+  for text in ["Discard", "Final"] {
+    guard @files.edit_pdf_text(
+        { ..edit, replacement_text: text, },
+        preview=true,
+      )
+      is PdfTextPreview(lines=page, ..) else {
+      fail("preview")
+    }
+    assert_eq(page[0].text, text)
+  }
+  guard @files.edit_pdf_text(edit) is PdfTextSaved(sig=next, lines=saved, ..) else {
+    fail("save")
+  }
+  assert_eq(saved[2].text, "Final")
+  assert_eq(saved[0], lines[0])
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(lines=fresh, ..) else {
+    fail("reopen")
+  }
+  assert_eq(saved, fresh)
+  let subsequent = plain_line_edit_payload(
+    path,
+    next,
+    1,
+    fresh[0].line_id,
+    fresh[0].text,
+    "Another",
+  )
+  assert_true(
+    @files.edit_pdf_text(subsequent, preview=true) is PdfTextPreview(..),
+  )
+  @fs.write_binary(file, original, create_mode=CreateOrTruncate)
+  assert_true(
+    @files.edit_pdf_text(subsequent, preview=true) is PdfTextConflict(..),
+  )
+  assert_true(@files.edit_pdf_text(subsequent) is PdfTextConflict(..))
+  assert_eq(@fs.read_binary(file), original)
+}

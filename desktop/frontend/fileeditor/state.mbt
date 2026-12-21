@@ -1244,6 +1244,7 @@ pub(all) enum Msg {
     generation~ : Int32,
     page~ : Int32,
     history_kind~ : PdfEditHistoryKind,
+    interrupted_draft~ : String?,
     result~ : Result[@protocol.EditPdfTextReply, Failure],
   )
   // Expand or collapse a directory row in the file tree; the first expansion

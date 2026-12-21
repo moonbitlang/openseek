@@ -2473,6 +2473,15 @@ pub fn breadcrumb_view(
         pdf_viewer_toolbar(locale~, dispatch, state, ctx),
       ]),
     ]
+    if active_pdf_document(state, ctx) is Some((_, document, _)) &&
+      !document.failed_edits.is_empty() {
+      children.push(
+        @html.details(class="pdf-unsaved-text", [
+          @html.summary(ui(locale, PdfUnsavedText)),
+          @html.pre(document.failed_edits.join("\n")),
+        ]),
+      )
+    }
     if state.highlighted is Some(directory) {
       children.push(breadcrumb_picker(locale~, dispatch, state, ctx, directory))
     }

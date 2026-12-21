@@ -487,7 +487,7 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
 
   await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(3);
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('PDF attachments edited three times');
-  // Clicking directly onto `firstUpdatedBox` auto-opens its inline editor once Edit #3 settles
+  // The next editor stays open across the previous save.
   const fourthInput = page.locator('[data-pdf-edit-input="p2:s0:o3-3:l0"]');
   await expect(fourthInput).toBeVisible();
   await fourthInput.fill('Second page fourth edit');
@@ -510,4 +510,115 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
   await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(6);
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('Second page fourth edit');
   expect(app.pageErrors).toEqual([]);
+});
+
+test('PDF editing accepts input during a write and preserves focus across the saved page redraw', async ({ page }) => {
+  const app = await setup(page);
+  const saves = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  app.onRpc('fs.edit_pdf_text', async (request, next) => {
+    saves.push(request.params);
+    if (saves.length === 1) await gate;
+    return next();
+  });
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  await page.getByRole('button', { name: 'Edit text', exact: true }).click();
+  const boxes = page.locator('[data-pdf-edit-page="1"]');
+  const editor = page.locator('[data-pdf-edit-input]');
+  await boxes.first().click();
+  await editor.fill('Saved first');
+  try {
+    await boxes.nth(1).click();
+    await expect.poll(() => saves.length).toBe(1);
+    await expect(editor).toHaveValue('Selectable first page text');
+    await editor.fill('Next draft');
+    await expect(editor).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(page.locator('.page[data-page-number="1"] .textLayer')).toContainText('Saved first');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('Next draft');
+  await page.keyboard.insertText('!');
+  await editor.press('Enter');
+  await expect(page.locator('.page[data-page-number="1"] .textLayer')).toContainText('Next draft!');
+  expect(saves[1].expected_sig).toBe('office:pdf:edit-1');
+  expect(app.pageErrors).toEqual([]);
+});
+
+test('a second PDF commit waits for the prior signature and follows renumbered operators', async ({ page }) => {
+  const app = await setup(page);
+  const saves = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  app.onRpc('fs.edit_pdf_text', async (request, next) => {
+    saves.push(request.params);
+    if (saves.length !== 1) return next();
+    await gate;
+    const reply = await next();
+    reply.lines[1].line_id = 'p1:s0:o9-9:l1';
+    reply.lines[1].line_ids = [reply.lines[1].line_id];
+    app.officeFiles['docs/report.pdf'].pdfLines[1].line_id = reply.lines[1].line_id;
+    return reply;
+  });
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  await page.getByRole('button', { name: 'Edit text', exact: true }).click();
+  const boxes = page.locator('[data-pdf-edit-page="1"]');
+  const editor = page.locator('[data-pdf-edit-input]');
+  await boxes.first().click();
+  await editor.fill('First change');
+  await editor.press('Enter');
+  try {
+    await expect.poll(() => saves.length).toBe(1);
+    await boxes.nth(1).click();
+    await editor.fill('Queued change');
+    await editor.press('Enter');
+    await expect(editor).toHaveCount(0);
+    expect(saves).toHaveLength(1);
+  } finally {
+    release();
+  }
+  await expect.poll(() => saves.length).toBe(2);
+  expect(saves[1]).toMatchObject({
+    expected_sig: 'office:pdf:edit-1', line_id: 'p1:s0:o9-9:l1', replacement_text: 'Queued change',
+  });
+  const pageText = page.locator('.page[data-page-number="1"] .textLayer');
+  await expect(pageText).toContainText('First change');
+  await expect(pageText).toContainText('Queued change');
+  expect(app.pageErrors).toEqual([]);
+});
+
+test('a PDF conflict preserves committed and still-focused drafts without overwriting the external edit', async ({ page }) => {
+  const app = await setup(page);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  app.onRpc('fs.edit_pdf_text', async () => {
+    await gate;
+    const office = app.officeFiles['docs/report.pdf'];
+    office.sig = 'external';
+    office.pdfLines[0].text = 'External version';
+    office.data_base64 = app.buildTwoPagePdfBase64(office.pdfLines);
+    return { kind: 'conflict', current_sig: office.sig };
+  });
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  await page.getByRole('button', { name: 'Edit text', exact: true }).click();
+  const boxes = page.locator('[data-pdf-edit-page="1"]');
+  const editor = page.locator('[data-pdf-edit-input]');
+  await boxes.first().click();
+  await editor.fill('Unwritten paragraph');
+  try {
+    await boxes.nth(1).click();
+    await editor.fill('Still typing');
+  } finally {
+    release();
+  }
+  await expect(page.locator('.page[data-page-number="1"] .textLayer')).toContainText('External version');
+  const recovery = page.locator('details').filter({ hasText: 'Unwritten paragraph' });
+  await recovery.locator('summary').click();
+  await expect(recovery).toContainText('Still typing');
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(1);
 });

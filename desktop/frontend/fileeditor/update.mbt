@@ -1223,7 +1223,12 @@ pub fn close_document(
   was_active~ : Bool,
 ) -> (@cmd.Cmd, State) {
   let docs = state.docs.copy()
-  docs.remove(path)
+  // Keep committed edits alive until the last serial write settles. Closing
+  // the tab must not silently discard a second write waiting on the first.
+  if !(docs.get(path) is Some({ state: TabPdf(document~, ..), .. }) &&
+    !document.pending_edits.is_empty()) {
+    docs.remove(path)
+  }
   let mbti_view_modes = state.mbti_view_modes.copy()
   mbti_view_modes.remove(path)
   let markdown_view_modes = state.markdown_view_modes.copy()
@@ -4538,6 +4543,7 @@ fn update_inner(
                             page: prev_doc.page,
                             rotation: prev_doc.rotation,
                             edit_mode: prev_doc.edit_mode,
+                            failed_edits: prev_doc.failed_edits,
                           },
                           sig~,
                         )

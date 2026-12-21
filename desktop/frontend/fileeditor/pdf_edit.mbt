@@ -105,6 +105,12 @@ fn request_pdf_text_lines(
 }
 
 ///|
+// An external change reloads the viewer. Capture the next open paragraph
+// before that reload replaces its input, even if it has not blurred yet.
+extern "js" fn active_pdf_draft(surface_id : String) -> String =
+  #|id => typeof document === "object" ? document.getElementById(id)?.__openSeekPdfDraft?.() ?? "" : ""
+
+///|
 fn submit_pdf_text_edit(
   dispatch : @cmd.Emit[Msg],
   owner : @interop.ConversationIdentity,
@@ -141,6 +147,16 @@ fn submit_pdf_text_edit(
             generation~,
             page~,
             history_kind~,
+            interrupted_draft=if result is Ok(PdfTextConflict(..)) {
+              let text = active_pdf_draft(OfficeSurfaceId)
+              if text.is_empty() {
+                None
+              } else {
+                Some(text)
+              }
+            } else {
+              None
+            },
             result~,
           ),
         ),
@@ -176,7 +192,11 @@ fn mount_pdf_edit_overlay_cmd(
   let epoch = state.surface_epoch(owner)
   let generation = document.generation
   let lines_json = Json::array([ for line in lines => line.to_json() ]).stringify()
-  let saving_line_id = document.saving_line.unwrap_or("")
+  let pending_json = Json::array(
+    [
+      for (_, edit) in document.pending_edits => Json::string(edit.line_id)
+    ],
+  ).stringify()
   let edit_label = ui(ctx.locale, PdfEditTextLineLabel)
   let readonly_label = ui(ctx.locale, PdfEditLineReadOnly)
   guard owner is @interop.Host(host) else { return @cmd.none }
@@ -186,7 +206,7 @@ fn mount_pdf_edit_overlay_cmd(
       mount_pdf_text_edit_overlay(
         OfficeSurfaceId,
         lines_json,
-        saving_line_id,
+        pending_json,
         edit_label,
         readonly_label,
         preview_error,
@@ -496,7 +516,7 @@ fn update_pdf_edit_active(
         ) &&
         document.edit_mode &&
         document.status is PdfReady &&
-        document.saving_line is None &&
+        (document.saving_line is None || !document.pending_edits.is_empty()) &&
         has_change else {
         let resync = if dispatch is Some(emit) {
           sync_pdf_edit_mode_command(emit, state, ctx, path, sig, document)
@@ -504,15 +524,6 @@ fn update_pdf_edit_active(
           @cmd.none
         }
         return (resync, state)
-      }
-      let next_doc = {
-        ..document,
-        saving_line: Some(line_id),
-        known_sigs: push_known_pdf_sig(document.known_sigs, sig),
-      }
-      let next_state = {
-        ..state.with_pdf_document(path, next_doc),
-        error: None,
       }
       let effective_ids = if line_ids.is_empty() { [line_id] } else { line_ids }
       let effective_expected = if expected_line_texts.is_empty() {
@@ -534,6 +545,24 @@ fn update_pdf_edit_active(
         line_leading_user,
         restore_data_base64: None,
       }
+      let queue = document.pending_edits.copy()
+      queue.push((generation, payload))
+      if document.saving_line is Some(_) {
+        return (
+          @cmd.none,
+          state.with_pdf_document(path, { ..document, pending_edits: queue, }),
+        )
+      }
+      let next_doc = {
+        ..document,
+        saving_line: Some(line_id),
+        pending_edits: queue,
+        known_sigs: push_known_pdf_sig(document.known_sigs, sig),
+      }
+      let next_state = {
+        ..state.with_pdf_document(path, next_doc),
+        error: None,
+      }
       let cmd = match dispatch {
         Some(emit) =>
           submit_pdf_text_edit(
@@ -552,6 +581,65 @@ fn update_pdf_edit_active(
     }
     _ => (@cmd.none, state)
   }
+}
+
+///|
+// A rewrite may renumber content operators, even in another block on the
+// same page. Only reuse a queued edit at the same baseline and with the same
+// text and span layout. Never choose a target by its array index.
+fn rebase_pdf_queue(
+  document : PdfDocument,
+  lines : Array[@protocol.PdfEditableLine],
+  sig : String,
+  generation : Int32,
+) -> Array[(Int32, @protocol.EditPdfTextPayload)]? {
+  if document.pending_edits.length() <= 1 {
+    return Some([])
+  }
+  guard document.text_lines is PdfTextLinesReady(previous) else { return None }
+  let result = []
+  for (_, edit) in document.pending_edits[1:] {
+    guard [
+        for l in previous if l.page == edit.page && l.line_id == edit.line_id =>
+          l
+      ]
+      is [old] else {
+      return None
+    }
+    let matches = [
+      for l in lines if l.editable &&
+      l.page == edit.page &&
+      l.text == edit.expected_text &&
+      l.baseline_x == old.baseline_x &&
+      l.baseline_y == old.baseline_y &&
+      l.spans == old.spans => l
+    ]
+    guard matches is [line] else { return None }
+    result.push(
+      (
+        generation,
+        {
+          ..edit,
+          expected_sig: sig,
+          line_id: line.line_id,
+          line_ids: line.line_ids,
+          expected_line_texts: line.expected_line_texts,
+        },
+      ),
+    )
+  }
+  Some(result)
+}
+
+///|
+fn failed_pdf_text(document : PdfDocument, skip : Int32) -> Array[String] {
+  let failed = document.failed_edits.copy()
+  for i, (_, edit) in document.pending_edits {
+    if i >= skip && !failed.contains(edit.replacement_text) {
+      failed.push(edit.replacement_text)
+    }
+  }
+  failed
 }
 
 ///|
@@ -709,6 +797,7 @@ fn update_pdf_edit_async(
       generation~,
       page~,
       history_kind~,
+      interrupted_draft~,
       result~,
     ) => {
       guard state.owner == Some(owner) &&
@@ -717,7 +806,13 @@ fn update_pdf_edit_async(
         state.docs.get(path)
         is Some({ state: TabPdf(document~, sig=cur_sig), .. } as doc) &&
         document.matches_sig(cur_sig, sig) &&
-        document.generation == generation else {
+        (
+          document.generation == generation ||
+          (
+            document.pending_edits is [(started, _), ..] &&
+            started == generation
+          )
+        ) else {
         return (@cmd.none, state)
       }
       let is_active = ctx.active_history_diff is None &&
@@ -725,16 +820,17 @@ fn update_pdf_edit_async(
       match result {
         Ok(PdfTextSaved(data_base64~, sig=new_sig, lines=new_lines)) => {
           let new_bytes = @base64.decode(data_base64) catch {
-            _ => {
-              let unlocked = { ..document, saving_line: None, }
-              return (
-                @cmd.none,
-                {
-                  ..state.with_pdf_document(path, unlocked),
-                  error: Some(PdfPreviewFailed),
-                },
+            _ =>
+              return recover_pdf_edit_failure(
+                dispatch,
+                state,
+                ctx,
+                path,
+                sig,
+                document,
+                is_active,
+                PdfPreviewFailed,
               )
-            }
           }
           let next_gen = state.pdf_generation + 1
           let next_status = if document.status is PdfReady {
@@ -770,6 +866,23 @@ fn update_pdf_edit_async(
                 pop_pdf_history_snapshot(document.redo_stack),
               )
           }
+          let rebased = rebase_pdf_queue(document, new_lines, new_sig, next_gen)
+          let pending_edits = rebased.unwrap_or([])
+          let failed_edits = if rebased is None {
+            failed_pdf_text(document, 1)
+          } else if document.pending_edits is [(_, saved), ..] {
+            document.failed_edits.filter(text => text != saved.replacement_text)
+          } else {
+            document.failed_edits
+          }
+          if pending_edits.is_empty() &&
+            !is_active &&
+            !ctx.open_files.contains(path) &&
+            failed_edits.is_empty() {
+            let docs = state.docs.copy()
+            docs.remove(path)
+            return (@cmd.none, { ..state, docs, })
+          }
           let next_doc : PdfDocument = {
             ..document,
             bytes: new_bytes,
@@ -778,7 +891,9 @@ fn update_pdf_edit_async(
             password: "",
             edit_mode: true,
             text_lines: PdfTextLinesReady(new_lines),
-            saving_line: None,
+            saving_line: pending_edits.get(0).map(item => item.1.line_id),
+            pending_edits,
+            failed_edits,
             known_sigs,
             undo_stack: next_undo,
             redo_stack: next_redo,
@@ -793,7 +908,11 @@ fn update_pdf_edit_async(
             ..state,
             docs,
             pdf_generation: next_gen,
-            error: None,
+            error: if rebased is None {
+              Some(PdfEditConflict)
+            } else {
+              None
+            },
           }
           let cmd = if is_active && dispatch is Some(emit) {
             if next_status is PdfReady {
@@ -805,6 +924,19 @@ fn update_pdf_edit_async(
             }
           } else {
             @cmd.none
+          }
+          if pending_edits is [(_, edit), ..] && dispatch is Some(emit) {
+            let submit = submit_pdf_text_edit(
+              emit,
+              owner,
+              epoch,
+              path,
+              new_sig,
+              next_gen,
+              PdfHistoryEdit,
+              edit,
+            )
+            return (@cmd.batch([cmd, submit]), next_state)
           }
           (cmd, next_state)
         }
@@ -820,6 +952,13 @@ fn update_pdf_edit_async(
             PdfPreviewFailed,
           )
         Ok(PdfTextConflict(..)) => {
+          let document = if is_active && interrupted_draft is Some(text) {
+            let failed_edits = document.failed_edits.copy()
+            failed_edits.push(text)
+            { ..document, failed_edits, }
+          } else {
+            document
+          }
           let (recover_cmd, next_state) = recover_pdf_edit_failure(
             dispatch,
             state,
@@ -877,13 +1016,18 @@ fn recover_pdf_edit_failure(
   is_active : Bool,
   failure : Failure,
 ) -> (@cmd.Cmd, State) {
-  let next_doc = { ..document, saving_line: None, }
+  let next_doc = {
+    ..document,
+    saving_line: None,
+    pending_edits: [],
+    failed_edits: failed_pdf_text(document, 0),
+  }
   let next_state = {
     ..state.with_pdf_document(path, next_doc),
     error: Some(failure),
   }
   let clear_pending = after_render_effect(() => {
-    clear_pdf_pending_edit_target(OfficeSurfaceId)
+    clear_pdf_pending_history(OfficeSurfaceId)
   })
   let cmd = if is_active &&
     next_doc.edit_mode &&
@@ -897,17 +1041,16 @@ fn recover_pdf_edit_failure(
       ),
     ])
   } else {
-    clear_pending
+    @cmd.none
   }
   (cmd, next_state)
 }
 
 ///|
-extern "js" fn clear_pdf_pending_edit_target(surface_id : String) -> Unit =
+extern "js" fn clear_pdf_pending_history(surface_id : String) -> Unit =
   #|id => {
   #|  const host = typeof document === "object" ? document.getElementById(id) : null;
   #|  if (!host) return;
-  #|  delete host.__openSeekPdfPendingEditTarget;
   #|  delete host.__openSeekPdfPendingHistory;
   #|  for (const el of Array.from(host.querySelectorAll(".pdf-inplace-hot-swap-preview"))) {
   #|    if (el.parentNode) el.parentNode.removeChild(el);
@@ -938,6 +1081,8 @@ extern "js" fn hot_swap_edited_pdf_document(
   #|  const seq = (host.__openSeekPdfHotSwapSeq || 0) + 1;
   #|  host.__openSeekPdfHotSwapSeq = seq;
   #|  host.__openSeekPdfHotSwapping = true;
+  #|  const dirty = session.pendingEditPages ??= new Set();
+  #|  dirty.add(editedPage);
   #|  let settled = false;
   #|  const clearHotSwapBusy = () => {
   #|    if (settled) return;
@@ -945,7 +1090,7 @@ extern "js" fn hot_swap_edited_pdf_document(
   #|    if (host.__openSeekPdfHotSwapSeq === seq) {
   #|      delete host.__openSeekPdfHotSwapping;
   #|      for (const el of Array.from(host.querySelectorAll(".pdf-inplace-hot-swap-preview"))) {
-  #|        if (el.parentNode) el.parentNode.removeChild(el);
+  #|        if (!el.dataset.pending) el.remove();
   #|      }
   #|      if (typeof host.__openSeekPdfTextEditRelayout === "function") {
   #|        host.__openSeekPdfTextEditRelayout();
@@ -956,7 +1101,7 @@ extern "js" fn hot_swap_edited_pdf_document(
   #|    }
   #|  };
   #|  (async () => {
-  #|    let newTask = null;
+  #|    let newTask = null, retiredTask;
   #|    try {
   #|      const pdfjsUrl = new URL("/assets/vendor/pdfjs/build/pdf.js", document.baseURI).href;
   #|      const pdfjs = await import(pdfjsUrl);
@@ -989,7 +1134,7 @@ extern "js" fn hot_swap_edited_pdf_document(
   #|        newTask.destroy().catch(() => {});
   #|        return;
   #|      }
-  #|      const oldTask = session.task;
+  #|      retiredTask = session.task;
   #|      session.task = newTask;
   #|      session.doc = newDoc;
   #|      session.identity = {
@@ -1016,20 +1161,48 @@ extern "js" fn hot_swap_edited_pdf_document(
   #|          }).catch(() => {});
   #|        }
   #|      }
-  #|      const pageView = session.viewer.getPageView?.(targetPageNo - 1);
-  #|      if (pageView && typeof pageView.reset === "function" && typeof pageView.draw === "function") {
-  #|        pageView.pdfPage = newPage;
-  #|        pageView.reset({ keepCanvasWrapper: true });
-  #|        await pageView.draw();
+  #|      // A later save can supersede this refresh while another page is
+  #|      // loading. Carry all affected pages forward to the newest document.
+  #|      for (const number of dirty) {
+  #|        const pageView = pagesArr[number - 1];
+  #|        if (!pageView?.pdfPage) continue;
+  #|        const page = number === targetPageNo ? newPage : await newDoc.getPage(number);
+  #|        if (session.doc !== newDoc || host.__openSeekPdfHotSwapSeq !== seq) break;
+  #|        pageView.pdfPage = page;
+  #|        const div = pageView.div;
+  #|        const layer = div.querySelector(":scope > .pdf-inplace-edit-layer");
+  #|        const wrapper = div.querySelector(".canvasWrapper");
+  #|        // PDF.js removes unknown children during reset. Temporarily park
+  #|        // the editor in the retained wrapper without interrupting the IME.
+  #|        const focused = layer?.contains(document.activeElement) && document.activeElement;
+  #|        if (layer && wrapper?.moveBefore) wrapper.moveBefore(layer, null);
+  #|        if (focused) focused.dataset.resetting = "true";
+  #|        try {
+  #|          pageView.reset({ keepCanvasWrapper: true });
+  #|        } finally {
+  #|          if (layer?.isConnected && div.moveBefore) div.moveBefore(layer, null);
+  #|          else if (layer) div.appendChild(layer);
+  #|          if (focused) {
+  #|            delete focused.dataset.resetting;
+  #|            focused.focus({preventScroll:true});
+  #|          }
+  #|        }
+  #|        // draw() transitions to RUNNING synchronously. Give the running
+  #|        // page priority or PDF.js may pause it behind a prefetched page.
+  #|        const drawing = pageView.draw();
+  #|        pageView.renderingQueue?.renderView(pageView);
+  #|        await drawing;
   #|      }
-  #|      oldTask?.destroy?.().catch(() => {});
+  #|      if (host.__openSeekPdfHotSwapSeq === seq) dirty.clear();
   #|    } catch {
+  #|      if (host.__openSeekPdfHotSwapSeq !== seq) return;
   #|      newTask?.destroy?.().catch(() => {});
   #|      clearHotSwapBusy();
   #|      if (session.alive && host.__officeViewerPdf === session && host.__openSeekPdfHotSwapSeq === seq) {
   #|        onFallbackReload();
   #|      }
   #|    } finally {
+  #|      retiredTask?.destroy?.().catch(() => {});
   #|      clearHotSwapBusy();
   #|    }
   #|  })();
@@ -1039,7 +1212,7 @@ extern "js" fn hot_swap_edited_pdf_document(
 extern "js" fn mount_pdf_text_edit_overlay(
   surface_id : String,
   lines_json : String,
-  saving_line_id : String,
+  pending_json : String,
   edit_label : String,
   readonly_label : String,
   preview_error : String,
@@ -1048,40 +1221,46 @@ extern "js" fn mount_pdf_text_edit_overlay(
   on_undo : () -> Unit,
   on_redo : () -> Unit,
 ) -> Unit =
-  #|(surfaceId, linesJson, savingLineId, editLabel, readonlyLabel, previewError, preview, onCommitJson, onUndo, onRedo) => {
+  #|(surfaceId, linesJson, pendingJson, editLabel, readonlyLabel, previewError, preview, onCommitJson, onUndo, onRedo) => {
   #|  if (typeof document !== "object") return;
   #|  const host = document.getElementById(surfaceId);
   #|  if (!host) return;
-  #|  if (typeof host.__openSeekPdfTextEditDispose === "function") {
-  #|    host.__openSeekPdfTextEditDispose(false);
-  #|  }
-  #|  let lines = [];
-  #|  try {
-  #|    lines = JSON.parse(linesJson);
-  #|  } catch {
-  #|    lines = [];
-  #|  }
+  #|  const lines = JSON.parse(linesJson);
+  #|  const pending = new Set(JSON.parse(pendingJson));
+  #|  const session = host.__officeViewerPdf;
+  #|  if (host.__openSeekPdfRefresh?.(session, lines, pending, preview, onCommitJson)) return;
+  #|  host.__openSeekPdfTextEditDispose?.(false);
   #|  host.dataset.pdfEditMode = "true";
   #|  let disposed = false;
-  #|  let committing = Boolean(savingLineId);
-  #|  const isBusy = () => committing || Boolean(host.__openSeekPdfHotSwapping);
-  #|  const byPage = new Map();
-  #|  for (const line of lines) {
-  #|    const list = byPage.get(line.page) || [];
-  #|    list.push(line);
-  #|    byPage.set(line.page, list);
-  #|  }
-  #|  const syncBoxDisabledState = () => {
-  #|    const busy = isBusy();
-  #|    for (const box of Array.from(host.querySelectorAll(".pdf-inplace-line-box"))) {
-  #|      const isReadonly = box.classList.contains("readonly");
-  #|      box.disabled = isReadonly || busy;
+  #|  // Warm a single worker on entry to edit mode. Moving between paragraphs
+  #|  // may leave the previous task draining while the next one starts.
+  #|  let worker, rendering = 0;
+  #|  const releaseWorker = () => {
+  #|    if (disposed && !rendering && worker) {
+  #|      worker.destroy();
+  #|      worker = null;
   #|    }
   #|  };
-  #|  const setCommittingState = (locked) => {
-  #|    committing = Boolean(locked);
-  #|    syncBoxDisabledState();
+  #|  const pdfModule = import(new URL("/assets/vendor/pdfjs/build/pdf.js", document.baseURI).href)
+  #|    .then(async pdfjs => {
+  #|      if (disposed) return;
+  #|      const starting = new pdfjs.PDFWorker();
+  #|      await starting.promise;
+  #|      worker = starting;
+  #|      releaseWorker();
+  #|      return pdfjs;
+  #|    }).catch(() => null);
+  #|  const isBusy = () => pending.size > 0 || Boolean(host.__openSeekPdfHotSwapping);
+  #|  const byPage = new Map();
+  #|  const indexLines = rows => {
+  #|    byPage.clear();
+  #|    for (const line of rows) {
+  #|      const list = byPage.get(line.page) || [];
+  #|      list.push(line);
+  #|      byPage.set(line.page, list);
+  #|    }
   #|  };
+  #|  indexLines(lines);
   #|  const stopSurfaceBubble = (ev) => {
   #|    ev.stopPropagation();
   #|  };
@@ -1200,34 +1379,30 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|          layer.appendChild(box);
   #|        }
   #|        box.className = line.editable ? "pdf-inplace-line-box" : "pdf-inplace-line-box readonly";
-  #|        box.disabled = !line.editable || isBusy();
+  #|        box.disabled = !line.editable || pending.has(line.line_id);
   #|        box.title = line.editable ? line.text : readonlyLabel;
   #|        box.setAttribute("aria-label", line.editable ? `${editLabel}: ${line.text}` : `${readonlyLabel}: ${line.text}`);
   #|        box.style.left = `${trimmed.left - 1}px`;
   #|        box.style.top = `${trimmed.top - 0.5}px`;
   #|        box.style.width = `${trimmed.width + 2}px`;
   #|        box.style.height = `${trimmed.height + 1}px`;
-  #|        box.onpointerdown = line.editable ? (ev) => {
-  #|          ev.stopPropagation();
-  #|          if (disposed || isBusy()) return;
-  #|          if (activeInput && activeInput.line !== line && activeInput.el.value !== activeInput.line.text) {
-  #|            host.__openSeekPdfPendingEditTarget = {
-  #|              page: line.page,
-  #|              pageLineIndex,
-  #|              prevText: line.text,
-  #|              clickPt: ev.clientX > 0 || ev.clientY > 0 ? { x: ev.clientX, y: ev.clientY } : null,
-  #|            };
-  #|          }
+  #|        box.onpointerdown = line.editable ? ev => {
+  #|          if (!activeInput || ev.button !== 0 || disposed || box.disabled) return;
+  #|          ev.preventDefault();
+  #|          activeInput.commit();
+  #|          openInlineEditor(pageEl, layer, box, line, geometry(pageEl, viewport), {x: ev.clientX, y: ev.clientY});
   #|        } : null;
   #|        box.onclick = line.editable ? (ev) => {
   #|          ev.preventDefault();
   #|          ev.stopPropagation();
-  #|          if (disposed || isBusy()) return;
+  #|          if (disposed || box.disabled) return;
   #|          const clickPt = ev.detail > 0 ? { x: ev.clientX, y: ev.clientY } : null;
   #|          const latestGeom = geometry(pageEl, viewport);
   #|          openInlineEditor(pageEl, layer, box, line, latestGeom, clickPt);
   #|        } : null;
   #|        if (activeInput?.line === line && activeInput.el.isConnected) {
+  #|          activeInput.box = box;
+  #|          box.style.visibility = "hidden";
   #|          activeInput.relayout(geom);
   #|        }
   #|      }
@@ -1245,7 +1420,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    if (restoreFocus && !disposed) active.box.focus({ preventScroll: true });
   #|  };
   #|  const openInlineEditor = (pageEl, layer, box, line, geom, clickPt) => {
-  #|    if (disposed || isBusy() || activeInput?.line === line) return;
+  #|    if (disposed || pending.has(line.line_id) || activeInput?.line === line) return;
   #|    closeActiveInput(false);
   #|    const segments = line.spans.map(({ span_index, text }) => ({ span_index, text }));
   #|    const editor = document.createElement("textarea");
@@ -1269,24 +1444,8 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    box.style.visibility = "hidden";
   #|    let block = line, rendered = line.text;
   #|    let stops = [], composing = false, finished = false;
-  #|    let revision = 0, queued = false, busy = false, timer;
-  #|    let worker, renderTask, preferredRow;
-  #|    // Start the PDF.js worker while the user positions the cursor.
-  #|    const pdfModule = import(new URL("/assets/vendor/pdfjs/build/pdf.js", document.baseURI).href)
-  #|      .then(async pdfjs => {
-  #|        if (finished) return;
-  #|        const pending = new pdfjs.PDFWorker();
-  #|        // Escape or a quick commit can close the editor during the worker
-  #|        // handshake. PDF.js rejects its startup promise if destroyed early.
-  #|        await pending.promise;
-  #|        if (finished) {
-  #|          pending.destroy();
-  #|          return;
-  #|        }
-  #|        worker = pending;
-  #|        return pdfjs;
-  #|      });
-  #|    pdfModule.catch(() => { if (!finished) feedback.textContent = previewError; });
+  #|    let revision = 0, queued = false, busy = false;
+  #|    let renderTask, preferredRow;
   #|    const payload = () => JSON.stringify({
   #|      page: line.page, line_id: line.line_id, line_ids: line.line_ids,
   #|      expected_text: line.text, expected_line_texts: line.expected_line_texts,
@@ -1367,6 +1526,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      if (busy || finished || !queued) return;
   #|      queued = false;
   #|      busy = true;
+  #|      rendering++;
   #|      const seq = revision;
   #|      const current = () => !finished && seq === revision && layer.isConnected;
   #|      const text = editor.value;
@@ -1380,6 +1540,10 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        }
   #|        const pdfjs = await pdfModule;
   #|        if (!current()) return;
+  #|        if (!pdfjs) {
+  #|          feedback.textContent = previewError;
+  #|          return;
+  #|        }
   #|        const asset = name => new URL("/assets/vendor/pdfjs/" + name + "/", document.baseURI).href;
   #|        task = pdfjs.getDocument({
   #|          worker, data: Uint8Array.from(atob(reply.data_base64), c => c.charCodeAt(0)),
@@ -1405,22 +1569,31 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        const candidates = reply.lines.filter(b => b.spans.length);
   #|        block = text.trim() && candidates.length ? nearest(candidates, b =>
   #|          Math.hypot(b.baseline_x - line.baseline_x, b.baseline_y - line.baseline_y)) : line;
+  #|        // A preview made while an earlier write is pending still has
+  #|        // the old page background. Leave other pending blocks visible.
+  #|        if (pending.size) {
+  #|          const a = bounds(geom, line), b = bounds(geom, block);
+  #|          const x = Math.min(a.left,b.left), y = Math.min(a.top,b.top);
+  #|          const right = Math.max(a.left+a.width,b.left+b.width);
+  #|          const bottom = Math.max(a.top+a.height,b.top+b.height);
+  #|          canvas.style.clipPath = `inset(${y-2}px ${layer.clientWidth-right-2}px ${layer.clientHeight-bottom-2}px ${x-2}px)`;
+  #|        }
   #|        feedback.textContent = "";
   #|        layout();
   #|      } catch (err) {
   #|        if (current()) feedback.textContent = previewError;
   #|      } finally {
   #|        renderTask = null;
-  #|        if (task) await task.destroy();
+  #|        if (task) await task.destroy().catch(() => {});
   #|        busy = false;
-  #|        if (finished) worker?.destroy();
-  #|        else if (queued) render();
+  #|        rendering--;
+  #|        releaseWorker();
+  #|        if (queued) render();
   #|      }
   #|    };
   #|    const schedulePreview = () => {
   #|      revision++;
   #|      renderTask?.cancel();
-  #|      clearTimeout(timer);
   #|      queued = false;
   #|      if (composing) return;
   #|      feedback.textContent = "";
@@ -1432,37 +1605,34 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        return;
   #|      }
   #|      queued = true;
-  #|      timer = setTimeout(render, 16);
+  #|      queueMicrotask(render);
   #|    };
   #|    const close = keepPreview => {
   #|      finished = true;
   #|      queued = false;
-  #|      clearTimeout(timer);
   #|      renderTask?.cancel();
-  #|      if (!busy) worker?.destroy();
   #|      editor.remove();
   #|      frame.remove();
   #|      marks.remove();
   #|      feedback.remove();
-  #|      if (keepPreview && !canvas.hidden) canvas.classList.add("pdf-inplace-hot-swap-preview");
+  #|      if (keepPreview && !canvas.hidden) {
+  #|        canvas.classList.add("pdf-inplace-hot-swap-preview");
+  #|        canvas.dataset.pending = line.line_id;
+  #|      }
   #|      else canvas.remove();
   #|    };
   #|    const commit = () => {
-  #|      if (disposed || finished) return;
+  #|      if (disposed || finished || editor.readOnly) return;
   #|      if (editor.value === line.text) {
-  #|        delete host.__openSeekPdfPendingEditTarget;
   #|        closeActiveInput(true);
   #|        return;
   #|      }
   #|      finished = true;
-  #|      clearTimeout(timer);
-  #|      setCommittingState(true);
-  #|      editor.readOnly = true;
-  #|      editor.tabIndex = -1;
-  #|      editor.blur();
-  #|      marks.replaceChildren();
-  #|      frame.classList.add("saving");
-  #|      onCommitJson(payload());
+  #|      const draft = payload();
+  #|      pending.add(line.line_id);
+  #|      activeInput.box.disabled = true;
+  #|      closeActiveInput(false, true);
+  #|      onCommitJson(draft);
   #|    };
   #|    editor.oncompositionstart = () => { composing = true; schedulePreview(); };
   #|    editor.oncompositionupdate = ev => { feedback.textContent = ev.data; };
@@ -1482,7 +1652,6 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      if (composing || ev.isComposing || ev.keyCode === 229) return;
   #|      if (ev.key === "Enter" || ev.key === "Escape") {
   #|        ev.preventDefault();
-  #|        delete host.__openSeekPdfPendingEditTarget;
   #|        if (ev.key === "Enter") commit();
   #|        else closeActiveInput(true);
   #|        return;
@@ -1500,9 +1669,24 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        select(ev.shiftKey ? from : to.index, to.index);
   #|      }
   #|    };
-  #|    editor.onblur = commit;
+  #|    editor.onblur = () => { if (!editor.dataset.resetting) commit(); };
   #|    activeInput = {
-  #|      line, box, el: editor, close,
+  #|      line, box, el: editor, close, commit,
+  #|      refresh(rows) {
+  #|        const matches = rows.filter(l => l.page === line.page && l.editable &&
+  #|          l.text === line.text && l.baseline_x === line.baseline_x &&
+  #|          l.baseline_y === line.baseline_y && JSON.stringify(l.spans) === JSON.stringify(line.spans));
+  #|        if (matches.length !== 1) {
+  #|          // Keep the text selectable for recovery instead of writing to
+  #|          // a block whose identity changed during the preceding save.
+  #|          feedback.textContent = previewError;
+  #|          editor.readOnly = true;
+  #|          return;
+  #|        }
+  #|        line = this.line = matches[0];
+  #|        editor.dataset.pdfEditInput = line.line_id;
+  #|        schedulePreview();
+  #|      },
   #|      relayout(next) {
   #|        const changed = geom.viewport !== next.viewport;
   #|        geom = next;
@@ -1522,13 +1706,12 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    else onUndo();
   #|  };
   #|  // An undo/redo pressed while a save is in flight runs once the save and
-  #|  // page hot swap settle; a failed save discards it (clear_pdf_pending_edit_target).
+  #|  // page hot swap settle; a failed save discards it (clear_pdf_pending_history).
   #|  const flushPendingHistory = () => {
   #|    if (disposed || isBusy() || activeInput) return false;
   #|    const kind = host.__openSeekPdfPendingHistory;
   #|    if (!kind) return false;
   #|    delete host.__openSeekPdfPendingHistory;
-  #|    delete host.__openSeekPdfPendingEditTarget;
   #|    runHistory(kind);
   #|    return true;
   #|  };
@@ -1584,36 +1767,29 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    });
   #|    observer.observe(pdfViewerEl, { childList: true, subtree: true });
   #|  }
-  #|  const flushPendingEditTarget = () => {
-  #|    if (disposed || isBusy() || !host.__openSeekPdfPendingEditTarget) return;
-  #|    const target = host.__openSeekPdfPendingEditTarget;
-  #|    delete host.__openSeekPdfPendingEditTarget;
-  #|    const pageLines = byPage.get(target.page) || [];
-  #|    let nextLine = pageLines.find(l => l.editable && l.text === target.prevText);
-  #|    if (!nextLine && target.pageLineIndex >= 0 && target.pageLineIndex < pageLines.length) {
-  #|      const candidate = pageLines[target.pageLineIndex];
-  #|      if (candidate?.editable) nextLine = candidate;
+  #|  host.__openSeekPdfDraft = () => activeInput && activeInput.el.value !== activeInput.line.text ?
+  #|    activeInput.el.value : "";
+  #|  host.__openSeekPdfRefresh = (current, rows, nextPending, nextPreview, nextCommit) => {
+  #|    if (disposed || current !== session) return false;
+  #|    preview = nextPreview;
+  #|    onCommitJson = nextCommit;
+  #|    pending.clear();
+  #|    for (const id of nextPending) pending.add(id);
+  #|    for (const canvas of host.querySelectorAll(".pdf-inplace-hot-swap-preview")) {
+  #|      if (!pending.has(canvas.dataset.pending)) delete canvas.dataset.pending;
   #|    }
-  #|    if (nextLine) {
-  #|      const pageEl = host.querySelector(`.pdfViewer .page[data-page-number="${target.page}"]`);
-  #|      const layer = pageEl?.querySelector(":scope > .pdf-inplace-edit-layer");
-  #|      const box = layer?.querySelector(`[data-pdf-edit-line="${CSS.escape(nextLine.line_id)}"]`);
-  #|      const session = host.__officeViewerPdf;
-  #|      const pageView = session?.viewer?.getPageView?.(target.page - 1);
-  #|      const viewport = pageView?.viewport;
-  #|      if (pageEl && layer && box && viewport && typeof viewport.convertToViewportPoint === "function") {
-  #|        const geom = geometry(pageEl, viewport);
-  #|        openInlineEditor(pageEl, layer, box, nextLine, geom, target.clickPt || null);
-  #|      }
-  #|    }
-  #|  };
-  #|  const flushPending = () => {
-  #|    if (!flushPendingHistory()) flushPendingEditTarget();
+  #|    indexLines(rows);
+  #|    activeInput?.refresh(rows);
+  #|    layoutBoxes();
+  #|    return true;
   #|  };
   #|  host.__openSeekPdfTextEditRelayout = layoutBoxes;
-  #|  host.__openSeekPdfTextEditFlushPending = flushPending;
+  #|  host.__openSeekPdfTextEditFlushPending = flushPendingHistory;
   #|  host.__openSeekPdfTextEditDispose = (removeDom = true) => {
   #|    disposed = true;
+  #|    releaseWorker();
+  #|    delete host.__openSeekPdfRefresh;
+  #|    delete host.__openSeekPdfDraft;
   #|    window.removeEventListener("keydown", onWindowKeyDown, true);
   #|    if (frame) cancelAnimationFrame(frame);
   #|    frame = 0;
@@ -1624,14 +1800,13 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    if (host.__openSeekPdfTextEditRelayout === layoutBoxes) {
   #|      delete host.__openSeekPdfTextEditRelayout;
   #|    }
-  #|    if (host.__openSeekPdfTextEditFlushPending === flushPending) {
+  #|    if (host.__openSeekPdfTextEditFlushPending === flushPendingHistory) {
   #|      delete host.__openSeekPdfTextEditFlushPending;
   #|    }
   #|    const keepPreview = !removeDom && Boolean(host.__openSeekPdfHotSwapping);
   #|    closeActiveInput(false, keepPreview);
   #|    if (removeDom) {
   #|      delete host.dataset.pdfEditMode;
-  #|      delete host.__openSeekPdfPendingEditTarget;
   #|      delete host.__openSeekPdfPendingHistory;
   #|      delete host.__openSeekPdfHotSwapping;
   #|      for (const layer of Array.from(host.querySelectorAll(".pdf-inplace-edit-layer"))) {
@@ -1650,7 +1825,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    delete host.__openSeekPdfTextEditDispose;
   #|  };
   #|  layoutBoxes();
-  #|  flushPending();
+  #|  flushPendingHistory();
   #|}
 
 ///|
@@ -1663,7 +1838,6 @@ extern "js" fn dispose_pdf_text_edit_overlay(surface_id : String) -> Unit =
   #|    delete host.dataset.pdfEditMode;
   #|    delete host.__openSeekPdfTextEditRelayout;
   #|    delete host.__openSeekPdfTextEditFlushPending;
-  #|    delete host.__openSeekPdfPendingEditTarget;
   #|    delete host.__openSeekPdfPendingHistory;
   #|    delete host.__openSeekPdfHotSwapping;
   #|    for (const layer of Array.from(host.querySelectorAll(".pdf-inplace-edit-layer"))) {

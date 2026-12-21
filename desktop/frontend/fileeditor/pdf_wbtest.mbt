@@ -468,49 +468,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   let (_, editing) = update_pdf(paged, ctx, PdfEditModeToggled)
   assert_true(editing.is_pdf_text_editing(ctx))
   assert_true(pdf_in(editing, path).text_lines is PdfTextLinesLoading)
-  let make_test_line = (
-    page : Int32,
-    line_id : String,
-    min_x : Double,
-    min_y : Double,
-    max_x : Double,
-    max_y : Double,
-    baseline_x : Double,
-    baseline_y : Double,
-    text : String,
-    font_size_user : Double,
-  ) => @protocol.PdfEditableLine::{
-    page,
-    line_id,
-    line_ids: [line_id],
-    expected_line_texts: [text],
-    min_x,
-    min_y,
-    max_x,
-    max_y,
-    trimmed_min_x: min_x,
-    trimmed_min_y: min_y,
-    trimmed_max_x: max_x,
-    trimmed_max_y: max_y,
-    baseline_x,
-    baseline_y,
-    text,
-    font_size_user,
-    font_weight: 400,
-    font_family: "Helvetica",
-    is_serif: false,
-    is_monospace: false,
-    is_bold: false,
-    is_italic: false,
-    text_color: "#000000",
-    spans: [],
-    is_multiline_paragraph: false,
-    wrap_width_user: max_x - min_x,
-    line_leading_user: font_size_user * 1.4,
-    first_line_indent_user: 0.0,
-    editable: true,
-  }
-  let sample_line = make_test_line(
+  let sample_line = pdf_test_line(
     2, "p2:s0:o3-3:l0", 72.0, 705.5, 274.34, 728.62, 72.0, 710.0, "Second page selection",
     20.0,
   )
@@ -578,6 +536,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       generation=7,
       page=2,
       history_kind=PdfHistoryEdit,
+      interrupted_draft=None,
       result=Ok(PdfTextConflict(current_sig="pdf:external")),
     ),
   )
@@ -586,7 +545,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_true(conflicted.error is Some(PdfEditConflict))
   // Successful save keeps status == PdfReady (no full-screen loading flash),
   // advances sig + generation, pushes undo_stack, and preserves page=2 and edit_mode=true
-  let second_line = make_test_line(
+  let second_line = pdf_test_line(
     2, "p2:s0:o5-5:l1", 72.0, 676.8, 280.0, 691.5, 72.0, 680.0, "PDF attachments retain source references",
     12.0,
   )
@@ -608,6 +567,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       generation=7,
       page=2,
       history_kind=PdfHistoryEdit,
+      interrupted_draft=None,
       result=Ok(
         PdfTextSaved(data_base64=@base64.encode(new_pdf), sig="pdf:2", lines=[
           updated_line, second_line,
@@ -644,6 +604,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       generation=8,
       page=2,
       history_kind=PdfHistoryUndo,
+      interrupted_draft=None,
       result=Ok(
         PdfTextSaved(data_base64=@base64.encode(orig_bytes), sig="pdf:3", lines=[
           sample_line, second_line,
@@ -667,6 +628,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       generation=9,
       page=2,
       history_kind=PdfHistoryRedo,
+      interrupted_draft=None,
       result=Ok(
         PdfTextSaved(data_base64=@base64.encode(new_pdf), sig="pdf:2", lines=[
           updated_line, second_line,
@@ -911,6 +873,7 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       generation=7,
       page=1,
       history_kind=PdfHistoryEdit,
+      interrupted_draft=None,
       result=Ok(
         PdfTextSaved(data_base64=@base64.encode(bytes_v2), sig="pdf:2", lines=[
           line1_v2,
@@ -1002,4 +965,148 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
     ),
   )
   assert_eq(pdf_in(saving2, path).saving_line, Some("p1:s0:o3-3:l0"))
+}
+
+///|
+fn pdf_test_line(
+  page : Int32,
+  line_id : String,
+  min_x : Double,
+  min_y : Double,
+  max_x : Double,
+  max_y : Double,
+  baseline_x : Double,
+  baseline_y : Double,
+  text : String,
+  font_size_user : Double,
+) -> @protocol.PdfEditableLine {
+  {
+    page,
+    line_id,
+    line_ids: [line_id],
+    expected_line_texts: [text],
+    min_x,
+    min_y,
+    max_x,
+    max_y,
+    trimmed_min_x: min_x,
+    trimmed_min_y: min_y,
+    trimmed_max_x: max_x,
+    trimmed_max_y: max_y,
+    baseline_x,
+    baseline_y,
+    text,
+    font_size_user,
+    font_weight: 400,
+    font_family: "Helvetica",
+    is_serif: false,
+    is_monospace: false,
+    is_bold: false,
+    is_italic: false,
+    text_color: "#000000",
+    spans: [],
+    is_multiline_paragraph: false,
+    wrap_width_user: max_x - min_x,
+    line_leading_user: font_size_user * 1.4,
+    first_line_indent_user: 0.0,
+    editable: true,
+  }
+}
+
+///|
+test "background PDF saves survive tab close and stop on a failed or ambiguous write" {
+  let (fixture, ctx, path, document) = pdf_fixture()
+  let a = pdf_test_line(1, "a", 10, 20, 50, 35, 10, 24, "Alpha", 12)
+  let b = pdf_test_line(1, "b", 10, 40, 50, 55, 10, 44, "Beta", 12)
+  let ready = fixture.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    edit_mode: true,
+    text_lines: PdfTextLinesReady([a, b]),
+  })
+  let commit = (l : @protocol.PdfEditableLine) => {
+    Msg::PdfTextEditCommitted(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=1,
+      line_id=l.line_id,
+      line_ids=l.line_ids,
+      expected_text=l.text,
+      expected_line_texts=[l.text],
+      replacement_text=l.text + "!",
+      segments=[],
+      wrap_width_user=None,
+      line_leading_user=None,
+    )
+  }
+  let (_, first) = update_pdf(ready, ctx, commit(a))
+  let (_, both) = update_pdf(first, ctx, commit(b))
+  assert_eq(pdf_in(both, path).pending_edits.length(), 2)
+  let finish = (
+    sig : String,
+    generation : Int32,
+    reply : @protocol.EditPdfTextReply,
+  ) => {
+    Msg::PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig~,
+      generation~,
+      page=1,
+      history_kind=PdfHistoryEdit,
+      interrupted_draft=None,
+      result=Ok(reply),
+    )
+  }
+  let (_, conflict) = update_pdf(
+    both,
+    ctx,
+    finish("pdf:1", 7, PdfTextConflict(current_sig="other")),
+  )
+  assert_eq(pdf_in(conflict, path).failed_edits, ["Alpha!", "Beta!"])
+  assert_true(pdf_in(conflict, path).pending_edits.is_empty())
+  let saved = (lines : Array[@protocol.PdfEditableLine]) => {
+    finish(
+      "pdf:1",
+      7,
+      PdfTextSaved(data_base64=@base64.encode(b"%PDF-2"), sig="pdf:2", lines~),
+    )
+  }
+  let (_, ambiguous) = update_pdf(
+    both,
+    ctx,
+    saved([a, b, { ..b, line_id: "duplicate", }]),
+  )
+  assert_eq(pdf_in(ambiguous, path).failed_edits, ["Beta!"])
+  assert_eq(pdf_in(ambiguous, path).saving_line, None)
+  let closed_ctx = { ..ctx, active_file: None, open_files: [], }
+  let (_, closed) = close_document(
+    test_emit(),
+    both,
+    closed_ctx,
+    path,
+    next=None,
+    was_active=true,
+  )
+  let (_, second) = update_pdf(closed, closed_ctx, saved([a, b]))
+  guard pdf_in(second, path).pending_edits is [(8, edit)] else {
+    fail("missing second save")
+  }
+  assert_eq(edit.expected_sig, "pdf:2")
+  let (_, done) = update_pdf(
+    second,
+    closed_ctx,
+    finish(
+      "pdf:2",
+      8,
+      PdfTextSaved(data_base64=@base64.encode(b"%PDF-3"), sig="pdf:3", lines=[
+        a, b,
+      ]),
+    ),
+  )
+  assert_false(done.docs.contains(path))
 }
