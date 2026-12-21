@@ -12,7 +12,11 @@ pub const ArtifactFrameMaxHeight : Int32 = 16000
 
 pub const FenceLanguage : String = "openseek-file"
 
+pub const MaxExcerptContext : Int32 = 4
+
 pub const MaxFlatArtifactNameBytes : Int32 = 128
+
+pub const ViewFenceLanguage : String = "openseek-file view"
 
 pub fn artifact_display_path(String) -> String
 
@@ -36,6 +40,10 @@ pub fn normalize_relative_path(String) -> String?
 
 pub fn parse(String, String, closed~ : Bool) -> WorkspaceFileRef?
 
+pub fn parse_focus_spec(String) -> FocusSpec?
+
+pub fn parse_view(String, String, closed~ : Bool) -> FileExcerptRef?
+
 // Errors
 
 // Types and methods
@@ -53,6 +61,17 @@ pub(all) enum ExportArtifactClass {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct FileExcerptRef {
+  file : WorkspaceFileRef
+  start : String?
+  end : String?
+  focus : FocusSpec?
+  context : Int32?
+  caption : String?
+}
+pub fn FileExcerptRef::cache_key(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub enum FileKind {
   Spreadsheet
   Document
@@ -64,6 +83,13 @@ pub enum FileKind {
   Text
   Generic
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FocusSpec {
+  Exact(String)
+  Span(start~ : String, end~ : String)
+}
+pub fn FocusSpec::to_text(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub enum MarkdownPart {

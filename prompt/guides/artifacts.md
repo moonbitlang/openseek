@@ -29,6 +29,8 @@ Reference published deliverables in your reply using the canonical `artifact/<na
   ```
   ````
 
+- **Inline partial excerpt views** (when showing one focused passage, table slice, slide block, or raster image from a published artifact directly inside prose makes the answer clearer): use `openseek-file view` with `path: artifact/<name>`, an AST/range `start:` anchor, and an optional coarse `focus: start .. end` highlight (see `guide:presentation` — use sparingly and never as a substitute for numbered citations).
+
 **Whenever you build an HTML/SVG page specifically as an interactive part of your answer, embed it with `openseek-file artifact` rather than presenting it only as an ordinary file card and asking the user to open a preview.**
 
 The published `artifacts/` files are retained across turns, saved-session restarts, archive/restore, and local forks; permanent session deletion removes them. Inline HTML/SVG deliverables (≤ 8 MiB UTF-8) are also bundled into conversation exports and shares, while binary or larger deliverables (PPTX, PDF, DOCX, PNG, etc.) remain attached to the session for preview, download, and single-file sharing.

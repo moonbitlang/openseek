@@ -224,6 +224,8 @@ priv struct Model {
   artifact_owner : ArtifactOwner
   artifact_files : ArtifactFileCache
   next_artifact_request_id : Int32
+  excerpt_store : ExcerptStore
+  next_excerpt_request_id : Int32
 }
 
 ///|
@@ -237,6 +239,15 @@ priv enum Msg {
   ArtifactRequested(String)
   ArtifactRetryRequested(String)
   ArtifactResolved(ArtifactOwner, Int32, String, ArtifactReadResult)
+  ExcerptVisible(String)
+  ExcerptRetryRequested(String)
+  ExcerptResolved(ArtifactOwner, Int32, String, ArtifactReadResult)
+  ExcerptExtracted(
+    ArtifactOwner,
+    Int32,
+    String,
+    Result[@file_excerpt.ExcerptContent, String],
+  )
   Overview(@transcript_overview.Msg)
 }
 
@@ -271,6 +282,8 @@ fn Model::update(
     @cmd.none
   }),
   artifact_fetches? : ArtifactFetchScope,
+  excerpt_fetches? : ArtifactFetchScope,
+  excerpt_specs? : Map[String, @workspace_file_ref.FileExcerptRef],
   artifact_context? : Ref[ArtifactHostContext?],
 ) -> (Model, @cmd.Cmd) {
   // The conversation is fixed for this component's lifetime, but its image
@@ -293,7 +306,15 @@ fn Model::update(
     if artifact_fetches is Some(scope) {
       scope.abort_all()
     }
-    { ..self, artifact_owner, artifact_files: ArtifactFileCache::empty(), }
+    if excerpt_fetches is Some(scope) {
+      scope.abort_all()
+    }
+    {
+      ..self,
+      artifact_owner,
+      artifact_files: ArtifactFileCache::empty(),
+      excerpt_store: ExcerptStore::empty(),
+    }
   }
   let self = if self.image_owner == image_owner {
     self
@@ -436,6 +457,87 @@ fn Model::update(
       }
       ({ ..self, artifact_files, }, @cmd.batch(commands))
     }
+    ExcerptVisible(spec_key) => {
+      guard excerpt_specs.bind(specs => specs.get(spec_key)) is Some(excerpt) else {
+        return (self, @cmd.none)
+      }
+      let request_id = self.next_excerpt_request_id
+      let (excerpt_store, command, started) = self.excerpt_store.observe(
+        artifact_owner,
+        input.cloud_access,
+        spec_key,
+        excerpt,
+        request_id,
+        emit,
+        fetches?=excerpt_fetches,
+      )
+      (
+        {
+          ..self,
+          excerpt_store,
+          next_excerpt_request_id: if started {
+            request_id + 1
+          } else {
+            request_id
+          },
+        },
+        command,
+      )
+    }
+    ExcerptRetryRequested(reference) => {
+      let request_id = self.next_excerpt_request_id
+      let (excerpt_store, command, started) = self.excerpt_store.retry_read(
+        artifact_owner,
+        input.cloud_access,
+        reference,
+        request_id,
+        emit,
+        fetches?=excerpt_fetches,
+      )
+      (
+        {
+          ..self,
+          excerpt_store,
+          next_excerpt_request_id: if started {
+            request_id + 1
+          } else {
+            request_id
+          },
+        },
+        command,
+      )
+    }
+    ExcerptResolved(owner, request_id, reference, result) => {
+      guard owner == artifact_owner else { return (self, @cmd.none) }
+      let (excerpt_store, extract_cmd, next_excerpt_request_id, unauthorized) = self.excerpt_store.settle(
+        artifact_owner,
+        reference,
+        request_id,
+        self.next_excerpt_request_id,
+        result,
+        emit,
+      )
+      let commands : Array[@cmd.Cmd] = [extract_cmd]
+      if unauthorized is Some(access) {
+        commands.push(cloud_unauthorized(access))
+      }
+      (
+        { ..self, excerpt_store, next_excerpt_request_id, },
+        @cmd.batch(commands),
+      )
+    }
+    ExcerptExtracted(owner, extract_id, spec_key, result) => {
+      guard owner == artifact_owner else { return (self, @cmd.none) }
+      (
+        {
+          ..self,
+          excerpt_store: self.excerpt_store.settle_extracted(
+            extract_id, spec_key, result,
+          ),
+        },
+        @cmd.none,
+      )
+    }
     Overview(msg) => {
       let previous_active = self.overview.active
       let next = {
@@ -479,6 +581,8 @@ pub fn component(
 ) -> @rabbita.Val[@html.Html] {
   let localization = @localization.Localization()
   let artifact_fetches = ArtifactFetchScope::new()
+  let excerpt_fetches = ArtifactFetchScope::new()
+  let excerpt_specs : Map[String, @workspace_file_ref.FileExcerptRef] = Map([])
   let synced_artifact_context : Ref[ArtifactHostContext?] = Ref(None)
   let jump = native_jump.map(publish => {
     (
@@ -498,6 +602,8 @@ pub fn component(
           artifact_owner: input.artifact_owner(),
           artifact_files: ArtifactFileCache::empty(),
           next_artifact_request_id: 1,
+          excerpt_store: ExcerptStore::empty(),
+          next_excerpt_request_id: 1,
         },
         @cmd.batch([
           match input.scroll {
@@ -516,6 +622,8 @@ pub fn component(
         mounted~,
         cloud_unauthorized=actions.cloud_unauthorized,
         artifact_fetches~,
+        excerpt_fetches~,
+        excerpt_specs~,
         artifact_context=synced_artifact_context,
       )
     },
@@ -532,6 +640,7 @@ pub fn component(
         },
         localization,
         artifact_fetches,
+        excerpt_fetches,
       )
       match jump {
         Some(binding) => @sub.batch([scroll, binding.subscription(emit)])
@@ -565,6 +674,8 @@ pub fn component(
     rows.map(row => (row.0, row.1, row.2, owner))
   })
   let clock = run_clock(input)
+  let excerpt_state = state.map(s => (Some(s.artifact_owner), s.excerpt_store))
+  let retry_excerpt = emit.map(path => ExcerptRetryRequested(path))
   let rendered = rows.assoc_by(
     (key, row) => {
       let renders = Ref(0)
@@ -587,12 +698,25 @@ pub fn component(
             @rabbita.Val::constant(0.0)
           }
         })
-      let content = changes.map3(row, markdown, (changes, row, previewing) => {
-        renders.val += 1
-        (renders.val, changes, row, previewing)
-      })
+      let block_excerpts = row
+        .map(row => row.1.has_file_excerpts())
+        .switch_by(by=has => if has { "excerpts" } else { "none" }, has => {
+          if has {
+            excerpt_state
+          } else {
+            @rabbita.Val::constant((None, ExcerptStore::empty()))
+          }
+        })
+      let content = changes
+        .map3(row, markdown, (changes, row, previewing) => {
+          (changes, row, previewing)
+        })
+        .map2(block_excerpts, (base, excerpts) => {
+          renders.val += 1
+          (renders.val, base.0, base.1, base.2, excerpts)
+        })
       content.map2(block_clock, (content, clock_ms) => {
-        let (content_version, changes, row, previewing) = content
+        let (content_version, changes, row, previewing, excerpts) = content
         let (locale, block, editor, owner) = row
         renders.val += 1
         let live_version = renders.val
@@ -607,6 +731,23 @@ pub fn component(
               live_version~,
               artifact_view=reference => {
                 artifact_file_view(reference, locale, actions.open, owner)
+              },
+              excerpt_view=excerpt => {
+                let (store_owner, store) = excerpts
+                let active_store = if store_owner == Some(owner) {
+                  store
+                } else {
+                  ExcerptStore::empty()
+                }
+                excerpt_file_view(
+                  excerpt,
+                  active_store,
+                  excerpt_specs,
+                  locale,
+                  actions.open,
+                  retry_excerpt,
+                  owner,
+                )
               },
               changes?=changes.control(block, changes_emit),
               editor?=editor.view(block, locale~, editor_emit),
@@ -903,6 +1044,7 @@ priv suberror TranscriptSubscription {
     load_older~ : @cmd.Cmd?,
     localization~ : @localization.Localization,
     artifact_fetches~ : ArtifactFetchScope,
+    excerpt_fetches~ : ArtifactFetchScope,
     // The Model's current reading, refreshed after every message. The scroll
     // listener reports only readings that differ from it, so the Model is the
     // single source of truth and no cache can drift from it.
@@ -923,6 +1065,7 @@ fn transcript_subscription(
   load_older : @cmd.Cmd?,
   localization : @localization.Localization,
   artifact_fetches : ArtifactFetchScope,
+  excerpt_fetches : ArtifactFetchScope,
 ) -> @sub.Sub {
   @sub.custom_sub(
     "transcript-dom",
@@ -935,6 +1078,7 @@ fn transcript_subscription(
       load_older~,
       localization~,
       artifact_fetches~,
+      excerpt_fetches~,
       pinned=model.pinned,
       active=model.overview.active,
     ),
@@ -956,6 +1100,7 @@ fn transcript_sub_loader(
       load_older~,
       localization~,
       artifact_fetches~,
+      excerpt_fetches~,
       pinned~,
       active~,
     ) => {
@@ -1072,6 +1217,7 @@ fn transcript_sub_loader(
         () => scheduler.add(emit(ContentRendered)),
         on_size_changed,
         path => scheduler.add(emit(ImageRequested(path))),
+        key => scheduler.add(emit(ExcerptVisible(key))),
         // Establish the baseline before the mounted scroller's first event,
         // including when a conversation restores a nonzero reading position.
         element => last_top = element.get_scroll_top(),
@@ -1118,6 +1264,7 @@ fn transcript_sub_loader(
       Some({
         unload: scheduler => {
           artifact_fetches.abort_all()
+          excerpt_fetches.abort_all()
           remove_artifact_listener()
           target.remove_event_listener_with_options(
             "scroll",
@@ -1160,6 +1307,7 @@ fn transcript_sub_loader(
               load_older=next_load_older,
               localization=_,
               artifact_fetches=_,
+              excerpt_fetches=_,
               pinned=next_pinned,
               active=next_active,
             ) else {
@@ -1216,6 +1364,7 @@ priv struct TranscriptDomMount {
   mut diagrams : @diagram_viewport.DiagramViewports?
   renderers : @markdown.DiagramRenderers
   images : @dom.IntersectionObserver
+  excerpts : @dom.IntersectionObserver
   on_size_changed : () -> Unit
   localization : @localization.Localization
 }
@@ -1224,6 +1373,7 @@ priv struct TranscriptDomMount {
 fn TranscriptDomMount::TranscriptDomMount(
   on_size_changed : () -> Unit,
   on_image : (String) -> Unit,
+  on_excerpt : (String) -> Unit,
   localization : @localization.Localization,
 ) -> Self {
   {
@@ -1232,6 +1382,7 @@ fn TranscriptDomMount::TranscriptDomMount(
     diagrams: None,
     renderers: @markdown.DiagramRenderers(on_size_changed),
     images: transcript_image_observer(on_image),
+    excerpts: create_excerpt_observer(on_excerpt),
     on_size_changed,
     localization,
   }
@@ -1256,6 +1407,7 @@ fn TranscriptDomMount::is_same_element(
 /// and requests a bounded host read once an image enters the viewport.
 fn TranscriptDomMount::replace(self : Self, next : @dom.Element?) -> Unit {
   self.images.disconnect()
+  self.excerpts.disconnect()
   self.renderers.dispose()
   // The caller disconnects the resize observer before a transcript swap.
   self.content = None
@@ -1283,6 +1435,7 @@ fn TranscriptDomMount::replace(self : Self, next : @dom.Element?) -> Unit {
       ),
     )
     observe_transcript_images(self.images, element)
+    observe_transcript_excerpts(self.excerpts, element)
   }
 }
 
@@ -1299,6 +1452,7 @@ fn TranscriptDomMount::refresh_content(self : Self) -> Unit {
   }
   if self.element is Some(element) {
     observe_transcript_images(self.images, element)
+    observe_transcript_excerpts(self.excerpts, element)
   }
 }
 
@@ -1311,6 +1465,7 @@ fn TranscriptDomMount::observe_content(
     observer.observe(element.as_node(), child_list=true, subtree=true, attribute_filter=[
       "data-transcript-diagram", "data-transcript-diagram-source", "data-transcript-theme",
       "data-transcript-artifact", "data-artifact-owner", "data-transcript-image",
+      "data-transcript-excerpt", "data-excerpt-owner", "data-excerpt-key",
     ])
   }
 }
@@ -1352,10 +1507,13 @@ fn TranscriptObservers::install(
   on_change : () -> Unit,
   on_size_changed : () -> Unit,
   on_image : (String) -> Unit,
+  on_excerpt : (String) -> Unit,
   on_mount : (@dom.Element) -> Unit,
   localization : @localization.Localization,
 ) -> Self {
-  let mount = TranscriptDomMount(on_size_changed, on_image, localization)
+  let mount = TranscriptDomMount(
+    on_size_changed, on_image, on_excerpt, localization,
+  )
   let resize = @dom.ResizeObserver::new((_, _) => on_size_changed())
   let content = @dom.MutationObserver::new((_, observer) => {
     // Reconciliation itself moves the SVG and installs toolbar nodes. Pause

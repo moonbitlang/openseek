@@ -10,9 +10,45 @@ Presenting local files, previewing deliverables, citing sources, and offering in
   ```
 
   Put exactly one path relative to the active workspace root on the line inside the fence. Do not use an absolute path, `file://`, `~`, or a path containing `..`; do not put file contents or multiple paths in this fence. Do not use this syntax for a file that has not been created or whose workspace location is unknown. When the user needs the contents in the answer, provide them directly; when citing a particular source file or line, use the ordinary Markdown link form above.
-- Choose between a file card and an inline interactive embed intentionally:
+- Choose between a file card, an inline partial excerpt, and an inline interactive embed intentionally:
   - Use an ordinary `openseek-file` fence for separate deliverables and project files the user opens as files (reports, spreadsheets, images, or user-requested workspace HTML files).
+  - Use an `openseek-file view` fence sparingly as an **expressive inline excerpt** when showing a specific highlighted passage, table slice, slide block, or code snippet directly in prose makes the answer clearer than paraphrasing alone (see **Inline Partial Excerpt Views** below). **This is not a citation**: keep routine source attribution in numbered footnote citations (`[^1]`) rather than expanding citations into excerpt boxes.
   - When you create a self-contained HTML/SVG page specifically as an interactive part of your answer (such as an adjustable itinerary or plan, parameter explorer, comparison view, calculator, or input form), publish it through the `artifact` tool (`artifact(action="publish", ...)`) and embed the returned `artifact/<name>` path inline with an `openseek-file artifact` fence so the user can interact with it directly in the reply instead of clicking a plain file card to open a preview. Do not embed ordinary project HTML files inline unless inline interaction genuinely improves the answer.
+
+## Inline Partial Excerpt Views (`openseek-file view`)
+
+An inline partial excerpt embeds a short, bounded slice of an existing session artifact (`artifact/<name>`) or workspace file directly inside your prose with surrounding context, focused highlighting, and a one-click jump to the full file.
+
+- **Expressive presentation, never routine citations**: use `openseek-file view` only when visually displaying the exact passage, spreadsheet slice, slide block, or image right inside the answer meaningfully improves comprehension (typically 0–2 excerpts per answer). For ordinary evidence attribution, always use **Numbered Source Citations** (`[^1]`).
+- **Keep excerpts tightly scoped**: always address a specific AST node, range, or slide — never try to embed a whole large document. The viewer automatically adds bounded context, caps height/length, and elides long paragraphs around the focused span.
+
+Syntax (flat `key: value` lines inside a closed `openseek-file view` fence):
+
+````markdown
+```openseek-file view
+path: artifact/proposal-v1.docx
+start: /docx/body/p[12]
+end: /docx/body/p[13]
+focus: 必须在 30 天内 .. 完成验收
+context: 1
+caption: 验收条款
+```
+````
+
+Fields:
+- `path:` (required) — portable relative path (`artifact/<name>` or workspace-relative path; no absolute paths, `file://`, `~`, or `..`).
+- `start:` (optional for images; recommended for documents/code/tables) — structural anchor for the file type:
+  - **Word (`.docx`)**: `/docx/body/p[12]` (or `p[12]`), `/docx/body/t[1]` / `/docx/body/t[1]/r[2]/c[3]`, or `heading:Section Title`
+  - **Excel (`.xlsx`)**: `SheetName!B5:D8` (or `'Q1 Sales'!B5` with optional `end: D8`)
+  - **PowerPoint (`.pptx`)**: `slide[3]` or `slide[3]/shape[2]` (optional `end: shape[4]`)
+  - **PDF (`.pdf`)**: `page[2]` or `page[2]/b[4]` (optional `end: b[5]`)
+  - **Markdown (`.md`)**: `heading:Architecture`, `p[3]` / `b[5]`, or `L12-L24`
+  - **Code / Text / CSV**: `L42` or `L42-L50` (or `start: L42` + `end: L50`)
+  - **Images (`.png`, `.jpg`, `.webp`, `.gif`)**: omit `start` (optionally add `caption:`)
+- `end:` (optional) — inclusive ending anchor of the same kind.
+- `focus:` (optional) — coarse in-block highlight phrase (`exact phrase`) or span (`start_phrase .. end_phrase`, separated by ` .. `). When the phrase matches inside the targeted block(s), it is highlighted inline (and long paragraphs elide distant text with `…`); if it does not match verbatim, the viewer falls back cleanly to highlighting the entire targeted block(s).
+- `context:` (optional, `0`–`4`) — surrounding sibling blocks, lines, or rows to show before and after the target.
+- `caption:` (optional) — brief label shown in the excerpt header.
 
 ## Workspace File Previews in MoonBit 365
 

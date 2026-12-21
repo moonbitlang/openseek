@@ -148,3 +148,33 @@ test "only a completed explicitly marked file invokes the interactive renderer" 
   )
   assert_eq(rendered, ["scratch/artifact/page.html"])
 }
+
+///|
+test "only a closed valid openseek-file view invokes the excerpt renderer and respects deferral" {
+  let rendered : Array[String] = []
+  let render = (excerpt : @workspace_file_ref.FileExcerptRef) => {
+    rendered.push(excerpt.file.path)
+    @html.nothing
+  }
+  for
+    (source, deferred) in [
+      (
+        "```openseek-file view\npath: artifact/proposal.docx\nstart: p[2]", false,
+      ),
+      (
+        "```openseek-file view\npath: artifact/proposal.docx\nstart: p[2]\n```",
+        true,
+      ),
+      ("```openseek-file view\npath: ../escape.docx\n```", false),
+    ] {
+    ignore(markdown_nodes(source, excerpt_view=render, defer_excerpts=deferred))
+  }
+  assert_true(rendered.is_empty())
+  ignore(
+    markdown_nodes(
+      "```openseek-file view\npath: artifact/proposal.docx\nstart: p[2]\n```",
+      excerpt_view=render,
+    ),
+  )
+  assert_eq(rendered, ["artifact/proposal.docx"])
+}

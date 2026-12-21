@@ -1,0 +1,49 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/file_excerpt"
+
+import {
+  "moonbit-community/rabbita/html",
+  "moonbitlang/core/debug",
+  "moonbitlang/openseek/workspace_file_ref",
+  "openseek_desktop/frontend/i18n",
+}
+
+// Values
+pub async fn extract_excerpt_async(ExcerptPayload, @workspace_file_ref.FileExcerptRef, pdfjs_url? : String) -> Result[ExcerptContent, String]
+
+pub fn extract_excerpt_sync(ExcerptPayload, @workspace_file_ref.FileExcerptRef) -> Result[ExcerptContent?, String]
+
+pub fn format_location(@i18n.Locale, ExcerptLocation) -> String
+
+pub fn initial_location(@workspace_file_ref.FileExcerptRef) -> ExcerptLocation?
+
+pub fn open_target(@workspace_file_ref.FileExcerptRef, content? : ExcerptContent) -> String
+
+pub fn render_excerpt_html(ExcerptContent) -> @html.Html
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct ExcerptContent {
+  // private fields
+}
+pub fn ExcerptContent::location(Self) -> ExcerptLocation?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExcerptLocation {
+  SheetLocation(sheet~ : String?, range~ : String)
+  SlideLocation(page~ : Int32, total~ : Int32?)
+  PdfLocation(page~ : Int32, total~ : Int32?)
+  LineLocation(start~ : Int32, end~ : Int32)
+}
+
+#derive(Eq)
+pub(all) enum ExcerptPayload {
+  TextPayload(String)
+  BinaryPayload(data_base64~ : String, media_type~ : String)
+}
+
+// Type aliases
+
+// Traits
