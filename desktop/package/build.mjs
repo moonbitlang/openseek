@@ -38,8 +38,8 @@ const EsbuildVersion = "0.28.1";
 // it, so sharing the identity means a locally built app and the installed one
 // hand each other their launches.
 //
-// A packaged app cannot choose its identity at startup the way an unbundled
-// host can: Proton reads it from the manifest inside the bundle and rejects
+// A packaged app cannot choose its identity at startup: Proton reads it from
+// the manifest inside the bundle and rejects
 // any disagreement. So a development build is stamped here instead, from a
 // generated copy of the project config. The suffix is what the host looks for
 // when deciding whether to take part in single instance, so it is spelled in

@@ -9,7 +9,8 @@
 // fingerprint covers the resolved values).
 //
 // File format rules (the versioning contract):
-// - `version` is written on every save. Missing reads as 1.
+// - `version` is written on every save; a real reshape bumps it and adds a
+//   read-side migration. Missing reads as 1.
 // - Reads are tolerant: missing fields are defaults, unknown fields are
 //   ignored — and preserved verbatim on save (see `update_settings`), so a
 //   downgrade's edit never eats a newer build's fields.
@@ -24,10 +25,9 @@ const EngineSettingsVersion = 3
 const EngineSettingsFileName = "engine-settings.json"
 
 ///|
-/// The SeekMoon relay origin: remote access (browser sign-in) and the
-/// update manifest live here. The hosted chat proxy that used to live on
-/// this origin is retired — runs are bring-your-own-key only — so this
-/// origin no longer serves any chat-completions traffic.
+/// The MoonBit 365 account origin: remote access (browser sign-in), the
+/// update manifest, and the `MoonBit365` provider's account-authenticated
+/// proxy live here.
 const RelayServerOrigin : String = "https://moonbit365.com"
 
 ///|
@@ -176,6 +176,7 @@ fn settings_text(fields : Map[String, Json], key : String) -> String? {
 
 ///|
 fn decode_settings(raw : Map[String, Json]) -> EngineSettings {
+  migrate_provider_settings(raw)
   {
     raw,
     // Missing reads as 1: version stamping arrived with the first format,
@@ -689,10 +690,9 @@ pub async fn pattern_repair_environment(
 }
 
 ///|
-/// The SeekMoon relay origin remote access signs in to. The relay is a
-/// SeekMoon-hosted service on the same origin as the update manifest, and
-/// it no longer depends on the chat provider — only the chat proxy was
-/// retired, so remote access stays available for every provider.
+/// The relay origin remote access signs in to. It is the same origin as the
+/// update manifest and does not depend on the chat provider, so remote access
+/// stays available for every provider.
 /// `OPENSEEK_SERVER_URL` overrides the origin for development against a
 /// local or ad-hoc server.
 pub fn remote_server_base() -> String {
@@ -877,6 +877,21 @@ async test "a saved key round-trips as presence, never as text" {
     let reloaded = load_engine_settings(manager.runtime_dir)
     assert_true(reloaded.provider_config(Deepseek).api_key is Some("sk-secret"))
     assert_true(reloaded.provider is Deepseek)
+  })
+}
+
+///|
+async test "a flat pre-v3 file keeps its keys under providers" {
+  with_settings_dir((dir, manager) => {
+    @fsx.write_text(
+      settings_file(dir),
+      "{\"version\": 2, \"provider\": \"custom\", \"deepseek_api_key\": \"sk-deep\", \"custom_api_url\": \"\{OpenRouterChatCompletionsUrl}\", \"custom_api_key\": \"sk-or\"}",
+    )
+    let settings = load_engine_settings(manager.runtime_dir)
+    assert_true(settings.provider is OpenRouter)
+    assert_true(settings.provider_config(Deepseek).api_key is Some("sk-deep"))
+    assert_true(settings.provider_config(OpenRouter).api_key is Some("sk-or"))
+    assert_true(settings.provider_config(Custom).api_url is None)
   })
 }
 

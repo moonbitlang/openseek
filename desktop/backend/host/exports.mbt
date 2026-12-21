@@ -48,7 +48,7 @@ pub fn app_bundle_path(executable : String) -> String? {
 /// files are reported when exporting, not when starting unrelated services.
 ///
 /// Exported for the Desktop window host, which is the only caller that knows
-/// Proton's resource directory and packaging state (`desktop/app/main.mbt`).
+/// Proton's resource directory (`desktop/app/main.mbt`).
 pub fn desktop_resources(resources : @resources.Resources) -> HostResources {
   let viz = resources.dir.join(PackagedVizDir)
   let assets : VizAssets = {
