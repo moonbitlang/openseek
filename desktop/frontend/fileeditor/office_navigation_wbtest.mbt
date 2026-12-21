@@ -293,4 +293,101 @@ test "TabOversized preserves Office and range deep links until PreviewLargeFile 
   )
   assert_eq(reloaded.oversized_navigation, None)
   assert_true(reloaded.docs.get(code_path) is Some({ state: TabLoading, .. }))
+  // A stale-generation Oversized reply does not arm oversized_navigation.
+  let stale_docs2 = state.docs.copy()
+  stale_docs2[code_path] = {
+    name: "big.csv",
+    state: TabLoading,
+    review: None,
+    stale: false,
+  }
+  let (_, after_stale_oversized) = update(
+    test_emit(),
+    FileLoaded(
+      owner=code_ctx.owner,
+      epoch=state.request_epoch,
+      path=code_path,
+      name="big.csv",
+      file_link_generation=Some(state.file_link_generation - 1),
+      review_generation=None,
+      range=Some(target_range),
+      annotation=Some("Stale row"),
+      file=Oversized,
+    ),
+    { ..state, docs: stale_docs2, },
+    code_ctx,
+  )
+  assert_eq(after_stale_oversized.oversized_navigation, None)
+  // Clicking a second excerpt on an already-TabOversized file replaces the pending target cleanly.
+  let second_range : @common.Range = {
+    start_line_number: 800,
+    start_column: 1,
+    end_line_number: 810,
+    end_column: 1,
+  }
+  let (_, reopened_code) = open_file(
+    test_emit(),
+    after_oversized,
+    code_ctx,
+    code_path,
+    range=Some(second_range),
+    annotation="Second row",
+    had_active=true,
+  )
+  assert_eq(reopened_code.oversized_navigation, None)
+  assert_true(
+    reopened_code.docs.get(code_path) is Some({ state: TabLoading, .. }),
+  )
+  let (_, second_oversized) = update(
+    test_emit(),
+    FileLoaded(
+      owner=code_ctx.owner,
+      epoch=reopened_code.request_epoch,
+      path=code_path,
+      name="big.csv",
+      file_link_generation=Some(reopened_code.file_link_generation),
+      review_generation=None,
+      range=Some(second_range),
+      annotation=Some("Second row"),
+      file=Oversized,
+    ),
+    reopened_code,
+    code_ctx,
+  )
+  assert_eq(
+    second_oversized.oversized_navigation,
+    Some({
+      owner: code_ctx.owner,
+      epoch: reopened_code.request_epoch,
+      generation: reopened_code.file_link_generation,
+      path: code_path,
+      range: Some(second_range),
+      annotation: Some("Second row"),
+    }),
+  )
+  // Clicking a second Office excerpt on an already-TabOversized file replaces office_navigation cleanly.
+  let second_target : @office_location.Target = ExcelRange(
+    sheet="Q2",
+    range="B2:E9",
+  )
+  let (_, reopened_office) = open_file(
+    test_emit(),
+    waiting,
+    ctx,
+    path,
+    range=None,
+    office_target=second_target,
+    had_active=true,
+  )
+  assert_eq(
+    reopened_office.office_navigation,
+    Some({
+      owner: ctx.owner,
+      epoch: reopened_office.request_epoch,
+      generation: reopened_office.file_link_generation,
+      path,
+      target: second_target,
+    }),
+  )
+  assert_true(reopened_office.docs.get(path) is Some({ state: TabLoading, .. }))
 }

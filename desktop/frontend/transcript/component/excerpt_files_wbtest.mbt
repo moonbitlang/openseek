@@ -317,7 +317,7 @@ test "excerpt_revision revalidates visible excerpts without flicker and replaces
   assert_eq(revalidating.excerpt_revision, 1)
   assert_true(
     revalidating.excerpt_store.files.get("src/budget.mbt")
-    is Some(RevalidatingExcerpt(2, _)),
+    is Some(RevalidatingExcerpt(2, _, sig="etag-v1")),
   )
   // Existing view stays ready during revalidation (zero skeleton flash), while new spec2 waits.
   assert_true(
@@ -363,7 +363,7 @@ test "excerpt_revision revalidates visible excerpts without flicker and replaces
   )
   assert_true(
     revalidating2.excerpt_store.files.get("src/budget.mbt")
-    is Some(RevalidatingExcerpt(3, _)),
+    is Some(RevalidatingExcerpt(3, _, sig="etag-v2")),
   )
   let (deleted, _) = revalidating2.update(
     rev2,
@@ -439,5 +439,42 @@ test "excerpt_revision revalidates visible excerpts without flicker and replaces
   assert_true(
     after_unauth_rev.excerpt_store.files.get("src/budget.mbt")
     is Some(FailedExcerpt(CloudError(Unauthorized))),
+  )
+  // HTTP 304 / stat-match (`ArtifactUnchanged`) restores ReadyExcerpt without re-downloading,
+  // preserves ExcerptReady, and still retries transient ExcerptError views.
+  let err_views_304 = t2_ready.excerpt_store.views.copy()
+  err_views_304[spec2.cache_key()] = ExcerptError("transient extractor failure")
+  let with_err_304 = {
+    ..t2_ready,
+    excerpt_store: { ..t2_ready.excerpt_store, views: err_views_304, },
+  }
+  let rev_304 = { ..live, excerpt_revision: 5, }
+  let (reval_304, _) = with_err_304.update(
+    rev_304,
+    ExcerptRevisionChanged,
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    reval_304.excerpt_store.files.get("src/budget.mbt")
+    is Some(RevalidatingExcerpt(3, _, sig="etag-v2")),
+  )
+  let (settled_304, _) = reval_304.update(
+    rev_304,
+    ExcerptResolved(owner, 3, "src/budget.mbt", ArtifactUnchanged),
+    emit,
+    excerpt_specs=specs,
+  )
+  assert_true(
+    settled_304.excerpt_store.files.get("src/budget.mbt")
+    is Some(ReadyExcerpt(_, sig="etag-v2")),
+  )
+  assert_true(
+    settled_304.excerpt_store.views.get(spec1.cache_key()) ==
+    Some(ExcerptReady(v2_content)),
+  )
+  assert_true(
+    settled_304.excerpt_store.views.get(spec2.cache_key())
+    is Some(ExcerptReady(_)),
   )
 }

@@ -46,4 +46,32 @@ test "terminal_projects_files projects Finished answers only and workspace_file_
     #|```
   let nodes = workspace_file_content(answer, session_id="s1")
   assert_eq(nodes.length(), 2)
+  // Exercise terminal_card across both Finished (projects cards) and non-Finished (plain text).
+  ignore(
+    terminal_card(
+      1,
+      "12:00:00",
+      Finished(answer),
+      step_label="step 1",
+      session_id="s1",
+    ),
+  )
+  ignore(
+    terminal_card(
+      2,
+      "12:00:01",
+      Failed(answer),
+      step_label="step 2",
+      session_id="s1",
+    ),
+  )
+  ignore(
+    terminal_card(
+      3,
+      "12:00:02",
+      Aborted(answer),
+      step_label="step 3",
+      session_id="s1",
+    ),
+  )
 }

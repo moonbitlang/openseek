@@ -58,6 +58,8 @@ pub fn page_ws_origin() -> String?
 
 pub fn register_ssh_profile(@protocol.SshProfile) -> Unit
 
+pub fn resolve_asset_url(String) -> String
+
 pub fn session_command_lane(ChannelId, String) -> String
 
 pub fn set_ssh_epoch(ChannelId, Int32?) -> Unit

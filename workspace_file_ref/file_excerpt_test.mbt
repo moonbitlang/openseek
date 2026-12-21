@@ -169,4 +169,46 @@ test "FileExcerptRef::parse_anchor covers structural variants cleanly" {
     parse("path: docs/report.pdf\nstart: page[3]/b[2]\nend: b[4]"),
     Some(PdfPage(page=3, block_start=Some(2), block_end=Some(4))),
   )
+  // Overflow, out-of-bounds Excel grid, non-positive/inverted ranges, cross-page/slide end, and blank quoted sheets reject cleanly.
+  assert_eq(parse("path: src/budget.mbt\nstart: L999999999999"), None)
+  assert_eq(parse("path: docs/deck.pptx\nstart: slide[999999999999]"), None)
+  assert_eq(parse("path: docs/report.pdf\nstart: page[999999999999]"), None)
+  assert_eq(parse("path: src/budget.mbt\nstart: L0"), None)
+  assert_eq(parse("path: src/budget.mbt\nstart: L6-L4"), None)
+  assert_eq(parse("path: src/budget.mbt\nstart: L6\nend: L4"), None)
+  assert_eq(
+    parse(
+      "path: docs/deck.pptx\nstart: slide[1]/shape[1]\nend: slide[2]/shape[2]",
+    ),
+    None,
+  )
+  assert_eq(
+    parse("path: docs/report.pdf\nstart: page[1]/b[1]\nend: page[2]/b[2]"),
+    None,
+  )
+  assert_eq(parse("path: artifact/sales.xlsx\nstart: '   '!A1:B2"), None)
+  assert_eq(
+    parse("path: artifact/sales.xlsx\nstart: XFD1048576"),
+    Some(
+      SheetRange(
+        sheet=None,
+        r1=1048576,
+        c1=16384,
+        r2=1048576,
+        c2=16384,
+        range_ref="XFD1048576",
+      ),
+    ),
+  )
+  assert_eq(parse("path: artifact/sales.xlsx\nstart: XFE1"), None)
+  assert_eq(parse("path: artifact/sales.xlsx\nstart: A1048577"), None)
+  assert_eq(parse("path: artifact/sales.xlsx\nstart: AAAA1"), None)
+  assert_true(
+    @workspace_file_ref.parse_view(
+      "openseek-file view",
+      "path: src/budget.mbt\nstart: L1\ncontext: 999999999999",
+      closed=true,
+    )
+    is None,
+  )
 }

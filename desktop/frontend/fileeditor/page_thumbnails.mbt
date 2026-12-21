@@ -120,8 +120,8 @@ fn office_pages_command(
         OfficePageListId
       },
       enabled=state.office_pages_open,
-      // Root-absolute: the page route never moves the shared resources.
-      runtime_url="/assets/page-thumbnails.js",
+      // Root-absolute (optionally prefixed with Cloud Web's release base).
+      runtime_url=@interop.resolve_asset_url("/assets/page-thumbnails.js"),
     ),
     @cmd.custom_cmd(
       _ => observe_office_page_layout(OfficePagesId),

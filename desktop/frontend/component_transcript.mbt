@@ -438,6 +438,24 @@ fn Model::bump_excerpt_revision(
 }
 
 ///|
+fn Model::bump_host_run_excerpt(
+  self : Model,
+  channel : @interop.ChannelId,
+  session : String,
+  run_id : String,
+) -> Model {
+  guard self.find_conversation(channel, session) is Some(conv) else {
+    return self
+  }
+  if conv.excerpt_bumped_run == Some(run_id) {
+    return self
+  }
+  self
+  .replace_conversation({ ..conv, excerpt_bumped_run: Some(run_id), })
+  .bump_excerpt_revision(@interop.Host({ channel, session, }))
+}
+
+///|
 fn Model::local_transcript_run(
   self : Model,
   conversation : Conversation,

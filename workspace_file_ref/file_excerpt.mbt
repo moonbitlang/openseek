@@ -178,8 +178,7 @@ pub(all) enum ExcerptAnchor {
 
 ///|
 fn strip_prefix_ascii_ci(s : StringView, prefix : String) -> StringView? {
-  guard s.length() >= prefix.length() else { return None }
-  if s[0:prefix.length()].to_owned().to_lower() == prefix {
+  if has_ascii_prefix_ignore_case(s, prefix) {
     Some(s[prefix.length():s.length()])
   } else {
     None
@@ -277,7 +276,7 @@ fn parse_excerpt_sheet_prefix(raw : String) -> (String?, String)? {
           }
         }
         let name = inner.to_owned().replace_all(old="''", new="'")
-        guard !name.is_empty() else { return None }
+        guard !name.trim().is_empty() else { return None }
         Some((Some(name), r.trim().to_owned()))
       } else {
         let s = t.to_owned()

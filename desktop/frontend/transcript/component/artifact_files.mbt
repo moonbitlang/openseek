@@ -129,6 +129,7 @@ fn ArtifactFailure::is_retryable(self : ArtifactFailure) -> Bool {
 ///|
 priv enum ArtifactReadResult {
   ArtifactReply(@protocol.ReadFileReply)
+  ArtifactUnchanged
   ArtifactHostError(String)
   ArtifactCloudError(@cloud_client.Failure, @cloud_client.Access)
 }
@@ -375,6 +376,7 @@ fn start_transcript_file_read(
   request_id~ : Int32,
   emit~ : @cmd.Emit[Msg],
   fetches? : ArtifactFetchScope,
+  cached_sig? : String,
   on_resolved~ : (ArtifactOwner, Int32, String, ArtifactReadResult) -> Msg,
 ) -> Result[@cmd.Cmd, ArtifactFailure] {
   match owner.origin {
@@ -386,21 +388,48 @@ fn start_transcript_file_read(
           owner.archived,
           reference,
         )
-        is Some((root, path)) &&
-        @resource.path_for(root, channel) is Some(root) else {
+        is Some((root_uri, path)) &&
+        @resource.path_for(root_uri, channel) is Some(root) else {
         return Err(Unavailable)
+      }
+      let stat_path = match cached_sig {
+        Some(sig) if !sig.is_empty() =>
+          @resource.path_for(
+            @resource.join_relative(root_uri, @pathx.Relative(path)),
+            channel,
+          ).map(abs => (abs, sig))
+        _ => None
       }
       Ok(
         @cmd.custom_cmd(scheduler => {
           @js.Promise::from_async(() => {
-            let result = ArtifactReply(
-              @interop.bridge_request(channel, @commands.fs_read_file, {
-                path,
-                root: Some(root),
-                max_bytes: Some(max_bytes),
-              }),
-            ) catch {
-              error => ArtifactHostError(error.to_string())
+            let unchanged = match stat_path {
+              Some((abs_path, sig)) =>
+                try {
+                  let stat = @interop.bridge_request(
+                    channel,
+                    @commands.fs_stat_files,
+                    { paths: [abs_path], },
+                  )
+                  stat.stats is [{ signature: Present(current), .. }] &&
+                  current == sig
+                } catch {
+                  _ => false
+                }
+              None => false
+            }
+            let result = if unchanged {
+              ArtifactUnchanged
+            } else {
+              ArtifactReply(
+                @interop.bridge_request(channel, @commands.fs_read_file, {
+                  path,
+                  root: Some(root),
+                  max_bytes: Some(max_bytes),
+                }),
+              ) catch {
+                error => ArtifactHostError(error.to_string())
+              }
             }
             scheduler.add(
               emit(on_resolved(owner, request_id, reference, result)),
@@ -436,16 +465,21 @@ fn start_transcript_file_read(
                   scope.finish(reference, controller)
                 _ => ()
               })
-              let result = ArtifactReply(
-                @cloud_client.read_file(
-                  access.token,
-                  owner.session,
-                  path,
-                  allow_large=true,
-                  max_wire_bytes~,
-                  scope~,
-                ),
-              ) catch {
+              let result = try {
+                match
+                  @cloud_client.read_file_if_changed(
+                    access.token,
+                    owner.session,
+                    path,
+                    if_none_match?=cached_sig,
+                    allow_large=true,
+                    max_wire_bytes~,
+                    scope~,
+                  ) {
+                  None => ArtifactUnchanged
+                  Some(reply) => ArtifactReply(reply)
+                }
+              } catch {
                 err =>
                   if @async.is_being_cancelled() {
                     return
@@ -480,7 +514,7 @@ fn classify_file_read_failure(
 ) -> (ArtifactFailure, @cloud_client.Access?) {
   match result {
     ArtifactReply(@protocol.Oversized) => (Oversized, None)
-    ArtifactReply(_) => (PreviewUnavailable, None)
+    ArtifactReply(_) | ArtifactUnchanged => (PreviewUnavailable, None)
     ArtifactHostError(error) => (ReadError(error), None)
     ArtifactCloudError(Unauthorized, access) =>
       (CloudError(Unauthorized), Some(access))

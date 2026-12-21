@@ -1105,8 +1105,8 @@ fn excerpt_revision_signal(
   // revision bump mounts once and dispatches `ExcerptRevisionChanged` even when
   // the transcript DOM is otherwise unchanged.
   input
-  .map(input => (input.artifact_owner().key(), input.excerpt_revision))
-  .switch_by(by=pair => "\{pair.0}:\{pair.1}", _ => {
+  .map(input => (input.artifact_owner(), input.excerpt_revision))
+  .switch_by(by=pair => "\{pair.0.key()}:\{pair.1}", _ => {
     let (signal, _) = @rabbita.create_state_with_init(
       init=_ => ((), emit(ExcerptRevisionChanged)),
       update=(_, _ : Unit, _) => ((), @cmd.none),

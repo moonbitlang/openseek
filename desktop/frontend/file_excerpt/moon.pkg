@@ -19,6 +19,7 @@ import {
   "moonbitlang/pptx/presentation" @pptx_pres,
   "moonbitlang/pptx/slide" @pptx_slide,
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/interop",
   "openseek_desktop/uri",
 }
 
