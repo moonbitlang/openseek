@@ -13,6 +13,7 @@ fn read_directory(
   owner : @interop.ConversationIdentity,
   epoch : Int32,
   path : @pathx.Relative,
+  cached~ : Map[@pathx.Relative, Array[FileEntry]],
   root~ : @common.Uri?,
   cloud? : CloudFiles,
 ) -> @cmd.Cmd {
@@ -35,7 +36,17 @@ fn read_directory(
       let entries = reply.entries.filter_map(entry => {
         FileEntry::from_reply(entry, path)
       })
-      scheduler.add(dispatch(DirLoaded(owner~, epoch~, path~, entries~)))
+      let prefetched = Map([])
+      for directory, rows in reply.directories {
+        let parent = @pathx.Relative(directory)
+        prefetched[parent] = (
+          cached.get(parent),
+          rows.filter_map(entry => FileEntry::from_reply(entry, parent)),
+        )
+      }
+      scheduler.add(
+        dispatch(DirLoaded(owner~, epoch~, path~, entries~, prefetched~)),
+      )
     })
     |> ignore
   })

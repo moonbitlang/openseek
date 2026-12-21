@@ -1229,6 +1229,7 @@ pub(all) enum Msg {
     epoch~ : Int32,
     path~ : @pathx.Relative,
     entries~ : Array[FileEntry],
+    prefetched~ : Map[@pathx.Relative, (Array[FileEntry]?, Array[FileEntry])],
   )
   DirFailed(
     owner~ : @interop.ConversationIdentity,
