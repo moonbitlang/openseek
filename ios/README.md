@@ -16,7 +16,8 @@ The Xcode build packages the browser frontend from the same checkout (or `SEEKMO
 
 - Bundle ID: `com.moonbit.moonbit365` · Display name: **MoonBit 365** · Team ID: `NYZ3LQ5QWC`.
 - Repository secrets for [iOS TestFlight](../.github/workflows/ios-testflight.yml): `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`.
-- Run [iOS Integration](../.github/workflows/ios-integration.yml) ahead of release; TestFlight reuses a passing integration run on the exact commit or runs the full simulator suite otherwise.
+- Run **iOS TestFlight** once on the release commit. It runs the full simulator suite before archiving. The tests and archive use the same versioned browser build.
+- Uncheck **Upload to App Store Connect / TestFlight** to run the full tests and verify the unsigned archive without signing or uploading.
 
 ## Validation
 

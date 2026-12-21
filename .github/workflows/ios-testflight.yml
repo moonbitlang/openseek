@@ -24,7 +24,6 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
@@ -93,36 +92,54 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Check full iOS integration results for this commit
-        id: integration
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: ./.github/actions/setup-moonbit
+
+      # build.mjs verifies these downloads by SHA-256 on every build.
+      - name: Cache browser dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/seekmoon-browser/target/vendor-web/cache
+          key: ios-browser-${{ runner.arch }}-${{ hashFiles('desktop/package/build.mjs') }}
+
+      - name: Build the versioned browser for tests and archive
         env:
-          GH_TOKEN: ${{ github.token }}
+          SEEKMOON_BROWSER_RELEASE: ${{ steps.config.outputs.version }} (${{ steps.config.outputs.build_number }})
         run: |
           set -euo pipefail
-          # Check the latest attempt, including failures and runs still in progress.
-          if run_id="$(
-            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ios-integration.yml/runs" \
-              -f event=workflow_dispatch -f head_sha="$GITHUB_SHA" -F per_page=1 |
-            jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
-              .workflow_runs[0]
-              | select(.head_sha == $sha and .head_repository.full_name == $repo
-                       and .event == "workflow_dispatch" and .status == "completed"
-                       and .conclusion == "success")
-              | .id | numbers
-            '
-          )"; then
-            echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-            echo "Reusing [full iOS tests]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id) for \`$GITHUB_SHA\`. Running unit and smoke tests." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "No confirmed integration result for \`$GITHUB_SHA\`. Running the full iOS suite." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          staging="$RUNNER_TEMP/seekmoon-browser"
+          node desktop/package/build.mjs browser --release --staging-dir "$staging"
+          test -s "$staging/browser/index.html"
+          echo "SEEKMOON_BROWSER_DIR=$staging/browser" >> "$GITHUB_ENV"
 
-      - name: Test the release candidate
-        uses: ./.github/actions/ios-tests
-        with:
-          version: ${{ steps.config.outputs.version }}
-          build-number: ${{ steps.config.outputs.build_number }}
-          integration-run: ${{ steps.integration.outputs.run_id }}
+      - name: Run full iOS simulator suite
+        run: |
+          set -euo pipefail
+          sim_id="$(xcrun simctl list devices available --json | jq -er '
+            [.devices | to_entries[] | select(.key | contains("SimRuntime.iOS-"))
+             | (.key | split("iOS-")[1] | split("-") | map(tonumber)) as $version
+             | .value[] | select(.name | startswith("iPhone")) | { $version, name, udid }]
+            | max_by(.version, .name).udid // error("No available iPhone simulator")
+          ')"
+          result="$RUNNER_TEMP/MoonBit365.xcresult"
+          xcodebuild test \
+            -project ios/MoonBit365.xcodeproj \
+            -scheme MoonBit365 \
+            -destination "platform=iOS Simulator,id=$sim_id" \
+            -derivedDataPath "$RUNNER_TEMP/derived-sim" \
+            -resultBundlePath "$result" \
+            -parallel-testing-enabled NO \
+            ONLY_ACTIVE_ARCH=YES \
+            MARKETING_VERSION="${{ steps.config.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.config.outputs.build_number }}" \
+            SEEKMOON_BROWSER_DIR="$SEEKMOON_BROWSER_DIR"
+          xcrun xcresulttool get test-results summary --path "$result" |
+            jq -er 'if .passedTests > 0 then "\(.passedTests) simulator tests passed"
+                    else error("No simulator tests passed") end' | tee -a "$GITHUB_STEP_SUMMARY"
+          xcrun simctl shutdown "$sim_id" || echo "::warning::Could not shut down the simulator"
 
       - name: Archive Release build
         run: |
