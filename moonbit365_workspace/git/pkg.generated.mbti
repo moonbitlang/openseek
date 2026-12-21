@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "openseek_desktop/backend/internal/gitx"
+package "moonbitlang/moonbit365_workspace/git"
 
 import {
   "moonbitlang/core/debug",
@@ -10,6 +10,8 @@ import {
 pub async fn dir_pair(@pathx.Absolute) -> (String, String)?
 
 pub fn environment() -> Map[String, String]
+
+pub async fn exclude_from_git(@pathx.Absolute, String) -> Unit
 
 pub async fn is_linked_worktree(@pathx.Absolute) -> Bool
 

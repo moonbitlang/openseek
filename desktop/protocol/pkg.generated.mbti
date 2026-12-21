@@ -276,19 +276,9 @@ pub impl @json.FromJson for ApprovalSnapshot
 pub impl @json.ToJson for ApprovalSnapshot
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ArchiveNeedsForceReply {
-  worktree : String
-  dirty_paths : Array[String]
-  dirty_path_count : Int32
-}
-pub fn ArchiveNeedsForceReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for ArchiveNeedsForceReply
-pub impl @json.ToJson for ArchiveNeedsForceReply
-
-#derive(Eq, @debug.Debug)
 pub(all) enum ArchiveReply {
   Archived(SessionsReply)
-  NeedsForce(ArchiveNeedsForceReply)
+  NeedsForce(@moonbitlang/moonbit365_workspace/worktree/types.ArchiveNeedsForceReply)
 }
 pub fn ArchiveReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ArchiveReply
@@ -568,16 +558,6 @@ pub(all) enum CheckUpdateReply {
 pub fn CheckUpdateReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CheckUpdateReply
 pub impl @json.ToJson for CheckUpdateReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct CheckoutRemoval {
-  worktree : String
-  dirty_paths : Array[String]
-  dirty_path_count : Int32
-}
-pub fn CheckoutRemoval::to_json(Self) -> @json.Json
-pub impl @json.FromJson for CheckoutRemoval
-pub impl @json.ToJson for CheckoutRemoval
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ClearFileSearchCachePayload {
@@ -1288,7 +1268,7 @@ pub(all) enum Notification {
   SessionChanged(SessionChangedPayload)
   WorkspaceChanged(WorkspacesChangedPayload)
   WorkspaceSettingsChanged(WorkspaceSettingsPayload)
-  WorktreeChanged(WorktreeChangedPayload)
+  WorktreeChanged(@moonbitlang/moonbit365_workspace/worktree/types.WorktreeChangedPayload)
   SettingsChanged(SettingsStatusPayload)
   SessionArtifactsChanged(SessionArtifactsChangedPayload)
   SkillsChanged
@@ -1945,7 +1925,7 @@ pub impl @json.ToJson for SessionDeleteCheckPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SessionDeleteCheckReply {
-  checkout : CheckoutRemoval?
+  checkout : @moonbitlang/moonbit365_workspace/worktree/types.CheckoutRemoval?
 }
 pub fn SessionDeleteCheckReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SessionDeleteCheckReply
@@ -1965,7 +1945,7 @@ pub impl @json.ToJson for SessionDeletePayload
 #derive(Eq, @debug.Debug)
 pub(all) enum SessionDeleteReply {
   Deleted
-  Unconfirmed(CheckoutRemoval)
+  Unconfirmed(@moonbitlang/moonbit365_workspace/worktree/types.CheckoutRemoval)
 }
 pub fn SessionDeleteReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SessionDeleteReply
@@ -2902,83 +2882,12 @@ pub fn WorkspacesReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for WorkspacesReply
 pub impl @json.ToJson for WorkspacesReply
 
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeChangedPayload {
-  workspace : String
-  worktrees : Array[WorktreeInfo]
-}
-pub fn WorktreeChangedPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeChangedPayload
-pub impl @json.ToJson for WorktreeChangedPayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeCreatePayload {
-  workspace : String
-  session : String
-}
-pub fn WorktreeCreatePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeCreatePayload
-pub impl @json.ToJson for WorktreeCreatePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeCreateReply {
-  name : String
-  worktrees : Array[WorktreeInfo]
-}
-pub fn WorktreeCreateReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeCreateReply
-pub impl @json.ToJson for WorktreeCreateReply
-
-#derive(Eq, @debug.Debug)
-pub(all) enum WorktreeCreateResult {
-  WorktreeCreatedReply(WorktreeCreateReply)
-  WorktreeCreateError(String)
-}
-pub fn WorktreeCreateResult::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeCreateResult
-pub impl @json.ToJson for WorktreeCreateResult
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeInfo {
-  name : String
-  branch : String?
-  base : String
-  sessions : Array[String]
-  path : String
-  present : Bool
-}
-pub fn WorktreeInfo::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeInfo
-pub impl @json.ToJson for WorktreeInfo
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreeListPayload {
-  workspace : String
-}
-pub fn WorktreeListPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeListPayload
-pub impl @json.ToJson for WorktreeListPayload
-
-#derive(Eq, @debug.Debug)
-pub struct WorktreeRemovePayload {
-  workspace : String
-  name : String
-  force : Bool?
-}
-pub fn WorktreeRemovePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreeRemovePayload
-pub impl @json.ToJson for WorktreeRemovePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct WorktreesReply {
-  worktrees : Array[WorktreeInfo]
-}
-pub fn WorktreesReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for WorktreesReply
-pub impl @json.ToJson for WorktreesReply
-
 // Type aliases
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type ArchiveNeedsForceReply}
+
 pub using @openseek_protocol {type AskUserPayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type CheckoutRemoval}
 
 pub using @moonbitlang/openseek_connectors/types {type ConnectorAuthorization}
 
@@ -3129,5 +3038,21 @@ pub using @moonbitlang/moonbit365_workspace/moon/types {type WatchWorkspacePaylo
 pub using @moonbitlang/moonbit365_workspace/moon/types {type WorkspaceSymbolsPayload}
 
 pub using @moonbitlang/moonbit365_workspace/moon/types {type WorkspaceSymbolsReply}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeChangedPayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeCreatePayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeCreateReply}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeCreateResult}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeInfo}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeListPayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreeRemovePayload}
+
+pub using @moonbitlang/moonbit365_workspace/worktree/types {type WorktreesReply}
 
 // Traits

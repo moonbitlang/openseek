@@ -1,0 +1,111 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moonbit365_workspace/worktree/types"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ArchiveNeedsForceReply {
+  worktree : String
+  dirty_paths : Array[String]
+  dirty_path_count : Int32
+}
+pub fn ArchiveNeedsForceReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for ArchiveNeedsForceReply
+pub impl @json.ToJson for ArchiveNeedsForceReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CheckoutRemoval {
+  worktree : String
+  dirty_paths : Array[String]
+  dirty_path_count : Int32
+}
+pub fn CheckoutRemoval::to_json(Self) -> @json.Json
+pub impl @json.FromJson for CheckoutRemoval
+pub impl @json.ToJson for CheckoutRemoval
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorktreeChangedPayload {
+  workspace : String
+  worktrees : Array[WorktreeInfo]
+}
+pub fn WorktreeChangedPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorktreeChangedPayload
+pub impl @json.ToJson for WorktreeChangedPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorktreeCreatePayload {
+  workspace : String
+  session : String
+}
+pub fn WorktreeCreatePayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorktreeCreatePayload
+pub impl @json.ToJson for WorktreeCreatePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorktreeCreateReply {
+  name : String
+  worktrees : Array[WorktreeInfo]
+}
+pub fn WorktreeCreateReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorktreeCreateReply
+pub impl @json.ToJson for WorktreeCreateReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WorktreeCreateResult {
+  WorktreeCreatedReply(WorktreeCreateReply)
+  WorktreeCreateError(String)
+}
+pub fn WorktreeCreateResult::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorktreeCreateResult
+pub impl @json.ToJson for WorktreeCreateResult
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorktreeInfo {
+  name : String
+  branch : String?
+  base : String
+  sessions : Array[String]
+  path : String
+  present : Bool
+}
+pub fn WorktreeInfo::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorktreeInfo
+pub impl @json.ToJson for WorktreeInfo
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorktreeListPayload {
+  workspace : String
+}
+pub fn WorktreeListPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorktreeListPayload
+pub impl @json.ToJson for WorktreeListPayload
+
+#derive(Eq, @debug.Debug)
+pub struct WorktreeRemovePayload {
+  workspace : String
+  name : String
+  force : Bool?
+}
+pub fn WorktreeRemovePayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorktreeRemovePayload
+pub impl @json.ToJson for WorktreeRemovePayload
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorktreesReply {
+  worktrees : Array[WorktreeInfo]
+}
+pub fn WorktreesReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for WorktreesReply
+pub impl @json.ToJson for WorktreesReply
+
+// Type aliases
+
+// Traits

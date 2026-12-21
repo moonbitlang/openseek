@@ -51,7 +51,7 @@ import {
 
 import {
   "moonbitlang/core/async/socket",
-  "openseek_desktop/backend/internal/gitx",
+  "moonbitlang/moonbit365_workspace/git" @gitx,
   "openseek_desktop/backend/internal/work_dir",
 } for "wbtest"
 

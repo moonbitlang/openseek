@@ -1,0 +1,23 @@
+import {
+  "moonbitlang/moonbit365_workspace/fsx",
+  "moonbitlang/moonbit365_workspace/git" @gitx,
+  "moonbitlang/moonbit365_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/worktree/types",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/encoding/hex",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "tonyfettes/xlog",
+}
+
+supported_targets = "+native"
+
+options(
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/os_error",
+  ],
+)

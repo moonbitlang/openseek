@@ -7,7 +7,11 @@
 const WorktreeRecoveryPrefix = "refs/openseek/worktrees/"
 
 ///|
-#derive(Debug, Eq)
+fn worktree_salt() -> String? {
+  @env.rand(16).map(bytes => @hex.encode(bytes))
+}
+
+///|
 priv enum WorktreeCheckout {
   Branch(String)
   Detached(String)

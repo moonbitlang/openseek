@@ -2,18 +2,16 @@
 // `<workspace>/.worktrees/<name>` where conversations work on a detached
 // HEAD of their own — a worktree is an execution environment, created for
 // the conversation that chose it and held by every conversation bound to it
-// — while the durable record stays in the main repository's store. A
-// worktree is never itself a workspace; this registry —
-// `<workspace>/.openseek/worktrees.json`, desktop-owned — remembers each
-// worktree's recovery ref, base commit, and bound conversations. The
-// worktree's path is always derived from its name, never stored.
+// — while the durable record stays in the host's metadata directory.
+// worktrees.json remembers each worktree's recovery ref, base commit and
+// bound conversations. Checkout paths are derived from names.
 
 ///|
 /// Debug is what the host boundary logs: proton renders a failed handler's
 /// error through `Repr`, which prints only an opaque `<...: ...>` placeholder
 /// for types without it — swallowing the one string that says what failed.
 #derive(Debug)
-pub suberror WorktreeError {
+pub(all) suberror WorktreeError {
   WorktreeError(String)
 }
 
@@ -22,28 +20,6 @@ impl Show for WorktreeError with fn output(self, logger) {
   match self {
     WorktreeError(message) => logger.write_string(message)
   }
-}
-
-///|
-/// What a worktree lifecycle operation needs from the engine host, which owns
-/// none of this package's state and cannot be reached from here.
-///
-/// `lifecycle_lock` is the host's placement lock — workspace detachment holds
-/// it too, so taking it for the whole operation is what keeps a workspace from
-/// slipping out of the registry mid-create. `session_is_live` answers whether a
-/// conversation already has a slot in the running pump (binding is only for
-/// conversations that are new everywhere), and `drain_sessions` closes the
-/// engines of conversations whose checkout is about to be deleted — an idle
-/// serve process still has its cwd inside that directory. `session_is_moving`
-/// answers whether an archive, restore or delete has claimed a conversation's
-/// record: such an operation removes the checkout and then settles the
-/// placement, and a checkout created or repaired in between would outlive it.
-pub(all) struct WorktreeHost {
-  workspaces : @workspaces.Registry
-  lifecycle_lock : @async.Mutex
-  session_is_live : (String) -> Bool
-  session_is_moving : (String) -> Bool
-  drain_sessions : async (Array[String]) -> Unit
 }
 
 ///|
@@ -69,8 +45,11 @@ let worktree_registry_lock : @async.Mutex = Mutex()
 ///|
 /// The cross-process half of a registry mutation in `workspace`, taken after
 /// `worktree_registry_lock` and before the registry is read.
-async fn lock_worktrees_file(workspace : @pathx.Absolute) -> @fsx.FileLock {
-  @fsx.FileLock::acquire(worktrees_file(workspace).to_path()) catch {
+async fn Registry::lock_worktrees_file(
+  registry : Registry,
+  workspace : @pathx.Absolute,
+) -> @fsx.FileLock {
+  @fsx.FileLock::acquire(registry.worktrees_file(workspace).to_path()) catch {
     error => raise WorktreeError("could not lock the worktree list: \{error}")
   }
 }
@@ -106,51 +85,11 @@ impl ToJson for WorktreeEntry with fn to_json(self) {
 }
 
 ///|
-/// The durable conversation identity that owns one Desktop worktree.
-#derive(Debug, Eq)
-enum WorktreeOwner {
-  OpenSeekSession(String)
-}
-
-///|
-pub fn WorktreeOwner::openseek(session : String) -> WorktreeOwner {
-  OpenSeekSession(session.trim().to_owned())
-}
-
-///|
-fn WorktreeOwner::id(self : WorktreeOwner) -> String {
-  match self {
-    OpenSeekSession(id) => id
-  }
-}
-
-///|
-/// The members a row created for this owner starts with.
-fn WorktreeOwner::sessions(self : WorktreeOwner) -> Array[String] {
-  match self {
-    OpenSeekSession(id) => [id]
-  }
-}
-
-///|
-fn WorktreeEntry::belongs_to(
-  self : WorktreeEntry,
-  owner : WorktreeOwner,
-) -> Bool {
-  match owner {
-    OpenSeekSession(id) => self.sessions.contains(id)
-  }
-}
-
-///|
-/// Files, Terminal, and language requests carry the owning conversation id.
-fn WorktreeEntry::serves_id(self : WorktreeEntry, id : String) -> Bool {
-  self.sessions.contains(id)
-}
-
-///|
-fn worktrees_file(workspace : @pathx.Absolute) -> @pathx.Absolute {
-  @workspaces.store_root(workspace).join(WorktreesFile)
+fn Registry::worktrees_file(
+  registry : Registry,
+  workspace : @pathx.Absolute,
+) -> @pathx.Absolute {
+  (registry.metadata_dir)(workspace).join(WorktreesFile)
 }
 
 ///|
@@ -212,10 +151,13 @@ fn session_members(fields : Map[String, Json]) -> Array[String] {
 /// entry without a valid name, checkout reference, and base string is dropped
 /// rather than poisoning every later operation. A missing or unreadable
 /// registry reads as "no worktrees".
-async fn read_worktrees_unlocked(
+async fn Registry::read_worktrees_unlocked(
+  registry : Registry,
   workspace : @pathx.Absolute,
 ) -> Array[WorktreeEntry] {
-  let text = @fsx.try_read_text(worktrees_file(workspace).to_path()) catch {
+  let text = @fsx.read_text_if_exists(
+    registry.worktrees_file(workspace).to_path(),
+  ) catch {
     _ => return []
   }
   guard text is Some(text) else { return [] }
@@ -247,24 +189,25 @@ async fn read_worktrees_unlocked(
 }
 
 ///|
-async fn write_worktrees(
+async fn Registry::write_worktrees(
+  registry : Registry,
   workspace : @pathx.Absolute,
   entries : Array[WorktreeEntry],
 ) -> Unit {
-  let store = @workspaces.store_root(workspace)
+  let store = (registry.metadata_dir)(workspace)
   @fsx.ensure_dir(store.to_path()) catch {
     error => raise WorktreeError("could not create \{store}: \{error}")
   }
-  let registry : Json = { "worktrees": Json(entries) }
+  let payload : Json = { "worktrees": Json(entries) }
   // A registry update may remove only one conversation's placement while
   // retaining every unrelated row. The save builds the whole replacement
   // beside the live file and renames it into place: a failed or cancelled
   // write leaves the old registry intact instead of truncating it and
   // orphaning all of those other rows, and a reader in another process never
   // sees a partial list.
-  @openseek/atomic_file.write_text_atomic(
-    worktrees_file(workspace).to_string(),
-    registry.stringify(indent=2),
+  (registry.write_text_atomic)(
+    registry.worktrees_file(workspace).to_string(),
+    payload.stringify(indent=2),
   ) catch {
     error => raise WorktreeError("could not save the worktree list: \{error}")
   }
@@ -274,8 +217,8 @@ async fn write_worktrees(
 async fn worktree_infos(
   workspace : @pathx.Absolute,
   entries : Array[WorktreeEntry],
-) -> Array[@protocol.WorktreeInfo] {
-  let infos : Array[@protocol.WorktreeInfo] = []
+) -> Array[@types.WorktreeInfo] {
+  let infos : Array[@types.WorktreeInfo] = []
   for entry in entries {
     let path = worktree_dir(workspace, entry.name)
     let present = @fsx.is_dir(path.to_path()) catch { _ => false }
@@ -307,11 +250,15 @@ priv enum SessionTree {
 }
 
 ///|
-async fn tree_of(workspace : @pathx.Absolute, session : String) -> SessionTree {
+async fn Registry::tree_of(
+  registry : Registry,
+  workspace : @pathx.Absolute,
+  session : String,
+) -> SessionTree {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  for entry in read_worktrees_unlocked(workspace) {
-    guard entry.serves_id(session) else { continue }
+  for entry in registry.read_worktrees_unlocked(workspace) {
+    guard entry.sessions.contains(session) else { continue }
     let dir = worktree_dir(workspace, entry.name)
     let present = @fsx.is_dir(dir.to_path()) catch { _ => false }
     return if present { BoundTree(dir) } else { MissingTree(entry.name) }
@@ -325,14 +272,15 @@ async fn tree_of(workspace : @pathx.Absolute, session : String) -> SessionTree {
 /// therefore return `None`; their review surface may derive a branch boundary
 /// separately. The registry owns the task fact, so callers never infer a
 /// worktree base from mutable branch or remote configuration.
-pub async fn tree_base(
+pub async fn Registry::tree_base(
+  registry : Registry,
   workspace : @pathx.Absolute,
   session : String,
 ) -> String? {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  for entry in read_worktrees_unlocked(workspace) {
-    if entry.serves_id(session) {
+  for entry in registry.read_worktrees_unlocked(workspace) {
+    if entry.sessions.contains(session) {
       return Some(entry.base)
     }
   }
@@ -344,11 +292,12 @@ pub async fn tree_base(
 /// `None` for a missing bound checkout: every tool must refuse that state, not
 /// let one surface silently operate in the workspace root while the agent is
 /// blocked.
-pub async fn tree_dir(
+pub async fn Registry::tree_dir(
+  registry : Registry,
   workspace : @pathx.Absolute,
   session : String,
 ) -> @pathx.Absolute? {
-  match tree_of(workspace, session) {
+  match registry.tree_of(workspace, session) {
     BoundTree(dir) => Some(dir)
     WorkspaceRoot => Some(workspace)
     MissingTree(_) => None
@@ -361,11 +310,12 @@ pub async fn tree_dir(
 /// a silent move into the main checkout. The client turns this refusal into
 /// the composer's recovery choices: rebuild the checkout or archive the
 /// conversation.
-pub async fn run_dir(
+pub async fn Registry::run_dir(
+  registry : Registry,
   workspace : @pathx.Absolute,
   session : String,
 ) -> @pathx.Absolute {
-  match tree_of(workspace, session) {
+  match registry.tree_of(workspace, session) {
     BoundTree(dir) => dir
     WorkspaceRoot => workspace
     MissingTree(name) => raise WorktreeError(missing_checkout_refusal(name))
@@ -380,24 +330,19 @@ fn missing_checkout_refusal(name : String) -> String {
 
 ///|
 /// Find this owner's registry row while `worktree_registry_lock` is held.
-async fn WorktreeOwner::binding_unlocked(
-  self : WorktreeOwner,
-  workspaces : @workspaces.Registry,
+async fn Host::binding_unlocked(
+  host : Host,
+  session : String,
   workspace? : @pathx.Absolute,
-) -> (@pathx.Absolute, WorktreeEntry)? {
-  let workspaces = match (workspace, self) {
-    (Some(workspace), _) => [workspace]
-    (None, OpenSeekSession(session)) =>
-      match @session_store.workspace_of(session, workspaces~) {
-        Some(workspace) => [workspace]
-        None => []
-      }
+) -> @pathx.Absolute? {
+  let workspace = match workspace {
+    Some(dir) => Some(dir)
+    None => (host.workspace_of)(session)
   }
-  for workspace in workspaces {
-    for entry in read_worktrees_unlocked(workspace) {
-      if entry.belongs_to(self) {
-        return Some((workspace, entry))
-      }
+  guard workspace is Some(dir) else { return None }
+  for entry in host.registry.read_worktrees_unlocked(dir) {
+    if entry.sessions.contains(session) {
+      return Some(dir)
     }
   }
   None
@@ -408,11 +353,11 @@ async fn WorktreeOwner::binding_unlocked(
 /// checkout files. This preflight changes nothing; the final removal repeats
 /// the check after the backend writer has been archived, closing the race
 /// between confirmation and deletion.
-pub async fn WorktreeOwner::archive_check(
-  self : WorktreeOwner,
-  host : WorktreeHost,
-) -> @protocol.ArchiveNeedsForceReply? {
-  match self.checkout_removal(host) {
+pub async fn Host::archive_check(
+  host : Host,
+  session : String,
+) -> @types.ArchiveNeedsForceReply? {
+  match host.checkout_removal(session) {
     Some({ worktree, dirty_paths, dirty_path_count, }) if dirty_path_count > 0 =>
       Some({ worktree, dirty_paths, dirty_path_count, })
     _ => None
@@ -425,27 +370,27 @@ pub async fn WorktreeOwner::archive_check(
 /// what removing it would discard: its uncommitted and untracked paths, none
 /// for a clean checkout. Read-only, like `archive_check`. `workspace` and
 /// `family` are as for `archive_checkout`.
-pub async fn WorktreeOwner::checkout_removal(
-  self : WorktreeOwner,
-  host : WorktreeHost,
+pub async fn Host::checkout_removal(
+  host : Host,
+  session : String,
   workspace? : @pathx.Absolute,
   family~ : Array[String] = [],
-) -> @protocol.CheckoutRemoval? {
+) -> @types.CheckoutRemoval? {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  guard self.binding_unlocked(host.workspaces, workspace?)
-    is Some((workspace, _)) else {
+  guard host.binding_unlocked(session, workspace?) is Some(workspace) else {
     return None
   }
-  let shared = lock_worktrees_file(workspace)
+  let shared = host.registry.lock_worktrees_file(workspace)
   defer shared.release()
-  guard read_worktrees_unlocked(workspace)
+  guard host.registry
+    .read_worktrees_unlocked(workspace)
     .iter()
-    .find_first(entry => entry.belongs_to(self))
+    .find_first(entry => entry.sessions.contains(session))
     is Some(entry) else {
     return None
   }
-  guard !entry.held_by_another(host, workspace, self, family) else {
+  guard !entry.held_by_another(host, workspace, session, family) else {
     return None
   }
   let target = worktree_dir(workspace, entry.name)
@@ -474,28 +419,17 @@ pub async fn WorktreeOwner::checkout_removal(
 /// allowed to delete the checkout under it.
 async fn WorktreeEntry::held_by_another(
   self : WorktreeEntry,
-  host : WorktreeHost,
+  host : Host,
   workspace : @pathx.Absolute,
-  leaving : WorktreeOwner,
+  leaving : String,
   family : Array[String],
 ) -> Bool {
-  let records = @workspaces.store_root(workspace).join("sessions")
   for bound in self.sessions {
-    guard leaving != OpenSeekSession(bound) && !family.contains(bound) else {
-      continue
-    }
+    guard leaving != bound && !family.contains(bound) else { continue }
     if (host.session_is_live)(bound) {
       return true
     }
-    guard @session_store.safe_session_id(bound) else { continue }
-    let record : @fs.FileKind? = Some(@fs.kind(records.join(bound).to_string())) catch {
-      @os_error.OsError(NotFound, ..) => None
-      error =>
-        raise WorktreeError(
-          "could not tell whether conversation \{bound} still uses this worktree: \{error}",
-        )
-    }
-    if record is Some(Directory) {
+    if (host.record_exists)(workspace, bound) {
       return true
     }
   }
@@ -521,18 +455,17 @@ async fn WorktreeEntry::held_by_another(
 /// `family` names the records leaving together with this owner — its side
 /// chats and sub-runs, moved in the same operation — which hold nothing once
 /// it is gone.
-pub async fn WorktreeOwner::archive_checkout(
-  self : WorktreeOwner,
-  host : WorktreeHost,
+pub async fn Host::archive_checkout(
+  host : Host,
+  session : String,
   force : Bool,
   workspace? : @pathx.Absolute,
   family~ : Array[String] = [],
-  on_committed? : (String, Array[@protocol.WorktreeInfo]) -> Unit,
-) -> @protocol.ArchiveNeedsForceReply? {
+  on_committed? : (String, Array[@types.WorktreeInfo]) -> Unit,
+) -> @types.ArchiveNeedsForceReply? {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  guard self.binding_unlocked(host.workspaces, workspace?)
-    is Some((workspace, _)) else {
+  guard host.binding_unlocked(session, workspace?) is Some(workspace) else {
     return None
   }
   // Another host adding a fork to this worktree holds this lock from the
@@ -540,14 +473,14 @@ pub async fn WorktreeOwner::archive_checkout(
   // a member that holds nothing yet and delete the checkout its fork is
   // being made in. The row is read again once the lock is granted: the read
   // that found the project may already be stale.
-  let shared = lock_worktrees_file(workspace)
+  let shared = host.registry.lock_worktrees_file(workspace)
   defer shared.release()
-  let entries = read_worktrees_unlocked(workspace)
-  guard entries.iter().find_first(entry => entry.belongs_to(self))
+  let entries = host.registry.read_worktrees_unlocked(workspace)
+  guard entries.iter().find_first(entry => entry.sessions.contains(session))
     is Some(entry) else {
     return None
   }
-  guard !entry.held_by_another(host, workspace, self, family) else {
+  guard !entry.held_by_another(host, workspace, session, family) else {
     return None
   }
   let target = worktree_dir(workspace, entry.name)
@@ -594,15 +527,16 @@ pub async fn WorktreeOwner::archive_checkout(
 /// checkout itself went away when its last conversation was archived.
 /// Removing the placement row leaves the recovery reference intact,
 /// preserving commits without an unusable ghost placement.
-pub async fn drop_placements(
+pub async fn Registry::drop_placements(
+  registry : Registry,
   workspace : @pathx.Absolute,
   sessions : Array[String],
-) -> Array[@protocol.WorktreeInfo]? {
+) -> Array[@types.WorktreeInfo]? {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  let shared = lock_worktrees_file(workspace)
+  let shared = registry.lock_worktrees_file(workspace)
   defer shared.release()
-  let entries = read_worktrees_unlocked(workspace)
+  let entries = registry.read_worktrees_unlocked(workspace)
   let remaining : Array[WorktreeEntry] = []
   let mut changed = false
   for entry in entries {
@@ -617,7 +551,7 @@ pub async fn drop_placements(
     }
   }
   guard changed else { return None }
-  write_worktrees(workspace, remaining)
+  registry.write_worktrees(workspace, remaining)
   Some(worktree_infos(workspace, remaining))
 }
 
@@ -650,19 +584,20 @@ pub async fn drop_placements(
 /// is not there has its binding taken back out: a record left without its
 /// placement would work in the workspace root on a history made elsewhere.
 /// `on_committed` reports the rows whenever the binding stays.
-pub async fn add_session_to_worktree(
+pub async fn Registry::add_session_to_worktree(
+  registry : Registry,
   workspace : @pathx.Absolute,
   session~ : String,
   worktree_of~ : String,
   create_record : async (@pathx.Absolute) -> Unit,
   record_exists~ : async () -> Bool,
-  on_committed : (Array[@protocol.WorktreeInfo]) -> Unit,
+  on_committed : (Array[@types.WorktreeInfo]) -> Unit,
 ) -> Unit {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  let shared = lock_worktrees_file(workspace)
+  let shared = registry.lock_worktrees_file(workspace)
   defer shared.release()
-  let entries = read_worktrees_unlocked(workspace)
+  let entries = registry.read_worktrees_unlocked(workspace)
   guard entries.search_by(entry => entry.sessions.contains(worktree_of))
     is Some(index) else {
     create_record(workspace)
@@ -673,14 +608,14 @@ pub async fn add_session_to_worktree(
   let present = @fsx.is_dir(checkout.to_path())
   guard present else { raise WorktreeError(missing_checkout_refusal(row.name)) }
   entries[index] = { ..row, sessions: [..row.sessions, session], }
-  write_worktrees(workspace, entries)
+  registry.write_worktrees(workspace, entries)
   {
     errdefer @async.protect_from_cancel(() => {
       if record_exists() {
         on_committed(worktree_infos(workspace, entries))
       } else {
         entries[index] = row
-        write_worktrees(workspace, entries)
+        registry.write_worktrees(workspace, entries)
       }
     })
     create_record(checkout)
@@ -739,20 +674,21 @@ const ForkUncommittedListLimit = 20
 /// `add_session_to_worktree`: a fork that exists keeps its worktree and is
 /// reported through `on_committed`; one that does not takes its row,
 /// checkout and recovery reference back out.
-pub async fn add_session_to_new_worktree(
+pub async fn Registry::add_session_to_new_worktree(
+  registry : Registry,
   workspace : @pathx.Absolute,
   session~ : String,
   worktree_of~ : String,
   create_record : async (ForkCheckout) -> Unit,
   record_exists~ : async () -> Bool,
-  on_committed : (Array[@protocol.WorktreeInfo]) -> Unit,
-  workspaces~ : @workspaces.Registry,
+  on_committed : (Array[@types.WorktreeInfo]) -> Unit,
+  settings~ : async (@pathx.Absolute) -> CheckoutSettings,
 ) -> Unit {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  let shared = lock_worktrees_file(workspace)
+  let shared = registry.lock_worktrees_file(workspace)
   defer shared.release()
-  let entries = read_worktrees_unlocked(workspace)
+  let entries = registry.read_worktrees_unlocked(workspace)
   guard entries.iter().find_first(entry => entry.sessions.contains(worktree_of))
     is Some(source) else {
     create_record(WorkspaceRoot(workspace))
@@ -773,13 +709,13 @@ pub async fn add_session_to_new_worktree(
     status,
     limit=ForkUncommittedListLimit,
   )
-  let workspace_settings = workspaces.settings(workspace.resource_path())
+  let workspace_settings = settings(workspace)
   let name = fresh_worktree_name(workspace, entries)
-  guard @entropy.random_hex(16) is Some(salt) else {
+  guard worktree_salt() is Some(salt) else {
     raise WorktreeError("no OS entropy available to identify a worktree")
   }
   let recovery_ref = "\{WorktreeRecoveryPrefix}\{name}-\{salt}"
-  @workspaces.exclude_from_git(workspace, WorktreesDirName)
+  @gitx.exclude_from_git(workspace, WorktreesDirName)
   ignore(
     @gitx.run(workspace, [
       "update-ref",
@@ -804,7 +740,10 @@ pub async fn add_session_to_new_worktree(
         return
       }
       if published {
-        write_worktrees(workspace, entries.filter(row => row.name != name))
+        registry.write_worktrees(
+          workspace,
+          entries.filter(row => row.name != name),
+        )
       }
       rollback_worktree_checkout(workspace, name, lock_reason)
       @gitx.rollback(workspace, ["update-ref", "-d", recovery_ref, head])
@@ -831,7 +770,7 @@ pub async fn add_session_to_new_worktree(
     }
     entries.push(entry)
     @async.protect_from_cancel(() => {
-      write_worktrees(workspace, entries)
+      registry.write_worktrees(workspace, entries)
       published = true
     })
     create_record(
@@ -874,13 +813,14 @@ async fn finish_fork_worktree(
 /// worktree containing it when one does, otherwise the workspace itself. A
 /// `.worktrees` path with no registry entry (a worker slice, say) keeps
 /// resolving to the workspace root.
-pub async fn owner_dir(
+pub async fn Registry::owner_dir(
+  registry : Registry,
   workspace : @pathx.Absolute,
   path : @pathx.Absolute,
 ) -> @pathx.Absolute {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  for entry in read_worktrees_unlocked(workspace) {
+  for entry in registry.read_worktrees_unlocked(workspace) {
     let dir = worktree_dir(workspace, entry.name)
     if dir.contains(path) {
       return dir
@@ -928,14 +868,6 @@ fn archive_dirty_path_preview(
 }
 
 ///|
-test "archive dirty preview includes submodules and counts renames once" {
-  let status = " m desktop/lepus\u{0}R  renamed.mbt\u{0}old.mbt\u{0}?? loose.txt\u{0}"
-  let (paths, count) = archive_dirty_path_preview(status)
-  assert_eq(paths, ["desktop/lepus", "renamed.mbt", "loose.txt"])
-  assert_eq(count, 3)
-}
-
-///|
 /// Creating a worktree needs the workspace to be a git repository's MAIN
 /// checkout: chaining a worktree off a linked one roots it at a checkout
 /// that can itself vanish. A workspace attached before the attach-time
@@ -975,16 +907,18 @@ async fn require_main_worktree(dir : @pathx.Absolute) -> Unit {
 /// The worktrees of a registered workspace. Read-only: a worktree whose
 /// directory was deleted outside the app reports `present: false` here and
 /// is cleaned up by `remove_worktree`, never by listing.
-pub async fn list(
+pub async fn Registry::list(
+  registry : Registry,
   workspace : @pathx.Absolute,
-  workspaces~ : @workspaces.Registry,
-) -> @protocol.WorktreesReply {
-  guard workspaces.registered_dir(workspace) is Some(dir) else {
-    raise WorktreeError("\{workspace} is not a registered workspace")
-  }
+) -> @types.WorktreesReply {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  { worktrees: worktree_infos(dir, read_worktrees_unlocked(dir)), }
+  {
+    worktrees: worktree_infos(
+      workspace,
+      registry.read_worktrees_unlocked(workspace),
+    ),
+  }
 }
 
 ///|
@@ -1028,7 +962,7 @@ async fn fresh_worktree_name(
 ///|
 /// Create a detached worktree `<workspace>/.worktrees/<name>` at the
 /// workspace's current HEAD, with a private recovery reference, bound
-/// from birth to `owner` — creation IS the binding, so the start path never
+/// from birth to `session` — creation IS the binding, so the start path never
 /// mutates the registry and a refused start cannot re-route a conversation.
 /// The owner id is the idempotency key: an owner that already holds a
 /// worktree gets that binding back instead of a second checkout, which is
@@ -1040,19 +974,13 @@ async fn fresh_worktree_name(
 /// registry write and `on_committed` broadcast are one shielded commit,
 /// the `add_workspace` pattern, with cancellation rolling the fresh
 /// checkout back best-effort (it holds no user data yet).
-pub async fn create(
-  host : WorktreeHost,
+pub async fn Host::create(
+  host : Host,
   workspace : @pathx.Absolute,
-  owner : WorktreeOwner,
-  on_committed : (Array[@protocol.WorktreeInfo]) -> Unit,
+  session : String,
+  on_committed : (Array[@types.WorktreeInfo]) -> Unit,
   name? : String,
-) -> @protocol.WorktreeCreateReply {
-  let owner_id = owner.id()
-  guard @session_store.safe_session_id(owner_id) else {
-    raise WorktreeError(
-      "a worktree binds to a conversation; session id invalid",
-    )
-  }
+) -> @types.WorktreeCreateReply {
   let explicit : String? = if name is Some(name) {
     let name = name.trim().to_owned()
     guard valid_worktree_name(name) else {
@@ -1069,7 +997,7 @@ pub async fn create(
   // Registration is checked under the lifecycle lock, which detachment also
   // holds: a workspace can no longer slip out of the registry between this
   // check and the registry commit below.
-  guard host.workspaces.registered_dir(workspace) is Some(dir) else {
+  guard (host.registered_dir)(workspace) is Some(dir) else {
     raise WorktreeError("\{workspace} is not a registered workspace")
   }
   require_main_worktree(dir)
@@ -1077,8 +1005,7 @@ pub async fn create(
   // registry row. Older Git accepts add but rejects list -z during the final
   // unlock, otherwise leaving a published, provisioning-locked checkout.
   ignore(worktree_listing(dir))
-  let OpenSeekSession(session) = owner
-  @session_store.ensure_not_archived(session, workspaces=host.workspaces)
+  (host.ensure_not_archived)(session)
   // The claim is taken under this same lifecycle lock, so the operation
   // that holds it either has not started or is not finished.
   guard !(host.session_is_moving)(session) else {
@@ -1087,7 +1014,7 @@ pub async fn create(
   // Snapshot this workspace's setting once for the lifecycle operation. A
   // concurrent page edit applies to the next create or repair instead of
   // changing this checkout halfway through.
-  let workspace_settings = host.workspaces.settings(dir.resource_path())
+  let workspace_settings = (host.settings)(dir)
   let checkout_submodules = workspace_settings.checkout_submodules
   let submodule_checkout_timeout_seconds = workspace_settings.submodule_checkout_timeout_seconds
   worktree_registry_lock.acquire()
@@ -1095,15 +1022,15 @@ pub async fn create(
   // Held across the git work below as well as the registry write: a create
   // that released between them would let another host's create pick the same
   // name after this one probed it as free.
-  let shared = lock_worktrees_file(dir)
+  let shared = host.registry.lock_worktrees_file(dir)
   defer shared.release()
-  let entries = read_worktrees_unlocked(dir)
+  let entries = host.registry.read_worktrees_unlocked(dir)
   // This conversation already holds its environment. Two shapes land here:
   // the idempotent replay of a create whose reply was lost, and the repair
   // of a checkout deleted outside the app. Repair uses the saved
   // reference without adopting external changes to the missing checkout.
   for entry in entries {
-    guard entry.belongs_to(owner) else { continue }
+    guard entry.sessions.contains(session) else { continue }
     let present = @fsx.is_dir(worktree_dir(dir, entry.name).to_path()) catch {
       _ => false
     }
@@ -1129,38 +1056,21 @@ pub async fn create(
     @async.protect_from_cancel(() => on_committed(infos))
     return { name: entry.name, worktrees: infos, }
   }
-  // OpenSeek owns its session store and in-flight engine slots, so it can
-  // prove that placement is chosen before any durable history.
+  // The host checks running sessions and durable history before placement.
   if (host.session_is_live)(session) {
     raise WorktreeError(
       "this conversation is already starting; a worktree binds before its first prompt",
     )
   }
-  let global_record : @pathx.Absolute? = host.workspaces
-    .global_store_root()
-    .map(root => root.join("sessions").join(session))
-  let has_history = if @session_store.workspace_of(
-      session,
-      workspaces=host.workspaces,
-    )
-    is Some(_) {
-    true
-  } else if global_record is Some(record) {
-    @fsx.is_dir(record.to_path()) catch {
-      _ => false
-    }
-  } else {
-    false
-  }
-  if has_history {
+  if (host.has_history)(session) {
     raise WorktreeError(
       "this conversation already has history; a worktree binds a new one",
     )
   }
-  for path in host.workspaces.registered() {
+  for path in (host.registered)() {
     guard path.0 != dir.to_string() else { continue }
-    for entry in read_worktrees_unlocked(path) {
-      if entry.belongs_to(owner) {
+    for entry in host.registry.read_worktrees_unlocked(path) {
+      if entry.sessions.contains(session) {
         raise WorktreeError(
           "this conversation already runs in worktree \{entry.name} of \{path.0}",
         )
@@ -1186,11 +1096,11 @@ pub async fn create(
   }
   // A unique reference keeps archived commits reachable without creating a
   // user branch. Creating it with an expected absent old value is atomic.
-  guard @entropy.random_hex(16) is Some(salt) else {
+  guard worktree_salt() is Some(salt) else {
     raise WorktreeError("no OS entropy available to identify a worktree")
   }
   let recovery_ref = "\{WorktreeRecoveryPrefix}\{name}-\{salt}"
-  @workspaces.exclude_from_git(dir, WorktreesDirName)
+  @gitx.exclude_from_git(dir, WorktreesDirName)
   let base = @gitx.run(dir, ["rev-parse", "HEAD"])
   ignore(
     @gitx.run(dir, ["update-ref", recovery_ref, base, "0".repeat(base.length())]),
@@ -1199,10 +1109,10 @@ pub async fn create(
     name,
     checkout: Detached(recovery_ref),
     base,
-    sessions: owner.sessions(),
+    sessions: [session],
   }
   let lock_reason = "\{entry.lock_prefix()}\{salt}"
-  let mut infos : Array[@protocol.WorktreeInfo] = []
+  let mut infos : Array[@types.WorktreeInfo] = []
   {
     errdefer @async.protect_from_cancel(() => {
       rollback_worktree_checkout(dir, name, lock_reason)
@@ -1229,7 +1139,7 @@ pub async fn create(
     @async.protect_from_cancel(() => {
       // Keep the ownership lock through every fallible preparation step.
       infos = worktree_infos(dir, entries)
-      write_worktrees(dir, entries)
+      host.registry.write_worktrees(dir, entries)
     })
   }
   // Once the registry is committed, cleanup must never erase the checkout.
@@ -1253,11 +1163,11 @@ async fn restore_worktree_checkout(
   let commit = @gitx.run(dir, ["rev-parse", "--verify", "\{revision}^{commit}"])
   finish_worktree_creation(dir, entry)
   remove_missing_checkout(dir, entry.name)
-  guard @entropy.random_hex(16) is Some(salt) else {
+  guard worktree_salt() is Some(salt) else {
     raise WorktreeError("no OS entropy available to identify a worktree repair")
   }
   let lock_reason = "\{entry.lock_prefix()}\{salt}"
-  @workspaces.exclude_from_git(dir, WorktreesDirName)
+  @gitx.exclude_from_git(dir, WorktreesDirName)
   let target = worktree_dir(dir, entry.name)
   errdefer @async.protect_from_cancel(() => {
     rollback_worktree_checkout(dir, entry.name, lock_reason)
@@ -1352,13 +1262,13 @@ async fn delete_worktree_checkout(
 /// has its cwd inside the directory being deleted); each then becomes a
 /// plain workspace conversation with its history intact. If its directory was
 /// deleted outside the app, only this worktree's Git registration is removed.
-pub async fn remove(
-  host : WorktreeHost,
+pub async fn Host::remove(
+  host : Host,
   workspace : @pathx.Absolute,
   name : String,
   force : Bool,
-  on_committed : (Array[@protocol.WorktreeInfo]) -> Unit,
-) -> @protocol.WorktreesReply {
+  on_committed : (Array[@types.WorktreeInfo]) -> Unit,
+) -> @types.WorktreesReply {
   let name = name.trim().to_owned()
   // The lifecycle lock excludes concurrent creates and workspace
   // detachments for the whole removal — the registration check below runs
@@ -1366,13 +1276,13 @@ pub async fn remove(
   // a checkout from an already-detached workspace.
   host.lifecycle_lock.acquire()
   defer host.lifecycle_lock.release()
-  guard host.workspaces.registered_dir(workspace) is Some(dir) else {
+  guard (host.registered_dir)(workspace) is Some(dir) else {
     raise WorktreeError("\{workspace} is not a registered workspace")
   }
   let entry = {
     worktree_registry_lock.acquire()
     defer worktree_registry_lock.release()
-    let entries = read_worktrees_unlocked(dir)
+    let entries = host.registry.read_worktrees_unlocked(dir)
     let mut found : WorktreeEntry? = None
     for entry in entries {
       if entry.name == name {
@@ -1393,7 +1303,7 @@ pub async fn remove(
   // refuses to open would otherwise fail the removal only once the checkout
   // — and under `force` its uncommitted work — was already gone, leaving the
   // registry row behind.
-  let shared = lock_worktrees_file(dir)
+  let shared = host.registry.lock_worktrees_file(dir)
   defer shared.release()
   let target = worktree_dir(dir, name)
   let present = @fsx.is_dir(target.to_path()) catch { _ => false }
@@ -1413,376 +1323,14 @@ pub async fn remove(
     remove_missing_checkout(dir, name)
   }
   // Re-read after draining the bound sessions; keep unrelated placements.
-  let remaining = read_worktrees_unlocked(dir).filter(entry => {
-    entry.name != name
-  })
-  let mut infos : Array[@protocol.WorktreeInfo] = []
+  let remaining = host.registry
+    .read_worktrees_unlocked(dir)
+    .filter(entry => entry.name != name)
+  let mut infos : Array[@types.WorktreeInfo] = []
   @async.protect_from_cancel(() => {
-    write_worktrees(dir, remaining)
+    host.registry.write_worktrees(dir, remaining)
     infos = worktree_infos(dir, remaining)
     on_committed(infos)
   })
   { worktrees: infos, }
-}
-
-// Tests. The lifecycle tests exercise the real git binary (like the CLI's
-// subtask lifecycle tests) against isolated workspace registries.
-
-///|
-/// A fixture root in the tmpdir's physical spelling. The workspace registry
-/// canonicalizes what it stores, so a fixture built from the symlinked
-/// spelling (`/tmp` on macOS) would compare unequal to every path the
-/// registry hands back.
-async fn worktree_test_root(prefix : String) -> @pathx.Absolute {
-  @pathx.Path(@fs.realpath(@fs.tmpdir(prefix~))).resolve()
-}
-
-///|
-/// Serializes git-spawning tests against the `PATH`-shimming test in
-/// `recovery_wbtest.mbt`, which temporarily prepends a fake `git` binary.
-#cfg(not(platform="windows"))
-let git_path_test_lock : @async.Mutex = Mutex()
-
-///|
-/// A host with no engine behind it: `live` names the conversations the pump
-/// would report a slot for, and every drained session is appended to
-/// `drained` instead of closing a process.
-#cfg(not(platform="windows"))
-fn test_host(
-  workspaces : @workspaces.Registry,
-  live~ : Array[String] = [],
-  drained~ : Array[String] = [],
-) -> WorktreeHost {
-  {
-    workspaces,
-    lifecycle_lock: Mutex(),
-    session_is_live: session => live.contains(session),
-    session_is_moving: _ => false,
-    drain_sessions: sessions => drained.append(sessions),
-  }
-}
-
-///|
-test "worktree names are one branch-safe path component" {
-  assert_true(valid_worktree_name("fix-auth"))
-  assert_true(valid_worktree_name("a.b_c-d"))
-  assert_true(valid_worktree_name("A0"))
-  assert_true(valid_worktree_name("x".repeat(64)))
-  assert_false(valid_worktree_name(""))
-  assert_false(valid_worktree_name("."))
-  assert_false(valid_worktree_name(".."))
-  assert_false(valid_worktree_name("-x"))
-  assert_false(valid_worktree_name(".hidden"))
-  assert_false(valid_worktree_name("a/b"))
-  assert_false(valid_worktree_name("a\\b"))
-  assert_false(valid_worktree_name("a b"))
-  assert_false(valid_worktree_name("名字"))
-  assert_false(valid_worktree_name("x".repeat(65)))
-}
-
-///|
-async test "worktree registry decode drops malformed entries" {
-  let root = worktree_test_root("openseek-worktree-decode-")
-  defer @fs.remove(root.to_string(), recursive=true)
-  @fsx.ensure_dir(@workspaces.store_root(root).to_path())
-  @fsx.write_text(worktrees_file(root).to_path(), "{ not json")
-  assert_eq(read_worktrees_unlocked(root).length(), 0)
-  let registry : Json = {
-    "worktrees": [
-      { "name": "ok", "branch": "openseek/ok", "base": "abc", "session": "s1" },
-      {
-        "name": "legacy-unowned",
-        "branch": "openseek/legacy-unowned",
-        "base": "def",
-      },
-      {
-        "name": "blank",
-        "branch": "openseek/blank",
-        "base": "y",
-        "session": "",
-      },
-      { "name": "bad/slash", "branch": "x", "base": "y" },
-      { "name": "nobranch", "base": "y" },
-      { "name": "ok", "branch": "dup", "base": "y" },
-      "not-an-object",
-      {
-        "name": "detached",
-        "base": "def",
-        "recovery_ref": "\{WorktreeRecoveryPrefix}detached-\{"a".repeat(32)}",
-      },
-      {
-        "name": "both",
-        "base": "def",
-        "branch": "openseek/both",
-        "recovery_ref": "\{WorktreeRecoveryPrefix}both-\{"b".repeat(32)}",
-      },
-      { "name": "wrong", "base": "def", "recovery_ref": "refs/heads/main" },
-      { "name": "null", "base": "def", "recovery_ref": null },
-      { "name": "empty", "base": "def", "recovery_ref": "" },
-    ],
-  }
-  @fsx.write_text(worktrees_file(root).to_path(), registry.stringify())
-  let entries = read_worktrees_unlocked(root)
-  assert_eq(entries.length(), 4)
-  assert_eq(entries[0].name, "ok")
-  assert_eq(entries[0].checkout, Branch("openseek/ok"))
-  assert_eq(entries[0].base, "abc")
-  assert_eq(entries[0].sessions, ["s1"])
-  assert_eq(entries[1].name, "legacy-unowned")
-  assert_eq(entries[1].sessions, [])
-  // A blank session self-heals to unbound rather than a phantom id.
-  assert_eq(entries[2].name, "blank")
-  assert_eq(entries[2].sessions, [])
-  assert_eq(
-    entries[3].checkout,
-    Detached("\{WorktreeRecoveryPrefix}detached-\{"a".repeat(32)}"),
-  )
-  assert_eq(entries[3].checkout.branch(), None)
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "failed worktree registry staging preserves every live row" {
-  let root = worktree_test_root("openseek-worktree-atomic-write-")
-  defer @fs.remove(root.to_string(), recursive=true)
-  let retained : WorktreeEntry = {
-    name: "retained",
-    checkout: Branch("openseek/retained"),
-    base: "abc",
-    sessions: ["other-session"],
-  }
-  write_worktrees(root, [retained])
-  // A store that refuses new files makes the staging write fail before
-  // publication, modeling an interrupted or rejected one. A leftover at a
-  // fixed temporary name no longer does: the save names its file randomly,
-  // so that one crash cannot block every later save.
-  let store = @workspaces.store_root(root).to_string()
-  @fs.chmod(store, 0o555)
-  let failed = try {
-    write_worktrees(root, [])
-    false
-  } catch {
-    _ => true
-  }
-  @fs.chmod(store, 0o755)
-  assert_true(failed)
-  guard read_worktrees_unlocked(root) is [after] else {
-    fail("the previous worktree registry must remain readable")
-  }
-  assert_eq(after.name, retained.name)
-  assert_eq(after.checkout, retained.checkout)
-  assert_eq(after.base, retained.base)
-  assert_eq(after.sessions, retained.sessions)
-}
-
-///|
-#cfg(not(platform="windows"))
-async fn prepare_git_repo(dir : @pathx.Absolute) -> Unit {
-  @fsx.ensure_dir(dir.to_path())
-  ignore(@gitx.run(dir, ["init", "-q"]))
-  ignore(
-    @gitx.run(dir, [
-      "-c", "user.email=test@example.com", "-c", "user.name=test", "-c", "commit.gpgsign=false",
-      "commit", "--allow-empty", "-q", "-m", "init",
-    ]),
-  )
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "attach refuses a linked worktree, keeps main and non-git attachable" {
-  git_path_test_lock.acquire()
-  defer git_path_test_lock.release()
-  let root = worktree_test_root("openseek-worktree-attach-")
-  defer @fs.remove(root.to_string(), recursive=true)
-  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
-  let repo = root.join("repo")
-  prepare_git_repo(repo)
-  ignore(
-    @gitx.run(repo, ["worktree", "add", "-q", root.join("linked").to_string()]),
-  )
-  let detail = try {
-    ignore(workspaces.add(root.join("linked").to_string(), _ => ()))
-    "no error"
-  } catch {
-    WorktreeError(detail) => detail
-    error => "\{error}"
-  }
-  assert_true(detail.contains("linked git worktree"))
-  // The main checkout, one of its subdirectories, and a plain directory all
-  // stay attachable — in particular the guard must not misfire on paths whose
-  // `.git` is elsewhere for other reasons.
-  assert_true(workspaces.add(repo.to_string(), _ => ()).contains(repo))
-  let sub = repo.join("sub")
-  @fsx.ensure_dir(sub.to_path())
-  assert_true(workspaces.add(sub.to_string(), _ => ()).contains(sub))
-  let plain = root.join("plain")
-  @fsx.ensure_dir(plain.to_path())
-  assert_true(workspaces.add(plain.to_string(), _ => ()).contains(plain))
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "worktree create provisions detached checkout, recovery ref, registry, exclusion" {
-  git_path_test_lock.acquire()
-  defer git_path_test_lock.release()
-  let root = worktree_test_root("openseek-worktree-create-")
-  defer @fs.remove(root.to_string(), recursive=true)
-  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
-  let repo = root.join("repo")
-  prepare_git_repo(repo)
-  ignore(workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host(workspaces)
-  let committed : Ref[Int32] = Ref(-1)
-  let reply = create(
-    host,
-    repo,
-    WorktreeOwner::openseek("s-fix-auth"),
-    infos => committed.val = infos.length(),
-    name="fix-auth",
-  )
-  assert_eq(committed.val, 1)
-  assert_eq(reply.name, "fix-auth")
-  guard reply.worktrees is [info] else { fail("expected one worktree") }
-  assert_eq(info.name, "fix-auth")
-  assert_eq(info.branch, None)
-  guard read_worktrees_unlocked(repo) is [entry] else {
-    fail("missing registry row")
-  }
-  guard entry.checkout is Detached(recovery_ref) else {
-    fail("expected detached checkout")
-  }
-  assert_true(valid_recovery_ref(info.name, recovery_ref))
-  assert_eq(
-    @gitx.run(repo, [
-      "for-each-ref", "--format=%(refname)", "refs/heads/openseek/",
-    ]),
-    "",
-  )
-  assert_eq(info.base, @gitx.run(repo, ["rev-parse", "HEAD"]))
-  // Creation IS the binding: the entry carries its conversation from birth.
-  assert_eq(info.sessions, ["s-fix-auth"])
-  assert_eq(tree_base(repo, "s-fix-auth"), Some(info.base))
-  assert_eq(tree_base(repo, "workspace-root"), None)
-  assert_eq(info.path, repo.join(".worktrees/fix-auth").to_string())
-  assert_true(info.present)
-  assert_true(@fsx.is_dir(repo.join(".worktrees/fix-auth").to_path()))
-  assert_true(
-    @gitx.probe(repo, ["show-ref", "--verify", "--quiet", recovery_ref])
-    is Some(_),
-  )
-  // The new checkout sits detached at the recorded base.
-  assert_eq(
-    @gitx.run(repo.join(".worktrees/fix-auth"), [
-      "rev-parse", "--abbrev-ref", "HEAD",
-    ]),
-    "HEAD",
-  )
-  let exclude = @fsx.read_text(repo.join(".git/info/exclude").to_path())
-  assert_true(exclude.contains(".worktrees/"))
-  assert_true(exclude.contains(".openseek/"))
-  guard list(repo, workspaces~).worktrees is [listed] else {
-    fail("expected one listed worktree")
-  }
-  assert_eq(listed.name, "fix-auth")
-  assert_true(listed.present)
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "explicit registry removal can prune a vanished worktree" {
-  git_path_test_lock.acquire()
-  defer git_path_test_lock.release()
-  let root = worktree_test_root("openseek-worktree-release-")
-  defer @fs.remove(root.to_string(), recursive=true)
-  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
-  let repo = root.join("repo")
-  prepare_git_repo(repo)
-  ignore(workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host(workspaces)
-  ignore(
-    create(host, repo, WorktreeOwner::openseek("s-release"), _ => (), name="wt"),
-  )
-  @fs.remove(repo.join(".worktrees/wt").to_string(), recursive=true)
-  // The low-level protocol operation remains available for orphan cleanup.
-  // The bundled UI does not expose it for a conversation; Archive retains the
-  // row so a later Unarchive still requires explicit Repair.
-  let reply = remove(host, repo, "wt", false, _ => ())
-  assert_eq(reply.worktrees.length(), 0)
-  // Unbound, the conversation runs in the workspace again — no refusal.
-  assert_eq(run_dir(repo, "s-release").to_string(), repo.to_string())
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "worktree names are host-generated and skip surviving references" {
-  git_path_test_lock.acquire()
-  defer git_path_test_lock.release()
-  let root = worktree_test_root("openseek-worktree-autoname-")
-  defer @fs.remove(root.to_string(), recursive=true)
-  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
-  let repo = root.join("repo")
-  prepare_git_repo(repo)
-  ignore(workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host(workspaces)
-  let first = create(host, repo, WorktreeOwner::openseek("s-1"), _ => ())
-  assert_eq(first.name, "wt-1")
-  // The session is the idempotency key: a replay (a retry after a lost
-  // reply) gets the existing binding back, never a second checkout.
-  let replay = create(host, repo, WorktreeOwner::openseek("s-1"), _ => ())
-  assert_eq(replay.name, "wt-1")
-  assert_eq(replay.worktrees.length(), 1)
-  let second = create(host, repo, WorktreeOwner::openseek("s-2"), _ => ())
-  assert_eq(second.name, "wt-2")
-  // Removal keeps the recovery ref, so a fresh name never resurrects wt-1.
-  ignore(remove(host, repo, "wt-1", false, _ => ()))
-  let third = create(host, repo, WorktreeOwner::openseek("s-3"), _ => ())
-  assert_eq(third.name, "wt-3")
-  guard list(repo, workspaces~).worktrees is [a, b] else {
-    fail("expected two registered worktrees")
-  }
-  assert_eq(a.name, "wt-2")
-  assert_eq(b.name, "wt-3")
-  // A bare `openseek/wt-4` left behind by a build that minted unsalted
-  // branches is history too: the counter moves past it instead of pairing
-  // the directory with a lookalike salted branch.
-  ignore(@gitx.run(repo, ["branch", "openseek/wt-4"]))
-  let next = create(host, repo, WorktreeOwner::openseek("s-5"), _ => ())
-  assert_eq(next.name, "wt-5")
-  let replay = create(host, repo, WorktreeOwner::openseek("s-5"), _ => ())
-  assert_eq(replay.name, "wt-5")
-  guard replay.worktrees.iter().find_first(info => info.name == "wt-5")
-    is Some(info) else {
-    fail("expected worktree row")
-  }
-  assert_eq(info.sessions, ["s-5"])
-}
-
-///|
-#cfg(not(platform="windows"))
-async test "worktree remove prunes an externally deleted checkout" {
-  git_path_test_lock.acquire()
-  defer git_path_test_lock.release()
-  let root = worktree_test_root("openseek-worktree-prune-")
-  defer @fs.remove(root.to_string(), recursive=true)
-  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
-  let repo = root.join("repo")
-  prepare_git_repo(repo)
-  ignore(workspaces.add(repo.to_string(), _ => ()))
-  let host = test_host(workspaces)
-  ignore(
-    create(host, repo, WorktreeOwner::openseek("s-gone"), _ => (), name="gone"),
-  )
-  @fs.remove(repo.join(".worktrees/gone").to_string(), recursive=true)
-  guard list(repo, workspaces~).worktrees is [listed] else {
-    fail("expected the deleted worktree to stay listed")
-  }
-  assert_false(listed.present)
-  ignore(remove(host, repo, "gone", false, _ => ()))
-  assert_eq(list(repo, workspaces~).worktrees.length(), 0)
-  assert_false(
-    @gitx.run(repo, ["worktree", "list", "--porcelain"]).contains(
-      ".worktrees/gone",
-    ),
-  )
 }

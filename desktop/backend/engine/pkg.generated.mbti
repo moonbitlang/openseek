@@ -4,6 +4,7 @@ package "openseek_desktop/backend/engine"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/moonbit365_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/worktree/types",
   "moonbitlang/openseek/viz_export",
   "moonbitlang/openseek_schedules",
   "openseek_desktop/backend/internal/workspaces",
@@ -18,7 +19,7 @@ pub async fn api_balance(EngineManager) -> @protocol.ApiBalanceReply
 
 pub fn approve_run(EngineManager, @protocol.ApprovalPayload) -> @protocol.ApprovalReply
 
-pub async fn archive_session(EngineManager, String, (String, String) -> Unit, force? : Bool, on_worktree_changed? : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.ArchiveReply
+pub async fn archive_session(EngineManager, String, (String, String) -> Unit, force? : Bool, on_worktree_changed? : (String, Array[@types.WorktreeInfo]) -> Unit) -> @protocol.ArchiveReply
 
 pub async fn archived_sessions(EngineManager) -> @protocol.SessionsReply
 
@@ -26,21 +27,21 @@ pub async fn attach_workspace(EngineManager, String, (Array[String]) -> Unit) ->
 
 pub fn cancel_run(EngineManager, @protocol.CancelPayload) -> @protocol.CancelReply raise EngineError
 
-pub async fn delete_archived_session(EngineManager, String, String, (String, String) -> Unit, on_worktree_changed? : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.SessionsReply
+pub async fn delete_archived_session(EngineManager, String, String, (String, String) -> Unit, on_worktree_changed? : (String, Array[@types.WorktreeInfo]) -> Unit) -> @protocol.SessionsReply
 
-pub async fn delete_session(EngineManager, String, String, (String, String) -> Unit, worktree? : String, force? : Bool, edit_replacement? : EditReplacement, on_worktree_changed? : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.SessionDeleteReply
+pub async fn delete_session(EngineManager, String, String, (String, String) -> Unit, worktree? : String, force? : Bool, edit_replacement? : EditReplacement, on_worktree_changed? : (String, Array[@types.WorktreeInfo]) -> Unit) -> @protocol.SessionDeleteReply
 
 pub async fn delete_session_check(EngineManager, String, String) -> @protocol.SessionDeleteCheckReply
 
 pub async fn detach_workspace(EngineManager, String, (Array[String]) -> Unit) -> @protocol.WorkspacesReply
 
-pub async fn edit_session(EngineManager, @protocol.SessionEditPayload, start~ : async (@protocol.StartPayload) -> Unit, on_created~ : (String) -> Unit, on_deleted~ : (String, String) -> Unit, on_worktree_changed~ : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.SessionForkReply
+pub async fn edit_session(EngineManager, @protocol.SessionEditPayload, start~ : async (@protocol.StartPayload) -> Unit, on_created~ : (String) -> Unit, on_deleted~ : (String, String) -> Unit, on_worktree_changed~ : (String, Array[@types.WorktreeInfo]) -> Unit) -> @protocol.SessionForkReply
 
 pub async fn engine_command(@openseek_desktop/backend/resources.Resources) -> String
 
-pub async fn fork_session(EngineManager, @protocol.SessionForkPayload, on_created~ : (String) -> Unit, on_worktree_changed~ : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> @protocol.SessionForkReply
+pub async fn fork_session(EngineManager, @protocol.SessionForkPayload, on_created~ : (String) -> Unit, on_worktree_changed~ : (String, Array[@types.WorktreeInfo]) -> Unit) -> @protocol.SessionForkReply
 
-pub async fn import_session(EngineManager, @protocol.SessionImportPayload, on_created~ : (String) -> Unit, on_worktree_changed~ : (String, Array[@protocol.WorktreeInfo]) -> Unit) -> String
+pub async fn import_session(EngineManager, @protocol.SessionImportPayload, on_created~ : (String) -> Unit, on_worktree_changed~ : (String, Array[@types.WorktreeInfo]) -> Unit) -> String
 
 pub async fn list_jobs(EngineManager, @protocol.JobsListPayload) -> @protocol.JobsListReply
 
