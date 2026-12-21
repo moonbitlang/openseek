@@ -116,7 +116,7 @@ test('the shared Cloud command switches between same-title chats by ID', { tag: 
   const conversation = await expectShellSnapshot(page, shellFixtures.conversation);
   expect(conversation.accountScope).toBe(account.scope);
   const history = () => snapshot(page, 'cloudHistory');
-  await expect.poll(history).toMatchObject(shellFixtures.history.data);
+  await expect.poll(history).toEqual(shellFixtures.history.data);
   await expect.poll(() => snapshot(page, 'sidebar')).toMatchObject({ account: account.id, scope: account.scope });
   expect(await performSample(page, shellFixtures.open)).toBe(true);
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
