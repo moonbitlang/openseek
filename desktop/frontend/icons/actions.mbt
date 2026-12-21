@@ -8,6 +8,27 @@ fn font_glyph(name : String) -> @html.Html {
 }
 
 ///|
+pub fn icon_new_folder() -> @html.Html {
+  @svg.svg(
+    width=16,
+    height=16,
+    view_box="0 0 16 16",
+    attrs=@svg.Attrs::build()
+      .fill("none")
+      .stroke("currentColor")
+      .stroke_width("1.25")
+      .stroke_linecap("round")
+      .stroke_linejoin("round"),
+    [
+      @svg.path(
+        d="M7 13H3a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 3 2.5h3L8 5h5a1.5 1.5 0 0 1 1.5 1.5V8",
+      ),
+      @svg.path(d="M9 11.75h5.5M11.75 9v5.5"),
+    ],
+  )
+}
+
+///|
 pub fn icon_browser() -> @html.Html {
   font_glyph("browser")
 }

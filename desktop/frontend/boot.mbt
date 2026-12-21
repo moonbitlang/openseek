@@ -580,6 +580,7 @@ fn SidebarDispatcher::section_action(
     match intent {
       @section.PickProject(channel) => PickProject(channel)
       UnifiedNewConversation => NewChatRequested
+      NewIndependentConversation(id) => return self.project_new(id)
       NewWorkConversation => NewChat
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)
@@ -695,19 +696,14 @@ fn main {
   })
   let app = @rabbita.new(() => {
     // The native catalog and the web sidebar consume the same unfiltered project rows.
-    let mut last_overview : (Model, Array[@project.Input])? = None
-    fn workspace_overview(model : Model) -> Array[@project.Input] {
+    let mut last_overview : (Model, SidebarHostOverview)? = None
+    fn workspace_overview(model : Model) -> SidebarHostOverview {
       if last_overview is Some((previous, entries)) &&
         model.same_workspace_overview(previous) {
         last_overview = Some((model, entries))
         return entries
       }
-      let projects : Array[@project.Input] = []
-      for device in model.devices {
-        if device.state is Some(dev) {
-          projects.append(model.work_project_inputs(dev))
-        }
-      }
+      let projects = model.sidebar_host_overview()
       last_overview = Some((model, projects))
       projects
     }
@@ -1068,7 +1064,7 @@ fn main {
           subs.push(
             native_workspaces_subscription(
               model,
-              workspace_overview(model),
+              workspace_overview(model).groups,
               emit,
               publish,
             ),

@@ -1,6 +1,7 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { SshBrowserHarness } from './support/ssh_browser_harness.js';
+import { CloudHarness, sessionA } from './support/cloud_harness.js';
 
 const group = '/home/test/.openseek/conversation/workspaces';
 
@@ -41,6 +42,24 @@ for (const remote of [false, true]) {
     if (remote) expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
   });
 }
+
+test('the Conversations shortcut keeps Cloud selected and leaves the repository', async ({ page }) => {
+  const cloud = new CloudHarness(page, { desktop: true });
+  cloud.meStatus = 200;
+  cloud.sessionSettings.set(sessionA, { github_resource: { repo: 'moonbitlang/core', branch: 'main' } });
+  await cloud.install();
+  await cloud.goto();
+  const repo = page.locator('.workspace-row').filter({
+    has: page.getByRole('button', { name: 'moonbitlang/core', exact: true }),
+  });
+  await repo.hover();
+  await repo.getByRole('button', { name: 'New conversation in this project' }).click();
+  const project = page.locator('#session-tray-project-trigger');
+  await expect(project).toContainText('moonbitlang/core');
+  await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+  await expect(page.locator('#session-tray-env-trigger')).toContainText('Cloud');
+  await expect(project).toContainText('No Project');
+});
 
 test('an independent conversation can be reopened without projects and recovers only on request', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);

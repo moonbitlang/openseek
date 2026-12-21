@@ -164,12 +164,20 @@ pub(all) struct PullRequestBadge {
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) enum Origin {
+  Cloud
+  Remote(String)
+}
+
+///|
 /// Plain, comparable input to one conversation component.
 #derive(Debug, Eq)
 pub(all) struct Input {
   id : Id
   title : String
   label : String
+  origin : Origin?
   nested : Bool
   active : Bool
   pinned : Bool
@@ -714,6 +722,22 @@ pub fn component(
     }
     if input.status_icon(locale) is Some(icon) {
       status.push(icon)
+    }
+    match input.origin {
+      Some(Cloud) => {
+        let title = @messages.text(locale, Cloud)
+        status.push(
+          @html.span(
+            class="workspace-cloud-badge",
+            title~,
+            attrs=@html.Attrs::build().role("img").aria_label(title),
+            @icons.icon(@icons.icon_cloud),
+          ),
+        )
+      }
+      Some(Remote(name)) =>
+        status.push(@html.span(class="conversation-host", title=name, name))
+      None => ()
     }
     let menu_kind = input.menu_kind()
     // A live row folds its actions behind one overflow trigger, so Rename

@@ -822,8 +822,8 @@ fn Model::cloud_chat_rows(
 ///|
 fn Model::cloud_sidebar_groups(
   self : Model,
-) -> (Array[@project.Input], @project.Input?) {
-  guard self.cloud.user_id is Some(account) else { return ([], None) }
+) -> (Array[@project.Input], Array[(RowStamp, @conversation.Input)]) {
+  guard self.cloud.user_id is Some(account) else { return ([], []) }
   let pinned_keys = Set::from_array(self.pinned_conversations)
   let active_session = match (self.screen, self.cloud_identity()) {
     (Chat, Some(@interop.Cloud(account=owner, session~))) if owner == account =>
@@ -908,35 +908,7 @@ fn Model::cloud_sidebar_groups(
       ),
     )
   }
-  let repo_groups = ordered_by_recency(stamped_repos)
-  let show_loose = !loose_rows.is_empty() ||
-    (!self.work_available() && self.cloud_list_placeholder() is None)
-  let loose_group : @project.Input? = if show_loose {
-    let conversations = ordered_conversations(loose_rows)
-    let id = @project.Id(source="cloud.chats", channel=account, root="")
-    let label = @sidebar_messages.text(self.locale, NoProjectChats)
-    let activation = if conversations.any(c => c.active) {
-      active_session
-    } else {
-      None
-    }
-    Some({
-      id,
-      kind: @project.CloudChats,
-      title: label,
-      label,
-      host: None,
-      activation,
-      can_start,
-      managed: false,
-      reorderable: false,
-      initial_folded: self.folded_projects.contains(id.key()),
-      conversations,
-    })
-  } else {
-    None
-  }
-  (repo_groups, loose_group)
+  (ordered_by_recency(stamped_repos), loose_rows)
 }
 
 ///|
@@ -1029,6 +1001,7 @@ fn cloud_chat_row(
         []
       },
       pull_request,
+      origin: None,
       run_mark: @conversation.RunMark::for_task(
         running=item.generating ||
           conversation.map_or(false, conversation => {

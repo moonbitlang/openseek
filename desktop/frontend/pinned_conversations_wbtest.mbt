@@ -136,9 +136,9 @@ test "pinned Cloud conversations float to the top of Chats" {
   let sections = loaded.unified_sidebar_sections()
   let ids : Array[String] = []
   let flags : Array[Bool] = []
-  for entry in sections[0].entries {
-    if entry is @section.Project(project) && project.kind is @project.CloudChats {
-      for row in project.conversations {
+  for section in sections {
+    for entry in section.entries {
+      if entry is @section.Conversation(row) {
         ids.push(row.id.conversation())
         flags.push(row.pinned)
       }

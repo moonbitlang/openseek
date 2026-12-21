@@ -99,6 +99,53 @@
   overflow: clip;
 }
 
+.sidebar-section + .sidebar-section {
+  margin-block-start: var(--space-6);
+}
+
+.sidebar-section-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.sidebar-section-heading .sidebar-section-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  --rui-button-gap: var(--space-3);
+}
+
+.sidebar-section-heading:has(.sidebar-section-toggle:hover) {
+  color: var(--color-text-primary);
+}
+
+.sidebar-section-heading .sidebar-section-add {
+  --icon-size: var(--icon-md);
+  color: inherit;
+}
+
+.sidebar-section-toggle[aria-expanded="false"] .workspace-chevron {
+  transform: rotate(-90deg);
+}
+
+.sidebar-section .sidebar-section-entries:has(> .sidebar-conversation) {
+  row-gap: var(--sidebar-conversation-gap);
+}
+
+.sidebar-section .sidebar-project .sidebar-conversation-list {
+  padding-inline-start: calc(var(--icon-sm) + var(--space-3));
+}
+
+.conversation-host {
+  max-width: 6em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
 .console-avatar {
   flex: none;
   width: var(--icon-size, var(--icon-md));

@@ -139,6 +139,7 @@ fn session_component_input(
     rename: None,
     // Keep the capability in the row input while a run is active: Proton
     // presents Archive disabled, while the browser fallback hides it.
+    origin: None,
     run_mark,
     pull_request: model.sidebar_pull_request_badge(channel, session_id),
     trailing: if archivable {
@@ -599,6 +600,33 @@ fn Model::cloud_sidebar_status_entries(self : Model) -> Array[@section.Entry] {
 }
 
 ///|
+priv struct SidebarHostOverview {
+  groups : Array[@project.Input]
+  independent : Array[(RowStamp, @conversation.Input)]
+}
+
+///|
+/// Keep the grouped inputs for native workspace controls. The browser
+/// merges independent rows with Cloud before applying its single sort.
+fn Model::sidebar_host_overview(self : Model) -> SidebarHostOverview {
+  let groups = []
+  let independent = []
+  for device in self.devices {
+    guard device.state is Some(dev) else { continue }
+    for group in self.work_sidebar_projects(dev) {
+      groups.push(group.project_input())
+      if group.row.kind is HostChats {
+        let origin = group.row.host.map(host => @conversation.Remote(host.name))
+        for (stamp, row) in group.conversations {
+          independent.push((stamp, { ..row, origin, nested: false, }))
+        }
+      }
+    }
+  }
+  { groups, independent, }
+}
+
+///|
 fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
   let mut current : @project.Input? = None
   let recent : Array[(RowStamp, @conversation.Input)] = []
@@ -616,8 +644,8 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
       }
     }
   }
-  let (repo_groups, loose_group) = self.cloud_sidebar_groups()
   if current is None && self.cloud_selected() {
+    let (repo_groups, loose) = self.cloud_sidebar_groups()
     for group in repo_groups {
       if group.activation is Some(_) {
         current = Some(group)
@@ -625,9 +653,22 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
       }
     }
     if current is None &&
-      loose_group is Some(group) &&
-      group.activation is Some(_) {
-      current = Some(group)
+      self.cloud.user_id is Some(account) &&
+      loose.iter().find_first(pair => pair.1.active) is Some((_, active)) {
+      let label = @sidebar_messages.text(self.locale, NoProjectChats)
+      current = Some({
+        id: @project.Id(source="cloud.chats", channel=account, root=""),
+        kind: @project.CloudChats,
+        title: label,
+        label,
+        host: None,
+        activation: Some(active.id.conversation()),
+        can_start: self.can_create_cloud_conversation(),
+        managed: false,
+        reorderable: false,
+        initial_folded: false,
+        conversations: ordered_conversations(loose),
+      })
     }
   }
   for pair in self.cloud_chat_rows(grouped=false, nested=false) {
@@ -660,60 +701,126 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
 }
 
 ///|
+fn Model::independent_chat_action(self : Model) -> @section.Action? {
+  let title = @sidebar_messages.text(self.locale, NewConversation)
+  if self.cloud_selected() || !self.work_available() {
+    guard self.cloud.user_id is Some(account) else { return None }
+    return Some({
+      title,
+      disabled: !self.can_create_cloud_conversation(),
+      intent: NewIndependentConversation(
+        @project.Id(source="cloud.chats", channel=account, root=""),
+      ),
+    })
+  }
+  guard self.focused_device() is Some(dev) &&
+    dev.conversation_workspace is Some(group) else {
+    return None
+  }
+  Some({
+    title,
+    disabled: !self.can_start_work_chat(dev),
+    intent: NewIndependentConversation(
+      @project.Id(
+        source="openseek.projects",
+        channel=dev.channel.uri_authority(),
+        root=group.path,
+      ),
+    ),
+  })
+}
+
+///|
+fn Model::sidebar_add_project(self : Model) -> @section.Action? {
+  if self.cloud_selected() || !self.work_available() {
+    guard !self.is_domestic_web() && self.cloud_account() is Some(_) else {
+      return None
+    }
+    return Some({
+      title: @sidebar_messages.text(self.locale, ImportGithub),
+      intent: ImportGithubRepository,
+      disabled: false,
+    })
+  }
+  guard self.focused_device() is Some(dev) else { return None }
+  Some({
+    title: shell_text(self.locale, AddProject),
+    intent: PickProject(dev.channel),
+    disabled: !(dev.bridge is Connected),
+  })
+}
+
+///|
 fn Model::unified_sidebar_sections(
   self : Model,
-  overview? : Array[@project.Input],
+  overview? : SidebarHostOverview,
 ) -> Array[@section.Input] {
-  // Older mobile shells need every project mounted to read its controls.
-  let project_focus = (!self.native_sidebar || overview is Some(_)) &&
-    self.display.work_sidebar_layout is RecentConversations
-  let entries : Array[@section.Entry] = if project_focus {
-    let items = self.cloud_sidebar_status_entries()
-    items.append(self.work_focus_entries())
-    items
-  } else {
-    let items : Array[@section.Entry] = self.cloud_sidebar_status_entries()
-    let (repo_groups, loose_group) = self.cloud_sidebar_groups()
-    for group in repo_groups {
-      items.push(@section.Project(group))
-    }
-    if loose_group is Some(group) {
-      items.push(@section.Project(group))
-    }
-    if self.has_active_devices() {
-      if overview is Some(projects) {
-        for project in projects {
-          items.push(@section.Project(project))
-        }
-      } else {
-        for device in self.devices {
-          if device.state is Some(dev) {
-            items.append(self.work_overview_entries(dev))
-          }
-        }
-      }
-    }
-    items
+  let status = self.cloud_sidebar_status_entries()
+  let primary : @section.Input = {
+    id: "openseek.projects",
+    header: None,
+    action: Some({
+      title: @sidebar_messages.text(self.locale, New),
+      disabled: !self.work_available() && !self.can_create_cloud_conversation(),
+      intent: UnifiedNewConversation,
+    }),
+    secondary_actions: [],
+    project_row_scope: None,
+    entries: status,
   }
-  let can_create_new = self.work_available() ||
-    self.can_create_cloud_conversation()
-  [
-    @section.Input::{
-      id: "openseek.projects",
-      action: Some({
-        title: @sidebar_messages.text(self.locale, New),
-        disabled: !can_create_new,
-        intent: UnifiedNewConversation,
-      }),
-      secondary_actions: [],
-      project_row_scope: if project_focus {
-        Some("openseek.current-workspace")
-      } else {
-        None
-      },
-      entries,
-    },
-  ]
+  // Older mobile shells need every project mounted to read its controls.
+  if (!self.native_sidebar || overview is Some(_)) &&
+    self.display.work_sidebar_layout is RecentConversations {
+    status.append(self.work_focus_entries())
+    return [
+      { ..primary, project_row_scope: Some("openseek.current-workspace"), },
+    ]
+  }
+  let sections : Array[@section.Input] = []
+  if !status.is_empty() {
+    sections.push({ ..primary, id: "openseek.status", action: None, })
+  }
+  let hosts = overview.unwrap_or_else(() => self.sidebar_host_overview())
+  let projects : Array[@section.Entry] = []
+  for group in hosts.groups {
+    if group.kind is HostChats {
+      continue
+    }
+    projects.push(@section.Project(group))
+  }
+  let conversations = hosts.independent.copy()
+  let (repos, loose) = self.cloud_sidebar_groups()
+  for repo in repos {
+    projects.push(@section.Project(repo))
+  }
+  for (stamp, row) in loose {
+    conversations.push((stamp, { ..row, origin: Some(Cloud), nested: false, }))
+  }
+  sections.push({
+    ..primary,
+    header: Some(
+      (
+        @sidebar_messages.text(self.locale, Projects),
+        self.sidebar_add_project(),
+      ),
+    ),
+    entries: projects,
+  })
+  sections.push({
+    ..primary,
+    id: "openseek.conversations",
+    action: None,
+    header: Some(
+      (
+        @sidebar_messages.text(self.locale, NoProjectChats),
+        self.independent_chat_action(),
+      ),
+    ),
+    entries: ordered_conversations(conversations).map(row => {
+      @section.Conversation(row)
+    }),
+  })
+  sections
 }
 
 ///|
@@ -724,7 +831,7 @@ fn Model::unified_sidebar_sections(
 /// bounds which device this page is working on.
 fn Model::sidebar_component_input(
   self : Model,
-  overview? : Array[@project.Input],
+  overview? : SidebarHostOverview,
 ) -> @sidebar.Input {
   let notices : Array[String] = []
   if self.cloud.notice is Some(notice) {
