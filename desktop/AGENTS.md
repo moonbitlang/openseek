@@ -51,6 +51,22 @@
   validate it in the packaged development app. Unpackaged launch paths are
   historical; their removal belongs to a task that includes that cleanup.
 
+## Desktop UI Icons
+
+Choose the first suitable option in this order.
+
+1. Reuse an existing `@icons` function from [frontend/icons](frontend/icons/).
+2. Check the [bundled Codicon font](../editor/viewer/browser/view/codicon/codicon.ttf)
+   directly. A glyph may exist even if it has no MoonBit wrapper or CSS rule.
+   If available, use `font_glyph` and add any missing codepoint mapping in
+   [styles/base.css](styles/base.css).
+3. If the font lacks the icon, reuse the SVG from
+   [upstream Codicons](https://github.com/microsoft/vscode-codicons/tree/main/src/icons).
+4. Draw a custom SVG only when none of the above fits the action.
+
+Render SVGs as virtual DOM nodes and avoid `inner_html`, as described in
+[icons.mbt](frontend/icons/icons.mbt).
+
 ## Validation By Change Scope
 
 Apply the [root scope and expansion rules](../AGENTS.md#validation-by-change-scope).
