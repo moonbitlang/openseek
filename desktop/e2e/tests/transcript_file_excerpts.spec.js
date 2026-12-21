@@ -209,7 +209,7 @@ test('inline file excerpts render DOCX, XLSX, PPTX, PDF, Markdown, Code, and Ima
 
   // 3. XLSX slice renders target sheet table with highlighted cells.
   const xlsxCard = cards.nth(2);
-  await expect(xlsxCard.locator('.chat-excerpt-loc')).toContainText('季度汇总!C5:C8');
+  await expect(xlsxCard.locator('.chat-excerpt-loc')).toContainText('季度汇总 C5:C8');
   await expect(xlsxCard.locator('td.excerpt-cell.is-target')).toHaveCount(4);
 
   // 4. PPTX single-slide shape excerpt with localized slide label (never leaks `shape[2]`).

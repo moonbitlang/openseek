@@ -431,7 +431,7 @@ pub fn initial_location(
 /// Format a structured `ExcerptLocation` into a concise, localized label.
 pub fn format_location(locale : @i18n.Locale, loc : ExcerptLocation) -> String {
   match loc {
-    SheetLocation(sheet=Some(s), range~) => "\{s}!\{range}"
+    SheetLocation(sheet=Some(s), range~) => "\{s} \{range}"
     SheetLocation(sheet=None, range~) => range
     SlideLocation(page~, total~) => {
       let span = match total {
