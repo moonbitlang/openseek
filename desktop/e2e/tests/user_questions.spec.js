@@ -34,21 +34,21 @@ test('custom answer Shift+Enter inserts a line, IME Enter stays put, and Enter a
   const card = page.locator('.user-question-card');
   const input = card.locator('textarea');
   await input.fill('First line');
-  await expect(card.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+  await expect(card.locator('.user-question-actions').getByRole('button')).toBeEnabled();
   await input.press('End');
   await input.press('Shift+Enter');
   await input.press('x');
   await expect(input).toHaveValue('First line\nx');
-  await expect(card.locator('.user-question-progress')).toHaveText('1 / 2');
-  for (const progress of ['1 / 2', '2 / 2']) {
-    await expect(card.getByRole('button', { name: progress === '1 / 2' ? 'Next' : 'Send', exact: true })).toBeEnabled();
+  for (const title of ['Which approach should we use?', 'Any details?']) {
+    await expect(card).toContainText(title);
+    await expect(card.locator('.user-question-actions').getByRole('button')).toBeEnabled();
     await input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true });
-    await expect(card.locator('.user-question-progress')).toHaveText(progress);
+    await expect(card).toContainText(title);
     expect(app.requests.filter(r => r.method === 'user_questions.answer')).toHaveLength(0);
-    if (progress === '1 / 2') {
+    if (title === 'Which approach should we use?') {
       await expect(input).toHaveValue('First line\nx');
       await input.press('Enter');
-      await expect(card.locator('.user-question-progress')).toHaveText('2 / 2');
+      await expect(card).toContainText('Any details?');
       await expect(input).toBeFocused();
       await input.fill('Keep keyboard support.');
     }
@@ -56,7 +56,7 @@ test('custom answer Shift+Enter inserts a line, IME Enter stays put, and Enter a
   await input.press('Enter');
   await expect(card).toContainText('Anything else?');
   await input.fill('One more detail');
-  await expect(card.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  await expect(card.locator('.user-question-actions').getByRole('button')).toBeEnabled();
   await input.press('Enter');
   await expect(card).toHaveCount(0);
   expect(app.requests.filter(r => r.method === 'user_questions.answer').map(r => r.params)).toEqual([
@@ -79,7 +79,7 @@ test('live question updates replace and withdraw choices without submitting a se
   await expect(card).toContainText('Which approach should we use?');
   const region = page.locator('.user-question-region');
   await card.getByRole('button', { name: 'Small change', exact: true }).click();
-  await expect(card.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+  await expect(card.locator('.user-question-actions').getByRole('button')).toBeEnabled();
   expect(app.requests.filter(r => r.method === 'user_questions.answer')).toHaveLength(0);
   app.notify('user_questions.changed', { generation: 2, requests: [{
     id: 'long-question', session: 'session-1', questions: [{
@@ -102,7 +102,7 @@ test('questions survive reload during a turn, accept choices and text, and queue
   const card = page.locator('.user-question-card');
   await expect(card).toContainText('Which approach should we use?');
   await expect(card.locator('script')).toHaveCount(0);
-  await expect(card.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  await expect(card.locator('.user-question-actions').getByRole('button')).toBeDisabled();
   await page.reload();
   await app.openSession();
   await expect(card).toContainText('Which approach should we use?');
@@ -115,17 +115,17 @@ test('questions survive reload during a turn, accept choices and text, and queue
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: 'Small change', exact: true }).click();
   await expect(card.locator('textarea')).toHaveValue('');
-  await expect(card.locator('.user-question-progress')).toHaveText('2 / 2');
-  await card.getByRole('button', { name: 'Previous question', exact: true }).click();
+  await expect(card).toContainText('Any details?');
+  await card.locator('button.user-question-previous').click();
   await expect(card.getByRole('button', { name: 'Small change', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await card.getByRole('button', { name: 'Small change', exact: true }).press('Enter');
-  await expect(card.locator('.user-question-progress')).toHaveText('2 / 2');
+  await expect(card).toContainText('Any details?');
   await card.locator('textarea').fill('Keep keyboard support.\n<literal>');
   // Replayed snapshots must neither steal focus nor erase the draft.
   app.notify('user_questions.changed', snapshot());
   await expect(card.locator('textarea')).toBeFocused();
   await expect(card.locator('textarea')).toHaveValue('Keep keyboard support.\n<literal>');
-  await card.getByRole('button', { name: 'Send', exact: true }).click();
+  await card.locator('.user-question-actions').getByRole('button').click();
   await expect(card).toContainText('Anything else?');
   await card.locator('.user-question-close').click();
   await expect(card).toHaveCount(0);
@@ -161,11 +161,13 @@ test('XML question responses render answers and skips live and after reload', as
       await page.getByRole('button', { name: 'Rabbita browser fixture', exact: true }).click();
     }
     await expect(responses).toHaveCount(2);
-    await expect(responses.first().locator('.session-message-source')).toHaveText('Your answers');
+    await expect(responses.first().locator('.session-message-source')).toHaveAttribute('title', 'question-1');
     await expect(responses.first().locator('.question-response-title')).toHaveText(['Which plan?', 'Any details?\n中文🙂']);
     await expect(responses.first().locator('.msg-content')).toHaveText(['Small change', 'Keep keyboard support.\n<script>plain text</script> & &lt;/answer&gt;']);
     await expect(responses.first()).not.toContainText('Full redesign');
-    await expect(responses.last()).toHaveText('Questions skipped');
+    await expect(responses.last().locator('.session-message-source')).toHaveAttribute('title', 'question-2');
+    await expect(responses.last().locator('.msg-content')).toHaveCount(0);
+    await expect(responses.last()).toHaveText(/\S/);
     await expect(page.locator('#stream')).not.toContainText('user_question_response');
     await expect(page.locator('#stream')).not.toContainText('User response to ask_user:');
     await expect(responses.locator('script')).toHaveCount(0);

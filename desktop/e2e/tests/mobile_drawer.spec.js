@@ -61,7 +61,7 @@ test('a chat stays readable and accepts a reply after rotating with a native dra
   await page.locator('#task').click();
   const reply = 'I will review the draft.';
   await page.keyboard.insertText(reply);
-  await page.getByRole('button', {name: 'Send', exact: true}).click();
+  await page.locator('#send').click();
   await expect(transcript.getByText(reply, {exact: true})).toBeInViewport();
   await expect.poll(() => cloud.postCount).toBe(1);
 });
@@ -87,7 +87,7 @@ test('the drawer retries Cloud history once and retires a signed-out account', {
   } finally { pending.resolve(); }
   await expect.poll(catalog).toMatchObject({notice: null});
   expect(await act(first, 'scheduled')).toBe(true);
-  await expect(page.getByRole('heading', {name: 'Scheduled tasks'})).toBeVisible();
+  await expect(page.locator('.schedules-page')).toBeVisible();
   expect(await act(first, 'settings')).toBe(false);
   await page.getByRole('button', {name: 'Dismiss', exact: true}).click();
   await expect.poll(() => snapshot(page, 'presentation')).toMatchObject({kind: 'none'});

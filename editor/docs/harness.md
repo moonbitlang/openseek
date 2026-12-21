@@ -61,25 +61,14 @@ trusted LANs.
 
 ### MoonBit package tests
 
-Use ordinary tests for DOM-free algorithms and `*_reference_test.mbt` /
-`*_reference_wbtest.mbt` for traceable Monaco conformance ports. See
-`docs/quality.md` for the reference-test contract.
+Use ordinary tests for DOM-free algorithms. For traceable conformance ports,
+follow the [reference-test contract](quality.md#reference-tests).
 
 ### Headless Viewer tests
 
-`viewer/test_viewer_harness_wbtest.mbt` provides the package-private fixture;
-`viewer/test_viewer_wbtest.mbt` and the owning contribution `_wbtest.mbt`
-files use it to construct a real, unattached `Viewer`, install a `TextModel`,
-and exercise synchronous model/view-model/cursor/layout state. No browser
-`View`, DOM measurement, or animation frame is created.
-
-Useful white-box seams are:
-
-- `with_test_viewer`
-- `test_view_model` and `test_cursor`
-- `test_window`
-- `test_set_soft_wrap_column`
-- `test_set_viewport`
+Use the package-private `with_test_viewer` fixture to exercise a real,
+unattached `Viewer` with a `TextModel`. No browser `View`, DOM measurement,
+or animation frame is created.
 
 Use this layer for positions, selections, wrapping, model/view conversion,
 visible windows, scroll/reveal math, decoration inputs, and contribution state.
@@ -98,8 +87,8 @@ The browser-correctness gate runs both `smoke/` and `component/`. Their
 directory names describe how they reach the browser surface, not separate
 top-level quality gates. Playwright does not retry failed tests locally or in
 GitHub Actions: a flaky first attempt is a failed gate, not a green run hidden
-behind a fresh worker. Unexpected console errors, page errors, failed requests,
-and HTTP responses at status 400 or above also fail the current test.
+behind a fresh worker. See [Failure Evidence](#failure-evidence) for errors
+that fail a test even if its assertions pass.
 
 Every component case must justify why its contract needs Chromium. The retained
 surface is limited to real font/Range/iframe geometry, native
@@ -173,10 +162,8 @@ catalog in this cross-cutting harness guide.
 
 ## Failure Evidence
 
-`tests/browser/support/test.js` writes `runner.log` and a failure screenshot;
-the Playwright configuration retains failure traces and screenshots under
-`test-results/browser/**`. Component suites also attach their JSON
-reports. Shared listeners record console messages, uncaught page errors, failed
+The Playwright fixtures retain `runner.log`, failure traces, and screenshots
+under `test-results/browser/**`. Component suites also attach their JSON reports. Shared listeners record console messages, uncaught page errors, failed
 requests, and HTTP responses at status 400 or above for diagnosis. If the test
 body otherwise passes, any of those events still fails the test at fixture
 teardown so a green result cannot hide a browser or network failure. Set
@@ -186,6 +173,3 @@ The current monorepo [editor workflow](../../.github/workflows/editor.yml) runs
 the browser gate but does not upload `test-results/**` as CI artifacts. Traces,
 `runner.log`, attached reports, and failure screenshots are therefore local to
 the CI job rather than downloadable after it finishes.
-
-Package globals, selectors, and scenario-authoring details live in
-`tests/browser/README.md`.

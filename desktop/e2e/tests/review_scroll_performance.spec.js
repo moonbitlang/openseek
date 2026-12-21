@@ -15,12 +15,12 @@ test('Token review scrolling retains hunk controls', async ({ page }) => {
   await app.goto();
   await app.openSession();
   await app.openReview();
-  await page.getByRole('treeitem', { name: /View diff: src\/main\.mbt/ }).click();
-  const modeButton = page.getByRole('button', { name: 'Token diff', exact: true });
+  await page.locator('#review-file-tree').locator('[data-path="src/main.mbt"]').click();
+  const modeButton = page.locator('[data-diff-mode="token"]');
   if (await modeButton.getAttribute('aria-pressed') !== 'true') await modeButton.click();
   await expect(page.locator('#review-navigation-controls')).toHaveAttribute('aria-busy', 'false');
   const host = page.locator('#semantic-review-host');
-  await expect(host.locator('.review-hunk-marker')).toHaveCount(32);
+  await expect(host.locator('[data-hunk-action="viewed"]')).toHaveCount(32);
   // Drain initial diff/provider/layout work before retaining the live nodes.
   await page.evaluate(() => new Promise(resolve => {
     let remaining = 8;
@@ -34,7 +34,7 @@ test('Token review scrolling retains hunk controls', async ({ page }) => {
   );
   const before = await metrics();
   const result = await host.evaluate(async node => {
-    const buttons = [...node.querySelectorAll('.review-hunk-marker')];
+    const buttons = [...node.querySelectorAll('[data-hunk-action="viewed"]')];
     const entries = [...node.querySelectorAll('.semantic-diff-editor-host')];
     const positions = [];
     let addedActions = 0;
@@ -71,7 +71,7 @@ test('Token review scrolling retains hunk controls', async ({ page }) => {
   // Allow a few extra lifecycle frames; the old path performs ~1,000.
   expect(report.metrics.LayoutCount).toBeLessThanOrEqual(24);
 
-  const retained = await host.locator('.review-hunk-marker').elementHandles();
+  const retained = await host.locator('[data-hunk-action="viewed"]').elementHandles();
   await page.locator('#task').fill('An unrelated composer update');
   await page.locator('#task').pressSequentially(' while reviewing');
   await expect(page.locator('#task')).toHaveValue('An unrelated composer update while reviewing');
@@ -79,7 +79,7 @@ test('Token review scrolling retains hunk controls', async ({ page }) => {
 
   // The retained listener must still toggle current state twice. Other
   // hunks and this button keep their identities through both updates.
-  const first = host.locator('.review-hunk-marker').first();
+  const first = host.locator('[data-hunk-action="viewed"]').first();
   await first.click();
   await expect(first).toHaveAttribute('aria-pressed', 'true');
   await first.click();

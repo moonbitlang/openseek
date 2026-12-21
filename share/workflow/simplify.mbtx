@@ -16,7 +16,7 @@ import {
 /// simplifications: explore scouts list candidates, one worker per chosen
 /// package makes the change in its own worktree, a fresh explore child
 /// reviews each change, and each accepted one is pushed and opened as its own
-/// pull request, never merged (docs/plans/simplify-swarm.md).
+/// pull request, never merged.
 let simplify_command : @argparse.Command = @argparse.Command(
   "@builtin/simplify.mbtx",
   about=(

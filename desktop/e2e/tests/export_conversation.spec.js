@@ -106,15 +106,17 @@ test('export downloads locally without publishing, then share publishes once and
   });
   expect(app.hostShares.length).toBe(0);
 
-  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Sharing…' })).toBeDisabled();
+  const share = dialog.getByRole('button', { name: 'Share', exact: true });
+  await share.click();
+  await expect(dialog.getByRole('progressbar')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
+  await expect(dialog.locator('[data-slot="dialog-footer"] button:enabled')).toHaveCount(0);
   finish();
-  const link = dialog.getByRole('textbox', { name: 'Share link' });
+  const link = dialog.getByRole('textbox');
   await expect(link).toHaveValue(app.shareReply.url);
   await dialog.getByRole('button', { name: 'Copy share link' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(app.shareReply.url);
-  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeDisabled();
+  await expect(share).toBeDisabled();
   expect(app.hostShares.length).toBe(1);
   expect(app.count('session.export')).toBe(1);
   // Downloading afterward keeps the completed link in the same dialog.
@@ -122,7 +124,7 @@ test('export downloads locally without publishing, then share publishes once and
   await expect.poll(() => app.count('session.export')).toBe(2);
   await expect(dialog.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
   await expect(link).toHaveValue(app.shareReply.url);
-  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeDisabled();
+  await expect(share).toBeDisabled();
 });
 
 test('closing the dialog with Escape cancels a sign-in it started', async ({ page }) => {
@@ -249,7 +251,7 @@ for (const browser of [false, true]) {
     const row = tree.getByRole('treeitem', { name: 'artifact.bin', exact: true });
     await row.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Share file', exact: true });
+    const dialog = page.locator('#file-share-dialog');
     if (!browser) {
       await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
       await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
@@ -279,7 +281,7 @@ for (const browser of [false, true]) {
     await expect(conversation).toBeHidden();
     await row.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
-    await expect(dialog.getByRole('button', { name: 'Sharing…', exact: true })).toBeDisabled();
+    await expect(dialog.locator('[data-slot="dialog-footer"]').getByRole('button')).toBeDisabled();
     expect(app.count('fs.share_file')).toBe(1);
     finish(); app.pendingShare = null;
     await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(app.shareReply.url);
@@ -294,7 +296,7 @@ for (const browser of [false, true]) {
     await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(app.shareReply.url);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await page.getByTitle('Open ./artifact.bin:7', { exact: true }).click({ button: 'right' });
+    await page.locator('#transcript').getByTitle(/artifact\.bin:7/).click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Download to local', exact: true })).toHaveCount(0);
     await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
     await expect.poll(() => app.count('fs.share_file')).toBe(3);
@@ -308,7 +310,7 @@ test('Back keeps a dialog above a panel that only covers the page after a resize
   await app.openDesktop();
   // A wide window shows the overview as a rail beside the conversation; a
   // phone-narrow one turns it into a panel over the transcript.
-  await page.getByRole('button', { name: 'Show overview', exact: true }).click();
+  await page.locator('button.conv-overview-toggle').click();
   const overview = page.locator('.conv-overview');
   await expect(overview).toBeVisible();
   const dialog = await app.openExport();

@@ -320,7 +320,7 @@ async fn session_command_config(
 /// The validated configuration shared by every op that can spawn a serve
 /// engine. The endpoint (provider, key, URL) comes from the host-owned
 /// settings store, never from the request — a client carries no credentials
-/// (docs/remote-protocol.md).
+/// (docs/protocols/remote-protocol.md).
 ///
 /// `mcp_config` is what the caller read from the user's MCP file. It is a
 /// parameter because this function runs under the workspace lifecycle lock,

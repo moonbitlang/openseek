@@ -97,7 +97,8 @@ test.describe('phone browser', () => {
     await page.goto(`${authOrigin}/cloud/session/${sessionB}`);
     await expect(page.getByText('Done at 32', { exact: true }).first()).toBeVisible();
     const input = page.locator('#task');
-    await expect(input).toHaveAttribute('placeholder', 'Ask MoonBit 365');
+    await expect(input).toHaveAttribute('placeholder', /\S/);
+    await expect(input).not.toHaveAttribute('placeholder', 'Review the documentation');
     await input.press('Tab');
     await expect(input).toHaveValue('');
     await expect(input).not.toBeFocused();

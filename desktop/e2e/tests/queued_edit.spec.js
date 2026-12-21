@@ -20,7 +20,7 @@ test('queued edit serializes saves and recovers after rpc-error and retry accept
   const editedText = '/feedback edited queued message';
   await composer.fill(editedText);
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await page.locator('#composer-attach').click();
   await (await chooser).setFiles({ name: 'notes.pdf', mimeType: 'application/pdf', buffer: readFileSync(new URL('../fixtures/office/two-pages.pdf', import.meta.url)) });
   await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
   const mention = page.locator('.mention-chip').filter({ hasText: 'notes.pdf', hasNotText: 'Context added during save' });
@@ -36,7 +36,7 @@ test('queued edit serializes saves and recovers after rpc-error and retry accept
     }
     return next();
   });
-  const save = page.getByTitle('Save queued message', { exact: true });
+  const save = page.locator('#send');
   await save.click();
   await expect.poll(() => heldRequest?.id).toBeDefined();
   await expect(composer).toBeDisabled();
@@ -116,7 +116,7 @@ test('queued edit keeps its draft when a failed run precedes acceptance', async 
     }
     return next();
   });
-  await page.getByTitle('Save queued message', { exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => heldRequest?.id).toBeDefined();
   await expect(composer).toBeDisabled();
   // Inject a terminal before the held reply to exercise draft protection.

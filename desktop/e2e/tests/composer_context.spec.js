@@ -23,7 +23,9 @@ test('approval disclosure preserves draft focus and actions alongside queued inp
     body: JSON.stringify({ path: '/workspace/src/parser.mbt', content }, null, 2) }] });
   const approval = page.locator('.composer-approval');
   await expect(approval).toBeVisible();
-  await expect(approval.locator('summary')).toContainText('write /workspace/src/parser.mbt (overwrite existing source file)');
+  const summary = approval.locator('summary');
+  await expect(summary).toContainText('write');
+  await expect(summary).toContainText('/workspace/src/parser.mbt (overwrite existing source file)');
   const source = approval.locator('.composer-approval-body');
   await expect(source).toBeVisible();
   expect(await source.textContent()).toBe(content);

@@ -1,5 +1,5 @@
 // The engine-host bridge: typed access to the host's methods and
-// notifications (docs/remote-protocol.md). Methods go through
+// notifications (docs/protocols/remote-protocol.md). Methods go through
 // `@interop.bridge_request`; notifications arrive either as `openseek.*`
 // proton events (the desktop window) or as JSON-RPC notifications on the
 // page's WebSocket (a browser through the relay). `frontend/bridge` owns both

@@ -1,5 +1,5 @@
 // The browser transport: JSON-RPC 2.0 over one WebSocket per device
-// channel (docs/remote-protocol.md). Requests are correlated by a
+// channel (docs/protocols/remote-protocol.md). Requests are correlated by a
 // client-scoped id against the session's pending map; notifications go to
 // the handler installed with that connection. Sockets are JS objects, so
 // the registry lives here as module state rather than in the Elm model.

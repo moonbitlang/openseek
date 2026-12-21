@@ -8,8 +8,6 @@ test('PDF annotations recover a temporarily missing anchor', async ({ page }) =>
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('report.pdf');
   await page.getByRole('option', { name: /report\.pdf/ }).click();
@@ -60,7 +58,7 @@ test('PDF annotations recover a temporarily missing anchor', async ({ page }) =>
   await page.locator('#office-feedback-input').getByRole('checkbox').check();
   await input.press('Enter');
   await page.locator('#task').fill('Explain the selected passage');
-  await page.getByTitle('Send', { exact: true }).click();
+  await page.locator('#send').click();
   await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.task).toContain('<office_selection>');
   const task = app.requests.find(r => r.method === 'agent.start').params.task;
   const quote = JSON.parse(task.match(/<office_selection>([\s\S]*?)<\/office_selection>/)[1]);
@@ -76,8 +74,6 @@ test('an unavailable Word anchor clears the old composer and permits reselection
   await app.goto();
   await app.openSession();
   await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-  await app.openReview({ waitForHistory: false });
-  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await app.openQuickOpen();
   await page.locator('#quick-open-input').fill('report.docx');
   await page.getByRole('option', { name: /report\.docx/ }).click();

@@ -14,7 +14,7 @@ import {
 /// structured report, and fails on a blocker finding; no retries or
 /// automatic edits. In swarm mode several reviewers audit in parallel, one
 /// per lens, their findings are merged, and fresh reviewers try to refute
-/// each serious one (docs/plans/review-swarm.md).
+/// each serious one.
 const Usage : String =
   #|usage: @builtin/review.mbtx [--sha COMMIT [--dirty]]
   #|                            [--swarm | --lens NAME ...] [--verify N]

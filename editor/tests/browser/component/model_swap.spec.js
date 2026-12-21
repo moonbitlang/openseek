@@ -26,7 +26,7 @@ test('rebuilds the view per model and carries focus across set_model', async ({ 
       await page.mouse.move(0, 0);
       await page.mouse.move(box.x + 3, box.y + box.height / 2);
       const hover = page.locator(
-        '[data-content-widget="editor.contrib.resizableContentHoverWidget"] .monaco-hover:not(.hidden)',
+        '[data-content-widget="editor.contrib.resizableContentHoverWidget"] .monaco-hover',
       );
       await expect(hover).toBeVisible({ timeout: 3_000 });
       await expect(hover).toContainText('persistent hover diagnostic', {

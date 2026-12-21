@@ -1,5 +1,5 @@
-// Deliberate exports with no in-repo production consumer (see
-// shrink_package.md): test seams, round-trip/protocol surface, and
+// Deliberate exports with no in-repo production consumer:
+// test seams, round-trip/protocol surface, and
 // future-proof API kept on purpose. Each entry documents its reason.
 
 ///|

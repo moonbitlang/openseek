@@ -64,7 +64,7 @@ missing key on stderr and exits non-zero — before the terminal UI ever starts.
 (The key is validated in the UI path rather than via argparse `required`, so the
 engine can stay key-optional for offline subcommands like `sessions list`.) The
 message names the model that wanted a key, not the variable that would have
-supplied one; see [`cli.md`](cli.md) for which variable that is.
+supplied one; see [`cli.md`](../../../tests/cram/cli.md) for which variable that is.
 
 ```mooncram
 $ sh <<'EOF'

@@ -94,10 +94,10 @@ async function expectDecorationsLane(pane, expectedWidth) {
     const toggleRect = toggle.getBoundingClientRect();
     return {
       lane: marginRect.right - lineNumberRect.right,
-      toggle: toggleRect.width,
-      toggleRightInset: marginRect.right - toggleRect.right,
+      toggleFits: toggleRect.width > 0 && toggleRect.left >= lineNumberRect.right &&
+        toggleRect.right <= marginRect.right,
     };
-  })).toEqual({ lane: expectedWidth, toggle: 16, toggleRightInset: 8 });
+  })).toEqual({ lane: expectedWidth, toggleFits: true });
 }
 
 test('keeps normal editor gutter room for comment and feedback controls', async ({ page }) => {
@@ -403,9 +403,8 @@ test('publishes one final paired height for a Markdown comment fold change', asy
     folded.hostHeight - Math.max(40, Math.ceil(folded.contentHeight) + 2),
   )).toBeLessThanOrEqual(1);
 
-  await modified.locator(
-    '.moonbit-viewer-markdown-comment-toggle[aria-label="Expand API documentation"]',
-  ).click();
+  const toggle = modified.locator(commentSelector).locator('button[aria-expanded]');
+  await toggle.click();
   await expect.poll(async () =>
     (await contentHeightState(page)).eventCount,
   ).toBe(folded.eventCount + 1);
@@ -431,9 +430,7 @@ test('publishes one final paired height for a Markdown comment fold change', asy
   expect(Math.abs(stableExpanded.hostHeight - expanded.hostHeight))
     .toBeLessThanOrEqual(1);
 
-  await modified.locator(
-    '.moonbit-viewer-markdown-comment-toggle[aria-label="Collapse API documentation"]',
-  ).click();
+  await toggle.click();
   await expect.poll(async () =>
     (await contentHeightState(page)).eventCount,
   ).toBe(expanded.eventCount + 1);

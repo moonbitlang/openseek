@@ -12,13 +12,13 @@ async function open(page) {
   await app.install();
   await app.goto();
   await app.openSession();
-  await expect(page.getByRole('button', { name: 'Attach files', exact: true })).toBeVisible();
+  await expect(page.locator('#composer-attach')).toBeVisible();
   return app;
 }
 
 async function select(page) {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await page.locator('#composer-attach').click();
   await (await chooser).setFiles(image);
   await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
   await expect(page.locator('.composer .mention-chip').filter({ hasText: 'two-colors.png' })).toBeVisible();
@@ -67,7 +67,7 @@ test('image attachments send as workspace file links while durable image history
 
 test('pasted images attach as workspace file links on non-vision models without warnings', async ({ page }) => {
   const app = await open(page);
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
+  await page.locator('#openseek-model-picker').click();
   await page.getByRole('option', { name: 'DeepSeek Pro', exact: true }).click();
   await page.locator('#task').fill('Keep this draft');
   await paste(page);

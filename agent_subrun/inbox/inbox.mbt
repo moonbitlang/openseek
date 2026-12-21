@@ -15,7 +15,7 @@
 //
 // This is a convention between cooperating agents, not a security boundary:
 // anything that can write the session store can write an inbox, and `from`
-// is what the sender says it is. See docs/plans/agent-messaging.md.
+// is what the sender says it is.
 
 ///|
 /// The record format this build writes and reads.

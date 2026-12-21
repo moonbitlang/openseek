@@ -1,7 +1,7 @@
 # OpenSeek Agent
 
-`moonbitlang/openseek/agent` is the native-only OpenSeek loop. It connects four
-lower-level packages:
+`moonbitlang/openseek/agent` runs the OpenSeek loop on Wasm and native targets.
+It connects four lower-level packages:
 
 - `agent_session`: immutable conversation state and model-message projection;
 - `agent_runtime`: per-loop workspace state and steering;

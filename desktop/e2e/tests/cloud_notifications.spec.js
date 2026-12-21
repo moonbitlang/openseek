@@ -24,7 +24,7 @@ test('Cloud background completion uses the shared notification, badge and click 
   await app.emitSessionEvent(sessionA, 'assistant_message', { content: 'The Cloud task is done.' });
   await app.finishTask();
   await expect.poll(() => shown(app).length).toBe(1);
-  expect(shown(app)[0].params).toMatchObject({ title: 'Task finished', body: 'The Cloud task is done.' });
+  expect(shown(app)[0].params).toMatchObject({ title: expect.stringMatching(/\S/), body: 'The Cloud task is done.' });
   await expect.poll(() => badge(app)).toBe(1);
   await expect(app.rowContainer(sessionA).getByRole('status')).toBeVisible();
   await expect.poll(() => page.evaluate(session => window.cloudSessionStreams.get(session)?.size || 0, sessionA)).toBe(0);

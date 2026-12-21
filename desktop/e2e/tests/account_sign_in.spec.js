@@ -10,28 +10,27 @@ test('desktop sign-in from sidebar and Settings handles cancel, timeout, and ret
   cloud.pauseAuthorizationCancel = cancellation.promise;
   await cloud.install();
   await cloud.goto();
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const settings = page.locator('#settings-dialog');
 
   // Sidebar menu start + cancel.
   const menu = await openAccountMenu(page);
-  const menuSignIn = menu.getByRole('menuitem', { name: 'Sign in', exact: true });
-  const menuCancel = menu.getByRole('menuitem', { name: 'Cancel sign-in', exact: true });
+  const menuAction = menu.locator('#sidebar-menu-account');
   const cancelSidebar = page.getByRole('complementary').getByRole('button', { name: 'Cancel', exact: true });
-  await menuSignIn.click();
+  await menuAction.click();
   await expect(cancelSidebar).toBeEnabled();
   await openAccountMenu(page);
   await expect(settings).not.toBeVisible();
-  await expect(menuCancel).toBeEnabled();
+  await expect(menuAction).toBeEnabled();
   expect(cloud.hostRequests.filter(request => request.method === 'auth.connect')).toHaveLength(1);
-  await menuCancel.click();
+  await menuAction.click();
   await expect(cancelSidebar).toBeDisabled();
   await openAccountMenu(page);
-  await expect(menuCancel).toBeDisabled();
+  await expect(menuAction).toBeDisabled();
   await expect.poll(() => cloud.hostRequests.filter(request => request.method === 'auth.cancel').length).toBe(1);
   cancellation.resolve();
   await expect(cancelSidebar).toBeHidden();
   await openAccountMenu(page);
-  await expect(menuSignIn).toBeEnabled();
+  await expect(menuAction).toBeEnabled();
   await expect(page.getByRole('complementary').getByRole('alert')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
@@ -43,7 +42,7 @@ test('desktop sign-in from sidebar and Settings handles cancel, timeout, and ret
   cloud.authorizationError = { status: 'timed_out' };
   await signIn.click();
   await expect(account.getByRole('alert')).toHaveText("Sign-in wasn't completed. Try again.");
-  await expect(account.getByText('Problem', { exact: true })).toHaveCount(0);
+  await expect(account.getByRole('alert')).toHaveCount(1);
   await expect(signIn).toBeEnabled();
   cloud.authorizationError = null;
 

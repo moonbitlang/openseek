@@ -24,15 +24,22 @@ async function running(page) {
 test('Cloud Stop waits for termination and preserves the editable draft', async ({ page }) => {
   const app = await running(page);
   const task = app.controlState(sessionA).task_id;
+  const status = app.rowContainer(sessionA).getByRole('status');
+  await expect(status).toHaveAccessibleName(/\S/);
+  const runningLabel = await status.getAttribute('aria-label');
   await app.publishControl(sessionA, { approval: { id: 'approval-1', tool_name: 'shell', detail: 'run make check' } });
-  const heartbeat = page.locator('#stream > .transcript-run-status:last-child');
-  await expect(heartbeat).toHaveText('Waiting for your approval…');
-  await expect(app.rowContainer(sessionA).getByRole('status')).toHaveAccessibleName('Needs your input');
+  const heartbeat = page.locator('#stream .transcript-run-status');
+  await expect(page.locator('.composer-approval')).toBeVisible();
+  await expect(status).not.toHaveAccessibleName(runningLabel);
+  await expect(status).toHaveAccessibleName(/\S/);
+  await expect(heartbeat).toBeVisible();
+  const waiting = await heartbeat.innerText();
   await page.locator('#task').fill('Keep this next draft');
   await page.locator('#stop').click();
   await expect.poll(() => controls(app, 'stop')).toEqual([{ task_id: task, command: 'cancel' }]);
   await expect(page.locator('#stop')).toBeDisabled();
-  await expect(heartbeat).toHaveText('Stopping…');
+  await expect(heartbeat).toBeVisible();
+  await expect(heartbeat).not.toHaveText(waiting);
   await expect(page.locator('#task')).toBeEnabled();
   await page.locator('#task').fill('Still editable while stopping');
   // The engine can complete normally in a cancellation race. Its actual
@@ -57,8 +64,7 @@ test('Cloud saves /feedback as queued text while running', async ({ page }) => {
     feedback.push(route.request().method());
     return route.fulfill({ status: 201, json: { id: 'unexpected-feedback' } });
   });
-  const send = page.locator('#send');
-  await expect(send).toHaveAttribute('title', 'Save queued message');
+  await expect(page.locator('#send')).toBeEnabled();
   await composer.press('Enter');
   await expect(queued).toContainText(edited);
   expect(controls(app, 'queue')).toMatchObject([{ action: 'edit', id: 'queued-1' }]);

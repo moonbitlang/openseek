@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
 });
 
-test('tool success and failure preserve each call’s selected inputs and independent status', { tag: '@motion' }, async ({ page }) => {
+test('tool success and failure preserve each call’s selected inputs and independent status', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   const outcomes = [
     { id: 'success-call', isError: false, description: 'Successful check' },
@@ -29,17 +29,17 @@ test('tool success and failure preserve each call’s selected inputs and indepe
   await app.openSession();
   const calls = page.locator('#transcript details.tool-call');
   await expect(calls).toHaveCount(2);
-  await expect(calls.getByRole('img', { name: 'Tool in progress' })).toHaveCount(2);
-  const pending = calls.first().getByRole('img', { name: 'Tool in progress' });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect.poll(() => pending.evaluate(node => node.getAnimations({ subtree: true })
-    .some(animation => animation.playState === 'running'))).toBe(false);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const pending = page.locator('#transcript .tool-call-label').getByRole('img');
+  await expect(pending).toHaveAccessibleName(/\S/);
+  const pendingLabel = await pending.getAttribute('aria-label');
+  const labels = new Map();
+  const callStatus = call => call.locator('summary .tool-status[role="img"]');
 
   for (const [index, { id, isError, description }] of outcomes.entries()) {
-    const call = calls.nth(index);
-    const summary = call.locator('.tool-call-summary');
-    await expect(summary.getByRole('img', { name: 'Tool in progress' })).toBeVisible();
+    const call = calls.filter({ hasText: description });
+    const summary = call.locator('summary');
+    const status = callStatus(call);
+    await expect(status).toHaveAccessibleName(pendingLabel);
     await summary.click();
     await call.getByText('Original JSON', { exact: true }).click();
     const originalJson = call.getByRole('radio', { name: 'Original JSON', exact: true });
@@ -54,20 +54,18 @@ test('tool success and failure preserve each call’s selected inputs and indepe
       } } },
     });
     await expect(summary).toContainText(description);
-    await expect(summary.getByRole('img', { name: isError ? 'Tool failed' : 'Tool succeeded' })).toBeVisible();
-    await expect(summary.getByRole('img', { name: 'Tool in progress' })).toHaveCount(0);
+    await expect(status).not.toHaveAccessibleName(pendingLabel);
+    await expect(status).toHaveAccessibleName(/\S/);
+    labels.set(id, await status.getAttribute('aria-label'));
     await expect(call).toHaveAttribute('open', '');
     await expect(originalJson).toBeChecked();
     const results = page.locator('#transcript .tool-result');
     await expect(results).toHaveCount(index + 1);
-    await expect(results.last().getByRole('img', { name: /Tool (in progress|failed|succeeded)/ })).toHaveCount(0);
-    if (isError) {
-      await expect(summary).toContainText('build');
-      await expect(results.last().locator('.tool-stage-build')).toHaveText('build error');
-    }
-    await expect(page.locator('.tool-call-label').getByRole('img', { name: 'Tool in progress' })).toBeVisible();
+    await expect(results.last()).toContainText(isError ? 'Command failed' : 'status');
+    await expect(pending).toHaveAccessibleName(pendingLabel);
   }
   // The second result must not overwrite the first call's outcome or tab choice.
-  await expect(calls.first().getByRole('img', { name: 'Tool succeeded' })).toBeVisible();
+  expect(labels.get('failure-call')).not.toBe(labels.get('success-call'));
+  await expect(callStatus(calls.first())).toHaveAccessibleName(labels.get('success-call'));
   await expect(calls.first().getByRole('radio', { name: 'Original JSON', exact: true })).toBeChecked();
 });

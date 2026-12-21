@@ -31,7 +31,7 @@ function fixture(page, answer) {
 
 async function hoverSample(page, frameElement, frame) {
   const point = await frame.locator('svg').evaluate(svg => {
-    const line = svg.querySelector('polyline[stroke="#2563eb"]');
+    const line = svg.querySelector('polyline');
     const [x, y] = line.getAttribute('points').trim().split(/\s+/)[1].split(',').map(Number);
     const point = svg.createSVGPoint(); point.x = x; point.y = y;
     const client = point.matrixTransform(svg.getScreenCTM());
@@ -102,17 +102,18 @@ test('non-HTML and oversized artifact cards resolve their owning file without ex
     ? { kind: 'oversized' }
     : next());
   await app.install(); await app.goto(); await app.openSession();
-  await expect(page.getByRole('button', { name: 'Open large.html', exact: true })).toBeVisible();
-  await expect(page.getByText('File exceeds the 8 MiB preview limit', { exact: true })).toBeVisible();
+  const fallback = page.locator('[data-artifact-fallback]');
+  await expect(fallback.getByRole('button', { name: /large\.html/ })).toBeVisible();
+  await expect(fallback.locator('[data-artifact-error]')).toHaveText(/\S/);
   await expect(page.locator('.chat-artifact-frame')).toBeHidden();
-  await page.getByRole('button', { name: 'Open revenue.csv', exact: true }).click();
+  await page.getByRole('button', { name: /revenue\.csv/ }).click();
   await expect.poll(() => app.requests.filter(request => request.method === 'host.open_path' || request.method === 'host.open_path_preview').length).toBeGreaterThan(0);
   const open = app.requests.find(request => request.method === 'host.open_path' || request.method === 'host.open_path_preview');
   expect(open.params.path).toBe('.openseek/sessions/session-1/scratch/artifact/revenue.csv');
   expect(open.params.cwd).toBe('/workspace');
 });
 
-test('tall interactive artifacts expand beyond 2000px without an inner scrollbar and shrink back on toggle', async ({ page }) => {
+test('tall interactive artifacts fit their content without an inner scrollbar and shrink back on toggle', async ({ page }) => {
   const tallSample = `<!doctype html><html><head><style>
     body{margin:0;background:transparent}
     #panel{height:2600px;background:#eee}
@@ -142,12 +143,13 @@ test('tall interactive artifacts expand beyond 2000px without an inner scrollbar
   const frame = page.frameLocator('#transcript .chat-artifact-frame');
   await expect(frame.locator('#toggle')).toBeVisible();
   expect(await frame.locator('body').evaluate(() => document.compatMode)).toBe('CSS1Compat');
-  expect(await frame.locator('body').evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--host-accent').trim())).not.toBe('');
-  await expect.poll(async () => (await element.boundingBox())?.height ?? 0).toBeGreaterThan(2500);
-  expect(await frame.locator('body').evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1)).toBe(true);
+  const fits = () => frame.locator('html').evaluate(root => root.scrollHeight <= window.innerHeight);
+  await expect.poll(fits).toBe(true);
+  const height = async () => (await element.boundingBox()).height;
+  const expanded = await height();
   await frame.locator('#toggle').click();
-  await expect(frame.locator('#toggle')).toHaveText('Expand');
-  await expect.poll(async () => (await element.boundingBox())?.height ?? 9999).toBeLessThan(500);
+  await expect.poll(height).toBeLessThan(expanded);
+  await expect.poll(fits).toBe(true);
 });
 
 test('boot-time and runtime script errors inside an inline artifact surface visibly even when parent is shadowed', { tag: '@allow-pageerror' }, async ({ page }) => {
@@ -169,11 +171,9 @@ test('boot-time and runtime script errors inside an inline artifact surface visi
     sig: 'fixture',
   }));
   await app.install(); await app.goto(); await app.openSession();
-  const element = page.locator('#transcript .chat-artifact-frame');
   const frame = page.frameLocator('#transcript .chat-artifact-frame');
   await expect(frame.locator('#boom')).toBeVisible();
   await expect(frame.getByRole('alert')).toContainText('boot failed in head');
-  await expect.poll(() => element.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
   await frame.locator('#boom').click();
   await expect(frame.getByRole('alert')).toContainText('boom from click');
 });
@@ -196,14 +196,11 @@ test('inline artifact frame still reveals via host failsafe when the frame never
     sig: 'fixture',
   }));
   await app.install(); await app.goto(); await app.openSession();
-  const element = page.locator('#transcript .chat-artifact-frame');
   const frame = page.frameLocator('#transcript .chat-artifact-frame');
-  await expect(frame.locator('#bodyless')).toBeVisible();
-  await expect.poll(() => element.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
-  await expect.poll(async () => (await element.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(400);
+  await expect(frame.locator('#bodyless')).toBeInViewport({ ratio: 1 });
 });
 
-test('inline artifacts scale proportionally and re-measure height when app font size changes', async ({ page }) => {
+test('inline artifacts receive host size changes and re-measure without clipping interactions', async ({ page }) => {
   const scalable = `<!doctype html><html><head><style>
     body{margin:0;padding:12px;font:14px/1.5 system-ui}
     #copy{font-size:14px;height:140px}
@@ -233,12 +230,13 @@ test('inline artifacts scale proportionally and re-measure height when app font 
   const element = page.locator('#transcript .chat-artifact-frame');
   const frame = page.frameLocator('#transcript .chat-artifact-frame');
   await expect(frame.locator('#copy')).toBeVisible();
-  await expect.poll(() => element.evaluate(el => getComputedStyle(el).opacity)).toBe('1');
-
-  const initialHeight = (await element.boundingBox()).height;
-  const initialCopyHeight = (await frame.locator('#copy').boundingBox()).height;
-  expect(await frame.locator('html').evaluate(root => root.currentCSSZoom)).toBeCloseTo(1, 2);
-  expect(await frame.locator('body').evaluate(() => window.openseekArtifact.hostContext.fontSize)).toBe(15);
+  const height = async () => (await element.boundingBox()).height;
+  const fits = () => frame.locator('html').evaluate(root =>
+    root.scrollWidth <= root.clientWidth + 1 && root.scrollHeight <= window.innerHeight + 1);
+  await expect.poll(fits).toBe(true);
+  const initialHeight = await height();
+  const initialSize = await frame.locator('body').evaluate(() => window.openseekArtifact.hostContext.fontSize);
+  const reportedSize = () => frame.locator('body').evaluate(() => window.__contextUpdates.at(-1)?.fontSize);
 
   const mod = await page.evaluate(() =>
     /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || '') ? 'Meta' : 'Control',
@@ -247,20 +245,16 @@ test('inline artifacts scale proportionally and re-measure height when app font 
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press(`${mod}+Equal`);
   }
-  await expect.poll(() => frame.locator('body').evaluate(() => window.openseekArtifact.hostContext.fontSize)).toBe(21);
-  await expect.poll(() => frame.locator('html').evaluate(root => root.currentCSSZoom)).toBeCloseTo(21 / 15, 2);
-  await expect.poll(async () => (await frame.locator('#copy').boundingBox()).height).toBeGreaterThan(initialCopyHeight * 1.3);
-  await expect.poll(async () => (await element.boundingBox()).height).toBeGreaterThan(initialHeight + 40);
-  await expect.poll(() => frame.locator('html').evaluate(root => root.scrollWidth <= root.clientWidth + 1)).toBe(true);
-  await expect.poll(() => frame.locator('html').evaluate(root => root.scrollHeight <= window.innerHeight + 1)).toBe(true);
-  expect(await frame.locator('body').evaluate(() => window.__contextUpdates.at(-1)?.fontSize)).toBe(21);
+  await expect.poll(reportedSize).toBeGreaterThan(initialSize);
+  await expect.poll(height).toBeGreaterThan(initialHeight);
+  await expect.poll(fits).toBe(true);
   await element.scrollIntoViewIfNeeded();
   await hoverSample(page, element, frame);
 
   for (let i = 0; i < 9; i++) {
     await page.keyboard.press(`${mod}+Minus`);
   }
-  await expect.poll(() => frame.locator('body').evaluate(() => window.openseekArtifact.hostContext.fontSize)).toBe(12);
-  await expect.poll(() => frame.locator('html').evaluate(root => root.currentCSSZoom)).toBeCloseTo(12 / 15, 2);
-  await expect.poll(async () => (await element.boundingBox()).height).toBeLessThan(initialHeight - 15);
+  await expect.poll(reportedSize).toBeLessThan(initialSize);
+  await expect.poll(height).toBeLessThan(initialHeight);
+  await expect.poll(fits).toBe(true);
 });

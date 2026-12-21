@@ -1,5 +1,5 @@
-// Deliberate exports whose consumers `moon ide analyze` cannot see (see
-// shrink_package.md). The window host in `desktop/app` builds in its own
+// Deliberate exports whose consumers `moon ide analyze` cannot see.
+// The window host in `desktop/app` builds in its own
 // `desktop/app/moon.work`, outside the root workspace this package is measured
 // in, so its uses of these blocks never reach the analyzer; one block is a
 // test seam another package's suite drives. Each entry names its consumer.

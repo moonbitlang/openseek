@@ -11,7 +11,7 @@ test('a project draft survives Chat navigation and account sign-out', async ({ p
   await cloud.open();
   const account = await openAccountSettings(page);
   await account.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Settings', exact: true })
+  await page.locator('#settings-dialog')
     .getByRole('button', { name: 'Dismiss', exact: true }).click();
   await cloud.device.openSession();
   await expect(page.locator('#task')).toHaveValue('Keep this project draft');

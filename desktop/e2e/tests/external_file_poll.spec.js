@@ -58,7 +58,6 @@ test('external polls reload changed files without checking workspace diagnostics
   const polls = app.count('fs.stat_files');
   await expect.poll(() => app.count('fs.stat_files'), { timeout: 8_000 })
     .toBeGreaterThanOrEqual(polls + 2);
-  await page.waitForTimeout(150);
   expect(app.count('lsp.open')).toBe(diagnostics);
   expect(app.count('fs.read_file', '/outside/notes.txt')).toBe(1);
 
@@ -76,9 +75,9 @@ test('external polls reload changed files without checking workspace diagnostics
   app.externalSignature = 'external:2';
   app.workingFiles['/outside/notes.txt'] = 'Changed external content';
   const beforeChange = app.count('fs.stat_files');
-  await expect.poll(() => app.count('fs.stat_files'), { timeout: 5_000 })
-    .toBeGreaterThan(beforeChange);
-  await page.waitForTimeout(150);
+  // The next round is a barrier for processing the changed signature.
+  await expect.poll(() => app.count('fs.stat_files'), { timeout: 8_000 })
+    .toBeGreaterThanOrEqual(beforeChange + 2);
   expect(app.count('lsp.open')).toBe(afterWorkspaceChange);
   expect(app.count('fs.read_file', '/outside/notes.txt')).toBe(1);
   await external.click();

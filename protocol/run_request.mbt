@@ -4,7 +4,7 @@ pub const RunRequestVersion : Int32 = 1
 
 ///|
 /// One structured request for `openseek run --input-format json`: what to run
-/// and on what. See `docs/run-result.md` for how it is framed on stdin.
+/// and on what. See `docs/protocols/run-result.md` for how it is framed on stdin.
 #derive(Eq, Debug)
 pub(all) struct RunRequest {
   /// The caller's name for this request, echoed in the result so a parent can

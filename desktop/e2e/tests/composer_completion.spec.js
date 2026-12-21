@@ -13,12 +13,15 @@ test('keyboard completion cycles through enabled skills and attaches the selecte
   await input.fill('$');
   const labels = page.locator('.completion-item .completion-label');
   await expect(labels).toHaveText(['$alpha', '$beta']);
-  const selected = page.locator('.completion-item.selected .completion-label');
-  await expect(selected).toHaveText('$alpha');
+  // Accept the wrapped selection to observe which skill the keyboard chose.
   await input.press('ArrowUp');
-  await expect(selected).toHaveText('$beta');
-  await input.press('ArrowDown');
-  await expect(selected).toHaveText('$alpha');
   await input.press('Enter');
-  await expect(page.locator('.composer .mention-chip')).toContainText('alpha');
+  const chips = page.locator('.composer .mention-chip');
+  await expect(chips).toContainText('beta');
+  await input.fill('$');
+  await expect(labels).toHaveText(['$alpha', '$beta']);
+  await input.press('ArrowUp');
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  await expect(chips.filter({ hasText: 'alpha' })).toBeVisible();
 });

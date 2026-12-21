@@ -1,9 +1,10 @@
 import { historyCacheRows } from './support/cloud_history_cache.js';
 import { openAccountSettings } from './support/settings.js';
 import { test, expect } from './support/test.js';
-import { selectAccountMenuItem } from './support/account_menu.js';
+import { openAccountMenu } from './support/account_menu.js';
 import { CloudHarness, authOrigin, domesticGuest, guest, sessionA, sessionC } from './support/cloud_harness.js';
 
+const cloudLogin = page => page.locator('main [data-console-action="sign-in"]');
 const sessionURL = id => `${authOrigin}/cloud/session/${id}`;
 const creations = cloud => cloud.requests.filter(r => r.side === 'cloud' && r.path === '/v1/sessions' && r.method === 'POST');
 
@@ -34,7 +35,7 @@ test('Cloud login returns to the exact deep link without creating a session', as
   await cloud.install();
   const destination = `${sessionURL(sessionA)}?source=shared`;
   await page.goto(destination);
-  const login = page.locator('.cloud-home').getByRole('button', { name: 'Sign in', exact: true });
+  const login = cloudLogin(page);
   await expect(login).toBeVisible();
   const request = page.waitForRequest(request => new URL(request.url()).pathname === '/v2/auth/login');
   await login.click();
@@ -48,7 +49,7 @@ test('Overseas Cloud keeps the login gate and omits the domestic filing links', 
   const cloud = new CloudHarness(page, { cached: false });
   await cloud.install();
   await page.goto(`${authOrigin}/cloud`);
-  await expect(page.locator('.cloud-home')).toBeVisible();
+  await expect(cloudLogin(page)).toBeVisible();
   await expect(page.getByRole('link', { name: '粤ICP备2026176002号' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'support@moonbitlang.com' })).toHaveCount(0);
 
@@ -84,7 +85,7 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   await page.addInitScript(() => localStorage.setItem('openseek.language', 'en'));
   await page.goto('https://moonbit365.cn/cloud');
   await page.context().addCookies([{ name: 'fixture', value: 'unrelated', url: cloud.authOrigin }]);
-  await page.locator('aside').getByRole('button', { name: /^(新建|New)$/ }).click();
+  await page.locator('[id="section:openseek.projects:group:primary"]').click();
   const task = page.locator('#task');
   await expect(task).toBeEditable();
   await expect(page.locator('#composer-attach')).toBeVisible();
@@ -119,7 +120,8 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   cloud.sessionIds = [sessionA];
   const cut = cloud.requests.length;
   await expect(page.locator('.cloud-sign-in')).toHaveCount(0);
-  await selectAccountMenuItem(page, 'Sign in');
+  await openAccountMenu(page);
+  await page.locator('#sidebar-menu-account').click();
   await expect(page).toHaveURL('https://moonbit365.cn/cloud');
   await expect(task).toBeEditable();
   await expect(page.locator('#transcript')).not.toContainText('calculation complete');
@@ -137,7 +139,7 @@ test('A declined guest claim offers login without retrying or creating a session
   await page.goto('https://moonbit365.cn/cloud');
   await page.locator('#task').fill('hello');
   await page.locator('#task').press('Enter');
-  await expect(page.locator('.cloud-home').getByRole('button', { name: /^(登录|Sign in)$/ })).toBeVisible();
+  await expect(cloudLogin(page)).toBeVisible();
   expect(claims).toHaveLength(1);
   expect(creations(cloud)).toHaveLength(0);
 });
@@ -149,7 +151,7 @@ test('An expired guest returns to login without a new claim', async ({ page }) =
     if (location.pathname.endsWith(session.id)) localStorage.setItem('seekmoon.account.v1', JSON.stringify(session.guest));
   }, { id: sessionC, guest: storedGuest });
   await page.goto(cloud.authOrigin + '/cloud/session/' + sessionC);
-  const login = page.locator('.cloud-home').getByRole('button', { name: /^(登录|Sign in)$/ });
+  const login = cloudLogin(page);
   await expect(login).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
   const cut = cloud.requests.length;
@@ -176,6 +178,22 @@ test('First send preserves input when Cloud creation fails and retries without a
   expect(claims).toHaveLength(1);
   expect(cloud.requests.filter(r => r.path.endsWith('/commands'))).toHaveLength(1);
 });
+
+async function expectSignedInReload(page, cloud, account) {
+  // The guest's completed turn can still refresh its catalog while reload starts.
+  // Check the first list request issued by the new document, not that earlier GET.
+  const cut = cloud.requests.length;
+  const [listing] = await Promise.all([
+    page.waitForEvent('framenavigated', frame => frame === page.mainFrame())
+      .then(() => page.waitForRequest(request => request.method() === 'GET' &&
+        request.url() === cloud.cloudOrigin + '/v1/sessions')),
+    page.reload(),
+  ]);
+  expect(await listing.headerValue('authorization')).toBe('Bearer ' + account.token);
+  const requests = cloud.requests.slice(cut);
+  expect(requests.some(r => r.path === '/v2/auth/me')).toBe(false);
+  expect(requests.some(r => r.path.endsWith('/commands'))).toBe(false);
+}
 
 test('Another tab signing in during the first send leaves this tab on the guest until reload', async ({ page, context }) => {
   const { cloud } = await domesticGuest(page);
@@ -205,12 +223,7 @@ test('Another tab signing in during the first send leaves this tab on the guest 
   expect(cloud.requests.some(r => r.headers.authorization === 'Bearer ' + signedIn.account().token)).toBe(false);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(signedIn.account());
 
-  const cut = cloud.requests.length;
-  await page.reload();
-  await expect.poll(() => cloud.requests.slice(cut).find(r => r.path === '/v1/sessions')?.headers.authorization)
-    .toBe('Bearer ' + signedIn.account().token);
-  expect(cloud.requests.slice(cut).some(r => r.path === '/v2/auth/me')).toBe(false);
-  expect(cloud.requests.slice(cut).some(r => r.path.endsWith('/commands'))).toBe(false);
+  await expectSignedInReload(page, cloud, signedIn.account());
 });
 
 test('An open guest tab uses its own credential until reload reads the newly saved account', async ({ page, context }) => {
@@ -232,11 +245,7 @@ test('An open guest tab uses its own credential until reload reads the newly sav
   await expect(page.locator('#transcript')).toContainText('calculation complete');
   expect(cloud.requests.find(r => r.path.endsWith('/commands')).headers.authorization).toBe('Bearer ' + guest.token);
   expect(claims).toHaveLength(0);
-  const cut = cloud.requests.length;
-  await page.reload();
-  await expect.poll(() => cloud.requests.slice(cut).find(r => r.path === '/v1/sessions')?.headers.authorization)
-    .toBe('Bearer ' + signedIn.account().token);
-  expect(cloud.requests.slice(cut).some(r => r.path === '/v2/auth/me')).toBe(false);
+  await expectSignedInReload(page, cloud, signedIn.account());
 });
 
 test('Reloading a guest session with an active login cookie switches to the signed-in account at /cloud', async ({ page }) => {

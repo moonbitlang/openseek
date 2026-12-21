@@ -1,7 +1,7 @@
 // The relay connector: the host's only outward face. It keeps one control
 // WebSocket registered with the relay and dials one data WebSocket back per
 // browser client the relay announces; each data connection is served by the
-// same dispatcher the desktop bridge feeds (docs/remote-protocol.md).
+// same dispatcher the desktop bridge feeds (docs/protocols/remote-protocol.md).
 
 ///|
 priv suberror ConnectorError {

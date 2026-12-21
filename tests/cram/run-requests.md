@@ -2,7 +2,7 @@
 
 These examples are executed by `moon cram test tests/cram`. They drive
 `openseek run --input-format json` through the real binary: one JSON request
-on stdin, the result in `--result-file` (the contract is `docs/run-result.md`).
+on stdin, the result in `--result-file` (the contract is `docs/protocols/run-result.md`).
 The `echo` preset is modelless, and the model-backed cases point at a closed
 local port, so the suite needs no API key and makes no network calls.
 

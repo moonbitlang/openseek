@@ -5030,7 +5030,7 @@ fn update_device_msg(
       let commands = [
         // In-flight runs, so a page that joined (or reconnected) mid-run
         // learns each live run's identity — the resync half of the
-        // protocol's reconnect story (docs/remote-protocol.md).
+        // protocol's reconnect story (docs/protocols/remote-protocol.md).
         fetch_runs(dispatch, channel, run_frontier, connection_generation),
         @user_questions.fetch(
           channel,
