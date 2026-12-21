@@ -30,12 +30,12 @@ struct ComposerControlsView: View {
             let completion = rows.first { $0.kind == .completion }
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         ForEach(rows) { item in
                             if item.kind == .completion {
                                 suggestions(item)
                             } else if let approval = item.approval {
-                                ApprovalCard(item: item, approval: approval, buttons: actions(item))
+                                ApprovalCard(item: item, approval: approval, send: send)
                             } else {
                                 notice(item)
                             }
@@ -47,9 +47,11 @@ struct ComposerControlsView: View {
                             strip(toolbar) { tool($0) }
                         }
                     }
+                    .padding(.vertical, 6)
                     .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+                .scrollClipDisabled(height <= limit)
                 .frame(height: min(height, limit))
                 .onChange(of: completion?.options?.first(where: \.selected)?.id) { _, selected in
                     if let selected { proxy.scrollTo(selected) }
@@ -64,32 +66,16 @@ struct ComposerControlsView: View {
 
         private func strip<Cell: View>(_ items: [Item], @ViewBuilder cell: @escaping (Item) -> Cell) -> some View {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     ForEach(items) { item in cell(item) }
                 }
+                .fixedSize(horizontal: true, vertical: false)
+                .consoleGlassGroup()
                 .padding(.horizontal, 12)
-                .padding(.vertical, 2)
             }
+            .scrollClipDisabled()
             .fixedSize(horizontal: false, vertical: true)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        }
-
-        private func actions(_ item: Item) -> some View {
-            ViewThatFits(in: .horizontal) {
-                HStack { buttons(item) }
-                VStack(alignment: .leading) { buttons(item) }
-            }
-        }
-
-        @ViewBuilder private func buttons(_ item: Item) -> some View {
-            ForEach(item.actions ?? []) { action in
-                Button(role: action.danger ? .destructive : nil) { send(action.id) } label: {
-                    Text(action.label).fixedSize(horizontal: false, vertical: true)
-                }
-                .consoleButton(prominent: action.id == "allow")
-                .disabled(action.disabled)
-                .accessibilityIdentifier("composer." + action.id)
-            }
         }
 
         private func notice(_ item: Item) -> some View {
@@ -104,12 +90,12 @@ struct ComposerControlsView: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
-                if item.actions?.isEmpty == false { actions(item) }
+                if item.actions?.isEmpty == false { ComposerActions(item: item, send: send) }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 16))
+            .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
             .padding(.horizontal, 12)
             .accessibilityIdentifier("composer." + item.id)
         }
@@ -119,7 +105,7 @@ struct ComposerControlsView: View {
                 HStack {
                     Text(item.title).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     Spacer()
-                    actions(item)
+                    ComposerActions(item: item, send: send)
                 }
                 .padding(.horizontal, 10)
                 if let options = item.options, !options.isEmpty {
@@ -134,7 +120,8 @@ struct ComposerControlsView: View {
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .padding(.horizontal, 10)
                             .contentShape(Rectangle())
-                            .background(Color.accentColor.opacity(option.selected ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 10))
+                            .background(option.selected ? Color(uiColor: .secondarySystemFill) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 14))
                         }
                         .accessibilityIdentifier("composer." + option.id)
                         .accessibilityAddTraits(option.selected ? .isSelected : [])
@@ -143,8 +130,8 @@ struct ComposerControlsView: View {
                     Text(item.detail ?? "").foregroundStyle(.secondary).padding(10)
                 }
             }
-            .padding(4)
-            .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+            .padding(6)
+            .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
             .padding(.horizontal, 12)
         }
 
@@ -159,20 +146,25 @@ struct ComposerControlsView: View {
                     Button { reviewing = true } label: { chipLabel(item) }
                         .sheet(isPresented: $reviewing) {
                             NavigationStack {
-                                List(changes) { change in
-                                    VStack(alignment: .leading, spacing: 10) {
-                                        Button(change.open.label) {
-                                            reviewing = false
-                                            send(change.open.id)
+                                ConsoleForm {
+                                    ForEach(changes) { change in
+                                        VStack(alignment: .leading, spacing: 10) {
+                                            Button(change.open.label) {
+                                                reviewing = false
+                                                send(change.open.id)
+                                            }
+                                            .disabled(change.open.disabled)
+                                            Text(change.detail).font(.footnote.monospaced())
+                                                .textSelection(.enabled)
+                                            Button(change.remove.label, role: .destructive) {
+                                                send(change.remove.id)
+                                            }
+                                            .disabled(change.remove.disabled)
                                         }
-                                        Text(change.detail).font(.system(.footnote, design: .monospaced))
-                                            .textSelection(.enabled)
-                                        Button(change.remove.label, role: .destructive) {
-                                            send(change.remove.id)
-                                        }
-                                        .disabled(change.remove.disabled)
+                                        .consoleButton(prominent: false, onGlass: true)
+                                        .controlSize(.large)
+                                        .consoleFormRow()
                                     }
-                                    .buttonStyle(.borderless)
                                 }
                                 .navigationTitle(item.title)
                                 .navigationBarTitleDisplayMode(.inline)
@@ -194,30 +186,33 @@ struct ComposerControlsView: View {
                 if let remove = item.remove {
                     Button { send(remove.id) } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                            .frame(width: 32, height: 40).contentShape(Rectangle())
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .accessibilityLabel(remove.label)
                     .accessibilityIdentifier("composer." + remove.id)
                     .disabled(remove.disabled)
                 }
             }
-            .padding(.leading, item.image == nil ? 10 : 2)
-            .padding(.trailing, 2)
-            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            .frame(minHeight: 44)
+            .padding(.leading, item.image == nil ? 14 : 2)
+            .padding(.trailing, item.remove == nil ? 14 : 2)
+            .consoleGlass(in: RoundedRectangle(cornerRadius: 16))
         }
 
         private func chipLabel(_ item: Item) -> some View {
-            Text(item.title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180, minHeight: 40, alignment: .leading)
+            Text(item.title).lineLimit(1).truncationMode(.middle)
+                .frame(minWidth: 44, maxWidth: 180, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }
 
         @ViewBuilder private func tool(_ item: Item) -> some View {
             if item.kind == .button {
-                Button { send(item.id) } label: { pill(item, title: item.title, menu: false) }
+                Button { send(item.id) } label: { pill(item, title: item.title, menu: false, enabled: item.enabled == true) }
                     .disabled(item.enabled != true)
                     .accessibilityHint(item.detail ?? "")
                     .accessibilityIdentifier("composer." + item.id)
             } else {
                 let options = item.options ?? []
+                let enabled = item.enabled != false && (item.kind != .picker || !options.isEmpty)
                 let selected = options.first(where: \.selected)?.action.label ?? item.title
                 Menu {
                     if item.kind == .git {
@@ -242,9 +237,9 @@ struct ComposerControlsView: View {
                             .disabled(option.action.disabled)
                         }
                     }
-                } label: { pill(item, title: selected, menu: true) }
+                } label: { pill(item, title: selected, menu: true, enabled: enabled) }
                 .menuOrder(.fixed)
-                .disabled(item.enabled == false || (item.kind == .picker && options.isEmpty))
+                .disabled(!enabled)
                 .accessibilityLabel(item.title)
                 .accessibilityValue(selected)
                 .accessibilityHint(item.detail ?? "")
@@ -252,16 +247,17 @@ struct ComposerControlsView: View {
             }
         }
 
-        private func pill(_ item: Item, title: String, menu: Bool) -> some View {
+        private func pill(_ item: Item, title: String, menu: Bool, enabled: Bool) -> some View {
             HStack(spacing: 5) {
                 Image(systemName: item.symbol)
                 Text(title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
                 if menu { Image(systemName: "chevron.down").font(.caption2) }
             }
             .font(.footnote.weight(.medium))
-            .padding(.horizontal, 11)
-            .frame(minHeight: 35)
-            .consoleGlass(in: Capsule(), interactive: item.enabled != false)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .contentShape(Capsule())
+            .consoleGlass(in: Capsule(), interactive: enabled)
         }
     }
 }
@@ -301,10 +297,37 @@ private struct ComposerThumbnail: View {
     }
 }
 
-private struct ApprovalCard<Actions: View>: View {
+private struct ComposerActions: View {
+    let item: ComposerControls.Item
+    let send: (String) -> Void
+    var onGlass = true
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack { buttons }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading) { buttons }
+        }
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+    }
+
+    private var buttons: some View {
+        ForEach(item.actions ?? []) { action in
+            Button(role: action.danger ? .destructive : nil) { send(action.id) } label: {
+                Text(action.label).fixedSize(horizontal: false, vertical: true)
+                    .foregroundColor(action.danger ? .red : nil)
+            }
+            .consoleButton(prominent: action.id == "allow", onGlass: onGlass)
+            .disabled(action.disabled)
+            .accessibilityIdentifier("composer." + action.id)
+        }
+    }
+}
+
+private struct ApprovalCard: View {
     let item: ComposerControls.Item
     let approval: ComposerControls.Approval
-    let buttons: Actions
+    let send: (String) -> Void
     @State private var reviewing = false
 
     var body: some View {
@@ -323,7 +346,7 @@ private struct ApprovalCard<Actions: View>: View {
                 .contentShape(Rectangle())
             }
             .accessibilityIdentifier("approval.review")
-            if approval.sending { ProgressView() } else { buttons }
+            if approval.sending { ProgressView() } else { ComposerActions(item: item, send: send) }
         }
         .padding(14)
         .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
@@ -343,11 +366,11 @@ private struct ApprovalCard<Actions: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
                 }
-                .safeAreaInset(edge: .bottom) {
-                    HStack {
-                        if approval.sending { ProgressView() } else { buttons }
+                .consoleBar(edge: .bottom) {
+                    Group {
+                        if approval.sending { ProgressView() } else { ComposerActions(item: item, send: send, onGlass: false) }
                     }
-                    .padding().frame(maxWidth: .infinity).background(.bar)
+                    .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity)
                 }
                 .navigationTitle("Review request").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { reviewing = false } }

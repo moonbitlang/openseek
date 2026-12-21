@@ -27,6 +27,7 @@ struct WelcomeScreen: View {
                         .consoleButton(prominent: false).accessibilityIdentifier("welcome.github")
                     }
                     .controlSize(.large).font(.headline)
+                    .consoleGlassGroup()
                 }
                 .frame(maxWidth: 400).padding(24)
                 .frame(maxWidth: .infinity, minHeight: bounds.size.height)
@@ -138,6 +139,17 @@ final class NavigationModel: ObservableObject {
     }
 }
 
+struct NewConversationIcon: View {
+    var body: some View {
+        Image(systemName: "square.and.pencil")
+            .font(.body.weight(.medium))
+            .frame(width: 34, height: 34)
+            .background(.quaternary, in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
 private struct CloudChatRow: View {
     let chat: ConsoleCloudChat
     let model: NavigationModel
@@ -159,9 +171,10 @@ private struct CloudChatRow: View {
                         Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary).padding(.leading, 18)
                     }
                 }
-                .background(chat.current ? Color(uiColor: .tertiarySystemFill) : .clear,
+                .background(chat.current ? Color(uiColor: .secondarySystemFill) : .clear,
                             in: RoundedRectangle(cornerRadius: 14))
                 .contentShape(Rectangle())
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14))
         }
         .accessibilityAddTraits(chat.current ? .isSelected : [])
         .accessibilityIdentifier("navigation.recentChat")
@@ -274,8 +287,8 @@ struct ConsoleNavigator: View {
                                         }
                                     }
                                     .font(.subheadline.weight(.semibold))
-                                    .lineLimit(1)
-                                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                                    .lineLimit(1).truncationMode(.middle)
+                                    Image(systemName: expanded ? "chevron.down" : "chevron.forward")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.secondary)
                                         .accessibilityHidden(true)
@@ -292,10 +305,7 @@ struct ConsoleNavigator: View {
                                     if let repo = group.repository { perform(.newCloudIn(repo)) }
                                     else { perform(.newCloud) }
                                 } label: {
-                                    Image(systemName: "square.and.pencil")
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                        .frame(minWidth: 44, minHeight: 44)
+                                    NewConversationIcon()
                                 }
                                 .accessibilityLabel(group.repository.map { Text("New chat in \($0)") } ?? Text("Start a cloud conversation"))
                                 .accessibilityIdentifier("navigation.newGroupChat")
@@ -311,7 +321,9 @@ struct ConsoleNavigator: View {
                     if let notice = model.catalog.notice {
                         Text(verbatim: notice).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16)
                         if let retry = model.catalog.action("retry") {
-                            Button(retry.title) { perform(.retry) }.padding(.horizontal, 16).frame(minHeight: 44)
+                            Button(retry.title) { perform(.retry) }
+                                .consoleButton(prominent: false, onGlass: true)
+                                .controlSize(.large).padding(.horizontal, 16)
                         }
                     } else if recent.isEmpty {
                         Text(query.isEmpty ? "No cloud conversations yet." : "No matching conversations.")
@@ -334,6 +346,7 @@ struct ConsoleNavigator: View {
         .foregroundStyle(.primary).buttonStyle(.plain)
     }
 
+    // SidebarDrawer owns the glass. Use system fills for controls on its surface.
     @ViewBuilder private var header: some View {
         if showsSearch {
             HStack(spacing: 8) {
@@ -354,13 +367,13 @@ struct ConsoleNavigator: View {
                     }
                 }
                 .padding(.leading, 14).padding(.trailing, query.isEmpty ? 12 : 0)
-                .frame(minHeight: 44).consoleGlass(in: Capsule())
+                .frame(minHeight: 44).background(.quaternary, in: Capsule())
                 Button { searchFocused = false; query = ""; showsSearch = false } label: {
                     Label("Done", systemImage: "checkmark").labelStyle(.iconOnly)
                         .font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .frame(width: 44, height: 44).contentShape(Circle())
                 }
-                .consoleGlass(in: Circle(), interactive: true).accessibilityIdentifier("navigation.endSearch")
+                .background(.quaternary, in: Circle()).accessibilityIdentifier("navigation.endSearch")
             }.padding(.horizontal, 16)
         } else {
             HStack {
@@ -374,7 +387,7 @@ struct ConsoleNavigator: View {
                     Image(systemName: "magnifyingglass").font(.title3.weight(.medium))
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 44, height: 44).contentShape(Circle())
                 }
-                .consoleGlass(in: Circle(), interactive: true)
+                .background(.quaternary, in: Circle())
                 .accessibilityLabel("Search recent chats").accessibilityIdentifier("navigation.openSearch")
             }.padding(.leading, 32).padding(.trailing, 24)
         }
@@ -410,7 +423,7 @@ struct ConsoleNavigator: View {
                     } icon: { Image(systemName: "square.and.pencil") }
                         .font(.headline).foregroundStyle(Color(uiColor: .systemBackground))
                 }
-                .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.primary)
+                .consoleButton(prominent: true, onGlass: true).controlSize(.large).buttonBorderShape(.capsule).tint(.primary)
                 .accessibilityHint("Start a cloud conversation")
                 .accessibilityIdentifier("navigation.newCloud")
             }
@@ -422,7 +435,7 @@ struct ConsoleNavigator: View {
                         else { AccountAvatar(name: model.catalog.identity.login, url: model.catalog.identity.avatar) }
                     }.frame(width: 48, height: 48).contentShape(Circle())
                 }
-                .consoleGlass(in: Circle(), interactive: true)
+                .background(.quaternary, in: Circle())
                 .accessibilityLabel(Text(verbatim: settings.title)).accessibilityValue(Text(verbatim: model.catalog.identity.login))
                 .accessibilityIdentifier("navigation.settings")
             } else if !model.catalog.identity.login.isEmpty {

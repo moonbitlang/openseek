@@ -13,13 +13,7 @@ import WebKit
     init(web: WKWebView, container: UIView, send: @escaping (String) -> Void) {
         self.web = web
         self.send = send
-        var config: UIButton.Configuration
-        if #available(iOS 26.0, *) { config = .glass() } else { config = .tinted() }
-        config.image = UIImage(systemName: "arrow.down")
-        config.cornerStyle = .capsule
-        config.baseForegroundColor = .label
-        config.contentInsets = .zero
-        button.configuration = config
+        button.configuration = .consoleIcon(UIImage(systemName: "arrow.down"))
         button.accessibilityIdentifier = "conversation.jumpLatest"
         button.isHidden = true
         button.addAction(UIAction { [weak self] _ in self?.jump() }, for: .primaryActionTriggered)

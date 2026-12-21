@@ -159,10 +159,8 @@ import WebKit
         let home = UIButton(type: .system)
         home.setTitle(String(localized: "Open Cloud"), for: .normal)
         home.addAction(UIAction { [weak self] _ in self?.loadPage(Console.home) }, for: .touchUpInside)
-        if #available(iOS 26.0, *) {
-            retry.configuration = .prominentGlass()
-            home.configuration = .glass()
-        }
+        retry.configuration = .consoleButton(prominent: true)
+        home.configuration = .consoleButton()
         recovery.spacing = 20
         [retry, home].forEach(recovery.addArrangedSubview)
         statusText.numberOfLines = 0

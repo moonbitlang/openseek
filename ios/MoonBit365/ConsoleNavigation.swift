@@ -350,32 +350,40 @@ extension ConsoleNavigation {
         archiveNotice = nil
         guard let id = next?.undo, id.account == next?.account, id.account == accountID,
               let labels = next?.labels else { return }
-        var config = UIButton.Configuration.filled()
-        config.cornerStyle = .capsule
+        var config = UIButton.Configuration.consoleButton()
         config.buttonSize = .large
-        let title = labels.archived + "    " + labels.undo
-        let button = UIButton(configuration: config, primaryAction: UIAction(title: title) { [weak self] action in
+        config.image = UIImage(systemName: "arrow.uturn.backward")
+        config.imagePadding = 10
+        config.title = labels.undo
+        config.subtitle = labels.archived
+        let button = UIButton(type: .system)
+        button.configuration = config
+        button.accessibilityIdentifier = "navigation.undoArchive"
+        button.addAction(UIAction { [weak self] action in
             guard let self, let button = action.sender as? UIButton, button === archiveNotice,
                   history?.undo == id, accountID == id.account, let web, Console.isPage(web.url) else { return }
             archiveNotice = nil
             shell.send(.history(id, .undo), web: web)
-        })
+        }, for: .primaryActionTriggered)
         button.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
         button.translatesAutoresizingMaskIntoConstraints = false
         archiveNotice = button
         placeArchiveNotice()
-        UIAccessibility.post(notification: .announcement, argument: title)
+        UIAccessibility.post(notification: .announcement, argument: labels.archived + ", " + labels.undo)
     }
 
     // The drawer is accessibility-modal, so keep Undo inside it until dismissal.
     private func placeArchiveNotice() {
-        guard let button = archiveNotice, let host = drawer?.view ?? parent?.view else { return }
+        guard let button = archiveNotice, let parent, let host = drawer?.view ?? parent.view else { return }
         button.removeFromSuperview()
         host.addSubview(button)
+        let position = drawer == nil
+            ? button.bottomAnchor.constraint(equalTo: parent.questionBar.view.topAnchor, constant: -8)
+            : button.topAnchor.constraint(equalTo: host.safeAreaLayoutGuide.topAnchor, constant: 60)
         NSLayoutConstraint.activate([
             button.centerXAnchor.constraint(equalTo: host.centerXAnchor),
             button.widthAnchor.constraint(lessThanOrEqualTo: host.widthAnchor, constant: -32),
-            button.bottomAnchor.constraint(equalTo: host.keyboardLayoutGuide.topAnchor, constant: -12)
+            position
         ])
     }
 

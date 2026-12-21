@@ -33,31 +33,28 @@ struct ConsoleArchiveSettings: View {
     let setFilter: (String, String) -> Void
 
     var body: some View {
-        Group {
-            Section {
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(Array(archive.summary.enumerated()), id: \.offset) { index, text in
-                        Text(verbatim: text)
-                            .font(index == 0 ? .headline : .subheadline)
-                            .foregroundStyle(index == 0 ? Color.primary : .secondary)
-                    }
-                }.accessibilityIdentifier("settings.archive")
-                if let filter = archive.filter {
-                    ArchiveFilter(filter: filter, setValue: setFilter)
+        VStack(alignment: .leading, spacing: 5) {
+            if let title = archive.summary.first {
+                Label { Text(verbatim: title) } icon: {
+                    Image(systemName: "archivebox").foregroundStyle(.tint)
                 }
-                if let empty = archive.empty {
-                    Text(verbatim: empty).font(.subheadline).foregroundStyle(.secondary)
-                }
+                .font(.headline).accessibilityAddTraits(.isHeader)
             }
-            ForEach(archive.groups) { group in
-                Section {
-                    ForEach(group.rows) { chat in
-                        chatRow(chat)
-                    }
-                } header: {
-                    Text(verbatim: group.title)
-                }
+            ForEach(Array(archive.summary.dropFirst().enumerated()), id: \.offset) { _, text in
+                Text(verbatim: text).font(.subheadline).foregroundStyle(.secondary)
             }
+        }
+        .padding(.horizontal, 6).padding(.top, 12)
+        .accessibilityIdentifier("settings.archive")
+        if let filter = archive.filter {
+            ArchiveFilter(filter: filter, setValue: setFilter)
+        }
+        if let empty = archive.empty {
+            Text(verbatim: empty).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 6)
+        }
+        ForEach(archive.groups) { group in
+            Text(verbatim: group.title).consoleHeading()
+            ForEach(group.rows) { chat in chatRow(chat) }
         }
     }
 
@@ -66,6 +63,7 @@ struct ConsoleArchiveSettings: View {
             Text(verbatim: chat.title).font(.body).lineLimit(2)
             if let badge = chat.badge {
                 Text(verbatim: badge).font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 8).padding(.vertical, 2).background(.quaternary, in: Capsule())
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -88,14 +86,16 @@ struct ConsoleArchiveSettings: View {
                         }.disabled(action.disabled)
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle").font(.title3)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: "ellipsis").font(.headline)
+                        .frame(width: 36, height: 36).background(.quaternary, in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Circle())
                 }
                 .disabled(chat.actions.allSatisfy(\.disabled))
                 .accessibilityLabel(Text("Actions for \(chat.title)"))
             }
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
+        .consoleFormRow()
     }
 }
 
@@ -117,19 +117,7 @@ private struct ArchiveFilter: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField(filter.label, text: Binding(get: { query }, set: edit))
-                .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
-                .accessibilityIdentifier("settings.archive.filter")
-            if !query.isEmpty {
-                Button { edit("") } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
-                }.buttonStyle(.plain).accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 46)
-        .consoleGlass(in: Capsule())
+        ConsoleSearchField(label: filter.label, text: Binding(get: { query }, set: edit))
+            .accessibilityIdentifier("settings.archive.filter")
     }
 }

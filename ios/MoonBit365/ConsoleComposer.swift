@@ -137,7 +137,7 @@ enum ComposerInput {
 
         placeholder.isAccessibilityElement = false
         placeholder.isUserInteractionEnabled = false
-        placeholder.textColor = .placeholderText
+        placeholder.textColor = .secondaryLabel
         placeholder.adjustsFontForContentSizeCategory = true
         placeholder.lineBreakMode = .byTruncatingTail
         placeholder.translatesAutoresizingMaskIntoConstraints = false

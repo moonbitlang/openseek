@@ -1,20 +1,35 @@
 import SwiftUI
 
+extension UIButton.Configuration {
+    static func consoleButton(prominent: Bool = false) -> Self {
+        var config: Self
+        if #available(iOS 26.0, *) {
+            config = prominent ? .prominentGlass() : .glass()
+        } else {
+            config = prominent ? .filled() : .gray()
+        }
+        config.cornerStyle = .capsule
+        if !prominent { config.baseForegroundColor = .label }
+        return config
+    }
+
+    static func consoleIcon(_ image: UIImage?) -> Self {
+        var config = consoleButton()
+        config.contentInsets = .zero
+        config.image = image
+        return config
+    }
+}
+
 final class ConsoleMenuButton: UIButton {
     init(action: UIAction) {
         super.init(frame: .zero)
-        var glass: UIButton.Configuration
-        if #available(iOS 26.0, *) { glass = .glass() } else { glass = .gray() }
-        glass.cornerStyle = .capsule
-        glass.contentInsets = .zero
-        glass.baseForegroundColor = .label
         let glyph = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 11)).image { _ in
             for bar in [CGRect(x: 0, y: 0, width: 20, height: 2), CGRect(x: 0, y: 9, width: 13, height: 2)] {
                 UIBezierPath(roundedRect: bar, cornerRadius: 1).fill()
             }
         }
-        glass.image = glyph.withRenderingMode(.alwaysTemplate)
-        configuration = glass
+        configuration = .consoleIcon(glyph.withRenderingMode(.alwaysTemplate))
         accessibilityIdentifier = "navigation.open"
         accessibilityLabel = String(localized: "Navigation")
         isHidden = true
@@ -30,6 +45,23 @@ final class ConsoleMenuButton: UIButton {
 
 /// Shared control surfaces for the iPhone shell, including older iOS versions.
 extension View {
+    // Render adjacent controls together without joining independent actions at rest.
+    @ViewBuilder func consoleGlassGroup() -> some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 0) { self }
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder func consoleBar(edge: VerticalEdge, @ViewBuilder content: () -> some View) -> some View {
+        if #available(iOS 26.0, *) {
+            safeAreaBar(edge: edge, spacing: 0) { content().consoleGlassGroup() }
+        } else {
+            safeAreaInset(edge: edge, spacing: 0) { content().background(.bar) }
+        }
+    }
+
     @ViewBuilder func consoleGlass(in shape: some InsettableShape, interactive: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
@@ -38,8 +70,8 @@ extension View {
         }
     }
 
-    @ViewBuilder func consoleButton(prominent: Bool) -> some View {
-        if #available(iOS 26.0, *) {
+    @ViewBuilder func consoleButton(prominent: Bool, onGlass: Bool = false) -> some View {
+        if #available(iOS 26.0, *), !onGlass {
             if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
         } else {
             if prominent { buttonStyle(.borderedProminent) } else { buttonStyle(.bordered) }
