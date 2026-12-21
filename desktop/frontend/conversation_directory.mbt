@@ -109,7 +109,11 @@ fn reconcile_conversation_directory(
     return (@cmd.none, model)
   }
   let refresh = match msg {
-    FromDevice(channel, Started(session~, ..)) =>
+    FromDevice(channel, Started(session~, ..))
+    | FromDevice(
+      channel,
+      SessionCommandDelivered(session~, delivery=@engine_session.Accepted, ..),
+    ) =>
       channel == conv.device &&
       session == conv.session_id &&
       !(dev.directory_for(session) is Some(Available(Some(_))))
@@ -121,7 +125,8 @@ fn reconcile_conversation_directory(
     dev.directory_for(conv.session_id) is None ||
     previous.focused != conv.device ||
     previous.active_session != conv.session_id ||
-    previous.cloud_selected() {
+    previous.active_conversation().map(active => active.store()) !=
+    Some(conv.store()) {
     request_conversation_directory(dispatch, model, conv)
   } else {
     (@cmd.none, model)

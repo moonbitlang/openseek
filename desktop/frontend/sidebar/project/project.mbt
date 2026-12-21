@@ -361,7 +361,9 @@ pub fn new_conversation_button(
     title~,
     disabled~,
     on_click=command,
-    attrs=@html.Attrs::build().aria_label(title),
+    attrs=@html.Attrs::build()
+      .aria_label(title)
+      .data_set("testid", "new-project-conversation"),
     @icons.icon(@icons.icon_new_chat),
   )
 }

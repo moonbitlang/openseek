@@ -1242,6 +1242,8 @@ priv struct DeviceState {
   // entry.
   workspaces : Array[Workspace]
   project_catalog : Result[Unit, String]?
+  // A live run named a store before workspace.list could identify it.
+  retry_runs_after_catalog : Bool
   // Latest registry broadcast while the host's store metadata is in flight.
   projects_before_list : (Array[@common.Uri], Result[@common.Uri, String]?)?
   chat_root : Result[@common.Uri, String]?
@@ -1342,6 +1344,7 @@ fn empty_device_state(
     session_pull_requests: {},
     workspaces: [],
     project_catalog: None,
+    retry_runs_after_catalog: false,
     projects_before_list: None,
     chat_root: None,
     conversation_workspace: None,
@@ -2209,6 +2212,7 @@ priv enum Msg {
   // Open a conversation on one device's explicit channel, selecting that
   // channel first when it differs from the current one.
   OpenSession(@interop.ChannelId, String)
+  OpenSessionIn(@interop.ChannelId, String, @common.Uri)
   RetrySelectedConversation
   // Open a conversation on the channel already focused. A transcript link has
   // only a session id to go on — the child session a sub-run tool card names
@@ -4364,7 +4368,10 @@ fn Model::can_reload_transcript(self : Model, conv : Conversation) -> Bool {
     return true
   }
   match self.device_state(conv.device) {
-    Some(dev) => dev.sessions.any(item => item.id == conv.session_id)
+    Some(dev) =>
+      dev.sessions.any(item => {
+        item.id == conv.session_id && item.workspace == conv.store()
+      })
     None => false
   }
 }

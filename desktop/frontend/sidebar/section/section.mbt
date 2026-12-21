@@ -481,6 +481,7 @@ pub fn component(
               variant=Ghost,
               size=IconSm,
               class="sidebar-section-add",
+              id=input.id + "-add",
               title=action.title,
               attrs=@html.Attrs::build().aria_label(action.title),
               disabled=action.disabled,

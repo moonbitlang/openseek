@@ -29,8 +29,7 @@ for (const remote of [false, true]) {
     const project = page.locator('#session-tray-project-trigger');
     await expect(page.locator('#task')).toBeEnabled();
     await project.click();
-    await page.getByRole('button', { name: 'No Project', exact: true }).click();
-    await expect(project).toContainText('No Project');
+    await page.locator('#session-tray-no-project').click();
     const task = page.locator('#task');
     await task.fill('Make a game');
     await task.press('Enter');
@@ -49,16 +48,18 @@ test('the Conversations shortcut keeps Cloud selected and leaves the repository'
   cloud.sessionSettings.set(sessionA, { github_resource: { repo: 'moonbitlang/core', branch: 'main' } });
   await cloud.install();
   await cloud.goto();
-  const repo = page.locator('.workspace-row').filter({
-    has: page.getByRole('button', { name: 'moonbitlang/core', exact: true }),
-  });
-  await repo.hover();
-  await repo.getByRole('button', { name: 'New conversation in this project' }).click();
+  const repo = page.locator('[data-project-root="moonbitlang/core"]');
+  await repo.getByRole('button', { name: 'moonbitlang/core', exact: true }).hover();
+  await repo.getByTestId('new-project-conversation').click();
   const project = page.locator('#session-tray-project-trigger');
   await expect(project).toContainText('moonbitlang/core');
-  await page.getByRole('button', { name: 'New conversation', exact: true }).click();
-  await expect(page.locator('#session-tray-env-trigger')).toContainText('Cloud');
-  await expect(project).toContainText('No Project');
+  await page.locator('[id="openseek.conversations-add"]').click();
+  const task = page.locator('#task');
+  await task.fill('Start outside the repository');
+  await task.press('Enter');
+  const creation = () => cloud.requests.find(r => r.method === 'POST' && r.path === '/v1/sessions');
+  await expect.poll(creation).toBeDefined();
+  expect(JSON.parse(creation().body)).not.toHaveProperty('github_resource');
 });
 
 test('an independent conversation can be reopened without projects and recovers only on request', async ({ page }) => {
@@ -78,7 +79,7 @@ test('an independent conversation can be reopened without projects and recovers 
   }));
   await app.goto();
   await app.openSession();
-  const recover = page.getByRole('button', { name: 'Create empty folder' });
+  const recover = page.locator('#conversation-directory-action');
   await expect(recover).toBeVisible();
   const calls = () => app.requests.filter(r => r.method === 'conversation.workspace' && r.params.recreate);
   expect(calls()).toHaveLength(0);
@@ -90,6 +91,34 @@ test('an independent conversation can be reopened without projects and recovers 
   await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.workspace).toBe(group);
 });
 
+test('an independent run is stoppable when it arrives before the project list', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  host(app);
+  const root = '/home/test/.openseek/conversation';
+  let release;
+  const catalog = new Promise(resolve => { release = resolve; });
+  app.onRpc('workspace.list', async (_, next) => {
+    await catalog;
+    return next();
+  });
+  app.onRpc('session.list', () => ({ groups: [{
+    workspace: group, name: 'Conversations', session_root: root,
+    sessions: app.liveSessions, error: '',
+  }] }));
+  app.onRpc('agent.runs', (_, next) => ({ ...next(), runs: [{
+    session: 'session-1', session_root: root, run_id: 'existing-run',
+    model: 'deepseek-v4-flash', max_steps: 1000,
+  }] }));
+  await app.goto();
+  await expect.poll(() => app.requests.some(r => r.method === 'agent.runs')).toBe(true);
+  release();
+  await app.openSession();
+  await page.locator('#stop').click();
+  await expect.poll(() => app.requests.find(r => r.method === 'agent.cancel')?.params.run_id)
+    .toBe('existing-run');
+});
+
 test('No Project can start a draft with an empty project list', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.workspaces = [];
@@ -98,7 +127,7 @@ test('No Project can start a draft with an empty project list', async ({ page })
   host(app);
   await app.goto();
   await page.locator('#session-tray-project-trigger').click();
-  await page.getByRole('button', { name: 'No Project', exact: true }).click();
+  await page.locator('#session-tray-no-project').click();
   const task = page.locator('#task');
   await task.fill('Draft without projects');
   app.notify('workspace.changed', { workspaces: ['/added'], chat_root: app.chatRoot });

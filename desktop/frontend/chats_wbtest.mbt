@@ -318,6 +318,19 @@ test "independent conversations address their host group but only open their own
     ready.conversation_placement(ready.active())
     is Some(@interop.Scratch(root=None)),
   )
+  // Setting a goal can allocate the first folder without starting a turn.
+  let (_, accepted) = update_dev(
+    dispatch,
+    SessionCommandDelivered(
+      session="one",
+      id="set-goal",
+      command=@wire.GoalSet(text="build", auto=false),
+      delivery=@engine_session.Accepted,
+      message=None,
+    ),
+    ready,
+  )
+  assert_true(accepted.dev().directory_for("one") is Some(Checking))
   let (_, switched) = update(
     dispatch,
     SessionRotated({ channel, session: "fork", }),
@@ -344,6 +357,55 @@ test "independent conversations address their host group but only open their own
   )
   assert_eq(loaded.conversation_root(loaded.active()), Some(folder))
   assert_eq(loaded.active().store(), group)
+}
+
+///|
+test "a same-ID independent conversation cannot take over a project transcript" {
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let root = channel.test_resource("/host/conversation")
+  let dispatch = test_dispatch()
+  let item = archived_item("desktop-test")
+  let model = test_model().with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(group),
+    sessions: [item, { ..item, workspace: group, }],
+  })
+  let (_, committed) = update_dev(
+    dispatch,
+    SessionCommitted(
+      session=item.id,
+      session_root=root,
+      sequence=1,
+      ts=None,
+      item=@protocol.User({
+        content: Content([Text("independent")]),
+        submission_id: None,
+      }),
+    ),
+    model,
+  )
+  assert_eq(committed.active().watermark, 0)
+  let (_, started) = update_dev(
+    dispatch,
+    Started(
+      session=item.id,
+      session_root=Some(root),
+      run_id="independent",
+      model=Deepseek(V4Pro),
+      max_steps=1000,
+      submission_id=None,
+    ),
+    committed,
+  )
+  assert_false(started.active().is_running())
+  assert_eq(started.active().store(), item.workspace)
+  let row = started.sidebar_host_overview().independent[0].1
+  let (_, opened) = update(dispatch, conversation_open_message(row.id), started)
+  assert_eq(opened.active().store(), group)
+  assert_true(opened.active().sync is Reloading(..))
+  let (_, listed) = update(dispatch, sessions_loaded([item]), opened)
+  assert_eq(listed.active().store(), group)
 }
 
 ///|
@@ -381,6 +443,21 @@ test "removing a project keeps independent history, archives and their deletion 
   guard opened.delete_confirm is Open(HostDelete(confirm)) else {
     fail("expected confirmation")
   }
-  assert_true(confirm.independent)
+  assert_false(confirm.project)
   assert_false(confirm.message().contains("Files and Git branches remain"))
+  // A revision 29 host can list the same record without advertising the
+  // independent store in workspace.list.
+  let (_, legacy) = update(
+    dispatch,
+    DeleteSession(
+      channel,
+      { session: archived.id, workspace: group, },
+      ArchivedRecord,
+    ),
+    model.with_dev(dev => { ..dev, conversation_workspace: None, }),
+  )
+  guard legacy.delete_confirm is Open(HostDelete(warning)) else {
+    fail("expected confirmation for an older host")
+  }
+  assert_eq(warning.message(), confirm.message())
 }

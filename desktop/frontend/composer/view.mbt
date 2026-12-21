@@ -741,7 +741,9 @@ fn ContextComponent::render(
       Some(
         @html.div(class="composer-context-row composer-notice", [
           @html.span(class="composer-notice-text", text),
-          @html.button(
+          @rui.button(
+            id="conversation-directory-action",
+            variant=Ghost,
             class="composer-notice-btn",
             type_="button",
             on_click=action_emit(

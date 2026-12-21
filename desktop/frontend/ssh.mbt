@@ -11,7 +11,7 @@ priv enum SshIntent {
 #derive(Eq)
 priv enum SshOpenTarget {
   Project(@common.Uri?)
-  Session(String)
+  Session(String, @common.Uri?)
   Archived(String, @common.Uri)
 }
 
@@ -28,7 +28,8 @@ fn SshPendingOpen::message(self : SshPendingOpen) -> Msg {
   let channel : @interop.ChannelId = Remote(self.host)
   match self.target {
     Project(workspace) => NewChatIn(channel, workspace)
-    Session(id) => OpenSession(channel, id)
+    Session(id, None) => OpenSession(channel, id)
+    Session(id, Some(store)) => OpenSessionIn(channel, id, store)
     Archived(id, workspace) =>
       OpenArchivedSession(channel, session=id, workspace~)
   }
@@ -41,7 +42,8 @@ fn ssh_open_target(msg : Msg, model : Model) -> SshPendingOpen? {
   guard model.is_desktop else { return None }
   let (channel, target) : (@interop.ChannelId, SshOpenTarget) = match msg {
     NewChatIn(channel, workspace) => (channel, Project(workspace))
-    OpenSession(channel, id) => (channel, Session(id))
+    OpenSession(channel, id) => (channel, Session(id, None))
+    OpenSessionIn(channel, id, store) => (channel, Session(id, Some(store)))
     OpenArchivedSession(channel, session~, workspace~) =>
       (channel, Archived(session, workspace))
     _ => return None

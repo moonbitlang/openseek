@@ -114,6 +114,7 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
   match self {
     OpenCloudConversation(..)
     | OpenSession(_, _)
+    | OpenSessionIn(_, _, _)
     | OpenArchivedSession(_, ..)
     | OpenSessionHere(_)
     | NewChat

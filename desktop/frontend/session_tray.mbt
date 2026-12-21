@@ -983,6 +983,7 @@ fn tray_pill(
 
 ///|
 fn tray_option(
+  id? : String,
   title~ : String,
   desc~ : String = "",
   has_desc~ : Bool = !desc.is_empty(),
@@ -1047,6 +1048,7 @@ fn tray_option(
     @html.nothing
   }
   @html.button(
+    id?,
     type_="button",
     class=cls,
     disabled~,
@@ -1582,6 +1584,7 @@ fn render_tray_project_popover(
   if is_cloud {
     primary.push(
       tray_option(
+        id="session-tray-no-project",
         title=no_project_label(locale),
         desc=tray_text(
           locale, "Clean Cloud sandbox environment", "纯净云端沙箱环境",
@@ -1648,6 +1651,7 @@ fn render_tray_project_popover(
       (q.is_empty() || no_project_label(locale).to_lower().contains(q)) {
       primary.push(
         tray_option(
+          id="session-tray-no-project",
           title=no_project_label(locale),
           leading=tray_icon(@icons.icon_comment_discussion),
           selected=current is Some({ checkout_location: Independent(..), .. }),

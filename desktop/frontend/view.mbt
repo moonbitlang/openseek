@@ -80,7 +80,10 @@ fn session_component_input(
   let active = model.screen is Chat &&
     channel == model.focused &&
     session_id == model.active_session
-  let conv = model.find_conversation(channel, session_id)
+  let conv = match model.find_conversation(channel, session_id) {
+    Some(conv) if root is Some(path) && conv.store().path != path => None
+    known => known
+  }
   let running = conv is Some(conv) && conv.is_running()
   let unseen_outcome = match conv {
     Some(conv) if conv.unseen_finish =>

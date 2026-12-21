@@ -19,7 +19,7 @@ priv struct DeleteConfirm {
   key : ArchiveRecordKey
   title : String
   target : DeleteTarget
-  independent : Bool
+  project : Bool
 }
 
 ///|
@@ -463,9 +463,6 @@ fn DeleteConfirm::message(
   self : DeleteConfirm,
 ) -> String {
   let title = self.title
-  if self.independent {
-    return dynamic_text(locale, DDeleteIndependentConversation(title))
-  }
   dynamic_text(
     locale,
     match self.target {
@@ -478,7 +475,14 @@ fn DeleteConfirm::message(
         )
       LiveChat(checkout=Some({ worktree, .. })) =>
         DDeleteWorktreeConversation(title, worktree)
-      LiveChat(checkout=None) | ArchivedChat(..) => DDeleteConversation(title)
+      // Older hosts list independent records without advertising their
+      // store. Only registered projects guarantee that files survive.
+      LiveChat(checkout=None) | ArchivedChat(..) =>
+        if self.project {
+          DDeleteConversation(title)
+        } else {
+          DDeleteIndependentConversation(title)
+        }
     },
   )
 }

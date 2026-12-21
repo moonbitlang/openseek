@@ -378,17 +378,20 @@ fn conversation_open_message(id : @conversation.Id) -> Msg {
     )
   }
   match id.source() {
-    @conversation.OpenSeekLive => OpenSession(channel, id.conversation())
-    @conversation.OpenSeekArchived => {
+    @conversation.OpenSeekLive | @conversation.OpenSeekArchived => {
       // The row carries the store its record lives in; without one the click
       // would name a session id in no particular store.
       guard id.root() is Some(root) &&
         @resource.of_path(channel, root) is Some(workspace) else {
         return HostActionFailed(
-          "Sidebar open has no route for archived row with no store",
+          "Sidebar open has no route for row with no store",
         )
       }
-      OpenArchivedSession(channel, session=id.conversation(), workspace~)
+      if id.source() is @conversation.OpenSeekArchived {
+        OpenArchivedSession(channel, session=id.conversation(), workspace~)
+      } else {
+        OpenSessionIn(channel, id.conversation(), workspace)
+      }
     }
     source =>
       HostActionFailed("Sidebar open has no route for source \{Repr(source)}")
