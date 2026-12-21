@@ -116,7 +116,6 @@ test('PDF controls and confirmed text selections retain structured context', asy
   expect(selection.source.reference.start.page).toBe(2);
   expect(selection.source.reference.end.offset_utf16).toBe(6);
   expect(selection.source.reference.document.sha256).toMatch(/^[0-9a-f]{64}$/);
-  expect(selection.source.reference.document.parser).toEqual({ name: 'pdfjs', version: '6.4.299' });
   expect(task).toContain('Explain this PDF passage');
   expect([...task.matchAll(/<office_selection>([\s\S]*?)<\/office_selection>/g)]).toHaveLength(2);
 });

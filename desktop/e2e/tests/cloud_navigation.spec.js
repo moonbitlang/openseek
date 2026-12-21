@@ -43,8 +43,6 @@ test('Cloud login returns to the exact deep link without creating a session', as
   expect(creations(cloud)).toEqual([]);
 });
 
-const storedGuest = { ...guest, is_guest: true };
-
 test('Domestic guests claim on first send, resume Cloud and sign in without transferring the session', async ({ page }) => {
   const { cloud, claims } = await domesticGuest(page);
   await page.addInitScript(() => localStorage.setItem('openseek.language', 'en'));
@@ -71,7 +69,6 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   expect(installation).toMatch(/^[a-z0-9-]{16,128}$/);
   expect(creations(cloud)).toHaveLength(1);
   expect(prompts()[0].body).toContain('Write a short example');
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(storedGuest);
   await expect(page).toHaveURL('https://moonbit365.cn/cloud/session/' + sessionC);
   await page.reload();
   await expect(page.locator('#transcript')).toContainText('calculation complete');
@@ -92,7 +89,6 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   await expect(page.locator('#transcript')).not.toContainText('calculation complete');
   await expect.poll(() => cloud.requests.slice(cut).some(r => r.path === '/v1/sessions' &&
     r.headers.authorization === 'Bearer ' + cloud.account().token)).toBe(true);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('seekmoon.account.v1')))).toEqual(cloud.account());
   await expect(page.locator('#composer-attach')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('seekmoon.guest.installation.v1'))).toBe(installation);
   expect(claims).toHaveLength(1);

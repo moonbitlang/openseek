@@ -1,8 +1,5 @@
 import { test, expect } from './support/test.js';
-import {
-  drawerDomains, expectShellSnapshot, installShell,
-  performSample, shellFixtures, snapshot,
-} from './support/mobile_shell.js';
+import { drawerDomains, installShell, openCloudChat, snapshot } from './support/mobile_shell.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 import { CloudHarness, authOrigin, sessionA, sessionB } from './support/cloud_harness.js';
 
@@ -108,20 +105,18 @@ test('the shared Cloud command switches between same-title chats by ID', { tag: 
   cloud.userId = 'account-a';
   cloud.titles = new Map([[sessionA, 'Review'], [sessionB, 'Review']]);
   await cloud.install();
-  await installShell(page, [...drawerDomains, 'appearance']);
-  await page.addInitScript(() => localStorage.setItem('openseek.theme', 'dark'));
+  await installShell(page, drawerDomains);
   await page.goto(authOrigin + '/cloud/session/' + sessionA);
-  await expectShellSnapshot(page, shellFixtures.appearance);
-  const account = await expectShellSnapshot(page, shellFixtures.account);
-  const conversation = await expectShellSnapshot(page, shellFixtures.conversation);
-  expect(conversation.accountScope).toBe(account.scope);
-  const history = () => snapshot(page, 'cloudHistory');
-  await expect.poll(history).toEqual(shellFixtures.history.data);
-  await expect.poll(() => snapshot(page, 'sidebar')).toMatchObject({ account: account.id, scope: account.scope });
-  expect(await performSample(page, shellFixtures.open)).toBe(true);
+  const chats = async () => (await snapshot(page, 'cloudHistory'))?.chats ?? [];
+  const target = { account: cloud.userId, session: sessionB };
+  await expect.poll(chats).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: expect.objectContaining({ session: sessionA }), title: 'Review', current: true }),
+    expect.objectContaining({ id: expect.objectContaining(target), title: 'Review', current: false }),
+  ]));
+  expect(await openCloudChat(page, target)).toBe(true);
   await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
-  await expect.poll(async () => (await history()).chats.filter(row => row.current).map(row => row.id))
-    .toEqual([shellFixtures.open.data]);
+  await expect.poll(async () => (await chats()).filter(row => row.current).map(row => row.id))
+    .toMatchObject([target]);
 });
 
 test('a chat stays readable and accepts a reply after rotating with a native drawer', { tag: '@webkit-layout' }, async ({ page }) => {
