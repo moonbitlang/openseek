@@ -1358,6 +1358,7 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 }
 
 .msg-content.markdown .chat-excerpt-name {
+  min-width: 0;
   font-weight: var(--font-weight-control);
   color: var(--color-text-primary);
 }
@@ -1366,15 +1367,16 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   color: var(--color-text-muted);
 }
 
+.msg-content.markdown .chat-excerpt-loc {
+  flex: 0 0 auto;
+  max-width: 48%;
+  font-variant-numeric: tabular-nums;
+}
+
 .msg-content.markdown :is(.chat-excerpt-caption, .chat-excerpt-loc)::before {
   content: "·";
   margin-right: 7px;
   opacity: 0.55;
-}
-
-.msg-content.markdown .chat-excerpt-loc.is-mono {
-  font-family: var(--font-family-mono);
-  font-size: 11px;
 }
 
 .msg-content.markdown .chat-excerpt-open {
@@ -1400,6 +1402,8 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 .msg-content.markdown .chat-excerpt-body {
   max-height: 360px;
   overflow: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 14px 18px;
   font-size: 0.93em;
   line-height: 1.68;
@@ -1500,6 +1504,8 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   font-size: 0.86em;
   line-height: 1.55;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .msg-content.markdown .excerpt-focus {
@@ -1533,6 +1539,8 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   font-size: var(--font-size-sm);
   line-height: var(--line-height-relaxed);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .msg-content.markdown .excerpt-code-line {
@@ -1577,7 +1585,11 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 /* Spreadsheet / CSV slices */
 .msg-content.markdown .chat-excerpt-card.spreadsheet .chat-excerpt-body:has(> .excerpt-sheet-wrap) { padding: 0; }
 .msg-content.markdown .chat-excerpt-body:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--color-focus-ring); }
-.msg-content.markdown .excerpt-table-wrap { overflow-x: auto; }
+.msg-content.markdown .excerpt-table-wrap {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
 
 .msg-content.markdown .excerpt-table {
   width: 100%;
@@ -1646,10 +1658,17 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 }
 
 @media (max-width: 760px) {
-  .msg-content.markdown .chat-excerpt-header { padding: 6px 8px 6px 10px; }
+  .msg-content.markdown .chat-excerpt-header { padding: 4px 6px 4px 10px; }
   .msg-content.markdown .chat-excerpt-caption { display: none; }
-  .msg-content.markdown .chat-excerpt-body { padding: 12px 14px; }
-  .msg-content.markdown .chat-excerpt-open { width: 30px; height: 30px; }
+  .msg-content.markdown .chat-excerpt-body { max-height: min(360px, 50dvh); padding: 12px 14px; }
+  .msg-content.markdown .chat-excerpt-card.presentation .chat-excerpt-body { padding: 14px; }
+  .msg-content.markdown .chat-excerpt-open { width: 36px; height: 36px; }
+  .msg-content.markdown .excerpt-code-line { gap: 10px; padding: 0 12px 0 8px; }
+  .msg-content.markdown .excerpt-line-no { flex: 0 0 2.2em; }
+  .msg-content.markdown .excerpt-table { font-size: 12.5px; }
+  .msg-content.markdown .excerpt-table :is(th, td) { padding: 5px 8px; max-width: 170px; }
+  .msg-content.markdown .excerpt-sheet-table th.excerpt-sheet-gutter { min-width: 28px; padding-inline: 5px; }
+  .msg-content.markdown .excerpt-image { max-height: min(300px, 42dvh); }
 }
 
 .workspace-file-card {

@@ -58,7 +58,7 @@ test "open_target matches office_location & opener contracts, and format_locatio
   )
   assert_eq(
     format_location(@i18n.SimplifiedChinese, initial_location(xlsx).unwrap()),
-    "Bob's & Joe's!B5:D8",
+    "Bob's & Joe's B5:D8",
   )
 
   // Resolved canonical sheet name overrides case-mismatched / sheetless XLSX refs

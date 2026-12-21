@@ -377,16 +377,7 @@ fn excerpt_file_view(
   }
   if loc is Some(location) {
     let label = @file_excerpt.format_location(locale, location)
-    meta.push(
-      @html.span(
-        class=if location is SheetLocation(..) {
-          "chat-excerpt-loc is-mono"
-        } else {
-          "chat-excerpt-loc"
-        },
-        label,
-      ),
-    )
+    meta.push(@html.span(class="chat-excerpt-loc", label))
   }
   let ctx_attrs = @html.Attrs::build()
     .data_set("context-file", file.path)
