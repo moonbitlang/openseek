@@ -139,7 +139,6 @@ jobs:
           xcrun xcresulttool get test-results summary --path "$result" |
             jq -er 'if .passedTests > 0 then "\(.passedTests) simulator tests passed"
                     else error("No simulator tests passed") end' | tee -a "$GITHUB_STEP_SUMMARY"
-          xcrun simctl shutdown "$sim_id" || echo "::warning::Could not shut down the simulator"
 
       - name: Archive Release build
         run: |
