@@ -5,7 +5,7 @@
 | Package | Purpose |
 | --- | --- |
 | `types` | Host-scoped project identifiers, project display names and conversation locations |
-| `standalone` | Native working directories for individual standalone conversations |
+| `conversation` | Native working directories for individual standalone conversations |
 | `worktree`, `worktree/types` | Native Git worktree lifecycle and cross-platform request, reply and event codecs |
 | `git`, `fsx` | Git subprocesses, repository queries, filesystem operations and advisory locks |
 | `json_object` | Required and optional JSON field readers with precise error paths for protocol codecs |
@@ -21,9 +21,9 @@ A host assigns each project an opaque `ProjectId`. Keep the host alongside the I
 
 ## Standalone conversations
 
-The host supplies a dedicated root and the conversation's stable ID. Call `standalone.ensure_directory(root, id)` when a message or attachment first needs files. It creates `<root>/<id>` on demand and reuses it when the conversation resumes. Opening an empty draft needs no filesystem operation.
+The host supplies a dedicated root and the conversation's stable ID. Call `conversation.ensure_directory(root, id)` when a message or attachment first needs files. It creates `<root>/<id>` on demand and reuses it when the conversation resumes. Opening an empty draft needs no filesystem operation.
 
-Archiving keeps the files. After the user confirms permanent deletion, call `standalone.remove_directory(root, id)` to remove just that conversation's directory and its contents. A missing directory needs no cleanup. Both operations reject a file or symbolic link in place of the directory.
+Archiving keeps the files. After the user confirms permanent deletion, call `conversation.remove_directory(root, id)` to remove just that conversation's directory and its contents. A missing directory needs no cleanup. Both operations reject a file or symbolic link in place of the directory.
 
 ## Worktrees
 
