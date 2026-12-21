@@ -190,31 +190,33 @@ pub fn render_excerpt_html(content : ExcerptContent) -> @html.Html {
         children,
       )
     }
-    Code(lines~, ..) =>
-      @html.div(
-        class="excerpt-code moonbit-source",
-        lines.map(line => {
-          @html.div(
-            class="excerpt-code-line\{state_cls(line.target, line.has_focus)}",
-            [
-              @html.span(
-                class="excerpt-line-no",
-                attrs=@html.Attrs::build().aria_hidden("true"),
-                line.number.to_string(),
-              ),
-              @html.code(
-                class="excerpt-line-text",
-                if line.runs.is_empty() {
-                  [@html.text(" ")]
-                } else {
-                  render_runs(line.runs)
-                },
-              ),
-            ],
-          )
-        }),
-      )
-    Sheet(col_headers~, rows~, ..) => {
+    Code(lines~, truncated~, ..) => {
+      let rows = lines.map(line => {
+        @html.div(
+          class="excerpt-code-line\{state_cls(line.target, line.has_focus)}",
+          [
+            @html.span(
+              class="excerpt-line-no",
+              attrs=@html.Attrs::build().aria_hidden("true"),
+              line.number.to_string(),
+            ),
+            @html.code(
+              class="excerpt-line-text",
+              if line.runs.is_empty() {
+                [@html.text(" ")]
+              } else {
+                render_runs(line.runs)
+              },
+            ),
+          ],
+        )
+      })
+      if truncated {
+        rows.push(@html.div(class="excerpt-ellipsis", "· · ·"))
+      }
+      @html.div(class="excerpt-code moonbit-source", rows)
+    }
+    Sheet(col_headers~, rows~, truncated~, ..) => {
       let head_cells : Array[@html.Html] = [
         @html.th(
           class="excerpt-sheet-gutter",
@@ -255,6 +257,20 @@ pub fn render_excerpt_html(content : ExcerptContent) -> @html.Html {
             class=if row.is_header { "excerpt-sheet-header-row" } else { "" },
             cells,
           ),
+        )
+      }
+      if truncated {
+        body_rows.push(
+          @html.tr(class="excerpt-sheet-ellipsis-row", [
+            @html.td(
+              class="excerpt-sheet-ellipsis",
+              attrs=@html.Attrs::build().attribute(
+                "colspan",
+                (col_headers.length() + 1).to_string(),
+              ),
+              "· · ·",
+            ),
+          ]),
         )
       }
       @html.div(class="excerpt-table-wrap excerpt-sheet-wrap", [

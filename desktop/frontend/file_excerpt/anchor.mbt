@@ -208,6 +208,9 @@ fn parse_pdf_page_num(pp : StringView) -> Int32? {
 fn parse_anchor(excerpt : @workspace_file_ref.FileExcerptRef) -> Anchor? {
   guard excerpt.start is Some(raw) else { return None }
   let ext = excerpt.file.extension.unwrap_or("").to_lower()
+  if ext is ("png" | "jpg" | "jpeg" | "webp" | "gif") {
+    return None
+  }
   if ext == "docx" {
     let clean = (s : String) => {
       s.trim().strip_prefix("/docx/body/").unwrap_or(s.trim()).to_owned()
@@ -371,16 +374,23 @@ fn has_explicit_bounds(excerpt : @workspace_file_ref.FileExcerptRef) -> Bool {
 
 ///|
 /// Deep-link destination understood by `open_file` / `office_location`.
-/// Uses `resolved_location` when available (e.g. canonical XLSX worksheet name).
+/// Uses extracted `content` when available (canonical XLSX worksheet name and
+/// resolved DOCX paragraph ordinal for heading anchors).
 pub fn open_target(
   excerpt : @workspace_file_ref.FileExcerptRef,
-  resolved_location? : ExcerptLocation,
+  content? : ExcerptContent,
 ) -> String {
   let path = excerpt.file.path
   let ext = excerpt.file.extension.unwrap_or("").to_lower()
-  if ext == "xlsx" &&
-    resolved_location is Some(SheetLocation(sheet=Some(sheet), range~)) {
-    return "\{path}#sheet=\{@uri.encode_component(sheet)}&range=\{@uri.encode_component(range)}"
+  if content is Some(c) {
+    match c.inner {
+      Sheet(location=Some(SheetLocation(sheet=Some(sheet), range~)), ..) if ext ==
+        "xlsx" =>
+        return "\{path}#sheet=\{@uri.encode_component(sheet)}&range=\{@uri.encode_component(range)}"
+      Document(open_override=Some(selector), ..) if ext == "docx" =>
+        return "\{path}#paragraph=\{@uri.encode_component(selector)}"
+      _ => ()
+    }
   }
   match parse_anchor(excerpt) {
     Some(DocxParagraph(start~, ..)) =>

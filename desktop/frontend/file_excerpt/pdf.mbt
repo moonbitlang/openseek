@@ -102,7 +102,8 @@ extern "js" fn js_extract_pdf_page_blocks(
   #|    const lines = [];
   #|    let cur = null;
   #|    for (const item of tc.items || []) {
-  #|      const str = typeof item.str === "string" ? item.str : "";
+  #|      const rawStr = typeof item.str === "string" ? item.str : "";
+  #|      const str = typeof rawStr.toWellFormed === "function" ? rawStr.toWellFormed() : rawStr;
   #|      const tr = Array.isArray(item.transform) ? item.transform : [1, 0, 0, 1, 0, 0];
   #|      const x = Number(tr[4]) || 0, y = Number(tr[5]) || 0, h = Math.max(Math.abs(Number(item.height) || Number(tr[3]) || 10), 6);
   #|      if (!str && !item.hasEOL) continue;

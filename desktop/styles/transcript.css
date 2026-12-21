@@ -1575,7 +1575,8 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
 }
 
 /* Spreadsheet / CSV slices */
-.msg-content.markdown .chat-excerpt-card.spreadsheet .chat-excerpt-body { padding: 0; }
+.msg-content.markdown .chat-excerpt-card.spreadsheet .chat-excerpt-body:has(> .excerpt-sheet-wrap) { padding: 0; }
+.msg-content.markdown .chat-excerpt-body:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--color-focus-ring); }
 .msg-content.markdown .excerpt-table-wrap { overflow-x: auto; }
 
 .msg-content.markdown .excerpt-table {
@@ -1597,8 +1598,8 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   text-overflow: ellipsis;
 }
 
-.msg-content.markdown .excerpt-sheet-table tr:first-child :is(th, td) { border-top: 0; }
-.msg-content.markdown .excerpt-sheet-table tr:last-child :is(th, td) { border-bottom: 0; }
+.msg-content.markdown .excerpt-sheet-table thead > tr:first-child :is(th, td) { border-top: 0; }
+.msg-content.markdown .excerpt-sheet-table tbody > tr:last-child :is(th, td) { border-bottom: 0; }
 .msg-content.markdown .excerpt-sheet-table tr > :first-child { border-left: 0; }
 .msg-content.markdown .excerpt-sheet-table tr > :last-child { border-right: 0; }
 

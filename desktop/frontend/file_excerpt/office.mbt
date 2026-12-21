@@ -55,13 +55,19 @@ fn collect_docx_runs(
   italic~ : Bool = false,
   underline~ : Bool = false,
   strike~ : Bool = false,
+  depth~ : Int32 = 0,
   out : Array[InlineRun],
 ) -> Unit {
+  if depth >= MaxAstDepth {
+    return
+  }
   for node in nodes {
     match node {
       Text(t) if !t.is_empty() =>
         out.push(InlineRun::plain(t, bold~, italic~, underline~, strike~))
       Tab | Break(_) => out.push(InlineRun::plain(" "))
+      Checkbox(checked) =>
+        out.push(InlineRun::plain(if checked { "☑ " } else { "☐ " }))
       Run(children~, properties~) =>
         collect_docx_runs(
           children,
@@ -69,10 +75,19 @@ fn collect_docx_runs(
           italic=italic || properties.is_italic,
           underline=underline || properties.is_underline,
           strike=strike || properties.is_strikethrough,
+          depth=depth + 1,
           out,
         )
       Hyperlink(children~, ..) =>
-        collect_docx_runs(children, bold~, italic~, underline~, strike~, out)
+        collect_docx_runs(
+          children,
+          bold~,
+          italic~,
+          underline~,
+          strike~,
+          depth=depth + 1,
+          out,
+        )
       Field(result~, ..) if !result.is_empty() =>
         out.push(InlineRun::plain(result))
       _ => ()
@@ -173,7 +188,8 @@ fn extract_docx(
   guard !blocks.is_empty() else {
     return Err("Document has no readable blocks")
   }
-  let (t_start, t_end, t_row, t_col) = match parse_anchor(excerpt) {
+  let (t_start, t_end, t_row, t_col, open_override) = match
+    parse_anchor(excerpt) {
     Some(DocxParagraph(start~, end~)) => {
       let mut first : Int32? = None
       let mut last : Int32? = None
@@ -189,28 +205,74 @@ fn extract_docx(
       guard first is Some(s) && last is Some(e) else {
         return Err("Paragraph p[\{start}] not found")
       }
-      (s, e, None, None)
+      (s, e, None, None, None)
     }
     Some(DocxTable(table~, row~, col~)) => {
       guard table_idx.get(table) is Some(s) else {
         return Err("Table t[\{table}] not found")
       }
-      (s, s, row, col)
+      if blocks[s] is DocTable(headers~, rows~, ..) {
+        let row_len = (rn : Int32) => {
+          if rn == 1 && !headers.is_empty() {
+            Some(headers.length())
+          } else {
+            let mut found : Int32? = None
+            for pair in rows {
+              if pair.0 == rn {
+                found = Some(pair.1.length())
+                break
+              }
+            }
+            found
+          }
+        }
+        match (row, col) {
+          (Some(r), Some(c)) =>
+            if !(row_len(r) is Some(ncols) && c >= 1 && c <= ncols) {
+              return Err("Table cell r[\{r}]/c[\{c}] out of range")
+            }
+          (Some(r), None) =>
+            if row_len(r) is None {
+              return Err("Table row r[\{r}] out of range")
+            }
+          (None, Some(c)) => {
+            let max_cols = rows
+              .iter()
+              .fold(init=headers.length(), (acc, pair) => {
+                acc.max(pair.1.length())
+              })
+            guard c >= 1 && c <= max_cols else {
+              return Err("Table column c[\{c}] out of range")
+            }
+          }
+          (None, None) => ()
+        }
+      }
+      (s, s, row, col, None)
     }
     Some(BlockRange(start~, end~)) => {
       guard start <= blocks.length() else {
         return Err("Block b[\{start}] out of range")
       }
       let s = start - 1
-      (s, (end - 1).clamp(min=s, max=blocks.length() - 1), None, None)
+      (s, (end - 1).clamp(min=s, max=blocks.length() - 1), None, None, None)
     }
     Some(HeadingAnchor(query)) =>
       match find_heading_section(blocks, query) {
-        Ok((s, e)) => (s, e, None, None)
+        Ok((s, e)) => {
+          let mut p_override : String? = None
+          for pair in para_blocks {
+            if pair.1 == s {
+              p_override = Some("/docx/body/p[\{pair.0}]")
+              break
+            }
+          }
+          (s, e, None, None, p_override)
+        }
         Err(msg) => return Err(msg)
       }
     None if !has_explicit_bounds(excerpt) =>
-      (0, (blocks.length() - 1).min(2), None, None)
+      (0, (blocks.length() - 1).min(2), None, None, None)
     _ => return Err("Unsupported DOCX excerpt location")
   }
   Ok(
@@ -223,6 +285,7 @@ fn extract_docx(
       location=None,
       table_row=t_row,
       table_col=t_col,
+      open_override~,
     ),
   )
 }
@@ -247,9 +310,10 @@ fn extract_xlsx(
   }
   let sheets = wb.get_sheet_list()
   guard !sheets.is_empty() else { return Err("Workbook contains no sheets") }
-  let (req_sheet, r1, c1, r2, c2) = match parse_anchor(excerpt) {
-    Some(SheetRange(sheet~, r1~, c1~, r2~, c2~, ..)) => (sheet, r1, c1, r2, c2)
-    None if !has_explicit_bounds(excerpt) => (None, 1, 1, 6, 6)
+  let (req_sheet, explicit_bounds) = match parse_anchor(excerpt) {
+    Some(SheetRange(sheet~, r1~, c1~, r2~, c2~, ..)) =>
+      (sheet, Some((r1, c1, r2, c2)))
+    None if !has_explicit_bounds(excerpt) => (None, None)
     _ => return Err("Invalid worksheet range")
   }
   let sheet_name = match req_sheet {
@@ -267,6 +331,11 @@ fn extract_xlsx(
   }
   guard wb.sheet(sheet_name) is Some(ws) else {
     return Err("Worksheet \"\{sheet_name}\" not found")
+  }
+  let (r1, c1, r2, c2) = match explicit_bounds {
+    Some(bounds) => bounds
+    None =>
+      (1, 1, ws.max_row().clamp(min=1, max=6), ws.max_col().clamp(min=1, max=6))
   }
   let max_r = ws.max_row().max(r2)
   let max_c = ws.max_col().max(c2)
@@ -301,7 +370,11 @@ fn extract_xlsx(
 fn collect_pptx_shape(
   shape : @pptx_slide.Shape,
   blocks : Array[BlockKind],
+  depth~ : Int32 = 0,
 ) -> Unit {
+  if depth >= MaxAstDepth {
+    return
+  }
   match shape {
     AutoShape(sp) => {
       let mut is_title = false
@@ -348,7 +421,7 @@ fn collect_pptx_shape(
     }
     Group(grp) =>
       for ch in grp.children {
-        collect_pptx_shape(ch, blocks)
+        collect_pptx_shape(ch, blocks, depth=depth + 1)
       }
     GraphicFrame({ content: TableContent(tbl), .. }) => {
       let headers : Array[String] = []

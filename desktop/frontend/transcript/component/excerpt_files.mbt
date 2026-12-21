@@ -86,7 +86,18 @@ fn ExcerptStore::extract_spec(
             emit(ExcerptExtracted(owner, extract_id, spec_key, result)),
           )
         })
-        ignore_promise(promise)
+        catch_excerpt_promise(promise, () => {
+          scheduler.add(
+            emit(
+              ExcerptExtracted(
+                owner,
+                extract_id,
+                spec_key,
+                Err("Failed to extract excerpt"),
+              ),
+            ),
+          )
+        })
       })
       ({ ..self, views, }, cmd, true)
     }
@@ -289,7 +300,7 @@ fn excerpt_file_view(
   specs[spec_key] = excerpt
   let kind_class = @markdown.workspace_file_kind_class(file.kind)
   let open_title = @markdown.open_file_title(locale, file.name)
-  let (state_attr, content_loc, body_node) = match
+  let (state_attr, ready_content, body_node) = match
     (store.files.get(file.path), store.views.get(spec_key)) {
     (Some(FailedExcerpt(failure)), _) => {
       let kids : Array[@html.Html] = [
@@ -319,10 +330,12 @@ fn excerpt_file_view(
     (Some(ReadyExcerpt(_)), Some(ExcerptReady(content))) =>
       (
         "ready",
-        content.location(),
-        @html.div(class="chat-excerpt-body", [
-          @file_excerpt.render_excerpt_html(content),
-        ]),
+        Some(content),
+        @html.div(
+          class="chat-excerpt-body",
+          attrs=@html.Attrs::build().tabindex(0),
+          [@file_excerpt.render_excerpt_html(content)],
+        ),
       )
     (Some(ReadyExcerpt(_)), Some(ExcerptError(_))) =>
       (
@@ -345,10 +358,8 @@ fn excerpt_file_view(
         @html.div(class="chat-excerpt-body", ([] : Array[@html.Html])),
       )
   }
-  let open_target = @file_excerpt.open_target(
-    excerpt,
-    resolved_location?=content_loc,
-  )
+  let open_target = @file_excerpt.open_target(excerpt, content?=ready_content)
+  let content_loc = ready_content.bind(c => c.location())
   let meta : Array[@html.Html] = [
     @html.span(
       class="chat-excerpt-glyph workspace-file-glyph \{kind_class}",
@@ -412,6 +423,14 @@ fn excerpt_file_view(
     ],
   )
 }
+
+///|
+// language = javascript
+extern "js" fn catch_excerpt_promise(
+  promise : @js_async.Promise[Unit],
+  on_reject : () -> Unit,
+) -> Unit =
+  #|(promise, onReject) => { Promise.resolve(promise).catch(() => onReject()); }
 
 ///|
 // language = javascript

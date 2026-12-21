@@ -1,5 +1,7 @@
 // Unified entrypoints for synchronous (DOCX/XLSX/PPTX/MD/CSV/Code/Image) and
-// asynchronous (PDF) partial excerpt extraction.
+// asynchronous (PDF) partial excerpt extraction. All sync parsing is contained
+// via `@js.Error_::wrap` so malformed/deeply-nested files can never crash the
+// host update loop.
 
 ///|
 const MaxBase64Chars : Int32 = 28 * 1024 * 1024
@@ -26,13 +28,19 @@ extern "js" fn js_decode_base64_or_empty(
 
 ///|
 // language = javascript
-extern "js" fn js_is_valid_base64(encoded : String, max_chars : Int32) -> Bool =
+extern "js" fn js_clean_base64_or_empty(
+  encoded : String,
+  max_chars : Int32,
+) -> String =
   #|(encoded, maxChars) => {
   #|  if (typeof encoded !== "string" || encoded.length === 0 || encoded.length > maxChars) {
-  #|    return false;
+  #|    return "";
   #|  }
-  #|  const cleaned = encoded.replace(/\s+/g, "");
-  #|  return cleaned.length > 0 && cleaned.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(cleaned);
+  #|  const cleaned = encoded.replace(/[ \t\r\n\f]+/g, "");
+  #|  if (cleaned.length === 0 || cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) {
+  #|    return "";
+  #|  }
+  #|  return cleaned;
   #|}
 
 ///|
@@ -83,9 +91,7 @@ fn allowed_image_mime(media_type : String, ext : String?) -> String? {
 }
 
 ///|
-/// Synchronously extract a bounded excerpt when the format does not require
-/// async decoding. Returns `Ok(None)` for PDFs (which use `extract_excerpt_async`).
-pub fn extract_excerpt_sync(
+fn extract_excerpt_sync_unchecked(
   payload : ExcerptPayload,
   excerpt : @workspace_file_ref.FileExcerptRef,
 ) -> Result[ExcerptContent?, String] {
@@ -123,13 +129,14 @@ pub fn extract_excerpt_sync(
         }
       } else if allowed_image_mime(media_type, excerpt.file.extension)
         is Some(mime) {
-        guard js_is_valid_base64(data_base64, MaxBase64Chars) else {
+        let cleaned = js_clean_base64_or_empty(data_base64, MaxBase64Chars)
+        guard !cleaned.is_empty() else {
           return Err("Invalid image base64 payload")
         }
         Ok(
           Some({
             inner: Image(
-              data_url="data:\{mime};base64,\{data_base64}",
+              data_url="data:\{mime};base64,\{cleaned}",
               alt=excerpt.caption.unwrap_or(excerpt.file.name),
             ),
           }),
@@ -137,6 +144,21 @@ pub fn extract_excerpt_sync(
       } else {
         Err("Unsupported binary file format for inline excerpt")
       }
+  }
+}
+
+///|
+/// Synchronously extract a bounded excerpt when the format does not require
+/// async decoding. Returns `Ok(None)` for PDFs (which use `extract_excerpt_async`).
+/// Contains any JS exception or parser stack overflow as `Err(...)`.
+pub fn extract_excerpt_sync(
+  payload : ExcerptPayload,
+  excerpt : @workspace_file_ref.FileExcerptRef,
+) -> Result[ExcerptContent?, String] {
+  @js.Error_::wrap(() => {
+    @js.Value::cast_from(extract_excerpt_sync_unchecked(payload, excerpt))
+  }) catch {
+    _ => Err("Failed to extract excerpt")
   }
 }
 

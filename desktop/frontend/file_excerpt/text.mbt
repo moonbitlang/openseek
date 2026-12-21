@@ -6,6 +6,9 @@
 const MaxStatefulTokenizeLine : Int32 = 4000
 
 ///|
+const MaxTokenizeLineChars : Int32 = 16_384
+
+///|
 fn code_tokenizer(
   file : @workspace_file_ref.WorkspaceFileRef,
 ) -> @highlight.Tokenizer? {
@@ -50,10 +53,18 @@ fn extract_code(
   )
   let tokenized : Array[Array[InlineRun]] = []
   if code_tokenizer(excerpt.file) is Some(tokenizer) {
-    let scan_start = if win_end <= MaxStatefulTokenizeLine {
+    let mut scan_start = if win_end <= MaxStatefulTokenizeLine {
       0
     } else {
       win_start
+    }
+    if scan_start < win_start {
+      for i in scan_start..<win_start {
+        if raw_lines[i].length() > MaxTokenizeLineChars {
+          scan_start = win_start
+          break
+        }
+      }
     }
     let views = raw_lines[scan_start:win_end + 1].map(l => l[:])
     let cur = Ref(0)
@@ -67,13 +78,20 @@ fn extract_code(
     let mut state = tokenizer.initial
     for rel in 0..<views.length() {
       cur.val = rel
+      let abs_i = scan_start + rel
+      let line = raw_lines[abs_i]
+      if line.length() > MaxTokenizeLineChars {
+        state = tokenizer.initial
+        if abs_i >= win_start {
+          tokenized.push([InlineRun::plain(line)])
+        }
+        continue
+      }
       sink.clear()
       state = tokenizer.tokenize_line(views[rel], state, sink)
-      let abs_i = scan_start + rel
       if abs_i < win_start {
         continue
       }
-      let line = raw_lines[abs_i]
       let toks = @model.line_tokens_from_engine_tokens(
         line,
         sink.tokens(),
@@ -171,7 +189,8 @@ fn parse_csv_row(line : String, delimiter : Char) -> Array[String] {
 }
 
 ///|
-/// Extract a bounded CSV/TSV slice via shared `slice_sheet`.
+/// Extract a bounded CSV/TSV slice via shared `slice_sheet`, parsing ONLY row 1
+/// and the anchored window rows rather than all lines of large files.
 fn extract_csv(
   text : String,
   excerpt : @workspace_file_ref.FileExcerptRef,
@@ -184,17 +203,42 @@ fn extract_csv(
     ignore(raw_lines.pop())
   }
   guard !raw_lines.is_empty() else { return Err("CSV is empty") }
-  let parsed = raw_lines.map(line => parse_csv_row(line, delimiter))
-  let max_r = parsed.length()
-  let max_c = parsed.iter().fold(init=1, (acc, r) => acc.max(r.length()))
-  let (r1, c1, r2, c2) = match parse_anchor(excerpt) {
-    Some(Lines(start~, end~)) => (start, 1, end, max_c)
-    Some(SheetRange(r1~, c1~, r2~, c2~, ..)) => (r1, c1, r2, c2)
-    None if !has_explicit_bounds(excerpt) => (1, 1, max_r.min(6), max_c)
+  let max_r = raw_lines.length()
+  let ctx = excerpt.context.unwrap_or(1).clamp(min=0, max=4)
+  let (r1, r2, explicit_cols) = match parse_anchor(excerpt) {
+    Some(Lines(start~, end~)) => (start, end, None)
+    Some(SheetRange(r1~, c1~, r2~, c2~, ..)) => (r1, r2, Some((c1, c2)))
+    None if !has_explicit_bounds(excerpt) => (1, max_r.min(6), None)
     _ => return Err("Invalid CSV range")
   }
-  guard r1 >= 1 && r1 <= max_r && c1 >= 1 && c1 <= max_c else {
-    return Err("CSV location out of range")
+  guard r1 >= 1 && r1 <= max_r else { return Err("CSV location out of range") }
+  let sr2 = r2.min(max_r)
+  let win_lo = (r1 - ctx).max(1)
+  let win_hi = (r1 + MaxSheetRows - 1 + ctx).min(max_r)
+  let parsed_rows : Map[Int32, Array[String]] = Map([])
+  let mut max_c = 1
+  let load_row = (r : Int32) => {
+    if r < 1 || r > max_r {
+      return
+    }
+    if !parsed_rows.contains(r) {
+      let row = parse_csv_row(raw_lines[r - 1], delimiter)
+      if row.length() > max_c {
+        max_c = row.length()
+      }
+      parsed_rows[r] = row
+    }
+  }
+  load_row(1)
+  for r in win_lo..<=win_hi {
+    load_row(r)
+  }
+  let (c1, c2) = match explicit_cols {
+    Some((a, b)) => {
+      guard a >= 1 && a <= max_c else { return Err("CSV column out of range") }
+      (a, b.min(max_c))
+    }
+    None => (1, max_c)
   }
   Ok(
     slice_sheet(
@@ -202,22 +246,16 @@ fn extract_csv(
       max_c,
       r1,
       c1,
-      r2.min(max_r),
-      c2.min(max_c),
-      excerpt.context.unwrap_or(1).clamp(min=0, max=4),
+      sr2,
+      c2,
+      ctx,
       excerpt.focus,
       sheet_name=None,
       location=initial_location(excerpt),
       cell_at=(r, c) => {
-        if r >= 1 && r <= max_r {
-          let row = parsed[r - 1]
-          if c >= 1 && c <= row.length() {
-            row[c - 1]
-          } else {
-            ""
-          }
-        } else {
-          ""
+        match parsed_rows.get(r) {
+          Some(row) if c >= 1 && c <= row.length() => row[c - 1]
+          _ => ""
         }
       },
     ),
@@ -230,8 +268,12 @@ fn cmark_inline_runs(
   bold~ : Bool = false,
   italic~ : Bool = false,
   strike~ : Bool = false,
+  depth~ : Int32 = 0,
   out : Array[InlineRun],
 ) -> Unit {
+  if depth >= MaxAstDepth {
+    return
+  }
   match inline {
     Text(t) if !t.v.is_empty() =>
       out.push(InlineRun::plain(t.v, bold~, italic~, strike~))
@@ -239,16 +281,42 @@ fn cmark_inline_runs(
       out.push(
         InlineRun::plain(cs.v.code(), bold~, italic~, strike~, code=true),
       )
+    Autolink(a) if !a.v.link.v.is_empty() =>
+      out.push(InlineRun::plain(a.v.link.v, bold~, italic~, strike~))
+    ExtMathSpan({ v, .. }) if !v.tex().is_empty() =>
+      out.push(InlineRun::plain(v.tex(), bold~, italic~, strike~, code=true))
     StrongEmphasis(em) =>
-      cmark_inline_runs(em.v.inline, bold=true, italic~, strike~, out)
+      cmark_inline_runs(
+        em.v.inline,
+        bold=true,
+        italic~,
+        strike~,
+        depth=depth + 1,
+        out,
+      )
     Emphasis(em) =>
-      cmark_inline_runs(em.v.inline, bold~, italic=true, strike~, out)
+      cmark_inline_runs(
+        em.v.inline,
+        bold~,
+        italic=true,
+        strike~,
+        depth=depth + 1,
+        out,
+      )
     ExtStrikethrough(st) =>
-      cmark_inline_runs(st.v.0, bold~, italic~, strike=true, out)
-    Link(l) => cmark_inline_runs(l.v.text, bold~, italic~, strike~, out)
+      cmark_inline_runs(
+        st.v.0,
+        bold~,
+        italic~,
+        strike=true,
+        depth=depth + 1,
+        out,
+      )
+    Link(l) | Image(l) =>
+      cmark_inline_runs(l.v.text, bold~, italic~, strike~, depth=depth + 1, out)
     Inlines(items) =>
       for item in items.v {
-        cmark_inline_runs(item, bold~, italic~, strike~, out)
+        cmark_inline_runs(item, bold~, italic~, strike~, depth=depth + 1, out)
       }
     Break(_) => out.push(InlineRun::plain(" "))
     _ => ()
@@ -259,14 +327,18 @@ fn cmark_inline_runs(
 fn collect_md_blocks(
   block : @cmark.Block,
   out : Array[(BlockKind, Int32, Int32)],
+  depth~ : Int32 = 0,
 ) -> Unit {
+  if depth >= MaxAstDepth {
+    return
+  }
   let loc = block.meta().loc
   let l1 = loc.first_line.0
   let l2 = loc.last_line.0
   match block {
     Blocks(items) =>
       for item in items.v.iter() {
-        collect_md_blocks(item, out)
+        collect_md_blocks(item, out, depth=depth + 1)
       }
     Heading(h) => {
       let runs : Array[InlineRun] = []
@@ -284,13 +356,13 @@ fn collect_md_blocks(
     }
     BlockQuote(q) => {
       let inner : Array[(BlockKind, Int32, Int32)] = []
-      collect_md_blocks(q.v.block, inner)
+      collect_md_blocks(q.v.block, inner, depth=depth + 1)
       let text = inner.iter().map(t => t.0.plain_text()).collect().join(" ")
       if !text.is_empty() {
         out.push((Quote(runs=[InlineRun::plain(text)]), l1, l2))
       }
     }
-    CodeBlock(cb) => {
+    CodeBlock(cb) | ExtMathBlock(cb) => {
       let code = cb.v.code.iter().map(l => l.v).collect().join("\n")
       out.push((CodeSnippet(runs=[InlineRun::plain(code)]), l1, l2))
     }
@@ -309,7 +381,7 @@ fn collect_md_blocks(
           Unordered(_) => "•"
         }
         let inner : Array[(BlockKind, Int32, Int32)] = []
-        collect_md_blocks(item.v.block, inner)
+        collect_md_blocks(item.v.block, inner, depth=depth + 1)
         for bi, pair in inner {
           match pair.0 {
             Paragraph(runs~, ..) if bi == 0 =>

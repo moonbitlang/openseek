@@ -26,6 +26,12 @@ const MaxSheetCols : Int32 = 8
 const MaxDocTableRows : Int32 = 8
 
 ///|
+const MaxFocusScanChars : Int32 = 131_072
+
+///|
+const MaxAstDepth : Int32 = 64
+
+///|
 #derive(Eq, Debug)
 priv struct InlineRun {
   text : String
@@ -113,6 +119,7 @@ priv enum ExcerptBody {
     location~ : ExcerptLocation?,
     truncated~ : Bool,
     focus_matched~ : Bool,
+    open_override~ : String?,
   )
   Code(
     lines~ : Array[CodeLine],
@@ -219,6 +226,7 @@ fn match_focus_span(
   source : String,
   focus : @workspace_file_ref.FocusSpec,
 ) -> (Int32, Int32)? {
+  guard source.length() <= MaxFocusScanChars else { return None }
   let out = StringBuilder()
   let starts : Array[Int32] = []
   let ends : Array[Int32] = []
@@ -254,12 +262,23 @@ fn match_focus_span(
   }
   let norm = out.to_string()
   guard !norm.is_empty() else { return None }
+  let norm_lower : Ref[String?] = Ref(None)
+  let get_norm_lower = () => {
+    match norm_lower.val {
+      Some(s) => s
+      None => {
+        let s = norm.to_lower()
+        norm_lower.val = Some(s)
+        s
+      }
+    }
+  }
   let find_in = (needle : String, from : Int32) => {
     guard !needle.is_empty() && from >= 0 && from <= norm.length() else {
       return None
     }
     alt(norm.exact_view(start=from).find(needle), () => {
-      norm.to_lower().exact_view(start=from).find(needle.to_lower())
+      get_norm_lower().exact_view(start=from).find(needle.to_lower())
     }).map(off => (from + off, from + off + needle.length()))
   }
   let found = match focus {
@@ -511,6 +530,7 @@ fn slice_doc_blocks(
   table_row~ : Int32? = None,
   table_col~ : Int32? = None,
   plain_when_unfocused~ : Bool = false,
+  open_override~ : String? = None,
 ) -> ExcerptContent {
   let n = items.length()
   let ts = target_start.clamp(min=0, max=n - 1)
@@ -572,7 +592,22 @@ fn slice_doc_blocks(
         let m = doc_table_has_rendered_focus(
           headers, windowed, t_row, t_col, active_focus,
         )
-        total_chars += items[idx].plain_text().length().min(600)
+        let mut table_chars = 0
+        for h in headers {
+          table_chars += h.length()
+        }
+        for pair in windowed {
+          for cell in pair.1 {
+            table_chars += cell.length()
+            if table_chars >= 600 {
+              break
+            }
+          }
+          if table_chars >= 600 {
+            break
+          }
+        }
+        total_chars += table_chars.min(600)
         (
           DocTable(
             headers~,
@@ -601,6 +636,7 @@ fn slice_doc_blocks(
       location~,
       truncated~,
       focus_matched=any_rendered_focus,
+      open_override~,
     ),
   }
 }

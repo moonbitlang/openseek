@@ -17,7 +17,7 @@ pub fn format_location(@i18n.Locale, ExcerptLocation) -> String
 
 pub fn initial_location(@workspace_file_ref.FileExcerptRef) -> ExcerptLocation?
 
-pub fn open_target(@workspace_file_ref.FileExcerptRef, resolved_location? : ExcerptLocation) -> String
+pub fn open_target(@workspace_file_ref.FileExcerptRef, content? : ExcerptContent) -> String
 
 pub fn render_excerpt_html(ExcerptContent) -> @html.Html
 
