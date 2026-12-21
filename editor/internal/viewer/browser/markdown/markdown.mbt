@@ -12,7 +12,7 @@ pub(all) struct MarkdownRenderOptions {
   language_id : String?
   base_uri : @base_common.Uri?
   action_handler : ((String) -> Unit)?
-  code_block_renderer : ((@markdown_core.MarkdownCodeBlock, String?) -> String)?
+  code_block_renderer : ((@markdown_core.MarkdownCodeBlock, String?) -> String?)?
   on_size_changed : (() -> Unit)?
   code_block_renderer_owns_source_root : Bool
   source_mapping : Bool
@@ -28,7 +28,7 @@ pub fn MarkdownRenderOptions::MarkdownRenderOptions(
   language_id? : String,
   base_uri? : @base_common.Uri,
   action_handler? : (String) -> Unit,
-  code_block_renderer? : (@markdown_core.MarkdownCodeBlock, String?) -> String,
+  code_block_renderer? : (@markdown_core.MarkdownCodeBlock, String?) -> String?,
   on_size_changed? : () -> Unit,
   code_block_renderer_owns_source_root~ : Bool = false,
   source_mapping~ : Bool = false,
@@ -115,8 +115,6 @@ fn render_markdown_with_mermaid_loader(
     language_id?=options.language_id,
     code_block_renderer?=options.code_block_renderer,
     render_math=(tex, display) => @math.render(tex, display~),
-    render_diago_svg=render_diago_diagram_svg,
-    render_uml_svg=render_uml_diagram_svg,
   )
   let element = match target {
     Some(target) => target

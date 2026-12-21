@@ -291,19 +291,25 @@ fn markdown_comment_mermaid_theme(
 fn render_markdown_comment_code_block(
   code_block : @markdown_core.MarkdownCodeBlock,
   active_language_id : String?,
-) -> String {
+) -> String? {
   let fallback = @markdown_core.render_tokenized_code_block(
     code_block, active_language_id,
   )
+  if @browser_markdown.render_diagram_code_block(code_block, fallback~)
+    is Some(html) {
+    return Some(html)
+  }
   match code_block.language_id {
     Some("mermaid") =>
-      (
-        $|<div class="moonbit-viewer-markdown-diagram" data-diagram-language="mermaid" data-mermaid-state="fallback">
-        $|\{fallback}
-        $|</div>
-        $|
+      Some(
+        (
+          $|<div class="moonbit-viewer-markdown-diagram" data-diagram-language="mermaid" data-mermaid-state="fallback">
+          $|\{fallback}
+          $|</div>
+          $|
+        ),
       )
-    _ => fallback
+    _ => Some(fallback)
   }
 }
 

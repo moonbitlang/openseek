@@ -134,6 +134,11 @@ test "guest sidebar keeps list retry notice and preserves signed-in 401 return p
       }),
     },
   }
+  assert_false(
+    web
+    .unified_sidebar_sections()
+    .any(section => section.id == "openseek.status"),
+  )
   let (_, guest) = update_msg(
     dispatch,
     GuestLoaded(web.account_epoch, Some(session), None),
@@ -145,11 +150,6 @@ test "guest sidebar keeps list retry notice and preserves signed-in 401 return p
     guest,
   )
   let entries = failed_list.unified_sidebar_sections()[0].entries
-  assert_false(
-    entries.any(entry => {
-      entry is @section.Placeholder({ id: "cloud-sign-in", .. })
-    }),
-  )
   assert_true(
     entries.any(entry => {
       entry is @section.Placeholder({ id: "cloud-list-status", .. })

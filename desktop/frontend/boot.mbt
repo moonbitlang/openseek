@@ -587,8 +587,6 @@ fn SidebarDispatcher::section_action(
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)
       ImportCloudConversation => OpenCloudImport
-      CloudSignIn => RemoteConnectClicked
-      CancelCloudSignIn => RemoteCancelClicked
       RefreshCloudConversations => CloudAction(@cloud.Refresh)
     },
   )
@@ -655,6 +653,7 @@ fn main {
   @editor_viewer.set_mermaid_module_url(
     @interop.resolve_asset_url("/assets/mermaid/mermaid.esm.min.mjs"),
   )
+  @diagrams.use_module(@interop.resolve_asset_url("/assets/diagrams.js"))
   // Proton installs the bridge synchronously when the page's JS context is
   // created, so this is a one-time read of the page's environment, not a
   // wait for something that may still arrive.

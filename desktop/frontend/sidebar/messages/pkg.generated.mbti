@@ -16,7 +16,6 @@ pub(all) enum Message {
   NoMatchingConversations
   Chats
   CloudSignInHint
-  CloudSidebarSignInHint
   Projects
   CurrentWorkspace
   NewConversation
