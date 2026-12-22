@@ -42,43 +42,30 @@ pub struct Ctx {
 pub fn Ctx::Ctx(host_name? : String, connection_notice? : String, channel~ : @interop.ChannelId, session~ : String, placement~ : @interop.CheckoutPlacement?, dark_mode~ : Bool, connected~ : Bool) -> Self
 pub fn Ctx::cloud(account~ : String, session~ : String, ready~ : Bool, epoch~ : Int32, dark_mode~ : Bool) -> Self
 
-#derive(Eq)
-type Input
-pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : (String, String, Int32), font_scale? : Int32) -> Self
-
-#derive(Eq)
-pub(all) enum InputWriteFailure {
-  ConnectionLost
-  WriteFailed(String)
-}
-
-pub(all) enum Msg {
-  CloudDisconnected(connection~ : Connection, authenticated~ : Bool, reason~ : String?)
-  ToggleTerminal
-  ToggleMaximized
-  SessionExited(channel~ : Connection, id~ : String, code~ : Int32)
-  NewTerminal
-  CloseActiveTerminal
-  TabSelected(key~ : String)
-  TabClosed(key~ : String)
-  EmulatorReady(key~ : String, cols~ : Int32, rows~ : Int32)
-  Opened(channel~ : Connection, key~ : String, id~ : String)
-  OpenFailed(key~ : String, message~ : String)
-  UserInput(key~ : String, data~ : String)
+pub(all) enum Event {
   LinkActivated(url~ : String)
-  BinaryInput(key~ : String, data~ : String)
-  InputSettled(key~ : String, id~ : String, token~ : String, result~ : Result[Unit, InputWriteFailure])
   InputFailed(message~ : String)
-  ViewportResized(key~ : String, cols~ : Int32, rows~ : Int32)
   CommandFinished(shell~ : String, exit_code~ : Int32?, output~ : String, truncated~ : Bool)
   CommandNotStarted(shell~ : String, message~ : String)
-  RevealCommand(shell~ : String)
+  CloudDraftRequested
 }
+
+#derive(Eq)
+type Input
+pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : (String, String, Int32), font_scale? : Int32, cloud_needs_draft? : Bool) -> Self
+
+type Msg
+pub fn Msg::close_active() -> Self
+pub fn Msg::is_toggle(Self) -> Bool
+pub fn Msg::reveal_command(shell~ : String) -> Self
+pub fn Msg::session_exited(channel~ : Connection, id~ : String, code~ : Int32) -> Self
+pub fn Msg::toggle() -> Self
+pub fn Msg::toggle_maximized() -> Self
 
 #derive(Eq)
 type State
 pub fn State::empty() -> Self
-pub fn State::handle(Self, @cmd.Emit[Msg], Msg, Input) -> (@cmd.Cmd, Self)
+pub fn State::handle(Self, @cmd.Emit[Msg], Msg, Input) -> (@cmd.Cmd, Self, Event?)
 pub fn State::is_maximized(Self) -> Bool
 pub fn State::is_open(Self) -> Bool
 pub fn State::open_terminal(Self, @cmd.Emit[Msg], Input, on_screen~ : Bool) -> (@cmd.Cmd, Self)

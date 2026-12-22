@@ -326,7 +326,23 @@ pub(all) enum CommandStart {
 }
 
 ///|
-pub(all) enum Msg {
+/// High-level boundary events emitted by `State::handle` for the root
+/// application shell. All internal terminal protocol messages remain opaque.
+pub(all) enum Event {
+  LinkActivated(url~ : String)
+  InputFailed(message~ : String)
+  CommandFinished(
+    shell~ : String,
+    exit_code~ : Int32?,
+    output~ : String,
+    truncated~ : Bool,
+  )
+  CommandNotStarted(shell~ : String, message~ : String)
+  CloudDraftRequested
+}
+
+///|
+enum Msg {
   CloudDisconnected(
     connection~ : Connection,
     authenticated~ : Bool,
@@ -350,31 +366,27 @@ pub(all) enum Msg {
   /// tab may have been closed or the UI may have switched devices meanwhile.
   Opened(channel~ : Connection, key~ : String, id~ : String)
   OpenFailed(key~ : String, message~ : String)
-  /// Keystrokes from one tab's emulator.
+  /// Keystrokes from one tab's emulator (fallback when direct write is unavailable).
   UserInput(key~ : String, data~ : String)
-  /// A web URL activated through xterm's link addon. The main frontend routes
-  /// it through the same dock/system-browser policy as conversation anchors.
+  /// A web URL activated through xterm's link addon.
   LinkActivated(url~ : String)
-  /// xterm's `onBinary` payload, encoded as base64 so each JS character code
-  /// reaches the PTY as exactly one byte instead of being UTF-8 re-encoded.
+  /// xterm's `onBinary` payload, encoded as base64.
   BinaryInput(key~ : String, data~ : String)
-  /// One write settled. The batch and PTY identity fence stale replies.
+  /// One state-queued write settled. The batch and PTY identity fence stale replies.
   InputSettled(
     key~ : String,
     id~ : String,
     token~ : String,
     result~ : Result[Unit, InputWriteFailure],
   )
-  /// The panel has paused input and discarded the unsent tail; the main
-  /// frontend displays the reason. Output and explicit close remain available.
+  /// The direct-write fast path hit a write failure, connection loss, or buffer
+  /// overflow and paused input for `(key, id)`.
+  InputPaused(key~ : String, id~ : String, failure~ : InputWriteFailure)
+  /// The panel has paused input and discarded the unsent tail.
   InputFailed(message~ : String)
   /// One tab's emulator re-fit to a new grid size.
   ViewportResized(key~ : String, cols~ : Int32, rows~ : Int32)
-  /// A command tab's `!` command ended. `exit_code` is `None` when it did not
-  /// exit on its own account — the user closed its tab, its connection
-  /// dropped, or a signal killed it — and `output` is the plain text the
-  /// emulator showed, capped to its tail (`truncated`). The main frontend
-  /// takes the result; the panel then retires the tab.
+  /// A command tab's `!` command ended.
   CommandFinished(
     shell~ : String,
     exit_code~ : Int32?,
@@ -382,8 +394,41 @@ pub(all) enum Msg {
     truncated~ : Bool,
   )
   /// A command tab's session could not be opened, so its command never ran.
-  /// Consumed by the main frontend like `CommandFinished`.
   CommandNotStarted(shell~ : String, message~ : String)
   /// Open the panel on the tab running `!` command `shell`.
   RevealCommand(shell~ : String)
+}
+
+///|
+pub fn Msg::toggle() -> Msg {
+  ToggleTerminal
+}
+
+///|
+pub fn Msg::toggle_maximized() -> Msg {
+  ToggleMaximized
+}
+
+///|
+pub fn Msg::close_active() -> Msg {
+  CloseActiveTerminal
+}
+
+///|
+pub fn Msg::reveal_command(shell~ : String) -> Msg {
+  RevealCommand(shell~)
+}
+
+///|
+pub fn Msg::session_exited(
+  channel~ : Connection,
+  id~ : String,
+  code~ : Int32,
+) -> Msg {
+  SessionExited(channel~, id~, code~)
+}
+
+///|
+pub fn Msg::is_toggle(self : Msg) -> Bool {
+  self is ToggleTerminal
 }

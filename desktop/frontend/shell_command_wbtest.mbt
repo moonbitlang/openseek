@@ -428,7 +428,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   assert_false(started.terminal.is_open())
   let (_, revealed) = update(
     dispatch,
-    Terminal(@terminal.RevealCommand(shell=retry_id)),
+    Terminal(@terminal.Msg::reveal_command(shell=retry_id)),
     started,
   )
   assert_true(revealed.terminal.is_open())

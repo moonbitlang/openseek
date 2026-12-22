@@ -53,6 +53,39 @@ fn open_session(
 }
 
 ///|
+async fn write_terminal_input(
+  channel : Connection,
+  id : String,
+  chunk : InputChunk,
+) -> Result[Unit, InputWriteFailure] {
+  try {
+    ignore(
+      terminal_request(channel, @commands.terminal_input, {
+        id,
+        data: if chunk.binary {
+          None
+        } else {
+          Some(chunk.data)
+        },
+        data_base64: if chunk.binary {
+          Some(chunk.data)
+        } else {
+          None
+        },
+      }),
+    )
+    Ok(())
+  } catch {
+    error =>
+      if connection_lost(channel, error) {
+        Err(ConnectionLost)
+      } else {
+        Err(WriteFailed(@interop.bridge_error_text(error)))
+      }
+  }
+}
+
+///|
 fn send_input(
   dispatch : @cmd.Emit[Msg],
   channel : Connection,
@@ -62,31 +95,7 @@ fn send_input(
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let result : Result[Unit, InputWriteFailure] = try {
-        ignore(
-          terminal_request(channel, @commands.terminal_input, {
-            id,
-            data: if batch.chunk.binary {
-              None
-            } else {
-              Some(batch.chunk.data)
-            },
-            data_base64: if batch.chunk.binary {
-              Some(batch.chunk.data)
-            } else {
-              None
-            },
-          }),
-        )
-        Ok(())
-      } catch {
-        error =>
-          if connection_lost(channel, error) {
-            Err(ConnectionLost)
-          } else {
-            Err(WriteFailed(@interop.bridge_error_text(error)))
-          }
-      }
+      let result = write_terminal_input(channel, id, batch.chunk)
       scheduler.add(
         dispatch(InputSettled(key~, id~, token=batch.token, result~)),
       )

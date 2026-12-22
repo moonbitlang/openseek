@@ -189,7 +189,7 @@ fn ChatHeaderAction::message(self : ChatHeaderAction) -> Msg? {
     HostExport(Some((channel, source))) => Some(OpenExport(channel, source))
     HostExport(None) => None
     CloudExport => Some(OpenCloudExport)
-    Terminal(..) => Some(Terminal(@terminal.ToggleTerminal))
+    Terminal(..) => Some(Terminal(@terminal.Msg::toggle()))
     Overview(..) => Some(ToggleOverview)
     Panel(..) => Some(ToggleRightPanel)
   }

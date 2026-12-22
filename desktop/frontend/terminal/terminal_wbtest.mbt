@@ -870,3 +870,97 @@ test "OpenFailed is accepted in TabOpening(false) and ignored once TabRunning" {
   )
   assert_true(after_late_fail == running)
 }
+
+///|
+test "PanelViewState stays equal across ViewportResized and InputSettled, and changes on InputPaused" {
+  let (ctx, input, _, emit) = command_fixture("panel-view-memo")
+  let (_, opened, _) = State::empty().handle(emit, Msg::toggle(), input)
+  let key = opened.tabs[0].key
+  let (_, ready, _) = opened.handle(
+    emit,
+    EmulatorReady(key~, cols=80, rows=24),
+    input,
+  )
+  let (_, running, _) = ready.handle(
+    emit,
+    Opened(channel=ctx.channel, key~, id="pty-memo"),
+    input,
+  )
+  let before = running.panel_view_state(ctx)
+  let (_, queued, _) = running.handle(
+    emit,
+    UserInput(key~, data="echo hi\r"),
+    input,
+  )
+  assert_true(queued != running)
+  assert_true(queued.panel_view_state(ctx) == before)
+  let token = queued.tabs[0].input.active.unwrap().token
+  let (_, settled, _) = queued.handle(
+    emit,
+    InputSettled(key~, id="pty-memo", token~, result=Ok(())),
+    input,
+  )
+  assert_true(settled != queued)
+  assert_true(settled.panel_view_state(ctx) == before)
+  let (_, resized, _) = settled.handle(
+    emit,
+    ViewportResized(key~, cols=120, rows=40),
+    input,
+  )
+  assert_true(resized != settled)
+  assert_true(resized.panel_view_state(ctx) == before)
+  let (_, paused, _) = resized.handle(
+    emit,
+    InputPaused(key~, id="pty-memo", failure=WriteFailed("broken pipe")),
+    input,
+  )
+  assert_true(paused.panel_view_state(ctx) != before)
+}
+
+///|
+test "State::handle surfaces narrowed boundary Events for Cloud draft and command completion" {
+  let (_, input, _, emit) = command_fixture("handle-events")
+  let draft_input = Input(
+    ctx=Ctx::cloud(
+      account="user-a",
+      session="draft-1",
+      ready=false,
+      epoch=1,
+      dark_mode=false,
+    ),
+    live_channels=[],
+    has_devices=false,
+    cloud_access=("user-a", "tok-a", 1),
+    cloud_needs_draft=true,
+  )
+  let (_, unchanged, draft_event) = State::empty().handle(
+    emit,
+    Msg::toggle(),
+    draft_input,
+  )
+  assert_false(unchanged.is_open())
+  assert_true(draft_event is Some(CloudDraftRequested))
+  let started = start_command(State::empty(), emit, input, "s-evt", "echo hi")
+  let (_, retired, finish_event) = started.handle(
+    emit,
+    CommandFinished(
+      shell="s-evt",
+      exit_code=Some(0),
+      output="hi",
+      truncated=false,
+    ),
+    input,
+  )
+  assert_true(retired.tabs.is_empty())
+  assert_true(
+    finish_event
+    is Some(
+      CommandFinished(
+        shell="s-evt",
+        exit_code=Some(0),
+        output="hi",
+        truncated=false,
+      ),
+    ),
+  )
+}

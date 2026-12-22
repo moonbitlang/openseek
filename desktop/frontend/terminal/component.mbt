@@ -17,6 +17,9 @@ struct Input {
   /// Application base font size in pixels, used as a reactive invalidation key
   /// for re-reading `--font-size-sm` from CSSOM inside `@xterm.view`.
   font_scale : Int32
+  /// True when the active Cloud conversation has not created a durable draft
+  /// yet, so toggling or adding a terminal should request draft creation first.
+  cloud_needs_draft : Bool
 }
 
 ///|
@@ -26,8 +29,16 @@ pub fn Input::Input(
   has_devices~ : Bool,
   cloud_access? : (String, String, Int32),
   font_scale~ : Int32 = DefaultFontScale,
+  cloud_needs_draft~ : Bool = false,
 ) -> Input {
-  { ctx, live_channels, has_devices, cloud_access, font_scale, }
+  {
+    ctx,
+    live_channels,
+    has_devices,
+    cloud_access,
+    font_scale,
+    cloud_needs_draft,
+  }
 }
 
 ///|
@@ -96,10 +107,10 @@ pub fn State::reconcile(
   )
   let (state, sync_command) = sync(dispatch, state, input.ctx)
   commands.push(sync_command)
-  // Output bypasses Rabbita, so refresh the terminal package's imperative
-  // session-to-emulator routing after the low-frequency state transition that
+  // Output and running-tab keystrokes bypass Rabbita, so refresh the terminal
+  // package's imperative routing after the low-frequency state transition that
   // can change it. This is a projection of `State`, not a second state owner.
-  commands.push(state.sync_host_routes())
+  commands.push(state.sync_host_routes(input.ctx))
   ({ ..state, live_channels, }, @cmd.batch(commands))
 }
 
@@ -149,8 +160,12 @@ pub fn component(
           dispatch(EmulatorReady(key~, cols=size.cols, rows=size.rows))
         },
         on_load_error=message => dispatch(OpenFailed(key~, message~)),
-        on_data=(data, send) => send(dispatch(UserInput(key~, data~))),
-        on_binary=(data, send) => send(dispatch(BinaryInput(key~, data~))),
+        on_data=(data, send) => {
+          term_host.dispatch_user_input(key, data, binary=false, send, dispatch)
+        },
+        on_binary=(data, send) => {
+          term_host.dispatch_user_input(key, data, binary=true, send, dispatch)
+        },
         on_resize=size => {
           dispatch(ViewportResized(key~, cols=size.cols, rows=size.rows))
         },
@@ -159,9 +174,12 @@ pub fn component(
     },
     by=key => key,
   )
-  state.view5(input, locale, resize_handle, rendered_tabs, (
+  let view_state : @rabbita.Val[PanelViewState] = state.map2(input, (
     state,
     input,
+  ) => state.panel_view_state(input.ctx))
+  view_state.view4(locale, resize_handle, rendered_tabs, (
+    view_state,
     locale,
     resize_handle,
     rendered_tabs,
@@ -170,7 +188,7 @@ pub fn component(
     for entry in rendered_tabs {
       instances[entry.0] = entry.1
     }
-    panel_view(locale~, dispatch, state, input.ctx, resize_handle~, instances~)
+    panel_view(locale~, dispatch, view_state, resize_handle~, instances~)
   })
 }
 

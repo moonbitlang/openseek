@@ -343,10 +343,24 @@ pub fn State::handle(
   dispatch : @cmd.Emit[Msg],
   msg : Msg,
   input : Input,
-) -> (@cmd.Cmd, State) {
+) -> (@cmd.Cmd, State, Event?) {
+  if input.cloud_needs_draft &&
+    (msg is NewTerminal || (msg is ToggleTerminal && !self.open)) {
+    return (@cmd.none, self, Some(CloudDraftRequested))
+  }
+  let event : Event? = match msg {
+    LinkActivated(url~) => Some(LinkActivated(url~))
+    InputFailed(message~) => Some(InputFailed(message~))
+    CommandFinished(shell~, exit_code~, output~, truncated~) =>
+      Some(CommandFinished(shell~, exit_code~, output~, truncated~))
+    CommandNotStarted(shell~, message~) =>
+      Some(CommandNotStarted(shell~, message~))
+    _ => None
+  }
   // Tab keys and terminal ids are UUIDs, so a delayed reply from a retired
   // connection cannot attach itself to a later tab or PTY.
-  update(dispatch, msg, self, input.ctx)
+  let (cmd, next) = update(dispatch, msg, self, input.ctx)
+  (cmd, next, event)
 }
 
 ///|
@@ -569,6 +583,13 @@ fn update(
     }
     InputSettled(key~, id~, token~, result~) =>
       finish_input(dispatch, state, key, id, token, result)
+    InputPaused(key~, id~, failure~) => {
+      guard state.tab_by_key(key) is Some(tab) && tab.id == Some(id) else {
+        return (@cmd.none, state)
+      }
+      let (cmd, tab) = apply_input_failure(dispatch, tab, failure)
+      (cmd, state.replace_tab(tab))
+    }
     LinkActivated(url=_) | InputFailed(message=_) => (@cmd.none, state)
     ViewportResized(key~, cols~, rows~) => {
       guard state.tab_by_key(key) is Some(tab) else {
