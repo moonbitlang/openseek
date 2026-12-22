@@ -65,7 +65,12 @@ test "an exit before the open reply cannot revive a dead terminal" {
   )
   let (_, replied) = update(
     emit,
-    Opened(channel=Host(@interop.ChannelId::Local), key~, id=terminal_id),
+    Opened(
+      channel=Host(@interop.ChannelId::Local),
+      transport=None,
+      key~,
+      id=terminal_id,
+    ),
     exited,
     ctx,
   )
@@ -185,7 +190,12 @@ test "terminal UUIDs route independently of the focused device" {
   let local_id = "terminal-local"
   let (_, local_running) = update(
     emit,
-    Opened(channel=Host(@interop.ChannelId::Local), key=local_key, id=local_id),
+    Opened(
+      channel=Host(@interop.ChannelId::Local),
+      transport=None,
+      key=local_key,
+      id=local_id,
+    ),
     local_opening,
     local_ctx,
   )
@@ -200,7 +210,7 @@ test "terminal UUIDs route independently of the focused device" {
   let remote_id = "terminal-remote"
   let (_, both_running) = update(
     emit,
-    Opened(channel=Host(remote), key=remote_key, id=remote_id),
+    Opened(channel=Host(remote), transport=None, key=remote_key, id=remote_id),
     both_opening,
     remote_ctx,
   )
@@ -237,6 +247,7 @@ test "a disconnected channel retires only its terminal tabs" {
       {
         key: "tab-local",
         id: Some("terminal-local"),
+        transport: None,
         workspace: Project(local_channel, local_workspace),
         workspace_label: "local",
         session: "local",
@@ -245,11 +256,12 @@ test "a disconnected channel retires only its terminal tabs" {
         size: Some({ cols: 80, rows: 24, }),
         opened_size: Some({ cols: 80, rows: 24, }),
         command: None,
-        input: InputQueue::empty(),
+        input: @pty.InputQueue::empty(),
       },
       {
         key: "tab-remote",
         id: Some("terminal-remote"),
+        transport: None,
         workspace: Project(remote, remote_workspace),
         workspace_label: "remote",
         session: "remote",
@@ -258,7 +270,7 @@ test "a disconnected channel retires only its terminal tabs" {
         size: Some({ cols: 80, rows: 24, }),
         opened_size: Some({ cols: 80, rows: 24, }),
         command: None,
-        input: InputQueue::empty(),
+        input: @pty.InputQueue::empty(),
       },
     ],
     active: [
@@ -356,6 +368,7 @@ test "a missing checkout refuses new PTYs and retires only its conversation" {
     emit,
     Opened(
       channel=Host(@interop.ChannelId::Local),
+      transport=None,
       key=opening_key,
       id="terminal-missing",
     ),
@@ -379,6 +392,7 @@ test "a missing checkout refuses new PTYs and retires only its conversation" {
     emit,
     Opened(
       channel=Host(@interop.ChannelId::Local),
+      transport=None,
       key=other_key,
       id="terminal-other",
     ),
@@ -568,7 +582,12 @@ test "a command tab waits for its report after exit, then retires" {
   )
   let (_, running) = update(
     emit,
-    Opened(channel=Host(@interop.ChannelId::Local), key~, id="pty-1"),
+    Opened(
+      channel=Host(@interop.ChannelId::Local),
+      transport=None,
+      key~,
+      id="pty-1",
+    ),
     opening,
     ctx,
   )
@@ -622,7 +641,12 @@ test "a quick command that exits before its open reply still reports" {
   )
   let (_, replied) = update(
     emit,
-    Opened(channel=Host(@interop.ChannelId::Local), key~, id="pty-quick"),
+    Opened(
+      channel=Host(@interop.ChannelId::Local),
+      transport=None,
+      key~,
+      id="pty-quick",
+    ),
     early,
     ctx,
   )
@@ -638,13 +662,35 @@ test "a command whose session cannot open is handed back" {
   let key = opening.tabs[0].key
   let (_, failed) = update(
     emit,
-    OpenFailed(key~, message="no workspace"),
+    OpenFailed(key~, message="no workspace", uncertain=false),
     opening,
     ctx,
   )
   assert_true(failed.tabs.is_empty())
   assert_true(
     sent is [.., CommandNotStarted(shell="s-1", message="no workspace")],
+  )
+}
+
+///|
+test "a command whose open reply is uncertain reports cancelled instead of restoring draft" {
+  let (ctx, input, sent, emit) = command_fixture("uncertain-command")
+  let opening = start_command(State::empty(), emit, input, "s-u", "deploy")
+  let key = opening.tabs[0].key
+  let (_, failed) = update(
+    emit,
+    OpenFailed(key~, message="malformed reply", uncertain=true),
+    opening,
+    ctx,
+  )
+  assert_true(failed.tabs.is_empty())
+  assert_false(sent.any(msg => msg is CommandNotStarted(..)))
+  assert_true(
+    sent
+    is [
+      ..,
+      CommandFinished(shell="s-u", exit_code=None, output="", truncated=true),
+    ],
   )
 }
 
@@ -787,7 +833,7 @@ test "pre-open resizes update tab size independently of opened_size" {
   assert_eq(resized.tabs[0].opened_size, Some({ cols: 80, rows: 24, }))
   let (_, running) = update(
     emit,
-    Opened(channel=ctx.channel, key~, id="pty-1"),
+    Opened(channel=ctx.channel, transport=None, key~, id="pty-1"),
     resized,
     ctx,
   )
@@ -821,7 +867,7 @@ test "closing TabOpening(true) ignores late OpenFailed and prunes obsolete early
   // Late OpenFailed must not emit CommandNotStarted.
   let (_, after_fail) = update(
     emit,
-    OpenFailed(key~, message="late failure"),
+    OpenFailed(key~, message="late failure", uncertain=false),
     closed,
     ctx,
   )
@@ -836,7 +882,11 @@ test "OpenFailed is accepted in TabOpening(false) and ignored once TabRunning" {
   let cmd_key = cmd_opening.tabs[0].key
   let (_, failed) = update(
     emit,
-    OpenFailed(key=cmd_key, message="xterm bundle is unavailable"),
+    OpenFailed(
+      key=cmd_key,
+      message="xterm bundle is unavailable",
+      uncertain=false,
+    ),
     cmd_opening,
     ctx,
   )
@@ -858,13 +908,13 @@ test "OpenFailed is accepted in TabOpening(false) and ignored once TabRunning" {
   )
   let (_, running) = update(
     emit,
-    Opened(channel=ctx.channel, key=shell_key, id="pty-run"),
+    Opened(channel=ctx.channel, transport=None, key=shell_key, id="pty-run"),
     shell,
     ctx,
   )
   let (_, after_late_fail) = update(
     emit,
-    OpenFailed(key=shell_key, message="stale"),
+    OpenFailed(key=shell_key, message="stale", uncertain=false),
     running,
     ctx,
   )
@@ -883,7 +933,7 @@ test "PanelViewState stays equal across ViewportResized and InputSettled, and ch
   )
   let (_, running, _) = ready.handle(
     emit,
-    Opened(channel=ctx.channel, key~, id="pty-memo"),
+    Opened(channel=ctx.channel, transport=None, key~, id="pty-memo"),
     input,
   )
   let before = running.panel_view_state(ctx)
@@ -894,7 +944,7 @@ test "PanelViewState stays equal across ViewportResized and InputSettled, and ch
   )
   assert_true(queued != running)
   assert_true(queued.panel_view_state(ctx) == before)
-  let token = queued.tabs[0].input.active.unwrap().token
+  let token = queued.tabs[0].input.active().unwrap().token
   let (_, settled, _) = queued.handle(
     emit,
     InputSettled(key~, id="pty-memo", token~, result=Ok(())),

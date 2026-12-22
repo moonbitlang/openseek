@@ -77,6 +77,7 @@ import {
   "openseek_desktop/frontend/sidebar/section",
   "openseek_desktop/frontend/skills",
   "openseek_desktop/frontend/terminal",
+  "openseek_desktop/frontend/terminal/pty",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mention_context",
   "openseek_desktop/frontend/subrun",

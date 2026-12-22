@@ -7,12 +7,11 @@ import {
   "moonbit-community/rabbita/html",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/terminal/pty",
 }
 
 // Values
 pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @rabbita.Val[State], @cmd.Emit[Msg]) -> @rabbita.Val[@html.Html]
-
-pub fn output(Connection, String, Int32, String) -> @cmd.Cmd
 
 // Errors
 
@@ -23,17 +22,11 @@ pub(all) enum CommandStart {
   CommandUnavailable
 }
 
-#derive(Eq, Hash)
-pub(all) enum Connection {
-  Host(@interop.ChannelId)
-  Cloud(account~ : String, session~ : String, epoch~ : Int32)
-}
-
 #derive(Eq)
 pub struct Ctx {
   host_name : String?
   connection_notice : String?
-  channel : Connection
+  channel : @pty.Connection
   session : String
   placement : @interop.CheckoutPlacement?
   dark_mode : Bool
@@ -51,14 +44,14 @@ pub(all) enum Event {
 
 #derive(Eq)
 type Input
-pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : (String, String, Int32), font_scale? : Int32) -> Self
+pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : @pty.CloudAccount, font_scale? : Int32) -> Self
 
 type Msg
 pub fn Msg::close_active() -> Self
 pub fn Msg::is_toggle(Self) -> Bool
 pub fn Msg::requests_open(Self, currently_open~ : Bool) -> Bool
 pub fn Msg::reveal_command(shell~ : String) -> Self
-pub fn Msg::session_exited(channel~ : Connection, id~ : String, code~ : Int32) -> Self
+pub fn Msg::session_exited(channel~ : @pty.Connection, id~ : String, code~ : Int32) -> Self
 pub fn Msg::toggle() -> Self
 pub fn Msg::toggle_maximized() -> Self
 

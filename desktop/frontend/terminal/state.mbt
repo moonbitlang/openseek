@@ -32,11 +32,7 @@ fn WorkspaceKey::channel(self : WorkspaceKey) -> Connection {
 
 ///|
 /// Transport ownership, independent of the tab and xterm state machine.
-#derive(Eq, Hash)
-pub(all) enum Connection {
-  Host(@interop.ChannelId)
-  Cloud(account~ : String, session~ : String, epoch~ : Int32)
-}
+using @pty {type Connection}
 
 ///|
 #derive(Eq)
@@ -81,6 +77,9 @@ priv struct FocusRequest {
 priv struct Tab {
   key : String
   id : String?
+  /// Physical transport instance pinned when `terminal.open` succeeded, fencing
+  /// subsequent resize, input, close, and ACK ops against socket replacement.
+  transport : @pty.TransportId?
   workspace : WorkspaceKey
   workspace_label : String
   session : String
@@ -92,7 +91,7 @@ priv struct Tab {
   opened_size : @xterm.Size?
   /// `None` for an ordinary shell tab.
   command : TabCommand?
-  input : InputQueue
+  input : @pty.InputQueue
 }
 
 ///|
@@ -361,10 +360,16 @@ enum Msg {
   TabClosed(key~ : String)
   /// The tab's emulator is mounted, fitted, and reports its grid size.
   EmulatorReady(key~ : String, cols~ : Int32, rows~ : Int32)
-  /// `terminal_open` replied for the tab. The channel is retained because the
-  /// tab may have been closed or the UI may have switched devices meanwhile.
-  Opened(channel~ : Connection, key~ : String, id~ : String)
-  OpenFailed(key~ : String, message~ : String)
+  /// `terminal_open` replied for the tab. The channel and physical transport
+  /// are retained because the tab may have been closed or the UI may have
+  /// switched devices meanwhile.
+  Opened(
+    channel~ : Connection,
+    transport~ : @pty.TransportId?,
+    key~ : String,
+    id~ : String,
+  )
+  OpenFailed(key~ : String, message~ : String, uncertain~ : Bool)
   /// Keystrokes from one tab's emulator (fallback when direct write is unavailable).
   UserInput(key~ : String, data~ : String)
   /// A web URL activated through xterm's link addon.
@@ -376,11 +381,11 @@ enum Msg {
     key~ : String,
     id~ : String,
     token~ : String,
-    result~ : Result[Unit, InputWriteFailure],
+    result~ : Result[Unit, @pty.InputWriteFailure],
   )
   /// The direct-write fast path hit a write failure, connection loss, or buffer
   /// overflow and paused input for `(key, id)`.
-  InputPaused(key~ : String, id~ : String, failure~ : InputWriteFailure)
+  InputPaused(key~ : String, id~ : String, failure~ : @pty.InputWriteFailure)
   /// The panel has paused input and discarded the unsent tail.
   InputFailed(message~ : String)
   /// One tab's emulator re-fit to a new grid size.

@@ -1580,15 +1580,15 @@ fn bridge_notification(
 ) -> @cmd.Cmd {
   match notification {
     TerminalOutput(payload) =>
-      @terminal.output(
-        @terminal.Host(channel),
-        payload.id,
-        payload.sequence,
-        payload.data,
+      @pty.deliver_host_output(
+        channel~,
+        id=payload.id,
+        sequence=payload.sequence,
+        data=payload.data,
       )
     TerminalExit(payload) =>
       @terminal.Msg::session_exited(
-        channel=@terminal.Host(channel),
+        channel=@pty.Host(channel),
         id=payload.id,
         code=payload.code,
       )
