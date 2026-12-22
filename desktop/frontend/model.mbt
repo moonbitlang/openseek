@@ -2497,7 +2497,7 @@ priv enum Msg {
     channel~ : @interop.ChannelId,
     session~ : String,
     id~ : String,
-    command~ : String,
+    expected_worktree~ : String?,
     attempt~ : Int32,
   )
   /// `!` command `id` never ran — its worktree or its terminal could not be

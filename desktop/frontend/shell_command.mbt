@@ -54,7 +54,6 @@ fn submit_shell_command(
           conv.session_id,
           workspace,
           id~,
-          command~,
         ),
         model,
       )
@@ -62,11 +61,10 @@ fn submit_shell_command(
       run_shell_command(
         dispatch,
         model,
-        conv.device,
-        conv.session_id,
-        id,
-        command,
-        0,
+        channel=conv.device,
+        session=conv.session_id,
+        id~,
+        expected_worktree?=conv.worktree_name(),
       )
   }
 }
@@ -76,27 +74,42 @@ fn submit_shell_command(
 fn run_shell_command(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-  channel : @interop.ChannelId,
-  session : String,
-  id : String,
-  command : String,
-  attempt : Int32,
+  channel~ : @interop.ChannelId,
+  session~ : String,
+  id~ : String,
+  expected_worktree? : String,
+  attempt~ : Int32 = 0,
 ) -> (@cmd.Cmd, Model) {
-  // The tab belongs to the command's conversation, which need not be the one
-  // on screen by now: project that conversation, as a send does.
-  guard model.find_conversation(channel, session) is Some(conv) else {
+  guard model.find_conversation(channel, session) is Some(conv) &&
+    conv.shell_commands.iter().find_first(pending => pending.id == id)
+    is Some(pending) else {
     return (@cmd.none, model)
   }
-  let target = {
-    ..model.activate(channel, session, conv.store()),
-    screen: Chat,
+  fn fail_start() {
+    shell_not_started(
+      dispatch,
+      model,
+      channel,
+      session,
+      id,
+      shell_text(model.locale, ShellTerminalUnavailable),
+    )
+  }
+  let owner = @interop.Host({ channel, session, })
+  guard conv.worktree_name() == expected_worktree &&
+    model.terminal_ctx_for(owner) is Some(ctx) else {
+    return fail_start()
+  }
+  if ctx.placement is Some(placement) &&
+    placement.worktree_name() != expected_worktree {
+    return fail_start()
   }
   match
     model.terminal.run_command(
       dispatch.map(next => Terminal(next)),
-      target.terminal_input(),
+      ctx,
       shell=id,
-      command~,
+      command=pending.command,
       on_screen=model.screen is Chat &&
         model
         .conversation_selection()
@@ -116,7 +129,7 @@ fn run_shell_command(
               channel~,
               session~,
               id~,
-              command~,
+              expected_worktree~,
               attempt=attempt + 1,
             ),
           ),
@@ -124,15 +137,7 @@ fn run_shell_command(
         ),
         model,
       )
-    @terminal.CommandUnresolved | @terminal.CommandUnavailable =>
-      shell_not_started(
-        dispatch,
-        model,
-        channel,
-        session,
-        id,
-        shell_text(model.locale, ShellTerminalUnavailable),
-      )
+    @terminal.CommandUnresolved | @terminal.CommandUnavailable => fail_start()
   }
 }
 

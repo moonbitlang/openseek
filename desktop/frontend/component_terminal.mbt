@@ -27,3 +27,50 @@ fn Model::terminal_input(self : Model) -> @terminal.Input {
       .unwrap_or(AppFontSizeDefaultPixels),
   )
 }
+
+///|
+/// Project one explicit conversation owner into a `@terminal.Ctx` without
+/// mutating or fabricating selection state.
+fn Model::terminal_ctx_for(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+) -> @terminal.Ctx? {
+  let dark_mode = self.display.theme.is_dark(self.system_dark)
+  match owner {
+    @interop.Host({ channel, session, }) => {
+      guard self.find_conversation(channel, session) is Some(conv) else {
+        return None
+      }
+      let connected = match self.device_state(channel) {
+        Some(dev) => dev.bridge is Connected && dev.reconnect_failures == 0
+        None => false
+      }
+      Some(
+        @terminal.Ctx(
+          channel~,
+          session~,
+          placement=self.conversation_placement(conv),
+          dark_mode~,
+          connected~,
+        ),
+      )
+    }
+    @interop.Cloud(account~, session~) => {
+      let ready = self.cloud_draft_identity() != Some(owner) &&
+        self.cloud_account() == Some(account) &&
+        self.cloud.user_id == Some(account) &&
+        self.cloud.conversations.contains(session) &&
+        self.cloud.can_compose(session) &&
+        !self.cloud.retired.contains(session)
+      Some(
+        @terminal.Ctx::cloud(
+          account~,
+          session~,
+          epoch=self.cloud.epoch,
+          ready~,
+          dark_mode~,
+        ),
+      )
+    }
+  }
+}

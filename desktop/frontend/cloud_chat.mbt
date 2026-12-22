@@ -183,27 +183,32 @@ fn update_cloud(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   if message is @cloud.TerminalReady(epoch, session, shell) {
-    guard epoch == model.cloud.epoch &&
+    let valid = epoch == model.cloud.epoch &&
       model.cloud.user_id is Some(account) &&
-      model.account.map(credentials => credentials.user.user_id) ==
-      Some(account) &&
-      model.cloud.can_compose(session) else {
-      return (@cmd.none, model)
+      model.cloud_account() == Some(account) &&
+      model.cloud.conversations.contains(session) &&
+      model.cloud.can_compose(session) &&
+      !model.cloud.retired.contains(session)
+    guard valid && model.cloud.user_id is Some(account) else {
+      return match shell {
+        Some(shell) =>
+          cloud_shell_not_started(dispatch, model, shell.id, ShellUnavailable)
+        None => (@cmd.none, model)
+      }
     }
     let owner = @interop.Cloud(account~, session~)
-    let target = {
-      ..model,
-      screen: Chat,
-      selected_conversation: Some(CloudSelection(account~, session~)),
-    }
     if shell is Some(shell) {
       return run_cloud_shell(dispatch, model, owner, shell)
     }
-    let (command, terminal) = model.terminal.open_terminal(
-      dispatch.map(msg => Terminal(msg)),
-      target.terminal_input(),
-      on_screen=model.screen is Chat && model.cloud_identity() == Some(owner),
-    )
+    // Only open an interactive terminal when this session is still in the
+    // foreground; leaving the draft before creation completes allocates no
+    // hidden background tab.
+    guard model.screen is Chat &&
+      model.cloud_identity() == Some(owner) &&
+      model.terminal_ctx_for(owner) is Some(ctx) else {
+      return (@cmd.none, model)
+    }
+    let (command, terminal) = model.terminal.open_terminal(ctx)
     return (command, { ..model, terminal, })
   }
   // Reopening an existing draft also uses Create, including during first Send.

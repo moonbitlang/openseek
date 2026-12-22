@@ -4661,8 +4661,16 @@ fn update_msg(
         None => (@cmd.none, model)
       }
     }
-    RunShellCommand(channel~, session~, id~, command~, attempt~) =>
-      run_shell_command(dispatch, model, channel, session, id, command, attempt)
+    RunShellCommand(channel~, session~, id~, expected_worktree~, attempt~) =>
+      run_shell_command(
+        dispatch,
+        model,
+        channel~,
+        session~,
+        id~,
+        expected_worktree?,
+        attempt~,
+      )
     ShellNotStarted(channel~, session~, id~, message~) =>
       shell_not_started(dispatch, model, channel, session, id, message)
     Terminal(msg) => {

@@ -383,7 +383,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
       channel=conv.device,
       session=conv.session_id,
       id=retry_id,
-      command="pwd",
+      expected_worktree=Some("wt-1"),
       attempt=0,
     ),
     bound,
@@ -392,6 +392,20 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   assert_true(
     waiting.active().shell_commands == [{ id: retry_id, command: "pwd", }],
   )
+  // Mismatched expected_worktree rejects without starting in the wrong checkout.
+  let (_, mismatched) = update(
+    dispatch,
+    RunShellCommand(
+      channel=conv.device,
+      session=conv.session_id,
+      id=retry_id,
+      expected_worktree=Some("wt-other"),
+      attempt=0,
+    ),
+    waiting,
+  )
+  assert_true(mismatched.active().shell_commands.is_empty())
+  assert_eq(mismatched.active().task, "!pwd")
   // Once the worktree registry row lands, `RunShellCommand` opens a terminal
   // tab in the newly created worktree.
   let ready = waiting.with_dev(dev => {
@@ -419,7 +433,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
       channel=conv.device,
       session=conv.session_id,
       id=retry_id,
-      command="pwd",
+      expected_worktree=Some("wt-1"),
       attempt=1,
     ),
     ready,
@@ -446,11 +460,9 @@ test "ShellTerminalRequested routes by stable id and ignores unloaded or backgro
   let (_, model) = run_shell_command(
     dispatch,
     with_s2,
-    conv.device,
-    conv.session_id,
-    "s-2",
-    "sleep 2",
-    0,
+    channel=conv.device,
+    session=conv.session_id,
+    id="s-2",
   )
   let identity = model.composer_input().identity
   // Missing/finished id is ignored.
