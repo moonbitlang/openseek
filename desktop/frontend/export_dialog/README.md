@@ -23,9 +23,7 @@ settles the originating document's pending `requestId` exactly once as
 
 Only an explicit Share action publishes a snapshot. Anyone with the link can
 read it for seven days. Closing the dialog does not revoke it, and a late
-reply must not reopen the dialog. On domestic web, `allow_share=false` removes
-Share from both web and native forms and blocks the action in the update
-logic. Download remains available.
+reply must not reopen the dialog.
 
 - Local native Work captures and uploads on the host with its own account.
 - Remote Work obtains a single upload grant with the client's account. Send

@@ -94,6 +94,93 @@ test "domestic web hides file sharing and conversation sharing while keeping HTM
 }
 
 ///|
+test "domestic web hides share-link import while keeping JSON file import" {
+  let dispatch = test_dispatch()
+  let base = { ..integrated_cloud_model(), is_desktop: false, }
+  let domestic_web = { ..base, domestic_site: true, }
+  let global_web = { ..base, domestic_site: false, }
+  let desktop = { ..base, is_desktop: true, domestic_site: true, }
+  let (_, opened_cn) = update(dispatch, OpenCloudImport, domestic_web)
+  assert_true(opened_cn.session_import_dialog.is_open())
+  let (_, link_cn_first) = update(
+    dispatch,
+    SessionImport(LinkChanged("https://example/v1/shares/sh_a")),
+    opened_cn,
+  )
+  let (_, link_cn_second) = update(
+    dispatch,
+    SessionImport(LinkChanged("https://example/v1/shares/sh_a")),
+    opened_cn,
+  )
+  assert_true(link_cn_first == opened_cn)
+  assert_true(link_cn_first == link_cn_second)
+  let (_, direct_link_cn) = update_msg(
+    dispatch,
+    SessionImport(LinkChanged("https://example/v1/shares/sh_a")),
+    opened_cn,
+  )
+  assert_true(direct_link_cn == opened_cn)
+  let (_, import_link_cn) = update(
+    dispatch,
+    SessionImport(ImportLink),
+    opened_cn,
+  )
+  assert_true(import_link_cn == opened_cn)
+  let (_, import_file_cn) = update(
+    dispatch,
+    SessionImport(ImportFile("{}")),
+    opened_cn,
+  )
+  assert_true(
+    import_file_cn.session_import_dialog != opened_cn.session_import_dialog,
+  )
+  let (_, opened_global) = update(dispatch, OpenCloudImport, global_web)
+  let (_, typed_global) = update(
+    dispatch,
+    SessionImport(LinkChanged("https://example/v1/shares/sh_a")),
+    opened_global,
+  )
+  assert_true(
+    typed_global.session_import_dialog != opened_global.session_import_dialog,
+  )
+  let (_, importing_global) = update(
+    dispatch,
+    SessionImport(ImportLink),
+    typed_global,
+  )
+  assert_true(
+    importing_global.session_import_dialog != typed_global.session_import_dialog,
+  )
+  let (_, opened_desktop) = update(dispatch, OpenCloudImport, desktop)
+  let (_, typed_desktop) = update(
+    dispatch,
+    SessionImport(LinkChanged("https://example/v1/shares/sh_a")),
+    opened_desktop,
+  )
+  assert_true(
+    typed_desktop.session_import_dialog != opened_desktop.session_import_dialog,
+  )
+  let cn_form = opened_cn.session_import_dialog.native_form(
+    opened_cn.locale,
+    allow_share=!opened_cn.is_domestic_web(),
+  )
+  assert_true(cn_form.resolve("file", Some("{}")) is Some(ImportFile("{}")))
+  assert_true(
+    cn_form.resolve("link", Some("https://example/v1/shares/sh_a")) is None,
+  )
+  assert_true(cn_form.resolve("import", None) is None)
+  let global_form = typed_global.session_import_dialog.native_form(
+    typed_global.locale,
+    allow_share=!typed_global.is_domestic_web(),
+  )
+  assert_true(
+    global_form.resolve("link", Some("https://example/v1/shares/sh_a"))
+    is Some(LinkChanged("https://example/v1/shares/sh_a")),
+  )
+  assert_true(global_form.resolve("import", None) is Some(ImportLink))
+}
+
+///|
 test "domestic web hides MCP connectors tab and blocks CloudConnectors" {
   let dispatch = test_dispatch()
   let account = cloud_skills_test_account("ts_cn")

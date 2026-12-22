@@ -4768,6 +4768,7 @@ fn update_msg(
         dispatch.map(msg => SessionImport(msg)),
         msg,
         account?=model.account,
+        allow_share=!model.is_domestic_web(),
       )
       let model = { ..model, session_import_dialog, }
       match imported {
