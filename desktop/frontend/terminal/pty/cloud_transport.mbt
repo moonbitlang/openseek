@@ -14,7 +14,7 @@ priv struct CloudSocket {
 let cloud_sockets : Map[Connection, CloudSocket] = Map([])
 
 ///|
-let cloud_account : Ref[(String, String, Int32)?] = Ref(None)
+let cloud_account : Ref[CloudAccount?] = Ref(None)
 
 ///|
 priv suberror CloudTerminalUnavailable {
@@ -30,10 +30,10 @@ impl Show for CloudTerminalUnavailable with fn output(self, logger) {
 ///|
 /// Retiring the account closes only this client's sockets. No connection or
 /// command is automatically restored after loss or account replacement.
-pub fn sync_cloud_account(access : (String, String, Int32)?) -> @cmd.Cmd {
+pub fn sync_cloud_account(access : CloudAccount?) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
-    let replaced = cloud_account.val.map(value => (value.0, value.2)) !=
-      access.map(value => (value.0, value.2))
+    let replaced = cloud_account.val.map(value => (value.account, value.epoch)) !=
+      access.map(value => (value.account, value.epoch))
     cloud_account.val = access
     if replaced {
       let entries = cloud_sockets.to_array()
@@ -93,7 +93,8 @@ async fn connect_cloud(
   connection : Connection,
 ) -> (@interop.RpcSession, TransportId) {
   guard connection is Cloud(account~, session~, epoch~) &&
-    cloud_account.val is Some((current, token, current_epoch)) &&
+    cloud_account.val
+    is Some({ account: current, token, epoch: current_epoch, }) &&
     current == account &&
     current_epoch == epoch else {
     raise CloudTerminalUnavailable(None)

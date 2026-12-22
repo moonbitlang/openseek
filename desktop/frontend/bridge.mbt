@@ -1581,10 +1581,10 @@ fn bridge_notification(
   match notification {
     TerminalOutput(payload) =>
       @pty.deliver_host_output(
-        channel,
-        payload.id,
-        payload.sequence,
-        payload.data,
+        channel~,
+        id=payload.id,
+        sequence=payload.sequence,
+        data=payload.data,
       )
     TerminalExit(payload) =>
       @terminal.Msg::session_exited(

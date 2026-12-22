@@ -221,7 +221,7 @@ fn begin_open_session(
       on_cloud_event=event => {
         match event {
           Output(connection~, transport~, id~, sequence~, data~) =>
-            @pty.deliver_output(connection, transport~, id, sequence, data)
+            connection.deliver_output(transport~, id~, sequence~, data~)
           Exited(connection~, id~, code~, ..) =>
             dispatch(SessionExited(channel=connection, id~, code~))
           Disconnected(connection~, authenticated~, reason~, ..) =>

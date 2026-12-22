@@ -44,7 +44,7 @@ pub(all) enum Event {
 
 #derive(Eq)
 type Input
-pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : (String, String, Int32), font_scale? : Int32) -> Self
+pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : @pty.CloudAccount, font_scale? : Int32) -> Self
 
 type Msg
 pub fn Msg::close_active() -> Self

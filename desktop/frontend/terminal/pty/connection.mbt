@@ -2,6 +2,16 @@
 // Completely independent of terminal UI, xterm handles, and localization.
 
 ///|
+/// Active Cloud account credentials and epoch used to authenticate and scope
+/// Cloud terminal WebSocket connections.
+#derive(Eq, Debug)
+pub(all) struct CloudAccount {
+  account : String
+  token : String
+  epoch : Int32
+}
+
+///|
 /// Logical PTY connection ownership, independent of tabs and xterm widgets.
 #derive(Eq, Hash, Debug)
 pub(all) enum Connection {

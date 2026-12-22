@@ -13,7 +13,7 @@ struct Input {
   // console closes the panel. `live_channels` separately retires the dead PTY
   // generation.
   has_devices : Bool
-  cloud_access : (String, String, Int32)?
+  cloud_access : @pty.CloudAccount?
   /// Application base font size in pixels, used as a reactive invalidation key
   /// for re-reading `--font-size-sm` from CSSOM inside `@xterm.view`.
   font_scale : Int32
@@ -24,7 +24,7 @@ pub fn Input::Input(
   ctx~ : Ctx,
   live_channels~ : Array[@interop.ChannelId],
   has_devices~ : Bool,
-  cloud_access? : (String, String, Int32),
+  cloud_access? : @pty.CloudAccount,
   font_scale~ : Int32 = DefaultFontScale,
 ) -> Input {
   { ctx, live_channels, has_devices, cloud_access, font_scale, }
@@ -61,7 +61,7 @@ pub fn State::reconcile(
     connection in self.live_channels +
     self.tabs.map(tab => tab.workspace.channel()) {
     if connection is Cloud(account~, epoch~, ..) &&
-      input.cloud_access.map(access => (access.0, access.2)) ==
+      input.cloud_access.map(access => (access.account, access.epoch)) ==
       Some((account, epoch)) &&
       !live_channels.contains(connection) {
       live_channels.push(connection)

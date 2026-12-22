@@ -18,7 +18,9 @@ fn Model::terminal_input(self : Model) -> @terminal.Input {
       .to_array(),
     has_devices=self.has_active_devices(),
     cloud_access?=self.account.map(account => {
-      (account.user.user_id, account.token, self.cloud.epoch)
+      account: account.user.user_id,
+      token: account.token,
+      epoch: self.cloud.epoch,
     }),
     font_scale=self.display.app_font_size
       .map(AppFontSize::base_pixels)

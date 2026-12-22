@@ -15,17 +15,22 @@ pub const InputChunkLimit : Int32 = 4096
 
 pub fn cancel_opening(opening_id~ : String) -> @cmd.Cmd
 
-pub fn deliver_host_output(@interop.ChannelId, String, Int32, String) -> @cmd.Cmd
-
-pub fn deliver_output(Connection, transport~ : TransportId, String, Int32, String) -> @cmd.Cmd
+pub fn deliver_host_output(channel~ : @interop.ChannelId, id~ : String, sequence~ : Int32, data~ : String) -> @cmd.Cmd
 
 pub let router : Router
 
-pub fn sync_cloud_account((String, String, Int32)?) -> @cmd.Cmd
+pub fn sync_cloud_account(CloudAccount?) -> @cmd.Cmd
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CloudAccount {
+  account : String
+  token : String
+  epoch : Int32
+}
+
 pub(all) enum CloudEvent {
   Output(connection~ : Connection, transport~ : TransportId, id~ : String, sequence~ : Int32, data~ : String)
   Exited(connection~ : Connection, transport~ : TransportId, id~ : String, code~ : Int32)
@@ -37,6 +42,7 @@ pub(all) enum Connection {
   Host(@interop.ChannelId)
   Cloud(account~ : String, session~ : String, epoch~ : Int32)
 }
+pub fn Connection::deliver_output(Self, transport~ : TransportId, id~ : String, sequence~ : Int32, data~ : String) -> @cmd.Cmd
 pub fn Connection::open_session(Self, opening_id~ : String, session~ : String, workspace~ : @common.Uri?, cols~ : Int32, rows~ : Int32, command? : String, on_cloud_event~ : (CloudEvent) -> @cmd.Cmd, on_opened~ : (Self, TransportId?, String) -> @cmd.Cmd, on_failed~ : (OpenFailure) -> @cmd.Cmd) -> @cmd.Cmd
 pub fn Connection::send_close(Self, transport? : TransportId, id~ : String) -> @cmd.Cmd
 pub fn Connection::send_input(Self, transport? : TransportId, id~ : String, batch~ : InputBatch, on_settled~ : (Result[Unit, InputWriteFailure]) -> @cmd.Cmd) -> @cmd.Cmd

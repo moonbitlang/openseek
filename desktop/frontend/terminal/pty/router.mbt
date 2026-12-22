@@ -778,10 +778,10 @@ pub fn Router::try_dispatch_input(
 /// (at notification arrival), so replacing the socket before the command runs
 /// cannot misattribute the chunk or ACK onto the replacement socket.
 pub fn deliver_host_output(
-  channel : @interop.ChannelId,
-  id : String,
-  sequence : Int32,
-  data : String,
+  channel~ : @interop.ChannelId,
+  id~ : String,
+  sequence~ : Int32,
+  data~ : String,
 ) -> @cmd.Cmd {
   let connection = Connection::Host(channel)
   let transport = @interop.current_host_transport(channel).map(t => {
@@ -795,14 +795,14 @@ pub fn deliver_host_output(
 ///|
 /// Deliver one incoming PTY output chunk pinned to a known physical transport
 /// (such as Cloud WebSocket `CloudEvent::Output`).
-pub fn deliver_output(
-  connection : Connection,
+pub fn Connection::deliver_output(
+  self : Connection,
   transport~ : TransportId,
-  id : String,
-  sequence : Int32,
-  data : String,
+  id~ : String,
+  sequence~ : Int32,
+  data~ : String,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
-    router.deliver_output(connection~, transport~, id~, sequence~, data~)
+    router.deliver_output(connection=self, transport~, id~, sequence~, data~)
   })
 }
