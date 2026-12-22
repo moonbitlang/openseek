@@ -311,7 +311,9 @@ pub fn State::creating_session(self : State) -> Bool {
 
 ///|
 pub fn State::can_delete(self : State, id : String) -> Bool {
-  self.sessions.any(session => session.id == id && !session.generating) &&
+  self.sessions.any(session => {
+    session.id == id && !session.scheduled && !session.generating
+  }) &&
   !self.deletions.contains(id) &&
   !self.metadata_saves.contains(id) &&
   !self.retired.contains(id) &&
@@ -357,7 +359,10 @@ pub fn State::can_choose_settings(self : State, id : String) -> Bool {
   (
     self.is_draft(id) ||
     self.sessions.any(session => {
-      session.id == id && !session.archived && !session.generating
+      session.id == id &&
+      !session.archived &&
+      !session.scheduled &&
+      !session.generating
     })
   ) &&
   self.conversations
@@ -389,9 +394,19 @@ pub fn State::is_archived(self : State, id : String) -> Bool {
 }
 
 ///|
+pub fn State::is_scheduled(self : State, id : String) -> Bool {
+  self.sessions.any(session => session.id == id && session.scheduled)
+}
+
+///|
+pub fn State::can_compose(self : State, id : String) -> Bool {
+  !self.is_archived(id) && !self.is_scheduled(id)
+}
+
+///|
 pub fn State::can_send(self : State, id : String) -> Bool {
   self.conversations.get(id) is Some(conversation) &&
-  !self.is_archived(id) &&
+  self.can_compose(id) &&
   !self.deletions.contains(id) &&
   // The next turn starts with saved options, never a pending edit.
   !(self.metadata_saves.get(id)
@@ -669,6 +684,7 @@ pub fn update(
             title: entry.title,
             updated_at: None,
             github_resource: None,
+            scheduled: false,
             pull_requests: [],
             generating: false,
             archived: state.unlisted_archives.contains(entry.session),
@@ -761,7 +777,7 @@ pub fn update(
       guard owner is @interop.Cloud(account~, session=id) &&
         state.user_id == Some(account) &&
         token is Some(token) &&
-        !state.is_archived(id) &&
+        state.can_compose(id) &&
         !state.retired.contains(id) &&
         state.conversations.get(id) is Some(conversation) &&
         conversation.outgoing is None else {
@@ -791,6 +807,7 @@ pub fn update(
           id,
           title: None,
           updated_at: None,
+          scheduled: false,
           github_resource: creation.github_resource,
           pull_requests: [],
           generating: false,

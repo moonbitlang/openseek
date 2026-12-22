@@ -95,6 +95,7 @@ pub fn Model::update(
   emit : @cmd.Emit[Msg],
   msg : Msg,
   account? : @protocol.AccountSession,
+  allow_share~ : Bool = true,
 ) -> (@cmd.Cmd, Model, (Target, String)?) {
   guard self.content is Some(content) else { return (@cmd.none, self, None) }
   if msg.generation() is Some(g) && g != self.generation {
@@ -106,7 +107,7 @@ pub fn Model::update(
       (@mobile_shell.close_transfer(DialogId), { ..self, content: None, }, None)
     ImportFile(text) if !content.operation.busy() =>
       self.import_source(emit, @protocol.JsonFile(text~), account~)
-    LinkChanged(link) =>
+    LinkChanged(link) if allow_share =>
       (@cmd.none, { ..self, content: Some({ ..content, link, }), }, None)
     PickFile if !content.operation.busy() =>
       (
@@ -114,7 +115,9 @@ pub fn Model::update(
         { generation, content: Some({ ..content, operation: Reading, }), },
         None,
       )
-    ImportLink if !content.operation.busy() && !content.link.is_blank() =>
+    ImportLink if allow_share &&
+      !content.operation.busy() &&
+      !content.link.is_blank() =>
       self.import_source(emit, @protocol.ShareLink(url=content.link), account~)
     Picked(_, result) if content.operation is Reading =>
       match result {

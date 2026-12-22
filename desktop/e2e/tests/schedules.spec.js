@@ -1,6 +1,7 @@
 import { test, expect } from './support/test.js';
 import { selectAccountMenuItem } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
+import { CloudHarness, authOrigin, cloudOrigin, sessionA, sessionB } from './support/cloud_harness.js';
 
 class ScheduleHarness extends DesktopBrowserHarness {
   constructor(page) {
@@ -63,3 +64,69 @@ test('schedule form, running controls, and completed session navigation', async 
   await expect.poll(() => app.requests.some(r => r.method === 'session.load')).toBe(true);
 });
 
+
+test('Cloud schedules save directly, keep local paths private and open the cloud run', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  cloud.sessionIds = [sessionA];
+  await cloud.install();
+  const state = {entries: [], runs: []};
+  let rejection = 503;
+  const calls = [];
+  await page.route(cloudOrigin + '/v1/schedules**', respond);
+  async function respond(route) {
+    const request = route.request();
+    const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    expect(request.headers().authorization).toBe('Bearer ts_fixture-123');
+    if (request.method() === 'GET') return route.fulfill({ headers, json: state });
+    const payload = request.postDataJSON();
+    calls.push(payload);
+    if (rejection) return route.fulfill({ status: rejection, headers, body: '' });
+    if (request.url().endsWith('/save')) {
+      state.entries = [{ id: 'plan', spec: payload.spec, state: {kind: 'active', next_at: Date.now() + 60000}, run_requested: false }];
+    } else {
+      state.entries[0].state = {kind: 'paused', reason: 'insufficient_credits'};
+      cloud.sessionIds.unshift(sessionB);
+      state.runs = [{id: 'run', schedule_id: 'plan', name: 'Cloud task', workspace: sessionB, session: sessionB, started_at: 1000, finished_at: 2000, status: {kind: 'failed', message: 'Insufficient credits'}}];
+    }
+    return route.fulfill({ headers, json: {status: 'changed', state} });
+  }
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await selectAccountMenuItem(page, 'Scheduled');
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  const directory = page.getByLabel('Working directory', { exact: true });
+  await expect(directory).toHaveCount(0);
+  await page.getByLabel('Name', { exact: true }).fill('Cloud task');
+  await page.getByLabel('Task', { exact: true }).fill('Inspect');
+  const save = page.getByRole('button', { name: 'Save schedule', exact: true });
+  await save.click();
+  await expect(page.getByText('Cloud scheduling is temporarily unavailable.', { exact: true }).first()).toBeVisible();
+  rejection = null;
+  await save.click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Cloud task');
+  await expect(directory).toHaveCount(0);
+  await save.click();
+  await page.getByRole('button', { name: 'Run now', exact: true }).click();
+  await expect(page.getByText('Paused · Insufficient credits', {exact: true})).toBeVisible();
+  for (const call of calls.filter(call => call.spec)) {
+    expect(call.spec).not.toHaveProperty('workspace');
+  }
+  expect(calls.at(-2).id).toBe('plan');
+  expect(calls.at(-1)).toEqual({id: 'plan', action: 'run'});
+  await page.getByRole('button', { name: 'Open session', exact: true }).click();
+  await expect(page).toHaveURL(authOrigin + '/cloud/session/' + sessionB);
+  await expect(page.getByRole('main').getByText(cloud.titles.get(sessionB), { exact: true })).toBeVisible();
+  await expect(page.locator('#task')).toBeEditable();
+});
+
+test('a direct link to a scheduled session stays read-only until the reservation ends', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  cloud.sessionSettings.set(sessionA, { scheduled: true });
+  await cloud.install();
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect(page.getByText('Scheduled task · Read only while running', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View task', exact: true })).toBeVisible();
+  cloud.sessionSettings.delete(sessionA);
+  await expect(page.locator('#task')).toBeEditable();
+});

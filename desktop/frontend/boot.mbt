@@ -267,7 +267,8 @@ priv enum QuoteTarget {
 fn Model::quote_screen(self : Model) -> QuoteScreen? {
   guard self.cloud_selected() || !self.is_console_gated() else { return None }
   match self.chat_column() {
-    CloudTranscript(..) if !self.cloud_archived() => Some(ChatQuote)
+    CloudTranscript(..) if !self.cloud_archived() && !self.scheduled_cloud_run() =>
+      Some(ChatQuote)
     Transcript(conversation=conv, ..) if !conv.is_archived_read_only() &&
       !self.scheduled_session_read_only(conv) => Some(ChatQuote)
     _ => None
@@ -1582,4 +1583,12 @@ fn main {
     )
   })
   app.mount("app")
+  for id in ["boot-splash", "boot-splash-style"] {
+    if @dom.document().get_element_by_id(id).to_option() is Some(node) {
+      let _ : @js.Value = @js.Value::cast_from(node).apply_with_string(
+        "remove",
+        ([] : FixedArray[@js.Value]),
+      )
+    }
+  }
 }

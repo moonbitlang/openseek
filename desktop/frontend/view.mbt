@@ -996,24 +996,20 @@ fn settings_account_banner(
 
 ///|
 fn settings_privacy_row(
-  setting : PrivacySetting,
   dispatch : @cmd.Emit[Msg],
   model : AccountControls,
   busy : Bool,
   locale : @i18n.Locale,
 ) -> @html.Html {
-  let preferences = model.setting(setting)
-  guard setting.labels(preferences) is Some((label, description)) else {
-    return @html.nothing
-  }
+  let preferences = model.preferences
   let controls : Array[@html.Html] = []
   if preferences.value is Some(enabled) {
     controls.push(
       @ui.switch_control(
         enabled~,
-        label=@settings.text(locale, label),
+        label=@settings.text(locale, HelpImproveSeekMoon),
         disabled=preferences.pending || model.connecting || busy,
-        on_click=dispatch(AccountPreferencesChanged(setting, !enabled)),
+        on_click=dispatch(AccountPreferencesChanged(!enabled)),
       ),
     )
   } else if preferences.pending {
@@ -1035,9 +1031,9 @@ fn settings_privacy_row(
     )
   }
   @ui.form_row(
-    @settings.text(locale, label),
+    @settings.text(locale, HelpImproveSeekMoon),
     controls,
-    desc=@settings.text(locale, description),
+    desc=@settings.text(locale, ContentImprovementDescription),
   )
 }
 
@@ -2341,6 +2337,8 @@ fn view(
               ),
               disabled=model.cloud.metadata_saves.contains(session),
             )
+          } else if model.scheduled_cloud_run() {
+            scheduled_read_only_view(model.locale, dispatch)
           } else {
             composer_html
           },
@@ -2466,19 +2464,7 @@ fn view(
             model.scheduled_session_read_only(conv) {
             @html.nothing
           } else if model.scheduled_session_read_only(conv) {
-            @html.div(class="composer archived-read-only", [
-              @html.div(class="archived-read-only-bar", [
-                @html.span(
-                  class="archived-read-only-text",
-                  shell_text(model.locale, ScheduleReadOnly),
-                ),
-                @html.button(
-                  class="archived-read-only-restore",
-                  on_click=dispatch(OpenSchedules),
-                  shell_text(model.locale, ViewTask),
-                ),
-              ]),
-            ])
+            scheduled_read_only_view(model.locale, dispatch)
           } else {
             composer_html
           },
@@ -2607,6 +2593,7 @@ fn view(
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
+      allow_share=!model.is_domestic_web(),
     ),
     @keyboard_shortcuts.dialog_view(
       locale=model.locale,
@@ -2960,12 +2947,32 @@ fn Model::cloud_list_placeholder(self : Model) -> @section.Placeholder? {
 }
 
 ///|
+fn scheduled_read_only_view(
+  locale : @i18n.Locale,
+  dispatch : @cmd.Emit[Msg],
+) -> @html.Html {
+  @html.div(class="composer archived-read-only", [
+    @html.div(class="archived-read-only-bar", [
+      @html.span(
+        class="archived-read-only-text",
+        shell_text(locale, ScheduleReadOnly),
+      ),
+      @html.button(
+        class="archived-read-only-restore",
+        on_click=dispatch(OpenSchedules),
+        shell_text(locale, ViewTask),
+      ),
+    ]),
+  ])
+}
+
+///|
 fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
   let tools = [@sidebar.SettingsTool]
   if !self.is_domestic_web() && (self.has_host() || self.account is Some(_)) {
     tools.push(SkillsTool)
   }
-  if self.has_host() {
+  if self.has_host() || (!self.is_guest && self.cloud_account() is Some(_)) {
     tools.push(SchedulesTool)
   }
   tools

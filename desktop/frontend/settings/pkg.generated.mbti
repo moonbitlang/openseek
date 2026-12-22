@@ -54,8 +54,6 @@ pub(all) enum Message {
   LocalConsoleDescription
   HelpImproveSeekMoon
   ContentImprovementDescription
-  BackgroundAccessLabel
-  BackgroundAccessDescription
   PushNotifications
   PushNotificationsDescription
   PushNotificationsBlocked

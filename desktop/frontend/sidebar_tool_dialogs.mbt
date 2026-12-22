@@ -249,15 +249,18 @@ fn skills_dialog_views(
 }
 
 ///|
+fn Model::schedules_host_incompatible(self : Model) -> Bool {
+  self.schedules.owner is Some(Device(_)) && self.host_incompatible()
+}
+
+///|
 fn schedules_dialog_view(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  let incompatible = device.map(dev => {
-    dev is Some({ bridge: HostIncompatible, .. })
-  })
+  let incompatible = state.map(model => model.schedules_host_incompatible())
   let page = incompatible.switch_by(
     incompatible => {
       if incompatible {
@@ -277,7 +280,8 @@ fn schedules_dialog_view(
     },
     by=incompatible => incompatible.to_string(),
   )
-  page.view3(locale, incompatible, (content, locale, incompatible) => {
+  let title = state.map(model => model.schedules.title(model.locale))
+  page.view4(locale, incompatible, title, (content, locale, incompatible, title) => {
     if incompatible && @mobile_shell.owns(Recovery) {
       return @html.nothing
     }
@@ -290,10 +294,7 @@ fn schedules_dialog_view(
       attrs=@html.Attrs::build().aria_labelledby("schedules-dialog-title"),
       [
         @rui.dialog_header([
-          @rui.dialog_title(
-            id="schedules-dialog-title",
-            ui(locale, ScheduledTasks),
-          ),
+          @rui.dialog_title(id="schedules-dialog-title", title),
         ]),
         @html.div(
           class=if incompatible {

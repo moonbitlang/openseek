@@ -171,3 +171,26 @@ test('a phone can answer a question and tap the editor with a hosted header', { 
   await editor.tap();
   await expect(editor).toBeFocused();
 });
+
+test('native Cloud schedules omit the device workspace picker', { tag: '@webkit-layout' }, async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  await installShell(page, [...drawerDomains, 'schedules']);
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => snapshot(page, 'sidebar')).toMatchObject({ account: '123' });
+  const dispatch = (domain, action) => page.evaluate(({ domain, action }) => {
+    const shell = window.consoleMobileShellV2;
+    const state = window.snapshots[domain];
+    if (!state) return false;
+    const data = domain === 'sidebar' ? { account: state.account, scope: state.scope } : { token: state.token };
+    return shell.dispatch({
+      version: 2, type: 'command', documentId: shell.documentId, requestId: crypto.randomUUID(),
+      domain, action, data,
+    });
+  }, { domain, action });
+  expect(await dispatch('sidebar', 'scheduled')).toBe(true);
+  await expect.poll(() => dispatch('schedules', 'new')).toBe(true);
+  const fields = async () => (await snapshot(page, 'schedules')).items.map(row => row.id);
+  await expect.poll(fields).toContain('task');
+  expect(await fields()).not.toContain('workspace');
+});

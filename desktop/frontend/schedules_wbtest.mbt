@@ -18,7 +18,7 @@ test "scheduled session blocks direct send until the host reports completion" {
     screen: Chat,
     schedules: {
       ..SchedulePage::empty(),
-      owner: Some(base.focused),
+      owner: Some(Device(base.focused)),
       snapshot: { entries: [], runs: [run], },
     },
   }
@@ -65,13 +65,13 @@ test "scheduled status refresh cannot remain busy on a previous host" {
     schedules_dialog_open: true,
     schedules: {
       ..SchedulePage::empty(),
-      owner: Some(@interop.ChannelId::Remote("other")),
+      owner: Some(Device(@interop.ChannelId::Remote("other"))),
       pending: Some(Change),
       sequence: 4,
     },
   }
   let (_, refreshed) = update_schedules(test_dispatch(), Poll, model)
-  assert_eq(refreshed.schedules.owner, Some(base.focused))
+  assert_true(refreshed.schedules.owner == Some(Device(base.focused)))
   assert_true(refreshed.schedules.sequence > 4)
   assert_true(refreshed.schedules.pending is Some(Refresh))
 }
@@ -81,7 +81,7 @@ test "reopening schedules and switching hosts preserve a pending save acknowledg
   let base = test_model()
   let page = {
     ..SchedulePage::empty(),
-    owner: Some(base.focused),
+    owner: Some(Device(base.focused)),
     pending: Some(Change),
     sequence: 7,
     form: Some(ScheduleForm::empty()),
@@ -91,7 +91,7 @@ test "reopening schedules and switching hosts preserve a pending save acknowledg
   assert_true(opened.schedules.pending is Some(Change))
   let (_, saved) = update_schedules(
     test_dispatch(),
-    Loaded(base.focused, 7, true, Snapshot({ entries: [], runs: [], })),
+    Loaded(Device(base.focused), 7, true, Snapshot({ entries: [], runs: [], })),
     { ..opened, focused: @interop.ChannelId::Remote("other"), },
   )
   assert_true(saved.schedules.pending is None)
@@ -104,7 +104,7 @@ test "a schedule action during a background refresh is sent, not dropped" {
   let model = {
     ..base,
     schedules_dialog_open: true,
-    schedules: { ..SchedulePage::empty(), owner: Some(base.focused), },
+    schedules: { ..SchedulePage::empty(), owner: Some(Device(base.focused)), },
   }
   let (_, refreshing) = update_schedules(test_dispatch(), Poll, model)
   assert_true(refreshing.schedules.pending is Some(Refresh))
@@ -144,7 +144,7 @@ test "a schedule action during a background refresh is sent, not dropped" {
   let (_, stale) = update_schedules(
     test_dispatch(),
     Loaded(
-      base.focused,
+      Device(base.focused),
       refresh,
       false,
       Snapshot({ entries: [entry], runs: [], }),
@@ -156,7 +156,7 @@ test "a schedule action during a background refresh is sent, not dropped" {
   let (_, settled) = update_schedules(
     test_dispatch(),
     Loaded(
-      base.focused,
+      Device(base.focused),
       pausing.schedules.sequence,
       false,
       Snapshot({ entries: [paused], runs: [], }),
@@ -176,7 +176,7 @@ test "a declined schedule change keeps the draft and explains why" {
     schedules_dialog_open: true,
     schedules: {
       ..SchedulePage::empty(),
-      owner: Some(base.focused),
+      owner: Some(Device(base.focused)),
       form: Some(form),
       pending: Some(Change),
       sequence: 3,
@@ -184,7 +184,7 @@ test "a declined schedule change keeps the draft and explains why" {
   }
   let (_, declined) = update_schedules(
     test_dispatch(),
-    Loaded(base.focused, 3, true, Declined(UnattachedProject)),
+    Loaded(Device(base.focused), 3, true, Declined(UnattachedProject)),
     model,
   )
   assert_true(declined.schedules.pending is None)
@@ -214,6 +214,89 @@ test "a declined schedule change keeps the draft and explains why" {
 }
 
 ///|
+test "cloud schedules never reuse device paths or an earlier account's reply" {
+  let model = integrated_cloud_model()
+  let (_, opened) = open_schedules(test_dispatch(), model)
+  let page = opened.schedules
+  assert_true(
+    page.owner == Some(Cloud(Some("fixture-user"), model.account_epoch)),
+  )
+  let draft = {
+    ..ScheduleForm::empty(),
+    name: "Daily",
+    task: "Check",
+    workspace: Some("/local"),
+  }
+  assert_true(
+    schedule_form_spec(model.schedule_owner(), draft)
+    is Ok({ workspace: None, .. }),
+  )
+  assert_true(
+    schedule_form_spec(Device(model.focused), draft)
+    is Ok({ workspace: Some("/local"), .. }),
+  )
+  let rotated = { ..opened, account_epoch: opened.account_epoch + 1, }
+  let (_, stale) = update_schedules(
+    test_dispatch(),
+    Loaded(
+      page.owner.unwrap(),
+      page.sequence,
+      false,
+      BridgeFailed("old request"),
+    ),
+    rotated,
+  )
+  assert_true(stale.schedules.error is None)
+  let (_, reopened) = open_schedules(test_dispatch(), stale)
+  assert_true(reopened.schedules.owner != page.owner)
+  assert_true(reopened.schedules.sequence > page.sequence)
+}
+
+///|
+test "opening a retired cloud run keeps the task visible with an error" {
+  let (_, model) = open_schedules(test_dispatch(), integrated_cloud_model())
+  let run : @protocol.ScheduleRun = {
+    id: "run",
+    schedule_id: "plan",
+    name: "task",
+    workspace: "deleted",
+    session: "deleted",
+    started_at: 1,
+    finished_at: Some(2),
+    status: Succeeded,
+    log_path: None,
+  }
+  let (_, next) = update_schedules(test_dispatch(), Open(run), {
+    ..model,
+    cloud: { ..model.cloud, retired: [run.session], },
+  })
+  assert_true(next.schedules_dialog_open)
+  assert_eq(next.schedules.error, Some(ui(model.locale, SessionUnavailable)))
+  assert_true(next.cloud_identity() == model.cloud_identity())
+}
+
+///|
+test "a cloud reservation blocks interaction before generation starts" {
+  let model = integrated_cloud_model()
+  let cloud = {
+    ..model.cloud,
+    sessions: [{ ..model.cloud.sessions[0], scheduled: true, }],
+  }
+  let reserved = { ..model, cloud, }
+  assert_true(reserved.scheduled_cloud_run())
+  assert_true(reserved.cloud_composer_input() is None)
+  assert_true(reserved.quote_screen() is None)
+  assert_true(reserved.native_editor_presentation() is Hidden)
+  assert_false(cloud.can_compose("cloud-a"))
+  assert_false(cloud.can_delete("cloud-a"))
+  assert_false(cloud.can_choose_settings("cloud-a"))
+  let (_, polling) = update_schedules(test_dispatch(), Poll, reserved)
+  assert_true(polling.cloud.list_status is Refreshing)
+  assert_true(polling.schedules.pending is None)
+  assert_true({ ..model, account: None, }.schedule_owner() is Cloud(None, _))
+}
+
+///|
 test "automatic workspace directory and save-and-run-now defaults work without selecting a project" {
   let dispatch = test_dispatch()
   let base = test_model().with_dev(dev => {
@@ -223,7 +306,7 @@ test "automatic workspace directory and save-and-run-now defaults work without s
   let model = {
     ..base,
     schedules_dialog_open: true,
-    schedules: { ..SchedulePage::empty(), owner: Some(base.focused), },
+    schedules: { ..SchedulePage::empty(), owner: Some(Device(base.focused)), },
   }
   let (_, opened) = update_schedules(dispatch, New, model)
   guard opened.schedules.form is Some(initial_form) else {
@@ -246,7 +329,7 @@ test "automatic workspace directory and save-and-run-now defaults work without s
   guard tasked.schedules.form is Some(ready_form) else {
     fail("expected schedule form to remain open")
   }
-  guard schedule_form_spec(ready_form) is Ok(spec) else {
+  guard schedule_form_spec(Device(base.focused), ready_form) is Ok(spec) else {
     fail("expected default automatic workspace schedule spec to be valid")
   }
   assert_eq(spec.name, "Nightly")
@@ -259,7 +342,7 @@ test "automatic workspace directory and save-and-run-now defaults work without s
   let (_, saving) = update_schedules(dispatch, Save(true), tasked)
   assert_true(saving.schedules.pending is Some(Change))
   assert_true(saving.schedules.error is None)
-  assert_eq(saving.schedules.owner, Some(base.focused))
+  assert_true(saving.schedules.owner == Some(Device(base.focused)))
   let entry : @protocol.ScheduleEntry = {
     id: "auto-plan",
     spec,
@@ -270,7 +353,7 @@ test "automatic workspace directory and save-and-run-now defaults work without s
   let (_, saved) = update_schedules(
     dispatch,
     Loaded(
-      base.focused,
+      Device(base.focused),
       saving.schedules.sequence,
       true,
       Snapshot({ entries: [entry], runs: [], }),

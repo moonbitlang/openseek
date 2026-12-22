@@ -1586,10 +1586,6 @@ fn render_tray_project_popover(
       tray_option(
         id="session-tray-no-project",
         title=no_project_label(locale),
-        desc=tray_text(
-          locale, "Clean Cloud sandbox environment", "纯净云端沙箱环境",
-          "純淨雲端沙箱環境", "クリーンなクラウド環境", "Entorno limpio en la nube",
-        ),
         leading=tray_icon(@icons.icon_comment_discussion),
         selected=model.cloud.draft_github_resource() is None,
         on_enter=close_gh_on_hover,

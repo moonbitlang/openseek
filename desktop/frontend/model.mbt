@@ -1882,9 +1882,9 @@ priv struct AccountControls {
   connecting : Bool
   login : AccountLogin?
   error : @account_failure.Failure?
+  guest_unavailable : Bool
   deletion : AccountDeletion
   preferences : AccountPreferences
-  background_access : AccountPreferences
   web_push : @web_push.State
 }
 
@@ -1894,9 +1894,9 @@ fn AccountControls::initial() -> AccountControls {
     connecting: false,
     login: None,
     error: None,
+    guest_unavailable: false,
     deletion: Idle,
     preferences: AccountPreferences::empty(),
-    background_access: AccountPreferences::empty(),
     web_push: @web_push.State(),
   }
 }
@@ -2111,13 +2111,9 @@ priv enum Msg {
   )
   GuestLoaded(Int32, @protocol.AccountSession?, @composer.Action?)
   GuestReplaced(Int32, @protocol.AccountSession)
-  AccountPreferencesChanged(PrivacySetting, Bool)
-  RetryAccountPreferences(PrivacySetting)
-  AccountPreferencesLoaded(
-    PrivacySetting,
-    Int32,
-    Result[Bool, @cloud_client.Failure],
-  )
+  AccountPreferencesChanged(Bool)
+  RetryAccountPreferences
+  AccountPreferencesLoaded(Int32, Result[Bool, @cloud_client.Failure])
   // A Cloud skills library read, fenced by the access it was issued with.
   CloudSkillsLoaded(
     @cloud_client.Access,

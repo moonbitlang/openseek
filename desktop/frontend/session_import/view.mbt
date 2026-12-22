@@ -141,6 +141,7 @@ fn close_label(locale : @i18n.Locale) -> String {
 pub fn Model::native_form(
   self : Model,
   locale : @i18n.Locale,
+  allow_share~ : Bool = true,
 ) -> @mobile_shell.Form[Msg] {
   let form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
   guard self.content is Some(content) else { return form }
@@ -159,19 +160,21 @@ pub fn Model::native_form(
     "maxBytes": FileLimit,
     "tooLarge": Failure::FileTooLarge.text(locale),
   })
-  form.field(
-    "link",
-    link_label(locale),
-    content.link,
-    value => LinkChanged(value),
-    enabled~,
-  )
-  form.button(
-    "import",
-    import_label(locale),
-    ImportLink,
-    enabled=enabled && !content.link.is_blank(),
-  )
+  if allow_share {
+    form.field(
+      "link",
+      link_label(locale),
+      content.link,
+      value => LinkChanged(value),
+      enabled~,
+    )
+    form.button(
+      "import",
+      import_label(locale),
+      ImportLink,
+      enabled=enabled && !content.link.is_blank(),
+    )
+  }
   let status = content.status(locale)
   if !status.is_empty() {
     form.text(status, error=content.operation is Failed(_))
@@ -184,6 +187,7 @@ pub fn Model::view(
   self : Model,
   locale : @i18n.Locale,
   emit : @cmd.Emit[Msg],
+  allow_share~ : Bool = true,
 ) -> @html.Html {
   if @mobile_shell.owns(Transfers) {
     return @html.nothing
@@ -191,6 +195,33 @@ pub fn Model::view(
   let children = if self.content is Some(content) {
     let busy = content.operation.busy()
     let (description, destination) = content.description(locale)
+    let actions : Array[@html.Html] = [
+      @rui.button(
+        variant=Outline,
+        disabled=busy,
+        on_click=emit(PickFile),
+        file_label(locale),
+      ),
+    ]
+    if allow_share {
+      actions.push(
+        @rui.input(
+          value=content.link,
+          placeholder=link_label(locale),
+          on_input=emit.map(value => LinkChanged(value)),
+          attrs=@html.Attrs::build()
+            .aria_label(link_label(locale))
+            .data_set("focus-owner", "true"),
+        ),
+      )
+      actions.push(
+        @rui.button(
+          disabled=busy || content.link.is_blank(),
+          on_click=emit(ImportLink),
+          import_label(locale),
+        ),
+      )
+    }
     [
       @rui.dialog_header([
         @rui.dialog_title(id="session-import-title", title(locale)),
@@ -200,27 +231,7 @@ pub fn Model::view(
         destination.map_or(@html.nothing, path => {
           @html.p(class="session-import-destination", path)
         }),
-        @html.div(class="session-import-actions", [
-          @rui.button(
-            variant=Outline,
-            disabled=busy,
-            on_click=emit(PickFile),
-            file_label(locale),
-          ),
-          @rui.input(
-            value=content.link,
-            placeholder=link_label(locale),
-            on_input=emit.map(value => LinkChanged(value)),
-            attrs=@html.Attrs::build()
-              .aria_label(link_label(locale))
-              .data_set("focus-owner", "true"),
-          ),
-          @rui.button(
-            disabled=busy || content.link.is_blank(),
-            on_click=emit(ImportLink),
-            import_label(locale),
-          ),
-        ]),
+        @html.div(class="session-import-actions", actions),
         @html.div(
           class="session-import-status",
           attrs=@html.Attrs::build().role("status"),

@@ -830,6 +830,20 @@ fn reconcile_update(
   let (preferences_cmd, model) = sync_account_preferences(
     dispatch, previous, model,
   )
+  let model = if model.schedules.owner is Some(owner) &&
+    owner != model.schedule_owner() &&
+    !(owner is Device(_) && model.schedule_owner() is Device(_)) {
+    {
+      ..model,
+      schedules_dialog_open: false,
+      schedules: {
+        ..SchedulePage::empty(),
+        sequence: model.schedules.sequence + 1,
+      },
+    }
+  } else {
+    model
+  }
   let model = reconcile_transient_overlays(msg, previous, model)
   let dialogs_cmd = sync_native_dialogs(previous, model)
   let connectors_cmd = if model.settings_connectors_visible() &&

@@ -819,7 +819,7 @@ fn State::update_control(
   }
   guard owner is @interop.Cloud(account~, session~) &&
     self.user_id == Some(account) &&
-    !self.is_archived(session) &&
+    self.can_compose(session) &&
     !self.deletions.contains(session) &&
     !(self.metadata_saves.get(session) is Some({ edit: Archive(true), .. })) &&
     token is Some(token) &&

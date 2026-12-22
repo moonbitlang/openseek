@@ -33,6 +33,8 @@ priv enum ShellMessage {
   CheckingSignIn
   TryAgain
   SignInLabel
+  GuestUnavailableTitle
+  GuestUnavailableDetail
   BrowserAccess
   CheckingDevice
   CannotLoadDevice
@@ -299,6 +301,25 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, SignInLabel) => "登录"
     (TraditionalChinese, SignInLabel) => "登入"
     (Japanese, SignInLabel) => "ログイン"
+    (English, GuestUnavailableTitle) => "Guest access is currently unavailable"
+    (Spanish, GuestUnavailableTitle) =>
+      "El acceso de invitado no está disponible en este momento"
+    (SimplifiedChinese, GuestUnavailableTitle) =>
+      "当前暂时无法使用游客体验"
+    (TraditionalChinese, GuestUnavailableTitle) =>
+      "目前暫時無法使用訪客體驗"
+    (Japanese, GuestUnavailableTitle) =>
+      "現在ゲスト体験をご利用いただけません"
+    (English, GuestUnavailableDetail) =>
+      "Sign in to continue using MoonBit 365."
+    (Spanish, GuestUnavailableDetail) =>
+      "Inicia sesión para seguir usando MoonBit 365."
+    (SimplifiedChinese, GuestUnavailableDetail) =>
+      "登录后即可继续使用 MoonBit 365。"
+    (TraditionalChinese, GuestUnavailableDetail) =>
+      "登入後即可繼續使用 MoonBit 365。"
+    (Japanese, GuestUnavailableDetail) =>
+      "ログインすると MoonBit 365 を引き続きご利用いただけます。"
     (English, BrowserAccess) =>
       "Access this MoonBit 365 device from your browser."
     (Spanish, BrowserAccess) =>

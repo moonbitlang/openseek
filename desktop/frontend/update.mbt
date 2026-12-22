@@ -1424,7 +1424,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
       ready=model.cloud_draft_identity() is None &&
         model.account.map(credentials => credentials.user.user_id) ==
         Some(account) &&
-        !model.cloud.is_archived(session) &&
+        model.cloud.can_compose(session) &&
         !model.cloud.retired.contains(session),
       dark_mode=model.display.theme.is_dark(model.system_dark),
     )
@@ -2378,25 +2378,23 @@ fn update_msg(
       )
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
-    AccountPreferencesChanged(setting, enabled) =>
-      change_account_preferences(setting, dispatch, model, enabled)
-    RetryAccountPreferences(setting) => {
-      let prefs = model.account_controls.setting(setting)
+    AccountPreferencesChanged(enabled) =>
+      change_account_preferences(dispatch, model, enabled)
+    RetryAccountPreferences => {
+      let controls = model.account_controls
+      let prefs = controls.preferences
       guard model.settings_dialog_open() &&
         prefs.value is None &&
         prefs.error is Some(_) &&
         !prefs.pending else {
         return (@cmd.none, model)
       }
-      // Reuse the normal preference read and its account/request guards.
-      let controls = model.account_controls.with_setting(setting, {
-        ..prefs,
-        error: None,
-      })
-      (@cmd.none, { ..model, account_controls: controls, })
+      // Let sync_account_preferences issue the read with its account guards.
+      let preferences = { ..prefs, error: None, }
+      (@cmd.none, { ..model, account_controls: { ..controls, preferences, }, })
     }
-    AccountPreferencesLoaded(setting, request, result) =>
-      account_preferences_loaded(setting, dispatch, model, request, result)
+    AccountPreferencesLoaded(request, result) =>
+      account_preferences_loaded(dispatch, model, request, result)
     CloudSkillsLoaded(access, result) =>
       cloud_skills_loaded(dispatch, model, access, result)
     CloudSkillsExpired(access) | CloudArtifactExpired(access) =>
@@ -2461,7 +2459,11 @@ fn update_msg(
         {
           ..model,
           account_epoch: epoch,
-          account_controls: { ..model.account_controls, error: None, },
+          account_controls: {
+            ..model.account_controls,
+            error: None,
+            guest_unavailable: false,
+          },
         },
       )
     }
@@ -4791,6 +4793,7 @@ fn update_msg(
         dispatch.map(msg => SessionImport(msg)),
         msg,
         account?=model.account,
+        allow_share=!model.is_domestic_web(),
       )
       let model = { ..model, session_import_dialog, }
       match imported {
