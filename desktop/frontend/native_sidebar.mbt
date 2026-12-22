@@ -113,7 +113,6 @@ fn NativeSidebarCatalog::actions(
     items.push(Section("newCloud", New, NewCloudConversation))
   }
   if self.can_import {
-    items.push(Section("importGithub", ImportGithub, ImportGithubRepository))
     items.push(
       Section("importCloud", ImportConversation, ImportCloudConversation),
     )

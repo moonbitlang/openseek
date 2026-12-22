@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { _android } from '../desktop/e2e/node_modules/playwright/index.mjs';
+import { expect } from '../desktop/e2e/node_modules/@playwright/test/index.mjs';
 import { androidControls } from './smoke_controls.mjs';
 import { CloudHarness, authOrigin, sessionA, sessionB } from '../desktop/e2e/tests/support/cloud_harness.js';
 
@@ -284,6 +285,7 @@ async function run() {
   console.log('PASS: both same-title conversations open by ID from the native drawer');
   const transcript = page.locator('#transcript');
   await transcript.getByText('Transcript line 79', { exact: false }).first().waitFor({ state: 'attached' });
+  await page.route(url => url.pathname === `/v1/sessions/${sessionA}/files`, r => r.fulfill({ json: { entries: [] } }));
   await transcript.evaluate((el) => {
     el.scrollTop = 0;
   });
@@ -308,23 +310,13 @@ async function run() {
   console.log('PASS: file panel dismissal restores native transcript jump, chat menu and modal Back');
   await panels(cloud);
 
-  await page.route('**/v1/me/github/repos?*', (r) =>
-    r.fulfill({
-      json: {repos: [], has_more: false, connected: true, login: 'fixture', authorize_url: 'https://github.invalid/fixture'},
-    }),
-  );
-  for (const [title, content] of [
-    ['Import from GitHub repository', 'No repositories found'],
-    ['Import conversation', 'Import JSON file'],
-  ]) {
-    await tap('Navigation');
-    await tap(title);
-    await visible(content);
-    back();
-    await visible('Navigation');
-    assert.equal(page.url(), route(sessionA), 'Back dismisses only the import form');
-  }
-  console.log('PASS: GitHub picker and conversation import sheet close with system Back');
+  await tap('Navigation');
+  await tap('Import conversation');
+  await visible('Import JSON file');
+  back();
+  await visible('Navigation');
+  assert.equal(page.url(), route(sessionA), 'Back dismisses only the import form');
+  console.log('PASS: conversation import sheet closes with system Back');
   await tap('Navigation');
   await tap('Workspaces');
   await tap('Show more');
@@ -345,13 +337,16 @@ async function run() {
   const prompt = 'Device composer fixture';
   await typeDraft(prompt);
   await tap('Send');
+  // Let the mock device accept the run before the blocking native UI lookup.
+  await expect.poll(() => cloud.device.requests.some(request => request.method === 'agent.start')).toBe(true);
   await tap('Stop');
   await visible('Navigation');
   const starts = cloud.device.requests.filter(request => request.method === 'agent.start');
   assert.equal(starts.length, 1);
   assert.equal(starts[0].params.session, 'session-9');
   assert.equal(starts[0].params.task, prompt);
-  assert.ok(cloud.device.requests.some(request => request.method === 'agent.cancel' && request.params.run_id === 'run-e2e'));
+  await expect.poll(() => cloud.device.requests.find(request => request.method === 'agent.cancel')?.params.run_id)
+    .toBe('run-e2e');
   console.log('PASS: native device composer sends and stops in the selected workspace chat');
   await tap('Navigation');
   await tap('New chat in workspace');
@@ -373,6 +368,7 @@ async function run() {
     assert.equal(requests, expectedRequests, 'one device request per refresh, including an empty roster');
   }
   back();
+  await tap('Close sidebar');
   await visible('Navigation');
   console.log('PASS: workspace disclosure, session selection, new conversation and empty roster refresh');
 }

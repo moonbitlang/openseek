@@ -496,8 +496,9 @@ internal fun SidebarDrawerPanel(
     val searchFocus = remember { FocusRequester() }
     val hasQuery = query.isNotBlank()
     val recentChats = history?.chats.orEmpty()
-    val filteredChats = remember(recentChats, query) {
-        if (!hasQuery) recentChats
+    val filteredChats = remember(recentChats, showsSearch, query) {
+        if (!showsSearch) recentChats.filter { it.repository.isNullOrEmpty() }
+        else if (!hasQuery) recentChats
         else recentChats.filter { chat ->
             chat.title.contains(query, ignoreCase = true) ||
                 (chat.repository?.contains(query, ignoreCase = true) == true)
@@ -692,7 +693,6 @@ internal fun SidebarDrawerPanel(
                     items(shortcutTools, key = { "tool_${it.id}" }) { tool ->
                         val iconRes = when (tool.id) {
                             "importCloud" -> R.drawable.ic_download
-                            "importGithub" -> R.drawable.ic_git_branch
                             "skills" -> R.drawable.ic_extension
                             "scheduled" -> R.drawable.ic_schedule
                             else -> R.drawable.ic_grid
@@ -710,11 +710,19 @@ internal fun SidebarDrawerPanel(
                             color = MaterialTheme.colorScheme.outlineVariant,
                         )
                     }
+                    item(key = "chats_heading") {
+                        Text(
+                            text = stringResource(R.string.chats),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp).semantics { heading() },
+                        )
+                    }
                 }
 
                 for (group in cloudGroups) {
-                    val expanded = hasQuery || group.id !in foldedGroups
-                    item(key = "group_${group.id}") {
+                    val expanded = !showsSearch || hasQuery || group.id !in foldedGroups
+                    if (showsSearch) item(key = "group_${group.id}") {
                         DrawerCloudGroupHeader(
                             title = group.repository ?: stringResource(R.string.no_project_chats),
                             iconRes = if (group.repository != null) R.drawable.ic_git_branch else R.drawable.ic_cloud_outline,
@@ -738,6 +746,7 @@ internal fun SidebarDrawerPanel(
                             DrawerChatRow(
                                 chat = chat,
                                 labels = history?.labels,
+                                indented = showsSearch,
                                 open = open,
                                 onClick = { onOpenChat(chat.id) },
                                 onAction = { onHistoryAction(chat.id, it) },
@@ -994,6 +1003,7 @@ private enum class ChatPopup { Menu, Rename, Delete }
 private fun DrawerChatRow(
     chat: RecentChat,
     labels: HistoryLabels?,
+    indented: Boolean,
     open: Boolean,
     onClick: () -> Unit,
     onAction: (HistoryAction) -> Unit,
@@ -1009,7 +1019,7 @@ private fun DrawerChatRow(
                 popup = ChatPopup.Menu
             }),
         )
-        DrawerChatContent(chat, click)
+        DrawerChatContent(chat, click, indented)
         if (editable) {
             ConsoleDropdownMenu(popup == ChatPopup.Menu, onDismissRequest = { popup = null }) {
                 ConsoleMenuItem(
@@ -1060,7 +1070,7 @@ private fun DrawerChatRow(
 }
 
 @Composable
-private fun DrawerChatContent(chat: RecentChat, click: Modifier) {
+private fun DrawerChatContent(chat: RecentChat, click: Modifier, indented: Boolean) {
     val background = if (chat.current) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
     Row(
         modifier = Modifier
@@ -1071,7 +1081,7 @@ private fun DrawerChatContent(chat: RecentChat, click: Modifier) {
             .semantics { selected = chat.current }
             .then(click)
             .padding(
-                start = 34.dp,
+                start = if (indented) 34.dp else 12.dp,
                 end = 12.dp,
                 top = 9.dp,
                 bottom = 9.dp,
