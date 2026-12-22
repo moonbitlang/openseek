@@ -1,6 +1,6 @@
 name = "moonbitlang/moonbit365_workspace"
 
-version = "0.2.0"
+version = "0.2.1"
 
 import {
   "tonyfettes/xlog@0.5.1",
