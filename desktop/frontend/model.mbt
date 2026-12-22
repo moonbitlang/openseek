@@ -708,6 +708,7 @@ priv struct Conversation {
   // Durable engine session backing this conversation; consecutive runs share
   // it so the agent keeps context between prompts.
   session_id : String
+  schedule_check : ScheduleCheck
   // Live records accept engine mutations. An archived record is a read-only
   // snapshot source until an unarchive notification moves it back to live.
   record : ConversationRecord
@@ -2520,6 +2521,7 @@ priv enum Msg {
 /// `FromDevice(channel, ...)`; messages that back page-global or
 /// focused-scoped state stay on `Msg` itself.
 priv enum DeviceMsg {
+  ScheduledSessionChecked(String, ScheduleCheck)
   PreviewRequested(@protocol.PreviewOpenRequest)
   QuestionsChanged(@protocol.UserQuestionSnapshot)
   ApprovalsChanged(ApprovalMirror)
@@ -2976,6 +2978,7 @@ fn empty_conversation(
   {
     device: channel,
     session_id,
+    schedule_check: Idle,
     record: LiveRecord,
     checkout_location: Project(root=project),
     worktree_mode: false,
@@ -3540,7 +3543,7 @@ fn Model::cloud_skills_access(self : Model) -> @cloud_client.Access? {
 fn Model::skills_input(self : Model) -> @skills.Input {
   let choices = self.skills_library_choices()
   if self.skills.selection() is Some(selected) &&
-    choices.any(choice => choice.library == selected.library) {
+    choices.any(choice => choice.value == selected.library) {
     return {
       library: selected.library,
       installed: selected.installed,
@@ -3554,10 +3557,10 @@ fn Model::skills_input(self : Model) -> @skills.Input {
   } else {
     @skills.Host(self.focused)
   }
-  let library = if choices.any(choice => choice.library == library) {
+  let library = if choices.any(choice => choice.value == library) {
     library
   } else {
-    choices.get(0).map(choice => choice.library).unwrap_or(library)
+    choices.get(0).map(choice => choice.value).unwrap_or(library)
   }
   {
     library,

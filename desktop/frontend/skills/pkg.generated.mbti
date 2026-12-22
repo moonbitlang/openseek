@@ -12,6 +12,7 @@ import {
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mobile_shell",
+  "openseek_desktop/frontend/source_selector",
   "openseek_desktop/protocol",
 }
 
@@ -40,7 +41,7 @@ pub enum BrowseSection {
 pub(all) struct Input {
   library : Library
   installed : Array[InstalledItem]
-  choices : Array[LibraryChoice]
+  choices : Array[@source_selector.Choice[Library]]
   locale : @i18n.Locale
 }
 pub fn Input::available(Self) -> Bool
@@ -60,13 +61,6 @@ pub(all) struct InstalledItem {
 pub(all) enum Library {
   Host(@interop.ChannelId)
   Cloud(@cloud_client.Access)
-}
-
-#derive(Eq)
-pub(all) struct LibraryChoice {
-  library : Library
-  name : String?
-  available : Bool
 }
 
 #derive(Eq)

@@ -16,15 +16,6 @@ pub(all) enum Library {
 }
 
 ///|
-/// One library the page can select, including a device that is unavailable.
-#derive(Eq)
-pub(all) struct LibraryChoice {
-  library : Library
-  name : String?
-  available : Bool
-}
-
-///|
 /// The page's selected library and its most recent installed contents.
 #derive(Eq)
 pub struct LibrarySelection {
@@ -50,13 +41,22 @@ fn Library::key(self : Library) -> String {
 pub(all) struct Input {
   library : Library
   installed : Array[InstalledItem]
-  choices : Array[LibraryChoice]
+  choices : Array[@source_selector.Choice[Library]]
   locale : @i18n.Locale
 }
 
 ///|
 pub fn Input::available(self : Input) -> Bool {
-  self.choices.any(choice => choice.library == self.library && choice.available)
+  self.choices.any(choice => choice.value == self.library && choice.available)
+}
+
+///|
+fn Input::selector(self : Input) -> @source_selector.Input[Library] {
+  {
+    label: ui(self.locale, Library),
+    selected: self.library,
+    choices: self.choices,
+  }
 }
 
 ///|

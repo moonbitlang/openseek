@@ -1,35 +1,45 @@
 ///|
-/// The target of an operation, independent of how its owner reaches it.
-/// Cloud is a Skills source, not an engine host.
+/// Only the display key is rendered. The value can include account access.
 #derive(Eq)
-pub(all) enum Source {
-  Device(@interop.ChannelId)
-  Cloud
-}
-
-///|
-fn Source::key(self : Source) -> String {
-  match self {
-    Device(channel) => "device:\{channel.uri_authority()}"
-    Cloud => "cloud"
-  }
-}
-
-///|
-#derive(Eq)
-pub(all) struct Choice {
-  source : Source
+pub(all) struct Choice[T] {
+  value : T
+  key : String
   label : String
-  title : String?
-  disabled : Bool
+  available : Bool
 }
 
 ///|
 #derive(Eq)
-pub(all) struct Input {
+pub(all) struct Input[T] {
   label : String
-  selected : Source
-  choices : Array[Choice]
+  selected : T
+  choices : Array[Choice[T]]
+}
+
+///|
+fn[T : Eq] Input::selected_key(self : Input[T]) -> String {
+  self.choices
+  .iter()
+  .find_first(c => c.value == self.selected)
+  .map_or("", c => c.key)
+}
+
+///|
+pub fn[T : Eq, M] Input::picker(
+  self : Input[T],
+  form : @mobile_shell.Form[M],
+  id : String,
+  choose : (T) -> M,
+) -> Unit {
+  let options = self.choices.filter(c => c.available || c.value == self.selected)
+  form.picker(
+    id,
+    self.label,
+    self.selected_key(),
+    options.map(c => (c.key, c.label)),
+    key => choose(options.iter().find_first(c => c.key == key).unwrap().value),
+    enabled=options.length() > 1,
+  )
 }
 
 ///|
@@ -44,37 +54,51 @@ pub fn local_label(locale : @i18n.Locale) -> String {
 }
 
 ///|
-pub fn Input::render(
-  self : Input,
+pub fn cloud_label(locale : @i18n.Locale) -> String {
+  match locale {
+    English => "Cloud"
+    Spanish => "Nube"
+    SimplifiedChinese => "云端"
+    TraditionalChinese => "雲端"
+    Japanese => "クラウド"
+  }
+}
+
+///|
+pub fn device_label(
+  locale : @i18n.Locale,
+  label : String,
+  available : Bool,
+) -> String {
+  if available {
+    return label
+  }
+  match locale {
+    English => "\{label} (Offline)"
+    Spanish => "\{label} (Sin conexión)"
+    SimplifiedChinese => "\{label}（离线）"
+    TraditionalChinese => "\{label}（離線）"
+    Japanese => "\{label}（オフライン）"
+  }
+}
+
+///|
+fn[T : Eq] Input::render(
+  self : Input[T],
   id~ : String,
   class~ : String,
-  choose : @cmd.Emit[Source],
+  choose : @cmd.Emit[String],
 ) -> @rabbita.Val[@html.Html] {
-  let options = self.choices.map(choice => {
-    @rui.select_option(
-      value=choice.source.key(),
-      label=choice.label,
-      disabled=choice.disabled,
-    )
-  })
-  let selected_label = self.choices
-    .iter()
-    .find_first(choice => choice.source == self.selected)
-    .map_or(self.label, choice => choice.label)
   @rui.select(
     id~,
     class="source-selector \{class}",
-    options~,
-    default_value=self.selected.key(),
-    placeholder=selected_label,
-    on_value_change=@cmd.Emit(value => {
-      if self.choices.iter().find_first(choice => choice.source.key() == value)
-        is Some(choice) {
-        choose(choice.source)
-      } else {
-        @cmd.none
-      }
+    options=self.choices.map(c => {
+      @rui.select_option(value=c.key, label=c.label, disabled=!c.available)
     }),
+    default_value=self.selected_key(),
+    disabled=self.choices.all(c => !c.available),
+    placeholder=self.label,
+    on_value_change=choose,
     render=scope => {
       @html.fragment([
         @rui.select_trigger(
@@ -88,9 +112,8 @@ pub fn Input::render(
           self.choices.map(choice => {
             @rui.select_item(
               scope~,
-              value=choice.source.key(),
-              disabled=choice.disabled,
-              title?=choice.title,
+              value=choice.key,
+              disabled=!choice.available,
               class="menu-option",
               choice.label,
             )
@@ -102,14 +125,25 @@ pub fn Input::render(
 }
 
 ///|
-/// RUI takes a snapshot of its options at mount time. Rebuild only when
-/// the source list or selection changes, not when the dialog loads a folder.
-pub fn component(
-  input : @rabbita.Val[Input?],
+/// Resolve each click against the live account even when its label is unchanged.
+pub fn[T : Eq] component(
+  input : @rabbita.Val[Input[T]?],
   id~ : String,
   class~ : String,
-  choose : @cmd.Emit[Source],
+  select : @cmd.Emit[T],
 ) -> @rabbita.Val[@html.Html] {
+  let (_, choose) = @rabbita.create_state_with_input(
+    input~,
+    init=(_, _) => ((), @cmd.none),
+    update=(_, input, key, _) => {
+      guard input is Some(input) &&
+        input.choices.iter().find_first(c => c.available && c.key == key)
+        is Some(choice) else {
+        return ((), @cmd.none)
+      }
+      ((), select(choice.value))
+    },
+  )
   input.switch_by(
     input => {
       match input {
@@ -121,18 +155,13 @@ pub fn component(
       match input {
         None => ""
         Some(input) => {
-          let choices = input.choices.map(choice => {
-            let key : Json = [
-              choice.source.key(),
-              choice.label,
-              choice.title.map_or(Json::null(), Json::string),
-              choice.disabled,
-            ]
-            key
+          let choices = input.choices.map(c => {
+            let option : Json = [c.key, c.label, c.available]
+            option
           })
           let key : Json = [
             input.label,
-            input.selected.key(),
+            input.selected_key(),
             Json::array(choices),
           ]
           key.stringify()

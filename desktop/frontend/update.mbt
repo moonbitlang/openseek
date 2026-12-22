@@ -2968,7 +2968,7 @@ fn update_msg(
               page_cmd,
               if model
                 .skills_library_choices()
-                .any(choice => choice.library == library && choice.available) {
+                .any(choice => choice.value == library && choice.available) {
                 fetch_skills_library(dispatch, library, model.locale)
               } else {
                 @cmd.none
@@ -6582,6 +6582,16 @@ fn update_device_msg(
       }
       model.notify_notice(dispatch, ListSessions(message.to_string()))
     }
+    ScheduledSessionChecked(session, status) => {
+      guard model.find_conversation(channel, session) is Some(conv) &&
+        conv.schedule_check is Checking else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        model.replace_conversation({ ..conv, schedule_check: status, }),
+      )
+    }
     // Another client archived, restored, or deleted a conversation. Both
     // sidebar lists are stale, but this identity-bearing fact takes effect
     // immediately and remains authoritative over in-flight replies.
@@ -6589,8 +6599,12 @@ fn update_device_msg(
       let (sessions, model) = request_sessions_refresh(dispatch, channel, model)
       let (archived, model) = request_archived_refresh(dispatch, channel, model)
       let (schedules, model) = if model.wants_schedule_updates() &&
-        model.focused == channel {
-        request_schedules(dispatch, model, List)
+        (if model.schedules_dialog_open {
+          model.schedules.owner == Some(Device(channel))
+        } else {
+          model.focused == channel
+        }) {
+        update_schedules(dispatch, Poll, model)
       } else {
         (@cmd.none, model)
       }

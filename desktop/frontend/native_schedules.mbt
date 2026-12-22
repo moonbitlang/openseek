@@ -3,6 +3,7 @@ fn SchedulePage::native_form(
   self : SchedulePage,
   locale : @i18n.Locale,
   projects : Array[@common.Uri],
+  selector : @source_selector.Input[ScheduleOwner],
 ) -> @mobile_shell.Form[Msg] {
   let form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
   fn text(key : UiMessage) -> String {
@@ -10,10 +11,11 @@ fn SchedulePage::native_form(
   }
   let enabled = !self.changing()
   form.navigation(
-    self.title(locale),
+    text(ScheduledTasks),
     shell_text(locale, DismissLabel),
     CloseSchedules,
   )
+  selector.picker(form, "source", owner => SchedulePage(SelectSource(owner)))
   if self.error is Some(error) {
     form.text(error, error=true)
   }

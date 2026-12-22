@@ -58,12 +58,42 @@ test('schedule form, running controls, and completed session navigation', async 
   await page.getByRole('button', { name: 'Open session', exact: true }).click();
   await expect.poll(() => app.requests.some(r => r.method === 'session.load')).toBe(true);
   await selectAccountMenuItem(page, 'Scheduled');
-  await page.getByRole('button', { name: 'Stop run', exact: true }).first().click();
-  await expect(page.getByRole('button', { name: 'Open session', exact: true })).toBeVisible();
+  const stop = page.getByRole('button', { name: 'Stop run', exact: true });
+  await stop.first().click();
+  await expect(stop).toHaveCount(0);
   await page.getByRole('button', { name: 'Open session', exact: true }).click();
-  await expect.poll(() => app.requests.some(r => r.method === 'session.load')).toBe(true);
+  await expect(page.locator('#schedules-dialog')).toBeHidden();
+  await expect(page.locator('#task')).toBeEditable();
 });
 
+test('switching schedule location routes requests independently of the open conversation', async ({ page }) => {
+  const cloud = new CloudHarness(page, { desktop: true });
+  cloud.meStatus = 200;
+  cloud.device = new ScheduleHarness(page);
+  await cloud.install();
+  await cloud.goto();
+  await cloud.row(sessionA).click();
+  await selectAccountMenuItem(page, 'Scheduled');
+  const cloudLists = () => cloud.requests.filter(r => r.path === '/v1/schedules').length;
+  await expect.poll(cloudLists).toBeGreaterThan(0);
+  const switchLocation = async () => {
+    await page.locator('#schedules-source-trigger').click();
+    await page.getByRole('option', { selected: false }).click();
+  };
+  await switchLocation();
+  await expect.poll(() => cloud.hostRequests.some(r => r.method === 'schedules.list')).toBe(true);
+  await page.getByRole('button', { name: 'New schedule', exact: true }).click();
+  await page.locator('#schedule-name').fill('Device task');
+  await page.locator('#schedule-task').fill('Inspect');
+  await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
+  const task = page.getByRole('heading', { name: 'Device task', exact: true });
+  await expect(task).toBeVisible();
+  expect(cloud.device.schedules.entries[0]?.spec.name).toBe('Device task');
+  const before = cloudLists();
+  await switchLocation();
+  await expect.poll(cloudLists).toBeGreaterThan(before);
+  await expect(task).toHaveCount(0);
+});
 
 test('Cloud schedules save directly, keep local paths private and open the cloud run', async ({ page }) => {
   const cloud = new CloudHarness(page);

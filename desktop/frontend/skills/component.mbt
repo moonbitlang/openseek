@@ -12,7 +12,12 @@ pub fn component(
   let localized = state.map3(input, locale, (state, input, locale) => {
     (state, input, locale)
   })
-  let selector = library_select(locale, input, emit)
+  let selector = @source_selector.component(
+    input.map(input => Some(input.selector())),
+    id="skills-library",
+    class="skills-library-select",
+    emit.map(library => SelectLibrary(library)),
+  )
   let filter = filter_select(locale, state, emit)
   let list = list_component(localized, selector, filter, emit, native_toolbar~)
   let detail = detail_component(localized, emit)
