@@ -290,7 +290,7 @@ test "PDF text edit refusals and conflicts surface a visible error toast" {
   )
   let sample_line : @protocol.PdfEditableLine = {
     page: 1,
-    source:[{id:"p1:s0:o3-3:l0",text:"Original line"}],
+    source: [{ id: "p1:s0:o3-3:l0", text: "Original line", }],
     min_x: 72.0,
     min_y: 700.0,
     max_x: 240.0,
@@ -306,7 +306,6 @@ test "PDF text edit refusals and conflicts surface a visible error toast" {
     is_multiline_paragraph: false,
     wrap_width_user: 168.0,
     line_leading_user: 16.8,
-
     editable: true,
   }
   let (_, loaded) = update_msg(
@@ -336,8 +335,8 @@ test "PDF text edit refusals and conflicts surface a visible error toast" {
           path: path.path,
           expected_sig: "pdf:1",
           page: 1,
-          source:sample_line.source,
-          segments:[{span_index:Some(0),text:"🚀"}],
+          source: sample_line.source,
+          segments: [{ span_index: Some(0), text: "🚀", }],
           wrap_width_user: None,
           line_leading_user: None,
         },
