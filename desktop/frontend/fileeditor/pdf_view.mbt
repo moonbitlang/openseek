@@ -8,6 +8,7 @@ fn pdf_viewer_toolbar(
   guard active_pdf_document(state, ctx) is Some((path, document, _)) else {
     return @html.nothing
   }
+  let writing = state.pdf_jobs.contains(path)
   let ready = document.status is PdfReady
   let pref = office_zoom_preference(state, path, @office_viewer.Pdf)
   let fit_active = pref.fit_width
@@ -88,7 +89,7 @@ fn pdf_viewer_toolbar(
         ui(locale, PdfEditText),
         @icons.icon(@icons.icon_edit),
         class="office-viewer-control pdf-edit-button",
-        disabled=!ready || annotation_pending || !(document.write is Idle),
+        disabled=!ready || annotation_pending || writing,
         attrs=@html.Attrs::build()
           .data_set("testid", "pdf-edit-toggle")
           .aria_pressed(document.edit_mode.to_string()),
@@ -101,9 +102,7 @@ fn pdf_viewer_toolbar(
           ui(locale, PdfEditUndo),
           @icons.icon(@icons.icon_undo),
           class="office-viewer-control pdf-edit-undo-button",
-          disabled=!ready ||
-            !(document.write is Idle) ||
-            document.undo_stack.is_empty(),
+          disabled=!ready || writing || document.undo_stack.is_empty(),
           attrs=@html.Attrs::build().data_set("testid", "pdf-undo"),
           on_click=dispatch(PdfEditUndoRequested),
         ),
@@ -113,9 +112,7 @@ fn pdf_viewer_toolbar(
           ui(locale, PdfEditRedo),
           @icons.icon(@icons.icon_redo),
           class="office-viewer-control pdf-edit-redo-button",
-          disabled=!ready ||
-            !(document.write is Idle) ||
-            document.redo_stack.is_empty(),
+          disabled=!ready || writing || document.redo_stack.is_empty(),
           attrs=@html.Attrs::build().data_set("testid", "pdf-redo"),
           on_click=dispatch(PdfEditRedoRequested),
         ),

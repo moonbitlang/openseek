@@ -20,8 +20,6 @@ test "download caches preserve original UTF-8 and binary source bytes" {
         password: "",
         edit_mode: false,
         text_lines: PdfTextLinesIdle,
-        write: Idle,
-        failed_edits: [],
         known_sigs: [],
         undo_stack: [],
         redo_stack: [],

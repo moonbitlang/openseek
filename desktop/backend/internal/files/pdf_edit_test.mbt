@@ -11,12 +11,8 @@ fn plain_line_edit_payload(
     path,
     expected_sig,
     page,
-    line_id,
-    line_ids: [line_id],
-    expected_text,
-    expected_line_texts: [expected_text],
-    replacement_text,
-    segments: [],
+    source: [{ id: line_id, text: expected_text, }],
+    segments: [{ span_index: Some(0), text: replacement_text, }],
     wrap_width_user: None,
     line_leading_user: None,
   }
@@ -41,14 +37,14 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   assert_eq(lines.length(), 4)
   assert_eq(lines[0].text, "OpenSeek PDF preview")
   assert_true(lines[0].editable)
-  assert_true(!lines[0].font_family.is_empty())
-  assert_eq(lines[0].text_color, "#000000")
+  assert_true(!lines[0].spans[0].font_family.is_empty())
+  assert_eq(lines[0].spans[0].text_color, Some("#000000"))
   assert_true(!lines[0].spans.is_empty())
   let draft = plain_line_edit_payload(
     uri_path,
     initial_sig,
     2,
-    lines[2].line_id,
+    lines[2].line_id(),
     lines[2].text,
     "Draft on page two",
   )
@@ -70,7 +66,7 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
         uri_path,
         initial_sig,
         1,
-        lines[0].line_id,
+        lines[0].line_id(),
         "OpenSeek PDF preview",
         "OpenSeek PDF edited",
       ),
@@ -109,7 +105,7 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
         uri_path,
         initial_sig,
         1,
-        updated_lines[0].line_id,
+        updated_lines[0].line_id(),
         "OpenSeek PDF edited",
         "Should Not Overwrite",
       ),
@@ -153,7 +149,7 @@ async test "inspect_pdf_text and edit_pdf_text cleanly refuse encrypted PDFs and
         plain_uri,
         sig,
         1,
-        lines[0].line_id,
+        lines[0].line_id(),
         "OpenSeek PDF preview",
         "中文测试",
       ),
@@ -203,7 +199,7 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
           uri_path,
           sig0,
           1,
-          lines0[0].line_id,
+          lines0[0].line_id(),
           "OpenSeek PDF preview",
           "证明即构造",
         ),
@@ -221,7 +217,7 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
           uri_path,
           sig1,
           1,
-          lines1[0].line_id,
+          lines1[0].line_id(),
           "证明即构造",
           "证明即term",
         ),
@@ -239,7 +235,7 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
           uri_path,
           sig2,
           1,
-          lines2[0].line_id,
+          lines2[0].line_id(),
           "证明即term",
           "证明即lambda",
         ),
@@ -257,7 +253,7 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
           uri_path,
           sig3,
           1,
-          lines3[1].line_id,
+          lines3[1].line_id(),
           "Selectable first page text",
           "类型系统与构造证明",
         ),
@@ -307,7 +303,7 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
         uri_path,
         sig0,
         1,
-        lines0[0].line_id,
+        lines0[0].line_id(),
         "OpenSeek PDF preview",
         "OpenSeek PDF after drift",
       ),
@@ -329,7 +325,7 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
         uri_path,
         sig1,
         1,
-        lines1[1].line_id,
+        lines1[1].line_id(),
         "Selectable first page text",
         "Second edit without false conflict",
       ),
@@ -346,7 +342,7 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
 }
 
 ///|
-async test "inspect_pdf_text extracts exact CSS hex colors from ICCBased cs/scn and empty string for Pattern fills" {
+async test "inspect_pdf_text extracts exact CSS hex colors from ICCBased cs/scn and preserves absent Pattern colors" {
   let dir = @fs.tmpdir(prefix="openseek-pdf-colourspace-")
   defer @fs.remove(dir, recursive=true)
   let pdf_name = (s : String) => @pdfcore.pdf_name_of_bytes(@utf8.encode(s))
@@ -394,6 +390,11 @@ async test "inspect_pdf_text extracts exact CSS hex colors from ICCBased cs/scn 
     Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 72.0, f: 650.0, }),
     Op_Tj(b"Pattern Heading"),
     Op_ET,
+    Op_BT,
+    Op_Tf(pdf_name("/F1"), 14.0),
+    Op_Tm({ a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: 100.0, f: 100.0, }),
+    Op_Tj(b"Rotated label"),
+    Op_ET,
   ]
   let stream_num = doc.add_object(@pdf.pdf_content_stream_of_ops(ops))
   let blank = @pdfpage.pdf_page_blank(@pdfgeom.paper_a4)
@@ -429,11 +430,12 @@ async test "inspect_pdf_text extracts exact CSS hex colors from ICCBased cs/scn 
   guard @files.inspect_pdf_text({ path: uri_path, }) is PdfTextLines(lines~, ..) else {
     fail("expected PdfTextLines")
   }
-  assert_eq(lines.length(), 4)
-  assert_eq(lines[0].text_color, "#000000")
-  assert_eq(lines[1].text_color, "#1d4ed8")
-  assert_eq(lines[2].text_color, "#ffffff")
-  assert_eq(lines[3].text_color, "")
+  assert_eq(lines.length(), 5)
+  assert_false(lines[4].editable)
+  assert_eq(lines[0].spans[0].text_color, Some("#000000"))
+  assert_eq(lines[1].spans[0].text_color, Some("#1d4ed8"))
+  assert_eq(lines[2].spans[0].text_color, Some("#ffffff"))
+  assert_eq(lines[3].spans[0].text_color, None)
 }
 
 ///|
@@ -501,12 +503,12 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   assert_eq(blocks0.length(), 1)
   let para = blocks0[0]
   assert_true(para.is_multiline_paragraph)
-  assert_eq(para.line_ids.length(), 2)
+  assert_eq(para.source.length(), 2)
   assert_eq(para.spans.length(), 4)
   assert_true(!para.spans[0].is_monospace)
   assert_true(para.spans[1].is_monospace)
   assert_eq(para.spans[1].font_size_user, 9.0)
-  assert_eq(para.spans[1].text_color, "#ffffff")
+  assert_eq(para.spans[1].text_color, Some("#ffffff"))
   assert_eq(para.spans[0].carets.length(), para.spans[0].text.length() + 1)
   assert_eq(para.spans[1].carets.length(), 8)
   assert_true(
@@ -520,11 +522,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
     path: uri_path,
     expected_sig: sig0,
     page: 1,
-    line_id: para.line_id,
-    line_ids: para.line_ids,
-    expected_text: para.text,
-    expected_line_texts: para.expected_line_texts,
-    replacement_text: "Write statement with theorem to give a descriptive orem identifier for it; kernel checks proof validity.",
+    source: para.source,
     segments: [
       { span_index: Some(0), text: para.spans[0].text, },
       { span_index: Some(1), text: "theorem", },
@@ -552,7 +550,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   }
   assert_eq(blocks1.length(), 1)
   assert_eq(preview_lines, blocks1)
-  assert_true(blocks1[0].line_ids.length() >= 3)
+  assert_true(blocks1[0].source.length() >= 3)
   let mono_spans = [ for s in blocks1[0].spans if s.is_monospace => s ]
   assert_eq(mono_spans.length(), 1)
   assert_eq(mono_spans[0].text.trim(), "theorem")
@@ -578,7 +576,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   }
   assert_eq(@fs.read_binary(pdf_path), orig_bytes)
   assert_eq(blocks2.length(), 1)
-  assert_eq(blocks2[0].line_ids.length(), 2)
+  assert_eq(blocks2[0].source.length(), 2)
   assert_eq(blocks2[0].text, para.text)
 
   // Redo via `restore_data_base64` forward to `edited_b64`
@@ -612,13 +610,13 @@ async test "preview drafts are isolated and cached pages match fresh inspection 
     path,
     sig,
     2,
-    lines[2].line_id,
+    lines[2].line_id(),
     lines[2].text,
     "Final",
   )
   for text in ["Discard", "Final"] {
     guard @files.edit_pdf_text(
-        ReplaceText({ ..edit, replacement_text: text, }),
+        ReplaceText({ ..edit, segments: [{ span_index: Some(0), text, }], }),
         preview=true,
       )
       is PdfTextPreview(lines=page, ..) else {
@@ -640,7 +638,7 @@ async test "preview drafts are isolated and cached pages match fresh inspection 
     path,
     next,
     1,
-    fresh[0].line_id,
+    fresh[0].line_id(),
     fresh[0].text,
     "Another",
   )
@@ -677,15 +675,14 @@ async test "paragraph previews lay out just the edited block and preserve neighb
   for index in [2, 3, 0, 1] {
     let line = lines[index]
     for text in ["Short", "A much longer draft", "", "Next"] {
-      let payload = plain_line_edit_payload(
+      let edit = plain_line_edit_payload(
         path,
         sig,
         line.page,
-        line.line_id,
+        line.line_id(),
         line.text,
         text,
       )
-      let edit = { ..payload, segments: [{ span_index: Some(0), text, }], }
       guard @files.edit_pdf_text(
           ReplaceText(edit),
           preview=true,
@@ -713,4 +710,62 @@ async test "paragraph previews lay out just the edited block and preserve neighb
     }
   }
   assert_eq(@fs.read_binary(file), original)
+}
+
+///|
+async test "a restore with an evicted digest rejects equal-size replacements preserving mtime" {
+  let dir = @pathx.Path(@fs.tmpdir(prefix="openseek-audit-")).resolve()
+  defer @fs.remove(dir.to_string(), recursive=true)
+  let document = dir.join("report.pdf")
+  let path = document.to_string()
+  let resource = document.resource_path()
+  let bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  @fs.write_binary(path, bytes, create_mode=CreateOrTruncate)
+  let other = dir.join("external.pdf").to_string()
+  let array = bytes.to_array()
+  let mut changed = false
+  for i in 0..<(array.length() - 8) {
+    if bytes[i:i + 8].to_owned() == b"OpenSeek" {
+      array[i] = b'X'
+      changed = true
+      break
+    }
+  }
+  assert_true(changed)
+  let newer = Bytes::from_array(array)
+  @fs.write_binary(other, newer, create_mode=CreateOrTruncate)
+  let result = @processx.collect_output_no_stdin("node", [
+    "-e", "for (const file of process.argv.slice(1)) require('node:fs').utimesSync(file,1700000000,1700000000)",
+    path, other,
+  ])
+  assert_eq(result.exit_code, 0)
+  guard @files.inspect_pdf_text({ path: resource, }) is PdfTextLines(sig~, ..) else {
+    fail("initial")
+  }
+  for i in 0..<128 {
+    let item = dir.join("\{i}.pdf")
+    @fs.write_binary(item.to_string(), bytes, create_mode=CreateOrTruncate)
+    ignore(
+      @files.read_file({
+        path: item.resource_path(),
+        root: None,
+        max_bytes: None,
+      }),
+    )
+  }
+  @fs.rename(other, path, replace=true)
+  guard @files.stat_files({ paths: [resource], }).stats
+    is [{ signature: Present(latest), .. }] else {
+    fail("stat")
+  }
+  assert_true(latest != sig)
+  let res = @files.edit_pdf_text(
+    RestoreSnapshot(
+      path=resource,
+      expected_sig=sig,
+      data_base64=@base64.encode(bytes),
+    ),
+  )
+  assert_true(res is PdfTextConflict(..))
+  assert_eq(@fs.read_binary(path), newer)
 }

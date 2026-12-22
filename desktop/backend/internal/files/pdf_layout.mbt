@@ -14,15 +14,8 @@ fn PdfEditSource::preview_layout(
   edit : @protocol.EditPdfTextPayload,
   page_count : Int32,
 ) -> PdfLayoutPage? raise @pdfcore.PdfError {
-  if edit.segments.is_empty() || edit.line_ids.is_empty() {
-    return None
-  }
   let matches = (line : @protocol.PdfEditableLine) => {
-    line.page == edit.page &&
-    line.line_id == edit.line_id &&
-    line.line_ids == edit.line_ids &&
-    line.expected_line_texts == edit.expected_line_texts &&
-    line.editable
+    line.page == edit.page && line.source == edit.source && line.editable
   }
   if self.layout is Some(cached) && matches(cached.original) {
     return Some(cached)
@@ -57,15 +50,15 @@ fn PdfEditSource::preview_layout(
   } else {
     // Page extraction can change opaque line IDs. Ask pdflite for the IDs
     // on the extracted page once, then cache them with the page.
-    let line_ids = if edit.page == 1 {
-      line.line_ids
+    let line_ids = if page_count == 1 {
+      line.source.map(l => l.id)
     } else {
       let blocks = @textedit.inspect_page_text_blocks(doc, 1) catch {
         _ => return None
       }
       guard blocks.filter(block => pdf_block_matches(block, line))
         is [match_block] &&
-        !match_block.line_ids.is_empty() else {
+        match_block.line_ids.length() == line.source.length() else {
         return None
       }
       match_block.line_ids

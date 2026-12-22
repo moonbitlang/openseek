@@ -3,6 +3,7 @@
 // every subsequent edit uses the current signature and callback generation.
 priv struct PdfEditView {
   by_page : Map[Int32, Array[@protocol.PdfEditableLine]]
+  generation : Int32
   write : PdfWriteState
   lines : Array[@protocol.PdfEditableLine]
   channel : @interop.ChannelId
@@ -36,12 +37,18 @@ fn current_pdf_overlay(id : String) -> PdfOverlay? {
 }
 
 ///|
-fn active_pdf_draft(surface_id : String) -> String {
+fn active_pdf_draft(surface_id : String) -> PdfDraft? {
   guard current_pdf_overlay(surface_id) is Some({ active: Some(editor), .. }) &&
     editor.input.text != editor.input.line.text else {
-    return ""
+    return None
   }
-  editor.input.text
+  let line = editor.input.line
+  Some({
+    page: line.page,
+    line_id: line.line_id(),
+    original: line.source.map(l => l.text).join("\n"),
+    text: editor.input.text,
+  })
 }
 
 ///|
@@ -114,7 +121,8 @@ fn mount_pdf_edit_overlay_cmd(
         channel: host.channel,
         path: path.path,
         sig,
-        write: document.write,
+        generation,
+        write: state.pdf_write(path),
         lines,
         edit_label: ui(ctx.locale, PdfEditTextLineLabel),
         readonly_label: ui(ctx.locale, PdfEditLineReadOnly),
@@ -202,15 +210,15 @@ fn PdfOverlay::layout(self : PdfOverlay) -> Unit {
       }
     }
     for line in self.view.by_page.get(n).unwrap_or([]) {
-      let box = match boxes.get(line.line_id) {
+      let box = match boxes.get(line.line_id()) {
         Some(box) => {
-          boxes.remove(line.line_id)
+          boxes.remove(line.line_id())
           box
         }
         None => {
           let box = pdf_child(layer, "button", "pdf-inplace-line-box")
           box.set_attribute("type", "button")
-          box.set_attribute("data-pdf-edit-line", line.line_id)
+          box.set_attribute("data-pdf-edit-line", line.line_id())
           box.set_attribute("data-pdf-edit-page", number)
           box
         }
@@ -256,7 +264,7 @@ fn PdfOverlay::activate(
     box.get_attribute("data-pdf-edit-line") is Some(id) &&
     event.to_mouse_event() is Some(mouse) &&
     self.view.by_page.get(n) is Some(rows) &&
-    rows.iter().find_first(row => row.line_id == id) is Some(line) &&
+    rows.iter().find_first(row => row.line_id() == id) is Some(line) &&
     self.projection(page, n) is Some(geom) else {
     return
   }
@@ -285,7 +293,7 @@ fn PdfOverlay::position_box(
   geom : PdfProjection,
 ) -> Unit {
   let disabled = !line.editable ||
-    self.view.write.blocks(line.page, line.line_id)
+    self.view.write.blocks(line.page, line.line_id())
   box.set_property("disabled", @js.Value::cast_from(disabled))
   let label = if line.editable {
     box.class_list().remove("readonly")
@@ -350,7 +358,7 @@ fn after_pdf_refresh() -> Unit {
   guard current_pdf_overlay(OfficeSurfaceId) is Some(overlay) else { return }
   for canvas in overlay.host.query_selector_all(".pdf-inplace-hot-swap-preview") {
     if canvas.get_attribute("data-pending") is Some(id) &&
-      !overlay.view.write.queue().iter().any(edit => edit.line_id == id) {
+      !overlay.view.write.queue().iter().any(item => item.id == id) {
       pdf_remove(canvas)
     }
   }

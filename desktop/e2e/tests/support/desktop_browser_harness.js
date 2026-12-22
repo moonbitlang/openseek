@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 31;
+    this.hostProtocol = 32;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -1544,8 +1544,14 @@ export class DesktopBrowserHarness {
 
   pdfLineWithStops(line) {
     const carets = Array.from({ length: line.text.length + 1 }, (_, i) =>
-      [i, line.min_x + (line.max_x - line.min_x) * i / line.text.length]);
-    return { ...line, spans: [{ ...line, span_index: 0, line_index: 0, carets }] };
+      [i, line.min_x + (line.max_x - line.min_x) * i / Math.max(1, line.text.length)]);
+    return {
+      ...line, source: [{ id: line.line_id, text: line.text }],
+      trimmed_min_x: line.min_x, trimmed_max_x: line.max_x,
+      trimmed_min_y: line.min_y, trimmed_max_y: line.max_y,
+      wrap_width_user: line.max_x - line.min_x, line_leading_user: 24, is_multiline_paragraph: false,
+      spans: [{ ...line, span_index: 0, line_index: 0, font_weight: 400, carets }],
+    };
   }
 
   inspectPdfText(params) {
@@ -1604,23 +1610,20 @@ export class DesktopBrowserHarness {
       updatedLines = snapLines.map(line => ({ ...line }));
       updatedBase64 = params.restore_data_base64;
     } else {
-      const idx = office.pdfLines.findIndex(l => l.page === params.page && l.line_id === params.line_id);
+      const idx = office.pdfLines.findIndex(l => l.page === params.page && l.line_id === params.source[0].id);
       if (idx < 0) {
         return { kind: 'refused', message: 'Target line not found' };
       }
-      if (office.pdfLines[idx].text !== params.expected_text) {
+      if (office.pdfLines[idx].text !== params.source[0].text) {
         return { kind: 'refused', message: 'Text mismatch' };
       }
-      const nextText = Array.isArray(params.segments) && params.segments.length > 0
-        ? params.segments.map(s => s.text || '').join('')
-        : params.replacement_text;
+      const nextText = params.segments.map(s => s.text).join('');
       updatedLines = office.pdfLines.map((line, i) => {
         if (i !== idx) return { ...line };
         const nextMaxX = line.min_x + Math.max(20, nextText.length * 10.5);
         return {
           ...line,
           text: nextText,
-          expected_line_texts: [nextText],
           max_x: nextMaxX,
           trimmed_max_x: nextMaxX,
         };

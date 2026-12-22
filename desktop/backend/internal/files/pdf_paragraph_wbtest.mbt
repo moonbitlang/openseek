@@ -13,7 +13,11 @@ async test "paragraph isolation rejects unknown IDs and ranges that do not ident
       "new-format", "p1:s1:o3-3:l0", "p1:s0:o0-3:l0", "p1:s0:o3-2:l0", "p1:s0:o3-999999:l0",
     ] {
     assert_true(
-      pdf_isolate_paragraph(page, { ..line, line_ids: [id], }) is None,
+      pdf_isolate_paragraph(page, {
+        ..line,
+        source: [{ ..line.source[0], id, }],
+      })
+      is None,
     )
   }
   assert_true(

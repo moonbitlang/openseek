@@ -1,6 +1,6 @@
 ///|
 /// Request to inspect logical text blocks and rich spans in Page User Space for an open PDF.
-#derive(Debug, Eq)
+#derive(Debug, Eq, ToJson, FromJson)
 pub(all) struct InspectPdfTextPayload {
   path : String
 }
@@ -8,7 +8,7 @@ pub(all) struct InspectPdfTextPayload {
 ///|
 /// One styled run span within an editable PDF text block, preserving exact
 /// per-run font size, weight, family, and fill color.
-#derive(Debug, Eq)
+#derive(Debug, Eq, ToJson)
 pub(all) struct PdfEditableSpan {
   // UTF-16 offset within this span and glyph origin in PDF page user space.
   carets : Array[(Int32, Double)]
@@ -24,23 +24,26 @@ pub(all) struct PdfEditableSpan {
   font_size_user : Double
   font_weight : Int32
   font_family : String
-  is_serif : Bool
   is_monospace : Bool
-  is_bold : Bool
   is_italic : Bool
-  text_color : String
+  text_color : String?
+}
+
+///|
+#derive(Debug, Eq, ToJson, FromJson)
+pub(all) struct PdfSourceLine {
+  id : String
+  text : String
 }
 
 ///|
 /// One editable visual text block extracted in Page User Space (either a single
 /// visual line or a multi-line wrapped prose paragraph), paired with its
 /// trimmed hover bounding box, baseline origin, and per-run rich `spans`.
-#derive(Debug, Eq)
+#derive(Debug, Eq, ToJson)
 pub(all) struct PdfEditableLine {
   page : Int32
-  line_id : String
-  line_ids : Array[String]
-  expected_line_texts : Array[String]
+  source : Array[PdfSourceLine]
   min_x : Double
   min_y : Double
   max_x : Double
@@ -52,19 +55,10 @@ pub(all) struct PdfEditableLine {
   baseline_x : Double
   baseline_y : Double
   text : String
-  font_size_user : Double
-  font_weight : Int32
-  font_family : String
-  is_serif : Bool
-  is_monospace : Bool
-  is_bold : Bool
-  is_italic : Bool
-  text_color : String
   spans : Array[PdfEditableSpan]
   is_multiline_paragraph : Bool
   wrap_width_user : Double
   line_leading_user : Double
-  first_line_indent_user : Double
   editable : Bool
 }
 
@@ -80,7 +74,7 @@ pub(all) enum InspectPdfTextReply {
 ///|
 /// One edited text segment tied to an optional original `span_index` so its
 /// run-level font, size, weight, and color are preserved.
-#derive(Debug, Eq)
+#derive(Debug, Eq, ToJson, FromJson)
 pub(all) struct PdfEditSegment {
   span_index : Int32?
   text : String
@@ -94,11 +88,7 @@ pub(all) struct EditPdfTextPayload {
   path : String
   expected_sig : String
   page : Int32
-  line_id : String
-  line_ids : Array[String]
-  expected_text : String
-  expected_line_texts : Array[String]
-  replacement_text : String
+  source : Array[PdfSourceLine]
   segments : Array[PdfEditSegment]
   wrap_width_user : Double?
   line_leading_user : Double?
@@ -150,19 +140,32 @@ pub extend PdfWriteRequest with ToJson::{to_json}
 pub extend EditPdfTextReply with ToJson::{to_json}
 
 ///|
-pub impl FromJson for InspectPdfTextPayload with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "InspectPdfTextPayload")
-  {
-    path: @json.from_json(
-      object.required_json("path"),
-      path=path.add_key("path"),
-    ),
-  }
+pub fn EditPdfTextPayload::replacement_text(
+  self : EditPdfTextPayload,
+) -> String {
+  self.segments.map(seg => seg.text).join("")
 }
 
 ///|
-pub impl ToJson for InspectPdfTextPayload with fn to_json(self) {
-  { "path": Json(self.path) }
+pub fn PdfEditableLine::line_id(self : PdfEditableLine) -> String {
+  self.source[0].id
+}
+
+///|
+fn pdf_source(
+  object : JsonObject,
+  path : @json.JsonPath,
+) -> Array[PdfSourceLine] raise @json.JsonDecodeError {
+  let source : Array[PdfSourceLine] = @json.from_json(
+    object.required_json("source"),
+    path=path.add_key("source"),
+  )
+  guard !source.is_empty() && source.iter().all(l => !l.id.is_empty()) else {
+    raise JsonDecodeError(
+      (path.add_key("source"), "expected source lines with IDs"),
+    )
+  }
+  source
 }
 
 ///|
@@ -173,22 +176,6 @@ fn decode_finite_double(
 ) -> Double raise @json.JsonDecodeError {
   let key_path = path.add_key(key)
   let v : Double = @json.from_json(object.required_json(key), path=key_path)
-  guard !v.is_nan() && !v.is_inf() else {
-    raise JsonDecodeError((key_path, "expected finite number"))
-  }
-  v
-}
-
-///|
-fn decode_optional_finite_double(
-  object : JsonObject,
-  key : String,
-  path : @json.JsonPath,
-  default : Double,
-) -> Double raise @json.JsonDecodeError {
-  guard object.optional_json(key) is Some(raw) else { return default }
-  let key_path = path.add_key(key)
-  let v : Double = @json.from_json(raw, path=key_path)
   guard !v.is_nan() && !v.is_inf() else {
     raise JsonDecodeError((key_path, "expected finite number"))
   }
@@ -213,12 +200,12 @@ fn decode_nullable_finite_double(
 ///|
 pub impl FromJson for PdfEditableSpan with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "PdfEditableSpan")
-  let span_index = object.optional_int("span_index").unwrap_or(0)
+  let span_index = object.required_int("span_index")
   let carets : Array[(Int32, Double)] = @json.from_json(
     object.required_json("carets"),
     path=path.add_key("carets"),
   )
-  let line_index = object.optional_int("line_index").unwrap_or(0)
+  let line_index = object.required_int("line_index")
   let text : String = @json.from_json(
     object.required_json("text"),
     path=path.add_key("text"),
@@ -230,29 +217,12 @@ pub impl FromJson for PdfEditableSpan with fn from_json(json, path) {
   guard min_x <= max_x && min_y <= max_y else {
     raise JsonDecodeError((path, "expected min <= max span bounding box"))
   }
-  let baseline_x = decode_optional_finite_double(
-    object, "baseline_x", path, min_x,
-  )
-  let baseline_y = decode_optional_finite_double(
-    object,
-    "baseline_y",
-    path,
-    min_y + (max_y - min_y) * 0.2,
-  )
   let font_size_user = decode_finite_double(object, "font_size_user", path)
   guard font_size_user > 0.0 else {
     raise JsonDecodeError(
       (path.add_key("font_size_user"), "font_size_user must be positive"),
     )
   }
-  let is_bold = object.optional_bool("is_bold").unwrap_or(false)
-  let default_weight = if is_bold { 700 } else { 400 }
-  let font_weight = object.optional_int("font_weight").unwrap_or(default_weight)
-  let font_family = object.optional_string("font_family").unwrap_or("")
-  let is_serif = object.optional_bool("is_serif").unwrap_or(false)
-  let is_monospace = object.optional_bool("is_monospace").unwrap_or(false)
-  let is_italic = object.optional_bool("is_italic").unwrap_or(false)
-  let text_color = object.optional_string("text_color").unwrap_or("#000000")
   {
     carets,
     span_index,
@@ -262,148 +232,39 @@ pub impl FromJson for PdfEditableSpan with fn from_json(json, path) {
     min_y,
     max_x,
     max_y,
-    baseline_x,
-    baseline_y,
+    baseline_x: decode_finite_double(object, "baseline_x", path),
+    baseline_y: decode_finite_double(object, "baseline_y", path),
     font_size_user,
-    font_weight,
-    font_family,
-    is_serif,
-    is_monospace,
-    is_bold,
-    is_italic,
-    text_color,
-  }
-}
-
-///|
-pub impl ToJson for PdfEditableSpan with fn to_json(self) {
-  {
-    "carets": Json(self.carets),
-    "span_index": Json(self.span_index),
-    "line_index": Json(self.line_index),
-    "text": Json(self.text),
-    "min_x": Json(self.min_x),
-    "min_y": Json(self.min_y),
-    "max_x": Json(self.max_x),
-    "max_y": Json(self.max_y),
-    "baseline_x": Json(self.baseline_x),
-    "baseline_y": Json(self.baseline_y),
-    "font_size_user": Json(self.font_size_user),
-    "font_weight": Json(self.font_weight),
-    "font_family": Json(self.font_family),
-    "is_serif": Json(self.is_serif),
-    "is_monospace": Json(self.is_monospace),
-    "is_bold": Json(self.is_bold),
-    "is_italic": Json(self.is_italic),
-    "text_color": Json(self.text_color),
+    font_weight: object.required_int("font_weight"),
+    font_family: object.required_string("font_family"),
+    is_monospace: object.required_bool("is_monospace"),
+    is_italic: object.required_bool("is_italic"),
+    text_color: object.optional_string("text_color"),
   }
 }
 
 ///|
 pub impl FromJson for PdfEditableLine with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "PdfEditableLine")
-  let page : Int32 = @json.from_json(
-    object.required_json("page"),
-    path=path.add_key("page"),
-  )
-  guard page >= 1 else {
-    raise JsonDecodeError((path.add_key("page"), "page must be >= 1"))
-  }
-  let line_id : String = @json.from_json(
-    object.required_json("line_id"),
-    path=path.add_key("line_id"),
-  )
-  guard !line_id.is_empty() else {
-    raise JsonDecodeError(
-      (path.add_key("line_id"), "line_id must not be empty"),
-    )
-  }
+  let page = object.required_int("page")
   let min_x = decode_finite_double(object, "min_x", path)
   let min_y = decode_finite_double(object, "min_y", path)
   let max_x = decode_finite_double(object, "max_x", path)
   let max_y = decode_finite_double(object, "max_y", path)
-  guard min_x <= max_x && min_y <= max_y else {
-    raise JsonDecodeError((path, "expected min <= max bounding box"))
+  let trimmed_min_x = decode_finite_double(object, "trimmed_min_x", path)
+  let trimmed_min_y = decode_finite_double(object, "trimmed_min_y", path)
+  let trimmed_max_x = decode_finite_double(object, "trimmed_max_x", path)
+  let trimmed_max_y = decode_finite_double(object, "trimmed_max_y", path)
+  guard page >= 1 &&
+    min_x <= max_x &&
+    min_y <= max_y &&
+    trimmed_min_x <= trimmed_max_x &&
+    trimmed_min_y <= trimmed_max_y else {
+    raise JsonDecodeError((path, "invalid PDF page or bounding box"))
   }
-  let trimmed_min_x = decode_optional_finite_double(
-    object, "trimmed_min_x", path, min_x,
-  )
-  let trimmed_min_y = decode_optional_finite_double(
-    object, "trimmed_min_y", path, min_y,
-  )
-  let trimmed_max_x = decode_optional_finite_double(
-    object, "trimmed_max_x", path, max_x,
-  )
-  let trimmed_max_y = decode_optional_finite_double(
-    object, "trimmed_max_y", path, max_y,
-  )
-  let baseline_x = decode_optional_finite_double(
-    object, "baseline_x", path, min_x,
-  )
-  let baseline_y = decode_optional_finite_double(
-    object,
-    "baseline_y",
-    path,
-    min_y + (max_y - min_y) * 0.2,
-  )
-  let font_size_user = decode_finite_double(object, "font_size_user", path)
-  guard font_size_user > 0.0 else {
-    raise JsonDecodeError(
-      (path.add_key("font_size_user"), "font_size_user must be positive"),
-    )
-  }
-  let text : String = @json.from_json(
-    object.required_json("text"),
-    path=path.add_key("text"),
-  )
-  let line_ids : Array[String] = match object.optional_json("line_ids") {
-    Some(raw) => @json.from_json(raw, path=path.add_key("line_ids"))
-    None => [line_id]
-  }
-  let expected_line_texts : Array[String] = match
-    object.optional_json("expected_line_texts") {
-    Some(raw) => @json.from_json(raw, path=path.add_key("expected_line_texts"))
-    None => [text]
-  }
-  let font_family = object.optional_string("font_family").unwrap_or("")
-  let is_serif = object.optional_bool("is_serif").unwrap_or(false)
-  let is_monospace = object.optional_bool("is_monospace").unwrap_or(false)
-  let is_bold = object.optional_bool("is_bold").unwrap_or(false)
-  let default_weight = if is_bold { 700 } else { 400 }
-  let font_weight = object.optional_int("font_weight").unwrap_or(default_weight)
-  let is_italic = object.optional_bool("is_italic").unwrap_or(false)
-  let text_color = object.optional_string("text_color").unwrap_or("#000000")
-  let spans : Array[PdfEditableSpan] = match object.optional_json("spans") {
-    Some(raw) => @json.from_json(raw, path=path.add_key("spans"))
-    None => []
-  }
-  let is_multiline_paragraph = object
-    .optional_bool("is_multiline_paragraph")
-    .unwrap_or(false)
-  let wrap_width_user = decode_optional_finite_double(
-    object,
-    "wrap_width_user",
-    path,
-    (max_x - min_x).max(font_size_user),
-  )
-  let line_leading_user = decode_optional_finite_double(
-    object,
-    "line_leading_user",
-    path,
-    font_size_user * 1.4,
-  )
-  let first_line_indent_user = decode_optional_finite_double(
-    object, "first_line_indent_user", path, 0.0,
-  )
-  let editable : Bool = @json.from_json(
-    object.required_json("editable"),
-    path=path.add_key("editable"),
-  )
   {
     page,
-    line_id,
-    line_ids,
-    expected_line_texts,
+    source: pdf_source(object, path),
     min_x,
     min_y,
     max_x,
@@ -412,58 +273,17 @@ pub impl FromJson for PdfEditableLine with fn from_json(json, path) {
     trimmed_min_y,
     trimmed_max_x,
     trimmed_max_y,
-    baseline_x,
-    baseline_y,
-    text,
-    font_size_user,
-    font_weight,
-    font_family,
-    is_serif,
-    is_monospace,
-    is_bold,
-    is_italic,
-    text_color,
-    spans,
-    is_multiline_paragraph,
-    wrap_width_user,
-    line_leading_user,
-    first_line_indent_user,
-    editable,
-  }
-}
-
-///|
-pub impl ToJson for PdfEditableLine with fn to_json(self) {
-  {
-    "page": Json(self.page),
-    "line_id": Json(self.line_id),
-    "line_ids": Json(self.line_ids),
-    "expected_line_texts": Json(self.expected_line_texts),
-    "min_x": Json(self.min_x),
-    "min_y": Json(self.min_y),
-    "max_x": Json(self.max_x),
-    "max_y": Json(self.max_y),
-    "trimmed_min_x": Json(self.trimmed_min_x),
-    "trimmed_min_y": Json(self.trimmed_min_y),
-    "trimmed_max_x": Json(self.trimmed_max_x),
-    "trimmed_max_y": Json(self.trimmed_max_y),
-    "baseline_x": Json(self.baseline_x),
-    "baseline_y": Json(self.baseline_y),
-    "text": Json(self.text),
-    "font_size_user": Json(self.font_size_user),
-    "font_weight": Json(self.font_weight),
-    "font_family": Json(self.font_family),
-    "is_serif": Json(self.is_serif),
-    "is_monospace": Json(self.is_monospace),
-    "is_bold": Json(self.is_bold),
-    "is_italic": Json(self.is_italic),
-    "text_color": Json(self.text_color),
-    "spans": Json(self.spans),
-    "is_multiline_paragraph": Json(self.is_multiline_paragraph),
-    "wrap_width_user": Json(self.wrap_width_user),
-    "line_leading_user": Json(self.line_leading_user),
-    "first_line_indent_user": Json(self.first_line_indent_user),
-    "editable": Json(self.editable),
+    baseline_x: decode_finite_double(object, "baseline_x", path),
+    baseline_y: decode_finite_double(object, "baseline_y", path),
+    text: object.required_string("text"),
+    spans: @json.from_json(
+      object.required_json("spans"),
+      path=path.add_key("spans"),
+    ),
+    is_multiline_paragraph: object.required_bool("is_multiline_paragraph"),
+    wrap_width_user: decode_finite_double(object, "wrap_width_user", path),
+    line_leading_user: decode_finite_double(object, "line_leading_user", path),
+    editable: object.required_bool("editable"),
   }
 }
 
@@ -510,55 +330,17 @@ pub impl FromJson for InspectPdfTextReply with fn from_json(json, path) {
 }
 
 ///|
-pub impl FromJson for PdfEditSegment with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "PdfEditSegment")
-  {
-    span_index: object.optional_int("span_index"),
-    text: @json.from_json(
-      object.required_json("text"),
-      path=path.add_key("text"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for PdfEditSegment with fn to_json(self) {
-  let out : Map[String, Json] = { "text": Json(self.text) }
-  if self.span_index is Some(idx) {
-    out["span_index"] = Json(idx)
-  }
-  Json::object(out)
-}
-
-///|
 pub impl FromJson for EditPdfTextPayload with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "EditPdfTextPayload")
-  let page : Int32 = @json.from_json(
-    object.required_json("page"),
-    path=path.add_key("page"),
+  let page = object.required_int("page")
+  let segments : Array[PdfEditSegment] = @json.from_json(
+    object.required_json("segments"),
+    path=path.add_key("segments"),
   )
-  guard page >= 1 else {
-    raise JsonDecodeError((path.add_key("page"), "page must be >= 1"))
-  }
-  let line_id = object.required_string("line_id")
-  guard !line_id.is_empty() else {
-    raise JsonDecodeError((path, "line_id must not be empty"))
-  }
-  let expected_text = object.required_string("expected_text")
-  let replacement_text = object.required_string("replacement_text")
-  let line_ids : Array[String] = match object.optional_json("line_ids") {
-    Some(raw) => @json.from_json(raw, path=path.add_key("line_ids"))
-    None => [line_id]
-  }
-  let expected_line_texts : Array[String] = match
-    object.optional_json("expected_line_texts") {
-    Some(raw) => @json.from_json(raw, path=path.add_key("expected_line_texts"))
-    None => [expected_text]
-  }
-  let segments : Array[PdfEditSegment] = match
-    object.optional_json("segments") {
-    Some(raw) => @json.from_json(raw, path=path.add_key("segments"))
-    None => []
+  guard page >= 1 && !segments.is_empty() else {
+    raise JsonDecodeError(
+      (path, "expected a PDF page and replacement segments"),
+    )
   }
   let wrap_width_user = decode_nullable_finite_double(
     object, "wrap_width_user", path,
@@ -576,11 +358,7 @@ pub impl FromJson for EditPdfTextPayload with fn from_json(json, path) {
       path=path.add_key("expected_sig"),
     ),
     page,
-    line_id,
-    line_ids,
-    expected_text,
-    expected_line_texts,
-    replacement_text,
+    source: pdf_source(object, path),
     segments,
     wrap_width_user,
     line_leading_user,
@@ -593,11 +371,7 @@ fn EditPdfTextPayload::fields(self : EditPdfTextPayload) -> Map[String, Json] {
     "path": Json(self.path),
     "expected_sig": Json(self.expected_sig),
     "page": Json(self.page),
-    "line_id": Json(self.line_id),
-    "line_ids": Json(self.line_ids),
-    "expected_text": Json(self.expected_text),
-    "expected_line_texts": Json(self.expected_line_texts),
-    "replacement_text": Json(self.replacement_text),
+    "source": Json(self.source),
     "segments": Json(self.segments),
   }
   if self.wrap_width_user is Some(w) {

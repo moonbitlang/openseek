@@ -606,11 +606,17 @@ pub(all) struct PdfDocument {
   password : String
   edit_mode : Bool
   text_lines : PdfTextLinesState
-  write : PdfWriteState
-  failed_edits : Array[String]
   known_sigs : Array[String]
   undo_stack : Array[(Int32, Bytes)]
   redo_stack : Array[(Int32, Bytes)]
+}
+
+#derive(Eq)
+pub(all) struct PdfDraft {
+  page : Int32
+  line_id : String
+  original : String
+  text : String
 }
 
 #derive(Eq, @debug.Debug)
@@ -620,10 +626,26 @@ pub(all) enum PdfEditHistoryKind {
 }
 
 #derive(Eq)
+pub(all) struct PdfJob {
+  owner : @interop.ConversationIdentity
+  epoch : Int32
+  sig : String
+  baseline : PdfDocument
+  write : PdfWriteState
+  recheck : Bool
+}
+
+#derive(Eq)
 pub(all) struct PdfOutlineItem {
   title : String
   page : Int32?
   items : Array[PdfOutlineItem]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfPendingEdit {
+  id : String
+  edit : @protocol.EditPdfTextPayload
 }
 
 #derive(Eq)
@@ -644,7 +666,7 @@ pub(all) enum PdfTextLinesState {
 #derive(Eq, @debug.Debug)
 pub(all) enum PdfWriteState {
   Idle
-  Saving(Int32, Array[@protocol.EditPdfTextPayload], after~ : PdfEditHistoryKind?)
+  Saving(Int32, Array[PdfPendingEdit], after~ : PdfEditHistoryKind?)
   Restoring(Int32, PdfEditHistoryKind, after~ : PdfEditHistoryKind?)
 }
 
@@ -797,6 +819,8 @@ pub(all) struct State {
   pdf_capture_batch : Bool
   pdf_capture_id : Int64
   pdf_generation : Int32
+  pdf_jobs : Map[@common.Uri, PdfJob]
+  pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
   explorer_mode : ExplorerMode
   search : @grep_search.State
   github_review : @github_review.State

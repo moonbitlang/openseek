@@ -96,19 +96,6 @@ fn lookup_pdf_sig_sha256(canonical_target : String, sig : String) -> String? {
 }
 
 ///|
-/// Check whether two `mtime_s:mtime_ns:ctime_s:ctime_ns:size` stamps have
-/// identical nanosecond `mtime` and byte `size` (only `ctime` metadata changed).
-fn same_pdf_mtime_and_size(sig_a : String, sig_b : String) -> Bool {
-  let parts_a = [ for part in sig_a.split(":") => part ]
-  let parts_b = [ for part in sig_b.split(":") => part ]
-  parts_a.length() == 5 &&
-  parts_b.length() == 5 &&
-  parts_a[0] == parts_b[0] &&
-  parts_a[1] == parts_b[1] &&
-  parts_a[4] == parts_b[4]
-}
-
-///|
 fn pdf_hex_codepoint(cp : Int32) -> String {
   let digits : ReadOnlyArray[Char] = [
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
@@ -198,33 +185,35 @@ fn pdf_rgb_to_css_hex(r : Int32, g : Int32, b : Int32) -> String {
 }
 
 ///|
-fn pdf_colour_to_css_hex(colour : @pdfcolour.PdfContentColour?) -> String {
-  match colour {
-    // Non-solid fills have no single CSS colour.
-    None => ""
-    Some(PdfContentGrey(grey)) => {
-      let v = clamp_unit_colour_byte(grey)
-      pdf_rgb_to_css_hex(v, v, v)
-    }
-    Some(PdfContentRGB(r, g, b)) =>
-      pdf_rgb_to_css_hex(
-        clamp_unit_colour_byte(r),
-        clamp_unit_colour_byte(g),
-        clamp_unit_colour_byte(b),
-      )
-    Some(PdfContentCMYK(c, m, y, k)) => {
-      let cc = if c.is_nan() { 0.0 } else { c.clamp(min=0.0, max=1.0) }
-      let cm = if m.is_nan() { 0.0 } else { m.clamp(min=0.0, max=1.0) }
-      let cy = if y.is_nan() { 0.0 } else { y.clamp(min=0.0, max=1.0) }
-      let ck = if k.is_nan() { 0.0 } else { k.clamp(min=0.0, max=1.0) }
-      let inv_k = 1.0 - ck
-      pdf_rgb_to_css_hex(
-        clamp_unit_colour_byte((1.0 - cc) * inv_k),
-        clamp_unit_colour_byte((1.0 - cm) * inv_k),
-        clamp_unit_colour_byte((1.0 - cy) * inv_k),
-      )
-    }
-  }
+fn pdf_colour_to_css_hex(colour : @pdfcolour.PdfContentColour?) -> String? {
+  Some(
+    match colour {
+      // Non-solid fills have no single CSS colour.
+      None => return None
+      Some(PdfContentGrey(grey)) => {
+        let v = clamp_unit_colour_byte(grey)
+        pdf_rgb_to_css_hex(v, v, v)
+      }
+      Some(PdfContentRGB(r, g, b)) =>
+        pdf_rgb_to_css_hex(
+          clamp_unit_colour_byte(r),
+          clamp_unit_colour_byte(g),
+          clamp_unit_colour_byte(b),
+        )
+      Some(PdfContentCMYK(c, m, y, k)) => {
+        let cc = if c.is_nan() { 0.0 } else { c.clamp(min=0.0, max=1.0) }
+        let cm = if m.is_nan() { 0.0 } else { m.clamp(min=0.0, max=1.0) }
+        let cy = if y.is_nan() { 0.0 } else { y.clamp(min=0.0, max=1.0) }
+        let ck = if k.is_nan() { 0.0 } else { k.clamp(min=0.0, max=1.0) }
+        let inv_k = 1.0 - ck
+        pdf_rgb_to_css_hex(
+          clamp_unit_colour_byte((1.0 - cc) * inv_k),
+          clamp_unit_colour_byte((1.0 - cm) * inv_k),
+          clamp_unit_colour_byte((1.0 - cy) * inv_k),
+        )
+      }
+    },
+  )
 }
 
 ///|
@@ -353,17 +342,17 @@ fn extract_protocol_pdf_lines(
       } else {
         base.y
       }
-      let expected_line_texts : Array[String] = [
-        for lid in block.line_ids => {
-          match line_by_id.get(lid) {
-            Some(l) => l.text
-            None => ""
-          }
+      let source : Array[@protocol.PdfSourceLine] = []
+      for id in block.line_ids {
+        guard line_by_id.get(id) is Some(line) else {
+          return Err("Missing PDF source line")
         }
-      ]
+        source.push({ id, text: line.text, })
+      }
+      if source.is_empty() {
+        continue
+      }
       let proto_spans : Array[@protocol.PdfEditableSpan] = []
-      let mut dom_span : @textedit.EditableTextSpan? = None
-      let mut dom_chars = -1
       for sp in block.spans {
         if sp.font_size_user <= 0.0 ||
           sp.font_size_user.is_nan() ||
@@ -397,73 +386,14 @@ fn extract_protocol_pdf_lines(
           font_size_user: sp.font_size_user,
           font_weight: sp.font_weight,
           font_family: sprof.basefont,
-          is_serif: sprof.is_serif,
           is_monospace: sprof.is_monospace,
-          is_bold: sprof.is_bold,
           is_italic: sprof.is_italic,
           text_color: pdf_colour_to_css_hex(sp.fill_colour),
         })
-        let trimmed_len = sp.text.trim().length()
-        let effective_score = if !sprof.is_monospace {
-          trimmed_len + 1000
-        } else {
-          trimmed_len
-        }
-        if effective_score > dom_chars {
-          dom_chars = effective_score
-          dom_span = Some(sp)
-        }
-      }
-      let fallback_first_line = line_by_id.get(block.block_id)
-      let (
-        dom_fs,
-        dom_weight,
-        dom_family,
-        dom_serif,
-        dom_mono,
-        dom_bold,
-        dom_italic,
-        dom_color,
-      ) = match dom_span {
-        Some(sp) => {
-          let p = sp.font_profile
-          (
-            sp.font_size_user,
-            sp.font_weight,
-            p.basefont,
-            p.is_serif,
-            p.is_monospace,
-            p.is_bold,
-            p.is_italic,
-            pdf_colour_to_css_hex(sp.fill_colour),
-          )
-        }
-        None =>
-          match fallback_first_line {
-            Some(l) => {
-              let p = l.font_profile
-              (
-                l.font_size_user,
-                p.font_weight(),
-                p.basefont,
-                p.is_serif,
-                p.is_monospace,
-                p.is_bold,
-                p.is_italic,
-                pdf_colour_to_css_hex(l.fill_colour),
-              )
-            }
-            None => continue
-          }
-      }
-      if dom_fs <= 0.0 || dom_fs.is_nan() || dom_fs.is_inf() {
-        continue
       }
       out.push({
         page,
-        line_id: block.block_id,
-        line_ids: block.line_ids,
-        expected_line_texts,
+        source,
         min_x: b.min_x,
         min_y: b.min_y,
         max_x: b.max_x,
@@ -475,20 +405,14 @@ fn extract_protocol_pdf_lines(
         baseline_x,
         baseline_y,
         text: block.text,
-        font_size_user: dom_fs,
-        font_weight: dom_weight,
-        font_family: dom_family,
-        is_serif: dom_serif,
-        is_monospace: dom_mono,
-        is_bold: dom_bold,
-        is_italic: dom_italic,
-        text_color: dom_color,
         spans: proto_spans,
         is_multiline_paragraph: block.is_multiline_paragraph,
         wrap_width_user: block.wrap_width_user,
         line_leading_user: block.line_leading_user,
-        first_line_indent_user: block.first_line_indent_user,
-        editable: block.status is Editable && !proto_spans.is_empty(),
+        editable: block.status is Editable &&
+        block.baseline_angle_rad.abs() <= 0.01 &&
+        !proto_spans.is_empty() &&
+        proto_spans.length() == block.spans.length(),
       })
     }
   }
@@ -561,82 +485,56 @@ async fn apply_pdf_edit(
   extra_fonts : ArrayView[@textedit.FallbackFontData],
   allow_system_fonts : Bool,
 ) -> Result[@pdf.PdfDocument, String] {
-  let apply_with_resolver = (
-    target_doc : @pdf.PdfDocument,
-    resolver : @textedit.FontResolver,
-  ) => {
-    if !payload.segments.is_empty() {
-      let effective_ids = if payload.line_ids.is_empty() {
-        [payload.line_id]
-      } else {
-        payload.line_ids
+  let edit = @textedit.PdfRichBlockEdit::{
+    page: payload.page,
+    line_ids: payload.source.map(l => l.id),
+    expected_line_texts: payload.source.map(l => l.text),
+    segments: [
+      for seg in payload.segments => {
+        { span_index: seg.span_index, text: seg.text, }
       }
-      let effective_expected = if payload.expected_line_texts.is_empty() {
-        [payload.expected_text]
-      } else {
-        payload.expected_line_texts
-      }
-      let rich_req = @textedit.PdfRichBlockEdit::{
-        page: payload.page,
-        line_ids: effective_ids,
-        expected_line_texts: effective_expected,
-        segments: [
-          for seg in payload.segments => {
-            { span_index: seg.span_index, text: seg.text, }
-          }
-        ],
-        wrap_width_user: payload.wrap_width_user,
-        line_leading_user: payload.line_leading_user,
-      }
-      @textedit.apply_rich_block_edits(target_doc, [rich_req], fonts=resolver)
-    } else {
-      let edit_req = @textedit.PdfTextEdit::{
-        page: payload.page,
-        target: ByLineId(line_id=payload.line_id, char_range=None),
-        expected_text: payload.expected_text,
-        replacement_text: payload.replacement_text,
-        style_override: None,
-        shift_trailing_in_line: true,
-      }
-      @textedit.apply_text_edits(target_doc, [edit_req], fonts=resolver)
-    }
+    ],
+    wrap_width_user: payload.wrap_width_user,
+    line_leading_user: payload.line_leading_user,
   }
-  let (edited, _) = try
-    apply_with_resolver(
-      doc.copy(),
-      @textedit.FontResolver::from_fonts(extra_fonts),
-    )
-  catch {
-    FallbackGlyphMissing(..) as missing_err => {
-      if !allow_system_fonts && bundled_fonts_dir is None {
-        return Err(pdf_textedit_error_message(missing_err))
-      }
-      let combined : Array[@textedit.FallbackFontData] = []
-      for f in extra_fonts {
-        combined.push(f)
-      }
-      for
-        f in load_bundled_and_system_fonts(
-          bundled_fonts_dir, allow_system_fonts,
-        ) {
-        combined.push(f)
-      }
-      try
-        apply_with_resolver(
-          doc.copy(),
-          @textedit.FontResolver::from_fonts(combined),
-        )
-      catch {
-        err => return Err(pdf_textedit_error_message(err))
-      } noraise {
-        ok => ok
+  // pdflite resolves synchronously. Retry only when an asynchronous font
+  // lookup supplied a new face for the missing style and glyph.
+  let provided = @textedit.FontResolver::from_fonts(extra_fonts)
+  let loaded : Array[
+    (@textedit.PdfFontStyleProfile, @textedit.FallbackFontData),
+  ] = []
+  let mut missing = None
+  let fonts = @textedit.FontResolver::custom((profile, cp) => {
+    if provided.resolve(profile, cp) is Some(font) {
+      return Some(font)
+    }
+    for (style, font) in loaded {
+      if profile == style &&
+        @pdf.pdf_sfnt_has_glyph(font.bytes, cp, face_index=font.face_index) {
+        return Some(font)
       }
     }
-    err => return Err(pdf_textedit_error_message(err))
-  } noraise {
-    ok => ok
+    missing = Some((profile, cp))
+    None
+  })
+  for ;; {
+    missing = None
+    try @textedit.apply_rich_block_edits(doc.copy(), [edit], fonts~) catch {
+      FallbackGlyphMissing(codepoint~, ..) as err => {
+        guard missing is Some((profile, cp)) &&
+          cp == codepoint &&
+          find_pdf_font(profile, cp, bundled_fonts_dir, allow_system_fonts)
+          is Some(font) else {
+          return Err(pdf_textedit_error_message(err))
+        }
+        loaded.push((profile, font))
+        continue
+      }
+      err => return Err(pdf_textedit_error_message(err))
+    } noraise {
+      (edited, _) => return Ok(edited)
+    }
   }
-  Ok(edited)
 }
 
 ///|
@@ -657,8 +555,9 @@ async fn preview_pdf_layout(
   let page_edit = {
     ..payload,
     page: 1,
-    line_id: layout.line_ids[0],
-    line_ids: layout.line_ids,
+    source: [
+      for i, line in payload.source => { ..line, id: layout.line_ids[i], }
+    ],
   }
   guard apply_pdf_edit(
       layout.doc,
@@ -737,9 +636,7 @@ pub async fn edit_pdf_text(
   let expected = lookup_pdf_sig_sha256(target, expected_sig)
   let content_matches = match expected {
     Some(digest) => digest == disk_sha256
-    None =>
-      current_sig == expected_sig ||
-      same_pdf_mtime_and_size(current_sig, expected_sig)
+    None => current_sig == expected_sig
   }
   if !content_matches {
     return PdfTextConflict(current_sig=Some(current_sig))

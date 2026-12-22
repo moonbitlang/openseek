@@ -3,67 +3,51 @@
 // same page. Only reuse a queued edit at the same baseline and with the same
 // text and span layout. Never choose a target by its array index.
 fn rebase_pdf_queue(
-  document : PdfDocument,
+  job : PdfJob,
   lines : Array[@protocol.PdfEditableLine],
   sig : String,
-) -> Array[@protocol.EditPdfTextPayload]? {
-  if document.write.queue().length() <= 1 {
+) -> Array[PdfPendingEdit]? {
+  if job.write.queue().length() <= 1 {
     return Some([])
   }
-  guard document.text_lines is PdfTextLinesReady(previous) else { return None }
+  guard job.baseline.text_lines is PdfTextLinesReady(previous) else {
+    return None
+  }
   let result = []
-  for edit in document.write.queue()[1:] {
+  for item in job.write.queue()[1:] {
+    let edit = item.edit
     guard [
-        for l in previous if l.page == edit.page && l.line_id == edit.line_id =>
-          l
+        for l in previous if l.page == edit.page && l.source == edit.source => l
       ]
       is [old] else {
       return None
     }
-    guard old.text == edit.expected_text &&
-      pdf_match_line(old, lines) is Some(i) else {
-      return None
-    }
+    guard pdf_match_line(old, lines) is Some(i) else { return None }
     let line = lines[i]
     result.push({
-      ..edit,
-      expected_sig: sig,
-      line_id: line.line_id,
-      line_ids: line.line_ids,
-      expected_line_texts: line.expected_line_texts,
+      ..item,
+      edit: { ..edit, expected_sig: sig, source: line.source, },
     })
   }
   Some(result)
 }
 
 ///|
-fn failed_pdf_text(document : PdfDocument, skip : Int32) -> Array[String] {
-  let failed = document.failed_edits.copy()
-  for i, edit in document.write.queue() {
-    if i >= skip && !failed.contains(edit.replacement_text) {
-      failed.push(edit.replacement_text)
-    }
-  }
-  failed
-}
-
-///|
 fn submit_pdf_write(
   dispatch : @cmd.Emit[Msg],
-  owner : @interop.ConversationIdentity,
-  epoch : Int32,
   path : @common.Uri,
-  sig : String,
-  document : PdfDocument,
+  job : PdfJob,
 ) -> @cmd.Cmd {
+  let { owner, epoch, sig, .. } = job
   guard owner is @interop.Host(host) && @resource.belongs_to(path, host.channel) else {
     return @cmd.none
   }
   let (generation, page, payload) : (Int32, Int32, @protocol.PdfWriteRequest) = match
-    document.write {
-    Saving(started, [edit, ..], ..) => (started, edit.page, ReplaceText(edit))
+    job.write {
+    Saving(started, [{ edit, .. }, ..], ..) =>
+      (started, edit.page, ReplaceText(edit))
     Restoring(started, kind, ..) => {
-      guard document.history_target(kind) is Some((page, target)) else {
+      guard job.baseline.history_target(kind) is Some((page, target)) else {
         return @cmd.none
       }
       (
@@ -109,43 +93,63 @@ fn submit_pdf_write(
 }
 
 ///|
-fn recover_pdf_edit_failure(
-  dispatch : @cmd.Emit[Msg]?,
-  state : State,
-  ctx : Ctx,
-  path : @common.Uri,
-  sig : String,
-  document : PdfDocument,
-  is_active : Bool,
-  failure : Failure,
-) -> (@cmd.Cmd, State) {
-  let next_doc = {
-    ..document,
-    write: Idle,
-    failed_edits: failed_pdf_text(document, 0),
+fn PdfJob::saved(
+  self : PdfJob,
+  page : Int32,
+  generation : Int32,
+  reply : Result[@protocol.EditPdfTextReply, Failure],
+) -> Result[(PdfJob, Bool), Failure] {
+  let result = match reply {
+    Ok(result) => result
+    Err(error) => return Err(error)
   }
-  let next_state = {
-    ..state.with_pdf_document(path, next_doc),
-    error: Some(failure),
+  let (data, sig, lines) = match result {
+    PdfTextSaved(data_base64~, sig~, lines~) => (data_base64, sig, lines)
+    PdfTextConflict(..) => return Err(PdfEditConflict)
+    PdfTextRefused(message~) => return Err(Diagnostic(message))
+    PdfTextPreview(..) => return Err(PdfPreviewFailed)
   }
-  let clear_pending = after_render_effect(() => {
-    clear_pdf_saved_previews(OfficeSurfaceId)
-  })
-  let cmd = if is_active &&
-    next_doc.edit_mode &&
-    next_doc.status is PdfReady &&
-    next_doc.text_lines is PdfTextLinesReady(lines) &&
-    dispatch is Some(emit) {
-    @cmd.batch([
-      clear_pending,
-      mount_pdf_edit_overlay_cmd(
-        emit, next_state, ctx, path, sig, next_doc, lines,
-      ),
-    ])
-  } else {
-    @cmd.none
+  let bytes = @base64.decode(data) catch { _ => return Err(PdfPreviewFailed) }
+  let doc = self.baseline
+  let (undo_stack, redo_stack) = doc.history_after_write(
+    self.write,
+    page,
+    bytes,
+  )
+  let baseline = {
+    ..doc,
+    bytes,
+    generation,
+    undo_stack,
+    redo_stack,
+    known_sigs: push_known_pdf_sig(
+      push_known_pdf_sig(doc.known_sigs, self.sig),
+      sig,
+    ),
+    text_lines: PdfTextLinesReady(lines),
   }
-  (cmd, next_state)
+  let after = match self.write {
+    Saving(_, _, after~) | Restoring(_, _, after~) => after
+    Idle => None
+  }
+  let rebased = rebase_pdf_queue(self, lines, sig)
+  let write = match rebased {
+    Some([_, ..] as queue) => Saving(generation, queue, after~)
+    Some([]) if after is Some(kind) => baseline.request_history(Idle, kind)
+    _ => Idle
+  }
+  Ok(({ ..self, baseline, sig, write, }, rebased is None))
+}
+
+///|
+fn PdfPendingEdit::draft(self : PdfPendingEdit) -> PdfDraft {
+  let edit = self.edit
+  {
+    page: edit.page,
+    line_id: edit.source[0].id,
+    original: edit.source.map(l => l.text).join("\n"),
+    text: edit.replacement_text(),
+  }
 }
 
 ///|
@@ -155,8 +159,8 @@ fn finish_pdf_write(
   ctx : Ctx,
   msg : Msg,
 ) -> (@cmd.Cmd, State) {
-  match msg {
-    PdfTextEditFinished(
+  guard msg
+    is PdfTextEditFinished(
       owner~,
       epoch~,
       path~,
@@ -164,193 +168,129 @@ fn finish_pdf_write(
       generation~,
       page~,
       result~,
-    ) => {
-      guard state.owner == Some(owner) &&
-        ctx.owner == owner &&
-        state.accepts_surface_epoch(ctx, owner, epoch) &&
-        state.docs.get(path)
-        is Some({ state: TabPdf(document~, sig=cur_sig), .. } as doc) &&
-        document.matches_sig(cur_sig, sig) &&
-        document.write.owns(generation) else {
-        return (@cmd.none, state)
-      }
-      let is_active = ctx.active_history_diff is None &&
-        ctx.active_file == Some(path)
-      match result {
-        Ok(PdfTextSaved(data_base64~, sig=new_sig, lines=new_lines)) => {
-          let new_bytes = @base64.decode(data_base64) catch {
-            _ =>
-              return recover_pdf_edit_failure(
-                dispatch,
-                state,
-                ctx,
-                path,
-                sig,
-                document,
-                is_active,
-                PdfPreviewFailed,
-              )
-          }
-          let next_gen = state.pdf_generation + 1
-          let next_status = if document.status is PdfReady {
-            PdfReady
-          } else {
-            PdfLoading
-          }
-          let known_sigs = push_known_pdf_sig(
-            push_known_pdf_sig(
-              push_known_pdf_sig(document.known_sigs, sig),
-              cur_sig,
-            ),
-            new_sig,
-          )
-          let (next_undo, next_redo) = document.history_after_write(
-            page, new_bytes,
-          )
-          let rebased = rebase_pdf_queue(document, new_lines, new_sig)
-          let failed_edits = if rebased is None {
-            failed_pdf_text(document, 1)
-          } else if document.write.queue() is [saved, ..] {
-            document.failed_edits.filter(text => text != saved.replacement_text)
-          } else {
-            document.failed_edits
-          }
-          let after = match document.write {
-            Saving(_, _, after~) | Restoring(_, _, after~) => after
-            Idle => None
-          }
-          let next_doc : PdfDocument = {
-            ..document,
-            bytes: new_bytes,
-            generation: next_gen,
-            status: next_status,
-            password: "",
-            edit_mode: true,
-            text_lines: PdfTextLinesReady(new_lines),
-            write: Idle,
-            failed_edits,
-            known_sigs,
-            undo_stack: next_undo,
-            redo_stack: next_redo,
-          }
-          let next_doc = match rebased {
-            Some([_, ..] as queue) =>
-              { ..next_doc, write: Saving(next_gen, queue, after~), }
-            Some([]) if after is Some(kind) =>
-              { ..next_doc, write: next_doc.request_history(kind), }
-            _ => next_doc
-          }
-          if next_doc.write is Idle &&
-            !is_active &&
-            !ctx.open_files.contains(path) &&
-            failed_edits.is_empty() {
-            let docs = state.docs.copy()
-            docs.remove(path)
-            return (@cmd.none, { ..state, docs, })
-          }
-          let docs = state.docs.copy()
-          docs[path] = {
-            ..doc,
-            state: TabPdf(document=next_doc, sig=new_sig),
-            stale: false,
-          }
-          let next_state = {
-            ..state,
-            docs,
-            pdf_generation: next_gen,
-            error: if rebased is None {
-              Some(PdfEditConflict)
-            } else {
-              None
-            },
-          }
-          let cmd = if is_active && dispatch is Some(emit) {
-            let edited_page = if next_status is PdfReady {
-              Some(page)
-            } else {
-              None
-            }
-            show_pdf_document(
-              emit,
-              next_state,
-              ctx,
-              path,
-              next_doc,
-              new_sig,
-              edited_page?,
-            )
-          } else {
-            @cmd.none
-          }
-          if !(next_doc.write is Idle) && dispatch is Some(emit) {
-            let submit = submit_pdf_write(
-              emit, owner, epoch, path, new_sig, next_doc,
-            )
-            return (@cmd.batch([cmd, submit]), next_state)
-          }
-          (cmd, next_state)
-        }
-        Ok(PdfTextPreview(..)) =>
-          recover_pdf_edit_failure(
-            dispatch,
-            state,
-            ctx,
-            path,
-            sig,
-            document,
-            is_active,
-            PdfPreviewFailed,
-          )
-        Ok(PdfTextConflict(..)) => {
-          let document = if is_active {
-            let text = active_pdf_draft(OfficeSurfaceId)
-            let failed_edits = recover_pdf_draft(document, text)
-            { ..document, failed_edits, }
-          } else {
-            document
-          }
-          let (recover_cmd, next_state) = recover_pdf_edit_failure(
-            dispatch,
-            state,
-            ctx,
-            path,
-            sig,
-            document,
-            is_active,
-            PdfEditConflict,
-          )
-          let reload_cmd = if is_active && dispatch is Some(emit) {
-            read_file(
-              emit,
-              owner,
-              state.request_epoch,
-              path,
-              doc.name,
-              range=None,
-              cloud?=ctx.cloud_files,
-            )
-          } else {
-            @cmd.none
-          }
-          (@cmd.batch([recover_cmd, reload_cmd]), next_state)
-        }
-        Ok(PdfTextRefused(message~)) =>
-          recover_pdf_edit_failure(
-            dispatch,
-            state,
-            ctx,
-            path,
-            sig,
-            document,
-            is_active,
-            Diagnostic(message),
-          )
-        Err(failure) =>
-          recover_pdf_edit_failure(
-            dispatch, state, ctx, path, sig, document, is_active, failure,
-          )
-      }
-    }
-    _ => (@cmd.none, state)
+    ) &&
+    state.pdf_jobs.get(path) is Some(job) &&
+    job.owner == owner &&
+    job.epoch == epoch &&
+    job.sig == sig &&
+    job.write.owns(generation) else {
+    return (@cmd.none, state)
   }
+  let saved = job.saved(page, state.pdf_generation + 1, result)
+  let (next, failure) = match saved {
+    Ok((next, ambiguous)) =>
+      (next, if ambiguous { Some(Failure::PdfEditConflict) } else { None })
+    Err(error) => ({ ..job, write: Idle, }, Some(error))
+  }
+  let pdf_jobs = state.pdf_jobs.copy()
+  if next.write is Idle {
+    pdf_jobs.remove(path)
+  } else {
+    pdf_jobs[path] = next
+  }
+  let mut state = {
+    ..state,
+    pdf_jobs,
+    pdf_generation: if saved is Ok(_) {
+      next.baseline.generation
+    } else {
+      state.pdf_generation
+    },
+  }
+  let cmds = []
+  if !(next.write is Idle) && dispatch is Some(emit) {
+    cmds.push(submit_pdf_write(emit, path, next))
+  }
+  let queue = job.write.queue()
+  if saved is Ok(_) &&
+    queue is [first, ..] &&
+    state.pdf_recovery.get(path) is Some(drafts) {
+    let written = first.draft()
+    let remaining = drafts.filter(d => d != written)
+    let pdf_recovery = state.pdf_recovery.copy()
+    if remaining.is_empty() {
+      pdf_recovery.remove(path)
+    } else {
+      pdf_recovery[path] = remaining
+    }
+    state = { ..state, pdf_recovery, }
+  }
+  if failure is Some(_) {
+    let skip = if saved is Ok(_) { 1 } else { 0 }
+    for item in queue[skip:] {
+      state = state.keep_pdf_draft(path, Some(item.draft()))
+    }
+  }
+  // Only publish to the originating viewer. A newly mounted copy reads the
+  // current disk revision instead of inheriting another conversation's UI.
+  guard state.docs.get(path)
+    is Some({ state: TabPdf(document~, sig=current), review: None, .. } as doc) &&
+    ctx.checkout_ready() &&
+    ctx.owner is @interop.Host(host) &&
+    @resource.belongs_to(path, host.channel) else {
+    return (@cmd.batch(cmds), state)
+  }
+  let active = ctx.active_history_diff is None && ctx.active_file == Some(path)
+  let attached = state.owner == Some(owner) &&
+    ctx.owner == owner &&
+    state.accepts_surface_epoch(ctx, owner, epoch) &&
+    document.edit_mode &&
+    current == sig
+  if next.write is Idle &&
+    dispatch is Some(emit) &&
+    (job.recheck || !attached || failure is Some(PdfEditConflict)) {
+    cmds.push(
+      stat_files(
+        emit,
+        host,
+        state.request_epoch,
+        [path],
+        recheck_diagnostics=false,
+      ),
+    )
+  }
+  guard attached else { return (@cmd.batch(cmds), state) }
+  state = { ..state, error: failure, }
+  if saved is Ok(_) {
+    let updated = {
+      ..next.baseline,
+      page: document.page,
+      rotation: document.rotation,
+      status: document.status,
+      pages: document.pages,
+      outline: document.outline,
+      search: None,
+    }
+    let docs = state.docs.copy()
+    docs[path] = {
+      ..doc,
+      state: TabPdf(document=updated, sig=next.sig),
+      stale: false,
+    }
+    state = { ..state, docs, }
+    if active && dispatch is Some(emit) {
+      let edited_page = if updated.status is PdfReady {
+        Some(page)
+      } else {
+        None
+      }
+      cmds.push(
+        show_pdf_document(
+          emit,
+          state,
+          ctx,
+          path,
+          updated,
+          next.sig,
+          edited_page?,
+        ),
+      )
+    }
+  } else if active && dispatch is Some(emit) {
+    cmds.push(
+      after_render_effect(() => clear_pdf_saved_previews(OfficeSurfaceId)),
+    )
+    cmds.push(sync_pdf_edit_mode_command(emit, state, ctx, path, sig, document))
+  }
+  (@cmd.batch(cmds), state)
 }

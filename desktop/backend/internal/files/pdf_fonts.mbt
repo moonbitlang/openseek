@@ -1,25 +1,5 @@
 ///|
-let bundled_office_font_files : ReadOnlyArray[(String, String)] = [
-  ("Carlito-Regular", "Carlito-Regular.ttf"),
-  ("Carlito-Bold", "Carlito-Bold.ttf"),
-  ("Carlito-Italic", "Carlito-Italic.ttf"),
-  ("Carlito-BoldItalic", "Carlito-BoldItalic.ttf"),
-  ("LiberationSans-Regular", "LiberationSans-Regular.ttf"),
-  ("LiberationSans-Bold", "LiberationSans-Bold.ttf"),
-  ("LiberationSans-Italic", "LiberationSans-Italic.ttf"),
-  ("LiberationSans-BoldItalic", "LiberationSans-BoldItalic.ttf"),
-  ("LiberationSerif-Regular", "LiberationSerif-Regular.ttf"),
-  ("LiberationSerif-Bold", "LiberationSerif-Bold.ttf"),
-  ("LiberationSerif-Italic", "LiberationSerif-Italic.ttf"),
-  ("LiberationSerif-BoldItalic", "LiberationSerif-BoldItalic.ttf"),
-  ("LiberationMono-Regular", "LiberationMono-Regular.ttf"),
-  ("LiberationMono-Bold", "LiberationMono-Bold.ttf"),
-  ("LiberationMono-Italic", "LiberationMono-Italic.ttf"),
-  ("LiberationMono-BoldItalic", "LiberationMono-BoldItalic.ttf"),
-]
-
-///|
-let host_system_font_candidates : ReadOnlyArray[(String, String, Int32)] = [
+let macos_pdf_fonts : ReadOnlyArray[(String, String, Int32)] = [
   // macOS CJK Sans & Serif
   ("HiraginoSansGB-W3", "/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
   ("HiraginoSansGB-W6", "/System/Library/Fonts/Hiragino Sans GB.ttc", 2),
@@ -98,7 +78,10 @@ let host_system_font_candidates : ReadOnlyArray[(String, String, Int32)] = [
   ("Courier-Oblique", "/System/Library/Fonts/Courier.ttc", 2),
   ("Courier-BoldOblique", "/System/Library/Fonts/Courier.ttc", 3),
   ("ArialUnicodeMS", "/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
-  // Linux Latin & CJK
+]
+
+///|
+let linux_pdf_fonts : ReadOnlyArray[(String, String, Int32)] = [
   (
     "LiberationSans", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     0,
@@ -175,7 +158,10 @@ let host_system_font_candidates : ReadOnlyArray[(String, String, Int32)] = [
     "NotoSerifCJKsc-Bold", "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
     2,
   ),
-  // Windows Latin & CJK
+]
+
+///|
+let windows_pdf_fonts : ReadOnlyArray[(String, String, Int32)] = [
   ("ArialMT", "C:/Windows/Fonts/arial.ttf", 0),
   ("Arial-BoldMT", "C:/Windows/Fonts/arialbd.ttf", 0),
   ("Arial-ItalicMT", "C:/Windows/Fonts/ariali.ttf", 0),
@@ -209,80 +195,93 @@ let host_system_font_candidates : ReadOnlyArray[(String, String, Int32)] = [
 ]
 
 ///|
-let cached_host_system_fonts : Ref[Array[@textedit.FallbackFontData]?] = Ref(
-  None,
-)
+// A collection can contain several faces. Read its bytes just once and let
+// pdflite choose the face that matches the source style and covers the glyph.
+let pdf_font_files : Map[String, Bytes] = Map([])
 
 ///|
-async fn load_host_system_fonts() -> Array[@textedit.FallbackFontData] {
-  if cached_host_system_fonts.val is Some(cached) {
-    return cached
-  }
-  let loaded : Array[@textedit.FallbackFontData] = []
-  let by_path : Map[String, Bytes] = Map([])
-  let missing : Map[String, Bool] = Map([])
-  for item in host_system_font_candidates {
-    let (basefont_name, path, face_index) = item
-    if missing.contains(path) {
-      continue
-    }
-    let bytes = match by_path.get(path) {
-      Some(cached_bytes) => cached_bytes
+async fn resolve_pdf_fonts(
+  candidates : ArrayView[(String, String, Int32)],
+  profile : @textedit.PdfFontStyleProfile,
+  codepoint : Int32,
+  packaged~ : Bool = false,
+) -> @textedit.FallbackFontData? {
+  let faces : Array[@textedit.FallbackFontData] = []
+  let loaded : Map[String, Bytes] = Map([])
+  for (basefont_name, path, face_index) in candidates {
+    let bytes = match pdf_font_files.get(path) {
+      Some(bytes) => bytes
       None => {
-        let exists = @fs.exists(path) catch { _ => false }
-        if !exists {
-          missing[path] = true
-          continue
+        let bytes = match loaded.get(path) {
+          Some(bytes) => bytes
+          None => @fs.read_binary(path) catch { _ => continue }
         }
-        let read = @fs.read_binary(path) catch {
-          _ => {
-            missing[path] = true
-            continue
-          }
-        }
-        by_path[path] = read
-        read
+        loaded[path] = bytes
+        bytes
       }
     }
-    loaded.push({ basefont_name, bytes, face_index, })
+    faces.push({ basefont_name, bytes, face_index, })
   }
-  cached_host_system_fonts.val = Some(loaded)
-  loaded
+  let font = @textedit.FontResolver::from_fonts(faces).resolve(
+    profile, codepoint,
+  )
+  // Keep small packaged faces warm. A missing glyph must not pin every
+  // system font probed on its way to a refusal.
+  if font is Some(_) || packaged {
+    for path, bytes in loaded {
+      pdf_font_files[path] = bytes
+    }
+  }
+  font
 }
 
 ///|
-let cached_pdf_fonts : Ref[(String?, Bool, Array[@textedit.FallbackFontData])?] = Ref(
-  None,
-)
-
-///|
-async fn load_bundled_and_system_fonts(
-  bundled_fonts_dir : String?,
-  include_system_fonts : Bool,
-) -> Array[@textedit.FallbackFontData] {
-  let fonts : Array[@textedit.FallbackFontData] = []
-  if cached_pdf_fonts.val is Some((dir, system, cached)) &&
-    dir == bundled_fonts_dir &&
-    system == include_system_fonts {
-    return cached
-  }
-  if include_system_fonts {
-    for f in load_host_system_fonts() {
-      fonts.push(f)
+async fn find_pdf_font(
+  profile : @textedit.PdfFontStyleProfile,
+  codepoint : Int32,
+  bundled : String?,
+  system : Bool,
+) -> @textedit.FallbackFontData? {
+  let exact = []
+  let other : Map[String, Array[(String, String, Int32)]] = Map([])
+  if system {
+    let candidates = match @async.platform {
+      MacOS => macos_pdf_fonts
+      Windows => windows_pdf_fonts
+      _ => linux_pdf_fonts
     }
-  }
-  if bundled_fonts_dir is Some(dir) {
-    for item in bundled_office_font_files {
-      let (basefont_name, file_name) = item
-      let path = "\{dir}/\{file_name}"
-      let exists = @fs.exists(path) catch { _ => false }
-      if !exists {
-        continue
+    for candidate in candidates {
+      let name = candidate.0
+      let family = name[:name.find("-").unwrap_or(name.length())].to_owned()
+      if profile.basefont == name || profile.basefont.has_suffix("+" + name) {
+        exact.push(candidate)
+      } else if other.get(family) is Some(group) {
+        group.push(candidate)
+      } else {
+        other[family] = [candidate]
       }
-      let bytes = @fs.read_binary(path) catch { _ => continue }
-      fonts.push({ basefont_name, bytes, face_index: 0, })
+    }
+    if resolve_pdf_fonts(exact, profile, codepoint) is Some(font) {
+      return Some(font)
     }
   }
-  cached_pdf_fonts.val = Some((bundled_fonts_dir, include_system_fonts, fonts))
-  fonts
+  // The packaged directory is populated from OfficeFontFiles at build time.
+  if bundled is Some(dir) {
+    let files = @fs.readdir(dir, sort=true) catch { _ => [] }
+    let packaged = [
+      for file in files if file.has_suffix(".ttf") => {
+        (file[:file.length() - 4].to_owned(), "\{dir}/\{file}", 0)
+      }
+    ]
+    if resolve_pdf_fonts(packaged, profile, codepoint, packaged=true)
+      is Some(font) {
+      return Some(font)
+    }
+  }
+  for _, group in other {
+    if resolve_pdf_fonts(group, profile, codepoint) is Some(font) {
+      return Some(font)
+    }
+  }
+  None
 }

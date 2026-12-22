@@ -30,8 +30,8 @@ fn pdf_isolate_paragraph(
   let ops = doc.parse_content_ops_with_resources(page.resources, page.content)
   let mut lo = ops.length()
   let mut hi = -1
-  for id in line.line_ids {
-    guard pdf_show_range(id) is Some((a, b)) else { return None }
+  for source in line.source {
+    guard pdf_show_range(source.id) is Some((a, b)) else { return None }
     guard a >= 0 &&
       b >= a &&
       b < ops.length() &&
@@ -81,6 +81,7 @@ fn pdf_isolate_paragraph(
     _ => return None
   }
   guard blocks is [block] &&
+    block.line_ids.length() == line.source.length() &&
     block.line_ids is [first, ..] &&
     pdf_show_range(first) is Some((start, _)) &&
     start == paint.start &&

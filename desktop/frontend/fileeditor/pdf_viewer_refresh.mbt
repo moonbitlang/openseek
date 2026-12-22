@@ -88,7 +88,12 @@ fn refresh_pdf_page(
             session.redraw(n).wait()
           }
         } catch {
-          _ => if current() { scheduler.add(reload) }
+          _ => {
+            if current() {
+              scheduler.add(reload)
+            }
+            return
+          }
         }
         if current() {
           session.finish_refresh()
@@ -115,7 +120,11 @@ extern "js" fn PdfSession::begin_refresh(
 
 ///|
 extern "js" fn PdfSession::finish_refresh(self : PdfSession) -> Unit =
-  #|session => { delete session.editSwap; }
+  #|session => {
+  #|  delete session.editSwap;
+  #|  session.host.__officeViewerPageThumbnails?.invalidate();
+  #|  if (session.query) session.findAgain(false, "");
+  #|}
 
 ///|
 // PDFViewer.setDocument tears down the viewport and the focused input.
@@ -149,7 +158,9 @@ extern "js" fn PdfSession::replace_document(
   #|      sha256, byte_length: bytes.length, parser: {name:"pdfjs",version:pdfjs.version},
   #|      fingerprints: doc.fingerprints, page_count: doc.numPages,
   #|    };
-  #|    session.pages?.clear();
+  #|    session.selectionRevision++;
+  #|    clearTimeout(session.selectionTimer);
+  #|    session.pages.clear();
   #|    viewer.pdfDocument = doc;
   #|    session.links?.setDocument(doc);
   #|    session.find?.setDocument(doc);

@@ -89,11 +89,7 @@ fn PdfInput::edit(
     path,
     expected_sig: sig,
     page: line.page,
-    line_id: line.line_id,
-    line_ids: line.line_ids,
-    expected_text: line.text,
-    expected_line_texts: line.expected_line_texts,
-    replacement_text: self.text,
+    source: line.source,
     segments: self.segments,
     wrap_width_user: if line.is_multiline_paragraph {
       Some(line.wrap_width_user)

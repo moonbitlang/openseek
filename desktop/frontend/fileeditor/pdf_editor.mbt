@@ -29,7 +29,7 @@ fn PdfOverlay::open_editor(
   point : (Double, Double)?,
 ) -> Unit {
   let field = pdf_child(layer, "textarea", "pdf-inplace-edit-input")
-  field.set_attribute("data-pdf-edit-input", line.line_id)
+  field.set_attribute("data-pdf-edit-input", line.line_id())
   field.set_attribute("aria-label", self.view.edit_label)
   field.set_attribute("spellcheck", "false")
   field.set_attribute("wrap", "off")
@@ -85,7 +85,10 @@ fn PdfEditor::close(
   }
   if keep_preview && !self.canvas.has_attribute("hidden") {
     self.canvas.class_list().add("pdf-inplace-hot-swap-preview")
-    self.canvas.set_attribute("data-pending", self.input.line.line_id)
+    self.canvas.set_attribute(
+      "data-pending",
+      pdf_edit_id(self.overlay.view.generation, self.input.line.line_id()),
+    )
   } else {
     pdf_remove(self.canvas)
   }
@@ -124,7 +127,7 @@ fn PdfEditor::rebase(
     return
   }
   self.input.line = lines[i]
-  self.field.set_attribute("data-pdf-edit-input", lines[i].line_id)
+  self.field.set_attribute("data-pdf-edit-input", lines[i].line_id())
   self.preview()
 }
 
@@ -361,6 +364,7 @@ async fn PdfEditor::render(self : PdfEditor, revision : Int32) -> Unit {
   let view = self.overlay.view
   let original = self.input.line
   let edit = self.input.edit(view.path, view.sig)
+  let text = self.input.text
   let reply = @interop.bridge_request(
     view.channel,
     @commands.fs_preview_pdf_text,
@@ -383,7 +387,7 @@ async fn PdfEditor::render(self : PdfEditor, revision : Int32) -> Unit {
     source.to_html_canvas_element() is Some(page) else {
     return
   }
-  let draft = pdf_preview_block(original, lines, edit.replacement_text)
+  let draft = pdf_preview_block(original, lines, text)
   let area = pdf_preview_region(
     original,
     draft,
@@ -396,7 +400,7 @@ async fn PdfEditor::render(self : PdfEditor, revision : Int32) -> Unit {
   canvas.set_attribute("class", "pdf-inplace-preview")
   self.layer.replace_child(canvas.as_node(), self.canvas.as_node())
   self.canvas = canvas
-  self.rendered = edit.replacement_text
+  self.rendered = text
   self.block = draft.unwrap_or(original)
   self.message("")
   self.layout()

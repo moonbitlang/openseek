@@ -1225,12 +1225,7 @@ pub fn close_document(
   was_active~ : Bool,
 ) -> (@cmd.Cmd, State) {
   let docs = state.docs.copy()
-  // Keep committed edits alive until the last serial write settles. Closing
-  // the tab must not silently discard a second write waiting on the first.
-  if !(docs.get(path) is Some({ state: TabPdf(document~, ..), .. }) &&
-    !(document.write is Idle)) {
-    docs.remove(path)
-  }
+  docs.remove(path)
   let mbti_view_modes = state.mbti_view_modes.copy()
   mbti_view_modes.remove(path)
   let markdown_view_modes = state.markdown_view_modes.copy()
@@ -2240,6 +2235,8 @@ pub fn sync(
         pdf_invert_dark: state.pdf_invert_dark,
         office_prefer_system_fonts: state.office_prefer_system_fonts,
         pdf_generation: state.pdf_generation,
+        pdf_jobs: state.pdf_jobs,
+        pdf_recovery: state.pdf_recovery,
         excel_copy_generation: state.excel_copy_generation,
         explorer_mode: state.explorer_mode,
         search: state.search.reset_checkout(),
@@ -2667,7 +2664,8 @@ fn update_inner(
   // `sync` parks the old owner while placement is unresolved or its checkout
   // is missing. Refuse file-editor actions until there is a concrete root to
   // put into their absolute filesystem or root-relative language addresses.
-  if !ctx.checkout_ready() && !(msg is RefreshExternalFiles) {
+  if !ctx.checkout_ready() &&
+    !(msg is (RefreshExternalFiles | PdfTextEditFinished(..))) {
     // The explorer selection is a local panel preference and remains useful
     // while placement is broken; only the host-backed refresh must wait.
     return match msg {
@@ -4520,6 +4518,9 @@ fn update_inner(
           return (@cmd.none, state)
         }
         let previous = doc.state
+        if previous is TabPdf(..) && state.pdf_jobs.contains(path) {
+          return (@cmd.none, state.defer_pdf_check(path))
+        }
         let mut reused_mounted_pdf = false
         let doc_state = match file {
           Content(content~, sig~) => TabState::TabLoaded(content~, sig~)
@@ -4527,14 +4528,6 @@ fn update_inner(
           Office(data_base64~, media_type~, sig~) =>
             if media_type == "application/pdf" {
               match previous {
-                TabPdf(document=prev_doc, sig=prev_sig) if !(prev_doc.write
-                  is Idle) => {
-                  // An in-place PDF save RPC is currently in flight; its own
-                  // PdfTextEditFinished reply owns the updated bytes, signature,
-                  // and line geometry, so an older watcher read must not clobber it.
-                  reused_mounted_pdf = true
-                  TabPdf(document=prev_doc, sig=prev_sig)
-                }
                 TabPdf(document=prev_doc, sig=prev_sig) if (
                     prev_sig == sig || prev_doc.known_sigs.contains(sig)
                   ) &&
@@ -4582,15 +4575,6 @@ fn update_inner(
                             page: prev_doc.page,
                             rotation: prev_doc.rotation,
                             edit_mode: prev_doc.edit_mode,
-                            failed_edits: if ctx.active_file == Some(path) &&
-                              ctx.active_history_diff is None {
-                              recover_pdf_draft(
-                                prev_doc,
-                                active_pdf_draft(OfficeSurfaceId),
-                              )
-                            } else {
-                              prev_doc.failed_edits
-                            },
                           },
                           sig~,
                         )
@@ -4616,6 +4600,11 @@ fn update_inner(
             }
           Binary => TabBinary
           Oversized => TabOversized
+        }
+        let state = if previous is TabPdf(..) && !reused_mounted_pdf {
+          state.keep_active_pdf_draft(ctx, path)
+        } else {
+          state
         }
         let docs = state.docs.copy()
         let next_doc = {
@@ -5124,8 +5113,18 @@ fn update_inner(
         // Whether the loop below already reloads the active tab — that path
         // re-requests diagnostics on its own.
         let mut active_reloading = false
+        let mut state = state
         for stat in stats {
           guard docs.get(stat.path) is Some(doc) else { continue }
+          if doc.state is TabPdf(..) {
+            if state.pdf_jobs.contains(stat.path) {
+              state = state.defer_pdf_check(stat.path)
+              continue
+            }
+            if !(stat.signature is Present(_)) {
+              state = state.keep_active_pdf_draft(ctx, stat.path)
+            }
+          }
           let current_sig = match stat.signature {
             Missing => {
               // The file is gone. The tab stays as the user's bookmark; the
@@ -5229,13 +5228,8 @@ fn update_inner(
             // The loaded baseline says whether the disk moved on.
             TabLoaded(sig~, ..) => sig != current_sig
             TabOffice(sig~, ..) | TabImage(sig~, ..) => sig != current_sig
-            // While an in-place PDF edit is saving on disk, its own RPC reply
-            // owns the updated bytes, signature, and line geometry; ignore
-            // watcher stats until that save settles.
             TabPdf(document~, sig~) =>
-              document.write is Idle &&
-              sig != current_sig &&
-              !document.known_sigs.contains(current_sig)
+              sig != current_sig && !document.known_sigs.contains(current_sig)
             // A deleted file whose signature came back ordinarily reappeared.
             // A selected deletion row is different: porcelain can also carry
             // a same-path untracked row, so the current filesystem object is
@@ -5370,6 +5364,9 @@ fn update_inner(
       }
       if state.owner != Some(owner) || state.request_epoch != epoch {
         (@cmd.none, state)
+      } else if state.pdf_jobs.contains(path) &&
+        state.docs.get(path) is Some({ state: TabPdf(..), .. }) {
+        (@cmd.none, state.defer_pdf_check(path))
       } else if file_link_generation is Some(_) && review_generation is None {
         // A stale positioned failure may finish only the loading document. A
         // current failure is authoritative even if an older success filled

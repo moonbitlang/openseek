@@ -67,9 +67,14 @@ extern "js" fn PdfRenderJob::cancel(self : PdfRenderJob) -> Unit =
 
 ///|
 // Draft pages and saved documents must use the same PDF.js resources.
-extern "js" fn load_pdf_renderer() -> @js.Promise[PdfRuntime] =
-  #|async () => {
-  #|  const asset = path => new URL("/assets/vendor/pdfjs/" + path, document.baseURI).href;
+fn load_pdf_renderer() -> @js.Promise[PdfRuntime] {
+  import_pdf_renderer(@interop.resolve_asset_url("/assets/vendor/pdfjs/"))
+}
+
+///|
+extern "js" fn import_pdf_renderer(base : String) -> @js.Promise[PdfRuntime] =
+  #|async base => {
+  #|  const asset = path => new URL(base + path, document.baseURI).href;
   #|  const pdfjs = await import(asset("build/pdf.js"));
   #|  if (!pdfjs.GlobalWorkerOptions.workerSrc) pdfjs.GlobalWorkerOptions.workerSrc = asset("build/pdf.worker.js");
   #|  return {

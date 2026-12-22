@@ -24,20 +24,48 @@ pub(all) enum PdfEditHistoryKind {
 
 ///|
 #derive(Debug, Eq)
+pub(all) struct PdfPendingEdit {
+  id : String
+  edit : @protocol.EditPdfTextPayload
+}
+
+///|
+#derive(Eq)
+pub(all) struct PdfDraft {
+  page : Int32
+  line_id : String
+  original : String
+  text : String
+}
+
+///|
+// An accepted write outlives its originating tab. Only its original host
+// can advance the queue, even when no viewer is mounted.
+#derive(Eq)
+pub(all) struct PdfJob {
+  owner : @interop.ConversationIdentity
+  epoch : Int32
+  sig : String
+  baseline : PdfDocument
+  write : PdfWriteState
+  recheck : Bool
+}
+
+///|
+fn State::pdf_write(self : State, path : @common.Uri) -> PdfWriteState {
+  self.pdf_jobs.get(path).map_or(Idle, job => job.write)
+}
+
+///|
+#derive(Debug, Eq)
 pub(all) enum PdfWriteState {
   Idle
-  Saving(
-    Int32,
-    Array[@protocol.EditPdfTextPayload],
-    after~ : PdfEditHistoryKind?,
-  )
+  Saving(Int32, Array[PdfPendingEdit], after~ : PdfEditHistoryKind?)
   Restoring(Int32, PdfEditHistoryKind, after~ : PdfEditHistoryKind?)
 }
 
 ///|
-fn PdfWriteState::queue(
-  self : PdfWriteState,
-) -> Array[@protocol.EditPdfTextPayload] {
+fn PdfWriteState::queue(self : PdfWriteState) -> Array[PdfPendingEdit] {
   match self {
     Saving(_, queue, ..) => queue
     _ => []
@@ -63,7 +91,9 @@ fn PdfWriteState::blocks(
     Restoring(_, _, ..) => true
     Saving(_, queue, after~) =>
       after is Some(_) ||
-      queue.iter().any(edit => edit.page == page && edit.line_id == id)
+      queue
+      .iter()
+      .any(item => item.edit.page == page && item.edit.source[0].id == id)
   }
 }
 
@@ -83,8 +113,6 @@ pub(all) struct PdfDocument {
   password : String
   edit_mode : Bool
   text_lines : PdfTextLinesState
-  write : PdfWriteState
-  failed_edits : Array[String]
   known_sigs : Array[String]
   undo_stack : Array[(Int32, Bytes)]
   redo_stack : Array[(Int32, Bytes)]
@@ -137,8 +165,6 @@ fn decode_pdf_document(
     password: "",
     edit_mode: false,
     text_lines: PdfTextLinesIdle,
-    write: Idle,
-    failed_edits: [],
     known_sigs,
     undo_stack: [],
     redo_stack: [],

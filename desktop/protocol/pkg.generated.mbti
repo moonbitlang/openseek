@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 31
+pub const HostProtocolRevision : Int32 = 32
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -744,15 +744,12 @@ pub(all) struct EditPdfTextPayload {
   path : String
   expected_sig : String
   page : Int32
-  line_id : String
-  line_ids : Array[String]
-  expected_text : String
-  expected_line_texts : Array[String]
-  replacement_text : String
+  source : Array[PdfSourceLine]
   segments : Array[PdfEditSegment]
   wrap_width_user : Double?
   line_leading_user : Double?
 }
+pub fn EditPdfTextPayload::replacement_text(Self) -> String
 pub fn EditPdfTextPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for EditPdfTextPayload
 pub impl @json.ToJson for EditPdfTextPayload
@@ -1110,13 +1107,11 @@ pub fn ImportAttachmentReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ImportAttachmentReply
 pub impl @json.ToJson for ImportAttachmentReply
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct InspectPdfTextPayload {
   path : String
 }
 pub fn InspectPdfTextPayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for InspectPdfTextPayload
-pub impl @json.ToJson for InspectPdfTextPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum InspectPdfTextReply {
@@ -1522,21 +1517,17 @@ pub(all) enum PatternRepairStatus {
   Failed
 }
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct PdfEditSegment {
   span_index : Int32?
   text : String
 }
 pub fn PdfEditSegment::to_json(Self) -> @json.Json
-pub impl @json.FromJson for PdfEditSegment
-pub impl @json.ToJson for PdfEditSegment
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct PdfEditableLine {
   page : Int32
-  line_id : String
-  line_ids : Array[String]
-  expected_line_texts : Array[String]
+  source : Array[PdfSourceLine]
   min_x : Double
   min_y : Double
   max_x : Double
@@ -1548,26 +1539,17 @@ pub(all) struct PdfEditableLine {
   baseline_x : Double
   baseline_y : Double
   text : String
-  font_size_user : Double
-  font_weight : Int32
-  font_family : String
-  is_serif : Bool
-  is_monospace : Bool
-  is_bold : Bool
-  is_italic : Bool
-  text_color : String
   spans : Array[PdfEditableSpan]
   is_multiline_paragraph : Bool
   wrap_width_user : Double
   line_leading_user : Double
-  first_line_indent_user : Double
   editable : Bool
 }
+pub fn PdfEditableLine::line_id(Self) -> String
 pub fn PdfEditableLine::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PdfEditableLine
-pub impl @json.ToJson for PdfEditableLine
 
-#derive(Eq, @debug.Debug)
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct PdfEditableSpan {
   carets : Array[(Int32, Double)]
   span_index : Int32
@@ -1582,15 +1564,18 @@ pub(all) struct PdfEditableSpan {
   font_size_user : Double
   font_weight : Int32
   font_family : String
-  is_serif : Bool
   is_monospace : Bool
-  is_bold : Bool
   is_italic : Bool
-  text_color : String
+  text_color : String?
 }
 pub fn PdfEditableSpan::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PdfEditableSpan
-pub impl @json.ToJson for PdfEditableSpan
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PdfSourceLine {
+  id : String
+  text : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PdfWriteRequest {

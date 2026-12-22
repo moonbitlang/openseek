@@ -21,11 +21,9 @@ fn pdf_input_span(
     font_family: "Helvetica",
     font_size_user: 10,
     font_weight: 400,
-    is_serif: false,
-    is_bold: false,
     is_italic: false,
     is_monospace: false,
-    text_color: "#000000",
+    text_color: Some("#000000"),
   }
 }
 

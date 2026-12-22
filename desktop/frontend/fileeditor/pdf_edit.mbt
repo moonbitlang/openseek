@@ -79,13 +79,24 @@ fn request_pdf_text_lines(
 }
 
 ///|
-fn recover_pdf_draft(document : PdfDocument, draft : String) -> Array[String] {
-  if draft.is_empty() || document.failed_edits.contains(draft) {
-    return document.failed_edits
+fn pdf_edit_id(generation : Int32, line : String) -> String {
+  "\{generation}:\{line}"
+}
+
+///|
+fn State::keep_pdf_draft(
+  self : State,
+  path : @common.Uri,
+  draft : PdfDraft?,
+) -> State {
+  guard draft is Some(draft) else { return self }
+  let items = self.pdf_recovery.get(path).unwrap_or([])
+  if items.contains(draft) {
+    return self
   }
-  let failed = document.failed_edits.copy()
-  failed.push(draft)
-  failed
+  let pdf_recovery = self.pdf_recovery.copy()
+  pdf_recovery[path] = [..items, draft]
+  { ..self, pdf_recovery, }
 }
 
 ///|
@@ -98,11 +109,20 @@ fn update_pdf_edit_active(
   sig : String,
   msg : Msg,
 ) -> (@cmd.Cmd, State) {
+  if state.pdf_jobs.get(path) is Some(job) &&
+    (
+      job.owner != ctx.owner ||
+      job.sig != sig ||
+      !state.accepts_surface_epoch(ctx, job.owner, job.epoch)
+    ) {
+    return (@cmd.none, state)
+  }
+  let current = state.pdf_write(path)
   let write : PdfWriteState = match msg {
     PdfEditModeToggled => {
       guard pdf_supports_host_edit(state, ctx, path) &&
         document.status is PdfReady &&
-        document.write is Idle &&
+        current is Idle &&
         !(state.has_pinned_office_selection(ctx) ||
         state.pending_pdf_capture(ctx) is Some(_)) else {
         return (@cmd.none, state)
@@ -164,6 +184,7 @@ fn update_pdf_edit_active(
         return (@cmd.none, state)
       }
       document.request_history(
+        current,
         if msg is PdfEditUndoRequested {
           PdfHistoryUndo
         } else {
@@ -172,8 +193,6 @@ fn update_pdf_edit_active(
       )
     }
     PdfTextEditCommitted(owner~, epoch~, path=commit_path, generation~, edit~) => {
-      let has_change = edit.expected_text != edit.replacement_text ||
-        !edit.segments.is_empty()
       guard state.accepts_pdf_callback(
           ctx,
           owner,
@@ -184,8 +203,8 @@ fn update_pdf_edit_active(
         ) &&
         document.edit_mode &&
         document.status is PdfReady &&
-        !document.write.blocks(edit.page, edit.line_id) &&
-        has_change else {
+        !current.blocks(edit.page, edit.source[0].id) &&
+        !edit.segments.is_empty() else {
         let resync = if dispatch is Some(emit) {
           sync_pdf_edit_mode_command(emit, state, ctx, path, sig, document)
         } else {
@@ -193,9 +212,12 @@ fn update_pdf_edit_active(
         }
         return (resync, state)
       }
-      let queue = document.write.queue().copy()
-      queue.push({ ..edit, path: path.path, expected_sig: sig, })
-      let started = match document.write {
+      let queue = current.queue().copy()
+      queue.push({
+        id: pdf_edit_id(generation, edit.source[0].id),
+        edit: { ..edit, path: path.path, expected_sig: sig, },
+      })
+      let started = match current {
         Saving(started, _, ..) => started
         _ => generation
       }
@@ -204,24 +226,25 @@ fn update_pdf_edit_active(
     _ => return (@cmd.none, state)
   }
   guard !(write is Idle) else { return (@cmd.none, state) }
-  let next_doc = {
-    ..document,
-    write,
-    known_sigs: push_known_pdf_sig(document.known_sigs, sig),
+  let pdf_jobs = state.pdf_jobs.copy()
+  let job : PdfJob = match pdf_jobs.get(path) {
+    Some(job) => { ..job, write, }
+    None =>
+      {
+        owner: ctx.owner,
+        epoch: state.surface_epoch(ctx.owner),
+        sig,
+        baseline: document,
+        write,
+        recheck: false,
+      }
   }
-  let next = { ..state.with_pdf_document(path, next_doc), error: None, }
+  pdf_jobs[path] = job
+  let next = { ..state, pdf_jobs, error: None, }
   guard dispatch is Some(emit) else { return (@cmd.none, next) }
-  let sync = sync_pdf_edit_mode_command(emit, next, ctx, path, sig, next_doc)
-  guard document.write is Idle else { return (sync, next) }
-  let submit = submit_pdf_write(
-    emit,
-    ctx.owner,
-    state.surface_epoch(ctx.owner),
-    path,
-    sig,
-    next_doc,
-  )
-  (@cmd.batch([sync, submit]), next)
+  let sync = sync_pdf_edit_mode_command(emit, next, ctx, path, sig, document)
+  guard current is Idle else { return (sync, next) }
+  (@cmd.batch([sync, submit_pdf_write(emit, path, job)]), next)
 }
 
 ///|
@@ -312,7 +335,6 @@ fn finish_pdf_inspection(
         ..document,
         edit_mode: false,
         text_lines: PdfTextLinesIdle,
-        write: Idle,
       }
       let next_state = {
         ..state.with_pdf_document(path, next_doc),
@@ -327,4 +349,27 @@ fn finish_pdf_inspection(
     }
     _ => (@cmd.none, state)
   }
+}
+
+///|
+fn State::keep_active_pdf_draft(
+  self : State,
+  ctx : Ctx,
+  path : @common.Uri,
+) -> State {
+  if ctx.active_file == Some(path) && ctx.active_history_diff is None {
+    self.keep_pdf_draft(path, active_pdf_draft(OfficeSurfaceId))
+  } else {
+    self
+  }
+}
+
+///|
+fn State::defer_pdf_check(self : State, path : @common.Uri) -> State {
+  guard self.pdf_jobs.get(path) is Some(job) && !job.recheck else {
+    return self
+  }
+  let pdf_jobs = self.pdf_jobs.copy()
+  pdf_jobs[path] = { ..job, recheck: true, }
+  { ..self, pdf_jobs, }
 }

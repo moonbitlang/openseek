@@ -2465,20 +2465,35 @@ pub fn breadcrumb_view(
       icon(@icons.icon_folder),
     ),
   )
-  if pdf && !review {
+  let recovery = ctx.active_file.bind(path => state.pdf_recovery.get(path))
+  if (pdf || recovery is Some(_)) && !review && ctx.active_history_diff is None {
     let children : Array[@html.Html] = [
       @html.div(class="viewer-breadcrumb-row", path_row),
-      @html.div(class="pdf-command-row", [
-        office_viewer_toolbar(locale~, dispatch, state, ctx),
-        pdf_viewer_toolbar(locale~, dispatch, state, ctx),
-      ]),
     ]
-    if active_pdf_document(state, ctx) is Some((_, document, _)) &&
-      !document.failed_edits.is_empty() {
+    if pdf {
+      children.push(
+        @html.div(class="pdf-command-row", [
+          office_viewer_toolbar(locale~, dispatch, state, ctx),
+          pdf_viewer_toolbar(locale~, dispatch, state, ctx),
+        ]),
+      )
+    }
+    if recovery is Some(drafts) {
       children.push(
         @html.details(class="pdf-unsaved-text", [
           @html.summary(ui(locale, PdfUnsavedText)),
-          @html.pre(document.failed_edits.join("\n")),
+          @html.pre(
+            drafts
+            .map(d => {
+              let text = if d.text.is_empty() {
+                ui(locale, PdfDeletedText)
+              } else {
+                d.text
+              }
+              "[\{d.page}] \{d.original} → \{text}"
+            })
+            .join("\n"),
+          ),
         ]),
       )
     }

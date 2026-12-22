@@ -42,9 +42,10 @@ fn PdfDocument::history_target(
 // only after every preceding edit has been persisted.
 fn PdfDocument::request_history(
   self : PdfDocument,
+  write : PdfWriteState,
   kind : PdfEditHistoryKind,
 ) -> PdfWriteState {
-  match self.write {
+  match write {
     Saving(started, queue, ..) => Saving(started, queue, after=Some(kind))
     Restoring(started, current, ..) =>
       Restoring(started, current, after=Some(kind))
@@ -60,10 +61,11 @@ fn PdfDocument::request_history(
 ///|
 fn PdfDocument::history_after_write(
   document : PdfDocument,
+  write : PdfWriteState,
   page : Int32,
   new_bytes : Bytes,
 ) -> (Array[(Int32, Bytes)], Array[(Int32, Bytes)]) {
-  match document.write {
+  match write {
     Idle | Saving(_, _, ..) =>
       if new_bytes != document.bytes {
         (

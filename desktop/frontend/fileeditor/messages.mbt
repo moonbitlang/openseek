@@ -61,6 +61,7 @@ priv enum UiMessage {
   PdfEditEncrypted
   PdfEditConflict
   PdfUnsavedText
+  PdfDeletedText
   PdfFitWidth
   PdfFitPage
   PdfRotate
@@ -634,10 +635,15 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Spanish, PdfEditEncrypted) =>
       "Los PDF cifrados no se pueden editar en el lugar."
     (English, PdfUnsavedText) => "Unsaved PDF text"
+    (English, PdfDeletedText) => "(deleted)"
     (SimplifiedChinese, PdfUnsavedText) => "未保存的 PDF 文本"
+    (SimplifiedChinese, PdfDeletedText) => "（删除）"
     (TraditionalChinese, PdfUnsavedText) => "未儲存的 PDF 文字"
+    (TraditionalChinese, PdfDeletedText) => "（刪除）"
     (Japanese, PdfUnsavedText) => "未保存の PDF テキスト"
+    (Japanese, PdfDeletedText) => "（削除）"
     (Spanish, PdfUnsavedText) => "Texto del PDF sin guardar"
+    (Spanish, PdfDeletedText) => "(eliminado)"
     (English, PdfEditConflict) =>
       "The PDF changed on disk while editing. Reload and try again."
     (SimplifiedChinese, PdfEditConflict) =>
