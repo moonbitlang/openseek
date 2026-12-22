@@ -26,6 +26,7 @@ enum SettingsCloudFixture {
         }));
         const server = {id:'notes', name:'项目笔记', skill:'notes', source:'notes', auth:'oauth', connected:false, error:null};
         const helper = {...server, id:'files', name:'文件索引', skill:'files', auth:'helper'};
+        const github = {...server, id:'cloud:7', name:'github', skill:'github', source:'github'};
         let pending = false;
         let allowContentImprovement = false;
         let signedIn = true;
@@ -52,12 +53,15 @@ enum SettingsCloudFixture {
                 registry:{module_name:'moonbitlang/typst'}, enabled:true, builtin:true
             }]});
             if (path === '/v1/me/skills/typst/content') return Response.json({content:'# Typst documents'});
+            if (path === '/v1/me/github/repos') return Response.json({
+                repos:[], connected:false, has_more:false, authorize_url:'https://github.com/settings/installations'
+            });
             if (path.startsWith('/v1/me/connectors/')) {
                 const op = path.split('/').pop();
                 if (op === 'connect') pending = true;
                 if (op === 'cancel') pending = false;
                 const authorization = pending ? {url:'https://provider.invalid/activate', attempt:'fixture', code:'SAMPLE-42'} : null;
-                return Response.json({connectors:[server, helper], authorization, error:null});
+                return Response.json({connectors:[server, helper, github], authorization, error:null});
             }
             const index = sessions.findIndex(s => path === '/v1/sessions/' + s.id);
             if (index >= 0 && request.method === 'DELETE') {

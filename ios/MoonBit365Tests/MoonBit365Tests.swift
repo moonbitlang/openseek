@@ -1584,8 +1584,27 @@ private let pageFixtureHTML = """
             }
             let form = try XCTUnwrap(toolForm(in: controller))
             XCTAssertTrue(form.page.items.contains { $0.id == control })
-            form.perform(try XCTUnwrap(form.page.items.first?.close?.id))
+            if action == "importGithub" {
+                try await checkGitHubAuthorization(in: controller)
+            }
+            let current = try XCTUnwrap(toolForm(in: controller))
+            current.perform(try XCTUnwrap(current.page.items.first?.close?.id))
         }
+    }
+
+    private func checkGitHubAuthorization(in controller: ConsoleController) async throws {
+        func access() -> ConsoleToolPage.GitHubAccess? { toolForm(in: controller)?.page.githubAccess }
+        try await waitUntil { access()?.connect?.enabled == true }
+        try XCTUnwrap(toolForm(in: controller)).perform(XCTUnwrap(access()?.connect?.id))
+        try await waitUntil { access()?.authorization?.url != nil }
+        let pending = try XCTUnwrap(access()?.authorization)
+        XCTAssertEqual(pending.row.statuses.first { $0.kind == .code }?.text, "SAMPLE-42")
+        XCTAssertTrue(pending.row.controls.contains { $0.kind == .link && $0.enabled })
+        XCTAssertEqual(pending.url?.absoluteString, "https://provider.invalid/activate")
+        XCTAssertEqual(access()?.links.compactMap { $0.linkURL?.host }, ["github.com"])
+        let cancel = try XCTUnwrap(pending.row.controls.first { $0.kind == .button && $0.enabled })
+        try XCTUnwrap(toolForm(in: controller)).perform(cancel.id)
+        try await waitUntil { access()?.authorization == nil && access()?.connect?.enabled == true }
     }
 
     func testZoomedNativeChatMenuAndJumpRespectTheTopPresentation() async throws {

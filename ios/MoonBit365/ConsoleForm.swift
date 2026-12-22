@@ -72,12 +72,15 @@ struct ConsoleActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let danger = configuration.role == .destructive
+        // Keep the ends clear of wrapped labels at accessibility sizes.
+        let minimumHeight: CGFloat = 40
         return configuration.label
             .font(.subheadline.weight(.medium))
             .foregroundStyle(danger ? Color.red : primary ? Color(uiColor: .systemBackground) : .primary)
             .padding(.horizontal, primary ? 16 : 4).padding(.vertical, 6)
-            .frame(minWidth: 44, minHeight: 40)
-            .background(primary ? Color(uiColor: .label) : .clear, in: Capsule())
+            .frame(minWidth: 44, minHeight: minimumHeight)
+            .background(primary ? Color(uiColor: .label) : .clear,
+                        in: RoundedRectangle(cornerRadius: minimumHeight / 2, style: .circular))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
             .opacity(!enabled ? 0.35 : configuration.isPressed ? 0.6 : 1)
