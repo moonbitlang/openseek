@@ -21,33 +21,57 @@ async fn require_clean_checkout(dir : @pathx.Absolute) -> Unit {
 }
 
 ///|
-/// Undo a failed create(unpublished=true). The host must verify the session
-/// is still unpublished and exclude publication through the end of this call.
-/// Keep the registration until both Git operations have finished so an
-/// interrupted rollback can itself be retried.
-pub async fn Registry::discard_unpublished(
+/// Cancel only the attempt for which the host has durably ruled out
+/// publication. Return the name of any checkout retained for manual
+/// recovery. Detach it from the session so retries never adopt those files.
+pub async fn Registry::cancel_preparation(
   registry : Registry,
   workspace : @pathx.Absolute,
   session : String,
-) -> Unit {
+  attempt : String,
+) -> String? {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
   let shared = registry.lock_worktrees_file(workspace)
   defer shared.release()
-  let entries = registry.read_worktrees_unlocked(workspace)
+  let entries = registry.read_worktrees_unlocked(workspace, strict=true)
   guard entries.iter().find_first(e => e.sessions.contains(session))
-    is Some(entry) else {
-    return
+    is Some(entry) &&
+    entry.checkout is Detached(reference) &&
+    reference == "\{WorktreeRecoveryPrefix}\{entry.name}-\{attempt}" else {
+    return None
   }
-  guard entry.sessions == [session] && entry.checkout is Detached(reference) else {
+  guard entry.sessions == [session] else {
     raise WorktreeError("pending worktree ownership has changed")
   }
+  let reason = "\{entry.lock_prefix()}\{attempt}"
+  let retained = try {
+    remove_preparation(workspace, entry, reference, reason)
+    None
+  } catch {
+    _ => {
+      if worktree_lock_reason(workspace, entry.name) == Some(reason) {
+        finish_worktree_creation(workspace, entry)
+      }
+      Some(entry.name)
+    }
+  }
+  registry.write_worktrees(workspace, entries.filter(e => e.name != entry.name))
+  retained
+}
+
+///|
+async fn remove_preparation(
+  workspace : @pathx.Absolute,
+  entry : WorktreeEntry,
+  reference : String,
+  reason : String,
+) -> Unit {
   let target = worktree_dir(workspace, entry.name)
   let state = checkout_states(workspace).get(entry.name)
   let exists = @fsx.exists(target.to_path())
   if state is Some(state) {
-    let salt = reference.exact_view(start=reference.length() - 32)
-    let own_lock = state.lock_reason == Some("\{entry.lock_prefix()}\{salt}")
+    let own_lock = state.lock_reason == Some(reason)
     guard own_lock || (!entry.provisioning && state.lock_reason is None) else {
       raise WorktreeError("pending worktree lock has changed")
     }
@@ -79,5 +103,4 @@ pub async fn Registry::discard_unpublished(
       ]),
     )
   }
-  registry.write_worktrees(workspace, entries.filter(e => e.name != entry.name))
 }

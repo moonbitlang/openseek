@@ -156,9 +156,12 @@ fn session_members(fields : Map[String, Json]) -> Array[String] {
 /// entry without a valid name, checkout reference, and base string is dropped
 /// rather than poisoning every later operation. A missing registry is normal
 /// on first use. A failed read must stop placement lookup and any rewrite.
+/// Hosts copying bindings into another store need a complete snapshot.
+/// Strict reads reject rows that would be lost or bind an owner twice.
 async fn Registry::read_worktrees_unlocked(
   registry : Registry,
   workspace : @pathx.Absolute,
+  strict~ : Bool = false,
 ) -> Array[WorktreeEntry] {
   let text = @fsx.read_text_if_exists(
     registry.worktrees_file(workspace).to_path(),
@@ -168,8 +171,11 @@ async fn Registry::read_worktrees_unlocked(
     error => raise error
   }
   guard text is Some(text) else { return [] }
-  let json = @json.parse(text) catch { _ => return [] }
+  let json = @json.parse(text) catch { _ => Json::null() }
   guard json is Object(fields) && fields.get("worktrees") is Some(Array(items)) else {
+    if strict {
+      raise WorktreeError("invalid worktree registry")
+    }
     return []
   }
   let entries : Array[WorktreeEntry] = []
@@ -190,8 +196,23 @@ async fn Registry::read_worktrees_unlocked(
     }
     guard fields.get("base") is Some(String(base)) else { continue }
     let sessions = session_members(fields)
+    if strict {
+      let valid = match (fields.get("sessions"), fields.get("session")) {
+        (Some(Array(ids)), None) => sessions.length() == ids.length()
+        (None, Some(String(id))) => !id.is_empty()
+        (None, None) => true
+        _ => false
+      }
+      guard valid &&
+        !entries.any(e => e.sessions.any(id => sessions.contains(id))) else {
+        raise WorktreeError("invalid or ambiguous worktree membership")
+      }
+    }
     let provisioning = fields.get("provisioning") is Some(True)
     entries.push({ name, checkout, base, sessions, provisioning, })
+  }
+  if strict && entries.length() != items.length() {
+    raise WorktreeError("invalid worktree entry")
   }
   entries
 }
@@ -263,11 +284,19 @@ async fn Registry::tree_of(
   registry : Registry,
   workspace : @pathx.Absolute,
   session : String,
+  expected? : String,
 ) -> SessionTree {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
-  for entry in registry.read_worktrees_unlocked(workspace) {
+  for
+    entry in registry.read_worktrees_unlocked(
+      workspace,
+      strict=expected is Some(_),
+    ) {
     guard entry.sessions.contains(session) else { continue }
+    if expected is Some(id) && id != entry.name {
+      return MissingTree(id)
+    }
     if entry.provisioning {
       return MissingTree(entry.name)
     }
@@ -275,7 +304,11 @@ async fn Registry::tree_of(
     let present = @fsx.is_dir(dir.to_path()) catch { _ => false }
     return if present { BoundTree(dir) } else { MissingTree(entry.name) }
   }
-  WorkspaceRoot
+  if expected is Some(id) {
+    MissingTree(id)
+  } else {
+    WorkspaceRoot
+  }
 }
 
 ///|
@@ -326,8 +359,9 @@ pub async fn Registry::run_dir(
   registry : Registry,
   workspace : @pathx.Absolute,
   session : String,
+  expected? : String,
 ) -> @pathx.Absolute {
-  match registry.tree_of(workspace, session) {
+  match registry.tree_of(workspace, session, expected?) {
     BoundTree(dir) => dir
     WorkspaceRoot => workspace
     MissingTree(name) => raise WorktreeError(missing_checkout_refusal(name))
@@ -917,19 +951,37 @@ async fn require_main_worktree(dir : @pathx.Absolute) -> Unit {
 }
 
 ///|
+/// Probe the same repository root used by creation without changing Git
+/// state. A new repository needs a first commit before it can be checked out.
+pub async fn can_create(dir : @pathx.Absolute) -> Bool {
+  require_main_worktree(dir) catch {
+    WorktreeError(_) => return false
+    error => raise error
+  }
+  checkout_base(dir) is Some(_)
+}
+
+///|
+async fn checkout_base(dir : @pathx.Absolute) -> String? {
+  guard @gitx.is_work_tree(dir) else { return None }
+  @gitx.probe(dir, ["rev-parse", "--verify", "HEAD^{commit}"])
+}
+
+///|
 /// The worktrees of a registered workspace. Read-only: a worktree whose
 /// directory was deleted outside the app reports `present: false` here and
 /// is cleaned up by `remove_worktree`, never by listing.
 pub async fn Registry::list(
   registry : Registry,
   workspace : @pathx.Absolute,
+  strict~ : Bool = false,
 ) -> @types.WorktreesReply {
   worktree_registry_lock.acquire()
   defer worktree_registry_lock.release()
   {
     worktrees: worktree_infos(
       workspace,
-      registry.read_worktrees_unlocked(workspace),
+      registry.read_worktrees_unlocked(workspace, strict~),
     ),
   }
 }
@@ -973,6 +1025,13 @@ async fn fresh_worktree_name(
 }
 
 ///|
+priv enum CheckoutRequest {
+  CreateOrRepair(String?)
+  Prepare(String)
+  Repair(String)
+}
+
+///|
 /// Create a detached worktree `<workspace>/.worktrees/<name>` at the
 /// workspace's current HEAD, with a private recovery reference, bound
 /// from birth to `session` — creation IS the binding, so the start path never
@@ -987,18 +1046,50 @@ async fn fresh_worktree_name(
 /// registry write and `on_committed` broadcast are one shielded commit,
 /// the `add_workspace` pattern, with cancellation rolling the fresh
 /// checkout back best-effort (it holds no user data yet).
-/// Hosts publishing a new session after checkout can opt into write-ahead
-/// registration. They must persist the pending session ID first and call
-/// discard_unpublished on failed or interrupted publication before retrying.
 pub async fn Host::create(
   host : Host,
   workspace : @pathx.Absolute,
   session : String,
   on_committed : (Array[@types.WorktreeInfo]) -> Unit,
   name? : String,
-  unpublished~ : Bool = false,
 ) -> @types.WorktreeCreateReply {
-  let explicit : String? = if name is Some(name) {
+  host.create_inner(workspace, session, on_committed, CreateOrRepair(name))
+}
+
+///|
+/// Prepare a new binding for a host that publishes sessions separately.
+/// Persist a fresh 32-digit lowercase hex attempt ID before calling. After
+/// failure, cancel that attempt before retrying, even if the reply was lost.
+pub async fn Host::prepare(
+  host : Host,
+  workspace : @pathx.Absolute,
+  session : String,
+  attempt : String,
+) -> @types.WorktreeCreateReply {
+  host.create_inner(workspace, session, _ => (), Prepare(attempt))
+}
+
+///|
+/// Repair only the named binding. A missing registration must never
+/// create a replacement checkout from today's project HEAD.
+pub async fn Host::repair(
+  host : Host,
+  workspace : @pathx.Absolute,
+  session : String,
+  expected : String,
+) -> @types.WorktreeCreateReply {
+  host.create_inner(workspace, session, _ => (), Repair(expected))
+}
+
+///|
+async fn Host::create_inner(
+  host : Host,
+  workspace : @pathx.Absolute,
+  session : String,
+  on_committed : (Array[@types.WorktreeInfo]) -> Unit,
+  request : CheckoutRequest,
+) -> @types.WorktreeCreateReply {
+  let explicit : String? = if request is CreateOrRepair(Some(name)) {
     let name = name.trim().to_owned()
     guard valid_worktree_name(name) else {
       raise WorktreeError(
@@ -1041,14 +1132,20 @@ pub async fn Host::create(
   // name after this one probed it as free.
   let shared = host.registry.lock_worktrees_file(dir)
   defer shared.release()
-  let entries = host.registry.read_worktrees_unlocked(dir)
+  let entries = host.registry.read_worktrees_unlocked(
+    dir,
+    strict=!(request is CreateOrRepair(_)),
+  )
   // This conversation already holds its environment. Two shapes land here:
   // the idempotent replay of a create whose reply was lost, and the repair
   // of a checkout deleted outside the app. Repair uses the saved
   // reference without adopting external changes to the missing checkout.
   for entry in entries {
     guard entry.sessions.contains(session) else { continue }
-    guard !unpublished && !entry.provisioning else {
+    if request is Repair(id) && entry.name != id {
+      raise WorktreeError("worktree binding has changed")
+    }
+    guard !(request is Prepare(_)) && !entry.provisioning else {
       raise WorktreeError(
         "the pending checkout must be recovered before retrying",
       )
@@ -1077,6 +1174,9 @@ pub async fn Host::create(
     let infos = worktree_infos(dir, entries)
     @async.protect_from_cancel(() => on_committed(infos))
     return { name: entry.name, worktrees: infos, }
+  }
+  if request is Repair(_) {
+    raise WorktreeError("worktree binding is missing")
   }
   // The host checks running sessions and durable history before placement.
   if (host.session_is_live)(session) {
@@ -1118,12 +1218,28 @@ pub async fn Host::create(
   }
   // A unique reference keeps archived commits reachable without creating a
   // user branch. Creating it with an expected absent old value is atomic.
-  guard worktree_salt() is Some(salt) else {
-    raise WorktreeError("no OS entropy available to identify a worktree")
+  let salt = match request {
+    Prepare(token) => token
+    _ => {
+      guard worktree_salt() is Some(salt) else {
+        raise WorktreeError("no OS entropy available to identify a worktree")
+      }
+      salt
+    }
   }
   let recovery_ref = "\{WorktreeRecoveryPrefix}\{name}-\{salt}"
+  guard valid_recovery_ref(name, recovery_ref) else {
+    raise WorktreeError("invalid worktree preparation ID")
+  }
   @gitx.exclude_from_git(dir, WorktreesDirName)
-  let base = @gitx.run(dir, ["rev-parse", "HEAD"])
+  let base = if request is Prepare(_) {
+    guard checkout_base(dir) is Some(commit) else {
+      raise WorktreeError("worktree creation requires a checkout with a commit")
+    }
+    commit
+  } else {
+    @gitx.run(dir, ["rev-parse", "HEAD"])
+  }
   let entry : WorktreeEntry = {
     name,
     checkout: Detached(recovery_ref),
@@ -1131,7 +1247,7 @@ pub async fn Host::create(
     provisioning: false,
     sessions: [session],
   }
-  if unpublished {
+  if request is Prepare(_) {
     host.registry.write_worktrees(
       dir,
       [..entries, { ..entry, provisioning: true, }],
@@ -1144,7 +1260,7 @@ pub async fn Host::create(
   let mut infos : Array[@types.WorktreeInfo] = []
   {
     errdefer @async.protect_from_cancel(() => {
-      if !unpublished {
+      if !(request is Prepare(_)) {
         rollback_worktree_checkout(dir, name, lock_reason)
         @gitx.rollback(dir, ["update-ref", "-d", recovery_ref, base])
       }

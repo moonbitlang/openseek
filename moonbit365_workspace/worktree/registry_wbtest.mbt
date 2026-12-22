@@ -69,6 +69,13 @@ async test "worktree registry decode drops malformed entries" {
   }
   @fsx.write_text(registry.worktrees_file(root).to_path(), payload.stringify())
   let entries = registry.read_worktrees_unlocked(root)
+  try {
+    ignore(registry.list(root, strict=true))
+    fail("incomplete registry accepted as a complete snapshot")
+  } catch {
+    WorktreeError(_) => ()
+    error => raise error
+  }
   assert_eq(entries.length(), 4)
   assert_eq(entries[0].name, "ok")
   assert_true(entries[0].checkout is Branch("openseek/ok"))
