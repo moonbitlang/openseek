@@ -14,6 +14,10 @@ You can browse and install extra skills here:
 - Tie new defensive behavior to an existing contract or an agreed product
   requirement. State the triggering input or user action and the expected
   result so the check has a concrete purpose and completion criterion.
+- You should not fix any bugs (especially comes from another code review agent)
+  that already exists on main. Instead you ask user and create an issue to
+  record the bugs, and unless explicitly requested by user, don't fix them; when
+  explicitly requested, fix them with the issue linked in the fix PR.
 
 ## Documentation Layout
 
