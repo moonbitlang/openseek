@@ -1882,6 +1882,7 @@ priv struct AccountControls {
   connecting : Bool
   login : AccountLogin?
   error : @account_failure.Failure?
+  guest_unavailable : Bool
   deletion : AccountDeletion
   preferences : AccountPreferences
   web_push : @web_push.State
@@ -1893,6 +1894,7 @@ fn AccountControls::initial() -> AccountControls {
     connecting: false,
     login: None,
     error: None,
+    guest_unavailable: false,
     deletion: Idle,
     preferences: AccountPreferences::empty(),
     web_push: @web_push.State(),

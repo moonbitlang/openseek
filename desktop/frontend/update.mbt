@@ -2446,7 +2446,11 @@ fn update_msg(
         {
           ..model,
           account_epoch: epoch,
-          account_controls: { ..model.account_controls, error: None, },
+          account_controls: {
+            ..model.account_controls,
+            error: None,
+            guest_unavailable: false,
+          },
         },
       )
     }

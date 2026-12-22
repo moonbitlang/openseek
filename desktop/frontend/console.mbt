@@ -362,7 +362,11 @@ fn update_console_msg(
             1,
             access_error: None,
           },
-          account_controls: { ..model.account_controls, error: None, },
+          account_controls: {
+            ..model.account_controls,
+            error: None,
+            guest_unavailable: false,
+          },
         },
       )
     }

@@ -130,6 +130,7 @@ fn begin_account_login(
         connecting: true,
         login: Some(Waiting),
         error: None,
+        guest_unavailable: false,
       },
     },
   )
@@ -296,6 +297,7 @@ fn account_loaded(
             connecting: false,
             login: None,
             error: Some(failure),
+            guest_unavailable: false,
           },
           account_checked: true,
           console: if model.is_relay_console() &&
@@ -343,6 +345,7 @@ fn account_loaded(
       connecting: false,
       login: None,
       error: None,
+      guest_unavailable: false,
     },
     account_checked: true,
     console: { ..model.console, busy: false, },
@@ -496,6 +499,7 @@ fn sign_out_account(
         account_controls: {
           ..model.account_controls,
           error: None,
+          guest_unavailable: false,
           preferences: AccountPreferences::empty(
             request=model.account_controls.preferences.request + 1,
           ),

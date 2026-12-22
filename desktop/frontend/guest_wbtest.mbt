@@ -109,6 +109,11 @@ test "guest first send forwards attachments and clears selection if declined" {
   )
   assert_false(declined.is_guest)
   assert_true(declined.selected_conversation is None)
+  assert_true(declined.account_controls.guest_unavailable)
+  assert_true(declined.cloud_account_gate() is GuestUnavailable)
+  assert_true(AccessGate::Cloud(declined.cloud_account_gate()).page() is SignIn)
+  let (_, signing_in) = update_msg(dispatch, RemoteConnectClicked, declined)
+  assert_false(signing_in.account_controls.guest_unavailable)
   let session = guest_test_session()
   let (_, sending) = update_msg(
     dispatch,
