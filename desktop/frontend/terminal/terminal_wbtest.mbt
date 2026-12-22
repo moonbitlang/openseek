@@ -103,7 +103,14 @@ test "targeted focus requests follow explicit reveals and never steal composer f
   // issuing a focus request.
   let (_, retired) = update(
     emit,
-    CommandFinished(shell="s-1", exit_code=Some(0), output="", truncated=false),
+    Notify(
+      CommandFinished(
+        shell="s-1",
+        exit_code=Some(0),
+        output="",
+        truncated=false,
+      ),
+    ),
     cmd_state,
     ctx,
   )
@@ -607,7 +614,14 @@ test "a command tab waits for its report after exit, then retires" {
   assert_true(typed == exited)
   let (_, reported) = update(
     emit,
-    CommandFinished(shell="s-1", exit_code=Some(2), output="", truncated=false),
+    Notify(
+      CommandFinished(
+        shell="s-1",
+        exit_code=Some(2),
+        output="",
+        truncated=false,
+      ),
+    ),
     exited,
     ctx,
   )
@@ -668,7 +682,7 @@ test "a command whose session cannot open is handed back" {
   )
   assert_true(failed.tabs.is_empty())
   assert_true(
-    sent is [.., CommandNotStarted(shell="s-1", message="no workspace")],
+    sent is [.., Notify(CommandNotStarted(shell="s-1", message="no workspace"))],
   )
 }
 
@@ -684,12 +698,14 @@ test "a command whose open reply is uncertain reports cancelled instead of resto
     ctx,
   )
   assert_true(failed.tabs.is_empty())
-  assert_false(sent.any(msg => msg is CommandNotStarted(..)))
+  assert_false(sent.any(msg => msg is Notify(CommandNotStarted(..))))
   assert_true(
     sent
     is [
       ..,
-      CommandFinished(shell="s-u", exit_code=None, output="", truncated=true),
+      Notify(
+        CommandFinished(shell="s-u", exit_code=None, output="", truncated=true),
+      ),
     ],
   )
 }
@@ -872,7 +888,7 @@ test "closing TabOpening(true) ignores late OpenFailed and prunes obsolete early
     ctx,
   )
   assert_true(after_fail == closed)
-  assert_false(sent.any(msg => msg is CommandNotStarted(..)))
+  assert_false(sent.any(msg => msg is Notify(CommandNotStarted(..))))
 }
 
 ///|
@@ -895,7 +911,9 @@ test "OpenFailed is accepted in TabOpening(false) and ignored once TabRunning" {
     sent
     is [
       ..,
-      CommandNotStarted(shell="s-load", message="xterm bundle is unavailable"),
+      Notify(
+        CommandNotStarted(shell="s-load", message="xterm bundle is unavailable"),
+      ),
     ],
   )
   let (_, shell) = update(emit, ToggleTerminal, State::empty(), ctx)
@@ -926,11 +944,13 @@ test "PanelViewState stays equal across ViewportResized and InputSettled, and ch
   let (ctx, input, _, emit) = command_fixture("panel-view-memo")
   let (_, opened, _) = State::empty().handle(emit, Msg::toggle(), input)
   let key = opened.tabs[0].key
+  let opening_view = opened.panel_view_state(ctx)
   let (_, ready, _) = opened.handle(
     emit,
     EmulatorReady(key~, cols=80, rows=24),
     input,
   )
+  assert_true(ready.panel_view_state(ctx) == opening_view)
   let (_, running, _) = ready.handle(
     emit,
     Opened(channel=ctx.channel, transport=None, key~, id="pty-memo"),
@@ -947,7 +967,7 @@ test "PanelViewState stays equal across ViewportResized and InputSettled, and ch
   let token = queued.tabs[0].input.active().unwrap().token
   let (_, settled, _) = queued.handle(
     emit,
-    InputSettled(key~, id="pty-memo", token~, result=Ok(())),
+    InputSettled(key~, id="pty-memo", token~, failure=None),
     input,
   )
   assert_true(settled != queued)
@@ -977,11 +997,13 @@ test "State::handle surfaces narrowed boundary Events and Msg::requests_open cla
   let started = start_command(State::empty(), emit, input, "s-evt", "echo hi")
   let (_, retired, finish_event) = started.handle(
     emit,
-    CommandFinished(
-      shell="s-evt",
-      exit_code=Some(0),
-      output="hi",
-      truncated=false,
+    Notify(
+      CommandFinished(
+        shell="s-evt",
+        exit_code=Some(0),
+        output="hi",
+        truncated=false,
+      ),
     ),
     input,
   )

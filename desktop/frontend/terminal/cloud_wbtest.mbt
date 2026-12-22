@@ -100,9 +100,11 @@ test "failed Cloud authentication restores an unstarted bang command" {
   assert_true(
     messages
     is [
-      CommandNotStarted(
-        shell="submission",
-        message="Shell access is not enabled for this account",
+      Notify(
+        CommandNotStarted(
+          shell="submission",
+          message="Shell access is not enabled for this account",
+        ),
       ),
     ],
   )

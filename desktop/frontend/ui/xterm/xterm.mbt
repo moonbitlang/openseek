@@ -60,7 +60,6 @@ priv struct FocusTracker {
 /// still-parsing chunk.
 priv struct PendingWrite {
   mut done : Bool
-  mut settled : Bool
   on_done : (() -> Unit)?
 }
 
@@ -77,7 +76,6 @@ priv struct MountedTerm {
   mut disposed : Bool
   mut output_corrupted : Bool
   mut pending_snapshots : Int32
-  mut pending_writes : Int32
   active_writes : Array[PendingWrite]
   mut deferred_fit : Bool
   mut fit_scheduled : Bool
@@ -122,6 +120,19 @@ fn no_args() -> FixedArray[@js.Value] {
 }
 
 ///|
+fn try_call_no_args(target : @js.Value, method_ : String) -> Unit {
+  ignore(
+    try {
+      let _ : @js.Value = @js.Error_::wrap(() => {
+        target.apply_with_string(method_, no_args())
+      })
+    } catch {
+      _ => ()
+    },
+  )
+}
+
+///|
 fn xterm_module() -> @js.Value? {
   js_prop(@js.globalThis, "__openseek_xterm")
 }
@@ -147,8 +158,8 @@ fn schedule_microtask(f : () -> Unit) -> Unit {
 ///|
 /// Resolve live typography and colors from the document's registered CSS
 /// tokens into values xterm accepts.
-fn terminal_style() -> @js.Value {
-  let resolved : TerminalStyle = match @dom.document().get_document_element() {
+fn terminal_style() -> TerminalStyle {
+  match @dom.document().get_document_element() {
     Some(root) => {
       let style = @dom.window().get_computed_style(root)
       let font_size_text = style
@@ -159,23 +170,25 @@ fn terminal_style() -> @js.Value {
         Some(value) => @string.parse_double(value) catch { _ => 13.0 }
         None => 13.0
       }
-      let font_family = style
+      {
+        font_family: style
         .get_property_value("--font-family-mono")
         .trim()
-        .to_owned()
-      let background = style
+        .to_owned(),
+        font_size,
+        background: style
         .get_property_value("--color-bg-surface")
         .trim()
-        .to_owned()
-      let foreground = style
+        .to_owned(),
+        foreground: style
         .get_property_value("--color-text-primary")
         .trim()
-        .to_owned()
-      let selection = style
+        .to_owned(),
+        selection: style
         .get_property_value("--color-text-selection")
         .trim()
-        .to_owned()
-      { font_family, font_size, background, foreground, selection, }
+        .to_owned(),
+      }
     }
     None =>
       {
@@ -186,20 +199,33 @@ fn terminal_style() -> @js.Value {
         selection: "#eef2fe",
       }
   }
+}
+
+///|
+fn TerminalStyle::theme_js(self : TerminalStyle) -> @js.Value {
   let theme = @js.Object::new()
-  theme["background"] = resolved.background
-  theme["foreground"] = resolved.foreground
-  theme["cursor"] = resolved.foreground
+  theme["background"] = self.background
+  theme["foreground"] = self.foreground
+  theme["cursor"] = self.foreground
   // xterm's default selection is translucent white, which disappears against
   // light-theme surfaces. Use the app's text-selection token so normal text,
   // the editor, and the terminal stay visually consistent.
-  theme["selectionBackground"] = resolved.selection
-  theme["selectionInactiveBackground"] = resolved.selection
-  let result = @js.Object::new()
-  result["fontFamily"] = resolved.font_family
-  result["fontSize"] = resolved.font_size
-  result["theme"] = theme.to_value()
-  result.to_value()
+  theme["selectionBackground"] = self.selection
+  theme["selectionInactiveBackground"] = self.selection
+  theme.to_value()
+}
+
+///|
+fn TerminalStyle::apply_to(
+  self : TerminalStyle,
+  options : @js.Value,
+  include_font~ : Bool = true,
+) -> Unit {
+  options.set_with_string("theme", self.theme_js())
+  if include_font {
+    options.set_with_string("fontFamily", self.font_family)
+    options.set_with_string("fontSize", self.font_size)
+  }
 }
 
 ///|
@@ -242,6 +268,11 @@ pub fn Handle::focus(self : Handle, seq~ : Int32) -> Unit {
 }
 
 ///|
+fn MountedTerm::is_idle(self : MountedTerm) -> Bool {
+  self.active_writes.is_empty() && self.pending_snapshots == 0
+}
+
+///|
 /// Fit the terminal to its host element when measurable and idle. If writes or
 /// snapshots are in flight, defer the fit until xterm finishes parsing so
 /// `WriteBuffer.flushSync()` cannot replay partially processed chunks.
@@ -249,7 +280,7 @@ pub fn Handle::focus(self : Handle, seq~ : Int32) -> Unit {
 fn MountedTerm::request_fit(self : MountedTerm) -> Bool {
   guard !self.unmounted && !self.disposed else { return false }
   guard has_area(@js.Value::cast_from(self.element)) else { return false }
-  if self.pending_writes > 0 || self.pending_snapshots > 0 {
+  if !self.is_idle() {
     self.deferred_fit = true
     return false
   }
@@ -268,8 +299,7 @@ fn MountedTerm::schedule_deferred_fit(self : MountedTerm) -> Unit {
     self.deferred_fit &&
     !self.unmounted &&
     !self.disposed &&
-    self.pending_writes == 0 &&
-    self.pending_snapshots == 0 else {
+    self.is_idle() else {
     return
   }
   self.fit_scheduled = true
@@ -278,8 +308,7 @@ fn MountedTerm::schedule_deferred_fit(self : MountedTerm) -> Unit {
     guard !self.unmounted &&
       !self.disposed &&
       self.deferred_fit &&
-      self.pending_writes == 0 &&
-      self.pending_snapshots == 0 else {
+      self.is_idle() else {
       return
     }
     ignore(self.request_fit())
@@ -293,17 +322,11 @@ fn MountedTerm::schedule_deferred_fit(self : MountedTerm) -> Unit {
 fn MountedTerm::drain_completed_writes(self : MountedTerm) -> Unit {
   while self.active_writes.get(0) is Some(head) && head.done {
     ignore(self.active_writes.remove(0))
-    if self.pending_writes > 0 {
-      self.pending_writes -= 1
-    }
-    if !head.settled {
-      head.settled = true
-      if head.on_done is Some(cb) {
-        cb()
-      }
+    if head.on_done is Some(cb) {
+      cb()
     }
   }
-  if self.pending_writes == 0 && self.deferred_fit {
+  if self.is_idle() && self.deferred_fit {
     self.schedule_deferred_fit()
   }
 }
@@ -320,42 +343,18 @@ fn MountedTerm::dispose_now(self : MountedTerm) -> Unit {
     entry.done = true
   }
   self.drain_completed_writes()
-  ignore(
-    try {
-      let _ : @js.Value = @js.Error_::wrap(() => {
-        self.term.apply_with_string("dispose", no_args())
-      })
-    } catch {
-      _ => ()
-    },
-  )
+  try_call_no_args(self.term, "dispose")
 }
 
 ///|
 fn MountedTerm::detach_listeners(self : MountedTerm) -> Unit {
   if self.observer is Some(observer) {
-    ignore(
-      try {
-        let _ : @js.Value = @js.Error_::wrap(() => {
-          observer.apply_with_string("disconnect", no_args())
-        })
-      } catch {
-        _ => ()
-      },
-    )
+    try_call_no_args(observer, "disconnect")
     self.observer = None
   }
   for disposable in self.disposables {
     if js_prop(disposable, "dispose") is Some(_) {
-      ignore(
-        try {
-          let _ : @js.Value = @js.Error_::wrap(() => {
-            disposable.apply_with_string("dispose", no_args())
-          })
-        } catch {
-          _ => ()
-        },
-      )
+      try_call_no_args(disposable, "dispose")
     }
   }
   self.disposables.clear()
@@ -380,21 +379,18 @@ pub fn Handle::write_base64(
         cb()
       }
     } else {
-      mounted.pending_writes += 1
-      mounted.active_writes.push({ done: true, settled: false, on_done, })
+      mounted.active_writes.push({ done: true, on_done, })
       mounted.drain_completed_writes()
     }
     return
   }
   guard xterm_module() is Some(module_) else {
     mounted.output_corrupted = true
-    mounted.pending_writes += 1
-    mounted.active_writes.push({ done: true, settled: false, on_done, })
+    mounted.active_writes.push({ done: true, on_done, })
     mounted.drain_completed_writes()
     return
   }
-  let entry : PendingWrite = { done: false, settled: false, on_done, }
-  mounted.pending_writes += 1
+  let entry : PendingWrite = { done: false, on_done, }
   mounted.active_writes.push(entry)
   let complete = () => {
     guard !entry.done else { return }
@@ -511,9 +507,7 @@ fn MountedTerm::begin_snapshot(
     on_done(result)
     if self.unmounted && self.pending_snapshots == 0 {
       self.dispose_now()
-    } else if self.pending_writes == 0 &&
-      self.pending_snapshots == 0 &&
-      self.deferred_fit {
+    } else if self.is_idle() && self.deferred_fit {
       self.schedule_deferred_fit()
     }
   }
@@ -568,6 +562,107 @@ pub fn Handle::snapshot_text(
 }
 
 ///|
+priv suberror XtermInitError {
+  XtermInitError(String)
+}
+
+///|
+fn create_terminal_and_fit(
+  module_ : @js.Value,
+) -> (@js.Value, @js.Value) raise XtermInitError {
+  let options = @js.Object::new()
+  options["cursorBlink"] = true
+  options["scrollback"] = DefaultScrollback
+  // xterm halves this target for dim cells, so 9 keeps their target at
+  // 4.5 while adjusting ANSI and command-supplied colors in both themes.
+  options["minimumContrastRatio"] = 9.0
+  let options_val = options.to_value()
+  terminal_style().apply_to(options_val)
+  let term : @js.Value = @js.Error_::wrap(() => {
+    let ctor : @js.Value = module_.get_with_string("Terminal")
+    ctor.new([options_val])
+  }) catch {
+    err => raise XtermInitError("failed to initialize xterm: \{err}")
+  }
+  let fit : @js.Value = @js.Error_::wrap(() => {
+    let fit_ctor : @js.Value = module_.get_with_string("FitAddon")
+    let fit_addon : @js.Value = fit_ctor.new(no_args())
+    let _ : @js.Value = term.apply_with_string("loadAddon", [fit_addon])
+    fit_addon
+  }) catch {
+    err => {
+      try_call_no_args(term, "dispose")
+      raise XtermInitError("failed to initialize xterm fit addon: \{err}")
+    }
+  }
+  (term, fit)
+}
+
+///|
+fn MountedTerm::install_listeners(
+  self : MountedTerm,
+  dispatch : (@cmd.Cmd) -> Unit,
+  on_data : (String, (@cmd.Cmd) -> Unit) -> Unit,
+  on_binary : (String, (@cmd.Cmd) -> Unit) -> Unit,
+  on_resize : (Size) -> @cmd.Cmd,
+) -> Unit {
+  let on_data_cb = (data : @js.Value) => {
+    guard !self.unmounted else { return }
+    let text : String = data.cast()
+    on_data(text, dispatch)
+  }
+  self.disposables.push(
+    self.term.apply_with_string("onData", [@js.Value::cast_from(on_data_cb)]),
+  )
+  let on_binary_cb = (data : @js.Value) => {
+    guard !self.unmounted else { return }
+    let binary : String = data.cast()
+    on_binary(@terminal_input.encode_binary(binary), dispatch)
+  }
+  self.disposables.push(
+    self.term.apply_with_string("onBinary", [@js.Value::cast_from(on_binary_cb)]),
+  )
+  let on_resize_cb = (size : @js.Value) => {
+    guard !self.unmounted else { return }
+    let cols : Int32 = size.get_with_string("cols")
+    let rows : Int32 = size.get_with_string("rows")
+    dispatch(on_resize({ cols, rows, }))
+  }
+  self.disposables.push(
+    self.term.apply_with_string("onResize", [@js.Value::cast_from(on_resize_cb)]),
+  )
+  // Background tabs opened while hidden may acquire valid cell metrics
+  // only when revealed; retry the initial fit when xterm reports new
+  // dimensions until `proposeDimensions()` succeeds.
+  if js_prop(self.term, "onDimensionsChange") is Some(_) {
+    let on_dims_cb = (_dims : @js.Value) => {
+      guard !self.unmounted && self.needs_initial_fit else { return }
+      ignore(self.request_fit())
+    }
+    self.disposables.push(
+      self.term.apply_with_string("onDimensionsChange", [
+        @js.Value::cast_from(on_dims_cb),
+      ]),
+    )
+  }
+}
+
+///|
+fn MountedTerm::install_resize_observer(self : MountedTerm) -> Unit {
+  self.observer = match js_prop(@js.globalThis, "ResizeObserver") {
+    Some(ctor) => {
+      let on_obs = (_entries : @js.Value) => ignore(self.request_fit())
+      let obs : @js.Value = ctor.new([@js.Value::cast_from(on_obs)])
+      let _ : @js.Value = obs.apply_with_string("observe", [
+        @js.Value::cast_from(self.element),
+      ])
+      Some(obs)
+    }
+    None => None
+  }
+}
+
+///|
 /// Mount one xterm.js emulator inside a declarative Rabbita component tree.
 ///
 /// Lifecycle contract (inherited from `@widget.widget`):
@@ -609,67 +704,30 @@ pub fn view(
         dispatch(on_load_error("xterm bundle is unavailable"))
         return Failed
       }
-      let style = terminal_style()
-      let options = @js.Object::new()
-      options["cursorBlink"] = true
-      options["fontSize"] = (style.get_with_string("fontSize") : @js.Value)
-      options["fontFamily"] = (style.get_with_string("fontFamily") : @js.Value)
-      options["scrollback"] = DefaultScrollback
-      options["theme"] = (style.get_with_string("theme") : @js.Value)
-      // xterm halves this target for dim cells, so 9 keeps their target at
-      // 4.5 while adjusting ANSI and command-supplied colors in both themes.
-      options["minimumContrastRatio"] = 9.0
-      let term : @js.Value = @js.Error_::wrap(() => {
-        let ctor : @js.Value = module_.get_with_string("Terminal")
-        ctor.new([options.to_value()])
-      }) catch {
-        err => {
-          dispatch(on_load_error("failed to initialize xterm: \{err}"))
+      let (term, fit) = create_terminal_and_fit(module_) catch {
+        XtermInitError(message) => {
+          dispatch(on_load_error(message))
           return Failed
         }
       }
-      let fit : @js.Value = @js.Error_::wrap(() => {
-        let fit_ctor : @js.Value = module_.get_with_string("FitAddon")
-        let fit_addon : @js.Value = fit_ctor.new(no_args())
-        let _ : @js.Value = term.apply_with_string("loadAddon", [fit_addon])
-        fit_addon
-      }) catch {
-        err => {
-          ignore(
-            try {
-              let _ : @js.Value = @js.Error_::wrap(() => {
-                term.apply_with_string("dispose", no_args())
-              })
-            } catch {
-              _ => ()
-            },
-          )
-          dispatch(
-            on_load_error("failed to initialize xterm fit addon: \{err}"),
-          )
-          return Failed
-        }
-      }
-      let disposables : Array[@js.Value] = []
       let mounted : MountedTerm = {
         term,
         fit,
         element: el,
         observer: None,
-        disposables,
+        disposables: [],
         focus_tracker,
         prev_props: initial,
         unmounted: false,
         disposed: false,
         output_corrupted: false,
         pending_snapshots: 0,
-        pending_writes: 0,
         active_writes: [],
         deferred_fit: false,
         fit_scheduled: false,
         needs_initial_fit: true,
       }
-      let setup_result : Result[Size, String] = try {
+      try {
         let _ : @js.Value = @js.Error_::wrap(() => {
           if on_link is Some(link_cb) {
             let on_activate = (_event : @js.Value, url : @js.Value) => {
@@ -684,7 +742,7 @@ pub fn view(
               @js.Value::cast_from(on_activate),
             ])
             let _ : @js.Value = term.apply_with_string("loadAddon", [web_links])
-            disposables.push(web_links)
+            mounted.disposables.push(web_links)
           }
           let _ : @js.Value = term.apply_with_string("open", [
             @js.Value::cast_from(el),
@@ -693,87 +751,26 @@ pub fn view(
           // initial mount fit cannot emit a `ViewportResized` ahead of
           // `on_ready`. Only clear `needs_initial_fit` once cell metrics are
           // actually measurable.
-          if initial.visible &&
-            has_area(@js.Value::cast_from(el)) &&
-            can_propose_dimensions(fit) {
-            mounted.needs_initial_fit = false
-            let _ : @js.Value = fit.apply_with_string("fit", no_args())
+          if initial.visible {
+            ignore(mounted.request_fit())
           }
-          let on_data_cb = (data : @js.Value) => {
-            guard !mounted.unmounted else { return }
-            let text : String = data.cast()
-            on_data(text, dispatch)
-          }
-          disposables.push(
-            term.apply_with_string("onData", [@js.Value::cast_from(on_data_cb)]),
-          )
-          let on_binary_cb = (data : @js.Value) => {
-            guard !mounted.unmounted else { return }
-            let binary : String = data.cast()
-            on_binary(@terminal_input.encode_binary(binary), dispatch)
-          }
-          disposables.push(
-            term.apply_with_string("onBinary", [
-              @js.Value::cast_from(on_binary_cb),
-            ]),
-          )
-          let on_resize_cb = (size : @js.Value) => {
-            guard !mounted.unmounted else { return }
-            let cols : Int32 = size.get_with_string("cols")
-            let rows : Int32 = size.get_with_string("rows")
-            dispatch(on_resize({ cols, rows, }))
-          }
-          disposables.push(
-            term.apply_with_string("onResize", [
-              @js.Value::cast_from(on_resize_cb),
-            ]),
-          )
-          // Background tabs opened while hidden may acquire valid cell metrics
-          // only when revealed; retry the initial fit when xterm reports new
-          // dimensions until `proposeDimensions()` succeeds.
-          if js_prop(term, "onDimensionsChange") is Some(_) {
-            let on_dims_cb = (_dims : @js.Value) => {
-              guard !mounted.unmounted && mounted.needs_initial_fit else {
-                return
-              }
-              ignore(mounted.request_fit())
-            }
-            disposables.push(
-              term.apply_with_string("onDimensionsChange", [
-                @js.Value::cast_from(on_dims_cb),
-              ]),
-            )
-          }
-          mounted.observer = match js_prop(@js.globalThis, "ResizeObserver") {
-            Some(ctor) => {
-              let on_obs = (_entries : @js.Value) => {
-                ignore(mounted.request_fit())
-              }
-              let obs : @js.Value = ctor.new([@js.Value::cast_from(on_obs)])
-              let _ : @js.Value = obs.apply_with_string("observe", [
-                @js.Value::cast_from(el),
-              ])
-              Some(obs)
-            }
-            None => None
-          }
+          mounted.install_listeners(dispatch, on_data, on_binary, on_resize)
+          mounted.install_resize_observer()
           @js.Value::cast_from(0)
         })
         let cols : Int32 = term.get_with_string("cols")
         let rows : Int32 = term.get_with_string("rows")
-        Ok({ cols, rows, })
+        { cols, rows, }
       } catch {
-        err => Err("failed to mount xterm: \{err}")
-      }
-      match setup_result {
-        Err(message) => {
+        err => {
           mounted.unmounted = true
           mounted.detach_listeners()
           mounted.dispose_now()
-          dispatch(on_load_error(message))
+          dispatch(on_load_error("failed to mount xterm: \{err}"))
           Failed
         }
-        Ok(size) => {
+      } noraise {
+        size => {
           if initial.visible && initial.focus_seq is Some(seq) {
             mounted.apply_focus(seq)
           }
@@ -792,15 +789,10 @@ pub fn view(
       guard !mounted.unmounted && !mounted.disposed else { return }
       let mut refit = false
       if next.dark_mode != prev.dark_mode || next.font_scale != prev.font_scale {
-        let style = terminal_style()
+        let font_changed = next.font_scale != prev.font_scale
         let options : @js.Value = mounted.term.get_with_string("options")
-        let theme : @js.Value = style.get_with_string("theme")
-        options.set_with_string("theme", theme)
-        if next.font_scale != prev.font_scale {
-          let font_family : @js.Value = style.get_with_string("fontFamily")
-          let font_size : @js.Value = style.get_with_string("fontSize")
-          options.set_with_string("fontFamily", font_family)
-          options.set_with_string("fontSize", font_size)
+        terminal_style().apply_to(options, include_font=font_changed)
+        if font_changed {
           refit = true
         }
       }

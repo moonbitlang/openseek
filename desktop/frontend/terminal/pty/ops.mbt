@@ -104,30 +104,27 @@ async fn Connection::write_input(
   transport? : TransportId,
   id~ : String,
   chunk~ : InputChunk,
-) -> Result[Unit, InputWriteFailure] {
-  try {
-    ignore(
-      terminal_request(self, transport, @commands.terminal_input, {
-        id,
-        data: if chunk.binary {
-          None
-        } else {
-          Some(chunk.data)
-        },
-        data_base64: if chunk.binary {
-          Some(chunk.data)
-        } else {
-          None
-        },
-      }),
-    )
-    Ok(())
-  } catch {
+) -> Unit raise InputWriteFailure {
+  ignore(
+    terminal_request(self, transport, @commands.terminal_input, {
+      id,
+      data: if chunk.binary {
+        None
+      } else {
+        Some(chunk.data)
+      },
+      data_base64: if chunk.binary {
+        Some(chunk.data)
+      } else {
+        None
+      },
+    }),
+  ) catch {
     error =>
       if connection_lost(self, transport, error) {
-        Err(ConnectionLost)
+        raise ConnectionLost
       } else {
-        Err(WriteFailed(@interop.bridge_error_text(error)))
+        raise WriteFailed(@interop.bridge_error_text(error))
       }
   }
 }
@@ -138,15 +135,19 @@ pub fn Connection::send_input(
   transport? : TransportId,
   id~ : String,
   batch~ : InputBatch,
-  on_settled~ : (Result[Unit, InputWriteFailure]) -> @cmd.Cmd,
+  on_settled~ : (InputWriteFailure?) -> @cmd.Cmd,
 ) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let result = self.write_input(transport?, id~, chunk=batch.chunk)
-      scheduler.add(on_settled(result))
-    })
-    |> ignore
-  })
+  @cmd.attempt(
+    result => {
+      on_settled(
+        match result {
+          Ok(_) => None
+          Err(failure) => Some(failure)
+        },
+      )
+    },
+    () => self.write_input(transport?, id~, chunk=batch.chunk),
+  )
 }
 
 ///|
@@ -157,17 +158,38 @@ pub fn Connection::send_resize(
   cols~ : Int32,
   rows~ : Int32,
 ) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => {
+  @cmd.effect(() => {
+    ignore(
+      terminal_request(self, transport, @commands.terminal_resize, {
+        id,
+        cols,
+        rows,
+      }) catch {
+        _ => return
+      },
+    )
+  })
+}
+
+///|
+/// Fire one input batch asynchronously and hand its settlement + scheduler
+/// callback back to the router.
+fn fire_input_request(
+  connection : Connection,
+  transport : TransportId?,
+  id : String,
+  batch : InputBatch,
+  on_settled : (InputWriteFailure?, (@cmd.Cmd) -> Unit) -> Unit,
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      ignore(
-        terminal_request(self, transport, @commands.terminal_resize, {
-          id,
-          cols,
-          rows,
-        }) catch {
-          _ => return
-        },
-      )
+      let failure = try {
+        connection.write_input(transport?, id~, chunk=batch.chunk)
+        None
+      } catch {
+        err => Some(err)
+      }
+      on_settled(failure, cmd => scheduler.add(cmd))
     })
     |> ignore
   })

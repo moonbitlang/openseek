@@ -1,13 +1,14 @@
 ///|
-let next_cloud_transport_id : Ref[Int32] = Ref(0)
-
-///|
 priv struct CloudSocket {
-  transport_id : Int32
   rpc : @interop.RpcSession
   ready : @js.Value
   mut authenticated : Bool
   mut failure : String?
+}
+
+///|
+fn CloudSocket::transport(self : CloudSocket) -> TransportId {
+  TransportId::Cloud(self.rpc.transport_id)
 }
 
 ///|
@@ -40,10 +41,7 @@ pub fn sync_cloud_account(access : CloudAccount?) -> @cmd.Cmd {
       cloud_sockets.clear()
       for entry in entries {
         let (connection, socket) = entry
-        router.disconnect(
-          connection,
-          transport=TransportId::Cloud(socket.transport_id),
-        )
+        router.disconnect(connection, transport=socket.transport())
         let _ : @js.Value = socket.ready.apply_with_string("resolve", [false])
         socket.rpc.close()
       }
@@ -70,7 +68,7 @@ fn close_cloud_socket(
 ) -> Unit {
   guard cloud_socket_is_current(connection, socket) else { return }
   cloud_sockets.remove(connection)
-  let transport = TransportId::Cloud(socket.transport_id)
+  let transport = socket.transport()
   router.disconnect(connection, transport~)
   let _ : @js.Value = socket.ready.apply_with_string("resolve", [false])
   socket.rpc.close()
@@ -106,16 +104,14 @@ async fn connect_cloud(
     let url = "\{origin}/v1/sessions/\{@uri.encode_component(session)}/terminal"
     let ctor : @js.Value = @js.globalThis.get_with_string("WebSocket")
     let ws : @js.Value = ctor.new([url])
-    next_cloud_transport_id.val += 1
-    let transport_id = next_cloud_transport_id.val
-    let transport = TransportId::Cloud(transport_id)
-    let socket = {
-      transport_id,
-      rpc: @interop.RpcSession(ws),
+    let rpc = @interop.RpcSession(ws)
+    let socket : CloudSocket = {
+      rpc,
       ready: @interop.new_deferred(),
       authenticated: false,
       failure: None,
     }
+    let transport = socket.transport()
     ws.set_with_string("onopen", (_ : @js.Value) => {
       if cloud_socket_is_current(connection, socket) {
         let frame : Json = { "type": "auth", "token": token }
@@ -150,14 +146,11 @@ async fn connect_cloud(
         socket.rpc.receive(event, notification => {
           let command = match notification {
             TerminalOutput(payload) =>
-              on_event(
-                Output(
-                  connection~,
-                  transport~,
-                  id=payload.id,
-                  sequence=payload.sequence,
-                  data=payload.data,
-                ),
+              connection.deliver_output(
+                transport~,
+                id=payload.id,
+                sequence=payload.sequence,
+                data=payload.data,
               )
             TerminalExit(payload) =>
               on_event(
@@ -183,7 +176,7 @@ async fn connect_cloud(
   guard ready.wait() && cloud_socket_is_current(connection, socket) else {
     raise CloudTerminalUnavailable(socket.failure)
   }
-  (socket.rpc, TransportId::Cloud(socket.transport_id))
+  (socket.rpc, socket.transport())
 }
 
 ///|
@@ -202,7 +195,7 @@ async fn[Payload : ToJson, Reply : @json.FromJson] terminal_request(
     (Host(_), Some(Cloud(_))) => raise CloudTerminalUnavailable(None)
     (Cloud(..), Some(Cloud(transport_id))) => {
       guard cloud_sockets.get(connection) is Some(socket) &&
-        socket.transport_id == transport_id &&
+        socket.rpc.transport_id == transport_id &&
         socket.authenticated else {
         raise CloudTerminalUnavailable(None)
       }
@@ -229,7 +222,7 @@ fn connection_lost(
     Host(channel) => @interop.bridge_connection_lost(channel, error)
     Cloud(..) => {
       let transport_alive = match (cloud_sockets.get(connection), transport) {
-        (Some(socket), Some(Cloud(tid))) => socket.transport_id == tid
+        (Some(socket), Some(Cloud(tid))) => socket.rpc.transport_id == tid
         (Some(_), None) => true
         _ => false
       }

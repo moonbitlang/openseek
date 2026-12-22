@@ -146,7 +146,6 @@ fn make_test_handle(
     disposed: false,
     output_corrupted: false,
     pending_snapshots: 0,
-    pending_writes: 0,
     active_writes: [],
     deferred_fit: false,
     fit_scheduled: false,

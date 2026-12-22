@@ -143,6 +143,7 @@ pub(all) enum HostTransport {
 }
 
 pub struct RpcSession {
+  transport_id : Int32
   socket : @js.Value
   pending : Map[Int32, @js.Value]
   mut next_id : Int32

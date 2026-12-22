@@ -259,12 +259,12 @@ fn State::visible_tabs(self : State, ctx : Ctx) -> Array[Tab] {
 }
 
 ///|
-/// The tab the panel should show for the active conversation's workspace:
-/// the remembered choice while it still exists, else the group's newest tab.
-fn State::active_tab(self : State, ctx : Ctx) -> Tab? {
-  let visible = self.visible_tabs(ctx)
+fn State::active_tab_in(
+  self : State,
+  group : WorkspaceKey,
+  visible : Array[Tab],
+) -> Tab? {
   guard !visible.is_empty() else { return None }
-  guard workspace_key(ctx) is Some(group) else { return None }
   for entry in self.active {
     guard entry.0 == group else { continue }
     if visible.iter().find_first(tab => tab.key == entry.1) is Some(tab) {
@@ -272,6 +272,18 @@ fn State::active_tab(self : State, ctx : Ctx) -> Tab? {
     }
   }
   visible.last()
+}
+
+///|
+/// The tab the panel should show for the active conversation's workspace:
+/// the remembered choice while it still exists, else the group's newest tab.
+fn State::active_tab(self : State, ctx : Ctx) -> Tab? {
+  guard ctx.placement is Some(placement) &&
+    placement.is_ready() &&
+    workspace_key(ctx) is Some(group) else {
+    return None
+  }
+  self.active_tab_in(group, self.tabs.filter(tab => tab.workspace == group))
 }
 
 ///|
@@ -372,8 +384,6 @@ enum Msg {
   OpenFailed(key~ : String, message~ : String, uncertain~ : Bool)
   /// Keystrokes from one tab's emulator (fallback when direct write is unavailable).
   UserInput(key~ : String, data~ : String)
-  /// A web URL activated through xterm's link addon.
-  LinkActivated(url~ : String)
   /// xterm's `onBinary` payload, encoded as base64.
   BinaryInput(key~ : String, data~ : String)
   /// One state-queued write settled. The batch and PTY identity fence stale replies.
@@ -381,24 +391,15 @@ enum Msg {
     key~ : String,
     id~ : String,
     token~ : String,
-    result~ : Result[Unit, @pty.InputWriteFailure],
+    failure~ : @pty.InputWriteFailure?,
   )
   /// The direct-write fast path hit a write failure, connection loss, or buffer
   /// overflow and paused input for `(key, id)`.
   InputPaused(key~ : String, id~ : String, failure~ : @pty.InputWriteFailure)
-  /// The panel has paused input and discarded the unsent tail.
-  InputFailed(message~ : String)
   /// One tab's emulator re-fit to a new grid size.
   ViewportResized(key~ : String, cols~ : Int32, rows~ : Int32)
-  /// A command tab's `!` command ended.
-  CommandFinished(
-    shell~ : String,
-    exit_code~ : Int32?,
-    output~ : String,
-    truncated~ : Bool,
-  )
-  /// A command tab's session could not be opened, so its command never ran.
-  CommandNotStarted(shell~ : String, message~ : String)
+  /// Outbound boundary event surfaced to the root shell via `State::handle`.
+  Notify(Event)
   /// Open the panel on the tab running `!` command `shell`.
   RevealCommand(shell~ : String)
 }

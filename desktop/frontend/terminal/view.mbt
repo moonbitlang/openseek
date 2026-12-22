@@ -5,10 +5,29 @@
 
 ///|
 #derive(Eq)
+priv enum TabDisplayStatus {
+  Starting
+  Running
+  Failed(String)
+  Exited(Int32)
+}
+
+///|
+fn TabStatus::to_display(self : TabStatus) -> TabDisplayStatus {
+  match self {
+    TabOpening(..) => Starting
+    TabRunning => Running
+    TabFailed(message~) => Failed(message)
+    TabExited(code~) => Exited(code)
+  }
+}
+
+///|
+#derive(Eq)
 priv struct TabViewItem {
   key : String
   label : String
-  status : TabStatus
+  status : TabDisplayStatus
   active : Bool
 }
 
@@ -20,10 +39,9 @@ priv enum StatusBanner {
   CloudClosed
   Disconnected(String?)
   Starting
-  TabError(String)
+  Error(String)
   TabExit(Int32)
   InputReconnecting
-  InputError(String)
   ReconnectedNewShell
   WaitingForPlacement
   CheckoutMissing
@@ -32,8 +50,9 @@ priv enum StatusBanner {
 ///|
 /// Projected view state of the panel chrome. Derived via `state.map2(input, ...)`
 /// so state mutations that do not affect rendered chrome (such as
-/// `ViewportResized`, `InputSettled`, or `focus` updates) produce an equal
-/// projection and skip re-rendering `panel_view` and the outer shell.
+/// `ViewportResized`, `InputSettled`, `TabOpening` transitions, or `focus`
+/// updates) produce an equal projection and skip re-rendering `panel_view` and
+/// the outer shell.
 #derive(Eq)
 priv struct PanelViewState {
   open : Bool
@@ -46,8 +65,14 @@ priv struct PanelViewState {
 
 ///|
 fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
-  let visible = self.visible_tabs(ctx)
-  let active = self.active_tab(ctx)
+  let can_new_tab = ctx.placement is Some(placement) && placement.is_ready()
+  let (visible, active) = match (can_new_tab, workspace_key(ctx)) {
+    (true, Some(group)) => {
+      let visible = self.tabs.filter(tab => tab.workspace == group)
+      (visible, self.active_tab_in(group, visible))
+    }
+    _ => ([], None)
+  }
   let tabs = visible.map(tab => {
     let label = match tab.command {
       Some(command) => "$ \{command.text}"
@@ -56,11 +81,10 @@ fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
     {
       key: tab.key,
       label,
-      status: tab.status,
+      status: tab.status.to_display(),
       active: active is Some(current) && current.key == tab.key,
     }
   })
-  let can_new_tab = ctx.placement is Some(placement) && placement.is_ready()
   let banner = if self.cloud_failures
     .iter()
     .find_first(failed => failed.0 == ctx.channel)
@@ -74,12 +98,12 @@ fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
   } else if active is Some(tab) {
     match tab.status {
       TabOpening(..) => Starting
-      TabFailed(message~) => TabError(message)
+      TabFailed(message~) => Error(message)
       TabExited(code~) => TabExit(code)
       TabRunning =>
         match tab.input.failure() {
           Some(Reconnecting) => InputReconnecting
-          Some(Failed(message)) => InputError(message)
+          Some(Failed(message)) => Error(message)
           None =>
             if self.interrupted_channels.contains(ctx.channel) {
               ReconnectedNewShell
@@ -112,12 +136,12 @@ fn tab_view(
   tab : TabViewItem,
 ) -> @html.Html {
   let title = match tab.status {
-    TabOpening(..) => "starting…"
-    TabRunning => tab.label
-    TabFailed(message~) => message
-    TabExited(code~) => "\{tab.label} (exit \{code})"
+    Starting => "starting…"
+    Running => tab.label
+    Failed(message) => message
+    Exited(code) => "\{tab.label} (exit \{code})"
   }
-  let status : Array[@html.Html] = if tab.status is TabFailed(..) {
+  let status : Array[@html.Html] = if tab.status is Failed(_) {
     [@html.span(class="terminal-tab-failed", "!")]
   } else {
     []
@@ -139,6 +163,40 @@ fn tab_view(
       ),
     ],
   )
+}
+
+///|
+fn banner_content(
+  locale : @i18n.Locale,
+  banner : StatusBanner,
+) -> (String, Bool)? {
+  match banner {
+    NoBanner => None
+    CloudFailure(reason) => Some((ui(locale, ConnectionFailed(reason)), true))
+    CloudClosed => Some((ui(locale, ConnectionClosed), false))
+    Disconnected(notice) =>
+      Some(
+        (
+          notice.unwrap_or(
+            "Reconnecting… A new shell will open; previous input will not be replayed.",
+          ),
+          false,
+        ),
+      )
+    Starting => Some(("starting…", false))
+    Error(message) => Some((message, true))
+    TabExit(code) => Some(("exit \{code}", false))
+    InputReconnecting =>
+      Some(("Reconnecting… Previous input will not be replayed.", false))
+    ReconnectedNewShell =>
+      Some(
+        (
+          "Reconnected with a new shell; previous input was not replayed.", false,
+        ),
+      )
+    WaitingForPlacement => Some((ui(locale, WaitingPlacement), false))
+    CheckoutMissing => Some((ui(locale, MissingWorktree), true))
+  }
 }
 
 ///|
@@ -169,60 +227,17 @@ fn panel_view(
       ),
     )
   }
-  match view_state.banner {
-    NoBanner => ()
-    CloudFailure(reason) =>
-      items.push(
-        @html.span(
-          class="terminal-status terminal-error",
-          ui(locale, ConnectionFailed(reason)),
-        ),
-      )
-    CloudClosed =>
-      items.push(
-        @html.span(class="terminal-status", ui(locale, ConnectionClosed)),
-      )
-    Disconnected(notice) =>
-      items.push(
-        @html.span(
-          class="terminal-status",
-          notice.unwrap_or(
-            "Reconnecting… A new shell will open; previous input will not be replayed.",
-          ),
-        ),
-      )
-    Starting => items.push(@html.span(class="terminal-status", "starting…"))
-    TabError(message) =>
-      items.push(@html.span(class="terminal-status terminal-error", message))
-    TabExit(code) =>
-      items.push(@html.span(class="terminal-status", "exit \{code}"))
-    InputReconnecting =>
-      items.push(
-        @html.span(
-          class="terminal-status",
-          "Reconnecting… Previous input will not be replayed.",
-        ),
-      )
-    InputError(message) =>
-      items.push(@html.span(class="terminal-status terminal-error", message))
-    ReconnectedNewShell =>
-      items.push(
-        @html.span(
-          class="terminal-status",
-          "Reconnected with a new shell; previous input was not replayed.",
-        ),
-      )
-    WaitingForPlacement =>
-      items.push(
-        @html.span(class="terminal-status", ui(locale, WaitingPlacement)),
-      )
-    CheckoutMissing =>
-      items.push(
-        @html.span(
-          class="terminal-status terminal-error",
-          ui(locale, MissingWorktree),
-        ),
-      )
+  if banner_content(locale, view_state.banner) is Some((text, is_error)) {
+    items.push(
+      @html.span(
+        class=if is_error {
+          "terminal-status terminal-error"
+        } else {
+          "terminal-status"
+        },
+        text,
+      ),
+    )
   }
   let maximize_label = ui(
     locale,

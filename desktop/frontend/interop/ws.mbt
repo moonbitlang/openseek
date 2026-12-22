@@ -5,8 +5,16 @@
 // the registry lives here as module state rather than in the Elm model.
 
 ///|
+/// Monotonic identifier assigned to each `RpcSession` instance. Survives
+/// device removal/re-addition so a replacement socket never inherits a retired
+/// socket's identity, while repeated `agent.connected` readiness notices on
+/// the same live socket preserve the same id.
+let next_rpc_transport_id : Ref[Int32] = Ref(0)
+
+///|
 /// One live (or connecting) WebSocket session.
 pub struct RpcSession {
+  transport_id : Int32
   socket : @js.Value
   // id → the promise/resolve/reject record of the awaiting request.
   pending : Map[Int32, @js.Value]
@@ -18,7 +26,14 @@ pub struct RpcSession {
 /// A JSON-RPC peer over an existing socket. The owner controls authentication
 /// and connection lifetime; request correlation and notification decoding are shared.
 pub fn RpcSession::RpcSession(socket : @js.Value) -> RpcSession {
-  { socket, pending: Map([]), next_id: 1, open_: false, }
+  next_rpc_transport_id.val += 1
+  {
+    transport_id: next_rpc_transport_id.val,
+    socket,
+    pending: Map([]),
+    next_id: 1,
+    open_: false,
+  }
 }
 
 ///|
@@ -66,24 +81,10 @@ pub async fn[Payload : ToJson, Reply : @json.FromJson] RpcSession::request(
 }
 
 ///|
-priv struct WsEntry {
-  transport_id : Int32
-  session : RpcSession
-}
-
-///|
-/// Monotonic identifier assigned to each WebSocket connection opened by
-/// `ws_connect`. Survives device removal/re-addition so a replacement socket
-/// never inherits a retired socket's identity, while repeated `agent.connected`
-/// readiness notices on the same live socket preserve the same id.
-let next_ws_transport_id : Ref[Int32] = Ref(0)
-
-///|
-/// Every live (or connecting) WebSocket session, one per device channel,
-/// paired with its monotonic physical transport id.
+/// Every live (or connecting) WebSocket session, one per device channel.
 /// Empty before `ws_connect` (and forever on a proton page, which never
 /// calls it).
-let channels : Map[ChannelId, WsEntry] = Map([])
+let channels : Map[ChannelId, RpcSession] = Map([])
 
 ///|
 /// Build a deferred promise without `Promise.withResolvers`, which older
@@ -161,18 +162,16 @@ pub fn ws_connect(
   let ctor : @js.Value = @js.globalThis.get_with_string("WebSocket")
   let socket : @js.Value = ctor.new([url])
   let session = RpcSession(socket)
-  next_ws_transport_id.val += 1
-  let transport_id = next_ws_transport_id.val
-  channels[channel] = { transport_id, session, }
+  channels[channel] = session
   socket.set_with_string("onopen", (_event : @js.Value) => {
     if channels.get(channel) is Some(current) &&
-      physical_equal(current.session, session) {
+      physical_equal(current, session) {
       session.open_ = true
     }
   })
   socket.set_with_string("onmessage", (event : @js.Value) => {
     guard channels.get(channel) is Some(current) &&
-      physical_equal(current.session, session) else {
+      physical_equal(current, session) else {
       return
     }
     handle_message(session, event, on_notification)
@@ -183,7 +182,7 @@ pub fn ws_connect(
     // Only the channel's current session reports down — a replaced socket's
     // late close must not double-trigger that channel's reconnect loop.
     if channels.get(channel) is Some(current) &&
-      physical_equal(current.session, session) {
+      physical_equal(current, session) {
       channels.remove(channel)
       on_down()
     }
@@ -197,53 +196,36 @@ pub fn ws_connect(
 /// fires and nothing schedules a reconnect — this is how a retired device's
 /// channel is stopped for good.
 pub fn ws_close(channel : ChannelId) -> Unit {
-  guard channels.get(channel) is Some(entry) else { return }
+  guard channels.get(channel) is Some(session) else { return }
   channels.remove(channel)
-  entry.session.close()
+  session.close()
 }
 
 ///|
 fn current_ws_transport_id(channel : ChannelId) -> Int32? {
   channels
   .get(channel)
-  .bind(entry => {
-    if entry.session.open_ {
-      Some(entry.transport_id)
-    } else {
-      None
-    }
-  })
+  .bind(session => if session.open_ { Some(session.transport_id) } else { None })
 }
 
 ///|
-/// Send one request over a channel's connection and wait for its reply.
+/// Send one request over a channel's WebSocket connection, optionally pinned
+/// to an exact physical transport instance so stale PTY ops fail pre-send with
+/// `BridgeUnsent` if the socket has been replaced.
 async fn ws_request(
   channel : ChannelId,
   op : String,
   payload : @js.Value,
+  expected_id? : Int32,
 ) -> @js.Value {
-  guard channels.get(channel) is Some(entry) && entry.session.open_ else {
-    raise BridgeConnectionDown
+  match (channels.get(channel), expected_id) {
+    (Some(session), Some(tid)) if session.transport_id == tid && session.open_ =>
+      session.request_raw(op, payload)
+    (_, Some(_)) =>
+      raise BridgeUnsent("WebSocket transport retired before request was sent")
+    (Some(session), None) if session.open_ => session.request_raw(op, payload)
+    (_, None) => raise BridgeConnectionDown
   }
-  entry.session.request_raw(op, payload)
-}
-
-///|
-/// Send one request pinned to an exact WebSocket transport instance so a late
-/// ACK, resize, input, or close never lands on a replacement socket. Fails
-/// with `BridgeUnsent` before writing anything when the transport has changed.
-async fn ws_request_on_transport(
-  channel : ChannelId,
-  transport_id : Int32,
-  op : String,
-  payload : @js.Value,
-) -> @js.Value {
-  guard channels.get(channel) is Some(entry) &&
-    entry.transport_id == transport_id &&
-    entry.session.open_ else {
-    raise BridgeUnsent("WebSocket transport retired before request was sent")
-  }
-  entry.session.request_raw(op, payload)
 }
 
 ///|
@@ -490,6 +472,7 @@ test "synchronous send cleanup removes only its own pending resolver" {
   let original = @js.Object::new().to_value()
   let replacement = @js.Object::new().to_value()
   let session : RpcSession = {
+    transport_id: 0,
     socket,
     pending: { 7: original },
     next_id: 8,
