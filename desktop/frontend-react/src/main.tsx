@@ -1,11 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import './styles/desktop-theme.css';
 import { App } from './App';
-import './styles.css';
 
-const rootEl = document.getElementById('root');
+const rootEl = document.getElementById('app');
 if (!rootEl) {
-  throw new Error('Missing #root element');
+  throw new Error('Missing #app element');
 }
 
 createRoot(rootEl).render(

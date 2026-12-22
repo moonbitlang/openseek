@@ -58,7 +58,7 @@ export function DiffReviewPane({
   }, [client, workspacePath, currentFile, selectedCommitSha]);
 
   if (!currentFile) {
-    return <p style={{ padding: 16, color: 'var(--text-muted)' }}>No changed files to review.</p>;
+    return <p style={{ padding: 16, color: 'var(--color-text-muted)' }}>No changed files to review.</p>;
   }
 
   const isReviewed = reviewedPaths.has(currentFile.path);
@@ -66,15 +66,24 @@ export function DiffReviewPane({
   const fileName = parts.pop();
 
   return (
-    <section aria-label="Review Changes">
-      <header className="diff-header">
-        <nav aria-label="Breadcrumb" className="diff-breadcrumb">
+    <section aria-label="Review Changes" style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+      <header
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 'var(--space-4)',
+          padding: 'var(--space-3) var(--space-5)',
+          borderBottom: '1px solid var(--color-border)',
+          fontSize: 'var(--font-size-sm)',
+        }}
+      >
+        <nav aria-label="Breadcrumb" style={{ marginRight: 'auto', color: 'var(--color-text-muted)' }}>
           Workspace › {parts.length > 0 ? `${parts.join(' › ')} › ` : ''}
-          <strong>{fileName}</strong>
+          <strong style={{ color: 'var(--color-text-primary)' }}>{fileName}</strong>
         </nav>
         <button
           type="button"
-          className={isReviewed ? 'pill-toggle' : 'btn-outline'}
+          className={`button${isReviewed ? ' primary' : ''}`}
           aria-pressed={isReviewed}
           onClick={() => toggleReviewedPath(currentFile.path)}
         >
@@ -82,15 +91,28 @@ export function DiffReviewPane({
         </button>
         <button
           type="button"
-          className="btn-icon"
+          className="icon-button"
           aria-label={explorerOpen ? 'Hide file tree' : 'Show file tree'}
           onClick={() => setExplorerOpen((v) => !v)}
         >
-          <FolderIcon size={15} />
+          <span className="icon">
+            <FolderIcon size={15} />
+          </span>
         </button>
       </header>
 
-      <div className="diff-toolbar">
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 'var(--space-3)',
+          padding: 'var(--space-3) var(--space-5)',
+          borderBottom: '1px solid var(--color-border)',
+          background: 'var(--color-bg-surface)',
+          fontSize: 'var(--font-size-xs)',
+        }}
+      >
         <SegmentedControl<DiffMode>
           label="Diff mode"
           value={diffMode}
@@ -115,7 +137,12 @@ export function DiffReviewPane({
 
         <button
           type="button"
-          className="pill-toggle"
+          className="button"
+          style={
+            ignoreComments
+              ? { background: 'var(--color-accent-soft)', color: 'var(--color-accent)', borderColor: 'transparent' }
+              : undefined
+          }
           aria-pressed={ignoreComments}
           onClick={() => setIgnoreComments((v) => !v)}
         >
@@ -123,7 +150,12 @@ export function DiffReviewPane({
         </button>
         <button
           type="button"
-          className="pill-toggle"
+          className="button"
+          style={
+            ignoreTests
+              ? { background: 'var(--color-accent-soft)', color: 'var(--color-accent)', borderColor: 'transparent' }
+              : undefined
+          }
           aria-pressed={ignoreTests}
           onClick={() => setIgnoreTests((v) => !v)}
         >
@@ -136,12 +168,24 @@ export function DiffReviewPane({
           const origLines = hunk.originalText.split('\n');
           const modLines = hunk.modifiedText.split('\n');
           return (
-            <details key={hunk.id} className="diff-hunk" open={!viewedHunks.has(hunk.id)}>
-              <summary className="diff-hunk-summary">
+            <details key={hunk.id} open={!viewedHunks.has(hunk.id)} style={{ borderBottom: '1px solid var(--color-border)' }}>
+              <summary
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '6px 12px',
+                  background: 'var(--color-bg-surface)',
+                  borderBottom: '1px solid var(--color-border)',
+                  fontFamily: 'var(--font-family-code)',
+                  fontSize: 'var(--font-size-xs)',
+                  cursor: 'pointer',
+                }}
+              >
                 <span>{hunk.symbolHeader ?? `Hunk ${i + 1}`}</span>
                 <button
                   type="button"
-                  className="btn-outline"
+                  className="button"
                   onClick={(e) => {
                     e.preventDefault();
                     toggleViewedHunk(hunk.id);
@@ -150,30 +194,52 @@ export function DiffReviewPane({
                   {viewedHunks.has(hunk.id) ? 'Viewed ✓' : `Mark hunk ${i + 1} viewed`}
                 </button>
               </summary>
-              <div className="diff-grid" data-diff-layout={diffLayout}>
-                <div className="diff-pane" aria-label="Original file">
-                  {origLines.map((line, idx) => (
-                    <div
-                      key={idx}
-                      className={`diff-line${line !== modLines[idx] ? ' del' : ''}`}
-                    >
-                      {idx + 1}
-                      {line !== modLines[idx] ? '− ' : '  '}
-                      {line}
-                    </div>
-                  ))}
+              <div
+                style={{
+                  display: diffLayout === 'split' ? 'grid' : 'block',
+                  gridTemplateColumns: '1fr 1fr',
+                  fontFamily: 'var(--font-family-code)',
+                  fontSize: 'var(--font-size-xs)',
+                  lineHeight: 1.65,
+                }}
+              >
+                <div aria-label="Original file" style={{ borderRight: diffLayout === 'split' ? '1px solid var(--color-border)' : 'none' }}>
+                  {origLines.map((line, idx) => {
+                    const changed = line !== modLines[idx];
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          padding: '1px 10px',
+                          whiteSpace: 'pre',
+                          background: changed ? 'var(--color-danger-soft)' : 'transparent',
+                        }}
+                      >
+                        {idx + 1}
+                        {changed ? '− ' : '  '}
+                        {line}
+                      </div>
+                    );
+                  })}
                 </div>
-                <div className="diff-pane" aria-label="Modified file">
-                  {modLines.map((line, idx) => (
-                    <div
-                      key={idx}
-                      className={`diff-line${line !== origLines[idx] ? ' add' : ''}`}
-                    >
-                      {idx + 1}
-                      {line !== origLines[idx] ? '+ ' : '  '}
-                      {line}
-                    </div>
-                  ))}
+                <div aria-label="Modified file">
+                  {modLines.map((line, idx) => {
+                    const changed = line !== origLines[idx];
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          padding: '1px 10px',
+                          whiteSpace: 'pre',
+                          background: changed ? 'color-mix(in srgb, var(--color-success) 16%, transparent)' : 'transparent',
+                        }}
+                      >
+                        {idx + 1}
+                        {changed ? '+ ' : '  '}
+                        {line}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </details>

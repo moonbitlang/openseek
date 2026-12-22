@@ -8,7 +8,6 @@ import {
   ListIcon,
   PanelRightIcon,
   PixelMoonLogo,
-  SidebarIcon,
   TargetIcon,
   TerminalIcon,
 } from '../ui/Icons';
@@ -19,8 +18,6 @@ export function ChatPane({ sessionId }: { sessionId: string | null }) {
   const {
     projects,
     sessions,
-    sidebarOpen,
-    setSidebarOpen,
     rightPanelOpen,
     setRightPanelOpen,
     terminalOpen,
@@ -45,145 +42,144 @@ export function ChatPane({ sessionId }: { sessionId: string | null }) {
     : null;
 
   return (
-    <main className="chat-pane">
+    <main>
       <header className="topbar">
-        {!sidebarOpen && (
-          <button
-            type="button"
-            className="btn-icon"
-            aria-label="Show sidebar"
-            onClick={() => setSidebarOpen(true)}
-          >
-            <SidebarIcon />
-          </button>
-        )}
-
         {sessionId && summary ? (
           <>
-            <h1 className="topbar-title">
-              {project && (
-                <>
+            {project && (
+              <span className="topbar-workspace">
+                <span className="icon">
                   <FolderIcon size={15} />
-                  <span className="topbar-workspace">{project.name} /</span>
-                </>
-              )}
-              <span>{summary.title}</span>
-            </h1>
+                </span>
+                <span className="topbar-workspace-label">{project.name}</span>
+                <span className="topbar-workspace-separator">/</span>
+              </span>
+            )}
+            <h1 className="topbar-title">{summary.title}</h1>
 
-            <span className="topbar-status">
-              <span className="status-dot" />
-              {detail?.status === 'running' ? 'Running' : 'Ready'}
+            <span className="run-status">
+              <span className="session-tray-status-dot online" />
+              <span className="run-text">
+                {detail?.status === 'running' ? 'Running' : 'Ready'}
+              </span>
             </span>
 
             <button
               type="button"
-              className="btn-icon"
+              className="panel-toggle"
               aria-label="Export"
               title="Export"
               onClick={() => openModal({ kind: 'export_conversation', sessionId })}
             >
-              <ExportIcon />
+              <span className="icon">
+                <ExportIcon />
+              </span>
             </button>
+
             <button
               type="button"
-              className="btn-icon"
+              className={`panel-toggle${terminalOpen ? ' active' : ''}`}
               aria-label={terminalOpen ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'}
               aria-pressed={terminalOpen}
               title="Toggle terminal (Ctrl+`)"
               onClick={() => setTerminalOpen((v) => !v)}
             >
-              <TerminalIcon />
+              <span className="icon">
+                <TerminalIcon />
+              </span>
             </button>
+
             <button
               type="button"
-              className="btn-icon"
+              className={`panel-toggle${overviewVisible ? ' active' : ''}`}
               aria-label={overviewVisible ? 'Hide overview' : 'Show overview'}
               aria-pressed={overviewVisible}
               title="Toggle overview"
               onClick={() => setOverviewVisible((v) => !v)}
             >
-              <ListIcon />
+              <span className="icon">
+                <ListIcon />
+              </span>
             </button>
-            <button
-              type="button"
-              className="btn-icon"
-              aria-label={rightPanelOpen ? 'Hide panel' : 'Show panel'}
-              aria-pressed={rightPanelOpen}
-              title="Toggle panel"
-              onClick={() => setRightPanelOpen((v) => !v)}
-            >
-              <PanelRightIcon />
-            </button>
+
+            {!rightPanelOpen && (
+              <button
+                type="button"
+                className="panel-toggle"
+                aria-label="Show panel"
+                title="Show panel (⌘⇧B)"
+                onClick={() => setRightPanelOpen(true)}
+              >
+                <span className="icon">
+                  <PanelRightIcon />
+                </span>
+              </button>
+            )}
           </>
         ) : (
           <>
             <h1 className="topbar-title">New chat</h1>
             <button
               type="button"
-              className="btn-icon"
+              className={`panel-toggle${terminalOpen ? ' active' : ''}`}
               aria-label={terminalOpen ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'}
               aria-pressed={terminalOpen}
               title="Toggle terminal (Ctrl+`)"
               onClick={() => setTerminalOpen((v) => !v)}
             >
-              <TerminalIcon />
+              <span className="icon">
+                <TerminalIcon />
+              </span>
             </button>
-            <button
-              type="button"
-              className="btn-icon"
-              aria-label={rightPanelOpen ? 'Hide panel' : 'Show panel'}
-              aria-pressed={rightPanelOpen}
-              title="Toggle panel"
-              onClick={() => setRightPanelOpen((v) => !v)}
-            >
-              <PanelRightIcon />
-            </button>
+            {!rightPanelOpen && (
+              <button
+                type="button"
+                className="panel-toggle"
+                aria-label="Show panel"
+                title="Show panel (⌘⇧B)"
+                onClick={() => setRightPanelOpen(true)}
+              >
+                <span className="icon">
+                  <PanelRightIcon />
+                </span>
+              </button>
+            )}
           </>
         )}
       </header>
 
-      <section className="chat-scroll">
-        {sessionId && detail ? (
-          <Transcript sessionId={sessionId} entries={detail.entries} />
-        ) : (
-          <div className="empty-state">
-            <PixelMoonLogo size={46} />
-            <h2>What would you like to do?</h2>
-          </div>
-        )}
-      </section>
-
-      {sessionId && detail?.standingGoal && !editingGoal && (
-        <div className="standing-goal-wrap">
-          <div role="status" className="standing-goal-bar">
-            <TargetIcon />
-            <span className="standing-goal-text">Goal: {detail.standingGoal}</span>
-            <button type="button" className="btn-outline" onClick={() => setEditingGoal(true)}>
-              Edit
-            </button>
-            <button
-              type="button"
-              className="btn-outline"
-              aria-label="Clear the standing goal"
-              onClick={() => void updateStandingGoal(sessionId, null)}
-            >
-              <CloseIcon size={13} />
-            </button>
+      <div className="transcript-stage">
+        <div className="transcript">
+          <div className="stream" id="stream">
+            {sessionId && detail ? (
+              <Transcript sessionId={sessionId} entries={detail.entries} />
+            ) : (
+              <div className="empty">
+                <div className="empty-badge">
+                  <PixelMoonLogo size={48} />
+                </div>
+                <div className="empty-title">What would you like to do?</div>
+              </div>
+            )}
           </div>
         </div>
-      )}
+      </div>
 
       <Composer
         sessionId={sessionId}
         isRunning={detail?.status === 'running'}
+        standingGoal={detail?.standingGoal ?? null}
         editingGoal={editingGoal}
-        initialGoalText={detail?.standingGoal ?? ''}
+        onStartEditGoal={() => setEditingGoal(true)}
+        onClearGoal={() => sessionId && void updateStandingGoal(sessionId, null)}
         onCancelEditGoal={() => setEditingGoal(false)}
         onSubmitGoal={async (goal) => {
           if (!sessionId) return;
           await updateStandingGoal(sessionId, goal.trim() || null);
           setEditingGoal(false);
         }}
+        goalIcon={<TargetIcon />}
+        clearGoalIcon={<CloseIcon size={13} />}
       />
     </main>
   );

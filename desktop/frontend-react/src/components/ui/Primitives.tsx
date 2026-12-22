@@ -12,7 +12,7 @@ export interface MenuItemSpec {
 
 export function DropdownMenu({
   triggerLabel,
-  triggerClassName = 'btn-ghost-muted',
+  triggerClassName = 'ghost-control',
   items,
   align = 'left',
   direction = 'down',
@@ -45,7 +45,7 @@ export function DropdownMenu({
   return (
     <div
       ref={containerRef}
-      className="menu-wrap"
+      className="react-menu-wrap"
       data-menu-align={align}
       data-direction={direction}
     >
@@ -59,13 +59,13 @@ export function DropdownMenu({
         {triggerLabel}
       </button>
       {open && (
-        <div role="menu" className="menu-popover">
+        <div role="menu" className="react-menu-popover menu-surface">
           {items.map((item) => (
             <button
               key={item.id}
               type="button"
               role="menuitem"
-              className="menu-item"
+              className="react-menu-item menu-option"
               disabled={item.disabled}
               data-danger={item.danger ? 'true' : undefined}
               onClick={() => {
@@ -85,11 +85,13 @@ export function DropdownMenu({
 
 export function Modal({
   title,
+  size = 'large',
   onClose,
   children,
   footer,
 }: {
   title: string;
+  size?: 'small' | 'medium' | 'large';
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -103,17 +105,51 @@ export function Modal({
   }, [onClose]);
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <header className="modal-header">
-          <h2>{title}</h2>
-          <button type="button" className="btn-icon" aria-label="Close" onClick={onClose}>
-            <CloseIcon />
+    <div className="react-dialog-backdrop" onClick={onClose}>
+      <dialog
+        open
+        aria-label={title}
+        data-slot="dialog"
+        className={`dialog-surface dialog-scroll-layout dialog-size-${size}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ display: 'contents' }}>
+          <div data-slot="dialog-header" style={{ display: 'flex', alignItems: 'center' }}>
+            <h2 style={{ margin: 0, fontSize: 'var(--font-size-md)', fontWeight: 600 }}>{title}</h2>
+          </div>
+          <div className="dialog-scroll-body" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 'var(--space-6)' }}>
+              {children}
+            </div>
+            {footer && (
+              <footer
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  gap: 'var(--space-4)',
+                  padding: 'var(--space-4) var(--space-6)',
+                  borderTop: '1px solid var(--color-border)',
+                }}
+              >
+                {footer}
+              </footer>
+            )}
+          </div>
+        </div>
+        <form method="dialog" onSubmit={(e) => { e.preventDefault(); onClose(); }}>
+          <button
+            type="submit"
+            data-slot="dialog-close"
+            className="icon-button"
+            aria-label="Close"
+          >
+            <span className="icon">
+              <CloseIcon />
+            </span>
           </button>
-        </header>
-        <div className="modal-body">{children}</div>
-        {footer && <footer className="modal-footer">{footer}</footer>}
-      </div>
+        </form>
+      </dialog>
     </div>
   );
 }
@@ -130,11 +166,12 @@ export function SegmentedControl<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="segmented">
+    <div role="group" aria-label={label} className="segmented-control">
       {options.map((opt) => (
         <button
           key={opt.value}
           type="button"
+          className={`segmented-option${opt.value === value ? ' active' : ''}`}
           aria-pressed={opt.value === value}
           disabled={opt.disabled}
           onClick={() => onChange(opt.value)}
@@ -159,7 +196,7 @@ export function Switch({
     <button
       type="button"
       role="switch"
-      className={checked ? 'btn-primary' : 'btn-outline'}
+      className={`button${checked ? ' primary' : ''}`}
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}

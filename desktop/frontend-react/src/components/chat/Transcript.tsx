@@ -18,7 +18,7 @@ export function Transcript({
   entries: TranscriptEntry[];
 }) {
   return (
-    <div role="log" aria-label="Conversation transcript" className="transcript">
+    <>
       {entries.map((entry) => {
         if (entry.kind === 'user') {
           return (
@@ -35,23 +35,54 @@ export function Transcript({
           const heading = lines[0]?.startsWith('### ') ? lines[0].slice(4) : null;
           const body = heading ? lines.slice(1).join('\n') : entry.markdown;
           return (
-            <article key={entry.id} data-role="assistant" className="msg-assistant">
-              {heading && <h3 className="msg-assistant-heading">{heading}</h3>}
-              <p className="msg-assistant-body">{body}</p>
-              {entry.toolCalls.map((tc) => (
-                <ToolCallBlock key={tc.id} item={tc} />
-              ))}
-              {entry.streaming && <span>Streaming…</span>}
-            </article>
+            <div key={entry.id} className="msg assistant">
+              <div className="msg-body">
+                <div className="msg-content">
+                  {heading && (
+                    <h3 style={{ margin: '0 0 8px', fontSize: 'var(--font-size-lg)', fontWeight: 600 }}>
+                      {heading}
+                    </h3>
+                  )}
+                  <p style={{ margin: '0 0 10px', whiteSpace: 'pre-wrap' }}>
+                    {body.split(/(`[^`]+`)/g).map((part, i) =>
+                      part.startsWith('`') && part.endsWith('`') ? (
+                        <code
+                          key={i}
+                          style={{
+                            padding: '0.1em 0.35em',
+                            borderRadius: 'var(--radius-inline)',
+                            background: 'var(--color-bg-subtle)',
+                            color: 'var(--color-text-inline-code)',
+                            fontSize: '0.9em',
+                          }}
+                        >
+                          {part.slice(1, -1)}
+                        </code>
+                      ) : (
+                        part
+                      ),
+                    )}
+                  </p>
+                  {entry.toolCalls.map((tc) => (
+                    <ToolCallBlock key={tc.id} item={tc} />
+                  ))}
+                  {entry.streaming && <span style={{ color: 'var(--color-text-muted)' }}>Streaming…</span>}
+                </div>
+              </div>
+            </div>
           );
         }
         return (
-          <div key={entry.id} role="note" className="system-event-row">
+          <div
+            key={entry.id}
+            role="note"
+            style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)' }}
+          >
             {entry.text}
           </div>
         );
       })}
-    </div>
+    </>
   );
 }
 
@@ -72,51 +103,58 @@ function UserMessageBubble({
 
   if (editing) {
     return (
-      <form
-        className="msg-user-wrap"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          await editUserMessage(sessionId, messageId, draft);
-          setEditing(false);
-        }}
-      >
-        <textarea
-          aria-label="Edit message"
-          value={draft}
-          rows={3}
-          style={{ width: '78%' }}
-          onChange={(e) => setDraft(e.target.value)}
-        />
-        <div className="msg-user-actions">
-          <button type="button" className="btn-outline" onClick={() => setEditing(false)}>
-            Cancel
-          </button>
-          <button type="submit" className="btn-primary">
-            Send
-          </button>
-        </div>
-      </form>
+      <div className="msg user">
+        <form
+          className="composer-surface"
+          style={{ width: '85%' }}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await editUserMessage(sessionId, messageId, draft);
+            setEditing(false);
+          }}
+        >
+          <textarea
+            aria-label="Edit message"
+            value={draft}
+            rows={3}
+            style={{ width: '100%', border: 0, resize: 'vertical' }}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <div className="user-message-actions">
+            <button type="button" className="button" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="button primary">
+              Send
+            </button>
+          </div>
+        </form>
+      </div>
     );
   }
 
   return (
-    <article data-role="user" className="msg-user-wrap">
-      <div className="msg-user-bubble" data-markdown-preview={previewMarkdown ? 'true' : 'false'}>
-        {content}
+    <div className="msg user">
+      <div className="user-bubble" data-markdown-preview={previewMarkdown ? 'true' : 'false'}>
+        <div className="msg-content" style={{ whiteSpace: 'pre-wrap' }}>
+          {content}
+        </div>
       </div>
-      <div className="msg-user-actions">
+      <div className="user-message-actions">
         <button
           type="button"
-          className="btn-icon"
+          className="message-copy"
           aria-label={previewMarkdown ? 'Show source' : 'Preview Markdown'}
           title={previewMarkdown ? 'Show source' : 'Preview Markdown'}
           onClick={() => setPreviewMarkdown((v) => !v)}
         >
-          <span style={{ fontSize: '11px', fontWeight: 700 }}>M↓</span>
+          <span className="icon">
+            <span className="codicon codicon-markdown" />
+          </span>
         </button>
         <button
           type="button"
-          className="btn-icon"
+          className="message-copy"
           aria-label="Copy user message"
           title={copied ? 'Copied' : 'Copy user message'}
           onClick={() => {
@@ -125,11 +163,13 @@ function UserMessageBubble({
             setTimeout(() => setCopied(false), 1500);
           }}
         >
-          <CopyIcon />
+          <span className="icon">
+            <CopyIcon />
+          </span>
         </button>
         <button
           type="button"
-          className="btn-icon"
+          className="message-copy"
           aria-label="Edit message"
           title="Edit message"
           onClick={() => {
@@ -137,10 +177,12 @@ function UserMessageBubble({
             setEditing(true);
           }}
         >
-          <EditIcon />
+          <span className="icon">
+            <EditIcon />
+          </span>
         </button>
       </div>
-    </article>
+    </div>
   );
 }
 
@@ -148,22 +190,45 @@ function ToolCallBlock({ item }: { item: ToolCallItem }) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <section data-tool-call={item.name} className="tool-call-row">
+    <div data-tool-call={item.name} style={{ margin: '6px 0' }}>
       <button
         type="button"
-        className="tool-call-toggle"
         aria-expanded={expanded}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+          padding: '3px 6px',
+          color: 'var(--color-text-muted)',
+          fontSize: 'var(--font-size-sm)',
+        }}
         onClick={() => setExpanded((v) => !v)}
       >
-        {item.name === 'plan' ? <ListIcon size={14} /> : <TerminalIcon size={14} />}
+        <span className="icon" style={{ '--icon-size': 'var(--icon-sm)' } as React.CSSProperties}>
+          {item.name === 'plan' ? <ListIcon size={14} /> : <TerminalIcon size={14} />}
+        </span>
         <span>{item.summary}</span>
-        {expanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+        <span className="icon" style={{ '--icon-size': 'var(--icon-xs)' } as React.CSSProperties}>
+          {expanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+        </span>
       </button>
       {expanded && (
-        <div role="region" aria-label="Tool call details" className="tool-call-details">
+        <div
+          role="region"
+          aria-label="Tool call details"
+          style={{
+            margin: '6px 0 8px 18px',
+            padding: '8px 12px',
+            borderLeft: '2px solid var(--color-border)',
+            fontFamily: 'var(--font-family-mono)',
+            fontSize: 'var(--font-size-xs)',
+            color: 'var(--color-text-secondary)',
+            whiteSpace: 'pre-wrap',
+          }}
+        >
           {item.details}
         </div>
       )}
-    </section>
+    </div>
   );
 }

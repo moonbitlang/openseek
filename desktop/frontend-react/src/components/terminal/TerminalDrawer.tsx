@@ -20,8 +20,6 @@ export function TerminalDrawer() {
   ]);
   const [activeTabId, setActiveTabId] = useState('term-1');
 
-  if (!terminalOpen) return null;
-
   const addTab = () => {
     const id = `term-${Date.now()}`;
     setTabs((prev) => [...prev, { id, title: defaultTitle, workspacePath: defaultWorkspace }]);
@@ -41,65 +39,77 @@ export function TerminalDrawer() {
   };
 
   return (
-    <section
+    <div
       aria-label="Terminal"
-      className="terminal-drawer"
-      data-maximized={terminalMaximized ? 'true' : 'false'}
+      className={`terminal-panel${terminalOpen ? ' open' : ''}`}
     >
-      <header className="terminal-header">
-        <span className="terminal-title">Terminal</span>
-        <div role="tablist" className="terminal-tabs">
-          {tabs.map((tab) => (
-            <div key={tab.id} role="tab" className="terminal-tab" aria-selected={tab.id === activeTabId}>
-              <button
-                type="button"
-                style={{ padding: 0, background: 'transparent' }}
-                onClick={() => setActiveTabId(tab.id)}
+      <div className="terminal-surface">
+        <div className="terminal-titlebar">
+          <span className="terminal-title">Terminal</span>
+          <div role="tablist" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            {tabs.map((tab) => (
+              <div
+                key={tab.id}
+                role="tab"
+                className={`terminal-tab${tab.id === activeTabId ? ' active' : ''}`}
+                aria-selected={tab.id === activeTabId}
               >
-                {tab.title}
-              </button>
-              <button
-                type="button"
-                className="btn-icon"
-                style={{ padding: 2 }}
-                aria-label={`Close ${tab.title}`}
-                onClick={() => closeTab(tab.id)}
-              >
-                <CloseIcon size={11} />
-              </button>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  className="terminal-tab-select"
+                  onClick={() => setActiveTabId(tab.id)}
+                >
+                  {tab.title}
+                </button>
+                <button
+                  type="button"
+                  className="terminal-tab-close"
+                  aria-label={`Close ${tab.title}`}
+                  onClick={() => closeTab(tab.id)}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="terminal-new"
+              aria-label="New terminal tab"
+              onClick={addTab}
+            >
+              <PlusIcon size={13} />
+            </button>
+          </div>
+
           <button
             type="button"
-            className="btn-icon"
-            aria-label="New terminal tab"
-            onClick={addTab}
+            className="terminal-maximize"
+            aria-label={terminalMaximized ? 'Restore terminal size' : 'Maximize terminal'}
+            onClick={() => setTerminalMaximized((v) => !v)}
           >
-            <PlusIcon size={13} />
+            <ExpandIcon />
+          </button>
+          <button
+            type="button"
+            className="terminal-close"
+            aria-label="Close terminal"
+            onClick={() => setTerminalOpen(false)}
+          >
+            <CloseIcon />
           </button>
         </div>
 
-        <button
-          type="button"
-          className="btn-icon"
-          aria-label={terminalMaximized ? 'Restore terminal size' : 'Maximize terminal'}
-          onClick={() => setTerminalMaximized((v) => !v)}
-        >
-          <ExpandIcon />
-        </button>
-        <button
-          type="button"
-          className="btn-icon"
-          aria-label="Close terminal"
-          onClick={() => setTerminalOpen(false)}
-        >
-          <CloseIcon />
-        </button>
-      </header>
-
-      <div className="terminal-body" data-terminal-viewport={activeTabId}>
-        <span className="terminal-cursor" />
+        <div className="terminal-host" id="terminal-host" style={{ padding: '12px 14px', fontFamily: 'var(--font-family-mono)' }}>
+          <span
+            style={{
+              display: 'inline-block',
+              width: 7,
+              height: 15,
+              background: 'var(--color-text-primary)',
+            }}
+          />
+        </div>
       </div>
-    </section>
+    </div>
   );
 }

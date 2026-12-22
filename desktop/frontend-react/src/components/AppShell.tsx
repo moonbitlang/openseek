@@ -1,7 +1,6 @@
 import React from 'react';
 import { useGlobalShortcuts } from '../hooks/useGlobalShortcuts';
 import { useApp } from '../state/AppContext';
-import { usePreferences } from '../state/PreferencesContext';
 import { ChatPane } from './chat/ChatPane';
 import { RightDock } from './dock/RightDock';
 import { DownloadAppsModal, SettingsModal, ShortcutsModal } from './modals/SettingsModal';
@@ -20,66 +19,103 @@ import { PixelMoonLogo, SidebarIcon } from './ui/Icons';
 export function AppShell() {
   useGlobalShortcuts();
 
-  const { account, route, projects, sidebarOpen, setSidebarOpen, signIn, activeModal } = useApp();
-  const { preferences } = usePreferences();
+  const {
+    account,
+    route,
+    projects,
+    sidebarOpen,
+    setSidebarOpen,
+    rightPanelOpen,
+    rightPanelExpanded,
+    terminalOpen,
+    terminalMaximized,
+    signIn,
+    activeModal,
+  } = useApp();
 
   const activeWorkspacePath = projects[0]?.path ?? '/workspace';
   const activeSessionId = route.kind === 'device_session' ? route.sessionId : null;
 
-  return (
-    <div
-      className="app-shell"
-      data-theme={preferences.theme}
-      style={{ fontSize: `${preferences.fontSize}px` }}
-    >
-      {sidebarOpen && <Sidebar />}
+  const contentClasses = [
+    'content',
+    rightPanelOpen ? 'panel-open' : '',
+    rightPanelOpen && rightPanelExpanded ? 'panel-expanded' : '',
+    terminalOpen ? 'terminal-open' : '',
+    terminalOpen && terminalMaximized ? 'terminal-maximized' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
-      <div className="app-center">
+  return (
+    <div className={`app${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
+      {/* Fixed top-left sidebar toggle matching Desktop shell */}
+      <button
+        type="button"
+        className="sidebar-toggle"
+        aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+        title={sidebarOpen ? 'Hide sidebar (⌘B)' : 'Show sidebar (⌘B)'}
+        onClick={() => setSidebarOpen((v) => !v)}
+      >
+        <span className="icon">
+          <SidebarIcon />
+        </span>
+      </button>
+
+      {/* Column 1: Left Sidebar (kept mounted for smooth drawer transition) */}
+      <Sidebar />
+
+      {/* Column 2+3: Main Chat + Bottom Terminal + Right Dock */}
+      <div className={contentClasses}>
         {route.kind === 'cloud' && !account ? (
-          <main className="chat-pane">
+          <main>
             <header className="topbar">
-              {!sidebarOpen && (
-                <button
-                  type="button"
-                  className="btn-icon"
-                  aria-label="Show sidebar"
-                  onClick={() => setSidebarOpen(true)}
-                >
-                  <SidebarIcon />
-                </button>
-              )}
               <h1 className="topbar-title">Chats</h1>
             </header>
-            <section className="chat-scroll">
-              <div className="empty-state">
-                <PixelMoonLogo />
-                <h2>Sign in to view conversations</h2>
-                <button type="button" className="btn-primary" onClick={() => void signIn()}>
-                  Sign in
-                </button>
+            <div className="transcript-stage">
+              <div className="transcript">
+                <div className="stream" id="stream">
+                  <div className="empty">
+                    <div className="empty-badge">
+                      <PixelMoonLogo size={46} />
+                    </div>
+                    <div className="empty-title">Sign in to view conversations</div>
+                    <button
+                      type="button"
+                      className="button primary"
+                      onClick={() => void signIn()}
+                    >
+                      Sign in
+                    </button>
+                  </div>
+                </div>
               </div>
-            </section>
+            </div>
           </main>
         ) : route.kind === 'not_found' ? (
-          <main className="chat-pane">
+          <main>
             <header className="topbar">
               <h1 className="topbar-title">MoonBit 365</h1>
             </header>
-            <section className="chat-scroll">
-              <div className="empty-state">
-                <p>This page address is invalid.</p>
+            <div className="transcript-stage">
+              <div className="transcript">
+                <div className="stream" id="stream">
+                  <div className="empty">
+                    <div className="empty-detail">This page address is invalid.</div>
+                  </div>
+                </div>
               </div>
-            </section>
+            </div>
           </main>
         ) : (
           <ChatPane sessionId={activeSessionId} />
         )}
 
         <TerminalDrawer />
+
+        <RightDock workspacePath={activeWorkspacePath} sessionId={activeSessionId} />
       </div>
 
-      <RightDock workspacePath={activeWorkspacePath} sessionId={activeSessionId} />
-
+      {/* Global Modal Host */}
       {activeModal?.kind === 'settings' && <SettingsModal initialTab={activeModal.tab} />}
       {activeModal?.kind === 'shortcuts' && <ShortcutsModal />}
       {activeModal?.kind === 'download_apps' && <DownloadAppsModal />}

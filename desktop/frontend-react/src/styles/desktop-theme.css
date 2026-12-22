@@ -1,0 +1,152 @@
+/* Reuse the exact production MoonBit 365 Desktop stylesheets & Codicon font */
+@import "../../../styles/palette-light.css";
+@import "../../../styles/palette-dark.css";
+@import "../../../styles/tokens.css";
+@import "../../../styles/base.css";
+@import "../../../styles/rui.css";
+@import "../../../styles/buttons.css";
+@import "../../../styles/menu.css";
+@import "../../../styles/select.css";
+@import "../../../styles/forms.css";
+@import "../../../styles/dialog.css";
+@import "../../../styles/terminal.css";
+@import "../../../styles/file_panel.css";
+@import "../../../styles/review.css";
+@import "../../../styles/workspace_search.css";
+@import "../../../styles/github.css";
+@import "../../../styles/background_jobs.css";
+@import "../../../styles/sidebar.css";
+@import "../../../styles/main_header.css";
+@import "../../../styles/conversation_overview.css";
+@import "../../../styles/transcript.css";
+@import "../../../styles/composer.css";
+@import "../../../styles/pages.css";
+@import "../../../styles/overlays.css";
+@import "../../../styles/composer_context.css";
+@import "../../../styles/responsive.css";
+@import "../../../styles/github_markdown.css";
+
+@font-face {
+  font-family: "codicon";
+  font-display: block;
+  src: url("../../../../editor/viewer/browser/view/codicon/codicon.ttf") format("truetype");
+}
+
+.codicon {
+  font: normal normal normal var(--icon-size, 16px)/1 codicon;
+  display: inline-block;
+  text-decoration: none;
+  text-rendering: auto;
+  text-align: center;
+  -webkit-font-smoothing: antialiased;
+}
+
+@property --sidebar-open-progress {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+@property --editor-open-progress {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --editor-expand-progress {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --terminal-open-progress {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+:root {
+  --sidebar-open-progress: 1;
+  --editor-open-progress: 0;
+  --editor-expand-progress: 0;
+  --terminal-open-progress: 0;
+  --scrollbar-lane: 0px;
+}
+
+/* Minimal bridge helpers for React-rendered dropdowns & dialogs */
+.react-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.react-menu-popover {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 13.5rem;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control-lg);
+  box-shadow: var(--shadow-popover, 0 8px 24px rgba(0, 0, 0, 0.14));
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.react-menu-wrap[data-direction="up"] .react-menu-popover {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.react-menu-wrap[data-menu-align="right"] .react-menu-popover {
+  left: auto;
+  right: 0;
+}
+
+.react-menu-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  text-align: left;
+}
+
+.react-menu-item:hover:not(:disabled) {
+  background-image: var(--hover-layer);
+}
+
+.react-menu-item small {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.react-menu-item[data-danger="true"] {
+  color: var(--color-danger);
+}
+
+.react-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.36);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.react-dialog-backdrop > dialog[open] {
+  position: relative;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-surface);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.24);
+}

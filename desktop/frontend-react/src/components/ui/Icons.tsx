@@ -240,7 +240,7 @@ export function PixelMoonLogo({ size = 44 }: { size?: number }) {
               width="8"
               height="8"
               rx="1.2"
-              fill={isDark ? 'var(--logo-dark)' : 'var(--logo-light)'}
+              fill={isDark ? 'var(--color-moonbit-logo-primary)' : 'var(--color-moonbit-logo-secondary)'}
             />
           );
         }),

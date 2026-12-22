@@ -41,6 +41,15 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     } catch {
       // Ignore storage quota / private mode failures
     }
+    const root = document.documentElement;
+    if (preferences.theme === 'light' || preferences.theme === 'dark') {
+      root.dataset.theme = preferences.theme;
+      root.style.colorScheme = preferences.theme;
+    } else {
+      delete root.dataset.theme;
+      root.style.colorScheme = 'light dark';
+    }
+    root.style.setProperty('--font-size-base', `${preferences.fontSize}px`);
   }, [preferences]);
 
   const updatePreferences = useCallback((patch: Partial<UserPreferences>) => {

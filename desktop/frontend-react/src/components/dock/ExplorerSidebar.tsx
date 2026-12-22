@@ -14,12 +14,37 @@ export function ExplorerSidebar({ workspacePath }: { workspacePath: string }) {
   }, [client, workspacePath]);
 
   return (
-    <section aria-label="Explorer views" className="explorer">
-      <div role="tablist" className="explorer-tabs">
+    <section
+      aria-label="Explorer views"
+      style={{
+        width: 230,
+        borderLeft: '1px solid var(--color-seam)',
+        background: 'var(--color-bg-canvas)',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        fontSize: 'var(--font-size-xs)',
+      }}
+    >
+      <div
+        role="tablist"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 'var(--space-2)',
+          padding: 'var(--space-3) var(--space-4)',
+          borderBottom: '1px solid var(--color-border)',
+        }}
+      >
         <button
           type="button"
           role="tab"
-          className="explorer-tab"
+          className="ghost-control"
+          style={
+            activeExplorerView === 'files'
+              ? { background: 'var(--color-accent-soft)', color: 'var(--color-accent)' }
+              : undefined
+          }
           aria-label="Workspace files"
           aria-selected={activeExplorerView === 'files'}
           onClick={() => setActiveExplorerView('files')}
@@ -29,7 +54,12 @@ export function ExplorerSidebar({ workspacePath }: { workspacePath: string }) {
         <button
           type="button"
           role="tab"
-          className="explorer-tab"
+          className="ghost-control"
+          style={
+            activeExplorerView === 'changes'
+              ? { background: 'var(--color-accent-soft)', color: 'var(--color-accent)' }
+              : undefined
+          }
           aria-label={`Changed files (${changedCount})`}
           aria-selected={activeExplorerView === 'changes'}
           onClick={() => setActiveExplorerView('changes')}
@@ -40,7 +70,12 @@ export function ExplorerSidebar({ workspacePath }: { workspacePath: string }) {
         <button
           type="button"
           role="tab"
-          className="explorer-tab"
+          className="ghost-control"
+          style={
+            activeExplorerView === 'search'
+              ? { background: 'var(--color-accent-soft)', color: 'var(--color-accent)' }
+              : undefined
+          }
           aria-label="Search across the workspace"
           aria-selected={activeExplorerView === 'search'}
           onClick={() => setActiveExplorerView('search')}
@@ -49,7 +84,7 @@ export function ExplorerSidebar({ workspacePath }: { workspacePath: string }) {
         </button>
       </div>
 
-      <div className="explorer-content">
+      <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
         {activeExplorerView === 'files' && <FileTreeView workspacePath={workspacePath} />}
         {activeExplorerView === 'changes' && <ChangedFilesAndGraphView workspacePath={workspacePath} />}
         {activeExplorerView === 'search' && <WorkspaceSearchView workspacePath={workspacePath} />}
@@ -67,10 +102,10 @@ function FileTreeView({ workspacePath }: { workspacePath: string }) {
     void client.listFiles(workspacePath).then(setTree);
   }, [client, workspacePath]);
 
-  if (tree.length === 0) return <p style={{ color: 'var(--text-muted)' }}>This workspace is empty.</p>;
+  if (tree.length === 0) return <p style={{ color: 'var(--color-text-muted)' }}>This workspace is empty.</p>;
 
   const renderNodes = (nodes: FileNode[]) => (
-    <ul style={{ paddingLeft: 10 }}>
+    <ul style={{ listStyle: 'none', margin: 0, paddingLeft: 10 }}>
       {nodes.map((node) => (
         <li key={node.path}>
           {node.isDir ? (
@@ -81,7 +116,14 @@ function FileTreeView({ workspacePath }: { workspacePath: string }) {
           ) : (
             <button
               type="button"
-              style={{ width: '100%', justifyContent: 'flex-start', padding: '4px 6px' }}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '4px 6px',
+                textAlign: 'left',
+              }}
               onClick={() => openTab('files', { filePath: node.path, title: node.name })}
             >
               <FileIcon size={13} />
@@ -135,32 +177,47 @@ function ChangedFilesAndGraphView({ workspacePath }: { workspacePath: string }) 
 
   return (
     <>
-      <span style={{ color: 'var(--text-muted)', fontSize: '0.9em' }}>
+      <span style={{ color: 'var(--color-text-muted)' }}>
         {selectedCommitSha ? `Filtering commit ${selectedCommitSha.slice(0, 7)}` : 'Filtering working tree'}
       </span>
 
       <input
         type="search"
+        className="field-surface"
+        style={{ padding: '5px 8px', width: '100%' }}
         placeholder="Filter files by path"
         value={pathFilter}
         onChange={(e) => setPathFilter(e.target.value)}
       />
 
       <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div className="explorer-section-header">
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '4px 6px',
+            background: 'var(--color-bg-subtle)',
+            borderRadius: 'var(--radius-control)',
+            fontWeight: 600,
+          }}
+        >
           <span>Changes {filteredChanges.length}</span>
           {selectedCommitSha && (
-            <button type="button" className="btn-ghost-muted" onClick={() => setSelectedCommitSha(null)}>
+            <button type="button" onClick={() => setSelectedCommitSha(null)}>
               Clear
             </button>
           )}
         </div>
-        <span style={{ color: 'var(--text-muted)', fontSize: '0.88em' }}>
+        <span style={{ color: 'var(--color-text-muted)' }}>
           {reviewedCount} / {filteredChanges.length} reviewed
         </span>
-        <ul>
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {filteredChanges.map((file) => (
-            <li key={file.path} className="change-row">
+            <li
+              key={file.path}
+              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 4px' }}
+            >
               <input
                 type="checkbox"
                 aria-label={`Mark ${file.path} reviewed`}
@@ -169,12 +226,12 @@ function ChangedFilesAndGraphView({ workspacePath }: { workspacePath: string }) 
               />
               <button
                 type="button"
-                style={{ flex: 1, justifyContent: 'flex-start', padding: '2px 4px', background: 'transparent' }}
+                style={{ flex: 1, textAlign: 'left', padding: '2px 4px' }}
                 onClick={() => openTab('review', { filePath: file.path, title: file.path.split('/').pop() })}
               >
                 {file.path}
               </button>
-              <span className="change-status-badge">
+              <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>
                 {file.worktreeStatus.trim() || file.indexStatus.trim()}
               </span>
             </li>
@@ -183,27 +240,56 @@ function ChangedFilesAndGraphView({ workspacePath }: { workspacePath: string }) 
       </section>
 
       <section style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 'auto' }}>
-        <div className="explorer-section-header">
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '4px 6px',
+            background: 'var(--color-bg-subtle)',
+            borderRadius: 'var(--radius-control)',
+            fontWeight: 600,
+          }}
+        >
           <span>Graph · {branch}</span>
-          <button type="button" className="btn-ghost-muted" onClick={loadGraph}>
+          <button type="button" onClick={loadGraph}>
             ↻
           </button>
         </div>
-        <ul>
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {commits.map((commit) => (
             <li key={commit.sha}>
               <button
                 type="button"
-                className="commit-row"
                 aria-pressed={selectedCommitSha === commit.sha}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 6px',
+                  textAlign: 'left',
+                }}
                 onClick={() =>
                   setSelectedCommitSha(selectedCommitSha === commit.sha ? null : commit.sha)
                 }
               >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span className="ellipsis-label" style={{ flex: 1 }}>
                   {commit.subject}
                 </span>
-                {commit.refs[0] && <span className="commit-ref-pill">{commit.refs[0]}</span>}
+                {commit.refs[0] && (
+                  <span
+                    style={{
+                      padding: '1px 6px',
+                      borderRadius: 'var(--radius-pill)',
+                      background: 'var(--color-accent)',
+                      color: 'var(--color-on-accent)',
+                      fontSize: 'var(--font-size-micro)',
+                    }}
+                  >
+                    {commit.refs[0]}
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -251,33 +337,35 @@ function WorkspaceSearchView({ workspacePath }: { workspacePath: string }) {
 
   return (
     <>
-      <div className="segmented">
-        <button type="button" aria-pressed={mode === 'text'} onClick={() => setMode('text')}>
+      <div style={{ display: 'flex', gap: 4 }}>
+        <button type="button" className="button" aria-pressed={mode === 'text'} onClick={() => setMode('text')}>
           Text
         </button>
-        <button type="button" aria-pressed={mode === 'code'} onClick={() => setMode('code')}>
+        <button type="button" className="button" aria-pressed={mode === 'code'} onClick={() => setMode('code')}>
           Code
         </button>
       </div>
 
       <input
         type="search"
+        className="field-surface"
+        style={{ padding: '5px 8px', width: '100%' }}
         placeholder="Search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
 
       <div style={{ display: 'flex', gap: 4 }}>
-        <button type="button" className="pill-toggle" aria-pressed={caseSensitive} onClick={() => setCaseSensitive((v) => !v)}>
+        <button type="button" className="button" aria-pressed={caseSensitive} onClick={() => setCaseSensitive((v) => !v)}>
           Aa
         </button>
-        <button type="button" className="pill-toggle" aria-pressed={wholeWord} onClick={() => setWholeWord((v) => !v)}>
+        <button type="button" className="button" aria-pressed={wholeWord} onClick={() => setWholeWord((v) => !v)}>
           ab
         </button>
-        <button type="button" className="pill-toggle" aria-pressed={regex} onClick={() => setRegex((v) => !v)}>
+        <button type="button" className="button" aria-pressed={regex} onClick={() => setRegex((v) => !v)}>
           .*
         </button>
-        <button type="button" className="pill-toggle" aria-expanded={showGlobs} onClick={() => setShowGlobs((v) => !v)}>
+        <button type="button" className="button" aria-expanded={showGlobs} onClick={() => setShowGlobs((v) => !v)}>
           …
         </button>
       </div>
@@ -286,12 +374,16 @@ function WorkspaceSearchView({ workspacePath }: { workspacePath: string }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <input
             type="text"
+            className="field-surface"
+            style={{ padding: '5px 8px' }}
             placeholder="files to include"
             value={includeGlob}
             onChange={(e) => setIncludeGlob(e.target.value)}
           />
           <input
             type="text"
+            className="field-surface"
+            style={{ padding: '5px 8px' }}
             placeholder="files to exclude"
             value={excludeGlob}
             onChange={(e) => setExcludeGlob(e.target.value)}
@@ -299,17 +391,17 @@ function WorkspaceSearchView({ workspacePath }: { workspacePath: string }) {
         </div>
       )}
 
-      <span style={{ color: 'var(--text-muted)', fontSize: '0.88em' }}>
+      <span style={{ color: 'var(--color-text-muted)' }}>
         {matches.length} matches in {fileCount} files
         {matches.length === 0 ? ' · No matches found.' : ''}
       </span>
 
-      <ul>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
         {matches.map((m, idx) => (
           <li key={`${m.path}:${m.line}:${idx}`}>
             <button
               type="button"
-              style={{ width: '100%', justifyContent: 'flex-start' }}
+              style={{ width: '100%', textAlign: 'left', padding: '4px 6px' }}
               onClick={() => openTab('files', { filePath: m.path, title: m.path.split('/').pop() })}
             >
               {m.path}:{m.line} — {m.preview}
