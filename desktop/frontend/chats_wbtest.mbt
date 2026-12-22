@@ -268,12 +268,12 @@ test "project broadcasts cannot supersede the host's independent conversation st
     )
   }
   let (_, old) = update_dev(dispatch, listed(1), latest)
-  assert_true(old.independent_chat_action() is None)
+  assert_true(old.dev().conversation_workspace is None)
   // A deep link must not restore history with a provisional project root.
   assert_true(old.dev().project_catalog is None)
   let (_, ready) = update_dev(dispatch, listed(2), old)
   assert_eq(ready.dev().workspace_uris(), [first, second])
-  assert_true(ready.independent_chat_action() is Some({ disabled: false, .. }))
+  assert_eq(ready.dev().conversation_workspace, Some(group))
 }
 
 ///|
@@ -288,7 +288,7 @@ test "independent conversations address their host group but only open their own
     ..dev,
     conversation_workspace: Some(group),
   })
-  let (_, selected) = update(dispatch, NewIndependentChat, model)
+  let (_, selected) = update(dispatch, SessionTray(ChooseNoProject), model)
   assert_eq(selected.dev().active_store, Some(group))
   assert_eq(model.dev().placement_for_store_root(root), Some(group))
   assert_eq(model.dev().workspace_uris(), [project])

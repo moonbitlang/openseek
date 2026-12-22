@@ -581,10 +581,7 @@ fn SidebarDispatcher::section_action(
 ) -> @cmd.Cmd {
   self.emit(
     match intent {
-      @section.PickProject(channel) => PickProject(channel)
-      AddCloudProject(..) => EditCloudProjectName(None)
       UnifiedNewConversation => NewChatRequested
-      NewIndependentConversation => NewIndependentChat
       NewWorkConversation => NewChat
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)

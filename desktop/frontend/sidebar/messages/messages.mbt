@@ -16,7 +16,7 @@ pub(all) enum Message {
   ShowMoreChats
   MoreActions
   NewProjectConversation
-  NewBlankProject
+  NewProject
   RenameProject
   DeleteProject
   ProjectName
@@ -52,11 +52,11 @@ pub(all) enum Message {
 /// Translate sidebar chrome without changing stable component identities.
 pub fn text(locale : @i18n.Locale, message : Message) -> String {
   match (locale, message) {
-    (English, NewBlankProject) => "New blank project"
-    (SimplifiedChinese, NewBlankProject) => "新建空白项目"
-    (TraditionalChinese, NewBlankProject) => "新增空白專案"
-    (Japanese, NewBlankProject) => "空のプロジェクトを作成"
-    (Spanish, NewBlankProject) => "Nuevo proyecto en blanco"
+    (English, NewProject) => "New project"
+    (SimplifiedChinese, NewProject) => "新建项目"
+    (TraditionalChinese, NewProject) => "新增專案"
+    (Japanese, NewProject) => "新しいプロジェクト"
+    (Spanish, NewProject) => "Nuevo proyecto"
     (English, RenameProject) => "Rename project"
     (SimplifiedChinese, RenameProject) => "重命名项目"
     (TraditionalChinese, RenameProject) => "重新命名專案"

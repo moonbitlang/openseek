@@ -7,7 +7,6 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
-  "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/sidebar/conversation",
   "openseek_desktop/frontend/sidebar/project",
   "openseek_desktop/frontend/ui/menu",
@@ -52,7 +51,7 @@ pub fn Entry::conversations(Self) -> Array[@conversation.Input]
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
   id : String
-  header : (String, Action?)?
+  header : String?
   project_row_scope : String?
   action : Action?
   secondary_actions : Array[SecondaryAction]
@@ -61,10 +60,7 @@ pub(all) struct Input {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Intent {
-  PickProject(@interop.ChannelId)
-  AddCloudProject(allow_github~ : Bool)
   UnifiedNewConversation
-  NewIndependentConversation
   NewWorkConversation
   NewCloudConversation
   ImportCloudConversation

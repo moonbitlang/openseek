@@ -17,11 +17,16 @@ pub fn picker_row(String, @html.Html, selected~ : Bool, disabled~ : Bool, on_cli
 
 pub fn subscriptions(State?, @cmd.Emit[Msg]) -> @sub.Sub
 
-pub fn view(locale? : @i18n.Locale, @cmd.Emit[Msg], State?, location? : @html.Html) -> @html.Html
+pub fn view(locale? : @i18n.Locale, @cmd.Emit[Msg], Input?, location? : @html.Html) -> @html.Html
 
 // Errors
 
 // Types and methods
+pub(all) enum Input {
+  Folders(State)
+  Cloud(title~ : String, name~ : String, label~ : String, error~ : String?, busy~ : Bool, on_input~ : (String) -> @cmd.Cmd, confirm_label~ : String, can_confirm~ : Bool)
+}
+
 #derive(Eq)
 pub(all) enum Location {
   Directory(String)

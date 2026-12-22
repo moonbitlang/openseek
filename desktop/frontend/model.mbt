@@ -2162,8 +2162,6 @@ priv enum Msg {
   NewCloudProjectChat(String, String)
   EditCloudProjectName(@project.Id?)
   CloudProjectNameChanged(String)
-  SaveCloudProjectName
-  CancelCloudProjectName
   RequestCloudProjectDelete(@project.Id)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])
@@ -2342,7 +2340,6 @@ priv enum Msg {
   // Start a fresh conversation in a device's project, selecting its explicit
   // channel first if needed. `None` leaves the device's own selection alone.
   NewChatIn(@interop.ChannelId, @common.Uri?)
-  NewIndependentChat
   // The archive-discard dialog's two exits: retry the archive with force
   // (discarding the worktree's uncommitted changes), or stand down.
   ConfirmArchiveDiscard

@@ -123,7 +123,6 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
     | OpenSessionHere(_)
     | NewChat
     | NewChatIn(_, _)
-    | NewIndependentChat
     | CloudAction(@cloud.Create)
     | NewChatRequested
     | NewCloudProjectChat(_, _)
@@ -214,7 +213,7 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
     ),
     ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
     (
-      "cloud-project-dialog",
+      "project-picker-dialog",
       previous.cloud_project_editor is Some(_),
       model.cloud_project_editor is Some(_),
     ),

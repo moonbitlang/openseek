@@ -1628,9 +1628,24 @@ fn render_tray_project_popover(
       primary.push(@html.div(class="session-tray-scroll-list", rows))
       primary.push(tray_divider())
     }
+    primary.push(
+      tray_option(
+        id="session-tray-new-cloud-project",
+        title=@sidebar_messages.text(locale, NewProject) + "…",
+        leading=tray_icon(@icons.icon_add),
+        compact=true,
+        action_link=true,
+        disabled=model.cloud_account() is None ||
+          model.cloud.project_request is Some(_) ||
+          !model.can_create_cloud_conversation(),
+        on_enter=close_gh_on_hover,
+        on_click=dispatch(EditCloudProjectName(None)),
+      ),
+    )
     if allow_github {
       primary.push(
         tray_option(
+          id="session-tray-import-github",
           title=tray_text(
             locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
             "GitHub リポジトリから", "Desde GitHub",
@@ -1649,8 +1664,8 @@ fn render_tray_project_popover(
           on_click=emit(SetProjectGithubOpen(!github_open)),
         ),
       )
-      primary.push(tray_divider())
     }
+    primary.push(tray_divider())
     primary.push(
       tray_option(
         title=@sidebar_messages.text(locale, ImportConversation),
@@ -1729,7 +1744,10 @@ fn render_tray_project_popover(
   }
 
   let panes : Array[@html.Html] = [
-    @html.div(class="menu-surface session-tray-pane", primary),
+    @html.div(
+      class="menu-surface session-tray-pane session-tray-projects",
+      primary,
+    ),
   ]
   if is_cloud && allow_github && github_open {
     panes.push(render_tray_github_subpane(dispatch, model, owner_open))

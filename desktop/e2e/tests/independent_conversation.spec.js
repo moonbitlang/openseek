@@ -42,7 +42,7 @@ for (const remote of [false, true]) {
   });
 }
 
-test('the Conversations shortcut keeps Cloud selected and leaves the repository', async ({ page }) => {
+test('choosing no project keeps Cloud selected and leaves the repository', async ({ page }) => {
   const cloud = new CloudHarness(page, { desktop: true });
   cloud.meStatus = 200;
   cloud.projects = [{ id: 'core', name: 'moonbitlang/core' }];
@@ -54,7 +54,8 @@ test('the Conversations shortcut keeps Cloud selected and leaves the repository'
   await repo.getByTestId('new-project-conversation').click();
   const project = page.locator('#session-tray-project-trigger');
   await expect(project).toContainText('moonbitlang/core');
-  await page.locator('[id="openseek.conversations-add"]').click();
+  await project.click();
+  await page.locator('#session-tray-no-project').click();
   const task = page.locator('#task');
   await task.fill('Start outside the repository');
   await task.press('Enter');

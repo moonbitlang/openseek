@@ -64,10 +64,7 @@ pub fn Entry::conversations(self : Entry) -> Array[@conversation.Input] {
 ///|
 #derive(Debug, Eq)
 pub(all) enum Intent {
-  PickProject(@interop.ChannelId)
-  AddCloudProject(allow_github~ : Bool)
   UnifiedNewConversation
-  NewIndependentConversation
   NewWorkConversation
   NewCloudConversation
   ImportCloudConversation
@@ -151,7 +148,7 @@ fn SecondaryAction::button(
 #derive(Debug, Eq)
 pub(all) struct Input {
   id : String
-  header : (String, Action?)?
+  header : String?
   // In project focus, the recent list owns the unscoped keyboard search IDs.
   project_row_scope : String?
   action : Action?
@@ -407,13 +404,12 @@ pub fn component(
       },
     )
   let (folded, set_folded) = @rabbita.create_variable(false)
-  input.map6(entry_rows, locale, folded, search, menu.target(), (
+  input.map5(entry_rows, locale, folded, search, (
     input,
     entry_rows,
     locale,
     folded,
     search,
-    target,
   ) => {
     // The shipped iPhone shell uses the legacy class and `section:<id>:` prefix.
     let key = "section:\{input.id}:group"
@@ -451,7 +447,7 @@ pub fn component(
     let row = match input.header {
       None => content
       Some(_) if searching && input.entries.is_empty() => @html.nothing
-      Some((title, action)) => {
+      Some(title) => {
         let header = [
           @rui.button(
             variant=Ghost,
@@ -475,45 +471,6 @@ pub fn component(
             ],
           ),
         ]
-        if action is Some(action) && !searching {
-          let element_id = input.id + "-add"
-          let attrs = @html.Attrs::build().aria_label(action.title)
-          let (attrs, command) = if action.intent
-            is AddCloudProject(allow_github=true) {
-            (
-              menu.trigger_attrs(
-                target=element_id,
-                element_id~,
-                open=target == Some(element_id),
-                align=End,
-                attrs~,
-              ),
-              menu.toggle(target=element_id, element_id~, align=End),
-            )
-          } else {
-            (attrs, (actions.run)(action.intent))
-          }
-          header.push(
-            @rui.button(
-              variant=Ghost,
-              size=IconSm,
-              class="sidebar-section-add",
-              id=element_id,
-              title=action.title,
-              attrs~,
-              disabled=action.disabled,
-              on_click=@cmd.batch([set_folded(_ => false), command]),
-              @icons.icon(
-                match action.intent {
-                  PickProject(_)
-                  | AddCloudProject(..)
-                  | ImportGithubRepository => @icons.icon_new_folder
-                  _ => @icons.icon_add
-                },
-              ),
-            ),
-          )
-        }
         @html.div(
           class=if collapsed {
             "sidebar-section sidebar-disclosure is-collapsed"

@@ -590,7 +590,7 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
     @section.ConversationGroup({
       id: "openseek.current-workspace",
       label: @sidebar_messages.text(self.locale, NoProjectChats),
-      action: self.independent_chat_action(),
+      action: None,
       conversations: ordered_conversations(rows),
     })
   }
@@ -650,44 +650,6 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
 }
 
 ///|
-fn Model::independent_chat_action(self : Model) -> @section.Action? {
-  let enabled = if self.cloud_selected() || !self.work_available() {
-    guard self.cloud.user_id is Some(_) else { return None }
-    self.can_create_cloud_conversation()
-  } else {
-    guard self.focused_device() is Some(dev) &&
-      dev.conversation_workspace is Some(_) else {
-      return None
-    }
-    self.can_start_work_chat(dev)
-  }
-  Some({
-    title: @sidebar_messages.text(self.locale, NewConversation),
-    disabled: !enabled,
-    intent: NewIndependentConversation,
-  })
-}
-
-///|
-fn Model::sidebar_add_project(self : Model) -> @section.Action? {
-  if self.cloud_selected() || !self.work_available() {
-    guard self.cloud_account() is Some(_) else { return None }
-    return Some({
-      title: shell_text(self.locale, AddProject),
-      intent: AddCloudProject(allow_github=!self.is_domestic_web()),
-      disabled: self.cloud.project_request is Some(_) ||
-      !self.can_create_cloud_conversation(),
-    })
-  }
-  guard self.focused_device() is Some(dev) else { return None }
-  Some({
-    title: shell_text(self.locale, AddProject),
-    intent: PickProject(dev.channel),
-    disabled: !(dev.bridge is Connected),
-  })
-}
-
-///|
 fn Model::unified_sidebar_sections(
   self : Model,
   overview? : SidebarHostOverview,
@@ -727,24 +689,14 @@ fn Model::unified_sidebar_sections(
   conversations.append(loose)
   sections.push({
     ..primary,
-    header: Some(
-      (
-        @sidebar_messages.text(self.locale, Projects),
-        self.sidebar_add_project(),
-      ),
-    ),
+    header: Some(@sidebar_messages.text(self.locale, Projects)),
     entries: projects,
   })
   sections.push({
     ..primary,
     id: "openseek.conversations",
     action: None,
-    header: Some(
-      (
-        @sidebar_messages.text(self.locale, NoProjectChats),
-        self.independent_chat_action(),
-      ),
-    ),
+    header: Some(@sidebar_messages.text(self.locale, NoProjectChats)),
     entries: ordered_conversations(conversations).map(row => {
       @section.Conversation(row)
     }),
@@ -2576,7 +2528,6 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
-    cloud_project_editor(dispatch, model),
     github_import_dialog(dispatch, model),
     model.session_import_dialog.view(
       model.locale,
@@ -2613,7 +2564,7 @@ fn view(
     @project_picker.view(
       locale=model.locale,
       dispatch.map(msg => ProjectPicker(msg)),
-      model.project_picker,
+      project_picker_input(dispatch, model),
     ),
     if @mobile_shell.owns(InlineSurfaces) {
       @html.nothing

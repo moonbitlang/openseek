@@ -27,16 +27,16 @@ fn cloud_project_row(root : String) -> @project.Id {
 test "creating an empty Cloud project selects an unsent draft only after success" {
   let base = integrated_cloud_model()
   let (_, open) = update(test_dispatch(), EditCloudProjectName(None), base)
-  let (_, blank) = update(test_dispatch(), SaveCloudProjectName, open)
+  let (_, blank) = update(test_dispatch(), ProjectPicker(Confirm), open)
   assert_true(blank.cloud.project_request is None)
   let (_, named) = update(
     test_dispatch(),
     CloudProjectNameChanged("Docs"),
     open,
   )
-  let (_, pending) = update(test_dispatch(), SaveCloudProjectName, named)
+  let (_, pending) = update(test_dispatch(), ProjectPicker(Confirm), named)
   let request = pending.cloud.project_request.unwrap()
-  let (_, duplicate) = update(test_dispatch(), SaveCloudProjectName, pending)
+  let (_, duplicate) = update(test_dispatch(), ProjectPicker(Confirm), pending)
   assert_eq(duplicate.cloud.project_request, Some(request))
   let id = @workspace_types.ProjectId("docs")
   let reply = CloudAction(
@@ -111,7 +111,7 @@ test "rename preserves the selected chat, its project ID and same-name neighbors
     CloudProjectNameChanged("New name"),
     open,
   )
-  let (_, pending) = update(test_dispatch(), SaveCloudProjectName, named)
+  let (_, pending) = update(test_dispatch(), ProjectPicker(Confirm), named)
   let request = pending.cloud.project_request.unwrap()
   let (_, failed) = update(
     test_dispatch(),
@@ -123,7 +123,7 @@ test "rename preserves the selected chat, its project ID and same-name neighbors
     is Some({ name: "New name", error: Some(Unreachable), .. }),
   )
   assert_true(failed.cloud.projects == base.cloud.projects)
-  let (_, retry) = update(test_dispatch(), SaveCloudProjectName, failed)
+  let (_, retry) = update(test_dispatch(), ProjectPicker(Confirm), failed)
   let project = { ..base.cloud.projects[0], name: "New name", }
   let (_, saved) = update(
     test_dispatch(),

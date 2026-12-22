@@ -120,11 +120,6 @@
   color: var(--color-text-primary);
 }
 
-.sidebar-section-heading .sidebar-section-add {
-  --icon-size: var(--icon-md);
-  color: inherit;
-}
-
 .sidebar-section-toggle[aria-expanded="false"] .workspace-chevron {
   transform: rotate(-90deg);
 }
@@ -692,6 +687,10 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
     "header close"
     "body body"
     "footer footer";
+}
+
+#project-picker-dialog.picker-cloud {
+  height: fit-content;
 }
 
 :is(#project-picker-dialog, #github-import-dialog) .picker-content {

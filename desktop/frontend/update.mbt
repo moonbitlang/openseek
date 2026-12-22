@@ -2739,6 +2739,7 @@ fn update_msg(
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
     EditCloudProjectName(target) => {
       guard model.cloud_account() is Some(_) &&
+        model.project_picker is None &&
         model.cloud.project_request is None else {
         return (@cmd.none, model)
       }
@@ -2751,7 +2752,10 @@ fn update_msg(
         name: project.map_or("", p => p.name),
         error: None,
       }
-      (@cmd.none, { ..model, cloud_project_editor: Some(editor), })
+      (
+        @cmd.none,
+        { ..model, select_menu: None, cloud_project_editor: Some(editor), },
+      )
     }
     CloudProjectNameChanged(name) => {
       guard model.cloud_project_editor is Some(editor) &&
@@ -2766,11 +2770,8 @@ fn update_msg(
         },
       )
     }
-    CancelCloudProjectName =>
-      (@cmd.none, { ..model, cloud_project_editor: None, })
-    SaveCloudProjectName => {
-      guard model.cloud_project_editor is Some(editor) &&
-        editor.can_save(model.cloud) &&
+    ProjectPicker(Confirm) if model.cloud_project_editor is Some(editor) => {
+      guard editor.can_save(model.cloud) &&
         model.cloud_account() is Some(account) else {
         return (@cmd.none, model)
       }
@@ -3152,7 +3153,6 @@ fn update_msg(
         }
       }
     }
-    NewIndependentChat => start_independent_chat(dispatch, model)
     NewChatIn(channel, workspace) => {
       let model = { ..model, cloud_new_session_pending: false, }
       // A workspace owns at most one draft. Re-entering its compose action
@@ -3407,7 +3407,8 @@ fn update_msg(
     PickProject(channel) => {
       // Focus moves for the surrounding UI, while the picker itself keeps
       // `channel` as its owner through every later navigation and confirm.
-      guard model.device_state(channel) is Some(_) else {
+      guard model.cloud_project_editor is None &&
+        model.device_state(channel) is Some(_) else {
         return (@cmd.none, model)
       }
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
@@ -3433,7 +3434,7 @@ fn update_msg(
       )
     }
     AddProjectRequested =>
-      // The chord acts on the focused device, like the sidebar section's ＋.
+      // The chord acts on the focused device.
       // While the picker is already open it does nothing: restarting the
       // browse would yank the listing back to home mid-navigation.
       if model.project_picker is Some(_) {
@@ -3442,6 +3443,9 @@ fn update_msg(
         update(dispatch, PickProject(model.focused), model)
       }
     ProjectPicker(msg) => {
+      if msg is @project_picker.Close && model.cloud_project_editor is Some(_) {
+        return (@cmd.none, { ..model, cloud_project_editor: None, })
+      }
       // SSH closes the native picker while keeping its browse state to resume.
       if msg is @project_picker.Close && model.project_picker is None {
         return (@cmd.none, model)

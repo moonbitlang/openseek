@@ -2,9 +2,14 @@ import { test, expect } from './support/test.js';
 import { CloudHarness, sessionA, sessionB } from './support/cloud_harness.js';
 import { historyCacheRows } from './support/cloud_history_cache.js';
 
-const add = page => page.locator('[id="openseek.projects-add"]');
-const editor = page => page.locator('#cloud-project-name');
+const target = page => page.locator('#session-tray-project-trigger');
+const editor = page => page.locator('#project-picker-dialog #cloud-project-name');
 const project = (page, id) => page.locator(`[data-project-root="${id}"]`);
+
+async function newProject(page) {
+  await target(page).click();
+  await page.locator('#session-tray-new-cloud-project').click();
+}
 
 async function menu(page, id) {
   const row = project(page, id);
@@ -17,18 +22,16 @@ test('create an empty Cloud project, rename it and send the first message to the
   cloud.meStatus = 200;
   await cloud.install();
   await cloud.goto();
-  await add(page).click();
-  await page.getByRole('menuitem', { name: /blank project/i }).click();
+  await newProject(page);
   await editor(page).fill('  Notes  ');
   await editor(page).press('Enter');
-  const target = page.locator('#session-tray-project-trigger');
-  await expect(target).toContainText('Notes');
+  await expect(target(page)).toContainText('Notes');
   const { id } = cloud.projects[0];
   await menu(page, id);
   await page.getByRole('menuitem', { name: /rename/i }).click();
   await editor(page).fill('Docs');
-  await page.locator('#cloud-project-save').click();
-  await expect(target).toContainText('Docs');
+  await page.locator('#project-picker-confirm').click();
+  await expect(target(page)).toContainText('Docs');
   const created = () => cloud.requests.filter(r => r.path === '/v1/sessions' && r.method === 'POST');
   expect(created()).toHaveLength(0);
   await page.locator('#task').fill('Draft the README');
@@ -72,20 +75,29 @@ test('project deletion needs confirmation and targets only the selected project 
   await expect(project(page, 'two')).toBeVisible();
 });
 
-test('on a site without GitHub the Cloud add button opens the project editor directly', async ({ page }) => {
+test('a Cloud project can be created without GitHub and cancelling leaves the draft intact', async ({ page }) => {
   const cloud = new CloudHarness(page, { domestic: true });
   await cloud.install();
   await page.goto(cloud.authOrigin + '/cloud');
-  await add(page).click();
-  await expect(editor(page)).toBeVisible();
+  await page.locator('#task').fill('Keep my draft');
+  await newProject(page);
+  await editor(page).fill('Cancelled');
+  await page.keyboard.press('Escape');
+  await expect(editor(page)).toBeHidden();
+  await expect(page.locator('#task')).toHaveValue('Keep my draft');
+  expect(cloud.projects).toHaveLength(0);
+  await newProject(page);
+  await editor(page).fill('Notes');
+  await page.locator('#project-picker-confirm').click();
+  await expect(target(page)).toContainText('Notes');
 });
 
 test('the GitHub option opens the existing repository picker without creating a blank project', async ({ page }) => {
   const cloud = new CloudHarness(page);
   await cloud.install();
   await cloud.goto();
-  await add(page).click();
-  await page.getByRole('menuitem', { name: /GitHub/ }).click();
+  await target(page).click();
+  await page.locator('#session-tray-import-github').hover();
   await expect.poll(() => cloud.requests.some(r => r.path === '/v1/me/github/repos')).toBe(true);
   expect(cloud.requests.some(r => r.method === 'POST' && r.path === '/v1/projects')).toBe(false);
 });
