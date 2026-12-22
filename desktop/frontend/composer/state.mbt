@@ -188,7 +188,7 @@ pub fn Draft::with_mention(self : Draft, mention : Mention) -> Draft {
 /// therefore survives navigation and draft recovery with the text, and
 /// deleting the `!` leaves it. Goal editing never is.
 fn Input::shell_command(self : Input, draft : Draft) -> String? {
-  guard self.shell_available &&
+  guard self.shell is (ShellAvailable | ShellUnavailable) &&
     self.goal.draft is None &&
     draft.mentions.is_empty() &&
     draft.images.is_empty() &&

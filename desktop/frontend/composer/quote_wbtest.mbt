@@ -133,7 +133,7 @@ test "a composer that is not editing a message declines a reply" {
     "draft",
   )
   // A `!` draft would run the reply as part of its shell command.
-  let shell = { ..Input::fixture("!echo hello"), shell_available: true, }
+  let shell = { ..Input::fixture("!echo hello"), shell: ShellAvailable, }
   let entry = Model(shell)
     .quoted(shell, shell.identity, send=true)
     .active(shell)

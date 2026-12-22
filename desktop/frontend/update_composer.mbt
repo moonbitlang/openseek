@@ -170,6 +170,18 @@ fn update_composer_action(
       recover_command_result(model, identity)
     @composer.CommandResultSubmitted(identity~, id~, text~, choice~) =>
       submit_command_result(dispatch, model, identity, id, text, choice)
+    @composer.ShellCommandUnavailable(identity~) =>
+      if model.accepts_composer_action(identity) {
+        model.notify(dispatch, ShellUnsupported)
+      } else {
+        (@cmd.none, model)
+      }
+    @composer.ShellCommandSubmitted(identity~, ..) if !model.supports_terminal() =>
+      if model.accepts_composer_action(identity) {
+        model.notify(dispatch, ShellUnsupported)
+      } else {
+        (@cmd.none, model)
+      }
     _ if action.identity().owner is @interop.Cloud(..) =>
       update_cloud_composer_action(dispatch, action, model)
     _ => update_host_composer_action(dispatch, action, model)
@@ -268,15 +280,17 @@ fn update_cloud_composer_action(
     }
     @composer.ShellCommandSubmitted(identity~, command~) =>
       submit_cloud_shell(dispatch, model, identity.owner, command)
-    @composer.ShellTerminalRequested(identity~, index~) => {
-      guard model.cloud.conversations.get(identity.owner.session())
-        is Some(conv) &&
-        conv.shell_commands.get(index) is Some(pending) else {
+    @composer.ShellCommandUnavailable(..) => (@cmd.none, model)
+    @composer.ShellTerminalRequested(identity~, id~) => {
+      guard model.screen is Chat &&
+        selected &&
+        model.cloud.conversations.get(identity.owner.session()) is Some(conv) &&
+        conv.shell_commands.any(pending => pending.id == id) else {
         return (@cmd.none, model)
       }
       update_msg(
         dispatch,
-        Terminal(@terminal.Msg::reveal_command(shell=pending.id)),
+        Terminal(@terminal.Msg::reveal_command(shell=id)),
         model,
       )
     }
@@ -821,13 +835,16 @@ fn update_host_composer_action(
       )
     @composer.ShellCommandSubmitted(command~, ..) =>
       submit_shell_command(dispatch, model, conv, command)
-    @composer.ShellTerminalRequested(index~, ..) => {
-      guard conv.shell_commands.get(index) is Some(pending) else {
+    @composer.ShellCommandUnavailable(..) => (@cmd.none, model)
+    @composer.ShellTerminalRequested(id~, ..) => {
+      guard is_active &&
+        model.selected_conversation_loaded() &&
+        conv.shell_commands.any(pending => pending.id == id) else {
         return (@cmd.none, model)
       }
       update_msg(
         dispatch,
-        Terminal(@terminal.Msg::reveal_command(shell=pending.id)),
+        Terminal(@terminal.Msg::reveal_command(shell=id)),
         model,
       )
     }

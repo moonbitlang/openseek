@@ -462,7 +462,7 @@ test "editing a queued Cloud message omits /feedback from slash commands" {
   assert_true(
     base.composer_input().slash_commands.any(cmd => cmd.command == "feedback"),
   )
-  assert_true(base.composer_input().shell_available)
+  assert_true(base.composer_input().shell is @composer.ShellAvailable)
   let control : @cloud.ControlState = @json.from_json({
     "active_task_id": "task-1",
     "status": "running",
@@ -482,7 +482,7 @@ test "editing a queued Cloud message omits /feedback from slash commands" {
   let input = editing.composer_input()
   assert_false(input.slash_commands.any(cmd => cmd.command == "feedback"))
   assert_true(input.slash_commands.any(cmd => cmd.command == "goal"))
-  assert_false(input.shell_available)
+  assert_true(input.shell is @composer.ShellOff)
   // Host queued edits enforce the same boundary.
   let host = running_model()
   assert_true(
@@ -498,7 +498,7 @@ test "editing a queued Cloud message omits /feedback from slash commands" {
       cmd.command == "feedback"
     }),
   )
-  assert_false(host_editing.composer_input().shell_available)
+  assert_true(host_editing.composer_input().shell is @composer.ShellOff)
 }
 
 ///|

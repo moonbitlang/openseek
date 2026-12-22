@@ -101,6 +101,25 @@ test "targeted focus requests follow explicit reveals and never steal composer f
   let cmd_key = cmd_state.tabs[1].key
   assert_true(cmd_state.focus is None)
   assert_eq(cmd_state.shown, Some(cmd_key))
+  // Revealing a specific command by id selects and focuses its exact tab key.
+  let cmd_state_2 = start_command(cmd_state, emit, input, "s-2", "pwd")
+  let cmd_key_2 = cmd_state_2.tabs[2].key
+  let (_, revealed_1) = update(
+    emit,
+    RevealCommand(shell="s-1"),
+    cmd_state_2,
+    ctx,
+  )
+  assert_eq(revealed_1.shown, Some(cmd_key))
+  assert_true(revealed_1.focus is Some({ key, .. }) && key == cmd_key)
+  let (_, revealed_2) = update(
+    emit,
+    RevealCommand(shell="s-2"),
+    revealed_1,
+    ctx,
+  )
+  assert_eq(revealed_2.shown, Some(cmd_key_2))
+  assert_true(revealed_2.focus is Some({ key, .. }) && key == cmd_key_2)
   // Retiring the command automatically returns display to the shell without
   // issuing a focus request.
   let (_, retired) = update(

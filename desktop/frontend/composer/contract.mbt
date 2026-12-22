@@ -183,7 +183,7 @@ pub(all) enum ContextComponent {
   PendingSteerPanel(items~ : Array[PendingSteerInput])
   // `!` commands submitted from this composer that are still running on the
   // host, oldest first. Each settles when its result reaches the engine.
-  ShellCommandsRunning(commands~ : Array[String], show_terminal~ : Bool)
+  ShellCommandsRunning(commands~ : Array[ShellCommand], show_terminal~ : Bool)
   QueuedInputPanel(items~ : Array[QueuedInput], enabled~ : Bool)
   CompactionNotice(queued~ : Bool)
   // The last turn stopped at the model's context ceiling instead of
@@ -251,6 +251,20 @@ pub(all) struct Presentation {
 }
 
 ///|
+/// How `!`-prefixed drafts are interpreted and executed by the composer.
+#derive(Eq)
+pub(all) enum ShellAvailability {
+  /// `!` is ordinary prompt text (e.g. non-OpenSeek or editing a queued item).
+  ShellOff
+  /// `!` submits a shell command to an interactive terminal tab.
+  ShellAvailable
+  /// `!` is recognized as shell syntax, but this client cannot run terminals
+  /// (e.g. mobile web or native mobile shell); submission is rejected before
+  /// entering pending submission state so the draft stays intact.
+  ShellUnavailable
+}
+
+///|
 /// The complete root-to-composer boundary. It contains canonical external
 /// facts and view-only presentation, never the root application Model or Msg.
 #derive(Eq)
@@ -265,9 +279,9 @@ pub(all) struct Input {
   prediction : @wire.PredictionRecord?
   slash_commands : Array[SlashCommand]
   toolbar_commands : Bool
-  // Whether a draft beginning with `!` is a shell command (see
-  // `Input::shell_command`). Only an OpenSeek conversation runs one.
-  shell_available : Bool
+  // Whether a draft beginning with `!` is a shell command, and whether this
+  // client can execute it (see `Input::shell_command`).
+  shell : ShellAvailability
   // The prompts this conversation has already sent, oldest first, as the
   // composer recalls them with the arrow keys.
   history : Array[String]
@@ -329,6 +343,9 @@ pub(all) enum Action {
   // A `!` draft was submitted: run `command` (the text after `!`, trimmed and
   // non-empty) and hand its output to the conversation.
   ShellCommandSubmitted(identity~ : Identity, command~ : String)
+  // A `!` draft was submitted on a client that recognizes shell mode but
+  // cannot open terminals; the draft was left intact without pending state.
+  ShellCommandUnavailable(identity~ : Identity)
   CommandResultRecovered(identity~ : Identity)
   CommandResultSubmitted(
     identity~ : Identity,
@@ -336,9 +353,8 @@ pub(all) enum Action {
     text~ : String,
     choice~ : FollowupChoice?,
   )
-  // Show the terminal tab of the running `!` command at `index` in
-  // `ShellCommandsRunning`.
-  ShellTerminalRequested(identity~ : Identity, index~ : Int32)
+  // Show the terminal tab of the running `!` command with stable `id`.
+  ShellTerminalRequested(identity~ : Identity, id~ : String)
   MentionOpened(identity~ : Identity, mention~ : Mention)
   GoalEditStarted(identity~ : Identity)
   GoalCancelled(identity~ : Identity)
@@ -388,6 +404,7 @@ pub fn Action::identity(self : Action) -> Identity {
     | FeedbackSubmitted(identity~, ..)
     | SlashCommand(identity~, ..)
     | ShellCommandSubmitted(identity~, ..)
+    | ShellCommandUnavailable(identity~)
     | CommandResultRecovered(identity~)
     | CommandResultSubmitted(identity~, ..)
     | ShellTerminalRequested(identity~, ..)

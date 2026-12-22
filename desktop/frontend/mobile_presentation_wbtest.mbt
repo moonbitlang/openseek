@@ -27,16 +27,20 @@ test "running shell notices keep their command but cannot reveal a mobile termin
   let base = test_model()
   let model = { ..with_running_shell(base, base.active()), mobile: true, }
   let input = model.composer_input()
+  assert_true(input.shell is @composer.ShellUnavailable)
   assert_true(
     input.presentation.context.any(row => {
       row
-      is @composer.ShellCommandsRunning(commands=["ls"], show_terminal=false)
+      is @composer.ShellCommandsRunning(
+        commands=[{ id: "s1", command: "ls", }],
+        show_terminal=false,
+      )
     }),
   )
   let (_, next) = update(
     test_dispatch(),
     ComposerAction(
-      @composer.ShellTerminalRequested(identity=input.identity, index=0),
+      @composer.ShellTerminalRequested(identity=input.identity, id="s1"),
     ),
     model,
   )

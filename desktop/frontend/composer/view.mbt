@@ -661,45 +661,40 @@ fn ContextComponent::render(
       }
       Some(@html.div(class="queued-inputs", rows))
     }
-    ShellCommandsRunning(commands~, show_terminal~) =>
-      Some(
-        @html.div(
-          class="shell-commands-running",
-          commands.mapi((index, command) => {
-            @html.div(
-              class="composer-context-row composer-notice",
-              title=command,
-              [
-                @html.span(
-                  class="composer-notice-icon",
-                  @icons.icon(@icons.icon_terminal),
+    ShellCommandsRunning(commands~, show_terminal~) => {
+      let rows : Map[String, @html.Html] = Map([])
+      for pending in commands {
+        rows[pending.id] = @html.div(
+          class="composer-context-row composer-notice",
+          title=pending.command,
+          [
+            @html.span(
+              class="composer-notice-icon",
+              @icons.icon(@icons.icon_terminal),
+            ),
+            @html.span(class="composer-notice-text", [
+              @html.code(class="shell-command-text", "$ \{pending.command}"),
+              @html.text(" "),
+              @html.span(class="shell-command-state", ui(locale, ShellRunning)),
+            ]),
+            if show_terminal {
+              @html.button(
+                class="composer-notice-btn",
+                type_="button",
+                title=ui(locale, ShellShowTerminalHint),
+                on_click=action_emit(
+                  ShellTerminalRequested(identity~, id=pending.id),
                 ),
-                @html.span(class="composer-notice-text", [
-                  @html.code(class="shell-command-text", "$ \{command}"),
-                  @html.text(" "),
-                  @html.span(
-                    class="shell-command-state",
-                    ui(locale, ShellRunning),
-                  ),
-                ]),
-                if show_terminal {
-                  @html.button(
-                    class="composer-notice-btn",
-                    type_="button",
-                    title=ui(locale, ShellShowTerminalHint),
-                    on_click=action_emit(
-                      ShellTerminalRequested(identity~, index~),
-                    ),
-                    ui(locale, ShellShowTerminal),
-                  )
-                } else {
-                  @html.nothing
-                },
-              ],
-            )
-          }),
-        ),
-      )
+                ui(locale, ShellShowTerminal),
+              )
+            } else {
+              @html.nothing
+            },
+          ],
+        )
+      }
+      Some(@html.div(class="shell-commands-running", rows))
+    }
     CompactionNotice(queued~) =>
       Some(
         @html.div(class="composer-context-row composer-notice", [

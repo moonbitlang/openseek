@@ -1064,7 +1064,9 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         None
       },
     ),
-    shell_available: self.account is Some(_) && conversation.queue_edit is None,
+    shell: self.composer_shell_availability(
+      self.account is Some(_) && conversation.queue_edit is None,
+    ),
     prediction: if conversation.shell_commands.is_empty() {
       conversation.prediction
     } else {
@@ -1104,7 +1106,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
         if !conversation.shell_commands.is_empty() {
           context.push(
             @composer.ShellCommandsRunning(
-              commands=conversation.shell_commands.map(p => p.command),
+              commands=conversation.shell_commands,
               show_terminal=self.supports_terminal(),
             ),
           )
