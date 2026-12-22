@@ -1,14 +1,8 @@
 ///|
 priv enum UiMessage {
-  Morning
-  Noon
-  Afternoon
-  Evening
-  LateNight
-  WelcomeBack
-  WhatBuild
   WhatDo
-  WhatDiscuss
+  AnyIdeas
+  WhereToStart
   JumpLatest
   LoadingOlderHistory
   RecordedSnapshot
@@ -72,43 +66,21 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "正在載入較早的訊息…"
     (Japanese, LoadingOlderHistory) =>
       "以前のメッセージを読み込み中…"
-    (English, Morning) => "Good morning! "
-    (English, Noon | Afternoon) => "Good afternoon! "
-    (English, Evening) => "Good evening! "
-    (English, LateNight) => "Up late? "
-    (English, WelcomeBack) => "Welcome back! "
-    (Spanish, Morning | Noon) => "¡Buenos días! "
-    (Spanish, Afternoon) => "¡Buenas tardes! "
-    (Spanish, Evening) => "¡Buenas noches! "
-    (Spanish, LateNight) => "Ya es tarde. "
-    (Spanish, WelcomeBack) => "¡Qué gusto verte de nuevo! "
-    (SimplifiedChinese | TraditionalChinese, Morning) => "早上好，"
-    (SimplifiedChinese | TraditionalChinese, Noon) => "中午好，"
-    (SimplifiedChinese | TraditionalChinese, Afternoon) => "下午好，"
-    (SimplifiedChinese | TraditionalChinese, Evening) => "晚上好，"
-    (SimplifiedChinese | TraditionalChinese, LateNight) => "深夜了，"
-    (SimplifiedChinese, WelcomeBack) => "欢迎回来，"
-    (TraditionalChinese, WelcomeBack) => "歡迎回來，"
-    (Japanese, Morning) => "おはようございます。"
-    (Japanese, Noon | Afternoon) => "こんにちは。"
-    (Japanese, Evening) => "こんばんは。"
-    (Japanese, LateNight) => "もう夜更けですね。"
-    (Japanese, WelcomeBack) => "おかえりなさい。"
-    (English, WhatBuild) => "What would you like to build?"
-    (Spanish, WhatBuild) => "¿Qué quieres crear?"
-    (SimplifiedChinese, WhatBuild) => "想构建什么？"
-    (TraditionalChinese, WhatBuild) => "想構建什麼？"
-    (Japanese, WhatBuild) => "何を作りましょうか？"
     (English, WhatDo) => "What would you like to do?"
     (Spanish, WhatDo) => "¿Qué te gustaría hacer?"
     (SimplifiedChinese, WhatDo) => "想做点什么？"
     (TraditionalChinese, WhatDo) => "想做點什麼？"
     (Japanese, WhatDo) => "何をしましょうか？"
-    (English, WhatDiscuss) => "What would you like to talk about?"
-    (Spanish, WhatDiscuss) => "¿De qué te gustaría hablar?"
-    (SimplifiedChinese, WhatDiscuss) => "想聊点什么？"
-    (TraditionalChinese, WhatDiscuss) => "想聊點什麼？"
-    (Japanese, WhatDiscuss) => "何について話しましょうか？"
+    (English, AnyIdeas) => "Any ideas?"
+    (Spanish, AnyIdeas) => "¿Alguna idea?"
+    (SimplifiedChinese, AnyIdeas) => "有什么想法？"
+    (TraditionalChinese, AnyIdeas) => "有什麼想法？"
+    (Japanese, AnyIdeas) => "何かアイデアはありますか？"
+    (English, WhereToStart) => "Where to start?"
+    (Spanish, WhereToStart) => "¿Por dónde empezar?"
+    (SimplifiedChinese, WhereToStart) => "从哪里开始？"
+    (TraditionalChinese, WhereToStart) => "從哪裡開始？"
+    (Japanese, WhereToStart) => "どこから始める？"
     (English, JumpLatest) => "Jump to latest"
     (Spanish, JumpLatest) => "Ir al final"
     (SimplifiedChinese, JumpLatest) => "跳至最新消息"

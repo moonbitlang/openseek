@@ -388,6 +388,21 @@ class MainActivity : ComponentActivity() {
             }
         }
         val density = LocalDensity.current
+        val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        val keyboard = WindowInsets.ime.exclude(safe)
+        var controlsHeight by remember { mutableIntStateOf(0) }
+        LaunchedEffect(shell.documentId, composerIme, density, keyboard) {
+            if (!composerIme || shell.documentId == null) return@LaunchedEffect
+            // The WebView already excludes the safe insets, just like the controls container.
+            snapshotFlow { keyboard.getBottom(density) + controlsHeight }.collect { overlap ->
+                if (!rendererGone && ConsoleOrigin.contains(webView.url)) {
+                    webView.evaluateJavascript(
+                        "document.documentElement.style.setProperty('--composer-overlap', ($overlap / devicePixelRatio) + 'px');",
+                        null,
+                    )
+                }
+            }
+        }
         val sidebarWidth = if (shell.showSidebar) 300.dp else 0.dp
         val header = shell.header
         val actions = header?.actions.orEmpty()
@@ -404,7 +419,7 @@ class MainActivity : ComponentActivity() {
             if (shell.showSidebar) SidebarContent(Modifier.width(sidebarWidth).align(Alignment.TopStart))
             Box(
                 Modifier.fillMaxSize().padding(start = sidebarWidth)
-                    .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+                    .windowInsetsPadding(safe)
                     .then(if (shell.chatVisible) Modifier else Modifier.clearAndSetSemantics {}),
             ) {
                 Box(Modifier.matchParentSize().padding(top = with(density) { top.toDp() }).imePadding().clipToBounds(),
@@ -413,7 +428,8 @@ class MainActivity : ComponentActivity() {
                         ConsoleRecoveryOverlay(FormRecovery(page, requireNotNull(shell.presentation).id,
                             { shell.perform(page.token, it) }, shell::openLink))
                     }
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.fillMaxWidth().onSizeChanged { controlsHeight = it.height },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
                         val jump = shell.jump
                         AnimatedVisibility(
                             visible = visible && jump != null, enter = fadeIn(tween(150)), exit = fadeOut(tween(120)),
@@ -502,7 +518,7 @@ class MainActivity : ComponentActivity() {
                     ConsoleWorkspacePanelOverlay(it, instance, edit, action, shell::openLink, wideLayout = wideLayout)
                 }
                 is PresentationTarget.InlineSurfaces -> shell.inlineSurface?.let {
-                    ConsoleInlineSurfaceOverlay(it, instance, edit, action)
+                    ConsoleInlineSurfaceOverlay(it, instance, action)
                 }
                 PresentationTarget.None, PresentationTarget.Web -> Unit
             }
