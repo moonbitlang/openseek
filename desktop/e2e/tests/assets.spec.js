@@ -19,7 +19,9 @@ test('packaged assets stay under /assets/ across navigation and reload: host bas
   });
   const assets = [];
   page.on('response', response => {
-    if (['script', 'stylesheet', 'font'].includes(response.request().resourceType())) {
+    const type = response.request().resourceType();
+    const pathname = new URL(response.url()).pathname;
+    if (['script', 'stylesheet', 'font'].includes(type) || pathname.endsWith('.wasm')) {
       assets.push({ url: response.url(), status: response.status() });
     }
   });
@@ -32,7 +34,7 @@ test('packaged assets stay under /assets/ across navigation and reload: host bas
   await expect(page.locator('.chat-mermaid svg')).toContainText('Loaded');
   await expect(page.locator('[data-diagram-language="diago"] svg:not(svg svg)')).toBeVisible();
   expect(assets.some(asset => asset.url.endsWith('/assets/frontend.js'))).toBe(true);
-  expect(assets.some(asset => asset.url.endsWith('/assets/diagrams.js'))).toBe(true);
+  expect(assets.some(asset => asset.url.endsWith('/assets/diagrams.wasm'))).toBe(true);
   expect(assets.some(asset => asset.url.endsWith('/assets/mermaid/mermaid.esm.min.mjs'))).toBe(true);
   for (const asset of assets) {
     expect(new URL(asset.url).pathname).toMatch(/^\/assets\//);
@@ -47,13 +49,14 @@ test('plain conversation without diagrams does not fetch Mermaid or diagram asse
     { sequence: 2, item: { kind: 'assistant', payload: { content: 'Plain text reply without diagrams.' } } },
   ];
   await app.install();
-  const scripts = [];
+  const requests = [];
   page.on('response', response => {
-    if (response.request().resourceType() === 'script') scripts.push(response.url());
+    const type = response.request().resourceType();
+    if (type === 'script' || type === 'fetch') requests.push(response.url());
   });
   await page.goto('/index.html?device=device-a');
   await app.openSession();
   await expect(page.locator('#transcript')).toContainText('Plain text reply without diagrams.');
-  expect(scripts.some(url => url.includes('/mermaid/'))).toBe(false);
-  expect(scripts.some(url => url.endsWith('/assets/diagrams.js'))).toBe(false);
+  expect(requests.some(url => url.includes('/mermaid/'))).toBe(false);
+  expect(requests.some(url => url.endsWith('/assets/diagrams.wasm'))).toBe(false);
 });

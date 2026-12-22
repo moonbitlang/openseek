@@ -1,0 +1,5 @@
+import {
+  "moonbitlang/editor-diagrams/js/number_array" @js_number_array,
+}
+
+supported_targets = "wasm-gc"

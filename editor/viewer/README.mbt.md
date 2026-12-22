@@ -16,8 +16,8 @@ D2/Diago, UML/PlantUML, MBTI, and package-dependency diagrams render through
 is large, so each host chooses once at startup how to reach them:
 
 - `@diagrams_svg.register_bundled()` links them into the host bundle; or
-- `@diagrams.use_module(url)` lazily imports the ES module built from
-  `viewer/diagrams/module` on first use, keeping the initial bundle small.
+- `@diagrams.use_module(url)` lazily fetches and instantiates the WasmGC module
+  built from `editor/diagrams` on first use, keeping the initial bundle small.
   Individual formats can also be registered per `DiagramKind` via
   `@diagrams.register` / `@diagrams.register_lazy`.
 

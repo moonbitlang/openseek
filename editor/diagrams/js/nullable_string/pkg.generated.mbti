@@ -1,0 +1,19 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/editor-diagrams/js/nullable_string"
+
+// Values
+pub fn from_option(String?) -> NullableString
+
+pub fn from_string(String) -> NullableString
+
+pub fn null() -> NullableString
+
+// Errors
+
+// Types and methods
+#external
+pub type NullableString
+
+// Type aliases
+
+// Traits

@@ -43,9 +43,9 @@ pub fn unregister(kind : DiagramKind) -> Unit {
 }
 
 ///|
-/// Configures all built-in diagram kinds to load from a single lazily imported
-/// ES module built from `moonbitlang/editor/viewer/diagrams/module`. Relative
-/// URLs resolve against `document.baseURI`.
+/// Configures all built-in diagram kinds to load from a single lazily fetched
+/// WasmGC module built from `moonbitlang/editor-diagrams` (`editor/diagrams`).
+/// Relative URLs resolve against `document.baseURI`.
 pub fn use_module(url : String) -> Unit {
   let kinds : FixedArray[DiagramKind] = [Diago, Uml, Mbti, PackageDeps]
   let required_exports = kinds.map(DiagramKind::export_name)

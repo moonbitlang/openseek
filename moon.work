@@ -10,6 +10,7 @@ members = [
   "./inspect",
   "./editor",
   "./editor/server",
+  "./editor/diagrams",
   "./desktop",
   "./desktop/backend",
   "./desktop/frontend",
