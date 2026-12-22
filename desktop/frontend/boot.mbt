@@ -1528,7 +1528,7 @@ fn main {
         @rabbita.Val::constant(false)
       },
     )
-    let schedules = schedules_dialog_view(state, device, locale, emit)
+    let schedules = schedules_dialog_view(state, locale, emit)
     let api_setup = state
       .map(model => model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup))
       .switch_by(

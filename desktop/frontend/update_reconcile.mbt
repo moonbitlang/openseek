@@ -876,8 +876,7 @@ fn reconcile_update(
     dispatch, previous, model,
   )
   let model = if model.schedules.owner is Some(owner) &&
-    owner != model.schedule_owner() &&
-    !(owner is Device(_) && model.schedule_owner() is Device(_)) {
+    owner != model.schedule_owner() {
     {
       ..model,
       schedules_dialog_open: false,

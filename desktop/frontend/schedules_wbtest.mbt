@@ -55,6 +55,31 @@ test "scheduled session blocks direct send until the host reports completion" {
   let unknown = { ..conv, session_id: "scheduled-unknown", }
   assert_true(base.scheduled_session_read_only(unknown))
   assert_false(base.scheduled_session_read_only(conv))
+  // Checking the chat in the background must not retarget a saved draft.
+  let other = @interop.ChannelId::Remote("builder")
+  let draft = Some({ ..ScheduleForm::empty(), task: "Inspect", })
+  let watching = {
+    ..model.replace_conversation(unknown),
+    active_session: unknown.session_id,
+    devices: [..model.devices, Device::active(empty_device_state(other))],
+    schedules: {
+      ..SchedulePage::empty(),
+      owner: Some(Device(other)),
+      form: draft,
+    },
+  }
+  let (_, polling) = update_schedules(test_dispatch(), Poll, watching)
+  assert_true(polling.active().schedule_check is Checking)
+  let (_, finished) = update(
+    test_dispatch(),
+    FromDevice(
+      base.focused,
+      ScheduledSessionChecked(unknown.session_id, Finished),
+    ),
+    polling,
+  )
+  assert_false(finished.scheduled_session_read_only(finished.active()))
+  assert_true(finished.schedules == watching.schedules)
 }
 
 ///|
@@ -211,6 +236,93 @@ test "a declined schedule change keeps the draft and explains why" {
     },
   )
   assert_eq(automatic.schedules.form.map(form => form.workspace), Some(None))
+}
+
+///|
+test "schedule location follows the picker across refreshes without changing the conversation" {
+  let dispatch = test_dispatch()
+  let base = integrated_cloud_model()
+  let remote = @interop.ChannelId::Remote("builder")
+  let host = Device::active({
+    ..empty_device_state(remote),
+    bridge: Connected,
+    workspaces: [remote.test_workspace()],
+  })
+  let (_, opened) = update(dispatch, OpenSchedules, {
+    ..base,
+    devices: [..base.devices, host],
+  })
+  let picker = opened.schedules.native_form(
+    opened.locale,
+    [],
+    opened.schedule_selector(),
+  )
+  let choose = picker.resolve("source:device:remote.builder", None).unwrap()
+  let (_, selected) = update(dispatch, choose, opened)
+  let target = ScheduleOwner::Device(remote)
+  let reply = SchedulePageMsg::Loaded(
+    target,
+    selected.schedules.sequence,
+    false,
+    Snapshot(selected.schedules.snapshot),
+  )
+  let (_, loaded) = update_schedules(dispatch, reply, selected)
+  let (_, device) = update_schedules(dispatch, Poll, loaded)
+  assert_true(device.schedules.sequence > selected.schedules.sequence)
+  assert_true(device.schedules.owner == Some(target))
+  assert_true(device.focused == base.focused)
+  assert_true(device.cloud_identity() == base.cloud_identity())
+  assert_true(
+    device.schedule_device().unwrap().workspace_uris() ==
+    [remote.test_project()],
+  )
+  let owner = opened.schedules.owner.unwrap()
+  let form = {
+    ..ScheduleForm::empty(),
+    task: "Inspect",
+    workspace: Some("/repo"),
+  }
+  let (_, cloud) = update_schedules(dispatch, SelectSource(owner), {
+    ..device,
+    schedules: { ..device.schedules, form: Some(form), },
+  })
+  assert_true(
+    cloud.schedules.form is Some({ task: "Inspect", workspace: None, .. }),
+  )
+  assert_true(cloud.schedule_device() is None)
+  let stale = SchedulePageMsg::Loaded(
+    owner,
+    opened.schedules.sequence,
+    false,
+    BridgeFailed("stale"),
+  )
+  let (_, late) = update_schedules(dispatch, stale, cloud)
+  assert_true(late.schedules == cloud.schedules)
+}
+
+///|
+test "schedules reject switching an existing plan or choosing an unavailable device" {
+  let dispatch = test_dispatch()
+  let (_, model) = open_schedules(dispatch, integrated_cloud_model())
+  let select_local = SchedulePageMsg::SelectSource(Device(Local))
+  let offline = model.with_dev(dev => { ..dev, bridge: Connecting, })
+  let (_, blocked) = update_schedules(dispatch, select_local, offline)
+  assert_true(blocked.schedules == offline.schedules)
+  let editing = {
+    ..model,
+    schedules: {
+      ..model.schedules,
+      form: Some({ ..ScheduleForm::empty(), id: Some("plan"), }),
+    },
+  }
+  let (_, blocked) = update_schedules(dispatch, select_local, editing)
+  assert_true(blocked.schedules == editing.schedules)
+  let (_, signed_out) = open_schedules(dispatch, test_model())
+  assert_false(
+    signed_out.schedule_selector().choices.any(choice => {
+      choice.value is Cloud(_, _)
+    }),
+  )
 }
 
 ///|

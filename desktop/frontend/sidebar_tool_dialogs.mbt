@@ -249,14 +249,45 @@ fn skills_dialog_views(
 }
 
 ///|
+fn[T] Model::source_choices(
+  self : Model,
+  cloud : T?,
+  device : (@interop.ChannelId) -> T,
+  locked~ : Bool = false,
+) -> Array[@source_selector.Choice[T]] {
+  let choices : Array[@source_selector.Choice[T]] = []
+  if cloud is Some(value) {
+    choices.push({
+      value,
+      key: "cloud",
+      label: @source_selector.cloud_label(self.locale),
+      available: !locked,
+    })
+  }
+  for host in self.devices {
+    let online = host.state is Some({ bridge: Connected, .. })
+    let name = match host.channel {
+      Local => @source_selector.local_label(self.locale)
+      Remote(_) => host.name
+    }
+    choices.push({
+      value: device(host.channel),
+      key: "device:" + host.channel.uri_authority(),
+      label: @source_selector.device_label(self.locale, name, online),
+      available: !locked && online,
+    })
+  }
+  choices
+}
+
+///|
 fn Model::schedules_host_incompatible(self : Model) -> Bool {
-  self.schedules.owner is Some(Device(_)) && self.host_incompatible()
+  self.schedule_device() is Some({ bridge: HostIncompatible, .. })
 }
 
 ///|
 fn schedules_dialog_view(
   state : @rabbita.Val[Model],
-  device : @rabbita.Val[DeviceState?],
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
@@ -268,8 +299,8 @@ fn schedules_dialog_view(
       } else if @mobile_shell.owns(Schedules) {
         @rabbita.Val::constant(@html.nothing)
       } else {
-        let projects = device.map(dev => {
-          dev.map_or([], dev => dev.workspace_uris())
+        let projects = state.map(model => {
+          model.schedule_device().map_or([], dev => dev.workspace_uris())
         })
         state
         .map(model => model.schedules)
@@ -280,8 +311,24 @@ fn schedules_dialog_view(
     },
     by=incompatible => incompatible.to_string(),
   )
-  let title = state.map(model => model.schedules.title(model.locale))
-  page.view4(locale, incompatible, title, (content, locale, incompatible, title) => {
+  let selector = @source_selector.component(
+    state.map(model => {
+      if model.schedules_dialog_open && !model.native_schedules() {
+        Some(model.schedule_selector())
+      } else {
+        None
+      }
+    }),
+    id="schedules-source",
+    class="schedules-source-select",
+    emit.map(source => SchedulePage(SelectSource(source))),
+  )
+  page.view4(locale, incompatible, selector, (
+    content,
+    locale,
+    incompatible,
+    selector,
+  ) => {
     if incompatible && @mobile_shell.owns(Recovery) {
       return @html.nothing
     }
@@ -294,7 +341,13 @@ fn schedules_dialog_view(
       attrs=@html.Attrs::build().aria_labelledby("schedules-dialog-title"),
       [
         @rui.dialog_header([
-          @rui.dialog_title(id="schedules-dialog-title", title),
+          @html.div(class="schedules-heading", [
+            @rui.dialog_title(
+              id="schedules-dialog-title",
+              ui(locale, ScheduledTasks),
+            ),
+            selector,
+          ]),
         ]),
         @html.div(
           class=if incompatible {

@@ -19,7 +19,11 @@ priv enum NativeToolContent {
   Data(NativeData)
   Engine(NativeEngine)
   Skills(@skills.State, @skills.Input)
-  Schedules(SchedulePage, Array[@common.Uri])
+  Schedules(
+    SchedulePage,
+    Array[@common.Uri],
+    @source_selector.Input[ScheduleOwner],
+  )
 }
 
 ///|
@@ -53,7 +57,8 @@ fn Model::native_tool_page(self : Model) -> NativeToolPage? {
   } else if self.native_schedules() {
     Schedules(
       self.schedules,
-      self.focused_device().map_or([], dev => dev.workspace_uris()),
+      self.schedule_device().map_or([], dev => dev.workspace_uris()),
+      self.schedule_selector(),
     )
   } else if self.skills_dialog_open && @mobile_shell.owns(SkillsContent) {
     Skills(self.skills, self.skills_input())
@@ -104,7 +109,7 @@ fn NativeToolPage::endpoint(
     Data(_) => ("native-settings-data", @mobile_shell.settings_data)
     Engine(_) => ("native-settings-engine", @mobile_shell.settings_engine)
     Skills(_, _) => ("native-skills-content", @mobile_shell.skills_content)
-    Schedules(_, _) => ("native-schedules", @mobile_shell.schedules)
+    Schedules(_, _, _) => ("native-schedules", @mobile_shell.schedules)
   }
 }
 
@@ -135,6 +140,7 @@ fn NativeToolPage::form(self : NativeToolPage) -> @mobile_shell.Form[Msg] {
     Engine(page) => page.form(self.locale)
     Skills(state, input) =>
       state.native_content(input).map(msg => Msg::Skills(msg))
-    Schedules(page, projects) => page.native_form(self.locale, projects)
+    Schedules(page, projects, selector) =>
+      page.native_form(self.locale, projects, selector)
   }
 }

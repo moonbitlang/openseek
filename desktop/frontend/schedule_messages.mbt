@@ -16,7 +16,7 @@ priv enum UiMessage {
   TimedOutLabel
   InterruptedLabel
   ScheduledTasks
-  CloudSchedules
+  RunOn
   NewSchedule
   RefreshLabel
   RunLog
@@ -168,11 +168,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "已中斷 · 主機已停止，未重試"
     (Japanese, InterruptedLabel) =>
       "中断済み · ホストが停止したため再試行していません"
-    (English, CloudSchedules) => "Cloud scheduled tasks"
-    (Spanish, CloudSchedules) => "Tareas programadas en la nube"
-    (SimplifiedChinese, CloudSchedules) => "云端定时任务"
-    (TraditionalChinese, CloudSchedules) => "雲端定時任務"
-    (Japanese, CloudSchedules) => "クラウドのスケジュールタスク"
+    (English, RunOn) => "Run on"
+    (Spanish, RunOn) => "Ejecutar en"
+    (SimplifiedChinese, RunOn) => "执行位置"
+    (TraditionalChinese, RunOn) => "執行位置"
+    (Japanese, RunOn) => "実行先"
     (English, ScheduledTasks) => "Scheduled tasks"
     (Spanish, ScheduledTasks) => "Tareas programadas"
     (SimplifiedChinese, ScheduledTasks) => "定时任务"

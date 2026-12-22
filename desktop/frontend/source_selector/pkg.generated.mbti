@@ -6,11 +6,15 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "openseek_desktop/frontend/i18n",
-  "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/mobile_shell",
 }
 
 // Values
-pub fn component(@rabbita.Val[Input?], id~ : String, class~ : String, @cmd.Emit[Source]) -> @rabbita.Val[@html.Html]
+pub fn cloud_label(@i18n.Locale) -> String
+
+pub fn[T : Eq] component(@rabbita.Val[Input[T]?], id~ : String, class~ : String, @cmd.Emit[T]) -> @rabbita.Val[@html.Html]
+
+pub fn device_label(@i18n.Locale, String, Bool) -> String
 
 pub fn local_label(@i18n.Locale) -> String
 
@@ -18,26 +22,20 @@ pub fn local_label(@i18n.Locale) -> String
 
 // Types and methods
 #derive(Eq)
-pub(all) struct Choice {
-  source : Source
+pub(all) struct Choice[T] {
+  value : T
+  key : String
   label : String
-  title : String?
-  disabled : Bool
+  available : Bool
 }
 
 #derive(Eq)
-pub(all) struct Input {
+pub(all) struct Input[T] {
   label : String
-  selected : Source
-  choices : Array[Choice]
+  selected : T
+  choices : Array[Choice[T]]
 }
-pub fn Input::render(Self, id~ : String, class~ : String, @cmd.Emit[Source]) -> @rabbita.Val[@html.Html]
-
-#derive(Eq)
-pub(all) enum Source {
-  Device(@interop.ChannelId)
-  Cloud
-}
+pub fn[T : Eq, M] Input::picker(Self[T], @mobile_shell.Form[M], String, (T) -> M) -> Unit
 
 // Type aliases
 

@@ -14,17 +14,18 @@ fn other_device() -> @skills.Library {
 }
 
 ///|
-fn input(installed~ : Array[@skills.InstalledItem] = []) -> @skills.Input {
+fn input(
+  installed~ : Array[@skills.InstalledItem] = [],
+  library~ : @skills.Library = @skills.Host(@interop.ChannelId::Local),
+) -> @skills.Input {
+  let key = match library {
+    Host(channel) => channel.uri_authority()
+    Cloud(_) => "cloud"
+  }
   {
-    library: @skills.Host(@interop.ChannelId::Local),
+    library,
     installed,
-    choices: [
-      {
-        library: @skills.Host(@interop.ChannelId::Local),
-        name: None,
-        available: true,
-      },
-    ],
+    choices: [{ value: library, key, label: key, available: true, }],
     locale: English,
   }
 }
@@ -66,14 +67,7 @@ test "a duplicate refresh while loading is a no-op" {
 ///|
 test "catalog completions cannot cross a device focus switch" {
   let (_, local_loading) = @skills.State::empty().opening(emit(), input())
-  let remote_input : @skills.Input = {
-    library: other_device(),
-    installed: [],
-    choices: [
-      { library: other_device(), name: Some("Other device"), available: true, },
-    ],
-    locale: English,
-  }
+  let remote_input = input(library=other_device())
   let (_, remote_loading) = local_loading.opening(emit(), remote_input)
 
   // Opening on the new device replaces the loading owner and issues that
@@ -186,14 +180,11 @@ test "a result from another device settles without a local outcome" {
     ]),
     input(),
   )
-  let (_, busy, _) = ready.handle(emit(), @skills.Install(market_item()), {
-    library: other_device(),
-    installed: [],
-    choices: [
-      { library: other_device(), name: Some("Other device"), available: true, },
-    ],
-    locale: English,
-  })
+  let (_, busy, _) = ready.handle(
+    emit(),
+    @skills.Install(market_item()),
+    input(library=other_device()),
+  )
   let (_, settled, outcome) = busy.handle(
     emit(),
     @skills.ActionDone(
@@ -441,21 +432,8 @@ fn builtin_widget() -> @skills.InstalledItem {
 
 ///|
 test "Host and Cloud built-ins offer no enablement, update, or uninstall" {
-  let choices : Array[@skills.LibraryChoice] = [
-    { library: cloud_library(), name: None, available: true, },
-    {
-      library: @skills.Host(@interop.ChannelId::Local),
-      name: None,
-      available: true,
-    },
-  ]
   for library in [cloud_library(), @skills.Host(@interop.ChannelId::Local)] {
-    let env : @skills.Input = {
-      library,
-      installed: [builtin_widget()],
-      choices,
-      locale: English,
-    }
+    let env = input(library~, installed=[builtin_widget()])
     let (_, ready, _) = @skills.State::empty().handle(
       emit(),
       @skills.CatalogLoaded(library~, items=[market_item()]),
@@ -477,17 +455,8 @@ test "Host and Cloud built-ins offer no enablement, update, or uninstall" {
 
 ///|
 test "Cloud replies cannot cross an account change" {
-  let first : @skills.Input = {
-    library: cloud_library(epoch=1),
-    installed: [],
-    choices: [{ library: cloud_library(epoch=1), name: None, available: true, }],
-    locale: English,
-  }
-  let second = {
-    ..first,
-    library: cloud_library(epoch=2),
-    choices: [{ library: cloud_library(epoch=2), name: None, available: true, }],
-  }
+  let first = input(library=cloud_library(epoch=1))
+  let second = input(library=cloud_library(epoch=2))
   let (_, opened) = @skills.State::empty().opening(emit(), first)
   let (_, stale, _) = opened.handle(
     emit(),
@@ -501,10 +470,7 @@ test "Cloud replies cannot cross an account change" {
 test "the library switch reports a choice only when it changes the library" {
   let switchable = {
     ..input(),
-    choices: [
-      ..input().choices,
-      { library: cloud_library(), name: None, available: true, },
-    ],
+    choices: [..input().choices, ..input(library=cloud_library()).choices],
   }
   let state = @skills.State::empty()
   let (_, _, chosen) = state.handle(

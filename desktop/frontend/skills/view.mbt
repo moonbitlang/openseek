@@ -308,61 +308,6 @@ fn matches(query : String, fields : Array[String]) -> Bool {
 }
 
 ///|
-fn Library::source(self : Library) -> @source_selector.Source {
-  match self {
-    Host(channel) => Device(channel)
-    Cloud(_) => Cloud
-  }
-}
-
-///|
-/// Each library keeps its identity even while unavailable.
-fn library_select(
-  locale : @rabbita.Val[@i18n.Locale],
-  input : @rabbita.Val[Input],
-  emit : @cmd.Emit[Msg],
-) -> @rabbita.Val[@html.Html] {
-  let selector : @rabbita.Val[@source_selector.Input?] = input.map2(locale, (
-    input,
-    locale,
-  ) => {
-    Some({
-      label: ui(locale, Library),
-      selected: input.library.source(),
-      choices: input.choices.map(choice => {
-        source: choice.library.source(),
-        label: choice.label(locale),
-        title: None,
-        disabled: !choice.available,
-      }),
-    })
-  })
-  // The Cloud option looks the same across account changes. Resolve it
-  // against the live choices rather than keeping a rendered access token.
-  let (_, choose) = @rabbita.create_state_with_input(
-    input~,
-    init=(_, _) => ((), @cmd.none),
-    update=(_, input, source, _) => {
-      let choice = input.choices
-        .iter()
-        .find_first(choice => {
-          choice.available && choice.library.source() == source
-        })
-      let command = choice.map_or(@cmd.none, choice => {
-        emit(SelectLibrary(choice.library))
-      })
-      ((), command)
-    },
-  )
-  @source_selector.component(
-    selector,
-    id="skills-library",
-    class="skills-library-select",
-    choose,
-  )
-}
-
-///|
 priv struct InstalledControls {
   status : @html.Html
   toggle : @html.Html

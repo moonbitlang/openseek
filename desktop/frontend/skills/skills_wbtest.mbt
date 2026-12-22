@@ -17,7 +17,7 @@ fn wb_input(installed~ : Array[InstalledItem]) -> Input {
     library: Host(@interop.ChannelId::Local),
     installed,
     choices: [
-      { library: Host(@interop.ChannelId::Local), name: None, available: true, },
+      { value: Host(Local), key: "local", label: "Local", available: true, },
     ],
     locale: English,
   }

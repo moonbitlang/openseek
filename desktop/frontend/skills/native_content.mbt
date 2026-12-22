@@ -111,22 +111,7 @@ pub fn State::native_content(
       return form
     }
   }
-  let options = input.choices.filter(choice => {
-    choice.available || choice.library == input.library
-  })
-  form.picker(
-    "library",
-    text(Library),
-    input.library.key(),
-    options.map(choice => (choice.library.key(), choice.label(locale))),
-    key => {
-      let choice = options
-        .iter()
-        .find_first(choice => choice.library.key() == key)
-        .unwrap()
-      SelectLibrary(choice.library)
-    },
-  )
+  input.selector().picker(form, "library", library => SelectLibrary(library))
   if self.section is InstalledSkills {
     form.picker(
       "status",

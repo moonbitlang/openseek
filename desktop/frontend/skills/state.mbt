@@ -558,9 +558,7 @@ pub fn State::handle(
       )
     SelectLibrary(library) => {
       guard library != input.library &&
-        input.choices.any(choice => {
-          choice.library == library && choice.available
-        }) else {
+        input.choices.any(choice => choice.value == library && choice.available) else {
         return (@cmd.none, self, None)
       }
       let state = self.clear_preview()
