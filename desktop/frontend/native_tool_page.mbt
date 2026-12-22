@@ -35,7 +35,7 @@ fn Model::native_preferences_page(self : Model) -> Bool {
 ///|
 fn Model::native_schedules(self : Model) -> Bool {
   self.schedules_dialog_open &&
-  (if self.host_incompatible() {
+  (if self.schedules_host_incompatible() {
     @mobile_shell.owns(Recovery)
   } else {
     @mobile_shell.owns(Schedules)

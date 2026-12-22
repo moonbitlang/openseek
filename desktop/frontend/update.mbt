@@ -1424,7 +1424,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
       ready=model.cloud_draft_identity() is None &&
         model.account.map(credentials => credentials.user.user_id) ==
         Some(account) &&
-        !model.cloud.is_archived(session) &&
+        model.cloud.can_compose(session) &&
         !model.cloud.retired.contains(session),
       dark_mode=model.display.theme.is_dark(model.system_dark),
     )
@@ -2378,10 +2378,10 @@ fn update_msg(
       )
     AccountLoaded(epoch, result) =>
       account_loaded(dispatch, model, epoch, result)
-    AccountPreferencesChanged(setting, enabled) =>
-      change_account_preferences(setting, dispatch, model, enabled)
-    AccountPreferencesLoaded(setting, request, result) =>
-      account_preferences_loaded(setting, dispatch, model, request, result)
+    AccountPreferencesChanged(enabled) =>
+      change_account_preferences(dispatch, model, enabled)
+    AccountPreferencesLoaded(request, result) =>
+      account_preferences_loaded(dispatch, model, request, result)
     CloudSkillsLoaded(access, result) =>
       cloud_skills_loaded(dispatch, model, access, result)
     CloudSkillsExpired(access) | CloudArtifactExpired(access) =>

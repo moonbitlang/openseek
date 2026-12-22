@@ -181,6 +181,7 @@ test "deleting an inactive Cloud session clears its documents and dock bookmarks
           title: None,
           updated_at: None,
           github_resource: None,
+          scheduled: false,
           pull_requests: [],
           generating: false,
           archived: false,

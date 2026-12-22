@@ -183,7 +183,7 @@ fn update_cloud(
       model.cloud.user_id is Some(account) &&
       model.account.map(credentials => credentials.user.user_id) ==
       Some(account) &&
-      !model.cloud.is_archived(session) else {
+      model.cloud.can_compose(session) else {
       return (@cmd.none, model)
     }
     let owner = @interop.Cloud(account~, session~)
@@ -959,7 +959,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
     Some(owner) => Some(owner)
     None => self.cloud_identity()
   }
-  guard owner is Some(owner) && !self.cloud.is_archived(owner.session()) else {
+  guard owner is Some(owner) && self.cloud.can_compose(owner.session()) else {
     return None
   }
   guard self.cloud.conversations.get(owner.session()) is Some(conversation) else {

@@ -45,8 +45,6 @@ pub(all) enum Message {
   LocalConsoleDescription
   HelpImproveSeekMoon
   ContentImprovementDescription
-  BackgroundAccessLabel
-  BackgroundAccessDescription
   PushNotifications
   PushNotificationsDescription
   PushNotificationsBlocked
@@ -327,22 +325,6 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, HelpImproveSeekMoon) => "帮助改进 MoonBit 365"
     (TraditionalChinese, HelpImproveSeekMoon) => "協助改進 MoonBit 365"
     (Japanese, HelpImproveSeekMoon) => "MoonBit 365 の改善に協力する"
-    (English, BackgroundAccessLabel) => "Background model access"
-    (Spanish, BackgroundAccessLabel) => "Acceso al modelo en segundo plano"
-    (SimplifiedChinese, BackgroundAccessLabel) => "后台模型授权"
-    (TraditionalChinese, BackgroundAccessLabel) => "背景模型授權"
-    (Japanese, BackgroundAccessLabel) =>
-      "バックグラウンドでのモデル利用"
-    (English, BackgroundAccessDescription) =>
-      "Let cloud tasks use your MoonBit 365 quota offline or signed out. Turn off to revoke."
-    (Spanish, BackgroundAccessDescription) =>
-      "Permite usar tu cuota de MoonBit 365 en tareas en la nube sin conexión o sin sesión. Desactívalo para revocar."
-    (SimplifiedChinese, BackgroundAccessDescription) =>
-      "离线或退出后仍允许云端任务使用 MoonBit 365 额度，关闭即撤销。"
-    (TraditionalChinese, BackgroundAccessDescription) =>
-      "離線或登出後仍允許雲端任務使用 MoonBit 365 額度，關閉即撤銷。"
-    (Japanese, BackgroundAccessDescription) =>
-      "オフラインやログアウト中もクラウドタスクに MoonBit 365 利用枠を使わせます（オフで取消）。"
     (English, ContentImprovementDescription) =>
       "Use Cloud chats to improve models and tools. History stays intact if off; MoonBit 365 API requests still upload."
     (Spanish, ContentImprovementDescription) =>
