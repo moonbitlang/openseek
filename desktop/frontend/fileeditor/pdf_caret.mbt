@@ -17,28 +17,17 @@ priv struct PdfProjection {
 ///|
 fn PdfProjection::rect(
   self : PdfProjection,
-  l : Double,
-  b : Double,
-  r : Double,
-  t : Double,
+  area : (Double, Double, Double, Double),
 ) -> PdfRect {
-  let a = self.viewport.point(l, b)
-  let z = self.viewport.point(r, t)
+  let (left, bottom, right, top) = area
+  let a = self.viewport.point(left, bottom)
+  let z = self.viewport.point(right, top)
   {
     left: a[0].min(z[0]) * self.sx,
     top: a[1].min(z[1]) * self.sy,
     width: (a[0] - z[0]).abs() * self.sx,
     height: (a[1] - z[1]).abs() * self.sy,
   }
-}
-
-///|
-fn PdfProjection::bounds(
-  self : PdfProjection,
-  line : @protocol.PdfEditableLine,
-) -> PdfRect {
-  let (l, b, r, t) = line.bounds
-  self.rect(l, b, r, t)
 }
 
 ///|
@@ -60,7 +49,7 @@ fn PdfProjection::carets(
   let stops = []
   for i, span in block.spans {
     for (offset, x) in offsets[i] {
-      let rect = self.rect(x, span.min_y, x, span.max_y)
+      let rect = self.rect((x, span.min_y, x, span.max_y))
       stops.push(PdfCaret::{ offset, row: span.line_index, span: i, x, rect, })
     }
   }

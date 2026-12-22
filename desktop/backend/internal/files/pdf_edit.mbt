@@ -20,8 +20,7 @@ priv enum PdfInput {
 ///|
 priv struct PdfDraft {
   payload : @protocol.EditPdfTextPayload
-  bundled_fonts_dir : String?
-  allow_system_fonts : Bool
+  fonts : PdfFontConfig
   doc : @pdf.PdfDocument
 }
 
@@ -127,6 +126,7 @@ priv struct PdfBlock {
 priv struct PdfGlyph {
   text : String
   x : Double
+  right : Double
   y : Double
 }
 
@@ -148,6 +148,7 @@ fn pdf_span_carets(
     }
   }
   let mut offset = 0
+  let mut right = box.min_x
   for i in low..<glyphs.length() {
     let g = glyphs[i]
     if g.x >= box.max_x || offset >= span.text.length() {
@@ -162,13 +163,20 @@ fn pdf_span_carets(
       start += 1
     }
     if span.text[start:].has_prefix(g.text) {
+      if start > offset && offset > 0 {
+        stops.push((offset, right.min(g.x)))
+      }
       if start > 0 {
         stops.push((start, g.x))
       }
+      right = g.right
       offset = start + g.text.length()
     }
   }
-  stops.push((span.text.length(), box.max_x))
+  // pdflite attaches the space between wrapped words to the previous
+  // span. Its last glyph ends before that space, the next row starts after it.
+  let end = if span.text[offset:] == " " { offset } else { span.text.length() }
+  stops.push((end, box.max_x))
   stops
 }
 
@@ -207,7 +215,7 @@ fn pdf_blocks(
     for entry in entries {
       if entry.object is PdfContentGlyphObject(_, _, text) && !text.is_empty() {
         let b = entry.bounding_box
-        glyphs.push({ text, x: b.x0, y: (b.y0 + b.y1) / 2, })
+        glyphs.push({ text, x: b.x0, right: b.x3, y: (b.y0 + b.y1) / 2, })
       }
     }
     glyphs.sort_by((a, b) => a.x.compare(b.x))
@@ -292,11 +300,16 @@ pub async fn inspect_pdf_text(
   guard source.kind() is Regular else {
     return PdfTextInspectFailed(message="Target path is not a regular file.")
   }
-  if source.size() > MaxOfficeFileBytes.to_int64() {
+  let snapshot = read_pdf_snapshot(
+    source,
+    MaxOfficeFileBytes,
+    file_handle_stamp(source),
+  ) catch {
+    err => return PdfTextInspectFailed(message="\{err}")
+  }
+  guard snapshot is Some((bytes, sig)) else {
     return PdfTextInspectFailed(message="PDF exceeds maximum preview size.")
   }
-  let bytes = source.read_all()
-  let sig = file_stamp(source.mtime(), source.ctime(), source.size())
   let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
     err => {
       let summary = @pdfcore.pdf_error_summary(err)
@@ -330,8 +343,7 @@ pub async fn inspect_pdf_text(
 async fn apply_pdf_edit(
   doc : @pdf.PdfDocument,
   edit : @textedit.PdfRichBlockEdit,
-  bundled_fonts_dir : String?,
-  allow_system_fonts : Bool,
+  config : PdfFontConfig,
 ) -> Result[@pdf.PdfDocument, String] {
   // pdflite resolves synchronously. Retry only when an asynchronous font
   // lookup supplied a new face for the missing style and glyph.
@@ -355,8 +367,7 @@ async fn apply_pdf_edit(
       FallbackGlyphMissing(codepoint~, ..) as err => {
         guard missing is Some((profile, cp)) &&
           cp == codepoint &&
-          find_pdf_font(profile, cp, bundled_fonts_dir, allow_system_fonts)
-          is Some(font) else {
+          config.find(profile, cp) is Some(font) else {
           return Err(pdf_textedit_error_message(err))
         }
         loaded.push((profile, font))
@@ -378,21 +389,14 @@ async fn preview_pdf_layout(
   original : PdfBlock,
   edit : @textedit.PdfRichBlockEdit,
   expected_pages : Int32,
-  bundled_fonts_dir : String?,
-  allow_system_fonts : Bool,
+  config : PdfFontConfig,
 ) -> @protocol.EditPdfTextReply? {
   guard (source.preview_layout(original, expected_pages) catch { _ => None })
     is Some(layout) else {
     return None
   }
   let page_edit = { ..edit, page: 1, line_ids: layout.line_ids, }
-  guard apply_pdf_edit(
-      layout.doc,
-      page_edit,
-      bundled_fonts_dir,
-      allow_system_fonts,
-    )
-    is Ok(edited) else {
+  guard apply_pdf_edit(layout.doc, page_edit, config) is Ok(edited) else {
     return None
   }
   guard pdf_blocks(edited) is Ok(lines) else { return None }
@@ -404,12 +408,7 @@ async fn preview_pdf_layout(
     )
   }
   if expected_pages == 1 && layout.paint is None {
-    source.draft = Some({
-      payload,
-      bundled_fonts_dir,
-      allow_system_fonts,
-      doc: edited,
-    })
+    source.draft = Some({ payload, fonts: config, doc: edited, })
   }
   Some(pdf_preview(bytes, original, lines, payload.segments.join("")))
 }
@@ -439,20 +438,22 @@ pub async fn edit_pdf_text(
     guard source.kind() is Regular else {
       return PdfTextRefused(message="Target path is not a regular file.")
     }
-    if source.size() > MaxOfficeFileBytes.to_int64() {
-      return PdfTextRefused(message="PDF exceeds maximum supported size.")
-    }
-    let sig = file_stamp(source.mtime(), source.ctime(), source.size())
+    let sig = file_handle_stamp(source)
     // Preview only needs a fresh stamp. Writes always verify the disk bytes.
-    let data = if preview &&
+    if preview &&
       pdf_edit_source.val is Some(cached) &&
       cached.target == target &&
       cached.sig == sig {
-      Cached(cached)
+      (PdfInput::Cached(cached), sig)
     } else {
-      Disk(source.read_all())
+      let snapshot = read_pdf_snapshot(source, MaxOfficeFileBytes, sig) catch {
+        err => return PdfTextRefused(message="\{err}")
+      }
+      guard snapshot is Some((bytes, stable)) else {
+        return PdfTextRefused(message="PDF exceeds maximum supported size.")
+      }
+      (Disk(bytes), stable)
     }
-    (data, sig)
   }
   let disk_sha256 = match data {
     Cached(cached) => cached.digest
@@ -506,6 +507,7 @@ pub async fn edit_pdf_text(
       if payload.page < 1 || payload.page > expected_pages {
         return PdfTextRefused(message="Page \{payload.page} is out of range.")
       }
+      let config : PdfFontConfig = { bundled_fonts_dir, allow_system_fonts, }
       let original = match source.lookup(payload) {
         Ok(Some(block)) => block
         Ok(None) => return PdfTextConflict(current_sig=Some(current_sig))
@@ -536,29 +538,22 @@ pub async fn edit_pdf_text(
       }
       if preview &&
         preview_pdf_layout(
-          source, payload, original, edit, expected_pages, bundled_fonts_dir, allow_system_fonts,
+          source, payload, original, edit, expected_pages, config,
         )
         is Some(reply) {
         return reply
       }
       let updated_doc = if source.draft is Some(draft) &&
         draft.payload == payload &&
-        draft.bundled_fonts_dir == bundled_fonts_dir &&
-        draft.allow_system_fonts == allow_system_fonts {
+        draft.fonts == config {
         draft.doc
       } else {
-        let edited = match
-          apply_pdf_edit(doc, edit, bundled_fonts_dir, allow_system_fonts) {
+        let edited = match apply_pdf_edit(doc, edit, config) {
           Ok(edited) => edited
           Err(message) => return PdfTextRefused(message~)
         }
         if preview {
-          source.draft = Some({
-            payload,
-            bundled_fonts_dir,
-            allow_system_fonts,
-            doc: edited,
-          })
+          source.draft = Some({ payload, fonts: config, doc: edited, })
         }
         edited
       }

@@ -2480,21 +2480,25 @@ pub fn breadcrumb_view(
     }
     if recovery is Some(drafts) {
       children.push(
-        @html.details(class="pdf-unsaved-text", [
-          @html.summary(ui(locale, PdfUnsavedText)),
-          @html.pre(
-            drafts
-            .map(d => {
-              let text = if d.text.is_empty() {
-                ui(locale, PdfDeletedText)
-              } else {
-                d.text
-              }
-              "[\{d.page}] \{d.original} → \{text}"
-            })
-            .join("\n"),
-          ),
-        ]),
+        @html.details(
+          class="pdf-unsaved-text",
+          attrs=@html.Attrs::build().data_set("testid", "pdf-recovery"),
+          [
+            @html.summary(id="pdf-recovery-toggle", ui(locale, PdfUnsavedText)),
+            @html.pre(
+              drafts
+              .map(d => {
+                let text = if d.text.is_empty() {
+                  ui(locale, PdfDeletedText)
+                } else {
+                  d.text
+                }
+                "[\{d.page}] \{d.original} → \{text}"
+              })
+              .join("\n"),
+            ),
+          ],
+        ),
       )
     }
     if state.highlighted is Some(directory) {

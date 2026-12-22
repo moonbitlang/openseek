@@ -278,6 +278,7 @@ pub async fn read_directory(
 /// Read at most `limit` bytes from an open file without trusting `size()` alone.
 /// Returns `None` if the stream yields more than `limit` bytes.
 async fn read_bounded(source : @fs.File, limit : Int32) -> Bytes? {
+  let input = source.at(0)
   let cap = limit.to_int64()
   let buffer = @buffer.Buffer()
   let chunk = FixedArray::make(65536, b'\x00')
@@ -285,7 +286,7 @@ async fn read_bounded(source : @fs.File, limit : Int32) -> Bytes? {
   for ;; {
     let remaining = cap - total
     let chunk_limit = Int64::min(chunk.length().to_int64(), remaining + 1L).to_int()
-    let read = source.read_into(chunk.mut_view(end=chunk_limit))
+    let read = input.read_into(chunk.mut_view(end=chunk_limit))
     guard read > 0 else { break }
     if read.to_int64() > remaining {
       return None
@@ -294,6 +295,35 @@ async fn read_bounded(source : @fs.File, limit : Int32) -> Bytes? {
     buffer.write_bytesview(Bytes::from_array(chunk[:read]))
   }
   Some(buffer.to_bytes())
+}
+
+///|
+async fn file_handle_stamp(source : @fs.File) -> String {
+  file_stamp(source.mtime(), source.ctime(), source.size())
+}
+
+///|
+// An in-place write can change the bytes behind an open handle. Retry the
+// whole read once before publishing a PDF revision for editing or undo.
+async fn read_pdf_snapshot(
+  source : @fs.File,
+  limit : Int32,
+  before : String,
+) -> (Bytes, String)? {
+  if source.size() > limit.to_int64() {
+    return None
+  }
+  for attempt = 0, sig = before {
+    guard read_bounded(source, limit) is Some(bytes) else { return None }
+    let after = file_handle_stamp(source)
+    if after == sig {
+      return Some((bytes, sig))
+    }
+    if attempt == 1 {
+      raise InvalidRequest("PDF changed repeatedly while reading.")
+    }
+    continue attempt + 1, after
+  }
 }
 
 ///|
@@ -341,15 +371,19 @@ pub async fn read_file(
       "max_bytes must be between 1 and \{MaxOfficeFileBytes}",
     )
   }
-  if source.size() > size_limit.to_int64() {
-    return Oversized
+  let (bytes, sig) = if office_media_type == Some("application/pdf") {
+    guard read_pdf_snapshot(source, size_limit, file_handle_stamp(source))
+      is Some(snapshot) else {
+      return Oversized
+    }
+    snapshot
+  } else {
+    guard source.size() <= size_limit.to_int64() &&
+      read_bounded(source, size_limit) is Some(bytes) else {
+      return Oversized
+    }
+    (bytes, file_handle_stamp(source))
   }
-  guard read_bounded(source, size_limit) is Some(bytes) else {
-    return Oversized
-  }
-  // The change-detection baseline, from the same open handle as the content
-  // so the two cannot disagree about which version of the file was read.
-  let sig = file_stamp(source.mtime(), source.ctime(), source.size())
   // Classify the bytes already read from this handle. The shared policy trusts
   // raster signatures rather than extensions and returns decoded text without
   // making callers perform a second UTF-8 pass.

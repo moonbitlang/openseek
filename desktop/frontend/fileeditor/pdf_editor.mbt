@@ -102,7 +102,7 @@ fn PdfEditor::close(
 fn PdfEditor::commit(self : PdfEditor) -> Unit {
   guard self.overlay.active is Some(active) &&
     physical_equal(self, active) &&
-    !self.composing &&
+    (!self.composing || !self.field.get_is_connected()) &&
     !self.field.has_attribute("readonly") else {
     return
   }
@@ -140,7 +140,7 @@ fn PdfEditor::message(self : PdfEditor, text : String) -> Unit {
 ///|
 fn PdfEditor::layout(self : PdfEditor) -> Unit {
   self.stops = self.geom.carets(self.block, self.rendered)
-  self.geom.bounds(self.block).position(self.frame)
+  self.geom.rect(self.block.bounds).position(self.frame)
   self.paint_selection()
 }
 
@@ -220,7 +220,9 @@ fn PdfEditor::bind_pointer(self : PdfEditor) -> Unit {
   let mut anchor = 0
   frame.add_event_listener("pointerdown", event => {
     event.prevent_default()
-    guard !self.composing && event.to_pointer_event() is Some(ev) else {
+    guard !self.composing &&
+      self.rendered == self.input.text &&
+      event.to_pointer_event() is Some(ev) else {
       return
     }
     frame.set_pointer_capture(ev.get_pointer_id())
@@ -229,13 +231,16 @@ fn PdfEditor::bind_pointer(self : PdfEditor) -> Unit {
     self.select(anchor, at)
   })
   frame.add_event_listener("pointermove", event => {
-    if event.to_pointer_event() is Some(ev) &&
+    if self.rendered == self.input.text &&
+      event.to_pointer_event() is Some(ev) &&
       frame.has_pointer_capture(ev.get_pointer_id()) {
       self.select(anchor, self.hit(ev.get_client_x(), ev.get_client_y()))
     }
   })
   frame.add_event_listener("dblclick", event => {
-    guard event.to_mouse_event() is Some(ev) else { return }
+    guard self.rendered == self.input.text && event.to_mouse_event() is Some(ev) else {
+      return
+    }
     let at = self.hit(ev.get_client_x(), ev.get_client_y())
     if pdf_word(self.input.text, at).to_option() is Some(word) {
       self.select(word[0], word[1])
@@ -298,6 +303,8 @@ fn PdfEditor::bind_input(self : PdfEditor) -> Unit {
       }
       "ArrowUp" | "ArrowDown" | "Home" | "End" as key if !ev.meta_key() &&
         !ev.ctrl_key() => {
+        // The browser knows the current text. PDF stops describe the last paint.
+        guard self.rendered == self.input.text else { return }
         let range = pdf_selection(field)
         guard pdf_caret_at(self.stops, range[1], self.row) is Some(focus) &&
           focus.navigate(self.stops, key) is Some(next) else {

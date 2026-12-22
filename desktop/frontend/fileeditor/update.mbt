@@ -4528,8 +4528,8 @@ fn update_inner(
           Office(data_base64~, media_type~, sig~) =>
             if media_type == "application/pdf" {
               match previous {
-                TabPdf(document=prev_doc, sig=prev_sig) if (
-                    prev_sig == sig || prev_doc.known_sigs.contains(sig)
+                TabPdf(document=prev_doc, sig=prev_sig) if prev_doc.matches_sig(
+                    prev_sig, sig,
                   ) &&
                   !(prev_doc.status is PdfFailed(_)) => {
                   // An in-flight watcher read returning the active or an
@@ -5228,8 +5228,7 @@ fn update_inner(
             // The loaded baseline says whether the disk moved on.
             TabLoaded(sig~, ..) => sig != current_sig
             TabOffice(sig~, ..) | TabImage(sig~, ..) => sig != current_sig
-            TabPdf(document~, sig~) =>
-              sig != current_sig && !document.known_sigs.contains(current_sig)
+            TabPdf(document~, sig~) => !document.matches_sig(sig, current_sig)
             // A deleted file whose signature came back ordinarily reappeared.
             // A selected deletion row is different: porcelain can also carry
             // a same-path untracked row, so the current filesystem object is

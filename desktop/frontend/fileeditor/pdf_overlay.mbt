@@ -176,7 +176,15 @@ fn mount_pdf_edit_overlay_cmd(
 
 ///|
 fn PdfOverlay::layout(self : PdfOverlay) -> Unit {
-  // A page redraw retains its canvas wrapper, including the focused input.
+  // PDF.js can evict the page without a blur event in WebKit. A read-only
+  // draft has already been captured for recovery.
+  if self.active is Some(editor) && !editor.field.get_is_connected() {
+    if editor.field.has_attribute("readonly") {
+      editor.close()
+    } else {
+      editor.commit()
+    }
+  }
   for wrapper in self.host.query_selector_all(".pdfViewer .page .canvasWrapper") {
     guard wrapper.closest(".page") is Some(page) &&
       page.get_attribute("data-page-number") is Some(number) else {
@@ -305,7 +313,7 @@ fn PdfOverlay::position_box(
     self.view.readonly_label
   }
   box.set_attribute("aria-label", "\{label}: \{line.text}")
-  let r = geom.bounds(line)
+  let r = geom.rect(line.bounds)
   PdfRect::{
     left: r.left - 1,
     top: r.top - 0.5,

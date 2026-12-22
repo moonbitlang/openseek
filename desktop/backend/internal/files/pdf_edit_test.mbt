@@ -389,7 +389,13 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
     Op_rg(0.65, 0.70, 0.78),
     Op_Tf(pdf_name("/F1"), 11.0),
     Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 72.0, f: 720.0, }),
-    Op_Tj(b"Write statement with "),
+    Op_TJ(
+      PdfArray([
+        PdfString(b"Write"),
+        PdfInteger(-300),
+        PdfString(b"statement with "),
+      ]),
+    ),
     Op_rg(1.0, 1.0, 1.0),
     Op_Tf(pdf_name("/F2"), 9.0),
     Op_Tj(b"theorem"),
@@ -428,8 +434,14 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   assert_eq(blocks0.length(), 1)
   let para = blocks0[0]
   assert_eq(para.spans.length(), 4)
+  // End on "to name" must precede the synthetic space before "it".
+  assert_eq(para.spans[2].text, " to name ")
+  assert_eq(para.spans[2].carets.last().unwrap().0, " to name".length())
   assert_eq(para.spans.last().unwrap().line_index, 1)
   assert_eq(para.spans[0].carets.length(), para.spans[0].text.length() + 1)
+  // The TJ gap after "Write" has a caret on each side, 300/1000 of 11 pt apart.
+  let stops = para.spans[0].carets
+  assert_true((stops[6].1 - stops[5].1 - 3.3).abs() < 0.001)
   assert_eq(para.spans[1].carets.length(), 8)
   assert_true(
     (para.spans[1].carets[1].1 - para.spans[1].carets[0].1 - 5.4).abs() < 0.001,

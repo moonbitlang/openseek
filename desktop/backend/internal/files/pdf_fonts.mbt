@@ -161,15 +161,21 @@ async fn resolve_pdf_fonts(
 }
 
 ///|
-async fn find_pdf_font(
+#derive(Eq)
+priv struct PdfFontConfig {
+  bundled_fonts_dir : String?
+  allow_system_fonts : Bool
+}
+
+///|
+async fn PdfFontConfig::find(
+  self : PdfFontConfig,
   profile : @textedit.PdfFontStyleProfile,
   codepoint : Int32,
-  bundled : String?,
-  system : Bool,
 ) -> @textedit.FallbackFontData? {
   let exact = []
   let other : Map[String, Array[(String, String, Int32)]] = Map([])
-  if system {
+  if self.allow_system_fonts {
     let (dir, candidates) = match @async.platform {
       MacOS => ("/System/Library/Fonts", macos_pdf_fonts)
       Windows => ("C:/Windows/Fonts", windows_pdf_fonts)
@@ -189,7 +195,7 @@ async fn find_pdf_font(
     }
   }
   // The packaged directory is populated from OfficeFontFiles at build time.
-  if bundled is Some(dir) {
+  if self.bundled_fonts_dir is Some(dir) {
     let files = @fs.readdir(dir, sort=true) catch { _ => [] }
     let packaged = [
       for file in files if file.has_suffix(".ttf") => {

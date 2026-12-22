@@ -165,8 +165,7 @@ async fn PdfEditor::paint(
   let viewport = self.geom.viewport
   let size = viewport.size()
   let geom : PdfProjection = { viewport, sx: w / size[0], sy: h / size[1], }
-  let (l, t, r, b) = area
-  let crop = geom.rect(l, t, r, b).snap(w, h)
+  let crop = geom.rect(area).snap(w, h)
   let canvas = @dom.document().create_element("canvas")
   canvas.set_attribute("width", crop.width.to_int().to_string())
   canvas.set_attribute("height", crop.height.to_int().to_string())
