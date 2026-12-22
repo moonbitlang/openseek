@@ -1,0 +1,25 @@
+import {
+  "moonbit-community/diago/fonts" @diago_fonts,
+  "moonbit-community/diago/svg_compile" @diago_svg,
+  "moonbit-community/graphviz/layout/text" @graphviz_text,
+  "moonbit-community/graphviz/text" @graphviz_metrics,
+  "moonbit-community/uml/api" @uml,
+  "moonbit-community/uml/metrics" @uml_metrics,
+  "moonbit-community/uml/style" @uml_style,
+  "moonbitlang/core/cmp",
+  "moonbitlang/editor-diagrams/js/canvas" @js_canvas,
+  "moonbitlang/editor-diagrams/js/nullable_string" @js_nullable_string,
+}
+
+supported_targets = "wasm-gc"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+      "imported-string-constants": "_",
+    },
+  },
+)

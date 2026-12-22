@@ -381,9 +381,10 @@ class Build {
       cwd: this.desktop,
     });
     await this.webAssets();
-    // The diagram module holds the renderers frontend.js loads on the first
-    // diagram; boot names /assets/diagrams.js.
-    await this.commandRun("moon", ["build", "cmd/viz_app", "editor/viewer/diagrams/module", "--target", "js", ...release], { cwd: this.repo });
+    // The diagram module holds the WasmGC renderers frontend.js loads on the
+    // first diagram; boot names /assets/diagrams.wasm.
+    await this.commandRun("moon", ["build", "cmd/viz_app", "--target", "js", ...release], { cwd: this.repo });
+    await this.commandRun("moon", ["build", "editor/diagrams", "--target", "wasm-gc", ...release], { cwd: this.repo });
     if (browser) {
       // The console bundle openseek-api serves: the same document and
       // frontend.js the packaged app loads, so the e2e suite can drive one
@@ -406,9 +407,9 @@ class Build {
     return join(this.repo, `_build/js/${profile}/build/openseek_desktop/frontend/frontend.js`);
   }
 
-  // The ES module of the diagram renderers.
+  // The WasmGC module of the diagram renderers.
   diagramsBundle(profile) {
-    return join(this.repo, `_build/js/${profile}/build/moonbitlang/editor/viewer/diagrams/module/module.js`);
+    return join(this.repo, `_build/wasm-gc/${profile}/build/moonbitlang/editor-diagrams/editor-diagrams.wasm`);
   }
 
   // Every host serves one frontend: the document at its page routes and its
@@ -417,20 +418,17 @@ class Build {
     const assets = join(output, "assets");
     await mkdir(assets, { recursive: true });
     await cp(join(this.desktop, "index.html"), join(output, "index.html"));
-    // Keep each compiler output's module format; only minify, never
-    // bundle/tree-shake.
-    const stage = async (bundle, name, format, extraArgs = []) => {
-      if (!minify) return await cp(bundle, join(assets, name));
+    if (minify) {
+      // Keep the compiler's IIFE scope; only minify, never bundle/tree-shake.
       await this.commandRun(this.esbuildBinary, [
-        bundle, "--minify", `--format=${format}`, "--platform=browser",
-        ...extraArgs,
-        `--outfile=${join(assets, name)}`,
+        this.frontendBundle(profile), "--minify", "--format=iife", "--platform=browser",
+        `--define:globalThis.__SEEKMOON_BROWSER_RELEASE__=${JSON.stringify(process.env.SEEKMOON_BROWSER_RELEASE || "unknown")}`,
+        `--outfile=${join(assets, "frontend.js")}`,
       ]);
-    };
-    await stage(this.frontendBundle(profile), "frontend.js", "iife", [
-      `--define:globalThis.__SEEKMOON_BROWSER_RELEASE__=${JSON.stringify(process.env.SEEKMOON_BROWSER_RELEASE || "unknown")}`,
-    ]);
-    await stage(this.diagramsBundle(profile), "diagrams.js", "esm");
+    } else {
+      await cp(this.frontendBundle(profile), join(assets, "frontend.js"));
+    }
+    await cp(this.diagramsBundle(profile), join(assets, "diagrams.wasm"));
     await this.sharedWeb(assets, profile);
     // The web app manifest and its icons; index.html links them.
     for (const name of PwaFiles) {

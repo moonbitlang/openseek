@@ -1,0 +1,16 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/editor-diagrams/js/number_array"
+
+// Values
+
+// Errors
+
+// Types and methods
+#external
+pub type NumberArray
+#alias("_[_]")
+pub fn NumberArray::get(Self, Int32) -> Double
+
+// Type aliases
+
+// Traits
