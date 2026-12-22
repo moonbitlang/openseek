@@ -122,8 +122,6 @@ struct ConsoleSettingsScreen: View {
         }
     }
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
     private var form: some View {
         ConsoleForm(spacing: 24) {
             if let add = devices?.add {
@@ -139,19 +137,7 @@ struct ConsoleSettingsScreen: View {
                         Text(verbatim: heading).consoleFootnote().accessibilityAddTraits(.isHeader)
                     }
                     ConsoleRows(items: rows) { row in
-                        let vertical = typeSize.isAccessibilitySize || row.controls.count > 1
-                        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                            : AnyLayout(HStackLayout(spacing: 12))
-                        layout {
-                            description(row).frame(maxWidth: .infinity, alignment: .leading)
-                            if !row.controls.isEmpty {
-                                ViewThatFits(in: .horizontal) {
-                                    HStack(spacing: 12) { actions(row.controls) }.fixedSize()
-                                    VStack(alignment: .leading) { actions(row.controls) }
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        ConsoleSettingsRow(row: row, performControl: performControl)
                     }
                 }
             }
@@ -170,8 +156,31 @@ struct ConsoleSettingsScreen: View {
             }
         }
     }
+}
 
-    private func description(_ row: ConsoleSettings.Row) -> some View {
+struct ConsoleSettingsRow: View {
+    let row: ConsoleSettings.Row
+    var linkDestination: URL?
+    let performControl: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let vertical = typeSize.isAccessibilitySize || row.controls.count > 1
+        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            description.frame(maxWidth: .infinity, alignment: .leading)
+            if !row.controls.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { actions }.fixedSize()
+                    VStack(alignment: .leading) { actions }
+                }
+            }
+        }
+        .padding(.horizontal, 20).padding(.vertical, 12)
+    }
+
+    private var description: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: row.title)
             if let detail = row.detail, !detail.isEmpty {
@@ -199,16 +208,22 @@ struct ConsoleSettingsScreen: View {
         }
     }
 
-    @ViewBuilder private func actions(_ controls: [ConsoleSettings.Control]) -> some View {
-        ForEach(controls) { control in
-            Button(role: control.danger ? .destructive : nil) { performControl(control.id) } label: {
-                HStack(spacing: 6) {
-                    Text(verbatim: control.label)
-                    if control.kind == .link { Image(systemName: "arrow.up.right").font(.caption) }
+    private var actions: some View {
+        ForEach(row.controls) { control in
+            let label = HStack(spacing: 6) {
+                Text(verbatim: control.label).multilineTextAlignment(.center)
+                if control.kind == .link { Image(systemName: "arrow.up.right").font(.caption) }
+            }
+            Group {
+                if control.kind == .link, let linkDestination {
+                    Link(destination: linkDestination) { label }
+                } else {
+                    Button(role: control.danger ? .destructive : nil) { performControl(control.id) } label: { label }
                 }
             }
             .buttonStyle(ConsoleActionStyle(primary: control.id.hasPrefix("connect:") || control.kind == .link))
             .disabled(control.disabled)
+            .accessibilityIdentifier("tool." + control.id)
         }
     }
 }
