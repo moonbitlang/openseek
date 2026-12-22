@@ -909,6 +909,16 @@ fn update_cloud(
       OpenCloudConversation(account~, session~),
       next,
     )
+    let next = if !next.native_sidebar && created == Some(session) {
+      let id = @conversation.Id(
+        source=@conversation.CloudLive,
+        channel=account,
+        conversation=session,
+      )
+      next.with_sidebar_reveal(Some(id))
+    } else {
+      next
+    }
     return (@cmd.batch([command, open]), next)
   }
   if cloud.needs_sign_in {

@@ -1442,6 +1442,7 @@ fn ApiSetupState::close(self : ApiSetupState) -> ApiSetupState {
 priv struct SidebarState {
   desktop_open : Bool
   drawer_open : Bool
+  pending_reveal : @conversation.Id?
 }
 
 ///|
@@ -3164,7 +3165,11 @@ fn initial_model(
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
-    sidebar: { desktop_open: !native_sidebar, drawer_open: false, },
+    sidebar: {
+      desktop_open: !native_sidebar,
+      drawer_open: false,
+      pending_reveal: None,
+    },
     right_panel_open: false,
     right_panel_menu_open: false,
     dock_tab_menu_open: false,

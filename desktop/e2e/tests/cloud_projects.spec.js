@@ -1,5 +1,5 @@
 import { test, expect } from './support/test.js';
-import { CloudHarness, sessionA, sessionB } from './support/cloud_harness.js';
+import { CloudHarness, sessionA, sessionB, sessionC } from './support/cloud_harness.js';
 import { historyCacheRows } from './support/cloud_history_cache.js';
 
 const target = page => page.locator('#session-tray-project-trigger');
@@ -38,6 +38,21 @@ test('create an empty Cloud project, rename it and send the first message to the
   await page.locator('#task').press('Enter');
   await expect.poll(created).toHaveLength(1);
   expect(JSON.parse(created()[0].body).project_id).toBe(id);
+});
+
+test('first send reveals the conversation inside a folded project and section', { tag: '@motion' }, async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  cloud.projects = Array.from({ length: 32 }, (_, i) => ({ id: 'p' + i, name: 'Project ' + i }));
+  await cloud.install();
+  await cloud.goto();
+  const last = project(page, 'p31');
+  await last.getByRole('button', { expanded: true }).first().click();
+  await page.locator('[aria-controls="section:openseek.projects:group:content"]').click();
+  await target(page).click();
+  await page.locator('#session-tray-cloud-project-p31').click();
+  await page.locator('#task').fill('Start in this project');
+  await page.locator('#task').press('Enter');
+  await expect(last.locator(cloud.row(sessionC))).toBeInViewport({ ratio: 1 });
 });
 
 test('project deletion needs confirmation and targets only the selected project ID', async ({ page }) => {

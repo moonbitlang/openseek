@@ -16,6 +16,49 @@ fn reveal_active_project() -> @cmd.Cmd {
 }
 
 ///|
+fn reveal_new_conversation(id : @conversation.Id) -> @cmd.Cmd {
+  @cmd.custom_cmd(
+    _ => {
+      reveal_sidebar_row(
+        @conversation.open_id(id, scope="openseek.current-workspace"),
+        @conversation.open_id(id),
+      )
+    },
+    kind=@cmd.after_render,
+  )
+}
+
+///|
+/// In the recent layout the same conversation may also occur in the
+/// workspace above it. Open only the target's enclosing disclosures. Each
+/// owns its fold state, and keeps its children mounted even while collapsed.
+// language = javascript
+extern "js" fn reveal_sidebar_row(scoped : String, plain : String) -> Unit =
+  #|(scoped, plain) => {
+  #|  const button = document.getElementById(scoped) ?? document.getElementById(plain);
+  #|  const row = button?.closest('.sidebar-conversation');
+  #|  if (!row || button.getAttribute('aria-current') !== 'true') return;
+  #|  const parents = [];
+  #|  for (let node = row.parentElement; node; node = node.parentElement) {
+  #|    if (node.classList.contains('sidebar-disclosure-content')) parents.push(node);
+  #|  }
+  #|  for (const node of parents.reverse()) {
+  #|    if (node.inert) {
+  #|      node.parentElement.querySelector('[aria-controls="' + CSS.escape(node.id) + '"]')?.click();
+  #|    }
+  #|  }
+  #|  requestAnimationFrame(async () => {
+  #|    // Expanding a parent animates its clipped height. Wait for the actual
+  #|    // transitions before asking the browser for the nearest scroll offset.
+  #|    const transitions = parents.flatMap(node => node.getAnimations());
+  #|    await Promise.allSettled(transitions.map(t => t.finished));
+  #|    if (row.isConnected && button.getAttribute('aria-current') === 'true' && !row.closest('[inert]')) {
+  #|      row.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  #|    }
+  #|  });
+  #|}
+
+///|
 /// The media-query list for the host's dark-mode preference, or `None` in a
 /// webview without `matchMedia`.
 fn color_scheme_query() -> @js.Value? {
