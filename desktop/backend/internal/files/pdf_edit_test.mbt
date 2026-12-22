@@ -140,13 +140,22 @@ async test "inspect_pdf_text and edit_pdf_text cleanly refuse encrypted PDFs and
     fail("expected PdfTextLines")
   }
   // Standard-14 Helvetica lacks CJK glyphs; with allow_system_fonts=false it must refuse cleanly
-  let missing = @files.edit_pdf_text(
-    ReplaceText(
-      plain_line_edit_payload(plain_uri, sig, lines[0], "中文测试"),
-    ),
-    allow_system_fonts=false,
+  let missing = plain_line_edit_payload(
+    plain_uri,
+    sig,
+    lines[0],
+    "中文测试",
   )
-  assert_true(missing is PdfTextRefused(..))
+  for preview in [true, false] {
+    assert_true(
+      @files.edit_pdf_text(
+        ReplaceText(missing),
+        preview~,
+        allow_system_fonts=false,
+      )
+      is PdfTextRefused(..),
+    )
+  }
   assert_eq(@fs.read_binary(plain_path), plain_bytes)
 }
 
@@ -187,12 +196,18 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
       (1, "类型系统与构造证明"),
     ] {
     let edit = plain_line_edit_payload(uri_path, sig, lines[index], text)
+    guard @files.edit_pdf_text(ReplaceText(edit), preview=true)
+      is PdfTextPreview(block=Some(preview), ..) else {
+      fail("failed to preview \{text}")
+    }
     guard @files.edit_pdf_text(ReplaceText(edit))
       is PdfTextSaved(sig=next, lines=updated, ..) else {
       fail("failed to save \{text}")
     }
     assert_eq(updated.length(), 4)
     assert_eq(updated[index].text, text)
+    assert_eq(preview.spans, updated[index].spans)
+    assert_eq(preview.bounds, updated[index].bounds)
     sig = next
     lines = updated
   }
@@ -630,6 +645,57 @@ async test "paragraph previews lay out just the edited block and preserve neighb
     }
   }
   assert_eq(@fs.read_binary(file), original)
+}
+
+///|
+async test "PDF carets stay on their baseline and shared columns survive preview and save" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-columns-")
+  defer @fs.remove(dir, recursive=true)
+  let doc = @pdf.pdf_document_empty()
+  let name = (s : String) => @pdfcore.pdf_name_of_bytes(@utf8.encode(s))
+  let font = @pdf.pdf_make_font(name("/Courier"), PdfWinAnsiEncoding)
+  let page = @pdfpage.PdfPage::{
+    ..@pdfpage.pdf_page_blank(@pdfgeom.paper_a4),
+    resources: PdfDictionary([
+      (name("/Font"), PdfDictionary([(name("/F1"), font)])),
+    ]),
+    content: [
+      @pdf.pdf_content_stream_of_ops([
+        Op_BT,
+        Op_Tf(name("/F1"), 20.0),
+        Op_Td(72.0, 720.0),
+        Op_TJ(PdfArray([PdfString(b"11"), PdfInteger(-3000), PdfString(b"99")])),
+        // A smaller 1 lies inside the first column's bounds on another baseline.
+        Op_Tf(name("/F1"), 8.0),
+        Op_Td(6.0, 7.0),
+        Op_Tj(b"1"),
+        Op_ET,
+      ]),
+    ],
+  }
+  let root = doc.add_pagetree([page])
+  ignore(doc.add_root(root, []))
+  let path = write_pdf_fixture(
+    dir + "/columns.pdf",
+    @pdf.pdf_write_document(doc),
+  )
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+    fail("inspect columns")
+  }
+  let first = lines.iter().find_first(l => l.text == "11").unwrap()
+  let second = lines.iter().find_first(l => l.text == "99").unwrap()
+  assert_eq(first.spans[0].carets, [(0, 72.0), (1, 84.0), (2, 96.0)])
+  let edit = plain_line_edit_payload(path, sig, first, "111")
+  guard @files.edit_pdf_text(ReplaceText(edit), preview=true)
+    is PdfTextPreview(block=Some(preview), ..) else {
+    fail("preview first column")
+  }
+  assert_eq(preview.text, "111")
+  guard @files.edit_pdf_text(ReplaceText(edit)) is PdfTextSaved(lines=saved, ..) else {
+    fail("save first column")
+  }
+  assert_true(saved.any(l => l.text == "111" && l.spans == preview.spans))
+  assert_true(saved.any(l => l.text == "99" && l.bounds == second.bounds))
 }
 
 ///|

@@ -1,14 +1,4 @@
 ///|
-// Keep only one active paragraph. The base is always the saved page, so a
-// deletion, undo or superseded preview cannot accumulate positioning errors.
-priv struct PdfLayoutPage {
-  original : PdfBlock
-  doc : @pdf.PdfDocument
-  line_ids : Array[String]
-  paint : PdfPaintContext?
-}
-
-///|
 fn PdfEditSource::lookup(
   self : PdfEditSource,
   edit : @protocol.EditPdfTextPayload,
@@ -16,8 +6,8 @@ fn PdfEditSource::lookup(
   let matches = (b : PdfBlock) => {
     b.line.page == edit.page && b.line.block_id == edit.block_id
   }
-  if self.layout is Some(cached) && matches(cached.original) {
-    return Ok(Some(cached.original))
+  if self.layout is Some((original, _)) && matches(original) {
+    return Ok(Some(original))
   }
   // Another tab may have evicted the source since inspection.
   let blocks = match self.lines {
@@ -32,58 +22,44 @@ fn PdfEditSource::lookup(
 }
 
 ///|
-fn PdfEditSource::preview_layout(
+// Every draft starts from the same saved block, even after a reflow or deletion.
+async fn PdfEditSource::preview_layout(
   self : PdfEditSource,
   original : PdfBlock,
+  payload : @protocol.EditPdfTextPayload,
+  segments : Array[@textedit.PdfRichSegment],
+  config : PdfFontConfig,
   page_count : Int32,
-) -> PdfLayoutPage? raise @pdfcore.PdfError {
-  if self.layout is Some(cached) && physical_equal(cached.original, original) {
-    return Some(cached)
-  }
-  let line = original.raw
-  let doc = if page_count == 1 {
-    self.doc
-  } else {
-    self.doc.pdf_of_pages([line.page])
-  }
-  let isolated = if self.lines is Some(lines) &&
-    !lines.any(b => b.line.page == line.page && b.line.block_id != line.block_id) {
-    None
-  } else {
-    pdf_isolate_paragraph(doc, original) catch {
-      _ => None
+) -> @protocol.EditPdfTextReply {
+  let prepared = match self.layout {
+    Some((block, prepared)) if physical_equal(block, original) => prepared
+    _ => {
+      let prepared = @textedit.prepare_rich_block(self.doc, original.raw) catch {
+        err => return PdfTextRefused(message=pdf_textedit_error_message(err))
+      }
+      self.layout = Some((original, prepared))
+      prepared
     }
   }
-  let layout = if isolated is Some(layout) {
-    layout
-  } else {
-    // Page extraction can change opaque line IDs. Ask pdflite for the IDs
-    // on the extracted page once, then cache them with the page.
-    let line_ids = if page_count == 1 {
-      line.line_ids
-    } else {
-      let blocks = @textedit.inspect_page_text_blocks(doc, 1) catch {
-        _ => return None
-      }
-      guard blocks.filter(block => pdf_block_matches(block, line))
-        is [match_block] &&
-        match_block.line_ids.length() == line.line_ids.length() else {
-        return None
-      }
-      match_block.line_ids
-    }
-    { original, doc, line_ids, paint: None, }
+  let (page, layouts) = match
+    with_pdf_fonts(config, fonts => prepared.preview(segments, fonts~)) {
+    Ok(result) => result
+    Err(message) => return PdfTextRefused(message~)
   }
-  self.layout = Some(layout)
-  Some(layout)
-}
-
-///|
-fn pdf_block_matches(
-  block : @textedit.EditableTextBlock,
-  line : @textedit.EditableTextBlock,
-) -> Bool {
-  block.status is Editable &&
-  block.text == line.text &&
-  block.spans == line.spans
+  let bytes = @pdf.pdf_write_document(page) catch {
+    err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+  }
+  if bytes.length() > MaxOfficeFileBytes {
+    return PdfTextRefused(message="Edited PDF exceeds maximum supported size.")
+  }
+  // Only a single-page source can be saved directly from preview bytes.
+  if page_count == 1 {
+    self.draft = Some({ payload, fonts: config, bytes, })
+  }
+  pdf_preview(
+    bytes,
+    original,
+    layouts.filter_map(pdf_block),
+    payload.segments.join(""),
+  )
 }

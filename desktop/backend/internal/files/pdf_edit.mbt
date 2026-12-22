@@ -8,7 +8,7 @@ priv struct PdfEditSource {
   doc : @pdf.PdfDocument
   lines : Array[PdfBlock]?
   mut draft : PdfDraft?
-  mut layout : PdfLayoutPage?
+  mut layout : (PdfBlock, @textedit.PreparedRichBlock)?
 }
 
 ///|
@@ -21,7 +21,7 @@ priv enum PdfInput {
 priv struct PdfDraft {
   payload : @protocol.EditPdfTextPayload
   fonts : PdfFontConfig
-  doc : @pdf.PdfDocument
+  bytes : Bytes
 }
 
 ///|
@@ -121,63 +121,50 @@ priv struct PdfBlock {
 }
 
 ///|
-/// The text editor groups glyphs into spans. Recover the original insertion
-/// points from the page operators before sending those spans to the viewer.
-priv struct PdfGlyph {
-  text : String
-  x : Double
-  right : Double
-  y : Double
-}
-
-///|
-fn pdf_span_carets(
-  span : @textedit.EditableTextSpan,
-  glyphs : Array[PdfGlyph],
-) -> Array[(Int32, Double)] {
-  let box = span.bbox
-  let stops : Array[(Int32, Double)] = [(0, box.min_x)]
-  let mut low = 0
-  let mut high = glyphs.length()
-  while low < high {
-    let mid = (low + high) / 2
-    if glyphs[mid].x < box.min_x - 0.01 {
-      low = mid + 1
-    } else {
-      high = mid
-    }
+fn pdf_block(layout : @textedit.TextBlockLayout) -> PdfBlock? {
+  let block = layout.block
+  if block.block_id.is_empty() ||
+    !finite_rect_ok(block.bbox) ||
+    layout.line_texts.is_empty() {
+    return None
   }
-  let mut offset = 0
-  let mut right = box.min_x
-  for i in low..<glyphs.length() {
-    let g = glyphs[i]
-    if g.x >= box.max_x || offset >= span.text.length() {
+  let tb = if finite_rect_ok(block.trimmed_bbox) {
+    block.trimmed_bbox
+  } else {
+    block.bbox
+  }
+  let spans : Array[@protocol.PdfEditableSpan] = []
+  for i, sp in block.spans {
+    // The editor preserves empty runs and sends replacements in this order.
+    if sp.span_index != i ||
+      sp.font_size_user <= 0 ||
+      !sp.font_size_user.is_finite() ||
+      !finite_rect_ok(sp.bbox) {
+      spans.clear()
       break
     }
-    if g.y < box.min_y || g.y > box.max_y {
-      continue
-    }
-    // A TJ adjustment may be represented as a space with no glyph.
-    let mut start = offset
-    if span.text[start:].has_prefix(" ") && g.text != " " {
-      start += 1
-    }
-    if span.text[start:].has_prefix(g.text) {
-      if start > offset && offset > 0 {
-        stops.push((offset, right.min(g.x)))
-      }
-      if start > 0 {
-        stops.push((start, g.x))
-      }
-      right = g.right
-      offset = start + g.text.length()
-    }
+    spans.push({
+      carets: layout.carets[i],
+      line_index: sp.line_index,
+      text: sp.text,
+      min_y: sp.bbox.min_y,
+      max_y: sp.bbox.max_y,
+    })
   }
-  // pdflite attaches the space between wrapped words to the previous
-  // span. Its last glyph ends before that space, the next row starts after it.
-  let end = if span.text[offset:] == " " { offset } else { span.text.length() }
-  stops.push((end, box.max_x))
-  stops
+  Some({
+    raw: block,
+    originals: layout.line_texts,
+    line: {
+      page: block.page,
+      block_id: block.block_id,
+      bounds: (tb.min_x, tb.min_y, tb.max_x, tb.max_y),
+      text: block.text,
+      spans,
+      editable: block.status is Editable &&
+      block.baseline_angle_rad.abs() <= 0.01 &&
+      !spans.is_empty(),
+    },
+  })
 }
 
 ///|
@@ -185,93 +172,21 @@ fn pdf_blocks(
   doc : @pdf.PdfDocument,
   reuse? : (Int32, Array[PdfBlock]),
 ) -> Result[Array[PdfBlock], String] {
-  let out : Array[PdfBlock] = []
-  let pages = doc.pages_of_pagetree() catch {
-    err => return Err(@pdfcore.pdf_error_summary(err))
+  let (first, last) = match reuse {
+    Some((changed, _)) => (changed, changed)
+    None => {
+      let count = doc.pages_of_pagetree_quick() catch {
+        err => return Err(@pdfcore.pdf_error_summary(err))
+      }
+      (1, count)
+    }
   }
-  for index, pdf_page in pages {
-    let page = index + 1
-    // pdflite rewrites the edited page with new streams and resources.
-    // Retain the page order and skip indexing every untouched page.
-    if reuse is Some((changed, _)) && page != changed {
-      continue
-    }
-    let page_lines = @textedit.inspect_page_text_lines(doc, page) catch {
+  let out = []
+  for page in first..<=last {
+    let layouts = @textedit.inspect_page_text_layout(doc, page) catch {
       err => return Err(pdf_textedit_error_message(err))
     }
-    let line_by_id = Map::from_iter(
-      page_lines.iter().map(l => (l.line_id, l.text)),
-    )
-    let page_blocks = @textedit.inspect_page_text_blocks(doc, page) catch {
-      err => return Err(pdf_textedit_error_message(err))
-    }
-    if page_blocks.is_empty() {
-      continue
-    }
-    let entries = doc.content_entries_of_page(pdf_page) catch {
-      err => return Err(@pdfcore.pdf_error_summary(err))
-    }
-    let glyphs : Array[PdfGlyph] = []
-    for entry in entries {
-      if entry.object is PdfContentGlyphObject(_, _, text) && !text.is_empty() {
-        let b = entry.bounding_box
-        glyphs.push({ text, x: b.x0, right: b.x3, y: (b.y0 + b.y1) / 2, })
-      }
-    }
-    glyphs.sort_by((a, b) => a.x.compare(b.x))
-    for block in page_blocks {
-      let b = block.bbox
-      if block.block_id.is_empty() || !finite_rect_ok(b) {
-        continue
-      }
-      let tb = if finite_rect_ok(block.trimmed_bbox) {
-        block.trimmed_bbox
-      } else {
-        b
-      }
-      let originals = []
-      for id in block.line_ids {
-        guard line_by_id.get(id) is Some(text) else {
-          return Err("Missing PDF source line")
-        }
-        originals.push(text)
-      }
-      if originals.is_empty() {
-        continue
-      }
-      let spans : Array[@protocol.PdfEditableSpan] = []
-      for i, sp in block.spans {
-        // The editor preserves empty runs and sends replacements in this order.
-        if sp.span_index != i ||
-          sp.font_size_user <= 0 ||
-          !sp.font_size_user.is_finite() ||
-          !finite_rect_ok(sp.bbox) {
-          spans.clear()
-          break
-        }
-        spans.push({
-          carets: pdf_span_carets(sp, glyphs),
-          line_index: sp.line_index,
-          text: sp.text,
-          min_y: sp.bbox.min_y,
-          max_y: sp.bbox.max_y,
-        })
-      }
-      out.push({
-        raw: block,
-        originals,
-        line: {
-          page,
-          block_id: block.block_id,
-          bounds: (tb.min_x, tb.min_y, tb.max_x, tb.max_y),
-          text: block.text,
-          spans,
-          editable: block.status is Editable &&
-          block.baseline_angle_rad.abs() <= 0.01 &&
-          !spans.is_empty(),
-        },
-      })
-    }
+    out.append(layouts.filter_map(pdf_block))
   }
   if reuse is Some((changed, original)) {
     let lines = [ for l in original if l.line.page < changed => l ]
@@ -340,11 +255,10 @@ pub async fn inspect_pdf_text(
 }
 
 ///|
-async fn apply_pdf_edit(
-  doc : @pdf.PdfDocument,
-  edit : @textedit.PdfRichBlockEdit,
+async fn[T] with_pdf_fonts(
   config : PdfFontConfig,
-) -> Result[@pdf.PdfDocument, String] {
+  apply : (@textedit.FontResolver) -> T raise @textedit.PdfTextEditError,
+) -> Result[T, String] {
   // pdflite resolves synchronously. Retry only when an asynchronous font
   // lookup supplied a new face for the missing style and glyph.
   let loaded : Array[
@@ -363,7 +277,7 @@ async fn apply_pdf_edit(
   })
   for ;; {
     missing = None
-    try @textedit.apply_rich_block_edits(doc.copy(), [edit], fonts~) catch {
+    try apply(fonts) catch {
       FallbackGlyphMissing(codepoint~, ..) as err => {
         guard missing is Some((profile, cp)) &&
           cp == codepoint &&
@@ -375,42 +289,9 @@ async fn apply_pdf_edit(
       }
       err => return Err(pdf_textedit_error_message(err))
     } noraise {
-      (edited, _) => return Ok(edited)
+      result => return Ok(result)
     }
   }
-}
-
-///|
-// Resolve the original target once. Subsequent revisions use the same
-// paragraph template, independently of the last draft's line breaks.
-async fn preview_pdf_layout(
-  source : PdfEditSource,
-  payload : @protocol.EditPdfTextPayload,
-  original : PdfBlock,
-  edit : @textedit.PdfRichBlockEdit,
-  expected_pages : Int32,
-  config : PdfFontConfig,
-) -> @protocol.EditPdfTextReply? {
-  guard (source.preview_layout(original, expected_pages) catch { _ => None })
-    is Some(layout) else {
-    return None
-  }
-  let page_edit = { ..edit, page: 1, line_ids: layout.line_ids, }
-  guard apply_pdf_edit(layout.doc, page_edit, config) is Ok(edited) else {
-    return None
-  }
-  guard pdf_blocks(edited) is Ok(lines) else { return None }
-  guard (layout.restore_paint(edited) catch { _ => false }) else { return None }
-  let bytes = @pdf.pdf_write_document(edited) catch { _ => return None }
-  if bytes.length() > MaxOfficeFileBytes {
-    return Some(
-      PdfTextRefused(message="Edited PDF exceeds maximum supported size."),
-    )
-  }
-  if expected_pages == 1 && layout.paint is None {
-    source.draft = Some({ payload, fonts: config, doc: edited, })
-  }
-  Some(pdf_preview(bytes, original, lines, payload.segments.join("")))
 }
 
 ///|
@@ -493,15 +374,14 @@ pub async fn edit_pdf_text(
   let expected_pages = doc.endpage() catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
-  let (out_bytes, preview_target) = match request {
+  let out_bytes = match request {
     RestoreSnapshot(data_base64=restore_b64, ..) => {
       if preview {
         return PdfTextRefused(message="History restores cannot be previewed.")
       }
-      let restored = @base64.decode(restore_b64) catch {
+      @base64.decode(restore_b64) catch {
         _ => return PdfTextRefused(message="Malformed PDF history snapshot.")
       }
-      (restored, None)
     }
     ReplaceText(payload) => {
       if payload.page < 1 || payload.page > expected_pages {
@@ -518,56 +398,46 @@ pub async fn edit_pdf_text(
         payload.segments.length() == block.spans.length() else {
         return PdfTextRefused(message="Invalid PDF text replacement.")
       }
-      let edit : @textedit.PdfRichBlockEdit = {
-        page: payload.page,
-        line_ids: block.line_ids,
-        expected_line_texts: original.originals,
-        segments: [
-          for i, text in payload.segments => { span_index: Some(i), text, }
-        ],
-        wrap_width_user: if block.is_multiline_paragraph {
-          Some(block.wrap_width_user)
-        } else {
-          None
-        },
-        line_leading_user: if block.is_multiline_paragraph {
-          Some(block.line_leading_user)
-        } else {
-          None
-        },
-      }
-      if preview &&
-        preview_pdf_layout(
-          source, payload, original, edit, expected_pages, config,
+      let segments : Array[@textedit.PdfRichSegment] = [
+        for i, text in payload.segments => { span_index: Some(i), text, }
+      ]
+      if preview {
+        return source.preview_layout(
+          original, payload, segments, config, expected_pages,
         )
-        is Some(reply) {
-        return reply
       }
-      let updated_doc = if source.draft is Some(draft) &&
+      if source.draft is Some(draft) &&
         draft.payload == payload &&
         draft.fonts == config {
-        draft.doc
+        draft.bytes
       } else {
-        let edited = match apply_pdf_edit(doc, edit, config) {
+        let edit : @textedit.PdfRichBlockEdit = {
+          page: payload.page,
+          line_ids: block.line_ids,
+          expected_line_texts: original.originals,
+          segments,
+          wrap_width_user: if block.is_multiline_paragraph {
+            Some(block.wrap_width_user)
+          } else {
+            None
+          },
+          line_leading_user: if block.is_multiline_paragraph {
+            Some(block.line_leading_user)
+          } else {
+            None
+          },
+        }
+        let edited = match
+          with_pdf_fonts(config, fonts => {
+            @textedit.apply_rich_block_edits(doc.copy(), [edit], fonts~).0
+          }) {
           Ok(edited) => edited
           Err(message) => return PdfTextRefused(message~)
         }
-        if preview {
-          source.draft = Some({ payload, fonts: config, doc: edited, })
-        }
-        edited
-      }
-      let output = if preview && expected_pages > 1 {
-        updated_doc.pdf_of_pages([payload.page]) catch {
+        @pdf.pdf_write_document(edited) catch {
           err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
         }
-      } else {
-        updated_doc
       }
-      let written = @pdf.pdf_write_document(output) catch {
-        err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
-      }
-      (written, if preview { Some((original, payload)) } else { None })
     }
   }
   if out_bytes.length() > MaxOfficeFileBytes {
@@ -582,10 +452,10 @@ pub async fn edit_pdf_text(
   let reparsed_pages = reparsed.endpage() catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
-  guard reparsed_pages == (if preview { 1 } else { expected_pages }) else {
+  guard reparsed_pages == expected_pages else {
     return PdfTextRefused(message="Edited PDF page count verification failed.")
   }
-  let reuse = if !preview && request is ReplaceText(payload) {
+  let reuse = if request is ReplaceText(payload) {
     source.lines.map(lines => (payload.page, lines))
   } else {
     None
@@ -593,14 +463,6 @@ pub async fn edit_pdf_text(
   let updated_lines = match pdf_blocks(reparsed, reuse?) {
     Ok(lines) => lines
     Err(message) => return PdfTextRefused(message~)
-  }
-  if preview_target is Some((original, payload)) {
-    return pdf_preview(
-      out_bytes,
-      original,
-      updated_lines,
-      payload.segments.join(""),
-    )
   }
   let mut conflict : @protocol.EditPdfTextReply? = None
   @atomic_file.write_atomic(
