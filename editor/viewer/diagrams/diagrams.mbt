@@ -1,4 +1,7 @@
 ///|
+pub using @base_browser {type LazyModule}
+
+///|
 /// Diagram format rendered through the browser diagram registry.
 #derive(Debug, Eq, Hash)
 pub(all) enum DiagramKind {
@@ -49,9 +52,7 @@ pub fn unregister(kind : DiagramKind) -> Unit {
 pub fn use_module(url : String) -> Unit {
   let kinds : FixedArray[DiagramKind] = [Diago, Uml, Mbti, PackageDeps]
   let required_exports = kinds.map(DiagramKind::export_name)
-  let mod = LazyModule::new(() => {
-    js_import_diagrams(url, required_exports).wait()
-  })
+  let mod = LazyModule(() => js_import_diagrams(url, required_exports).wait())
   for kind in kinds {
     register_lazy(kind, mod.map(m => m.renderer(kind)))
   }

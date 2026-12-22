@@ -1,4 +1,7 @@
 ///|
+suberror LoadFailed
+
+///|
 fn wasm_data_url(wasm : Bytes) -> String {
   "data:application/wasm;base64," + @base64.encode(wasm)
 }
@@ -49,9 +52,9 @@ async fn test_register_and_unregister() -> Unit {
 ///|
 async fn test_register_lazy_caches_result() -> Unit {
   let calls = Ref(0)
-  let loader = @diagrams.LazyModule::new(() => {
+  let loader = @diagrams.LazyModule(() => {
     calls.val += 1
-    let _ = js_defer_int(1).wait()
+    @async.sleep(0)
     @diagrams.Renderer(source => Some("<svg>\{source}</svg>"))
   })
   @diagrams.register_lazy(Uml, loader)
@@ -73,8 +76,8 @@ async fn test_register_lazy_caches_result() -> Unit {
 ///|
 async fn test_load_distinguishes_unregistered_from_errors() -> Unit {
   assert_true(@diagrams.load(Mbti) is None)
-  let loader = @diagrams.LazyModule::new(() => {
-    let _ = js_defer_int(1).wait()
+  let loader = @diagrams.LazyModule(() => {
+    @async.sleep(0)
     raise LoadFailed
   })
   @diagrams.register_lazy(Mbti, loader)

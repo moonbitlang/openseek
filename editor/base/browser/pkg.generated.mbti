@@ -81,6 +81,13 @@ pub fn GlobalPointerMoveMonitor::dispose(Self) -> Unit
 pub fn GlobalPointerMoveMonitor::start_monitoring(Self, @dom.Element, Int32, Int32, (@dom.MouseEvent) -> Unit, (@dom.Event?) -> Unit) -> Unit
 pub fn GlobalPointerMoveMonitor::stop_monitoring(Self, Bool, browser_event? : @dom.Event) -> Unit
 
+type LazyModule[T]
+pub fn[T] LazyModule::LazyModule(async () -> T) -> Self[T]
+pub async fn[T] LazyModule::get(Self[T]) -> T
+pub fn[T, U] LazyModule::map(Self[T], (T) -> U) -> Self[U]
+pub fn[T] LazyModule::ready(T) -> Self[T]
+pub fn[T] LazyModule::try_get(Self[T]) -> T?
+
 pub struct RunOnceScheduler {
   delay_ms : Int32
   mut handle : @common.Disposable?

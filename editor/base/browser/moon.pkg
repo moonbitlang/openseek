@@ -2,6 +2,11 @@ import {
   "moonbitlang/editor/base/common" @base_common,
   "moonbit-community/rabbita/dom" @rdom,
   "moonbit-community/rabbita/js",
+  "moonbitlang/async",
 }
+
+import {
+  "moonbitlang/core/test",
+} for "test"
 
 supported_targets = "js"

@@ -33,7 +33,7 @@ pub fn[T] LazyModule::ready(value : T) -> LazyModule[T] {
 
 ///|
 /// Creates a lazily loaded module driven by `load`.
-pub fn[T] LazyModule::new(load : async () -> T) -> LazyModule[T] {
+pub fn[T] LazyModule::LazyModule(load : async () -> T) -> LazyModule[T] {
   let cached : Ref[T?] = Ref(None)
   let active : Ref[InFlight[T]?] = Ref(None)
   {
