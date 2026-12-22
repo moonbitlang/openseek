@@ -47,10 +47,7 @@ pub(all) enum Connection {
   Host(@interop.ChannelId)
   Cloud(account~ : String, session~ : String, epoch~ : Int32)
 }
-pub fn Connection::open_session(Self, opening_id~ : String, session~ : String, workspace~ : @common.Uri?, cols~ : Int32, rows~ : Int32, command? : String, on_cloud_event~ : (CloudEvent) -> @cmd.Cmd, on_opened~ : (Self, TransportId?, String) -> @cmd.Cmd, on_failed~ : (OpenFailure) -> @cmd.Cmd) -> @cmd.Cmd
-pub fn Connection::send_close(Self, transport? : TransportId, id~ : String) -> @cmd.Cmd
-pub fn Connection::send_input(Self, transport? : TransportId, id~ : String, batch~ : InputBatch, on_settled~ : (InputWriteFailure?) -> @cmd.Cmd) -> @cmd.Cmd
-pub fn Connection::send_resize(Self, transport? : TransportId, id~ : String, cols~ : Int32, rows~ : Int32) -> @cmd.Cmd
+pub fn Connection::open_session(Self, opening_id~ : String, session~ : String, workspace~ : @common.Uri?, cols~ : Int32, rows~ : Int32, command? : String, on_cloud_event~ : (CloudEvent) -> @cmd.Cmd, on_opened~ : (Session) -> @cmd.Cmd, on_failed~ : (OpenFailure) -> @cmd.Cmd) -> @cmd.Cmd
 
 #derive(Eq, @debug.Debug)
 pub struct InputBatch {
@@ -84,13 +81,6 @@ pub fn InputQueue::pause_reconnecting(Self) -> Self
 pub fn InputQueue::pending_is_empty(Self) -> Bool
 pub fn InputQueue::take_next_batch(Self) -> (InputBatch, Self)?
 
-pub(all) struct InputWriterSpec {
-  connection : Connection
-  transport : TransportId?
-  id : String
-  accepting : Bool
-}
-
 #derive(Eq, @debug.Debug)
 pub(all) enum OpenFailure {
   Refused(String)
@@ -101,13 +91,35 @@ pub(all) enum OpenFailure {
 pub fn OpenFailure::detail(Self) -> String?
 pub fn OpenFailure::is_uncertain(Self) -> Bool
 
+pub(all) struct Route {
+  key : String
+  session : Session
+  input : RouteInput
+}
+
+pub(all) enum RouteInput {
+  Disabled
+  Paused
+  Active
+}
+
 type Router
-pub fn Router::complete_opening(Self, opening_id~ : String) -> Unit
+pub fn Router::claim_opening(Self, opening_id~ : String, session~ : Session, on_output~ : (String, () -> Unit) -> Unit) -> Unit
+pub fn Router::discard_opening(Self, opening_id~ : String, session~ : Session) -> Unit
 pub fn Router::disconnect(Self, Connection, transport? : TransportId) -> Unit
 pub fn Router::drop_pending(Self, connection~ : Connection, transport? : TransportId, id~ : String) -> Unit
-pub fn Router::flush_pending(Self, connection~ : Connection, transport? : TransportId, id~ : String, on_output~ : (String, () -> Unit) -> Unit) -> Unit
-pub fn Router::sync_routes(Self, sessions~ : Map[(Connection, TransportId?, String), (String, () -> Unit) -> Unit], opening_channels~ : Array[Connection], input_writers~ : Map[String, InputWriterSpec]) -> Unit
+pub fn Router::sync_routes(Self, routes~ : Array[Route], on_output~ : (String, String, () -> Unit) -> Unit) -> Unit
 pub fn Router::try_dispatch_input(Self, key~ : String, data~ : String, binary~ : Bool, send~ : (@cmd.Cmd) -> Unit, on_paused~ : (String, String, InputWriteFailure) -> @cmd.Cmd) -> Bool
+
+#derive(Eq, Hash, @debug.Debug)
+type Session
+pub fn Session::connection(Self) -> Connection
+pub fn Session::for_test(connection~ : Connection, id~ : String, transport_seq? : Int32) -> Self
+pub fn Session::id(Self) -> String
+pub fn Session::matches(Self, connection~ : Connection, id~ : String, transport? : TransportId) -> Bool
+pub fn Session::send_close(Self) -> @cmd.Cmd
+pub fn Session::send_input(Self, batch~ : InputBatch, on_settled~ : (InputWriteFailure?) -> @cmd.Cmd) -> @cmd.Cmd
+pub fn Session::send_resize(Self, cols~ : Int32, rows~ : Int32) -> @cmd.Cmd
 
 #derive(Eq, Hash, @debug.Debug)
 type TransportId

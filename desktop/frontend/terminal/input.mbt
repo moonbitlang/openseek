@@ -29,18 +29,16 @@ fn pause_input(
 
 ///|
 fn start_input(dispatch : @cmd.Emit[Msg], tab : Tab) -> (@cmd.Cmd, Tab) {
-  guard tab.status is TabRunning && tab.id is Some(id) else {
-    return (@cmd.none, tab)
-  }
+  guard tab.phase is Running(session) else { return (@cmd.none, tab) }
   guard tab.input.take_next_batch() is Some((batch, input)) else {
     return (@cmd.none, tab)
   }
   let tab = { ..tab, input, }
   (
-    tab.workspace
-    .channel()
-    .send_input(transport?=tab.transport, id~, batch~, on_settled=failure => {
-      dispatch(InputSettled(key=tab.key, id~, token=batch.token, failure~))
+    session.send_input(batch~, on_settled=failure => {
+      dispatch(
+        InputSettled(key=tab.key, id=session.id(), token=batch.token, failure~),
+      )
     }),
     tab,
   )
@@ -90,7 +88,8 @@ fn finish_input(
   failure : @pty.InputWriteFailure?,
 ) -> (@cmd.Cmd, State) {
   guard state.tab_by_key(key) is Some(tab) &&
-    tab.id == Some(id) &&
+    tab.phase is Running(session) &&
+    session.id() == id &&
     tab.input.active() is Some(batch) &&
     batch.token == token else {
     return (@cmd.none, state)

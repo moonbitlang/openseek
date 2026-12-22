@@ -34,6 +34,57 @@ enum TransportId {
 }
 
 ///|
+/// Opaque handle to an opened PTY session pinned to its exact physical
+/// transport. Produced only by `Connection::open_session` so resize, input,
+/// close, and output routing cannot drift onto a replacement socket.
+#derive(Eq, Hash, Debug)
+struct Session {
+  connection : Connection
+  transport : TransportId
+  id : String
+}
+
+///|
+pub fn Session::connection(self : Session) -> Connection {
+  self.connection
+}
+
+///|
+pub fn Session::id(self : Session) -> String {
+  self.id
+}
+
+///|
+/// Whether this session matches an incoming exit notification on
+/// `(connection, id)` (and exact `transport` when known, e.g. Cloud).
+pub fn Session::matches(
+  self : Session,
+  connection~ : Connection,
+  id~ : String,
+  transport? : TransportId,
+) -> Bool {
+  self.connection == connection &&
+  self.id == id &&
+  (transport is None || transport == Some(self.transport))
+}
+
+///|
+/// Construct a deterministic `Session` fixture for cross-package unit tests
+/// without opening a live PTY.
+pub fn Session::for_test(
+  connection~ : Connection,
+  id~ : String,
+  transport_seq~ : Int32 = 0,
+) -> Session {
+  let transport = match connection {
+    Host(Local) => TransportId::Host(LocalBridge)
+    Host(Remote(_)) => TransportId::Host(WebSocket(id=transport_seq))
+    Cloud(..) => TransportId::Cloud(transport_seq)
+  }
+  { connection, transport, id, }
+}
+
+///|
 /// Structured classification of a failed `terminal.open` call, preserving the
 /// bridge's `Refused` / `Unsent` / `Unknown` distinction without embedding UI
 /// copy in the PTY layer.

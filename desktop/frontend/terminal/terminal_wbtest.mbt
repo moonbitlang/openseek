@@ -1,6 +1,11 @@
 ///|
 /// A connected local conversation at `placement`, in the light scheme: the
 /// context most cases below start from.
+fn test_session(connection : Connection, id : String) -> @pty.Session {
+  @pty.Session::for_test(connection~, id~)
+}
+
+///|
 fn local_ctx(session : String, placement : @interop.CheckoutPlacement) -> Ctx {
   {
     host_name: None,
@@ -52,34 +57,31 @@ test "an exit before the open reply cannot revive a dead terminal" {
     emit,
     SessionExited(
       channel=Host(@interop.ChannelId::Local),
+      transport=None,
       id=terminal_id,
       code=0,
     ),
     opening,
     ctx,
   )
-  assert_true(
-    exited.exited_before_open.contains(
-      (Host(@interop.ChannelId::Local), terminal_id, 0),
-    ),
-  )
+  let expected_early : EarlyExit = {
+    connection: Host(@interop.ChannelId::Local),
+    transport: None,
+    id: terminal_id,
+    code: 0,
+  }
+  assert_true(exited.exited_before_open.contains(expected_early))
   let (_, replied) = update(
     emit,
     Opened(
-      channel=Host(@interop.ChannelId::Local),
-      transport=None,
       key~,
-      id=terminal_id,
+      session=test_session(Host(@interop.ChannelId::Local), terminal_id),
     ),
     exited,
     ctx,
   )
   assert_true(replied.tabs.is_empty())
-  assert_true(
-    !replied.exited_before_open.contains(
-      (Host(@interop.ChannelId::Local), terminal_id, 0),
-    ),
-  )
+  assert_true(!replied.exited_before_open.contains(expected_early))
   assert_true(!replied.open)
 }
 
@@ -198,10 +200,8 @@ test "terminal UUIDs route independently of the focused device" {
   let (_, local_running) = update(
     emit,
     Opened(
-      channel=Host(@interop.ChannelId::Local),
-      transport=None,
       key=local_key,
-      id=local_id,
+      session=test_session(Host(@interop.ChannelId::Local), local_id),
     ),
     local_opening,
     local_ctx,
@@ -217,14 +217,14 @@ test "terminal UUIDs route independently of the focused device" {
   let remote_id = "terminal-remote"
   let (_, both_running) = update(
     emit,
-    Opened(channel=Host(remote), transport=None, key=remote_key, id=remote_id),
+    Opened(key=remote_key, session=test_session(Host(remote), remote_id)),
     both_opening,
     remote_ctx,
   )
   inspect(both_running.tabs.length(), content="2")
   let (_, remote_exited) = update(
     emit,
-    SessionExited(channel=Host(remote), id=remote_id, code=0),
+    SessionExited(channel=Host(remote), transport=None, id=remote_id, code=0),
     both_running,
     remote_ctx,
   )
@@ -236,7 +236,7 @@ test "terminal UUIDs route independently of the focused device" {
     tab.workspace is Project(@interop.ChannelId::Local, resource) &&
     resource.path == "/work/project",
   )
-  assert_true(tab.id == Some(local_id))
+  assert_true(tab.phase is Running(s) && s.id() == local_id)
 }
 
 ///|
@@ -253,29 +253,23 @@ test "a disconnected channel retires only its terminal tabs" {
     tabs: [
       {
         key: "tab-local",
-        id: Some("terminal-local"),
-        transport: None,
         workspace: Project(local_channel, local_workspace),
         workspace_label: "local",
         session: "local",
         workspace_path: Some(local_workspace),
-        status: TabRunning,
+        phase: Running(test_session(Host(local_channel), "terminal-local")),
         size: Some({ cols: 80, rows: 24, }),
-        opened_size: Some({ cols: 80, rows: 24, }),
         command: None,
         input: @pty.InputQueue::empty(),
       },
       {
         key: "tab-remote",
-        id: Some("terminal-remote"),
-        transport: None,
         workspace: Project(remote, remote_workspace),
         workspace_label: "remote",
         session: "remote",
         workspace_path: Some(remote_workspace),
-        status: TabRunning,
+        phase: Running(test_session(Host(remote), "terminal-remote")),
         size: Some({ cols: 80, rows: 24, }),
-        opened_size: Some({ cols: 80, rows: 24, }),
         command: None,
         input: @pty.InputQueue::empty(),
       },
@@ -288,8 +282,18 @@ test "a disconnected channel retires only its terminal tabs" {
     focus: Some({ key: "tab-remote", seq: 1, }),
     next_focus_seq: 1,
     exited_before_open: [
-      (Host(remote), "exited-remote", 0),
-      (Host(local_channel), "exited-local", 0),
+      {
+        connection: Host(remote),
+        transport: None,
+        id: "exited-remote",
+        code: 0,
+      },
+      {
+        connection: Host(local_channel),
+        transport: None,
+        id: "exited-local",
+        code: 0,
+      },
     ],
     live_channels: [Host(local_channel), Host(remote)],
     interrupted_channels: [],
@@ -309,7 +313,14 @@ test "a disconnected channel retires only its terminal tabs" {
   assert_true(disconnected.shown is None)
   assert_true(
     disconnected.exited_before_open ==
-    [(Host(local_channel), "exited-local", 0)],
+    [
+      {
+        connection: Host(local_channel),
+        transport: None,
+        id: "exited-local",
+        code: 0,
+      },
+    ],
   )
 }
 
@@ -374,10 +385,8 @@ test "a missing checkout refuses new PTYs and retires only its conversation" {
   let (_, running) = update(
     emit,
     Opened(
-      channel=Host(@interop.ChannelId::Local),
-      transport=None,
       key=opening_key,
-      id="terminal-missing",
+      session=test_session(Host(@interop.ChannelId::Local), "terminal-missing"),
     ),
     opening,
     ctx,
@@ -398,10 +407,8 @@ test "a missing checkout refuses new PTYs and retires only its conversation" {
   let (_, both_running) = update(
     emit,
     Opened(
-      channel=Host(@interop.ChannelId::Local),
-      transport=None,
       key=other_key,
-      id="terminal-other",
+      session=test_session(Host(@interop.ChannelId::Local), "terminal-other"),
     ),
     other_opening,
     other_ctx,
@@ -537,7 +544,7 @@ test "a ! command gets its own tab without opening the panel" {
   let state = start_command(State::empty(), emit, input, "s-1", "moon test")
   assert_false(state.open)
   guard state.tabs is [tab] else { fail("expected exactly one tab") }
-  assert_true(tab.status is TabOpening(..))
+  assert_true(tab.phase is Waiting)
   assert_true(tab.command is Some({ shell: "s-1", text: "moon test", }))
   // It is the tab the panel shows once the user opens it.
   let (_, revealed) = update(emit, RevealCommand(shell="s-1"), state, ctx)
@@ -589,26 +596,25 @@ test "a command tab waits for its report after exit, then retires" {
   )
   let (_, running) = update(
     emit,
-    Opened(
-      channel=Host(@interop.ChannelId::Local),
-      transport=None,
-      key~,
-      id="pty-1",
-    ),
+    Opened(key~, session=test_session(Host(@interop.ChannelId::Local), "pty-1")),
     opening,
     ctx,
   )
-  assert_true(running.tabs[0].status is TabRunning)
+  assert_true(running.tabs[0].phase is Running(_))
   let (_, exited) = update(
     emit,
-    SessionExited(channel=Host(@interop.ChannelId::Local), id="pty-1", code=2),
+    SessionExited(
+      channel=Host(@interop.ChannelId::Local),
+      transport=None,
+      id="pty-1",
+      code=2,
+    ),
     running,
     ctx,
   )
   // Still there: the report has to read its screen first.
   guard exited.tabs is [tab] else { fail("the exited tab was dropped") }
-  assert_true(tab.status is TabExited(code=2))
-  assert_true(tab.id is None)
+  assert_true(tab.phase is Exited(code=2))
   // Typing into it goes nowhere: the session is gone.
   let (_, typed) = update(emit, UserInput(key~, data="x"), exited, ctx)
   assert_true(typed == exited)
@@ -643,6 +649,7 @@ test "a quick command that exits before its open reply still reports" {
     emit,
     SessionExited(
       channel=Host(@interop.ChannelId::Local),
+      transport=None,
       id="pty-quick",
       code=0,
     ),
@@ -651,21 +658,26 @@ test "a quick command that exits before its open reply still reports" {
   )
   assert_true(
     early.exited_before_open ==
-    [(Host(@interop.ChannelId::Local), "pty-quick", 0)],
+    [
+      {
+        connection: Host(@interop.ChannelId::Local),
+        transport: None,
+        id: "pty-quick",
+        code: 0,
+      },
+    ],
   )
   let (_, replied) = update(
     emit,
     Opened(
-      channel=Host(@interop.ChannelId::Local),
-      transport=None,
       key~,
-      id="pty-quick",
+      session=test_session(Host(@interop.ChannelId::Local), "pty-quick"),
     ),
     early,
     ctx,
   )
   guard replied.tabs is [tab] else { fail("the command tab was dropped") }
-  assert_true(tab.status is TabExited(code=0))
+  assert_true(tab.phase is Exited(code=0))
   assert_true(replied.exited_before_open.is_empty())
 }
 
@@ -716,8 +728,13 @@ test "only a command tab still running owes a report when torn down" {
   let opening = start_command(State::empty(), emit, input, "s-1", "sleep 9")
   let tab = opening.tabs[0]
   assert_true(tab.abandoned(emit) is Some(_))
-  assert_true({ ..tab, status: TabRunning, }.abandoned(emit) is Some(_))
-  assert_true({ ..tab, status: TabExited(code=0), }.abandoned(emit) is None)
+  assert_true(
+    { ..tab, phase: Running(test_session(ctx.channel, "pty-ab")), }.abandoned(
+      emit,
+    )
+    is Some(_),
+  )
+  assert_true({ ..tab, phase: Exited(code=0), }.abandoned(emit) is None)
   assert_true({ ..tab, command: None, }.abandoned(emit) is None)
   // Closing it retires the tab like any other.
   let (_, closed) = update(emit, TabClosed(key=tab.key), opening, ctx)
@@ -752,10 +769,10 @@ test "a command tab opens its session whatever conversation is on screen" {
     ),
   )
   assert_false(
-    { ..tab, status: TabRunning, }.awaits_session(
-      checkout_ready=true,
-      active_group=Some(tab.workspace),
-    ),
+    {
+      ..tab,
+      phase: Running(test_session(Host(@interop.ChannelId::Local), "pty-bg")),
+    }.awaits_session(checkout_ready=true, active_group=Some(tab.workspace)),
   )
 }
 
@@ -801,13 +818,14 @@ test "readiness replays when returning from unresolved placement and never leaks
     parked,
     ctx_b,
   )
-  assert_true(recorded.tabs[0].status is TabOpening(requested=false))
+  assert_true(recorded.tabs[0].phase is Waiting)
   assert_eq(recorded.tabs[0].size, Some({ cols: 100, rows: 30, }))
   let (at_c, _) = sync(emit, recorded, ctx_c)
-  assert_true(at_c.tabs[0].status is TabOpening(requested=false))
+  assert_true(at_c.tabs[0].phase is Waiting)
   let (back_at_a, _) = sync(emit, at_c, ctx_a)
-  assert_true(back_at_a.tabs[0].status is TabOpening(requested=true))
-  assert_eq(back_at_a.tabs[0].opened_size, Some({ cols: 100, rows: 30, }))
+  assert_true(
+    back_at_a.tabs[0].phase is Opening(sent_size={ cols: 100, rows: 30, }),
+  )
 
   // Ordering 2: Open A -> unresolved B -> ready C -> EmulatorReady A -> return A.
   let (_, opened_a2) = update(emit, ToggleTerminal, State::empty(), ctx_a)
@@ -820,15 +838,16 @@ test "readiness replays when returning from unresolved placement and never leaks
     at_c2,
     ctx_c,
   )
-  assert_true(ready_while_at_c.tabs[0].status is TabOpening(requested=false))
+  assert_true(ready_while_at_c.tabs[0].phase is Waiting)
   assert_eq(ready_while_at_c.tabs[0].size, Some({ cols: 90, rows: 28, }))
   let (back_at_a2, _) = sync(emit, ready_while_at_c, ctx_a)
-  assert_true(back_at_a2.tabs[0].status is TabOpening(requested=true))
-  assert_eq(back_at_a2.tabs[0].opened_size, Some({ cols: 90, rows: 28, }))
+  assert_true(
+    back_at_a2.tabs[0].phase is Opening(sent_size={ cols: 90, rows: 28, }),
+  )
 }
 
 ///|
-test "pre-open resizes update tab size independently of opened_size" {
+test "pre-open resizes update tab size independently of sent_size" {
   let (ctx, _, _, emit) = command_fixture("pre-open-resize")
   let (_, state) = update(emit, ToggleTerminal, State::empty(), ctx)
   let key = state.tabs[0].key
@@ -838,7 +857,7 @@ test "pre-open resizes update tab size independently of opened_size" {
     state,
     ctx,
   )
-  assert_eq(state.tabs[0].opened_size, Some({ cols: 80, rows: 24, }))
+  assert_true(state.tabs[0].phase is Opening(sent_size={ cols: 80, rows: 24, }))
   let (_, resized) = update(
     emit,
     ViewportResized(key~, cols=120, rows=40),
@@ -846,19 +865,21 @@ test "pre-open resizes update tab size independently of opened_size" {
     ctx,
   )
   assert_eq(resized.tabs[0].size, Some({ cols: 120, rows: 40, }))
-  assert_eq(resized.tabs[0].opened_size, Some({ cols: 80, rows: 24, }))
+  assert_true(
+    resized.tabs[0].phase is Opening(sent_size={ cols: 80, rows: 24, }),
+  )
   let (_, running) = update(
     emit,
-    Opened(channel=ctx.channel, transport=None, key~, id="pty-1"),
+    Opened(key~, session=test_session(ctx.channel, "pty-1")),
     resized,
     ctx,
   )
-  assert_true(running.tabs[0].status is TabRunning)
+  assert_true(running.tabs[0].phase is Running(_))
   assert_eq(running.tabs[0].size, Some({ cols: 120, rows: 40, }))
 }
 
 ///|
-test "closing TabOpening(true) ignores late OpenFailed and prunes obsolete early exits" {
+test "closing Opening tab ignores late OpenFailed and prunes obsolete early exits" {
   let (ctx, input, sent, emit) = command_fixture("late-open-fail")
   let opening = start_command(State::empty(), emit, input, "s-1", "sleep 5")
   let key = opening.tabs[0].key
@@ -871,7 +892,12 @@ test "closing TabOpening(true) ignores late OpenFailed and prunes obsolete early
   // Inject an unrelated early exit while this open is pending.
   let (_, with_early) = update(
     emit,
-    SessionExited(channel=ctx.channel, id="unrelated-pty", code=0),
+    SessionExited(
+      channel=ctx.channel,
+      transport=None,
+      id="unrelated-pty",
+      code=0,
+    ),
     opening,
     ctx,
   )
@@ -926,7 +952,7 @@ test "OpenFailed is accepted in TabOpening(false) and ignored once TabRunning" {
   )
   let (_, running) = update(
     emit,
-    Opened(channel=ctx.channel, transport=None, key=shell_key, id="pty-run"),
+    Opened(key=shell_key, session=test_session(ctx.channel, "pty-run")),
     shell,
     ctx,
   )
@@ -953,7 +979,7 @@ test "PanelViewState stays equal across ViewportResized and InputSettled, and ch
   assert_true(ready.panel_view_state(ctx) == opening_view)
   let (_, running, _) = ready.handle(
     emit,
-    Opened(channel=ctx.channel, transport=None, key~, id="pty-memo"),
+    Opened(key~, session=test_session(ctx.channel, "pty-memo")),
     input,
   )
   let before = running.panel_view_state(ctx)

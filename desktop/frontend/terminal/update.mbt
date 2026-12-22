@@ -49,13 +49,12 @@ fn State::clear_focus_if(self : State, predicate : (String) -> Bool) -> State {
 
 ///|
 /// Drop early-exit tombstones for channels that no longer have any outstanding
-/// `terminal.open` request (`TabOpening(requested=true)`).
+/// `terminal.open` request (`Opening(..)`).
 fn State::prune_early_exits(self : State) -> State {
   guard !self.exited_before_open.is_empty() else { return self }
   let filtered = self.exited_before_open.filter(exited => {
     self.tabs.any(tab => {
-      tab.workspace.channel() == exited.0 &&
-      tab.status is TabOpening(requested=true)
+      tab.workspace.channel() == exited.connection && tab.phase is Opening(..)
     })
   })
   if filtered.length() == self.exited_before_open.length() {
@@ -79,15 +78,12 @@ fn open_new_tab(
   let key = @uuid.mint()
   let tab : Tab = {
     key,
-    id: None,
-    transport: None,
     workspace: group,
     workspace_label: workspace_label(ctx),
     session: ctx.session,
     workspace_path: ctx.placement.bind(placement => placement.project_root()),
-    status: TabOpening(requested=false),
+    phase: Waiting,
     size: None,
-    opened_size: None,
     command,
     input: @pty.InputQueue::empty(),
   }
@@ -189,9 +185,7 @@ fn Tab::awaits_session(
   checkout_ready~ : Bool,
   active_group~ : WorkspaceKey?,
 ) -> Bool {
-  guard self.status is TabOpening(requested=false) && self.id is None else {
-    return false
-  }
+  guard self.phase is Waiting else { return false }
   match self.command {
     Some(_) => true
     None => checkout_ready && active_group == Some(self.workspace)
@@ -199,7 +193,7 @@ fn Tab::awaits_session(
 }
 
 ///|
-/// Transition a waiting tab into `TabOpening(requested=true)` and dispatch its
+/// Transition a waiting tab into `Opening(sent_size~)` and dispatch its
 /// `terminal.open` request, recording the dimensions sent in the open call so
 /// any subsequent pre-open resize can be replayed on `Opened`.
 fn begin_open_session(
@@ -220,15 +214,20 @@ fn begin_open_session(
       command?=tab.command.map(command => command.text),
       on_cloud_event=event => {
         match event {
-          Exited(connection~, id~, code~, ..) =>
-            dispatch(SessionExited(channel=connection, id~, code~))
+          Exited(connection~, transport~, id~, code~) =>
+            dispatch(
+              SessionExited(
+                channel=connection,
+                transport=Some(transport),
+                id~,
+                code~,
+              ),
+            )
           Disconnected(connection~, authenticated~, reason~, ..) =>
             dispatch(CloudDisconnected(connection~, authenticated~, reason~))
         }
       },
-      on_opened=(channel, transport, id) => {
-        dispatch(Opened(channel~, transport~, key~, id~))
-      },
+      on_opened=session => dispatch(Opened(key~, session~)),
       on_failed=failure => {
         let message = failure
           .detail()
@@ -240,9 +239,8 @@ fn begin_open_session(
     cmd,
     state.replace_tab({
       ..tab,
-      status: TabOpening(requested=true),
+      phase: Opening(sent_size=size),
       size: Some(size),
-      opened_size: Some(size),
     }),
   )
 }
@@ -254,10 +252,27 @@ fn begin_open_session(
 /// and for a command tab that already reported.
 fn Tab::abandoned(self : Tab, dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd? {
   guard self.command is Some(command) &&
-    self.status is (TabOpening(..) | TabRunning) else {
+    self.phase is (Waiting | Opening(..) | Running(_)) else {
     return None
   }
   Some(report_command(dispatch, self.key, command.shell, None))
+}
+
+///|
+/// Commands needed to tear down one tab being explicitly closed or retired for
+/// a missing checkout: snapshot an abandoned command, cancel an in-flight open,
+/// or close a live session.
+fn Tab::teardown_cmds(self : Tab, dispatch : @cmd.Emit[Msg]) -> Array[@cmd.Cmd] {
+  let cmds : Array[@cmd.Cmd] = []
+  if self.abandoned(dispatch) is Some(report) {
+    cmds.push(report)
+  }
+  match self.phase {
+    Waiting | Opening(..) => cmds.push(@pty.cancel_opening(opening_id=self.key))
+    Running(session) => cmds.push(session.send_close())
+    Failed(..) | Exited(..) => ()
+  }
+  cmds
 }
 
 ///|
@@ -321,6 +336,37 @@ fn retire_command_tab(state : State, ctx : Ctx, key : String) -> State {
 }
 
 ///|
+/// Apply the shared exit-retirement transition for both normal `SessionExited`
+/// and early-exited `Opened` tabs. Any `pre_cmds` (such as `claim_opening` or
+/// `discard_opening`) run synchronously before `report_command` or focus handoff.
+fn finish_tab_exit(
+  dispatch : @cmd.Emit[Msg],
+  state : State,
+  ctx : Ctx,
+  tab : Tab,
+  code~ : Int32,
+  pre_cmds~ : Array[@cmd.Cmd] = [],
+) -> (@cmd.Cmd, State) {
+  match tab.command {
+    Some(command) => {
+      let cmds = pre_cmds +
+        [report_command(dispatch, tab.key, command.shell, exit_code_of(code))]
+      (
+        @cmd.batch(cmds),
+        state.replace_tab({ ..tab, phase: Exited(code~), }).prune_early_exits(),
+      )
+    }
+    None => {
+      let was_shown = state.open && state.shown == Some(tab.key)
+      let state = drop_tab(state, ctx, tab.key).prune_early_exits()
+      let cmds = pre_cmds.copy()
+      let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
+      (@cmd.batch(cmds), state)
+    }
+  }
+}
+
+///|
 /// Retire PTYs opened for a conversation whose bound checkout disappeared.
 /// A shell may keep an OS handle to the deleted directory, so merely hiding
 /// its emulator would let it reappear after Repair with a stale cwd. Tabs
@@ -335,14 +381,8 @@ fn State::retire_missing_session(
   for tab in self.tabs {
     if tab.workspace.channel() == ctx.channel && tab.session == ctx.session {
       retired.push(tab.key)
-      if tab.abandoned(dispatch) is Some(report) {
-        commands.push(report)
-      }
-      if tab.status is TabOpening(..) {
-        commands.push(@pty.cancel_opening(opening_id=tab.key))
-      }
-      if tab.id is Some(id) {
-        commands.push(ctx.channel.send_close(transport?=tab.transport, id~))
+      for cmd in tab.teardown_cmds(dispatch) {
+        commands.push(cmd)
       }
     }
   }
@@ -461,19 +501,8 @@ fn update(
       // A command tab reads its screen before `assoc_by` unmounts the widget;
       // `report_command` runs in the immediate drain so `ui/xterm` retains the
       // underlying terminal until the snapshot callback completes.
-      let cmds : Array[@cmd.Cmd] = match tab.abandoned(dispatch) {
-        Some(report) => [report]
-        None => []
-      }
+      let cmds = tab.teardown_cmds(dispatch)
       let state = drop_tab(state, ctx, key).prune_early_exits()
-      if tab.status is TabOpening(..) {
-        cmds.push(@pty.cancel_opening(opening_id=tab.key))
-      }
-      if tab.id is Some(id) {
-        cmds.push(
-          tab.workspace.channel().send_close(transport?=tab.transport, id~),
-        )
-      }
       let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
       (@cmd.batch(cmds), state)
     }
@@ -490,98 +519,66 @@ fn update(
       } else {
         let resized = tab.size != Some(size)
         let state = state.replace_tab({ ..tab, size: Some(size), })
-        if resized && tab.status is TabRunning && tab.id is Some(id) {
-          (
-            tab.workspace
-            .channel()
-            .send_resize(transport?=tab.transport, id~, cols~, rows~),
-            state,
-          )
+        if resized && tab.phase is Running(session) {
+          (session.send_resize(cols~, rows~), state)
         } else {
           (@cmd.none, state)
         }
       }
     }
-    Opened(channel~, transport~, key~, id~) => {
+    Opened(key~, session~) => {
       let early_exit = state.exited_before_open
         .iter()
-        .find_first(exited => exited.0 == channel && exited.1 == id)
-      if early_exit is Some((_, _, code)) {
+        .find_first(exited => {
+          session.matches(
+            connection=exited.connection,
+            id=exited.id,
+            transport?=exited.transport,
+          )
+        })
+      if early_exit is Some(exited) {
         // `terminal_exit` can beat this reply. Only the reply identifies
-        // which opening tab owned the id, so retire it now and never publish
-        // a `TabRunning` state for a dead PTY.
+        // which opening tab owned the session, so retire it now and never
+        // publish a `Running` state for a dead PTY.
         let state = {
           ..state,
-          exited_before_open: state.exited_before_open.filter(exited => {
-            !(exited.0 == channel && exited.1 == id)
+          exited_before_open: state.exited_before_open.filter(entry => {
+            entry != exited
           }),
         }
         guard state.tab_by_key(key) is Some(tab) &&
-          tab.workspace.channel() == channel &&
-          tab.status is TabOpening(requested=true) else {
-          return (
-            drop_pending(channel, transport, id),
-            state.prune_early_exits(),
-          )
+          tab.workspace.channel() == session.connection() &&
+          tab.phase is Opening(..) else {
+          return (discard_opening(key, session), state.prune_early_exits())
         }
-        match tab.command {
+        let pre_cmd = match tab.command {
           // A quick command (`true`, `ls`) is exactly this race. Its output
-          // was buffered under the id nobody owned yet: render it, then
+          // was buffered under the session nobody owned yet: render it, then
           // report it like any other exit.
-          Some(command) =>
-            (
-              @cmd.batch([
-                flush_pending(channel, transport, key, id),
-                report_command(dispatch, key, command.shell, exit_code_of(code)),
-              ]),
-              state
-              .replace_tab({ ..tab, status: TabExited(code~), })
-              .prune_early_exits(),
-            )
-          None => {
-            let was_shown = state.open && state.shown == Some(key)
-            let state = drop_tab(state, ctx, key).prune_early_exits()
-            let cmds = [
-              @cmd.custom_cmd(_ => @pty.router.complete_opening(opening_id=key)),
-              drop_pending(channel, transport, id),
-            ]
-            let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
-            (@cmd.batch(cmds), state)
-          }
+          Some(_) => claim_opening(key, session)
+          None => discard_opening(key, session)
         }
+        finish_tab_exit(dispatch, state, ctx, tab, code=exited.code, pre_cmds=[
+          pre_cmd,
+        ])
       } else if state.tab_by_key(key) is Some(tab) &&
-        tab.workspace.channel() == channel &&
-        tab.status is TabOpening(requested=true) {
+        tab.workspace.channel() == session.connection() &&
+        tab.phase is Opening(sent_size~) {
         let (send, tab) = start_input(dispatch, {
           ..tab,
-          id: Some(id),
-          transport,
-          status: TabRunning,
+          phase: Running(session),
         })
-        let cmds : Array[@cmd.Cmd] = [
-          flush_pending(channel, transport, key, id),
-        ]
-        if tab.size is Some(latest) && tab.opened_size != Some(latest) {
-          cmds.push(
-            channel.send_resize(
-              transport?,
-              id~,
-              cols=latest.cols,
-              rows=latest.rows,
-            ),
-          )
+        let cmds : Array[@cmd.Cmd] = [claim_opening(key, session)]
+        if tab.size is Some(latest) && sent_size != latest {
+          cmds.push(session.send_resize(cols=latest.cols, rows=latest.rows))
         }
         cmds.push(send)
         (@cmd.batch(cmds), state.replace_tab(tab).prune_early_exits())
       } else {
         // The tab was closed while the open was in flight; the session
-        // belongs to nobody, so retire it on the host connection that opened
-        // it, even if another device is focused now.
+        // belongs to nobody, so retire it on its exact original transport.
         (
-          @cmd.batch([
-            channel.send_close(transport?, id~),
-            drop_pending(channel, transport, id),
-          ]),
+          @cmd.batch([session.send_close(), discard_opening(key, session)]),
           state.prune_early_exits(),
         )
       }
@@ -589,7 +586,7 @@ fn update(
     OpenFailed(key~, message~, uncertain~) =>
       match state.tab_by_key(key) {
         // Accept open/load failures only while the tab is still opening.
-        Some({ command: Some(command), status: TabOpening(..), .. }) => {
+        Some({ command: Some(command), phase: Waiting | Opening(..), .. }) => {
           let state = retire_command_tab(state, ctx, key)
           if uncertain {
             // The open request may have reached the host (e.g. malformed reply):
@@ -614,13 +611,13 @@ fn update(
             )
           }
         }
-        Some({ status: TabOpening(..), .. } as tab) =>
+        Some({ phase: Waiting | Opening(..), .. } as tab) =>
           (
             @cmd.none,
             state
             .replace_tab({
               ..tab,
-              status: TabFailed(message~),
+              phase: Failed(message~),
               input: @pty.InputQueue::empty(),
             })
             .prune_early_exits(),
@@ -630,11 +627,11 @@ fn update(
     UserInput(key~, data~) | BinaryInput(key~, data~) => {
       guard checkout_ready &&
         state.tab_by_key(key) is Some(tab) &&
-        tab.status is (TabOpening(..) | TabRunning) else {
+        tab.phase is (Waiting | Opening(..) | Running(_)) else {
         return (@cmd.none, state)
       }
       let (cmd, tab) = queue_input(dispatch, tab, data, msg is BinaryInput(..))
-      let state = if tab.status is TabRunning &&
+      let state = if tab.phase is Running(_) &&
         tab.input.failure() is None &&
         !data.is_empty() {
         {
@@ -651,7 +648,9 @@ fn update(
     InputSettled(key~, id~, token~, failure~) =>
       finish_input(dispatch, state, key, id, token, failure)
     InputPaused(key~, id~, failure~) => {
-      guard state.tab_by_key(key) is Some(tab) && tab.id == Some(id) else {
+      guard state.tab_by_key(key) is Some(tab) &&
+        tab.phase is Running(session) &&
+        session.id() == id else {
         return (@cmd.none, state)
       }
       let (cmd, tab) = apply_input_failure(dispatch, tab, failure)
@@ -662,13 +661,8 @@ fn update(
         return (@cmd.none, state)
       }
       let state = state.replace_tab({ ..tab, size: Some({ cols, rows, }), })
-      if checkout_ready && tab.status is TabRunning && tab.id is Some(id) {
-        (
-          tab.workspace
-          .channel()
-          .send_resize(transport?=tab.transport, id~, cols~, rows~),
-          state,
-        )
+      if checkout_ready && tab.phase is Running(session) {
+        (session.send_resize(cols~, rows~), state)
       } else {
         (@cmd.none, state)
       }
@@ -709,56 +703,47 @@ fn update(
           (@cmd.none, { ..state, open: true, shown, })
         }
       }
-    SessionExited(channel~, id~, code~) =>
-      match state.tab_by_id(channel, id) {
-        // The command ended, on its own or interrupted. The tab stays, with
-        // its session id spent, until the report has read its screen.
-        Some({ command: Some(command), .. } as tab) =>
-          (
-            report_command(dispatch, tab.key, command.shell, exit_code_of(code)),
-            state.replace_tab({ ..tab, id: None, status: TabExited(code~), }),
-          )
-        // The shell ended (Ctrl+D, `exit`, or a crash): its tab retires,
-        // and the visible group's last tab takes the panel with it.
-        Some(tab) => {
-          let was_shown = state.open && state.shown == Some(tab.key)
-          let state = drop_tab(state, ctx, tab.key).prune_early_exits()
-          let cmds : Array[@cmd.Cmd] = []
-          let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
-          (@cmd.batch(cmds), state)
-        }
+    SessionExited(channel~, transport~, id~, code~) =>
+      match state.tab_by_session(channel, id, transport?) {
+        Some(tab) => finish_tab_exit(dispatch, state, ctx, tab, code~)
         None =>
           if state.tabs.any(tab => {
-              tab.workspace.channel() == channel &&
-              tab.status is TabOpening(requested=true)
+              tab.workspace.channel() == channel && tab.phase is Opening(..)
             }) {
             // A command tab may be the one opening: keep the output buffered
             // for it until the reply says whose session this was.
             let commands_opening = state.tabs.any(tab => {
               tab.workspace.channel() == channel &&
-              tab.status is TabOpening(requested=true) &&
+              tab.phase is Opening(..) &&
               tab.command is Some(_)
             })
+            let entry : EarlyExit = {
+              connection: channel,
+              transport,
+              id,
+              code,
+            }
             (
               if commands_opening {
                 @cmd.none
               } else {
-                drop_pending(channel, None, id)
+                drop_pending(channel, transport, id)
               },
               if state.exited_before_open.any(exited => {
-                  exited.0 == channel && exited.1 == id
+                  exited.connection == channel &&
+                  exited.transport == transport &&
+                  exited.id == id
                 }) {
                 state
               } else {
                 {
                   ..state,
-                  exited_before_open: state.exited_before_open +
-                  [(channel, id, code)],
+                  exited_before_open: state.exited_before_open + [entry],
                 }
               },
             )
           } else {
-            (drop_pending(channel, None, id), state)
+            (drop_pending(channel, transport, id), state)
           }
       }
   }
@@ -821,8 +806,8 @@ fn disconnect(
       tabs: state.tabs.filter(tab => tab.workspace.channel() != channel),
       active: state.active.filter(entry => entry.0.channel() != channel),
       shown,
-      exited_before_open: state.exited_before_open.filter(owner => {
-        owner.0 != channel
+      exited_before_open: state.exited_before_open.filter(exited => {
+        exited.connection != channel
       }),
     }.clear_focus_if(target => retired_keys.contains(target)),
   )

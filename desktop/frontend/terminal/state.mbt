@@ -36,15 +36,28 @@ using @pty {type Connection}
 
 ///|
 #derive(Eq)
-priv enum TabStatus {
-  /// Waiting for the emulator, or for the one dispatched `terminal.open`.
-  TabOpening(requested~ : Bool)
-  TabRunning
+priv enum TabPhase {
+  /// Waiting for the emulator to mount and report its initial grid size.
+  Waiting
+  /// `terminal.open` has been dispatched with `sent_size`; awaiting reply.
+  Opening(sent_size~ : @xterm.Size)
+  /// Live PTY session bound to its exact physical transport.
+  Running(@pty.Session)
   /// Opening or driving the session failed.
-  TabFailed(message~ : String)
+  Failed(message~ : String)
   /// A command tab whose command ended and whose result is being read from
   /// its screen; the tab retires when that report lands.
-  TabExited(code~ : Int32)
+  Exited(code~ : Int32)
+}
+
+///|
+/// Session exit that arrived before its `terminal.open` reply.
+#derive(Eq)
+priv struct EarlyExit {
+  connection : Connection
+  transport : @pty.TransportId?
+  id : String
+  code : Int32
 }
 
 ///|
@@ -70,25 +83,19 @@ priv struct FocusRequest {
 ///|
 /// One terminal tab. `key` is the panel's own stable handle (the emulator
 /// widget is keyed by it, and it exists before the host names the session);
-/// `id` is the host's session id once `terminal_open` replies.
+/// `phase` carries the bound `@pty.Session` once `terminal.open` replies.
 /// `session`/`workspace_path` are the binding the tab was opened with —
 /// restarts reuse them, so a tab never migrates between workspaces.
 #derive(Eq)
 priv struct Tab {
   key : String
-  id : String?
-  /// Physical transport instance pinned when `terminal.open` succeeded, fencing
-  /// subsequent resize, input, close, and ACK ops against socket replacement.
-  transport : @pty.TransportId?
   workspace : WorkspaceKey
   workspace_label : String
   session : String
   workspace_path : @common.Uri?
-  status : TabStatus
+  phase : TabPhase
   /// Latest grid reported by this tab's emulator (`EmulatorReady` / `ViewportResized`).
   size : @xterm.Size?
-  /// Grid sent in `terminal.open`, so resizes that arrived while opening replay on `Opened`.
-  opened_size : @xterm.Size?
   /// `None` for an ordinary shell tab.
   command : TabCommand?
   input : @pty.InputQueue
@@ -112,12 +119,10 @@ struct State {
   /// Targeted focus request for a specific tab key.
   focus : FocusRequest?
   next_focus_seq : Int32
-  /// Session UUIDs whose exit event beat their `terminal_open` reply, paired
-  /// with the channel used to discard that channel's pending output on loss
-  /// and the exit code that event carried. The reply is the first event that
-  /// identifies the opening tab, so it consumes the entry and retires that
-  /// tab instead of reviving an already-dead session.
-  exited_before_open : Array[(Connection, String, Int32)]
+  /// Session exits that beat their `terminal_open` reply. The reply is the
+  /// first event that identifies the opening tab, so it consumes the entry and
+  /// retires that tab instead of reviving an already-dead session.
+  exited_before_open : Array[EarlyExit]
   /// Root-owned input snapshot used to retire dead channels. Keeping it
   /// beside the tabs makes input reconciliation a normal state transition.
   live_channels : Array[Connection]
@@ -292,10 +297,18 @@ fn State::tab_by_key(self : State, key : String) -> Tab? {
 }
 
 ///|
-fn State::tab_by_id(self : State, channel : Connection, id : String) -> Tab? {
+fn State::tab_by_session(
+  self : State,
+  channel : Connection,
+  id : String,
+  transport? : @pty.TransportId,
+) -> Tab? {
   self.tabs
   .iter()
-  .find_first(tab => tab.workspace.channel() == channel && tab.id == Some(id))
+  .find_first(tab => {
+    tab.phase is Running(session) &&
+    session.matches(connection=channel, id~, transport?)
+  })
 }
 
 ///|
@@ -362,7 +375,12 @@ enum Msg {
   ToggleTerminal
   ToggleMaximized
   /// `terminal_exit` event: the shell ended, so its tab retires.
-  SessionExited(channel~ : Connection, id~ : String, code~ : Int32)
+  SessionExited(
+    channel~ : Connection,
+    transport~ : @pty.TransportId?,
+    id~ : String,
+    code~ : Int32,
+  )
   /// Open one more terminal in the active conversation's workspace.
   NewTerminal
   /// Close the focused workspace's active terminal, as its close button does.
@@ -372,15 +390,8 @@ enum Msg {
   TabClosed(key~ : String)
   /// The tab's emulator is mounted, fitted, and reports its grid size.
   EmulatorReady(key~ : String, cols~ : Int32, rows~ : Int32)
-  /// `terminal_open` replied for the tab. The channel and physical transport
-  /// are retained because the tab may have been closed or the UI may have
-  /// switched devices meanwhile.
-  Opened(
-    channel~ : Connection,
-    transport~ : @pty.TransportId?,
-    key~ : String,
-    id~ : String,
-  )
+  /// `terminal_open` replied for the tab with a bound `@pty.Session`.
+  Opened(key~ : String, session~ : @pty.Session)
   OpenFailed(key~ : String, message~ : String, uncertain~ : Bool)
   /// Keystrokes from one tab's emulator (fallback when direct write is unavailable).
   UserInput(key~ : String, data~ : String)
@@ -430,7 +441,7 @@ pub fn Msg::session_exited(
   id~ : String,
   code~ : Int32,
 ) -> Msg {
-  SessionExited(channel~, id~, code~)
+  SessionExited(channel~, transport=None, id~, code~)
 }
 
 ///|

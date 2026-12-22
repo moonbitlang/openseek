@@ -13,12 +13,12 @@ priv enum TabDisplayStatus {
 }
 
 ///|
-fn TabStatus::to_display(self : TabStatus) -> TabDisplayStatus {
+fn TabPhase::to_display(self : TabPhase) -> TabDisplayStatus {
   match self {
-    TabOpening(..) => Starting
-    TabRunning => Running
-    TabFailed(message~) => Failed(message)
-    TabExited(code~) => Exited(code)
+    Waiting | Opening(..) => Starting
+    Running(_) => Running
+    Failed(message~) => Failed(message)
+    Exited(code~) => Exited(code)
   }
 }
 
@@ -81,7 +81,7 @@ fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
     {
       key: tab.key,
       label,
-      status: tab.status.to_display(),
+      status: tab.phase.to_display(),
       active: active is Some(current) && current.key == tab.key,
     }
   })
@@ -96,11 +96,11 @@ fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
   } else if !ctx.connected {
     Disconnected(ctx.connection_notice)
   } else if active is Some(tab) {
-    match tab.status {
-      TabOpening(..) => Starting
-      TabFailed(message~) => Error(message)
-      TabExited(code~) => TabExit(code)
-      TabRunning =>
+    match tab.phase {
+      Waiting | Opening(..) => Starting
+      Failed(message~) => Error(message)
+      Exited(code~) => TabExit(code)
+      Running(_) =>
         match tab.input.failure() {
           Some(Reconnecting) => InputReconnecting
           Some(Failed(message)) => Error(message)

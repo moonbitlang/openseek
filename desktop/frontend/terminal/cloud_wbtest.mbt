@@ -18,7 +18,7 @@ test "Cloud terminal groups and exit events are scoped by connection, not PTY id
   )
   let (_, state) = update(
     emit,
-    Opened(channel=a.channel, transport=None, key=key_a, id="pty-1"),
+    Opened(key=key_a, session=test_session(a.channel, "pty-1")),
     state,
     a,
   )
@@ -32,7 +32,7 @@ test "Cloud terminal groups and exit events are scoped by connection, not PTY id
   )
   let (_, state) = update(
     emit,
-    Opened(channel=b.channel, transport=None, key=key_b, id="pty-1"),
+    Opened(key=key_b, session=test_session(b.channel, "pty-1")),
     state,
     b,
   )
@@ -40,7 +40,7 @@ test "Cloud terminal groups and exit events are scoped by connection, not PTY id
   assert_eq(state.visible_tabs(b).length(), 1)
   let (_, state) = update(
     emit,
-    SessionExited(channel=a.channel, id="pty-1", code=0),
+    SessionExited(channel=a.channel, transport=None, id="pty-1", code=0),
     state,
     b,
   )
@@ -133,7 +133,9 @@ test "repeated emulator readiness opens only one PTY while authentication is pen
     state,
     ctx,
   )
-  assert_true(opening.tabs[0].status is TabOpening(requested=true))
+  assert_true(
+    opening.tabs[0].phase is Opening(sent_size={ cols: 80, rows: 24, }),
+  )
   let (_, repeated) = update(
     emit,
     EmulatorReady(key=tab.key, cols=80, rows=24),

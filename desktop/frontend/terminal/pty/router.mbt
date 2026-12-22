@@ -5,40 +5,54 @@
 // - Physical transports are explicitly registered under their owning
 //   `Connection` (`live_transports`). Incoming notifications (`deliver_output`)
 //   only look up live flags and never resurrect a disconnected transport.
-// - `sessions` and `pending` are keyed by `(Connection, TransportId?, String)`
-//   so two physical transports on the same connection can never cross-claim
-//   each other's buffered data even when PTY ids repeat.
+// - `sessions` and `pending` are keyed directly by bound `Session` values so
+//   two physical transports on the same connection can never cross-claim each
+//   other's buffered data even when PTY ids repeat.
+// - One `openings` table tracks `Preparing` -> `Sent` -> `Cancelled`, and
+//   `claim_opening` / `discard_opening` atomically settle buffered chunks
+//   before removing the opening and pruning unclaimed output.
 // - `disconnect(connection)` invalidates every transport flag owned by
 //   `connection` regardless of whether sessions or writers were already removed.
 
 ///|
-/// Desired input-writer projection for one live running session.
-pub(all) struct InputWriterSpec {
-  connection : Connection
-  transport : TransportId?
-  id : String
-  accepting : Bool
+/// Input-writer eligibility for one projected running route.
+pub(all) enum RouteInput {
+  Disabled
+  Paused
+  Active
 }
 
 ///|
-priv struct OpeningEntry {
-  connection : Connection
-  mut transport : TransportId?
-  mut alive : Ref[Bool]?
-  mut sent : Bool
+/// Declarative projection of one live running terminal tab into `Router`.
+pub(all) struct Route {
+  key : String
+  session : Session
+  input : RouteInput
 }
 
 ///|
-priv struct CancelledOpening {
+priv struct BoundTransport {
   connection : Connection
-  transport : TransportId?
+  transport : TransportId
   alive : Ref[Bool]
+}
+
+///|
+priv enum Opening {
+  /// Registered before an async handshake (`connect_cloud`) completes.
+  Preparing(Connection)
+  /// Bound to a live physical transport with `terminal.open` sent.
+  Sent(BoundTransport)
+  /// Cancelled after `terminal.open` was sent; waiting for a late reply to
+  /// close the orphaned PTY on its exact original transport.
+  Cancelled(BoundTransport)
 }
 
 ///|
 priv struct SessionEntry {
+  key : String
   alive : Ref[Bool]
-  on_output : (String, () -> Unit) -> Unit
+  on_output : (String, String, () -> Unit) -> Unit
 }
 
 ///|
@@ -50,9 +64,7 @@ priv struct PendingChunk {
 
 ///|
 priv struct InputWriter {
-  connection : Connection
-  transport : TransportId?
-  id : String
+  session : Session
   alive : Ref[Bool]
   mut accepting : Bool
   mut queue : InputQueue
@@ -64,20 +76,14 @@ struct Router {
   /// and removed on disconnect so delayed ACKs, closes, and writers from a
   /// dead transport become strict no-ops with zero leaks.
   live_transports : Map[Connection, Map[TransportId, Ref[Bool]]]
-  /// Fallback liveness flags for connections without a pinned `TransportId`.
-  connection_liveness : Map[Connection, Ref[Bool]]
-  openings : Map[String, OpeningEntry]
-  cancelled_openings : Map[String, CancelledOpening]
-  sessions : Map[(Connection, TransportId?, String), SessionEntry]
-  pending : Map[(Connection, TransportId?, String), Array[PendingChunk]]
+  openings : Map[String, Opening]
+  sessions : Map[Session, SessionEntry]
+  pending : Map[Session, Array[PendingChunk]]
   input_writers : Map[String, InputWriter]
-  mut projected_opening_channels : Array[Connection]
-  emit_ack : (Connection, TransportId?, String, Int32) -> Unit
-  emit_close : (Connection, TransportId?, String) -> Unit
+  emit_ack : (Session, Int32) -> Unit
+  emit_close : (Session) -> Unit
   emit_input : (
-    Connection,
-    TransportId?,
-    String,
+    Session,
     InputBatch,
     (InputWriteFailure?, (@cmd.Cmd) -> Unit) -> Unit,
   ) -> @cmd.Cmd
@@ -86,25 +92,20 @@ struct Router {
 ///|
 /// Create a standalone router with injectable transport callbacks.
 fn Router::new(
-  emit_ack~ : (Connection, TransportId?, String, Int32) -> Unit,
-  emit_close~ : (Connection, TransportId?, String) -> Unit,
+  emit_ack~ : (Session, Int32) -> Unit,
+  emit_close~ : (Session) -> Unit,
   emit_input~ : (
-    Connection,
-    TransportId?,
-    String,
+    Session,
     InputBatch,
     (InputWriteFailure?, (@cmd.Cmd) -> Unit) -> Unit,
   ) -> @cmd.Cmd = fire_input_request,
 ) -> Router {
   {
     live_transports: Map([]),
-    connection_liveness: Map([]),
     openings: Map([]),
-    cancelled_openings: Map([]),
     sessions: Map([]),
     pending: Map([]),
     input_writers: Map([]),
-    projected_opening_channels: [],
     emit_ack,
     emit_close,
     emit_input,
@@ -131,53 +132,32 @@ fn Router::register_transport(
 }
 
 ///|
-fn Router::register_liveness(
-  self : Router,
-  connection : Connection,
-  transport : TransportId?,
-) -> Ref[Bool] {
-  match transport {
-    Some(tid) => self.register_transport(connection, tid)
-    None => self.connection_liveness.get_or_init(connection, () => Ref(true))
-  }
-}
-
-///|
 /// Look up an already-live transport flag without creating a new entry.
 /// Disconnected transports return `None`, preventing late notifications from
 /// resurrecting dead transport flags.
 fn Router::lookup_liveness(
   self : Router,
   connection : Connection,
-  transport : TransportId?,
+  transport : TransportId,
 ) -> Ref[Bool]? {
-  match transport {
-    Some(tid) =>
-      self.live_transports
-      .get(connection)
-      .bind(per_conn => per_conn.get(tid))
-      .bind(flag => if flag.val { Some(flag) } else { None })
-    None =>
-      self.connection_liveness
-      .get(connection)
-      .bind(flag => if flag.val { Some(flag) } else { None })
-  }
+  self.live_transports
+  .get(connection)
+  .bind(per_conn => per_conn.get(transport))
+  .bind(flag => if flag.val { Some(flag) } else { None })
 }
 
 ///|
 fn Router::make_one_shot_ack(
   self : Router,
-  connection : Connection,
-  transport : TransportId?,
+  session : Session,
   alive : Ref[Bool],
-  id : String,
   sequence : Int32,
 ) -> () -> Unit {
   let done = Ref(false)
   () => {
     if !done.val && alive.val {
       done.val = true
-      (self.emit_ack)(connection, transport, id, sequence)
+      (self.emit_ack)(session, sequence)
     }
   }
 }
@@ -186,39 +166,43 @@ fn Router::make_one_shot_ack(
 fn Router::has_active_opening(
   self : Router,
   connection : Connection,
-  transport : TransportId?,
+  transport : TransportId,
 ) -> Bool {
-  if self.projected_opening_channels.contains(connection) {
-    return true
-  }
   for _, entry in self.openings {
-    if entry.connection == connection {
-      let alive_ok = match entry.alive {
-        Some(flag) => flag.val
-        None => true
-      }
-      let transport_ok = match (entry.transport, transport) {
-        (Some(expected), Some(actual)) => expected == actual
-        _ => true
-      }
-      if alive_ok && transport_ok {
-        return true
-      }
+    match entry {
+      Preparing(owner) if owner == connection => return true
+      Sent(bound) if bound.connection == connection &&
+        bound.transport == transport &&
+        bound.alive.val => return true
+      _ => ()
     }
   }
   false
 }
 
 ///|
-fn Router::drop_pending_key(
-  self : Router,
-  key : (Connection, TransportId?, String),
-) -> Unit {
-  guard self.pending.get(key) is Some(chunks) else { return }
-  self.pending.remove(key)
+fn Router::drop_pending_session(self : Router, session : Session) -> Unit {
+  guard self.pending.get(session) is Some(chunks) else { return }
+  self.pending.remove(session)
   for chunk in chunks {
     if chunk.alive.val {
-      (self.emit_ack)(key.0, key.1, key.2, chunk.sequence)
+      (self.emit_ack)(session, chunk.sequence)
+    }
+  }
+}
+
+///|
+fn Router::flush_pending_session(
+  self : Router,
+  session : Session,
+  on_output : (String, () -> Unit) -> Unit,
+) -> Unit {
+  guard self.pending.get(session) is Some(chunks) else { return }
+  self.pending.remove(session)
+  for chunk in chunks {
+    if chunk.alive.val {
+      let ack = self.make_one_shot_ack(session, chunk.alive, chunk.sequence)
+      on_output(chunk.data, ack)
     }
   }
 }
@@ -229,16 +213,16 @@ fn Router::prune_unclaimed(
   connection : Connection,
   transport : TransportId?,
 ) -> Unit {
-  guard !self.has_active_opening(connection, transport) else { return }
-  let stale_pending : Array[(Connection, TransportId?, String)] = []
-  for key, _ in self.pending {
-    if key.0 == connection &&
-      (transport is None || key.1 == transport || key.1 is None) {
-      stale_pending.push(key)
+  let stale : Array[Session] = []
+  for session, _ in self.pending {
+    if session.connection == connection &&
+      (transport is None || Some(session.transport) == transport) &&
+      !self.has_active_opening(session.connection, session.transport) {
+      stale.push(session)
     }
   }
-  for key in stale_pending {
-    self.drop_pending_key(key)
+  for session in stale {
+    self.drop_pending_session(session)
   }
 }
 
@@ -249,47 +233,28 @@ fn Router::begin_opening(
   self : Router,
   opening_id~ : String,
   connection~ : Connection,
-  transport? : TransportId,
 ) -> Unit {
-  let alive : Ref[Bool]? = match transport {
-    Some(tid) => Some(self.register_transport(connection, tid))
-    None => None
-  }
-  self.cancelled_openings.remove(opening_id)
-  self.openings[opening_id] = {
-    connection,
-    transport,
-    alive,
-    sent: transport is Some(_),
-  }
+  self.openings[opening_id] = Preparing(connection)
 }
 
 ///|
 /// Bind an opening's physical transport once (right before sending
 /// `terminal.open`). Returns `false` if the opening was cancelled, disconnected,
-/// or already bound to a different physical transport.
+/// or already bound.
 fn Router::mark_opening_sending(
   self : Router,
   opening_id~ : String,
-  transport? : TransportId,
+  transport~ : TransportId,
 ) -> Bool {
-  guard self.openings.get(opening_id) is Some(entry) else { return false }
-  match (entry.transport, transport) {
-    (Some(existing), Some(next)) if existing != next => return false
-    _ => ()
+  guard self.openings.get(opening_id) is Some(Preparing(connection)) else {
+    return false
   }
-  let bound_transport = match entry.transport {
-    Some(_) => entry.transport
-    None => transport
-  }
-  let alive = self.register_liveness(entry.connection, bound_transport)
+  let alive = self.register_transport(connection, transport)
   guard alive.val else {
     self.openings.remove(opening_id)
     return false
   }
-  entry.transport = bound_transport
-  entry.alive = Some(alive)
-  entry.sent = true
+  self.openings[opening_id] = Sent({ connection, transport, alive, })
   true
 }
 
@@ -301,69 +266,86 @@ fn Router::mark_opening_sending(
 fn Router::reap_cancelled_opening(
   self : Router,
   opening_id~ : String,
-  pty_id~ : String,
-  resolved_transport? : TransportId,
+  session~ : Session,
 ) -> Bool {
-  guard self.cancelled_openings.get(opening_id) is Some(cancelled) else {
+  guard self.openings.get(opening_id) is Some(Cancelled(bound)) else {
     return false
   }
-  self.cancelled_openings.remove(opening_id)
-  let matches_original = match (cancelled.transport, resolved_transport) {
-    (Some(expected), Some(actual)) => expected == actual
-    _ => true
-  }
-  if cancelled.alive.val && matches_original {
-    (self.emit_close)(cancelled.connection, cancelled.transport, pty_id)
-    self.drop_pending_key((cancelled.connection, cancelled.transport, pty_id))
+  self.openings.remove(opening_id)
+  if bound.alive.val &&
+    bound.connection == session.connection &&
+    bound.transport == session.transport {
+    (self.emit_close)(session)
+    self.drop_pending_session(session)
   }
   true
 }
 
 ///|
-/// Mark a tracked opening complete when the state layer accepts `Opened`.
-pub fn Router::complete_opening(self : Router, opening_id~ : String) -> Unit {
-  if self.openings.get(opening_id) is Some(entry) {
-    self.openings.remove(opening_id)
-    self.prune_unclaimed(entry.connection, entry.transport)
-  }
+/// Atomically flush buffered output for `session`, mark `opening_id` complete,
+/// and prune remaining unclaimed output on that transport if no other openings
+/// remain.
+pub fn Router::claim_opening(
+  self : Router,
+  opening_id~ : String,
+  session~ : Session,
+  on_output~ : (String, () -> Unit) -> Unit,
+) -> Unit {
+  self.flush_pending_session(session, on_output)
+  self.openings.remove(opening_id)
+  self.prune_unclaimed(session.connection, Some(session.transport))
+}
+
+///|
+/// Atomically drop and ACK buffered output for an early-exited or abandoned
+/// session, mark `opening_id` complete, and prune remaining unclaimed output.
+pub fn Router::discard_opening(
+  self : Router,
+  opening_id~ : String,
+  session~ : Session,
+) -> Unit {
+  self.drop_pending_session(session)
+  self.openings.remove(opening_id)
+  self.prune_unclaimed(session.connection, Some(session.transport))
 }
 
 ///|
 /// Reject/fail an active opening and release unclaimed pending chunks if no
 /// other openings remain on that connection/transport.
 fn Router::reject_opening(self : Router, opening_id~ : String) -> Unit {
-  if self.openings.get(opening_id) is Some(entry) {
-    self.openings.remove(opening_id)
-    self.prune_unclaimed(entry.connection, entry.transport)
-  } else {
-    self.cancelled_openings.remove(opening_id)
+  guard self.openings.get(opening_id) is Some(entry) else { return }
+  self.openings.remove(opening_id)
+  match entry {
+    Preparing(connection) => self.prune_unclaimed(connection, None)
+    Sent(bound) => self.prune_unclaimed(bound.connection, Some(bound.transport))
+    Cancelled(_) => ()
   }
 }
 
 ///|
 /// Cancel an active opening.
 ///
-/// - If `terminal.open` has not been sent yet (e.g. awaiting Cloud auth),
-///   simply drops the opening so `mark_opening_sending` aborts before sending.
-/// - If `terminal.open` was already sent, keeps a tombstone bound to the exact
-///   original transport so a late reply closes the orphaned PTY safely.
+/// - If `terminal.open` has not been sent yet (`Preparing`), drops the opening
+///   so `mark_opening_sending` aborts before sending.
+/// - If `terminal.open` was already sent (`Sent`), transitions to `Cancelled`
+///   bound to the exact original transport so a late reply closes the orphan.
 fn Router::cancel_opening(self : Router, opening_id~ : String) -> Unit {
   guard self.openings.get(opening_id) is Some(entry) else { return }
-  self.openings.remove(opening_id)
-  if entry.sent {
-    let alive = match entry.alive {
-      Some(flag) => flag
-      None => self.register_liveness(entry.connection, entry.transport)
+  match entry {
+    Preparing(connection) => {
+      self.openings.remove(opening_id)
+      self.prune_unclaimed(connection, None)
     }
-    if alive.val {
-      self.cancelled_openings[opening_id] = {
-        connection: entry.connection,
-        transport: entry.transport,
-        alive,
+    Sent(bound) => {
+      if bound.alive.val {
+        self.openings[opening_id] = Cancelled(bound)
+      } else {
+        self.openings.remove(opening_id)
       }
+      self.prune_unclaimed(bound.connection, Some(bound.transport))
     }
+    Cancelled(_) => ()
   }
-  self.prune_unclaimed(entry.connection, entry.transport)
 }
 
 ///|
@@ -378,111 +360,53 @@ pub fn cancel_opening(opening_id~ : String) -> @cmd.Cmd {
 /// transport's liveness flag.
 fn Router::deliver_output(
   self : Router,
-  connection~ : Connection,
-  transport? : TransportId,
-  id~ : String,
+  session~ : Session,
   sequence~ : Int32,
   data~ : String,
 ) -> Unit {
-  let session_key = (connection, transport, id)
-  let matched_session = match self.sessions.get(session_key) {
-    Some(session) if session.alive.val => Some((transport, session))
-    _ =>
-      if transport is Some(_) {
-        match self.sessions.get((connection, None, id)) {
-          Some(session) if session.alive.val => Some((transport, session))
-          _ => None
-        }
-      } else {
-        None
-      }
-  }
-  if matched_session is Some((ack_transport, session)) {
-    let ack = self.make_one_shot_ack(
-      connection,
-      ack_transport,
-      session.alive,
-      id,
-      sequence,
-    )
-    (session.on_output)(data, ack)
+  if self.sessions.get(session) is Some(entry) && entry.alive.val {
+    let ack = self.make_one_shot_ack(session, entry.alive, sequence)
+    (entry.on_output)(entry.key, data, ack)
     return
   }
   // Only already-registered live transports may buffer pending output; a late
   // notification from a disconnected transport is silently ignored without
   // creating a fresh liveness entry.
-  guard self.lookup_liveness(connection, transport) is Some(alive) else {
+  guard self.lookup_liveness(session.connection, session.transport)
+    is Some(alive) else {
     // If an unclaimed output arrives on a brand-new live transport with no
     // sessions/openings registered yet, ACK once without leaking a flag.
-    if transport is Some(tid) && connection.current_transport() == Some(tid) {
-      (self.emit_ack)(connection, transport, id, sequence)
+    if session.connection.current_transport() == Some(session.transport) {
+      (self.emit_ack)(session, sequence)
     }
     return
   }
-  if self.has_active_opening(connection, transport) {
-    let chunks = self.pending.get(session_key).unwrap_or([])
+  if self.has_active_opening(session.connection, session.transport) {
+    let chunks = self.pending.get(session).unwrap_or([])
     chunks.push({ sequence, data, alive, })
-    self.pending[session_key] = chunks
+    self.pending[session] = chunks
   } else {
-    (self.emit_ack)(connection, transport, id, sequence)
+    (self.emit_ack)(session, sequence)
   }
 }
 
 ///|
-/// Synchronously flush any chunks buffered for `(connection, transport, id)`
-/// into `on_output` with one-shot ACK callbacks.
-pub fn Router::flush_pending(
-  self : Router,
-  connection~ : Connection,
-  transport? : TransportId,
-  id~ : String,
-  on_output~ : (String, () -> Unit) -> Unit,
-) -> Unit {
-  let matching : Array[(Connection, TransportId?, String)] = []
-  for key, _ in self.pending {
-    if key.0 == connection &&
-      key.2 == id &&
-      (transport is None || key.1 == transport) {
-      matching.push(key)
-    }
-  }
-  for key in matching {
-    if self.pending.get(key) is Some(chunks) {
-      self.pending.remove(key)
-      for chunk in chunks {
-        if chunk.alive.val {
-          let ack = self.make_one_shot_ack(
-            connection,
-            key.1,
-            chunk.alive,
-            id,
-            chunk.sequence,
-          )
-          on_output(chunk.data, ack)
-        }
-      }
-    }
-  }
-}
-
-///|
-/// Drop and ACK buffered output for an unclaimed session on a live transport.
+/// Drop and ACK buffered output for an unclaimed PTY id on `connection`
+/// (scoped to `transport` when known).
 pub fn Router::drop_pending(
   self : Router,
   connection~ : Connection,
   transport? : TransportId,
   id~ : String,
 ) -> Unit {
-  let matching : Array[(Connection, TransportId?, String)] = []
-  for key, _ in self.pending {
-    if key.0 == connection &&
-      key.2 == id &&
-      (transport is None || key.1 == transport) {
-      matching.push(key)
+  let matching : Array[Session] = []
+  for session, _ in self.pending {
+    if session.matches(connection~, id~, transport?) {
+      matching.push(session)
     }
   }
-  for key in matching {
-    self.drop_pending_key(key)
+  for session in matching {
+    self.drop_pending_session(session)
   }
 }
 
@@ -507,33 +431,32 @@ pub fn Router::disconnect(
           self.live_transports.remove(connection)
         }
       }
-    None => {
-      if self.connection_liveness.get(connection) is Some(flag) {
-        flag.val = false
-        self.connection_liveness.remove(connection)
-      }
+    None =>
       if self.live_transports.get(connection) is Some(per_conn) {
         for _, flag in per_conn {
           flag.val = false
         }
         self.live_transports.remove(connection)
       }
-      self.projected_opening_channels = self.projected_opening_channels.filter(c => {
-        c != connection
-      })
+  }
+  let matches_transport = (owner : Connection, tid : TransportId) => {
+    owner == connection && (transport is None || transport == Some(tid))
+  }
+  self.openings.retain((_, entry) => {
+    match entry {
+      Preparing(owner) => !(owner == connection && transport is None)
+      Sent(bound) | Cancelled(bound) =>
+        !matches_transport(bound.connection, bound.transport)
     }
-  }
-  let matches = (owner : Connection, tid : TransportId?) => {
-    owner == connection && (transport is None || tid == transport)
-  }
-  self.openings.retain((_, entry) => !matches(entry.connection, entry.transport))
-  self.cancelled_openings.retain((_, entry) => {
-    !matches(entry.connection, entry.transport)
   })
-  self.sessions.retain((key, _) => !matches(key.0, key.1))
-  self.pending.retain((key, _) => !matches(key.0, key.1))
+  self.sessions.retain((session, _) => {
+    !matches_transport(session.connection, session.transport)
+  })
+  self.pending.retain((session, _) => {
+    !matches_transport(session.connection, session.transport)
+  })
   self.input_writers.retain((_, writer) => {
-    if matches(writer.connection, writer.transport) {
+    if matches_transport(writer.session.connection, writer.session.transport) {
       writer.accepting = false
       false
     } else {
@@ -543,63 +466,64 @@ pub fn Router::disconnect(
 }
 
 ///|
-/// Project state-owned session bindings, opening channels, and input writers
-/// into the router. Preserves live `InputWriter` instances in-place across
-/// unrelated refreshes so in-flight writes keep their exact
-/// `(connection, transport, id)` identity.
+/// Project state-owned running routes into the router. Preserves live
+/// `InputWriter` instances in-place across unrelated refreshes so in-flight
+/// writes keep their exact bound `Session` identity.
 pub fn Router::sync_routes(
   self : Router,
-  sessions~ : Map[
-    (Connection, TransportId?, String),
-    (String, () -> Unit) -> Unit,
-  ],
-  opening_channels~ : Array[Connection],
-  input_writers~ : Map[String, InputWriterSpec],
+  routes~ : Array[Route],
+  on_output~ : (String, String, () -> Unit) -> Unit,
 ) -> Unit {
   self.sessions.clear()
-  for key, on_output in sessions {
-    let alive = self.register_liveness(key.0, key.1)
-    self.sessions[key] = { alive, on_output, }
+  let desired_writers : Map[String, (Session, Bool)] = Map([])
+  for route in routes {
+    let alive = self.register_transport(
+      route.session.connection,
+      route.session.transport,
+    )
+    self.sessions[route.session] = { key: route.key, alive, on_output, }
+    match route.input {
+      Active => desired_writers[route.key] = (route.session, true)
+      Paused => desired_writers[route.key] = (route.session, false)
+      Disabled => ()
+    }
   }
-  self.projected_opening_channels = opening_channels
   self.input_writers.retain((key, writer) => {
-    match input_writers.get(key) {
-      Some(spec) =>
-        writer.alive.val &&
-        writer.connection == spec.connection &&
-        writer.transport == spec.transport &&
-        writer.id == spec.id
+    match desired_writers.get(key) {
+      Some((session, _)) => writer.alive.val && writer.session == session
       None => {
         writer.accepting = false
         false
       }
     }
   })
-  for key, spec in input_writers {
+  for key, spec in desired_writers {
+    let (session, accepting) = spec
     match self.input_writers.get(key) {
       Some(existing) =>
-        existing.accepting = spec.accepting && existing.queue.failure is None
+        existing.accepting = accepting && existing.queue.failure is None
       None => {
-        let alive = self.register_liveness(spec.connection, spec.transport)
+        let alive = self.register_transport(
+          session.connection,
+          session.transport,
+        )
         self.input_writers[key] = {
-          connection: spec.connection,
-          transport: spec.transport,
-          id: spec.id,
+          session,
           alive,
-          accepting: spec.accepting,
+          accepting,
           queue: InputQueue::empty(),
         }
       }
     }
   }
-  let stale : Array[(Connection, TransportId?, String)] = []
-  for key, _ in self.pending {
-    if !self.has_active_opening(key.0, key.1) {
-      stale.push(key)
+  let stale : Array[Session] = []
+  for session, _ in self.pending {
+    if !self.has_active_opening(session.connection, session.transport) {
+      stale.push(session)
     }
   }
-  for key in stale {
-    self.drop_pending_key(key)
+  for session in stale {
+    self.drop_pending_session(session)
   }
 }
 
@@ -617,10 +541,7 @@ fn Router::pump_input_writer(
   }
   writer.queue = next_queue
   send(
-    (self.emit_input)(writer.connection, writer.transport, writer.id, batch, (
-      failure,
-      next_send,
-    ) => {
+    (self.emit_input)(writer.session, batch, (failure, next_send) => {
       self.settle_input(
         key~,
         writer~,
@@ -662,7 +583,7 @@ fn Router::settle_input(
       if writer.queue.failure is None {
         writer.accepting = false
         writer.queue = writer.queue.pause_reconnecting()
-        send(on_paused(key, writer.id, ConnectionLost))
+        send(on_paused(key, writer.session.id, ConnectionLost))
       }
     Some(failure) =>
       if writer.queue.failure is None {
@@ -673,7 +594,7 @@ fn Router::settle_input(
           ConnectionLost => ""
         }
         writer.queue = writer.queue.pause_failed(reason)
-        send(on_paused(key, writer.id, failure))
+        send(on_paused(key, writer.session.id, failure))
       }
   }
 }
@@ -704,7 +625,7 @@ pub fn Router::try_dispatch_input(
             "buffer limit exceeded",
             keep_active=true,
           )
-          send(on_paused(key, writer.id, failure))
+          send(on_paused(key, writer.session.id, failure))
         }
       } noraise {
         next_queue => {
@@ -729,26 +650,25 @@ pub fn deliver_host_output(
   sequence~ : Int32,
   data~ : String,
 ) -> @cmd.Cmd {
-  let connection = Connection::Host(channel)
-  let transport = @interop.current_host_transport(channel).map(t => {
-    TransportId::Host(t)
-  })
-  @cmd.custom_cmd(_ => {
-    router.deliver_output(connection~, transport?, id~, sequence~, data~)
-  })
+  guard @interop.current_host_transport(channel) is Some(host_transport) else {
+    return @cmd.none
+  }
+  deliver_session_output(
+    session={
+      connection: Host(channel),
+      transport: TransportId::Host(host_transport),
+      id,
+    },
+    sequence~,
+    data~,
+  )
 }
 
 ///|
-/// Deliver one incoming PTY output chunk pinned to a known physical transport
-/// (such as Cloud WebSocket `TerminalOutput`).
-fn Connection::deliver_output(
-  self : Connection,
-  transport~ : TransportId,
-  id~ : String,
+fn deliver_session_output(
+  session~ : Session,
   sequence~ : Int32,
   data~ : String,
 ) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => {
-    router.deliver_output(connection=self, transport~, id~, sequence~, data~)
-  })
+  @cmd.custom_cmd(_ => router.deliver_output(session~, sequence~, data~))
 }
