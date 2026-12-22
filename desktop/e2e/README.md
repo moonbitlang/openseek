@@ -19,7 +19,6 @@ From the repository root:
 
 ```sh
 moonx cli/just desktop-test-browser
-moonx cli/just desktop-test-artifacts
 ```
 
 The browser command builds the release console and IndexedDB tests before
@@ -29,13 +28,6 @@ running Playwright. From `desktop/e2e/`, `moonx cli/just test-browser` does the 
 ```sh
 npm test -- --grep 'test title' --debug
 ```
-
-The [offline artifact runner](run-artifact-offline.mjs) also runs via
-`npm run test:artifact-offline` in this directory. It builds the starter and
-release bundle, then checks standalone interactions, selection transfer, and
-HTML previews with fixture transport. Set `OPENSEEK_UI_CAPTURE_DIR` for local
-screenshots. [Live-model acceptance](../../tests/integration/README.md) is
-separate from offline CI.
 
 ## Harness and debugging
 
