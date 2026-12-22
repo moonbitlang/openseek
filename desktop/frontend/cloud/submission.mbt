@@ -336,7 +336,7 @@ fn State::send_pending(
   }
   let conversation = match submission.input {
     Native(_) | Terminal(_) => conversation
-    Prompt(content~, draft~, attachments~, preserve_draft~) => {
+    Prompt(content~, draft~, attachments~, preserve_draft~, result_id~) => {
       let tasks = conversation.records
         .filter(record => record.kind == "user")
         .map(record => record.task_id)
@@ -363,7 +363,7 @@ fn State::send_pending(
           preview: prompt_preview(draft, attachments),
           known_tasks: tasks,
           first_history_offset: conversation.history_window.first_prompt_offset(),
-          result_id: None,
+          result_id,
           preserve_draft,
         }),
       }

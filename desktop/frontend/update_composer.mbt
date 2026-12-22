@@ -911,51 +911,14 @@ fn send_active_conversation(
   scroll~ : Bool = true,
   restore_draft~ : Bool = true,
 ) -> (@cmd.Cmd, Model) {
-  let scroll_cmd = if scroll {
-    @transcript_component.scroll_to_latest()
-  } else {
-    @cmd.none
-  }
-  let followup_behavior = match followup {
-    Some(@composer.SteerNow) => FollowupSteer
-    Some(@composer.QueueNext) => FollowupQueue
-    None => model.followup_behavior()
-  }
   guard model.active_conversation() is Some(conv) else {
     return (@cmd.none, model)
   }
-  if conv.is_archived_read_only() ||
-    model.scheduled_session_read_only(conv) ||
-    conv.pending_semantic_submission is Some(_) ||
-    conv.saving_queue_edit() {
-    return (@cmd.none, model)
+  let draft : @composer.Draft = {
+    images: conv.images,
+    task: conv.task,
+    mentions: conv.mentions,
   }
-  let checkout = model.conversation_placement(conv)
-  // The outgoing prompt is the typed text with the chips folded in as the
-  // `<user_mentions>` envelope, so an attached chip can be sent without text.
-  let task = @composer.Draft::{
-      images: conv.images,
-      task: conv.task,
-      mentions: conv.mentions,
-    }
-    .prompt()
-    .trim()
-    .to_owned()
-  // Only composer submissions have a draft to restore after a refusal;
-  // artifact follow-ups can be retried from their button.
-  let (draft, draft_mentions) = if restore_draft {
-    (conv.task, conv.mentions)
-  } else {
-    ("", [])
-  }
-  let sendable = conv.prompt_ready() &&
-    conv.draft_sendable() &&
-    model.bridge_state() is Connected &&
-    model.api_ready() &&
-    model.conversation_model_ready(conv.engine_model) &&
-    checkout is Some(placement) &&
-    !(placement is @interop.MissingWorktree(..))
-  guard sendable else { return (@cmd.none, model) }
   let large_reference = conv.mentions
     .iter()
     .filter_map(mention => {
@@ -967,22 +930,115 @@ fn send_active_conversation(
       }
     })
     .nth(0)
-  if large_reference is Some(reference) {
+  if large_reference is Some(reference) &&
+    model.can_send_conversation(conv, draft) {
     return start_semantic_materialization(
       dispatch, model, conv, reference, followup,
     )
   }
+  let (cmd, next, _) = send_conversation_message(
+    dispatch,
+    model,
+    conv,
+    draft,
+    followup?,
+    clear_draft=true,
+    allow_queue_edit=true,
+    restore_draft~,
+    scroll~,
+  )
+  (cmd, next)
+}
+
+///|
+fn Model::can_send_conversation(
+  self : Model,
+  conv : Conversation,
+  draft : @composer.Draft,
+) -> Bool {
+  guard self.focused == conv.device &&
+    !conv.is_archived_read_only() &&
+    !self.scheduled_session_read_only(conv) &&
+    conv.pending_semantic_submission is None &&
+    !conv.saving_queue_edit() else {
+    return false
+  }
+  let checkout = self.conversation_placement(conv)
+  conv.prompt_ready() &&
+  !draft.is_blank() &&
+  self.bridge_state() is Connected &&
+  self.api_ready() &&
+  self.conversation_model_ready(conv.engine_model) &&
+  checkout is Some(placement) &&
+  !(placement is @interop.MissingWorktree(..))
+}
+
+///|
+/// Send an explicit `@composer.Draft` on `conv` without mutating selection
+/// state. Returns `true` when the Host submission machinery accepted the
+/// message and `false` when declined.
+fn send_conversation_message(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  conv : Conversation,
+  draft : @composer.Draft,
+  followup? : @composer.FollowupChoice,
+  clear_draft~ : Bool,
+  allow_queue_edit~ : Bool,
+  restore_draft~ : Bool,
+  scroll~ : Bool,
+) -> (@cmd.Cmd, Model, Bool) {
+  guard model.can_send_conversation(conv, draft) else {
+    return (@cmd.none, model, false)
+  }
+  let scroll_cmd = if scroll {
+    @transcript_component.scroll_to_latest()
+  } else {
+    @cmd.none
+  }
+  let followup_behavior = match followup {
+    Some(@composer.SteerNow) => FollowupSteer
+    Some(@composer.QueueNext) => FollowupQueue
+    None => model.followup_behavior()
+  }
+  let task = draft.prompt().trim().to_owned()
+  let (restore_text, restore_mentions) = if restore_draft {
+    (draft.task, draft.mentions)
+  } else {
+    ("", [])
+  }
   if conv.is_running() {
     return send_running_followup(
-      dispatch, model, conv, task, draft, draft_mentions, followup_behavior, scroll_cmd,
+      dispatch,
+      model,
+      conv,
+      task,
+      restore_text,
+      restore_mentions,
+      draft.images,
+      followup_behavior,
+      scroll_cmd,
+      clear_draft~,
+      allow_queue_edit~,
     )
   }
   if !(conv.controls.compaction is NotCompacting) {
     // A prompt submitted mid-compaction would sit in the serve engine's queue
     // where Stop (which cancels only compaction) cannot reach it.
-    return (@cmd.none, model)
+    return (@cmd.none, model, false)
   }
-  start_new_turn(dispatch, model, conv, task, draft, draft_mentions, scroll_cmd)
+  let (cmd, next) = start_new_turn(
+    dispatch,
+    model,
+    conv,
+    task,
+    restore_text,
+    restore_mentions,
+    draft.images,
+    scroll_cmd,
+    clear_draft~,
+  )
+  (cmd, next, true)
 }
 
 ///|
@@ -1023,23 +1079,26 @@ fn send_running_followup(
   task : String,
   draft : String,
   draft_mentions : Array[Mention],
+  images : Array[@composer.Image],
   followup_behavior : FollowupBehavior,
   scroll : @cmd.Cmd,
-) -> (@cmd.Cmd, Model) {
+  clear_draft~ : Bool,
+  allow_queue_edit~ : Bool,
+) -> (@cmd.Cmd, Model, Bool) {
   guard conv.run is Open(run_id~, stage~) && !(stage is Cancelling) else {
-    return (@cmd.none, model)
+    return (@cmd.none, model, false)
   }
-  if conv.queue_edit is Some(Editing(id~)) {
+  if allow_queue_edit && conv.queue_edit is Some(Editing(id~)) {
     return (
       queue_openseek(
         locale=model.locale,
         dispatch,
-        model.focused,
+        conv.device,
         conv.session_id,
         @protocol.QueueEdit(
           id~,
           text=task,
-          images=conv.images.map(image => image.url),
+          images=images.map(image => image.url),
         ),
         run_id,
       ),
@@ -1047,6 +1106,7 @@ fn send_running_followup(
         ..conv,
         queue_edit: Some(Saving(id~, run_id~, mentions=conv.mentions.copy())),
       }),
+      true,
     )
   }
   let (model, submission_id) = model.allocate_submission_id()
@@ -1057,42 +1117,44 @@ fn send_running_followup(
     draft,
     draft_mentions,
     followup_behavior,
-    images=conv.images,
+    images~,
   )
   let command = if followup_behavior is FollowupQueue {
     queue_openseek(
       locale=model.locale,
       dispatch,
-      model.focused,
+      conv.device,
       conv.session_id,
       @protocol.QueueAdd(
         id=submission_id,
         text=task,
-        images=conv.images.map(image => image.url),
+        images=images.map(image => image.url),
       ),
       run_id,
     )
   } else {
     steer_openseek(
       dispatch,
-      model.focused,
+      conv.device,
       conv.session_id,
       submission_id,
       task,
       run_id,
-      images=conv.images.map(image => image.url),
+      images=images.map(image => image.url),
     )
   }
-  (
-    @cmd.batch([command, scroll]),
-    model.replace_conversation({
+  let next_conv = if clear_draft {
+    {
       ..conv,
       task: "",
       images: [],
       mentions: [],
       composer_draft_present: false,
-    }),
-  )
+    }
+  } else {
+    conv
+  }
+  (@cmd.batch([command, scroll]), model.replace_conversation(next_conv), true)
 }
 
 ///|
@@ -1103,7 +1165,9 @@ fn start_new_turn(
   task : String,
   draft : String,
   draft_mentions : Array[Mention],
+  images : Array[@composer.Image],
   scroll : @cmd.Cmd,
+  clear_draft~ : Bool,
 ) -> (@cmd.Cmd, Model) {
   let (model, submission_id) = model.allocate_submission_id()
   let fresh_worktree = conv.wants_fresh_worktree()
@@ -1112,15 +1176,31 @@ fn start_new_turn(
     submission_id,
     draft,
     mentions: draft_mentions.copy(),
-    images: conv.images,
+    images,
   }
   let next = {
     ..conv.with_provisional_prompt(prompt),
     pending_prompt: Some(prompt),
-    task: "",
-    images: [],
-    mentions: [],
-    composer_draft_present: false,
+    task: if clear_draft {
+      ""
+    } else {
+      conv.task
+    },
+    images: if clear_draft {
+      []
+    } else {
+      conv.images
+    },
+    mentions: if clear_draft {
+      []
+    } else {
+      conv.mentions
+    },
+    composer_draft_present: if clear_draft {
+      false
+    } else {
+      conv.composer_draft_present
+    },
     run: Starting(submission_id~),
     turn: RunState::for_run(conv.durable_frontier()),
     run_started_ms: Some(@interop.now_ms()),
@@ -1137,7 +1217,7 @@ fn start_new_turn(
     workspace=conv.store(),
     approval=model.approval_for(conv.device, conv.session_id),
     system_prompt?=conv.system_prompt,
-    images=conv.images.map(image => image.url),
+    images=images.map(image => image.url),
     supports_reasoning=!(model.provider_for(conv.device) is OpenAIOAuth) &&
       model.supports_reasoning_for(conv.device, conv.engine_model),
     reasoning_effort?=openai_effort,

@@ -76,9 +76,20 @@ fn Model::composer_input(self : Model) -> @composer.Input {
   guard self.active_conversation() is Some(conv) else {
     return self.dormant_composer_input()
   }
+  self.host_composer_input_for(conv)
+}
+
+///|
+/// Project one explicit Host conversation into `@composer.Input` without
+/// mutating selection state. Conversations on non-focused devices cannot send
+/// because host API/follow-up settings are mirrored for the focused device.
+fn Model::host_composer_input_for(
+  self : Model,
+  conv : Conversation,
+) -> @composer.Input {
   let checkout = self.conversation_placement(conv)
   let owner : @interop.ConversationKey = {
-    channel: self.focused,
+    channel: conv.device,
     session: conv.session_id,
   }
   let identity : @composer.Identity = {
@@ -91,7 +102,8 @@ fn Model::composer_input(self : Model) -> @composer.Input {
   // Sending needs a live engine and a workspace to run in — nothing about the
   // transcript. The record is what the turn writes, not a precondition for
   // starting one, so a reload in flight or a failed one never gates Send.
-  let root_ready = conv.prompt_ready() &&
+  let root_ready = self.focused == conv.device &&
+    conv.prompt_ready() &&
     self.bridge_state() is Connected &&
     self.api_ready() &&
     self.conversation_model_ready(conv.engine_model) &&

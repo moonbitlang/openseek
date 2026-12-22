@@ -1014,11 +1014,39 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
     Some(owner) => Some(owner)
     None => self.cloud_identity()
   }
-  guard owner is Some(owner) && self.cloud.can_compose(owner.session()) else {
+  owner.bind(owner => self.cloud_composer_input_for(owner))
+}
+
+///|
+/// Project one explicit Cloud conversation owner into `@composer.Input`
+/// without mutating selection state. Keeps the owner's real Cloud root when
+/// projected in the background so staged attachments are never discarded, and
+/// permits local domestic guest drafts before credentials arrive.
+fn Model::cloud_composer_input_for(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+) -> @composer.Input? {
+  guard owner is @interop.Cloud(account~, session~) &&
+    self.cloud.can_compose(session) &&
+    self.cloud.conversations.get(session) is Some(conversation) else {
     return None
   }
-  guard self.cloud.conversations.get(owner.session()) is Some(conversation) else {
-    return None
+  let is_draft = self.cloud.draft_identity() == Some(owner)
+  let owner_allowed = if is_draft {
+    self.cloud.user_id == Some(account) ||
+    (self.cloud.user_id is None && account.is_empty())
+  } else {
+    self.cloud.user_id == Some(account) &&
+    self.cloud_account() == Some(account) &&
+    !self.cloud.retired.contains(session)
+  }
+  guard owner_allowed else { return None }
+  let root = if is_draft {
+    None
+  } else if self.account is Some(_) {
+    @resource.cloud_root(@cloud.cloud_origin, account, session)
+  } else {
+    None
   }
   let native_users = Map([])
   for event in conversation.document.events.unwrap_or([]) {
@@ -1078,8 +1106,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       None
     },
     prediction_source: conversation.prediction_source(
-      ready=self.cloud.can_send(owner.session()) &&
-        file_ctx(self).root() is Some(_),
+      ready=self.cloud.can_send(session) && root is Some(_),
     ),
     turn_id: conversation.task,
     goal: conversation.controls.input(),
@@ -1087,7 +1114,7 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
       editing_queue=conversation.queue_edit is Some(_),
     ),
     history,
-    root: file_ctx(self).root(),
+    root,
     cloud_access: self.account.map(account => {
       token: account.token,
       epoch: self.cloud.epoch,
@@ -1116,7 +1143,8 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
             ),
           )
         }
-        if self.cloud_display_status() is Some(Finished(ContextYield)) &&
+        if self.cloud_identity() == Some(owner) &&
+          self.cloud_display_status() is Some(Finished(ContextYield)) &&
           !conversation.controls.is_compacting() &&
           !conversation.controls.is_compact_queued() {
           context.push(

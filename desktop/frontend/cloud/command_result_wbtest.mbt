@@ -30,8 +30,9 @@ test "terminal control results do not consume or restore the user's editable dra
     token="token",
     navigation=0,
   )
-  let (pending_conv, found) = pending.conversations["session"].with_command_result(
-    before, "command",
+  let (pending_conv, found) = pending.conversations["session"].with_preserved_draft(
+    before,
+    result_id="command",
   )
   assert_true(found)
   let input = pending_conv.control_inputs[0]
@@ -230,7 +231,8 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts across prepa
   assert_eq(resent_preserved.initial_submission, Some(user_draft))
   assert_eq(resent_preserved.initial_attachments, [user_attachment])
 
-  // Deferred client-tools outgoing prompt also propagates preserve_draft & attachments.
+  // Deferred client-tools outgoing prompt propagates preserve_draft, result_id,
+  // and attachments through ClientToolsReady into pending.
   let waiting_conv = { ..idle_conv, client_tools_ready: false, }
   let deferred_state = { ..idle, client_tools: true, }.replace(
     "session", waiting_conv,
@@ -245,11 +247,17 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts across prepa
   )
   let (deferred_conv, deferred_found) = deferred.conversations["session"].with_preserved_draft(
     waiting_conv,
+    result_id="shell-out",
   )
   assert_true(deferred_found)
   assert_true(
     deferred_conv.outgoing
-    is Some({ input: Prompt(preserve_draft=true, ..), .. }),
+    is Some(
+      {
+        input: Prompt(preserve_draft=true, result_id=Some("shell-out"), ..),
+        ..
+      },
+    ),
   )
   assert_false(deferred_conv.should_detach_pending_submission())
   assert_eq(deferred_conv.initial_attachments, [user_attachment])
@@ -258,7 +266,7 @@ test "Cloud submits InteractiveAnswer mentions and preserves drafts across prepa
     .send_pending("session", Some("token"), @cmd.Emit(_ => @cmd.none))
   assert_true(
     sent_after_ready.conversations["session"].pending
-    is Some({ result_id: None, preserve_draft: true, .. }),
+    is Some({ result_id: Some("shell-out"), preserve_draft: true, .. }),
   )
 }
 
@@ -488,4 +496,120 @@ test "Cloud steer and queue previews render InteractiveAnswer chips and preserve
     content.contains("◈Parallel speedup · 50% sequential") &&
     !content.contains("<interactive_answer>"),
   )
+}
+
+///|
+test "command_result_settlements handles QueueAdd promotion and same-account refresh of unsent outgoing results" {
+  let state = controls_fixture()
+  let owner = @interop.Cloud(account=state.user_id.unwrap(), session="session")
+  let before_conv = state.conversations["session"]
+  let stream = before_conv.stream.unwrap()
+  // 1. Direct QueueAdd promotion via task_started settles true.
+  let queue_action = @composer.FollowupSubmitted(
+    identity={ owner, archive_generation: 0, },
+    draft={
+      task: "<user_shell_command>queued</user_shell_command>",
+      mentions: [],
+      images: [],
+    },
+    choice=@composer.QueueNext,
+    attachments=[],
+  )
+  let (queued, _, _) = update(
+    state,
+    ControlAction(owner, queue_action),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  let (queued_conv, found) = queued.conversations["session"].with_preserved_draft(
+    before_conv,
+    result_id="shell-q",
+  )
+  assert_true(found)
+  let q_id = queued_conv.control_inputs[0].submission_id()
+  let queued_state = queued.replace("session", queued_conv)
+  let promotion_msg = WatchEvent(
+    queued_state.epoch,
+    "session",
+    stream,
+    EngineEvent({
+      session_id: "session",
+      task_id: "task-2",
+      seq: 3,
+      kind: "task_started",
+      data: { "submission_id": Json(q_id), "previous_task_id": Json("task") },
+    }),
+  )
+  let (promoted, _, _) = update(
+    queued_state,
+    promotion_msg,
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+  )
+  assert_eq(command_result_settlements(queued_state, promoted, promotion_msg), [
+    (owner, "shell-q", true),
+  ])
+  // 2. Same-account AccountChanged recovers unsent outgoing result once;
+  //    different account does not; old-epoch ClientToolsReady cannot send.
+  let idle_conv : Conversation = {
+    ..before_conv,
+    generating: false,
+    task: None,
+    control: None,
+    client_tools_ready: false,
+    last_seq: Some(1),
+    watch_status: Watching,
+    loading: false,
+    history_required: false,
+  }
+  let idle = { ..state, client_tools: true, }.replace("session", idle_conv)
+  let (deferred, _, _) = update(
+    idle,
+    Submit(owner, { task: "<out>", mentions: [], images: [], }),
+    @cmd.Emit(_ => @cmd.none),
+    token="token",
+    navigation=0,
+    client_tools=true,
+  )
+  let (tagged_conv, tagged) = deferred.conversations["session"].with_preserved_draft(
+    idle_conv,
+    result_id="shell-out",
+  )
+  assert_true(tagged)
+  let tagged_state = deferred.replace("session", tagged_conv)
+  let refresh_msg = AccountChanged(state.user_id)
+  let (refreshed, _, _) = update(
+    tagged_state,
+    refresh_msg,
+    @cmd.Emit(_ => @cmd.none),
+    token="new-token",
+    navigation=0,
+    client_tools=true,
+  )
+  assert_eq(command_result_settlements(tagged_state, refreshed, refresh_msg), [
+    (owner, "shell-out", false),
+  ])
+  let switch_msg = AccountChanged(Some("other-user"))
+  let (switched, _, _) = update(
+    tagged_state,
+    switch_msg,
+    @cmd.Emit(_ => @cmd.none),
+    token="other-token",
+    navigation=0,
+    client_tools=true,
+  )
+  assert_true(
+    command_result_settlements(tagged_state, switched, switch_msg).is_empty(),
+  )
+  let (stale_ready, _, _) = update(
+    refreshed,
+    ClientToolsReady(tagged_state.epoch, "session", true),
+    @cmd.Emit(_ => @cmd.none),
+    token="new-token",
+    navigation=0,
+    client_tools=true,
+  )
+  assert_true(stale_ready == refreshed)
 }

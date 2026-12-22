@@ -2108,7 +2108,13 @@ fn State::submit(
     id,
     {
       request: state.sequence + 1,
-      input: Prompt(content~, draft~, attachments~, preserve_draft=false),
+      input: Prompt(
+        content~,
+        draft~,
+        attachments~,
+        preserve_draft=false,
+        result_id=None,
+      ),
     },
     emit,
     token,

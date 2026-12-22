@@ -298,6 +298,7 @@ pub enum CommandInput {
     draft~ : @composer.Draft,
     attachments~ : Array[@protocol.AttachmentSource],
     preserve_draft~ : Bool,
+    result_id~ : String?,
   )
 }
 
