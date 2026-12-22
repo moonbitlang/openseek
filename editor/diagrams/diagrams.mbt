@@ -12,8 +12,8 @@ let metrics_cache : MetricsCache = { epoch: -1, entries: Map([]), }
 /// epoch so Diago, UML, and Graphviz share measurements and invalidate
 /// automatically when `document.fonts` finishes loading.
 fn measure_text_cached(
-  font : String,
-  text : String,
+  font~ : String,
+  text~ : String,
   stretch~ : String = "normal",
 ) -> @js_canvas.TextMetrics {
   let epoch = @js_canvas.font_epoch()
@@ -25,7 +25,7 @@ fn measure_text_cached(
   if metrics_cache.entries.get(key) is Some(cached) {
     return cached
   }
-  let measured = @js_canvas.measure_text(font, text, stretch~)
+  let measured = @js_canvas.measure_text(font~, text~, stretch~)
   if metrics_cache.entries.length() >= 4096 {
     metrics_cache.entries.clear()
   }
@@ -162,7 +162,7 @@ fn measure_diago_text(
     } else {
       line_view.to_owned()
     }
-    let metrics = measure_text_cached(font, run)
+    let metrics = measure_text_cached(font~, text=run)
     let left = -metrics.actual_left
     let right = metrics.actual_right
     let line_width = if bounds_with_dot {
@@ -172,7 +172,7 @@ fn measure_diago_text(
     }
     width = @cmp.maximum(width, line_width)
   }
-  let font_bounds = measure_text_cached(font, "")
+  let font_bounds = measure_text_cached(font~, text="")
   let font_height = font_bounds.font_ascent + font_bounds.font_descent
   let size_px = size.to_double()
   let height = if code_line_height {
@@ -193,10 +193,12 @@ fn measure_diago_text(
 fn compile_diago(source : String) -> String? {
   guard @js_canvas.is_available() else { return None }
   let sans_raw = @js_canvas.document_font_stack(
-    "--font-family-sans", "system-ui, sans-serif",
+    property="--font-family-sans",
+    fallback="system-ui, sans-serif",
   )
   let mono_raw = @js_canvas.document_font_stack(
-    "--font-family-mono", "monospace",
+    property="--font-family-mono",
+    fallback="monospace",
   )
   guard !sans_raw.is_empty() && !mono_raw.is_empty() else { return None }
   let sans = split_font_families(sans_raw)
@@ -245,7 +247,7 @@ fn measure_uml_raw(
   text : String,
   tab_size : Int32,
 ) -> UmlRawMetrics {
-  let bounds = measure_text_cached(font, "Mg")
+  let bounds = measure_text_cached(font~, text="Mg")
   let mut max_advance = 0.0
   let mut max_left = 0.0
   let mut max_right = 0.0
@@ -258,7 +260,7 @@ fn measure_uml_raw(
     let mut right = 0.0
     let parts = line_view.split("\t").to_array()
     for index, part_view in parts {
-      let measured = measure_text_cached(font, part_view.to_owned())
+      let measured = measure_text_cached(font~, text=part_view.to_owned())
       left = @cmp.minimum(left, advance - measured.actual_left)
       right = @cmp.maximum(right, advance + measured.actual_right)
       advance += measured.width
@@ -268,7 +270,7 @@ fn measure_uml_raw(
         let resolved_tab = match tab_width {
           Some(width) => width
           None => {
-            let width = measure_text_cached(font, " ").width *
+            let width = measure_text_cached(font~, text=" ").width *
               tab_size.to_double()
             tab_width = Some(width)
             width
@@ -331,8 +333,8 @@ impl @graphviz_metrics.Measurer for GraphvizCanvas with fn measure(
   let size_px = font.size_pt * 96.0 / 72.0
   let css_font = "\{style} \{weight} \{size_px}px \{resolved.family}"
   let measured = measure_text_cached(
-    css_font,
-    text,
+    font=css_font,
+    text~,
     stretch=resolved.stretch.unwrap_or("normal"),
   )
   let px_to_pt = 72.0 / 96.0

@@ -43,15 +43,15 @@ pub fn font_epoch() -> Int32 {
 /// Resolves a CSS font-family custom property from `document.documentElement`,
 /// falling back to `fallback` and validating usability in Canvas font shorthand.
 /// Returns an empty string when no DOM is available or the stack is invalid.
-pub fn document_font_stack(property : String, fallback : String) -> String {
+pub fn document_font_stack(property~ : String, fallback~ : String) -> String {
   host_document_font_stack(property, fallback)
 }
 
 ///|
 /// Measures a single text run on the shared offscreen Canvas 2D context.
 pub fn measure_text(
-  font : String,
-  text : String,
+  font~ : String,
+  text~ : String,
   stretch~ : String = "normal",
 ) -> TextMetrics {
   let raw = host_measure_text(font, stretch, text)

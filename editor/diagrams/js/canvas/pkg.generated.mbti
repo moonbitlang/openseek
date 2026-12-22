@@ -2,13 +2,13 @@
 package "moonbitlang/editor-diagrams/js/canvas"
 
 // Values
-pub fn document_font_stack(String, String) -> String
+pub fn document_font_stack(property~ : String, fallback~ : String) -> String
 
 pub fn font_epoch() -> Int32
 
 pub fn is_available() -> Bool
 
-pub fn measure_text(String, String, stretch? : String) -> TextMetrics
+pub fn measure_text(font~ : String, text~ : String, stretch? : String) -> TextMetrics
 
 // Errors
 
