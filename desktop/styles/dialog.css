@@ -1,6 +1,6 @@
 /* Caption buttons switch colors in one paint. Match that on the backdrop
    without changing the dialog panel's own entrance and exit transitions. */
-html.native-titlebar-custom dialog[data-slot="dialog"]::backdrop {
+html.native-titlebar-custom dialog:is([data-slot="dialog"], [data-slot="modal-content"])::backdrop {
   transition: none;
 }
 
@@ -336,4 +336,103 @@ html[data-seekmoon-mobile-platform="ios"] .mobile-hosted-tool {
 
 html[data-seekmoon-mobile-platform="ios"] .mobile-hosted-skills-list {
   padding-top: 104px;
+}
+
+/* Headless ui/modal surfaces and semantic slots.
+   Reads OpenSeek's --rui-* theme tokens so modals match existing RUI dialogs
+   in both light and dark modes without inline style overrides. */
+dialog[data-slot="modal-content"] {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  width: min(calc(100vw - 2rem), 28rem);
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow-y: auto;
+  border: 0;
+  border-radius: calc(var(--rui-radius, 0.625rem) + 0.25rem);
+  background: var(--rui-popover, var(--rui-background, oklch(1 0 0)));
+  padding: 1rem;
+  color: var(--rui-popover-foreground, var(--rui-foreground, oklch(0.145 0 0)));
+  font-family: var(--rui-font-sans, inherit);
+  font-size: var(--font-size-md);
+  box-shadow:
+    var(--shadow-overlay),
+    0 0 0 1px color-mix(in oklab, var(--rui-foreground, oklch(0.145 0 0)) 10%, transparent);
+  outline: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+dialog[data-slot="modal-content"]::backdrop {
+  background: var(--rui-dialog-backdrop, rgb(0 0 0 / 0.5));
+  transition: opacity 150ms ease;
+}
+
+@starting-style {
+  dialog[data-slot="modal-content"][open] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  dialog[data-slot="modal-content"][open]::backdrop {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog[data-slot="modal-content"],
+  dialog[data-slot="modal-content"]::backdrop {
+    transition-duration: 0s;
+  }
+}
+
+[data-slot="modal-header"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+[data-slot="modal-title"] {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--rui-foreground, var(--color-text-primary));
+}
+
+[data-slot="modal-description"] {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  color: var(--rui-muted-foreground, var(--color-text-secondary));
+}
+
+[data-slot="modal-footer"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+[data-slot="modal-close"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--rui-muted-foreground, var(--color-text-secondary));
+  cursor: pointer;
+}
+
+[data-slot="modal-close"]:not(:disabled):hover {
+  background: var(--rui-ghost-hover-bg, var(--color-hover-subtle));
+  color: var(--rui-foreground, var(--color-text-primary));
+}
+
+[data-slot="modal-close"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
