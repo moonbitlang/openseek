@@ -421,8 +421,8 @@ pub(all) enum Msg {
   PdfEditUndoRequested
   PdfEditRedoRequested
   PdfTextLinesLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, result~ : Result[@protocol.InspectPdfTextReply, Failure])
-  PdfTextEditCommitted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, line_id~ : String, line_ids~ : Array[String], expected_text~ : String, expected_line_texts~ : Array[String], replacement_text~ : String, segments~ : Array[@protocol.PdfEditSegment], wrap_width_user~ : Double?, line_leading_user~ : Double?)
-  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, history_kind~ : PdfEditHistoryKind, interrupted_draft~ : String?, result~ : Result[@protocol.EditPdfTextReply, Failure])
+  PdfTextEditCommitted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, edit~ : @protocol.EditPdfTextPayload)
+  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, result~ : Result[@protocol.EditPdfTextReply, Failure])
   ChangeExtensionToggled(String?)
   ChangeFiltersCleared
   ChangePathFilterChanged(String)

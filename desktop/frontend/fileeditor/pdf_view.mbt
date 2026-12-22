@@ -99,7 +99,7 @@ fn pdf_viewer_toolbar(
       controls.push(
         @ui.icon_button(
           ui(locale, PdfEditUndo),
-          "↶",
+          @icons.icon(@icons.icon_undo),
           class="office-viewer-control pdf-edit-undo-button",
           disabled=!ready ||
             !(document.write is Idle) ||
@@ -111,7 +111,7 @@ fn pdf_viewer_toolbar(
       controls.push(
         @ui.icon_button(
           ui(locale, PdfEditRedo),
-          "↷",
+          @icons.icon(@icons.icon_redo),
           class="office-viewer-control pdf-edit-redo-button",
           disabled=!ready ||
             !(document.write is Idle) ||

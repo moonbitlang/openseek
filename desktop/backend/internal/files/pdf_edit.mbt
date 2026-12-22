@@ -982,13 +982,17 @@ async fn preview_pdf_layout(
 /// Preview uses the same edits and fonts as save, but returns a one-page
 /// document before the write path and never advances the on-disk signature.
 pub async fn edit_pdf_text(
-  payload : @protocol.EditPdfTextPayload,
+  request : @protocol.PdfWriteRequest,
   preview~ : Bool = false,
   bundled_fonts_dir? : String,
   extra_fonts~ : ArrayView[@textedit.FallbackFontData] = [],
   allow_system_fonts~ : Bool = true,
 ) -> @protocol.EditPdfTextReply {
-  let file = @pathx.Absolute::parse_resource_path(payload.path)
+  let (path, expected_sig) = match request {
+    ReplaceText(edit) => (edit.path, edit.expected_sig)
+    RestoreSnapshot(path~, expected_sig~, ..) => (path, expected_sig)
+  }
+  let file = @pathx.Absolute::parse_resource_path(path)
   let target = @fs.realpath(file.to_string()) catch {
     err => return PdfTextRefused(message="\{err}")
   }
@@ -1019,15 +1023,15 @@ pub async fn edit_pdf_text(
     Cached(cached) => cached.digest
     Disk(bytes) => pdf_sha256_hex(bytes)
   }
-  let expected = lookup_pdf_sig_sha256(target, payload.expected_sig)
+  let expected = lookup_pdf_sig_sha256(target, expected_sig)
   let content_matches = match expected {
     Some(digest) => digest == disk_sha256
     None =>
-      current_sig == payload.expected_sig ||
-      same_pdf_mtime_and_size(current_sig, payload.expected_sig)
+      current_sig == expected_sig ||
+      same_pdf_mtime_and_size(current_sig, expected_sig)
   }
   if !content_matches {
-    return PdfTextConflict(current_sig~)
+    return PdfTextConflict(current_sig=Some(current_sig))
   }
   let source = match data {
     Cached(cached) => cached
@@ -1055,60 +1059,63 @@ pub async fn edit_pdf_text(
   let expected_pages = doc.endpage() catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
-  let out_bytes = if payload.restore_data_base64 is Some(restore_b64) {
-    if preview {
-      return PdfTextRefused(message="History restores cannot be previewed.")
-    }
-    let restored = @base64.decode(restore_b64) catch {
-      _ => return PdfTextRefused(message="Malformed PDF history snapshot.")
-    }
-    restored
-  } else {
-    if payload.page < 1 || payload.page > expected_pages {
-      return PdfTextRefused(message="Page \{payload.page} is out of range.")
-    }
-    if preview &&
-      preview_pdf_layout(
-        source, payload, expected_pages, bundled_fonts_dir, extra_fonts, allow_system_fonts,
-      )
-      is Some(reply) {
-      return reply
-    }
-    let updated_doc = if extra_fonts.is_empty() &&
-      source.draft is Some(draft) &&
-      draft.payload == payload &&
-      draft.bundled_fonts_dir == bundled_fonts_dir &&
-      draft.allow_system_fonts == allow_system_fonts {
-      draft.doc
-    } else {
-      let edited = match
-        apply_pdf_edit(
-          doc, payload, bundled_fonts_dir, extra_fonts, allow_system_fonts,
-        ) {
-        Ok(edited) => edited
-        Err(message) => return PdfTextRefused(message~)
+  let out_bytes = match request {
+    RestoreSnapshot(data_base64=restore_b64, ..) => {
+      if preview {
+        return PdfTextRefused(message="History restores cannot be previewed.")
       }
-      if preview && extra_fonts.is_empty() {
-        source.draft = Some({
-          payload,
-          bundled_fonts_dir,
-          allow_system_fonts,
-          doc: edited,
-        })
+      let restored = @base64.decode(restore_b64) catch {
+        _ => return PdfTextRefused(message="Malformed PDF history snapshot.")
       }
-      edited
+      restored
     }
-    let output = if preview && expected_pages > 1 {
-      updated_doc.pdf_of_pages([payload.page]) catch {
+    ReplaceText(payload) => {
+      if payload.page < 1 || payload.page > expected_pages {
+        return PdfTextRefused(message="Page \{payload.page} is out of range.")
+      }
+      if preview &&
+        preview_pdf_layout(
+          source, payload, expected_pages, bundled_fonts_dir, extra_fonts, allow_system_fonts,
+        )
+        is Some(reply) {
+        return reply
+      }
+      let updated_doc = if extra_fonts.is_empty() &&
+        source.draft is Some(draft) &&
+        draft.payload == payload &&
+        draft.bundled_fonts_dir == bundled_fonts_dir &&
+        draft.allow_system_fonts == allow_system_fonts {
+        draft.doc
+      } else {
+        let edited = match
+          apply_pdf_edit(
+            doc, payload, bundled_fonts_dir, extra_fonts, allow_system_fonts,
+          ) {
+          Ok(edited) => edited
+          Err(message) => return PdfTextRefused(message~)
+        }
+        if preview && extra_fonts.is_empty() {
+          source.draft = Some({
+            payload,
+            bundled_fonts_dir,
+            allow_system_fonts,
+            doc: edited,
+          })
+        }
+        edited
+      }
+      let output = if preview && expected_pages > 1 {
+        updated_doc.pdf_of_pages([payload.page]) catch {
+          err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+        }
+      } else {
+        updated_doc
+      }
+      let written = @pdf.pdf_write_document(output) catch {
         err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
       }
-    } else {
-      updated_doc
+      written
     }
-    let written = @pdf.pdf_write_document(output) catch {
-      err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
-    }
-    written
   }
   if out_bytes.length() > MaxOfficeFileBytes {
     return PdfTextRefused(message="Edited PDF exceeds maximum supported size.")
@@ -1125,7 +1132,7 @@ pub async fn edit_pdf_text(
   guard reparsed_pages == (if preview { 1 } else { expected_pages }) else {
     return PdfTextRefused(message="Edited PDF page count verification failed.")
   }
-  let reuse = if !preview && payload.restore_data_base64 is None {
+  let reuse = if !preview && request is ReplaceText(payload) {
     source.lines.map(lines => (payload.page, lines))
   } else {
     None
@@ -1140,7 +1147,7 @@ pub async fn edit_pdf_text(
       lines=updated_lines,
     )
   }
-  let mut conflict_sig : String? = None
+  let mut conflict : @protocol.EditPdfTextReply? = None
   @atomic_file.write_atomic(
     target,
     temp_file => temp_file.write(out_bytes),
@@ -1153,20 +1160,19 @@ pub async fn edit_pdf_text(
             err => raise InvalidRequest("\{err}")
           }
           if pdf_sha256_hex(latest_bytes) != disk_sha256 {
-            conflict_sig = Some(latest)
+            conflict = Some(PdfTextConflict(current_sig=Some(latest)))
             raise InvalidRequest("concurrent modification")
           }
         }
         Missing => {
-          conflict_sig = Some("")
+          conflict = Some(PdfTextConflict(current_sig=None))
           raise InvalidRequest("target file was deleted before save")
         }
         Failed(msg) => raise InvalidRequest(msg)
       }
     },
   ) catch {
-    InvalidRequest(_) if conflict_sig is Some(latest) =>
-      return PdfTextConflict(current_sig=latest)
+    InvalidRequest(_) if conflict is Some(reply) => return reply
     err => return PdfTextRefused(message="\{err}")
   }
   let saved = @fs.open(target, mode=ReadOnly) catch {

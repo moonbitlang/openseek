@@ -332,7 +332,7 @@ pub let fs_preview_pdf_text : Command[
 
 ///|
 pub let fs_edit_pdf_text : Command[
-  @protocol.EditPdfTextPayload,
+  @protocol.PdfWriteRequest,
   @protocol.EditPdfTextReply,
 ] = Command("fs.edit_pdf_text")
 

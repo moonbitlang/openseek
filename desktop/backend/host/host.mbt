@@ -224,7 +224,11 @@ pub fn endpoints(
       let bundled_fonts_dir = state.resources.share.map(share => {
         share.join("../web/assets/fonts").to_string()
       })
-      @files.edit_pdf_text(payload, bundled_fonts_dir?, preview=true)
+      @files.edit_pdf_text(
+        ReplaceText(payload),
+        bundled_fonts_dir?,
+        preview=true,
+      )
     }),
     Endpoint(@commands.fs_edit_pdf_text, payload => {
       let bundled_fonts_dir = state.resources.share.map(share => {

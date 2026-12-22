@@ -87,7 +87,7 @@ pub(all) struct PdfEditSegment {
 }
 
 ///|
-/// Surgical in-place text replacement (or fenced Undo/Redo snapshot restore)
+/// In-place text replacement
 /// request fenced by `expected_sig`.
 #derive(Debug, Eq)
 pub(all) struct EditPdfTextPayload {
@@ -102,7 +102,13 @@ pub(all) struct EditPdfTextPayload {
   segments : Array[PdfEditSegment]
   wrap_width_user : Double?
   line_leading_user : Double?
-  restore_data_base64 : String?
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) enum PdfWriteRequest {
+  ReplaceText(EditPdfTextPayload)
+  RestoreSnapshot(path~ : String, expected_sig~ : String, data_base64~ : String)
 }
 
 ///|
@@ -115,7 +121,7 @@ pub(all) enum EditPdfTextReply {
     sig~ : String,
     lines~ : Array[PdfEditableLine],
   )
-  PdfTextConflict(current_sig~ : String)
+  PdfTextConflict(current_sig~ : String?)
   PdfTextRefused(message~ : String)
 }
 
@@ -136,6 +142,9 @@ pub extend PdfEditSegment with ToJson::{to_json}
 
 ///|
 pub extend EditPdfTextPayload with ToJson::{to_json}
+
+///|
+pub extend PdfWriteRequest with ToJson::{to_json}
 
 ///|
 pub extend EditPdfTextReply with ToJson::{to_json}
@@ -531,20 +540,20 @@ pub impl FromJson for EditPdfTextPayload with fn from_json(json, path) {
   guard page >= 1 else {
     raise JsonDecodeError((path.add_key("page"), "page must be >= 1"))
   }
-  let restore_data_base64 = object.optional_string("restore_data_base64")
-  let line_id = object.optional_string("line_id").unwrap_or("")
-  let expected_text = object.optional_string("expected_text").unwrap_or("")
-  let replacement_text = object
-    .optional_string("replacement_text")
-    .unwrap_or("")
+  let line_id = object.required_string("line_id")
+  guard !line_id.is_empty() else {
+    raise JsonDecodeError((path, "line_id must not be empty"))
+  }
+  let expected_text = object.required_string("expected_text")
+  let replacement_text = object.required_string("replacement_text")
   let line_ids : Array[String] = match object.optional_json("line_ids") {
     Some(raw) => @json.from_json(raw, path=path.add_key("line_ids"))
-    None => if line_id.is_empty() { [] } else { [line_id] }
+    None => [line_id]
   }
   let expected_line_texts : Array[String] = match
     object.optional_json("expected_line_texts") {
     Some(raw) => @json.from_json(raw, path=path.add_key("expected_line_texts"))
-    None => if line_id.is_empty() { [] } else { [expected_text] }
+    None => [expected_text]
   }
   let segments : Array[PdfEditSegment] = match
     object.optional_json("segments") {
@@ -575,12 +584,11 @@ pub impl FromJson for EditPdfTextPayload with fn from_json(json, path) {
     segments,
     wrap_width_user,
     line_leading_user,
-    restore_data_base64,
   }
 }
 
 ///|
-pub impl ToJson for EditPdfTextPayload with fn to_json(self) {
+fn EditPdfTextPayload::fields(self : EditPdfTextPayload) -> Map[String, Json] {
   let out : Map[String, Json] = {
     "path": Json(self.path),
     "expected_sig": Json(self.expected_sig),
@@ -598,10 +606,45 @@ pub impl ToJson for EditPdfTextPayload with fn to_json(self) {
   if self.line_leading_user is Some(l) {
     out["line_leading_user"] = Json(l)
   }
-  if self.restore_data_base64 is Some(b64) {
-    out["restore_data_base64"] = Json(b64)
+  out
+}
+
+///|
+pub impl ToJson for EditPdfTextPayload with fn to_json(self) {
+  Json::object(self.fields())
+}
+
+///|
+pub impl FromJson for PdfWriteRequest with fn from_json(json, path) {
+  let object = JsonObject::decode(json, path, "PdfWriteRequest")
+  match object.required_string("kind") {
+    "replace" => ReplaceText(@json.from_json(json, path~))
+    "restore" =>
+      RestoreSnapshot(
+        path=object.required_string("path"),
+        expected_sig=object.required_string("expected_sig"),
+        data_base64=object.required_string("restore_data_base64"),
+      )
+    _ => raise JsonDecodeError((path, "unknown PDF write operation"))
   }
-  Json::object(out)
+}
+
+///|
+pub impl ToJson for PdfWriteRequest with fn to_json(self) {
+  match self {
+    ReplaceText(edit) => {
+      let fields = edit.fields()
+      fields["kind"] = "replace"
+      Json::object(fields)
+    }
+    RestoreSnapshot(path~, expected_sig~, data_base64~) =>
+      {
+        "kind": "restore",
+        "path": Json(path),
+        "expected_sig": Json(expected_sig),
+        "restore_data_base64": Json(data_base64),
+      }
+  }
 }
 
 ///|
@@ -621,7 +664,13 @@ pub impl ToJson for EditPdfTextReply with fn to_json(self) {
         "lines": Json(lines),
       }
     PdfTextConflict(current_sig~) =>
-      { "kind": "conflict", "current_sig": Json(current_sig) }
+      {
+        "kind": "conflict",
+        "current_sig": match current_sig {
+          Some(sig) => Json(sig)
+          None => null
+        },
+      }
     PdfTextRefused(message~) => { "kind": "refused", "message": Json(message) }
   }
 }
@@ -655,9 +704,9 @@ pub impl FromJson for EditPdfTextReply with fn from_json(json, path) {
       PdfTextSaved(data_base64~, sig~, lines~)
     }
     "conflict" => {
-      guard fields.get("current_sig") is Some(String(current_sig)) else {
-        raise JsonDecodeError((path, "malformed PDF text conflict reply"))
-      }
+      let current_sig = JsonObject::decode(json, path, "PdfTextConflict").optional_string(
+        "current_sig",
+      )
       PdfTextConflict(current_sig~)
     }
     "refused" => {

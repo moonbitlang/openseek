@@ -19,7 +19,6 @@ fn plain_line_edit_payload(
     segments: [],
     wrap_width_user: None,
     line_leading_user: None,
-    restore_data_base64: None,
   }
 }
 
@@ -53,7 +52,7 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
     lines[2].text,
     "Draft on page two",
   )
-  guard @files.edit_pdf_text(draft, preview=true)
+  guard @files.edit_pdf_text(ReplaceText(draft), preview=true)
     is PdfTextPreview(data_base64=preview, lines=preview_lines) else {
     fail("expected a one-page preview")
   }
@@ -66,13 +65,15 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
     lines[0].baseline_y <= lines[0].max_y,
   )
   let saved = @files.edit_pdf_text(
-    plain_line_edit_payload(
-      uri_path,
-      initial_sig,
-      1,
-      lines[0].line_id,
-      "OpenSeek PDF preview",
-      "OpenSeek PDF edited",
+    ReplaceText(
+      plain_line_edit_payload(
+        uri_path,
+        initial_sig,
+        1,
+        lines[0].line_id,
+        "OpenSeek PDF preview",
+        "OpenSeek PDF edited",
+      ),
     ),
     allow_system_fonts=false,
   )
@@ -99,21 +100,23 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   // Stale expected_sig must refuse with PdfTextConflict without altering disk bytes
   let disk_before_conflict = @fs.read_binary(pdf_path)
   assert_eq(
-    @files.edit_pdf_text(draft, preview=true),
-    PdfTextConflict(current_sig=new_sig),
+    @files.edit_pdf_text(ReplaceText(draft), preview=true),
+    PdfTextConflict(current_sig=Some(new_sig)),
   )
   let conflict = @files.edit_pdf_text(
-    plain_line_edit_payload(
-      uri_path,
-      initial_sig,
-      1,
-      updated_lines[0].line_id,
-      "OpenSeek PDF edited",
-      "Should Not Overwrite",
+    ReplaceText(
+      plain_line_edit_payload(
+        uri_path,
+        initial_sig,
+        1,
+        updated_lines[0].line_id,
+        "OpenSeek PDF edited",
+        "Should Not Overwrite",
+      ),
     ),
     allow_system_fonts=false,
   )
-  assert_eq(conflict, PdfTextConflict(current_sig=new_sig))
+  assert_eq(conflict, PdfTextConflict(current_sig=Some(new_sig)))
   assert_eq(@fs.read_binary(pdf_path), disk_before_conflict)
 }
 
@@ -145,13 +148,15 @@ async test "inspect_pdf_text and edit_pdf_text cleanly refuse encrypted PDFs and
   }
   // Standard-14 Helvetica lacks CJK glyphs; with allow_system_fonts=false and no extra_fonts it must refuse cleanly
   let missing = @files.edit_pdf_text(
-    plain_line_edit_payload(
-      plain_uri,
-      sig,
-      1,
-      lines[0].line_id,
-      "OpenSeek PDF preview",
-      "中文测试",
+    ReplaceText(
+      plain_line_edit_payload(
+        plain_uri,
+        sig,
+        1,
+        lines[0].line_id,
+        "OpenSeek PDF preview",
+        "中文测试",
+      ),
     ),
     allow_system_fonts=false,
   )
@@ -193,13 +198,15 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
   assert_eq(lines0.length(), 4)
   // 1. Replace English title with Chinese "证明即构造" using real system CJK font
   guard @files.edit_pdf_text(
-      plain_line_edit_payload(
-        uri_path,
-        sig0,
-        1,
-        lines0[0].line_id,
-        "OpenSeek PDF preview",
-        "证明即构造",
+      ReplaceText(
+        plain_line_edit_payload(
+          uri_path,
+          sig0,
+          1,
+          lines0[0].line_id,
+          "OpenSeek PDF preview",
+          "证明即构造",
+        ),
       ),
     )
     is PdfTextSaved(sig=sig1, lines=lines1, ..) else {
@@ -209,13 +216,15 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
   assert_eq(lines1[0].text, "证明即构造")
   // 2. Replace "构造" with "term" -> must remain ONE visual line "证明即term"
   guard @files.edit_pdf_text(
-      plain_line_edit_payload(
-        uri_path,
-        sig1,
-        1,
-        lines1[0].line_id,
-        "证明即构造",
-        "证明即term",
+      ReplaceText(
+        plain_line_edit_payload(
+          uri_path,
+          sig1,
+          1,
+          lines1[0].line_id,
+          "证明即构造",
+          "证明即term",
+        ),
       ),
     )
     is PdfTextSaved(sig=sig2, lines=lines2, ..) else {
@@ -225,13 +234,15 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
   assert_eq(lines2[0].text, "证明即term")
   // 3. Edit the same mixed line again: "证明即term" -> "证明即lambda"
   guard @files.edit_pdf_text(
-      plain_line_edit_payload(
-        uri_path,
-        sig2,
-        1,
-        lines2[0].line_id,
-        "证明即term",
-        "证明即lambda",
+      ReplaceText(
+        plain_line_edit_payload(
+          uri_path,
+          sig2,
+          1,
+          lines2[0].line_id,
+          "证明即term",
+          "证明即lambda",
+        ),
       ),
     )
     is PdfTextSaved(sig=sig3, lines=lines3, ..) else {
@@ -241,13 +252,15 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
   assert_eq(lines3[0].text, "证明即lambda")
   // 4. Edit a subsequent line on the same page right afterward
   guard @files.edit_pdf_text(
-      plain_line_edit_payload(
-        uri_path,
-        sig3,
-        1,
-        lines3[1].line_id,
-        "Selectable first page text",
-        "类型系统与构造证明",
+      ReplaceText(
+        plain_line_edit_payload(
+          uri_path,
+          sig3,
+          1,
+          lines3[1].line_id,
+          "Selectable first page text",
+          "类型系统与构造证明",
+        ),
       ),
     )
     is PdfTextSaved(lines=lines4, ..) else {
@@ -289,13 +302,15 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
   }
   // Edit #1 with expected_sig=sig0 must succeed because PDF content SHA-256 matches
   let saved1 = @files.edit_pdf_text(
-    plain_line_edit_payload(
-      uri_path,
-      sig0,
-      1,
-      lines0[0].line_id,
-      "OpenSeek PDF preview",
-      "OpenSeek PDF after drift",
+    ReplaceText(
+      plain_line_edit_payload(
+        uri_path,
+        sig0,
+        1,
+        lines0[0].line_id,
+        "OpenSeek PDF preview",
+        "OpenSeek PDF after drift",
+      ),
     ),
     allow_system_fonts=false,
   )
@@ -309,13 +324,15 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
   @async.sleep(15)
   @fs.write_binary(pdf_path, edited1_bytes, create_mode=CreateOrTruncate)
   let saved2 = @files.edit_pdf_text(
-    plain_line_edit_payload(
-      uri_path,
-      sig1,
-      1,
-      lines1[1].line_id,
-      "Selectable first page text",
-      "Second edit without false conflict",
+    ReplaceText(
+      plain_line_edit_payload(
+        uri_path,
+        sig1,
+        1,
+        lines1[1].line_id,
+        "Selectable first page text",
+        "Second edit without false conflict",
+      ),
     ),
     allow_system_fonts=false,
   )
@@ -519,14 +536,17 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
     ],
     wrap_width_user: Some(para.wrap_width_user),
     line_leading_user: Some(para.line_leading_user),
-    restore_data_base64: None,
   }
-  guard @files.edit_pdf_text(edit, preview=true, allow_system_fonts=false)
+  guard @files.edit_pdf_text(
+      ReplaceText(edit),
+      preview=true,
+      allow_system_fonts=false,
+    )
     is PdfTextPreview(lines=preview_lines, ..) else {
     fail("expected rich preview")
   }
   assert_eq(@fs.read_binary(pdf_path), orig_bytes)
-  let edited = @files.edit_pdf_text(edit, allow_system_fonts=false)
+  let edited = @files.edit_pdf_text(ReplaceText(edit), allow_system_fonts=false)
   guard edited is PdfTextSaved(data_base64=edited_b64, sig=sig1, lines=blocks1) else {
     fail("expected PdfTextSaved for rich paragraph edit")
   }
@@ -546,20 +566,11 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
 
   // Undo via `restore_data_base64` back to `orig_bytes`
   let undone = @files.edit_pdf_text(
-    {
-      path: uri_path,
-      expected_sig: sig1,
-      page: 1,
-      line_id: "",
-      line_ids: [],
-      expected_text: "",
-      expected_line_texts: [],
-      replacement_text: "",
-      segments: [],
-      wrap_width_user: None,
-      line_leading_user: None,
-      restore_data_base64: Some(@base64.encode(orig_bytes)),
-    },
+    RestoreSnapshot(
+      path=uri_path,
+      expected_sig=sig1,
+      data_base64=@base64.encode(orig_bytes),
+    ),
     allow_system_fonts=false,
   )
   guard undone is PdfTextSaved(sig=sig2, lines=blocks2, ..) else {
@@ -572,20 +583,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
 
   // Redo via `restore_data_base64` forward to `edited_b64`
   let redone = @files.edit_pdf_text(
-    {
-      path: uri_path,
-      expected_sig: sig2,
-      page: 1,
-      line_id: "",
-      line_ids: [],
-      expected_text: "",
-      expected_line_texts: [],
-      replacement_text: "",
-      segments: [],
-      wrap_width_user: None,
-      line_leading_user: None,
-      restore_data_base64: Some(edited_b64),
-    },
+    RestoreSnapshot(path=uri_path, expected_sig=sig2, data_base64=edited_b64),
     allow_system_fonts=false,
   )
   guard redone is PdfTextSaved(lines=blocks3, ..) else {
@@ -620,7 +618,7 @@ async test "preview drafts are isolated and cached pages match fresh inspection 
   )
   for text in ["Discard", "Final"] {
     guard @files.edit_pdf_text(
-        { ..edit, replacement_text: text, },
+        ReplaceText({ ..edit, replacement_text: text, }),
         preview=true,
       )
       is PdfTextPreview(lines=page, ..) else {
@@ -628,7 +626,8 @@ async test "preview drafts are isolated and cached pages match fresh inspection 
     }
     assert_eq(page[0].text, text)
   }
-  guard @files.edit_pdf_text(edit) is PdfTextSaved(sig=next, lines=saved, ..) else {
+  guard @files.edit_pdf_text(ReplaceText(edit))
+    is PdfTextSaved(sig=next, lines=saved, ..) else {
     fail("save")
   }
   assert_eq(saved[2].text, "Final")
@@ -646,13 +645,17 @@ async test "preview drafts are isolated and cached pages match fresh inspection 
     "Another",
   )
   assert_true(
-    @files.edit_pdf_text(subsequent, preview=true) is PdfTextPreview(..),
+    @files.edit_pdf_text(ReplaceText(subsequent), preview=true)
+    is PdfTextPreview(..),
   )
   @fs.write_binary(file, original, create_mode=CreateOrTruncate)
   assert_true(
-    @files.edit_pdf_text(subsequent, preview=true) is PdfTextConflict(..),
+    @files.edit_pdf_text(ReplaceText(subsequent), preview=true)
+    is PdfTextConflict(..),
   )
-  assert_true(@files.edit_pdf_text(subsequent) is PdfTextConflict(..))
+  assert_true(
+    @files.edit_pdf_text(ReplaceText(subsequent)) is PdfTextConflict(..),
+  )
   assert_eq(@fs.read_binary(file), original)
 }
 
@@ -683,7 +686,11 @@ async test "paragraph previews lay out just the edited block and preserve neighb
         text,
       )
       let edit = { ..payload, segments: [{ span_index: Some(0), text, }], }
-      guard @files.edit_pdf_text(edit, preview=true, allow_system_fonts=false)
+      guard @files.edit_pdf_text(
+          ReplaceText(edit),
+          preview=true,
+          allow_system_fonts=false,
+        )
         is PdfTextPreview(data_base64~, lines=layout) else {
         fail("preview")
       }

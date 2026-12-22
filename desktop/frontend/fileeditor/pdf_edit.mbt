@@ -130,13 +130,12 @@ fn submit_pdf_text_edit(
   path : @common.Uri,
   sig : String,
   generation : Int32,
-  history_kind : PdfEditHistoryKind,
-  payload : @protocol.EditPdfTextPayload,
+  page : Int32,
+  payload : @protocol.PdfWriteRequest,
 ) -> @cmd.Cmd {
   guard owner is @interop.Host(host) && @resource.belongs_to(path, host.channel) else {
     return @cmd.none
   }
-  let page = payload.page
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
       let result = try {
@@ -158,17 +157,6 @@ fn submit_pdf_text_edit(
             sig~,
             generation~,
             page~,
-            history_kind~,
-            interrupted_draft=if result is Ok(PdfTextConflict(..)) {
-              let text = active_pdf_draft(OfficeSurfaceId)
-              if text.is_empty() {
-                None
-              } else {
-                Some(text)
-              }
-            } else {
-              None
-            },
             result~,
           ),
         ),
@@ -248,22 +236,7 @@ fn mount_pdf_edit_overlay_cmd(
           }
           scheduler.add(
             dispatch(
-              PdfTextEditCommitted(
-                owner~,
-                epoch~,
-                path~,
-                sig~,
-                generation~,
-                page=edit.page,
-                line_id=edit.line_id,
-                line_ids=edit.line_ids,
-                expected_text=edit.expected_text,
-                expected_line_texts=edit.expected_line_texts,
-                replacement_text=edit.replacement_text,
-                segments=edit.segments,
-                wrap_width_user=edit.wrap_width_user,
-                line_leading_user=edit.line_leading_user,
-              ),
+              PdfTextEditCommitted(owner~, epoch~, path~, generation~, edit~),
             ),
           )
         },
@@ -438,21 +411,12 @@ fn update_pdf_edit_active(
         path,
         sig,
         document.generation,
-        kind,
-        {
-          path: path.path,
-          expected_sig: sig,
-          page,
-          line_id: "",
-          line_ids: [],
-          expected_text: "",
-          expected_line_texts: [],
-          replacement_text: "",
-          segments: [],
-          wrap_width_user: None,
-          line_leading_user: None,
-          restore_data_base64: Some(@base64.encode(target)),
-        },
+        page,
+        RestoreSnapshot(
+          path=path.path,
+          expected_sig=sig,
+          data_base64=@base64.encode(target),
+        ),
       )
       (
         @cmd.batch([
@@ -462,25 +426,16 @@ fn update_pdf_edit_active(
         next,
       )
     }
-    PdfTextEditCommitted(
-      owner~,
-      epoch~,
-      path=commit_path,
-      sig=commit_sig,
-      generation~,
-      page~,
-      line_id~,
-      line_ids~,
-      expected_text~,
-      expected_line_texts~,
-      replacement_text~,
-      segments~,
-      wrap_width_user~,
-      line_leading_user~,
-    ) => {
-      let has_change = expected_text != replacement_text || !segments.is_empty()
+    PdfTextEditCommitted(owner~, epoch~, path=commit_path, generation~, edit~) => {
+      let has_change = edit.expected_text != edit.replacement_text ||
+        !edit.segments.is_empty()
       guard state.accepts_pdf_callback(
-          ctx, owner, epoch, commit_path, commit_sig, generation,
+          ctx,
+          owner,
+          epoch,
+          commit_path,
+          edit.expected_sig,
+          generation,
         ) &&
         document.edit_mode &&
         document.status is PdfReady &&
@@ -493,26 +448,7 @@ fn update_pdf_edit_active(
         }
         return (resync, state)
       }
-      let effective_ids = if line_ids.is_empty() { [line_id] } else { line_ids }
-      let effective_expected = if expected_line_texts.is_empty() {
-        [expected_text]
-      } else {
-        expected_line_texts
-      }
-      let payload : @protocol.EditPdfTextPayload = {
-        path: path.path,
-        expected_sig: sig,
-        page,
-        line_id,
-        line_ids: effective_ids,
-        expected_text,
-        expected_line_texts: effective_expected,
-        replacement_text,
-        segments,
-        wrap_width_user,
-        line_leading_user,
-        restore_data_base64: None,
-      }
+      let payload = { ..edit, path: path.path, expected_sig: sig, }
       let queue = document.write.queue().copy()
       queue.push((generation, payload))
       if document.write is Saving(_) {
@@ -539,8 +475,8 @@ fn update_pdf_edit_active(
             path,
             sig,
             generation,
-            PdfHistoryEdit,
-            payload,
+            payload.page,
+            ReplaceText(payload),
           )
         None => @cmd.none
       }
@@ -759,8 +695,6 @@ fn update_pdf_edit_async(
       sig~,
       generation~,
       page~,
-      history_kind~,
-      interrupted_draft~,
       result~,
     ) => {
       guard state.owner == Some(owner) &&
@@ -802,6 +736,10 @@ fn update_pdf_edit_async(
             ),
             new_sig,
           )
+          let history_kind = match document.write {
+            Restoring(_, kind) => kind
+            _ => PdfHistoryEdit
+          }
           let (next_undo, next_redo) = match history_kind {
             PdfHistoryEdit =>
               if new_bytes != document.bytes {
@@ -902,8 +840,8 @@ fn update_pdf_edit_async(
               path,
               new_sig,
               next_gen,
-              PdfHistoryEdit,
-              edit,
+              edit.page,
+              ReplaceText(edit),
             )
             return (@cmd.batch([cmd, submit]), next_state)
           }
@@ -921,7 +859,8 @@ fn update_pdf_edit_async(
             PdfPreviewFailed,
           )
         Ok(PdfTextConflict(..)) => {
-          let document = if is_active && interrupted_draft is Some(text) {
+          let document = if is_active {
+            let text = active_pdf_draft(OfficeSurfaceId)
             let failed_edits = recover_pdf_draft(document, text)
             { ..document, failed_edits, }
           } else {

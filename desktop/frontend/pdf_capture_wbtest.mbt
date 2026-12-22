@@ -336,6 +336,31 @@ test "PDF text edit refusals and conflicts surface a visible error toast" {
     editing,
   )
   assert_true(loaded.notifications.is_empty())
+  let (_, saving) = update_msg(
+    test_dispatch(),
+    FileEditor(
+      @fileeditor.PdfTextEditCommitted(
+        owner=ctx.owner,
+        epoch=ctx.request_epoch,
+        path~,
+        generation=7,
+        edit={
+          path: path.path,
+          expected_sig: "pdf:1",
+          page: 1,
+          line_id: sample_line.line_id,
+          line_ids: sample_line.line_ids,
+          expected_text: sample_line.text,
+          expected_line_texts: sample_line.expected_line_texts,
+          replacement_text: "🚀",
+          segments: [],
+          wrap_width_user: None,
+          line_leading_user: None,
+        },
+      ),
+    ),
+    loaded,
+  )
   let (_, refused) = update_msg(
     test_dispatch(),
     FileEditor(
@@ -346,12 +371,10 @@ test "PDF text edit refusals and conflicts surface a visible error toast" {
         sig="pdf:1",
         generation=7,
         page=1,
-        history_kind=PdfHistoryEdit,
-        interrupted_draft=None,
         result=Ok(PdfTextRefused(message="Missing glyph U+1F680")),
       ),
     ),
-    loaded,
+    saving,
   )
   assert_eq(refused.notifications.length(), 1)
 }

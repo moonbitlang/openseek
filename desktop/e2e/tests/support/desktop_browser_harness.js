@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 30;
+    this.hostProtocol = 31;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -1595,7 +1595,8 @@ export class DesktopBrowserHarness {
     }
     let updatedLines;
     let updatedBase64;
-    if (typeof params.restore_data_base64 === 'string' && params.restore_data_base64.length > 0) {
+    if (!preview && !['replace', 'restore'].includes(params.kind)) throw new Error('Missing PDF write kind');
+    if (params.kind === 'restore') {
       const snapLines = office.pdfSnapshots.get(params.restore_data_base64);
       if (!snapLines) {
         return { kind: 'refused', message: 'Unknown PDF snapshot in harness' };

@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 30
+pub const HostProtocolRevision : Int32 = 31
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -752,7 +752,6 @@ pub(all) struct EditPdfTextPayload {
   segments : Array[PdfEditSegment]
   wrap_width_user : Double?
   line_leading_user : Double?
-  restore_data_base64 : String?
 }
 pub fn EditPdfTextPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for EditPdfTextPayload
@@ -762,7 +761,7 @@ pub impl @json.ToJson for EditPdfTextPayload
 pub(all) enum EditPdfTextReply {
   PdfTextPreview(data_base64~ : String, lines~ : Array[PdfEditableLine])
   PdfTextSaved(data_base64~ : String, sig~ : String, lines~ : Array[PdfEditableLine])
-  PdfTextConflict(current_sig~ : String)
+  PdfTextConflict(current_sig~ : String?)
   PdfTextRefused(message~ : String)
 }
 pub fn EditPdfTextReply::to_json(Self) -> @json.Json
@@ -1592,6 +1591,15 @@ pub(all) struct PdfEditableSpan {
 pub fn PdfEditableSpan::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PdfEditableSpan
 pub impl @json.ToJson for PdfEditableSpan
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfWriteRequest {
+  ReplaceText(EditPdfTextPayload)
+  RestoreSnapshot(path~ : String, expected_sig~ : String, data_base64~ : String)
+}
+pub fn PdfWriteRequest::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfWriteRequest
+pub impl @json.ToJson for PdfWriteRequest
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PendingApprovalPayload {

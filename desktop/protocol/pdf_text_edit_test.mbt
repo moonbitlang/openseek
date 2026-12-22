@@ -105,20 +105,38 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     ],
     wrap_width_user: Some(214.52),
     line_leading_user: Some(24.0),
-    restore_data_base64: None,
   }
   let decoded_edit : @protocol.EditPdfTextPayload = @json.from_json(
     edit_req.to_json(),
   )
   assert_eq(decoded_edit, edit_req)
-  let restore_req : @protocol.EditPdfTextPayload = {
-    ..edit_req,
-    restore_data_base64: Some("JVBERi0xLjQK"),
+  for
+    request in (
+      [
+        ReplaceText(edit_req),
+        RestoreSnapshot(
+          path=edit_req.path,
+          expected_sig=edit_req.expected_sig,
+          data_base64="JVBERi0xLjQK",
+        ),
+      ] : Array[@protocol.PdfWriteRequest]) {
+    let decoded : @protocol.PdfWriteRequest = @json.from_json(request.to_json())
+    assert_eq(decoded, request)
   }
-  let decoded_restore : @protocol.EditPdfTextPayload = @json.from_json(
-    restore_req.to_json(),
+  guard edit_req.to_json() is Object(fields) else { fail("edit shape") }
+  fields["kind"] = "replace"
+  fields.remove("replacement_text")
+  let missing : @protocol.PdfWriteRequest? = Some(
+    @json.from_json(Json::object(fields)),
+  ) catch {
+    _ => None
+  }
+  assert_true(missing is None)
+  fields["replacement_text"] = ""
+  let deletion : @protocol.PdfWriteRequest = @json.from_json(
+    Json::object(fields),
   )
-  assert_eq(decoded_restore, restore_req)
+  assert_eq(deletion, ReplaceText({ ..edit_req, replacement_text: "", }))
   for
     reply in (
       [
@@ -126,7 +144,8 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
           line,
         ]),
         PdfTextPreview(data_base64="JVBERi0xLjQK", lines=[line]),
-        PdfTextConflict(current_sig="102:0:102:0:2048"),
+        PdfTextConflict(current_sig=Some("102:0:102:0:2048")),
+        PdfTextConflict(current_sig=None),
         PdfTextRefused(message="missing glyph U+539F"),
       ] : Array[@protocol.EditPdfTextReply]) {
     let decoded : @protocol.EditPdfTextReply = @json.from_json(reply.to_json())
