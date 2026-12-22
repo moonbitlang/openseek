@@ -377,7 +377,8 @@ class MainActivity : ComponentActivity() {
         val currentCatalog = shell.catalog
         val visible = shell.chatVisible && shell.recovery == null
         val bottomBar = resolveBottomBar(shell.composer.editor, shell.chatBanner, visible)
-        val composerIme = bottomBar is ComposerBottomBar.Editable && WindowInsets.isImeVisible
+        val editable = bottomBar is ComposerBottomBar.Editable
+        val composerIme = editable && WindowInsets.isImeVisible
         LaunchedEffect(shell.documentId, composerIme) {
             if (!rendererGone && shell.documentId != null && ConsoleOrigin.contains(webView.url)) {
                 webView.evaluateJavascript(
@@ -390,14 +391,23 @@ class MainActivity : ComponentActivity() {
         val density = LocalDensity.current
         val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         val keyboard = WindowInsets.ime.exclude(safe)
+        val source = WindowInsets.imeAnimationSource.exclude(safe)
+        val target = WindowInsets.imeAnimationTarget.exclude(safe)
         var controlsHeight by remember { mutableIntStateOf(0) }
-        LaunchedEffect(shell.documentId, composerIme, density, keyboard) {
-            if (!composerIme || shell.documentId == null) return@LaunchedEffect
-            // The WebView already excludes the safe insets, just like the controls container.
-            snapshotFlow { keyboard.getBottom(density) + controlsHeight }.collect { overlap ->
+        LaunchedEffect(shell.documentId, editable, density, keyboard, source, target) {
+            if (shell.documentId == null) return@LaunchedEffect
+            snapshotFlow {
+                val height = if (editable) keyboard.getBottom(density) else 0
+                if (height == 0) return@snapshotFlow 0f
+                // Fade out the controls' share of the offset with the IME, not its visibility flag.
+                val start = source.getBottom(density)
+                val end = target.getBottom(density)
+                val full = if (minOf(start, end) == 0) maxOf(start, end, height) else height
+                height + controlsHeight * (height.toFloat() / full)
+            }.collect { overlap ->
                 if (!rendererGone && ConsoleOrigin.contains(webView.url)) {
                     webView.evaluateJavascript(
-                        "document.documentElement.style.setProperty('--composer-overlap', ($overlap / devicePixelRatio) + 'px');",
+                        "document.documentElement.style.setProperty('--empty-chat-y', (-$overlap / (2 * devicePixelRatio)) + 'px');",
                         null,
                     )
                 }

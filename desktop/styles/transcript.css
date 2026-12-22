@@ -454,12 +454,10 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   min-block-size: 100cqb;
 }
 
-html[data-composer-ime] .transcript:has(> .stream > .empty:only-child > .empty-title) {
-  padding-block: 0 var(--composer-overlap, 0px);
-}
-
-html[data-composer-ime] .transcript>.stream>.empty:only-child:has(> .empty-title) {
+html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-child:has(> .empty-title) {
   padding-block: 0;
+  /* Keep the title reachable even when the keyboard leaves little vertical space. */
+  transform: translateY(min(0px, max(50% - 50cqb, var(--empty-chat-y, 0px))));
 }
 
 .transcript>.stream>.empty:only-child {
