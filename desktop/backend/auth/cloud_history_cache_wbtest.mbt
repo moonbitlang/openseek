@@ -31,12 +31,22 @@ async test "Cloud history survives a host restart and follows account retirement
     action: Write(session="chat-a", view=Detail, page~),
   }
   assert_true(store.cloud_history_cache(write) is Done)
-  ignore(
-    store.cloud_history_cache({
-      ..write,
-      action: SaveTitles({ "chat-a": "Renamed chat" }),
-    }),
+  let cache_dir = root.join("cloud-history-cache").join("123")
+  @fsx.write_text(
+    cache_dir.join("titles"),
+    Json::object({ "chat-a": "Old title" }).stringify(),
   )
+  assert_true(
+    store.cloud_history_cache({ ..write, action: List, })
+    is Entries([{ title: Some("Old title"), location: None, .. }]),
+  )
+  let save = {
+    ..write,
+    action: SaveTitles({ "chat-a": "Renamed chat" }, locations={
+      "chat-a": Project("p", "Core"),
+    }),
+  }
+  ignore(store.cloud_history_cache(@json.from_json(save.to_json())))
   let reopened = AuthStore::load(runtime_dir=root)
   let read = { ..write, action: Read(session="chat-a", view=Detail), }
   assert_true(
@@ -63,7 +73,6 @@ async test "Cloud history survives a host restart and follows account retirement
     is Page(Some({ etag: Some("etag-1"), .. })),
   )
   // Listing still finds the saved title even if neither page can be decoded.
-  let cache_dir = root.join("cloud-history-cache").join("123")
   for dir in [cache_dir, cache_dir.join("minimal")] {
     @fsx.write_text(dir.join("chat-a.json"), "invalid page")
   }
@@ -76,9 +85,20 @@ async test "Cloud history survives a host restart and follows account retirement
   ignore(
     reopened.cloud_history_cache({ ..write, action: Remove(session="legacy"), }),
   )
+  let reply : @protocol.CloudHistoryCacheReply = @json.from_json(
+    reopened.cloud_history_cache({ ..write, action: List, }).to_json(),
+  )
   assert_true(
-    reopened.cloud_history_cache({ ..write, action: List, })
-    is Entries([{ session: "chat-a", title: Some("Renamed chat"), }]),
+    reply
+    is Entries(
+      [
+        {
+          session: "chat-a",
+          title: Some("Renamed chat"),
+          location: Some(Project("p", "Core")),
+        },
+      ],
+    ),
   )
   assert_true(
     reopened.cloud_history_cache({ ..write, action: Remove(session="chat-a"), })

@@ -90,6 +90,7 @@ export class CloudHarness {
     this.archived = new Set();
     this.approvals = new Map();
     this.sessionSettings = new Map();
+    this.projects = [];
     this.histories = new Map();
     this.historyTurns = new Map();
     this.nativeNotices = new Map();
@@ -435,6 +436,7 @@ export class CloudHarness {
         return route.fulfill({ status: 204, headers });
       }
     }
+    if (path === '/v1/projects') return json({ projects: this.projects });
     if (path === '/v1/sessions/import' && request.method() === 'POST') {
       if (this.importStatus !== 201) {
         return route.fulfill({ status: this.importStatus, headers, contentType: 'text/plain', body: '' });
@@ -447,8 +449,8 @@ export class CloudHarness {
         if (this.pauseCreate) await this.pauseCreate;
         if (this.createStatus !== 201) return json({}, this.createStatus);
         this.approvals.set(sessionC, request.postDataJSON().approval);
-        const { model = 'deepseek-flash', thinking = 'high' } = request.postDataJSON();
-        this.sessionSettings.set(sessionC, { model, thinking });
+        const { model = 'deepseek-flash', thinking = 'high', project_id } = request.postDataJSON();
+        this.sessionSettings.set(sessionC, { model, thinking, project_id });
         this.sessionIds = [sessionC, ...this.sessionIds.filter(id => id !== sessionC)];
         return json({ id: sessionC }, 201);
       }

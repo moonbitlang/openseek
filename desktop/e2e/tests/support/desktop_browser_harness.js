@@ -605,7 +605,9 @@ export class DesktopBrowserHarness {
     });
 
 
-    await this.page.route('https://cloud.moonbit365.com/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [] }) }));
+    await this.page.route('https://cloud.moonbit365.com/**', route => route.fulfill({
+      json: new URL(route.request().url()).pathname === '/v1/projects' ? { projects: [] } : { sessions: [] },
+    }));
     await this.page.route('**/v2/devices/*/connect-ticket', async route => {
       const request = { url: route.request().url(), headers: await route.request().allHeaders() };
       this.ticketRequests.push(request);

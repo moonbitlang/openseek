@@ -30,10 +30,14 @@ test "Work layout selection is a display preference, not navigation" {
 }
 
 ///|
-test "unified sidebar groups Cloud GitHub repositories separately from no-project chats" {
+test "cloud projects are identified by account and id, including empty and same-name projects" {
   let base = integrated_cloud_model()
+  let first = @workspace_types.ProjectId("p1")
+  let second = @workspace_types.ProjectId("p2")
+  let empty = @workspace_types.ProjectId("empty")
   let sessions : Array[@cloud.Session] = [
     {
+      project_id: Some(first),
       github_resource: Some(("moonbitlang/core", "release-0.6")),
       scheduled: false,
       pull_requests: [],
@@ -47,6 +51,7 @@ test "unified sidebar groups Cloud GitHub repositories separately from no-projec
       thinking: @protocol.ThinkingHigh,
     },
     {
+      project_id: None,
       github_resource: None,
       scheduled: false,
       pull_requests: [],
@@ -60,22 +65,64 @@ test "unified sidebar groups Cloud GitHub repositories separately from no-projec
       thinking: @protocol.ThinkingHigh,
     },
   ]
-  let model = { ..base, cloud: { ..base.cloud, sessions, }, }
-  let (repos, loose) = model.cloud_sidebar_groups()
-  assert_eq(repos.length(), 1)
-  assert_eq(repos[0].label, "moonbitlang/core")
-  assert_eq(repos[0].conversations[0].label, "Add binary search")
+  sessions.push({
+    ..sessions[0],
+    id: "gh-2",
+    project_id: Some(second),
+    updated_at: Some(50.0),
+  })
+  sessions.push({
+    ..sessions[1],
+    id: "no-git",
+    project_id: Some(@workspace_types.ProjectId("notes")),
+  })
+  let model = {
+    ..base,
+    cloud: {
+      ..base.cloud,
+      sessions,
+      projects: [
+        { id: first, name: "Core", },
+        { id: second, name: "Core", },
+        { id: @workspace_types.ProjectId("notes"), name: "Notes", },
+        { id: empty, name: "New project", },
+      ],
+    },
+  }
+  let (projects, loose) = model.cloud_sidebar_groups()
+  assert_eq(projects.length(), 4)
+  assert_eq(projects[0].label, "Core")
+  assert_eq(projects[0].conversations.length(), 1)
+  assert_eq(projects[1].label, "Notes")
+  assert_eq(projects[2].label, "Core")
+  assert_true(projects[0].id.key() != projects[2].id.key())
+  assert_true(projects[3].conversations.is_empty())
+  assert_eq(projects[0].conversations[0].label, "Add binary search")
   assert_eq(loose.length(), 1)
   assert_eq(loose[0].1.label, "Weather today")
+  let active = {
+    ..model,
+    selected_conversation: Some(
+      CloudSelection(account="fixture-user", session="gh-1"),
+    ),
+  }
+  let (_, inherited) = update(test_dispatch(), NewChatRequested, active)
+  assert_true(inherited.cloud.draft_destination() == ExistingProject(first))
   let (_, draft) = update(
     test_dispatch(),
-    NewCloudRepoChat("moonbitlang/core"),
+    NewCloudProjectChat("fixture-user", "p2"),
     model,
   )
-  assert_eq(
-    draft.cloud.draft_github_resource(),
-    Some(("moonbitlang/core", "release-0.6")),
+  assert_true(draft.cloud.draft_destination() == ExistingProject(second))
+  assert_true(draft.cloud.draft_github_resource() is None)
+  let (_, stale) = update(
+    test_dispatch(),
+    NewCloudProjectChat("other", "p1"),
+    draft,
   )
+  assert_true(stale.cloud.draft_destination() == ExistingProject(second))
+  let (_, independent) = start_independent_chat(test_dispatch(), draft)
+  assert_true(independent.cloud.draft_destination() is Independent)
 }
 
 ///|
@@ -115,6 +162,7 @@ test "independent sessions share one timeline across hosts and cloud, outside pr
     ],
   })
   let cloud_session : @cloud.Session = {
+    project_id: None,
     github_resource: None,
     scheduled: false,
     pull_requests: [],

@@ -123,6 +123,10 @@ fn Model::cloud_title(self : Model) -> String {
     self.cloud.user_id == Some(account) {
     for item in self.cloud.sidebar_sessions() {
       if item.id == session {
+        if item.project_id is Some(id) &&
+          self.cloud.project_name(id) is Some(name) {
+          return item.title.map_or(name, title => title + " · " + name)
+        }
         return match item.github_resource {
           Some((repo, branch)) =>
             item.title.map_or(repo, title => title + " · " + repo) +
@@ -208,10 +212,7 @@ fn update_cloud(
       model.cloud.creation is None &&
       !model.can_create_cloud_conversation()
     ) ||
-    (
-      message is @cloud.SetDraftGithubResource(_) &&
-      model.cloud_account() is None
-    ) {
+    (message is @cloud.SetDestination(_) && model.cloud_account() is None) {
     return (@cmd.none, model)
   }
   let before = model.cloud
@@ -449,13 +450,13 @@ fn update_cloud(
     docks,
     pending_previews,
     file_panel,
-    screen: if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
+    screen: if message is (@cloud.Create | @cloud.SetDestination(_)) {
       Chat
     } else {
       model.screen
     },
     cloud_new_session_pending: if message
-      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
+      is (@cloud.Create | @cloud.SetDestination(_)) {
       false
     } else {
       model.cloud_new_session_pending
@@ -477,7 +478,7 @@ fn update_cloud(
         cloud.retired.contains(session) => model.delete_confirm.close()
       other => other
     },
-    api_setup: if message is (@cloud.Create | @cloud.SetDraftGithubResource(_)) {
+    api_setup: if message is (@cloud.Create | @cloud.SetDestination(_)) {
       model.api_setup.close()
     } else {
       model.api_setup
@@ -492,7 +493,7 @@ fn update_cloud(
     },
     composer_entry_changes: retirements,
     selected_conversation: if message
-      is (@cloud.Create | @cloud.SetDraftGithubResource(_)) &&
+      is (@cloud.Create | @cloud.SetDestination(_)) &&
       cloud.draft_identity() is Some(@interop.Cloud(account~, session=id)) {
       Some(CloudDraftSelection(account~, id~))
     } else if removed_selection ||
@@ -1109,19 +1110,6 @@ fn Model::cloud_composer_input(self : Model) -> @composer.Input? {
 }
 
 ///|
-fn Model::latest_cloud_repo_branch(self : Model, repo : String) -> String {
-  for item in self.cloud.sidebar_sessions() {
-    if !item.archived &&
-      item.github_resource is Some((item_repo, branch)) &&
-      item_repo == repo &&
-      !branch.is_empty() {
-      return branch
-    }
-  }
-  "main"
-}
-
-///|
 fn Model::cloud_chat_rows(
   self : Model,
   archived~ : Bool = false,
@@ -1175,8 +1163,10 @@ fn Model::cloud_sidebar_groups(
     _ => None
   }
   let can_start = self.can_create_cloud_conversation()
-  let repo_order : Array[String] = []
-  let repo_rows : Map[String, Array[(RowStamp, @conversation.Input)]] = Map([])
+  let project_rows : Map[
+    @workspace_types.ProjectId,
+    Array[(RowStamp, @conversation.Input)],
+  ] = Map([])
   let loose_rows : Array[(RowStamp, @conversation.Input)] = []
   for item in self.cloud.sidebar_sessions() {
     if item.archived {
@@ -1187,7 +1177,7 @@ fn Model::cloud_sidebar_groups(
       channel=account,
       conversation=item.id,
     )
-    let is_repo = item.github_resource is Some(_)
+    let in_project = item.project_id is Some(_)
     let stamped = cloud_chat_row(
       item,
       account,
@@ -1199,8 +1189,8 @@ fn Model::cloud_sidebar_groups(
       self.cloud.metadata_saves.contains(item.id),
       self.conversation_rename,
       pinned=pinned_keys.contains(row_id.key()),
-      grouped=is_repo,
-      nested=is_repo,
+      grouped=in_project,
+      nested=in_project,
       pull_request=pull_request_badge(
         self.changes,
         self.locale,
@@ -1208,39 +1198,40 @@ fn Model::cloud_sidebar_groups(
         owner=@interop.Cloud(account~, session=item.id),
       ),
     )
-    match item.github_resource {
-      Some((repo, _)) =>
-        match repo_rows.get(repo) {
+    match item.project_id {
+      Some(id) =>
+        match project_rows.get(id) {
           Some(existing) => existing.push(stamped)
-          None => {
-            repo_order.push(repo)
-            repo_rows[repo] = [stamped]
-          }
+          None => project_rows[id] = [stamped]
         }
       None => loose_rows.push(stamped)
     }
   }
-  let stamped_repos : Array[(RowStamp, @project.Input)] = []
-  for repo in repo_order {
-    guard repo_rows.get(repo) is Some(stamped) && !stamped.is_empty() else {
-      continue
-    }
-    let newest = ordered_by_recency(stamped.map(pair => (pair.0, pair.0)))[0]
+  let projects : Array[(RowStamp, @project.Input)] = []
+  for project in self.cloud.projects {
+    let stamped = project_rows.get(project.id).unwrap_or([])
+    let newest = ordered_by_recency(stamped.map(pair => (pair.0, pair.0)))
+      .get(0)
+      .unwrap_or(Unstamped)
     let conversations = ordered_conversations(stamped)
-    let id = @project.Id(source="cloud.github", channel=account, root=repo)
+    let id = @project.Id(
+      source="cloud.projects",
+      channel=account,
+      root=project.id.0,
+    )
     let activation = if conversations.any(c => c.active) {
       active_session
     } else {
       None
     }
-    stamped_repos.push(
+    projects.push(
       (
         newest,
         {
           id,
-          kind: @project.CloudGithub,
-          title: repo,
-          label: repo,
+          kind: @project.CloudProject,
+          title: project.name,
+          label: project.name,
           host: None,
           activation,
           can_start,
@@ -1252,7 +1243,7 @@ fn Model::cloud_sidebar_groups(
       ),
     )
   }
-  (ordered_by_recency(stamped_repos), loose_rows)
+  (ordered_by_recency(projects), loose_rows)
 }
 
 ///|
@@ -1345,7 +1336,7 @@ fn cloud_chat_row(
         []
       },
       pull_request,
-      origin: if !archived && item.github_resource is None {
+      origin: if !archived && item.project_id is None {
         Some(Cloud)
       } else {
         None

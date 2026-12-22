@@ -9,7 +9,7 @@
   },
   "account": {"version":2,"documentId":"doc-a","type":"state","domain":"account","data":{"id":"account-a","scope":"7"}},
   "signedOut": {"version":2,"documentId":"doc-a","type":"state","domain":"account","data":null},
-  "history": {"version":2,"documentId":"doc-a","type":"state","domain":"cloudHistory","data":{"account":"account-a","chats":[{"id":{"account":"account-a","session":"11111111-1111-4111-8111-111111111111"},"title":"Review","current":true,"pinned":false,"editable":true,"removable":true},{"id":{"account":"account-a","session":"22222222-2222-4222-8222-222222222222"},"title":"Review","current":false,"pinned":false,"editable":true,"removable":true}]}},
+  "history": {"version":2,"documentId":"doc-a","type":"state","domain":"cloudHistory","data":{"account":"account-a","chats":[{"id":{"account":"account-a","session":"11111111-1111-4111-8111-111111111111"},"title":"Review","current":true,"pinned":false,"editable":true,"removable":true,"projectId":null,"projectName":null,"independent":true},{"id":{"account":"account-a","session":"22222222-2222-4222-8222-222222222222"},"title":"Review","current":false,"pinned":false,"editable":true,"removable":true,"projectId":"p","projectName":"Core","independent":false}]}},
   "emptyHistory": {"version":2,"documentId":"doc-a","type":"state","domain":"cloudHistory","data":{"account":null,"chats":[]}},
   "page": {"version":2,"documentId":"doc-a","type":"state","domain":"page","data":{"href":"https://moonbit365.com/cloud","state":"loading","inline":false}},
   "crashed": {"version":2,"documentId":"doc-a","type":"state","domain":"page","data":{"href":"https://moonbit365.com/cloud","state":"crashed"}},

@@ -9,6 +9,7 @@ fn controls_fixture() -> State {
         id: "session",
         title: None,
         updated_at: None,
+        project_id: None,
         github_resource: None,
         scheduled: false,
         pull_requests: [],

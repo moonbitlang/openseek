@@ -518,9 +518,9 @@ internal class ShellState(
         send(MobileCommand.history(id, action), null)
     }
 
-    fun sidebarAction(source: ConsoleCatalog, name: String, repository: String? = null) {
+    fun sidebarAction(source: ConsoleCatalog, name: String) {
         if (source.owner != catalog?.owner || source.tools.none { it.id == name && it.enabled }) return
-        navigate(MobileCommand.sidebar(source.owner, name, repository), close = name != "retry")
+        navigate(MobileCommand.sidebar(source.owner, name), close = name != "retry")
     }
 
     fun workspaceAction(project: CatalogProject, action: WorkspaceAction) {

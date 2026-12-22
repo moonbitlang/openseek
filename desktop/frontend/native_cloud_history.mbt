@@ -66,8 +66,9 @@ priv struct NativeCloudChat {
   pinned : Bool
   editable : Bool
   removable : Bool
-  repository : String?
-  branch : String?
+  project_id : String?
+  project_name : String?
+  independent : Bool
 }
 
 ///|
@@ -79,12 +80,9 @@ impl ToJson for NativeCloudChat with fn to_json(self) {
     "pinned": Json::boolean(self.pinned),
     "editable": Json::boolean(self.editable),
     "removable": Json::boolean(self.removable),
-  }
-  if self.repository is Some(repo) {
-    fields["repository"] = Json::string(repo)
-  }
-  if self.branch is Some(branch) {
-    fields["branch"] = Json::string(branch)
+    "projectId": self.project_id.map_or(Json::null(), Json::string),
+    "projectName": self.project_name.map_or(Json::null(), Json::string),
+    "independent": Json(self.independent),
   }
   Json::object(fields)
 }
@@ -148,6 +146,7 @@ fn NativeCloudHistoryInput::same_source(
   self.locale == other.locale &&
   physical_equal(self.pins, other.pins) &&
   physical_equal(self.cloud.sessions, other.cloud.sessions) &&
+  self.cloud.projects == other.cloud.projects &&
   physical_equal(self.cloud.cached_sessions, other.cloud.cached_sessions) &&
   physical_equal(self.cloud.metadata_saves, other.cloud.metadata_saves) &&
   physical_equal(self.cloud.deletions, other.cloud.deletions) &&
@@ -163,7 +162,7 @@ fn NativeCloudHistoryInput::chats(
   ordered_by_recency(
     [
       for session in self.cloud.sidebar_sessions() if !session.archived => {
-        let grouped = session.github_resource is Some(_)
+        let grouped = session.project_id is Some(_)
         let chat : NativeCloudChat = {
           id: { account, session: session.id, },
           title: cloud_chat_title(session, self.locale, grouped~),
@@ -174,8 +173,13 @@ fn NativeCloudHistoryInput::chats(
           removable: !session.generating && !self.busy.contains(session.id),
           current: self.current ==
           Some(@interop.Cloud(account~, session=session.id)),
-          repository: session.github_resource.map(pair => pair.0),
-          branch: session.github_resource.map(pair => pair.1),
+          project_id: session.project_id.map(id => id.0),
+          project_name: session.project_id.bind(id => {
+            self.cloud.project_name(id)
+          }),
+          independent: !grouped &&
+          session.github_resource is None &&
+          !self.cloud.cached_unknown.contains(session.id),
         }
         (cloud_chat_stamp(session), chat)
       }

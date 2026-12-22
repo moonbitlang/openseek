@@ -64,25 +64,42 @@ pub async fn AuthStore::cloud_history_cache(
           }
         }
       }
-      let titles : Map[String, String] = match
-        @fsx.try_read_text(dir.join("titles")) {
-        Some(text) => @json.from_json(@json.parse(text)) catch { _ => Map([]) }
-        None => Map([])
+      let (titles, locations) : (
+        Map[String, String],
+        Map[String, @protocol.CloudHistoryLocation],
+      ) = match @fsx.try_read_text(dir.join("titles")) {
+        Some(text) =>
+          try {
+            match @json.parse(text) {
+              { "titles": titles, "locations": locations, .. } =>
+                (@json.from_json(titles), @json.from_json(locations))
+              legacy => (@json.from_json(legacy), Map([]))
+            }
+          } catch {
+            _ => (Map([]), Map([]))
+          }
+        None => (Map([]), Map([]))
       }
       Entries(
         [
-          for session in sessions => { session, title: titles.get(session), }
+          for session in sessions => {
+            {
+              session,
+              title: titles.get(session),
+              location: locations.get(session),
+            }
+          }
         ],
       )
     }
-    SaveTitles(titles) => {
+    SaveTitles(titles, locations~) => {
       @fs.mkdir(dir.to_string(), recursive=true, permission=0o700) catch {
         @os_error.OsError(AlreadyExists, ..) => ()
         error => raise error
       }
       @openseek/atomic_file.write_text_atomic(
         dir.join("titles").to_string(),
-        Json(titles).stringify(),
+        Json::object({ "titles": Json(titles), "locations": Json(locations) }).stringify(),
       )
       Done
     }

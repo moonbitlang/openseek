@@ -168,6 +168,7 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
         2,
         old_list,
         initial.sessions,
+        projects=[],
         allow_shell=Some(false),
         etag=None,
         at_ms=0.0,
@@ -188,6 +189,7 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
           2,
           old_list,
           initial.sessions,
+          projects=[],
           allow_shell=Some(false),
           etag=None,
           at_ms=0.0,
@@ -203,7 +205,7 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
     let retry = metadata_update(failed, Refresh)
     let unchanged = metadata_update(
       retry,
-      ListUnchanged(2, retry.list_request, at_ms=0.0),
+      ListUnchanged(2, retry.list_request, projects=[], at_ms=0.0),
     )
     assert_eq(unchanged.list_etag, Some("original"))
     assert_true(unchanged.can_send("a"))
@@ -223,6 +225,7 @@ test "uncertain option saves stay fenced until a fresh catalog succeeds" {
           2,
           retry.list_request,
           sessions,
+          projects=[],
           allow_shell=Some(false),
           etag=None,
           at_ms=0.0,

@@ -249,6 +249,20 @@ fn prompt_preview(
 }
 
 ///|
+fn Creation::body(self : Creation) -> Json {
+  let body : Map[String, Json] = { "approval": Json(self.approval) }
+  match self.destination {
+    Independent => ()
+    ExistingProject(id) => body["project_id"] = Json(id.0)
+    ImportGithub(repo, branch) => {
+      body["creation_id"] = Json(self.creation_id)
+      body["github_resource"] = { "repo": Json(repo), "branch": Json(branch) }
+    }
+  }
+  Json::object(body)
+}
+
+///|
 /// Keep one pending command on the conversation across session creation.
 fn State::submit_command(
   self : State,
@@ -265,15 +279,7 @@ fn State::submit_command(
     { ..conversation, outgoing: Some(submission), notice: None, },
   )
   if self.creation is Some(creation) && creation.id == session {
-    let body : Json = match creation.github_resource {
-      Some((repo, branch)) =>
-        {
-          "creation_id": Json(creation.creation_id),
-          "approval": Json(creation.approval),
-          "github_resource": { "repo": Json(repo), "branch": Json(branch) },
-        }
-      None => { "approval": Json(creation.approval) }
-    }
+    let body = creation.body()
     return (
       {
         ..next,

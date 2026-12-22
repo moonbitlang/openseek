@@ -92,7 +92,7 @@ pub fn Input::menu_entries(Self, Actions, locale? : @i18n.Locale) -> Array[@acti
 #derive(Eq, @debug.Debug)
 pub(all) enum Kind {
   Workspace
-  CloudGithub
+  CloudProject
 }
 
 // Type aliases

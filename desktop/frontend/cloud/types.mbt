@@ -1,6 +1,7 @@
 ///|
 #derive(Eq)
 pub(all) struct Session {
+  project_id : @workspace.ProjectId?
   github_resource : (String, String)?
   pull_requests : Array[String]
   id : String
@@ -259,11 +260,19 @@ fn Conversation::empty() -> Conversation {
 
 ///|
 #derive(Eq)
+pub(all) enum Destination {
+  Independent
+  ExistingProject(@workspace.ProjectId)
+  ImportGithub(String, String)
+}
+
+///|
+#derive(Eq)
 pub struct Creation {
   // A page-local composer entry, never sent as a Cloud session ID.
   id : String
   creation_id : String
-  github_resource : (String, String)?
+  destination : Destination
   request : Int32
   navigation : Int32
   approval : String
@@ -342,9 +351,11 @@ pub(all) struct State {
   user_id : String?
   epoch : Int32
   needs_sign_in : Bool
+  projects : Array[@workspace.Project]
   sessions : Array[Session]
   unlisted_archives : Set[String]
   cached_sessions : Array[Session]
+  cached_unknown : Set[String]
   cached_catalog_pending : Bool
   conversations : Map[String, Conversation]
   sequence : Int32
@@ -369,9 +380,11 @@ pub fn State::empty() -> State {
     user_id: None,
     epoch: 0,
     needs_sign_in: false,
+    projects: [],
     sessions: [],
     unlisted_archives: Set([]),
     cached_sessions: [],
+    cached_unknown: Set([]),
     cached_catalog_pending: false,
     conversations: Map([]),
     sequence: 0,
@@ -398,7 +411,7 @@ pub(all) enum Msg {
   Refresh
   ForegroundRefresh(now_ms~ : Double)
   Create
-  SetDraftGithubResource((String, String)?)
+  SetDestination(Destination)
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
@@ -419,11 +432,17 @@ pub(all) enum Msg {
     Int32,
     Int32,
     Array[Session],
+    projects~ : Array[@workspace.Project],
     allow_shell~ : Bool?,
     etag~ : String?,
     at_ms~ : Double,
   )
-  ListUnchanged(Int32, Int32, at_ms~ : Double)
+  ListUnchanged(
+    Int32,
+    Int32,
+    projects~ : Array[@workspace.Project],
+    at_ms~ : Double,
+  )
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, Failure)
   Created(Int32, Int32, String)
@@ -506,11 +525,29 @@ fn required_data(json : Json) -> Json raise RequestError {
 }
 
 ///|
+fn decode_projects(json : Json) -> Array[@workspace.Project] raise RequestError {
+  guard json is { "projects": Array(items), .. } else {
+    raise @cloud_client.RequestError(Malformed)
+  }
+  items.map(item => {
+    let id = required_string(item, "id")
+    guard !id.is_empty() else { raise @cloud_client.RequestError(Malformed) }
+    { id: @workspace.ProjectId(id), name: required_string(item, "name"), }
+  })
+}
+
+///|
 fn decode_sessions(json : Json) -> Array[Session] raise RequestError {
   guard json is { "sessions": Array(items), .. } else {
     raise @cloud_client.RequestError(Malformed)
   }
   items.map(item => {
+    project_id: match item {
+      { "project_id": String(id), .. } if !id.is_empty() =>
+        Some(@workspace.ProjectId(id))
+      Object(fields) if !fields.contains("project_id") => None
+      _ => raise @cloud_client.RequestError(Malformed)
+    },
     github_resource: match item {
       {
         "github_resource": {
@@ -645,8 +682,24 @@ pub fn State::draft_identity(self : State) -> @interop.ConversationIdentity? {
 }
 
 ///|
+pub fn State::draft_destination(self : State) -> Destination {
+  self.creation.map_or(Independent, creation => creation.destination)
+}
+
+///|
 pub fn State::draft_github_resource(self : State) -> (String, String)? {
-  self.creation.bind(creation => creation.github_resource)
+  match self.draft_destination() {
+    ImportGithub(repo, branch) => Some((repo, branch))
+    _ => None
+  }
+}
+
+///|
+pub fn State::project_name(self : State, id : @workspace.ProjectId) -> String? {
+  self.projects
+  .iter()
+  .find_first(project => project.id == id)
+  .map(project => project.name)
 }
 
 ///|

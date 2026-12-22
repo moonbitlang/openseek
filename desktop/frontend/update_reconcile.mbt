@@ -122,7 +122,7 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
     | NewIndependentChat
     | CloudAction(@cloud.Create)
     | NewChatRequested
-    | NewCloudRepoChat(_)
+    | NewCloudProjectChat(_, _)
     | ExplorerRequested(_)
     | NotificationLinkOpened(_) => true
     _ => false

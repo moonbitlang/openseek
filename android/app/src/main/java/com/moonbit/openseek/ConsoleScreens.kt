@@ -471,7 +471,7 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
 
 private data class CloudChatGroup(
     val id: String,
-    val repository: String?,
+    val projectName: String?,
     val chats: List<RecentChat>,
 )
 
@@ -483,7 +483,6 @@ internal fun SidebarDrawerPanel(
     onOpenChat: (RecentChatId) -> Unit,
     onHistoryAction: (RecentChatId, HistoryAction) -> Unit,
     onAction: (String) -> Unit,
-    onNewCloudChat: (String?) -> Unit = { onAction("newCloud") },
     onOpenWorkspaces: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -497,22 +496,22 @@ internal fun SidebarDrawerPanel(
     val hasQuery = query.isNotBlank()
     val recentChats = history?.chats.orEmpty()
     val filteredChats = remember(recentChats, showsSearch, query) {
-        if (!showsSearch) recentChats.filter { it.repository.isNullOrEmpty() }
+        if (!showsSearch) recentChats.filter { it.independent }
         else if (!hasQuery) recentChats
         else recentChats.filter { chat ->
             chat.title.contains(query, ignoreCase = true) ||
-                (chat.repository?.contains(query, ignoreCase = true) == true)
+                (chat.projectName?.contains(query, ignoreCase = true) == true)
         }
     }
     val cloudGroups = remember(filteredChats) {
-        val groups = filteredChats.groupBy { it.repository?.ifEmpty { null } }
+        val groups = filteredChats.groupBy { it.projectId }
         fun List<RecentChat>.pinnedFirst(): List<RecentChat> {
             val (pinned, others) = partition { it.pinned }
             return pinned + others
         }
         buildList {
-            for ((repo, chats) in groups) {
-                if (repo != null) add(CloudChatGroup("repo:$repo", repo, chats.pinnedFirst()))
+            for ((id, chats) in groups) {
+                if (id != null) add(CloudChatGroup("project:$id", chats.first().projectName, chats.pinnedFirst()))
             }
             groups[null]?.let { add(CloudChatGroup("cloud:loose", null, it.pinnedFirst())) }
         }
@@ -724,21 +723,14 @@ internal fun SidebarDrawerPanel(
                     val expanded = !showsSearch || hasQuery || group.id !in foldedGroups
                     if (showsSearch) item(key = "group_${group.id}") {
                         DrawerCloudGroupHeader(
-                            title = group.repository ?: stringResource(R.string.no_project_chats),
-                            iconRes = if (group.repository != null) R.drawable.ic_git_branch else R.drawable.ic_cloud_outline,
+                            title = group.projectName ?: stringResource(R.string.no_project_chats),
+                            iconRes = if (group.projectName != null) R.drawable.ic_git_branch else R.drawable.ic_cloud_outline,
                             expanded = expanded,
-                            canCreate = newChatTool?.enabled == true,
-                            newChatDescription = if (group.repository != null) {
-                                stringResource(R.string.new_chat_in_project, group.repository)
-                            } else {
-                                stringResource(R.string.start_cloud_conversation)
-                            },
                             onToggle = {
                                 if (!hasQuery) {
                                     foldedGroups = if (expanded) foldedGroups + group.id else foldedGroups - group.id
                                 }
                             },
-                            onNewChat = { onNewCloudChat(group.repository) },
                         )
                     }
                     if (expanded) {
@@ -935,10 +927,7 @@ private fun DrawerCloudGroupHeader(
     title: String,
     iconRes: Int,
     expanded: Boolean,
-    canCreate: Boolean,
-    newChatDescription: String,
     onToggle: () -> Unit,
-    onNewChat: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -979,19 +968,6 @@ private fun DrawerCloudGroupHeader(
                     .size(16.dp)
                     .graphicsLayer { rotationZ = if (expanded) 90f else 0f },
             )
-        }
-        if (canCreate) {
-            IconButton(
-                onClick = onNewChat,
-                modifier = Modifier.size(38.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_edit_square),
-                    contentDescription = newChatDescription,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(17.dp),
-                )
-            }
         }
     }
 }

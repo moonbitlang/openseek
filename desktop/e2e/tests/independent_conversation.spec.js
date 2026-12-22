@@ -45,10 +45,11 @@ for (const remote of [false, true]) {
 test('the Conversations shortcut keeps Cloud selected and leaves the repository', async ({ page }) => {
   const cloud = new CloudHarness(page, { desktop: true });
   cloud.meStatus = 200;
-  cloud.sessionSettings.set(sessionA, { github_resource: { repo: 'moonbitlang/core', branch: 'main' } });
+  cloud.projects = [{ id: 'core', name: 'moonbitlang/core' }];
+  cloud.sessionSettings.set(sessionA, { project_id: 'core', github_resource: { repo: 'moonbitlang/core', branch: 'main' } });
   await cloud.install();
   await cloud.goto();
-  const repo = page.locator('[data-project-root="moonbitlang/core"]');
+  const repo = page.locator('[data-project-root="core"]');
   await repo.getByRole('button', { name: 'moonbitlang/core', exact: true }).hover();
   await repo.getByTestId('new-project-conversation').click();
   const project = page.locator('#session-tray-project-trigger');
@@ -60,6 +61,27 @@ test('the Conversations shortcut keeps Cloud selected and leaves the repository'
   const creation = () => cloud.requests.find(r => r.method === 'POST' && r.path === '/v1/sessions');
   await expect.poll(creation).toBeDefined();
   expect(JSON.parse(creation().body)).not.toHaveProperty('github_resource');
+  expect(JSON.parse(creation().body)).not.toHaveProperty('project_id');
+});
+
+test('the Cloud picker switches between equally named projects before first send', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  cloud.projects = [{ id: 'first', name: 'Core' }, { id: 'second', name: 'Core' }];
+  await cloud.install();
+  await cloud.goto();
+  const first = page.locator('[data-project-root="first"]');
+  await first.hover();
+  await first.getByTestId('new-project-conversation').click();
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('#session-tray-cloud-project-second').click();
+  const task = page.locator('#task');
+  await task.fill('Open this project');
+  await task.press('Enter');
+  const creation = () => cloud.requests.find(r => r.method === 'POST' && r.path === '/v1/sessions');
+  await expect.poll(creation).toBeDefined();
+  const body = JSON.parse(creation().body);
+  expect(body.project_id).toBe('second');
+  expect(body).not.toHaveProperty('github_resource');
 });
 
 test('an independent conversation can be reopened without projects and recovers only on request', async ({ page }) => {

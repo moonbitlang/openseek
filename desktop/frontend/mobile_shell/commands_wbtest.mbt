@@ -142,24 +142,14 @@ test "drawer and token commands preserve their owners and dynamic control IDs" {
   assert_true(
     (skills_content.decode)("query", { "token": "t", "value": 12 }) is None,
   )
-  assert_true(
-    shortcut
-    is { account: "account-a", scope: "7", id: "settings", repository: None, },
-  )
+  assert_true(shortcut is { account: "account-a", scope: "7", id: "settings", })
   assert_true(
     (sidebar.decode)("newCloud", {
       "account": "account-a",
       "scope": "7",
       "repository": "moonbitlang/core",
     })
-    is Some(
-      {
-        account: "account-a",
-        scope: "7",
-        id: "newCloud",
-        repository: Some("moonbitlang/core"),
-      },
-    ),
+    is None,
   )
   assert_true(
     (sidebar.decode)("settings", {

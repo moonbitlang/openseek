@@ -139,6 +139,11 @@ extension XCTestCase {
         let id = ConsoleCloudChat.ID(account: "123", session: session)
         let cachedChat = try XCTUnwrap(recent.model.cloudChats.first { $0.id == id })
         XCTAssertFalse(cachedChat.current)
+        XCTAssertTrue(cachedChat.independent)
+        let projectChat = try XCTUnwrap(recent.model.cloudChats.first { $0.id != id })
+        XCTAssertFalse(projectChat.independent)
+        XCTAssertEqual(projectChat.projectId, "core")
+        XCTAssertEqual(projectChat.projectName, "Core")
         recent.model.openCloudChat(cachedChat.id)
         try await waitUntil("cached conversation selection") {
             reopened.url == route && secondDrawer.parent == nil && recent.model.cloudChats.contains { $0.id == id && $0.current }
@@ -180,14 +185,19 @@ extension XCTestCase {
         try await ConsoleController.installAccount(account, in: storage)
         func cache(_ action: String, token: String = "ts_offline_fixture", view: String = "minimal") async throws -> [String: Any] {
             let reply = try await controller.historyCache(["action": action, "session": session, "token": token, "view": view,
-                "page": ["etag": view], "titles": [session: "Saved chat"]])
+                "page": ["etag": view], "titles": [session: "Saved chat"],
+                "locations": [session: ["Project", "p", "Core"]]])
             return try XCTUnwrap(reply as? [String: Any])
         }
         _ = try await cache("write")
         _ = try await cache("write", view: "detail")
         _ = try await cache("save_titles")
         let catalog = try await cache("list")
-        XCTAssertEqual(catalog["entries"] as? [[String: String]], [["session": session, "title": "Saved chat"]])
+        let entries = try XCTUnwrap(catalog["entries"] as? [[String: Any]])
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries.first?["session"] as? String, session)
+        XCTAssertEqual(entries.first?["title"] as? String, "Saved chat")
+        XCTAssertEqual(entries.first?["location"] as? [String], ["Project", "p", "Core"])
         for view in ["minimal", "detail"] {
             let read = try await cache("read", view: view)
             XCTAssertEqual((read["page"] as? [String: String])?["etag"], view)
@@ -254,8 +264,10 @@ extension XCTestCase {
                     return Response.json({generating:false, messages:[{task_id:id,kind:'assistant_message',data:{content},created_at:1000}],
                         session:{events:[{sequence:1,ts:1000,item:{kind:'assistant',payload:{content}}}]}});
                 }
+                if (\(!offlineReopen) && path === '/v1/projects') return Response.json({projects:[{id:'core',name:'Core'}]});
                 if (\(!offlineReopen) && path === '/v1/sessions') return Response.json({sessions:[id, '22222222-2222-4222-8222-222222222222'].map(
-                    id => ({id, title:'离线测试', updated_at:1000, generating:false, archived:false}))});
+                    (id, index) => ({id, title:'离线测试', project_id:index ? 'core' : undefined,
+                        updated_at:1000, generating:false, archived:false}))});
                 if (!network.online) throw new TypeError('Load failed');
                 if (path.endsWith('/events')) return new Response(new ReadableStream(), {headers:{'Content-Type':'text/event-stream'}});
                 return Response.json({}, {status:404});

@@ -27,6 +27,7 @@ import {
   "openseek_desktop/frontend/sidebar/messages" @sidebar_messages,
   "openseek_desktop/frontend/i18n",
   "moonbitlang/moonbit365_workspace/github/types" @github_types,
+  "moonbitlang/moonbit365_workspace/types" @workspace_types,
   "moonbitlang/openseek_protocol" @wire,
   "moonbitlang/openseek_protocol/command_context",
   "openseek_desktop/frontend/jobs",

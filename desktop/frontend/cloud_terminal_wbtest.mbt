@@ -59,6 +59,7 @@ test "Cloud hides the terminal button when allow_shell is false and shows it on 
         refreshed.cloud.epoch,
         refreshed.cloud.list_request,
         refreshed.cloud.sessions,
+        projects=[],
         allow_shell=Some(false),
         etag=None,
         at_ms=100.0,

@@ -9,6 +9,7 @@ fn integrated_cloud_model() -> Model {
         id: "cloud-a",
         title: Some("Cloud conversation"),
         updated_at: Some(100),
+        project_id: None,
         github_resource: None,
         scheduled: false,
         pull_requests: [],
@@ -351,6 +352,7 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
           id: "cloud-a",
           title: Some("Older cloud"),
           updated_at: Some(100),
+          project_id: None,
           github_resource: None,
           scheduled: false,
           pull_requests: [],
@@ -364,6 +366,7 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
           id: "cloud-b",
           title: Some("Newer cloud"),
           updated_at: Some(300),
+          project_id: None,
           github_resource: None,
           scheduled: false,
           pull_requests: [],
@@ -487,6 +490,7 @@ test "same-account sign-out retires old composer actions, while the new entry ca
         epoch,
         signed_in.cloud.list_request,
         model.cloud.sessions,
+        projects=[],
         allow_shell=Some(false),
         etag=None,
         at_ms=0.0,
@@ -890,6 +894,7 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
         returned.cloud.epoch,
         settled_request,
         returned.cloud.sessions,
+        projects=[],
         allow_shell=Some(false),
         etag=None,
         at_ms=10_000.0,
@@ -1004,6 +1009,7 @@ test "Cloud foreground Listed bounds PR lookups to newly visible session URLs" {
     id: "cloud-a",
     title: Some("Existing"),
     updated_at: None,
+    project_id: None,
     github_resource: None,
     scheduled: false,
     pull_requests: [pr_old],
@@ -1092,6 +1098,7 @@ test "Cloud ListUnchanged settles mandatory and foreground refreshes while prese
     @cloud.ListUnchanged(
       mandatory.cloud.epoch,
       mandatory.cloud.list_request,
+      projects=[],
       at_ms=1_000.0,
     ),
   )
@@ -1113,6 +1120,7 @@ test "Cloud ListUnchanged settles mandatory and foreground refreshes while prese
     @cloud.ListUnchanged(
       foreground.cloud.epoch,
       foreground.cloud.list_request,
+      projects=[],
       at_ms=10_000.0,
     ),
   )

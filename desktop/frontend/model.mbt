@@ -2158,7 +2158,7 @@ priv enum Msg {
   // The API-setup modal's explicit "Done" button once Custom setup is usable.
   FinishApiSetup
   ToggleSidebar
-  NewCloudRepoChat(String)
+  NewCloudProjectChat(String, String)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])
   ConversationPinToggled(String, Bool)

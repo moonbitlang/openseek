@@ -128,12 +128,23 @@ fn State::cache_titles(
   sessions : Array[Session],
 ) -> @cmd.Cmd {
   let titles : Map[String, String] = Map([])
+  let locations : Map[String, @protocol.CloudHistoryLocation] = Map([])
   for session in sessions {
+    match session.project_id {
+      Some(id) =>
+        if self.project_name(id) is Some(name) {
+          locations[session.id] = Project(id.0, name)
+        }
+      None =>
+        if session.github_resource is None {
+          locations[session.id] = Independent
+        }
+    }
     if session.title is Some(title) {
       titles[session.id] = title
     }
   }
-  self.cache_mutation(token, SaveTitles(titles))
+  self.cache_mutation(token, SaveTitles(titles, locations~))
 }
 
 ///|

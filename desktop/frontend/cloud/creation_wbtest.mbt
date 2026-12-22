@@ -7,6 +7,95 @@ fn command_draft() -> State {
 }
 
 ///|
+test "project selection, GitHub import and independent creation send exclusive destinations" {
+  let id = @workspace.ProjectId("proj")
+  let draft = metadata_update(
+    command_draft(),
+    SetDestination(ExistingProject(id)),
+  )
+  let creation = draft.creation.unwrap()
+  assert_eq(creation.body(), { "project_id": "proj", "approval": "review" })
+  let pending = metadata_update(
+    draft,
+    TerminalRequested(draft.draft_identity().unwrap(), None),
+  )
+  let sent = metadata_update(
+    pending,
+    Created(1, pending.creation.unwrap().request, "new"),
+  )
+  assert_true(sent.sessions[0].project_id == Some(id))
+  let importing = metadata_update(
+    draft,
+    SetDestination(ImportGithub("org/core", "dev")),
+  )
+  assert_true(
+    importing.creation.unwrap().body()
+    is {
+      "github_resource": { "repo": "org/core", "branch": "dev", .. },
+      "creation_id": String(_),
+      ..
+    },
+  )
+  let independent = metadata_update(importing, SetDestination(Independent))
+  assert_eq(independent.creation.unwrap().body(), { "approval": "review" })
+}
+
+///|
+test "project catalog refreshes when the session ETag is unchanged" {
+  let catalog = decode_projects({
+    "projects": [{ "id": "proj", "name": "Renamed" }],
+  })
+  let state = {
+    ..State::empty(),
+    user_id: Some("account"),
+    epoch: 3,
+    list_request: 7,
+  }
+  let refresh = ListUnchanged(3, 7, projects=catalog, at_ms=1.0)
+  let listed = metadata_update(state, refresh)
+  assert_eq(listed.project_name(@workspace.ProjectId("proj")), Some("Renamed"))
+  let late = metadata_update(
+    listed,
+    ListUnchanged(2, 7, projects=[], at_ms=2.0),
+  )
+  assert_true(late.projects == catalog)
+}
+
+///|
+test "a project missing from a concurrent catalog read does not orphan its chats" {
+  let project = @workspace.ProjectId("p")
+  let rows = decode_sessions({
+    "sessions": [
+      {
+        "id": "a",
+        "title": "A",
+        "project_id": "p",
+        "updated_at": 1,
+        "generating": false,
+      },
+    ],
+  })
+  assert_true(rows[0].project_id == Some(project))
+  let state = {
+    ..State::empty(),
+    user_id: Some("a"),
+    epoch: 3,
+    list_request: 7,
+    sessions: rows,
+    projects: [{ id: project, name: "Core", }],
+  }
+  for
+    reply in [
+      ListUnchanged(3, 7, projects=[], at_ms=1.0),
+      Listed(3, 7, rows, projects=[], allow_shell=None, etag=None, at_ms=1.0),
+    ] {
+    let failed = metadata_update(state, reply)
+    assert_true(failed.list_status is Failed)
+    assert_true(failed.projects == state.projects && failed.sessions == rows)
+  }
+}
+
+///|
 test "terminal startup shares session creation without sending an engine command" {
   let blank = command_draft()
   let owner = blank.draft_identity().unwrap()

@@ -76,9 +76,15 @@ test('body search finds non-title matches, deduplicates title+body, renders exce
     cancelled: false,
   });
   const input = await openSearch(page, app);
+  const project = page.locator('[data-project-root="/workspace"]');
+  const header = project.getByRole('button', { name: 'workspace', exact: true });
+  await header.hover();
+  await expect(project.getByTestId('new-project-conversation')).toBeVisible();
   await input.fill('ceramic gasket');
   // Title hit appears immediately; body hit joins after debounce, deduplicated, live-only.
   await expect(rows(page)).toHaveCount(2);
+  await header.hover();
+  await expect(project.getByTestId('new-project-conversation')).toBeHidden();
   await expect(rows(page).filter({ hasText: 'Old release' })).toHaveCount(0);
   const releaseRow = rows(page).filter({ hasText: 'Release notes' });
   await expect(releaseRow.locator('.conversation-search-excerpt')).toHaveText('Use the ceramic gasket.');
