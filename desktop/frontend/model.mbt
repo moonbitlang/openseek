@@ -3754,23 +3754,6 @@ fn Model::apply_host_settings(
 }
 
 ///|
-/// Show `behavior` as the focused host's follow-up behavior without writing
-/// it: one submission that picks its own uses this, and the caller puts the
-/// host's value back afterwards.
-fn Model::override_followup_behavior(
-  self : Model,
-  behavior : FollowupBehavior,
-) -> Model {
-  self.map_host_settings(self.focused, mirror => {
-    ..mirror,
-    current: mirror.current.map(current => {
-      ..current,
-      endpoint: { ..current.endpoint, followup_behavior: behavior, },
-    }),
-  })
-}
-
-///|
 /// The base prompt a new draft on `channel` captures, once that host's
 /// settings have arrived; until then the draft cannot be sent.
 fn Model::draft_system_prompt(
@@ -4845,7 +4828,7 @@ fn Model::activate(
 /// Whether the composer draft holds nothing at all — no typed text, no
 /// mention chips, and no goal being written or awaiting its marker. This is
 /// the retention test (`Model::activate` keeps a conversation whose draft
-/// still holds anything), not the send gate: that is `draft_sendable`.
+/// still holds anything), not the send gate (`!draft.is_blank()`).
 ///
 /// The goal halves count because `/goal` moves the user's text out of `task`:
 /// without them a fresh conversation looks abandoned while holding the only
@@ -4895,13 +4878,6 @@ fn Conversation::draft_empty(self : Conversation) -> Bool {
   !(self.controls.edit is Some(edit) && !edit.draft.is_blank()) &&
   self.controls.pending is None &&
   self.shell_commands.is_empty()
-}
-
-///|
-/// Whether the draft can be submitted. Typed text and explicit mention chips
-/// are both prompt content; a mention-only draft sends its context envelope.
-fn Conversation::draft_sendable(self : Conversation) -> Bool {
-  !self.task.is_blank() || !self.mentions.is_empty() || !self.images.is_empty()
 }
 
 ///|
@@ -5190,9 +5166,12 @@ fn Conversation::reject_steer(
     if input.matches_receipt(submission_id, run_id) {
       let pending_steers = self.pending_steers.copy()
       let _ = pending_steers.remove(index)
-      let next = { ..self, pending_steers, }
       return (
-        next.restore_submission(input.draft, input.mentions, input.images),
+        { ..self, pending_steers, }.restore_submission(
+          input.draft,
+          input.mentions,
+          input.images,
+        ),
         true,
       )
     }

@@ -6,40 +6,17 @@ fn Model::command_result_input(
   owner : @interop.ConversationIdentity,
 ) -> @composer.Input? {
   match owner {
-    @interop.Host(key) => {
-      guard self.find_conversation(key.channel, key.session) is Some(conv) else {
-        return None
-      }
-      let target = {
-        ..self.activate(key.channel, key.session, conv.store()),
-        screen: Chat,
-      }
-      let input = target.composer_input()
-      Some(
-        if self.focused == key.channel {
-          input
-        } else {
-          {
-            ..input,
-            presentation: {
-              ..input.presentation,
-              primary_action: @composer.Send(available=false),
-            },
-          }
-        },
-      )
-    }
+    @interop.Host(key) =>
+      self
+      .find_conversation(key.channel, key.session)
+      .map(conv => self.host_composer_input_for(conv))
     @interop.Cloud(account~, session~) => {
       guard self.account.map(a => a.user.user_id) == Some(account) &&
         self.cloud.user_id == Some(account) &&
         self.cloud.conversations.contains(session) else {
         return None
       }
-      {
-        ..self,
-        screen: Chat,
-        selected_conversation: Some(CloudSelection(account~, session~)),
-      }.cloud_composer_input()
+      self.cloud_composer_input_for(owner)
     }
   }
 }
@@ -62,28 +39,17 @@ fn submit_command_result(
       guard model.find_conversation(key.channel, key.session) is Some(conv) else {
         return (@cmd.none, model)
       }
-      let target = match choice {
-        Some(@composer.QueueNext) =>
-          model.override_followup_behavior(FollowupQueue)
-        Some(@composer.SteerNow) =>
-          model.override_followup_behavior(FollowupSteer)
-        None => model
-      }
-      let (command, next) = send_shell_result(
+      let (command, next, accepted) = send_conversation_message(
         dispatch,
-        target,
+        model,
         conv,
-        text,
-        recover=false,
+        { task: text, mentions: [], images: [], },
+        followup?=choice,
+        clear_draft=false,
+        allow_queue_edit=false,
+        restore_draft=true,
+        scroll=model.conversation_is_visible(conv.device, conv.session_id),
       )
-      let next = next.override_followup_behavior(model.followup_behavior())
-      let accepted = next
-        .find_conversation(key.channel, key.session)
-        .map_or(false, c => c.task != text && c.task == conv.task)
-      // A declined handoff restores the original root draft; the composer owns
-      // recovery of this independent result.
-      let accepted = accepted &&
-        next.submission_sequence != model.submission_sequence
       (
         @cmd.batch([
           command,
@@ -116,7 +82,7 @@ fn submit_command_result(
       guard next.cloud.conversations.get(session) is Some(after) else {
         return (command, next)
       }
-      let (after, admitted) = after.with_command_result(before, id)
+      let (after, admitted) = after.with_preserved_draft(before, result_id=id)
       let next = { ..next, cloud: next.cloud.replace(session, after), }
       (
         @cmd.batch([
@@ -142,77 +108,12 @@ fn cloud_command_results(
   after : @cloud.State,
   message : @cloud.Msg,
 ) -> @cmd.Cmd {
-  guard before.epoch == after.epoch &&
-    before.user_id == after.user_id &&
-    before.user_id is Some(account) else {
-    return @cmd.none
-  }
-  let commands : Array[@cmd.Cmd] = []
-  for session, previous in before.conversations {
-    guard after.conversations.get(session) is Some(current) else { continue }
-    if current == previous {
-      continue
-    }
-    let owner = @interop.Cloud(account~, session~)
-    if previous.pending is Some({ result_id: Some(id), known_tasks, .. }) {
-      let failed = message is @cloud.SendFailed(epoch, target, request, _) &&
-        epoch == before.epoch &&
-        target == session &&
-        request == previous.send_request
-      let admitted = current.pending is None &&
-        (
-          current.task.map_or(false, task => !known_tasks.contains(task)) ||
-          current.records.any(record => {
-            record.kind == "user" && !known_tasks.contains(record.task_id)
-          })
-        )
-      if failed || admitted {
-        commands.push(
-          dispatch(
-            ComposerCommandResult(@composer.Settled(owner, id, admitted)),
-          ),
-        )
-      }
-    }
-    for input in previous.control_inputs {
-      guard input.result_id is Some(id) else { continue }
-      let remaining = current.control_inputs
-        .iter()
-        .find_first(item => item.key == input.key)
-      let applied = match input.operation {
-        @cloud.QueueAdd(id~, ..) =>
-          current.control.map_or(false, state => {
-            state.queue.any(item => item.id == id)
-          }) ||
-          remaining.map_or(false, item => item.acknowledged)
-        @cloud.Steer(submission_id~, ..) =>
-          match message {
-            @cloud.WatchEvent(_, target, _, @cloud.NativeEvent(frame)) if target ==
-              session &&
-              frame.task_id == Some(input.task_id) =>
-              @wire.parse(frame.data)
-              is Some(@wire.SteerApplied(submission_id=received, ..)) &&
-              received == Some(submission_id)
-            _ =>
-              current.control.map_or(false, state => {
-                state.steers.any(receipt => {
-                  receipt.submission_id == submission_id &&
-                  receipt.status is @cloud.Applied
-                })
-              })
-          }
-        _ => false
-      }
-      if applied ||
-        remaining is None ||
-        remaining.map_or(false, item => item.unknown) {
-        commands.push(
-          dispatch(ComposerCommandResult(@composer.Settled(owner, id, applied))),
-        )
-      }
-    }
-  }
-  @cmd.batch(commands)
+  @cmd.batch(
+    @cloud.command_result_settlements(before, after, message).map(entry => {
+      let (owner, id, applied) = entry
+      dispatch(ComposerCommandResult(@composer.Settled(owner, id, applied)))
+    }),
+  )
 }
 
 ///|

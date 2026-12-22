@@ -1,6 +1,7 @@
 ///|
-/// Exercise the host adapter after the addressed result handoff. Composer
-/// recovery and independent draft ownership are covered in its package tests.
+/// Exercise the real host command-result handoff (`shell_command_finished` ->
+/// `submit_command_result` -> `Settled`, plus `recover_command_result` when
+/// declined). Composer draft holding itself is covered in `composer/`.
 fn finish_shell_to_host(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -8,23 +9,40 @@ fn finish_shell_to_host(
   exit : Int32?,
   output : String,
   truncated : Bool,
-) -> (@cmd.Cmd, Model) {
-  let reports : Array[(@interop.ConversationIdentity, String)] = []
+) -> (Bool, Model) {
+  let reports : Array[(@composer.Identity, String, String)] = []
   let capture = @cmd.Emit(message => {
-    if message is ComposerCommandResult(@composer.Ready(input, _, text)) {
-      reports.push((input.identity.owner, text))
+    if message is ComposerCommandResult(@composer.Ready(input, shell_id, text)) {
+      reports.push((input.identity, shell_id, text))
     }
     @cmd.none
   })
-  let (command, model) = shell_command_finished(
+  let (_, model) = shell_command_finished(
     capture, model, id, exit, output, truncated,
   )
-  guard reports is [(owner, text)] &&
-    owner is @interop.Host(key) &&
-    model.find_conversation(key.channel, key.session) is Some(conv) else {
-    return (command, model)
+  guard reports is [(identity, shell_id, text)] else { return (false, model) }
+  let settled : Array[Bool] = []
+  let settle_capture = @cmd.Emit(message => {
+    if message is ComposerCommandResult(@composer.Settled(_, _, accepted)) {
+      settled.push(accepted)
+    }
+    dispatch(message)
+  })
+  let (_, next) = submit_command_result(
+    settle_capture,
+    model,
+    identity,
+    shell_id,
+    text,
+    None,
+  )
+  let accepted = settled is [true]
+  let next = if accepted {
+    next
+  } else {
+    recover_command_result(next, identity).1
   }
-  send_shell_result(dispatch, model, conv, text)
+  (accepted, next)
 }
 
 ///|
@@ -43,7 +61,7 @@ fn with_running_shell(model : Model, conv : Conversation) -> Model {
 test "a finished ! command starts a turn with its result when the conversation is idle" {
   let dispatch = test_dispatch()
   let model = with_running_shell(test_model(), test_model().active())
-  let (_, sent) = finish_shell_to_host(
+  let (accepted, sent) = finish_shell_to_host(
     dispatch,
     model,
     "s1",
@@ -51,6 +69,7 @@ test "a finished ! command starts a turn with its result when the conversation i
     "README.md\nsrc",
     false,
   )
+  assert_true(accepted)
   let conv = sent.active()
   assert_true(conv.shell_commands.is_empty())
   assert_true(conv.run is Starting(..))
@@ -70,7 +89,7 @@ test "a finished ! command starts a turn with its result when the conversation i
 test "a finished ! command steers the turn that is running" {
   let dispatch = test_dispatch()
   let model = with_running_shell(test_model(), running_conversation())
-  let (_, sent) = finish_shell_to_host(
+  let (accepted, sent) = finish_shell_to_host(
     dispatch,
     model,
     "s1",
@@ -78,6 +97,7 @@ test "a finished ! command steers the turn that is running" {
     "partial",
     false,
   )
+  assert_true(accepted)
   let conv = sent.active()
   assert_true(conv.shell_commands.is_empty())
   guard conv.pending_steers is [steer] &&
@@ -91,13 +111,13 @@ test "a finished ! command steers the turn that is running" {
 }
 
 ///|
-test "a result that cannot be sent yet waits in the composer" {
+test "a result that cannot be sent yet settles declined for composer recovery" {
   let dispatch = test_dispatch()
   let model = with_running_shell(test_model(), {
     ..test_model().active(),
     controls: { ..test_model().active().controls, compaction: Compacting, },
   })
-  let (_, held) = finish_shell_to_host(
+  let (accepted, held) = finish_shell_to_host(
     dispatch,
     model,
     "s1",
@@ -105,12 +125,11 @@ test "a result that cannot be sent yet waits in the composer" {
     "out",
     false,
   )
+  assert_false(accepted)
   let conv = held.active()
   assert_true(conv.shell_commands.is_empty())
   assert_true(conv.run is NoRun(..))
-  // Ahead of the user's own text, so nothing a command printed is dropped.
-  assert_true(conv.task.has_prefix("<user_shell_command>\n"))
-  assert_true(conv.task.has_suffix("</user_shell_command>\n\nmy own draft"))
+  assert_eq(conv.task, "my own draft")
   assert_true(conv.composer_draft_present)
 }
 
@@ -161,12 +180,12 @@ test "a report for a command nobody is waiting on changes nothing" {
 }
 
 ///|
-test "a result from a device that is not focused waits in its composer" {
+test "a result from a device that is not focused settles declined without mutating its draft" {
   let dispatch = test_dispatch()
   let model = with_running_shell(test_model(), test_model().active())
   // The page mirrors host settings for the focused device only.
   let elsewhere = { ..model, focused: @interop.ChannelId::Remote("device-b"), }
-  let (_, held) = finish_shell_to_host(
+  let (accepted, held) = finish_shell_to_host(
     dispatch,
     elsewhere,
     "s1",
@@ -174,18 +193,18 @@ test "a result from a device that is not focused waits in its composer" {
     "out",
     false,
   )
+  assert_false(accepted)
   guard held.find_conversation(@interop.ChannelId::Local, "desktop-test")
     is Some(conv) else {
     fail("the conversation is gone")
   }
   assert_true(conv.shell_commands.is_empty())
   assert_true(conv.run is NoRun(..))
-  assert_true(conv.task.has_prefix("<user_shell_command>\n"))
-  assert_true(conv.task.has_suffix("\n\nmy own draft"))
+  assert_eq(conv.task, "my own draft")
 }
 
 ///|
-test "a held result takes the draft out of a queue edit" {
+test "a recovered result takes the draft out of a queue edit" {
   let dispatch = test_dispatch()
   let conv = {
     ..running_conversation(),
@@ -193,9 +212,9 @@ test "a held result takes the draft out of a queue edit" {
     queued_inputs: [{ id: "queued-1", content: "original", images: [], }],
   }
   let model = with_running_shell(test_model(), conv)
-  // A device that is not focused: the result is held, not sent.
+  // A device that is not focused: the result settles declined and detaches.
   let elsewhere = { ..model, focused: @interop.ChannelId::Remote("device-b"), }
-  let (_, held) = finish_shell_to_host(
+  let (accepted, held) = finish_shell_to_host(
     dispatch,
     elsewhere,
     "s1",
@@ -203,14 +222,15 @@ test "a held result takes the draft out of a queue edit" {
     "out",
     false,
   )
+  assert_false(accepted)
   guard held.find_conversation(@interop.ChannelId::Local, "desktop-test")
     is Some(after) else {
     fail("the conversation is gone")
   }
-  // The held result takes ownership of the draft, but cannot release the
+  // The recovered result detaches the draft, but cannot release the
   // outstanding request's lock and permit a second save of the same item.
   assert_true(after.queue_edit is Some(SavingDetached(..)))
-  assert_true(after.task.has_prefix("<user_shell_command>\n"))
+  assert_eq(after.task, "my own draft")
   let focused = { ..held, focused: after.device, }
   let (_, edited) = update(
     dispatch,
@@ -550,4 +570,151 @@ test "mobile rejects ! commands without starting worktree or Cloud creation" {
   assert_true(
     refused_cloud.notifications.any(toast => toast.message == ShellUnsupported),
   )
+}
+
+///|
+test "explicit composer projections preserve domestic guest drafts and background Cloud roots" {
+  let dispatch = test_dispatch()
+  // Domestic unauthenticated guest draft remains editable with ShellOff.
+  let signed_out_cloud = {
+    ..integrated_cloud_model(),
+    is_desktop: false,
+    show_icp_filing: true,
+    is_guest: true,
+    account: None,
+    cloud: @cloud.State::empty(),
+    selected_conversation: None,
+  }
+  let (_, guest_draft) = update(
+    dispatch,
+    CloudAction(@cloud.Create),
+    signed_out_cloud,
+  )
+  assert_true(guest_draft.cloud_draft_identity() is Some(_))
+  let guest_input = guest_draft.composer_input()
+  assert_false(guest_input.presentation.disabled)
+  assert_true(guest_input.shell is @composer.ShellOff)
+  // Background Cloud command_result_input retains the owning session's root
+  // even while a Host conversation is in the foreground.
+  let cloud_base = integrated_cloud_model()
+  let host_conv = cloud_base.conversations[0]
+  let (_, on_host) = update(
+    dispatch,
+    OpenSession(host_conv.device, host_conv.session_id),
+    cloud_base,
+  )
+  assert_false(on_host.cloud_selected())
+  let owner_a = @interop.Cloud(account="fixture-user", session="cloud-a")
+  guard on_host.command_result_input(owner_a) is Some(bg_input) else {
+    fail("expected background Cloud command_result_input")
+  }
+  assert_eq(
+    bg_input.root,
+    @resource.cloud_root(@cloud.cloud_origin, "fixture-user", "cloud-a"),
+  )
+  // Background Host command delivery while viewing Cloud starts the Host
+  // turn without changing the foreground Cloud selection or Host draft.
+  let host_with_shell = cloud_base
+    .with_host_endpoint(deepseek_key_saved=true)
+    .replace_conversation({
+      ..host_conv,
+      task: "host draft",
+      composer_draft_present: true,
+    })
+  let host_owner = @interop.Host({
+    channel: host_conv.device,
+    session: host_conv.session_id,
+  })
+  guard host_with_shell.command_result_input(host_owner) is Some(host_input) else {
+    fail("expected background Host command_result_input")
+  }
+  let (_, after_bg_host) = submit_command_result(
+    dispatch,
+    host_with_shell,
+    host_input.identity,
+    "bg-1",
+    "<user_shell_command>bg</user_shell_command>",
+    None,
+  )
+  assert_true(after_bg_host.cloud_selected())
+  assert_eq(after_bg_host.cloud_identity(), Some(owner_a))
+  assert_true(
+    after_bg_host
+    .find_conversation(host_conv.device, host_conv.session_id)
+    .map_or(false, c => c.run is Starting(..) && c.task == "host draft"),
+  )
+}
+
+///|
+test "Cloud command results survive outgoing client-tools wait and settle QueueAdd promotions as applied" {
+  let settled : Array[(String, Bool)] = []
+  let dispatch : @cmd.Emit[Msg] = @cmd.Emit(msg => {
+    if msg is ComposerCommandResult(@composer.Settled(_, id, applied)) {
+      settled.push((id, applied))
+    }
+    @cmd.none
+  })
+  let base = integrated_cloud_model()
+  let owner = base.cloud_identity().unwrap()
+  let identity = base.composer_input().identity
+  // 1. Outgoing wait when client_tools=true and client_tools_ready=false.
+  let waiting = {
+    ..base,
+    is_desktop: true,
+    cloud: {
+      ..base.cloud.replace("cloud-a", {
+        ..base.cloud.conversations["cloud-a"],
+        client_tools_ready: false,
+        last_seq: Some(1),
+        watch_status: Watching,
+        loading: false,
+        history_required: false,
+      }),
+      client_tools: true,
+    },
+  }
+  let (_, queued_outgoing) = submit_command_result(
+    dispatch,
+    waiting,
+    identity,
+    "shell-out",
+    "<user_shell_command>ok</user_shell_command>",
+    None,
+  )
+  // Must NOT prematurely settle false while held in outgoing.
+  assert_true(settled.is_empty())
+  assert_true(
+    queued_outgoing.cloud.conversations["cloud-a"].outgoing
+    is Some(
+      {
+        input: @cloud.Prompt(
+          preserve_draft=true,
+          result_id=Some("shell-out"),
+          ..
+        ),
+        ..
+      },
+    ),
+  )
+  // ClientToolsReady advances outgoing -> pending keeping result_id.
+  let (_, promoted_pending) = update_cloud(
+    dispatch,
+    @cloud.ClientToolsReady(queued_outgoing.cloud.epoch, "cloud-a", true),
+    queued_outgoing,
+  )
+  assert_true(settled.is_empty())
+  let send_req = promoted_pending.cloud.conversations["cloud-a"].send_request
+  // Definite SendFailed settles the result false once.
+  let (_, _) = update_cloud(
+    dispatch,
+    @cloud.SendFailed(
+      promoted_pending.cloud.epoch,
+      "cloud-a",
+      send_req,
+      @cloud.Failure::Http(500),
+    ),
+    promoted_pending,
+  )
+  assert_eq(settled, [("shell-out", false)])
+  ignore(owner)
 }

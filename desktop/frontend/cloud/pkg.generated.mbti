@@ -26,6 +26,8 @@ pub async fn answer_question(String, @openseek_protocol.UserQuestionAnswer) -> @
 
 pub let cloud_origin : String
 
+pub fn command_result_settlements(State, State, Msg) -> Array[(@interop.ConversationIdentity, String, Bool)]
+
 pub async fn export_snapshot(String, String) -> @protocol.SessionSnapshot
 
 pub async fn file_unchanged(String, String, String, String, scope? : @protocol.CloudFileScope) -> Bool
@@ -77,7 +79,7 @@ pub struct CachedTranscript {
 pub enum CommandInput {
   Native(@openseek_protocol.Command)
   Terminal(@composer.ShellCommand?)
-  Prompt(content~ : @openseek_protocol.Content, draft~ : @composer.Draft, attachments~ : Array[@protocol.AttachmentSource], preserve_draft~ : Bool)
+  Prompt(content~ : @openseek_protocol.Content, draft~ : @composer.Draft, attachments~ : Array[@protocol.AttachmentSource], preserve_draft~ : Bool, result_id~ : String?)
 }
 
 #derive(Eq)
@@ -232,8 +234,7 @@ pub fn Conversation::run_heartbeat(Self) -> @transcript.RunHeartbeat?
 pub fn Conversation::should_detach_pending_submission(Self) -> Bool
 pub fn Conversation::visible_items(Self, @i18n.Locale) -> Array[VisibleItem]
 pub fn Conversation::visible_reasoning(Self, Array[@transcript.TranscriptItem]) -> (String?, Bool)
-pub fn Conversation::with_command_result(Self, Self, String) -> (Self, Bool)
-pub fn Conversation::with_preserved_draft(Self, Self) -> (Self, Bool)
+pub fn Conversation::with_preserved_draft(Self, Self, result_id? : String) -> (Self, Bool)
 
 #derive(Eq)
 pub struct Creation {
