@@ -27,6 +27,20 @@ fn Model::native_editor_presentation(
 }
 
 ///|
+fn Model::composer_shell_availability(
+  self : Model,
+  enabled : Bool,
+) -> @composer.ShellAvailability {
+  if !enabled {
+    @composer.ShellOff
+  } else if self.supports_terminal() {
+    @composer.ShellAvailable
+  } else {
+    @composer.ShellUnavailable
+  }
+}
+
+///|
 /// One stable composer slot shared by both conversation providers.
 fn Model::connection_banner(self : Model) -> @composer.ContextComponent {
   @composer.ConnectionBanner(
@@ -295,7 +309,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
   if !conv.shell_commands.is_empty() {
     context.push(
       @composer.ShellCommandsRunning(
-        commands=conv.shell_commands.map(pending => pending.command),
+        commands=conv.shell_commands,
         show_terminal=self.supports_terminal(),
       ),
     )
@@ -385,7 +399,7 @@ fn Model::composer_input(self : Model) -> @composer.Input {
       editing_queue=conv.queue_edit is Some(_),
     ),
     // Editing a queued message rewrites that message; it never runs one.
-    shell_available: conv.queue_edit is None,
+    shell: self.composer_shell_availability(conv.queue_edit is None),
     history: conv.sent_prompts(shell=conv.queue_edit is None),
     root: self.conversation_root(conv),
     cloud_access: None,
@@ -493,7 +507,7 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     goal: { draft: None, standing: None, pending: None, },
     toolbar_commands: false,
     slash_commands: [],
-    shell_available: false,
+    shell: @composer.ShellOff,
     history: [],
     root: None,
     cloud_access: None,

@@ -433,3 +433,109 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   )
   assert_true(revealed.terminal.is_open())
 }
+
+///|
+test "ShellTerminalRequested routes by stable id and ignores unloaded or background owners" {
+  let dispatch = test_dispatch()
+  let base = test_model()
+  let conv = base.active()
+  let with_s2 = base.replace_conversation({
+    ..conv,
+    shell_commands: [{ id: "s-2", command: "sleep 2", }],
+  })
+  let (_, model) = run_shell_command(
+    dispatch,
+    with_s2,
+    conv.device,
+    conv.session_id,
+    "s-2",
+    "sleep 2",
+    0,
+  )
+  let identity = model.composer_input().identity
+  // Missing/finished id is ignored.
+  let (_, missing) = update(
+    dispatch,
+    ComposerAction(@composer.ShellTerminalRequested(identity~, id="s-1")),
+    model,
+  )
+  assert_false(missing.terminal.is_open())
+  // Unloaded Host transition ignores stale click from previous active session.
+  let (_, loading) = update(
+    dispatch,
+    OpenSessionIn(conv.device, "unloaded-session", conv.store()),
+    model,
+  )
+  let (_, ignored_loading) = update(
+    dispatch,
+    ComposerAction(@composer.ShellTerminalRequested(identity~, id="s-2")),
+    loading,
+  )
+  assert_false(ignored_loading.terminal.is_open())
+  // Foreground surviving id reveals the terminal panel.
+  let (_, revealed) = update(
+    dispatch,
+    ComposerAction(@composer.ShellTerminalRequested(identity~, id="s-2")),
+    model,
+  )
+  assert_true(revealed.terminal.is_open())
+  // Background Cloud click after switching away is ignored.
+  let cloud_base = integrated_cloud_model()
+  let cloud_identity = cloud_base.composer_input().identity
+  let cloud_with_cmd = {
+    ..cloud_base,
+    cloud: cloud_base.cloud.replace("cloud-a", {
+      ..cloud_base.cloud.conversations["cloud-a"],
+      shell_commands: [{ id: "cs-2", command: "sleep 2", }],
+    }),
+  }
+  let (_, cloud_left) = update(
+    dispatch,
+    OpenSession(conv.device, conv.session_id),
+    cloud_with_cmd,
+  )
+  let (_, ignored_cloud) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ShellTerminalRequested(identity=cloud_identity, id="cs-2"),
+    ),
+    cloud_left,
+  )
+  assert_false(ignored_cloud.terminal.is_open())
+}
+
+///|
+test "mobile rejects ! commands without starting worktree or Cloud creation" {
+  let dispatch = test_dispatch()
+  let host_mobile = { ..test_model(), mobile: true, }
+  let host_id = host_mobile.composer_input().identity
+  assert_true(host_mobile.composer_input().shell is @composer.ShellUnavailable)
+  for
+    action in [
+      @composer.ShellCommandUnavailable(identity=host_id),
+      @composer.ShellCommandSubmitted(identity=host_id, command="ls"),
+    ] {
+    let (_, refused) = update(dispatch, ComposerAction(action), host_mobile)
+    assert_true(refused.active().shell_commands.is_empty())
+    assert_true(
+      refused.notifications.any(toast => toast.message == ShellUnsupported),
+    )
+  }
+  let (_, cloud_draft) = update(dispatch, CloudAction(@cloud.Create), {
+    ..integrated_cloud_model(),
+    mobile: true,
+  })
+  let cloud_id = cloud_draft.composer_input().identity
+  assert_true(cloud_draft.composer_input().shell is @composer.ShellUnavailable)
+  let (_, refused_cloud) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ShellCommandSubmitted(identity=cloud_id, command="ls"),
+    ),
+    cloud_draft,
+  )
+  assert_false(refused_cloud.cloud.creating_session())
+  assert_true(
+    refused_cloud.notifications.any(toast => toast.message == ShellUnsupported),
+  )
+}

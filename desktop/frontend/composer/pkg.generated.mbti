@@ -52,9 +52,10 @@ pub(all) enum Action {
   FeedbackSubmitted(identity~ : Identity, request~ : String, message~ : String)
   SlashCommand(identity~ : Identity, command~ : String)
   ShellCommandSubmitted(identity~ : Identity, command~ : String)
+  ShellCommandUnavailable(identity~ : Identity)
   CommandResultRecovered(identity~ : Identity)
   CommandResultSubmitted(identity~ : Identity, id~ : String, text~ : String, choice~ : FollowupChoice?)
-  ShellTerminalRequested(identity~ : Identity, index~ : Int32)
+  ShellTerminalRequested(identity~ : Identity, id~ : String)
   MentionOpened(identity~ : Identity, mention~ : Mention)
   GoalEditStarted(identity~ : Identity)
   GoalCancelled(identity~ : Identity)
@@ -129,7 +130,7 @@ pub(all) enum ContextComponent {
   MoonBit365PrivacyNotice
   ApprovalRequest(ApprovalNotice)
   PendingSteerPanel(items~ : Array[PendingSteerInput])
-  ShellCommandsRunning(commands~ : Array[String], show_terminal~ : Bool)
+  ShellCommandsRunning(commands~ : Array[ShellCommand], show_terminal~ : Bool)
   QueuedInputPanel(items~ : Array[QueuedInput], enabled~ : Bool)
   CompactionNotice(queued~ : Bool)
   ContextYieldNotice(continue_available~ : Bool)
@@ -244,7 +245,7 @@ pub(all) struct Input {
   prediction : @openseek_protocol.PredictionRecord?
   slash_commands : Array[SlashCommand]
   toolbar_commands : Bool
-  shell_available : Bool
+  shell : ShellAvailability
   history : Array[String]
   root : @common.Uri?
   cloud_access : @cloud_client.Access?
@@ -371,6 +372,13 @@ pub(all) enum RunningSubmit {
   Steer
   Queue
   SaveQueue
+}
+
+#derive(Eq)
+pub(all) enum ShellAvailability {
+  ShellOff
+  ShellAvailable
+  ShellUnavailable
 }
 
 #derive(Eq)

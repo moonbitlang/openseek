@@ -24,6 +24,7 @@ priv enum NotificationMessage {
   Notice(NoticeMessage)
   CloudFailure(@cloud_client.Failure)
   ShellUnavailable
+  ShellUnsupported
 }
 
 ///|
@@ -37,6 +38,7 @@ fn NotificationMessage::text(
     Notice(message) => notice_text(locale, message)
     CloudFailure(failure) => failure.text(locale)
     ShellUnavailable => shell_text(locale, ShellTerminalUnavailable)
+    ShellUnsupported => shell_text(locale, ShellNotSupported)
   }
 }
 

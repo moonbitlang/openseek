@@ -172,12 +172,12 @@ fn ContextComponent::native_notice(
         notice(form, key, label, detail=item.content, actions~)
       }
     ShellCommandsRunning(commands~, ..) =>
-      for index, command in commands {
+      for pending in commands {
         notice(
           form,
-          "shell:\{index}",
+          "shell:\{pending.id}",
           ui(locale, ShellRunning),
-          detail="$ \{command}",
+          detail="$ \{pending.command}",
         )
       }
     CompactionNotice(queued~) =>

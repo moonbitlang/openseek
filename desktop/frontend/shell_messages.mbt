@@ -88,6 +88,7 @@ priv enum ShellMessage {
   SubmitFeedback
   CompactContext
   ShellTerminalUnavailable
+  ShellNotSupported
   ShellWorktreeFailed
   SetGoal
   UltraReview
@@ -667,6 +668,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "工作區未就緒，無法開啟終端機，命令未執行。"
     (Japanese, ShellTerminalUnavailable) =>
       "ワークスペース未準備のためターミナルを開けず、コマンドは実行されませんでした。"
+    (English, ShellNotSupported) =>
+      "Shell commands are not available on this device."
+    (Spanish, ShellNotSupported) =>
+      "Los comandos de terminal no están disponibles en este dispositivo."
+    (SimplifiedChinese, ShellNotSupported) =>
+      "当前设备不支持运行终端命令。"
+    (TraditionalChinese, ShellNotSupported) =>
+      "目前裝置不支援執行終端機命令。"
+    (Japanese, ShellNotSupported) =>
+      "このデバイスではターミナルコマンドを実行できません。"
     (English, ShellWorktreeFailed) =>
       "Couldn’t create the worktree, so the command did not run: "
     (Spanish, ShellWorktreeFailed) =>

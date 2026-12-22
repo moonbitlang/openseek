@@ -11,7 +11,7 @@ fn Input::fixture(task : String) -> Input {
     goal: { draft: None, standing: None, pending: None, },
     toolbar_commands: true,
     slash_commands: [],
-    shell_available: false,
+    shell: ShellOff,
     history: [],
     root: Some(@common.Uri::file("/workspace")),
     cloud_access: None,
@@ -1110,7 +1110,48 @@ test "review context root removals reconcile beside local typing and file chips"
 
 ///|
 fn Input::shell_fixture(task : String) -> Input {
-  { ..Input::fixture(task), shell_available: true, }
+  { ..Input::fixture(task), shell: ShellAvailable, }
+}
+
+///|
+test "ShellUnavailable rejects ! commands while preserving the draft for subsequent sends" {
+  let input = { ..Input::fixture("!ls"), shell: ShellUnavailable, }
+  let actions : Array[Action] = []
+  let emit_action : @cmd.Emit[Action] = @cmd.Emit(action => {
+    actions.push(action)
+    @cmd.none
+  })
+  let advanced = {
+    ..input,
+    submission_sequence: input.submission_sequence + 1,
+  }
+  let mut state = Model(input)
+  for
+    msg in [
+      SubmitRequested,
+      NativeControl(input.identity, goal=false, SubmitRequested),
+    ] {
+    actions.clear()
+    let (next, _) = state.update(input, msg, Msg::test_emit(), emit_action)
+    assert_true(actions is [ShellCommandUnavailable(..)])
+    // Concurrent submission_sequence bump must not clear the rejected `!` draft.
+    assert_eq(next.active(advanced).draft.task, "!ls")
+    state = next
+  }
+  actions.clear()
+  let (edited, _) = state.update(
+    advanced,
+    TextChanged("hello"),
+    Msg::test_emit(),
+    emit_action,
+  )
+  let (_, _) = edited.update(
+    advanced,
+    SubmitRequested,
+    Msg::test_emit(),
+    emit_action,
+  )
+  assert_true(actions is [DraftSubmitted(draft={ task: "hello", .. }, ..)])
 }
 
 ///|

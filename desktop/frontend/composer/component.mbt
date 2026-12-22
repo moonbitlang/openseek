@@ -1365,7 +1365,16 @@ fn Model::update(
     // draft and advances the submission sequence once it accepts the command.
     SubmitRequested if input.shell_command(entry.draft) is Some(command) => {
       let command = command.trim()
-      guard !command.is_empty() && entry.can_send(input) else {
+      guard !command.is_empty() else {
+        return (self.with_entry(entry), @cmd.none)
+      }
+      if input.shell is ShellUnavailable {
+        return (
+          self.with_entry({ ..entry, completion: None, }),
+          action_emit(ShellCommandUnavailable(identity=entry.identity())),
+        )
+      }
+      guard entry.can_send(input) else {
         return (self.with_entry(entry), @cmd.none)
       }
       (
