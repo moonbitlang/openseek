@@ -1,4 +1,8 @@
 ///|
+/// Default application font-size scale (in base px) matching `tokens.css`.
+const DefaultFontScale : Int32 = 15
+
+///|
 /// Application-owned values read by the terminal component. Tabs and emulator
 /// lifecycle remain exclusively in the terminal Model.
 #derive(Eq)
@@ -10,6 +14,9 @@ struct Input {
   // generation.
   has_devices : Bool
   cloud_access : (String, String, Int32)?
+  /// Application base font size in pixels, used as a reactive invalidation key
+  /// for re-reading `--font-size-sm` from CSSOM inside `@xterm.view`.
+  font_scale : Int32
 }
 
 ///|
@@ -18,8 +25,9 @@ pub fn Input::Input(
   live_channels~ : Array[@interop.ChannelId],
   has_devices~ : Bool,
   cloud_access? : (String, String, Int32),
+  font_scale~ : Int32 = DefaultFontScale,
 ) -> Input {
-  { ctx, live_channels, has_devices, cloud_access, }
+  { ctx, live_channels, has_devices, cloud_access, font_scale, }
 }
 
 ///|
@@ -31,14 +39,14 @@ fn State::close_without_devices(self : State, has_devices : Bool) -> State {
   if has_devices {
     self
   } else {
-    { ..self, open: false, }
+    { ..self, open: false, shown: None, focus: None, }
   }
 }
 
 ///|
-/// Reconcile parent-owned inputs after every root update. Channel retirement,
-/// conversation switches, and theme changes are ordinary state transitions;
-/// the root bridge subscriptions own transport installation separately.
+/// Reconcile parent-owned inputs after every root update. Channel retirement
+/// and conversation switches are ordinary state transitions; the root bridge
+/// subscriptions own transport installation separately.
 pub fn State::reconcile(
   self : State,
   dispatch : @cmd.Emit[Msg],
@@ -96,7 +104,8 @@ pub fn State::reconcile(
 }
 
 ///|
-/// Render the root-owned terminal state directly.
+/// Render the root-owned terminal state and mount one keyed `@xterm.view` per
+/// live tab via `Val::assoc_by`.
 pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
   input : @rabbita.Val[Input],
@@ -104,12 +113,65 @@ pub fn component(
   dispatch : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
   let resize_handle = terminal_resize_handle()
-  state.view4(input, locale, resize_handle, (
+  let active_key : @rabbita.Val[String?] = state.map2(input, (state, input) => {
+    if state.open {
+      state.active_tab(input.ctx).map(tab => tab.key)
+    } else {
+      None
+    }
+  })
+  let focus_req : @rabbita.Val[FocusRequest?] = state.map(state => state.focus)
+  let dark_mode : @rabbita.Val[Bool] = input.map(input => input.ctx.dark_mode)
+  let font_scale : @rabbita.Val[Int32] = input.map(input => input.font_scale)
+  let tab_keys : @rabbita.Val[@vector.Vector[String]] = state.map(state => {
+    @vector.from_array(state.tabs.map(tab => tab.key))
+  })
+  let rendered_tabs = tab_keys.assoc_by(
+    (key, _) => {
+      let props : @rabbita.Val[@xterm.Props] = active_key.map4(
+        focus_req,
+        dark_mode,
+        font_scale,
+        (active, focus, dark_mode, font_scale) => {
+          let visible = active == Some(key)
+          let focus_seq = match focus {
+            Some(req) if req.key == key => Some(req.seq)
+            _ => None
+          }
+          @xterm.Props(visible~, focus_seq?, dark_mode~, font_scale~)
+        },
+      )
+      @xterm.view(
+        props~,
+        on_attach=handle => term_host.attach(key, handle),
+        on_detach=handle => term_host.detach(key, handle),
+        on_ready=size => {
+          dispatch(EmulatorReady(key~, cols=size.cols, rows=size.rows))
+        },
+        on_load_error=message => dispatch(OpenFailed(key~, message~)),
+        on_data=(data, send) => send(dispatch(UserInput(key~, data~))),
+        on_binary=(data, send) => send(dispatch(BinaryInput(key~, data~))),
+        on_resize=size => {
+          dispatch(ViewportResized(key~, cols=size.cols, rows=size.rows))
+        },
+        on_link=url => dispatch(LinkActivated(url~)),
+      ).map(html => (key, html))
+    },
+    by=key => key,
+  )
+  state.view5(input, locale, resize_handle, rendered_tabs, (
     state,
     input,
     locale,
     resize_handle,
-  ) => panel_view(locale~, dispatch, state, input.ctx, resize_handle~))
+    rendered_tabs,
+  ) => {
+    let instances : Map[String, @html.Html] = Map([])
+    for entry in rendered_tabs {
+      instances[entry.0] = entry.1
+    }
+    panel_view(locale~, dispatch, state, input.ctx, resize_handle~, instances~)
+  })
 }
 
 ///|

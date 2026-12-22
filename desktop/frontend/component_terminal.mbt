@@ -20,5 +20,8 @@ fn Model::terminal_input(self : Model) -> @terminal.Input {
     cloud_access?=self.account.map(account => {
       (account.user.user_id, account.token, self.cloud.epoch)
     }),
+    font_scale=self.display.app_font_size
+      .map(AppFontSize::base_pixels)
+      .unwrap_or(AppFontSizeDefaultPixels),
   )
 }

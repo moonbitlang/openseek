@@ -49,6 +49,7 @@ fn panel_view(
   state : State,
   ctx : Ctx,
   resize_handle~ : @html.Html = @html.nothing,
+  instances~ : Map[String, @html.Html] = Map([]),
 ) -> @html.Html {
   let items : Array[@html.Html] = [
     @html.span(class="terminal-title", ui(locale, TerminalLabel)),
@@ -191,11 +192,11 @@ fn panel_view(
       "✕",
     ),
   )
-  // The stable container the tab emulators attach into; it must stay empty
-  // in the virtual DOM and never be re-keyed (see host.mbt).
+  // Keyed map of declarative `@xterm.view` widgets (always a Map, including
+  // empty, so Rabbita never switches child representation and recreates DOM).
   let host = @html.div(
     attrs=@html.Attrs::build().id(TerminalHostId).class("terminal-host"),
-    ([] : Array[@html.Html]),
+    instances,
   )
   @html.div(
     attrs=@html.Attrs::build().class(

@@ -10,8 +10,6 @@ import {
 }
 
 // Values
-pub fn apply_font_size(Double) -> @cmd.Cmd
-
 pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @rabbita.Val[State], @cmd.Emit[Msg]) -> @rabbita.Val[@html.Html]
 
 pub fn output(Connection, String, Int32, String) -> @cmd.Cmd
@@ -46,7 +44,7 @@ pub fn Ctx::cloud(account~ : String, session~ : String, ready~ : Bool, epoch~ : 
 
 #derive(Eq)
 type Input
-pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : (String, String, Int32)) -> Self
+pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : (String, String, Int32), font_scale? : Int32) -> Self
 
 #derive(Eq)
 pub(all) enum InputWriteFailure {

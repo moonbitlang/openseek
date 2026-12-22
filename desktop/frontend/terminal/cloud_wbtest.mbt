@@ -8,16 +8,28 @@ test "Cloud terminal groups and exit events are scoped by connection, not PTY id
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
   let a = cloud_ctx("a")
   let b = cloud_ctx("b")
-  let (_, state) = open_new_tab(emit, State::empty(), a)
+  let (_, state) = open_new_tab(State::empty(), a)
   let key_a = state.tabs[0].key
+  let (_, state) = update(
+    emit,
+    EmulatorReady(key=key_a, cols=80, rows=24),
+    state,
+    a,
+  )
   let (_, state) = update(
     emit,
     Opened(channel=a.channel, key=key_a, id="pty-1"),
     state,
     a,
   )
-  let (_, state) = open_new_tab(emit, state, b)
+  let (_, state) = open_new_tab(state, b)
   let key_b = state.tabs[1].key
+  let (_, state) = update(
+    emit,
+    EmulatorReady(key=key_b, cols=80, rows=24),
+    state,
+    b,
+  )
   let (_, state) = update(
     emit,
     Opened(channel=b.channel, key=key_b, id="pty-1"),
@@ -70,7 +82,7 @@ test "failed Cloud authentication restores an unstarted bang command" {
     @cmd.none
   })
   let ctx = cloud_ctx("a")
-  let (_, state) = open_new_tab(emit, State::empty(), ctx, command={
+  let (_, state) = open_new_tab(State::empty(), ctx, command={
     shell: "submission",
     text: "echo hi",
   })
@@ -127,5 +139,10 @@ test "repeated emulator readiness opens only one PTY while authentication is pen
     ctx,
   )
   assert_true(repeated.tabs == opening.tabs)
-  assert_false(repeated.tabs[0].awaits_session(true))
+  assert_false(
+    repeated.tabs[0].awaits_session(
+      checkout_ready=true,
+      active_group=workspace_key(ctx),
+    ),
+  )
 }

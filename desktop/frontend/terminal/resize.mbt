@@ -1,6 +1,6 @@
 // Drag-to-resize for the terminal's top seam. Writes `--terminal-height`
-// directly via CSSOM; the terminal host's ResizeObserver in host.mbt notices
-// each size change and re-fits the visible xterm instance.
+// directly via CSSOM; each mounted `@xterm.view`'s ResizeObserver in
+// `ui/xterm` notices each size change and re-fits the visible emulator.
 
 ///|
 fn terminal_resize_handle() -> @rabbita.Val[@html.Html] {

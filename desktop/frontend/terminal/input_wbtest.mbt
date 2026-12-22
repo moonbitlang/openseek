@@ -4,11 +4,14 @@ fn input_fixture() -> (Ctx, State) raise {
     is Some(root) else {
     fail("invalid fixture")
   }
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
   let ctx = local_ctx("input", @interop.WorkspaceRoot(root~))
+  let (_, state) = update(emit, ToggleTerminal, State::empty(), ctx)
+  let key = state.tabs[0].key
   let (_, state) = update(
-    @cmd.Emit(_ => @cmd.none),
-    ToggleTerminal,
-    State::empty(),
+    emit,
+    EmulatorReady(key~, cols=80, rows=24),
+    state,
     ctx,
   )
   (ctx, state)
@@ -197,6 +200,12 @@ test "connection loss recovers with fresh input only in either callback order" {
     })
     let (_, opening) = update(emit, ToggleTerminal, State::empty(), ctx)
     let key = opening.tabs[0].key
+    let (_, opening) = update(
+      emit,
+      EmulatorReady(key~, cols=80, rows=24),
+      opening,
+      ctx,
+    )
     let mut state = update(
         emit,
         Opened(channel=Host(remote), key~, id="old"),
@@ -240,6 +249,12 @@ test "connection loss recovers with fresh input only in either callback order" {
     assert_eq(state.tabs.length(), 1)
     let replacement_key = state.tabs[0].key
     assert_true(replacement_key != key)
+    state = update(
+        emit,
+        EmulatorReady(key=replacement_key, cols=80, rows=24),
+        state,
+        ctx,
+      ).1
     state = update(
         emit,
         Opened(channel=Host(remote), key=replacement_key, id="new"),

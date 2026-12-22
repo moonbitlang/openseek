@@ -3,21 +3,20 @@ import {
   "openseek_desktop/uri",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/immut/vector",
   "openseek_desktop/frontend/i18n",
   "moonbit-community/rabbita/svg",
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
-  "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/js",
-  "moonbitlang/core/string",
   "moonbitlang/editor/base/common",
-  "openseek_desktop/frontend/internal/terminal_input",
   "openseek_desktop/commands",
   "openseek_desktop/frontend/internal/uuid/browser" @uuid,
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/resource",
   "openseek_desktop/frontend/ui/resize_handle",
+  "openseek_desktop/frontend/ui/xterm",
 }
 
 supported_targets = "js"

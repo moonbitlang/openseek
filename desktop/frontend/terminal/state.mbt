@@ -62,9 +62,19 @@ priv struct TabCommand {
 }
 
 ///|
+/// Targeted focus request for a specific tab key. Only the matching widget
+/// consumes `seq`, preventing background or newly mounted command tabs from
+/// stealing composer focus.
+#derive(Eq)
+priv struct FocusRequest {
+  key : String
+  seq : Int32
+}
+
+///|
 /// One terminal tab. `key` is the panel's own stable handle (the emulator
-/// instance is keyed by it, and it exists before the host names the
-/// session); `id` is the host's session id once `terminal_open` replies.
+/// widget is keyed by it, and it exists before the host names the session);
+/// `id` is the host's session id once `terminal_open` replies.
 /// `session`/`workspace_path` are the binding the tab was opened with —
 /// restarts reuse them, so a tab never migrates between workspaces.
 #derive(Eq)
@@ -76,6 +86,10 @@ priv struct Tab {
   session : String
   workspace_path : @common.Uri?
   status : TabStatus
+  /// Latest grid reported by this tab's emulator (`EmulatorReady` / `ViewportResized`).
+  size : @xterm.Size?
+  /// Grid sent in `terminal.open`, so resizes that arrived while opening replay on `Opened`.
+  opened_size : @xterm.Size?
   /// `None` for an ordinary shell tab.
   command : TabCommand?
   input : InputQueue
@@ -91,21 +105,20 @@ struct State {
   /// The remembered active tab per workspace group, as an association list
   /// (small; a workspace rarely has more than a handful of tabs).
   active : Array[(WorkspaceKey, String)]
-  /// The tab whose emulator element is currently displayed (`None` while
-  /// the panel is closed). Mirrors imperative DOM state so `sync` can tell
-  /// when a conversation switch must re-aim the display — the switch itself
-  /// produces no terminal message.
+  /// The tab previously displayed on screen (`None` while the panel is closed
+  /// or no workspace tab is shown). Used to detect conversation switches that
+  /// should transfer focus and to tell whether a retired Cloud connection was
+  /// on screen when an account is replaced.
   shown : String?
+  /// Targeted focus request for a specific tab key.
+  focus : FocusRequest?
+  next_focus_seq : Int32
   /// Session UUIDs whose exit event beat their `terminal_open` reply, paired
   /// with the channel used to discard that channel's pending output on loss
   /// and the exit code that event carried. The reply is the first event that
   /// identifies the opening tab, so it consumes the entry and retires that
   /// tab instead of reviving an already-dead session.
   exited_before_open : Array[(Connection, String, Int32)]
-  /// The color scheme last applied to every mounted emulator. Keeping this in
-  /// model state lets `sync` refresh existing xterm instances exactly once
-  /// when the application switches between light and dark mode.
-  synced_dark_mode : Bool?
   /// Root-owned input snapshot used to retire dead channels. Keeping it
   /// beside the tabs makes input reconciliation a normal state transition.
   live_channels : Array[Connection]
@@ -124,8 +137,9 @@ pub fn State::empty() -> State {
     tabs: [],
     active: [],
     shown: None,
+    focus: None,
+    next_focus_seq: 0,
     exited_before_open: [],
-    synced_dark_mode: None,
     live_channels: [],
     interrupted_channels: [],
     cloud_failures: [],
