@@ -13,21 +13,20 @@ fn wasm_data_url(wasm : Bytes) -> String {
 let partial_wasm : Bytes = b"\x00asm\x01\x00\x00\x00\x01\x06\x01`\x01o\x01o\x03\x02\x01\x00\x07\x10\x01\x0crender_diago\x00\x00\x0a\x06\x01\x04\x00 \x00\x0b"
 
 ///|
-/// Minimal WasmGC + `wasm:js-string` + `importedStringConstants: "_"` module
-/// exporting all four `render_*` entry points:
+/// Minimal Wasm module exporting all four `render_*` entry points as
+/// `(param externref) -> (result externref)` identity functions so `use_module`
+/// tests work on any Node/browser version without requiring JS String Builtins
+/// (real `wasm:js-string` execution of `editor-diagrams.wasm` is covered by
+/// browser E2E):
 /// ```wat
 /// (module
-///   (import "wasm:js-string" "concat" (func $c (param externref externref) (result (ref extern))))
-///   (import "_" "<svg>d:" (global $d (ref extern)))
-///   (import "_" "<svg>u:" (global $u (ref extern)))
-///   (import "_" "<svg>m:" (global $m (ref extern)))
-///   (import "_" "<svg>p:" (global $p (ref extern)))
-///   (import "_" "</svg>"  (global $end (ref extern)))
-///   (func (export "render_diago") (param externref) (result externref)
-///     (call $c (call $c (global.get $d) (local.get 0)) (global.get $end)))
-///   ;; render_uml / render_mbti / render_package_deps use $u / $m / $p)
+///   (func $id (param externref) (result externref) (local.get 0))
+///   (export "render_diago" (func $id))
+///   (export "render_uml" (func $id))
+///   (export "render_mbti" (func $id))
+///   (export "render_package_deps" (func $id)))
 /// ```
-let stub_diagrams_wasm : Bytes = b"\x00asm\x01\x00\x00\x00\x01\x0d\x02`\x02oo\x01do`\x01o\x01o\x02^\x06\x0ewasm:js-string\x06concat\x00\x00\x01_\x07<svg>d:\x03do\x00\x01_\x07<svg>u:\x03do\x00\x01_\x07<svg>m:\x03do\x00\x01_\x07<svg>p:\x03do\x00\x01_\x06</svg>\x03do\x00\x03\x05\x04\x01\x01\x01\x01\x07A\x04\x0crender_diago\x00\x01\x0arender_uml\x00\x02\x0brender_mbti\x00\x03\x13render_package_deps\x00\x04\x0a5\x04\x0c\x00#\x00 \x00\x10\x00#\x04\x10\x00\x0b\x0c\x00#\x01 \x00\x10\x00#\x04\x10\x00\x0b\x0c\x00#\x02 \x00\x10\x00#\x04\x10\x00\x0b\x0c\x00#\x03 \x00\x10\x00#\x04\x10\x00\x0b"
+let stub_diagrams_wasm : Bytes = b"\x00asm\x01\x00\x00\x00\x01\x06\x01`\x01o\x01o\x03\x02\x01\x00\x07A\x04\x0crender_diago\x00\x00\x0arender_uml\x00\x00\x0brender_mbti\x00\x00\x13render_package_deps\x00\x00\x0a\x06\x01\x04\x00 \x00\x0b"
 
 ///|
 async fn test_register_and_unregister() -> Unit {
@@ -104,16 +103,16 @@ async fn test_use_module_validation_and_shared_load() -> Unit {
   assert_true(@diagrams.try_get(Mbti) is None)
   assert_true(@diagrams.try_get(Diago) is None)
 
-  // A valid WasmGC module with all four exports loads once and populates every kind.
+  // A valid Wasm module with all four exports loads once and populates every kind.
   @diagrams.use_module(wasm_data_url(stub_diagrams_wasm))
   guard @diagrams.load(Diago) is Some(diago) else {
-    fail("expected Diago renderer from WasmGC module")
+    fail("expected Diago renderer from Wasm module")
   }
-  assert_eq(diago.render("a"), Some("<svg>d:a</svg>"))
+  assert_eq(diago.render("<svg>a</svg>"), Some("<svg>a</svg>"))
   guard @diagrams.try_get(Mbti) is Some(mbti) else {
     fail("expected Mbti renderer to be synchronously ready after shared load")
   }
-  assert_eq(mbti.render("b"), Some("<svg>m:b</svg>"))
+  assert_eq(mbti.render("<svg>b</svg>"), Some("<svg>b</svg>"))
 }
 
 ///|
