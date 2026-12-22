@@ -1374,7 +1374,7 @@ test "diagram wrappers own their source root while caller overrides keep source 
 ///|
 async test "lazy diagram configuration defers only the configured kind and swaps in SVG when loaded" {
   install_markdown_test_dom()
-  let lazy_diago = @diagrams.LazyModule::new(() => {
+  let lazy_diago = @diagrams.LazyModule(() => {
     markdown_test_defer_tick().wait()
     @diagrams.Renderer(_ => Some("<svg><text>lazy</text></svg>"))
   })

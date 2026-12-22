@@ -11,15 +11,15 @@ extern "js" fn js_defer_fail() -> @js.Promise[Int32] =
 
 ///|
 async test "LazyModule::ready returns synchronously without loading" {
-  let mod = @diagrams.LazyModule::ready(42)
+  let mod = @browser.LazyModule::ready(42)
   assert_eq(mod.try_get(), Some(42))
   assert_eq(mod.get(), 42)
 }
 
 ///|
-async test "LazyModule::new caches first success and shares in-flight loads" {
+async test "LazyModule caches first success and shares in-flight loads" {
   let calls = Ref(0)
-  let mod = @diagrams.LazyModule::new(() => {
+  let mod = @browser.LazyModule(() => {
     calls.val += 1
     js_defer_int(7).wait()
   })
@@ -35,9 +35,9 @@ async test "LazyModule::new caches first success and shares in-flight loads" {
 }
 
 ///|
-async test "LazyModule::new retries after a failed load" {
+async test "LazyModule retries after a failed load" {
   let attempts = Ref(0)
-  let mod = @diagrams.LazyModule::new(() => {
+  let mod = @browser.LazyModule(() => {
     attempts.val += 1
     if attempts.val == 1 {
       let _ = js_defer_fail().wait()
@@ -54,9 +54,9 @@ async test "LazyModule::new retries after a failed load" {
 }
 
 ///|
-async test "LazyModule::new retries after a synchronous load failure" {
+async test "LazyModule retries after a synchronous load failure" {
   let attempts = Ref(0)
-  let mod = @diagrams.LazyModule::new(() => {
+  let mod = @browser.LazyModule(() => {
     attempts.val += 1
     if attempts.val == 1 {
       raise LoadFailed
@@ -79,7 +79,7 @@ async test "LazyModule::map shares one load and resolves sibling try_get synchro
   let loads = Ref(0)
   let maps_a = Ref(0)
   let maps_b = Ref(0)
-  let base = @diagrams.LazyModule::new(() => {
+  let base = @browser.LazyModule(() => {
     loads.val += 1
     if loads.val == 1 {
       raise LoadFailed
@@ -110,9 +110,9 @@ async test "LazyModule::map shares one load and resolves sibling try_get synchro
 }
 
 ///|
-async test "LazyModule::new shares one in-flight load across task group children" {
+async test "LazyModule shares one in-flight load across task group children" {
   let calls = Ref(0)
-  let mod = @diagrams.LazyModule::new(() => {
+  let mod = @browser.LazyModule(() => {
     calls.val += 1
     js_defer_int(42).wait()
   })
@@ -131,9 +131,9 @@ async test "LazyModule::new shares one in-flight load across task group children
 }
 
 ///|
-async test "LazyModule::new preserves MoonBit error variants across concurrent waiters and retries" {
+async test "LazyModule preserves MoonBit error variants across concurrent waiters and retries" {
   let attempts = Ref(0)
-  let mod = @diagrams.LazyModule::new(() => {
+  let mod = @browser.LazyModule(() => {
     attempts.val += 1
     let _ = js_defer_int(1).wait()
     if attempts.val == 1 {
@@ -157,12 +157,11 @@ async test "LazyModule::new preserves MoonBit error variants across concurrent w
 }
 
 ///|
-async test "LazyModule::new preserves thenable values without JS Promise assimilation" {
-  let mod : @diagrams.LazyModule[@js.Promise[Int32]] = @diagrams.LazyModule::new(() => {
-      let _ = js_defer_int(0).wait()
-      js_defer_int(55)
-    },
-  )
+async test "LazyModule preserves thenable values without JS Promise assimilation" {
+  let mod : @browser.LazyModule[@js.Promise[Int32]] = LazyModule(() => {
+    let _ = js_defer_int(0).wait()
+    js_defer_int(55)
+  })
   let first = mod.get()
   assert_eq(first.wait(), 55)
   let cached = mod.get()
@@ -170,9 +169,9 @@ async test "LazyModule::new preserves thenable values without JS Promise assimil
 }
 
 ///|
-async test "LazyModule::new retries cleanly right after sole waiter cancellation" {
+async test "LazyModule retries cleanly right after sole waiter cancellation" {
   let attempts = Ref(0)
-  let mod = @diagrams.LazyModule::new(() => {
+  let mod = @browser.LazyModule(() => {
     attempts.val += 1
     if attempts.val == 1 {
       @async.sleep(200)

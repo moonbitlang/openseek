@@ -1,9 +1,10 @@
 import {
+  "moonbitlang/editor/base/browser" @base_browser,
   "moonbit-community/rabbita/js",
-  "moonbitlang/async",
 }
 
 import {
+  "moonbitlang/async",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/test",
 } for "test"
