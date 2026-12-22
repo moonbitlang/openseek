@@ -121,19 +121,18 @@ fn open_new_tab(
 /// anyone is watching, and the user opens the terminal (or `RevealCommand`)
 /// to see or interrupt it. Anything but `CommandStarted` ran nothing.
 ///
-/// `input` describes the command's own conversation, which need not be the
-/// one on screen: `on_screen` says whether it is. A command started for a
+/// `ctx` describes the command's own conversation, which need not be the one
+/// on screen: `on_screen` says whether it is. A command started for a
 /// conversation the user has since left must not put its emulator over the
 /// terminal they are looking at.
 pub fn State::run_command(
   self : State,
   _dispatch : @cmd.Emit[Msg],
-  input : Input,
+  ctx : Ctx,
   shell~ : String,
   command~ : String,
   on_screen~ : Bool,
 ) -> CommandStart {
-  let ctx = input.ctx
   guard ctx.connected else { return CommandUnavailable }
   guard ctx.placement is Some(placement) else { return CommandUnresolved }
   guard placement.is_ready() && workspace_key(ctx) is Some(_) else {
@@ -149,28 +148,21 @@ pub fn State::run_command(
 }
 
 ///|
-/// Show a requested terminal after deferred workspace creation. A background
-/// completion may allocate its tab without changing the foreground panel.
-pub fn State::open_terminal(
-  self : State,
-  _dispatch : @cmd.Emit[Msg],
-  input : Input,
-  on_screen~ : Bool,
-) -> (@cmd.Cmd, State) {
-  let ctx = input.ctx
-  guard ctx.connected && workspace_key(ctx) is Some(_) else {
+/// Open and focus the foreground terminal panel after deferred Cloud session
+/// creation completes.
+pub fn State::open_terminal(self : State, ctx : Ctx) -> (@cmd.Cmd, State) {
+  guard ctx.connected &&
+    ctx.placement is Some(placement) &&
+    placement.is_ready() &&
+    workspace_key(ctx) is Some(_) else {
     return (@cmd.none, self)
   }
   match self.active_tab(ctx) {
     Some(tab) =>
-      if on_screen {
-        { ..self, open: true, shown: Some(tab.key), }.request_focus(tab.key)
-      } else {
-        (@cmd.none, self)
-      }
+      { ..self, open: true, shown: Some(tab.key), }.request_focus(tab.key)
     None => {
-      let (command, state) = open_new_tab(self, ctx, on_screen~)
-      (command, { ..state, open: state.open || on_screen, })
+      let (command, state) = open_new_tab(self, ctx, on_screen=true)
+      (command, { ..state, open: true, })
     }
   }
 }

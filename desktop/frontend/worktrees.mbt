@@ -409,7 +409,6 @@ fn run_shell_in_new_worktree(
   session : String,
   workspace : @common.Uri,
   id~ : String,
-  command~ : String,
 ) -> @cmd.Cmd {
   guard @resource.belongs_to(workspace, channel) else { return @cmd.none }
   @cmd.custom_cmd(scheduler => {
@@ -446,7 +445,13 @@ fn run_shell_in_new_worktree(
           )
           scheduler.add(
             dispatch(
-              RunShellCommand(channel~, session~, id~, command~, attempt=0),
+              RunShellCommand(
+                channel~,
+                session~,
+                id~,
+                expected_worktree=Some(name),
+                attempt=0,
+              ),
             ),
           )
         }

@@ -178,7 +178,7 @@ test "targeted focus requests follow explicit reveals and never steal composer f
   let (synced_missing, _) = sync(emit, revealed_missing, ctx)
   assert_true(synced_missing.focus is None)
   // open_terminal on screen reuses existing tab and requests focus.
-  let (_, reused) = synced_missing.open_terminal(emit, input, on_screen=true)
+  let (_, reused) = synced_missing.open_terminal(input.ctx)
   assert_true(reused.focus is Some({ key, .. }) && key == second_key)
 }
 
@@ -550,7 +550,7 @@ fn start_command(
   shell : String,
   command : String,
 ) -> State {
-  guard state.run_command(emit, input, shell~, command~, on_screen=true)
+  guard state.run_command(emit, input.ctx, shell~, command~, on_screen=true)
     is CommandStarted(_, started) else {
     abort("the command tab was not opened")
   }
@@ -576,8 +576,8 @@ test "a ! command gets its own tab without opening the panel" {
 
 ///|
 test "a ! command cannot run where no terminal can" {
-  let (ctx, input, _, emit) = command_fixture("no-terminal")
-  let away = { ..input, ctx: { ..ctx, connected: false, }, }
+  let (ctx, _, _, emit) = command_fixture("no-terminal")
+  let away = { ..ctx, connected: false, }
   assert_true(
     State::empty().run_command(
       emit,
@@ -589,7 +589,7 @@ test "a ! command cannot run where no terminal can" {
     is CommandUnavailable,
   )
   // A placement still loading is worth asking again; nothing else is.
-  let unplaced = { ..input, ctx: { ..ctx, placement: None, }, }
+  let unplaced = { ..ctx, placement: None, }
   assert_true(
     State::empty().run_command(
       emit,
@@ -808,7 +808,7 @@ test "a command for a workspace that is not on screen leaves the display alone" 
   let shown = shell.shown
   guard shell.run_command(
       emit,
-      input,
+      input.ctx,
       shell="s-1",
       command="moon test",
       on_screen=false,

@@ -38,18 +38,14 @@ fn run_cloud_shell(
   owner : @interop.ConversationIdentity,
   shell : ShellCommand,
 ) -> (@cmd.Cmd, Model) {
-  guard owner is @interop.Cloud(account~, session~) else {
-    return (@cmd.none, model)
-  }
-  let target = {
-    ..model,
-    screen: Chat,
-    selected_conversation: Some(CloudSelection(account~, session~)),
+  guard owner is @interop.Cloud(..) &&
+    model.terminal_ctx_for(owner) is Some(ctx) else {
+    return cloud_shell_not_started(dispatch, model, shell.id, ShellUnavailable)
   }
   match
     model.terminal.run_command(
       dispatch.map(msg => Terminal(msg)),
-      target.terminal_input(),
+      ctx,
       shell=shell.id,
       command=shell.command,
       on_screen=model.screen is Chat && model.cloud_identity() == Some(owner),

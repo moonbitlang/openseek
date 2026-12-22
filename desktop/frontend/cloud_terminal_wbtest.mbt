@@ -82,3 +82,42 @@ test "Cloud hides the terminal button when allow_shell is false and shows it on 
   }
   assert_true(has_terminal(saved_allowed))
 }
+
+///|
+test "Cloud TerminalReady opens the terminal only while the created session stays in foreground" {
+  let dispatch : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let base = integrated_cloud_model()
+  // Draft left before creation completes allocates no hidden terminal tab.
+  let (_, draft) = update(dispatch, CloudAction(@cloud.Create), base)
+  let (_, starting) = update(dispatch, Terminal(@terminal.Msg::toggle()), draft)
+  let req = starting.cloud.creation.unwrap().request
+  let (_, left) = update(
+    dispatch,
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    starting,
+  )
+  let (_, created_bg) = update(
+    dispatch,
+    CloudAction(@cloud.Created(left.cloud.epoch, req, "cloud-bg")),
+    left,
+  )
+  let (_, ready_bg) = update(
+    dispatch,
+    CloudAction(@cloud.TerminalReady(created_bg.cloud.epoch, "cloud-bg", None)),
+    created_bg,
+  )
+  assert_false(ready_bg.terminal.is_open())
+  assert_true(ready_bg.terminal == created_bg.terminal)
+  // Staying on the draft opens the panel when creation finishes.
+  let (_, created_fg) = update(
+    dispatch,
+    CloudAction(@cloud.Created(starting.cloud.epoch, req, "cloud-fg")),
+    starting,
+  )
+  let (_, ready_fg) = update(
+    dispatch,
+    CloudAction(@cloud.TerminalReady(created_fg.cloud.epoch, "cloud-fg", None)),
+    created_fg,
+  )
+  assert_true(ready_fg.terminal.is_open())
+}
