@@ -233,12 +233,11 @@ test "disconnecting a connection clears liveness even after sync_routes removed 
     let tid = TransportId::Host(@interop.WebSocket(id=i))
     let sessions : Map[
       (Connection, TransportId?, String),
-      (String, (String, () -> Unit) -> Unit),
+      (String, () -> Unit) -> Unit,
     ] = Map([])
-    sessions[(conn, Some(tid), "pty-\{i}")] = (
-      "tab-\{i}",
-      (_, ack) => deferred_acks.push(ack),
-    )
+    sessions[(conn, Some(tid), "pty-\{i}")] = (_, ack) => {
+      deferred_acks.push(ack)
+    }
     r.sync_routes(sessions~, opening_channels=[], input_writers=Map([]))
     r.deliver_output(
       connection=conn,
@@ -262,20 +261,21 @@ test "disconnecting a connection clears liveness even after sync_routes removed 
 
 ///|
 test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and fences stale settlements" {
-  let (r, _, _) = test_router()
+  let writes : Array[
+    (String, Bool, String, (InputWriteFailure?, (@cmd.Cmd) -> Unit) -> Unit),
+  ] = []
+  let r = Router::new(emit_ack=(_, _, _, _) => (), emit_close=(_, _, _) => (), emit_input=(
+    _,
+    _,
+    _,
+    batch,
+    settle,
+  ) => {
+    writes.push((batch.chunk.data, batch.chunk.binary, batch.token, settle))
+    @cmd.none
+  })
   let conn = Connection::Host(@interop.Local)
   let tid = TransportId::Host(@interop.LocalBridge)
-  let writes : Array[(String, Bool, String)] = []
-  let write_cmd = (
-    _router : Router,
-    _key : String,
-    _writer : InputWriter,
-    batch : InputBatch,
-    _on_paused : (String, String, InputWriteFailure) -> @cmd.Cmd,
-  ) => {
-    writes.push((batch.chunk.data, batch.chunk.binary, batch.token))
-    @cmd.none
-  }
   let paused : Array[(String, String, InputWriteFailure)] = []
   let on_paused = (key : String, id : String, failure : InputWriteFailure) => {
     paused.push((key, id, failure))
@@ -284,13 +284,12 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
   let noop_send : (@cmd.Cmd) -> Unit = _ => ()
   // Without a live writer, input returns false so caller falls back to pre-open queue.
   assert_false(
-    r.try_dispatch_input_with(
+    r.try_dispatch_input(
       key="tab-1",
       data="a",
       binary=false,
       send=noop_send,
       on_paused~,
-      write_cmd~,
     ),
   )
   // Install via real sync_routes projection.
@@ -304,23 +303,21 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
   r.sync_routes(sessions=Map([]), opening_channels=[], input_writers=writers)
   let w1 = r.input_writers.get("tab-1").unwrap()
   assert_true(
-    r.try_dispatch_input_with(
+    r.try_dispatch_input(
       key="tab-1",
       data="l",
       binary=false,
       send=noop_send,
       on_paused~,
-      write_cmd~,
     ),
   )
   assert_true(
-    r.try_dispatch_input_with(
+    r.try_dispatch_input(
       key="tab-1",
       data="s",
       binary=false,
       send=noop_send,
       on_paused~,
-      write_cmd~,
     ),
   )
   // Refresh projection (simulating workspace switch or repeated readiness on
@@ -329,72 +326,47 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
   let w2 = r.input_writers.get("tab-1").unwrap()
   assert_true(physical_equal(w1, w2))
   assert_true(
-    r.try_dispatch_input_with(
+    r.try_dispatch_input(
       key="tab-1",
       data="\u{1b}[1;1R",
       binary=false,
       send=noop_send,
       on_paused~,
-      write_cmd~,
     ),
   )
   assert_true(
-    r.try_dispatch_input_with(
+    r.try_dispatch_input(
       key="tab-1",
       data="AQID",
       binary=true,
       send=noop_send,
       on_paused~,
-      write_cmd~,
     ),
   )
   assert_eq(writes.length(), 1)
   assert_eq(writes[0].0, "l")
-  r.settle_input(
-    key="tab-1",
-    writer=w1,
-    token=writes[0].2,
-    result=Ok(()),
-    send=noop_send,
-    on_paused~,
-    write_cmd~,
-  )
+  (writes[0].3)(None, noop_send)
+  // Duplicate late settlement is ignored.
+  (writes[0].3)(None, noop_send)
   assert_eq(writes.length(), 2)
   assert_eq(writes[1].0, "s\u{1b}[1;1R")
   assert_false(writes[1].1)
-  r.settle_input(
-    key="tab-1",
-    writer=w1,
-    token=writes[1].2,
-    result=Ok(()),
-    send=noop_send,
-    on_paused~,
-    write_cmd~,
-  )
+  (writes[1].3)(None, noop_send)
   assert_eq(writes.length(), 3)
   assert_eq(writes[2].0, "AQID")
   assert_true(writes[2].1)
   // Write failure pauses input and emits one on_paused; subsequent keystrokes
   // return true (consumed & dropped) instead of bouncing back to root update.
-  r.settle_input(
-    key="tab-1",
-    writer=w1,
-    token=writes[2].2,
-    result=Err(WriteFailed("broken pipe")),
-    send=noop_send,
-    on_paused~,
-    write_cmd~,
-  )
+  (writes[2].3)(Some(WriteFailed("broken pipe")), noop_send)
   assert_false(w1.accepting)
   assert_eq(paused, [("tab-1", "pty-1", WriteFailed("broken pipe"))])
   assert_true(
-    r.try_dispatch_input_with(
+    r.try_dispatch_input(
       key="tab-1",
       data="ignored",
       binary=false,
       send=noop_send,
       on_paused~,
-      write_cmd~,
     ),
   )
   assert_eq(writes.length(), 3)
@@ -417,35 +389,25 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
   let w_over = r.input_writers.get("tab-over").unwrap()
   let full = Array::make(InputByteLimit, "a").join("")
   assert_true(
-    r.try_dispatch_input_with(
+    r.try_dispatch_input(
       key="tab-over",
       data=full,
       binary=false,
       send=noop_send,
       on_paused~,
-      write_cmd~,
     ),
   )
   assert_true(
-    r.try_dispatch_input_with(
+    r.try_dispatch_input(
       key="tab-over",
       data="x",
       binary=false,
       send=noop_send,
       on_paused~,
-      write_cmd~,
     ),
   )
   assert_eq(paused, [("tab-over", "pty-over", BufferLimitExceeded)])
-  r.settle_input(
-    key="tab-over",
-    writer=w_over,
-    token=writes[0].2,
-    result=Err(ConnectionLost),
-    send=noop_send,
-    on_paused~,
-    write_cmd~,
-  )
+  (writes[0].3)(Some(ConnectionLost), noop_send)
   assert_eq(paused.length(), 1)
   // Disconnect fences any remaining stale settlement.
   r.disconnect(conn, transport=tid)
@@ -455,9 +417,9 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
 ///|
 test "InputQueue uses deterministic monotonic tokens and enforces UTF8 byte and chunk limits" {
   let q = InputQueue::empty()
-  guard q.enqueue("hi", binary=false) is Ok(q) else { fail("enqueue failed") }
-  guard q.enqueue("!", binary=false) is Ok(q) else { fail("enqueue failed") }
-  guard q.enqueue("AQID", binary=true) is Ok(q) else { fail("enqueue failed") }
+    .enqueue("hi", binary=false)
+    .enqueue("!", binary=false)
+    .enqueue("AQID", binary=true)
   guard q.take_next_batch() is Some((b1, q)) else { fail("missing batch 1") }
   assert_eq(b1.token, "b-1")
   assert_eq(b1.chunk.data, "hi!")
@@ -470,17 +432,24 @@ test "InputQueue uses deterministic monotonic tokens and enforces UTF8 byte and 
   assert_true(q.clear_active().is_idle())
   // Byte budget (UTF-8 multi-byte characters).
   let max_utf8 = Array::make(InputByteLimit / 2, "é").join("")
-  guard InputQueue::empty().enqueue(max_utf8, binary=false) is Ok(full) else {
-    fail("exact byte budget should fit")
+  let full = InputQueue::empty().enqueue(max_utf8, binary=false)
+  let byte_err : InputWriteFailure? = try {
+    ignore(full.enqueue("x", binary=false))
+    None
+  } catch {
+    err => Some(err)
   }
-  assert_eq(full.enqueue("x", binary=false), Err(BufferLimitExceeded))
+  assert_eq(byte_err, Some(BufferLimitExceeded))
   // Chunk count budget.
   let mut chunked = InputQueue::empty()
   for i = 0; i < InputChunkLimit; i = i + 1 {
-    guard chunked.enqueue("x", binary=false) is Ok(next) else {
-      fail("chunk \{i} should fit")
-    }
-    chunked = next
+    chunked = chunked.enqueue("x", binary=false)
   }
-  assert_eq(chunked.enqueue("x", binary=false), Err(BufferLimitExceeded))
+  let chunk_err : InputWriteFailure? = try {
+    ignore(chunked.enqueue("x", binary=false))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(chunk_err, Some(BufferLimitExceeded))
 }

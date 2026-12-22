@@ -22,6 +22,12 @@ pub let router : Router
 pub fn sync_cloud_account(CloudAccount?) -> @cmd.Cmd
 
 // Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror InputWriteFailure {
+  ConnectionLost
+  WriteFailed(String)
+  BufferLimitExceeded
+}
 
 // Types and methods
 #derive(Eq, @debug.Debug)
@@ -32,7 +38,6 @@ pub(all) struct CloudAccount {
 }
 
 pub(all) enum CloudEvent {
-  Output(connection~ : Connection, transport~ : TransportId, id~ : String, sequence~ : Int32, data~ : String)
   Exited(connection~ : Connection, transport~ : TransportId, id~ : String, code~ : Int32)
   Disconnected(connection~ : Connection, transport~ : TransportId, authenticated~ : Bool, reason~ : String?)
 }
@@ -42,10 +47,9 @@ pub(all) enum Connection {
   Host(@interop.ChannelId)
   Cloud(account~ : String, session~ : String, epoch~ : Int32)
 }
-pub fn Connection::deliver_output(Self, transport~ : TransportId, id~ : String, sequence~ : Int32, data~ : String) -> @cmd.Cmd
 pub fn Connection::open_session(Self, opening_id~ : String, session~ : String, workspace~ : @common.Uri?, cols~ : Int32, rows~ : Int32, command? : String, on_cloud_event~ : (CloudEvent) -> @cmd.Cmd, on_opened~ : (Self, TransportId?, String) -> @cmd.Cmd, on_failed~ : (OpenFailure) -> @cmd.Cmd) -> @cmd.Cmd
 pub fn Connection::send_close(Self, transport? : TransportId, id~ : String) -> @cmd.Cmd
-pub fn Connection::send_input(Self, transport? : TransportId, id~ : String, batch~ : InputBatch, on_settled~ : (Result[Unit, InputWriteFailure]) -> @cmd.Cmd) -> @cmd.Cmd
+pub fn Connection::send_input(Self, transport? : TransportId, id~ : String, batch~ : InputBatch, on_settled~ : (InputWriteFailure?) -> @cmd.Cmd) -> @cmd.Cmd
 pub fn Connection::send_resize(Self, transport? : TransportId, id~ : String, cols~ : Int32, rows~ : Int32) -> @cmd.Cmd
 
 #derive(Eq, @debug.Debug)
@@ -72,20 +76,13 @@ type InputQueue
 pub fn InputQueue::active(Self) -> InputBatch?
 pub fn InputQueue::clear_active(Self) -> Self
 pub fn InputQueue::empty() -> Self
-pub fn InputQueue::enqueue(Self, String, binary~ : Bool) -> Result[Self, InputWriteFailure]
+pub fn InputQueue::enqueue(Self, String, binary~ : Bool) -> Self raise InputWriteFailure
 pub fn InputQueue::failure(Self) -> InputPause?
 pub fn InputQueue::is_idle(Self) -> Bool
 pub fn InputQueue::pause_failed(Self, String, keep_active? : Bool) -> Self
 pub fn InputQueue::pause_reconnecting(Self) -> Self
 pub fn InputQueue::pending_is_empty(Self) -> Bool
 pub fn InputQueue::take_next_batch(Self) -> (InputBatch, Self)?
-
-#derive(Eq, @debug.Debug)
-pub(all) enum InputWriteFailure {
-  ConnectionLost
-  WriteFailed(String)
-  BufferLimitExceeded
-}
 
 pub(all) struct InputWriterSpec {
   connection : Connection
@@ -109,7 +106,7 @@ pub fn Router::complete_opening(Self, opening_id~ : String) -> Unit
 pub fn Router::disconnect(Self, Connection, transport? : TransportId) -> Unit
 pub fn Router::drop_pending(Self, connection~ : Connection, transport? : TransportId, id~ : String) -> Unit
 pub fn Router::flush_pending(Self, connection~ : Connection, transport? : TransportId, id~ : String, on_output~ : (String, () -> Unit) -> Unit) -> Unit
-pub fn Router::sync_routes(Self, sessions~ : Map[(Connection, TransportId?, String), (String, (String, () -> Unit) -> Unit)], opening_channels~ : Array[Connection], input_writers~ : Map[String, InputWriterSpec]) -> Unit
+pub fn Router::sync_routes(Self, sessions~ : Map[(Connection, TransportId?, String), (String, () -> Unit) -> Unit], opening_channels~ : Array[Connection], input_writers~ : Map[String, InputWriterSpec]) -> Unit
 pub fn Router::try_dispatch_input(Self, key~ : String, data~ : String, binary~ : Bool, send~ : (@cmd.Cmd) -> Unit, on_paused~ : (String, String, InputWriteFailure) -> @cmd.Cmd) -> Bool
 
 #derive(Eq, Hash, @debug.Debug)

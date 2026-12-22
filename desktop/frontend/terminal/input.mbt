@@ -22,7 +22,7 @@ fn pause_input(
 ) -> (@cmd.Cmd, Tab) {
   let message = "\{message}; input is paused. Close this terminal and open a new one."
   (
-    dispatch(InputFailed(message~)),
+    dispatch(Notify(InputFailed(message~))),
     { ..tab, input: tab.input.pause_failed(message, keep_active=true), },
   )
 }
@@ -39,8 +39,8 @@ fn start_input(dispatch : @cmd.Emit[Msg], tab : Tab) -> (@cmd.Cmd, Tab) {
   (
     tab.workspace
     .channel()
-    .send_input(transport?=tab.transport, id~, batch~, on_settled=result => {
-      dispatch(InputSettled(key=tab.key, id~, token=batch.token, result~))
+    .send_input(transport?=tab.transport, id~, batch~, on_settled=failure => {
+      dispatch(InputSettled(key=tab.key, id~, token=batch.token, failure~))
     }),
     tab,
   )
@@ -56,9 +56,10 @@ fn queue_input(
   guard tab.input.failure() is None && !data.is_empty() else {
     return (@cmd.none, tab)
   }
-  match tab.input.enqueue(data, binary~) {
-    Err(_) => pause_input(dispatch, tab, InputBufferLimitMessage)
-    Ok(input) => start_input(dispatch, { ..tab, input, })
+  try tab.input.enqueue(data, binary~) catch {
+    _ => pause_input(dispatch, tab, InputBufferLimitMessage)
+  } noraise {
+    input => start_input(dispatch, { ..tab, input, })
   }
 }
 
@@ -86,7 +87,7 @@ fn finish_input(
   key : String,
   id : String,
   token : String,
-  result : Result[Unit, @pty.InputWriteFailure],
+  failure : @pty.InputWriteFailure?,
 ) -> (@cmd.Cmd, State) {
   guard state.tab_by_key(key) is Some(tab) &&
     tab.id == Some(id) &&
@@ -95,9 +96,9 @@ fn finish_input(
     return (@cmd.none, state)
   }
   let tab = { ..tab, input: tab.input.clear_active(), }
-  let (cmd, tab) = match result {
-    Ok(_) => start_input(dispatch, tab)
-    Err(failure) => apply_input_failure(dispatch, tab, failure)
+  let (cmd, tab) = match failure {
+    None => start_input(dispatch, tab)
+    Some(failure) => apply_input_failure(dispatch, tab, failure)
   }
   (cmd, state.replace_tab(tab))
 }

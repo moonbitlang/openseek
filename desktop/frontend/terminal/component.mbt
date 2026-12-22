@@ -152,15 +152,15 @@ pub fn component(
           dispatch(OpenFailed(key~, message~, uncertain=false))
         },
         on_data=(data, send) => {
-          term_host.dispatch_user_input(key, data, binary=false, send, dispatch)
+          dispatch_user_input(key, data, binary=false, send, dispatch)
         },
         on_binary=(data, send) => {
-          term_host.dispatch_user_input(key, data, binary=true, send, dispatch)
+          dispatch_user_input(key, data, binary=true, send, dispatch)
         },
         on_resize=size => {
           dispatch(ViewportResized(key~, cols=size.cols, rows=size.rows))
         },
-        on_link=url => dispatch(LinkActivated(url~)),
+        on_link=url => dispatch(Notify(LinkActivated(url~))),
       ).map(html => (key, html))
     },
     by=key => key,

@@ -29,7 +29,7 @@ fn input_ack(state : State) -> State raise {
     state.tabs[0].key,
     id,
     batch.token,
-    Ok(()),
+    None,
   ).1
 }
 
@@ -132,9 +132,9 @@ test "failed or stale input acknowledgements never replay uncertain writes" {
   guard state.tabs[0].input.active() is Some(batch) else {
     fail("write missing")
   }
-  let stale = finish_input(emit, state, key, "other-pty", batch.token, Ok(())).1
+  let stale = finish_input(emit, state, key, "other-pty", batch.token, None).1
   assert_true(stale == state)
-  let stale = finish_input(emit, state, key, "pty", "old-token", Ok(())).1
+  let stale = finish_input(emit, state, key, "pty", "old-token", None).1
   assert_true(stale == state)
   state = finish_input(
       emit,
@@ -142,7 +142,7 @@ test "failed or stale input acknowledgements never replay uncertain writes" {
       key,
       "pty",
       batch.token,
-      Err(WriteFailed("PTY write failed")),
+      Some(WriteFailed("PTY write failed")),
     ).1
   assert_true(state.tabs[0].input.failure() is Some(_))
   assert_true(state.tabs[0].input.pending_is_empty())
@@ -152,12 +152,12 @@ test "failed or stale input acknowledgements never replay uncertain writes" {
     update(emit, UserInput(key~, data="ignored"), state, ctx).1 == state,
   )
   assert_true(
-    finish_input(emit, state, key, "pty", batch.token, Ok(())).1 == state,
+    finish_input(emit, state, key, "pty", batch.token, None).1 == state,
   )
   let closed = update(emit, TabClosed(key~), state, ctx).1
   let replacement = update(emit, NewTerminal, closed, ctx).1
   assert_true(
-    finish_input(emit, replacement, key, "pty", batch.token, Ok(())).1 ==
+    finish_input(emit, replacement, key, "pty", batch.token, None).1 ==
     replacement,
   )
 }
@@ -242,7 +242,7 @@ test "connection loss recovers with fresh input only in either callback order" {
       key~,
       id="old",
       token=batch.token,
-      result=Err(ConnectionLost),
+      failure=Some(ConnectionLost),
     )
     if reply_first {
       state = update(emit, failure, state, ctx).1
@@ -292,7 +292,7 @@ test "connection loss recovers with fresh input only in either callback order" {
     assert_true(state.tabs[0].input.pending_is_empty())
     assert_true(update(emit, failure, state, ctx).1 == state)
     assert_true(
-      finish_input(emit, state, key, "old", batch.token, Ok(())).1 == state,
+      finish_input(emit, state, key, "old", batch.token, None).1 == state,
     )
     state = update(
         emit,
@@ -305,7 +305,7 @@ test "connection loss recovers with fresh input only in either callback order" {
     }
     assert_eq(fresh.chunk.data, "fresh\n")
     assert_false(state.interrupted_channels.contains(Host(remote)))
-    assert_false(messages.any(msg => msg is InputFailed(..)))
+    assert_false(messages.any(msg => msg is Notify(InputFailed(..))))
   }
 }
 

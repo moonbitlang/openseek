@@ -74,6 +74,13 @@ struct Router {
   mut projected_opening_channels : Array[Connection]
   emit_ack : (Connection, TransportId?, String, Int32) -> Unit
   emit_close : (Connection, TransportId?, String) -> Unit
+  emit_input : (
+    Connection,
+    TransportId?,
+    String,
+    InputBatch,
+    (InputWriteFailure?, (@cmd.Cmd) -> Unit) -> Unit,
+  ) -> @cmd.Cmd
 }
 
 ///|
@@ -81,6 +88,13 @@ struct Router {
 fn Router::new(
   emit_ack~ : (Connection, TransportId?, String, Int32) -> Unit,
   emit_close~ : (Connection, TransportId?, String) -> Unit,
+  emit_input~ : (
+    Connection,
+    TransportId?,
+    String,
+    InputBatch,
+    (InputWriteFailure?, (@cmd.Cmd) -> Unit) -> Unit,
+  ) -> @cmd.Cmd = fire_input_request,
 ) -> Router {
   {
     live_transports: Map([]),
@@ -93,6 +107,7 @@ fn Router::new(
     projected_opening_channels: [],
     emit_ack,
     emit_close,
+    emit_input,
   }
 }
 
@@ -482,7 +497,7 @@ pub fn Router::disconnect(
   transport? : TransportId,
 ) -> Unit {
   match transport {
-    Some(tid) => {
+    Some(tid) =>
       if self.live_transports.get(connection) is Some(per_conn) {
         if per_conn.get(tid) is Some(flag) {
           flag.val = false
@@ -492,27 +507,6 @@ pub fn Router::disconnect(
           self.live_transports.remove(connection)
         }
       }
-      self.openings.retain((_, entry) => {
-        !(entry.connection == connection && entry.transport == Some(tid))
-      })
-      self.cancelled_openings.retain((_, entry) => {
-        !(entry.connection == connection && entry.transport == Some(tid))
-      })
-      self.sessions.retain((key, _) => {
-        !(key.0 == connection && key.1 == Some(tid))
-      })
-      self.pending.retain((key, _) => {
-        !(key.0 == connection && key.1 == Some(tid))
-      })
-      self.input_writers.retain((_, writer) => {
-        if writer.connection == connection && writer.transport == Some(tid) {
-          writer.accepting = false
-          false
-        } else {
-          true
-        }
-      })
-    }
     None => {
       if self.connection_liveness.get(connection) is Some(flag) {
         flag.val = false
@@ -524,25 +518,28 @@ pub fn Router::disconnect(
         }
         self.live_transports.remove(connection)
       }
-      self.openings.retain((_, entry) => entry.connection != connection)
-      self.cancelled_openings.retain((_, entry) => {
-        entry.connection != connection
-      })
-      self.sessions.retain((key, _) => key.0 != connection)
-      self.pending.retain((key, _) => key.0 != connection)
       self.projected_opening_channels = self.projected_opening_channels.filter(c => {
         c != connection
       })
-      self.input_writers.retain((_, writer) => {
-        if writer.connection == connection {
-          writer.accepting = false
-          false
-        } else {
-          true
-        }
-      })
     }
   }
+  let matches = (owner : Connection, tid : TransportId?) => {
+    owner == connection && (transport is None || tid == transport)
+  }
+  self.openings.retain((_, entry) => !matches(entry.connection, entry.transport))
+  self.cancelled_openings.retain((_, entry) => {
+    !matches(entry.connection, entry.transport)
+  })
+  self.sessions.retain((key, _) => !matches(key.0, key.1))
+  self.pending.retain((key, _) => !matches(key.0, key.1))
+  self.input_writers.retain((_, writer) => {
+    if matches(writer.connection, writer.transport) {
+      writer.accepting = false
+      false
+    } else {
+      true
+    }
+  })
 }
 
 ///|
@@ -554,14 +551,13 @@ pub fn Router::sync_routes(
   self : Router,
   sessions~ : Map[
     (Connection, TransportId?, String),
-    (String, (String, () -> Unit) -> Unit),
+    (String, () -> Unit) -> Unit,
   ],
   opening_channels~ : Array[Connection],
   input_writers~ : Map[String, InputWriterSpec],
 ) -> Unit {
   self.sessions.clear()
-  for key, spec in sessions {
-    let (_, on_output) = spec
+  for key, on_output in sessions {
     let alive = self.register_liveness(key.0, key.1)
     self.sessions[key] = { alive, on_output, }
   }
@@ -581,12 +577,9 @@ pub fn Router::sync_routes(
   })
   for key, spec in input_writers {
     match self.input_writers.get(key) {
-      Some(existing) if existing.alive.val &&
-        existing.connection == spec.connection &&
-        existing.transport == spec.transport &&
-        existing.id == spec.id =>
+      Some(existing) =>
         existing.accepting = spec.accepting && existing.queue.failure is None
-      _ => {
+      None => {
         let alive = self.register_liveness(spec.connection, spec.transport)
         self.input_writers[key] = {
           connection: spec.connection,
@@ -617,49 +610,27 @@ fn Router::pump_input_writer(
   writer : InputWriter,
   send : (@cmd.Cmd) -> Unit,
   on_paused : (String, String, InputWriteFailure) -> @cmd.Cmd,
-  write_cmd? : (
-    Router,
-    String,
-    InputWriter,
-    InputBatch,
-    (String, String, InputWriteFailure) -> @cmd.Cmd,
-  ) -> @cmd.Cmd,
 ) -> Unit {
   guard writer.alive.val else { return }
   guard writer.queue.take_next_batch() is Some((batch, next_queue)) else {
     return
   }
   writer.queue = next_queue
-  let build = write_cmd.unwrap_or(default_input_write_cmd)
-  send(build(self, key, writer, batch, on_paused))
-}
-
-///|
-fn default_input_write_cmd(
-  host : Router,
-  key : String,
-  writer : InputWriter,
-  batch : InputBatch,
-  on_paused : (String, String, InputWriteFailure) -> @cmd.Cmd,
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let result = writer.connection.write_input(
-        transport?=writer.transport,
-        id=writer.id,
-        chunk=batch.chunk,
-      )
-      host.settle_input(
+  send(
+    (self.emit_input)(writer.connection, writer.transport, writer.id, batch, (
+      failure,
+      next_send,
+    ) => {
+      self.settle_input(
         key~,
         writer~,
         token=batch.token,
-        result~,
-        send=cmd => scheduler.add(cmd),
+        failure~,
+        send=next_send,
         on_paused~,
       )
-    })
-    |> ignore
-  })
+    }),
+  )
 }
 
 ///|
@@ -670,16 +641,9 @@ fn Router::settle_input(
   key~ : String,
   writer~ : InputWriter,
   token~ : String,
-  result~ : Result[Unit, InputWriteFailure],
+  failure~ : InputWriteFailure?,
   send~ : (@cmd.Cmd) -> Unit,
   on_paused~ : (String, String, InputWriteFailure) -> @cmd.Cmd,
-  write_cmd? : (
-    Router,
-    String,
-    InputWriter,
-    InputBatch,
-    (String, String, InputWriteFailure) -> @cmd.Cmd,
-  ) -> @cmd.Cmd,
 ) -> Unit {
   guard writer.alive.val &&
     self.input_writers.get(key) is Some(current) &&
@@ -689,18 +653,18 @@ fn Router::settle_input(
     return
   }
   writer.queue = writer.queue.clear_active()
-  match result {
-    Ok(_) =>
+  match failure {
+    None =>
       if writer.queue.failure is None {
-        self.pump_input_writer(key, writer, send, on_paused, write_cmd?)
+        self.pump_input_writer(key, writer, send, on_paused)
       }
-    Err(ConnectionLost) =>
+    Some(ConnectionLost) =>
       if writer.queue.failure is None {
         writer.accepting = false
         writer.queue = writer.queue.pause_reconnecting()
         send(on_paused(key, writer.id, ConnectionLost))
       }
-    Err(failure) =>
+    Some(failure) =>
       if writer.queue.failure is None {
         writer.accepting = false
         let reason = match failure {
@@ -711,48 +675,6 @@ fn Router::settle_input(
         writer.queue = writer.queue.pause_failed(reason)
         send(on_paused(key, writer.id, failure))
       }
-  }
-}
-
-///|
-fn Router::try_dispatch_input_with(
-  self : Router,
-  key~ : String,
-  data~ : String,
-  binary~ : Bool,
-  send~ : (@cmd.Cmd) -> Unit,
-  on_paused~ : (String, String, InputWriteFailure) -> @cmd.Cmd,
-  write_cmd? : (
-    Router,
-    String,
-    InputWriter,
-    InputBatch,
-    (String, String, InputWriteFailure) -> @cmd.Cmd,
-  ) -> @cmd.Cmd,
-) -> Bool {
-  guard !data.is_empty() else { return true }
-  match self.input_writers.get(key) {
-    // Already paused on this live writer: drop silently without bouncing back
-    // to the state-backed update loop.
-    Some(writer) if writer.alive.val && writer.queue.failure is Some(_) => true
-    Some(writer) if writer.alive.val && writer.accepting => {
-      match writer.queue.enqueue(data, binary~) {
-        Err(failure) => {
-          writer.accepting = false
-          writer.queue = writer.queue.pause_failed(
-            "buffer limit exceeded",
-            keep_active=true,
-          )
-          send(on_paused(key, writer.id, failure))
-        }
-        Ok(next_queue) => {
-          writer.queue = next_queue
-          self.pump_input_writer(key, writer, send, on_paused, write_cmd?)
-        }
-      }
-      true
-    }
-    _ => false
   }
 }
 
@@ -769,7 +691,31 @@ pub fn Router::try_dispatch_input(
   send~ : (@cmd.Cmd) -> Unit,
   on_paused~ : (String, String, InputWriteFailure) -> @cmd.Cmd,
 ) -> Bool {
-  self.try_dispatch_input_with(key~, data~, binary~, send~, on_paused~)
+  guard !data.is_empty() else { return true }
+  match self.input_writers.get(key) {
+    // Already paused on this live writer: drop silently without bouncing back
+    // to the state-backed update loop.
+    Some(writer) if writer.alive.val && writer.queue.failure is Some(_) => true
+    Some(writer) if writer.alive.val && writer.accepting => {
+      try writer.queue.enqueue(data, binary~) catch {
+        failure => {
+          writer.accepting = false
+          writer.queue = writer.queue.pause_failed(
+            "buffer limit exceeded",
+            keep_active=true,
+          )
+          send(on_paused(key, writer.id, failure))
+        }
+      } noraise {
+        next_queue => {
+          writer.queue = next_queue
+          self.pump_input_writer(key, writer, send, on_paused)
+        }
+      }
+      true
+    }
+    _ => false
+  }
 }
 
 ///|
@@ -794,8 +740,8 @@ pub fn deliver_host_output(
 
 ///|
 /// Deliver one incoming PTY output chunk pinned to a known physical transport
-/// (such as Cloud WebSocket `CloudEvent::Output`).
-pub fn Connection::deliver_output(
+/// (such as Cloud WebSocket `TerminalOutput`).
+fn Connection::deliver_output(
   self : Connection,
   transport~ : TransportId,
   id~ : String,

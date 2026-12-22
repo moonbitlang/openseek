@@ -220,8 +220,6 @@ fn begin_open_session(
       command?=tab.command.map(command => command.text),
       on_cloud_event=event => {
         match event {
-          Output(connection~, transport~, id~, sequence~, data~) =>
-            connection.deliver_output(transport~, id~, sequence~, data~)
           Exited(connection~, id~, code~, ..) =>
             dispatch(SessionExited(channel=connection, id~, code~))
           Disconnected(connection~, authenticated~, reason~, ..) =>
@@ -369,12 +367,7 @@ pub fn State::handle(
   input : Input,
 ) -> (@cmd.Cmd, State, Event?) {
   let event : Event? = match msg {
-    LinkActivated(url~) => Some(LinkActivated(url~))
-    InputFailed(message~) => Some(InputFailed(message~))
-    CommandFinished(shell~, exit_code~, output~, truncated~) =>
-      Some(CommandFinished(shell~, exit_code~, output~, truncated~))
-    CommandNotStarted(shell~, message~) =>
-      Some(CommandNotStarted(shell~, message~))
+    Notify(event) => Some(event)
     _ => None
   }
   // Tab keys and terminal ids are UUIDs, so a delayed reply from a retired
@@ -549,9 +542,7 @@ fn update(
             let was_shown = state.open && state.shown == Some(key)
             let state = drop_tab(state, ctx, key).prune_early_exits()
             let cmds = [
-              @cmd.custom_cmd(_ => {
-                term_host.pty.complete_opening(opening_id=key)
-              }),
+              @cmd.custom_cmd(_ => @pty.router.complete_opening(opening_id=key)),
               drop_pending(channel, transport, id),
             ]
             let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
@@ -605,17 +596,22 @@ fn update(
             // never restore the draft as guaranteed-unstarted.
             (
               dispatch(
-                CommandFinished(
-                  shell=command.shell,
-                  exit_code=None,
-                  output="",
-                  truncated=true,
+                Notify(
+                  CommandFinished(
+                    shell=command.shell,
+                    exit_code=None,
+                    output="",
+                    truncated=true,
+                  ),
                 ),
               ),
               state,
             )
           } else {
-            (dispatch(CommandNotStarted(shell=command.shell, message~)), state)
+            (
+              dispatch(Notify(CommandNotStarted(shell=command.shell, message~))),
+              state,
+            )
           }
         }
         Some({ status: TabOpening(..), .. } as tab) =>
@@ -652,8 +648,8 @@ fn update(
       }
       (cmd, state.replace_tab(tab))
     }
-    InputSettled(key~, id~, token~, result~) =>
-      finish_input(dispatch, state, key, id, token, result)
+    InputSettled(key~, id~, token~, failure~) =>
+      finish_input(dispatch, state, key, id, token, failure)
     InputPaused(key~, id~, failure~) => {
       guard state.tab_by_key(key) is Some(tab) && tab.id == Some(id) else {
         return (@cmd.none, state)
@@ -661,7 +657,6 @@ fn update(
       let (cmd, tab) = apply_input_failure(dispatch, tab, failure)
       (cmd, state.replace_tab(tab))
     }
-    LinkActivated(url=_) | InputFailed(message=_) => (@cmd.none, state)
     ViewportResized(key~, cols~, rows~) => {
       guard state.tab_by_key(key) is Some(tab) else {
         return (@cmd.none, state)
@@ -681,7 +676,7 @@ fn update(
     // The command's result is with the conversation now, so its tab has
     // served: it retires like a shell tab whose shell exited. A tab already
     // torn down (closed, disconnected) is simply not found.
-    CommandFinished(shell~, ..) =>
+    Notify(CommandFinished(shell~, ..)) =>
       match
         state.tabs
         .iter()
@@ -691,8 +686,7 @@ fn update(
         Some(tab) => (@cmd.none, retire_command_tab(state, ctx, tab.key))
         None => (@cmd.none, state)
       }
-    // Its tab was dropped where the open failed.
-    CommandNotStarted(..) => (@cmd.none, state)
+    Notify(_) => (@cmd.none, state)
     RevealCommand(shell~) =>
       match
         state.tabs
@@ -781,7 +775,7 @@ fn disconnect(
   never_started~ : Bool = false,
   reason~ : String? = None,
 ) -> (@cmd.Cmd, State) {
-  let commands : Array[@cmd.Cmd] = [term_host.clear_pending(channel)]
+  let commands : Array[@cmd.Cmd] = [disconnect_pty(channel)]
   let retired_keys : Array[String] = []
   for tab in state.tabs {
     if tab.workspace.channel() == channel {
@@ -789,9 +783,11 @@ fn disconnect(
       if never_started && tab.command is Some(command) {
         commands.push(
           dispatch(
-            CommandNotStarted(
-              shell=command.shell,
-              message=reason.unwrap_or(ui(English, ConnectionFailed(None))),
+            Notify(
+              CommandNotStarted(
+                shell=command.shell,
+                message=reason.unwrap_or(ui(English, ConnectionFailed(None))),
+              ),
             ),
           ),
         )

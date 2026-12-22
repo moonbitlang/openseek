@@ -30,28 +30,22 @@ pub fn current_ssh_epoch(channel : ChannelId) -> Int32? {
 }
 
 ///|
+/// Send an SSH request, optionally pinned to an exact transport epoch so stale
+/// PTY ops fail pre-send with `BridgeUnsent` instead of crossing onto a
+/// replacement SSH connection.
 async fn ssh_request(
   channel : ChannelId,
   op : String,
   payload : @js.Value,
+  expected_epoch? : Int32,
 ) -> @js.Value {
-  guard is_native_ssh(channel) && current_ssh_epoch(channel) is Some(epoch) else {
-    raise BridgeSshUnavailable
-  }
-  ssh_request_on_epoch(channel, epoch, op, payload)
-}
-
-///|
-/// Send an SSH request pinned to an exact transport epoch so stale PTY ops
-/// cannot cross onto a replacement SSH connection.
-async fn ssh_request_on_epoch(
-  channel : ChannelId,
-  epoch : Int32,
-  op : String,
-  payload : @js.Value,
-) -> @js.Value {
-  guard is_native_ssh(channel) && current_ssh_epoch(channel) == Some(epoch) else {
-    raise BridgeUnsent("SSH transport retired before request was sent")
+  let epoch = match
+    (is_native_ssh(channel), current_ssh_epoch(channel), expected_epoch) {
+    (true, Some(current), Some(expected)) if current == expected => current
+    (_, _, Some(_)) =>
+      raise BridgeUnsent("SSH transport retired before request was sent")
+    (true, Some(current), None) => current
+    (_, _, None) => raise BridgeSshUnavailable
   }
   guard openseek_api() is Some(api) && js_prop(api, "ssh.request") is Some(_) else {
     raise BridgeSshUnavailable

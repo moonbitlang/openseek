@@ -90,6 +90,38 @@ pub fn current_host_transport(channel : ChannelId) -> HostTransport? {
 }
 
 ///|
+async fn[Payload : ToJson, Reply : @json.FromJson] bridge_request_impl(
+  channel : ChannelId,
+  command : @commands.Command[Payload, Reply],
+  payload : Payload,
+  transport? : HostTransport,
+) -> Reply {
+  let op = command.name()
+  let payload = @js.Value::from_json(payload.to_json())
+  let reply = match (channel, transport) {
+    (Local, None) | (Local, Some(LocalBridge)) => {
+      guard openseek_api() is Some(api) && js_prop(api, op) is Some(_) else {
+        raise BridgeUnavailable
+      }
+      wait_bridge_promise(js_method_promise(api, op, payload))
+    }
+    (Remote(_), None) =>
+      if is_native_ssh(channel) {
+        ssh_request(channel, op, payload)
+      } else {
+        ws_request(channel, op, payload)
+      }
+    (Remote(_), Some(Ssh(epoch~))) =>
+      ssh_request(channel, op, payload, expected_epoch=epoch)
+    (Remote(_), Some(WebSocket(id=expected_id))) =>
+      ws_request(channel, op, payload, expected_id~)
+    (_, Some(_)) =>
+      raise BridgeUnsent("Host transport mismatch before request was sent")
+  }
+  decode_reply(op, reply)
+}
+
+///|
 /// Call one typed Desktop command on a channel and wait for its concrete
 /// reply. The command value fixes both generic types, so a caller cannot send
 /// one command's payload under another command name or decode the wrong reply.
@@ -98,23 +130,7 @@ pub async fn[Payload : ToJson, Reply : @json.FromJson] bridge_request(
   command : @commands.Command[Payload, Reply],
   payload : Payload,
 ) -> Reply {
-  let op = command.name()
-  let payload = @js.Value::from_json(payload.to_json())
-  let reply = match channel {
-    Local => {
-      guard openseek_api() is Some(api) && js_prop(api, op) is Some(_) else {
-        raise BridgeUnavailable
-      }
-      wait_bridge_promise(js_method_promise(api, op, payload))
-    }
-    Remote(_) =>
-      if is_native_ssh(channel) {
-        ssh_request(channel, op, payload)
-      } else {
-        ws_request(channel, op, payload)
-      }
-  }
-  decode_reply(op, reply)
+  bridge_request_impl(channel, command, payload)
 }
 
 ///|
@@ -128,22 +144,7 @@ pub async fn[Payload : ToJson, Reply : @json.FromJson] bridge_request_on_transpo
   command : @commands.Command[Payload, Reply],
   payload : Payload,
 ) -> Reply {
-  let op = command.name()
-  let payload = @js.Value::from_json(payload.to_json())
-  let reply = match (channel, transport) {
-    (Local, LocalBridge) => {
-      guard openseek_api() is Some(api) && js_prop(api, op) is Some(_) else {
-        raise BridgeUnavailable
-      }
-      wait_bridge_promise(js_method_promise(api, op, payload))
-    }
-    (Remote(_), Ssh(epoch~)) =>
-      ssh_request_on_epoch(channel, epoch, op, payload)
-    (Remote(_), WebSocket(id=transport_id)) =>
-      ws_request_on_transport(channel, transport_id, op, payload)
-    _ => raise BridgeUnsent("Host transport mismatch before request was sent")
-  }
-  decode_reply(op, reply)
+  bridge_request_impl(channel, command, payload, transport~)
 }
 
 ///|

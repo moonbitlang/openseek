@@ -20,17 +20,10 @@ priv struct TermHost {
   /// Latest accepted focus request, used to fence update-issued `after_render`
   /// focus commands that were superseded before the frame painted.
   mut active_focus : FocusRequest?
-  /// Headless PTY router owning session output routing, pre-open buffering,
-  /// one-shot ACK fencing, and zero-update input writers.
-  pty : @pty.Router
 }
 
 ///|
-let term_host : TermHost = {
-  handles: Map([]),
-  active_focus: None,
-  pty: @pty.router,
-}
+let term_host : TermHost = { handles: Map([]), active_focus: None, }
 
 ///|
 fn TermHost::attach(
@@ -89,15 +82,14 @@ fn focus_tab(key : String, seq : Int32) -> @cmd.Cmd {
 /// `key` owns a live running PTY, bypassing the Rabbita update loop entirely.
 /// Falls back to `UserInput` / `BinaryInput` while opening, draining pre-open
 /// input, or clearing an interrupted-channel notice.
-fn TermHost::dispatch_user_input(
-  self : TermHost,
+fn dispatch_user_input(
   key : String,
   data : String,
   binary~ : Bool,
   send : (@cmd.Cmd) -> Unit,
   dispatch : @cmd.Emit[Msg],
 ) -> Unit {
-  let handled = self.pty.try_dispatch_input(key~, data~, binary~, send~, on_paused=(
+  let handled = @pty.router.try_dispatch_input(key~, data~, binary~, send~, on_paused=(
     paused_key,
     id,
     failure,
@@ -123,7 +115,7 @@ fn TermHost::dispatch_user_input(
 fn State::sync_host_routes(self : State, ctx : Ctx) -> @cmd.Cmd {
   let sessions : Map[
     (Connection, @pty.TransportId?, String),
-    (String, (String, () -> Unit) -> Unit),
+    (String, () -> Unit) -> Unit,
   ] = Map([])
   let opening_channels : Array[Connection] = []
   let checkout_ready = ctx.placement is Some(placement) && placement.is_ready()
@@ -133,10 +125,9 @@ fn State::sync_host_routes(self : State, ctx : Ctx) -> @cmd.Cmd {
       Some(id) => {
         let channel = tab.workspace.channel()
         let key = tab.key
-        sessions[(channel, tab.transport, id)] = (
-          key,
-          (data, ack) => term_host.write_to_handle(key, data, ack),
-        )
+        sessions[(channel, tab.transport, id)] = (data, ack) => {
+          term_host.write_to_handle(key, data, ack)
+        }
         if tab.status is TabRunning && tab.input.failure() is None {
           // Match `UserInput`'s `checkout_ready` guard without filtering by
           // `active_group`: a hidden terminal can emit terminal responses (such
@@ -166,7 +157,7 @@ fn State::sync_host_routes(self : State, ctx : Ctx) -> @cmd.Cmd {
   let active_focus = self.focus
   @cmd.custom_cmd(_ => {
     term_host.active_focus = active_focus
-    term_host.pty.sync_routes(sessions~, opening_channels~, input_writers~)
+    @pty.router.sync_routes(sessions~, opening_channels~, input_writers~)
   })
 }
 
@@ -182,8 +173,8 @@ fn flush_pending(
   id : String,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
-    term_host.pty.complete_opening(opening_id=key)
-    term_host.pty.flush_pending(connection=channel, transport?, id~, on_output=(
+    @pty.router.complete_opening(opening_id=key)
+    @pty.router.flush_pending(connection=channel, transport?, id~, on_output=(
       data,
       ack,
     ) => term_host.write_to_handle(key, data, ack))
@@ -199,14 +190,14 @@ fn drop_pending(
   id : String,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
-    term_host.pty.drop_pending(connection=channel, transport?, id~)
+    @pty.router.drop_pending(connection=channel, transport?, id~)
   })
 }
 
 ///|
 /// Forget pre-open output and input writers owned by a dead connection.
-fn TermHost::clear_pending(self : TermHost, channel : Connection) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => self.pty.disconnect(channel))
+fn disconnect_pty(channel : Connection) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => @pty.router.disconnect(channel))
 }
 
 ///|
@@ -226,7 +217,9 @@ fn report_command(
     guard term_host.handles.get(key) is Some(handle) else {
       scheduler.add(
         dispatch(
-          CommandFinished(shell~, exit_code~, output="", truncated=false),
+          Notify(
+            CommandFinished(shell~, exit_code~, output="", truncated=false),
+          ),
         ),
       )
       return
@@ -239,7 +232,9 @@ fn report_command(
           // never present lost output as a known-complete empty screen.
           None => ("", true)
         }
-        dispatch(CommandFinished(shell~, exit_code~, output~, truncated~))
+        dispatch(
+          Notify(CommandFinished(shell~, exit_code~, output~, truncated~)),
+        )
       }),
     )
   })

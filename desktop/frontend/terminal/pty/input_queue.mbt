@@ -47,14 +47,14 @@ pub fn InputQueue::empty() -> InputQueue {
 
 ///|
 /// Pure enqueue shared by both the state-backed pre-open queue and the router's
-/// zero-update input writer. Returns `Err(BufferLimitExceeded)` when adding
-/// `data` would exceed the byte or chunk limit.
+/// zero-update input writer. Raises `BufferLimitExceeded` when adding `data`
+/// would exceed the byte or chunk limit.
 pub fn InputQueue::enqueue(
   self : InputQueue,
   data : String,
   binary~ : Bool,
-) -> Result[InputQueue, InputWriteFailure] {
-  guard self.failure is None && !data.is_empty() else { return Ok(self) }
+) -> InputQueue raise InputWriteFailure {
+  guard self.failure is None && !data.is_empty() else { return self }
   let bytes = @utf8.encode(data).length()
   let active_bytes = match self.active {
     Some(batch) => batch.chunk.bytes
@@ -62,13 +62,13 @@ pub fn InputQueue::enqueue(
   }
   guard bytes <= InputByteLimit - self.pending_bytes - active_bytes &&
     self.pending.length() < InputChunkLimit else {
-    return Err(BufferLimitExceeded)
+    raise BufferLimitExceeded
   }
-  Ok({
+  {
     ..self,
     pending: self.pending + [{ data, binary, bytes, }],
     pending_bytes: self.pending_bytes + bytes,
-  })
+  }
 }
 
 ///|

@@ -65,7 +65,7 @@ pub fn OpenFailure::is_uncertain(self : OpenFailure) -> Bool {
 ///|
 /// Keep transport loss distinct from write rejections and local buffer limits.
 #derive(Eq, Debug)
-pub(all) enum InputWriteFailure {
+pub(all) suberror InputWriteFailure {
   ConnectionLost
   WriteFailed(String)
   BufferLimitExceeded
@@ -79,16 +79,9 @@ pub(all) enum InputPause {
 }
 
 ///|
-/// Notifications emitted by a Cloud terminal WebSocket, parameterized so the
-/// PTY transport never depends on UI message types.
+/// Lifecycle notifications emitted by a Cloud terminal WebSocket. Output chunks
+/// route directly into `router` without bouncing through UI state.
 pub(all) enum CloudEvent {
-  Output(
-    connection~ : Connection,
-    transport~ : TransportId,
-    id~ : String,
-    sequence~ : Int32,
-    data~ : String,
-  )
   Exited(
     connection~ : Connection,
     transport~ : TransportId,
@@ -113,7 +106,7 @@ fn Connection::current_transport(self : Connection) -> TransportId? {
       .get(self)
       .bind(socket => {
         if socket.authenticated {
-          Some(Cloud(socket.transport_id))
+          Some(socket.transport())
         } else {
           None
         }
