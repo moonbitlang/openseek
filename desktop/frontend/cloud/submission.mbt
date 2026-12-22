@@ -253,7 +253,13 @@ fn Creation::body(self : Creation) -> Json {
   let body : Map[String, Json] = { "approval": Json(self.approval) }
   match self.destination {
     Independent => ()
-    ExistingProject(id) => body["project_id"] = Json(id.0)
+    ExistingProject(id) => {
+      body["project_id"] = Json(id.0)
+      if self.worktree is NewWorktree {
+        body["worktree"] = true
+        body["creation_id"] = Json(self.creation_id)
+      }
+    }
     ImportGithub(repo, branch) => {
       body["creation_id"] = Json(self.creation_id)
       body["github_resource"] = { "repo": Json(repo), "branch": Json(branch) }
@@ -294,6 +300,8 @@ fn State::submit_command(
             "id",
           ),
         ) catch {
+          @cloud_client.RequestError(Busy) if creation.worktree is NewWorktree =>
+            CreateFailed(self.epoch, submission.request, WorktreeCreationFailed)
           @cloud_client.RequestError(error) =>
             CreateFailed(self.epoch, submission.request, error)
           _ => CreateFailed(self.epoch, submission.request, Unreachable)

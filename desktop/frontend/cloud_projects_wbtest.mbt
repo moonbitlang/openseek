@@ -24,6 +24,50 @@ fn cloud_project_row(root : String) -> @project.Id {
 }
 
 ///|
+test "only the selected project can enable a fresh worktree on a Cloud draft" {
+  let dispatch = test_dispatch()
+  let (_, one) = update(
+    dispatch,
+    NewCloudProjectChat("fixture-user", "one"),
+    project_model(),
+  )
+  guard one.cloud.creation is Some({ worktree: @cloud.Checking(first), .. }) else {
+    fail("missing Git check")
+  }
+  let (_, two) = update(
+    dispatch,
+    NewCloudProjectChat("fixture-user", "two"),
+    one,
+  )
+  guard two.cloud.creation is Some({ worktree: @cloud.Checking(second), .. }) else {
+    fail("missing Git check after switching projects")
+  }
+  let (_, late) = update(
+    dispatch,
+    CloudAction(@cloud.WorktreeAvailability(3, first, Ok(true))),
+    two,
+  )
+  assert_eq(late.cloud.draft_worktree_mode(), None)
+  let (_, ready) = update(
+    dispatch,
+    CloudAction(@cloud.WorktreeAvailability(3, second, Ok(true))),
+    late,
+  )
+  assert_eq(ready.cloud.draft_worktree_mode(), Some(false))
+  let choose = SessionTray(ChooseWorktreeMode(true))
+  let (_, fresh) = update(dispatch, choose, ready)
+  assert_eq(fresh.cloud.draft_worktree_mode(), Some(true))
+  let (_, back) = update(
+    dispatch,
+    NewCloudProjectChat("fixture-user", "one"),
+    fresh,
+  )
+  assert_eq(back.cloud.draft_worktree_mode(), None)
+  let (_, ignored) = update(dispatch, choose, back)
+  assert_eq(ignored.cloud.draft_worktree_mode(), None)
+}
+
+///|
 test "creating an empty Cloud project selects an unsent draft only after success" {
   let base = integrated_cloud_model()
   let (_, open) = update(test_dispatch(), EditCloudProjectName(None), base)

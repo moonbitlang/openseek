@@ -240,6 +240,7 @@ pub struct Creation {
   id : String
   creation_id : String
   destination : Destination
+  worktree : WorktreeChoice
   request : Int32
   navigation : Int32
   approval : String
@@ -312,6 +313,8 @@ pub(all) enum Msg {
   ForegroundRefresh(now_ms~ : Double)
   Create
   SetDestination(Destination)
+  WorktreeAvailability(Int32, Int32, Result[Bool, @cloud_client.Failure])
+  ChooseWorktree(Bool)
   ChangeProject(String, ProjectChange)
   ProjectReply(Int32, Int32, Result[ProjectOutcome, @cloud_client.Failure])
   Open(String)
@@ -486,6 +489,7 @@ pub fn State::creating_session(Self) -> Bool
 pub fn State::draft_destination(Self) -> Destination
 pub fn State::draft_github_resource(Self) -> (String, String)?
 pub fn State::draft_identity(Self) -> @interop.ConversationIdentity?
+pub fn State::draft_worktree_mode(Self) -> Bool?
 pub fn State::empty() -> Self
 pub fn State::is_archived(Self, String) -> Bool
 pub fn State::is_scheduled(Self, String) -> Bool
@@ -545,6 +549,14 @@ pub(all) enum WatchStatus {
   Watching
   Reconnecting
   Disconnected
+}
+
+#derive(Eq)
+pub enum WorktreeChoice {
+  Unavailable
+  Checking(Int32)
+  ProjectRoot
+  NewWorktree
 }
 
 // Type aliases

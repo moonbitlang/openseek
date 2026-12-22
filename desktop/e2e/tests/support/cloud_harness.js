@@ -91,6 +91,7 @@ export class CloudHarness {
     this.approvals = new Map();
     this.sessionSettings = new Map();
     this.projects = [];
+    this.worktreeProjects = new Set();
     this.histories = new Map();
     this.historyTurns = new Map();
     this.nativeNotices = new Map();
@@ -443,6 +444,10 @@ export class CloudHarness {
         return json(project, 201);
       }
       return json({ projects: this.projects });
+    }
+    if (path.startsWith('/v1/projects/') && path.endsWith('/worktrees')) {
+      const id = decodeURIComponent(path.split('/')[3]);
+      return json({ worktrees: [], can_create: this.worktreeProjects.has(id) });
     }
     if (path.startsWith('/v1/projects/')) {
       const project = this.projects.find(p => path === '/v1/projects/' + p.id);

@@ -802,6 +802,29 @@ pub fn update(
         }
       }
     }
+    WorktreeAvailability(epoch, probe, result) => {
+      guard epoch == state.epoch &&
+        state.creation is Some(creation) &&
+        creation.worktree == Checking(probe) else {
+        return (state, @cmd.none, None)
+      }
+      let choice = if result is Ok(true) { ProjectRoot } else { Unavailable }
+      let next = { ..state, creation: Some({ ..creation, worktree: choice, }), }
+      if result is Err(error) && !state.creating_session() {
+        let (next, cmd) = next.failed(error)
+        return (next, cmd, None)
+      }
+      (next, @cmd.none, None)
+    }
+    ChooseWorktree(fresh) => {
+      guard state.creation is Some(creation) &&
+        state.draft_worktree_mode() is Some(_) &&
+        !state.creating_session() else {
+        return (state, @cmd.none, None)
+      }
+      let worktree = if fresh { NewWorktree } else { ProjectRoot }
+      ({ ..state, creation: Some({ ..creation, worktree, }), }, @cmd.none, None)
+    }
     Create | SetDestination(_) => {
       let destination = if msg is SetDestination(target) {
         target
@@ -820,36 +843,35 @@ pub fn update(
         let next_creation = if creation.destination == destination {
           { ..creation, navigation, }
         } else {
-          { ..creation, destination, creation_id: @uuid.mint(), navigation, }
+          {
+            ..creation,
+            destination,
+            worktree: Unavailable,
+            creation_id: @uuid.mint(),
+            navigation,
+          }
         }
-        return (
-          { ..state, creation: Some(next_creation), notice: None, },
-          @cmd.none,
-          None,
-        )
+        return state.select_destination(next_creation, token, emit)
       }
       let request = state.sequence + 1
       let id = "draft:\{request}"
-      let next = {
-        ..state,
-        sequence: request,
-        creation: Some({
-          id,
-          creation_id: @uuid.mint(),
-          destination,
-          request,
-          navigation,
-          approval: "review",
-          model: V4Flash,
-          thinking: ThinkingHigh,
-        }),
-        notice: None,
-      }.replace(id, {
+      let creation : Creation = {
+        id,
+        creation_id: @uuid.mint(),
+        destination,
+        worktree: Unavailable,
+        request,
+        navigation,
+        approval: "review",
+        model: V4Flash,
+        thinking: ThinkingHigh,
+      }
+      let next = { ..state, sequence: request, }.replace(id, {
         ..Conversation::empty(),
         loading: false,
         history_required: false,
       })
-      (next, @cmd.none, None)
+      next.select_destination(creation, token, emit)
     }
     TerminalRequested(owner, shell) => {
       guard owner is @interop.Cloud(account~, session=id) &&
