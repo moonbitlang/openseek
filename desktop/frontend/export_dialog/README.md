@@ -45,6 +45,9 @@ not invalidate a replacement account.
 A JSON export or public share URL creates a new conversation, preserving its
 records and system prompt. Local share imports fetch public JSON without
 credentials or redirects. Continuing uses the destination workspace's files.
+On domestic web, `allow_share=false` hides share-link import from both web and
+native forms and blocks link actions in the update logic, while JSON file import
+remains available.
 
 Cloud accepts only Cloud exports. Send JSON text or the share URL to
 `POST /v1/sessions/import`; the service fetches links from its account origin,

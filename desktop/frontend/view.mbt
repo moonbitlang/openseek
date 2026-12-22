@@ -2607,6 +2607,7 @@ fn view(
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
+      allow_share=!model.is_domestic_web(),
     ),
     @keyboard_shortcuts.dialog_view(
       locale=model.locale,

@@ -77,6 +77,56 @@ test "a Cloud import reports its account and new session, and failures stay retr
 }
 
 ///|
+test "allow_share=false blocks share-link import in update and omits link controls while keeping file import" {
+  let emit : @cmd.Emit[@session_import.Msg] = @cmd.Emit(_ => @cmd.none)
+  let (_, opened) = @session_import.Model().open(target())
+  let (_, typed_blocked, _) = opened.update(
+    emit,
+    LinkChanged("https://example/v1/shares/sh_a"),
+    allow_share=false,
+  )
+  let (_, typed_blocked_again, _) = opened.update(
+    emit,
+    LinkChanged("https://example/v1/shares/sh_a"),
+    allow_share=false,
+  )
+  assert_true(typed_blocked == opened)
+  assert_true(typed_blocked == typed_blocked_again)
+  let (_, typed_global, _) = opened.update(
+    emit,
+    LinkChanged("https://example/v1/shares/sh_a"),
+  )
+  let (_, import_blocked, _) = typed_global.update(
+    emit,
+    ImportLink,
+    allow_share=false,
+  )
+  assert_true(import_blocked == typed_global)
+  let (_, picking, _) = opened.update(emit, PickFile, allow_share=false)
+  assert_true(picking != opened)
+  let (_, importing_file, _) = opened.update(
+    emit,
+    ImportFile("{}"),
+    allow_share=false,
+  )
+  assert_true(importing_file != opened)
+  let hidden_form = typed_global.native_form(@i18n.English, allow_share=false)
+  assert_true(hidden_form.resolve("file", Some("{}")) is Some(ImportFile("{}")))
+  assert_true(
+    hidden_form.resolve("link", Some("https://example/v1/shares/sh_a")) is None,
+  )
+  assert_true(hidden_form.resolve("import", None) is None)
+  let full_form = typed_global.native_form(@i18n.English, allow_share=true)
+  assert_true(full_form.resolve("file", Some("{}")) is Some(ImportFile("{}")))
+  assert_true(
+    full_form.resolve("link", Some("https://example/v1/shares/sh_a"))
+    is Some(LinkChanged("https://example/v1/shares/sh_a")),
+  )
+  assert_true(full_form.resolve("import", None) is Some(ImportLink))
+  assert_true(hidden_form.items.length() < full_form.items.length())
+}
+
+///|
 fn host_target() -> @session_import.HostTarget {
   {
     channel: Local,
