@@ -11,6 +11,7 @@ on:
       - "desktop/.moonbit-version"
       - ".github/actions/check-ios/**"
       - ".github/actions/setup-moonbit/**"
+      - ".github/actions/setup-binaryen/**"
       - ".github/workflows/ios.yml"
 
 concurrency:
@@ -37,10 +38,8 @@ jobs:
 
       - uses: ./.github/actions/setup-moonbit
 
-      - name: Install Binaryen (wasm-opt)
-        run: |
-          brew install binaryen
-          wasm-opt --version
+      - name: Set up Binaryen
+        uses: ./.github/actions/setup-binaryen
 
       - name: Build and package the simulator app
         run: |

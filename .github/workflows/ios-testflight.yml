@@ -107,10 +107,8 @@ jobs:
           path: ${{ runner.temp }}/seekmoon-browser/target/vendor-web/cache
           key: ios-browser-${{ runner.arch }}-${{ hashFiles('desktop/package/build.mjs') }}
 
-      - name: Install Binaryen (wasm-opt)
-        run: |
-          brew install binaryen
-          wasm-opt --version
+      - name: Set up Binaryen
+        uses: ./.github/actions/setup-binaryen
 
       - name: Build the versioned browser for the archive
         env:

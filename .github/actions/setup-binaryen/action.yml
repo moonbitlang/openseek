@@ -1,0 +1,66 @@
+name: Set up Binaryen
+description: Install a pinned Binaryen release (providing wasm-opt for WasmGC builds) with SHA-256 verification and runner cache.
+
+runs:
+  using: composite
+  steps:
+    - name: Restore Binaryen cache
+      id: binaryen-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.local/binaryen-version_134.a
+        key: binaryen-v1-${{ runner.os }}-${{ runner.arch }}-version_134.a
+
+    - name: Download and verify Binaryen
+      if: steps.binaryen-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+        tag="version_134.a"
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64)
+            asset="binaryen-${tag}-x86_64-linux.tar.gz"
+            sha="1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd"
+            ;;
+          Linux-ARM64)
+            asset="binaryen-${tag}-aarch64-linux.tar.gz"
+            sha="9dee1c7735f4aaff2a18bd62b6087147f49dff66e709de436ffa7560a208c4df"
+            ;;
+          macOS-ARM64)
+            asset="binaryen-${tag}-arm64-macos.tar.gz"
+            sha="59b85a599916ea2956cf2cd83d7daf26911b3aa695c2102bb1daf39b818d732c"
+            ;;
+          macOS-X64)
+            asset="binaryen-${tag}-x86_64-macos.tar.gz"
+            sha="d79456af91d338282f04bce729445c84da569442b91fb1f0eab2c94175ed99ac"
+            ;;
+          *)
+            echo "::error::Unsupported runner for setup-binaryen: ${RUNNER_OS}-${RUNNER_ARCH}"
+            exit 1
+            ;;
+        esac
+        dest="$HOME/.local/binaryen-${tag}"
+        archive="$RUNNER_TEMP/${asset}"
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+          -o "$archive" \
+          "https://github.com/WebAssembly/binaryen/releases/download/${tag}/${asset}"
+        if command -v sha256sum >/dev/null 2>&1; then
+          echo "${sha}  ${archive}" | sha256sum -c -
+        else
+          echo "${sha}  ${archive}" | shasum -a 256 -c -
+        fi
+        rm -rf "$dest"
+        mkdir -p "$dest"
+        tar -xzf "$archive" -C "$dest" --strip-components=1
+        rm -f "$archive"
+
+    - name: Add Binaryen to PATH
+      shell: bash
+      run: |
+        set -euo pipefail
+        bin_dir="$HOME/.local/binaryen-version_134.a/bin"
+        echo "$bin_dir" >> "$GITHUB_PATH"
+        "$bin_dir/wasm-opt" --version

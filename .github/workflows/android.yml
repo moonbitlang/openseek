@@ -15,6 +15,7 @@ on:
       - "desktop/.moonbit-version"
       - ".github/actions/setup-android/**"
       - ".github/actions/setup-moonbit/**"
+      - ".github/actions/setup-binaryen/**"
       - ".github/workflows/android.yml"
 
 concurrency:
@@ -46,11 +47,8 @@ jobs:
       - name: Set up MoonBit
         uses: ./.github/actions/setup-moonbit
 
-      - name: Install Binaryen (wasm-opt)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends binaryen
-          wasm-opt --version
+      - name: Set up Binaryen
+        uses: ./.github/actions/setup-binaryen
 
       # No production signing credentials are exposed to pull requests.
       - name: Build debug APK, lint and test native code

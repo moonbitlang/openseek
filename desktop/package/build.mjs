@@ -431,7 +431,7 @@ class Build {
     if (result.error) {
       throw new Error(
         `wasm-opt >= ${MinWasmOptVersion} (Binaryen) is required for release browser builds ` +
-        `(install via \`brew install binaryen\` or \`sudo apt-get install binaryen\`): ${result.error.message}`,
+        `(install via \`brew install binaryen\` or from https://github.com/WebAssembly/binaryen/releases): ${result.error.message}`,
       );
     }
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
