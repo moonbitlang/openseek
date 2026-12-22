@@ -414,8 +414,11 @@ fn update_pdf(
   ctx : Ctx,
   msg : Msg,
 ) -> (@cmd.Cmd, State) {
-  if msg is (PdfTextLinesLoaded(..) | PdfTextEditFinished(..)) {
-    return update_pdf_edit_async(dispatch, state, ctx, msg)
+  if msg is PdfTextEditFinished(..) {
+    return finish_pdf_write(dispatch, state, ctx, msg)
+  }
+  if msg is PdfTextLinesLoaded(..) {
+    return finish_pdf_inspection(dispatch, state, ctx, msg)
   }
   guard active_pdf_document(state, ctx) is Some((path, document, current_sig)) else {
     return (@cmd.none, state)

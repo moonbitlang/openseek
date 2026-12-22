@@ -1512,6 +1512,10 @@
   z-index: -1;
 }
 
+.pdfViewer .canvasWrapper .pdf-inplace-preview[hidden] {
+  display: none;
+}
+
 .pdf-inplace-frame {
   position: absolute;
   z-index: 1;
