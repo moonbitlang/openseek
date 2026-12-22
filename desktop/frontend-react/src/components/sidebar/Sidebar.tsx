@@ -3,6 +3,18 @@ import { useApp } from '../../state/AppContext';
 import { useConversations } from '../../state/ConversationsContext';
 import { usePreferences } from '../../state/PreferencesContext';
 import type { Project, SessionSummary } from '../../types/domain';
+import {
+  AccountIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  FolderIcon,
+  MoreIcon,
+  PlusIcon,
+  SearchIcon,
+  SettingsIcon,
+  SidebarIcon,
+} from '../ui/Icons';
 import { DropdownMenu } from '../ui/Primitives';
 
 export function Sidebar() {
@@ -26,7 +38,6 @@ export function Sidebar() {
   const { updateComposerConfig } = useConversations();
   const { preferences } = usePreferences();
 
-  // Local ephemeral UI state — lives inside Sidebar, not in global store
   const [searchQuery, setSearchQuery] = useState('');
   const [projectsExpanded, setProjectsExpanded] = useState(true);
   const [conversationsExpanded, setConversationsExpanded] = useState(true);
@@ -68,52 +79,69 @@ export function Sidebar() {
       ];
 
   return (
-    <aside aria-label="Sidebar">
-      {/* Top bar */}
-      <header>
-        <button type="button" aria-label="Hide sidebar" onClick={() => setSidebarOpen(false)}>
-          Hide sidebar
+    <aside aria-label="Sidebar" className="sidebar">
+      <header className="sidebar-top">
+        <button
+          type="button"
+          className="btn-icon"
+          aria-label="Hide sidebar"
+          onClick={() => setSidebarOpen(false)}
+        >
+          <SidebarIcon />
         </button>
       </header>
 
-      {/* Search + New */}
-      <div>
-        <input
-          type="search"
-          aria-label="Search conversations"
-          placeholder="Search"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-        />
-        {searchQuery && (
-          <button type="button" aria-label="Clear search" onClick={() => setSearchQuery('')}>
-            ×
-          </button>
-        )}
-        <button type="button" disabled={isCloudUnauth} onClick={() => startNewChat()}>
-          + New
+      <div className="sidebar-controls">
+        <div className="sidebar-search">
+          <SearchIcon size={14} />
+          <input
+            type="search"
+            aria-label="Search conversations"
+            placeholder="Search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery('')}
+            >
+              <CloseIcon size={12} />
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          className="sidebar-new-btn"
+          disabled={isCloudUnauth}
+          onClick={() => startNewChat()}
+        >
+          <PlusIcon size={15} />
+          <span>New</span>
         </button>
       </div>
 
-      {/* Empty search feedback */}
       {searchQuery && liveSessions.length === 0 && (
-        <p>
+        <p className="sidebar-empty-hint">
           No matching conversations
           {route.kind === 'cloud' ? ' · Searching titles only (Cloud)' : ''}
         </p>
       )}
 
-      {/* Body: Overview vs Focus layout */}
-      <nav>
+      <nav className="sidebar-nav">
         {preferences.sidebarLayout === 'overview' ? (
           <>
             <section>
               <button
                 type="button"
+                className="sidebar-section-toggle"
                 aria-expanded={projectsExpanded}
                 onClick={() => setProjectsExpanded((v) => !v)}
               >
-                Projects
+                <span>Projects</span>
+                {projectsExpanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
               </button>
               {projectsExpanded &&
                 projects.map((project) => (
@@ -144,30 +172,39 @@ export function Sidebar() {
             <section>
               <button
                 type="button"
+                className="sidebar-section-toggle"
                 aria-expanded={conversationsExpanded}
                 onClick={() => setConversationsExpanded((v) => !v)}
               >
-                Conversations
+                <span>Conversations</span>
+                {conversationsExpanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
               </button>
-              {conversationsExpanded &&
-                standaloneSessions.map((session) => (
-                  <ConversationRow
-                    key={session.id}
-                    session={session}
-                    active={session.id === activeSessionId}
-                    onSelect={() =>
-                      navigate({ kind: 'device_session', deviceId: activeDeviceId, sessionId: session.id })
-                    }
-                    onPin={(pinned) => void pinSession(session.id, pinned)}
-                    onRename={(title) => void renameSession(session.id, title)}
-                    onArchive={() => void archiveSession(session.id, true)}
-                    onDelete={() => void deleteSession(session.id)}
-                  />
-                ))}
+              {conversationsExpanded && (
+                <ul className="session-list">
+                  {standaloneSessions.map((session) => (
+                    <li key={session.id}>
+                      <ConversationRow
+                        session={session}
+                        active={session.id === activeSessionId}
+                        onSelect={() =>
+                          navigate({
+                            kind: 'device_session',
+                            deviceId: activeDeviceId,
+                            sessionId: session.id,
+                          })
+                        }
+                        onPin={(pinned) => void pinSession(session.id, pinned)}
+                        onRename={(title) => void renameSession(session.id, title)}
+                        onArchive={() => void archiveSession(session.id, true)}
+                        onDelete={() => void deleteSession(session.id)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           </>
         ) : (
-          /* Focus layout: active workspace directly at top + Recent conversations */
           <>
             {projects[0] && (
               <ProjectGroup
@@ -194,40 +231,61 @@ export function Sidebar() {
             <section>
               <button
                 type="button"
+                className="sidebar-section-toggle"
                 aria-expanded={conversationsExpanded}
                 onClick={() => setConversationsExpanded((v) => !v)}
               >
-                Recent conversations
+                <span>Recent conversations</span>
+                {conversationsExpanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
               </button>
-              {conversationsExpanded &&
-                liveSessions.map((session) => (
-                  <ConversationRow
-                    key={session.id}
-                    session={session}
-                    active={session.id === activeSessionId}
-                    onSelect={() =>
-                      navigate({ kind: 'device_session', deviceId: activeDeviceId, sessionId: session.id })
-                    }
-                    onPin={(pinned) => void pinSession(session.id, pinned)}
-                    onRename={(title) => void renameSession(session.id, title)}
-                    onArchive={() => void archiveSession(session.id, true)}
-                    onDelete={() => void deleteSession(session.id)}
-                  />
-                ))}
+              {conversationsExpanded && (
+                <ul className="session-list">
+                  {liveSessions.map((session) => (
+                    <li key={session.id}>
+                      <ConversationRow
+                        session={session}
+                        active={session.id === activeSessionId}
+                        onSelect={() =>
+                          navigate({
+                            kind: 'device_session',
+                            deviceId: activeDeviceId,
+                            sessionId: session.id,
+                          })
+                        }
+                        onPin={(pinned) => void pinSession(session.id, pinned)}
+                        onRename={(title) => void renameSession(session.id, title)}
+                        onArchive={() => void archiveSession(session.id, true)}
+                        onDelete={() => void deleteSession(session.id)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           </>
         )}
       </nav>
 
-      {/* Footer */}
-      <footer>
-        <DropdownMenu triggerLabel={account ? account.login : 'Account'} items={accountMenuItems} />
+      <footer className="sidebar-footer">
+        <DropdownMenu
+          direction="up"
+          triggerClassName="btn-ghost-muted"
+          triggerLabel={
+            <>
+              <AccountIcon size={16} />
+              <span>{account ? account.login : 'Account'}</span>
+              <ChevronDownIcon size={12} />
+            </>
+          }
+          items={accountMenuItems}
+        />
         <button
           type="button"
+          className="btn-icon"
           aria-label="Settings"
           onClick={() => openModal({ kind: 'settings', tab: 'general' })}
         >
-          ⚙
+          <SettingsIcon />
         </button>
       </footer>
     </aside>
@@ -263,24 +321,39 @@ function ProjectGroup({
 }) {
   return (
     <div>
-      <div>
-        <span>{project.name}</span>
-        <small>
-          {project.deviceName} · {project.connected ? 'Connected' : 'Offline'}
-        </small>
-        <DropdownMenu
-          triggerLabel="⋮"
-          items={[
-            { id: 'import', label: 'Import conversation', onSelect: onOpenImport },
-            { id: 'ws-settings', label: 'Workspace settings', onSelect: onOpenWorkspaceSettings },
-            { id: 'detach', label: 'Detach project', danger: true, onSelect: onDetach },
-          ]}
+      <div className="project-header">
+        <FolderIcon size={14} />
+        <span className="project-name">{project.name}</span>
+        <ChevronDownIcon size={12} />
+        <span className="project-device" title={project.deviceName}>
+          {project.deviceName}
+        </span>
+        <span
+          className={`status-dot${project.connected ? '' : ' offline'}`}
+          title={project.connected ? 'Connected' : 'Offline'}
         />
-        <button type="button" aria-label="New conversation in this project" onClick={onNewChat}>
-          +
-        </button>
+        <span className="project-actions">
+          <DropdownMenu
+            align="right"
+            triggerClassName="btn-icon"
+            triggerLabel={<MoreIcon />}
+            items={[
+              { id: 'import', label: 'Import conversation', onSelect: onOpenImport },
+              { id: 'ws-settings', label: 'Workspace settings', onSelect: onOpenWorkspaceSettings },
+              { id: 'detach', label: 'Detach project', danger: true, onSelect: onDetach },
+            ]}
+          />
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label="New conversation in this project"
+            onClick={onNewChat}
+          >
+            <PlusIcon size={13} />
+          </button>
+        </span>
       </div>
-      <ul>
+      <ul className="session-list">
         {sessions.map((s) => (
           <li key={s.id}>
             <ConversationRow
@@ -329,6 +402,7 @@ function ConversationRow({
         }}
       >
         <input
+          type="text"
           autoFocus
           value={draftTitle}
           onChange={(e) => setDraftTitle(e.target.value)}
@@ -339,27 +413,31 @@ function ConversationRow({
   }
 
   return (
-    <div data-active={active ? 'true' : undefined}>
-      <button type="button" onClick={onSelect}>
-        {session.pinned && <span aria-label="Pinned">📌</span>}
-        <span>{session.title}</span>
+    <div className="session-row" data-active={active ? 'true' : undefined}>
+      <button type="button" className="session-row-btn" onClick={onSelect}>
+        {session.pinned && <span aria-label="Pinned">•</span>}
+        <span className="session-row-title">{session.title}</span>
       </button>
-      <DropdownMenu
-        triggerLabel="⋮"
-        items={[
-          { id: 'pin', label: session.pinned ? 'Unpin' : 'Pin', onSelect: () => onPin(!session.pinned) },
-          {
-            id: 'rename',
-            label: 'Rename…',
-            onSelect: () => {
-              setDraftTitle(session.title);
-              setRenaming(true);
+      <span className="session-row-menu">
+        <DropdownMenu
+          align="right"
+          triggerClassName="btn-icon"
+          triggerLabel={<MoreIcon />}
+          items={[
+            { id: 'pin', label: session.pinned ? 'Unpin' : 'Pin', onSelect: () => onPin(!session.pinned) },
+            {
+              id: 'rename',
+              label: 'Rename…',
+              onSelect: () => {
+                setDraftTitle(session.title);
+                setRenaming(true);
+              },
             },
-          },
-          { id: 'archive', label: 'Archive', onSelect: onArchive },
-          { id: 'delete', label: 'Delete…', danger: true, onSelect: onDelete },
-        ]}
-      />
+            { id: 'archive', label: 'Archive', onSelect: onArchive },
+            { id: 'delete', label: 'Delete…', danger: true, onSelect: onDelete },
+          ]}
+        />
+      </span>
     </div>
   );
 }

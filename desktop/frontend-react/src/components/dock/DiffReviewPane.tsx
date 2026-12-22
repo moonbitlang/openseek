@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import { useDock } from '../../state/DockContext';
 import type { ChangedFile, DiffHunk, DiffLayout, DiffMode } from '../../types/domain';
+import { FolderIcon } from '../ui/Icons';
 import { SegmentedControl } from '../ui/Primitives';
 
 export function DiffReviewPane({
@@ -33,7 +34,6 @@ export function DiffReviewPane({
   const [files, setFiles] = useState<ChangedFile[]>([]);
   const [fileIndex, setFileIndex] = useState(0);
   const [hunks, setHunks] = useState<DiffHunk[]>([]);
-  const [hunkIndex, setHunkIndex] = useState(0);
 
   useEffect(() => {
     void client.listChangedFiles(workspacePath, selectedCommitSha ?? undefined).then((list) => {
@@ -52,35 +52,45 @@ export function DiffReviewPane({
       setHunks([]);
       return;
     }
-    setHunkIndex(0);
     void client
       .getFileDiff(workspacePath, currentFile.path, selectedCommitSha ?? undefined)
       .then(setHunks);
   }, [client, workspacePath, currentFile, selectedCommitSha]);
 
   if (!currentFile) {
-    return <p>No changed files to review.</p>;
+    return <p style={{ padding: 16, color: 'var(--text-muted)' }}>No changed files to review.</p>;
   }
 
   const isReviewed = reviewedPaths.has(currentFile.path);
+  const parts = currentFile.path.split('/');
+  const fileName = parts.pop();
 
   return (
     <section aria-label="Review Changes">
-      {/* Breadcrumb & actions */}
-      <header>
-        <nav aria-label="Breadcrumb">
-          Workspace › {currentFile.path.split('/').join(' › ')}
+      <header className="diff-header">
+        <nav aria-label="Breadcrumb" className="diff-breadcrumb">
+          Workspace › {parts.length > 0 ? `${parts.join(' › ')} › ` : ''}
+          <strong>{fileName}</strong>
         </nav>
-        <button type="button" onClick={() => toggleReviewedPath(currentFile.path)}>
+        <button
+          type="button"
+          className={isReviewed ? 'pill-toggle' : 'btn-outline'}
+          aria-pressed={isReviewed}
+          onClick={() => toggleReviewedPath(currentFile.path)}
+        >
           {isReviewed ? 'Reviewed ✓' : 'Mark reviewed'}
         </button>
-        <button type="button" onClick={() => setExplorerOpen((v) => !v)}>
-          {explorerOpen ? 'Hide file tree' : 'Show file tree'}
+        <button
+          type="button"
+          className="btn-icon"
+          aria-label={explorerOpen ? 'Hide file tree' : 'Show file tree'}
+          onClick={() => setExplorerOpen((v) => !v)}
+        >
+          <FolderIcon size={15} />
         </button>
       </header>
 
-      {/* Review mode, layout, noise filters, and navigation */}
-      <div>
+      <div className="diff-toolbar">
         <SegmentedControl<DiffMode>
           label="Diff mode"
           value={diffMode}
@@ -105,6 +115,7 @@ export function DiffReviewPane({
 
         <button
           type="button"
+          className="pill-toggle"
           aria-pressed={ignoreComments}
           onClick={() => setIgnoreComments((v) => !v)}
         >
@@ -112,60 +123,62 @@ export function DiffReviewPane({
         </button>
         <button
           type="button"
+          className="pill-toggle"
           aria-pressed={ignoreTests}
           onClick={() => setIgnoreTests((v) => !v)}
         >
           Tests: {ignoreTests ? 'ignored' : 'shown'}
         </button>
-
-        <span>
-          File {fileIndex + 1} of {files.length}
-        </span>
-        {hunks.length > 0 && (
-          <>
-            <span>
-              Change {hunkIndex + 1} of {hunks.length}
-            </span>
-            <button
-              type="button"
-              disabled={hunkIndex <= 0}
-              onClick={() => setHunkIndex((i) => Math.max(0, i - 1))}
-            >
-              Previous change
-            </button>
-            <button
-              type="button"
-              disabled={hunkIndex >= hunks.length - 1}
-              onClick={() => setHunkIndex((i) => Math.min(hunks.length - 1, i + 1))}
-            >
-              Next change
-            </button>
-          </>
-        )}
       </div>
 
-      {/* Hunks */}
       <div>
-        {hunks.map((hunk, i) => (
-          <details key={hunk.id} open={!viewedHunks.has(hunk.id)}>
-            <summary>
-              <span>{hunk.symbolHeader ?? `Hunk ${i + 1}`}</span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  toggleViewedHunk(hunk.id);
-                }}
-              >
-                {viewedHunks.has(hunk.id) ? 'Viewed ✓' : `Mark hunk ${i + 1} viewed`}
-              </button>
-            </summary>
-            <div data-diff-layout={diffLayout}>
-              <pre aria-label="Original file">{hunk.originalText}</pre>
-              <pre aria-label="Modified file">{hunk.modifiedText}</pre>
-            </div>
-          </details>
-        ))}
+        {hunks.map((hunk, i) => {
+          const origLines = hunk.originalText.split('\n');
+          const modLines = hunk.modifiedText.split('\n');
+          return (
+            <details key={hunk.id} className="diff-hunk" open={!viewedHunks.has(hunk.id)}>
+              <summary className="diff-hunk-summary">
+                <span>{hunk.symbolHeader ?? `Hunk ${i + 1}`}</span>
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    toggleViewedHunk(hunk.id);
+                  }}
+                >
+                  {viewedHunks.has(hunk.id) ? 'Viewed ✓' : `Mark hunk ${i + 1} viewed`}
+                </button>
+              </summary>
+              <div className="diff-grid" data-diff-layout={diffLayout}>
+                <div className="diff-pane" aria-label="Original file">
+                  {origLines.map((line, idx) => (
+                    <div
+                      key={idx}
+                      className={`diff-line${line !== modLines[idx] ? ' del' : ''}`}
+                    >
+                      {idx + 1}
+                      {line !== modLines[idx] ? '− ' : '  '}
+                      {line}
+                    </div>
+                  ))}
+                </div>
+                <div className="diff-pane" aria-label="Modified file">
+                  {modLines.map((line, idx) => (
+                    <div
+                      key={idx}
+                      className={`diff-line${line !== origLines[idx] ? ' add' : ''}`}
+                    >
+                      {idx + 1}
+                      {line !== origLines[idx] ? '+ ' : '  '}
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </details>
+          );
+        })}
       </div>
     </section>
   );

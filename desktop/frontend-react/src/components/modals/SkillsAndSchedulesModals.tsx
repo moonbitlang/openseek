@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import type { ScheduledTask, SkillItem } from '../../types/domain';
+import { SearchIcon } from '../ui/Icons';
 import { Modal, Switch } from '../ui/Primitives';
 
 export function SkillsModal() {
@@ -8,7 +9,6 @@ export function SkillsModal() {
   const [selectedDeviceId, setSelectedDeviceId] = useState(activeDeviceId);
   const [tab, setTab] = useState<'discover' | 'installed'>('discover');
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [detailSkill, setDetailSkill] = useState<SkillItem | null>(null);
 
@@ -21,8 +21,7 @@ export function SkillsModal() {
   const installedCount = skills.filter((s) => s.installed).length;
   const visible = skills.filter((s) => {
     if (tab === 'installed' && !s.installed) return false;
-    if (statusFilter === 'enabled' && !s.enabled) return false;
-    if (statusFilter === 'disabled' && s.enabled) return false;
+    if (tab === 'discover' && s.installed) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
       return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
@@ -33,7 +32,7 @@ export function SkillsModal() {
   return (
     <>
       <Modal title="Skills" onClose={closeModal}>
-        <header>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <select
             aria-label="Library"
             value={selectedDeviceId}
@@ -45,103 +44,121 @@ export function SkillsModal() {
               </option>
             ))}
           </select>
-          <button type="button" onClick={load}>
+          <button type="button" className="btn-ghost-muted" onClick={load}>
             Refresh catalog
           </button>
-        </header>
-
-        <div role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'discover'}
-            onClick={() => setTab('discover')}
-          >
-            Discover
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'installed'}
-            onClick={() => setTab('installed')}
-          >
-            Installed ({installedCount})
-          </button>
         </div>
 
-        <div>
-          <input
-            type="search"
-            placeholder="Search skills…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <select
-            aria-label="Skill status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'enabled' | 'disabled')}
-          >
-            <option value="all">All statuses</option>
-            <option value="enabled">Enabled</option>
-            <option value="disabled">Disabled</option>
-          </select>
-        </div>
-
-        <ul>
-          {visible.map((skill) => (
-            <li key={skill.id}>
-              <button type="button" onClick={() => setDetailSkill(skill)}>
-                <strong>{skill.name}</strong>
-                <span>{skill.description}</span>
-              </button>
-              {skill.installed ? (
-                <Switch
-                  label={`Enable ${skill.name}`}
-                  checked={skill.enabled}
-                  onChange={async (enabled) => {
-                    await client.setSkillEnabled(selectedDeviceId, skill.id, enabled);
-                    load();
-                  }}
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await client.installSkill(selectedDeviceId, skill.id);
-                    load();
-                  }}
-                >
-                  Install
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </Modal>
-
-      {/* Nested Skill details modal */}
-      {detailSkill && (
-        <Modal title="Skill details" onClose={() => setDetailSkill(null)}>
-          <h3>{detailSkill.packageRef ?? detailSkill.name}</h3>
-          {!detailSkill.installed && (
+        <div className="skills-tabs-bar">
+          <div role="tablist" style={{ display: 'flex', gap: 16 }}>
             <button
               type="button"
-              onClick={async () => {
-                await client.installSkill(selectedDeviceId, detailSkill.id);
-                load();
-                setDetailSkill(null);
-              }}
+              role="tab"
+              className="skills-tab"
+              aria-selected={tab === 'discover'}
+              onClick={() => setTab('discover')}
             >
-              Install
+              Discover
             </button>
-          )}
+            <button
+              type="button"
+              role="tab"
+              className="skills-tab"
+              aria-selected={tab === 'installed'}
+              onClick={() => setTab('installed')}
+            >
+              Installed {installedCount}
+            </button>
+          </div>
+
+          <div className="sidebar-search" style={{ flex: 1 }}>
+            <SearchIcon size={14} />
+            <input
+              type="search"
+              placeholder="Search skills…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <span style={{ fontSize: '0.84em', color: 'var(--text-muted)' }}>
+          Results: {visible.length}
+        </span>
+
+        <div className="skills-grid">
+          {visible.map((skill) => (
+            <div key={skill.id} className="skill-card">
+              <button
+                type="button"
+                style={{
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  padding: 0,
+                  background: 'transparent',
+                  textAlign: 'left',
+                }}
+                onClick={() => setDetailSkill(skill)}
+              >
+                <strong style={{ fontSize: '1em' }}>{skill.name}</strong>
+                <span style={{ fontSize: '0.88em', color: 'var(--text-muted)' }}>
+                  {skill.description}
+                </span>
+              </button>
+              <div className="skill-card-footer">
+                <span>MoonBit</span>
+                {skill.installed ? (
+                  <Switch
+                    label={`Enable ${skill.name}`}
+                    checked={skill.enabled}
+                    onChange={async (enabled) => {
+                      await client.setSkillEnabled(selectedDeviceId, skill.id, enabled);
+                      load();
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={async () => {
+                      await client.installSkill(selectedDeviceId, skill.id);
+                      load();
+                    }}
+                  >
+                    Install
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      {detailSkill && (
+        <Modal title="Skill details" onClose={() => setDetailSkill(null)}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <h3 style={{ margin: 0 }}>{detailSkill.packageRef ?? detailSkill.name}</h3>
+            {!detailSkill.installed && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={async () => {
+                  await client.installSkill(selectedDeviceId, detailSkill.id);
+                  load();
+                  setDetailSkill(null);
+                }}
+              >
+                Install
+              </button>
+            )}
+          </div>
           {detailSkill.metadata && (
-            <dl>
+            <dl style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: 6, margin: 0 }}>
               {Object.entries(detailSkill.metadata).map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
+                <React.Fragment key={k}>
+                  <dt style={{ color: 'var(--text-muted)' }}>{k}</dt>
+                  <dd style={{ margin: 0 }}>{v}</dd>
+                </React.Fragment>
               ))}
             </dl>
           )}
@@ -149,11 +166,21 @@ export function SkillsModal() {
             <div>
               <button
                 type="button"
+                className="btn-outline"
                 onClick={() => void navigator.clipboard?.writeText(detailSkill.skillMarkdown!)}
               >
                 Copy SKILL.md
               </button>
-              <pre>{detailSkill.skillMarkdown}</pre>
+              <pre
+                style={{
+                  background: 'var(--bg-subtle)',
+                  padding: 12,
+                  borderRadius: 8,
+                  overflowX: 'auto',
+                }}
+              >
+                {detailSkill.skillMarkdown}
+              </pre>
             </div>
           )}
         </Modal>
@@ -168,14 +195,13 @@ export function ScheduledModal() {
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
   const [creating, setCreating] = useState(false);
 
-  // New schedule form local state
   const [name, setName] = useState('');
   const [workingDirectory, setWorkingDirectory] = useState<string>('auto');
   const [taskPrompt, setTaskPrompt] = useState('');
   const [cadenceKind, setCadenceKind] = useState<'every' | 'once'>('every');
   const [intervalMinutes, setIntervalMinutes] = useState(60);
   const [timeoutMinutes, setTimeoutMinutes] = useState(15);
-  const [model, setModel] = useState('deepseek-pro');
+  const [model, setModel] = useState('deepseek-flash');
 
   const load = () => {
     void client.listSchedules(selectedDeviceId).then(setTasks);
@@ -208,13 +234,14 @@ export function ScheduledModal() {
     <Modal title="Scheduled tasks" onClose={closeModal}>
       {creating ? (
         <form
+          style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
           onSubmit={(e) => {
             e.preventDefault();
             void submitSchedule(false);
           }}
         >
-          <h3>Details</h3>
-          <input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
+          <h3 style={{ margin: 0 }}>Details</h3>
+          <input type="text" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
           <select
             aria-label="Working directory"
             value={workingDirectory}
@@ -229,49 +256,54 @@ export function ScheduledModal() {
           </select>
           <textarea
             placeholder="Task"
+            rows={3}
             value={taskPrompt}
             onChange={(e) => setTaskPrompt(e.target.value)}
             required
           />
 
-          <h3>Schedule &amp; limits</h3>
-          <select
-            value={cadenceKind}
-            onChange={(e) => setCadenceKind(e.target.value as 'every' | 'once')}
-          >
-            <option value="every">Every</option>
-            <option value="once">Once</option>
-          </select>
-          <input
-            type="number"
-            aria-label="Minutes"
-            value={intervalMinutes}
-            onChange={(e) => setIntervalMinutes(Number(e.target.value))}
-          />
-          <input
-            type="number"
-            aria-label="Timeout (minutes)"
-            value={timeoutMinutes}
-            onChange={(e) => setTimeoutMinutes(Number(e.target.value))}
-          />
-          <select value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="deepseek-pro">DeepSeek Pro</option>
-            <option value="deepseek-flash">DeepSeek Flash</option>
-          </select>
+          <h3 style={{ margin: '6px 0 0' }}>Schedule &amp; limits</h3>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <select
+              value={cadenceKind}
+              onChange={(e) => setCadenceKind(e.target.value as 'every' | 'once')}
+            >
+              <option value="every">Every</option>
+              <option value="once">Once</option>
+            </select>
+            <input
+              type="number"
+              aria-label="Minutes"
+              value={intervalMinutes}
+              onChange={(e) => setIntervalMinutes(Number(e.target.value))}
+            />
+            <input
+              type="number"
+              aria-label="Timeout (minutes)"
+              value={timeoutMinutes}
+              onChange={(e) => setTimeoutMinutes(Number(e.target.value))}
+            />
+            <select value={model} onChange={(e) => setModel(e.target.value)}>
+              <option value="deepseek-flash">DeepSeek Flash</option>
+              <option value="deepseek-pro">DeepSeek Pro</option>
+            </select>
+          </div>
 
-          <footer>
-            <button type="button" onClick={() => setCreating(false)}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+            <button type="button" className="btn-outline" onClick={() => setCreating(false)}>
               Cancel
             </button>
-            <button type="button" onClick={() => void submitSchedule(true)}>
+            <button type="button" className="btn-outline" onClick={() => void submitSchedule(true)}>
               Save and run now
             </button>
-            <button type="submit">Save schedule</button>
-          </footer>
+            <button type="submit" className="btn-primary">
+              Save schedule
+            </button>
+          </div>
         </form>
       ) : (
         <>
-          <header>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <select
               aria-label="Run on"
               value={selectedDeviceId}
@@ -283,21 +315,29 @@ export function ScheduledModal() {
                 </option>
               ))}
             </select>
-            <button type="button" onClick={load}>
+            <button type="button" className="btn-outline" onClick={load}>
               Refresh
             </button>
-            <button type="button" onClick={() => setCreating(true)}>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ marginLeft: 'auto' }}
+              onClick={() => setCreating(true)}
+            >
               + New schedule
             </button>
-          </header>
+          </div>
 
           {tasks.length === 0 ? (
-            <p>No scheduled tasks yet.</p>
+            <p style={{ color: 'var(--text-muted)' }}>No scheduled tasks yet.</p>
           ) : (
             <ul>
               {tasks.map((t) => (
-                <li key={t.id}>
-                  <strong>{t.name}</strong> · {t.cadenceKind} {t.intervalMinutes}m
+                <li key={t.id} className="settings-row">
+                  <strong>{t.name}</strong>
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {t.cadenceKind} {t.intervalMinutes}m
+                  </span>
                 </li>
               ))}
             </ul>

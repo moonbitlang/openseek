@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import type { TerminalTab } from '../../types/domain';
+import { CloseIcon, ExpandIcon, PlusIcon } from '../ui/Icons';
 
 export function TerminalDrawer() {
   const {
@@ -14,7 +15,6 @@ export function TerminalDrawer() {
   const defaultWorkspace = projects[0]?.path ?? '/workspace';
   const defaultTitle = projects[0]?.name ?? 'workspace';
 
-  // Terminal tabs are owned right here in the terminal drawer
   const [tabs, setTabs] = useState<TerminalTab[]>([
     { id: 'term-1', title: defaultTitle, workspacePath: defaultWorkspace },
   ]);
@@ -43,49 +43,62 @@ export function TerminalDrawer() {
   return (
     <section
       aria-label="Terminal"
+      className="terminal-drawer"
       data-maximized={terminalMaximized ? 'true' : 'false'}
     >
-      <header>
-        <span>Terminal</span>
-        <div role="tablist">
+      <header className="terminal-header">
+        <span className="terminal-title">Terminal</span>
+        <div role="tablist" className="terminal-tabs">
           {tabs.map((tab) => (
-            <div key={tab.id} role="tab" aria-selected={tab.id === activeTabId}>
-              <button type="button" onClick={() => setActiveTabId(tab.id)}>
+            <div key={tab.id} role="tab" className="terminal-tab" aria-selected={tab.id === activeTabId}>
+              <button
+                type="button"
+                style={{ padding: 0, background: 'transparent' }}
+                onClick={() => setActiveTabId(tab.id)}
+              >
                 {tab.title}
               </button>
               <button
                 type="button"
+                className="btn-icon"
+                style={{ padding: 2 }}
                 aria-label={`Close ${tab.title}`}
                 onClick={() => closeTab(tab.id)}
               >
-                ×
+                <CloseIcon size={11} />
               </button>
             </div>
           ))}
-          <button type="button" aria-label="New terminal tab" onClick={addTab}>
-            +
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label="New terminal tab"
+            onClick={addTab}
+          >
+            <PlusIcon size={13} />
           </button>
         </div>
 
-        <div>
-          <button
-            type="button"
-            onClick={() => setTerminalMaximized((v) => !v)}
-          >
-            {terminalMaximized ? 'Restore terminal size' : 'Maximize terminal'}
-          </button>
-          <button
-            type="button"
-            aria-label="Close terminal"
-            onClick={() => setTerminalOpen(false)}
-          >
-            ✕
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn-icon"
+          aria-label={terminalMaximized ? 'Restore terminal size' : 'Maximize terminal'}
+          onClick={() => setTerminalMaximized((v) => !v)}
+        >
+          <ExpandIcon />
+        </button>
+        <button
+          type="button"
+          className="btn-icon"
+          aria-label="Close terminal"
+          onClick={() => setTerminalOpen(false)}
+        >
+          <CloseIcon />
+        </button>
       </header>
 
-      <div data-terminal-viewport={activeTabId}>
-        {/* xterm.js canvas mounts per activeTabId */}
+      <div className="terminal-body" data-terminal-viewport={activeTabId}>
+        <span className="terminal-cursor" />
       </div>
     </section>
   );

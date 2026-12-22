@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { CloseIcon } from './Icons';
 
 export interface MenuItemSpec {
   id: string;
@@ -9,18 +10,18 @@ export interface MenuItemSpec {
   onSelect: () => void;
 }
 
-/**
- * Self-contained Dropdown Menu primitive.
- * Owns its own open/close state, outside-click dismissal, and Escape dismissal.
- */
 export function DropdownMenu({
   triggerLabel,
+  triggerClassName = 'btn-ghost-muted',
   items,
   align = 'left',
+  direction = 'down',
 }: {
   triggerLabel: React.ReactNode;
+  triggerClassName?: string;
   items: MenuItemSpec[];
   align?: 'left' | 'right';
+  direction?: 'up' | 'down';
 }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -42,9 +43,15 @@ export function DropdownMenu({
   }, [open]);
 
   return (
-    <div ref={containerRef} data-menu-align={align}>
+    <div
+      ref={containerRef}
+      className="menu-wrap"
+      data-menu-align={align}
+      data-direction={direction}
+    >
       <button
         type="button"
+        className={triggerClassName}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -52,12 +59,13 @@ export function DropdownMenu({
         {triggerLabel}
       </button>
       {open && (
-        <div role="menu">
+        <div role="menu" className="menu-popover">
           {items.map((item) => (
             <button
               key={item.id}
               type="button"
               role="menuitem"
+              className="menu-item"
               disabled={item.disabled}
               data-danger={item.danger ? 'true' : undefined}
               onClick={() => {
@@ -95,16 +103,16 @@ export function Modal({
   }, [onClose]);
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()}>
-        <header>
+    <div role="dialog" aria-modal="true" aria-label={title} className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <header className="modal-header">
           <h2>{title}</h2>
-          <button type="button" aria-label="Close" onClick={onClose}>
-            ×
+          <button type="button" className="btn-icon" aria-label="Close" onClick={onClose}>
+            <CloseIcon />
           </button>
         </header>
-        <div>{children}</div>
-        {footer && <footer>{footer}</footer>}
+        <div className="modal-body">{children}</div>
+        {footer && <footer className="modal-footer">{footer}</footer>}
       </div>
     </div>
   );
@@ -122,7 +130,7 @@ export function SegmentedControl<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label}>
+    <div role="group" aria-label={label} className="segmented">
       {options.map((opt) => (
         <button
           key={opt.value}
@@ -151,11 +159,12 @@ export function Switch({
     <button
       type="button"
       role="switch"
+      className={checked ? 'btn-primary' : 'btn-outline'}
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
     >
-      {checked ? 'On' : 'Off'}
+      {checked ? 'Enabled' : 'Disabled'}
     </button>
   );
 }

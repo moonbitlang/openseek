@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import { useDock } from '../../state/DockContext';
 import type { ChangedFile, FileNode, GitCommit, SearchMatch } from '../../types/domain';
+import { FileDiffIcon, FileIcon, FolderIcon, SearchIcon } from '../ui/Icons';
 
 export function ExplorerSidebar({ workspacePath }: { workspacePath: string }) {
   const { client } = useApp();
@@ -13,37 +14,46 @@ export function ExplorerSidebar({ workspacePath }: { workspacePath: string }) {
   }, [client, workspacePath]);
 
   return (
-    <section aria-label="Explorer views">
-      <div role="tablist">
+    <section aria-label="Explorer views" className="explorer">
+      <div role="tablist" className="explorer-tabs">
         <button
           type="button"
           role="tab"
+          className="explorer-tab"
+          aria-label="Workspace files"
           aria-selected={activeExplorerView === 'files'}
           onClick={() => setActiveExplorerView('files')}
         >
-          Workspace files
+          <FolderIcon size={14} />
         </button>
         <button
           type="button"
           role="tab"
+          className="explorer-tab"
+          aria-label={`Changed files (${changedCount})`}
           aria-selected={activeExplorerView === 'changes'}
           onClick={() => setActiveExplorerView('changes')}
         >
-          Changed files {changedCount > 0 ? `(${changedCount})` : ''}
+          <FileDiffIcon size={14} />
+          {changedCount > 0 && <span>{changedCount}</span>}
         </button>
         <button
           type="button"
           role="tab"
+          className="explorer-tab"
+          aria-label="Search across the workspace"
           aria-selected={activeExplorerView === 'search'}
           onClick={() => setActiveExplorerView('search')}
         >
-          Search across the workspace
+          <SearchIcon size={14} />
         </button>
       </div>
 
-      {activeExplorerView === 'files' && <FileTreeView workspacePath={workspacePath} />}
-      {activeExplorerView === 'changes' && <ChangedFilesAndGraphView workspacePath={workspacePath} />}
-      {activeExplorerView === 'search' && <WorkspaceSearchView workspacePath={workspacePath} />}
+      <div className="explorer-content">
+        {activeExplorerView === 'files' && <FileTreeView workspacePath={workspacePath} />}
+        {activeExplorerView === 'changes' && <ChangedFilesAndGraphView workspacePath={workspacePath} />}
+        {activeExplorerView === 'search' && <WorkspaceSearchView workspacePath={workspacePath} />}
+      </div>
     </section>
   );
 }
@@ -57,23 +67,25 @@ function FileTreeView({ workspacePath }: { workspacePath: string }) {
     void client.listFiles(workspacePath).then(setTree);
   }, [client, workspacePath]);
 
-  if (tree.length === 0) return <p>This workspace is empty.</p>;
+  if (tree.length === 0) return <p style={{ color: 'var(--text-muted)' }}>This workspace is empty.</p>;
 
   const renderNodes = (nodes: FileNode[]) => (
-    <ul>
+    <ul style={{ paddingLeft: 10 }}>
       {nodes.map((node) => (
         <li key={node.path}>
           {node.isDir ? (
             <details open>
-              <summary>{node.name}</summary>
+              <summary style={{ cursor: 'pointer', padding: '3px 4px' }}>{node.name}</summary>
               {node.children && renderNodes(node.children)}
             </details>
           ) : (
             <button
               type="button"
+              style={{ width: '100%', justifyContent: 'flex-start', padding: '4px 6px' }}
               onClick={() => openTab('files', { filePath: node.path, title: node.name })}
             >
-              {node.name}
+              <FileIcon size={13} />
+              <span>{node.name}</span>
             </button>
           )}
         </li>
@@ -122,38 +134,33 @@ function ChangedFilesAndGraphView({ workspacePath }: { workspacePath: string }) 
   const reviewedCount = filteredChanges.filter((c) => reviewedPaths.has(c.path)).length;
 
   return (
-    <div>
-      {/* Filter bar */}
-      <div>
-        <input
-          type="search"
-          placeholder="Filter files by path"
-          value={pathFilter}
-          onChange={(e) => setPathFilter(e.target.value)}
-        />
-        {pathFilter && (
-          <button type="button" onClick={() => setPathFilter('')}>
-            Clear
-          </button>
-        )}
-      </div>
+    <>
+      <span style={{ color: 'var(--text-muted)', fontSize: '0.9em' }}>
+        {selectedCommitSha ? `Filtering commit ${selectedCommitSha.slice(0, 7)}` : 'Filtering working tree'}
+      </span>
 
-      {/* Changes section */}
-      <section>
-        <header>
-          <h4>Changes ({filteredChanges.length})</h4>
-          <span>
-            {reviewedCount} / {filteredChanges.length} reviewed
-          </span>
+      <input
+        type="search"
+        placeholder="Filter files by path"
+        value={pathFilter}
+        onChange={(e) => setPathFilter(e.target.value)}
+      />
+
+      <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="explorer-section-header">
+          <span>Changes {filteredChanges.length}</span>
           {selectedCommitSha && (
-            <button type="button" onClick={() => setSelectedCommitSha(null)}>
-              Filtering commit {selectedCommitSha.slice(0, 7)} ×
+            <button type="button" className="btn-ghost-muted" onClick={() => setSelectedCommitSha(null)}>
+              Clear
             </button>
           )}
-        </header>
+        </div>
+        <span style={{ color: 'var(--text-muted)', fontSize: '0.88em' }}>
+          {reviewedCount} / {filteredChanges.length} reviewed
+        </span>
         <ul>
           {filteredChanges.map((file) => (
-            <li key={file.path}>
+            <li key={file.path} className="change-row">
               <input
                 type="checkbox"
                 aria-label={`Mark ${file.path} reviewed`}
@@ -162,44 +169,47 @@ function ChangedFilesAndGraphView({ workspacePath }: { workspacePath: string }) 
               />
               <button
                 type="button"
+                style={{ flex: 1, justifyContent: 'flex-start', padding: '2px 4px', background: 'transparent' }}
                 onClick={() => openTab('review', { filePath: file.path, title: file.path.split('/').pop() })}
               >
-                {file.path} · {file.worktreeStatus.trim() || file.indexStatus.trim()}
+                {file.path}
               </button>
+              <span className="change-status-badge">
+                {file.worktreeStatus.trim() || file.indexStatus.trim()}
+              </span>
             </li>
           ))}
         </ul>
       </section>
 
-      {/* Git Graph section */}
-      <section>
-        <header>
-          <h4>Graph</h4>
-          <span>{branch}</span>
-          <button type="button" onClick={loadGraph}>
-            Refresh Git Graph
+      <section style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 'auto' }}>
+        <div className="explorer-section-header">
+          <span>Graph · {branch}</span>
+          <button type="button" className="btn-ghost-muted" onClick={loadGraph}>
+            ↻
           </button>
-        </header>
+        </div>
         <ul>
           {commits.map((commit) => (
             <li key={commit.sha}>
               <button
                 type="button"
+                className="commit-row"
                 aria-pressed={selectedCommitSha === commit.sha}
                 onClick={() =>
                   setSelectedCommitSha(selectedCommitSha === commit.sha ? null : commit.sha)
                 }
               >
-                <code>{commit.shortSha}</code> {commit.subject}
-                {commit.refs.map((ref) => (
-                  <span key={ref}> [{ref}]</span>
-                ))}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {commit.subject}
+                </span>
+                {commit.refs[0] && <span className="commit-ref-pill">{commit.refs[0]}</span>}
               </button>
             </li>
           ))}
         </ul>
       </section>
-    </div>
+    </>
   );
 }
 
@@ -240,8 +250,8 @@ function WorkspaceSearchView({ workspacePath }: { workspacePath: string }) {
   const fileCount = new Set(matches.map((m) => m.path)).size;
 
   return (
-    <div>
-      <div>
+    <>
+      <div className="segmented">
         <button type="button" aria-pressed={mode === 'text'} onClick={() => setMode('text')}>
           Text
         </button>
@@ -250,35 +260,38 @@ function WorkspaceSearchView({ workspacePath }: { workspacePath: string }) {
         </button>
       </div>
 
-      <div>
-        <input
-          type="search"
-          placeholder="Search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <button type="button" aria-pressed={caseSensitive} onClick={() => setCaseSensitive((v) => !v)}>
+      <input
+        type="search"
+        placeholder="Search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+
+      <div style={{ display: 'flex', gap: 4 }}>
+        <button type="button" className="pill-toggle" aria-pressed={caseSensitive} onClick={() => setCaseSensitive((v) => !v)}>
           Aa
         </button>
-        <button type="button" aria-pressed={wholeWord} onClick={() => setWholeWord((v) => !v)}>
+        <button type="button" className="pill-toggle" aria-pressed={wholeWord} onClick={() => setWholeWord((v) => !v)}>
           ab
         </button>
-        <button type="button" aria-pressed={regex} onClick={() => setRegex((v) => !v)}>
+        <button type="button" className="pill-toggle" aria-pressed={regex} onClick={() => setRegex((v) => !v)}>
           .*
         </button>
-        <button type="button" aria-expanded={showGlobs} onClick={() => setShowGlobs((v) => !v)}>
+        <button type="button" className="pill-toggle" aria-expanded={showGlobs} onClick={() => setShowGlobs((v) => !v)}>
           …
         </button>
       </div>
 
       {showGlobs && (
-        <div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <input
+            type="text"
             placeholder="files to include"
             value={includeGlob}
             onChange={(e) => setIncludeGlob(e.target.value)}
           />
           <input
+            type="text"
             placeholder="files to exclude"
             value={excludeGlob}
             onChange={(e) => setExcludeGlob(e.target.value)}
@@ -286,24 +299,17 @@ function WorkspaceSearchView({ workspacePath }: { workspacePath: string }) {
         </div>
       )}
 
-      <div>
-        <span>
-          {matches.length} matches in {fileCount} files
-          {matches.length === 0 ? ' · No matches found.' : ''}
-        </span>
-        <button type="button" onClick={runSearch}>
-          Refresh
-        </button>
-        <button type="button" onClick={() => setQuery('')}>
-          Clear
-        </button>
-      </div>
+      <span style={{ color: 'var(--text-muted)', fontSize: '0.88em' }}>
+        {matches.length} matches in {fileCount} files
+        {matches.length === 0 ? ' · No matches found.' : ''}
+      </span>
 
       <ul>
         {matches.map((m, idx) => (
           <li key={`${m.path}:${m.line}:${idx}`}>
             <button
               type="button"
+              style={{ width: '100%', justifyContent: 'flex-start' }}
               onClick={() => openTab('files', { filePath: m.path, title: m.path.split('/').pop() })}
             >
               {m.path}:{m.line} — {m.preview}
@@ -311,6 +317,6 @@ function WorkspaceSearchView({ workspacePath }: { workspacePath: string }) {
           </li>
         ))}
       </ul>
-    </div>
+    </>
   );
 }

@@ -3,17 +3,32 @@ import { useApp } from '../../state/AppContext';
 import { useDock } from '../../state/DockContext';
 import { usePreferences } from '../../state/PreferencesContext';
 import type { BackgroundJob, DockTabKind, GitHubItem, WorkflowRun } from '../../types/domain';
+import {
+  CloseIcon,
+  ExpandIcon,
+  FileDiffIcon,
+  FolderIcon,
+  ListIcon,
+  PanelRightIcon,
+  PlusIcon,
+  SearchIcon,
+} from '../ui/Icons';
 import { DropdownMenu } from '../ui/Primitives';
 import { DiffReviewPane } from './DiffReviewPane';
 import { ExplorerSidebar } from './ExplorerSidebar';
 
-const LAUNCHER_ITEMS: Array<{ kind: DockTabKind; label: string; description: string }> = [
-  { kind: 'search', label: 'Search', description: 'Search text across the workspace' },
-  { kind: 'files', label: 'Files', description: 'Open a file from the workspace' },
-  { kind: 'review', label: 'Review', description: 'Review changed files and diffs' },
-  { kind: 'github', label: 'GitHub', description: 'Browse pull requests and issues' },
-  { kind: 'workflows', label: 'Workflows', description: 'Subagents this conversation delegated to' },
-  { kind: 'jobs', label: 'Jobs', description: 'Follow background commands and their logs' },
+const LAUNCHER_ITEMS: Array<{
+  kind: DockTabKind;
+  label: string;
+  description: string;
+  icon: React.ReactNode;
+}> = [
+  { kind: 'search', label: 'Search', description: 'Search text across the workspace', icon: <SearchIcon /> },
+  { kind: 'files', label: 'Files', description: 'Open a file from the workspace', icon: <FolderIcon /> },
+  { kind: 'review', label: 'Review', description: 'Review changed files and diffs', icon: <FileDiffIcon /> },
+  { kind: 'github', label: 'GitHub', description: 'Browse pull requests and issues', icon: <ListIcon /> },
+  { kind: 'workflows', label: 'Workflows', description: 'Subagents this conversation delegated to', icon: <ListIcon /> },
+  { kind: 'jobs', label: 'Jobs', description: 'Follow background commands and their logs', icon: <ListIcon /> },
 ];
 
 export function RightDock({
@@ -23,7 +38,7 @@ export function RightDock({
   workspacePath: string;
   sessionId: string | null;
 }) {
-  const { rightPanelOpen, rightPanelExpanded, setRightPanelExpanded } = useApp();
+  const { rightPanelOpen, setRightPanelOpen, rightPanelExpanded, setRightPanelExpanded } = useApp();
   const {
     tabs,
     activeTabId,
@@ -58,54 +73,93 @@ export function RightDock({
   return (
     <aside
       aria-label="Right panel"
+      className="right-dock"
       data-expanded={rightPanelExpanded ? 'true' : 'false'}
       data-file-tree-placement={preferences.fileTreePlacement}
     >
-      {/* Top Tab Strip */}
-      <header>
-        <div role="tablist">
+      <header className="dock-header">
+        <div role="tablist" className="dock-tabs">
           {tabs.map((tab) => (
-            <div key={tab.id} role="tab" aria-selected={tab.id === activeTabId}>
-              <button type="button" onClick={() => selectTab(tab.id)}>
+            <div key={tab.id} role="tab" className="dock-tab" aria-selected={tab.id === activeTabId}>
+              <button
+                type="button"
+                style={{ padding: 0, background: 'transparent' }}
+                onClick={() => selectTab(tab.id)}
+              >
                 {tab.title}
               </button>
-              <button type="button" aria-label={`Close ${tab.title}`} onClick={() => closeTab(tab.id)}>
-                ×
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ padding: 2 }}
+                aria-label={`Close ${tab.title}`}
+                onClick={() => closeTab(tab.id)}
+              >
+                <CloseIcon size={11} />
               </button>
             </div>
           ))}
+          <DropdownMenu
+            triggerClassName="btn-icon"
+            triggerLabel={<PlusIcon size={14} />}
+            items={LAUNCHER_ITEMS.map((item) => ({
+              id: item.kind,
+              label: item.label,
+              description: item.description,
+              onSelect: () => handleLaunch(item.kind),
+            }))}
+          />
         </div>
 
-        <DropdownMenu
-          triggerLabel="+"
-          items={LAUNCHER_ITEMS.map((item) => ({
-            id: item.kind,
-            label: item.label,
-            description: item.description,
-            onSelect: () => handleLaunch(item.kind),
-          }))}
-        />
-
         {tabs.length > 0 && (
-          <button type="button" onClick={closeAllTabs}>
-            Close all tabs
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label="Close all tabs"
+            title="Close all tabs"
+            onClick={closeAllTabs}
+          >
+            <CloseIcon />
           </button>
         )}
 
-        <button type="button" onClick={() => setRightPanelExpanded((v) => !v)}>
-          {rightPanelExpanded ? 'Restore panel' : 'Expand panel'}
+        <button
+          type="button"
+          className="btn-icon"
+          aria-label={rightPanelExpanded ? 'Restore panel' : 'Expand panel'}
+          title={rightPanelExpanded ? 'Restore panel' : 'Expand panel'}
+          onClick={() => setRightPanelExpanded((v) => !v)}
+        >
+          <ExpandIcon />
+        </button>
+
+        <button
+          type="button"
+          className="btn-icon"
+          aria-label="Hide panel"
+          title="Hide panel"
+          onClick={() => setRightPanelOpen(false)}
+        >
+          <PanelRightIcon />
         </button>
       </header>
 
-      {/* Main Content + Explorer Sub-sidebar */}
-      <div>
-        <div>
+      <div className="dock-body">
+        <div className="dock-main">
           {!activeTab && (
-            <section aria-label="Dock launcher">
+            <section aria-label="Dock launcher" className="dock-launcher">
               {LAUNCHER_ITEMS.map((item) => (
-                <button key={item.kind} type="button" onClick={() => handleLaunch(item.kind)}>
-                  <strong>{item.label}</strong>
-                  <span>{item.description}</span>
+                <button
+                  key={item.kind}
+                  type="button"
+                  className="dock-launcher-item"
+                  onClick={() => handleLaunch(item.kind)}
+                >
+                  <span className="dock-launcher-left">
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </span>
+                  <span className="dock-launcher-desc">{item.description}</span>
                 </button>
               ))}
             </section>
@@ -143,10 +197,14 @@ function FileViewerPane({ workspacePath, filePath }: { workspacePath: string; fi
 
   return (
     <section aria-label={`File viewer: ${filePath}`}>
-      <header>
-        <span>{filePath}</span>
+      <header className="diff-header">
+        <span className="diff-breadcrumb">
+          Workspace › <strong>{filePath}</strong>
+        </span>
       </header>
-      <pre>{content ?? 'Loading…'}</pre>
+      <pre style={{ padding: '12px 16px', margin: 0, fontFamily: 'ui-monospace, monospace', fontSize: '0.86em' }}>
+        {content ?? 'Loading…'}
+      </pre>
     </section>
   );
 }
@@ -175,25 +233,25 @@ function GitHubPane({ workspacePath }: { workspacePath: string }) {
   });
 
   return (
-    <section aria-label="GitHub">
-      <header>
-        <button type="button" aria-pressed={section === 'prs'} onClick={() => setSection('prs')}>
+    <section aria-label="GitHub" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <header style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <button type="button" className="pill-toggle" aria-pressed={section === 'prs'} onClick={() => setSection('prs')}>
           Pull Requests
         </button>
-        <button type="button" aria-pressed={section === 'issues'} onClick={() => setSection('issues')}>
+        <button type="button" className="pill-toggle" aria-pressed={section === 'issues'} onClick={() => setSection('issues')}>
           Issues
         </button>
-        <button type="button" onClick={load}>
+        <button type="button" className="btn-outline" style={{ marginLeft: 'auto' }} onClick={load}>
           Refresh GitHub
         </button>
       </header>
 
       {section === 'prs' && (
-        <div>
-          <button type="button" aria-pressed={prFilter === 'mine'} onClick={() => setPrFilter('mine')}>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button type="button" className="pill-toggle" aria-pressed={prFilter === 'mine'} onClick={() => setPrFilter('mine')}>
             Created By Me
           </button>
-          <button type="button" aria-pressed={prFilter === 'all'} onClick={() => setPrFilter('all')}>
+          <button type="button" className="pill-toggle" aria-pressed={prFilter === 'all'} onClick={() => setPrFilter('all')}>
             All Open
           </button>
         </div>
@@ -202,12 +260,12 @@ function GitHubPane({ workspacePath }: { workspacePath: string }) {
       {error ? (
         <div role="alert">
           <span>{error}</span>
-          <button type="button" onClick={load}>
+          <button type="button" className="btn-outline" onClick={load}>
             Retry
           </button>
         </div>
       ) : filtered.length === 0 ? (
-        <p>No items found.</p>
+        <p style={{ color: 'var(--text-muted)' }}>No items found.</p>
       ) : (
         <ul>
           {filtered.map((item) => (
@@ -234,9 +292,9 @@ function WorkflowsPane({ sessionId }: { sessionId: string | null }) {
   }, [client, sessionId]);
 
   return (
-    <section aria-label="Workflows">
+    <section aria-label="Workflows" style={{ padding: 16 }}>
       {runs.length === 0 ? (
-        <p>No workflows in the loaded messages or background jobs.</p>
+        <p style={{ color: 'var(--text-muted)' }}>No workflows in the loaded messages or background jobs.</p>
       ) : (
         <ul>
           {runs.map((r) => (
@@ -268,18 +326,20 @@ function JobsPane({ sessionId }: { sessionId: string | null }) {
   const inHistory = jobs.length - inProgress;
 
   return (
-    <section aria-label="Background jobs">
-      <header>
-        <h3>Background jobs</h3>
-        <span>
+    <section aria-label="Background jobs" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <header style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <h3 style={{ margin: 0, fontSize: '0.96em' }}>Background jobs</h3>
+        <span style={{ color: 'var(--text-muted)', fontSize: '0.85em', marginRight: 'auto' }}>
           {inProgress} in progress · {inHistory} in history
         </span>
-        <button type="button" onClick={load}>
+        <button type="button" className="btn-outline" onClick={load}>
           Refresh
         </button>
       </header>
       {jobs.length === 0 ? (
-        <p>No background jobs yet · Background commands appear here. Output files stay with this chat.</p>
+        <p style={{ color: 'var(--text-muted)' }}>
+          No background jobs yet · Background commands appear here. Output files stay with this chat.
+        </p>
       ) : (
         <ul>
           {jobs.map((job) => (

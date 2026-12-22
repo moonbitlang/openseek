@@ -6,8 +6,8 @@ const DEFAULT_COMPOSER_CONFIG: ComposerConfig = {
   environment: 'local',
   projectPath: '/workspace',
   workspaceMode: 'local',
-  approvalMode: 'request_approval',
-  model: 'deepseek-pro',
+  approvalMode: 'auto_review',
+  model: 'deepseek-flash',
   reasoningEffort: 'high',
 };
 

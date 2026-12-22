@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import { useConversations } from '../../state/ConversationsContext';
 import type { ApprovalMode, ReasoningEffort, WorkspaceMode } from '../../types/domain';
+import { ChevronDownIcon, FolderIcon, LaptopIcon, PlusIcon } from '../ui/Icons';
 import { DropdownMenu } from '../ui/Primitives';
 
 const SLASH_COMMANDS = [
@@ -18,8 +19,8 @@ const SLASH_COMMANDS = [
 ] as const;
 
 const MODELS = [
-  { id: 'deepseek-pro', label: 'DeepSeek Pro' },
   { id: 'deepseek-flash', label: 'DeepSeek Flash' },
+  { id: 'deepseek-pro', label: 'DeepSeek Pro' },
 ];
 
 type AutocompleteTrigger = null | { kind: 'slash' | 'file' | 'symbol'; query: string };
@@ -52,7 +53,6 @@ export function Composer({
 
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<File[]>([]);
-  const [projectFilter, setProjectFilter] = useState('');
   const [fileCandidates, setFileCandidates] = useState<string[]>([]);
   const [symbolCandidates, setSymbolCandidates] = useState<Array<{ name: string; path: string }>>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -96,23 +96,27 @@ export function Composer({
   const selectedProject = projects.find((p) => p.path === composerConfig.projectPath);
 
   return (
-    <section aria-label="Composer">
-      {/* Standing Goal editing banner */}
+    <section aria-label="Composer" className="composer-outer">
       {editingGoal && (
-        <div>
+        <div className="composer-goal-banner">
           <span>You&apos;re editing this conversation&apos;s standing goal.</span>
-          <button type="button" onClick={onCancelEditGoal}>
-            Cancel goal editing (Esc)
+          <button type="button" className="btn-ghost-muted" onClick={onCancelEditGoal}>
+            Cancel (Esc)
           </button>
         </div>
       )}
 
-      {/* New-chat context selectors: Environment, Project, Worktree/Branch */}
+      {/* New-chat context selectors matching screenshot */}
       {sessionId === null && !editingGoal && (
-        <div>
+        <div className="composer-context-row">
           <DropdownMenu
+            direction="up"
             triggerLabel={
-              composerConfig.environment === 'local' ? 'This computer' : 'Cloud'
+              <>
+                <LaptopIcon size={14} />
+                <span>{composerConfig.environment === 'local' ? 'Local MacBook Pro' : 'Cloud'}</span>
+                <ChevronDownIcon size={12} />
+              </>
             }
             items={[
               {
@@ -132,16 +136,21 @@ export function Composer({
           />
 
           <DropdownMenu
-            triggerLabel={selectedProject ? selectedProject.name : 'Choose project'}
+            direction="up"
+            triggerLabel={
+              <>
+                <FolderIcon size={14} />
+                <span>{selectedProject ? selectedProject.name : 'Choose project'}</span>
+                <ChevronDownIcon size={12} />
+              </>
+            }
             items={[
-              ...projects
-                .filter((p) => p.name.toLowerCase().includes(projectFilter.toLowerCase()))
-                .map((p) => ({
-                  id: p.path,
-                  label: p.name,
-                  description: p.path,
-                  onSelect: () => updateComposerConfig({ projectPath: p.path }),
-                })),
+              ...projects.map((p) => ({
+                id: p.path,
+                label: p.name,
+                description: p.path,
+                onSelect: () => updateComposerConfig({ projectPath: p.path }),
+              })),
               {
                 id: 'new-project',
                 label: 'New Project…',
@@ -151,8 +160,13 @@ export function Composer({
           />
 
           <DropdownMenu
+            direction="up"
             triggerLabel={
-              composerConfig.workspaceMode === 'local' ? 'Local' : 'New worktree'
+              <>
+                <FolderIcon size={14} />
+                <span>{composerConfig.workspaceMode === 'local' ? 'Local' : 'New worktree'}</span>
+                <ChevronDownIcon size={12} />
+              </>
             }
             items={[
               {
@@ -172,12 +186,17 @@ export function Composer({
         </div>
       )}
 
-      {/* Autocomplete popover (/, @, #) */}
       {trigger && (
-        <div role="listbox" aria-label="Autocomplete suggestions">
+        <div role="listbox" aria-label="Autocomplete suggestions" className="composer-autocomplete">
           {trigger.kind === 'slash' &&
             SLASH_COMMANDS.filter((c) => c.slice(1).includes(trigger.query)).map((cmd) => (
-              <button key={cmd} type="button" role="option" onClick={() => applyCompletion(cmd)}>
+              <button
+                key={cmd}
+                type="button"
+                role="option"
+                className="menu-item"
+                onClick={() => applyCompletion(cmd)}
+              >
                 {cmd}
               </button>
             ))}
@@ -185,7 +204,13 @@ export function Composer({
             fileCandidates
               .filter((f) => f.toLowerCase().includes(trigger.query.toLowerCase()))
               .map((f) => (
-                <button key={f} type="button" role="option" onClick={() => applyCompletion(`@${f}`)}>
+                <button
+                  key={f}
+                  type="button"
+                  role="option"
+                  className="menu-item"
+                  onClick={() => applyCompletion(`@${f}`)}
+                >
                   {f}
                 </button>
               ))}
@@ -195,6 +220,7 @@ export function Composer({
                 key={`${s.path}:${s.name}`}
                 type="button"
                 role="option"
+                className="menu-item"
                 onClick={() => applyCompletion(`#${s.name}`)}
               >
                 {s.name} · {s.path}
@@ -203,8 +229,8 @@ export function Composer({
         </div>
       )}
 
-      {/* Input row */}
-      <div>
+      {/* Rounded Composer Input Card */}
+      <div className="composer-card">
         <input
           ref={fileInputRef}
           type="file"
@@ -217,14 +243,17 @@ export function Composer({
         {!editingGoal && (
           <button
             type="button"
+            className="btn-icon"
             aria-label="Attach files"
             onClick={() => fileInputRef.current?.click()}
           >
-            +
+            <PlusIcon size={16} />
           </button>
         )}
 
         <textarea
+          className="composer-textarea"
+          rows={1}
           aria-label={editingGoal ? 'Standing goal' : 'Ask MoonBit 365'}
           placeholder={
             editingGoal
@@ -245,22 +274,23 @@ export function Composer({
         />
 
         {isRunning && sessionId ? (
-          <button type="button" onClick={() => void cancelTurn(sessionId)}>
+          <button type="button" className="btn-outline" onClick={() => void cancelTurn(sessionId)}>
             Stop
           </button>
         ) : (
           (text.trim().length > 0 || attachments.length > 0 || editingGoal) && (
-            <button type="button" onClick={() => void handleSubmit()}>
-              {editingGoal ? 'Set the standing goal (Enter)' : 'Send'}
+            <button type="button" className="btn-primary" onClick={() => void handleSubmit()}>
+              {editingGoal ? 'Set goal' : 'Send'}
             </button>
           )
         )}
       </div>
 
-      {/* Bottom control strip: Approval mode, Model, Reasoning effort */}
+      {/* Bottom control strip: Approval left, Model + Effort right */}
       {!editingGoal && (
-        <div>
+        <div className="composer-bottom-strip">
           <DropdownMenu
+            direction="up"
             triggerLabel={
               composerConfig.approvalMode === 'request_approval'
                 ? 'Request approval'
@@ -293,25 +323,34 @@ export function Composer({
             ]}
           />
 
-          <DropdownMenu
-            triggerLabel={
-              MODELS.find((m) => m.id === composerConfig.model)?.label ?? composerConfig.model
-            }
-            items={MODELS.map((m) => ({
-              id: m.id,
-              label: m.label,
-              onSelect: () => updateComposerConfig({ model: m.id }),
-            }))}
-          />
+          <div className="composer-bottom-right">
+            <DropdownMenu
+              direction="up"
+              align="right"
+              triggerLabel={
+                MODELS.find((m) => m.id === composerConfig.model)?.label ?? composerConfig.model
+              }
+              items={MODELS.map((m) => ({
+                id: m.id,
+                label: m.label,
+                onSelect: () => updateComposerConfig({ model: m.id }),
+              }))}
+            />
 
-          <DropdownMenu
-            triggerLabel={`Effort: ${composerConfig.reasoningEffort}`}
-            items={(['off', 'high', 'max'] as ReasoningEffort[]).map((level) => ({
-              id: level,
-              label: level[0].toUpperCase() + level.slice(1),
-              onSelect: () => updateComposerConfig({ reasoningEffort: level }),
-            }))}
-          />
+            <DropdownMenu
+              direction="up"
+              align="right"
+              triggerLabel={
+                composerConfig.reasoningEffort[0].toUpperCase() +
+                composerConfig.reasoningEffort.slice(1)
+              }
+              items={(['off', 'high', 'max'] as ReasoningEffort[]).map((level) => ({
+                id: level,
+                label: level[0].toUpperCase() + level.slice(1),
+                onSelect: () => updateComposerConfig({ reasoningEffort: level }),
+              }))}
+            />
+          </div>
         </div>
       )}
     </section>

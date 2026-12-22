@@ -1,6 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import { useConversations } from '../../state/ConversationsContext';
+import {
+  CloseIcon,
+  ExportIcon,
+  FolderIcon,
+  ListIcon,
+  PanelRightIcon,
+  PixelMoonLogo,
+  SidebarIcon,
+  TargetIcon,
+  TerminalIcon,
+} from '../ui/Icons';
 import { Composer } from './Composer';
 import { Transcript } from './Transcript';
 
@@ -20,7 +31,6 @@ export function ChatPane({ sessionId }: { sessionId: string | null }) {
   } = useApp();
   const { byId, loadConversation, updateStandingGoal } = useConversations();
 
-  // Ephemeral UI state: whether user is currently editing the standing goal
   const [editingGoal, setEditingGoal] = useState(false);
 
   useEffect(() => {
@@ -35,77 +45,134 @@ export function ChatPane({ sessionId }: { sessionId: string | null }) {
     : null;
 
   return (
-    <main>
-      {/* Top Header Bar */}
-      <header>
+    <main className="chat-pane">
+      <header className="topbar">
         {!sidebarOpen && (
-          <button type="button" onClick={() => setSidebarOpen(true)}>
-            Show sidebar
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label="Show sidebar"
+            onClick={() => setSidebarOpen(true)}
+          >
+            <SidebarIcon />
           </button>
         )}
 
         {sessionId && summary ? (
           <>
-            <h1>
-              {project ? `${project.name} / ` : ''}
-              {summary.title}
+            <h1 className="topbar-title">
+              {project && (
+                <>
+                  <FolderIcon size={15} />
+                  <span className="topbar-workspace">{project.name} /</span>
+                </>
+              )}
+              <span>{summary.title}</span>
             </h1>
-            <span>• {detail?.status === 'running' ? 'Running' : 'Ready'}</span>
+
+            <span className="topbar-status">
+              <span className="status-dot" />
+              {detail?.status === 'running' ? 'Running' : 'Ready'}
+            </span>
+
             <button
               type="button"
+              className="btn-icon"
+              aria-label="Export"
+              title="Export"
               onClick={() => openModal({ kind: 'export_conversation', sessionId })}
             >
-              Export
+              <ExportIcon />
             </button>
             <button
               type="button"
+              className="btn-icon"
+              aria-label={terminalOpen ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'}
+              aria-pressed={terminalOpen}
+              title="Toggle terminal (Ctrl+`)"
+              onClick={() => setTerminalOpen((v) => !v)}
+            >
+              <TerminalIcon />
+            </button>
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label={overviewVisible ? 'Hide overview' : 'Show overview'}
               aria-pressed={overviewVisible}
+              title="Toggle overview"
               onClick={() => setOverviewVisible((v) => !v)}
             >
-              {overviewVisible ? 'Hide overview' : 'Show overview'}
+              <ListIcon />
+            </button>
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label={rightPanelOpen ? 'Hide panel' : 'Show panel'}
+              aria-pressed={rightPanelOpen}
+              title="Toggle panel"
+              onClick={() => setRightPanelOpen((v) => !v)}
+            >
+              <PanelRightIcon />
             </button>
           </>
         ) : (
-          <h1>New chat</h1>
+          <>
+            <h1 className="topbar-title">New chat</h1>
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label={terminalOpen ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'}
+              aria-pressed={terminalOpen}
+              title="Toggle terminal (Ctrl+`)"
+              onClick={() => setTerminalOpen((v) => !v)}
+            >
+              <TerminalIcon />
+            </button>
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label={rightPanelOpen ? 'Hide panel' : 'Show panel'}
+              aria-pressed={rightPanelOpen}
+              title="Toggle panel"
+              onClick={() => setRightPanelOpen((v) => !v)}
+            >
+              <PanelRightIcon />
+            </button>
+          </>
         )}
-
-        <button type="button" onClick={() => setTerminalOpen((v) => !v)}>
-          {terminalOpen ? 'Hide terminal (Ctrl+`)' : 'Show terminal (Ctrl+`)'}
-        </button>
-        <button type="button" onClick={() => setRightPanelOpen((v) => !v)}>
-          {rightPanelOpen ? 'Hide panel' : 'Show panel'}
-        </button>
       </header>
 
-      {/* Body: Empty state or Transcript */}
-      <section>
+      <section className="chat-scroll">
         {sessionId && detail ? (
           <Transcript sessionId={sessionId} entries={detail.entries} />
         ) : (
-          <div>
+          <div className="empty-state">
+            <PixelMoonLogo size={46} />
             <h2>What would you like to do?</h2>
           </div>
         )}
       </section>
 
-      {/* Standing Goal Bar (visible when set on an active session) */}
       {sessionId && detail?.standingGoal && !editingGoal && (
-        <div role="status">
-          <span>Goal: {detail.standingGoal}</span>
-          <button type="button" onClick={() => setEditingGoal(true)}>
-            Edit
-          </button>
-          <button
-            type="button"
-            aria-label="Clear the standing goal"
-            onClick={() => void updateStandingGoal(sessionId, null)}
-          >
-            ×
-          </button>
+        <div className="standing-goal-wrap">
+          <div role="status" className="standing-goal-bar">
+            <TargetIcon />
+            <span className="standing-goal-text">Goal: {detail.standingGoal}</span>
+            <button type="button" className="btn-outline" onClick={() => setEditingGoal(true)}>
+              Edit
+            </button>
+            <button
+              type="button"
+              className="btn-outline"
+              aria-label="Clear the standing goal"
+              onClick={() => void updateStandingGoal(sessionId, null)}
+            >
+              <CloseIcon size={13} />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Composer */}
       <Composer
         sessionId={sessionId}
         isRunning={detail?.status === 'running'}

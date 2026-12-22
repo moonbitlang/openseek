@@ -15,6 +15,7 @@ import {
 } from './modals/WorkspaceModals';
 import { Sidebar } from './sidebar/Sidebar';
 import { TerminalDrawer } from './terminal/TerminalDrawer';
+import { PixelMoonLogo, SidebarIcon } from './ui/Icons';
 
 export function AppShell() {
   useGlobalShortcuts();
@@ -27,47 +28,48 @@ export function AppShell() {
 
   return (
     <div
+      className="app-shell"
       data-theme={preferences.theme}
       style={{ fontSize: `${preferences.fontSize}px` }}
     >
-      {/* Column 1: Left Sidebar */}
       {sidebarOpen && <Sidebar />}
 
-      {/* Column 2: Main Content + Bottom Terminal Drawer */}
-      <div>
+      <div className="app-center">
         {route.kind === 'cloud' && !account ? (
-          <main>
-            <header>
+          <main className="chat-pane">
+            <header className="topbar">
               {!sidebarOpen && (
-                <button type="button" onClick={() => setSidebarOpen(true)}>
-                  Show sidebar
+                <button
+                  type="button"
+                  className="btn-icon"
+                  aria-label="Show sidebar"
+                  onClick={() => setSidebarOpen(true)}
+                >
+                  <SidebarIcon />
                 </button>
               )}
-              <h1>Chats</h1>
+              <h1 className="topbar-title">Chats</h1>
             </header>
-            <section>
-              <h2>Sign in to view conversations</h2>
-              <button type="button" onClick={() => void signIn()}>
-                Sign in
-              </button>
-              <aside aria-label="Download apps">
-                <p>No packaged build is published on this server yet.</p>
-                <a
-                  href="https://github.com/moonbitlang/openseek/releases"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  All releases on GitHub
-                </a>
-              </aside>
+            <section className="chat-scroll">
+              <div className="empty-state">
+                <PixelMoonLogo />
+                <h2>Sign in to view conversations</h2>
+                <button type="button" className="btn-primary" onClick={() => void signIn()}>
+                  Sign in
+                </button>
+              </div>
             </section>
           </main>
         ) : route.kind === 'not_found' ? (
-          <main>
-            <header>
-              <h1>MoonBit 365</h1>
+          <main className="chat-pane">
+            <header className="topbar">
+              <h1 className="topbar-title">MoonBit 365</h1>
             </header>
-            <p>This page address is invalid.</p>
+            <section className="chat-scroll">
+              <div className="empty-state">
+                <p>This page address is invalid.</p>
+              </div>
+            </section>
           </main>
         ) : (
           <ChatPane sessionId={activeSessionId} />
@@ -76,10 +78,8 @@ export function AppShell() {
         <TerminalDrawer />
       </div>
 
-      {/* Column 3: Right Dock & Explorer */}
       <RightDock workspacePath={activeWorkspacePath} sessionId={activeSessionId} />
 
-      {/* Global Modal Host */}
       {activeModal?.kind === 'settings' && <SettingsModal initialTab={activeModal.tab} />}
       {activeModal?.kind === 'shortcuts' && <ShortcutsModal />}
       {activeModal?.kind === 'download_apps' && <DownloadAppsModal />}
