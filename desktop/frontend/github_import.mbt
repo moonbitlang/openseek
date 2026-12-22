@@ -524,7 +524,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
         class="dialog-content",
         @connectors.view(
           dispatch.map(msg => CloudConnectors(model.cloud.epoch, msg)),
-          model.cloud_connectors,
+          model.cloud_connectors.for_server("github"),
           locale,
           cloud=true,
           disconnected="github",

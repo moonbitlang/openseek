@@ -12,8 +12,8 @@ import WebKit
     let composer = ConsoleComposer()
     let questionBar = UIHostingController(rootView: ConsoleQuestionBar())
     private var pageCanvas: UIColor?
-    var hostedGlassCanvas: UIColor? {
-        didSet { if hostedGlassCanvas != oldValue { paintCanvas() } }
+    var presentationCanvas: UIColor? {
+        didSet { if presentationCanvas != oldValue { paintCanvas() } }
     }
     let inputViewport = UIView()
     private lazy var keyboardLimit = inputViewport.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
@@ -159,10 +159,8 @@ import WebKit
         let home = UIButton(type: .system)
         home.setTitle(String(localized: "Open Cloud"), for: .normal)
         home.addAction(UIAction { [weak self] _ in self?.loadPage(Console.home) }, for: .touchUpInside)
-        if #available(iOS 26.0, *) {
-            retry.configuration = .prominentGlass()
-            home.configuration = .glass()
-        }
+        retry.configuration = .consoleButton()
+        home.configuration = .consoleButton()
         recovery.spacing = 20
         [retry, home].forEach(recovery.addArrangedSubview)
         statusText.numberOfLines = 0
@@ -235,10 +233,8 @@ import WebKit
 
     private func paintCanvas() {
         // A read-only chat still needs the page theme behind its toolbar and in the safe areas.
-        let color = hostedGlassCanvas ?? pageCanvas ?? web.underPageBackgroundColor ?? .systemBackground
+        let color = presentationCanvas ?? pageCanvas ?? web.underPageBackgroundColor ?? .systemBackground
         let fill = color.cgColor.alpha > 0 ? color : .systemBackground
-        // The WK dialog dims everything inside the web viewport. Continue the
-        // same scrim into the safe areas, keeping the base under the glass opaque.
         conversationView.backgroundColor = fill
         view.backgroundColor = fill
     }

@@ -100,6 +100,7 @@ struct ConsoleCatalog: Decodable {
         var symbol: String {
             switch id {
             case "importCloud": "square.and.arrow.down"
+            case "importGithub": "arrow.triangle.branch"
             case "skills": "puzzlepiece.extension"
             case "scheduled": "calendar.badge.clock"
             default: "square.grid.2x2"
@@ -196,6 +197,9 @@ private struct CloudChatRow: View {
 }
 
 struct ConsoleNavigator: View {
+    static let headerButtonSize: CGFloat = 44
+    static let headerTopInset: CGFloat = 4
+
     @ObservedObject var model: NavigationModel
     let perform: (ConsoleCatalog.Action) -> Void
     let openWorkspaces: () -> Void
@@ -248,7 +252,7 @@ struct ConsoleNavigator: View {
         let (chats, searchGroups) = sidebarChats()
         let canCreateCloud = model.catalog.action("newCloud") != nil
         VStack(spacing: 0) {
-            header.padding(.top, 4).padding(.bottom, 8)
+            header.padding(.top, Self.headerTopInset).padding(.bottom, 8)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !showsSearch {
@@ -368,7 +372,7 @@ struct ConsoleNavigator: View {
                 Button { searchFocused = false; query = ""; showsSearch = false } label: {
                     Label("Done", systemImage: "checkmark").labelStyle(.iconOnly)
                         .font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .frame(width: 44, height: 44).contentShape(Circle())
+                        .frame(width: Self.headerButtonSize, height: Self.headerButtonSize).contentShape(Circle())
                 }
                 .consoleGlass(in: Circle(), interactive: true).accessibilityIdentifier("navigation.endSearch")
             }.padding(.horizontal, 16)
@@ -382,7 +386,8 @@ struct ConsoleNavigator: View {
                 Spacer(minLength: 8)
                 Button { showsSearch = true } label: {
                     Image(systemName: "magnifyingglass").font(.title3.weight(.medium))
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 44, height: 44).contentShape(Circle())
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .frame(width: Self.headerButtonSize, height: Self.headerButtonSize).contentShape(Circle())
                 }
                 .consoleGlass(in: Circle(), interactive: true)
                 .accessibilityLabel("Search recent chats").accessibilityIdentifier("navigation.openSearch")
@@ -391,9 +396,14 @@ struct ConsoleNavigator: View {
     }
 
     @ViewBuilder private var shortcuts: some View {
+        if let tool = model.catalog.action("importCloud") {
+            Button { perform(.importCloud) } label: {
+                shortcutLabel(Text(verbatim: tool.title), icon: tool.symbol)
+            }.accessibilityIdentifier("navigation.importCloud")
+        }
         Button(action: openWorkspaces) { shortcutLabel(Text("Workspaces"), icon: "folder") }
             .accessibilityIdentifier("navigation.workspaces")
-        ForEach(model.catalog.actions.filter { !["newCloud", "settings", "retry"].contains($0.id) }) { tool in
+        ForEach(model.catalog.actions.filter { !["newCloud", "importCloud", "settings", "retry"].contains($0.id) }) { tool in
             Button { perform(ConsoleCatalog.Action(id: tool.id)) } label: {
                 shortcutLabel(Text(verbatim: tool.title), icon: tool.symbol)
             }.accessibilityIdentifier("navigation." + tool.id)
@@ -413,14 +423,12 @@ struct ConsoleNavigator: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            if let create = model.catalog.action("newCloud") {
+            if model.catalog.action("newCloud") != nil {
                 Button { perform(.newCloud) } label: {
-                    Label {
-                        Text(verbatim: create.title)
-                    } icon: { Image(systemName: "square.and.pencil") }
-                        .font(.headline).foregroundStyle(Color(uiColor: .systemBackground))
+                    Label("New chat", systemImage: "square.and.pencil").font(.headline)
+                        .foregroundStyle(.white)
                 }
-                .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.primary)
+                .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.indigo)
                 .accessibilityHint("Start a cloud conversation")
                 .accessibilityIdentifier("navigation.newCloud")
             }

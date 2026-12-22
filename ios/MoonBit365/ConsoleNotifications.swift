@@ -21,6 +21,7 @@ struct ConsoleNotifications: View {
 
     let panel: Panel
     let perform: (String) -> Void
+    private let maxHeight: CGFloat = 220
     @State private var height: CGFloat = 64
 
     var body: some View {
@@ -38,6 +39,7 @@ struct ConsoleNotifications: View {
                                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                                             .accessibilityLabel(dismiss.label)
                                     }
+                                    .frame(minHeight: 44)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -48,20 +50,27 @@ struct ConsoleNotifications: View {
                             }
                         }
                         if let toggle = item.toggle {
-                            Button(toggle.label) { perform(toggle.id) }
+                            Button { perform(toggle.id) } label: {
+                                Text(toggle.label).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(toggle.disabled)
                         }
                         if let detail = item.details {
                             Text(detail).font(.footnote.monospaced()).textSelection(.enabled)
                         }
                     }
-                    .padding(14)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
                     .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
                 }
             }
+            .consoleGlassGroup()
+            .padding(.vertical, 6)
             .font(.subheadline)
             .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(height, 220))
+        .scrollClipDisabled(height <= maxHeight)
+        .frame(height: min(height, maxHeight))
     }
 }

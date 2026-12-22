@@ -153,6 +153,7 @@ fn GithubPicker::native_form(
     }
   } else if self.authorize is Some(_) {
     connectors
+    .for_server("github")
     .form(locale, cloud=true, disconnected="github")
     .native_rows(form, msg => Msg::CloudConnectors(epoch, msg))
   }

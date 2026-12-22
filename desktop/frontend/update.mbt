@@ -2356,6 +2356,19 @@ fn update_msg(
       account_loaded(dispatch, model, epoch, result)
     AccountPreferencesChanged(enabled) =>
       change_account_preferences(dispatch, model, enabled)
+    RetryAccountPreferences => {
+      let controls = model.account_controls
+      let prefs = controls.preferences
+      guard model.settings_dialog_open() &&
+        prefs.value is None &&
+        prefs.error is Some(_) &&
+        !prefs.pending else {
+        return (@cmd.none, model)
+      }
+      // Let sync_account_preferences issue the read with its account guards.
+      let preferences = { ..prefs, error: None, }
+      (@cmd.none, { ..model, account_controls: { ..controls, preferences, }, })
+    }
     AccountPreferencesLoaded(request, result) =>
       account_preferences_loaded(dispatch, model, request, result)
     CloudSkillsLoaded(access, result) =>
@@ -2555,7 +2568,15 @@ fn update_msg(
         msg,
         model.cloud_connectors,
         cloud_token=account.token,
-        open_external=url => open_external_link(dispatch, url),
+        // Mobile presents the provider link next to the code. The local
+        // shell.openExternal bridge is only available on the desktop host.
+        open_external=url => {
+          if native_mobile_shell() {
+            @cmd.none
+          } else {
+            open_external_link(dispatch, url)
+          }
+        },
       )
       let reload = if model.github_import is Some({ connected: false, .. }) &&
         msg

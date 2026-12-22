@@ -51,33 +51,39 @@ fn NativeData::form(
     form.section(@settings.text(locale, Privacy))
     let title = @settings.text(locale, HelpImproveSeekMoon)
     let detail = @settings.text(locale, ContentImprovementDescription)
+    let interactive = !prefs.pending && !self.busy && self.prompt is None
     if prefs.value is Some(enabled) {
       form.toggle(
         "sharing",
         title,
         enabled,
         AccountPreferencesChanged(!enabled),
-        enabled=!prefs.pending && !self.busy && self.prompt is None,
+        enabled=interactive,
         detail~,
       )
+      if prefs.error is Some(error) {
+        form.text(
+          @settings.text(locale, PreferencesSaveFailed(error.text(locale))),
+          error=true,
+        )
+      }
+    } else if prefs.error is Some(error) {
+      form.button(
+        "retry:sharing",
+        title,
+        RetryAccountPreferences,
+        enabled=interactive,
+        detail=error.text(locale),
+      )
+    } else if prefs.pending {
+      form.items.push({
+        "kind": "text",
+        "title": title,
+        "detail": @settings.text(locale, LoadingSettings),
+        "pending": true,
+      })
     } else {
       form.text(title, detail~)
-      if prefs.pending {
-        form.text(@settings.text(locale, LoadingSettings))
-      }
-    }
-    if prefs.error is Some(error) {
-      form.text(
-        @settings.text(
-          locale,
-          if prefs.value is Some(_) {
-            PreferencesSaveFailed(error.text(locale))
-          } else {
-            PreferencesReadFailed(error.text(locale))
-          },
-        ),
-        error=true,
-      )
     }
   }
   let summary = [

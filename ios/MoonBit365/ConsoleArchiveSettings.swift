@@ -32,30 +32,61 @@ struct ConsoleArchiveSettings: View {
     let perform: (String) -> Void
     let setFilter: (String, String) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Group {
-            Section {
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(Array(archive.summary.enumerated()), id: \.offset) { index, text in
-                        Text(verbatim: text)
-                            .font(index == 0 ? .headline : .subheadline)
-                            .foregroundStyle(index == 0 ? Color.primary : .secondary)
+            if archive.filter == nil, let empty = archive.empty {
+                HStack(spacing: 12) {
+                    Text(verbatim: archive.summary.first ?? empty)
+                    Spacer(minLength: 0)
+                    Text("None").foregroundStyle(.secondary)
+                }
+                .consoleSettingRow()
+                .consoleGroup()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: empty))
+            } else {
+                archiveList
+            }
+        }
+        .accessibilityIdentifier("settings.archive")
+    }
+
+    private var archiveList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let title = archive.summary.first {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let count = archive.summary.dropFirst().first {
+                        Text(verbatim: count).font(.footnote).foregroundStyle(.secondary)
                     }
-                }.accessibilityIdentifier("settings.archive")
-                if let filter = archive.filter {
-                    ArchiveFilter(filter: filter, setValue: setFilter)
                 }
-                if let empty = archive.empty {
-                    Text(verbatim: empty).font(.subheadline).foregroundStyle(.secondary)
-                }
+                .padding(.horizontal, 4)
+            }
+            if let filter = archive.filter {
+                ArchiveFilter(filter: filter, setValue: setFilter)
+            }
+            if let empty = archive.empty {
+                Text(verbatim: empty)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .padding(.horizontal, 20)
             }
             ForEach(archive.groups) { group in
-                Section {
-                    ForEach(group.rows) { chat in
-                        chatRow(chat)
-                    }
-                } header: {
-                    Text(verbatim: group.title)
+                if archive.groups.count > 1 {
+                    Text(verbatim: group.title).consoleFootnote().accessibilityAddTraits(.isHeader)
+                }
+                ConsoleRows(items: group.rows) { chat in
+                    chatRow(chat)
+                }
+            }
+            if archive.empty == nil {
+                ForEach(Array(archive.summary.dropFirst(2).enumerated()), id: \.offset) { _, note in
+                    Text(verbatim: note).consoleFootnote()
                 }
             }
         }
@@ -91,11 +122,12 @@ struct ConsoleArchiveSettings: View {
                     Image(systemName: "ellipsis.circle").font(.title3)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
                 .disabled(chat.actions.allSatisfy(\.disabled))
                 .accessibilityLabel(Text("Actions for \(chat.title)"))
             }
         }
-        .buttonStyle(.borderless)
+        .padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 6)
     }
 }
 
@@ -117,19 +149,7 @@ private struct ArchiveFilter: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField(filter.label, text: Binding(get: { query }, set: edit))
-                .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
-                .accessibilityIdentifier("settings.archive.filter")
-            if !query.isEmpty {
-                Button { edit("") } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
-                }.buttonStyle(.plain).accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 46)
-        .consoleGlass(in: Capsule())
+        ConsoleSearchField(label: filter.label, text: Binding(get: { query }, set: edit))
+            .accessibilityIdentifier("settings.archive.filter")
     }
 }

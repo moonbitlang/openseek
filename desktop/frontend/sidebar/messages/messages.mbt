@@ -49,7 +49,7 @@ pub(all) enum Message {
 pub fn text(locale : @i18n.Locale, message : Message) -> String {
   match (locale, message) {
     (English, ImportGithub) => "Import from GitHub repository"
-    (SimplifiedChinese, ImportGithub) => "从 Github 仓库导入"
+    (SimplifiedChinese, ImportGithub) => "从 GitHub 仓库导入"
     (TraditionalChinese, ImportGithub) => "從 GitHub 儲存庫匯入"
     (Japanese, ImportGithub) => "GitHub リポジトリからインポート"
     (Spanish, ImportGithub) => "Importar desde un repositorio de GitHub"

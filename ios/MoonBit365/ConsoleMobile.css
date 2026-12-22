@@ -2,10 +2,12 @@
    document canvas intact so WebKit can extend it into both safe areas. */
 :root {
     --mobile-touch-size: 44px;
+    --ios-header-height: calc(var(--mobile-touch-size) + 16px);
     --mobile-tab-gap: 4px;
     --mobile-light-canvas: #ffffff;
     --mobile-dark-canvas: #000000;
     --ios-chat-canvas: Canvas;
+    --ios-grouped-canvas: Canvas;
     --ios-glass: color-mix(in srgb, var(--color-bg-surface) 81%, transparent);
     --ios-blur: saturate(155%) blur(18px);
     --ios-edge: color-mix(in srgb, var(--color-text-primary) 14%, transparent);
@@ -13,7 +15,11 @@
 }
 
 @supports (color: light-dark(white, black)) {
-    :root { --ios-chat-canvas: light-dark(var(--mobile-light-canvas), var(--mobile-dark-canvas)); }
+    :root {
+        --ios-chat-canvas: light-dark(var(--mobile-light-canvas), var(--mobile-dark-canvas));
+        /* iOS grouped list colors for the pages which still render in WebKit. */
+        --ios-grouped-canvas: light-dark(#f2f2f7, #000);
+    }
 }
 @supports not (color: light-dark(white, black)) {
     :root {
@@ -53,14 +59,14 @@
     border-radius: 24px; background: var(--ios-glass); box-shadow: var(--ios-shadow); pointer-events: none;
 }
 
+/* Reserve space for the native menu above the transcript. */
+.app {
+    --titlebar-control-size: var(--mobile-touch-size);
+    --topbar-height: var(--ios-header-height);
+}
 .topbar button.panel-toggle, .right-panel-toggle,
-:is(#settings-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
-    background: var(--ios-glass) !important;
-    border: 1px solid var(--ios-edge) !important;
+:is(#settings-dialog, #management-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
     border-radius: 100px !important;
-    box-shadow: var(--ios-shadow);
-    -webkit-backdrop-filter: var(--ios-blur);
-    backdrop-filter: var(--ios-blur);
     color: var(--color-text-primary) !important;
 }
 main > .composer .composer-inner {
@@ -81,17 +87,89 @@ main > .composer .composer-inner::before {
     backdrop-filter: var(--ios-blur);
 }
 
-:is(#settings-dialog, #skills-dialog, #skill-detail-dialog)[open] {
+:is(#settings-dialog, #management-dialog, #skills-dialog, #skill-detail-dialog)[open] {
     font-family: -apple-system, system-ui, sans-serif;
 }
-:is(#settings-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-title"] {
+:is(#settings-dialog, #management-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-title"] {
     font-family: -apple-system, system-ui, sans-serif !important;
     line-height: 1.2 !important;
 }
-:is(#settings-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
+:is(#settings-dialog, #management-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
     margin: 4px 10px !important;
 }
-:is(#settings-dialog .settings-tab-list, #skills-dialog .skills-toolbar)
+/* Settings and skills may keep the native header while hosting the body. */
+.mobile-hosted-tool:has(> .settings-content) {
+    background: var(--ios-grouped-canvas);
+    font-family: -apple-system, system-ui, sans-serif;
+}
+dialog:modal::backdrop { background: rgb(0 0 0 / 50%); }
+:is(#settings-dialog, #management-dialog) .settings-tab-panel,
+.mobile-hosted-tool > .settings-content { padding: 10px 16px 18px; }
+.settings-content .form-section-body {
+    padding: 0 20px;
+    border-radius: 28px;
+    background: var(--ios-glass);
+    box-shadow: var(--ios-shadow);
+}
+.settings-content .form-row { flex-wrap: wrap; gap: 6px 12px; padding: 10px 0; }
+.settings-content .form-row-label { font: -apple-system-body; }
+.settings-content .form-row-description { font: -apple-system-footnote; }
+.settings-content .form-row:not(.stack):has(select, [role="switch"], [role="radiogroup"], .setting-select, .settings-segmented) {
+    flex-direction: row; align-items: center; padding-block: 5px; min-height: 54px;
+}
+.settings-content .form-row:not(.stack) .form-row-controls { width: auto; min-width: 0; }
+.settings-content .form-row:has(#font-size-select, #language-select, #notification-corner-select, .settings-segmented)
+    .form-row-description:not(.danger) { display: none; }
+.settings-content .form-row :is(.setting-select-button, select) {
+    border-color: transparent; background: transparent; box-shadow: none;
+    color: var(--color-text-secondary); font: -apple-system-body;
+}
+.settings-content :is(button, input, select, [role="switch"]),
+:is(#github-import-dialog, #project-picker-dialog, #schedules-dialog, #api-setup-dialog) :is(button, input, select) {
+    min-height: var(--mobile-touch-size);
+}
+:is(#github-import-dialog, #project-picker-dialog) .picker-location-bar { flex-wrap: wrap; }
+#github-import-dialog .picker-location-bar:has(.toolbar-filter) {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--mobile-touch-size);
+}
+#github-import-dialog .picker-location-bar:has(.toolbar-filter) > * { min-width: 0; width: 100% !important; }
+#github-import-dialog .toolbar-filter { --rui-control-font-size: 16px; }
+/* The repository grid reserves space for a scrolling list even during authorization. */
+#github-import-dialog[open]:has(.form-section) {
+    display: block; height: fit-content; overflow-y: auto !important;
+}
+#github-import-dialog:has(.form-section) [data-slot="dialog-header"] {
+    min-height: 54px; box-sizing: border-box; padding-inline-end: 60px;
+}
+#github-import-dialog:has(.form-section) > form:has([data-slot="dialog-close"]) {
+    position: absolute !important; inset: 5px 5px auto auto !important; padding: 0; border: none;
+}
+#github-import-dialog:has(.form-section) [data-slot="dialog-close"] { min-width: 44px; }
+#github-import-dialog:has(.form-section) .picker-content > .dialog-content { padding: 8px 16px 0; }
+#github-import-dialog:has(.form-section) .picker-footer { display: none !important; }
+#github-import-dialog .form-section-title,
+#github-import-dialog .form-section:has(.form-row-controls button) .form-section-header,
+#github-import-dialog .form-row:not(.stack):has(button) .form-row-description:not(.danger) { display: none; }
+#github-import-dialog .form-row:not(.stack) {
+    flex-direction: row; align-items: center; min-height: 54px; padding: 5px 0;
+}
+#github-import-dialog .form-row:not(.stack) .form-row-controls { width: auto; }
+#github-import-dialog .form-row:not(.stack) .form-row-status:not(.danger) { display: none; }
+#github-import-dialog .form-row:not(.stack) button {
+    border-radius: 22px !important; background: var(--color-text-primary) !important;
+    color: var(--ios-grouped-canvas) !important;
+}
+:is(#github-import-dialog, #project-picker-dialog) :is(.picker-crumbs, .toolbar-filter, [data-slot="native-select"]) {
+    --rui-input-background: transparent;
+}
+:is(#github-import-dialog, #project-picker-dialog) .picker-row { border-radius: 14px; font: -apple-system-body; }
+:is(#github-import-dialog, #project-picker-dialog) .picker-list-heading {
+    background: transparent;
+    -webkit-backdrop-filter: var(--ios-blur);
+    backdrop-filter: var(--ios-blur);
+}
+#github-import-dialog .picker-row-name { white-space: normal; overflow-wrap: anywhere; padding-block: 6px; }
+:is(#settings-dialog .settings-tab-list, #management-dialog .settings-tab-list, #skills-dialog .skills-toolbar)
     :where([data-slot="tabs-trigger"])[aria-selected="true"] {
     background: var(--ios-glass) !important; box-shadow: inset 0 0 0 1px var(--ios-edge), var(--ios-shadow);
 }
@@ -111,8 +189,7 @@ main > .composer .composer-inner::before {
     }
 }
 
-.skills-page :is(.search-field, .setting-select-button, button[role="combobox"], .skills-results-meta button, .skill-action, .skill-menu-trigger),
-.skill-detail-page :is(.skill-action, .skill-copy-button, .skill-menu-trigger) {
+.skills-page :is(.search-field, .setting-select-button, button[role="combobox"], .skills-results-meta button) {
     border: 1px solid var(--ios-edge) !important; box-shadow: var(--ios-shadow);
     background: var(--ios-glass) !important;
     color: var(--color-text-primary);
@@ -124,8 +201,12 @@ main > .composer .composer-inner::before {
     box-shadow: var(--ios-shadow), var(--shadow-surface);
     -webkit-backdrop-filter: var(--ios-blur); backdrop-filter: var(--ios-blur);
 }
+:is(.skills-page, .skill-detail-page) :is(.skill-copy-button, .skill-menu-trigger) {
+    box-shadow: none; border-color: transparent !important; background: transparent !important;
+    min-height: var(--mobile-touch-size); min-width: var(--mobile-touch-size);
+}
 .skills-grid .skill-row, .skill-detail-header {
-    border-radius: 20px;
+    border-radius: 28px;
     border: 1px solid var(--ios-edge);
     background: var(--ios-glass); box-shadow: var(--ios-shadow);
 }
@@ -136,22 +217,87 @@ main > .composer .composer-inner::before {
     font-weight: 400;
 }
 
-/* Hosted controls retain their own actions, accents, text and focus rings. */
-.app :is(.menu-surface, .jump-latest, .editor-tabsbar),
-dialog:is([data-seekmoon-transfer], #session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
+/* A single material per floating surface. Keep its child controls, text and
+   focus rings in the web layout, including when transparency is reduced. */
+.topbar button.panel-toggle, .right-panel-toggle,
+:is(#settings-dialog, #management-dialog, #skills-dialog, #skill-detail-dialog) [data-slot="dialog-close"],
+.mobile-chat-content .conversation-load-state.failed button,
+.app :is(.menu-surface, .jump-latest, .editor-tabsbar, .selection-actions, .archived-read-only-bar, .overview-preview),
+dialog:is([data-seekmoon-transfer], .dialog-size-small, .dialog-size-medium, [data-slot="alert-dialog"])[open] {
     background: var(--ios-glass) !important;
     border: 1px solid var(--ios-edge) !important;
     box-shadow: var(--ios-shadow);
     -webkit-backdrop-filter: var(--ios-blur);
     backdrop-filter: var(--ios-blur);
 }
-.app :is(.menu-surface, .editor-tabsbar) { border-radius: 16px; }
-dialog:is([data-seekmoon-transfer], #session-import-dialog, #conversation-export-dialog, #file-share-dialog, [data-slot="alert-dialog"])[open] {
+.app :is(.menu-surface, .editor-tabsbar, .overview-preview) { border-radius: 16px; }
+
+.app .selection-actions { border-radius: 24px; }
+.app .selection-actions :is(.action-menu-item, .selection-reply-row, .selection-reply-batch, .selection-reply-submit) {
+    min-height: var(--mobile-touch-size);
+}
+.app .selection-reply-input { font: -apple-system-body; background: transparent; }
+.app .selection-reply-submit { min-width: var(--mobile-touch-size); }
+@container main-pane (width < 900px) {
+    .mobile-chat-content > .conv-overview {
+        top: var(--ios-header-height); max-height: calc(100% - var(--ios-header-height) - 6px);
+        border-radius: 22px; border-color: var(--ios-edge);
+        background: var(--ios-glass); box-shadow: var(--ios-shadow);
+        -webkit-backdrop-filter: var(--ios-blur); backdrop-filter: var(--ios-blur);
+    }
+}
+.mobile-chat-content .conv-overview-card-title { min-height: var(--mobile-touch-size); }
+.mobile-chat-content .conv-overview-mini {
+    width: var(--mobile-touch-size); height: var(--mobile-touch-size); border-radius: 50%;
+}
+dialog:is([data-seekmoon-transfer], .dialog-size-small, .dialog-size-medium, [data-slot="alert-dialog"])[open] {
     border-radius: 22px !important;
+}
+/* The reduced-capability shell keeps the native import page's sizing and canvas. */
+dialog#session-import-dialog[open] {
+    width: 100% !important; max-width: none !important; height: 100dvh !important; max-height: none !important;
+    margin: auto; padding: 16px !important; border: none !important; border-radius: 0 !important;
+    background: var(--ios-grouped-canvas) !important; box-shadow: none; overflow-y: auto;
+    -webkit-backdrop-filter: none; backdrop-filter: none; font: -apple-system-body;
+}
+#session-import-dialog [data-slot="dialog-header"] { min-height: 44px; justify-content: center; }
+#session-import-title { text-align: center; font: -apple-system-headline; }
+#session-import-dialog [data-slot="dialog-close"] {
+    min-width: 44px; min-height: 44px; border-radius: 50% !important; background: var(--ios-glass) !important;
+    color: var(--color-text-primary) !important; box-shadow: var(--ios-shadow);
+}
+#session-import-dialog .session-import-actions { gap: 16px 8px; }
+#session-import-dialog .session-import-actions > button:last-child {
+    background: var(--color-text-primary) !important; color: var(--ios-grouped-canvas) !important;
+}
+#session-import-dialog .session-import-actions > :is(input,button) { min-height: 48px; border-radius: 24px !important; }
+#session-import-dialog .session-import-actions > button:first-child {
+    justify-self: stretch; min-height: 54px; justify-content: flex-start; padding-inline: 20px;
+    background: var(--ios-glass); box-shadow: var(--ios-shadow);
 }
 .jump-latest { transform: translateY(-48px); }
 
+/* Archived and scheduled conversations replace the native input row. */
+main > .composer.archived-read-only { padding: 4px 12px 6px; }
+.app .archived-read-only-bar {
+    padding: 6px 6px 6px 16px; gap: 12px; border-radius: 24px;
+    font: -apple-system-subheadline;
+}
+.app .archived-read-only-text { font: inherit; color: var(--color-text-primary); }
+.app .archived-read-only-restore {
+    min-height: var(--mobile-touch-size); max-width: 50%; padding-inline: 16px;
+    border: 0; background: transparent;
+    font: inherit; font-weight: 600; white-space: normal;
+}
+
 /* The file tab strip paints over UIKit. The tree and preview keep their canvas. */
+.app .editor-tab { min-height: var(--mobile-touch-size); }
+.app .editor-tab:is(.active, [aria-expanded="true"]) { font-weight: 600; }
+.app .editor-tab .tab-close { width: var(--mobile-touch-size); height: var(--mobile-touch-size); }
+.app .panel-open > .right-panel-toggle {
+    background: transparent !important; border: 0 !important; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+}
 html[data-ios-file-glass],
 html[data-ios-file-glass] :is(body, #app, .app, .content, main) {
     background-color: transparent !important;
@@ -185,8 +331,12 @@ html[data-ios-transfer-glass="shown"] dialog:modal::backdrop { mask-position: 0 
 
 /* Match the sidebar's system background; keep raised surfaces and message
    bubbles on their own palette. The document also supplies WebKit's under-page fill. */
-main:has(> :is(#transcript, .transcript, .composer)), .mobile-chat-content { --color-bg-canvas: var(--ios-chat-canvas); }
+main:has(> :is(.transcript-stage, .composer)), .mobile-chat-content { --color-bg-canvas: var(--ios-chat-canvas); }
 html:has(.mobile-chat-content), html:has(.mobile-chat-content) body { background-color: var(--ios-chat-canvas); }
+.mobile-chat-content > .transcript-stage > .transcript {
+    padding-top: var(--ios-header-height);
+    scroll-padding-top: var(--ios-header-height);
+}
 .mobile-chat-content .conversation-load-state.failed {
     gap: 8px; padding: 20px 28px; box-sizing: border-box;
     font: -apple-system-body; color: var(--color-text-primary);
@@ -196,11 +346,9 @@ html:has(.mobile-chat-content), html:has(.mobile-chat-content) body { background
 .mobile-chat-content .conversation-load-state.failed button {
     min-height: 44px; margin-top: 12px; padding-inline: 24px !important; border-radius: 22px !important;
     font: -apple-system-headline !important; color: var(--color-text-primary);
-    background: var(--ios-glass); border: 1px solid var(--ios-edge);
 }
 
-/* UIKit lays out the editing row below this viewport. The remaining chips,
-   completion list, follow-up picker and model controls stay in the web flow. */
+/* Partial shells can own just the editing row and leave accessories in WebKit. */
 main > .composer:has([data-native-draft]) { padding-bottom: 0; }
 main > .composer .composer-inner[data-native-draft] {
     display: flex; align-items: center; justify-content: space-between;
@@ -211,12 +359,6 @@ main > .composer .composer-inner[data-native-draft] {
 main > .composer #composer-followup-select { -webkit-tap-highlight-color: transparent; }
 main > .composer #composer-followup-select:is(:active, [aria-expanded="true"]) { color: var(--color-text-primary); }
 main > .composer #composer-followup-select:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: -2px; }
-
-/* Hosted-only settings such as the engine can have text fields and secrets.
-   Keep their editors in WebKit and give forms room to wrap on iPhone. */
-#settings-dialog .settings-tab-panel .form-row {
-    flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 14px;
-}
 
 /* Leave text selection and ordinary links outside the shared menu to WebKit. */
 :root[data-seekmoon-mobile-shell~="contextMenu"] :is(

@@ -17,7 +17,12 @@
 "Offline" = "离线";
 "Recent chats" = "最近对话";
 "Chats" = "聊天";
+"None" = "暂无";
+"%lld results" = "%lld 个结果";
 "Conversations" = "对话";
+"Authorize" = "授权";
+"More" = "更多";
+"GitHub authorization is unavailable." = "暂时无法获取 GitHub 授权。";
 "Retry" = "重试";
 "No cloud conversations yet." = "还没有云端对话。";
 "New workspace chat" = "新建工作区对话";

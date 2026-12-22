@@ -15,6 +15,37 @@ fn step(
 }
 
 ///|
+test "repository import offers only the GitHub server and leaves settings intact" {
+  let github : @protocol.ConnectorInfo = {
+    id: "cloud:7",
+    name: "github",
+    skill: "github",
+    source: "github",
+    auth: "oauth",
+    connected: false,
+    error: None,
+  }
+  let other = { ..github, id: "github", name: "notes", }
+  let loaded = step(
+    step(@connectors.State::empty(), Refresh),
+    Received(1, None, {
+      connectors: [other, github],
+      error: None,
+      authorization: None,
+    }),
+  )
+  let access = loaded.for_server("github").form(English, cloud=true)
+  assert_true(
+    access.resolve("connect:cloud:7") is Some(Send(Connect("cloud:7"))),
+  )
+  assert_true(access.resolve("connect:github") is None)
+  assert_true(
+    loaded.form(English, cloud=true).resolve("connect:github")
+    is Some(Send(Connect("github"))),
+  )
+}
+
+///|
 test "cancel fences a late successful OAuth poll and permits another login" {
   let initial = @connectors.State::empty()
   let starting = step(initial, Connect("github"))

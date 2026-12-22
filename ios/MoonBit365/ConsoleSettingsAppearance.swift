@@ -25,30 +25,15 @@ struct ConsoleAppearanceForm: View {
     let select: (String) -> Void
 
     var body: some View {
-        Form {
+        ConsoleForm(spacing: 32) {
             ForEach(settings.groups, id: \.title) { group in
-                Section {
-                    ForEach(group.rows) { row in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Picker(selection: Binding(
-                                get: { row.options.first(where: \.selected)?.id },
-                                set: { if let id = $0 { select(id) } }
-                            )) {
-                                ForEach(row.options) { option in
-                                    Text(verbatim: option.label).tag(Optional(option.id))
-                                }
-                            } label: {
-                                Text(verbatim: row.label)
-                            }
-                            .pickerStyle(.menu)
-                            .accessibilityIdentifier("settings.appearance." + row.id)
-                            Text(verbatim: row.detail).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                } header: {
-                    Text(verbatim: group.title)
+                ConsoleRows(items: group.rows) { row in
+                    ConsoleOptionMenu(title: row.label, options: row.options, select: select, isSetting: true)
+                        .accessibilityHint(Text(verbatim: row.detail))
+                        .accessibilityIdentifier("settings.appearance." + row.id)
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text(verbatim: group.title))
             }
         }
     }

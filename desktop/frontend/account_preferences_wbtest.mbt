@@ -172,3 +172,38 @@ test "an expired preference credential uses the existing account expiry flow" {
   assert_true(expired.account is None)
   assert_eq(expired.account_controls.preferences.value, None)
 }
+
+///|
+test "retrying a failed native preference read never changes consent" {
+  let dispatch = test_dispatch()
+  let (_, loading) = update(dispatch, OpenSetup, integrated_cloud_model())
+  let request = loading.account_controls.preferences.request
+  let (_, failed) = update(
+    dispatch,
+    AccountPreferencesLoaded(request, Err(Http(502))),
+    loading,
+  )
+  let form = failed.native_data().form(English)
+  assert_true(form.resolve("sharing", None) is None)
+  let retry = form.resolve("retry:sharing", None).unwrap()
+  assert_true(retry is RetryAccountPreferences)
+  let (_, pending) = update(dispatch, retry, failed)
+  let next = pending.account_controls.preferences
+  assert_true(next.pending && next.value is None && next.request > request)
+  assert_true(
+    pending.native_data().form(English).resolve("retry:sharing", None) is None,
+  )
+  let (_, ready) = update(
+    dispatch,
+    AccountPreferencesLoaded(next.request, Ok(false)),
+    pending,
+  )
+  assert_true(
+    ready.native_data().form(English).resolve("sharing", None)
+    is Some(AccountPreferencesChanged(true)),
+  )
+  let (_, stale) = update(dispatch, retry, ready)
+  assert_true(
+    stale.account_controls.preferences == ready.account_controls.preferences,
+  )
+}

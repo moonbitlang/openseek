@@ -40,6 +40,7 @@ pub(all) enum Msg {
 #derive(Eq)
 type State
 pub fn State::empty() -> Self
+pub fn State::for_server(Self, String) -> Self
 pub fn State::form(Self, @i18n.Locale, cloud? : Bool, disconnected? : String) -> Form
 pub fn State::is_empty(Self) -> Bool
 

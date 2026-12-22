@@ -18,7 +18,7 @@ struct ConsoleQuestionBar: View {
             let step = session.step
             Button { session.isSheetPresented = true } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "questionmark.bubble.fill").font(.title2).foregroundStyle(.tint)
+                    Image(systemName: "questionmark.bubble").font(.title2)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(step.heading + (step.count > 1 ? "  \(step.index + 1) / \(step.count)" : ""))
                             .font(.caption).foregroundStyle(.secondary)
@@ -53,23 +53,22 @@ private struct QuestionSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if step.count > 1 {
                         HStack {
-                            arrow(step.back, "chevron.left")
+                            arrow(step.back, "chevron.backward")
                             Text("\(step.index + 1) / \(step.count)").monospacedDigit()
-                            arrow(step.forward, "chevron.right")
+                            arrow(step.forward, "chevron.forward")
                         }
                         .font(.subheadline)
+                        .consoleGlassGroup()
                     }
                     Text(step.title).font(.title3.weight(.semibold)).textSelection(.enabled)
                     ForEach(step.choices) { choice in
                         Button { session.queue.enqueue(choice.id) } label: {
                             HStack {
                                 Image(systemName: choice.selected ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(.tint)
                                 Text(choice.action.label).multilineTextAlignment(.leading)
                                 Spacer()
                             }
-                            .padding(14)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
+                            .consoleFormRow()
                         }
                         .buttonStyle(.plain)
                         .disabled(choice.action.disabled)
@@ -78,8 +77,7 @@ private struct QuestionSheet: View {
                     }
                     TextField(step.placeholder, text: Binding(get: { session.text }, set: session.edit), axis: .vertical)
                         .lineLimit(2...6)
-                        .padding(14)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
+                        .consoleField()
                         .disabled(!step.enabled)
                         .accessibilityIdentifier("questions.answer")
                     if session.editFailed {
@@ -94,18 +92,17 @@ private struct QuestionSheet: View {
                 .id(step.index)
             }
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) {
-                HStack {
-                    Button(step.skip.label) { session.queue.enqueue(step.skip.id) }
-                        .disabled(step.skip.disabled)
-                    Spacer()
-                    Button(step.primary.label) { session.queue.enqueue(step.primary.id) }
-                        .consoleButton(prominent: true)
-                        .disabled(step.primary.disabled)
-                        .accessibilityIdentifier("questions.primary")
+            .consoleBar(edge: .bottom) {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        skip
+                        Spacer(minLength: 8)
+                        primary
+                    }
+                    VStack(spacing: 8) { primary; skip }
                 }
+                .controlSize(.large)
                 .padding(.horizontal, 20).padding(.vertical, 8)
-                .background(.bar)
             }
             .navigationTitle(step.heading).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -114,10 +111,28 @@ private struct QuestionSheet: View {
         }
     }
 
-    private func arrow(_ action: ConsoleSettings.Control, _ symbol: String) -> some View {
-        Button(action.label, systemImage: symbol) { session.queue.enqueue(action.id) }
-            .labelStyle(.iconOnly)
-            .frame(minWidth: 44, minHeight: 44)
+    private var skip: some View {
+        let action = session.step.skip
+        return Button(action.label) { session.queue.enqueue(action.id) }
+            .consoleButton(prominent: false)
             .disabled(action.disabled)
+    }
+
+    private var primary: some View {
+        let action = session.step.primary
+        return Button(action.label) { session.queue.enqueue(action.id) }
+            .consoleButton(prominent: true)
+            .disabled(action.disabled)
+            .accessibilityIdentifier("questions.primary")
+    }
+
+    private func arrow(_ action: ConsoleSettings.Control, _ symbol: String) -> some View {
+        Button { session.queue.enqueue(action.id) } label: {
+            Label(action.label, systemImage: symbol).labelStyle(.iconOnly)
+                .frame(width: 44, height: 44).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .consoleGlass(in: Circle(), interactive: action.enabled)
+        .disabled(action.disabled)
     }
 }

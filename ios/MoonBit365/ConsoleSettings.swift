@@ -41,7 +41,7 @@ struct ConsoleSettingsScreen: View {
         })
     }
 
-    private let hostedBackground = Color(uiColor: .systemBackground)
+    private let hostedBackground = Color(uiColor: .systemGroupedBackground)
 
     var body: some View {
         let title = navigation.sections.first { $0.id == navigation.page }?.label ?? String(localized: "Settings")
@@ -58,13 +58,9 @@ struct ConsoleSettingsScreen: View {
                 .navigationDestination(for: Level.self) { _ in
                     Group {
                         if showsWebContent {
-                            if #available(iOS 26.0, *) {
-                                Color.clear.toolbarBackground(.hidden, for: .navigationBar)
-                            } else {
-                                hostedBackground
-                                    .toolbarBackground(hostedBackground, for: .navigationBar)
-                                    .toolbarBackground(.visible, for: .navigationBar)
-                            }
+                            hostedBackground.ignoresSafeArea()
+                                .toolbarBackground(hostedBackground, for: .navigationBar)
+                                .toolbarBackground(.visible, for: .navigationBar)
                         } else if case .tool(_, let content) = nativeForm {
                             content
                         } else if case .appearance(let appearance) = nativeForm {
@@ -80,25 +76,17 @@ struct ConsoleSettingsScreen: View {
     }
 
     private var settingsHome: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                if let account = navigation.sections.first(where: { $0.id == "general" }) {
-                    sectionButton(account, account: true)
-                        .consoleGlass(in: RoundedRectangle(cornerRadius: 23))
-                }
-                let others = navigation.sections.filter { $0.id != "general" }
-                if !others.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(others) { section in
-                            sectionButton(section, account: false)
-                            if section.id != others.last?.id { Divider().padding(.leading, 56) }
-                        }
-                    }.consoleGlass(in: RoundedRectangle(cornerRadius: 23))
+        ConsoleForm(spacing: 32) {
+            if let account = navigation.sections.first(where: { $0.id == "general" }) {
+                sectionButton(account, account: true).consoleGroup()
+            }
+            let others = navigation.sections.filter { $0.id != "general" }
+            if !others.isEmpty {
+                ConsoleRows(items: others, inset: 52) { section in
+                    sectionButton(section, account: false)
                 }
             }
-            .padding(16)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
     }
 
     private func sectionButton(_ section: ConsoleSettingsNavigation.Section, account: Bool) -> some View {
@@ -107,7 +95,7 @@ struct ConsoleSettingsScreen: View {
                 if account, let identity, !identity.login.isEmpty {
                     AccountAvatar(name: identity.login, url: identity.avatar)
                 } else {
-                    Image(systemName: symbol(for: section.id)).frame(width: 32)
+                    Image(systemName: symbol(for: section.id)).font(.title3).frame(width: 20)
                 }
                 Text(verbatim: section.label)
                 Spacer(minLength: 8)
@@ -118,7 +106,7 @@ struct ConsoleSettingsScreen: View {
                 Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary).accessibilityHidden(true)
             }
-            .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 54).contentShape(Rectangle())
+            .consoleSettingRow()
         }
         .buttonStyle(.plain).accessibilityIdentifier("settings-tab-" + section.id)
     }
@@ -128,92 +116,99 @@ struct ConsoleSettingsScreen: View {
         case "appearance": "paintpalette"
         case "engine": "cpu"
         case "connectors": "powerplug"
-        case "remote": "server.rack"
+        case "remote": "desktopcomputer"
         case "data": "archivebox"
         default: "gearshape"
         }
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var form: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                let sectionActions = mcp.map { [$0.form.refresh] } ?? devices?.actions ?? []
-                if let title = mcp?.form.heading {
-                    ViewThatFits(in: .horizontal) {
-                        HStack {
-                            Text(verbatim: title).font(.headline).fixedSize()
-                            Spacer()
-                            actions(sectionActions)
-                        }
-                        VStack(alignment: .leading) {
-                            Text(verbatim: title).font(.headline)
-                            actions(sectionActions)
-                        }
-                    }
-                } else if !sectionActions.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { actions(sectionActions) }
-                        VStack(alignment: .leading) { actions(sectionActions) }
-                    }
+        ConsoleForm(spacing: 24) {
+            if let add = devices?.add {
+                Button { performControl(add.id) } label: {
+                    Label(add.label, systemImage: "plus").consoleSettingRow()
                 }
-                ForEach(mcp?.form.rows ?? devices?.rows ?? []) { row in
-                    VStack(alignment: .leading, spacing: 9) {
-                        Text(verbatim: row.title).font(.headline)
-                        if let detail = row.detail, !detail.isEmpty {
-                            Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        if let values = row.values {
-                            ForEach(Array(values.enumerated()), id: \.offset) { _, value in
-                                Text(verbatim: value)
-                            }
-                        }
-                        ForEach(Array(row.statuses.enumerated()), id: \.offset) { _, status in
-                            switch status.kind {
-                            case .code:
-                                Text(verbatim: status.text).font(.body.monospaced().weight(.medium))
-                                    .textSelection(.enabled).accessibilityIdentifier("settings.mcp.code")
-                            case .error, .success:
-                                Label {
-                                    Text(verbatim: status.text)
-                                } icon: {
-                                    Image(systemName: status.kind == .error ? "exclamationmark.circle" : "checkmark.circle")
+                .buttonStyle(.plain).disabled(!add.enabled).consoleGroup()
+            }
+            let rows = mcp?.form.rows ?? devices?.rows ?? []
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let heading = mcp?.form.heading {
+                        Text(verbatim: heading).consoleFootnote().accessibilityAddTraits(.isHeader)
+                    }
+                    ConsoleRows(items: rows) { row in
+                        let vertical = typeSize.isAccessibilitySize || row.controls.count > 1
+                        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                            : AnyLayout(HStackLayout(spacing: 12))
+                        layout {
+                            description(row).frame(maxWidth: .infinity, alignment: .leading)
+                            if !row.controls.isEmpty {
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 12) { actions(row.controls) }.fixedSize()
+                                    VStack(alignment: .leading) { actions(row.controls) }
                                 }
-                                .font(.subheadline).foregroundStyle(status.kind == .error ? Color.red : Color.green)
-                            case .status:
-                                Text(verbatim: status.text).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
-                        if mcp != nil && !row.controls.isEmpty {
-                            ViewThatFits(in: .horizontal) {
-                                HStack { actions(row.controls) }.fixedSize(horizontal: true, vertical: false)
-                                VStack(alignment: .leading) { actions(row.controls) }
-                            }
-                        } else {
-                            actions(row.controls)
-                        }
+                        .padding(.horizontal, 20).padding(.vertical, 12)
                     }
-                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                    .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
                 }
-                ForEach(Array((devices?.alerts ?? []).enumerated()), id: \.offset) { _, alert in
-                    Text(verbatim: alert).foregroundStyle(.red)
-                }
-            }.padding(16)
+            }
+            ForEach(Array((devices?.alerts ?? []).enumerated()), id: \.offset) { _, alert in
+                Text(verbatim: alert).foregroundStyle(.red)
+            }
         }
         .id(navigation.page)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .toolbar {
+            if let refresh = mcp?.form.refresh ?? devices?.refresh.control() {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { performControl(refresh.id) } label: {
+                        Label(refresh.label, systemImage: "arrow.clockwise")
+                    }.disabled(refresh.disabled)
+                }
+            }
+        }
+    }
+
+    private func description(_ row: ConsoleSettings.Row) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: row.title)
+            if let detail = row.detail, !detail.isEmpty {
+                Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(Array((row.values ?? []).enumerated()), id: \.offset) { _, value in
+                Text(verbatim: value).font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(Array(row.statuses.enumerated()), id: \.offset) { _, status in
+                switch status.kind {
+                case .code:
+                    Text(verbatim: status.text).font(.body.monospaced().weight(.medium))
+                        .textSelection(.enabled).accessibilityIdentifier("settings.mcp.code")
+                case .error, .success:
+                    Label {
+                        Text(verbatim: status.text)
+                    } icon: {
+                        Image(systemName: status.kind == .error ? "exclamationmark.circle" : "checkmark.circle")
+                    }
+                    .font(.footnote).foregroundStyle(status.kind == .error ? Color.red : Color.green)
+                case .status:
+                    Text(verbatim: status.text).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     @ViewBuilder private func actions(_ controls: [ConsoleSettings.Control]) -> some View {
         ForEach(controls) { control in
             Button(role: control.danger ? .destructive : nil) { performControl(control.id) } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Text(verbatim: control.label)
                     if control.kind == .link { Image(systemName: "arrow.up.right").font(.caption) }
-                }.padding(.horizontal, 4).frame(minHeight: 32)
-                .foregroundStyle(control.danger ? Color.red : Color.primary)
+                }
             }
-            .consoleButton(prominent: false).disabled(control.disabled)
+            .buttonStyle(ConsoleActionStyle(primary: control.id.hasPrefix("connect:") || control.kind == .link))
+            .disabled(control.disabled)
         }
     }
 }

@@ -10,6 +10,7 @@ priv struct NativeSidebarCatalog {
   tools : Array[@sidebar.Tool]
   can_create : Bool
   can_import : Bool
+  can_import_github : Bool
   notice : String?
   can_retry : Bool
 }
@@ -42,6 +43,7 @@ fn Model::native_sidebar_catalog(self : Model) -> NativeSidebarCatalog? {
     return None
   }
   let status = self.cloud_list_placeholder()
+  let can_import = self.cloud_account() is Some(_)
   Some({
     account_id,
     account_epoch: self.account_epoch,
@@ -49,7 +51,8 @@ fn Model::native_sidebar_catalog(self : Model) -> NativeSidebarCatalog? {
     locale: self.locale,
     tools: self.sidebar_tools(),
     can_create: self.can_create_cloud_conversation(),
-    can_import: self.cloud_account() is Some(_),
+    can_import,
+    can_import_github: can_import && self.native_sidebar && !self.is_android_app,
     notice: status.map(row => row.label),
     can_retry: status is Some({ action: Some({ disabled: false, .. }), .. }),
   })
@@ -116,6 +119,9 @@ fn NativeSidebarCatalog::actions(
     items.push(
       Section("importCloud", ImportConversation, ImportCloudConversation),
     )
+  }
+  if self.can_import_github {
+    items.push(Section("importGithub", ImportGithub, ImportGithubRepository))
   }
   if self.can_retry {
     items.push(Section("retry", Refresh, RefreshCloudConversations))

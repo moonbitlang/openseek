@@ -192,6 +192,20 @@ pub fn update(
 }
 
 ///|
+/// Limit an embedded authorization form to one service without changing
+/// the account's connector list or its pending authorization.
+///
+/// ```mbt check
+/// test {
+///   let servers = @connectors.State::empty()
+///   assert_true(servers.for_server("github") == servers)
+/// }
+/// ```
+pub fn State::for_server(self : State, name : String) -> State {
+  { ..self, rows: self.rows.filter(server => server.name == name), }
+}
+
+///|
 /// Whether a successful list reply confirms that there are no connectors.
 pub fn State::is_empty(self : State) -> Bool {
   self.loaded &&

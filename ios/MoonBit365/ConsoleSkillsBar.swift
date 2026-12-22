@@ -41,6 +41,7 @@ struct ConsoleSkillsBar: View {
                     }
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(height: 56)
             if let list = page.list {
                 Picker(page.title, selection: Binding(get: { list.tabs.first { $0.selected }?.id ?? "" }, set: perform)) {
@@ -58,7 +59,7 @@ struct ConsoleSkillsBar: View {
         }
         .padding(.horizontal, 16)
         .background {
-            if content != nil { Color(uiColor: .systemGroupedBackground).ignoresSafeArea() }
+            if content != nil { Color(uiColor: .systemBackground).ignoresSafeArea() }
             else if #unavailable(iOS 26.0) { Color(uiColor: .systemBackground) }
         }
     }
