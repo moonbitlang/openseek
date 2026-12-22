@@ -554,41 +554,7 @@ fn Model::work_overview_entries(
 
 ///|
 fn Model::cloud_sidebar_status_entries(self : Model) -> Array[@section.Entry] {
-  if self.account is None {
-    let can_cancel = self.is_desktop && self.account_controls.login is Some(_)
-    [
-      @section.Placeholder({
-        id: "cloud-sign-in",
-        label: match self.account_controls.login {
-          Some(Cancelling(..)) => shell_text(self.locale, StatusCancelling)
-          Some(Waiting) => @settings.text(self.locale, WaitingBrowser)
-          None => @sidebar_messages.text(self.locale, CloudSidebarSignInHint)
-        },
-        class_name: "cloud-sign-in",
-        nested: false,
-        action: Some({
-          title: @settings.text(
-            self.locale,
-            if can_cancel {
-              Cancel
-            } else {
-              SignIn
-            },
-          ),
-          intent: if can_cancel {
-            CancelCloudSignIn
-          } else {
-            CloudSignIn
-          },
-          disabled: if can_cancel {
-            self.account_controls.login is Some(Cancelling(..))
-          } else {
-            self.account_controls.connecting
-          },
-        }),
-      }),
-    ]
-  } else if self.cloud_list_placeholder() is Some(row) {
+  if self.account is Some(_) && self.cloud_list_placeholder() is Some(row) {
     [@section.Placeholder(row)]
   } else {
     []

@@ -216,6 +216,7 @@ fn show_tab_impl(
         feedback_enabled=ctx.feedback_enabled,
         restore_scroll=true,
         markdown_source=markdown_source_selected(state, path, doc),
+        mbti_diagram=mbti_diagram_selected(state, path, doc),
         review_original?=doc.quick_diff_original(),
         diff?=doc.visible_diff(),
         search_highlights?,
@@ -1159,6 +1160,7 @@ pub fn open_file(
       path,
       target,
     }),
+    oversized_navigation: None,
   }
   (@cmd.batch([mount_cmds(dispatch), cmd]), state)
 }
@@ -2510,6 +2512,7 @@ pub fn sync(
   let state = state.sync_office_selection(ctx)
   let (capture_cmd, state) = state.sync_pdf_capture(ctx)
   let (region_cmd, state) = state.sync_office_region(ctx)
+  let state = state.sync_oversized_navigation(ctx)
   let (office_navigation_cmd, state) = state.sync_office_navigation(
     dispatch, ctx,
   )
@@ -2694,6 +2697,22 @@ fn update_inner(
         return (@cmd.none, state)
       }
       let generation = state.file_link_generation + 1
+      let office_navigation = match state.office_navigation {
+        Some(nav) if nav.owner == owner &&
+          nav.epoch == epoch &&
+          nav.path == path &&
+          nav.generation == state.file_link_generation =>
+          Some({ ..nav, generation, })
+        _ => None
+      }
+      let (range, annotation) = match state.oversized_navigation {
+        Some(pending) if pending.owner == owner &&
+          pending.epoch == epoch &&
+          pending.path == path &&
+          pending.generation == state.file_link_generation =>
+          (pending.range, pending.annotation)
+        _ => (None, None)
+      }
       let docs = state.docs.copy()
       docs[path] = { ..doc, state: TabLoading, }
       (
@@ -2705,13 +2724,21 @@ fn update_inner(
             epoch,
             path,
             doc.name,
-            range=None,
+            range~,
+            annotation?,
             cloud?=ctx.cloud_files,
             allow_large=true,
             file_link_generation=generation,
           ),
         ]),
-        { ..state, docs, error: None, file_link_generation: generation, },
+        {
+          ..state,
+          docs,
+          error: None,
+          file_link_generation: generation,
+          office_navigation,
+          oversized_navigation: None,
+        },
       )
     }
     ExcelSelectionCopyRequested(preview, format) =>
@@ -3177,7 +3204,7 @@ fn update_inner(
       guard ctx.active_history_diff is None &&
         ctx.active_file is Some(path) &&
         state.docs.get(path)
-        is Some({ name, state: TabLoaded(..), review: None, .. }) &&
+        is Some({ name, state: TabLoaded(..), review: None, .. } as doc) &&
         uses_mbti_presentation(name) else {
         return (@cmd.none, state)
       }
@@ -3186,12 +3213,19 @@ fn update_inner(
       }
       let mbti_view_modes = state.mbti_view_modes.copy()
       mbti_view_modes[path] = mode
+      let state = { ..state, mbti_view_modes, }
       (
-        // A Viewer measured while hidden reports its minimum box. Switching
-        // back to Source must remeasure after the host becomes visible;
-        // Diagram is static SVG, so the same no-op-safe command is sufficient.
-        request_viewer_remeasure(),
-        { ..state, mbti_view_modes, },
+        show_tab_impl(
+          dispatch,
+          state,
+          ctx,
+          state.editor_search_highlights(ctx, path),
+          path,
+          doc,
+          false,
+          false,
+        ),
+        state,
       )
     }
     MarkdownViewModeSelected(mode) => {
@@ -3249,10 +3283,15 @@ fn update_inner(
         ) {
         package_graphs.remove(path)
       }
-      (
-        request_viewer_remeasure(),
-        { ..state, moon_mod_view_modes, package_graphs, },
-      )
+      let cmd = if mode is MoonModSource {
+        @cmd.batch([
+          request_viewer_remeasure(),
+          after_render_effect(clear_package_graph),
+        ])
+      } else {
+        request_viewer_remeasure()
+      }
+      (cmd, { ..state, moon_mod_view_modes, package_graphs, })
     }
     PackageGraphRequestLoaded(owner~, epoch~, path~, generation~, source~) =>
       if state.owner == Some(owner) &&
@@ -4529,6 +4568,7 @@ fn update_inner(
                 // position; only a genuinely fresh document opens at the top.
                 restore_scroll=previous is TabLoaded(..),
                 markdown_source=markdown_source_selected(state, path, next_doc),
+                mbti_diagram=mbti_diagram_selected(state, path, next_doc),
                 review_original?=doc.quick_diff_original(),
                 diff?=next_doc.visible_diff(),
                 search_highlights?=state.editor_search_highlights(ctx, path),
@@ -4607,6 +4647,29 @@ fn update_inner(
               state.office_slide_notes
             }
         }
+        let oversized_navigation = if doc_state is TabOversized {
+          if !stale_file_link &&
+            (reveal_range is Some(_) || reveal_annotation is Some(_)) {
+            Some({
+              owner,
+              epoch,
+              generation: state.file_link_generation,
+              path,
+              range: reveal_range,
+              annotation: reveal_annotation,
+            })
+          } else if state.oversized_navigation is Some(existing) &&
+            existing.path == path {
+            None
+          } else {
+            state.oversized_navigation
+          }
+        } else if state.oversized_navigation is Some(existing) &&
+          existing.path == path {
+          None
+        } else {
+          state.oversized_navigation
+        }
         (
           cmd,
           {
@@ -4614,6 +4677,7 @@ fn update_inner(
             docs,
             office_outlines,
             office_slide_notes,
+            oversized_navigation,
             pdf_generation: if doc_state is TabPdf(..) {
               state.pdf_generation + 1
             } else {

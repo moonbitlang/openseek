@@ -129,7 +129,7 @@ test "projection keeps zero and identical code blocks distinct with full fence i
   let rendered_blocks : Array[MarkdownCodeBlock] = []
   let projection = render_markdown(source, code_block_renderer=fn(block, _) {
       rendered_blocks.push(block)
-      "<pre>same()</pre>"
+      Some("<pre>same()</pre>")
     }).projection
   assert_eq(rendered_blocks, projection.code_blocks)
   assert_eq(projection.code_blocks.length(), 2)

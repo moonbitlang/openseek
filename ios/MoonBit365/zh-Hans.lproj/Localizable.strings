@@ -16,6 +16,7 @@
 "No projects on this computer." = "这台电脑还没有项目。";
 "Offline" = "离线";
 "Recent chats" = "最近对话";
+"Chats" = "聊天";
 "%lld results" = "%lld 个结果";
 "Conversations" = "对话";
 "Authorize" = "授权";

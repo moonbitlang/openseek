@@ -76,10 +76,10 @@ extern "js" fn js_extract_pdf_page_blocks(
   #|  let doc = null;
   #|  let page = null;
   #|  try {
-  #|    const mod = await import(pdfjsUrl);
   #|    const scriptUrl = new URL(pdfjsUrl, location.href);
+  #|    const mod = await import(scriptUrl.href);
   #|    const pdfBase = new URL("../", scriptUrl).href;
-  #|    if (mod.GlobalWorkerOptions && !mod.GlobalWorkerOptions.workerSrc) {
+  #|    if (mod.GlobalWorkerOptions && !mod.GlobalWorkerOptions.workerSrc && scriptUrl.origin === location.origin) {
   #|      mod.GlobalWorkerOptions.workerSrc = new URL("./pdf.worker.js", scriptUrl).href;
   #|    }
   #|    loadingTask = mod.getDocument({
@@ -156,8 +156,9 @@ async fn extract_pdf_async(
     None if !has_explicit_bounds(excerpt) => 1
     _ => return Err("Unsupported PDF location")
   }
+  let resolved_url = @interop.resolve_asset_url(pdfjs_url)
   let raw_json = @js_async.Promise::wait(
-    js_extract_pdf_page_blocks(bytes, page_number, pdfjs_url),
+    js_extract_pdf_page_blocks(bytes, page_number, resolved_url),
   ) catch {
     _ => return Err("Failed to load PDF excerpt")
   }

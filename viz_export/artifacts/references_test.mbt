@@ -11,3 +11,11 @@ test "inline references preserve viewer keys and exclude files outside the sessi
   ])
   assert_eq(@artifacts.inline_references(events, limit=1), [refs[0]])
 }
+
+///|
+test "inline references exclude openseek-file view excerpts from artifact bundling" {
+  let events =
+    #|{"sequence":1,"ts":1,"item":{"kind":"assistant","payload":{"content":"```openseek-file view\npath: artifact/report.docx\nstart: heading: Summary\n```\n```openseek-file view\npath: artifact/chart.html\nstart: L1-L5\n```","tool_calls":[]}}}
+    #|{"sequence":2,"ts":2,"item":{"kind":"terminal","payload":{"kind":"finished","message":"```openseek-file view\npath: artifact/sales.xlsx\nstart: Sheet1!A1:B2\n```"}}}
+  assert_eq(@artifacts.inline_references(events, limit=10), [])
+}

@@ -587,8 +587,6 @@ fn SidebarDispatcher::section_action(
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)
       ImportCloudConversation => OpenCloudImport
-      CloudSignIn => RemoteConnectClicked
-      CancelCloudSignIn => RemoteCancelClicked
       RefreshCloudConversations => CloudAction(@cloud.Refresh)
     },
   )
@@ -650,9 +648,12 @@ fn main {
   if @mobile_shell.owns(Appearance) {
     Theme::System.publish_appearance(host_prefers_dark(false))
   }
-  // Every host serves the frontend's resources under /assets/, independent of
-  // the page route (index.html names the same root-absolute directory).
-  @editor_viewer.set_mermaid_module_url("/assets/mermaid/mermaid.esm.min.mjs")
+  // Every host serves the frontend's resources under /assets/, optionally
+  // prefixed by Cloud Web's same-origin release base.
+  @editor_viewer.set_mermaid_module_url(
+    @interop.resolve_asset_url("/assets/mermaid/mermaid.esm.min.mjs"),
+  )
+  @diagrams.use_module(@interop.resolve_asset_url("/assets/diagrams.js"))
   // Proton installs the bridge synchronously when the page's JS context is
   // created, so this is a one-time read of the page's environment, not a
   // wait for something that may still arrive.

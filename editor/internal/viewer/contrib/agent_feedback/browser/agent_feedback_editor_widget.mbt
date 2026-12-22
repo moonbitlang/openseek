@@ -771,7 +771,13 @@ fn AgentFeedbackEditorWidget::render_markdown_target(
   if self.disposed {
     return
   }
-  let rendered = @browser_markdown.render_markdown(markdown, target~)
+  let rendered = @browser_markdown.render_markdown(
+    markdown,
+    options=MarkdownRenderOptions(code_block_renderer=(block, _) => {
+      @browser_markdown.render_diagram_code_block(block)
+    }),
+    target~,
+  )
   self.markdown_disposables.set(key, rendered.dispose)
 }
 

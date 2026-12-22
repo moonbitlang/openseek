@@ -127,16 +127,28 @@ priv type RawFileResponse
 extern "js" fn fetch_raw_file(
   url : String,
   authorization : String,
+  if_none_match : String,
   signal : @js_async.AbortSignal,
   max_wire_bytes : Int32,
 ) -> @js_async.Promise[RawFileResponse] =
-  #| async (url, authorization, signal, maxWireBytes) => {
+  #| async (url, authorization, ifNoneMatch, signal, maxWireBytes) => {
+  #|   const headers = { Authorization: authorization };
+  #|   if (ifNoneMatch) headers["If-None-Match"] = ifNoneMatch;
   #|   const response = await fetch(url, {
   #|     method: "GET",
-  #|     headers: { Authorization: authorization },
+  #|     headers,
   #|     signal,
   #|   });
   #|   const status = response.status;
+  #|   if (status === 304) {
+  #|     try { await response.body?.cancel(); } catch {}
+  #|     return {
+  #|       status,
+  #|       etag: response.headers.get("ETag") || ifNoneMatch,
+  #|       bytes: new Uint8Array(0),
+  #|       oversized: false,
+  #|     };
+  #|   }
   #|   if (status !== 200 && status !== 201 && status !== 204) {
   #|     try { await response.body?.cancel(); } catch {}
   #|     return { status, etag: "", bytes: new Uint8Array(0), oversized: false };
@@ -226,19 +238,24 @@ fn decode_read_file_reply(
 }
 
 ///|
-/// Read a body under the existing size policy and retain its HTTP validator.
-pub async fn read_file(
+/// Read a body under the existing size policy, optionally validating against
+/// a cached HTTP `ETag` (`If-None-Match`). Returns `None` on HTTP `304 Not
+/// Modified` without transferring the response body.
+pub async fn read_file_if_changed(
   token : String,
   session : String,
   path : String,
+  if_none_match? : String,
   allow_large~ : Bool = false,
   max_wire_bytes~ : Int32 = 0,
   scope~ : @protocol.CloudFileScope = Workspace,
-) -> @protocol.ReadFileReply {
+) -> @protocol.ReadFileReply? {
+  let validator = if_none_match.unwrap_or("")
   let raw = @js_async.run_promise(signal => {
     fetch_raw_file(
       cloud_origin + file_content_path(session, path, allow_large, scope~),
       "Bearer " + token,
+      validator,
       signal,
       max_wire_bytes,
     )
@@ -250,19 +267,48 @@ pub async fn read_file(
         raise RequestError(Unreachable)
       }
   }
+  if raw.status() == 304 && !validator.is_empty() {
+    return None
+  }
   check_status(raw.status())
   if raw.oversized() {
-    return @protocol.Oversized
+    return Some(@protocol.Oversized)
   }
   let etag = raw.etag()
-  decode_read_file_reply(
-    raw.bytes(),
-    if etag.is_empty() {
-      None
-    } else {
-      Some(etag)
-    },
+  Some(
+    decode_read_file_reply(
+      raw.bytes(),
+      if etag.is_empty() {
+        None
+      } else {
+        Some(etag)
+      },
+    ),
   )
+}
+
+///|
+/// Read a body under the existing size policy and retain its HTTP validator.
+pub async fn read_file(
+  token : String,
+  session : String,
+  path : String,
+  allow_large~ : Bool = false,
+  max_wire_bytes~ : Int32 = 0,
+  scope~ : @protocol.CloudFileScope = Workspace,
+) -> @protocol.ReadFileReply {
+  match
+    read_file_if_changed(
+      token,
+      session,
+      path,
+      allow_large~,
+      max_wire_bytes~,
+      scope~,
+    ) {
+    Some(reply) => reply
+    None => raise RequestError(Malformed)
+  }
 }
 
 ///|

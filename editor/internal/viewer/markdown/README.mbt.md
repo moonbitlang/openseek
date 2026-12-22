@@ -198,33 +198,10 @@ test "a code block keeps its source range and per-line projection" {
 Failure is contained: a conversion error falls back to one escaped plaintext
 paragraph, reports no code block, and returns an empty projection.
 
-Exact lowercase `d2`/`diago` fences use the built-in Diago adapter.
-For `uml`/`plantuml`, the browser supplies `render_uml_svg`, which takes the
-fenced source and returns SVG or `None`. The core Markdown renderer wraps a
-successful SVG from either renderer. If the UML callback is absent or either
-renderer declines the block, rendering falls through to the caller's code-block
-renderer, or to cmark's `<pre><code>` when no override exists. Unknown,
-differently cased, unlabelled, and indented code blocks are never diagrams.
-
-```d2
-direction: right
-
-fence: fenced code block
-lang: supported diagram fence?
-compile: Diago adapter or UML callback
-svg: wrapped inline SVG
-override: caller override?
-tokens: tokenized editor HTML
-cmark: cmark pre code fallback
-
-fence -> lang
-lang -> compile: yes
-lang -> override: no
-compile -> svg: success
-compile -> override: failure
-override -> tokens: yes
-override -> cmark: no
-```
+Code blocks delegate to `code_block_renderer` when supplied; returning `None`
+(or omitting the callback) falls through to cmark's `<pre><code>` HTML. Browser
+diagram adaptation (`diago`/`d2`, `uml`/`plantuml`, and `mermaid`) lives in
+`viewer/browser/markdown` above this core converter.
 
 `render_tokenized_code_block` is the shared editor override: it selects a fenced
 or active model language, threads tokenizer state across lines, and emits the

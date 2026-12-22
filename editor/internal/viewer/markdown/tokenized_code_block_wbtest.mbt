@@ -7,7 +7,9 @@ test "shared tokenized code override emits editor classes and threads active lan
       #|```
     ),
     language_id="plaintext",
-    code_block_renderer=render_tokenized_code_block,
+    code_block_renderer=(block, lang) => {
+      Some(render_tokenized_code_block(block, lang))
+    },
   )
   assert_true(fenced.has_code_block)
   assert_true(fenced.html.contains("monaco-tokenized-source"))
@@ -20,7 +22,9 @@ test "shared tokenized code override emits editor classes and threads active lan
       #|```
     ),
     language_id="moonbit",
-    code_block_renderer=render_tokenized_code_block,
+    code_block_renderer=(block, lang) => {
+      Some(render_tokenized_code_block(block, lang))
+    },
   )
   assert_true(active.html.contains("monaco-tokenized-source"))
   assert_true(active.html.contains("class=\"mtk3\""))
@@ -34,7 +38,9 @@ test "mbtx fences share the moonbit tokenizer with mbt fences" {
       #|let answer = 42
       #|```
     ),
-    code_block_renderer=render_tokenized_code_block,
+    code_block_renderer=(block, lang) => {
+      Some(render_tokenized_code_block(block, lang))
+    },
   )
   let mbtx = render_markdown(
     (
@@ -42,7 +48,9 @@ test "mbtx fences share the moonbit tokenizer with mbt fences" {
       #|let answer = 42
       #|```
     ),
-    code_block_renderer=render_tokenized_code_block,
+    code_block_renderer=(block, lang) => {
+      Some(render_tokenized_code_block(block, lang))
+    },
   )
   assert_true(mbtx.has_code_block)
   assert_true(mbtx.html.contains("monaco-tokenized-source"))
@@ -61,7 +69,9 @@ test "shared tokenized code override keeps unknown-language source as safe defau
       #|not really code
       #|```
     ),
-    code_block_renderer=render_tokenized_code_block,
+    code_block_renderer=(block, lang) => {
+      Some(render_tokenized_code_block(block, lang))
+    },
   )
   assert_true(rendered.has_code_block)
   assert_true(rendered.html.contains("monaco-tokenized-source"))
@@ -83,7 +93,9 @@ test "fences past the language-id limit keep plain styling" {
       #|plain text after overflow
       #|```
     ),
-    code_block_renderer=render_tokenized_code_block,
+    code_block_renderer=(block, lang) => {
+      Some(render_tokenized_code_block(block, lang))
+    },
   )
   assert_eq(
     @services.language_id_codec.encode_language_id("overflow-fence-late"),
@@ -106,7 +118,9 @@ test "code blocks read ahead only within their own lines" {
       #|Plain
       #|```
     ),
-    code_block_renderer=render_tokenized_code_block,
+    code_block_renderer=(block, lang) => {
+      Some(render_tokenized_code_block(block, lang))
+    },
   )
   assert_true(rendered.has_code_block)
   debug_inspect(
@@ -123,18 +137,16 @@ test "a host-registered tokenizer highlights its fences" {
     #|```markdown-fence-host-language
     #|let answer = 42
     #|```
-  let before = render_markdown(
-    fence,
-    code_block_renderer=render_tokenized_code_block,
-  )
+  let before = render_markdown(fence, code_block_renderer=(block, lang) => {
+    Some(render_tokenized_code_block(block, lang))
+  })
   assert_false(before.html.contains("class=\"mtk3\""))
   let registration = @syntax.tokenization_registry.register(
     "markdown-fence-host-language", @plain_tokenizer.plain_tokenizer,
   )
   defer registration.dispose()
-  let after = render_markdown(
-    fence,
-    code_block_renderer=render_tokenized_code_block,
-  )
+  let after = render_markdown(fence, code_block_renderer=(block, lang) => {
+    Some(render_tokenized_code_block(block, lang))
+  })
   assert_true(after.html.contains("class=\"mtk3\""))
 }
