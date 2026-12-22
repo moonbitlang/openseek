@@ -17,9 +17,6 @@ struct Input {
   /// Application base font size in pixels, used as a reactive invalidation key
   /// for re-reading `--font-size-sm` from CSSOM inside `@xterm.view`.
   font_scale : Int32
-  /// True when the active Cloud conversation has not created a durable draft
-  /// yet, so toggling or adding a terminal should request draft creation first.
-  cloud_needs_draft : Bool
 }
 
 ///|
@@ -29,16 +26,8 @@ pub fn Input::Input(
   has_devices~ : Bool,
   cloud_access? : (String, String, Int32),
   font_scale~ : Int32 = DefaultFontScale,
-  cloud_needs_draft~ : Bool = false,
 ) -> Input {
-  {
-    ctx,
-    live_channels,
-    has_devices,
-    cloud_access,
-    font_scale,
-    cloud_needs_draft,
-  }
+  { ctx, live_channels, has_devices, cloud_access, font_scale, }
 }
 
 ///|

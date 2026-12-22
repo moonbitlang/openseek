@@ -4666,6 +4666,24 @@ fn update_msg(
     ShellNotStarted(channel~, session~, id~, message~) =>
       shell_not_started(dispatch, model, channel, session, id, message)
     Terminal(msg) => {
+      if model.cloud_selected() &&
+        msg.requests_open(currently_open=model.terminal.is_open()) &&
+        model.cloud_identity() is None {
+        let (create, model) = if model.cloud_draft_identity() is None {
+          update_cloud(dispatch, @cloud.Create, model)
+        } else {
+          (@cmd.none, model)
+        }
+        guard model.cloud_draft_identity() is Some(owner) else {
+          return (create, model)
+        }
+        let (start, model) = update_cloud(
+          dispatch,
+          @cloud.TerminalRequested(owner, None),
+          model,
+        )
+        return (@cmd.batch([create, start]), model)
+      }
       let (cmd, terminal, event) = model.terminal.handle(
         dispatch.map(next => Terminal(next)),
         msg,
@@ -4707,25 +4725,6 @@ fn update_msg(
               cloud_shell_not_started(dispatch, model, shell, Raw(message))
           }
           (@cmd.batch([cmd, restore_cmd]), model)
-        }
-        Some(@terminal.CloudDraftRequested) => {
-          guard model.cloud_selected() && model.cloud_identity() is None else {
-            return (cmd, model)
-          }
-          let (create, model) = if model.cloud_draft_identity() is None {
-            update_cloud(dispatch, @cloud.Create, model)
-          } else {
-            (@cmd.none, model)
-          }
-          guard model.cloud_draft_identity() is Some(owner) else {
-            return (@cmd.batch([cmd, create]), model)
-          }
-          let (start, model) = update_cloud(
-            dispatch,
-            @cloud.TerminalRequested(owner, None),
-            model,
-          )
-          (@cmd.batch([cmd, create, start]), model)
         }
       }
     }

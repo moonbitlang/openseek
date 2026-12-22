@@ -47,16 +47,16 @@ pub(all) enum Event {
   InputFailed(message~ : String)
   CommandFinished(shell~ : String, exit_code~ : Int32?, output~ : String, truncated~ : Bool)
   CommandNotStarted(shell~ : String, message~ : String)
-  CloudDraftRequested
 }
 
 #derive(Eq)
 type Input
-pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : (String, String, Int32), font_scale? : Int32, cloud_needs_draft? : Bool) -> Self
+pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : (String, String, Int32), font_scale? : Int32) -> Self
 
 type Msg
 pub fn Msg::close_active() -> Self
 pub fn Msg::is_toggle(Self) -> Bool
+pub fn Msg::requests_open(Self, currently_open~ : Bool) -> Bool
 pub fn Msg::reveal_command(shell~ : String) -> Self
 pub fn Msg::session_exited(channel~ : Connection, id~ : String, code~ : Int32) -> Self
 pub fn Msg::toggle() -> Self

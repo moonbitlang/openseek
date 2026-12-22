@@ -23,6 +23,5 @@ fn Model::terminal_input(self : Model) -> @terminal.Input {
     font_scale=self.display.app_font_size
       .map(AppFontSize::base_pixels)
       .unwrap_or(AppFontSizeDefaultPixels),
-    cloud_needs_draft=self.cloud_selected() && self.cloud_identity() is None,
   )
 }

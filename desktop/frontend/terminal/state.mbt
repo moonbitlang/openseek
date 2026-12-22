@@ -338,7 +338,6 @@ pub(all) enum Event {
     truncated~ : Bool,
   )
   CommandNotStarted(shell~ : String, message~ : String)
-  CloudDraftRequested
 }
 
 ///|
@@ -431,4 +430,11 @@ pub fn Msg::session_exited(
 ///|
 pub fn Msg::is_toggle(self : Msg) -> Bool {
   self is ToggleTerminal
+}
+
+///|
+/// Whether `self` requests opening or allocating a terminal tab (clicking `+`
+/// or toggling the panel open from a closed state).
+pub fn Msg::requests_open(self : Msg, currently_open~ : Bool) -> Bool {
+  self is NewTerminal || (self is ToggleTerminal && !currently_open)
 }

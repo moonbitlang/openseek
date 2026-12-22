@@ -344,10 +344,6 @@ pub fn State::handle(
   msg : Msg,
   input : Input,
 ) -> (@cmd.Cmd, State, Event?) {
-  if input.cloud_needs_draft &&
-    (msg is NewTerminal || (msg is ToggleTerminal && !self.open)) {
-    return (@cmd.none, self, Some(CloudDraftRequested))
-  }
   let event : Event? = match msg {
     LinkActivated(url~) => Some(LinkActivated(url~))
     InputFailed(message~) => Some(InputFailed(message~))

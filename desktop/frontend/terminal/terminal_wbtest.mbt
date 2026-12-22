@@ -918,28 +918,12 @@ test "PanelViewState stays equal across ViewportResized and InputSettled, and ch
 }
 
 ///|
-test "State::handle surfaces narrowed boundary Events for Cloud draft and command completion" {
+test "State::handle surfaces narrowed boundary Events and Msg::requests_open classifies opens" {
   let (_, input, _, emit) = command_fixture("handle-events")
-  let draft_input = Input(
-    ctx=Ctx::cloud(
-      account="user-a",
-      session="draft-1",
-      ready=false,
-      epoch=1,
-      dark_mode=false,
-    ),
-    live_channels=[],
-    has_devices=false,
-    cloud_access=("user-a", "tok-a", 1),
-    cloud_needs_draft=true,
-  )
-  let (_, unchanged, draft_event) = State::empty().handle(
-    emit,
-    Msg::toggle(),
-    draft_input,
-  )
-  assert_false(unchanged.is_open())
-  assert_true(draft_event is Some(CloudDraftRequested))
+  assert_true(Msg::toggle().requests_open(currently_open=false))
+  assert_false(Msg::toggle().requests_open(currently_open=true))
+  assert_true(Msg::NewTerminal.requests_open(currently_open=true))
+  assert_false(Msg::close_active().requests_open(currently_open=false))
   let started = start_command(State::empty(), emit, input, "s-evt", "echo hi")
   let (_, retired, finish_event) = started.handle(
     emit,
