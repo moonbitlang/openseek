@@ -8,7 +8,7 @@ import {
   "moonbit-community/uml/style" @uml_style,
   "moonbitlang/core/cmp",
   "moonbitlang/editor-diagrams/js/canvas" @js_canvas,
-  "moonbitlang/editor-diagrams/js/nullable_string" @js_nullable_string,
+  "moonbitlang/editor-diagrams/js/nullable_string",
 }
 
 supported_targets = "wasm-gc"

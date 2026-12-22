@@ -2,15 +2,17 @@
 package "moonbitlang/editor-diagrams/js/nullable_string"
 
 // Values
+pub fn from_option(String?) -> NullableString
+
+pub fn from_string(String) -> NullableString
+
+pub fn null() -> NullableString
 
 // Errors
 
 // Types and methods
 #external
 pub type NullableString
-pub fn NullableString::NullableString(String) -> Self
-pub fn NullableString::from_option(String?) -> Self
-pub fn NullableString::null() -> Self
 
 // Type aliases
 

@@ -394,14 +394,14 @@ fn viewer_uml_color_scheme() -> @uml_style.ColorScheme {
 
 ///|
 #export_name("render_diago")
-pub fn render_diago(source : String) -> @js_nullable_string.NullableString {
-  @js_nullable_string.NullableString::from_option(compile_diago(source))
+pub fn render_diago(source : String) -> @nullable_string.NullableString {
+  @nullable_string.from_option(compile_diago(source))
 }
 
 ///|
 #export_name("render_uml")
-pub fn render_uml(source : String) -> @js_nullable_string.NullableString {
-  @js_nullable_string.NullableString::from_option(
+pub fn render_uml(source : String) -> @nullable_string.NullableString {
+  @nullable_string.from_option(
     render_with_graphviz(graphviz_context => {
       @uml.render_svg(
         source,
@@ -415,8 +415,8 @@ pub fn render_uml(source : String) -> @js_nullable_string.NullableString {
 
 ///|
 #export_name("render_mbti")
-pub fn render_mbti(source : String) -> @js_nullable_string.NullableString {
-  @js_nullable_string.NullableString::from_option(
+pub fn render_mbti(source : String) -> @nullable_string.NullableString {
+  @nullable_string.from_option(
     render_with_graphviz(graphviz_context => {
       @uml.render_mbti_svg(
         source,
@@ -430,10 +430,8 @@ pub fn render_mbti(source : String) -> @js_nullable_string.NullableString {
 
 ///|
 #export_name("render_package_deps")
-pub fn render_package_deps(
-  source : String,
-) -> @js_nullable_string.NullableString {
-  @js_nullable_string.NullableString::from_option(
+pub fn render_package_deps(source : String) -> @nullable_string.NullableString {
+  @nullable_string.from_option(
     render_with_graphviz(graphviz_context => {
       @uml.render_package_dep_svg(
         source,
