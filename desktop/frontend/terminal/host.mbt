@@ -108,77 +108,58 @@ fn dispatch_user_input(
 }
 
 ///|
-/// Project the session bindings and input-writer eligibility into `term_host`
-/// and `@pty.Router`. Runs after terminal reconciliation so routes always
-/// describe the accepted `State` without sending raw output or interactive
-/// keystrokes through the root update loop.
+/// Project the running session routes into `term_host` and `@pty.Router`.
+/// Runs after terminal reconciliation so routes always describe the accepted
+/// `State` without sending raw output or interactive keystrokes through the
+/// root update loop.
 fn State::sync_host_routes(self : State, ctx : Ctx) -> @cmd.Cmd {
-  let sessions : Map[
-    (Connection, @pty.TransportId?, String),
-    (String, () -> Unit) -> Unit,
-  ] = Map([])
-  let opening_channels : Array[Connection] = []
   let checkout_ready = ctx.placement is Some(placement) && placement.is_ready()
-  let input_writers : Map[String, @pty.InputWriterSpec] = Map([])
+  let routes : Array[@pty.Route] = []
   for tab in self.tabs {
-    match tab.id {
-      Some(id) => {
-        let channel = tab.workspace.channel()
-        let key = tab.key
-        sessions[(channel, tab.transport, id)] = (data, ack) => {
-          term_host.write_to_handle(key, data, ack)
-        }
-        if tab.status is TabRunning && tab.input.failure() is None {
-          // Match `UserInput`'s `checkout_ready` guard without filtering by
-          // `active_group`: a hidden terminal can emit terminal responses (such
-          // as `ESC[6n]` cursor-position replies) via `onData` after a
-          // workspace switch, and they must stay strictly FIFO behind any
-          // in-flight direct write instead of starting a concurrent state queue.
-          let accepting = checkout_ready &&
-            !self.interrupted_channels.contains(channel) &&
-            tab.input.is_idle()
-          input_writers[tab.key] = {
-            connection: channel,
-            transport: tab.transport,
-            id,
-            accepting,
-          }
-        }
-      }
-      None if tab.status is TabOpening(requested=true) => {
-        let channel = tab.workspace.channel()
-        if !opening_channels.contains(channel) {
-          opening_channels.push(channel)
-        }
-      }
-      None => ()
+    guard tab.phase is Running(session) else { continue }
+    let input : @pty.RouteInput = if tab.input.failure() is Some(_) {
+      Disabled
+    } else if checkout_ready &&
+      !self.interrupted_channels.contains(session.connection()) &&
+      tab.input.is_idle() {
+      // Match `UserInput`'s `checkout_ready` guard without filtering by
+      // `active_group`: a hidden terminal can emit terminal responses (such as
+      // `ESC[6n]` cursor-position replies) via `onData` after a workspace
+      // switch, and they must stay strictly FIFO behind any in-flight write.
+      Active
+    } else {
+      Paused
     }
+    routes.push({ key: tab.key, session, input, })
   }
   let active_focus = self.focus
   @cmd.custom_cmd(_ => {
     term_host.active_focus = active_focus
-    @pty.router.sync_routes(sessions~, opening_channels~, input_writers~)
+    @pty.router.sync_routes(routes~, on_output=(key, data, ack) => {
+      term_host.write_to_handle(key, data, ack)
+    })
   })
 }
 
 ///|
-/// Flush chunks buffered for `(channel, transport, id)` into the tab that just
-/// claimed it. The writes are queued in the emulator synchronously before this
-/// command returns, so a command tab's snapshot issued right behind it reads a
-/// screen including them.
-fn flush_pending(
-  channel : Connection,
-  transport : @pty.TransportId?,
-  key : String,
-  id : String,
-) -> @cmd.Cmd {
+/// Atomically flush chunks buffered for `session` into the tab that just
+/// claimed it, complete the opening, and prune remaining unclaimed chunks.
+/// Writes are queued in the emulator synchronously before this command returns,
+/// so a command tab's snapshot issued right behind it reads a screen including
+/// them.
+fn claim_opening(key : String, session : @pty.Session) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
-    @pty.router.complete_opening(opening_id=key)
-    @pty.router.flush_pending(connection=channel, transport?, id~, on_output=(
-      data,
-      ack,
-    ) => term_host.write_to_handle(key, data, ack))
+    @pty.router.claim_opening(opening_id=key, session~, on_output=(data, ack) => {
+      term_host.write_to_handle(key, data, ack)
+    })
   })
+}
+
+///|
+/// Atomically drop/ACK buffered chunks for an early-exited or abandoned
+/// session and complete its opening.
+fn discard_opening(key : String, session : @pty.Session) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => @pty.router.discard_opening(opening_id=key, session~))
 }
 
 ///|

@@ -1,79 +1,97 @@
 ///|
-fn test_router() -> (
-  Router,
-  Array[(Connection, TransportId?, String, Int32)],
-  Array[(Connection, TransportId?, String)],
-) {
-  let acks : Array[(Connection, TransportId?, String, Int32)] = []
-  let closes : Array[(Connection, TransportId?, String)] = []
-  let r = Router::new(
-    emit_ack=(connection, transport, id, seq) => {
-      acks.push((connection, transport, id, seq))
-    },
-    emit_close=(connection, transport, id) => {
-      closes.push((connection, transport, id))
-    },
-  )
+fn test_router() -> (Router, Array[(Session, Int32)], Array[Session]) {
+  let acks : Array[(Session, Int32)] = []
+  let closes : Array[Session] = []
+  let r = Router::new(emit_ack=(session, seq) => acks.push((session, seq)), emit_close=session => {
+    closes.push(session)
+  })
   (r, acks, closes)
 }
 
 ///|
-test "concurrent openings on the same transport buffer and flush per-PTY output accurately" {
+fn begin_sent(
+  r : Router,
+  opening_id~ : String,
+  connection~ : Connection,
+  transport~ : TransportId,
+) -> Unit {
+  r.begin_opening(opening_id~, connection~)
+  ignore(r.mark_opening_sending(opening_id~, transport~))
+}
+
+///|
+test "claim_opening on the sole/last opening delivers buffered output before pruning stray chunks" {
+  let (r, acks, closes) = test_router()
+  let conn = Connection::Host(@interop.Remote("dev-sole"))
+  let tid = TransportId::Host(@interop.WebSocket(id=7))
+  let claimed_session : Session = {
+    connection: conn,
+    transport: tid,
+    id: "pty-1",
+  }
+  let stray_session : Session = {
+    connection: conn,
+    transport: tid,
+    id: "pty-stray",
+  }
+  begin_sent(r, opening_id="open-only", connection=conn, transport=tid)
+  r.deliver_output(session=claimed_session, sequence=1, data="b25seS1vdXQ=")
+  r.deliver_output(session=stray_session, sequence=9, data="c3RyYXk=")
+  assert_true(acks.is_empty())
+  // Claiming the sole opening atomically delivers pty-1's output FIRST, then
+  // removes the opening and ACKs/prunes unclaimed stray chunks.
+  let out : Array[(String, () -> Unit)] = []
+  r.claim_opening(opening_id="open-only", session=claimed_session, on_output=(
+    data,
+    ack,
+  ) => out.push((data, ack)))
+  assert_eq(out.length(), 1)
+  assert_eq(out[0].0, "b25seS1vdXQ=")
+  // Stray chunk was pruned & ACKed, while claimed_session waits for xterm's callback.
+  assert_eq(acks, [(stray_session, 9)])
+  (out[0].1)()
+  // One-shot ACK only fires once.
+  (out[0].1)()
+  assert_eq(acks, [(stray_session, 9), (claimed_session, 1)])
+  assert_true(r.pending.is_empty())
+  assert_true(r.openings.is_empty())
+  assert_true(closes.is_empty())
+}
+
+///|
+test "concurrent openings on the same transport buffer and claim per-PTY output accurately" {
   let (r, acks, closes) = test_router()
   let conn = Connection::Host(@interop.Remote("dev-1"))
   let tid = TransportId::Host(@interop.WebSocket(id=10))
-  r.begin_opening(opening_id="open-shell", connection=conn, transport=tid)
-  r.begin_opening(opening_id="open-cmd", connection=conn, transport=tid)
-  r.deliver_output(
-    connection=conn,
-    transport=tid,
-    id="pty-2",
-    sequence=1,
-    data="Y21kLW91dA==",
-  )
-  r.deliver_output(
-    connection=conn,
-    transport=tid,
-    id="pty-1",
-    sequence=1,
-    data="c2hlbGwtcHJvbXB0",
-  )
+  let s1 : Session = { connection: conn, transport: tid, id: "pty-1", }
+  let s2 : Session = { connection: conn, transport: tid, id: "pty-2", }
+  begin_sent(r, opening_id="open-shell", connection=conn, transport=tid)
+  begin_sent(r, opening_id="open-cmd", connection=conn, transport=tid)
+  r.deliver_output(session=s2, sequence=1, data="Y21kLW91dA==")
+  r.deliver_output(session=s1, sequence=1, data="c2hlbGwtcHJvbXB0")
   assert_true(acks.is_empty())
-  // Shell A claims pty-1 via complete_opening + flush_pending without disturbing pty-2.
+  // Shell A claims pty-1 without disturbing sibling pty-2.
   let shell_out : Array[(String, () -> Unit)] = []
-  r.complete_opening(opening_id="open-shell")
-  r.flush_pending(connection=conn, transport=tid, id="pty-1", on_output=(
-    data,
-    ack,
-  ) => shell_out.push((data, ack)))
+  r.claim_opening(opening_id="open-shell", session=s1, on_output=(data, ack) => {
+    shell_out.push((data, ack))
+  })
   assert_eq(shell_out.length(), 1)
   assert_eq(shell_out[0].0, "c2hlbGwtcHJvbXB0")
   (shell_out[0].1)()
-  // One-shot ACK only sends once.
   (shell_out[0].1)()
-  assert_eq(acks, [(conn, Some(tid), "pty-1", 1)])
-  // Command B claims pty-2 via flush_pending + complete_opening.
+  assert_eq(acks, [(s1, 1)])
+  // Command B (last opening) claims pty-2 cleanly.
   let cmd_out : Array[(String, () -> Unit)] = []
-  r.flush_pending(connection=conn, transport=tid, id="pty-2", on_output=(
-    data,
-    ack,
-  ) => cmd_out.push((data, ack)))
-  r.complete_opening(opening_id="open-cmd")
+  r.claim_opening(opening_id="open-cmd", session=s2, on_output=(data, ack) => {
+    cmd_out.push((data, ack))
+  })
   assert_eq(cmd_out.length(), 1)
   assert_eq(cmd_out[0].0, "Y21kLW91dA==")
   (cmd_out[0].1)()
-  assert_eq(acks.length(), 2)
-  assert_eq(acks[1], (conn, Some(tid), "pty-2", 1))
+  assert_eq(acks, [(s1, 1), (s2, 1)])
   // With no active openings left and no live session for pty-2, stray output ACKs immediately.
-  r.deliver_output(
-    connection=conn,
-    transport=tid,
-    id="pty-2",
-    sequence=2,
-    data="c3RyYXk=",
-  )
-  assert_eq(acks.length(), 3)
-  assert_eq(acks[2], (conn, Some(tid), "pty-2", 2))
+  r.deliver_output(session=s2, sequence=2, data="c3RyYXk=")
+  assert_eq(acks, [(s1, 1), (s2, 1), (s2, 2)])
   assert_true(closes.is_empty())
 }
 
@@ -82,23 +100,22 @@ test "cancelling an unsent opening during auth aborts sending without disturbing
   let (r, acks, closes) = test_router()
   let conn = Connection::Cloud(account="u", session="s-auth", epoch=1)
   let tid = TransportId::Cloud(50)
-  // Two openings share Cloud auth (transport not yet bound, sent=false).
+  // Two openings share Cloud auth (Preparing).
   r.begin_opening(opening_id="cmd-cancel", connection=conn)
   r.begin_opening(opening_id="cmd-keep", connection=conn)
   // User closes cmd-cancel before Cloud auth finishes.
   r.cancel_opening(opening_id="cmd-cancel")
-  // Auth finishes and both async tasks attempt to transition to sending:
-  // cmd-cancel MUST abort (returns false); cmd-keep proceeds (returns true).
+  // Auth finishes: cmd-cancel MUST abort; cmd-keep proceeds.
   assert_false(r.mark_opening_sending(opening_id="cmd-cancel", transport=tid))
   assert_true(r.mark_opening_sending(opening_id="cmd-keep", transport=tid))
-  // Once bound to tid, attempting to rebind cmd-keep to a different transport fails.
+  // Once bound to tid, attempting to rebind cmd-keep fails.
   assert_false(
     r.mark_opening_sending(
       opening_id="cmd-keep",
       transport=TransportId::Cloud(51),
     ),
   )
-  assert_true(r.cancelled_openings.is_empty())
+  assert_eq(r.openings.length(), 1)
   assert_true(acks.is_empty())
   assert_true(closes.is_empty())
 }
@@ -109,65 +126,33 @@ test "cancelling a sent opening closes only its original transport and refuses m
   let conn = Connection::Host(@interop.Remote("dev-2"))
   let tid_a = TransportId::Host(@interop.WebSocket(id=20))
   let tid_b = TransportId::Host(@interop.WebSocket(id=21))
-  r.begin_opening(opening_id="open-a", connection=conn, transport=tid_a)
-  r.begin_opening(opening_id="open-b", connection=conn, transport=tid_a)
-  r.begin_opening(opening_id="open-mismatch", connection=conn, transport=tid_a)
-  r.deliver_output(
-    connection=conn,
-    transport=tid_a,
-    id="pty-a",
-    sequence=1,
-    data="YQ==",
-  )
-  r.deliver_output(
-    connection=conn,
-    transport=tid_a,
-    id="pty-b",
-    sequence=1,
-    data="Yg==",
-  )
+  let sa : Session = { connection: conn, transport: tid_a, id: "pty-a", }
+  let sb : Session = { connection: conn, transport: tid_a, id: "pty-b", }
+  let sm : Session = { connection: conn, transport: tid_b, id: "pty-m", }
+  begin_sent(r, opening_id="open-a", connection=conn, transport=tid_a)
+  begin_sent(r, opening_id="open-b", connection=conn, transport=tid_a)
+  begin_sent(r, opening_id="open-mismatch", connection=conn, transport=tid_a)
+  r.deliver_output(session=sa, sequence=1, data="YQ==")
+  r.deliver_output(session=sb, sequence=1, data="Yg==")
   r.cancel_opening(opening_id="open-a")
   r.cancel_opening(opening_id="open-mismatch")
-  // Mismatched resolved_transport on a cancelled opening must NOT close tid_b.
-  assert_true(
-    r.reap_cancelled_opening(
-      opening_id="open-mismatch",
-      pty_id="pty-m",
-      resolved_transport=tid_b,
-    ),
-  )
+  // Mismatched transport on a cancelled opening must NOT close tid_b.
+  assert_true(r.reap_cancelled_opening(opening_id="open-mismatch", session=sm))
   assert_true(closes.is_empty())
   // Matching late reply on original tid_a closes pty-a and ACKs pty-a without
   // touching sibling open-b or pty-b's pending buffer.
-  assert_true(
-    r.reap_cancelled_opening(
-      opening_id="open-a",
-      pty_id="pty-a",
-      resolved_transport=tid_a,
-    ),
-  )
-  assert_eq(closes, [(conn, Some(tid_a), "pty-a")])
-  assert_eq(acks, [(conn, Some(tid_a), "pty-a", 1)])
-  // Sibling open-b is NOT cancelled and still flushes pty-b's buffered chunk.
-  assert_false(
-    r.reap_cancelled_opening(
-      opening_id="open-b",
-      pty_id="pty-b",
-      resolved_transport=tid_a,
-    ),
-  )
+  assert_true(r.reap_cancelled_opening(opening_id="open-a", session=sa))
+  assert_eq(closes, [sa])
+  assert_eq(acks, [(sa, 1)])
+  // Sibling open-b is NOT cancelled and still claims pty-b's buffered chunk.
+  assert_false(r.reap_cancelled_opening(opening_id="open-b", session=sb))
   let b_out : Array[String] = []
-  r.flush_pending(connection=conn, transport=tid_a, id="pty-b", on_output=(
-    data,
-    ack,
-  ) => {
+  r.claim_opening(opening_id="open-b", session=sb, on_output=(data, ack) => {
     b_out.push(data)
     ack()
   })
-  r.complete_opening(opening_id="open-b")
   assert_eq(b_out, ["Yg=="])
-  assert_eq(acks.length(), 2)
-  assert_eq(acks[1], (conn, Some(tid_a), "pty-b", 1))
+  assert_eq(acks, [(sa, 1), (sb, 1)])
 }
 
 ///|
@@ -175,17 +160,12 @@ test "reject_opening releases unclaimed pending chunks once no openings remain" 
   let (r, acks, _) = test_router()
   let conn = Connection::Host(@interop.Remote("dev-reject"))
   let tid = TransportId::Host(@interop.WebSocket(id=25))
-  r.begin_opening(opening_id="open-fail", connection=conn, transport=tid)
-  r.deliver_output(
-    connection=conn,
-    transport=tid,
-    id="pty-stray",
-    sequence=4,
-    data="eA==",
-  )
+  let stray : Session = { connection: conn, transport: tid, id: "pty-stray", }
+  begin_sent(r, opening_id="open-fail", connection=conn, transport=tid)
+  r.deliver_output(session=stray, sequence=4, data="eA==")
   assert_true(acks.is_empty())
   r.reject_opening(opening_id="open-fail")
-  assert_eq(acks, [(conn, Some(tid), "pty-stray", 4)])
+  assert_eq(acks, [(stray, 4)])
   assert_true(r.pending.is_empty())
 }
 
@@ -195,30 +175,30 @@ test "disconnected transport cannot resurrect liveness or pollute replacement tr
   let conn = Connection::Cloud(account="u", session="s-reuse", epoch=1)
   let old_tid = TransportId::Cloud(1)
   let new_tid = TransportId::Cloud(2)
-  r.begin_opening(opening_id="old-open", connection=conn, transport=old_tid)
+  let old_s : Session = {
+    connection: conn,
+    transport: old_tid,
+    id: "terminal-1",
+  }
+  let new_s : Session = {
+    connection: conn,
+    transport: new_tid,
+    id: "terminal-1",
+  }
+  begin_sent(r, opening_id="old-open", connection=conn, transport=old_tid)
   r.disconnect(conn, transport=old_tid)
   assert_true(r.live_transports.is_empty())
   // Start a fresh opening on replacement transport new_tid.
-  r.begin_opening(opening_id="new-open", connection=conn, transport=new_tid)
+  begin_sent(r, opening_id="new-open", connection=conn, transport=new_tid)
   // Stale output from disconnected old_tid reuses the same pty id "terminal-1".
-  r.deliver_output(
-    connection=conn,
-    transport=old_tid,
-    id="terminal-1",
-    sequence=1,
-    data="U1RBTEU=",
-  )
+  r.deliver_output(session=old_s, sequence=1, data="U1RBTEU=")
   // Stale old_tid must NOT resurrect a liveness entry or pollute new_tid.
-  assert_true(r.lookup_liveness(conn, Some(old_tid)) is None)
+  assert_true(r.lookup_liveness(conn, old_tid) is None)
   let new_out : Array[String] = []
-  r.flush_pending(connection=conn, transport=new_tid, id="terminal-1", on_output=(
-    data,
-    ack,
-  ) => {
+  r.claim_opening(opening_id="new-open", session=new_s, on_output=(data, ack) => {
     new_out.push(data)
     ack()
   })
-  r.complete_opening(opening_id="new-open")
   assert_true(new_out.is_empty())
   assert_true(acks.is_empty())
   assert_true(closes.is_empty())
@@ -231,24 +211,20 @@ test "disconnecting a connection clears liveness even after sync_routes removed 
   let deferred_acks : Array[() -> Unit] = []
   for i = 1; i <= 20; i = i + 1 {
     let tid = TransportId::Host(@interop.WebSocket(id=i))
-    let sessions : Map[
-      (Connection, TransportId?, String),
-      (String, () -> Unit) -> Unit,
-    ] = Map([])
-    sessions[(conn, Some(tid), "pty-\{i}")] = (_, ack) => {
-      deferred_acks.push(ack)
+    let session : Session = {
+      connection: conn,
+      transport: tid,
+      id: "pty-\{i}",
     }
-    r.sync_routes(sessions~, opening_channels=[], input_writers=Map([]))
-    r.deliver_output(
-      connection=conn,
-      transport=tid,
-      id="pty-\{i}",
-      sequence=1,
-      data="b2s=",
-    )
+    r.sync_routes(routes=[{ key: "tab-\{i}", session, input: Disabled, }], on_output=(
+      _,
+      _,
+      ack,
+    ) => deferred_acks.push(ack))
+    r.deliver_output(session~, sequence=1, data="b2s=")
     // User closes the last tab: sync_routes removes all sessions & writers
     // BEFORE the socket disconnects.
-    r.sync_routes(sessions=Map([]), opening_channels=[], input_writers=Map([]))
+    r.sync_routes(routes=[], on_output=(_, _, _) => ())
     r.disconnect(conn)
   }
   assert_true(r.live_transports.is_empty())
@@ -264,9 +240,7 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
   let writes : Array[
     (String, Bool, String, (InputWriteFailure?, (@cmd.Cmd) -> Unit) -> Unit),
   ] = []
-  let r = Router::new(emit_ack=(_, _, _, _) => (), emit_close=(_, _, _) => (), emit_input=(
-    _,
-    _,
+  let r = Router::new(emit_ack=(_, _) => (), emit_close=_ => (), emit_input=(
     _,
     batch,
     settle,
@@ -276,12 +250,14 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
   })
   let conn = Connection::Host(@interop.Local)
   let tid = TransportId::Host(@interop.LocalBridge)
+  let session1 : Session = { connection: conn, transport: tid, id: "pty-1", }
   let paused : Array[(String, String, InputWriteFailure)] = []
   let on_paused = (key : String, id : String, failure : InputWriteFailure) => {
     paused.push((key, id, failure))
     @cmd.none
   }
   let noop_send : (@cmd.Cmd) -> Unit = _ => ()
+  let noop_output : (String, String, () -> Unit) -> Unit = (_, _, _) => ()
   // Without a live writer, input returns false so caller falls back to pre-open queue.
   assert_false(
     r.try_dispatch_input(
@@ -293,14 +269,8 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
     ),
   )
   // Install via real sync_routes projection.
-  let writers : Map[String, InputWriterSpec] = Map([])
-  writers["tab-1"] = {
-    connection: conn,
-    transport: Some(tid),
-    id: "pty-1",
-    accepting: true,
-  }
-  r.sync_routes(sessions=Map([]), opening_channels=[], input_writers=writers)
+  let route1 : Route = { key: "tab-1", session: session1, input: Active, }
+  r.sync_routes(routes=[route1], on_output=noop_output)
   let w1 = r.input_writers.get("tab-1").unwrap()
   assert_true(
     r.try_dispatch_input(
@@ -322,7 +292,7 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
   )
   // Refresh projection (simulating workspace switch or repeated readiness on
   // the same transport): same writer instance stays in place, strictly FIFO.
-  r.sync_routes(sessions=Map([]), opening_channels=[], input_writers=writers)
+  r.sync_routes(routes=[route1], on_output=noop_output)
   let w2 = r.input_writers.get("tab-1").unwrap()
   assert_true(physical_equal(w1, w2))
   assert_true(
@@ -374,17 +344,14 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
   // the in-flight batch must not overwrite the overflow failure or double-emit.
   paused.clear()
   writes.clear()
-  let over_writers : Map[String, InputWriterSpec] = Map([])
-  over_writers["tab-over"] = {
+  let over_session : Session = {
     connection: conn,
-    transport: Some(tid),
+    transport: tid,
     id: "pty-over",
-    accepting: true,
   }
   r.sync_routes(
-    sessions=Map([]),
-    opening_channels=[],
-    input_writers=over_writers,
+    routes=[{ key: "tab-over", session: over_session, input: Active, }],
+    on_output=noop_output,
   )
   let w_over = r.input_writers.get("tab-over").unwrap()
   let full = Array::make(InputByteLimit, "a").join("")

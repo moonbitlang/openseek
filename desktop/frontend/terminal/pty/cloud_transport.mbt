@@ -146,9 +146,8 @@ async fn connect_cloud(
         socket.rpc.receive(event, notification => {
           let command = match notification {
             TerminalOutput(payload) =>
-              connection.deliver_output(
-                transport~,
-                id=payload.id,
+              deliver_session_output(
+                session={ connection, transport, id: payload.id, },
                 sequence=payload.sequence,
                 data=payload.data,
               )
@@ -182,18 +181,16 @@ async fn connect_cloud(
 ///|
 async fn[Payload : ToJson, Reply : @json.FromJson] terminal_request(
   connection : Connection,
-  transport : TransportId?,
+  transport : TransportId,
   command : @commands.Command[Payload, Reply],
   payload : Payload,
 ) -> Reply {
   match (connection, transport) {
-    (Host(channel), Some(Host(host_transport))) =>
+    (Host(channel), Host(host_transport)) =>
       @interop.bridge_request_on_transport(
         channel, host_transport, command, payload,
       )
-    (Host(channel), None) => @interop.bridge_request(channel, command, payload)
-    (Host(_), Some(Cloud(_))) => raise CloudTerminalUnavailable(None)
-    (Cloud(..), Some(Cloud(transport_id))) => {
+    (Cloud(..), Cloud(transport_id)) => {
       guard cloud_sockets.get(connection) is Some(socket) &&
         socket.rpc.transport_id == transport_id &&
         socket.authenticated else {
@@ -201,32 +198,24 @@ async fn[Payload : ToJson, Reply : @json.FromJson] terminal_request(
       }
       socket.rpc.request(command, payload)
     }
-    (Cloud(..), None) => {
-      guard cloud_sockets.get(connection) is Some(socket) &&
-        socket.authenticated else {
-        raise CloudTerminalUnavailable(None)
-      }
-      socket.rpc.request(command, payload)
-    }
-    (Cloud(..), Some(Host(_))) => raise CloudTerminalUnavailable(None)
+    _ => raise CloudTerminalUnavailable(None)
   }
 }
 
 ///|
 fn connection_lost(
   connection : Connection,
-  transport : TransportId?,
+  transport : TransportId,
   error : Error,
 ) -> Bool {
-  match connection {
-    Host(channel) => @interop.bridge_connection_lost(channel, error)
-    Cloud(..) => {
-      let transport_alive = match (cloud_sockets.get(connection), transport) {
-        (Some(socket), Some(Cloud(tid))) => socket.rpc.transport_id == tid
-        (Some(_), None) => true
-        _ => false
-      }
-      !transport_alive || error is CloudTerminalUnavailable(_)
+  match (connection, transport) {
+    (Host(channel), _) => @interop.bridge_connection_lost(channel, error)
+    (Cloud(..), Cloud(tid)) => {
+      let alive = cloud_sockets
+        .get(connection)
+        .map_or(false, socket => socket.rpc.transport_id == tid)
+      !alive || error is CloudTerminalUnavailable(_)
     }
+    (Cloud(..), Host(_)) => true
   }
 }

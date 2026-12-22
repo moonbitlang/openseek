@@ -20,14 +20,14 @@ fn input_fixture() -> (Ctx, State) raise {
 ///|
 fn input_ack(state : State) -> State raise {
   guard state.tabs[0].input.active() is Some(batch) &&
-    state.tabs[0].id is Some(id) else {
+    state.tabs[0].phase is Running(session) else {
     fail("no active write")
   }
   finish_input(
     @cmd.Emit(_ => @cmd.none),
     state,
     state.tabs[0].key,
-    id,
+    session.id(),
     batch.token,
     None,
   ).1
@@ -47,12 +47,7 @@ test "input waits for open and coalesces a burst without losing byte order" {
   assert_true(queued.tabs[0].input.active() is None)
   let (_, running) = update(
     emit,
-    Opened(
-      channel=Host(@interop.ChannelId::Local),
-      transport=None,
-      key~,
-      id="pty",
-    ),
+    Opened(key~, session=test_session(Host(@interop.ChannelId::Local), "pty")),
     queued,
     ctx,
   )
@@ -92,12 +87,7 @@ test "binary input keeps separate base64 records between text events" {
   }
   state = update(
       emit,
-      Opened(
-        channel=Host(@interop.ChannelId::Local),
-        transport=None,
-        key~,
-        id="pty",
-      ),
+      Opened(key~, session=test_session(Host(@interop.ChannelId::Local), "pty")),
       state,
       ctx,
     ).1
@@ -118,12 +108,7 @@ test "failed or stale input acknowledgements never replay uncertain writes" {
   let key = opening.tabs[0].key
   let mut state = update(
       emit,
-      Opened(
-        channel=Host(@interop.ChannelId::Local),
-        transport=None,
-        key~,
-        id="pty",
-      ),
+      Opened(key~, session=test_session(Host(@interop.ChannelId::Local), "pty")),
       opening,
       ctx,
     ).1
@@ -147,7 +132,7 @@ test "failed or stale input acknowledgements never replay uncertain writes" {
   assert_true(state.tabs[0].input.failure() is Some(_))
   assert_true(state.tabs[0].input.pending_is_empty())
   assert_true(state.tabs[0].input.active() is None)
-  assert_true(state.tabs[0].status is TabRunning)
+  assert_true(state.tabs[0].phase is Running(_))
   assert_true(
     update(emit, UserInput(key~, data="ignored"), state, ctx).1 == state,
   )
@@ -169,12 +154,7 @@ test "input budgets count UTF8 bytes and bound queued events without truncation"
   let key = opening.tabs[0].key
   let running = update(
       emit,
-      Opened(
-        channel=Host(@interop.ChannelId::Local),
-        transport=None,
-        key~,
-        id="pty",
-      ),
+      Opened(key~, session=test_session(Host(@interop.ChannelId::Local), "pty")),
       opening,
       ctx,
     ).1
@@ -230,7 +210,7 @@ test "connection loss recovers with fresh input only in either callback order" {
     )
     let mut state = update(
         emit,
-        Opened(channel=Host(remote), transport=None, key~, id="old"),
+        Opened(key~, session=test_session(Host(remote), "old")),
         opening,
         ctx,
       ).1
@@ -279,12 +259,7 @@ test "connection loss recovers with fresh input only in either callback order" {
       ).1
     state = update(
         emit,
-        Opened(
-          channel=Host(remote),
-          transport=None,
-          key=replacement_key,
-          id="new",
-        ),
+        Opened(key=replacement_key, session=test_session(Host(remote), "new")),
         state,
         ctx,
       ).1
@@ -327,6 +302,6 @@ test "OpenFailed on a shell tab releases pre-open queued input" {
     queued,
     ctx,
   )
-  assert_true(failed.tabs[0].status is TabFailed(message="open refused"))
+  assert_true(failed.tabs[0].phase is Failed(message="open refused"))
   assert_true(failed.tabs[0].input.is_idle())
 }
