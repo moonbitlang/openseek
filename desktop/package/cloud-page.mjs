@@ -2,7 +2,9 @@
 // browser parses the page. Only execute the selected copy of each script.
 function prepareCloudPage(base, styles, scripts) {
   const cdn = "https://seekmoon-assets.moonbitlang.cn";
-  const useCDN = location.origin === "https://moonbit365.com";
+  const useCDN =
+    location.origin === "https://moonbit365.com" ||
+    location.origin === "https://moonbit365.cn";
   const relList = document.createElement("link").relList;
 
   function select(file, kind) {
