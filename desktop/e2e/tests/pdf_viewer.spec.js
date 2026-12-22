@@ -666,7 +666,7 @@ test('external change while typing keeps the unsubmitted paragraph available for
   expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(0);
 });
 
-test('keyboard undo during a pending PDF save restores the previous bytes once', async ({ page }) => {
+test('keyboard undo during a pending PDF save survives switching tabs', async ({ page }) => {
   const app = await setup(page);
   const write = Promise.withResolvers();
   const writes = [];
@@ -686,12 +686,17 @@ test('keyboard undo during a pending PDF save restores the previous bytes once',
     await editor.press('Enter');
     await expect.poll(() => writes.length).toBe(1);
     await page.keyboard.press('Control+z');
+    await openFile(app, 'report.docx');
+    await expect(page.getByTestId('pdf-edit-toggle')).toHaveCount(0);
   } finally {
     write.resolve();
   }
+  await expect.poll(() => writes).toEqual(['replace', 'restore']);
+  await expect.poll(() => app.officeFiles['docs/report.pdf'].data_base64).toBe(original);
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
   await expect(page.getByTestId('pdf-redo')).toBeEnabled();
   expect(writes).toEqual(['replace', 'restore']);
-  expect(app.officeFiles['docs/report.pdf'].data_base64).toBe(original);
 });
 
 test('undo locks editing during restore and redraws the changed page after navigation', async ({ page }) => {

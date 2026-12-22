@@ -3,8 +3,8 @@
 // every subsequent edit uses the current signature and callback generation.
 priv struct PdfEditView {
   by_page : Map[Int32, Array[@protocol.PdfEditableLine]]
-  pending : Array[String]
-  restoring : Bool
+  write : PdfWriteState
+  lines : Array[@protocol.PdfEditableLine]
   channel : @interop.ChannelId
   path : String
   sig : String
@@ -23,7 +23,6 @@ priv struct PdfOverlay {
   renderer : PdfRenderer
   mut view : PdfEditView
   mut active : PdfEditor?
-  mut history : Msg?
   mut disconnect : () -> Unit
 }
 
@@ -46,9 +45,8 @@ fn active_pdf_draft(surface_id : String) -> String {
 }
 
 ///|
-fn clear_pdf_pending_history(surface_id : String) -> Unit {
+fn clear_pdf_saved_previews(surface_id : String) -> Unit {
   guard current_pdf_overlay(surface_id) is Some(overlay) else { return }
-  overlay.history = None
   for canvas in overlay.host.query_selector_all(".pdf-inplace-hot-swap-preview") {
     pdf_remove(canvas)
   }
@@ -84,19 +82,31 @@ fn mount_pdf_edit_overlay_cmd(
   guard owner is @interop.Host(host) else { return @cmd.none }
   let epoch = state.surface_epoch(owner)
   let generation = document.generation
-  let by_page : Map[Int32, Array[@protocol.PdfEditableLine]] = Map([])
-  for line in lines {
-    if by_page.get(line.page) is Some(rows) {
-      rows.push(line)
-    } else {
-      by_page[line.page] = [line]
-    }
-  }
   @cmd.custom_cmd(
     scheduler => {
       guard pdf_surface(OfficeSurfaceId).to_option() is Some(surface) &&
         pdf_session(surface).to_option() is Some(session) else {
         return
+      }
+      let mounted = match pdf_overlay(surface).to_option() {
+        Some(overlay) if physical_equal(overlay.session, session) =>
+          Some(overlay)
+        _ => None
+      }
+      // A write can change line locks without changing any text geometry.
+      let by_page = if mounted is Some(overlay) &&
+        physical_equal(overlay.view.lines, lines) {
+        overlay.view.by_page
+      } else {
+        let index : Map[Int32, Array[@protocol.PdfEditableLine]] = Map([])
+        for line in lines {
+          if index.get(line.page) is Some(rows) {
+            rows.push(line)
+          } else {
+            index[line.page] = [line]
+          }
+        }
+        index
       }
       let send = (msg : Msg) => scheduler.add(dispatch(msg))
       let view : PdfEditView = {
@@ -104,10 +114,8 @@ fn mount_pdf_edit_overlay_cmd(
         channel: host.channel,
         path: path.path,
         sig,
-        pending: [
-          for (_, edit) in document.write.queue() => edit.line_id
-        ],
-        restoring: document.write is Restoring(_, _),
+        write: document.write,
+        lines,
         edit_label: ui(ctx.locale, PdfEditTextLineLabel),
         readonly_label: ui(ctx.locale, PdfEditLineReadOnly),
         preview_error: ui(ctx.locale, PdfPreviewFailed),
@@ -117,10 +125,10 @@ fn mount_pdf_edit_overlay_cmd(
           send(PdfTextEditCommitted(owner~, epoch~, path~, generation~, edit~))
         },
       }
-      if pdf_overlay(surface).to_option() is Some(overlay) &&
-        physical_equal(overlay.session, session) {
+      if mounted is Some(overlay) {
+        let changed = !physical_equal(overlay.view.lines, lines)
         overlay.view = view
-        if overlay.active is Some(editor) {
+        if changed && overlay.active is Some(editor) {
           editor.rebase(lines)
         }
         overlay.layout()
@@ -133,7 +141,6 @@ fn mount_pdf_edit_overlay_cmd(
         view,
         renderer: PdfRenderer::new(),
         active: None,
-        history: None,
         disconnect: () => (),
       }
       surface.set_property("__openSeekPdfEditor", @js.Value::cast_from(overlay))
@@ -277,9 +284,8 @@ fn PdfOverlay::position_box(
   line : @protocol.PdfEditableLine,
   geom : PdfProjection,
 ) -> Unit {
-  let disabled = self.view.restoring ||
-    !line.editable ||
-    self.view.pending.contains(line.line_id)
+  let disabled = !line.editable ||
+    self.view.write.blocks(line.page, line.line_id)
   box.set_property("disabled", @js.Value::cast_from(disabled))
   let label = if line.editable {
     box.class_list().remove("readonly")
@@ -336,20 +342,6 @@ fn PdfOverlay::history_key(self : PdfOverlay, event : @dom.Event) -> Unit {
     _ => return
   }
   event.prevent_default()
-  self.history = Some(msg)
-  self.flush_history()
-}
-
-///|
-fn PdfOverlay::flush_history(self : PdfOverlay) -> Unit {
-  guard self.history is Some(msg) &&
-    self.active is None &&
-    !self.view.restoring &&
-    self.view.pending.is_empty() &&
-    self.session.pending_pages().is_null() else {
-    return
-  }
-  self.history = None
   (self.view.send)(msg)
 }
 
@@ -358,10 +350,9 @@ fn after_pdf_refresh() -> Unit {
   guard current_pdf_overlay(OfficeSurfaceId) is Some(overlay) else { return }
   for canvas in overlay.host.query_selector_all(".pdf-inplace-hot-swap-preview") {
     if canvas.get_attribute("data-pending") is Some(id) &&
-      !overlay.view.pending.contains(id) {
+      !overlay.view.write.queue().iter().any(edit => edit.line_id == id) {
       pdf_remove(canvas)
     }
   }
   overlay.layout()
-  overlay.flush_history()
 }

@@ -6,14 +6,13 @@ fn rebase_pdf_queue(
   document : PdfDocument,
   lines : Array[@protocol.PdfEditableLine],
   sig : String,
-  generation : Int32,
-) -> Array[(Int32, @protocol.EditPdfTextPayload)]? {
+) -> Array[@protocol.EditPdfTextPayload]? {
   if document.write.queue().length() <= 1 {
     return Some([])
   }
   guard document.text_lines is PdfTextLinesReady(previous) else { return None }
   let result = []
-  for (_, edit) in document.write.queue()[1:] {
+  for edit in document.write.queue()[1:] {
     guard [
         for l in previous if l.page == edit.page && l.line_id == edit.line_id =>
           l
@@ -26,18 +25,13 @@ fn rebase_pdf_queue(
       return None
     }
     let line = lines[i]
-    result.push(
-      (
-        generation,
-        {
-          ..edit,
-          expected_sig: sig,
-          line_id: line.line_id,
-          line_ids: line.line_ids,
-          expected_line_texts: line.expected_line_texts,
-        },
-      ),
-    )
+    result.push({
+      ..edit,
+      expected_sig: sig,
+      line_id: line.line_id,
+      line_ids: line.line_ids,
+      expected_line_texts: line.expected_line_texts,
+    })
   }
   Some(result)
 }
@@ -45,7 +39,7 @@ fn rebase_pdf_queue(
 ///|
 fn failed_pdf_text(document : PdfDocument, skip : Int32) -> Array[String] {
   let failed = document.failed_edits.copy()
-  for i, (_, edit) in document.write.queue() {
+  for i, edit in document.write.queue() {
     if i >= skip && !failed.contains(edit.replacement_text) {
       failed.push(edit.replacement_text)
     }
@@ -54,18 +48,35 @@ fn failed_pdf_text(document : PdfDocument, skip : Int32) -> Array[String] {
 }
 
 ///|
-fn submit_pdf_text_edit(
+fn submit_pdf_write(
   dispatch : @cmd.Emit[Msg],
   owner : @interop.ConversationIdentity,
   epoch : Int32,
   path : @common.Uri,
   sig : String,
-  generation : Int32,
-  page : Int32,
-  payload : @protocol.PdfWriteRequest,
+  document : PdfDocument,
 ) -> @cmd.Cmd {
   guard owner is @interop.Host(host) && @resource.belongs_to(path, host.channel) else {
     return @cmd.none
+  }
+  let (generation, page, payload) : (Int32, Int32, @protocol.PdfWriteRequest) = match
+    document.write {
+    Saving(started, [edit, ..], ..) => (started, edit.page, ReplaceText(edit))
+    Restoring(started, kind, ..) => {
+      guard document.history_target(kind) is Some((page, target)) else {
+        return @cmd.none
+      }
+      (
+        started,
+        page,
+        RestoreSnapshot(
+          path=path.path,
+          expected_sig=sig,
+          data_base64=@base64.encode(target),
+        ),
+      )
+    }
+    _ => return @cmd.none
   }
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
@@ -118,7 +129,7 @@ fn recover_pdf_edit_failure(
     error: Some(failure),
   }
   let clear_pending = after_render_effect(() => {
-    clear_pdf_pending_history(OfficeSurfaceId)
+    clear_pdf_saved_previews(OfficeSurfaceId)
   })
   let cmd = if is_active &&
     next_doc.edit_mode &&
@@ -196,22 +207,17 @@ fn finish_pdf_write(
           let (next_undo, next_redo) = document.history_after_write(
             page, new_bytes,
           )
-          let rebased = rebase_pdf_queue(document, new_lines, new_sig, next_gen)
-          let pending_edits = rebased.unwrap_or([])
+          let rebased = rebase_pdf_queue(document, new_lines, new_sig)
           let failed_edits = if rebased is None {
             failed_pdf_text(document, 1)
-          } else if document.write.queue() is [(_, saved), ..] {
+          } else if document.write.queue() is [saved, ..] {
             document.failed_edits.filter(text => text != saved.replacement_text)
           } else {
             document.failed_edits
           }
-          if pending_edits.is_empty() &&
-            !is_active &&
-            !ctx.open_files.contains(path) &&
-            failed_edits.is_empty() {
-            let docs = state.docs.copy()
-            docs.remove(path)
-            return (@cmd.none, { ..state, docs, })
+          let after = match document.write {
+            Saving(_, _, after~) | Restoring(_, _, after~) => after
+            Idle => None
           }
           let next_doc : PdfDocument = {
             ..document,
@@ -221,15 +227,26 @@ fn finish_pdf_write(
             password: "",
             edit_mode: true,
             text_lines: PdfTextLinesReady(new_lines),
-            write: if pending_edits.is_empty() {
-              Idle
-            } else {
-              Saving(pending_edits)
-            },
+            write: Idle,
             failed_edits,
             known_sigs,
             undo_stack: next_undo,
             redo_stack: next_redo,
+          }
+          let next_doc = match rebased {
+            Some([_, ..] as queue) =>
+              { ..next_doc, write: Saving(next_gen, queue, after~), }
+            Some([]) if after is Some(kind) =>
+              { ..next_doc, write: next_doc.request_history(kind), }
+            _ => next_doc
+          }
+          if next_doc.write is Idle &&
+            !is_active &&
+            !ctx.open_files.contains(path) &&
+            failed_edits.is_empty() {
+            let docs = state.docs.copy()
+            docs.remove(path)
+            return (@cmd.none, { ..state, docs, })
           }
           let docs = state.docs.copy()
           docs[path] = {
@@ -265,16 +282,9 @@ fn finish_pdf_write(
           } else {
             @cmd.none
           }
-          if pending_edits is [(_, edit), ..] && dispatch is Some(emit) {
-            let submit = submit_pdf_text_edit(
-              emit,
-              owner,
-              epoch,
-              path,
-              new_sig,
-              next_gen,
-              edit.page,
-              ReplaceText(edit),
+          if !(next_doc.write is Idle) && dispatch is Some(emit) {
+            let submit = submit_pdf_write(
+              emit, owner, epoch, path, new_sig, next_doc,
             )
             return (@cmd.batch([cmd, submit]), next_state)
           }

@@ -18,7 +18,6 @@ pub(all) enum PdfTextLinesState {
 ///|
 #derive(Debug, Eq)
 pub(all) enum PdfEditHistoryKind {
-  PdfHistoryEdit
   PdfHistoryUndo
   PdfHistoryRedo
 }
@@ -27,16 +26,20 @@ pub(all) enum PdfEditHistoryKind {
 #derive(Debug, Eq)
 pub(all) enum PdfWriteState {
   Idle
-  Saving(Array[(Int32, @protocol.EditPdfTextPayload)])
-  Restoring(Int32, PdfEditHistoryKind)
+  Saving(
+    Int32,
+    Array[@protocol.EditPdfTextPayload],
+    after~ : PdfEditHistoryKind?,
+  )
+  Restoring(Int32, PdfEditHistoryKind, after~ : PdfEditHistoryKind?)
 }
 
 ///|
 fn PdfWriteState::queue(
   self : PdfWriteState,
-) -> Array[(Int32, @protocol.EditPdfTextPayload)] {
+) -> Array[@protocol.EditPdfTextPayload] {
   match self {
-    Saving(queue) => queue
+    Saving(_, queue, ..) => queue
     _ => []
   }
 }
@@ -44,8 +47,23 @@ fn PdfWriteState::queue(
 ///|
 fn PdfWriteState::owns(self : PdfWriteState, generation : Int32) -> Bool {
   match self {
-    Saving([(started, _), ..]) | Restoring(started, _) => generation == started
-    _ => false
+    Saving(started, _, ..) | Restoring(started, _, ..) => generation == started
+    Idle => false
+  }
+}
+
+///|
+fn PdfWriteState::blocks(
+  self : PdfWriteState,
+  page : Int32,
+  id : String,
+) -> Bool {
+  match self {
+    Idle => false
+    Restoring(_, _, ..) => true
+    Saving(_, queue, after~) =>
+      after is Some(_) ||
+      queue.iter().any(edit => edit.page == page && edit.line_id == id)
   }
 }
 

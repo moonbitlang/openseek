@@ -105,11 +105,8 @@ fn PdfEditor::commit(self : PdfEditor) -> Unit {
   let view = self.overlay.view
   if self.input.text == self.input.line.text {
     self.close(focus=true)
-    self.overlay.flush_history()
     return
   }
-  view.pending.push(self.input.line.line_id)
-  self.box.set_attribute("disabled", "")
   self.close(keep_preview=true)
   (view.commit)(self.input.edit(view.path, view.sig))
 }
@@ -290,7 +287,6 @@ fn PdfEditor::bind_input(self : PdfEditor) -> Unit {
       "Escape" => {
         ev.prevent_default()
         self.close(focus=true)
-        self.overlay.flush_history()
       }
       "ArrowUp" | "ArrowDown" | "Home" | "End" as key if !ev.meta_key() &&
         !ev.ctrl_key() => {

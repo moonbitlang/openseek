@@ -98,7 +98,7 @@ fn update_pdf_edit_active(
   sig : String,
   msg : Msg,
 ) -> (@cmd.Cmd, State) {
-  match msg {
+  let write : PdfWriteState = match msg {
     PdfEditModeToggled => {
       guard pdf_supports_host_edit(state, ctx, path) &&
         document.status is PdfReady &&
@@ -107,8 +107,8 @@ fn update_pdf_edit_active(
         state.pending_pdf_capture(ctx) is Some(_)) else {
         return (@cmd.none, state)
       }
-      if document.edit_mode {
-        let next_doc = { ..document, edit_mode: false, write: Idle, }
+      return if document.edit_mode {
+        let next_doc = { ..document, edit_mode: false, }
         let next_state = state.with_pdf_document(path, next_doc)
         (
           after_render_effect(() => {
@@ -123,12 +123,7 @@ fn update_pdf_edit_active(
         } else {
           document.text_lines
         }
-        let next_doc = {
-          ..document,
-          edit_mode: true,
-          text_lines: next_lines,
-          write: Idle,
-        }
+        let next_doc = { ..document, edit_mode: true, text_lines: next_lines, }
         let next_state = {
           ..state.with_pdf_document(path, next_doc),
           office_selection: None,
@@ -165,45 +160,15 @@ fn update_pdf_edit_active(
     PdfEditUndoRequested | PdfEditRedoRequested => {
       guard pdf_supports_host_edit(state, ctx, path) &&
         document.edit_mode &&
-        document.status is PdfReady &&
-        document.write is Idle else {
+        document.status is PdfReady else {
         return (@cmd.none, state)
       }
-      let (kind, stack) = if msg is PdfEditUndoRequested {
-        (PdfEditHistoryKind::PdfHistoryUndo, document.undo_stack)
-      } else {
-        (PdfEditHistoryKind::PdfHistoryRedo, document.redo_stack)
-      }
-      guard stack.last() is Some((page, target)) else {
-        return (@cmd.none, state)
-      }
-      let next_doc = {
-        ..document,
-        write: Restoring(document.generation, kind),
-        known_sigs: push_known_pdf_sig(document.known_sigs, sig),
-      }
-      let next = { ..state.with_pdf_document(path, next_doc), error: None, }
-      guard dispatch is Some(emit) else { return (@cmd.none, next) }
-      let cmd = submit_pdf_text_edit(
-        emit,
-        ctx.owner,
-        state.surface_epoch(ctx.owner),
-        path,
-        sig,
-        document.generation,
-        page,
-        RestoreSnapshot(
-          path=path.path,
-          expected_sig=sig,
-          data_base64=@base64.encode(target),
-        ),
-      )
-      (
-        @cmd.batch([
-          sync_pdf_edit_mode_command(emit, next, ctx, path, sig, next_doc),
-          cmd,
-        ]),
-        next,
+      document.request_history(
+        if msg is PdfEditUndoRequested {
+          PdfHistoryUndo
+        } else {
+          PdfHistoryRedo
+        },
       )
     }
     PdfTextEditCommitted(owner~, epoch~, path=commit_path, generation~, edit~) => {
@@ -219,7 +184,7 @@ fn update_pdf_edit_active(
         ) &&
         document.edit_mode &&
         document.status is PdfReady &&
-        !(document.write is Restoring(_, _)) &&
+        !document.write.blocks(edit.page, edit.line_id) &&
         has_change else {
         let resync = if dispatch is Some(emit) {
           sync_pdf_edit_mode_command(emit, state, ctx, path, sig, document)
@@ -228,42 +193,35 @@ fn update_pdf_edit_active(
         }
         return (resync, state)
       }
-      let payload = { ..edit, path: path.path, expected_sig: sig, }
       let queue = document.write.queue().copy()
-      queue.push((generation, payload))
-      if document.write is Saving(_) {
-        return (
-          @cmd.none,
-          state.with_pdf_document(path, { ..document, write: Saving(queue), }),
-        )
+      queue.push({ ..edit, path: path.path, expected_sig: sig, })
+      let started = match document.write {
+        Saving(started, _, ..) => started
+        _ => generation
       }
-      let next_doc = {
-        ..document,
-        write: Saving(queue),
-        known_sigs: push_known_pdf_sig(document.known_sigs, sig),
-      }
-      let next_state = {
-        ..state.with_pdf_document(path, next_doc),
-        error: None,
-      }
-      let cmd = match dispatch {
-        Some(emit) =>
-          submit_pdf_text_edit(
-            emit,
-            owner,
-            epoch,
-            path,
-            sig,
-            generation,
-            payload.page,
-            ReplaceText(payload),
-          )
-        None => @cmd.none
-      }
-      (cmd, next_state)
+      Saving(started, queue, after=None)
     }
-    _ => (@cmd.none, state)
+    _ => return (@cmd.none, state)
   }
+  guard !(write is Idle) else { return (@cmd.none, state) }
+  let next_doc = {
+    ..document,
+    write,
+    known_sigs: push_known_pdf_sig(document.known_sigs, sig),
+  }
+  let next = { ..state.with_pdf_document(path, next_doc), error: None, }
+  guard dispatch is Some(emit) else { return (@cmd.none, next) }
+  let sync = sync_pdf_edit_mode_command(emit, next, ctx, path, sig, next_doc)
+  guard document.write is Idle else { return (sync, next) }
+  let submit = submit_pdf_write(
+    emit,
+    ctx.owner,
+    state.surface_epoch(ctx.owner),
+    path,
+    sig,
+    next_doc,
+  )
+  (@cmd.batch([sync, submit]), next)
 }
 
 ///|
