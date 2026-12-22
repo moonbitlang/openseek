@@ -1,29 +1,27 @@
 // Pure FIFO input queue with one-in-flight ordering, 64 KiB text coalescing,
 // separate base64 binary framing, and 4 MiB / 4096-chunk backpressure.
 // Uses a deterministic per-queue sequence number instead of random UUIDs.
-// Kept opaque so external packages cannot mutate `pending` and break byte
-// budget invariants.
+// Private to `@pty`: all terminal input flows through `Router`'s single
+// `InputWriter` from tab creation through running.
 
 ///|
-pub const InputByteLimit : Int32 = 4 * 1024 * 1024
+const InputByteLimit : Int32 = 4 * 1024 * 1024
 
 ///|
-pub const InputChunkLimit : Int32 = 4096
+const InputChunkLimit : Int32 = 4096
 
 ///|
 const InputCoalesceBytes : Int32 = 65536
 
 ///|
-#derive(Eq, Debug)
-pub struct InputChunk {
+priv struct InputChunk {
   data : String
   binary : Bool
   bytes : Int32
 }
 
 ///|
-#derive(Eq, Debug)
-pub struct InputBatch {
+priv struct InputBatch {
   token : String
   chunk : InputChunk
 }
@@ -31,8 +29,7 @@ pub struct InputBatch {
 ///|
 /// Exactly one write is in flight for each PTY. Pending input belongs to the
 /// tab generation and is discarded with it, never replayed after reconnect.
-#derive(Eq, Debug)
-struct InputQueue {
+priv struct InputQueue {
   pending : Array[InputChunk]
   pending_bytes : Int32
   active : InputBatch?
@@ -41,15 +38,15 @@ struct InputQueue {
 }
 
 ///|
-pub fn InputQueue::empty() -> InputQueue {
+fn InputQueue::empty() -> InputQueue {
   { pending: [], pending_bytes: 0, active: None, failure: None, next_seq: 0, }
 }
 
 ///|
-/// Pure enqueue shared by both the state-backed pre-open queue and the router's
-/// zero-update input writer. Raises `BufferLimitExceeded` when adding `data`
-/// would exceed the byte or chunk limit.
-pub fn InputQueue::enqueue(
+/// Pure enqueue used by `Router`'s single input writer. Raises
+/// `BufferLimitExceeded` when adding `data` would exceed the byte or chunk
+/// limit.
+fn InputQueue::enqueue(
   self : InputQueue,
   data : String,
   binary~ : Bool,
@@ -75,9 +72,7 @@ pub fn InputQueue::enqueue(
 /// Pop the next write batch when no write is in flight and input is not paused.
 /// Consecutive text chunks coalesce up to 64 KiB; binary base64 records stay
 /// separate so padding and byte-transparent framing are never corrupted.
-pub fn InputQueue::take_next_batch(
-  self : InputQueue,
-) -> (InputBatch, InputQueue)? {
+fn InputQueue::take_next_batch(self : InputQueue) -> (InputBatch, InputQueue)? {
   guard self.active is None &&
     self.failure is None &&
     self.pending.get(0) is Some(first) else {
@@ -115,12 +110,12 @@ pub fn InputQueue::take_next_batch(
 }
 
 ///|
-pub fn InputQueue::clear_active(self : InputQueue) -> InputQueue {
+fn InputQueue::clear_active(self : InputQueue) -> InputQueue {
   { ..self, active: None, }
 }
 
 ///|
-pub fn InputQueue::pause_reconnecting(self : InputQueue) -> InputQueue {
+fn InputQueue::pause_reconnecting(self : InputQueue) -> InputQueue {
   {
     ..self,
     pending: [],
@@ -131,7 +126,7 @@ pub fn InputQueue::pause_reconnecting(self : InputQueue) -> InputQueue {
 }
 
 ///|
-pub fn InputQueue::pause_failed(
+fn InputQueue::pause_failed(
   self : InputQueue,
   message : String,
   keep_active~ : Bool = false,
@@ -147,24 +142,4 @@ pub fn InputQueue::pause_failed(
     },
     failure: Some(Failed(message)),
   }
-}
-
-///|
-pub fn InputQueue::is_idle(self : InputQueue) -> Bool {
-  self.active is None && self.pending.is_empty()
-}
-
-///|
-pub fn InputQueue::active(self : InputQueue) -> InputBatch? {
-  self.active
-}
-
-///|
-pub fn InputQueue::failure(self : InputQueue) -> InputPause? {
-  self.failure
-}
-
-///|
-pub fn InputQueue::pending_is_empty(self : InputQueue) -> Bool {
-  self.pending.is_empty()
 }

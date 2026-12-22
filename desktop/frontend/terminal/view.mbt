@@ -101,7 +101,7 @@ fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
       Failed(message~) => Error(message)
       Exited(code~) => TabExit(code)
       Running(_) =>
-        match tab.input.failure() {
+        match tab.input_pause {
           Some(Reconnecting) => InputReconnecting
           Some(Failed(message)) => Error(message)
           None =>

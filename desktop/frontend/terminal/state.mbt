@@ -98,7 +98,8 @@ priv struct Tab {
   size : @xterm.Size?
   /// `None` for an ordinary shell tab.
   command : TabCommand?
-  input : @pty.InputQueue
+  /// Display-only pause state reported by `@pty.Router`'s single input writer.
+  input_pause : @pty.InputPause?
 }
 
 ///|
@@ -393,20 +394,17 @@ enum Msg {
   /// `terminal_open` replied for the tab with a bound `@pty.Session`.
   Opened(key~ : String, session~ : @pty.Session)
   OpenFailed(key~ : String, message~ : String, uncertain~ : Bool)
-  /// Keystrokes from one tab's emulator (fallback when direct write is unavailable).
-  UserInput(key~ : String, data~ : String)
-  /// xterm's `onBinary` payload, encoded as base64.
-  BinaryInput(key~ : String, data~ : String)
-  /// One state-queued write settled. The batch and PTY identity fence stale replies.
-  InputSettled(
+  /// `@pty.Router`'s single input writer hit a write failure, connection loss,
+  /// or buffer overflow and paused input for `key`. `session_id` is `None` for
+  /// a pre-open buffer overflow and `Some(id)` once running.
+  InputPaused(
     key~ : String,
-    id~ : String,
-    token~ : String,
-    failure~ : @pty.InputWriteFailure?,
+    session_id~ : String?,
+    failure~ : @pty.InputWriteFailure,
   )
-  /// The direct-write fast path hit a write failure, connection loss, or buffer
-  /// overflow and paused input for `(key, id)`.
-  InputPaused(key~ : String, id~ : String, failure~ : @pty.InputWriteFailure)
+  /// One-shot notice emitted when a running tab accepts fresh input after a
+  /// connection interruption, clearing the reconnected banner.
+  InputAccepted(connection~ : Connection)
   /// One tab's emulator re-fit to a new grid size.
   ViewportResized(key~ : String, cols~ : Int32, rows~ : Int32)
   /// Outbound boundary event surfaced to the root shell via `State::handle`.

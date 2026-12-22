@@ -78,10 +78,9 @@ fn focus_tab(key : String, seq : Int32) -> @cmd.Cmd {
 }
 
 ///|
-/// Route one keystroke or binary sequence directly through `@pty.Router` when
-/// `key` owns a live running PTY, bypassing the Rabbita update loop entirely.
-/// Falls back to `UserInput` / `BinaryInput` while opening, draining pre-open
-/// input, or clearing an interrupted-channel notice.
+/// Route every keystroke or binary sequence through `@pty.Router`'s single
+/// headless `InputWriter` (from opening through running), bypassing the
+/// Rabbita root update loop completely.
 fn dispatch_user_input(
   key : String,
   data : String,
@@ -89,55 +88,65 @@ fn dispatch_user_input(
   send : (@cmd.Cmd) -> Unit,
   dispatch : @cmd.Emit[Msg],
 ) -> Unit {
-  let handled = @pty.router.try_dispatch_input(key~, data~, binary~, send~, on_paused=(
-    paused_key,
-    id,
-    failure,
-  ) => dispatch(InputPaused(key=paused_key, id~, failure~)))
-  if !handled {
-    send(
-      dispatch(
-        if binary {
-          BinaryInput(key~, data~)
-        } else {
-          UserInput(key~, data~)
-        },
-      ),
-    )
-  }
+  @pty.router.dispatch_input(
+    key~,
+    data~,
+    binary~,
+    send~,
+    on_paused=(paused_key, session_id, failure) => {
+      dispatch(InputPaused(key=paused_key, session_id~, failure~))
+    },
+    on_accepted=connection => dispatch(InputAccepted(connection~)),
+  )
 }
 
 ///|
-/// Project the running session routes into `term_host` and `@pty.Router`.
+/// Project active opening and running routes into `term_host` and `@pty.Router`.
 /// Runs after terminal reconciliation so routes always describe the accepted
 /// `State` without sending raw output or interactive keystrokes through the
 /// root update loop.
-fn State::sync_host_routes(self : State, ctx : Ctx) -> @cmd.Cmd {
+fn State::sync_host_routes(
+  self : State,
+  dispatch : @cmd.Emit[Msg],
+  ctx : Ctx,
+) -> @cmd.Cmd {
   let checkout_ready = ctx.placement is Some(placement) && placement.is_ready()
   let routes : Array[@pty.Route] = []
   for tab in self.tabs {
-    guard tab.phase is Running(session) else { continue }
-    let input : @pty.RouteInput = if tab.input.failure() is Some(_) {
-      Disabled
-    } else if checkout_ready &&
-      !self.interrupted_channels.contains(session.connection()) &&
-      tab.input.is_idle() {
-      // Match `UserInput`'s `checkout_ready` guard without filtering by
-      // `active_group`: a hidden terminal can emit terminal responses (such as
-      // `ESC[6n]` cursor-position replies) via `onData` after a workspace
-      // switch, and they must stay strictly FIFO behind any in-flight write.
-      Active
-    } else {
-      Paused
+    match tab.phase {
+      Waiting | Opening(..) =>
+        routes.push(
+          Opening(
+            key=tab.key,
+            connection=tab.workspace.channel(),
+            accepting_input=checkout_ready && tab.input_pause is None,
+          ),
+        )
+      Running(session) =>
+        routes.push(
+          Running(
+            key=tab.key,
+            session~,
+            accepting_input=checkout_ready && tab.input_pause is None,
+            notify_accepted=self.interrupted_channels.contains(
+              session.connection(),
+            ),
+          ),
+        )
+      Failed(..) | Exited(..) => ()
     }
-    routes.push({ key: tab.key, session, input, })
   }
   let active_focus = self.focus
-  @cmd.custom_cmd(_ => {
+  @cmd.custom_cmd(scheduler => {
     term_host.active_focus = active_focus
-    @pty.router.sync_routes(routes~, on_output=(key, data, ack) => {
-      term_host.write_to_handle(key, data, ack)
-    })
+    @pty.router.sync_routes(
+      routes~,
+      send=cmd => scheduler.add(cmd),
+      on_output=(key, data, ack) => term_host.write_to_handle(key, data, ack),
+      on_paused=(paused_key, session_id, failure) => {
+        dispatch(InputPaused(key=paused_key, session_id~, failure~))
+      },
+    )
   })
 }
 

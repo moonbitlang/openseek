@@ -260,7 +260,7 @@ test "a disconnected channel retires only its terminal tabs" {
         phase: Running(test_session(Host(local_channel), "terminal-local")),
         size: Some({ cols: 80, rows: 24, }),
         command: None,
-        input: @pty.InputQueue::empty(),
+        input_pause: None,
       },
       {
         key: "tab-remote",
@@ -271,7 +271,7 @@ test "a disconnected channel retires only its terminal tabs" {
         phase: Running(test_session(Host(remote), "terminal-remote")),
         size: Some({ cols: 80, rows: 24, }),
         command: None,
-        input: @pty.InputQueue::empty(),
+        input_pause: None,
       },
     ],
     active: [
@@ -615,9 +615,14 @@ test "a command tab waits for its report after exit, then retires" {
   // Still there: the report has to read its screen first.
   guard exited.tabs is [tab] else { fail("the exited tab was dropped") }
   assert_true(tab.phase is Exited(code=2))
-  // Typing into it goes nowhere: the session is gone.
-  let (_, typed) = update(emit, UserInput(key~, data="x"), exited, ctx)
-  assert_true(typed == exited)
+  // Late input pause events are ignored once the session exited.
+  let (_, after_pause) = update(
+    emit,
+    InputPaused(key~, session_id=Some("pty-1"), failure=ConnectionLost),
+    exited,
+    ctx,
+  )
+  assert_true(after_pause == exited)
   let (_, reported) = update(
     emit,
     Notify(
@@ -966,7 +971,7 @@ test "OpenFailed is accepted in TabOpening(false) and ignored once TabRunning" {
 }
 
 ///|
-test "PanelViewState stays equal across ViewportResized and InputSettled, and changes on InputPaused" {
+test "PanelViewState stays equal across ViewportResized and changes on InputPaused" {
   let (ctx, input, _, emit) = command_fixture("panel-view-memo")
   let (_, opened, _) = State::empty().handle(emit, Msg::toggle(), input)
   let key = opened.tabs[0].key
@@ -983,31 +988,20 @@ test "PanelViewState stays equal across ViewportResized and InputSettled, and ch
     input,
   )
   let before = running.panel_view_state(ctx)
-  let (_, queued, _) = running.handle(
-    emit,
-    UserInput(key~, data="echo hi\r"),
-    input,
-  )
-  assert_true(queued != running)
-  assert_true(queued.panel_view_state(ctx) == before)
-  let token = queued.tabs[0].input.active().unwrap().token
-  let (_, settled, _) = queued.handle(
-    emit,
-    InputSettled(key~, id="pty-memo", token~, failure=None),
-    input,
-  )
-  assert_true(settled != queued)
-  assert_true(settled.panel_view_state(ctx) == before)
-  let (_, resized, _) = settled.handle(
+  let (_, resized, _) = running.handle(
     emit,
     ViewportResized(key~, cols=120, rows=40),
     input,
   )
-  assert_true(resized != settled)
+  assert_true(resized != running)
   assert_true(resized.panel_view_state(ctx) == before)
   let (_, paused, _) = resized.handle(
     emit,
-    InputPaused(key~, id="pty-memo", failure=WriteFailed("broken pipe")),
+    InputPaused(
+      key~,
+      session_id=Some("pty-memo"),
+      failure=WriteFailed("broken pipe"),
+    ),
     input,
   )
   assert_true(paused.panel_view_state(ctx) != before)

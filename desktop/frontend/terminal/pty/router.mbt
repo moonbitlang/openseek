@@ -15,19 +15,17 @@
 //   `connection` regardless of whether sessions or writers were already removed.
 
 ///|
-/// Input-writer eligibility for one projected running route.
-pub(all) enum RouteInput {
-  Disabled
-  Paused
-  Active
-}
-
-///|
-/// Declarative projection of one live running terminal tab into `Router`.
-pub(all) struct Route {
-  key : String
-  session : Session
-  input : RouteInput
+/// Declarative projection of one active terminal tab into `Router`.
+/// `Opening` tabs create a `Waiting` input writer that buffers pre-open
+/// keystrokes and promotes in-place to `Running` when `terminal.open` succeeds.
+pub(all) enum Route {
+  Opening(key~ : String, connection~ : Connection, accepting_input~ : Bool)
+  Running(
+    key~ : String,
+    session~ : Session,
+    accepting_input~ : Bool,
+    notify_accepted~ : Bool,
+  )
 }
 
 ///|
@@ -63,11 +61,33 @@ priv struct PendingChunk {
 }
 
 ///|
+priv enum WriterPhase {
+  Waiting(Connection)
+  Running(Session, Ref[Bool])
+}
+
+///|
 priv struct InputWriter {
-  session : Session
-  alive : Ref[Bool]
+  mut phase : WriterPhase
   mut accepting : Bool
+  mut notify_accepted : Bool
   mut queue : InputQueue
+}
+
+///|
+fn InputWriter::is_alive(self : InputWriter) -> Bool {
+  match self.phase {
+    Waiting(_) => true
+    Running(_, alive) => alive.val
+  }
+}
+
+///|
+fn InputWriter::session_id(self : InputWriter) -> String? {
+  match self.phase {
+    Waiting(_) => None
+    Running(session, _) => Some(session.id)
+  }
 }
 
 ///|
@@ -456,7 +476,12 @@ pub fn Router::disconnect(
     !matches_transport(session.connection, session.transport)
   })
   self.input_writers.retain((_, writer) => {
-    if matches_transport(writer.session.connection, writer.session.transport) {
+    let should_drop = match writer.phase {
+      Waiting(owner) => owner == connection && transport is None
+      Running(session, _) =>
+        matches_transport(session.connection, session.transport)
+    }
+    if should_drop {
       writer.accepting = false
       false
     } else {
@@ -466,52 +491,87 @@ pub fn Router::disconnect(
 }
 
 ///|
-/// Project state-owned running routes into the router. Preserves live
-/// `InputWriter` instances in-place across unrelated refreshes so in-flight
-/// writes keep their exact bound `Session` identity.
+/// Project state-owned active routes into the router. Preserves each tab's
+/// single `InputWriter` across `Opening` -> `Running` promotion and unrelated
+/// refreshes so pre-open input, interactive keystrokes, and hidden terminal
+/// responses all share one FIFO queue without concurrent writers.
 pub fn Router::sync_routes(
   self : Router,
   routes~ : Array[Route],
+  send~ : (@cmd.Cmd) -> Unit,
   on_output~ : (String, String, () -> Unit) -> Unit,
+  on_paused~ : (String, String?, InputWriteFailure) -> @cmd.Cmd,
 ) -> Unit {
   self.sessions.clear()
-  let desired_writers : Map[String, (Session, Bool)] = Map([])
+  let desired : Map[String, Route] = Map([])
   for route in routes {
-    let alive = self.register_transport(
-      route.session.connection,
-      route.session.transport,
-    )
-    self.sessions[route.session] = { key: route.key, alive, on_output, }
-    match route.input {
-      Active => desired_writers[route.key] = (route.session, true)
-      Paused => desired_writers[route.key] = (route.session, false)
-      Disabled => ()
-    }
-  }
-  self.input_writers.retain((key, writer) => {
-    match desired_writers.get(key) {
-      Some((session, _)) => writer.alive.val && writer.session == session
-      None => {
-        writer.accepting = false
-        false
-      }
-    }
-  })
-  for key, spec in desired_writers {
-    let (session, accepting) = spec
-    match self.input_writers.get(key) {
-      Some(existing) =>
-        existing.accepting = accepting && existing.queue.failure is None
-      None => {
+    match route {
+      Opening(key~, ..) => desired[key] = route
+      Running(key~, session~, ..) => {
         let alive = self.register_transport(
           session.connection,
           session.transport,
         )
-        self.input_writers[key] = {
-          session,
-          alive,
-          accepting,
-          queue: InputQueue::empty(),
+        self.sessions[session] = { key, alive, on_output, }
+        desired[key] = route
+      }
+    }
+  }
+  self.input_writers.retain((key, writer) => {
+    let keep = match desired.get(key) {
+      Some(Opening(connection~, ..)) =>
+        writer.phase is Waiting(existing) && existing == connection
+      Some(Running(session~, ..)) =>
+        match writer.phase {
+          Waiting(existing) => existing == session.connection
+          Running(existing, alive) => alive.val && existing == session
+        }
+      None => false
+    }
+    if !keep {
+      writer.accepting = false
+    }
+    keep
+  })
+  for route in routes {
+    match route {
+      Opening(key~, connection~, accepting_input~) =>
+        match self.input_writers.get(key) {
+          Some(existing) =>
+            existing.accepting = accepting_input &&
+              existing.queue.failure is None
+          None =>
+            self.input_writers[key] = {
+              phase: Waiting(connection),
+              accepting: accepting_input,
+              notify_accepted: false,
+              queue: InputQueue::empty(),
+            }
+        }
+      Running(key~, session~, accepting_input~, notify_accepted~) => {
+        let alive = self.register_transport(
+          session.connection,
+          session.transport,
+        )
+        match self.input_writers.get(key) {
+          Some(existing) => {
+            existing.accepting = accepting_input &&
+              existing.queue.failure is None
+            existing.notify_accepted = notify_accepted
+            if existing.phase is Waiting(_) {
+              existing.phase = Running(session, alive)
+              if existing.queue.failure is None {
+                self.pump_input_writer(key, existing, send, on_paused)
+              }
+            }
+          }
+          None =>
+            self.input_writers[key] = {
+              phase: Running(session, alive),
+              accepting: accepting_input,
+              notify_accepted,
+              queue: InputQueue::empty(),
+            }
         }
       }
     }
@@ -533,15 +593,15 @@ fn Router::pump_input_writer(
   key : String,
   writer : InputWriter,
   send : (@cmd.Cmd) -> Unit,
-  on_paused : (String, String, InputWriteFailure) -> @cmd.Cmd,
+  on_paused : (String, String?, InputWriteFailure) -> @cmd.Cmd,
 ) -> Unit {
-  guard writer.alive.val else { return }
+  guard writer.phase is Running(session, alive) && alive.val else { return }
   guard writer.queue.take_next_batch() is Some((batch, next_queue)) else {
     return
   }
   writer.queue = next_queue
   send(
-    (self.emit_input)(writer.session, batch, (failure, next_send) => {
+    (self.emit_input)(session, batch, (failure, next_send) => {
       self.settle_input(
         key~,
         writer~,
@@ -564,9 +624,10 @@ fn Router::settle_input(
   token~ : String,
   failure~ : InputWriteFailure?,
   send~ : (@cmd.Cmd) -> Unit,
-  on_paused~ : (String, String, InputWriteFailure) -> @cmd.Cmd,
+  on_paused~ : (String, String?, InputWriteFailure) -> @cmd.Cmd,
 ) -> Unit {
-  guard writer.alive.val &&
+  guard writer.phase is Running(session, alive) &&
+    alive.val &&
     self.input_writers.get(key) is Some(current) &&
     physical_equal(current, writer) &&
     writer.queue.active is Some(active) &&
@@ -583,7 +644,7 @@ fn Router::settle_input(
       if writer.queue.failure is None {
         writer.accepting = false
         writer.queue = writer.queue.pause_reconnecting()
-        send(on_paused(key, writer.session.id, ConnectionLost))
+        send(on_paused(key, Some(session.id), ConnectionLost))
       }
     Some(failure) =>
       if writer.queue.failure is None {
@@ -594,48 +655,50 @@ fn Router::settle_input(
           ConnectionLost => ""
         }
         writer.queue = writer.queue.pause_failed(reason)
-        send(on_paused(key, writer.session.id, failure))
+        send(on_paused(key, Some(session.id), failure))
       }
   }
 }
 
 ///|
-/// Route one keystroke or binary sequence through the headless input writer
-/// when `key` owns a live writer. Returns `true` when handled (including
-/// dropped while paused) and `false` when the caller should fall back to its
-/// state-backed pre-open queue.
-pub fn Router::try_dispatch_input(
+/// Route one keystroke or binary sequence through the tab's single headless
+/// `InputWriter` (from opening through running), bypassing the Rabbita root
+/// update loop completely. Only semantic pause or one-shot post-reconnect
+/// acceptance notifications emit commands back to the UI state machine.
+pub fn Router::dispatch_input(
   self : Router,
   key~ : String,
   data~ : String,
   binary~ : Bool,
   send~ : (@cmd.Cmd) -> Unit,
-  on_paused~ : (String, String, InputWriteFailure) -> @cmd.Cmd,
-) -> Bool {
-  guard !data.is_empty() else { return true }
-  match self.input_writers.get(key) {
-    // Already paused on this live writer: drop silently without bouncing back
-    // to the state-backed update loop.
-    Some(writer) if writer.alive.val && writer.queue.failure is Some(_) => true
-    Some(writer) if writer.alive.val && writer.accepting => {
-      try writer.queue.enqueue(data, binary~) catch {
-        failure => {
-          writer.accepting = false
-          writer.queue = writer.queue.pause_failed(
-            "buffer limit exceeded",
-            keep_active=true,
-          )
-          send(on_paused(key, writer.session.id, failure))
-        }
-      } noraise {
-        next_queue => {
-          writer.queue = next_queue
-          self.pump_input_writer(key, writer, send, on_paused)
-        }
-      }
-      true
+  on_paused~ : (String, String?, InputWriteFailure) -> @cmd.Cmd,
+  on_accepted~ : (Connection) -> @cmd.Cmd,
+) -> Unit {
+  guard !data.is_empty() else { return }
+  guard self.input_writers.get(key) is Some(writer) else { return }
+  guard writer.is_alive() && writer.accepting && writer.queue.failure is None else {
+    return
+  }
+  try writer.queue.enqueue(data, binary~) catch {
+    failure => {
+      writer.accepting = false
+      writer.queue = writer.queue.pause_failed(
+        "buffer limit exceeded",
+        keep_active=true,
+      )
+      send(on_paused(key, writer.session_id(), failure))
     }
-    _ => false
+  } noraise {
+    next_queue => {
+      writer.queue = next_queue
+      if writer.phase is Running(session, _) {
+        if writer.notify_accepted {
+          writer.notify_accepted = false
+          send(on_accepted(session.connection))
+        }
+        self.pump_input_writer(key, writer, send, on_paused)
+      }
+    }
   }
 }
 

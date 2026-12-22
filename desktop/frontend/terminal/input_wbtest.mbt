@@ -18,138 +18,12 @@ fn input_fixture() -> (Ctx, State) raise {
 }
 
 ///|
-fn input_ack(state : State) -> State raise {
-  guard state.tabs[0].input.active() is Some(batch) &&
-    state.tabs[0].phase is Running(session) else {
-    fail("no active write")
-  }
-  finish_input(
-    @cmd.Emit(_ => @cmd.none),
-    state,
-    state.tabs[0].key,
-    session.id(),
-    batch.token,
-    None,
-  ).1
-}
-
-///|
-test "input waits for open and coalesces a burst without losing byte order" {
-  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
-  let (ctx, opening) = input_fixture()
-  let key = opening.tabs[0].key
-  let (_, queued) = update(
-    emit,
-    UserInput(key~, data="before-open"),
-    opening,
-    ctx,
-  )
-  assert_true(queued.tabs[0].input.active() is None)
-  let (_, running) = update(
-    emit,
-    Opened(key~, session=test_session(Host(@interop.ChannelId::Local), "pty")),
-    queued,
-    ctx,
-  )
-  guard running.tabs[0].input.active() is Some(first) else {
-    fail("input did not start")
-  }
-  assert_eq(first.chunk.data, "before-open")
-  let mut state = running
-  for i = 0; i < 200; i = i + 1 {
-    state = update(emit, UserInput(key~, data="\{i},"), state, ctx).1
-    assert_true(state.tabs[0].input.active() == Some(first))
-  }
-  state = input_ack(state)
-  guard state.tabs[0].input.active() is Some(next) else {
-    fail("queued burst was lost")
-  }
-  assert_eq(next.chunk.data, Array::makei(200, i => "\{i},").join(""))
-  state = input_ack(state)
-  assert_true(state.tabs[0].input.active() is None)
-  assert_true(state.tabs[0].input.pending_is_empty())
-}
-
-///|
-test "binary input keeps separate base64 records between text events" {
-  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
-  let (ctx, opening) = input_fixture()
-  let key = opening.tabs[0].key
-  let mut state = opening
-  for
-    msg in [
-      UserInput(key~, data="a"),
-      BinaryInput(key~, data="/w=="),
-      BinaryInput(key~, data="AA=="),
-      UserInput(key~, data="b"),
-    ] {
-    state = update(emit, msg, state, ctx).1
-  }
-  state = update(
-      emit,
-      Opened(key~, session=test_session(Host(@interop.ChannelId::Local), "pty")),
-      state,
-      ctx,
-    ).1
-  for expected in [("a", false), ("/w==", true), ("AA==", true), ("b", false)] {
-    guard state.tabs[0].input.active() is Some(batch) else {
-      fail("record missing")
-    }
-    assert_eq((batch.chunk.data, batch.chunk.binary), expected)
-    state = input_ack(state)
-  }
-  assert_true(state.tabs[0].input.active() is None)
-}
-
-///|
-test "failed or stale input acknowledgements never replay uncertain writes" {
-  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
-  let (ctx, opening) = input_fixture()
-  let key = opening.tabs[0].key
-  let mut state = update(
-      emit,
-      Opened(key~, session=test_session(Host(@interop.ChannelId::Local), "pty")),
-      opening,
-      ctx,
-    ).1
-  state = update(emit, UserInput(key~, data="sent"), state, ctx).1
-  state = update(emit, UserInput(key~, data="unsent"), state, ctx).1
-  guard state.tabs[0].input.active() is Some(batch) else {
-    fail("write missing")
-  }
-  let stale = finish_input(emit, state, key, "other-pty", batch.token, None).1
-  assert_true(stale == state)
-  let stale = finish_input(emit, state, key, "pty", "old-token", None).1
-  assert_true(stale == state)
-  state = finish_input(
-      emit,
-      state,
-      key,
-      "pty",
-      batch.token,
-      Some(WriteFailed("PTY write failed")),
-    ).1
-  assert_true(state.tabs[0].input.failure() is Some(_))
-  assert_true(state.tabs[0].input.pending_is_empty())
-  assert_true(state.tabs[0].input.active() is None)
-  assert_true(state.tabs[0].phase is Running(_))
-  assert_true(
-    update(emit, UserInput(key~, data="ignored"), state, ctx).1 == state,
-  )
-  assert_true(
-    finish_input(emit, state, key, "pty", batch.token, None).1 == state,
-  )
-  let closed = update(emit, TabClosed(key~), state, ctx).1
-  let replacement = update(emit, NewTerminal, closed, ctx).1
-  assert_true(
-    finish_input(emit, replacement, key, "pty", batch.token, None).1 ==
-    replacement,
-  )
-}
-
-///|
-test "input budgets count UTF8 bytes and bound queued events without truncation" {
-  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+test "InputPaused fences stale session ids, preserves first pause reason, and surfaces InputFailed once" {
+  let messages : Array[Msg] = []
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(msg => {
+    messages.push(msg)
+    @cmd.none
+  })
   let (ctx, opening) = input_fixture()
   let key = opening.tabs[0].key
   let running = update(
@@ -158,29 +32,57 @@ test "input budgets count UTF8 bytes and bound queued events without truncation"
       opening,
       ctx,
     ).1
-  let text = Array::make(@pty.InputByteLimit / 2, "é").join("")
-  let full = update(emit, UserInput(key~, data=text), running, ctx).1
-  guard full.tabs[0].input.active() is Some(batch) else {
-    fail("bounded paste refused")
-  }
-  assert_eq(batch.chunk.data, text)
-  let overflow = update(emit, UserInput(key~, data="x"), full, ctx).1
-  assert_true(overflow.tabs[0].input.failure() is Some(_))
-  assert_true(overflow.tabs[0].input.active() == Some(batch))
-  assert_true(overflow.tabs[0].input.pending_is_empty())
-  assert_true(input_ack(overflow).tabs[0].input.active() is None)
-  let mut queued = opening
-  for i = 0; i < @pty.InputChunkLimit; i = i + 1 {
-    queued = update(emit, UserInput(key~, data="x"), queued, ctx).1
-  }
-  assert_true(queued.tabs[0].input.failure() is None)
-  queued = update(emit, UserInput(key~, data="x"), queued, ctx).1
-  assert_true(queued.tabs[0].input.failure() is Some(_))
-  assert_true(queued.tabs[0].input.pending_is_empty())
+  // Mismatched session id or pre-open None on a Running tab is ignored.
+  assert_true(
+    update(
+      emit,
+      InputPaused(
+        key~,
+        session_id=Some("other-pty"),
+        failure=WriteFailed("stale"),
+      ),
+      running,
+      ctx,
+    ).1 ==
+    running,
+  )
+  assert_true(
+    update(
+      emit,
+      InputPaused(key~, session_id=None, failure=BufferLimitExceeded),
+      running,
+      ctx,
+    ).1 ==
+    running,
+  )
+  // Matching write failure pauses the tab and emits one InputFailed event.
+  let paused = update(
+      emit,
+      InputPaused(
+        key~,
+        session_id=Some("pty"),
+        failure=WriteFailed("PTY write failed"),
+      ),
+      running,
+      ctx,
+    ).1
+  assert_true(paused.tabs[0].phase is Running(_))
+  assert_true(paused.tabs[0].input_pause is Some(Failed(_)))
+  assert_eq(messages.length(), 1)
+  assert_true(messages[0] is Notify(InputFailed(..)))
+  // A late ConnectionLost must not overwrite the first pause reason or double-emit.
+  let after_late_loss = update(
+      emit,
+      InputPaused(key~, session_id=Some("pty"), failure=ConnectionLost),
+      paused,
+      ctx,
+    ).1
+  assert_true(after_late_loss == paused)
+  assert_eq(messages.length(), 1)
 }
 
 ///|
-test "connection loss recovers with fresh input only in either callback order" {
+test "connection loss recovers cleanly in either callback order and InputAccepted clears the banner" {
   let remote : @interop.ChannelId = Remote("device")
   guard @resource.of_path(remote, "/work/input") is Some(root) else {
     fail("invalid fixture")
@@ -215,23 +117,14 @@ test "connection loss recovers with fresh input only in either callback order" {
         ctx,
       ).1
     state = { ..state, live_channels: [Host(remote)], }
-    state = update(emit, UserInput(key~, data="maybe-delivered\n"), state, ctx).1
-    state = update(emit, UserInput(key~, data="unsent-tail\n"), state, ctx).1
-    guard state.tabs[0].input.active() is Some(batch) else { fail("no write") }
-    let failure = InputSettled(
+    let failure = InputPaused(
       key~,
-      id="old",
-      token=batch.token,
-      failure=Some(ConnectionLost),
+      session_id=Some("old"),
+      failure=ConnectionLost,
     )
     if reply_first {
       state = update(emit, failure, state, ctx).1
-      assert_true(state.tabs[0].input.failure() is Some(Reconnecting))
-      assert_true(state.tabs[0].input.pending_is_empty())
-      assert_true(state.tabs[0].input.active() is None)
-      assert_true(
-        update(emit, UserInput(key~, data="ignored"), state, ctx).1 == state,
-      )
+      assert_true(state.tabs[0].input_pause is Some(Reconnecting))
     }
     let down = { ..ctx, connected: false, }
     state = state.reconcile(
@@ -263,45 +156,32 @@ test "connection loss recovers with fresh input only in either callback order" {
         state,
         ctx,
       ).1
-    assert_true(state.tabs[0].input.active() is None)
-    assert_true(state.tabs[0].input.pending_is_empty())
+    assert_true(state.tabs[0].input_pause is None)
     assert_true(update(emit, failure, state, ctx).1 == state)
-    assert_true(
-      finish_input(emit, state, key, "old", batch.token, None).1 == state,
-    )
-    state = update(
-        emit,
-        UserInput(key=replacement_key, data="fresh\n"),
-        state,
-        ctx,
-      ).1
-    guard state.tabs[0].input.active() is Some(fresh) else {
-      fail("new input remained paused")
-    }
-    assert_eq(fresh.chunk.data, "fresh\n")
+    state = update(emit, InputAccepted(connection=Host(remote)), state, ctx).1
     assert_false(state.interrupted_channels.contains(Host(remote)))
     assert_false(messages.any(msg => msg is Notify(InputFailed(..))))
   }
 }
 
 ///|
-test "OpenFailed on a shell tab releases pre-open queued input" {
+test "OpenFailed on a shell tab clears pre-open input pause state" {
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
   let (ctx, opening) = input_fixture()
   let key = opening.tabs[0].key
-  let (_, queued) = update(
+  let (_, overflowed) = update(
     emit,
-    UserInput(key~, data="buffered paste"),
+    InputPaused(key~, session_id=None, failure=BufferLimitExceeded),
     opening,
     ctx,
   )
-  assert_false(queued.tabs[0].input.pending_is_empty())
+  assert_true(overflowed.tabs[0].input_pause is Some(Failed(_)))
   let (_, failed) = update(
     emit,
     OpenFailed(key~, message="open refused", uncertain=false),
-    queued,
+    overflowed,
     ctx,
   )
   assert_true(failed.tabs[0].phase is Failed(message="open refused"))
-  assert_true(failed.tabs[0].input.is_idle())
+  assert_true(failed.tabs[0].input_pause is None)
 }

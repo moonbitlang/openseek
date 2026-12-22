@@ -85,7 +85,7 @@ fn open_new_tab(
     phase: Waiting,
     size: None,
     command,
-    input: @pty.InputQueue::empty(),
+    input_pause: None,
   }
   let state = {
     ..state,
@@ -564,16 +564,16 @@ fn update(
       } else if state.tab_by_key(key) is Some(tab) &&
         tab.workspace.channel() == session.connection() &&
         tab.phase is Opening(sent_size~) {
-        let (send, tab) = start_input(dispatch, {
-          ..tab,
-          phase: Running(session),
-        })
         let cmds : Array[@cmd.Cmd] = [claim_opening(key, session)]
         if tab.size is Some(latest) && sent_size != latest {
           cmds.push(session.send_resize(cols=latest.cols, rows=latest.rows))
         }
-        cmds.push(send)
-        (@cmd.batch(cmds), state.replace_tab(tab).prune_early_exits())
+        (
+          @cmd.batch(cmds),
+          state
+          .replace_tab({ ..tab, phase: Running(session), })
+          .prune_early_exits(),
+        )
       } else {
         // The tab was closed while the open was in flight; the session
         // belongs to nobody, so retire it on its exact original transport.
@@ -615,47 +615,34 @@ fn update(
           (
             @cmd.none,
             state
-            .replace_tab({
-              ..tab,
-              phase: Failed(message~),
-              input: @pty.InputQueue::empty(),
-            })
+            .replace_tab({ ..tab, phase: Failed(message~), input_pause: None, })
             .prune_early_exits(),
           )
         Some(_) | None => (@cmd.none, state)
       }
-    UserInput(key~, data~) | BinaryInput(key~, data~) => {
-      guard checkout_ready &&
-        state.tab_by_key(key) is Some(tab) &&
-        tab.phase is (Waiting | Opening(..) | Running(_)) else {
+    InputPaused(key~, session_id~, failure~) => {
+      guard state.tab_by_key(key) is Some(tab) else {
         return (@cmd.none, state)
       }
-      let (cmd, tab) = queue_input(dispatch, tab, data, msg is BinaryInput(..))
-      let state = if tab.phase is Running(_) &&
-        tab.input.failure() is None &&
-        !data.is_empty() {
-        {
-          ..state,
-          interrupted_channels: state.interrupted_channels.filter(channel => {
-            channel != tab.workspace.channel()
-          }),
-        }
-      } else {
-        state
+      let matches_phase = match (session_id, tab.phase) {
+        (Some(id), Running(session)) => session.id() == id
+        (None, Waiting | Opening(..)) => true
+        _ => false
       }
-      (cmd, state.replace_tab(tab))
-    }
-    InputSettled(key~, id~, token~, failure~) =>
-      finish_input(dispatch, state, key, id, token, failure)
-    InputPaused(key~, id~, failure~) => {
-      guard state.tab_by_key(key) is Some(tab) &&
-        tab.phase is Running(session) &&
-        session.id() == id else {
-        return (@cmd.none, state)
-      }
+      guard matches_phase else { return (@cmd.none, state) }
       let (cmd, tab) = apply_input_failure(dispatch, tab, failure)
       (cmd, state.replace_tab(tab))
     }
+    InputAccepted(connection~) =>
+      (
+        @cmd.none,
+        {
+          ..state,
+          interrupted_channels: state.interrupted_channels.filter(channel => {
+            channel != connection
+          }),
+        },
+      )
     ViewportResized(key~, cols~, rows~) => {
       guard state.tab_by_key(key) is Some(tab) else {
         return (@cmd.none, state)

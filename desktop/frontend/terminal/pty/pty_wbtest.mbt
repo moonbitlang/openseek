@@ -216,15 +216,27 @@ test "disconnecting a connection clears liveness even after sync_routes removed 
       transport: tid,
       id: "pty-\{i}",
     }
-    r.sync_routes(routes=[{ key: "tab-\{i}", session, input: Disabled, }], on_output=(
-      _,
-      _,
-      ack,
-    ) => deferred_acks.push(ack))
+    r.sync_routes(
+      routes=[
+        Running(
+          key="tab-\{i}",
+          session~,
+          accepting_input=false,
+          notify_accepted=false,
+        ),
+      ],
+      send=_ => (),
+      on_output=(_, _, ack) => deferred_acks.push(ack),
+      on_paused=(_, _, _) => @cmd.none,
+    )
     r.deliver_output(session~, sequence=1, data="b2s=")
     // User closes the last tab: sync_routes removes all sessions & writers
     // BEFORE the socket disconnects.
-    r.sync_routes(routes=[], on_output=(_, _, _) => ())
+    r.sync_routes(routes=[], send=_ => (), on_output=(_, _, _) => (), on_paused=(
+      _,
+      _,
+      _,
+    ) => @cmd.none)
     r.disconnect(conn)
   }
   assert_true(r.live_transports.is_empty())
@@ -236,7 +248,7 @@ test "disconnecting a connection clears liveness even after sync_routes removed 
 }
 
 ///|
-test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and fences stale settlements" {
+test "single InputWriter hands off from Opening to Running strictly FIFO with binary records and one-shot accepted notice" {
   let writes : Array[
     (String, Bool, String, (InputWriteFailure?, (@cmd.Cmd) -> Unit) -> Unit),
   ] = []
@@ -251,95 +263,260 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
   let conn = Connection::Host(@interop.Local)
   let tid = TransportId::Host(@interop.LocalBridge)
   let session1 : Session = { connection: conn, transport: tid, id: "pty-1", }
-  let paused : Array[(String, String, InputWriteFailure)] = []
-  let on_paused = (key : String, id : String, failure : InputWriteFailure) => {
-    paused.push((key, id, failure))
+  let paused : Array[(String, String?, InputWriteFailure)] = []
+  let accepted : Array[Connection] = []
+  let on_paused = (
+    key : String,
+    session_id : String?,
+    failure : InputWriteFailure,
+  ) => {
+    paused.push((key, session_id, failure))
+    @cmd.none
+  }
+  let on_accepted = (connection : Connection) => {
+    accepted.push(connection)
     @cmd.none
   }
   let noop_send : (@cmd.Cmd) -> Unit = _ => ()
   let noop_output : (String, String, () -> Unit) -> Unit = (_, _, _) => ()
-  // Without a live writer, input returns false so caller falls back to pre-open queue.
-  assert_false(
-    r.try_dispatch_input(
-      key="tab-1",
-      data="a",
-      binary=false,
-      send=noop_send,
-      on_paused~,
-    ),
+  // Unknown tab ignores input silently.
+  r.dispatch_input(
+    key="tab-1",
+    data="ignored",
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted~,
   )
-  // Install via real sync_routes projection.
-  let route1 : Route = { key: "tab-1", session: session1, input: Active, }
-  r.sync_routes(routes=[route1], on_output=noop_output)
+  assert_true(writes.is_empty())
+  // Project tab in Opening phase: keystrokes & binary records buffer in the
+  // single Waiting writer without sending yet.
+  r.sync_routes(
+    routes=[Opening(key="tab-1", connection=conn, accepting_input=true)],
+    send=noop_send,
+    on_output=noop_output,
+    on_paused~,
+  )
+  let w0 = r.input_writers.get("tab-1").unwrap()
+  r.dispatch_input(
+    key="tab-1",
+    data="before-open",
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted~,
+  )
+  r.dispatch_input(
+    key="tab-1",
+    data="/w==",
+    binary=true,
+    send=noop_send,
+    on_paused~,
+    on_accepted~,
+  )
+  r.dispatch_input(
+    key="tab-1",
+    data="AA==",
+    binary=true,
+    send=noop_send,
+    on_paused~,
+    on_accepted~,
+  )
+  r.dispatch_input(
+    key="tab-1",
+    data="after-",
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted~,
+  )
+  assert_true(writes.is_empty())
+  assert_true(accepted.is_empty())
+  // Promote Opening -> Running: exact same writer instance is reused and
+  // immediately starts pumping the first pre-open batch.
+  let route1 : Route = Running(
+    key="tab-1",
+    session=session1,
+    accepting_input=true,
+    notify_accepted=true,
+  )
+  r.sync_routes(
+    routes=[route1],
+    send=noop_send,
+    on_output=noop_output,
+    on_paused~,
+  )
   let w1 = r.input_writers.get("tab-1").unwrap()
-  assert_true(
-    r.try_dispatch_input(
+  assert_true(physical_equal(w0, w1))
+  assert_eq(writes.length(), 1)
+  assert_eq((writes[0].0, writes[0].1), ("before-open", false))
+  // While first batch is still in flight, burst typing and hidden terminal
+  // responses enter the SAME writer (no concurrent writer), and notify_accepted
+  // fires exactly once.
+  for i = 0; i < 200; i = i + 1 {
+    r.dispatch_input(
       key="tab-1",
-      data="l",
+      data="\{i},",
       binary=false,
       send=noop_send,
       on_paused~,
-    ),
+      on_accepted~,
+    )
+  }
+  // Refresh projection mid-flight: same writer stays in place.
+  r.sync_routes(
+    routes=[
+      Running(
+        key="tab-1",
+        session=session1,
+        accepting_input=true,
+        notify_accepted=false,
+      ),
+    ],
+    send=noop_send,
+    on_output=noop_output,
+    on_paused~,
   )
-  assert_true(
-    r.try_dispatch_input(
-      key="tab-1",
-      data="s",
-      binary=false,
-      send=noop_send,
-      on_paused~,
-    ),
-  )
-  // Refresh projection (simulating workspace switch or repeated readiness on
-  // the same transport): same writer instance stays in place, strictly FIFO.
-  r.sync_routes(routes=[route1], on_output=noop_output)
-  let w2 = r.input_writers.get("tab-1").unwrap()
-  assert_true(physical_equal(w1, w2))
-  assert_true(
-    r.try_dispatch_input(
-      key="tab-1",
-      data="\u{1b}[1;1R",
-      binary=false,
-      send=noop_send,
-      on_paused~,
-    ),
-  )
-  assert_true(
-    r.try_dispatch_input(
-      key="tab-1",
-      data="AQID",
-      binary=true,
-      send=noop_send,
-      on_paused~,
-    ),
+  assert_true(physical_equal(w1, r.input_writers.get("tab-1").unwrap()))
+  r.dispatch_input(
+    key="tab-1",
+    data="\u{1b}[1;1R",
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted~,
   )
   assert_eq(writes.length(), 1)
-  assert_eq(writes[0].0, "l")
+  assert_eq(accepted, [conn])
+  // Drain in strict FIFO order; duplicate late settlement is ignored.
   (writes[0].3)(None, noop_send)
-  // Duplicate late settlement is ignored.
   (writes[0].3)(None, noop_send)
   assert_eq(writes.length(), 2)
-  assert_eq(writes[1].0, "s\u{1b}[1;1R")
-  assert_false(writes[1].1)
+  assert_eq((writes[1].0, writes[1].1), ("/w==", true))
   (writes[1].3)(None, noop_send)
   assert_eq(writes.length(), 3)
-  assert_eq(writes[2].0, "AQID")
-  assert_true(writes[2].1)
-  // Write failure pauses input and emits one on_paused; subsequent keystrokes
-  // return true (consumed & dropped) instead of bouncing back to root update.
-  (writes[2].3)(Some(WriteFailed("broken pipe")), noop_send)
-  assert_false(w1.accepting)
-  assert_eq(paused, [("tab-1", "pty-1", WriteFailed("broken pipe"))])
-  assert_true(
-    r.try_dispatch_input(
-      key="tab-1",
-      data="ignored",
-      binary=false,
-      send=noop_send,
-      on_paused~,
-    ),
+  assert_eq((writes[2].0, writes[2].1), ("AA==", true))
+  (writes[2].3)(None, noop_send)
+  assert_eq(writes.length(), 4)
+  let expected_tail = "after-" +
+    Array::makei(200, i => "\{i},").join("") +
+    "\u{1b}[1;1R"
+  assert_eq((writes[3].0, writes[3].1), (expected_tail, false))
+  (writes[3].3)(None, noop_send)
+  assert_true(w1.queue.active is None && w1.queue.pending.is_empty())
+  assert_true(paused.is_empty())
+}
+
+///|
+test "InputWriter pauses on failure or overflow, fences stale settlements, and discards pre-open input on removal or disconnect" {
+  let writes : Array[
+    (String, Bool, String, (InputWriteFailure?, (@cmd.Cmd) -> Unit) -> Unit),
+  ] = []
+  let r = Router::new(emit_ack=(_, _) => (), emit_close=_ => (), emit_input=(
+    _,
+    batch,
+    settle,
+  ) => {
+    writes.push((batch.chunk.data, batch.chunk.binary, batch.token, settle))
+    @cmd.none
+  })
+  let conn = Connection::Host(@interop.Local)
+  let tid = TransportId::Host(@interop.LocalBridge)
+  let session1 : Session = { connection: conn, transport: tid, id: "pty-1", }
+  let paused : Array[(String, String?, InputWriteFailure)] = []
+  let on_paused = (
+    key : String,
+    session_id : String?,
+    failure : InputWriteFailure,
+  ) => {
+    paused.push((key, session_id, failure))
+    @cmd.none
+  }
+  let noop_send : (@cmd.Cmd) -> Unit = _ => ()
+  let noop_output : (String, String, () -> Unit) -> Unit = (_, _, _) => ()
+  let noop_accepted : (Connection) -> @cmd.Cmd = _ => @cmd.none
+  // Pre-open overflow emits session_id=None and pauses; removing the Opening
+  // route (e.g. OpenFailed) releases the writer and its queue.
+  r.sync_routes(
+    routes=[Opening(key="tab-pre", connection=conn, accepting_input=true)],
+    send=noop_send,
+    on_output=noop_output,
+    on_paused~,
   )
-  assert_eq(writes.length(), 3)
+  let full = Array::make(InputByteLimit, "a").join("")
+  r.dispatch_input(
+    key="tab-pre",
+    data=full,
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted=noop_accepted,
+  )
+  r.dispatch_input(
+    key="tab-pre",
+    data="x",
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted=noop_accepted,
+  )
+  assert_eq(paused, [("tab-pre", None, BufferLimitExceeded)])
+  r.sync_routes(routes=[], send=noop_send, on_output=noop_output, on_paused~)
+  assert_true(r.input_writers.get("tab-pre") is None)
+  // Disconnect drops Waiting writers so pre-open input never replays on a new tab.
+  r.sync_routes(
+    routes=[Opening(key="tab-disc", connection=conn, accepting_input=true)],
+    send=noop_send,
+    on_output=noop_output,
+    on_paused~,
+  )
+  r.dispatch_input(
+    key="tab-disc",
+    data="stale-before-disconnect",
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted=noop_accepted,
+  )
+  r.disconnect(conn)
+  assert_true(r.input_writers.get("tab-disc") is None)
+  // Write failure on a Running writer pauses input and ignores subsequent keys.
+  paused.clear()
+  writes.clear()
+  r.sync_routes(
+    routes=[
+      Running(
+        key="tab-1",
+        session=session1,
+        accepting_input=true,
+        notify_accepted=false,
+      ),
+    ],
+    send=noop_send,
+    on_output=noop_output,
+    on_paused~,
+  )
+  let w1 = r.input_writers.get("tab-1").unwrap()
+  r.dispatch_input(
+    key="tab-1",
+    data="ls",
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted=noop_accepted,
+  )
+  (writes[0].3)(Some(WriteFailed("broken pipe")), noop_send)
+  assert_false(w1.accepting)
+  assert_eq(paused, [("tab-1", Some("pty-1"), WriteFailed("broken pipe"))])
+  r.dispatch_input(
+    key="tab-1",
+    data="ignored",
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted=noop_accepted,
+  )
+  assert_eq(writes.length(), 1)
   // Overflow while active pauses immediately; a subsequent ConnectionLost on
   // the in-flight batch must not overwrite the overflow failure or double-emit.
   paused.clear()
@@ -350,30 +527,36 @@ test "InputWriter preserves FIFO across sync_routes refresh, pauses cleanly, and
     id: "pty-over",
   }
   r.sync_routes(
-    routes=[{ key: "tab-over", session: over_session, input: Active, }],
+    routes=[
+      Running(
+        key="tab-over",
+        session=over_session,
+        accepting_input=true,
+        notify_accepted=false,
+      ),
+    ],
+    send=noop_send,
     on_output=noop_output,
+    on_paused~,
   )
   let w_over = r.input_writers.get("tab-over").unwrap()
-  let full = Array::make(InputByteLimit, "a").join("")
-  assert_true(
-    r.try_dispatch_input(
-      key="tab-over",
-      data=full,
-      binary=false,
-      send=noop_send,
-      on_paused~,
-    ),
+  r.dispatch_input(
+    key="tab-over",
+    data=full,
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted=noop_accepted,
   )
-  assert_true(
-    r.try_dispatch_input(
-      key="tab-over",
-      data="x",
-      binary=false,
-      send=noop_send,
-      on_paused~,
-    ),
+  r.dispatch_input(
+    key="tab-over",
+    data="x",
+    binary=false,
+    send=noop_send,
+    on_paused~,
+    on_accepted=noop_accepted,
   )
-  assert_eq(paused, [("tab-over", "pty-over", BufferLimitExceeded)])
+  assert_eq(paused, [("tab-over", Some("pty-over"), BufferLimitExceeded)])
   (writes[0].3)(Some(ConnectionLost), noop_send)
   assert_eq(paused.length(), 1)
   // Disconnect fences any remaining stale settlement.
@@ -396,7 +579,8 @@ test "InputQueue uses deterministic monotonic tokens and enforces UTF8 byte and 
   assert_eq(b2.token, "b-2")
   assert_eq(b2.chunk.data, "AQID")
   assert_true(b2.chunk.binary)
-  assert_true(q.clear_active().is_idle())
+  let cleared = q.clear_active()
+  assert_true(cleared.active is None && cleared.pending.is_empty())
   // Byte budget (UTF-8 multi-byte characters).
   let max_utf8 = Array::make(InputByteLimit / 2, "é").join("")
   let full = InputQueue::empty().enqueue(max_utf8, binary=false)
