@@ -84,7 +84,11 @@ fn start_guest(
     {
       ..model,
       account_epoch: epoch,
-      account_controls: { ..model.account_controls, connecting: true, },
+      account_controls: {
+        ..model.account_controls,
+        connecting: true,
+        guest_unavailable: false,
+      },
     },
   )
 }
@@ -115,6 +119,14 @@ fn guest_loaded(
     Ok(session),
     guest=session is Some(_),
   )
+  let next = if session is None {
+    {
+      ..next,
+      account_controls: { ..next.account_controls, guest_unavailable: true, },
+    }
+  } else {
+    next
+  }
   guard submit &&
     action is Some(action) &&
     next.cloud_draft_identity() is Some(owner) else {

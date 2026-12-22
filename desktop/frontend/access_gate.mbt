@@ -3,6 +3,7 @@
 priv enum AccountGate {
   Checking
   Retry(@account_failure.Failure)
+  GuestUnavailable
   SignIn
 }
 
@@ -38,6 +39,7 @@ fn Model::cloud_account_gate(self : Model) -> AccountGate {
   match self.account_controls.error {
     Some(failure) => AccountGate::Retry(failure)
     None if !self.account_checked => Checking
+    None if self.account_controls.guest_unavailable => GuestUnavailable
     None => SignIn
   }
 }
@@ -86,7 +88,7 @@ fn AccessGate::page(self : AccessGate) -> ConsolePage {
     Cloud(account) | Device({ state: Account(account), .. }) =>
       match account {
         Checking => Checking
-        SignIn => SignIn
+        SignIn | GuestUnavailable => SignIn
         Retry(_) => Ready
       }
     Device({ state: CheckingRoster | Connecting(_), notice: None, }) => Checking
@@ -101,12 +103,14 @@ fn AccountGate::cloud_view(
   model : Model,
 ) -> @html.Html {
   let locale = model.locale
+  let title = match self {
+    GuestUnavailable => shell_text(locale, GuestUnavailableTitle)
+    Checking | Retry(_) | SignIn =>
+      @sidebar_messages.text(locale, CloudSignInHint)
+  }
   let children : Array[@html.Html] = [
     @html.div(class="empty-badge", [@icons.icon(@icons.icon_logo)]),
-    @html.h2(
-      class="empty-title",
-      @sidebar_messages.text(locale, CloudSignInHint),
-    ),
+    @html.h2(class="empty-title", title),
     match self {
       Retry(failure) =>
         @html.fragment([
@@ -119,6 +123,19 @@ fn AccountGate::cloud_view(
         ])
       Checking =>
         @html.p(class="empty-detail", shell_text(locale, CheckingSignIn))
+      GuestUnavailable =>
+        @html.fragment([
+          @html.p(
+            class="empty-detail",
+            shell_text(locale, GuestUnavailableDetail),
+          ),
+          @rui.button(
+            variant=Default,
+            attrs=@html.Attrs::build().data_set("console-action", "sign-in"),
+            on_click=dispatch(RemoteConnectClicked),
+            shell_text(locale, SignInLabel),
+          ),
+        ])
       SignIn =>
         @rui.button(
           variant=Default,
@@ -167,7 +184,7 @@ fn DeviceAccess::web_view(
         ),
       )
     }
-    Account(SignIn) => {
+    Account(SignIn | GuestUnavailable) => {
       card.push(@html.h2(shell_text(locale, SignInLabel)))
       card.push(@html.p(shell_text(locale, BrowserAccess)))
       card.push(
