@@ -553,6 +553,14 @@ html.native-titlebar-overlay .app :is(.sidebar-header, .topbar, .editor-tabsbar)
   content: "\ea62";
 }
 
+.codicon-discard::before {
+  content: "\eae2";
+}
+
+.codicon-redo::before {
+  content: "\ebb0";
+}
+
 .codicon-save::before {
   content: "\eb4b";
 }

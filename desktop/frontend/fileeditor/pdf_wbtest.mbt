@@ -451,3 +451,619 @@ test "read failure notices do not double-terminate localized failures" {
     "无法加载更改的文件：请求超时。点击“更改”重试。",
   )
 }
+
+///|
+fn pdf_watcher_read(
+  ctx : Ctx,
+  path : @common.Uri,
+  bytes : Bytes,
+  sig : String,
+) -> Msg {
+  FileLoaded(
+    owner=ctx.owner,
+    epoch=0,
+    path~,
+    name="report.pdf",
+    file=Office(
+      data_base64=@base64.encode(bytes),
+      media_type="application/pdf",
+      sig~,
+    ),
+    file_link_generation=None,
+    review_generation=None,
+    range=None,
+    annotation=None,
+  )
+}
+
+///|
+test "a remounted PDF can become ready before metadata revalidation finishes" {
+  let (state, ctx, path, document) = pdf_fixture()
+  state.docs[path] = { ..state.docs[path], stale: true, }
+  let (_, painted) = update_pdf(
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"ready\",\"pages\":2}",
+    ),
+  )
+  let (_, blocked) = update_pdf(painted, ctx, PdfEditModeToggled)
+  assert_false(blocked.is_pdf_text_editing(ctx))
+  assert_false(
+    painted.accepts_pdf_callback(ctx, ctx.owner, 0, path, "pdf:1", 7),
+  )
+  let (_, fresh) = update(
+    test_emit(),
+    pdf_watcher_read(ctx, path, document.bytes, "pdf:2"),
+    painted,
+    ctx,
+  )
+  assert_true(pdf_in(fresh, path).status is PdfReady)
+  let (_, editing) = update_pdf(fresh, ctx, PdfEditModeToggled)
+  assert_true(editing.is_pdf_text_editing(ctx))
+}
+
+///|
+test "PDF in-place text edit mode transitions, saves atomically, and recovers from conflicts" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let (_, ready) = apply_pdf_event(
+    state, path, document, "{\"status\":\"ready\",\"pages\":2}",
+  )
+  let (_, paged) = apply_pdf_event(
+    ready,
+    path,
+    pdf_in(ready, path),
+    "{\"status\":\"page\",\"page\":2}",
+  )
+  // Enter edit mode on a ready host PDF
+  let (_, editing) = update_pdf(paged, ctx, PdfEditModeToggled)
+  assert_true(editing.is_pdf_text_editing(ctx))
+  assert_true(pdf_in(editing, path).text_lines is PdfTextLinesLoading)
+  let sample_line = pdf_test_line(
+    2, "p2:s0:o3-3:l0", "Second page selection", 72.0, 705.5, 274.34, 728.62,
+  )
+  let (_, loaded_lines) = update_pdf(
+    editing,
+    ctx,
+    PdfTextLinesLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      result=Ok(PdfTextLines(sig="pdf:1", lines=[sample_line])),
+    ),
+  )
+  assert_eq(
+    pdf_in(loaded_lines, path).text_lines,
+    PdfTextLinesReady([sample_line]),
+  )
+  // Commit an inline replacement
+  let (_, saving) = update_pdf(
+    loaded_lines,
+    ctx,
+    PdfTextEditCommitted(owner=ctx.owner, epoch=0, path~, generation=7, edit={
+      path: path.path,
+      expected_sig: "pdf:1",
+      page: 2,
+      block_id: "p2:s0:o3-3:l0",
+      segments: ["Second page edited"],
+    }),
+  )
+  assert_eq(saving.pdf_write(path).queue()[0].edit.block_id, "p2:s0:o3-3:l0")
+  // While write is active, watcher StatsLoaded must not start a competing reload
+  let (_, during_save_stat) = update(
+    test_emit(),
+    StatsLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      stats=[{ path, signature: Present("pdf:2"), }],
+      recheck_diagnostics=false,
+    ),
+    saving,
+    ctx,
+  )
+  assert_eq(
+    during_save_stat.pdf_write(path).queue()[0].edit.block_id,
+    "p2:s0:o3-3:l0",
+  )
+  assert_true(during_save_stat.is_pdf_text_editing(ctx))
+  // Conflict unlocks write and reports PdfEditConflict without losing edit_mode
+  let (_, conflicted) = update_pdf(
+    saving,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=2,
+      result=Ok(PdfTextConflict(current_sig=Some("pdf:external"))),
+    ),
+  )
+  assert_eq(conflicted.pdf_write(path), Idle)
+  assert_true(conflicted.is_pdf_text_editing(ctx))
+  assert_true(conflicted.error is Some(PdfEditConflict))
+  // Successful save keeps status == PdfReady (no full-screen loading flash),
+  // advances sig + generation, pushes undo_stack, and preserves page=2 and edit_mode=true
+  let second_line = pdf_test_line(
+    2, "p2:s0:o5-5:l1", "PDF attachments retain source references", 72.0, 676.8,
+    280.0, 691.5,
+  )
+  let updated_line = { ..sample_line, text: "Second page edited", }
+  let orig_bytes = document.bytes
+  let new_pdf = b"%PDF-1.7 edited"
+  let saved_reply = (
+    sig : String,
+    generation : Int32,
+    bytes : Bytes,
+    next : String,
+    line : @protocol.PdfEditableLine,
+  ) => {
+    Msg::PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig~,
+      generation~,
+      page=2,
+      result=Ok(
+        PdfTextSaved(data_base64=@base64.encode(bytes), sig=next, lines=[
+          line, second_line,
+        ]),
+      ),
+    )
+  }
+  let (_, saved) = update_pdf(
+    saving,
+    ctx,
+    saved_reply("pdf:1", 7, new_pdf, "pdf:2", updated_line),
+  )
+  assert_true(saved.error is None)
+  guard saved.docs.get(path)
+    is Some({ state: TabPdf(document=after, sig~), .. }) else {
+    fail("expected updated TabPdf")
+  }
+  assert_eq(sig, "pdf:2")
+  assert_eq(after.bytes, new_pdf)
+  assert_eq(after.undo_stack, [(2, orig_bytes)])
+  assert_eq(after.redo_stack, [])
+  assert_true(after.status is PdfReady)
+  assert_eq(after.generation, 8)
+  assert_eq(after.page, 2)
+  assert_true(after.edit_mode)
+  assert_eq(after.text_lines, PdfTextLinesReady([updated_line, second_line]))
+  // Undo (`PdfEditUndoRequested`) restores `orig_bytes` and shifts `new_pdf` to `redo_stack`,
+  // and Redo (`PdfEditRedoRequested`) reapplies `new_pdf`!
+  let (_, undoing) = update_pdf(saved, ctx, PdfEditUndoRequested)
+  assert_eq(undoing.pdf_write(path), Restoring(PdfHistoryUndo, after=[]))
+  let (_, undone) = update_pdf(
+    undoing,
+    ctx,
+    saved_reply("pdf:2", 8, orig_bytes, "pdf:3", sample_line),
+  )
+  assert_eq(pdf_in(undone, path).bytes, orig_bytes)
+  assert_eq(pdf_in(undone, path).undo_stack, [])
+  assert_eq(pdf_in(undone, path).redo_stack, [(2, new_pdf)])
+  let (_, redoing) = update_pdf(undone, ctx, PdfEditRedoRequested)
+  assert_eq(redoing.pdf_write(path), Restoring(PdfHistoryRedo, after=[]))
+  // A second redo has no target here. The following undo must still run.
+  let (_, twice) = update_pdf(redoing, ctx, PdfEditRedoRequested)
+  let (_, reverse) = update_pdf(twice, ctx, PdfEditUndoRequested)
+  let (_, reversing) = update_pdf(
+    reverse,
+    ctx,
+    saved_reply("pdf:3", 9, new_pdf, "pdf:2", updated_line),
+  )
+  assert_eq(reversing.pdf_write(path), Restoring(PdfHistoryUndo, after=[]))
+  let (_, redone) = update_pdf(
+    redoing,
+    ctx,
+    saved_reply("pdf:3", 9, new_pdf, "pdf:2", updated_line),
+  )
+  assert_eq(pdf_in(redone, path).bytes, new_pdf)
+  assert_eq(pdf_in(redone, path).undo_stack, [(2, orig_bytes)])
+  assert_eq(pdf_in(redone, path).redo_stack, [])
+  // An in-flight watcher FileLoaded returning the same sig ("pdf:2") must be
+  // deduplicated without resetting edit_mode, text_lines, or generation
+  let (_, after_dup_read) = update(
+    test_emit(),
+    pdf_watcher_read(ctx, path, new_pdf, "pdf:2"),
+    redone,
+    ctx,
+  )
+  assert_true(after_dup_read.is_pdf_text_editing(ctx))
+  assert_eq(pdf_in(after_dup_read, path).generation, 10)
+  assert_eq(pdf_in(after_dup_read, path).page, 2)
+  assert_eq(
+    pdf_in(after_dup_read, path).text_lines,
+    PdfTextLinesReady([updated_line, second_line]),
+  )
+  // Second consecutive edit commits and saves cleanly with the updated sig + generation
+  let (_, saving_second) = update_pdf(
+    after_dup_read,
+    ctx,
+    PdfTextEditCommitted(owner=ctx.owner, epoch=0, path~, generation=10, edit={
+      path: path.path,
+      expected_sig: "pdf:2",
+      page: 2,
+      block_id: "p2:s0:o5-5:l1",
+      segments: ["PDF attachments edited twice"],
+    }),
+  )
+  assert_eq(
+    saving_second.pdf_write(path).queue()[0].edit.block_id,
+    "p2:s0:o5-5:l1",
+  )
+}
+
+///|
+test "steady-state PDF runtime events during edit mode do not remount or raise selection errors" {
+  let (fixture, ctx, path, document) = pdf_fixture()
+  let sample_line = pdf_test_line(
+    1, "p1:s0:o3-3:l0", "Editable line", 72, 700, 240, 716,
+  )
+  let state = fixture.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    pages: Some(2),
+    edit_mode: true,
+    text_lines: PdfTextLinesReady([sample_line]),
+  })
+  let (_, after_sel_err) = update_pdf(
+    dispatch=test_emit(),
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"selection-error\",\"message\":\"Transient input selection\"}",
+    ),
+  )
+  assert_true(after_sel_err.error is None)
+  assert_true(after_sel_err.is_pdf_text_editing(ctx))
+}
+
+///|
+test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift never roll back or drop PDF saves" {
+  let (fixture, ctx, path, document) = pdf_fixture()
+  let line1 = pdf_test_line(1, "p1:s0:o3-3:l0", "Line one", 72, 700, 240, 716)
+  let ready = fixture.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    pages: Some(2),
+    edit_mode: true,
+    text_lines: PdfTextLinesReady([line1]),
+  })
+  // 1. User commits Edit #1 (write is Some(_), RPC in flight)
+  let (_, saving1) = update_pdf(
+    dispatch=test_emit(),
+    ready,
+    ctx,
+    PdfTextEditCommitted(owner=ctx.owner, epoch=0, path~, generation=7, edit={
+      path: path.path,
+      expected_sig: "pdf:1",
+      page: 1,
+      block_id: "p1:s0:o3-3:l0",
+      segments: ["Line one edited"],
+    }),
+  )
+  assert_eq(saving1.pdf_write(path).queue()[0].edit.block_id, "p1:s0:o3-3:l0")
+  // While Edit #1 is in flight, an earlier watcher FileLoaded arrives with
+  // drifted metadata sig ("pdf:1:xattr"); it must NOT clobber write or generation!
+  let (_, during_save) = update(
+    test_emit(),
+    pdf_watcher_read(ctx, path, document.bytes, "pdf:1:xattr"),
+    saving1,
+    ctx,
+  )
+  assert_eq(
+    during_save.pdf_write(path).queue()[0].edit.block_id,
+    "p1:s0:o3-3:l0",
+  )
+  assert_eq(pdf_in(during_save, path).generation, 7)
+  // Edit #1 finishes and must be accepted cleanly (not dropped!)
+  let bytes_v2 = b"%PDF-1.7 v2"
+  let line1_v2 = { ..line1, text: "Line one edited", }
+  let (_, saved1) = update_pdf(
+    dispatch=test_emit(),
+    during_save,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=1,
+      result=Ok(
+        PdfTextSaved(data_base64=@base64.encode(bytes_v2), sig="pdf:2", lines=[
+          line1_v2,
+        ]),
+      ),
+    ),
+  )
+  assert_eq(pdf_in(saved1, path).bytes, bytes_v2)
+  assert_eq(pdf_in(saved1, path).generation, 8)
+  // 2. Out-of-order stale FileLoaded carrying superseded historical sig "pdf:1"
+  //    arrives AFTER Edit #1 moved the tab to "pdf:2": must NOT roll backwards!
+  let (_, after_stale_read) = update(
+    test_emit(),
+    pdf_watcher_read(ctx, path, document.bytes, "pdf:1"),
+    saved1,
+    ctx,
+  )
+  guard after_stale_read.docs.get(path)
+    is Some({ state: TabPdf(document=kept_doc, sig=kept_sig), .. }) else {
+    fail("expected TabPdf")
+  }
+  assert_eq(kept_sig, "pdf:2")
+  assert_eq(kept_doc.bytes, bytes_v2)
+  assert_eq(kept_doc.generation, 8)
+  // 3. Metadata-only FileLoaded ("pdf:2:icloud", identical bytes_v2!) updates
+  //    sig in place without incrementing generation or tearing down edit lines,
+  //    and the mounted overlay (holding sig="pdf:2", generation=8) can still commit Edit #2!
+  let (_, after_meta_drift) = update(
+    test_emit(),
+    pdf_watcher_read(ctx, path, bytes_v2, "pdf:2:icloud"),
+    after_stale_read,
+    ctx,
+  )
+  guard after_meta_drift.docs.get(path)
+    is Some({ state: TabPdf(document=drift_doc, sig=drift_sig), .. }) else {
+    fail("expected TabPdf after metadata drift")
+  }
+  assert_eq(drift_sig, "pdf:2:icloud")
+  assert_eq(drift_doc.generation, 8)
+  assert_true(drift_doc.status is PdfReady)
+  assert_eq(drift_doc.text_lines, PdfTextLinesReady([line1_v2]))
+  let (_, saving2) = update_pdf(
+    dispatch=test_emit(),
+    after_meta_drift,
+    ctx,
+    PdfTextEditCommitted(owner=ctx.owner, epoch=0, path~, generation=8, edit={
+      path: path.path,
+      expected_sig: "pdf:2",
+      page: 1,
+      block_id: "p1:s0:o3-3:l0",
+      segments: ["Line one edited twice"],
+    }),
+  )
+  assert_eq(saving2.pdf_write(path).queue()[0].edit.block_id, "p1:s0:o3-3:l0")
+}
+
+///|
+fn pdf_test_line(
+  page : Int32,
+  line_id : String,
+  text : String,
+  min_x : Double,
+  min_y : Double,
+  max_x : Double,
+  max_y : Double,
+) -> @protocol.PdfEditableLine {
+  {
+    page,
+    block_id: line_id,
+    bounds: (min_x, min_y, max_x, max_y),
+    text,
+    spans: [],
+    editable: true,
+  }
+}
+
+///|
+test "background PDF saves survive tab close and stop on a failed or ambiguous write" {
+  let (fixture, ctx, path, document) = pdf_fixture()
+  let a = pdf_test_line(1, "a", "Alpha", 10, 20, 50, 35)
+  let b = pdf_test_line(1, "b", "Beta", 10, 40, 50, 55)
+  let ready = fixture.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    edit_mode: true,
+    text_lines: PdfTextLinesReady([a, b]),
+  })
+  let commit = (l : @protocol.PdfEditableLine) => {
+    Msg::PdfTextEditCommitted(owner=ctx.owner, epoch=0, path~, generation=7, edit={
+      path: path.path,
+      expected_sig: "pdf:1",
+      page: 1,
+      block_id: l.block_id,
+      segments: [l.text + "!"],
+    })
+  }
+  let (_, first) = update_pdf(ready, ctx, commit(a))
+  let (_, duplicate) = update_pdf(first, ctx, commit(a))
+  assert_eq(duplicate.pdf_write(path), first.pdf_write(path))
+  let (_, both) = update_pdf(first, ctx, commit(b))
+  assert_eq(both.pdf_write(path).queue().length(), 2)
+  let finish = (
+    sig : String,
+    generation : Int32,
+    reply : @protocol.EditPdfTextReply,
+  ) => {
+    Msg::PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig~,
+      generation~,
+      page=1,
+      result=Ok(reply),
+    )
+  }
+  for
+    signature in (
+      [Missing, Failed("busy"), Present("external")] :
+      Array[@protocol.FileSignature]) {
+    let (_, observed) = update(
+      test_emit(),
+      StatsLoaded(
+        owner=ctx.owner,
+        epoch=0,
+        stats=[{ path, signature, }],
+        recheck_diagnostics=false,
+      ),
+      both,
+      ctx,
+    )
+    assert_true(observed.pdf_jobs[path].recheck)
+    assert_eq(observed.pdf_write(path), both.pdf_write(path))
+    assert_eq(pdf_in(observed, path).bytes, document.bytes)
+  }
+  let (_, once) = update_pdf(both, ctx, PdfEditUndoRequested)
+  let (_, requested) = update_pdf(once, ctx, PdfEditUndoRequested)
+  let (_, conflict) = update_pdf(
+    requested,
+    ctx,
+    finish("pdf:1", 7, PdfTextConflict(current_sig=Some("other"))),
+  )
+  assert_eq(conflict.pdf_recovery[path].map(d => d.text), ["Alpha!", "Beta!"])
+  assert_eq(conflict.pdf_write(path), Idle)
+  let saved = (lines : Array[@protocol.PdfEditableLine]) => {
+    finish(
+      "pdf:1",
+      7,
+      PdfTextSaved(data_base64=@base64.encode(b"%PDF-2"), sig="pdf:2", lines~),
+    )
+  }
+  let (_, retry) = update_pdf(conflict, ctx, commit(a))
+  let (_, resolved) = update_pdf(retry, ctx, saved([a, b]))
+  assert_eq(resolved.pdf_recovery[path].map(d => d.text), ["Beta!"])
+  let (_, renumbered) = update_pdf(
+    both,
+    ctx,
+    saved([a, { ..b, block_id: "new-b", }]),
+  )
+  assert_eq(
+    renumbered.pdf_write(path).queue()[0].id,
+    both.pdf_write(path).queue()[1].id,
+  )
+  assert_eq(renumbered.pdf_write(path).queue()[0].edit.block_id, "new-b")
+  let (_, ambiguous) = update_pdf(
+    requested,
+    ctx,
+    saved([a, b, { ..b, block_id: "duplicate", }]),
+  )
+  assert_eq(ambiguous.pdf_recovery[path].map(d => d.text), ["Beta!"])
+  assert_eq(ambiguous.pdf_write(path), Idle)
+  let closed_ctx = { ..ctx, active_file: None, open_files: [], }
+  let (_, closed) = close_document(
+    test_emit(),
+    requested,
+    closed_ctx,
+    path,
+    next=None,
+    was_active=true,
+  )
+  // Reopening the same path before the reply should not resurrect edit mode.
+  let reopened = { ..closed, docs: fixture.docs, }
+  let (_, refreshed) = update_pdf(reopened, ctx, saved([a, b]))
+  assert_false(pdf_in(refreshed, path).edit_mode)
+  let (_, second) = update_pdf(closed, closed_ctx, saved([a, b]))
+  guard second.pdf_write(path) is Saving([{ edit, .. }], ..) else {
+    fail("missing second save")
+  }
+  assert_eq(edit.expected_sig, "pdf:2")
+  let (_, restoring) = update_pdf(
+    second,
+    closed_ctx,
+    finish(
+      "pdf:2",
+      8,
+      PdfTextSaved(data_base64=@base64.encode(b"%PDF-3"), sig="pdf:3", lines=[
+        a, b,
+      ]),
+    ),
+  )
+  // Closing the tab must not drop the undo or resolve it against the first save.
+  assert_true(restoring.pdf_write(path) is Restoring(PdfHistoryUndo, ..))
+  assert_eq(
+    restoring.pdf_jobs[path].baseline.undo_stack.last(),
+    Some((1, b"%PDF-2")),
+  )
+  let (_, again) = update_pdf(
+    restoring,
+    closed_ctx,
+    finish(
+      "pdf:3",
+      9,
+      PdfTextSaved(data_base64=@base64.encode(b"%PDF-2"), sig="pdf:4", lines=[
+        a, b,
+      ]),
+    ),
+  )
+  assert_true(again.pdf_write(path) is Restoring(PdfHistoryUndo, ..))
+  let (_, done) = update_pdf(
+    again,
+    closed_ctx,
+    finish(
+      "pdf:4",
+      10,
+      PdfTextSaved(data_base64=@base64.encode(document.bytes), sig="pdf:5", lines=[
+        a, b,
+      ]),
+    ),
+  )
+  assert_false(done.docs.contains(path))
+  assert_false(done.pdf_jobs.contains(path))
+}
+
+///|
+test "PDF inspection cannot advance the signature without the matching file bytes" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let (_, ready) = apply_pdf_event(
+    state, path, document, "{\"status\":\"ready\",\"pages\":2}",
+  )
+  let (_, editing) = update_pdf(ready, ctx, PdfEditModeToggled)
+  let (_, checking) = update_pdf(
+    dispatch=test_emit(),
+    editing,
+    ctx,
+    PdfTextLinesLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      result=Ok(PdfTextLines(sig="external", lines=[])),
+    ),
+  )
+  assert_true(checking.docs[path].state is TabPdf(sig="pdf:1", ..))
+  assert_false(pdf_in(checking, path).text_lines is PdfTextLinesReady(_))
+}
+
+///|
+test "remount releases a PDF inspection owned by the old generation" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let (_, ready) = apply_pdf_event(
+    state, path, document, "{\"status\":\"ready\",\"pages\":2}",
+  )
+  let (_, editing) = update_pdf(ready, ctx, PdfEditModeToggled)
+  let mounted = editing.docs[path].prepare_pdf_runtime(8)
+  guard mounted.state is TabPdf(document=next, ..) else { fail("missing PDF") }
+  assert_true(next.text_lines is PdfTextLinesIdle)
+  assert_true(next.edit_mode)
+}
+
+///|
+test "PDF recovery distinguishes deletion, absence and identical edits on different targets" {
+  let (state, _, path, _) = pdf_fixture()
+  let a : PdfDraft = { page: 1, line_id: "a", original: "same", text: "", }
+  let b = { ..a, line_id: "b", }
+  let next = state
+    .keep_pdf_draft(path, None)
+    .keep_pdf_draft(path, Some(a))
+    .keep_pdf_draft(path, Some(b))
+  assert_eq(next.pdf_recovery[path].map(d => d.line_id), ["a", "b"])
+  assert_eq(next.pdf_recovery[path][0].text, "")
+}

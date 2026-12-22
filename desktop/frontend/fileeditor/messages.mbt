@@ -53,6 +53,15 @@ priv enum UiMessage {
   PdfCaptureUnavailable
   PdfCaptureSubmissionFailed
   PdfCapturePendingAnnotation
+  PdfEditText
+  PdfEditTextLineLabel
+  PdfEditUndo
+  PdfEditRedo
+  PdfEditLineReadOnly
+  PdfEditEncrypted
+  PdfEditConflict
+  PdfUnsavedText
+  PdfDeletedText
   PdfFitWidth
   PdfFitPage
   PdfRotate
@@ -586,6 +595,65 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, PdfControls) => "PDF 預覽控制項"
     (Japanese, PdfControls) => "PDF プレビューの操作"
     (Spanish, PdfControls) => "Controles de vista del PDF"
+    (English, PdfEditText) => "Edit text"
+    (SimplifiedChinese, PdfEditText) => "编辑文字"
+    (TraditionalChinese, PdfEditText) => "編輯文字"
+    (Japanese, PdfEditText) => "テキストを編集"
+    (Spanish, PdfEditText) => "Editar texto"
+    (English, PdfEditTextLineLabel) => "Edit PDF text line"
+    (SimplifiedChinese, PdfEditTextLineLabel) => "编辑 PDF 文本行"
+    (TraditionalChinese, PdfEditTextLineLabel) => "編輯 PDF 文字行"
+    (Japanese, PdfEditTextLineLabel) => "PDF テキスト行を編集"
+    (Spanish, PdfEditTextLineLabel) => "Editar línea de texto del PDF"
+    (English, PdfEditUndo) => "Undo PDF text edit"
+    (SimplifiedChinese, PdfEditUndo) => "撤销 PDF 修改"
+    (TraditionalChinese, PdfEditUndo) => "復原 PDF 修改"
+    (Japanese, PdfEditUndo) => "PDF の編集を元に戻す"
+    (Spanish, PdfEditUndo) => "Deshacer edición del PDF"
+    (English, PdfEditRedo) => "Redo PDF text edit"
+    (SimplifiedChinese, PdfEditRedo) => "重做 PDF 修改"
+    (TraditionalChinese, PdfEditRedo) => "重做 PDF 修改"
+    (Japanese, PdfEditRedo) => "PDF の編集をやり直す"
+    (Spanish, PdfEditRedo) => "Rehacer edición del PDF"
+    (English, PdfEditLineReadOnly) =>
+      "This text line cannot be edited in place."
+    (SimplifiedChinese, PdfEditLineReadOnly) =>
+      "此文本行不支持原地编辑。"
+    (TraditionalChinese, PdfEditLineReadOnly) =>
+      "此文字行不支援原地編輯。"
+    (Japanese, PdfEditLineReadOnly) =>
+      "このテキスト行はその場で編集できません。"
+    (Spanish, PdfEditLineReadOnly) =>
+      "Esta línea de texto no se puede editar en el lugar."
+    (English, PdfEditEncrypted) => "Encrypted PDFs cannot be edited in place."
+    (SimplifiedChinese, PdfEditEncrypted) =>
+      "加密的 PDF 不支持原地编辑文字。"
+    (TraditionalChinese, PdfEditEncrypted) =>
+      "加密的 PDF 不支援原地編輯文字。"
+    (Japanese, PdfEditEncrypted) =>
+      "暗号化された PDF はその場で編集できません。"
+    (Spanish, PdfEditEncrypted) =>
+      "Los PDF cifrados no se pueden editar en el lugar."
+    (English, PdfUnsavedText) => "Unsaved PDF text"
+    (English, PdfDeletedText) => "(deleted)"
+    (SimplifiedChinese, PdfUnsavedText) => "未保存的 PDF 文本"
+    (SimplifiedChinese, PdfDeletedText) => "（删除）"
+    (TraditionalChinese, PdfUnsavedText) => "未儲存的 PDF 文字"
+    (TraditionalChinese, PdfDeletedText) => "（刪除）"
+    (Japanese, PdfUnsavedText) => "未保存の PDF テキスト"
+    (Japanese, PdfDeletedText) => "（削除）"
+    (Spanish, PdfUnsavedText) => "Texto del PDF sin guardar"
+    (Spanish, PdfDeletedText) => "(eliminado)"
+    (English, PdfEditConflict) =>
+      "The PDF changed on disk while editing. Reload and try again."
+    (SimplifiedChinese, PdfEditConflict) =>
+      "编辑期间 PDF 在磁盘上已被修改，请重新加载后重试。"
+    (TraditionalChinese, PdfEditConflict) =>
+      "編輯期間 PDF 在磁碟上已被修改，請重新載入後重試。"
+    (Japanese, PdfEditConflict) =>
+      "編集中にディスク上の PDF が変更されました。再読み込みしてやり直してください。"
+    (Spanish, PdfEditConflict) =>
+      "El PDF cambió en el disco durante la edición. Vuelve a cargarlo e inténtalo de nuevo."
     (English, PdfUnlockTitle) => "Unlock PDF"
     (SimplifiedChinese, PdfUnlockTitle) => "解锁 PDF"
     (TraditionalChinese, PdfUnlockTitle) => "解鎖 PDF"

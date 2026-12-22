@@ -20,7 +20,11 @@ pub async fn capture(@protocol.ReadFilePayload) -> (String, Bytes)
 
 pub async fn create_directory(@protocol.CreateDirectoryPayload) -> @protocol.BrowseDirectoryReply
 
+pub async fn edit_pdf_text(@protocol.PdfWriteRequest, preview? : Bool, bundled_fonts_dir? : String, allow_system_fonts? : Bool) -> @protocol.EditPdfTextReply
+
 pub async fn import_attachment(@protocol.PrepareAttachmentPayload, workspaces? : @workspaces.Registry) -> @protocol.ImportAttachmentReply
+
+pub async fn inspect_pdf_text(@protocol.InspectPdfTextPayload) -> @protocol.InspectPdfTextReply
 
 pub async fn materialize_semantic_selection(@protocol.MaterializeSemanticSelectionPayload) -> @protocol.MaterializeSemanticSelectionReply
 

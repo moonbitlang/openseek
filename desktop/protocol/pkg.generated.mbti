@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 29
+pub const HostProtocolRevision : Int32 = 34
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -747,6 +747,29 @@ pub impl @json.FromJson for DownloadUpdateAcceptedReply
 pub impl @json.ToJson for DownloadUpdateAcceptedReply
 
 #derive(Eq, @debug.Debug)
+pub(all) struct EditPdfTextPayload {
+  path : String
+  expected_sig : String
+  page : Int32
+  block_id : String
+  segments : Array[String]
+}
+pub fn EditPdfTextPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for EditPdfTextPayload
+pub impl @json.ToJson for EditPdfTextPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EditPdfTextReply {
+  PdfTextPreview(data_base64~ : String, block~ : PdfEditableLine?, dirty_rect~ : (Double, Double, Double, Double))
+  PdfTextSaved(data_base64~ : String, sig~ : String, lines~ : Array[PdfEditableLine])
+  PdfTextConflict(current_sig~ : String?)
+  PdfTextRefused(message~ : String)
+}
+pub fn EditPdfTextReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for EditPdfTextReply
+pub impl @json.ToJson for EditPdfTextReply
+
+#derive(Eq, @debug.Debug)
 pub(all) enum EmptyPayload {
   NoPayload
 }
@@ -1087,6 +1110,24 @@ pub(all) struct ImportAttachmentReply {
 pub fn ImportAttachmentReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ImportAttachmentReply
 pub impl @json.ToJson for ImportAttachmentReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InspectPdfTextPayload {
+  path : String
+}
+pub fn InspectPdfTextPayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for InspectPdfTextPayload
+pub impl @json.ToJson for InspectPdfTextPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum InspectPdfTextReply {
+  PdfTextLines(sig~ : String, lines~ : Array[PdfEditableLine])
+  PdfTextEncrypted
+  PdfTextInspectFailed(message~ : String)
+}
+pub fn InspectPdfTextReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for InspectPdfTextReply
+pub impl @json.ToJson for InspectPdfTextReply
 
 #derive(Eq, @debug.Debug)
 pub(all) struct InstallSkillPayload {
@@ -1481,6 +1522,39 @@ pub(all) enum PatternRepairStatus {
   TimedOut
   Failed
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfEditableLine {
+  page : Int32
+  block_id : String
+  bounds : (Double, Double, Double, Double)
+  text : String
+  spans : Array[PdfEditableSpan]
+  editable : Bool
+}
+pub fn PdfEditableLine::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfEditableLine
+pub impl @json.ToJson for PdfEditableLine
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfEditableSpan {
+  text : String
+  line_index : Int32
+  carets : Array[(Int32, Double)]
+  min_y : Double
+  max_y : Double
+}
+pub impl @json.FromJson for PdfEditableSpan
+pub impl @json.ToJson for PdfEditableSpan
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfWriteRequest {
+  ReplaceText(EditPdfTextPayload)
+  RestoreSnapshot(path~ : String, expected_sig~ : String, data_base64~ : String)
+}
+pub fn PdfWriteRequest::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfWriteRequest
+pub impl @json.ToJson for PdfWriteRequest
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PendingApprovalPayload {

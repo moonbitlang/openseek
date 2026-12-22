@@ -8,7 +8,8 @@ fn pdf_viewer_toolbar(
   guard active_pdf_document(state, ctx) is Some((path, document, _)) else {
     return @html.nothing
   }
-  let ready = document.status is PdfReady
+  let writing = state.pdf_jobs.contains(path)
+  let ready = document.status is PdfReady && !state.docs[path].stale
   let pref = office_zoom_preference(state, path, @office_viewer.Pdf)
   let fit_active = pref.fit_width
   let fit_page_active = pref.fit_page
@@ -82,12 +83,48 @@ fn pdf_viewer_toolbar(
       on_click=dispatch(PdfInvertToggled),
     ),
   ]
+  if pdf_supports_host_edit(state, ctx, path) {
+    controls.push(
+      @ui.icon_button(
+        ui(locale, PdfEditText),
+        @icons.icon(@icons.icon_edit),
+        class="office-viewer-control pdf-edit-button",
+        disabled=!ready || annotation_pending || writing,
+        attrs=@html.Attrs::build()
+          .data_set("testid", "pdf-edit-toggle")
+          .aria_pressed(document.edit_mode.to_string()),
+        on_click=dispatch(PdfEditModeToggled),
+      ),
+    )
+    if document.edit_mode {
+      controls.push(
+        @ui.icon_button(
+          ui(locale, PdfEditUndo),
+          @icons.icon(@icons.icon_undo),
+          class="office-viewer-control pdf-edit-undo-button",
+          disabled=!ready || writing || document.undo_stack.is_empty(),
+          attrs=@html.Attrs::build().data_set("testid", "pdf-undo"),
+          on_click=dispatch(PdfEditUndoRequested),
+        ),
+      )
+      controls.push(
+        @ui.icon_button(
+          ui(locale, PdfEditRedo),
+          @icons.icon(@icons.icon_redo),
+          class="office-viewer-control pdf-edit-redo-button",
+          disabled=!ready || writing || document.redo_stack.is_empty(),
+          attrs=@html.Attrs::build().data_set("testid", "pdf-redo"),
+          on_click=dispatch(PdfEditRedoRequested),
+        ),
+      )
+    }
+  }
   controls.push(
     @ui.icon_button(
       ui(locale, PdfCapture),
       @icons.icon(@icons.icon_device_camera),
       class="pdf-capture-button",
-      disabled=!ready || annotation_pending,
+      disabled=!ready || annotation_pending || document.edit_mode,
       title=ui(
         locale,
         if annotation_pending {

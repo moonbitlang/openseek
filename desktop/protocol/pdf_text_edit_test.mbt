@@ -1,0 +1,115 @@
+///|
+test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
+  let inspect_req : @protocol.InspectPdfTextPayload = {
+    path: "/workspace/docs/report.pdf",
+  }
+  let decoded_inspect : @protocol.InspectPdfTextPayload = @json.from_json(
+    inspect_req.to_json(),
+  )
+  assert_eq(decoded_inspect, inspect_req)
+  let span0 : @protocol.PdfEditableSpan = {
+    carets: [(0, 72.0), (1, 87.5)],
+    line_index: 0,
+    text: "OpenSeek ",
+    min_y: 705.5,
+    max_y: 728.62,
+  }
+  let span1 = { ..span0, text: "PDF preview", }
+  let line : @protocol.PdfEditableLine = {
+    page: 1,
+    block_id: "a",
+    bounds: (74.0, 685.5, 286.52, 728.62),
+    text: "OpenSeek PDF preview",
+    spans: [span0, span1],
+    editable: true,
+  }
+  for
+    reply in (
+      [
+        PdfTextLines(sig="100:0:100:0:2048", lines=[line]),
+        PdfTextEncrypted,
+        PdfTextInspectFailed(message="corrupt xref"),
+      ] : Array[@protocol.InspectPdfTextReply]) {
+    let decoded : @protocol.InspectPdfTextReply = @json.from_json(
+      reply.to_json(),
+    )
+    assert_eq(decoded, reply)
+  }
+  let edit_req : @protocol.EditPdfTextPayload = {
+    path: "/workspace/docs/report.pdf",
+    expected_sig: "100:0:100:0:2048",
+    page: 1,
+    block_id: line.block_id,
+    segments: ["OpenSeek ", "PDF edited"],
+  }
+  let decoded_edit : @protocol.EditPdfTextPayload = @json.from_json(
+    edit_req.to_json(),
+  )
+  assert_eq(decoded_edit, edit_req)
+  for
+    request in (
+      [
+        ReplaceText(edit_req),
+        RestoreSnapshot(
+          path=edit_req.path,
+          expected_sig=edit_req.expected_sig,
+          data_base64="JVBERi0xLjQK",
+        ),
+      ] : Array[@protocol.PdfWriteRequest]) {
+    let decoded : @protocol.PdfWriteRequest = @json.from_json(request.to_json())
+    assert_eq(decoded, request)
+  }
+  guard edit_req.to_json() is Object(fields) else { fail("edit shape") }
+  fields["kind"] = "replace"
+  fields["segments"] = []
+  let missing : @protocol.PdfWriteRequest? = Some(
+    @json.from_json(Json::object(fields)),
+  ) catch {
+    _ => None
+  }
+  assert_true(missing is None)
+  let deletion = { ..edit_req, segments: [""], }
+  assert_true(
+    deletion.to_json()
+    is { "segments": [String("")], "block_id": String("a"), .. },
+  )
+  let roundtrip : @protocol.EditPdfTextPayload = @json.from_json(
+    deletion.to_json(),
+  )
+  assert_eq(roundtrip, deletion)
+  for
+    invalid in [
+      { ..line, bounds: (1.0, 1.0, 0.0, 0.0), },
+      { ..line, block_id: "", },
+    ] {
+    let bad : @protocol.PdfEditableLine? = Some(
+      @json.from_json(invalid.to_json()),
+    ) catch {
+      _ => None
+    }
+    assert_true(bad is None)
+  }
+  for
+    reply in (
+      [
+        PdfTextSaved(data_base64="JVBERi0xLjQK", sig="101:0:101:0:2100", lines=[
+          line,
+        ]),
+        PdfTextPreview(
+          data_base64="JVBERi0xLjQK",
+          block=Some(line),
+          dirty_rect=line.bounds,
+        ),
+        PdfTextPreview(
+          data_base64="JVBERi0xLjQK",
+          block=None,
+          dirty_rect=line.bounds,
+        ),
+        PdfTextConflict(current_sig=Some("102:0:102:0:2048")),
+        PdfTextConflict(current_sig=None),
+        PdfTextRefused(message="missing glyph U+539F"),
+      ] : Array[@protocol.EditPdfTextReply]) {
+    let decoded : @protocol.EditPdfTextReply = @json.from_json(reply.to_json())
+    assert_eq(decoded, reply)
+  }
+}

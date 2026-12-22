@@ -22,6 +22,11 @@ fn pdf_capture_model() -> (Model, @fileeditor.Ctx, @common.Uri) raise {
       search: None,
       outline: [],
       password: "",
+      edit_mode: false,
+      text_lines: PdfTextLinesIdle,
+      known_sigs: [],
+      undo_stack: [],
+      redo_stack: [],
     }),
   }
   ({ ..model, file_panel: { ..model.file_panel, docs, }, }, ctx, path)
@@ -273,4 +278,72 @@ test "PDF feedback edits are pure and stale checkbox callbacks cannot change Bat
   let (_, next) = update_msg(test_dispatch(), captured(ctx, path), dismissed)
   assert_true(next.file_panel.pdf_capture_batch)
   assert_true(next.file_panel.pdf_capture is Some({ comment: "", .. }))
+}
+
+///|
+test "PDF text edit refusals and conflicts surface a visible error toast" {
+  let (model, ctx, path) = pdf_capture_model()
+  let (_, editing) = update_msg(
+    test_dispatch(),
+    FileEditor(@fileeditor.PdfEditModeToggled),
+    model,
+  )
+  let sample_line : @protocol.PdfEditableLine = {
+    page: 1,
+    block_id: "p1:s0:o3-3:l0",
+    bounds: (72.0, 700.0, 240.0, 716.0),
+    text: "Original line",
+    spans: [],
+    editable: true,
+  }
+  let (_, loaded) = update_msg(
+    test_dispatch(),
+    FileEditor(
+      @fileeditor.PdfTextLinesLoaded(
+        owner=ctx.owner,
+        epoch=ctx.request_epoch,
+        path~,
+        sig="pdf:1",
+        generation=7,
+        result=Ok(PdfTextLines(sig="pdf:1", lines=[sample_line])),
+      ),
+    ),
+    editing,
+  )
+  assert_true(loaded.notifications.is_empty())
+  let (_, saving) = update_msg(
+    test_dispatch(),
+    FileEditor(
+      @fileeditor.PdfTextEditCommitted(
+        owner=ctx.owner,
+        epoch=ctx.request_epoch,
+        path~,
+        generation=7,
+        edit={
+          path: path.path,
+          expected_sig: "pdf:1",
+          page: 1,
+          block_id: sample_line.block_id,
+          segments: ["🚀"],
+        },
+      ),
+    ),
+    loaded,
+  )
+  let (_, refused) = update_msg(
+    test_dispatch(),
+    FileEditor(
+      @fileeditor.PdfTextEditFinished(
+        owner=ctx.owner,
+        epoch=ctx.request_epoch,
+        path~,
+        sig="pdf:1",
+        generation=7,
+        page=1,
+        result=Ok(PdfTextRefused(message="Missing glyph U+1F680")),
+      ),
+    ),
+    saving,
+  )
+  assert_eq(refused.notifications.length(), 1)
 }

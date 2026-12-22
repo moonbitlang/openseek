@@ -197,6 +197,9 @@ pub fn endpoints(
   manager : @engine.EngineManager,
   on_skills_changed : () -> Unit,
 ) -> Array[@endpoint.Endpoint] {
+  let bundled_fonts_dir = state.resources.share.map(share => {
+    share.join("../web/assets/fonts").to_string()
+  })
   [
     Endpoint(@commands.github_drafts_get, payload => {
       @github.read_drafts(
@@ -217,6 +220,19 @@ pub fn endpoints(
       write_ui_language(state.runtime_dir.map(dir => dir.to_string()), payload)
     }),
     Endpoint(@commands.fs_read_file, payload => @files.read_file(payload)),
+    Endpoint(@commands.fs_inspect_pdf_text, payload => {
+      @files.inspect_pdf_text(payload)
+    }),
+    Endpoint(@commands.fs_preview_pdf_text, payload => {
+      @files.edit_pdf_text(
+        ReplaceText(payload),
+        bundled_fonts_dir?,
+        preview=true,
+      )
+    }),
+    Endpoint(@commands.fs_edit_pdf_text, payload => {
+      @files.edit_pdf_text(payload, bundled_fonts_dir?)
+    }),
     Endpoint(@commands.fs_prepare_attachment, payload => {
       @files.prepare_attachment(payload, workspaces=manager.workspaces())
     }),

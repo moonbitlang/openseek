@@ -239,6 +239,8 @@ pub(all) enum Failure {
   OfficeSelectionFailed
   OfficePreviewFailed
   PdfPreviewFailed
+  PdfEditEncrypted
+  PdfEditConflict
 }
 pub fn Failure::text(Self, @i18n.Locale) -> String
 
@@ -415,6 +417,12 @@ pub(all) enum Msg {
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
   PdfPasswordCancelled
+  PdfEditModeToggled
+  PdfEditUndoRequested
+  PdfEditRedoRequested
+  PdfTextLinesLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, result~ : Result[@protocol.InspectPdfTextReply, Failure])
+  PdfTextEditCommitted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, edit~ : @protocol.EditPdfTextPayload)
+  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, result~ : Result[@protocol.EditPdfTextReply, Failure])
   ChangeExtensionToggled(String?)
   ChangeFiltersCleared
   ChangePathFilterChanged(String)
@@ -596,6 +604,35 @@ pub(all) struct PdfDocument {
   search : (Int32, Int32)?
   outline : Array[PdfOutlineItem]
   password : String
+  edit_mode : Bool
+  text_lines : PdfTextLinesState
+  known_sigs : Array[String]
+  undo_stack : Array[(Int32, Bytes)]
+  redo_stack : Array[(Int32, Bytes)]
+}
+
+#derive(Eq)
+pub(all) struct PdfDraft {
+  page : Int32
+  line_id : String
+  original : String
+  text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfEditHistoryKind {
+  PdfHistoryUndo
+  PdfHistoryRedo
+}
+
+#derive(Eq)
+pub(all) struct PdfJob {
+  owner : @interop.ConversationIdentity
+  epoch : Int32
+  sig : String
+  baseline : PdfDocument
+  write : PdfWriteState
+  recheck : Bool
 }
 
 #derive(Eq)
@@ -605,12 +642,33 @@ pub(all) struct PdfOutlineItem {
   items : Array[PdfOutlineItem]
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfPendingEdit {
+  id : String
+  original : @protocol.PdfEditableLine
+  edit : @protocol.EditPdfTextPayload
+}
+
 #derive(Eq)
 pub(all) enum PdfStatus {
   PdfLoading
   PdfReady
   PdfPasswordRequired(incorrect~ : Bool)
   PdfFailed(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfTextLinesState {
+  PdfTextLinesIdle
+  PdfTextLinesLoading
+  PdfTextLinesReady(Array[@protocol.PdfEditableLine])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfWriteState {
+  Idle
+  Saving(Array[PdfPendingEdit], after~ : Array[PdfEditHistoryKind])
+  Restoring(PdfEditHistoryKind, after~ : Array[PdfEditHistoryKind])
 }
 
 #derive(Eq)
@@ -762,6 +820,8 @@ pub(all) struct State {
   pdf_capture_batch : Bool
   pdf_capture_id : Int64
   pdf_generation : Int32
+  pdf_jobs : Map[@common.Uri, PdfJob]
+  pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
   explorer_mode : ExplorerMode
   search : @grep_search.State
   github_review : @github_review.State
@@ -839,6 +899,7 @@ pub fn State::accepts_watch(Self, Ctx, @common.Uri, String) -> Bool
 pub fn State::dismiss_office_selection(Self, Ctx, OfficeSelectionPreview) -> (@cmd.Cmd, Self)
 pub fn State::empty() -> Self
 pub fn State::has_pinned_office_selection(Self, Ctx) -> Bool
+pub fn State::is_pdf_text_editing(Self, Ctx) -> Bool
 pub fn State::offer_office_selection(Self, Ctx, String) -> Result[Self, String]
 pub fn State::overview_changes(Self, @i18n.Locale) -> @conversation_overview.Changes?
 pub fn State::pending_office_region(Self, Ctx) -> OfficeRegionDraft?

@@ -17,8 +17,9 @@ async function openFile(app, name) {
   await app.page.getByRole('option', { name: new RegExp(name.replaceAll('.', '\\.')) }).click();
 }
 
-async function setup(page) {
+async function setup(page, sessions = []) {
   const app = new DesktopBrowserHarness(page);
+  app.liveSessions.push(...sessions);
   app.officeFiles['docs/broken.pdf'] = {
     data_base64: Buffer.from('invalid PDF data').toString('base64'),
     media_type: 'application/pdf', sig: 'pdf:broken',
@@ -29,7 +30,6 @@ async function setup(page) {
   await app.install();
   await app.goto();
   await app.openSession();
-  await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   return app;
 }
 
@@ -357,4 +357,502 @@ test('PDF element hover and a slightly moving click attach text, page and screen
   await page.reload();
   await app.openSession();
   await expectSent();
+});
+
+test('PDF in-place text edit mode edits text across IME composition, preserves page on reload, and cancels on Escape', async ({ page }) => {
+  const app = await setup(page);
+  const preview = Promise.withResolvers();
+  app.onRpc('fs.preview_pdf_text', async (request, next) => {
+    if (request.params.segments[0] === 'Earlier') await preview.promise;
+    return next();
+  });
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+
+  await page.getByRole('spinbutton').fill('2');
+  await page.getByRole('spinbutton').press('Enter');
+  await expect(page.getByRole('spinbutton')).toHaveValue('2');
+
+  const editToggle = page.getByTestId('pdf-edit-toggle');
+  await editToggle.click();
+  await expect(editToggle).toHaveAttribute('aria-pressed', 'true');
+
+  const lineBox = page.getByTitle('Second page selection', { exact: true });
+  await expect(lineBox).toBeVisible();
+  await lineBox.click();
+
+  const inlineInput = page.locator('[data-pdf-edit-input]');
+  await expect(inlineInput).toBeVisible();
+  await expect(inlineInput).toHaveValue('Second page selection');
+
+  // Escape cancels without calling fs.edit_pdf_text
+  try {
+    await inlineInput.fill('Earlier');
+    await expect.poll(() => app.requests.some(r => r.method === 'fs.preview_pdf_text')).toBe(true);
+    await inlineInput.fill('Discarded draft with a longer line');
+  } finally {
+    preview.resolve();
+  }
+  // End follows the draft PDF's last insertion point.
+  await expect(async () => {
+    await inlineInput.press('Home');
+    await inlineInput.press('End');
+    expect(await inlineInput.evaluate(el => el.selectionStart)).toBe('Discarded draft with a longer line'.length);
+  }).toPass({ timeout: 5000 });
+  await inlineInput.press('Escape');
+  await expect(inlineInput).toHaveCount(0);
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(0);
+
+  // Re-open inline editor, verify IME Enter during composition does not prematurely commit, then commit
+  await lineBox.click();
+  await expect(inlineInput).toBeVisible();
+  await inlineInput.evaluate(el => {
+    el.value = 'Second page updated';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+  });
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(0);
+
+  await inlineInput.evaluate(el => {
+    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  });
+  await inlineInput.press('Enter');
+
+  const secondPage = page.locator('#openseek-office-surface [data-page-number="2"]');
+  await expect(secondPage).toContainText('Second page updated');
+  await expect(secondPage).toContainText('PDF attachments retain source references');
+  await expect(secondPage).toBeInViewport();
+  await expect(page.getByRole('spinbutton')).toHaveValue('2');
+  await expect(editToggle).toHaveAttribute('aria-pressed', 'true');
+
+  // Moving directly into another paragraph commits on blur and keeps focus.
+  await page.getByTitle('PDF attachments retain source references', { exact: true }).click();
+  await inlineInput.fill('Another paragraph');
+  await page.getByTitle('Second page updated', { exact: true }).click();
+  await expect(secondPage).toContainText('Another paragraph');
+  await expect(inlineInput).toBeFocused();
+  await inlineInput.fill('Revised again');
+  await inlineInput.press('Enter');
+  await expect(secondPage).toContainText('Revised again');
+  await page.getByTestId('pdf-undo').click();
+  await expect(secondPage).toContainText('Second page updated');
+  await page.getByTestId('pdf-redo').click();
+  await expect(secondPage).toContainText('Revised again');
+  expect(app.pageErrors).toEqual([]);
+});
+
+async function openPdfEditor(app) {
+  const { page } = app;
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  await page.getByTestId('pdf-edit-toggle').click();
+  return {
+    heading: page.getByTitle('OpenSeek PDF preview', { exact: true }),
+    paragraph: page.getByTitle('Selectable first page text', { exact: true }),
+    editor: page.locator('[data-pdf-edit-input]'),
+  };
+}
+
+async function expectRecovery(page, ...drafts) {
+  const recovery = page.getByTestId('pdf-recovery');
+  await page.locator('#pdf-recovery-toggle').click();
+  for (const draft of drafts) await expect(recovery.getByText(draft)).toBeVisible();
+}
+
+test('End uses the current input while PDF layout is pending', async ({ page }) => {
+  const app = await setup(page);
+  const gate = Promise.withResolvers();
+  app.onRpc('fs.preview_pdf_text', async (_, next) => {
+    await gate.promise;
+    return next();
+  });
+  const { heading, editor } = await openPdfEditor(app);
+  await heading.click();
+  try {
+    await editor.press('End');
+    await editor.press('x');
+    await editor.press('End');
+    await editor.press('y');
+    await editor.press('Enter');
+  } finally {
+    gate.resolve();
+  }
+  await expect.poll(() => app.requests.find(r => r.method === 'fs.edit_pdf_text')?.params.segments)
+    .toEqual(['OpenSeek PDF previewxy']);
+});
+
+test('PDF page eviction without blur commits the draft exactly once', async ({ page }) => {
+  const app = await setup(page);
+  const { heading, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.fill('Draft before eviction');
+  await editor.evaluate(input => {
+    // WebKit removes the focused node without firing blur when PDF.js evicts a page.
+    input.addEventListener('blur', ev => ev.stopImmediatePropagation(), { capture: true });
+    document.getElementById('openseek-office-surface').__officeViewerPdf.viewer.getPageView(0).reset();
+  });
+  await expect(page.getByTitle('Draft before eviction', { exact: true })).toBeEnabled();
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(1);
+});
+
+test('switching PDF blocks cannot commit an unfinished IME composition', async ({ page }) => {
+  const app = await setup(page);
+  const { heading, paragraph, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.press('End');
+  const ime = await page.context().newCDPSession(page);
+  await ime.send('Input.imeSetComposition', { text: 'zhong', selectionStart: 5, selectionEnd: 5 });
+  await paragraph.click();
+  await expect(editor).toHaveValue(/zhong$/);
+  await ime.send('Input.insertText', { text: '中' });
+  await editor.press('Enter');
+  await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text')
+    .map(r => r.params.segments.join(''))).toEqual(['OpenSeek PDF preview中']);
+});
+
+test('a multiline paste into PDF text is a single native undo step', async ({ page }) => {
+  const app = await setup(page);
+  const { heading, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.press('End');
+  await editor.press('x');
+  await page.context().grantPermissions(['clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('a\nb'));
+  await editor.press('ControlOrMeta+v');
+  await expect(editor).toHaveValue('OpenSeek PDF previewxa b');
+  await editor.press('ControlOrMeta+z');
+  await expect(editor).toHaveValue('OpenSeek PDF previewx');
+});
+
+test('an unmatched active PDF draft survives leaving edit mode after a save', async ({ page }) => {
+  const app = await setup(page);
+  const gate = Promise.withResolvers();
+  app.onRpc('fs.edit_pdf_text', async (_, next) => {
+    await gate.promise;
+    const reply = await next();
+    reply.lines[1].bounds[2] += 1;
+    return reply;
+  });
+  const { heading, paragraph, editor } = await openPdfEditor(app);
+  await heading.click();
+  try {
+    await editor.fill('First change');
+    await paragraph.click();
+    await editor.fill('Keep this unsubmitted draft');
+  } finally {
+    gate.resolve();
+  }
+  await expect(editor).toHaveAttribute('readonly', '');
+  await page.getByTestId('pdf-edit-toggle').click();
+  await expect(editor).toHaveCount(0);
+  await expectRecovery(page, 'Keep this unsubmitted draft');
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(1);
+});
+
+test('native undo keeps a restored character in its original PDF style run', async ({ page }) => {
+  const app = await setup(page);
+  app.onRpc('fs.inspect_pdf_text', async (_, next) => {
+    const reply = await next();
+    const line = reply.lines[0];
+    const [span] = line.spans;
+    const split = line.text.indexOf('PDF');
+    line.spans = [
+      { ...span, text: line.text.slice(0, split), carets: span.carets.slice(0, split + 1) },
+      { ...span, text: line.text.slice(split),
+        carets: span.carets.slice(split).map(([i, x]) => [i - split, x]) },
+    ];
+    return reply;
+  });
+  const { heading, editor: field } = await openPdfEditor(app);
+  await heading.click();
+  await field.press('End');
+  await field.press('c');
+  await expect(field).toHaveValue('OpenSeek PDF previewc');
+  await field.evaluate(el => {
+    const start = el.value.indexOf('PDF');
+    el.setSelectionRange(start, start + 1);
+  });
+  await field.press('Backspace');
+  await expect(field).toHaveValue('OpenSeek DF previewc');
+  await field.press('ControlOrMeta+z');
+  await expect(field).toHaveValue('OpenSeek PDF previewc');
+  await field.press('Enter');
+  await expect.poll(() => app.requests.find(r => r.method === 'fs.edit_pdf_text')?.params.segments)
+    .toEqual(['OpenSeek ', 'PDF previewc']);
+});
+
+test('undo restores the external revision discovered when entering PDF editing', async ({ page }) => {
+  const app = await setup(page);
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+
+  // Change the disk copy before the watcher delivers an event. Inspection
+  // must refresh the viewer and seed undo with the same version.
+  const office = app.officeFiles['docs/report.pdf'];
+  office.pdfLines = app.defaultPdfLines();
+  office.pdfLines[1].text = 'External version';
+  office.sig = 'external';
+  const external = app.buildTwoPagePdfBase64(office.pdfLines);
+  office.data_base64 = external;
+  await page.getByTestId('pdf-edit-toggle').click();
+  const firstPage = page.locator('#openseek-office-surface [data-page-number="1"]');
+  await expect(firstPage).toContainText('External version');
+  await page.getByTitle('OpenSeek PDF preview', { exact: true }).click();
+  const editor = page.locator('[data-pdf-edit-input]');
+  await editor.fill('Local change');
+  await editor.press('Enter');
+  await expect(firstPage).toContainText('Local change');
+  await page.getByTestId('pdf-undo').click();
+  await expect(page.getByTestId('pdf-redo')).toBeEnabled();
+  await expect(firstPage).toContainText('External version');
+  expect(office.data_base64).toBe(external);
+});
+
+test('PDF editing accepts input during a write and preserves focus across the saved page redraw', async ({ page }) => {
+  const app = await setup(page);
+  const saves = [];
+  const gate = Promise.withResolvers();
+  app.onRpc('fs.edit_pdf_text', async (request, next) => {
+    saves.push(request.params);
+    if (saves.length === 1) await gate.promise;
+    return next();
+  });
+  const { heading, paragraph, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.fill('Saved first');
+  try {
+    await paragraph.click();
+    await expect.poll(() => saves.length).toBe(1);
+    await expect(editor).toHaveValue('Selectable first page text');
+    await editor.fill('Next draft');
+    await expect(editor).toBeFocused();
+  } finally {
+    gate.resolve();
+  }
+  await expect(page.locator('#openseek-office-surface [data-page-number="1"]')).toContainText('Saved first');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('Next draft');
+  await page.keyboard.insertText('!');
+  await editor.press('Enter');
+  await expect(page.locator('#openseek-office-surface [data-page-number="1"]')).toContainText('Next draft!');
+  expect(saves[1].expected_sig).toBe('office:pdf:edit-1');
+  expect(app.pageErrors).toEqual([]);
+});
+
+test('a second PDF commit waits for the prior signature and follows renumbered operators', async ({ page }) => {
+  const app = await setup(page);
+  const saves = [];
+  const gate = Promise.withResolvers();
+  app.onRpc('fs.edit_pdf_text', async (request, next) => {
+    saves.push(request.params);
+    if (saves.length !== 1) return next();
+    await gate.promise;
+    const reply = await next();
+    reply.lines[1].block_id = 'p1:s0:o9-9:l1';
+    app.officeFiles['docs/report.pdf'].pdfLines[1].line_id = reply.lines[1].block_id;
+    return reply;
+  });
+  const { heading, paragraph, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.fill('First change');
+  await editor.press('Enter');
+  try {
+    await expect.poll(() => saves.length).toBe(1);
+    await paragraph.click();
+    await editor.fill('Queued change');
+    await editor.press('Enter');
+    await expect(editor).toHaveCount(0);
+    expect(saves).toHaveLength(1);
+  } finally {
+    gate.resolve();
+  }
+  await expect.poll(() => saves.length).toBe(2);
+  expect(saves[1]).toMatchObject({
+    expected_sig: 'office:pdf:edit-1', block_id: 'p1:s0:o9-9:l1', segments: ['Queued change'],
+  });
+  const pageText = page.locator('#openseek-office-surface [data-page-number="1"]');
+  await expect(pageText).toContainText('First change');
+  await expect(pageText).toContainText('Queued change');
+  expect(app.pageErrors).toEqual([]);
+});
+
+test('a PDF conflict preserves committed and still-focused drafts without overwriting the external edit', async ({ page }) => {
+  const app = await setup(page);
+  const gate = Promise.withResolvers();
+  app.onRpc('fs.edit_pdf_text', async () => {
+    await gate.promise;
+    const office = app.officeFiles['docs/report.pdf'];
+    office.sig = 'external';
+    office.pdfLines[0].text = 'External version';
+    office.data_base64 = app.buildTwoPagePdfBase64(office.pdfLines);
+    return { kind: 'conflict', current_sig: office.sig };
+  });
+  const { heading, paragraph, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.fill('Unwritten paragraph');
+  try {
+    await paragraph.click();
+    await editor.fill('Still typing');
+  } finally {
+    gate.resolve();
+  }
+  await expect(page.locator('#openseek-office-surface [data-page-number="1"]')).toContainText('External version');
+  await expectRecovery(page, 'Unwritten paragraph', 'Still typing');
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(1);
+});
+
+function notifyExternalPdfChange(app) {
+  const office = app.officeFiles['docs/report.pdf'];
+  office.sig = 'external';
+  office.pdfLines[1].text = 'External change';
+  office.data_base64 = app.buildTwoPagePdfBase64(office.pdfLines);
+  const watch = app.requests.findLast(r => r.method === 'fs.watch');
+  app.notify('fs.changed', {
+    root: '/workspace', generation: watch.params.generation, baseline: false,
+    events: [{ kind: 'modify', path: 'docs/report.pdf' }],
+  });
+}
+
+test('an external update between the PDF write and its reply wins over the saved page', async ({ page }) => {
+  const app = await setup(page);
+  const gate = Promise.withResolvers();
+  let observed = false;
+  app.onRpc('fs.edit_pdf_text', async (_, next) => {
+    const reply = await next();
+    notifyExternalPdfChange(app);
+    await gate.promise;
+    return reply;
+  });
+  app.onRpc('fs.stat_files', async (_, next) => {
+    const reply = await next();
+    if (reply.stats.some(stat => stat.signature.sig === 'external')) observed = true;
+    return reply;
+  });
+  const { heading, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.fill('Saved first');
+  try {
+    await editor.press('Enter');
+    await expect.poll(() => observed).toBe(true);
+  } finally {
+    gate.resolve();
+  }
+  const first = page.locator('#openseek-office-surface [data-page-number="1"]');
+  await expect(first).toContainText('External change');
+  await expect(first).toContainText('Saved first');
+});
+
+test('external change while typing keeps the unsubmitted paragraph available for recovery', async ({ page }) => {
+  const app = await setup(page);
+  const { heading, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.fill('Typing during reload');
+
+  notifyExternalPdfChange(app);
+
+  await expect(page.locator('#openseek-office-surface [data-page-number="1"]')).toContainText('External change');
+  await expectRecovery(page, 'Typing during reload');
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(0);
+});
+
+test('keyboard undo during a pending PDF save survives switching tabs', async ({ page }) => {
+  const app = await setup(page);
+  const write = Promise.withResolvers();
+  const writes = [];
+  app.onRpc('fs.edit_pdf_text', async (request, next) => {
+    writes.push(request.params.kind);
+    if (request.params.kind === 'replace') await write.promise;
+    return next();
+  });
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  const original = app.officeFiles['docs/report.pdf'].data_base64;
+  await page.getByTestId('pdf-edit-toggle').click();
+  await page.getByTitle('OpenSeek PDF preview', { exact: true }).click();
+  const editor = page.locator('[data-pdf-edit-input]');
+  try {
+    await editor.fill('Pending change');
+    await editor.press('Enter');
+    await expect.poll(() => writes.length).toBe(1);
+    await page.keyboard.press('Control+z');
+    await openFile(app, 'report.docx');
+    await expect(page.getByTestId('pdf-edit-toggle')).toHaveCount(0);
+  } finally {
+    write.resolve();
+  }
+  await expect.poll(() => writes).toEqual(['replace', 'restore']);
+  await expect.poll(() => app.officeFiles['docs/report.pdf'].data_base64).toBe(original);
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  await expect(page.getByTestId('pdf-redo')).toBeEnabled();
+  expect(writes).toEqual(['replace', 'restore']);
+});
+
+test('undo locks editing during restore and redraws the changed page after navigation', async ({ page }) => {
+  const app = await setup(page);
+  const gate = Promise.withResolvers();
+  app.onRpc('fs.edit_pdf_text', async (request, next) => {
+    if (request.params.restore_data_base64) await gate.promise;
+    return next();
+  });
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  const jump = async n => {
+    const input = page.getByRole('spinbutton');
+    await input.fill(String(n));
+    await input.press('Enter');
+    await expect(page.locator(`#openseek-office-surface [data-page-number="${n}"]`)).toBeInViewport();
+  };
+  await jump(2);
+  await page.getByTestId('pdf-edit-toggle').click();
+  await page.getByTitle('Second page selection', { exact: true }).click();
+  const editor = page.locator('[data-pdf-edit-input]');
+  await editor.fill('Changed on page two');
+  await editor.press('Enter');
+  const second = page.locator('#openseek-office-surface [data-page-number="2"]');
+  await expect(second).toContainText('Changed on page two');
+  await jump(1);
+  await page.getByTestId('pdf-undo').click();
+  try {
+    await expect(page.getByTitle('OpenSeek PDF preview', { exact: true })).toBeDisabled();
+  } finally {
+    gate.resolve();
+  }
+  await expect(page.getByTestId('pdf-redo')).toBeEnabled();
+  await expect(page.getByTitle('OpenSeek PDF preview', { exact: true })).toBeEnabled();
+  await jump(2);
+  await expect(second).toContainText('Second page selection');
+  await jump(1);
+  await page.getByTestId('pdf-redo').click();
+  await expect(page.getByTestId('pdf-undo')).toBeEnabled();
+  await jump(2);
+  await expect(second).toContainText('Changed on page two');
+});
+
+test('a queued PDF edit drains after switching conversations', async ({ page }) => {
+  const app = await setup(page, [{ id: 'session-2', title: 'Second conversation', updated_at_ms: 2 }]);
+  const first = Promise.withResolvers();
+  const writes = [];
+  app.onRpc('fs.edit_pdf_text', async (request, next) => {
+    writes.push(request.params);
+    if (writes.length === 1) await first.promise;
+    return next();
+  });
+  const { heading, paragraph, editor } = await openPdfEditor(app);
+  try {
+    for (const [block, text] of [[heading, 'First edit'], [paragraph, 'Second edit']]) {
+      await block.click();
+      await editor.fill(text);
+      await editor.press('Enter');
+    }
+    await expect(editor).toHaveCount(0);
+    await expect.poll(() => writes.length).toBe(1);
+    await app.openSession('session-2');
+  } finally {
+    first.resolve();
+  }
+  await expect.poll(() => app.officeFiles['docs/report.pdf'].pdfLines.slice(0, 2).map(l => l.text))
+    .toEqual(['First edit', 'Second edit']);
+  expect(writes).toHaveLength(2);
 });

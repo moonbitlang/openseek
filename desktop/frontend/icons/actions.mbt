@@ -59,3 +59,13 @@ pub fn icon_git_branch_checkout() -> @html.Html {
     ],
   )
 }
+
+///|
+pub fn icon_undo() -> @html.Html {
+  font_glyph("discard")
+}
+
+///|
+pub fn icon_redo() -> @html.Html {
+  font_glyph("redo")
+}

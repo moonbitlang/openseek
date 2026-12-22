@@ -1,4 +1,10 @@
 import {
+  "moonbitlang/openseek/atomic_file",
+  "moonbitlang/pdflite" @pdf,
+  "moonbitlang/pdflite/content" @pdfcontent,
+  "moonbitlang/pdflite/core" @pdfcore,
+  "moonbitlang/pdflite/geometry" @pdfgeom,
+  "moonbitlang/pdflite/textedit",
   "moonbitlang/moonbit365_workspace/watch",
   "openseek_desktop/backend/internal/filekind",
   "openseek_desktop/backend/internal/fsx",
@@ -12,14 +18,23 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
+  "moonbitlang/core/async/types",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/x/crypto",
   "tonyfettes/xlog",
 }
 
 import {
+  "moonbitlang/pdflite" @pdf,
+  "moonbitlang/pdflite/content" @pdfcontent,
+  "moonbitlang/pdflite/core" @pdfcore,
+  "moonbitlang/pdflite/geometry" @pdfgeom,
+  "moonbitlang/pdflite/page" @pdfpage,
+  "moonbitlang/pdflite/syntax" @pdfsyntax,
   "openseek_desktop/backend/internal/processx",
 } for "test"
 
@@ -28,9 +43,11 @@ warnings = "+test_unqualified_package+unnecessary_annotation+unnecessary_view_op
 supported_targets = "+native"
 
 options(
+  "native-stub": [ "pdf_permissions.c" ],
   "allow-experimental-packages": [
     "moonbitlang/core/async",
     "moonbitlang/core/async/fs",
     "moonbitlang/core/async/os_error",
+    "moonbitlang/core/async/types",
   ],
 )

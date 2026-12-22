@@ -124,7 +124,8 @@ fn try_update_office_or_pdf(
       selection~,
     ) =>
       Some(
-        if model.file_panel.accepts_pdf_callback(
+        if !model.file_panel.is_pdf_text_editing(file_ctx(model)) &&
+          model.file_panel.accepts_pdf_callback(
             file_ctx(model),
             owner,
             epoch,

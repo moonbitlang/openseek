@@ -524,6 +524,8 @@ pub(all) struct State {
   // Monotonic across document reloads and owner changes, so late PDF runtime
   // callbacks cannot settle a later load of the same path and signature.
   pdf_generation : Int32
+  pdf_jobs : Map[@common.Uri, PdfJob]
+  pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
   // The explorer's Files/Changes/Search selection. The selection survives a
   // conversation switch; checkout-derived inventories do not (see `sync`).
   explorer_mode : ExplorerMode
@@ -739,6 +741,8 @@ pub fn State::empty() -> State {
     pdf_capture_batch: false,
     pdf_capture_id: 0L,
     pdf_generation: 0,
+    pdf_jobs: Map([]),
+    pdf_recovery: Map([]),
     explorer_mode: ExplorerFiles,
     search: @grep_search.State::empty(),
     github_review: @github_review.State::empty(),
@@ -884,6 +888,8 @@ pub fn State::prepare_owner(
     pdf_invert_dark: self.pdf_invert_dark,
     office_prefer_system_fonts: self.office_prefer_system_fonts,
     pdf_generation: self.pdf_generation,
+    pdf_jobs: self.pdf_jobs,
+    pdf_recovery: self.pdf_recovery,
     explorer_mode: self.explorer_mode,
     search: self.search.reset_checkout(),
     github_review: self.github_review,
@@ -1211,6 +1217,33 @@ pub(all) enum Msg {
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
   PdfPasswordCancelled
+  PdfEditModeToggled
+  PdfEditUndoRequested
+  PdfEditRedoRequested
+  PdfTextLinesLoaded(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    sig~ : String,
+    generation~ : Int32,
+    result~ : Result[@protocol.InspectPdfTextReply, Failure],
+  )
+  PdfTextEditCommitted(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    generation~ : Int32,
+    edit~ : @protocol.EditPdfTextPayload,
+  )
+  PdfTextEditFinished(
+    owner~ : @interop.ConversationIdentity,
+    epoch~ : Int32,
+    path~ : @common.Uri,
+    sig~ : String,
+    generation~ : Int32,
+    page~ : Int32,
+    result~ : Result[@protocol.EditPdfTextReply, Failure],
+  )
   // Expand or collapse a directory row in the file tree; the first expansion
   // lazily lists the directory through the host.
   ChangeExtensionToggled(String?)

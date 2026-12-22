@@ -160,6 +160,8 @@ pub fn icon_pulse() -> @html.Html
 
 pub fn icon_question() -> @html.Html
 
+pub fn icon_redo() -> @html.Html
+
 pub fn icon_region_capture() -> @html.Html
 
 pub fn icon_rename() -> @html.Html
@@ -199,6 +201,8 @@ pub fn icon_tools() -> @html.Html
 pub fn icon_trash() -> @html.Html
 
 pub fn icon_unarchive() -> @html.Html
+
+pub fn icon_undo() -> @html.Html
 
 pub fn icon_vm() -> @html.Html
 
