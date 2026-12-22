@@ -45,7 +45,7 @@ pub(all) struct Host {
 pub async fn Host::archive_check(Self, String) -> @types.ArchiveNeedsForceReply?
 pub async fn Host::archive_checkout(Self, String, Bool, workspace? : @pathx.Absolute, family? : Array[String], on_committed? : (String, Array[@types.WorktreeInfo]) -> Unit) -> @types.ArchiveNeedsForceReply?
 pub async fn Host::checkout_removal(Self, String, workspace? : @pathx.Absolute, family? : Array[String]) -> @types.CheckoutRemoval?
-pub async fn Host::create(Self, @pathx.Absolute, String, (Array[@types.WorktreeInfo]) -> Unit, name? : String) -> @types.WorktreeCreateReply
+pub async fn Host::create(Self, @pathx.Absolute, String, (Array[@types.WorktreeInfo]) -> Unit, name? : String, unpublished? : Bool) -> @types.WorktreeCreateReply
 pub async fn Host::remove(Self, @pathx.Absolute, String, Bool, (Array[@types.WorktreeInfo]) -> Unit) -> @types.WorktreesReply
 
 pub(all) struct Registry {
@@ -54,6 +54,7 @@ pub(all) struct Registry {
 }
 pub async fn Registry::add_session_to_new_worktree(Self, @pathx.Absolute, session~ : String, worktree_of~ : String, async (ForkCheckout) -> Unit, record_exists~ : async () -> Bool, (Array[@types.WorktreeInfo]) -> Unit, settings~ : async (@pathx.Absolute) -> CheckoutSettings) -> Unit
 pub async fn Registry::add_session_to_worktree(Self, @pathx.Absolute, session~ : String, worktree_of~ : String, async (@pathx.Absolute) -> Unit, record_exists~ : async () -> Bool, (Array[@types.WorktreeInfo]) -> Unit) -> Unit
+pub async fn Registry::discard_unpublished(Self, @pathx.Absolute, String) -> Unit
 pub async fn Registry::drop_placements(Self, @pathx.Absolute, Array[String]) -> Array[@types.WorktreeInfo]?
 pub async fn Registry::list(Self, @pathx.Absolute) -> @types.WorktreesReply
 pub async fn Registry::owner_dir(Self, @pathx.Absolute, @pathx.Absolute) -> @pathx.Absolute

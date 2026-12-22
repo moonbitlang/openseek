@@ -60,6 +60,7 @@ priv struct WorktreeEntry {
   name : String
   checkout : WorktreeCheckout
   base : String
+  provisioning : Bool
   // OpenSeek conversations are the members of `sessions`. An empty list is
   // tolerated for a legacy or hand-edited registry; such a row serves nobody
   // and is cleaned up only by explicit removal.
@@ -81,6 +82,9 @@ impl ToJson for WorktreeEntry with fn to_json(self) {
   }
   if !self.sessions.is_empty() {
     fields["sessions"] = Json(self.sessions)
+  }
+  if self.provisioning {
+    fields["provisioning"] = true
   }
   Json(fields)
 }
@@ -186,7 +190,8 @@ async fn Registry::read_worktrees_unlocked(
     }
     guard fields.get("base") is Some(String(base)) else { continue }
     let sessions = session_members(fields)
-    entries.push({ name, checkout, base, sessions, })
+    let provisioning = fields.get("provisioning") is Some(True)
+    entries.push({ name, checkout, base, sessions, provisioning, })
   }
   entries
 }
@@ -223,6 +228,7 @@ async fn worktree_infos(
 ) -> Array[@types.WorktreeInfo] {
   let infos : Array[@types.WorktreeInfo] = []
   for entry in entries {
+    guard !entry.provisioning else { continue }
     let path = worktree_dir(workspace, entry.name)
     let present = @fsx.is_dir(path.to_path()) catch { _ => false }
     infos.push({
@@ -262,6 +268,9 @@ async fn Registry::tree_of(
   defer worktree_registry_lock.release()
   for entry in registry.read_worktrees_unlocked(workspace) {
     guard entry.sessions.contains(session) else { continue }
+    if entry.provisioning {
+      return MissingTree(entry.name)
+    }
     let dir = worktree_dir(workspace, entry.name)
     let present = @fsx.is_dir(dir.to_path()) catch { _ => false }
     return if present { BoundTree(dir) } else { MissingTree(entry.name) }
@@ -731,6 +740,7 @@ pub async fn Registry::add_session_to_new_worktree(
     name,
     checkout: Detached(recovery_ref),
     base: source.base,
+    provisioning: false,
     sessions: [session],
   }
   let lock_reason = "\{entry.lock_prefix()}\{salt}"
@@ -977,12 +987,16 @@ async fn fresh_worktree_name(
 /// registry write and `on_committed` broadcast are one shielded commit,
 /// the `add_workspace` pattern, with cancellation rolling the fresh
 /// checkout back best-effort (it holds no user data yet).
+/// Hosts publishing a new session after checkout can opt into write-ahead
+/// registration. They must persist the pending session ID first and call
+/// discard_unpublished on failed or interrupted publication before retrying.
 pub async fn Host::create(
   host : Host,
   workspace : @pathx.Absolute,
   session : String,
   on_committed : (Array[@types.WorktreeInfo]) -> Unit,
   name? : String,
+  unpublished~ : Bool = false,
 ) -> @types.WorktreeCreateReply {
   let explicit : String? = if name is Some(name) {
     let name = name.trim().to_owned()
@@ -1034,6 +1048,11 @@ pub async fn Host::create(
   // reference without adopting external changes to the missing checkout.
   for entry in entries {
     guard entry.sessions.contains(session) else { continue }
+    guard !unpublished && !entry.provisioning else {
+      raise WorktreeError(
+        "the pending checkout must be recovered before retrying",
+      )
+    }
     let present = @fsx.is_dir(worktree_dir(dir, entry.name).to_path()) catch {
       _ => false
     }
@@ -1105,21 +1124,30 @@ pub async fn Host::create(
   let recovery_ref = "\{WorktreeRecoveryPrefix}\{name}-\{salt}"
   @gitx.exclude_from_git(dir, WorktreesDirName)
   let base = @gitx.run(dir, ["rev-parse", "HEAD"])
-  ignore(
-    @gitx.run(dir, ["update-ref", recovery_ref, base, "0".repeat(base.length())]),
-  )
   let entry : WorktreeEntry = {
     name,
     checkout: Detached(recovery_ref),
     base,
+    provisioning: false,
     sessions: [session],
   }
+  if unpublished {
+    host.registry.write_worktrees(
+      dir,
+      [..entries, { ..entry, provisioning: true, }],
+    )
+  }
+  ignore(
+    @gitx.run(dir, ["update-ref", recovery_ref, base, "0".repeat(base.length())]),
+  )
   let lock_reason = "\{entry.lock_prefix()}\{salt}"
   let mut infos : Array[@types.WorktreeInfo] = []
   {
     errdefer @async.protect_from_cancel(() => {
-      rollback_worktree_checkout(dir, name, lock_reason)
-      @gitx.rollback(dir, ["update-ref", "-d", recovery_ref, base])
+      if !unpublished {
+        rollback_worktree_checkout(dir, name, lock_reason)
+        @gitx.rollback(dir, ["update-ref", "-d", recovery_ref, base])
+      }
     })
     ignore(
       @gitx.run(dir, [
