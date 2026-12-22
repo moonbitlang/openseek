@@ -3,7 +3,9 @@
 function prepareCloudPage(base, styles, scripts) {
   globalThis.__OPENSEEK_ASSET_BASE__ = base;
   const cdn = "https://seekmoon-assets.moonbitlang.cn";
-  const useCDN = location.origin === "https://moonbit365.com";
+  const useCDN =
+    location.origin === "https://moonbit365.com" ||
+    location.origin === "https://moonbit365.cn";
   const relList = document.createElement("link").relList;
 
   function select(file, kind) {
