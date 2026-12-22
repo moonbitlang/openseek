@@ -142,25 +142,6 @@ async fn Session::write_input(
 }
 
 ///|
-pub fn Session::send_input(
-  self : Session,
-  batch~ : InputBatch,
-  on_settled~ : (InputWriteFailure?) -> @cmd.Cmd,
-) -> @cmd.Cmd {
-  @cmd.attempt(
-    result => {
-      on_settled(
-        match result {
-          Ok(_) => None
-          Err(failure) => Some(failure)
-        },
-      )
-    },
-    () => self.write_input(chunk=batch.chunk),
-  )
-}
-
-///|
 pub fn Session::send_resize(
   self : Session,
   cols~ : Int32,

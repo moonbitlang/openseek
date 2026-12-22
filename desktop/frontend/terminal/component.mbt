@@ -99,7 +99,7 @@ pub fn State::reconcile(
   // Output and running-tab keystrokes bypass Rabbita, so refresh the terminal
   // package's imperative routing after the low-frequency state transition that
   // can change it. This is a projection of `State`, not a second state owner.
-  commands.push(state.sync_host_routes(input.ctx))
+  commands.push(state.sync_host_routes(dispatch, input.ctx))
   ({ ..state, live_channels, }, @cmd.batch(commands))
 }
 
