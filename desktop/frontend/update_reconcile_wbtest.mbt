@@ -1,4 +1,74 @@
 ///|
+test "a hidden sidebar reveals a first submission once and drops it on navigation" {
+  let dispatch = test_dispatch()
+  let draft = test_model().with_sidebar_open(false)
+  let (_, empty) = update(dispatch, Send, draft)
+  assert_true(empty.sidebar.pending_reveal is None)
+  let (_, sent) = update(
+    dispatch,
+    Send,
+    draft.replace_conversation({ ..draft.active(), task: "first prompt", }),
+  )
+  assert_false(sent.sidebar_open())
+  assert_true(
+    sent.sidebar.pending_reveal is Some(row) &&
+    sent.conversation_selection().unwrap().matches_id(row),
+  )
+  let (_, opened) = update(dispatch, ToggleSidebar, sent)
+  assert_true(opened.sidebar_open())
+  assert_true(opened.sidebar.pending_reveal is None)
+  let idle = opened
+    .with_sidebar_open(false)
+    .replace_conversation({
+      ..opened.active(),
+      run: NoRun(ended=Some(RunFinished(Completed))),
+      pending_prompt: None,
+      task: "second prompt",
+    })
+  let (_, again) = update(dispatch, Send, idle)
+  assert_true(again.active().run is Starting(..))
+  assert_true(again.sidebar.pending_reveal is None)
+  let (_, left) = update(
+    dispatch,
+    OpenSessionIn(sent.focused, "other", sent.active().store()),
+    sent,
+  )
+  assert_true(left.sidebar.pending_reveal is None)
+}
+
+///|
+test "only a foreground Cloud creation can request a sidebar reveal" {
+  let dispatch = test_dispatch()
+  let (_, draft) = update(
+    dispatch,
+    CloudAction(@cloud.Create),
+    integrated_cloud_model().with_sidebar_open(false),
+  )
+  let sending = submit_blank_cloud(draft)
+  assert_true(sending.sidebar.pending_reveal is None)
+  let reply = CloudAction(
+    @cloud.Created(
+      sending.cloud.epoch,
+      sending.cloud.creation.unwrap().request,
+      "new-cloud",
+    ),
+  )
+  let (_, created) = update(dispatch, reply, sending)
+  assert_true(
+    created.sidebar.pending_reveal is Some(id) &&
+    id.source() == @conversation.CloudLive &&
+    id.conversation() == "new-cloud",
+  )
+  let (_, switched) = update(
+    dispatch,
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    sending,
+  )
+  let (_, late) = update(dispatch, reply, switched)
+  assert_true(late.sidebar.pending_reveal is None)
+}
+
+///|
 test "artifact followup modal counts as a covering overlay and hides native browser views" {
   let dispatch = test_dispatch()
   let model = desktop_model()

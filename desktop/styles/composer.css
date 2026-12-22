@@ -512,6 +512,18 @@ main>.cloud-icp-filing {
   scrollbar-color: var(--color-scrollbar-thumb) transparent;
 }
 
+/* A tall draft can leave too little room for the actions and one project.
+   Keep a row accessible and let the whole menu scroll in that case. */
+.session-tray-projects {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.session-tray-projects > .session-tray-scroll-list:not(:empty) {
+  min-height: 2.5rem;
+  overscroll-behavior: auto;
+}
+
 .session-tray-option {
   display: flex;
   align-items: center;

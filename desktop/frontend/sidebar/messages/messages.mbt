@@ -16,6 +16,10 @@ pub(all) enum Message {
   ShowMoreChats
   MoreActions
   NewProjectConversation
+  NewProject
+  RenameProject
+  DeleteProject
+  ProjectName
   ImportConversation
   ImportGithub
   WorkspaceSettings
@@ -48,6 +52,26 @@ pub(all) enum Message {
 /// Translate sidebar chrome without changing stable component identities.
 pub fn text(locale : @i18n.Locale, message : Message) -> String {
   match (locale, message) {
+    (English, NewProject) => "New project"
+    (SimplifiedChinese, NewProject) => "新建项目"
+    (TraditionalChinese, NewProject) => "新增專案"
+    (Japanese, NewProject) => "新しいプロジェクト"
+    (Spanish, NewProject) => "Nuevo proyecto"
+    (English, RenameProject) => "Rename project"
+    (SimplifiedChinese, RenameProject) => "重命名项目"
+    (TraditionalChinese, RenameProject) => "重新命名專案"
+    (Japanese, RenameProject) => "プロジェクト名を変更"
+    (Spanish, RenameProject) => "Cambiar nombre del proyecto"
+    (English, DeleteProject) => "Delete project permanently"
+    (SimplifiedChinese, DeleteProject) => "永久删除项目"
+    (TraditionalChinese, DeleteProject) => "永久刪除專案"
+    (Japanese, DeleteProject) => "プロジェクトを完全に削除"
+    (Spanish, DeleteProject) => "Eliminar proyecto permanentemente"
+    (English, ProjectName) => "Project name"
+    (SimplifiedChinese, ProjectName) => "项目名称"
+    (TraditionalChinese, ProjectName) => "專案名稱"
+    (Japanese, ProjectName) => "プロジェクト名"
+    (Spanish, ProjectName) => "Nombre del proyecto"
     (English, ImportGithub) => "Import from GitHub repository"
     (SimplifiedChinese, ImportGithub) => "从 GitHub 仓库导入"
     (TraditionalChinese, ImportGithub) => "從 GitHub 儲存庫匯入"

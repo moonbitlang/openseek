@@ -19,6 +19,7 @@ fn Model::covering_tool_overlay(
   web_only~ : Bool = false,
 ) -> Bool {
   model.project_picker is Some(_) ||
+  model.cloud_project_editor is Some(_) ||
   model.ssh_ui.editor_open ||
   model.ssh_ui.details is Some(_) ||
   (
@@ -110,8 +111,11 @@ fn sync_browser_view(
 
 ///|
 fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
-  ignore(model)
   match self {
+    CloudAction(@cloud.ProjectReply(epoch, request, Ok(Saved(_)))) =>
+      model.cloud.epoch == epoch &&
+      model.cloud.project_request == Some(request) &&
+      model.cloud_project_editor is Some({ project: None, .. })
     OpenCloudConversation(..)
     | OpenSession(_, _)
     | OpenSessionIn(_, _, _)
@@ -119,7 +123,6 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
     | OpenSessionHere(_)
     | NewChat
     | NewChatIn(_, _)
-    | NewIndependentChat
     | CloudAction(@cloud.Create)
     | NewChatRequested
     | NewCloudProjectChat(_, _)
@@ -209,6 +212,11 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       model.web_delete_account_open(),
     ),
     ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
+    (
+      "project-picker-dialog",
+      previous.cloud_project_editor is Some(_),
+      model.cloud_project_editor is Some(_),
+    ),
     (
       "api-setup-dialog",
       previous.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
@@ -511,6 +519,7 @@ fn reconcile_transient_overlays(
     {
       ..model,
       github_import: None,
+      cloud_project_editor: None,
       cloud_connectors: @connectors.State::empty(),
     }
   } else {
@@ -527,7 +536,13 @@ fn reconcile_transient_overlays(
 }
 
 ///|
-/// Reconcile sidebar mode activation, persistence, and host session search.
+fn Model::with_sidebar_reveal(self : Model, id : @conversation.Id?) -> Model {
+  { ..self, sidebar: { ..self.sidebar, pending_reveal: id, }, }
+}
+
+///|
+/// Host drafts acquire a row on submission. Cloud drafts acquire one when
+/// the accepted creation reply selects their server-assigned session ID.
 fn reconcile_sidebar_and_search(
   previous : Model,
   model : Model,
@@ -536,8 +551,46 @@ fn reconcile_sidebar_and_search(
     model.session_search.query(),
     model.devices,
   )
-  ignore(previous)
-  (@cmd.none, { ..model, session_search_hosts, })
+  let model = { ..model, session_search_hosts, }
+  if model.native_sidebar {
+    return (@cmd.none, model)
+  }
+  let model = if previous.submission_sequence != model.submission_sequence &&
+    previous.composing_new_chat() &&
+    previous.focused == model.focused &&
+    previous.active_session == model.active_session &&
+    model.active_conversation() is Some(conv) &&
+    conv.has_begun() {
+    let id = @conversation.Id(
+      source=@conversation.OpenSeekLive,
+      channel=conv.device.uri_authority(),
+      conversation=conv.session_id,
+      root=conv.store().path,
+    )
+    model.with_sidebar_reveal(Some(id))
+  } else {
+    model
+  }
+  guard model.sidebar.pending_reveal is Some(id) else {
+    return (@cmd.none, model)
+  }
+  let current = match model.selected_conversation {
+    Some(CloudSelection(account~, session~)) =>
+      id.source() == @conversation.CloudLive &&
+      id.channel() == account &&
+      id.conversation() == session
+    _ =>
+      model
+      .conversation_selection()
+      .map_or(false, selected => selected.matches_id(id))
+  }
+  if !current || !(model.screen is Chat) {
+    return (@cmd.none, model.with_sidebar_reveal(None))
+  }
+  if !model.sidebar_open() || !model.session_search.query().is_blank() {
+    return (@cmd.none, model)
+  }
+  (reveal_new_conversation(id), model.with_sidebar_reveal(None))
 }
 
 ///|

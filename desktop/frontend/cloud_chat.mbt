@@ -283,6 +283,7 @@ fn update_cloud(
   }
   let deleted = message
     is (@cloud.Deleted(_, _, _)
+    | @cloud.ProjectReply(_, _, Ok(Removed(_, _)))
     | @cloud.DeletedInAnotherTab(_, _)
     | @cloud.DeleteFailed(_, _, _, @cloud.Failure::Http(404)))
   let mut navigation = model.navigation
@@ -308,9 +309,11 @@ fn update_cloud(
       }
     }
   }
-  let removed_selection = model.cloud_identity()
-    is Some(@interop.Cloud(session~, ..)) &&
-    removed.contains(session)
+  let removed_selection = match model.selected_conversation {
+    Some(CloudSelection(session~, ..) | CloudDraftSelection(id=session, ..)) =>
+      removed.contains(session)
+    _ => false
+  }
   let archived_selection = match message {
     @cloud.Edited(epoch, id, request) =>
       model.screen is Chat &&
@@ -473,6 +476,10 @@ fn update_cloud(
       model.select_menu
     },
     delete_confirm: match model.delete_confirm {
+      Open(CloudProjectDelete(account~, project~)) if cloud.user_id !=
+        Some(account) ||
+        cloud.project_name(project.id) != Some(project.name) =>
+        model.delete_confirm.close()
       Open(CloudDelete(account~, session~, ..)) if cloud.user_id !=
         Some(account) ||
         cloud.retired.contains(session) => model.delete_confirm.close()
@@ -855,6 +862,38 @@ fn update_cloud(
       }),
     ],
   )
+  if message is @cloud.ProjectReply(epoch, request, result) &&
+    before.epoch == epoch &&
+    before.project_request == Some(request) &&
+    !cloud.needs_sign_in {
+    match (model.cloud_project_editor, result) {
+      (Some(editor), Ok(Saved(project))) => {
+        let closed = { ..next, cloud_project_editor: None, }
+        if editor.project is None {
+          let (open, draft) = switch_draft_to_cloud(
+            dispatch,
+            closed,
+            destination=ExistingProject(project.id),
+          )
+          return (@cmd.batch([command, open]), draft)
+        }
+        return (command, closed)
+      }
+      (Some(editor), Err(error)) =>
+        return (
+          command,
+          {
+            ..next,
+            cloud_project_editor: Some({ ..editor, error: Some(error), }),
+          },
+        )
+      (None, Err(error)) => {
+        let (notice, notified) = next.notify_cloud_error(dispatch, error)
+        return (@cmd.batch([command, notice]), notified)
+      }
+      _ => ()
+    }
+  }
   if ((deleted && removed_selection) || archived_selection) &&
     model.screen is Chat {
     let next = {
@@ -870,6 +909,16 @@ fn update_cloud(
       OpenCloudConversation(account~, session~),
       next,
     )
+    let next = if !next.native_sidebar && created == Some(session) {
+      let id = @conversation.Id(
+        source=@conversation.CloudLive,
+        channel=account,
+        conversation=session,
+      )
+      next.with_sidebar_reveal(Some(id))
+    } else {
+      next
+    }
     return (@cmd.batch([command, open]), next)
   }
   if cloud.needs_sign_in {
@@ -1162,7 +1211,8 @@ fn Model::cloud_sidebar_groups(
       Some(session)
     _ => None
   }
-  let can_start = self.can_create_cloud_conversation()
+  let can_start = self.can_create_cloud_conversation() &&
+    self.cloud.project_request is None
   let project_rows : Map[
     @workspace_types.ProjectId,
     Array[(RowStamp, @conversation.Input)],
@@ -1235,7 +1285,7 @@ fn Model::cloud_sidebar_groups(
           host: None,
           activation,
           can_start,
-          managed: false,
+          managed: self.cloud.project_request is None,
           reorderable: false,
           initial_folded: self.folded_projects.contains(id.key()),
           conversations,

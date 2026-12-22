@@ -383,7 +383,14 @@ fn Input::row_menu(
         Project(project) => {
           if project.managed && project.id.key() == target {
             return Some({
-              label: @messages.text(locale, WorkspaceActions),
+              label: @messages.text(
+                locale,
+                if project.kind is CloudProject {
+                  MoreActions
+                } else {
+                  WorkspaceActions
+                },
+              ),
               entries: project.menu_entries(actions.project, locale~),
             })
           }

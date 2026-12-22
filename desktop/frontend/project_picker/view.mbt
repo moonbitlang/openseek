@@ -1,7 +1,6 @@
-// A compact, host-backed folder chooser. The location bar behaves like a
-// system picker, while the inline composer can create and enter a folder
-// without leaving the add-project flow. Keyboard capture lives in `keys.mbt`;
-// focused controls keep their own Enter and Escape behavior here.
+// A project chooser for host folders and named Cloud projects.
+// The host picker can create and enter a folder inline. Keyboard capture
+// lives in `keys.mbt`. Focused controls handle Enter and Escape here.
 
 ///|
 const PathInputId : String = "project-picker-path-input"
@@ -42,10 +41,25 @@ fn scroll_path_row(id : String) -> Unit {
 }
 
 ///|
+pub(all) enum Input {
+  Folders(State)
+  Cloud(
+    title~ : String,
+    name~ : String,
+    label~ : String,
+    error~ : String?,
+    busy~ : Bool,
+    on_input~ : (String) -> @cmd.Cmd,
+    confirm_label~ : String,
+    can_confirm~ : Bool,
+  )
+}
+
+///|
 pub fn view(
   locale~ : @i18n.Locale = English,
   emit : @cmd.Emit[Msg],
-  picker : State?,
+  picker : Input?,
   location? : @html.Html,
 ) -> @html.Html {
   if @mobile_shell.owns(ProjectPicker) {
@@ -53,14 +67,78 @@ pub fn view(
   }
   @rui.dialog(
     id="project-picker-dialog",
-    class="dialog-size-medium dialog-scroll-layout",
+    class=if picker is Some(Cloud(..)) {
+      "dialog-size-medium dialog-scroll-layout picker-cloud"
+    } else {
+      "dialog-size-medium dialog-scroll-layout"
+    },
     close_label=ui(locale, ClosePicker),
     on_close=_ => emit(Close),
     attrs=@html.Attrs::build().aria_labelledby("project-picker-title"),
-    picker
-    .map(picker => picker_contents(locale, emit, picker, location))
-    .unwrap_or([]),
+    match picker {
+      None => []
+      Some(Folders(state)) => picker_contents(locale, emit, state, location)
+      Some(
+        Cloud(
+          title~,
+          name~,
+          label~,
+          error~,
+          busy~,
+          on_input~,
+          confirm_label~,
+          can_confirm~,
+        ),
+      ) =>
+        [
+          picker_header(title),
+          @html.div(class="dialog-scroll-body dialog-content", [
+            @rui.input(
+              id="cloud-project-name",
+              value=name,
+              autofocus=true,
+              placeholder=label,
+              on_input~,
+              attrs=@html.Attrs::build()
+                .aria_label(label)
+                .data_set("focus-owner", "")
+                .disabled(busy)
+                .on_keydown(event => {
+                  if !event.is_composing() && event.key() == "Enter" {
+                    event.prevent_default()
+                    emit(Confirm)
+                  } else {
+                    @cmd.none
+                  }
+                }),
+            ),
+            if error is Some(message) {
+              @html.div(
+                class="form-row-description danger",
+                style=["margin-top:var(--space-3)"],
+                attrs=@html.Attrs::build().role("alert"),
+                message,
+              )
+            } else {
+              @html.nothing
+            },
+          ]),
+          picker_footer(locale~, emit, confirm_label, can_confirm),
+        ]
+    },
   )
+}
+
+///|
+fn picker_header(title : String, subtitle? : String) -> @html.Html {
+  @rui.dialog_header([
+    @rui.dialog_title(id="project-picker-title", title),
+    if subtitle is Some(text) {
+      @html.div(class="picker-subtitle", text)
+    } else {
+      @html.nothing
+    },
+  ])
 }
 
 ///|
@@ -131,10 +209,10 @@ fn picker_contents(
     list_attrs
   }
   [
-    @rui.dialog_header([
-      @rui.dialog_title(id="project-picker-title", ui(locale, AddProjectTitle)),
-      @html.div(class="picker-subtitle", ui(locale, ChooseFolder)),
-    ]),
+    picker_header(
+      ui(locale, AddProjectTitle),
+      subtitle=ui(locale, ChooseFolder),
+    ),
     @html.div(
       class="picker-content dialog-scroll-body dialog-content",
       [
@@ -168,7 +246,13 @@ fn picker_contents(
         ),
       ],
     ),
-    picker_footer(locale~, emit, picker),
+    picker_footer(
+      locale~,
+      emit,
+      ui(locale, AddProjectLabel),
+      can_create,
+      location=current_location(locale~, picker),
+    ),
   ]
 }
 
@@ -348,11 +432,12 @@ fn State::empty_message(
 fn picker_footer(
   locale~ : @i18n.Locale = English,
   emit : @cmd.Emit[Msg],
-  picker : State,
+  label : String,
+  can_confirm : Bool,
+  location? : @html.Html,
 ) -> @html.Html {
-  let can_confirm = picker.can_choose_folder()
   @rui.dialog_footer(class="picker-footer", [
-    current_location(locale~, picker),
+    location.unwrap_or(@html.nothing),
     @html.div(class="picker-actions", [
       @rui.button(
         variant=Outline,
@@ -360,9 +445,10 @@ fn picker_footer(
         ui(locale, CancelLabel),
       ),
       @rui.button(
+        id="project-picker-confirm",
         disabled=!can_confirm,
         on_click=emit(Confirm),
-        ui(locale, AddProjectLabel),
+        label,
       ),
     ]),
   ])

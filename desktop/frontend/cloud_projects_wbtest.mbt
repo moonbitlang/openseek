@@ -1,0 +1,224 @@
+///|
+fn project_model() -> Model {
+  let base = integrated_cloud_model()
+  let id = @workspace_types.ProjectId("one")
+  let other = @workspace_types.ProjectId("two")
+  let row = base.cloud.sessions[0]
+  {
+    ..base,
+    cloud: {
+      ..base.cloud,
+      projects: [{ id, name: "Core", }, { id: other, name: "Core", }],
+      sessions: [
+        { ..row, project_id: Some(id), generating: true, },
+        { ..row, id: "old", project_id: Some(id), archived: true, },
+        { ..row, id: "other", project_id: Some(other), },
+      ],
+    },
+  }
+}
+
+///|
+fn cloud_project_row(root : String) -> @project.Id {
+  @project.Id(source="cloud.projects", channel="fixture-user", root~)
+}
+
+///|
+test "creating an empty Cloud project selects an unsent draft only after success" {
+  let base = integrated_cloud_model()
+  let (_, open) = update(test_dispatch(), EditCloudProjectName(None), base)
+  let (_, blank) = update(test_dispatch(), ProjectPicker(Confirm), open)
+  assert_true(blank.cloud.project_request is None)
+  let (_, named) = update(
+    test_dispatch(),
+    CloudProjectNameChanged("Docs"),
+    open,
+  )
+  let (_, pending) = update(test_dispatch(), ProjectPicker(Confirm), named)
+  let request = pending.cloud.project_request.unwrap()
+  let (_, duplicate) = update(test_dispatch(), ProjectPicker(Confirm), pending)
+  assert_eq(duplicate.cloud.project_request, Some(request))
+  let id = @workspace_types.ProjectId("docs")
+  let reply = CloudAction(
+    @cloud.ProjectReply(3, request, Ok(Saved({ id, name: "Docs", }))),
+  )
+  let (_, saved) = update(test_dispatch(), reply, pending)
+  assert_true(saved.cloud_project_editor is None)
+  assert_true(saved.cloud.sessions == base.cloud.sessions)
+  assert_true(saved.cloud_draft_identity() is Some(_))
+  assert_true(saved.cloud.draft_destination() == ExistingProject(id))
+  assert_true(
+    saved.chat_navigation_generation > base.chat_navigation_generation,
+  )
+  assert_eq(saved.cloud.project_name(id), Some("Docs"))
+  let (_, switched) = update(
+    test_dispatch(),
+    CloudAction(@cloud.AccountChanged(Some("other"))),
+    pending,
+  )
+  let (_, late) = update(test_dispatch(), reply, switched)
+  assert_true(late.cloud == switched.cloud && late.cloud_project_editor is None)
+}
+
+///|
+test "a late startup catalog keeps an empty project created during loading" {
+  let base = integrated_cloud_model()
+  let loading = {
+    ..base.cloud,
+    sessions: [],
+    cached_catalog_pending: true,
+    project_request: Some(1),
+  }
+  let fresh = @workspace_types.ProjectId("fresh")
+  let (_, saved) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.ProjectReply(3, 1, Ok(Saved({ id: fresh, name: "New", }))),
+    ),
+    { ..base, cloud: loading, },
+  )
+  let (_, restored) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.CachedCatalog(3, [
+        {
+          session: "cached",
+          title: Some("Old"),
+          location: Some(Project("old", "Notes")),
+        },
+      ]),
+    ),
+    saved,
+  )
+  assert_eq(restored.cloud.project_name(fresh), Some("New"))
+  assert_eq(
+    restored.cloud.project_name(@workspace_types.ProjectId("old")),
+    Some("Notes"),
+  )
+}
+
+///|
+test "rename preserves the selected chat, its project ID and same-name neighbors" {
+  let base = project_model()
+  let (_, open) = update(
+    test_dispatch(),
+    EditCloudProjectName(Some(cloud_project_row("one"))),
+    base,
+  )
+  assert_true(open.cloud_project_editor is Some({ name: "Core", .. }))
+  let (_, named) = update(
+    test_dispatch(),
+    CloudProjectNameChanged("New name"),
+    open,
+  )
+  let (_, pending) = update(test_dispatch(), ProjectPicker(Confirm), named)
+  let request = pending.cloud.project_request.unwrap()
+  let (_, failed) = update(
+    test_dispatch(),
+    CloudAction(@cloud.ProjectReply(3, request, Err(Unreachable))),
+    pending,
+  )
+  assert_true(
+    failed.cloud_project_editor
+    is Some({ name: "New name", error: Some(Unreachable), .. }),
+  )
+  assert_true(failed.cloud.projects == base.cloud.projects)
+  let (_, retry) = update(test_dispatch(), ProjectPicker(Confirm), failed)
+  let project = { ..base.cloud.projects[0], name: "New name", }
+  let (_, saved) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.ProjectReply(
+        3,
+        retry.cloud.project_request.unwrap(),
+        Ok(Saved(project)),
+      ),
+    ),
+    retry,
+  )
+  assert_true(saved.cloud.projects == [project, base.cloud.projects[1]])
+  assert_true(saved.cloud_identity() == base.cloud_identity())
+  assert_true(saved.cloud.sessions == base.cloud.sessions)
+}
+
+///|
+test "deleting a Cloud project confirms once and retires running and archived chats together" {
+  let base = project_model()
+  let (_, staged) = update(
+    test_dispatch(),
+    RequestCloudProjectDelete(cloud_project_row("one")),
+    base,
+  )
+  assert_true(staged.delete_confirm is Open(CloudProjectDelete(..)))
+  assert_true(staged.cloud.project_request is None)
+  let (_, cancel) = update(test_dispatch(), CancelDeleteSession, staged)
+  let (_, ignored) = update(test_dispatch(), ConfirmDeleteSession, cancel)
+  assert_true(ignored.cloud == base.cloud)
+  let (_, pending) = update(test_dispatch(), ConfirmDeleteSession, staged)
+  let request = pending.cloud.project_request.unwrap()
+  let (_, failure) = update(
+    test_dispatch(),
+    CloudAction(@cloud.ProjectReply(3, request, Err(Unreachable))),
+    pending,
+  )
+  assert_true(failure.cloud.sessions == base.cloud.sessions)
+  assert_true(failure.cloud_identity() == base.cloud_identity())
+  let id = base.cloud.projects[0].id
+  let (_, deleted) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.ProjectReply(3, request, Ok(Removed(id, ["old", "cloud-a"]))),
+    ),
+    pending,
+  )
+  assert_true(deleted.cloud.projects == [base.cloud.projects[1]])
+  assert_true(deleted.cloud.sessions is [{ id: "other", .. }])
+  assert_true(deleted.cloud.retired.contains("old"))
+  assert_false(deleted.cloud.conversations.contains("cloud-a"))
+  assert_true(deleted.cloud_draft_identity() is Some(_))
+  let (_, stale) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.Listed(
+        3,
+        base.cloud.list_request,
+        base.cloud.sessions,
+        projects=base.cloud.projects,
+        allow_shell=None,
+        etag=None,
+        at_ms=0.0,
+      ),
+    ),
+    deleted,
+  )
+  assert_true(stale.cloud.projects == deleted.cloud.projects)
+}
+
+///|
+test "deleting the target of an unsent draft invalidates that draft" {
+  let (_, draft) = update(
+    test_dispatch(),
+    NewCloudProjectChat("fixture-user", "one"),
+    project_model(),
+  )
+  let (_, open) = update(
+    test_dispatch(),
+    RequestCloudProjectDelete(cloud_project_row("one")),
+    draft,
+  )
+  let (_, pending) = update(test_dispatch(), ConfirmDeleteSession, open)
+  let request = pending.cloud.project_request.unwrap()
+  let (_, deleted) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.ProjectReply(
+        3,
+        request,
+        Ok(Removed(draft.cloud.projects[0].id, [])),
+      ),
+    ),
+    pending,
+  )
+  assert_true(deleted.cloud_draft_identity() != draft.cloud_draft_identity())
+  assert_true(deleted.cloud.draft_destination() is Independent)
+}

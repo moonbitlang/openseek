@@ -1442,6 +1442,7 @@ fn ApiSetupState::close(self : ApiSetupState) -> ApiSetupState {
 priv struct SidebarState {
   desktop_open : Bool
   drawer_open : Bool
+  pending_reveal : @conversation.Id?
 }
 
 ///|
@@ -1613,6 +1614,7 @@ priv struct Model {
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   github_import : GithubPicker?
+  cloud_project_editor : CloudProjectEditor?
   cloud_new_session_pending : Bool
   session_import_dialog : @session_import.Model
   cloud_subagents : CloudSubagents?
@@ -2159,6 +2161,9 @@ priv enum Msg {
   FinishApiSetup
   ToggleSidebar
   NewCloudProjectChat(String, String)
+  EditCloudProjectName(@project.Id?)
+  CloudProjectNameChanged(String)
+  RequestCloudProjectDelete(@project.Id)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])
   ConversationPinToggled(String, Bool)
@@ -2336,7 +2341,6 @@ priv enum Msg {
   // Start a fresh conversation in a device's project, selecting its explicit
   // channel first if needed. `None` leaves the device's own selection alone.
   NewChatIn(@interop.ChannelId, @common.Uri?)
-  NewIndependentChat
   // The archive-discard dialog's two exits: retry the archive with force
   // (discarding the worktree's uncommitted changes), or stand down.
   ConfirmArchiveDiscard
@@ -3161,7 +3165,11 @@ fn initial_model(
     fps_overlay_enabled: false,
     narrow,
     // An iPhone keeps its native drawer when rotation exposes a wide viewport.
-    sidebar: { desktop_open: !native_sidebar, drawer_open: false, },
+    sidebar: {
+      desktop_open: !native_sidebar,
+      drawer_open: false,
+      pending_reveal: None,
+    },
     right_panel_open: false,
     right_panel_menu_open: false,
     dock_tab_menu_open: false,
@@ -3235,6 +3243,7 @@ fn initial_model(
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     github_import: None,
+    cloud_project_editor: None,
     cloud_new_session_pending: false,
     session_import_dialog: @session_import.Model(),
     cloud_subagents: None,
@@ -3270,6 +3279,7 @@ fn Model::sidebar_open(self : Model) -> Bool {
 fn Model::can_open_keyboard_shortcuts(self : Model) -> Bool {
   !(self.is_desktop && self.bridge_state() is BridgeLost(_)) &&
   self.project_picker is None &&
+  self.cloud_project_editor is None &&
   self.workspace_settings_dialog is None &&
   self.archive_confirm is None &&
   !(self.delete_confirm is Open(_)) &&

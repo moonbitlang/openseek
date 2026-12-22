@@ -352,6 +352,7 @@ pub(all) struct State {
   epoch : Int32
   needs_sign_in : Bool
   projects : Array[@workspace.Project]
+  project_request : Int32?
   sessions : Array[Session]
   unlisted_archives : Set[String]
   cached_sessions : Array[Session]
@@ -381,6 +382,7 @@ pub fn State::empty() -> State {
     epoch: 0,
     needs_sign_in: false,
     projects: [],
+    project_request: None,
     sessions: [],
     unlisted_archives: Set([]),
     cached_sessions: [],
@@ -412,6 +414,8 @@ pub(all) enum Msg {
   ForegroundRefresh(now_ms~ : Double)
   Create
   SetDestination(Destination)
+  ChangeProject(String, ProjectChange)
+  ProjectReply(Int32, Int32, Result[ProjectOutcome, Failure])
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
@@ -529,11 +533,14 @@ fn decode_projects(json : Json) -> Array[@workspace.Project] raise RequestError 
   guard json is { "projects": Array(items), .. } else {
     raise @cloud_client.RequestError(Malformed)
   }
-  items.map(item => {
-    let id = required_string(item, "id")
-    guard !id.is_empty() else { raise @cloud_client.RequestError(Malformed) }
-    { id: @workspace.ProjectId(id), name: required_string(item, "name"), }
-  })
+  items.map(decode_project)
+}
+
+///|
+fn decode_project(item : Json) -> @workspace.Project raise RequestError {
+  let id = required_string(item, "id")
+  guard !id.is_empty() else { raise @cloud_client.RequestError(Malformed) }
+  { id: @workspace.ProjectId(id), name: required_string(item, "name"), }
 }
 
 ///|

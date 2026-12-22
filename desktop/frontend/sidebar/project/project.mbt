@@ -84,6 +84,8 @@ pub fn Input::id(self : Input) -> Id {
 ///|
 pub(all) struct Actions {
   new_conversation : (Id) -> @cmd.Cmd
+  rename_cloud : (Id) -> @cmd.Cmd
+  delete_cloud : (Id) -> @cmd.Cmd
   import_conversation : (Id) -> @cmd.Cmd
   open_settings : (Id) -> @cmd.Cmd
   detach : (Id) -> @cmd.Cmd
@@ -244,6 +246,27 @@ pub fn Input::menu_entries(
   actions : Actions,
   locale~ : @i18n.Locale = English,
 ) -> Array[@action_menu.Entry] {
+  if self.kind is CloudProject {
+    return [
+      Action({
+        label: @messages.text(locale, RenameProject),
+        title: "",
+        icon: Some(@icons.icon(@icons.icon_rename)),
+        enabled: true,
+        destructive: false,
+        command: (actions.rename_cloud)(self.id),
+      }),
+      Separator,
+      Action({
+        label: @messages.text(locale, DeleteProject),
+        title: "",
+        icon: Some(@icons.icon(@icons.icon_trash)),
+        enabled: true,
+        destructive: true,
+        command: (actions.delete_cloud)(self.id),
+      }),
+    ]
+  }
   [
     Action({
       label: @messages.text(locale, ImportConversation),
@@ -519,7 +542,14 @@ pub fn component(
             menu,
             open=expanded,
             key,
-            @messages.text(locale, WorkspaceActions),
+            @messages.text(
+              locale,
+              if input.kind is CloudProject {
+                MoreActions
+              } else {
+                WorkspaceActions
+              },
+            ),
             class="row-archive workspace-menu-button",
             @icons.icon(@icons.icon_more),
           ),

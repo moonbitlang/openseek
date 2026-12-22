@@ -2737,6 +2737,65 @@ fn update_msg(
       }
     ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
+    EditCloudProjectName(target) => {
+      guard model.cloud_account() is Some(_) &&
+        model.project_picker is None &&
+        model.cloud.project_request is None else {
+        return (@cmd.none, model)
+      }
+      let project = target.bind(id => model.cloud_project(id))
+      if target is Some(_) && project is None {
+        return (@cmd.none, model)
+      }
+      let editor : CloudProjectEditor = {
+        project,
+        name: project.map_or("", p => p.name),
+        error: None,
+      }
+      (
+        @cmd.none,
+        { ..model, select_menu: None, cloud_project_editor: Some(editor), },
+      )
+    }
+    CloudProjectNameChanged(name) => {
+      guard model.cloud_project_editor is Some(editor) &&
+        model.cloud.project_request is None else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        {
+          ..model,
+          cloud_project_editor: Some({ ..editor, name, error: None, }),
+        },
+      )
+    }
+    ProjectPicker(Confirm) if model.cloud_project_editor is Some(editor) => {
+      guard editor.can_save(model.cloud) &&
+        model.cloud_account() is Some(account) else {
+        return (@cmd.none, model)
+      }
+      let change : @cloud.ProjectChange = match editor.project {
+        Some(project) => RenameProject(project.id, editor.name)
+        None => CreateProject(editor.name)
+      }
+      update_cloud(dispatch, @cloud.ChangeProject(account, change), model)
+    }
+    RequestCloudProjectDelete(id) => {
+      guard model.cloud_project(id) is Some(project) &&
+        model.cloud.project_request is None else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        {
+          ..model,
+          delete_confirm: Open(
+            CloudProjectDelete(account=id.channel(), project~),
+          ),
+        },
+      )
+    }
     NewCloudProjectChat(account, id) => {
       guard model.cloud.user_id == Some(account) &&
         model.can_create_cloud_conversation() &&
@@ -3094,7 +3153,6 @@ fn update_msg(
         }
       }
     }
-    NewIndependentChat => start_independent_chat(dispatch, model)
     NewChatIn(channel, workspace) => {
       let model = { ..model, cloud_new_session_pending: false, }
       // A workspace owns at most one draft. Re-entering its compose action
@@ -3185,6 +3243,21 @@ fn update_msg(
     CancelArchiveDiscard => (@cmd.none, { ..model, archive_confirm: None, })
     ConfirmDeleteSession =>
       match model.delete_confirm {
+        Open(CloudProjectDelete(account~, project~)) => {
+          let closed = {
+            ..model,
+            delete_confirm: model.delete_confirm.close(),
+          }
+          guard model.cloud_account() == Some(account) &&
+            model.cloud.project_name(project.id) == Some(project.name) else {
+            return (@cmd.none, closed)
+          }
+          update_cloud(
+            dispatch,
+            @cloud.ChangeProject(account, DeleteProject(project.id)),
+            closed,
+          )
+        }
         Open(CloudDelete(account~, session~, ..)) => {
           guard model.cloud.user_id == Some(account) else {
             return (
@@ -3334,7 +3407,8 @@ fn update_msg(
     PickProject(channel) => {
       // Focus moves for the surrounding UI, while the picker itself keeps
       // `channel` as its owner through every later navigation and confirm.
-      guard model.device_state(channel) is Some(_) else {
+      guard model.cloud_project_editor is None &&
+        model.device_state(channel) is Some(_) else {
         return (@cmd.none, model)
       }
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
@@ -3360,7 +3434,7 @@ fn update_msg(
       )
     }
     AddProjectRequested =>
-      // The chord acts on the focused device, like the sidebar section's ＋.
+      // The chord acts on the focused device.
       // While the picker is already open it does nothing: restarting the
       // browse would yank the listing back to home mid-navigation.
       if model.project_picker is Some(_) {
@@ -3369,6 +3443,9 @@ fn update_msg(
         update(dispatch, PickProject(model.focused), model)
       }
     ProjectPicker(msg) => {
+      if msg is @project_picker.Close && model.cloud_project_editor is Some(_) {
+        return (@cmd.none, { ..model, cloud_project_editor: None, })
+      }
       // SSH closes the native picker while keeping its browse state to resume.
       if msg is @project_picker.Close && model.project_picker is None {
         return (@cmd.none, model)

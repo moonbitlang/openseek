@@ -23,6 +23,10 @@ dialog.dialog-size-large {
   height: min(64rem, 84dvh);
 }
 
+#delete-chat-dialog {
+  overflow-wrap: anywhere;
+}
+
 /* RUI paints dialogs inline; the management surface belongs here, not to panes. */
 dialog.dialog-surface {
   background: var(--color-bg-canvas) !important;

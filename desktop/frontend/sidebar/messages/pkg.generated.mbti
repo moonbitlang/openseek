@@ -25,6 +25,10 @@ pub(all) enum Message {
   ShowMoreChats
   MoreActions
   NewProjectConversation
+  NewProject
+  RenameProject
+  DeleteProject
+  ProjectName
   ImportConversation
   ImportGithub
   WorkspaceSettings

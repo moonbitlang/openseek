@@ -30,6 +30,9 @@ for (const remote of [false, true]) {
     await expect(page.locator('#task')).toBeEnabled();
     await project.click();
     await page.locator('#session-tray-no-project').click();
+    const conversations = page.locator('[aria-controls="section:openseek.conversations:group:content"]');
+    await conversations.click();
+    await expect(conversations).toHaveAttribute('aria-expanded', 'false');
     const task = page.locator('#task');
     await task.fill('Make a game');
     await task.press('Enter');
@@ -37,12 +40,34 @@ for (const remote of [false, true]) {
       ? app.requests.filter(r => r.method === 'ssh.request').map(r => r.params)
       : app.requests;
     await expect.poll(() => calls().find(r => r.method === 'agent.start')?.params.workspace).toBe(group);
+    await expect(conversations).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('[id="section:openseek.conversations:group:content"] [aria-current="true"]'))
+      .toBeInViewport({ ratio: 1 });
     expect(calls().some(r => r.method === 'workspace.add' || r.method === 'worktree.create')).toBe(false);
     if (remote) expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
   });
 }
 
-test('the Conversations shortcut keeps Cloud selected and leaves the repository', async ({ page }) => {
+test('a new independent conversation stays hidden until the user opens the sidebar', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.workspaces = Array.from({ length: 32 }, (_, i) => '/project-' + i);
+  await app.install();
+  host(app);
+  await app.goto();
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('#session-tray-no-project').click();
+  const toggle = page.locator('button.sidebar-toggle');
+  await toggle.click();
+  await page.locator('#task').fill('Start without a project');
+  await page.locator('#task').press('Enter');
+  const row = page.locator('[id="section:openseek.conversations:group:content"] [aria-current="true"]');
+  await expect(row).toBeAttached();
+  await expect(row).toBeHidden();
+  await toggle.click();
+  await expect(row).toBeInViewport({ ratio: 1 });
+});
+
+test('choosing no project keeps Cloud selected and leaves the repository', async ({ page }) => {
   const cloud = new CloudHarness(page, { desktop: true });
   cloud.meStatus = 200;
   cloud.projects = [{ id: 'core', name: 'moonbitlang/core' }];
@@ -54,7 +79,8 @@ test('the Conversations shortcut keeps Cloud selected and leaves the repository'
   await repo.getByTestId('new-project-conversation').click();
   const project = page.locator('#session-tray-project-trigger');
   await expect(project).toContainText('moonbitlang/core');
-  await page.locator('[id="openseek.conversations-add"]').click();
+  await project.click();
+  await page.locator('#session-tray-no-project').click();
   const task = page.locator('#task');
   await task.fill('Start outside the repository');
   await task.press('Enter');

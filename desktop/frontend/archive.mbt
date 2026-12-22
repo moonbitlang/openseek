@@ -27,6 +27,7 @@ priv struct DeleteConfirm {
 priv enum DeletePrompt {
   HostDelete(DeleteConfirm)
   CloudDelete(account~ : String, session~ : String, title~ : String)
+  CloudProjectDelete(account~ : String, project~ : @workspace_types.Project)
 }
 
 ///|
@@ -498,6 +499,9 @@ fn delete_prompt(
       confirm.message(locale~)
     Open(CloudDelete(title~, ..)) | Closed(CloudDelete(title~, ..)) =>
       dynamic_text(locale, DDeleteCloudConversation(title))
+    Open(CloudProjectDelete(project~, ..))
+    | Closed(CloudProjectDelete(project~, ..)) =>
+      dynamic_text(locale, DDeleteCloudProject(project.name))
     Empty => ""
   }
   let enabled = match confirm {
@@ -505,13 +509,18 @@ fn delete_prompt(
     Open(CloudDelete(account~, session~, ..))
     | Closed(CloudDelete(account~, session~, ..)) =>
       cloud.user_id == Some(account) && cloud.can_delete(session)
+    Open(CloudProjectDelete(account~, project~))
+    | Closed(CloudProjectDelete(account~, project~)) =>
+      cloud.user_id == Some(account) &&
+      cloud.project_request is None &&
+      cloud.project_name(project.id) == Some(project.name)
     Empty => false
   }
   (message, enabled)
 }
 
 ///|
-/// Permanent chat deletion requires a second, explicit click.
+/// Permanent deletion requires a second, explicit click.
 fn delete_modal(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
@@ -529,7 +538,12 @@ fn delete_modal(
       @rui.dialog_header(
         @rui.dialog_title(
           id="delete-chat-title",
-          shell_text(locale, DeleteChatQuestion),
+          if confirm
+            is (Open(CloudProjectDelete(..)) | Closed(CloudProjectDelete(..))) {
+            @sidebar_messages.text(locale, DeleteProject)
+          } else {
+            shell_text(locale, DeleteChatQuestion)
+          },
         ),
       ),
       @html.div(message),
