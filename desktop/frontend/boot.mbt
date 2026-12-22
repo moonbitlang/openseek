@@ -508,7 +508,7 @@ fn SidebarDispatcher::project_new(
       }
       self.emit(NewChatIn(channel, Some(project)))
     }
-    "cloud.github" => self.emit(NewCloudRepoChat(id.root()))
+    "cloud.projects" => self.emit(NewCloudProjectChat(id.channel(), id.root()))
     source => self.unroutable("new chat", "\{source}@\{id.channel()}")
   }
 }

@@ -74,6 +74,7 @@ test "Cloud list preserves nullable and long backend titles" {
 ///|
 fn live_test_session() -> Session {
   {
+    project_id: None,
     id: "session",
     title: None,
     updated_at: None,
@@ -503,6 +504,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
       2,
       fenced.list_request,
       initial.sessions,
+      projects=[],
       allow_shell=Some(true),
       etag=Some("initial"),
       at_ms=10_000.0,
@@ -530,7 +532,12 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
   )
   assert_true(elapsed.list_status is ForegroundRefreshing)
   assert_true(elapsed.list_request > listed.list_request)
-  let unchanged = ListUnchanged(2, elapsed.list_request, at_ms=16_000.0)
+  let unchanged = ListUnchanged(
+    2,
+    elapsed.list_request,
+    projects=[],
+    at_ms=16_000.0,
+  )
   let validated = metadata_update(elapsed, unchanged)
   assert_true(validated.list_status is Idle)
   assert_eq(validated.list_listed_at_ms, Some(16_000.0))
@@ -658,6 +665,7 @@ test "Cloud foreground refresh runs only when idle, respects cooldown, and yield
       2,
       pre_delete_req,
       [],
+      projects=[],
       allow_shell=Some(false),
       etag=None,
       at_ms=20_000.0,
@@ -732,6 +740,7 @@ test "Cloud SessionTitleUpdated fences in-flight ForegroundRefreshing read" {
       updated.epoch,
       fg_req,
       base.sessions,
+      projects=[],
       allow_shell=Some(false),
       etag=None,
       at_ms=10_100.0,

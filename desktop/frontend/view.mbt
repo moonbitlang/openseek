@@ -614,10 +614,10 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
     recent.append(loose)
   }
   if self.cloud_selected() {
-    let (repo_groups, loose) = self.cloud_sidebar_groups()
-    if repo_groups.iter().find_first(group => group.activation is Some(_))
-      is Some(repo) {
-      current = Some(@section.Project(repo))
+    let (cloud_projects, loose) = self.cloud_sidebar_groups()
+    if cloud_projects.iter().find_first(group => group.activation is Some(_))
+      is Some(project) {
+      current = Some(@section.Project(project))
     } else if loose.any(pair => pair.1.active) {
       current = Some(independent_group(loose))
     }
@@ -721,9 +721,9 @@ fn Model::unified_sidebar_sections(
   let hosts = overview.unwrap_or_else(() => self.sidebar_host_overview())
   let projects = hosts.groups.map(group => @section.Project(group))
   let conversations = hosts.independent.copy()
-  let (repos, loose) = self.cloud_sidebar_groups()
-  for repo in repos {
-    projects.push(@section.Project(repo))
+  let (cloud_projects, loose) = self.cloud_sidebar_groups()
+  for project in cloud_projects {
+    projects.push(@section.Project(project))
   }
   conversations.append(loose)
   sections.push({

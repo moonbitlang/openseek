@@ -262,7 +262,6 @@ pub struct SidebarCommand {
   account : String
   scope : String
   id : String
-  repository : String?
 }
 
 pub(all) enum WorkspaceAction {

@@ -27,9 +27,7 @@ enum MobileCommand {
             if case let .rename(title) = action { data["title"] = title }
             return ("cloudHistory", action.name, data)
         case let .sidebar(action, account, scope):
-            var data: [String: Any] = ["account": account, "scope": scope]
-            if case let .newCloudIn(repository) = action { data["repository"] = repository }
-            return ("sidebar", action.id, data)
+            return ("sidebar", action.id, ["account": account, "scope": scope])
         case let .workspace(action, scope):
             let id = action.project
             var data = ["account": id.account, "scope": scope, "channel": id.channel, "root": id.root]

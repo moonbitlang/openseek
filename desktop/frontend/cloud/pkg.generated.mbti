@@ -8,6 +8,7 @@ import {
   "moonbitlang/async/http",
   "moonbitlang/core/json",
   "moonbitlang/core/set",
+  "moonbitlang/moonbit365_workspace/types",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol",
   "openseek_desktop/frontend/cloud_client",
@@ -238,12 +239,19 @@ pub fn Conversation::with_preserved_draft(Self, Self) -> (Self, Bool)
 pub struct Creation {
   id : String
   creation_id : String
-  github_resource : (String, String)?
+  destination : Destination
   request : Int32
   navigation : Int32
   approval : String
   model : @deepseek.DsVariant
   thinking : @protocol.Thinking
+}
+
+#derive(Eq)
+pub(all) enum Destination {
+  Independent
+  ExistingProject(@types.ProjectId)
+  ImportGithub(String, String)
 }
 
 #derive(Eq)
@@ -303,7 +311,7 @@ pub(all) enum Msg {
   Refresh
   ForegroundRefresh(now_ms~ : Double)
   Create
-  SetDraftGithubResource((String, String)?)
+  SetDestination(Destination)
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
@@ -316,8 +324,8 @@ pub(all) enum Msg {
   TerminalRequested(@interop.ConversationIdentity, @composer.ShellCommand?)
   TerminalReady(Int32, String, @composer.ShellCommand?)
   SubmitAttachments(@interop.ConversationIdentity, @composer.Draft, Array[@protocol.AttachmentSource])
-  Listed(Int32, Int32, Array[Session], allow_shell~ : Bool?, etag~ : String?, at_ms~ : Double)
-  ListUnchanged(Int32, Int32, at_ms~ : Double)
+  Listed(Int32, Int32, Array[Session], projects~ : Array[@types.Project], allow_shell~ : Bool?, etag~ : String?, at_ms~ : Double)
+  ListUnchanged(Int32, Int32, projects~ : Array[@types.Project], at_ms~ : Double)
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, @cloud_client.Failure)
   Created(Int32, Int32, String)
@@ -396,6 +404,7 @@ pub(all) struct Record {
 
 #derive(Eq)
 pub(all) struct Session {
+  project_id : @types.ProjectId?
   github_resource : (String, String)?
   pull_requests : Array[String]
   id : String
@@ -435,9 +444,11 @@ pub(all) struct State {
   user_id : String?
   epoch : Int32
   needs_sign_in : Bool
+  projects : Array[@types.Project]
   sessions : Array[Session]
   unlisted_archives : @set.Set[String]
   cached_sessions : Array[Session]
+  cached_unknown : @set.Set[String]
   cached_catalog_pending : Bool
   conversations : Map[String, Conversation]
   sequence : Int32
@@ -458,12 +469,14 @@ pub fn State::can_delete(Self, String) -> Bool
 pub fn State::can_edit(Self, String, SessionEdit) -> Bool
 pub fn State::can_send(Self, String) -> Bool
 pub fn State::creating_session(Self) -> Bool
+pub fn State::draft_destination(Self) -> Destination
 pub fn State::draft_github_resource(Self) -> (String, String)?
 pub fn State::draft_identity(Self) -> @interop.ConversationIdentity?
 pub fn State::empty() -> Self
 pub fn State::is_archived(Self, String) -> Bool
 pub fn State::is_scheduled(Self, String) -> Bool
 pub fn State::mark_read(Self, String) -> Self
+pub fn State::project_name(Self, @types.ProjectId) -> String?
 pub fn State::replace(Self, String, Conversation) -> Self
 pub fn State::session_github_resource(Self, String) -> (String, String)?
 pub fn State::sidebar_sessions(Self) -> Array[Session]

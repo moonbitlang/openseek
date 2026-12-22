@@ -54,7 +54,7 @@ pub(all) enum DropPlacement {
 #derive(Debug, Eq)
 pub(all) enum Kind {
   Workspace
-  CloudGithub
+  CloudProject
 }
 
 ///|
@@ -525,7 +525,7 @@ pub fn component(
           ),
         )
       }
-      if input.can_start {
+      if input.can_start && !searching {
         controls.push(
           new_conversation_button(
             @messages.text(locale, NewProjectConversation),
@@ -548,7 +548,7 @@ pub fn component(
         leading_icon=match input.kind {
           Workspace if input.host is Some({ ssh: true, .. }) => @icons.icon_vm
           Workspace => @icons.icon_folder
-          CloudGithub => @icons.icon_cloud
+          CloudProject => @icons.icon_cloud
         },
       )
       let context = if input.managed {

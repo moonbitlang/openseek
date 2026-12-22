@@ -39,9 +39,19 @@ pub(all) struct CloudHistoryCachePage {
 }
 
 ///|
+#derive(Eq, ToJson, FromJson)
+pub(all) enum CloudHistoryLocation {
+  Independent
+  Project(String, String)
+}
+
+///|
 pub(all) enum CloudHistoryCacheAction {
   List
-  SaveTitles(Map[String, String])
+  SaveTitles(
+    Map[String, String],
+    locations~ : Map[String, CloudHistoryLocation],
+  )
   Read(session~ : String, view~ : CloudHistoryView)
   Write(
     session~ : String,
@@ -61,6 +71,8 @@ pub(all) struct CloudHistoryCacheRequest {
 pub(all) struct CloudHistoryCacheEntry {
   session : String
   title : String?
+  // Older catalogs have titles but no reliable project membership.
+  location : CloudHistoryLocation?
 }
 
 ///|
@@ -120,6 +132,10 @@ pub impl FromJson for CloudHistoryCacheRequest with fn from_json(json, path) {
           object.required_json("titles"),
           path=path.add_key("titles"),
         ),
+        locations=@json.from_json(
+          object.required_json("locations"),
+          path=path.add_key("locations"),
+        ),
       )
     "list" => List
     "read" =>
@@ -147,9 +163,10 @@ pub impl FromJson for CloudHistoryCacheRequest with fn from_json(json, path) {
 pub impl ToJson for CloudHistoryCacheRequest with fn to_json(self) {
   let fields : Map[String, Json] = { "token": Json(self.token) }
   match self.action {
-    SaveTitles(titles) => {
+    SaveTitles(titles, locations~) => {
       fields["action"] = Json("save_titles")
       fields["titles"] = Json(titles)
+      fields["locations"] = Json(locations)
     }
     List => fields["action"] = Json("list")
     Read(session~, view~) => {
@@ -177,6 +194,9 @@ pub impl FromJson for CloudHistoryCacheEntry with fn from_json(json, path) {
   {
     session: object.required_string("session"),
     title: object.optional_string("title"),
+    location: object
+    .optional_json("location")
+    .map(value => @json.from_json(value, path=path.add_key("location"))),
   }
 }
 
@@ -185,6 +205,7 @@ pub impl ToJson for CloudHistoryCacheEntry with fn to_json(self) {
   {
     "session": self.session,
     "title": self.title.map_or(Json::null(), value => Json(value)),
+    "location": self.location.map_or(Json::null(), value => Json(value)),
   }
 }
 

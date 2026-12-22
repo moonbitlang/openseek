@@ -608,7 +608,7 @@ pub impl @json.ToJson for CloudFileScope
 
 pub(all) enum CloudHistoryCacheAction {
   List
-  SaveTitles(Map[String, String])
+  SaveTitles(Map[String, String], locations~ : Map[String, CloudHistoryLocation])
   Read(session~ : String, view~ : CloudHistoryView)
   Write(session~ : String, view~ : CloudHistoryView, page~ : CloudHistoryCachePage)
   Remove(session~ : String)
@@ -617,6 +617,7 @@ pub(all) enum CloudHistoryCacheAction {
 pub(all) struct CloudHistoryCacheEntry {
   session : String
   title : String?
+  location : CloudHistoryLocation?
 }
 pub fn CloudHistoryCacheEntry::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudHistoryCacheEntry
@@ -649,6 +650,12 @@ pub(all) struct CloudHistoryCacheRequest {
 pub fn CloudHistoryCacheRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudHistoryCacheRequest
 pub impl @json.ToJson for CloudHistoryCacheRequest
+
+#derive(Eq, @json.FromJson, @json.ToJson)
+pub(all) enum CloudHistoryLocation {
+  Independent
+  Project(String, String)
+}
 
 #derive(Eq)
 pub(all) enum CloudHistoryView {

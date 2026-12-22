@@ -34,6 +34,7 @@ test "mobile history selects by ID and rejects an action after sign-out" {
   let other = {
     ..first,
     id: "22222222-2222-4222-8222-222222222222",
+    project_id: Some(@workspace_types.ProjectId("p")),
     updated_at: Some(50),
   }
   let model = {
@@ -41,6 +42,7 @@ test "mobile history selects by ID and rejects an action after sign-out" {
     cloud: {
       ..base.cloud,
       user_id: Some("account-a"),
+      projects: [{ id: @workspace_types.ProjectId("p"), name: "Core", }],
       sessions: [other, { ..first, id: "archived", archived: true, }, first],
     },
     selected_conversation: Some(
@@ -75,6 +77,49 @@ test "mobile history selects by ID and rejects an action after sign-out" {
   }
   assert_true(signed_out.native_cloud_history_input().chats().is_empty())
   assert_false(signed_out.can_open_native_history(id.account, id.session))
+}
+
+///|
+test "mobile keeps legacy history searchable but only known independent chats belong on home" {
+  let base = mobile_model("mac")
+  let entries : Array[@protocol.CloudHistoryCacheEntry] = @json.from_json([
+    { "session": "legacy", "title": "Old chat" },
+    {
+      "session": "chat",
+      "location": Json(@protocol.CloudHistoryLocation::Independent),
+    },
+    {
+      "session": "project",
+      "location": Json(@protocol.CloudHistoryLocation::Project("p", "Core")),
+    },
+  ])
+  let state = {
+    ..base.cloud,
+    user_id: Some("account-a"),
+    cached_catalog_pending: true,
+  }
+  let (cloud, _, _) = @cloud.update(
+    state,
+    CachedCatalog(state.epoch, entries),
+    _ => @cmd.none,
+    token="fixture",
+    navigation=0,
+  )
+  let rows = { ..base, cloud, }.native_cloud_history_input().chats()
+  assert_eq(rows.length(), 3)
+  assert_eq(rows.filter(row => row.independent).map(row => row.id.session), [
+    "chat",
+  ])
+  assert_true(
+    rows.any(row => {
+      row.id.session == "project" &&
+      row.project_id == Some("p") &&
+      row.project_name == Some("Core")
+    }),
+  )
+  assert_true(
+    rows.any(row => row.id.session == "legacy" && row.title == "Old chat"),
+  )
 }
 
 ///|

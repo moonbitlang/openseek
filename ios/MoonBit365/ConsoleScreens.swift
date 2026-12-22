@@ -61,8 +61,9 @@ struct ConsoleCloudChat: Decodable, Identifiable {
     let id: ID
     let title: String
     let current: Bool
-    let repository: String?
-    let branch: String?
+    let projectId: String?
+    let projectName: String?
+    let independent: Bool
 
     let pinned: Bool?
     let editable: Bool?
@@ -71,11 +72,11 @@ struct ConsoleCloudChat: Decodable, Identifiable {
 
 struct ConsoleCatalog: Decodable {
     enum Action: Equatable {
-        case newCloud, newCloudIn(String), importCloud, retry, tool(String)
+        case newCloud, importCloud, retry, tool(String)
 
         var id: String {
             switch self {
-            case .newCloud, .newCloudIn: "newCloud"
+            case .newCloud: "newCloud"
             case .importCloud: "importCloud"
             case .retry: "retry"
             case let .tool(id): id
@@ -211,7 +212,7 @@ struct ConsoleNavigator: View {
 
     private struct CloudGroup: Identifiable {
         let id: String
-        let repository: String?
+        let projectName: String?
         let chats: [ConsoleCloudChat]
     }
 
@@ -220,37 +221,36 @@ struct ConsoleNavigator: View {
             chats.filter { $0.pinned == true } + chats.filter { $0.pinned != true }
         }
         if !showsSearch {
-            return (pinnedFirst(model.cloudChats.filter { $0.repository?.isEmpty ?? true }), [])
+            return (pinnedFirst(model.cloudChats.filter { $0.independent }), [])
         }
         let recent = model.cloudChats.filter { chat in
             query.isEmpty ||
                 chat.title.localizedCaseInsensitiveContains(query) ||
-                (chat.repository?.localizedCaseInsensitiveContains(query) == true)
+                (chat.projectName?.localizedCaseInsensitiveContains(query) == true)
         }
-        var repoOrder: [String] = []
-        var repoBuckets: [String: [ConsoleCloudChat]] = [:]
+        var projectOrder: [String] = []
+        var projects: [String: [ConsoleCloudChat]] = [:]
         var loose: [ConsoleCloudChat] = []
         for chat in recent {
-            if let repo = chat.repository, !repo.isEmpty {
-                if repoBuckets[repo] == nil { repoOrder.append(repo) }
-                repoBuckets[repo, default: []].append(chat)
+            if let id = chat.projectId {
+                if projects[id] == nil { projectOrder.append(id) }
+                projects[id, default: []].append(chat)
             } else {
                 loose.append(chat)
             }
         }
-        var groups: [CloudGroup] = repoOrder.compactMap { repo in
-            guard let chats = repoBuckets[repo], !chats.isEmpty else { return nil }
-            return CloudGroup(id: "repo:" + repo, repository: repo, chats: pinnedFirst(chats))
+        var groups: [CloudGroup] = projectOrder.compactMap { id in
+            guard let chats = projects[id] else { return nil }
+            return CloudGroup(id: "project:" + id, projectName: chats.first?.projectName, chats: pinnedFirst(chats))
         }
         if !loose.isEmpty {
-            groups.append(CloudGroup(id: "cloud:loose", repository: nil, chats: pinnedFirst(loose)))
+            groups.append(CloudGroup(id: "cloud:loose", projectName: nil, chats: pinnedFirst(loose)))
         }
         return ([], groups)
     }
 
     var body: some View {
         let (chats, searchGroups) = sidebarChats()
-        let canCreateCloud = model.catalog.action("newCloud") != nil
         VStack(spacing: 0) {
             header.padding(.top, Self.headerTopInset).padding(.bottom, 8)
             ScrollView {
@@ -275,14 +275,14 @@ struct ConsoleNavigator: View {
                                 else { foldedGroups.remove(group.id) }
                             } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: group.repository != nil ? "arrow.triangle.branch" : "icloud")
+                                    Image(systemName: group.projectName != nil ? "arrow.triangle.branch" : "icloud")
                                         .font(.subheadline.weight(.medium))
                                         .foregroundStyle(.secondary)
                                         .frame(width: 20)
                                         .accessibilityHidden(true)
                                     Group {
-                                        if let repo = group.repository {
-                                            Text(verbatim: repo)
+                                        if let name = group.projectName {
+                                            Text(verbatim: name)
                                         } else {
                                             Text("Conversations")
                                         }
@@ -300,20 +300,6 @@ struct ConsoleNavigator: View {
                             }
                             .accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
                             .accessibilityIdentifier("navigation.cloudGroup")
-
-                            if canCreateCloud {
-                                Button {
-                                    if let repo = group.repository { perform(.newCloudIn(repo)) }
-                                    else { perform(.newCloud) }
-                                } label: {
-                                    Image(systemName: "square.and.pencil")
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.secondary)
-                                        .frame(minWidth: 44, minHeight: 44)
-                                }
-                                .accessibilityLabel(group.repository.map { Text("New chat in \($0)") } ?? Text("Start a cloud conversation"))
-                                .accessibilityIdentifier("navigation.newGroupChat")
-                            }
                         }
 
                         if expanded {

@@ -35,10 +35,12 @@
             case 'list': {
                 const keys = pages.getAllKeys();
                 const titles = metadata.get('titles');
+                const locations = metadata.get('locations');
                 result = () => {
                     const sessions = new Set(keys.result.map(([id]) => id));
                     return {kind: 'entries', entries: Array.from(sessions, session => ({
-                        session, title: Object.hasOwn(titles.result ?? {}, session) ? titles.result[session] : null
+                        session, title: Object.hasOwn(titles.result ?? {}, session) ? titles.result[session] : null,
+                        location: Object.hasOwn(locations.result ?? {}, session) ? locations.result[session] : null
                     }))};
                 };
                 break;
@@ -62,6 +64,7 @@
                 break;
             case 'save_titles':
                 metadata.put(request.titles, 'titles');
+                metadata.put(request.locations ?? {}, 'locations');
                 break;
             }
             await new Promise((resolve, reject) => {

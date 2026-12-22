@@ -330,7 +330,7 @@ async fn State::indexed_history_cache(
   let account_key = history_cleanup_key(user)
   let (access, stores) : (HistoryAccess, Array[String]) = match action {
     List => (ReadCatalog, ["pages", "minimalPages", "titles"])
-    SaveTitles(_) => (WriteTitles, ["titles"])
+    SaveTitles(_, ..) => (WriteTitles, ["titles"])
     Read(session~, view~) | Write(session~, view~, ..) => {
       let key = history_cleanup_key(user, session~)
       let store = match view {
@@ -388,11 +388,12 @@ async fn State::indexed_history_cache(
           }
         }
         Read(session~, ..) => store.get(page_key(session))
-        SaveTitles(titles) =>
+        SaveTitles(titles, locations~) =>
           store.put({
             "origin": @cloud_client.cloud_origin,
             "user": user,
             "titles": Json(titles),
+            "locations": Json(locations),
           })
         Write(session~, page~, ..) =>
           store.put({
@@ -419,12 +420,24 @@ async fn State::indexed_history_cache(
           }
         _ => Map([])
       }
+      let locations : Map[String, @protocol.CloudHistoryLocation] = match
+        metadata {
+        Some({ "locations": locations, .. }) =>
+          @json.from_json(locations) catch {
+            _ => Map([])
+          }
+        _ => Map([])
+      }
       let entries : Map[String, @protocol.CloudHistoryCacheEntry] = Map([])
       for keys in [details, minimal] {
         if keys is Array(rows) {
           for row in rows {
             if row is [_, _, String(session)] {
-              entries[session] = { session, title: titles.get(session), }
+              entries[session] = {
+                session,
+                title: titles.get(session),
+                location: locations.get(session),
+              }
             }
           }
         }

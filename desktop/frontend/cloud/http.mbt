@@ -41,12 +41,23 @@ async fn list_sessions(
   epoch : Int32,
   request : Int32,
 ) -> Msg {
-  match conditional_get(cloud_origin + "/v1/sessions", token, etag) {
+  // Empty projects and renames do not change the session list ETag.
+  let (sessions, projects) = @async.with_task_group(group => {
+    let catalog = group.spawn(() => {
+      decode_projects(
+        @cloud_client.request(cloud_origin, "/v1/projects", Get, token~),
+      )
+    })
+    let sessions = conditional_get(cloud_origin + "/v1/sessions", token, etag)
+    (sessions, catalog.wait())
+  })
+  match sessions {
     Changed(reply, etag) =>
       Listed(
         epoch,
         request,
         decode_sessions(reply),
+        projects~,
         allow_shell=match reply {
           { "allow_shell": True, .. } => Some(true)
           { "allow_shell": False, .. } => Some(false)
@@ -55,7 +66,8 @@ async fn list_sessions(
         etag~,
         at_ms=@interop.now_ms(),
       )
-    Unchanged(_) => ListUnchanged(epoch, request, at_ms=@interop.now_ms())
+    Unchanged(_) =>
+      ListUnchanged(epoch, request, projects~, at_ms=@interop.now_ms())
   }
 }
 

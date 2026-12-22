@@ -46,14 +46,13 @@ internal data class AccountHistory(
             val chats = obj.getJSONArray("chats")
             val rows = List(chats.length()) { index ->
                 val row = chats.getJSONObject(index)
-                val repository = (row.opt("repository") as? String)?.takeIf { it.isNotEmpty() }
-                val branch = (row.opt("branch") as? String)?.takeIf { it.isNotEmpty() }
                 RecentChat(
                     chatId(row.getJSONObject("id")),
                     row.get("title") as String,
                     row.get("current") as Boolean,
-                    repository = repository,
-                    branch = branch,
+                    projectId = row.opt("projectId") as? String,
+                    projectName = row.opt("projectName") as? String,
+                    independent = row.opt("independent") == true,
                     pinned = row.opt("pinned") == true,
                     editable = row.opt("editable") == true,
                     removable = row.opt("removable") == true,

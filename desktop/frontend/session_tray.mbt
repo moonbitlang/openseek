@@ -284,7 +284,7 @@ fn ensure_github_picker_loaded(
 fn switch_draft_to_cloud(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-  github_resource? : (String, String)?,
+  destination? : @cloud.Destination,
 ) -> (@cmd.Cmd, Model) {
   let base = { ..model, select_menu: None, }
   if base.can_create_cloud_conversation() {
@@ -300,13 +300,13 @@ fn switch_draft_to_cloud(
     } else {
       (@cmd.none, base)
     }
-    let (create_cmd, created) = update_cloud(dispatch, @cloud.Create, routed)
-    let (res_cmd, with_res) = match github_resource {
-      Some(resource) =>
-        update_cloud(dispatch, @cloud.SetDraftGithubResource(resource), created)
-      None => (@cmd.none, created)
+    let action = match destination {
+      Some(Independent) if routed.is_guest => @cloud.Create
+      Some(target) => @cloud.SetDestination(target)
+      None => @cloud.Create
     }
-    (@cmd.batch([route_cmd, create_cmd, res_cmd]), with_res)
+    let (command, next) = update_cloud(dispatch, action, routed)
+    (@cmd.batch([route_cmd, command]), next)
   } else if base.navigation.location is Some(location) &&
     !location.target.is_cloud() {
     enter_location(
@@ -404,7 +404,7 @@ fn start_independent_chat(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   if model.cloud_selected() || !model.work_available() {
-    return switch_draft_to_cloud(dispatch, model, github_resource=None)
+    return switch_draft_to_cloud(dispatch, model, destination=Independent)
   }
   guard model.focused_device() is Some(dev) &&
     dev.conversation_workspace is Some(store) else {
@@ -721,7 +721,7 @@ fn update_session_tray(
       let (cloud_cmd, switched) = switch_draft_to_cloud(
         dispatch,
         with_picker,
-        github_resource=Some((repo.full_name, repo.default_branch)),
+        destination=ImportGithub(repo.full_name, repo.default_branch),
       )
       (@cmd.batch([branch_cmd, cloud_cmd]), switched)
     }
@@ -824,7 +824,7 @@ fn update_session_tray(
       let next_picker = closed.github_import.map(p => { ..p, branch, })
       let (cmd, next) = update_cloud(
         dispatch,
-        @cloud.SetDraftGithubResource(Some((repo, branch))),
+        @cloud.SetDestination(ImportGithub(repo, branch)),
         { ..closed, github_import: next_picker, },
       )
       (cmd, next)
@@ -1581,18 +1581,53 @@ fn render_tray_project_popover(
   let allow_github = !model.is_domestic_web()
   let primary : Array[@html.Html] = []
 
+  if !is_cloud || !model.cloud.projects.is_empty() {
+    primary.push(
+      tray_search_box(
+        value=query,
+        placeholder=tray_text(
+          locale, "Search projects…", "搜索项目…", "搜尋專案…", "プロジェクトを検索…",
+          "Buscar proyectos…",
+        ),
+        autofocus=true,
+        on_input=emit.map(q => SetProjectQuery(q)),
+      ),
+    )
+  }
+  let q = query.trim().to_lower()
   if is_cloud {
+    let destination = model.cloud.draft_destination()
     primary.push(
       tray_option(
         id="session-tray-no-project",
         title=no_project_label(locale),
         leading=tray_icon(@icons.icon_comment_discussion),
-        selected=model.cloud.draft_github_resource() is None,
+        selected=destination is Independent,
         on_enter=close_gh_on_hover,
         on_click=emit(ChooseNoProject),
       ),
     )
     primary.push(tray_divider())
+    if model.cloud.user_id is Some(account) && !model.cloud.projects.is_empty() {
+      let rows = [
+        for project in model.cloud.projects if q.is_empty() ||
+        project.name.to_lower().contains(q) => {
+          tray_option(
+            id="session-tray-cloud-project-" + project.id.0,
+            title=project.name,
+            leading=tray_icon(@icons.icon_cloud),
+            selected=destination == ExistingProject(project.id),
+            compact=true,
+            ellipsis=true,
+            tooltip=project.name,
+            on_enter=close_gh_on_hover,
+            on_click=dispatch(NewCloudProjectChat(account, project.id.0)),
+          )
+        }
+      ]
+      primary.push(@html.div(class="session-tray-scroll-list", rows))
+      primary.push(tray_divider())
+    }
     if allow_github {
       primary.push(
         tray_option(
@@ -1629,18 +1664,6 @@ fn render_tray_project_popover(
     )
   } else {
     let channel = model.focused
-    primary.push(
-      tray_search_box(
-        value=query,
-        placeholder=tray_text(
-          locale, "Search projects…", "搜索项目…", "搜尋專案…", "プロジェクトを検索…",
-          "Buscar proyectos…",
-        ),
-        autofocus=true,
-        on_input=emit.map(q => SetProjectQuery(q)),
-      ),
-    )
-    let q = query.trim().to_lower()
     let current = model.active_conversation()
     let current_project = current.bind(c => c.project())
     if model.focused_device() is Some({ conversation_workspace: Some(_), .. }) &&
@@ -1887,9 +1910,18 @@ fn render_editable_session_tray(
   // Menu 2: Project / From GitHub
   let proj_open = model.select_menu is Some(TrayProjectMenu(..))
   let (proj_icon, proj_label, proj_muted) : (() -> @html.Html, String, Bool) = if is_cloud {
-    match model.cloud.draft_github_resource() {
-      Some((repo, _)) => (@icons.icon_github, repo, false)
-      None => (@icons.icon_comment_discussion, no_project_label(locale), true)
+    match model.cloud.draft_destination() {
+      ImportGithub(repo, _) => (@icons.icon_github, repo, false)
+      ExistingProject(id) =>
+        (
+          @icons.icon_cloud,
+          model.cloud
+          .project_name(id)
+          .unwrap_or(@sidebar_messages.text(locale, Projects)),
+          false,
+        )
+      Independent =>
+        (@icons.icon_comment_discussion, no_project_label(locale), true)
     }
   } else {
     match model.active_conversation() {

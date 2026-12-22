@@ -2737,13 +2737,18 @@ fn update_msg(
       }
     ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
-    NewCloudRepoChat(repo) => {
-      let resource = if repo.is_empty() {
-        None
-      } else {
-        Some((repo, model.latest_cloud_repo_branch(repo)))
+    NewCloudProjectChat(account, id) => {
+      guard model.cloud.user_id == Some(account) &&
+        model.can_create_cloud_conversation() &&
+        model.cloud.projects.iter().find_first(p => p.id.0 == id)
+        is Some(project) else {
+        return (@cmd.none, model)
       }
-      switch_draft_to_cloud(dispatch, model, github_resource=resource)
+      switch_draft_to_cloud(
+        dispatch,
+        model,
+        destination=ExistingProject(project.id),
+      )
     }
     WindowFocusChanged(focused, at_ms~) => {
       // Returning to a visible transcript marks its completed turn read.
@@ -3002,20 +3007,17 @@ fn update_msg(
     NewChatRequested => {
       if model.cloud_selected() || !model.work_available() {
         if model.can_create_cloud_conversation() {
-          let active_repo = match model.cloud_identity() {
+          let destination : @cloud.Destination = match model.cloud_identity() {
             Some(@interop.Cloud(session~, ..)) =>
               model.cloud
               .sidebar_sessions()
               .iter()
               .find_first(item => item.id == session)
-              .bind(item => item.github_resource)
-            _ => model.cloud.draft_github_resource()
+              .bind(item => item.project_id)
+              .map_or(Independent, id => ExistingProject(id))
+            _ => model.cloud.draft_destination()
           }
-          return switch_draft_to_cloud(
-            dispatch,
-            model,
-            github_resource=active_repo,
-          )
+          return switch_draft_to_cloud(dispatch, model, destination~)
         } else if model.work_available() {
           return update(dispatch, NewChat, model)
         } else {

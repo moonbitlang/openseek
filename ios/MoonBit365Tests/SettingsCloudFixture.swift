@@ -46,6 +46,7 @@ enum SettingsCloudFixture {
                 if (request.method === 'PATCH') allowContentImprovement = (await request.json()).allow_content_improvement;
                 return Response.json({allow_content_improvement:allowContentImprovement});
             }
+            if (path === '/v1/projects') return Response.json({projects:[]});
             if (path === '/v1/sessions') return Response.json({sessions});
             if (path === '/v1/skills/catalog') return Response.json({skills: []});
             if (path === '/v1/me/skills') return Response.json({skills: [{

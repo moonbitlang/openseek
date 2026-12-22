@@ -278,6 +278,9 @@ private let pageFixtureHTML = """
         for index in [1, 0] {
             let (drawer, model) = try openDrawer()
             XCTAssertEqual(model.cloudChats.map(\.title), ["Review", "Review"])
+            XCTAssertEqual(model.cloudChats.map(\.independent), [true, false])
+            XCTAssertEqual(model.cloudChats.last?.projectId, "p")
+            XCTAssertEqual(model.cloudChats.last?.projectName, "Core")
             let id = try XCTUnwrap(model.cloudChats.indices.contains(index) ? model.cloudChats[index].id : nil)
             ids.append(id.session)
             model.openCloudChat(id)

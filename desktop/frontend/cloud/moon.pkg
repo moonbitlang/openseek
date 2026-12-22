@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/moonbit365_workspace/types" @workspace,
   "openseek_desktop/frontend/user_questions",
   "moonbitlang/openseek/deepseek",
   "openseek_desktop/frontend/engine_session",

@@ -27,7 +27,6 @@
     <string name="recent_chats">最近对话</string>
     <string name="chats">聊天</string>
     <string name="no_project_chats">对话</string>
-    <string name="start_cloud_conversation">新建云端对话</string>
     <string name="no_cloud_conversations">还没有云端对话。</string>
     <string name="no_matching_conversations">没有匹配的对话。</string>
     <string name="all">全部</string>

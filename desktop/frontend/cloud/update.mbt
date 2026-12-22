@@ -575,16 +575,32 @@ pub fn update(
       let (next, command) = state.list(token, emit, foreground=true)
       (next, command, None)
     }
-    Listed(epoch, request, _, at_ms~, ..)
-    | ListUnchanged(epoch, request, at_ms~) => {
+    Listed(epoch, request, _, projects~, at_ms~, ..)
+    | ListUnchanged(epoch, request, projects~, at_ms~) => {
       guard epoch == state.epoch &&
         request == state.list_request &&
         token is Some(_) else {
         return (state, @cmd.none, None)
       }
+      // The two requests may straddle a project creation or deletion. Keep
+      // the last complete catalog until a retry can resolve every session.
+      let rows = if msg is Listed(_, _, rows, ..) {
+        rows
+      } else {
+        state.sessions
+      }
+      let ids = Set::from_array(projects.map(project => project.id))
+      if rows.any(row => row.project_id is Some(id) && !ids.contains(id)) {
+        return (
+          { ..state, list_status: Failed, list_listed_at_ms: None, },
+          @cmd.none,
+          None,
+        )
+      }
       let metadata_saves = state.metadata_saves.copy()
       let mut next = {
         ..state,
+        projects,
         metadata_saves,
         list_status: Idle,
         list_listed_at_ms: Some(at_ms),
@@ -598,7 +614,12 @@ pub fn update(
             metadata_saves.remove(item.id)
           }
         }
-        return (next, @cmd.none, None)
+        let save = if state.projects == projects {
+          @cmd.none
+        } else {
+          next.cache_titles(token, state.sessions)
+        }
+        return (next, save, None)
       }
       // A missing row neither deletes a conversation nor restores an archive.
       let unlisted_archives = state.known_archives()
@@ -646,6 +667,7 @@ pub fn update(
           },
           list_etag,
           cached_sessions: [],
+          cached_unknown: Set([]),
           cached_catalog_pending: false,
         },
         @cmd.batch(history),
@@ -675,6 +697,8 @@ pub fn update(
       guard epoch == state.epoch && state.cached_catalog_pending else {
         return (state, @cmd.none, None)
       }
+      let projects : Map[@workspace.ProjectId, @workspace.Project] = Map([])
+      let cached_unknown : Set[String] = Set([])
       let cached_sessions = entries.filter_map(entry => {
         if state.retired.contains(entry.session) {
           None
@@ -683,6 +707,18 @@ pub fn update(
             id: entry.session,
             title: entry.title,
             updated_at: None,
+            project_id: match entry.location {
+              Some(Project(raw, name)) => {
+                let id = @workspace.ProjectId(raw)
+                projects[id] = { id, name, }
+                Some(id)
+              }
+              Some(Independent) => None
+              None => {
+                cached_unknown.insert(entry.session)
+                None
+              }
+            },
             github_resource: None,
             scheduled: false,
             pull_requests: [],
@@ -695,54 +731,36 @@ pub fn update(
         }
       })
       (
-        { ..state, cached_sessions, cached_catalog_pending: false, },
+        {
+          ..state,
+          projects: projects.values().to_array(),
+          cached_sessions,
+          cached_unknown,
+          cached_catalog_pending: false,
+        },
         @cmd.none,
         None,
       )
     }
-    Create => {
-      if state.creation is Some(creation) {
-        return (
-          { ..state, creation: Some({ ..creation, navigation, }), },
-          @cmd.none,
-          None,
-        )
+    Create | SetDestination(_) => {
+      let destination = if msg is SetDestination(target) {
+        target
+      } else {
+        Independent
       }
-      let request = state.sequence + 1
-      let id = "draft:\{request}"
-      let next = {
-        ..state,
-        sequence: request,
-        creation: Some({
-          id,
-          creation_id: @uuid.mint(),
-          github_resource: None,
-          request,
-          navigation,
-          approval: "review",
-          model: V4Flash,
-          thinking: ThinkingHigh,
-        }),
-        notice: None,
-      }.replace(id, {
-        ..Conversation::empty(),
-        loading: false,
-        history_required: false,
-      })
-      (next, @cmd.none, None)
-    }
-    SetDraftGithubResource(github_resource) => {
       if state.creation is Some(creation) {
+        if msg is Create {
+          return (
+            { ..state, creation: Some({ ..creation, navigation, }), },
+            @cmd.none,
+            None,
+          )
+        }
         guard !state.creating_session() else { return (state, @cmd.none, None) }
-        let next_creation = if creation.github_resource == github_resource {
+        let next_creation = if creation.destination == destination {
           { ..creation, navigation, }
         } else {
-          {
-            ..creation,
-            github_resource,
-            creation_id: @uuid.mint(),
-            navigation,
-          }
+          { ..creation, destination, creation_id: @uuid.mint(), navigation, }
         }
         return (
           { ..state, creation: Some(next_creation), notice: None, },
@@ -758,7 +776,7 @@ pub fn update(
         creation: Some({
           id,
           creation_id: @uuid.mint(),
-          github_resource,
+          destination,
           request,
           navigation,
           approval: "review",
@@ -808,7 +826,11 @@ pub fn update(
           title: None,
           updated_at: None,
           scheduled: false,
-          github_resource: creation.github_resource,
+          project_id: match creation.destination {
+            ExistingProject(project) => Some(project)
+            _ => None
+          },
+          github_resource: state.draft_github_resource(),
           pull_requests: [],
           generating: false,
           archived: false,

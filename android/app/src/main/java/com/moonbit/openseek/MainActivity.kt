@@ -360,7 +360,6 @@ class MainActivity : ComponentActivity() {
                 catalog = catalog, history = shell.history,
                 onOpenChat = shell::openRecentChat, onHistoryAction = shell::historyAction,
                 onAction = { shell.sidebarAction(catalog, it) },
-                onNewCloudChat = { shell.sidebarAction(catalog, "newCloud", it) },
                 onOpenWorkspaces = {
                     hideKeyboard()
                     shell.workspacesOpen = true

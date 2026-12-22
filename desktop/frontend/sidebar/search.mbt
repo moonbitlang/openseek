@@ -28,7 +28,7 @@ pub fn Input::filtered(self : Input) -> Input {
     let entries = section.entries.filter_map(entry => {
       let group_matched = match entry {
         @section.Project(project) =>
-          project.kind is CloudGithub &&
+          project.kind is CloudProject &&
           project.label.to_lower().contains(query)
         _ => false
       }
@@ -95,7 +95,7 @@ pub fn Input::search_results(self : Input) -> Array[@conversation.Id] {
     for entry in section.entries {
       let group_matched = match entry {
         @section.Project(project) =>
-          project.kind is CloudGithub &&
+          project.kind is CloudProject &&
           project.label.to_lower().contains(query)
         _ => false
       }
