@@ -100,6 +100,7 @@ struct ConsoleCatalog: Decodable {
         var symbol: String {
             switch id {
             case "importCloud": "square.and.arrow.down"
+            case "importGithub": "arrow.triangle.branch"
             case "skills": "puzzlepiece.extension"
             case "scheduled": "calendar.badge.clock"
             default: "square.grid.2x2"

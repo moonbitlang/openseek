@@ -1550,7 +1550,7 @@ private let pageFixtureHTML = """
         XCTAssertEqual(model.workspaces.devices.first?.id, "remote.lab")
     }
 
-    func testNativeSidebarOpensConversationImport() async throws {
+    func testNativeSidebarOpensEachAdvertisedImport() async throws {
         let controller = testConsole()
         let web = try SettingsCloudFixture.install(in: controller)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -1561,18 +1561,20 @@ private let pageFixtureHTML = """
         try await waitForFrontend(web, at: Console.home)
         let button = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
         let edge = try XCTUnwrap(controller.view.gestureRecognizers?.compactMap { $0 as? UIScreenEdgePanGestureRecognizer }.first)
-        try await waitUntil { !button.isHidden && edge.isEnabled }
-        button.sendActions(for: .primaryActionTriggered)
-        let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
-        let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
-        let item = try XCTUnwrap(host.rootView.model.catalog.action("importCloud"))
-        host.rootView.perform(.init(id: item.id))
-        try await waitUntil(timeout: 5) {
-            drawer.parent == nil && button.isHidden && !edge.isEnabled && self.toolForm(in: controller) != nil
+        for (action, control) in [("importGithub", "refresh"), ("importCloud", "file")] {
+            try await waitUntil { !button.isHidden && edge.isEnabled }
+            button.sendActions(for: .primaryActionTriggered)
+            let drawer = try XCTUnwrap(controller.children.compactMap { $0 as? SidebarDrawer }.first)
+            let host = try XCTUnwrap(drawer.children.compactMap { $0 as? UIHostingController<ConsoleNavigator> }.first)
+            let item = try XCTUnwrap(host.rootView.model.catalog.action(action))
+            host.rootView.perform(.init(id: item.id))
+            try await waitUntil(timeout: 5) {
+                drawer.parent == nil && button.isHidden && !edge.isEnabled && self.toolForm(in: controller) != nil
+            }
+            let form = try XCTUnwrap(toolForm(in: controller))
+            XCTAssertTrue(form.page.items.contains { $0.id == control })
+            form.perform(try XCTUnwrap(form.page.items.first?.close?.id))
         }
-        let form = try XCTUnwrap(toolForm(in: controller))
-        XCTAssertTrue(form.page.items.contains { $0.id == "file" })
-        form.perform(try XCTUnwrap(form.page.items.first?.close?.id))
     }
 
     func testZoomedNativeChatMenuAndJumpRespectTheTopPresentation() async throws {

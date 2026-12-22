@@ -2112,6 +2112,7 @@ priv enum Msg {
   GuestLoaded(Int32, @protocol.AccountSession?, @composer.Action?)
   GuestReplaced(Int32, @protocol.AccountSession)
   AccountPreferencesChanged(PrivacySetting, Bool)
+  RetryAccountPreferences(PrivacySetting)
   AccountPreferencesLoaded(
     PrivacySetting,
     Int32,

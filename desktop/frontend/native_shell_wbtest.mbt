@@ -289,6 +289,27 @@ test "native page lifecycle distinguishes cold vs warm loading, signIn, unavaila
 }
 
 ///|
+test "GitHub import is scoped to the iOS drawer and its active cloud account" {
+  let base = integrated_cloud_model()
+  let model = {
+    ..base,
+    is_desktop: false,
+    native_sidebar: true,
+    console: { ..base.console, auth: AuthSignedIn(login="octocat", avatar=""), },
+  }
+  fn has_github(model : Model) -> Bool {
+    model
+    .native_sidebar_catalog()
+    .unwrap()
+    .actions()
+    .any(action => action is Section("importGithub", _, ImportGithubRepository))
+  }
+  assert_true(has_github(model))
+  assert_false(has_github({ ..model, is_android_app: true, }))
+  assert_false(has_github({ ..model, cloud: @cloud.State::empty(), }))
+}
+
+///|
 test "chat header and notifications rotate snapshots and reject stale owners or controls" {
   let dispatch = test_dispatch()
   let cloud_base = integrated_cloud_model()

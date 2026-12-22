@@ -62,36 +62,43 @@ fn NativeData::form(
     guard setting.labels(prefs) is Some((label, description)) else { continue }
     let title = @settings.text(locale, label)
     let detail = @settings.text(locale, description)
+    let id = match setting {
+      Improvement => "sharing"
+      BackgroundAccess => "backgroundAccess"
+    }
+    let interactive = !prefs.pending && !self.busy && self.prompt is None
     if prefs.value is Some(enabled) {
       form.toggle(
-        match setting {
-          Improvement => "sharing"
-          BackgroundAccess => "backgroundAccess"
-        },
+        id,
         title,
         enabled,
         AccountPreferencesChanged(setting, !enabled),
-        enabled=!prefs.pending && !self.busy && self.prompt is None,
+        enabled=interactive,
         detail~,
       )
+      if prefs.error is Some(error) {
+        form.text(
+          @settings.text(locale, PreferencesSaveFailed(error.text(locale))),
+          error=true,
+        )
+      }
+    } else if prefs.error is Some(error) {
+      form.button(
+        "retry:" + id,
+        title,
+        RetryAccountPreferences(setting),
+        enabled=interactive,
+        detail=error.text(locale),
+      )
+    } else if prefs.pending {
+      form.items.push({
+        "kind": "text",
+        "title": title,
+        "detail": @settings.text(locale, LoadingSettings),
+        "pending": true,
+      })
     } else {
       form.text(title, detail~)
-      if prefs.pending {
-        form.text(@settings.text(locale, LoadingSettings))
-      }
-    }
-    if prefs.error is Some(error) {
-      form.text(
-        @settings.text(
-          locale,
-          if prefs.value is Some(_) {
-            PreferencesSaveFailed(error.text(locale))
-          } else {
-            PreferencesReadFailed(error.text(locale))
-          },
-        ),
-        error=true,
-      )
     }
   }
   let summary = [

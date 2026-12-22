@@ -2380,6 +2380,21 @@ fn update_msg(
       account_loaded(dispatch, model, epoch, result)
     AccountPreferencesChanged(setting, enabled) =>
       change_account_preferences(setting, dispatch, model, enabled)
+    RetryAccountPreferences(setting) => {
+      let prefs = model.account_controls.setting(setting)
+      guard model.settings_dialog_open() &&
+        prefs.value is None &&
+        prefs.error is Some(_) &&
+        !prefs.pending else {
+        return (@cmd.none, model)
+      }
+      // Reuse the normal preference read and its account/request guards.
+      let controls = model.account_controls.with_setting(setting, {
+        ..prefs,
+        error: None,
+      })
+      (@cmd.none, { ..model, account_controls: controls, })
+    }
     AccountPreferencesLoaded(setting, request, result) =>
       account_preferences_loaded(setting, dispatch, model, request, result)
     CloudSkillsLoaded(access, result) =>

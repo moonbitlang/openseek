@@ -35,6 +35,25 @@ struct ConsoleArchiveSettings: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        Group {
+            if archive.filter == nil, let empty = archive.empty {
+                HStack(spacing: 12) {
+                    Text(verbatim: archive.summary.first ?? empty)
+                    Spacer(minLength: 0)
+                    Text("None").foregroundStyle(.secondary)
+                }
+                .consoleSettingRow()
+                .consoleGroup()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: empty))
+            } else {
+                archiveList
+            }
+        }
+        .accessibilityIdentifier("settings.archive")
+    }
+
+    private var archiveList: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let title = archive.summary.first {
                 let layout = typeSize.isAccessibilitySize
@@ -65,11 +84,12 @@ struct ConsoleArchiveSettings: View {
                     chatRow(chat)
                 }
             }
-            ForEach(Array(archive.summary.dropFirst(2).enumerated()), id: \.offset) { _, note in
-                Text(verbatim: note).consoleFootnote()
+            if archive.empty == nil {
+                ForEach(Array(archive.summary.dropFirst(2).enumerated()), id: \.offset) { _, note in
+                    Text(verbatim: note).consoleFootnote()
+                }
             }
         }
-        .accessibilityIdentifier("settings.archive")
     }
 
     private func chatRow(_ chat: ConsoleSettings.Archive.Group.Chat) -> some View {

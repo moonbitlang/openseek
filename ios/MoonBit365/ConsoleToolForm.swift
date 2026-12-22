@@ -9,7 +9,7 @@ struct ConsoleToolPage: Decodable {
         let kind: Kind
         let title: String
         let id, detail, input, value, copy, url: String?
-        let enabled, danger, error, on, hasValue: Bool?
+        let enabled, danger, error, on, hasValue, pending: Bool?
         let options: [ConsoleSettingsAppearance.Option]?
         let close: ConsoleSettings.Control?
         let maxBytes: Int?
@@ -167,19 +167,7 @@ struct ConsoleToolForm: View {
                 } else if domain == .settingsGeneral {
                     general(group.rows)
                 } else if domain == .settingsData {
-                    ForEach(Array(group.rows.enumerated()), id: \.offset) { _, item in
-                        if item.kind == .toggle, let id = item.id {
-                            VStack(alignment: .leading, spacing: 8) {
-                                toggle(item, id: id).disabled(item.enabled == false)
-                                    .padding(.horizontal, 20).padding(.vertical, 5).consoleGroup()
-                                if let detail = item.detail, !detail.isEmpty {
-                                    Text(verbatim: detail).consoleFootnote()
-                                }
-                            }
-                        } else {
-                            row(item).padding(.horizontal, 20)
-                        }
-                    }
+                    privacySettings(group.rows)
                 } else if domain == .skillsContent, let title = group.title, group.rows.first?.kind == .text {
                     skillDetails(title: title, items: group.rows)
                 } else if group.rows.contains(where: { $0.kind == .field || $0.kind == .document || $0.kind == .picker }) {
@@ -260,6 +248,48 @@ struct ConsoleToolForm: View {
             row(item, repository: repository)
                 .id(item.id)
                 .disabled(item.enabled == false)
+        }
+    }
+
+    private func privacySettings(_ items: [ConsoleToolPage.Item]) -> some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+            if item.error != true {
+                VStack(alignment: .leading, spacing: 8) {
+                    Group {
+                        if item.kind == .toggle, let id = item.id {
+                            toggle(item, id: id)
+                                .padding(.horizontal, 20).padding(.vertical, 5)
+                        } else if item.kind == .button, let id = item.id {
+                            Button { submit(id) } label: {
+                                HStack(spacing: 12) {
+                                    Text(verbatim: item.title).multilineTextAlignment(.leading)
+                                    Spacer(minLength: 0)
+                                    Label("Retry", systemImage: "arrow.clockwise")
+                                        .foregroundStyle(.secondary).layoutPriority(1)
+                                }
+                                .consoleSettingRow()
+                            }
+                            .buttonStyle(.plain).accessibilityIdentifier("tool." + id)
+                        } else {
+                            HStack(spacing: 12) {
+                                Text(verbatim: item.title)
+                                Spacer(minLength: 0)
+                                if item.pending == true { ProgressView() }
+                            }
+                            .consoleSettingRow()
+                        }
+                    }
+                    .disabled(item.enabled == false)
+                    .consoleGroup()
+                    if let detail = item.detail, !detail.isEmpty, item.pending != true {
+                        Text(verbatim: detail).consoleFootnote()
+                    }
+                    if index + 1 < items.count, items[index + 1].error == true {
+                        Text(verbatim: items[index + 1].title)
+                            .font(.footnote).foregroundStyle(.red).padding(.horizontal, 20)
+                    }
+                }
+            }
         }
     }
 

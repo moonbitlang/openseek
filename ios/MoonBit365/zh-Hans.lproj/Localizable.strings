@@ -17,6 +17,7 @@
 "Offline" = "离线";
 "Recent chats" = "最近对话";
 "Chats" = "聊天";
+"None" = "暂无";
 "%lld results" = "%lld 个结果";
 "Conversations" = "对话";
 "Authorize" = "授权";

@@ -196,6 +196,55 @@ test "an expired preference credential uses the existing account expiry flow" {
 }
 
 ///|
+test "retrying a failed privacy read only reloads that setting and cannot change consent" {
+  let dispatch = test_dispatch()
+  let (_, loading) = update(dispatch, OpenSetup, integrated_cloud_model())
+  let (_, loaded) = update(
+    dispatch,
+    AccountPreferencesLoaded(
+      Improvement,
+      loading.account_controls.preferences.request,
+      Ok(true),
+    ),
+    loading,
+  )
+  let request = loaded.account_controls.background_access.request
+  let (_, failed) = update(
+    dispatch,
+    AccountPreferencesLoaded(BackgroundAccess, request, Err(Http(502))),
+    loaded,
+  )
+  let form = failed.native_data().form(English)
+  assert_true(form.resolve("backgroundAccess", None) is None)
+  let retry = form.resolve("retry:backgroundAccess", None).unwrap()
+  assert_true(retry is RetryAccountPreferences(BackgroundAccess))
+  let (_, pending) = update(dispatch, retry, failed)
+  let next = pending.account_controls.background_access
+  assert_true(next.pending && next.value is None && next.request > request)
+  assert_true(
+    pending.account_controls.preferences == loaded.account_controls.preferences,
+  )
+  assert_true(
+    pending.native_data().form(English).resolve("retry:backgroundAccess", None)
+    is None,
+  )
+  let (_, ready) = update(
+    dispatch,
+    AccountPreferencesLoaded(BackgroundAccess, next.request, Ok(false)),
+    pending,
+  )
+  assert_true(
+    ready.native_data().form(English).resolve("backgroundAccess", None)
+    is Some(AccountPreferencesChanged(BackgroundAccess, true)),
+  )
+  let (_, stale) = update(dispatch, retry, ready)
+  assert_true(
+    stale.account_controls.background_access ==
+    ready.account_controls.background_access,
+  )
+}
+
+///|
 test "native privacy switches dispatch independent preference changes" {
   let dispatch = test_dispatch()
   let (_, loading) = update(dispatch, OpenSetup, integrated_cloud_model())
