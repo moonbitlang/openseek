@@ -141,7 +141,7 @@ jobs:
           set -euo pipefail
           app="$RUNNER_TEMP/MoonBit365.xcarchive/Products/Applications/MoonBit365.app"
           test -d "$app"
-          test -s "$app/Console.webarchive"
+          compression_tool -decode -a lzfse -i "$app/Console.webarchive.lzfse" | plutil -lint -
           test -f "$app/PrivacyInfo.xcprivacy"
 
           python3 - "$app/Info.plist" "$IOS_BUNDLE_ID" "$EXPECTED_VERSION" "$EXPECTED_BUILD" <<'PY'

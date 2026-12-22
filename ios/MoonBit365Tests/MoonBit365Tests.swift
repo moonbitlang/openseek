@@ -1166,6 +1166,18 @@ private let pageFixtureHTML = """
         }
     }
 
+    func testOverlappingConsoleLinksOnlyCommitTheLatestRoute() async throws {
+        let controller = testConsole()
+        let web = try SettingsCloudFixture.install(in: controller)
+        try await waitForFrontend(web, at: Console.home)
+        let first = Console.home.appending(path: "session/00000000-0000-4000-8000-000000000000")
+        let second = Console.home.appending(path: "session/00000000-0000-4000-8000-000000000001")
+        controller.openConsoleLink(first)
+        controller.openConsoleLink(second)
+        try await waitForFrontend(web, at: second)
+        XCTAssertEqual(web.backForwardList.backItem?.url, Console.home)
+    }
+
     func testLatestLocalDocumentWinsWhenNavigationRequestsOverlap() async throws {
         let controller = testConsole()
         controller.loadViewIfNeeded()
@@ -1318,8 +1330,7 @@ private let pageFixtureHTML = """
     func testBrowserArchiveRendersAndLoadsLazyAssetsAtAnUnreachableOrigin() async throws {
         // Rebase only the archive's URL keys. The unmodified HTML, JavaScript and styles
         // cannot fall back to the hosted console if a packaged subresource is missing.
-        let file = try XCTUnwrap(Bundle.main.url(forResource: "Console", withExtension: "webarchive"))
-        let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
+        let bytes = try ConsoleController.readBrowserArchive()
         var archive = try XCTUnwrap(PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any])
         var resources = try XCTUnwrap(archive["WebSubresources"] as? [[String: Any]])
         let offline = URL(string: "https://seekmoon.invalid")!

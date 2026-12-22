@@ -48,7 +48,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/derived-sim"
 
           app="$RUNNER_TEMP/derived-sim/Build/Products/Debug-iphonesimulator/MoonBit365.app"
-          test -s "$app/Console.webarchive"
+          compression_tool -decode -a lzfse -i "$app/Console.webarchive.lzfse" | plutil -lint -
           test -f "$app/PrivacyInfo.xcprivacy"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/MoonBit365.app.zip"
 

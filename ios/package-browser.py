@@ -113,6 +113,10 @@ archive = {
 output = Path(sys.argv[1])
 output.parent.mkdir(parents=True, exist_ok=True)
 temporary = output.with_suffix(".tmp")
-with temporary.open("wb") as stream:
-    plistlib.dump(archive, stream, fmt=plistlib.FMT_BINARY)
+# Keep the offline bundle compressed after installation.
+subprocess.run(
+    ["/usr/bin/compression_tool", "-encode", "-a", "lzfse", "-o", str(temporary)],
+    input=plistlib.dumps(archive, fmt=plistlib.FMT_BINARY),
+    check=True,
+)
 os.replace(temporary, output)
