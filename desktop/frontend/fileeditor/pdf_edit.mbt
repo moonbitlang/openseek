@@ -15,9 +15,9 @@ fn pdf_supports_host_edit(state : State, ctx : Ctx, path : @common.Uri) -> Bool 
 
 ///|
 fn push_pdf_undo_snapshot(
-  stack : Array[Bytes],
-  snapshot : Bytes,
-) -> Array[Bytes] {
+  stack : Array[(Int32, Bytes)],
+  snapshot : (Int32, Bytes),
+) -> Array[(Int32, Bytes)] {
   let next = stack.copy()
   if next.length() >= max_pdf_undo_history {
     ignore(next.remove(0))
@@ -27,7 +27,9 @@ fn push_pdf_undo_snapshot(
 }
 
 ///|
-fn pop_pdf_history_snapshot(stack : Array[Bytes]) -> Array[Bytes] {
+fn pop_pdf_history_snapshot(
+  stack : Array[(Int32, Bytes)],
+) -> Array[(Int32, Bytes)] {
   if stack.is_empty() {
     return []
   }
@@ -109,6 +111,16 @@ fn request_pdf_text_lines(
 // before that reload replaces its input, even if it has not blurred yet.
 extern "js" fn active_pdf_draft(surface_id : String) -> String =
   #|id => typeof document === "object" ? document.getElementById(id)?.__openSeekPdfDraft?.() ?? "" : ""
+
+///|
+fn recover_pdf_draft(document : PdfDocument, draft : String) -> Array[String] {
+  if draft.is_empty() || document.failed_edits.contains(draft) {
+    return document.failed_edits
+  }
+  let failed = document.failed_edits.copy()
+  failed.push(draft)
+  failed
+}
 
 ///|
 fn submit_pdf_text_edit(
@@ -194,7 +206,7 @@ fn mount_pdf_edit_overlay_cmd(
   let lines_json = Json::array([ for line in lines => line.to_json() ]).stringify()
   let pending_json = Json::array(
     [
-      for (_, edit) in document.pending_edits => Json::string(edit.line_id)
+      for (_, edit) in document.write.queue() => Json::string(edit.line_id)
     ],
   ).stringify()
   let edit_label = ui(ctx.locale, PdfEditTextLineLabel)
@@ -207,6 +219,7 @@ fn mount_pdf_edit_overlay_cmd(
         OfficeSurfaceId,
         lines_json,
         pending_json,
+        document.write is Restoring(_, _),
         edit_label,
         readonly_label,
         preview_error,
@@ -336,13 +349,13 @@ fn update_pdf_edit_active(
     PdfEditModeToggled => {
       guard pdf_supports_host_edit(state, ctx, path) &&
         document.status is PdfReady &&
-        document.saving_line is None &&
+        document.write is Idle &&
         !(state.has_pinned_office_selection(ctx) ||
         state.pending_pdf_capture(ctx) is Some(_)) else {
         return (@cmd.none, state)
       }
       if document.edit_mode {
-        let next_doc = { ..document, edit_mode: false, saving_line: None, }
+        let next_doc = { ..document, edit_mode: false, write: Idle, }
         let next_state = state.with_pdf_document(path, next_doc)
         (
           after_render_effect(() => {
@@ -361,7 +374,7 @@ fn update_pdf_edit_active(
           ..document,
           edit_mode: true,
           text_lines: next_lines,
-          saving_line: None,
+          write: Idle,
         }
         let next_state = {
           ..state.with_pdf_document(path, next_doc),
@@ -396,103 +409,58 @@ fn update_pdf_edit_active(
         (@cmd.batch(clear_cmds), next_state)
       }
     }
-    PdfEditUndoRequested => {
+    PdfEditUndoRequested | PdfEditRedoRequested => {
       guard pdf_supports_host_edit(state, ctx, path) &&
         document.edit_mode &&
         document.status is PdfReady &&
-        document.saving_line is None &&
-        !document.undo_stack.is_empty() else {
+        document.write is Idle else {
         return (@cmd.none, state)
       }
-      let target_bytes = document.undo_stack[document.undo_stack.length() - 1]
-      let active_page = if document.page >= 1 { document.page } else { 1 }
-      let next_doc = {
-        ..document,
-        saving_line: Some("__undo__"),
-        known_sigs: push_known_pdf_sig(document.known_sigs, sig),
+      let (kind, stack) = if msg is PdfEditUndoRequested {
+        (PdfEditHistoryKind::PdfHistoryUndo, document.undo_stack)
+      } else {
+        (PdfEditHistoryKind::PdfHistoryRedo, document.redo_stack)
       }
-      let next_state = {
-        ..state.with_pdf_document(path, next_doc),
-        error: None,
-      }
-      let payload : @protocol.EditPdfTextPayload = {
-        path: path.path,
-        expected_sig: sig,
-        page: active_page,
-        line_id: "",
-        line_ids: [],
-        expected_text: "",
-        expected_line_texts: [],
-        replacement_text: "",
-        segments: [],
-        wrap_width_user: None,
-        line_leading_user: None,
-        restore_data_base64: Some(@base64.encode(target_bytes)),
-      }
-      let cmd = match dispatch {
-        Some(emit) =>
-          submit_pdf_text_edit(
-            emit,
-            ctx.owner,
-            state.surface_epoch(ctx.owner),
-            path,
-            sig,
-            document.generation,
-            PdfHistoryUndo,
-            payload,
-          )
-        None => @cmd.none
-      }
-      (cmd, next_state)
-    }
-    PdfEditRedoRequested => {
-      guard pdf_supports_host_edit(state, ctx, path) &&
-        document.edit_mode &&
-        document.status is PdfReady &&
-        document.saving_line is None &&
-        !document.redo_stack.is_empty() else {
+      guard stack.last() is Some((page, target)) else {
         return (@cmd.none, state)
       }
-      let target_bytes = document.redo_stack[document.redo_stack.length() - 1]
-      let active_page = if document.page >= 1 { document.page } else { 1 }
       let next_doc = {
         ..document,
-        saving_line: Some("__redo__"),
+        write: Restoring(document.generation, kind),
         known_sigs: push_known_pdf_sig(document.known_sigs, sig),
       }
-      let next_state = {
-        ..state.with_pdf_document(path, next_doc),
-        error: None,
-      }
-      let payload : @protocol.EditPdfTextPayload = {
-        path: path.path,
-        expected_sig: sig,
-        page: active_page,
-        line_id: "",
-        line_ids: [],
-        expected_text: "",
-        expected_line_texts: [],
-        replacement_text: "",
-        segments: [],
-        wrap_width_user: None,
-        line_leading_user: None,
-        restore_data_base64: Some(@base64.encode(target_bytes)),
-      }
-      let cmd = match dispatch {
-        Some(emit) =>
-          submit_pdf_text_edit(
-            emit,
-            ctx.owner,
-            state.surface_epoch(ctx.owner),
-            path,
-            sig,
-            document.generation,
-            PdfHistoryRedo,
-            payload,
-          )
-        None => @cmd.none
-      }
-      (cmd, next_state)
+      let next = { ..state.with_pdf_document(path, next_doc), error: None, }
+      guard dispatch is Some(emit) else { return (@cmd.none, next) }
+      let cmd = submit_pdf_text_edit(
+        emit,
+        ctx.owner,
+        state.surface_epoch(ctx.owner),
+        path,
+        sig,
+        document.generation,
+        kind,
+        {
+          path: path.path,
+          expected_sig: sig,
+          page,
+          line_id: "",
+          line_ids: [],
+          expected_text: "",
+          expected_line_texts: [],
+          replacement_text: "",
+          segments: [],
+          wrap_width_user: None,
+          line_leading_user: None,
+          restore_data_base64: Some(@base64.encode(target)),
+        },
+      )
+      (
+        @cmd.batch([
+          sync_pdf_edit_mode_command(emit, next, ctx, path, sig, next_doc),
+          cmd,
+        ]),
+        next,
+      )
     }
     PdfTextEditCommitted(
       owner~,
@@ -516,7 +484,7 @@ fn update_pdf_edit_active(
         ) &&
         document.edit_mode &&
         document.status is PdfReady &&
-        (document.saving_line is None || !document.pending_edits.is_empty()) &&
+        !(document.write is Restoring(_, _)) &&
         has_change else {
         let resync = if dispatch is Some(emit) {
           sync_pdf_edit_mode_command(emit, state, ctx, path, sig, document)
@@ -545,18 +513,17 @@ fn update_pdf_edit_active(
         line_leading_user,
         restore_data_base64: None,
       }
-      let queue = document.pending_edits.copy()
+      let queue = document.write.queue().copy()
       queue.push((generation, payload))
-      if document.saving_line is Some(_) {
+      if document.write is Saving(_) {
         return (
           @cmd.none,
-          state.with_pdf_document(path, { ..document, pending_edits: queue, }),
+          state.with_pdf_document(path, { ..document, write: Saving(queue), }),
         )
       }
       let next_doc = {
         ..document,
-        saving_line: Some(line_id),
-        pending_edits: queue,
+        write: Saving(queue),
         known_sigs: push_known_pdf_sig(document.known_sigs, sig),
       }
       let next_state = {
@@ -593,12 +560,12 @@ fn rebase_pdf_queue(
   sig : String,
   generation : Int32,
 ) -> Array[(Int32, @protocol.EditPdfTextPayload)]? {
-  if document.pending_edits.length() <= 1 {
+  if document.write.queue().length() <= 1 {
     return Some([])
   }
   guard document.text_lines is PdfTextLinesReady(previous) else { return None }
   let result = []
-  for (_, edit) in document.pending_edits[1:] {
+  for (_, edit) in document.write.queue()[1:] {
     guard [
         for l in previous if l.page == edit.page && l.line_id == edit.line_id =>
           l
@@ -634,7 +601,7 @@ fn rebase_pdf_queue(
 ///|
 fn failed_pdf_text(document : PdfDocument, skip : Int32) -> Array[String] {
   let failed = document.failed_edits.copy()
-  for i, (_, edit) in document.pending_edits {
+  for i, (_, edit) in document.write.queue() {
     if i >= skip && !failed.contains(edit.replacement_text) {
       failed.push(edit.replacement_text)
     }
@@ -686,34 +653,14 @@ fn update_pdf_edit_async(
             }
             return (retry_cmd, reset_state)
           }
-          let known = push_known_pdf_sig(
-            push_known_pdf_sig(document.known_sigs, cur_sig),
-            reply_sig,
-          )
-          let next_doc = {
-            ..document,
-            text_lines: PdfTextLinesReady(lines),
-            known_sigs: known,
-          }
-          let docs = state.docs.copy()
-          docs[path] = {
-            ..doc,
-            state: TabPdf(document=next_doc, sig=reply_sig),
-          }
-          let next_state = { ..state, docs, }
-          let cmds : Array[@cmd.Cmd] = []
-          if is_active &&
-            next_doc.edit_mode &&
-            next_doc.status is PdfReady &&
-            dispatch is Some(emit) {
-            cmds.push(
-              mount_pdf_edit_overlay_cmd(
-                emit, next_state, ctx, path, reply_sig, next_doc, lines,
-              ),
-            )
-          }
-          if reply_sig != cur_sig && is_active && dispatch is Some(emit) {
-            cmds.push(
+          // The signature, bytes and geometry must describe the same revision.
+          // Do not publish the inspected revision before the file read settles.
+          if reply_sig != cur_sig {
+            let next = state.with_pdf_document(path, {
+              ..document,
+              text_lines: PdfTextLinesIdle,
+            })
+            let cmd = if dispatch is Some(emit) {
               read_file(
                 emit,
                 owner,
@@ -722,6 +669,22 @@ fn update_pdf_edit_async(
                 doc.name,
                 range=None,
                 cloud?=ctx.cloud_files,
+              )
+            } else {
+              @cmd.none
+            }
+            return (cmd, next)
+          }
+          let next_doc = { ..document, text_lines: PdfTextLinesReady(lines), }
+          let next_state = state.with_pdf_document(path, next_doc)
+          let cmds : Array[@cmd.Cmd] = []
+          if is_active &&
+            next_doc.edit_mode &&
+            next_doc.status is PdfReady &&
+            dispatch is Some(emit) {
+            cmds.push(
+              mount_pdf_edit_overlay_cmd(
+                emit, next_state, ctx, path, cur_sig, next_doc, lines,
               ),
             )
           }
@@ -732,7 +695,7 @@ fn update_pdf_edit_async(
             ..document,
             edit_mode: false,
             text_lines: PdfTextLinesIdle,
-            saving_line: None,
+            write: Idle,
           }
           let next_state = {
             ..state.with_pdf_document(path, next_doc),
@@ -752,7 +715,7 @@ fn update_pdf_edit_async(
             ..document,
             edit_mode: false,
             text_lines: PdfTextLinesIdle,
-            saving_line: None,
+            write: Idle,
           }
           let next_state = {
             ..state.with_pdf_document(path, next_doc),
@@ -772,7 +735,7 @@ fn update_pdf_edit_async(
             ..document,
             edit_mode: false,
             text_lines: PdfTextLinesIdle,
-            saving_line: None,
+            write: Idle,
           }
           let next_state = {
             ..state.with_pdf_document(path, next_doc),
@@ -806,13 +769,7 @@ fn update_pdf_edit_async(
         state.docs.get(path)
         is Some({ state: TabPdf(document~, sig=cur_sig), .. } as doc) &&
         document.matches_sig(cur_sig, sig) &&
-        (
-          document.generation == generation ||
-          (
-            document.pending_edits is [(started, _), ..] &&
-            started == generation
-          )
-        ) else {
+        document.write.owns(generation) else {
         return (@cmd.none, state)
       }
       let is_active = ctx.active_history_diff is None &&
@@ -849,7 +806,10 @@ fn update_pdf_edit_async(
             PdfHistoryEdit =>
               if new_bytes != document.bytes {
                 (
-                  push_pdf_undo_snapshot(document.undo_stack, document.bytes),
+                  push_pdf_undo_snapshot(
+                    document.undo_stack,
+                    (page, document.bytes),
+                  ),
                   [],
                 )
               } else {
@@ -858,11 +818,17 @@ fn update_pdf_edit_async(
             PdfHistoryUndo =>
               (
                 pop_pdf_history_snapshot(document.undo_stack),
-                push_pdf_undo_snapshot(document.redo_stack, document.bytes),
+                push_pdf_undo_snapshot(
+                  document.redo_stack,
+                  (page, document.bytes),
+                ),
               )
             PdfHistoryRedo =>
               (
-                push_pdf_undo_snapshot(document.undo_stack, document.bytes),
+                push_pdf_undo_snapshot(
+                  document.undo_stack,
+                  (page, document.bytes),
+                ),
                 pop_pdf_history_snapshot(document.redo_stack),
               )
           }
@@ -870,7 +836,7 @@ fn update_pdf_edit_async(
           let pending_edits = rebased.unwrap_or([])
           let failed_edits = if rebased is None {
             failed_pdf_text(document, 1)
-          } else if document.pending_edits is [(_, saved), ..] {
+          } else if document.write.queue() is [(_, saved), ..] {
             document.failed_edits.filter(text => text != saved.replacement_text)
           } else {
             document.failed_edits
@@ -891,8 +857,11 @@ fn update_pdf_edit_async(
             password: "",
             edit_mode: true,
             text_lines: PdfTextLinesReady(new_lines),
-            saving_line: pending_edits.get(0).map(item => item.1.line_id),
-            pending_edits,
+            write: if pending_edits.is_empty() {
+              Idle
+            } else {
+              Saving(pending_edits)
+            },
             failed_edits,
             known_sigs,
             undo_stack: next_undo,
@@ -953,8 +922,7 @@ fn update_pdf_edit_async(
           )
         Ok(PdfTextConflict(..)) => {
           let document = if is_active && interrupted_draft is Some(text) {
-            let failed_edits = document.failed_edits.copy()
-            failed_edits.push(text)
+            let failed_edits = recover_pdf_draft(document, text)
             { ..document, failed_edits, }
           } else {
             document
@@ -1018,8 +986,7 @@ fn recover_pdf_edit_failure(
 ) -> (@cmd.Cmd, State) {
   let next_doc = {
     ..document,
-    saving_line: None,
-    pending_edits: [],
+    write: Idle,
     failed_edits: failed_pdf_text(document, 0),
   }
   let next_state = {
@@ -1213,6 +1180,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   surface_id : String,
   lines_json : String,
   pending_json : String,
+  restoring : Bool,
   edit_label : String,
   readonly_label : String,
   preview_error : String,
@@ -1221,14 +1189,14 @@ extern "js" fn mount_pdf_text_edit_overlay(
   on_undo : () -> Unit,
   on_redo : () -> Unit,
 ) -> Unit =
-  #|(surfaceId, linesJson, pendingJson, editLabel, readonlyLabel, previewError, preview, onCommitJson, onUndo, onRedo) => {
+  #|(surfaceId, linesJson, pendingJson, restoring, editLabel, readonlyLabel, previewError, preview, onCommitJson, onUndo, onRedo) => {
   #|  if (typeof document !== "object") return;
   #|  const host = document.getElementById(surfaceId);
   #|  if (!host) return;
   #|  const lines = JSON.parse(linesJson);
   #|  const pending = new Set(JSON.parse(pendingJson));
   #|  const session = host.__officeViewerPdf;
-  #|  if (host.__openSeekPdfRefresh?.(session, lines, pending, preview, onCommitJson)) return;
+  #|  if (host.__openSeekPdfRefresh?.(session, lines, pending, restoring, preview, onCommitJson)) return;
   #|  host.__openSeekPdfTextEditDispose?.(false);
   #|  host.dataset.pdfEditMode = "true";
   #|  let disposed = false;
@@ -1250,7 +1218,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|      releaseWorker();
   #|      return pdfjs;
   #|    }).catch(() => null);
-  #|  const isBusy = () => pending.size > 0 || Boolean(host.__openSeekPdfHotSwapping);
+  #|  const isBusy = () => restoring || pending.size > 0 || Boolean(host.__openSeekPdfHotSwapping);
   #|  const byPage = new Map();
   #|  const indexLines = rows => {
   #|    byPage.clear();
@@ -1454,7 +1422,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|          layer.appendChild(box);
   #|        }
   #|        box.className = line.editable ? "pdf-inplace-line-box" : "pdf-inplace-line-box readonly";
-  #|        box.disabled = !line.editable || pending.has(line.line_id);
+  #|        box.disabled = restoring || !line.editable || pending.has(line.line_id);
   #|        box.title = line.editable ? line.text : readonlyLabel;
   #|        box.setAttribute("aria-label", line.editable ? `${editLabel}: ${line.text}` : `${readonlyLabel}: ${line.text}`);
   #|        box.style.left = `${trimmed.left - 1}px`;
@@ -1495,7 +1463,7 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    if (restoreFocus && !disposed) active.box.focus({ preventScroll: true });
   #|  };
   #|  const openInlineEditor = (pageEl, layer, box, line, geom, clickPt) => {
-  #|    if (disposed || pending.has(line.line_id) || activeInput?.line === line) return;
+  #|    if (disposed || restoring || pending.has(line.line_id) || activeInput?.line === line) return;
   #|    closeActiveInput(false);
   #|    const segments = line.spans.map(({ span_index, text }) => ({ span_index, text }));
   #|    const editor = document.createElement("textarea");
@@ -1841,10 +1809,11 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|  }
   #|  host.__openSeekPdfDraft = () => activeInput && activeInput.el.value !== activeInput.line.text ?
   #|    activeInput.el.value : "";
-  #|  host.__openSeekPdfRefresh = (current, rows, nextPending, nextPreview, nextCommit) => {
+  #|  host.__openSeekPdfRefresh = (current, rows, nextPending, nextRestoring, nextPreview, nextCommit) => {
   #|    if (disposed || current !== session) return false;
   #|    preview = nextPreview;
   #|    onCommitJson = nextCommit;
+  #|    restoring = nextRestoring;
   #|    pending.clear();
   #|    for (const id of nextPending) pending.add(id);
   #|    for (const canvas of host.querySelectorAll(".pdf-inplace-hot-swap-preview")) {

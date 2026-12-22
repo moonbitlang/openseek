@@ -24,6 +24,32 @@ pub(all) enum PdfEditHistoryKind {
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) enum PdfWriteState {
+  Idle
+  Saving(Array[(Int32, @protocol.EditPdfTextPayload)])
+  Restoring(Int32, PdfEditHistoryKind)
+}
+
+///|
+fn PdfWriteState::queue(
+  self : PdfWriteState,
+) -> Array[(Int32, @protocol.EditPdfTextPayload)] {
+  match self {
+    Saving(queue) => queue
+    _ => []
+  }
+}
+
+///|
+fn PdfWriteState::owns(self : PdfWriteState, generation : Int32) -> Bool {
+  match self {
+    Saving([(started, _), ..]) | Restoring(started, _) => generation == started
+    _ => false
+  }
+}
+
+///|
 /// A tab owns its bytes and reading position; one generation owns the mounted
 /// PDF.js session. Password input is cleared after submission and every load.
 #derive(Eq)
@@ -39,13 +65,11 @@ pub(all) struct PdfDocument {
   password : String
   edit_mode : Bool
   text_lines : PdfTextLinesState
-  saving_line : String?
-  // The head owns the in-flight write, including across a tab remount.
-  pending_edits : Array[(Int32, @protocol.EditPdfTextPayload)]
+  write : PdfWriteState
   failed_edits : Array[String]
   known_sigs : Array[String]
-  undo_stack : Array[Bytes]
-  redo_stack : Array[Bytes]
+  undo_stack : Array[(Int32, Bytes)]
+  redo_stack : Array[(Int32, Bytes)]
 }
 
 ///|
@@ -95,8 +119,7 @@ fn decode_pdf_document(
     password: "",
     edit_mode: false,
     text_lines: PdfTextLinesIdle,
-    saving_line: None,
-    pending_edits: [],
+    write: Idle,
     failed_edits: [],
     known_sigs,
     undo_stack: [],
@@ -241,10 +264,10 @@ fn Doc::prepare_pdf_runtime(self : Doc, generation : Int32) -> Doc {
         status: PdfLoading,
         outline: [],
         password: "",
-        saving_line: if document.pending_edits.is_empty() {
-          None
-        } else {
-          document.saving_line
+        // A pending inspection belongs to the discarded viewer generation.
+        text_lines: match document.text_lines {
+          PdfTextLinesLoading => PdfTextLinesIdle
+          lines => lines
         },
       }
       { ..self, state: TabPdf(document~, sig~), }

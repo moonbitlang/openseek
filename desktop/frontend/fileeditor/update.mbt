@@ -1228,7 +1228,7 @@ pub fn close_document(
   // Keep committed edits alive until the last serial write settles. Closing
   // the tab must not silently discard a second write waiting on the first.
   if !(docs.get(path) is Some({ state: TabPdf(document~, ..), .. }) &&
-    !document.pending_edits.is_empty()) {
+    !(document.write is Idle)) {
     docs.remove(path)
   }
   let mbti_view_modes = state.mbti_view_modes.copy()
@@ -4527,8 +4527,8 @@ fn update_inner(
           Office(data_base64~, media_type~, sig~) =>
             if media_type == "application/pdf" {
               match previous {
-                TabPdf(document=prev_doc, sig=prev_sig) if prev_doc.saving_line
-                  is Some(_) => {
+                TabPdf(document=prev_doc, sig=prev_sig) if !(prev_doc.write
+                  is Idle) => {
                   // An in-place PDF save RPC is currently in flight; its own
                   // PdfTextEditFinished reply owns the updated bytes, signature,
                   // and line geometry, so an older watcher read must not clobber it.
@@ -4582,7 +4582,15 @@ fn update_inner(
                             page: prev_doc.page,
                             rotation: prev_doc.rotation,
                             edit_mode: prev_doc.edit_mode,
-                            failed_edits: prev_doc.failed_edits,
+                            failed_edits: if ctx.active_file == Some(path) &&
+                              ctx.active_history_diff is None {
+                              recover_pdf_draft(
+                                prev_doc,
+                                active_pdf_draft(OfficeSurfaceId),
+                              )
+                            } else {
+                              prev_doc.failed_edits
+                            },
                           },
                           sig~,
                         )
@@ -4685,7 +4693,15 @@ fn update_inner(
               ])
             TabPdf(document~, sig~) =>
               if reused_mounted_pdf {
-                @cmd.none
+                if document.text_lines is PdfTextLinesIdle &&
+                  document.edit_mode &&
+                  document.status is PdfReady {
+                  sync_pdf_edit_mode_command(
+                    dispatch, state, ctx, path, sig, document,
+                  )
+                } else {
+                  @cmd.none
+                }
               } else {
                 @cmd.batch([
                   clear_document(),
@@ -5217,7 +5233,7 @@ fn update_inner(
             // owns the updated bytes, signature, and line geometry; ignore
             // watcher stats until that save settles.
             TabPdf(document~, sig~) =>
-              document.saving_line is None &&
+              document.write is Idle &&
               sig != current_sig &&
               !document.known_sigs.contains(current_sig)
             // A deleted file whose signature came back ordinarily reappeared.

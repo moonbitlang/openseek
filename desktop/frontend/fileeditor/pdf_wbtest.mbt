@@ -509,8 +509,8 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       line_leading_user=None,
     ),
   )
-  assert_eq(pdf_in(saving, path).saving_line, Some("p2:s0:o3-3:l0"))
-  // While saving_line is active, watcher StatsLoaded must not start a competing reload
+  assert_eq(pdf_in(saving, path).write.queue()[0].1.line_id, "p2:s0:o3-3:l0")
+  // While write is active, watcher StatsLoaded must not start a competing reload
   let (_, during_save_stat) = update(
     test_emit(),
     StatsLoaded(
@@ -522,9 +522,12 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     saving,
     ctx,
   )
-  assert_eq(pdf_in(during_save_stat, path).saving_line, Some("p2:s0:o3-3:l0"))
+  assert_eq(
+    pdf_in(during_save_stat, path).write.queue()[0].1.line_id,
+    "p2:s0:o3-3:l0",
+  )
   assert_true(during_save_stat.is_pdf_text_editing(ctx))
-  // Conflict unlocks saving_line and reports PdfEditConflict without losing edit_mode
+  // Conflict unlocks write and reports PdfEditConflict without losing edit_mode
   let (_, conflicted) = update_pdf(
     saving,
     ctx,
@@ -540,7 +543,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       result=Ok(PdfTextConflict(current_sig="pdf:external")),
     ),
   )
-  assert_eq(pdf_in(conflicted, path).saving_line, None)
+  assert_eq(pdf_in(conflicted, path).write, Idle)
   assert_true(conflicted.is_pdf_text_editing(ctx))
   assert_true(conflicted.error is Some(PdfEditConflict))
   // Successful save keeps status == PdfReady (no full-screen loading flash),
@@ -582,7 +585,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   }
   assert_eq(sig, "pdf:2")
   assert_eq(after.bytes, new_pdf)
-  assert_eq(after.undo_stack, [orig_bytes])
+  assert_eq(after.undo_stack, [(2, orig_bytes)])
   assert_eq(after.redo_stack, [])
   assert_true(after.status is PdfReady)
   assert_eq(after.generation, 8)
@@ -592,7 +595,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   // Undo (`PdfEditUndoRequested`) restores `orig_bytes` and shifts `new_pdf` to `redo_stack`,
   // and Redo (`PdfEditRedoRequested`) reapplies `new_pdf`!
   let (_, undoing) = update_pdf(saved, ctx, PdfEditUndoRequested)
-  assert_eq(pdf_in(undoing, path).saving_line, Some("__undo__"))
+  assert_eq(pdf_in(undoing, path).write, Restoring(8, PdfHistoryUndo))
   let (_, undone) = update_pdf(
     undoing,
     ctx,
@@ -614,9 +617,9 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   )
   assert_eq(pdf_in(undone, path).bytes, orig_bytes)
   assert_eq(pdf_in(undone, path).undo_stack, [])
-  assert_eq(pdf_in(undone, path).redo_stack, [new_pdf])
+  assert_eq(pdf_in(undone, path).redo_stack, [(2, new_pdf)])
   let (_, redoing) = update_pdf(undone, ctx, PdfEditRedoRequested)
-  assert_eq(pdf_in(redoing, path).saving_line, Some("__redo__"))
+  assert_eq(pdf_in(redoing, path).write, Restoring(9, PdfHistoryRedo))
   let (_, redone) = update_pdf(
     redoing,
     ctx,
@@ -637,7 +640,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     ),
   )
   assert_eq(pdf_in(redone, path).bytes, new_pdf)
-  assert_eq(pdf_in(redone, path).undo_stack, [orig_bytes])
+  assert_eq(pdf_in(redone, path).undo_stack, [(2, orig_bytes)])
   assert_eq(pdf_in(redone, path).redo_stack, [])
   // An in-flight watcher FileLoaded returning the same sig ("pdf:2") must be
   // deduplicated without resetting edit_mode, text_lines, or generation
@@ -689,7 +692,10 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       line_leading_user=None,
     ),
   )
-  assert_eq(pdf_in(saving_second, path).saving_line, Some("p2:s0:o5-5:l1"))
+  assert_eq(
+    pdf_in(saving_second, path).write.queue()[0].1.line_id,
+    "p2:s0:o5-5:l1",
+  )
 }
 
 ///|
@@ -807,7 +813,7 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
     ),
   }
   let ready = { ..fixture, docs, }
-  // 1. User commits Edit #1 (saving_line is Some(_), RPC in flight)
+  // 1. User commits Edit #1 (write is Some(_), RPC in flight)
   let (_, saving1) = update_pdf(
     dispatch=test_emit(),
     ready,
@@ -829,9 +835,9 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       line_leading_user=None,
     ),
   )
-  assert_eq(pdf_in(saving1, path).saving_line, Some("p1:s0:o3-3:l0"))
+  assert_eq(pdf_in(saving1, path).write.queue()[0].1.line_id, "p1:s0:o3-3:l0")
   // While Edit #1 is in flight, an earlier watcher FileLoaded arrives with
-  // drifted metadata sig ("pdf:1:xattr"); it must NOT clobber saving_line or generation!
+  // drifted metadata sig ("pdf:1:xattr"); it must NOT clobber write or generation!
   let (_, during_save) = update(
     test_emit(),
     FileLoaded(
@@ -852,7 +858,10 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
     saving1,
     ctx,
   )
-  assert_eq(pdf_in(during_save, path).saving_line, Some("p1:s0:o3-3:l0"))
+  assert_eq(
+    pdf_in(during_save, path).write.queue()[0].1.line_id,
+    "p1:s0:o3-3:l0",
+  )
   assert_eq(pdf_in(during_save, path).generation, 7)
   // Edit #1 finishes and must be accepted cleanly (not dropped!)
   let bytes_v2 = b"%PDF-1.7 v2"
@@ -964,7 +973,7 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       line_leading_user=None,
     ),
   )
-  assert_eq(pdf_in(saving2, path).saving_line, Some("p1:s0:o3-3:l0"))
+  assert_eq(pdf_in(saving2, path).write.queue()[0].1.line_id, "p1:s0:o3-3:l0")
 }
 
 ///|
@@ -1044,7 +1053,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
   }
   let (_, first) = update_pdf(ready, ctx, commit(a))
   let (_, both) = update_pdf(first, ctx, commit(b))
-  assert_eq(pdf_in(both, path).pending_edits.length(), 2)
+  assert_eq(pdf_in(both, path).write.queue().length(), 2)
   let finish = (
     sig : String,
     generation : Int32,
@@ -1068,7 +1077,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     finish("pdf:1", 7, PdfTextConflict(current_sig="other")),
   )
   assert_eq(pdf_in(conflict, path).failed_edits, ["Alpha!", "Beta!"])
-  assert_true(pdf_in(conflict, path).pending_edits.is_empty())
+  assert_true(pdf_in(conflict, path).write.queue().is_empty())
   let saved = (lines : Array[@protocol.PdfEditableLine]) => {
     finish(
       "pdf:1",
@@ -1082,7 +1091,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     saved([a, b, { ..b, line_id: "duplicate", }]),
   )
   assert_eq(pdf_in(ambiguous, path).failed_edits, ["Beta!"])
-  assert_eq(pdf_in(ambiguous, path).saving_line, None)
+  assert_eq(pdf_in(ambiguous, path).write, Idle)
   let closed_ctx = { ..ctx, active_file: None, open_files: [], }
   let (_, closed) = close_document(
     test_emit(),
@@ -1093,7 +1102,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     was_active=true,
   )
   let (_, second) = update_pdf(closed, closed_ctx, saved([a, b]))
-  guard pdf_in(second, path).pending_edits is [(8, edit)] else {
+  guard pdf_in(second, path).write.queue() is [(8, edit)] else {
     fail("missing second save")
   }
   assert_eq(edit.expected_sig, "pdf:2")
@@ -1109,4 +1118,41 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     ),
   )
   assert_false(done.docs.contains(path))
+}
+
+///|
+test "PDF inspection cannot advance the signature without the matching file bytes" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let (_, ready) = apply_pdf_event(
+    state, path, document, "{\"status\":\"ready\",\"pages\":2}",
+  )
+  let (_, editing) = update_pdf(ready, ctx, PdfEditModeToggled)
+  let (_, checking) = update_pdf(
+    dispatch=test_emit(),
+    editing,
+    ctx,
+    PdfTextLinesLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      result=Ok(PdfTextLines(sig="external", lines=[])),
+    ),
+  )
+  assert_true(checking.docs[path].state is TabPdf(sig="pdf:1", ..))
+  assert_false(pdf_in(checking, path).text_lines is PdfTextLinesReady(_))
+}
+
+///|
+test "remount releases a PDF inspection owned by the old generation" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let (_, ready) = apply_pdf_event(
+    state, path, document, "{\"status\":\"ready\",\"pages\":2}",
+  )
+  let (_, editing) = update_pdf(ready, ctx, PdfEditModeToggled)
+  let mounted = editing.docs[path].prepare_pdf_runtime(8)
+  guard mounted.state is TabPdf(document=next, ..) else { fail("missing PDF") }
+  assert_true(next.text_lines is PdfTextLinesIdle)
+  assert_true(next.edit_mode)
 }

@@ -606,12 +606,11 @@ pub(all) struct PdfDocument {
   password : String
   edit_mode : Bool
   text_lines : PdfTextLinesState
-  saving_line : String?
-  pending_edits : Array[(Int32, @protocol.EditPdfTextPayload)]
+  write : PdfWriteState
   failed_edits : Array[String]
   known_sigs : Array[String]
-  undo_stack : Array[Bytes]
-  redo_stack : Array[Bytes]
+  undo_stack : Array[(Int32, Bytes)]
+  redo_stack : Array[(Int32, Bytes)]
 }
 
 #derive(Eq, @debug.Debug)
@@ -641,6 +640,13 @@ pub(all) enum PdfTextLinesState {
   PdfTextLinesIdle
   PdfTextLinesLoading
   PdfTextLinesReady(Array[@protocol.PdfEditableLine])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfWriteState {
+  Idle
+  Saving(Array[(Int32, @protocol.EditPdfTextPayload)])
+  Restoring(Int32, PdfEditHistoryKind)
 }
 
 #derive(Eq)

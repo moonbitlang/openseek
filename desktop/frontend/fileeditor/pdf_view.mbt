@@ -88,8 +88,10 @@ fn pdf_viewer_toolbar(
         ui(locale, PdfEditText),
         @icons.icon(@icons.icon_edit),
         class="office-viewer-control pdf-edit-button",
-        disabled=!ready || annotation_pending || document.saving_line is Some(_),
-        attrs=@html.Attrs::build().aria_pressed(document.edit_mode.to_string()),
+        disabled=!ready || annotation_pending || !(document.write is Idle),
+        attrs=@html.Attrs::build()
+          .data_set("testid", "pdf-edit-toggle")
+          .aria_pressed(document.edit_mode.to_string()),
         on_click=dispatch(PdfEditModeToggled),
       ),
     )
@@ -100,8 +102,9 @@ fn pdf_viewer_toolbar(
           "↶",
           class="office-viewer-control pdf-edit-undo-button",
           disabled=!ready ||
-            document.saving_line is Some(_) ||
+            !(document.write is Idle) ||
             document.undo_stack.is_empty(),
+          attrs=@html.Attrs::build().data_set("testid", "pdf-undo"),
           on_click=dispatch(PdfEditUndoRequested),
         ),
       )
@@ -111,8 +114,9 @@ fn pdf_viewer_toolbar(
           "↷",
           class="office-viewer-control pdf-edit-redo-button",
           disabled=!ready ||
-            document.saving_line is Some(_) ||
+            !(document.write is Idle) ||
             document.redo_stack.is_empty(),
+          attrs=@html.Attrs::build().data_set("testid", "pdf-redo"),
           on_click=dispatch(PdfEditRedoRequested),
         ),
       )
