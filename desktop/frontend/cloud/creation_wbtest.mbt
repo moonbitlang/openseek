@@ -7,6 +7,64 @@ fn command_draft() -> State {
 }
 
 ///|
+test "worktree availability requires a boolean and ignores unrelated fields" {
+  let reply : WorktreeAvailabilityReply = @json.from_json({
+    "can_create": false,
+    "worktrees": [],
+  })
+  assert_false(reply.can_create)
+  let invalid : Array[Json] = [
+    { "worktrees": [] },
+    { "can_create": null },
+    { "can_create": "false" },
+  ]
+  for json in invalid {
+    try {
+      let _ : WorktreeAvailabilityReply = @json.from_json(json)
+      fail("malformed availability accepted")
+    } catch {
+      @json.JsonDecodeError(_) => ()
+      error => raise error
+    }
+  }
+}
+
+///|
+test "reselecting the same project refreshes availability without losing a worktree request" {
+  let select = SetDestination(ExistingProject(@workspace.ProjectId("proj")))
+  let first = metadata_update(command_draft(), select)
+  let ready = metadata_update(
+    first,
+    WorktreeAvailability(1, first.sequence, Ok(true)),
+  )
+  let fresh = metadata_update(ready, ChooseWorktree(true))
+  let checking = metadata_update(fresh, select)
+  assert_true(checking.sequence > fresh.sequence)
+  assert_eq(checking.draft_worktree_mode(), Some(true))
+  assert_eq(ToJson::to_json(checking.creation.unwrap()), {
+    "project_id": "proj",
+    "worktree": true,
+    "approval": "review",
+    "creation_id": Json(fresh.creation.unwrap().creation_id),
+  })
+  let confirmed = metadata_update(
+    checking,
+    WorktreeAvailability(1, checking.sequence, Ok(true)),
+  )
+  assert_eq(confirmed.draft_worktree_mode(), Some(true))
+  let again = metadata_update(confirmed, select)
+  let unavailable = metadata_update(
+    again,
+    WorktreeAvailability(1, again.sequence, Ok(false)),
+  )
+  assert_eq(unavailable.draft_worktree_mode(), None)
+  assert_eq(
+    metadata_update(unavailable, ChooseWorktree(true)).draft_worktree_mode(),
+    None,
+  )
+}
+
+///|
 test "project selection, GitHub import and independent creation send exclusive destinations" {
   let id = @workspace.ProjectId("proj")
   let draft = metadata_update(
@@ -14,7 +72,10 @@ test "project selection, GitHub import and independent creation send exclusive d
     SetDestination(ExistingProject(id)),
   )
   let creation = draft.creation.unwrap()
-  assert_eq(creation.body(), { "project_id": "proj", "approval": "review" })
+  assert_eq(ToJson::to_json(creation), {
+    "project_id": "proj",
+    "approval": "review",
+  })
   let pending = metadata_update(
     draft,
     TerminalRequested(draft.draft_identity().unwrap(), None),
@@ -29,7 +90,7 @@ test "project selection, GitHub import and independent creation send exclusive d
     SetDestination(ImportGithub("org/core", "dev")),
   )
   assert_true(
-    importing.creation.unwrap().body()
+    ToJson::to_json(importing.creation.unwrap())
     is {
       "github_resource": { "repo": "org/core", "branch": "dev", .. },
       "creation_id": String(_),
@@ -37,7 +98,9 @@ test "project selection, GitHub import and independent creation send exclusive d
     },
   )
   let independent = metadata_update(importing, SetDestination(Independent))
-  assert_eq(independent.creation.unwrap().body(), { "approval": "review" })
+  assert_eq(ToJson::to_json(independent.creation.unwrap()), {
+    "approval": "review",
+  })
 }
 
 ///|

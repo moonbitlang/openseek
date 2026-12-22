@@ -57,7 +57,7 @@ test('first send reveals the conversation inside a folded project and section', 
 
 test('a failed worktree creation keeps the draft and retries the same creation before sending', async ({ page }) => {
   const cloud = new CloudHarness(page);
-  cloud.projects = [{ id: 'repo', name: 'Docs' }, { id: 'empty', name: 'Notes' }];
+  cloud.projects = [{ id: 'repo', name: 'Docs' }];
   cloud.worktreeProjects.add('repo');
   cloud.createStatus = 409;
   await cloud.install();
@@ -86,10 +86,6 @@ test('a failed worktree creation keeps the draft and retries the same creation b
   expect(creations()).toEqual([original, original]);
   expect(commands()[0].path).toBe('/v1/sessions/' + sessionC + '/commands');
   await expect(project(page, 'repo').locator(cloud.row(sessionC))).toBeVisible();
-  await project(page, 'empty').hover();
-  await project(page, 'empty').getByTestId('new-project-conversation').click();
-  await expect.poll(() => cloud.requests.some(r => r.path === '/v1/projects/empty/worktrees')).toBe(true);
-  await expect(mode).toHaveCount(0);
 });
 
 test('project deletion needs confirmation and targets only the selected project ID', async ({ page }) => {

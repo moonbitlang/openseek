@@ -2,9 +2,21 @@
 #derive(Eq)
 pub enum WorktreeChoice {
   Unavailable
-  Checking(Int32)
   ProjectRoot
   NewWorktree
+}
+
+///|
+priv struct WorktreeAvailabilityReply {
+  can_create : Bool
+}
+
+///|
+impl FromJson for WorktreeAvailabilityReply with fn from_json(json, path) {
+  guard json is { "can_create": flag, .. } else {
+    raise @json.JsonDecodeError((path, "expected worktree availability"))
+  }
+  { can_create: @json.from_json(flag, path=path.add_key("can_create")), }
 }
 
 ///|
@@ -26,9 +38,7 @@ fn State::select_destination(
   emit : @cmd.Emit[Msg],
 ) -> (State, @cmd.Cmd, String?) {
   let state = { ..self, creation: Some(creation), notice: None, }
-  guard creation.destination is ExistingProject(project) &&
-    token is Some(token) &&
-    creation.worktree is Unavailable else {
+  guard creation.destination is ExistingProject(project) && token is Some(token) else {
     return (state, @cmd.none, None)
   }
   let probe = state.sequence + 1
@@ -37,8 +47,12 @@ fn State::select_destination(
       let path = "/v1/projects/" +
         @uri.encode_component(project.0) +
         "/worktrees"
-      Ok(required_bool(request(cloud_origin, path, Get, token~), "can_create"))
+      let reply : WorktreeAvailabilityReply = @json.from_json(
+        request(cloud_origin, path, Get, token~),
+      )
+      Ok(reply.can_create)
     } catch {
+      @json.JsonDecodeError(_) => Err(@cloud_client.Malformed)
       @cloud_client.RequestError(error) => Err(error)
       _ => Err(Unreachable)
     }
@@ -48,7 +62,7 @@ fn State::select_destination(
     {
       ..state,
       sequence: probe,
-      creation: Some({ ..creation, worktree: Checking(probe), }),
+      creation: Some({ ..creation, worktree_probe: Some(probe), }),
     },
     command,
     None,

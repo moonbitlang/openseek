@@ -805,11 +805,18 @@ pub fn update(
     WorktreeAvailability(epoch, probe, result) => {
       guard epoch == state.epoch &&
         state.creation is Some(creation) &&
-        creation.worktree == Checking(probe) else {
+        creation.worktree_probe == Some(probe) else {
         return (state, @cmd.none, None)
       }
-      let choice = if result is Ok(true) { ProjectRoot } else { Unavailable }
-      let next = { ..state, creation: Some({ ..creation, worktree: choice, }), }
+      let worktree : WorktreeChoice = match result {
+        Ok(false) => Unavailable
+        Ok(true) if creation.worktree is Unavailable => ProjectRoot
+        _ => creation.worktree
+      }
+      let next = {
+        ..state,
+        creation: Some({ ..creation, worktree, worktree_probe: None, }),
+      }
       if result is Err(error) && !state.creating_session() {
         let (next, cmd) = next.failed(error)
         return (next, cmd, None)
@@ -847,6 +854,7 @@ pub fn update(
             ..creation,
             destination,
             worktree: Unavailable,
+            worktree_probe: None,
             creation_id: @uuid.mint(),
             navigation,
           }
@@ -860,6 +868,7 @@ pub fn update(
         creation_id: @uuid.mint(),
         destination,
         worktree: Unavailable,
+        worktree_probe: None,
         request,
         navigation,
         approval: "review",

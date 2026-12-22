@@ -31,7 +31,7 @@ test "only the selected project can enable a fresh worktree on a Cloud draft" {
     NewCloudProjectChat("fixture-user", "one"),
     project_model(),
   )
-  guard one.cloud.creation is Some({ worktree: @cloud.Checking(first), .. }) else {
+  guard one.cloud.creation is Some({ worktree_probe: Some(first), .. }) else {
     fail("missing Git check")
   }
   let (_, two) = update(
@@ -39,7 +39,7 @@ test "only the selected project can enable a fresh worktree on a Cloud draft" {
     NewCloudProjectChat("fixture-user", "two"),
     one,
   )
-  guard two.cloud.creation is Some({ worktree: @cloud.Checking(second), .. }) else {
+  guard two.cloud.creation is Some({ worktree_probe: Some(second), .. }) else {
     fail("missing Git check after switching projects")
   }
   let (_, late) = update(

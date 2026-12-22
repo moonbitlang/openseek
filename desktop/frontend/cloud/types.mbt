@@ -274,6 +274,7 @@ pub struct Creation {
   creation_id : String
   destination : Destination
   worktree : WorktreeChoice
+  worktree_probe : Int32?
   request : Int32
   navigation : Int32
   approval : String
