@@ -364,19 +364,20 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
   await openFile(app, 'report.pdf');
   await expectPdf(page);
 
-  await page.getByRole('spinbutton', { name: 'PDF page number', exact: true }).fill('2');
-  await page.getByRole('spinbutton', { name: 'PDF page number', exact: true }).press('Enter');
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('2');
+  await page.getByRole('spinbutton').fill('2');
+  await page.getByRole('spinbutton').press('Enter');
+  await expect(page.getByRole('spinbutton')).toHaveValue('2');
 
   const editToggle = page.getByTestId('pdf-edit-toggle');
   await editToggle.click();
   await expect(editToggle).toHaveAttribute('aria-pressed', 'true');
 
-  const lineBox = page.locator('[data-pdf-edit-line="p2:s0:o3-3:l0"]');
+  const boxes = page.locator('[data-pdf-edit-page="2"]');
+  const lineBox = boxes.first();
   await expect(lineBox).toBeVisible();
   await lineBox.click();
 
-  const inlineInput = page.locator('[data-pdf-edit-input="p2:s0:o3-3:l0"]');
+  const inlineInput = page.locator('[data-pdf-edit-input]');
   await expect(inlineInput).toBeVisible();
   await expect(inlineInput).toHaveValue('Second page selection');
 
@@ -384,7 +385,7 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
   await inlineInput.fill('Discarded draft with a longer line');
   await expect.poll(() => app.requests.find(r => r.method === 'fs.preview_pdf_text')?.params.replacement_text)
     .toBe('Discarded draft with a longer line');
-  // End now follows the draft PDF's last insertion point, not the saved line.
+  // End follows the draft PDF's last insertion point.
   await expect(async () => {
     await inlineInput.press('Home');
     await inlineInput.press('End');
@@ -429,7 +430,7 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
   const scrollContainer = page.locator('.pdf-container');
   const scrollBefore = await scrollContainer.evaluate(el => el.scrollTop);
   await expect(page.locator('.viewer-notice')).toBeHidden();
-  await expect(page.getByRole('spinbutton', { name: 'PDF page number', exact: true })).toHaveValue('2');
+  await expect(page.getByRole('spinbutton')).toHaveValue('2');
   await expect(editToggle).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('Second page updated');
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('PDF attachments retain source references');
@@ -437,13 +438,12 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
   expect(await scrollContainer.evaluate(el => el.scrollTop)).toBe(scrollBefore);
 
   // Second consecutive edit on another line succeeds cleanly after the watcher notification settles
-  const secondLineBox = page.locator('[data-pdf-edit-line="p2:s0:o5-5:l1"]');
+  const secondLineBox = boxes.nth(1);
   await expect(secondLineBox).toBeVisible();
   await secondLineBox.click();
-  const secondInput = page.locator('[data-pdf-edit-input="p2:s0:o5-5:l1"]');
-  await expect(secondInput).toBeVisible();
-  await secondInput.fill('PDF attachments edited twice');
-  await secondInput.press('Enter');
+  await expect(inlineInput).toBeVisible();
+  await inlineInput.fill('PDF attachments edited twice');
+  await inlineInput.press('Enter');
 
   await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(2);
   const secondEditReq = app.requests.filter(r => r.method === 'fs.edit_pdf_text')[1].params;
@@ -464,19 +464,17 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
 
   // Commit by clicking directly into another paragraph.
   await secondLineBox.click();
-  const thirdInput = page.locator('[data-pdf-edit-input="p2:s0:o5-5:l1"]');
-  await expect(thirdInput).toBeFocused();
-  await thirdInput.fill('PDF attachments edited three times');
+  await expect(inlineInput).toBeFocused();
+  await inlineInput.fill('PDF attachments edited three times');
 
   await lineBox.click();
 
   await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(3);
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('PDF attachments edited three times');
   // The next editor stays open across the previous save.
-  const fourthInput = page.locator('[data-pdf-edit-input="p2:s0:o3-3:l0"]');
-  await expect(fourthInput).toBeVisible();
-  await fourthInput.fill('Second page fourth edit');
-  await fourthInput.press('Enter');
+  await expect(inlineInput).toBeVisible();
+  await inlineInput.fill('Second page fourth edit');
+  await inlineInput.press('Enter');
 
   await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(4);
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('Second page fourth edit');
@@ -495,6 +493,34 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
   await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text').length).toBe(6);
   await expect(page.locator('.page[data-page-number="2"] .textLayer')).toContainText('Second page fourth edit');
   expect(app.pageErrors).toEqual([]);
+});
+
+test('undo restores the external revision discovered when entering PDF editing', async ({ page }) => {
+  const app = await setup(page);
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+
+  // Change the disk copy before the watcher delivers an event. Inspection
+  // must refresh the viewer and seed undo with the same version.
+  const office = app.officeFiles['docs/report.pdf'];
+  office.pdfLines = app.defaultPdfLines();
+  office.pdfLines[1].text = 'External version';
+  office.pdfLines[1].expected_line_texts = ['External version'];
+  office.sig = 'external';
+  const external = app.buildTwoPagePdfBase64(office.pdfLines);
+  office.data_base64 = external;
+  await page.getByTestId('pdf-edit-toggle').click();
+  const firstPage = page.locator('.page[data-page-number="1"] .textLayer');
+  await expect(firstPage).toContainText('External version');
+  await page.locator('[data-pdf-edit-page="1"]').first().click();
+  const editor = page.locator('[data-pdf-edit-input]');
+  await editor.fill('Local change');
+  await editor.press('Enter');
+  await expect(firstPage).toContainText('Local change');
+  await page.getByTestId('pdf-undo').click();
+  await expect(page.getByTestId('pdf-redo')).toBeEnabled();
+  await expect(firstPage).toContainText('External version');
+  expect(office.data_base64).toBe(external);
 });
 
 test('PDF editing accepts input during a write and preserves focus across the saved page redraw', async ({ page }) => {
