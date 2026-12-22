@@ -19,8 +19,6 @@ pub fn deliver_host_output(channel~ : @interop.ChannelId, id~ : String, sequence
 
 pub let router : Router
 
-pub fn sync_cloud_account(CloudAccount?) -> @cmd.Cmd
-
 // Errors
 
 // Types and methods
@@ -30,6 +28,8 @@ pub(all) struct CloudAccount {
   token : String
   epoch : Int32
 }
+pub fn CloudAccount::clear() -> @cmd.Cmd
+pub fn CloudAccount::sync(Self) -> @cmd.Cmd
 
 pub(all) enum CloudEvent {
   Output(connection~ : Connection, transport~ : TransportId, id~ : String, sequence~ : Int32, data~ : String)

@@ -53,7 +53,12 @@ pub fn State::reconcile(
   input : Input,
 ) -> (State, @cmd.Cmd) {
   let commands : Array[@cmd.Cmd] = []
-  commands.push(@pty.sync_cloud_account(input.cloud_access))
+  commands.push(
+    match input.cloud_access {
+      Some(account) => account.sync()
+      None => @pty.CloudAccount::clear()
+    },
+  )
   let live_channels = input.live_channels.map(channel => {
     Connection::Host(channel)
   })

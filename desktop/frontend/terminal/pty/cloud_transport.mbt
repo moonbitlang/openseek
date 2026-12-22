@@ -28,9 +28,7 @@ impl Show for CloudTerminalUnavailable with fn output(self, logger) {
 }
 
 ///|
-/// Retiring the account closes only this client's sockets. No connection or
-/// command is automatically restored after loss or account replacement.
-pub fn sync_cloud_account(access : CloudAccount?) -> @cmd.Cmd {
+fn set_cloud_account(access : CloudAccount?) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     let replaced = cloud_account.val.map(value => (value.account, value.epoch)) !=
       access.map(value => (value.account, value.epoch))
@@ -49,6 +47,19 @@ pub fn sync_cloud_account(access : CloudAccount?) -> @cmd.Cmd {
       }
     }
   })
+}
+
+///|
+/// Publish the signed-in Cloud account to the PTY layer, closing existing
+/// sockets when the account identity or epoch changes.
+pub fn CloudAccount::sync(self : CloudAccount) -> @cmd.Cmd {
+  set_cloud_account(Some(self))
+}
+
+///|
+/// Clear the active Cloud account on sign-out and close all open Cloud sockets.
+pub fn CloudAccount::clear() -> @cmd.Cmd {
+  set_cloud_account(None)
 }
 
 ///|
