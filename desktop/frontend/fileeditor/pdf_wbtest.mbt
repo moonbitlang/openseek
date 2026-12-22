@@ -493,7 +493,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_true(editing.is_pdf_text_editing(ctx))
   assert_true(pdf_in(editing, path).text_lines is PdfTextLinesLoading)
   let sample_line = pdf_test_line(
-    2, "p2:s0:o3-3:l0", "Second page selection", 72.0, 705.5, 274.34, 728.62, 710.0,
+    2, "p2:s0:o3-3:l0", "Second page selection", 72.0, 705.5, 274.34, 728.62,
   )
   let (_, loaded_lines) = update_pdf(
     editing,
@@ -519,15 +519,11 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       path: path.path,
       expected_sig: "pdf:1",
       page: 2,
-      source: [{ id: "p2:s0:o3-3:l0", text: "Second page selection", }],
+      block_id: "p2:s0:o3-3:l0",
       segments: ["Second page edited"],
-      wrap: None,
     }),
   )
-  assert_eq(
-    saving.pdf_write(path).queue()[0].edit.source[0].id,
-    "p2:s0:o3-3:l0",
-  )
+  assert_eq(saving.pdf_write(path).queue()[0].edit.block_id, "p2:s0:o3-3:l0")
   // While write is active, watcher StatsLoaded must not start a competing reload
   let (_, during_save_stat) = update(
     test_emit(),
@@ -541,7 +537,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     ctx,
   )
   assert_eq(
-    during_save_stat.pdf_write(path).queue()[0].edit.source[0].id,
+    during_save_stat.pdf_write(path).queue()[0].edit.block_id,
     "p2:s0:o3-3:l0",
   )
   assert_true(during_save_stat.is_pdf_text_editing(ctx))
@@ -566,13 +562,9 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   // advances sig + generation, pushes undo_stack, and preserves page=2 and edit_mode=true
   let second_line = pdf_test_line(
     2, "p2:s0:o5-5:l1", "PDF attachments retain source references", 72.0, 676.8,
-    280.0, 691.5, 680.0,
+    280.0, 691.5,
   )
-  let updated_line = {
-    ..sample_line,
-    text: "Second page edited",
-    source: [{ id: sample_line.line_id(), text: "Second page edited", }],
-  }
+  let updated_line = { ..sample_line, text: "Second page edited", }
   let orig_bytes = document.bytes
   let new_pdf = b"%PDF-1.7 edited"
   let saved_reply = (
@@ -660,18 +652,12 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       path: path.path,
       expected_sig: "pdf:2",
       page: 2,
-      source: [
-        {
-          id: "p2:s0:o5-5:l1",
-          text: "PDF attachments retain source references",
-        },
-      ],
+      block_id: "p2:s0:o5-5:l1",
       segments: ["PDF attachments edited twice"],
-      wrap: None,
     }),
   )
   assert_eq(
-    saving_second.pdf_write(path).queue()[0].edit.source[0].id,
+    saving_second.pdf_write(path).queue()[0].edit.block_id,
     "p2:s0:o5-5:l1",
   )
 }
@@ -680,7 +666,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
 test "steady-state PDF runtime events during edit mode do not remount or raise selection errors" {
   let (fixture, ctx, path, document) = pdf_fixture()
   let sample_line = pdf_test_line(
-    1, "p1:s0:o3-3:l0", "Editable line", 72, 700, 240, 716, 703.2,
+    1, "p1:s0:o3-3:l0", "Editable line", 72, 700, 240, 716,
   )
   let state = fixture.with_pdf_document(path, {
     ..document,
@@ -709,9 +695,7 @@ test "steady-state PDF runtime events during edit mode do not remount or raise s
 ///|
 test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift never roll back or drop PDF saves" {
   let (fixture, ctx, path, document) = pdf_fixture()
-  let line1 = pdf_test_line(
-    1, "p1:s0:o3-3:l0", "Line one", 72, 700, 240, 716, 703.2,
-  )
+  let line1 = pdf_test_line(1, "p1:s0:o3-3:l0", "Line one", 72, 700, 240, 716)
   let ready = fixture.with_pdf_document(path, {
     ..document,
     status: PdfReady,
@@ -728,15 +712,11 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       path: path.path,
       expected_sig: "pdf:1",
       page: 1,
-      source: [{ id: "p1:s0:o3-3:l0", text: "Line one", }],
+      block_id: "p1:s0:o3-3:l0",
       segments: ["Line one edited"],
-      wrap: None,
     }),
   )
-  assert_eq(
-    saving1.pdf_write(path).queue()[0].edit.source[0].id,
-    "p1:s0:o3-3:l0",
-  )
+  assert_eq(saving1.pdf_write(path).queue()[0].edit.block_id, "p1:s0:o3-3:l0")
   // While Edit #1 is in flight, an earlier watcher FileLoaded arrives with
   // drifted metadata sig ("pdf:1:xattr"); it must NOT clobber write or generation!
   let (_, during_save) = update(
@@ -746,17 +726,13 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
     ctx,
   )
   assert_eq(
-    during_save.pdf_write(path).queue()[0].edit.source[0].id,
+    during_save.pdf_write(path).queue()[0].edit.block_id,
     "p1:s0:o3-3:l0",
   )
   assert_eq(pdf_in(during_save, path).generation, 7)
   // Edit #1 finishes and must be accepted cleanly (not dropped!)
   let bytes_v2 = b"%PDF-1.7 v2"
-  let line1_v2 = {
-    ..line1,
-    text: "Line one edited",
-    source: [{ id: line1.line_id(), text: "Line one edited", }],
-  }
+  let line1_v2 = { ..line1, text: "Line one edited", }
   let (_, saved1) = update_pdf(
     dispatch=test_emit(),
     during_save,
@@ -817,15 +793,11 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       path: path.path,
       expected_sig: "pdf:2",
       page: 1,
-      source: [{ id: "p1:s0:o3-3:l0", text: "Line one edited", }],
+      block_id: "p1:s0:o3-3:l0",
       segments: ["Line one edited twice"],
-      wrap: None,
     }),
   )
-  assert_eq(
-    saving2.pdf_write(path).queue()[0].edit.source[0].id,
-    "p1:s0:o3-3:l0",
-  )
+  assert_eq(saving2.pdf_write(path).queue()[0].edit.block_id, "p1:s0:o3-3:l0")
 }
 
 ///|
@@ -837,24 +809,13 @@ fn pdf_test_line(
   min_y : Double,
   max_x : Double,
   max_y : Double,
-  baseline_y : Double,
 ) -> @protocol.PdfEditableLine {
   {
     page,
-    source: [{ id: line_id, text, }],
-    min_x,
-    min_y,
-    max_x,
-    max_y,
-    trimmed_min_x: min_x,
-    trimmed_min_y: min_y,
-    trimmed_max_x: max_x,
-    trimmed_max_y: max_y,
-    baseline_x: min_x,
-    baseline_y,
+    block_id: line_id,
+    bounds: (min_x, min_y, max_x, max_y),
     text,
     spans: [],
-    wrap: None,
     editable: true,
   }
 }
@@ -862,8 +823,8 @@ fn pdf_test_line(
 ///|
 test "background PDF saves survive tab close and stop on a failed or ambiguous write" {
   let (fixture, ctx, path, document) = pdf_fixture()
-  let a = pdf_test_line(1, "a", "Alpha", 10, 20, 50, 35, 24)
-  let b = pdf_test_line(1, "b", "Beta", 10, 40, 50, 55, 44)
+  let a = pdf_test_line(1, "a", "Alpha", 10, 20, 50, 35)
+  let b = pdf_test_line(1, "b", "Beta", 10, 40, 50, 55)
   let ready = fixture.with_pdf_document(path, {
     ..document,
     status: PdfReady,
@@ -875,9 +836,8 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
       path: path.path,
       expected_sig: "pdf:1",
       page: 1,
-      source: l.source,
+      block_id: l.block_id,
       segments: [l.text + "!"],
-      wrap: None,
     })
   }
   let (_, first) = update_pdf(ready, ctx, commit(a))
@@ -940,17 +900,17 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
   let (_, renumbered) = update_pdf(
     both,
     ctx,
-    saved([a, { ..b, source: [{ id: "new-b", text: b.text, }], }]),
+    saved([a, { ..b, block_id: "new-b", }]),
   )
   assert_eq(
     renumbered.pdf_write(path).queue()[0].id,
     both.pdf_write(path).queue()[1].id,
   )
-  assert_eq(renumbered.pdf_write(path).queue()[0].edit.source[0].id, "new-b")
+  assert_eq(renumbered.pdf_write(path).queue()[0].edit.block_id, "new-b")
   let (_, ambiguous) = update_pdf(
     requested,
     ctx,
-    saved([a, b, { ..b, source: [{ id: "duplicate", text: b.text, }], }]),
+    saved([a, b, { ..b, block_id: "duplicate", }]),
   )
   assert_eq(ambiguous.pdf_recovery[path].map(d => d.text), ["Beta!"])
   assert_eq(ambiguous.pdf_write(path), Idle)

@@ -13,40 +13,14 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     text: "OpenSeek ",
     min_y: 705.5,
     max_y: 728.62,
-    baseline_x: 72.0,
-    baseline_y: 710.0,
-    font_size_user: 20.0,
-    font_weight: 700,
-    font_family: "STSongti-SC-Bold",
-    is_italic: false,
-    fill: Some([0.0, 0.1, 0.8]),
   }
-  let span1 = {
-    ..span0,
-    text: "PDF preview",
-    baseline_x: 156.0,
-    font_family: "FiraCode-Medium",
-    fill: None,
-  }
+  let span1 = { ..span0, text: "PDF preview", }
   let line : @protocol.PdfEditableLine = {
     page: 1,
-    source: [
-      { id: "p1:s0:o3-3:l0", text: "OpenSeek PDF", },
-      { id: "p1:s0:o5-5:l1", text: "preview", },
-    ],
-    min_x: 72.0,
-    min_y: 685.5,
-    max_x: 286.52,
-    max_y: 728.62,
-    trimmed_min_x: 74.0,
-    trimmed_min_y: 685.5,
-    trimmed_max_x: 286.52,
-    trimmed_max_y: 728.62,
-    baseline_x: 72.0,
-    baseline_y: 710.0,
+    block_id: "a",
+    bounds: (74.0, 685.5, 286.52, 728.62),
     text: "OpenSeek PDF preview",
     spans: [span0, span1],
-    wrap: Some((214.52, 24.0)),
     editable: true,
   }
   for
@@ -65,9 +39,8 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     path: "/workspace/docs/report.pdf",
     expected_sig: "100:0:100:0:2048",
     page: 1,
-    source: line.source,
+    block_id: line.block_id,
     segments: ["OpenSeek ", "PDF edited"],
-    wrap: line.wrap,
   }
   let decoded_edit : @protocol.EditPdfTextPayload = @json.from_json(
     edit_req.to_json(),
@@ -95,15 +68,20 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     _ => None
   }
   assert_true(missing is None)
-  let deletion = { ..edit_req, segments: [""], wrap: None, }
+  let deletion = { ..edit_req, segments: [""], }
   assert_true(
-    deletion.to_json() is { "segments": [String("")], "wrap": Null, .. },
+    deletion.to_json()
+    is { "segments": [String("")], "block_id": String("a"), .. },
   )
   let roundtrip : @protocol.EditPdfTextPayload = @json.from_json(
     deletion.to_json(),
   )
   assert_eq(roundtrip, deletion)
-  for invalid in [{ ..line, max_x: 0.0, }, { ..line, source: [], }] {
+  for
+    invalid in [
+      { ..line, bounds: (1.0, 1.0, 0.0, 0.0), },
+      { ..line, block_id: "", },
+    ] {
     let bad : @protocol.PdfEditableLine? = Some(
       @json.from_json(invalid.to_json()),
     ) catch {
@@ -117,7 +95,16 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
         PdfTextSaved(data_base64="JVBERi0xLjQK", sig="101:0:101:0:2100", lines=[
           line,
         ]),
-        PdfTextPreview(data_base64="JVBERi0xLjQK", lines=[line]),
+        PdfTextPreview(
+          data_base64="JVBERi0xLjQK",
+          block=Some(line),
+          dirty_rect=line.bounds,
+        ),
+        PdfTextPreview(
+          data_base64="JVBERi0xLjQK",
+          block=None,
+          dirty_rect=line.bounds,
+        ),
         PdfTextConflict(current_sig=Some("102:0:102:0:2048")),
         PdfTextConflict(current_sig=None),
         PdfTextRefused(message="missing glyph U+539F"),

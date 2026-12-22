@@ -1,32 +1,20 @@
 ///|
 // A rewrite may renumber content operators, even in another block on the
-// same page. Only reuse a queued edit at the same baseline and with the same
+// same page. Only reuse a queued edit at the same bounds and with the same
 // text and span layout. Never choose a target by its array index.
 fn rebase_pdf_queue(
   job : PdfJob,
   lines : Array[@protocol.PdfEditableLine],
   sig : String,
 ) -> Array[PdfPendingEdit]? {
-  if job.write.queue().length() <= 1 {
-    return Some([])
-  }
-  guard job.baseline.text_lines is PdfTextLinesReady(previous) else {
-    return None
-  }
   let result = []
-  for item in job.write.queue()[1:] {
-    let edit = item.edit
-    guard [
-        for l in previous if l.page == edit.page && l.source == edit.source => l
-      ]
-      is [old] else {
+  for item in job.write.queue().iter().drop(1) {
+    guard pdf_match_line(item.original, lines) is Some(line) else {
       return None
     }
-    guard pdf_match_line(old, lines) is Some(i) else { return None }
-    let line = lines[i]
     result.push({
       ..item,
-      edit: { ..edit, expected_sig: sig, source: line.source, },
+      edit: { ..item.edit, expected_sig: sig, block_id: line.block_id, },
     })
   }
   Some(result)
@@ -135,8 +123,8 @@ fn PdfPendingEdit::draft(self : PdfPendingEdit) -> PdfDraft {
   let edit = self.edit
   {
     page: edit.page,
-    line_id: edit.source[0].id,
-    original: edit.source.map(l => l.text).join("\n"),
+    line_id: edit.block_id,
+    original: self.original.text,
     text: edit.segments.join(""),
   }
 }

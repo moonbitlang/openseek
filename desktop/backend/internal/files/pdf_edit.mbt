@@ -6,7 +6,7 @@ priv struct PdfEditSource {
   sig : String
   digest : FixedArray[Byte]
   doc : @pdf.PdfDocument
-  lines : Array[@protocol.PdfEditableLine]?
+  lines : Array[PdfBlock]?
   mut draft : PdfDraft?
   mut layout : PdfLayoutPage?
 }
@@ -34,7 +34,7 @@ fn remember_pdf_source(
   sig : String,
   digest : FixedArray[Byte],
   doc : @pdf.PdfDocument,
-  lines : Array[@protocol.PdfEditableLine]?,
+  lines : Array[PdfBlock]?,
 ) -> PdfEditSource {
   record_pdf_digest(target, sig, digest)
   let source : PdfEditSource = {
@@ -115,23 +115,10 @@ fn finite_rect_ok(b : @pdfgeom.PdfRectangle) -> Bool {
 }
 
 ///|
-fn pdf_baseline(
-  x : Double,
-  y : Double,
-  b : @pdfgeom.PdfRectangle,
-) -> (Double, Double) {
-  (
-    if x.is_finite() {
-      x
-    } else {
-      b.min_x
-    },
-    if y.is_finite() {
-      y
-    } else {
-      b.min_y + (b.max_y - b.min_y) * 0.2
-    },
-  )
+priv struct PdfBlock {
+  raw : @textedit.EditableTextBlock
+  originals : Array[String]
+  line : @protocol.PdfEditableLine
 }
 
 ///|
@@ -186,11 +173,11 @@ fn pdf_span_carets(
 }
 
 ///|
-fn extract_protocol_pdf_lines(
+fn pdf_blocks(
   doc : @pdf.PdfDocument,
-  reuse? : (Int32, Array[@protocol.PdfEditableLine]),
-) -> Result[Array[@protocol.PdfEditableLine], String] {
-  let out : Array[@protocol.PdfEditableLine] = []
+  reuse? : (Int32, Array[PdfBlock]),
+) -> Result[Array[PdfBlock], String] {
+  let out : Array[PdfBlock] = []
   let pages = doc.pages_of_pagetree() catch {
     err => return Err(@pdfcore.pdf_error_summary(err))
   }
@@ -204,10 +191,9 @@ fn extract_protocol_pdf_lines(
     let page_lines = @textedit.inspect_page_text_lines(doc, page) catch {
       err => return Err(pdf_textedit_error_message(err))
     }
-    let line_by_id : Map[String, @textedit.EditableTextLine] = Map([])
-    for l in page_lines {
-      line_by_id[l.line_id] = l
-    }
+    let line_by_id = Map::from_iter(
+      page_lines.iter().map(l => (l.line_id, l.text)),
+    )
     let page_blocks = @textedit.inspect_page_text_blocks(doc, page) catch {
       err => return Err(pdf_textedit_error_message(err))
     }
@@ -235,85 +221,55 @@ fn extract_protocol_pdf_lines(
       } else {
         b
       }
-      let base = block.baseline_origin
-      let (baseline_x, baseline_y) = pdf_baseline(base.x, base.y, b)
-      let source : Array[@protocol.PdfSourceLine] = []
+      let originals = []
       for id in block.line_ids {
-        guard line_by_id.get(id) is Some(line) else {
+        guard line_by_id.get(id) is Some(text) else {
           return Err("Missing PDF source line")
         }
-        source.push({ id, text: line.text, })
+        originals.push(text)
       }
-      if source.is_empty() {
+      if originals.is_empty() {
         continue
       }
-      let proto_spans : Array[@protocol.PdfEditableSpan] = []
+      let spans : Array[@protocol.PdfEditableSpan] = []
       for i, sp in block.spans {
         // The editor preserves empty runs and sends replacements in this order.
         if sp.span_index != i ||
           sp.font_size_user <= 0 ||
           !sp.font_size_user.is_finite() ||
           !finite_rect_ok(sp.bbox) {
-          continue
+          spans.clear()
+          break
         }
-        let (sbx, sby) = pdf_baseline(
-          sp.baseline_origin.x,
-          sp.baseline_origin.y,
-          sp.bbox,
-        )
-        let sprof = sp.font_profile
-        proto_spans.push({
+        spans.push({
           carets: pdf_span_carets(sp, glyphs),
           line_index: sp.line_index,
           text: sp.text,
           min_y: sp.bbox.min_y,
           max_y: sp.bbox.max_y,
-          baseline_x: sbx,
-          baseline_y: sby,
-          font_size_user: sp.font_size_user,
-          font_weight: sp.font_weight,
-          font_family: sprof.basefont,
-          is_italic: sprof.is_italic,
-          fill: match sp.fill_colour {
-            Some(PdfContentGrey(v)) => Some([v])
-            Some(PdfContentRGB(r, g, b)) => Some([r, g, b])
-            Some(PdfContentCMYK(c, m, y, k)) => Some([c, m, y, k])
-            None => None
-          },
         })
       }
       out.push({
-        page,
-        source,
-        min_x: b.min_x,
-        min_y: b.min_y,
-        max_x: b.max_x,
-        max_y: b.max_y,
-        trimmed_min_x: tb.min_x,
-        trimmed_min_y: tb.min_y,
-        trimmed_max_x: tb.max_x,
-        trimmed_max_y: tb.max_y,
-        baseline_x,
-        baseline_y,
-        text: block.text,
-        spans: proto_spans,
-        wrap: if block.is_multiline_paragraph {
-          Some((block.wrap_width_user, block.line_leading_user))
-        } else {
-          None
+        raw: block,
+        originals,
+        line: {
+          page,
+          block_id: block.block_id,
+          bounds: (tb.min_x, tb.min_y, tb.max_x, tb.max_y),
+          text: block.text,
+          spans,
+          editable: block.status is Editable &&
+          block.baseline_angle_rad.abs() <= 0.01 &&
+          !spans.is_empty(),
         },
-        editable: block.status is Editable &&
-        block.baseline_angle_rad.abs() <= 0.01 &&
-        !proto_spans.is_empty() &&
-        proto_spans.length() == block.spans.length(),
       })
     }
   }
   if reuse is Some((changed, original)) {
-    let lines = [ for l in original if l.page < changed => l ]
+    let lines = [ for l in original if l.line.page < changed => l ]
     lines.append(out)
     for l in original {
-      if l.page > changed {
+      if l.line.page > changed {
         lines.push(l)
       }
     }
@@ -353,7 +309,7 @@ pub async fn inspect_pdf_text(
   if doc.is_encrypted() {
     return PdfTextEncrypted
   }
-  match extract_protocol_pdf_lines(doc) {
+  match pdf_blocks(doc) {
     Ok(lines) => {
       ignore(
         remember_pdf_source(
@@ -364,7 +320,7 @@ pub async fn inspect_pdf_text(
           Some(lines),
         ),
       )
-      PdfTextLines(sig~, lines~)
+      PdfTextLines(sig~, lines=lines.map(b => b.line))
     }
     Err(message) => PdfTextInspectFailed(message~)
   }
@@ -373,20 +329,10 @@ pub async fn inspect_pdf_text(
 ///|
 async fn apply_pdf_edit(
   doc : @pdf.PdfDocument,
-  payload : @protocol.EditPdfTextPayload,
+  edit : @textedit.PdfRichBlockEdit,
   bundled_fonts_dir : String?,
   allow_system_fonts : Bool,
 ) -> Result[@pdf.PdfDocument, String] {
-  let edit = @textedit.PdfRichBlockEdit::{
-    page: payload.page,
-    line_ids: payload.source.map(l => l.id),
-    expected_line_texts: payload.source.map(l => l.text),
-    segments: [
-      for i, text in payload.segments => { span_index: Some(i), text, }
-    ],
-    wrap_width_user: payload.wrap.map(w => w.0),
-    line_leading_user: payload.wrap.map(w => w.1),
-  }
   // pdflite resolves synchronously. Retry only when an asynchronous font
   // lookup supplied a new face for the missing style and glyph.
   let loaded : Array[
@@ -429,21 +375,17 @@ async fn apply_pdf_edit(
 async fn preview_pdf_layout(
   source : PdfEditSource,
   payload : @protocol.EditPdfTextPayload,
+  original : PdfBlock,
+  edit : @textedit.PdfRichBlockEdit,
   expected_pages : Int32,
   bundled_fonts_dir : String?,
   allow_system_fonts : Bool,
 ) -> @protocol.EditPdfTextReply? {
-  guard (source.preview_layout(payload, expected_pages) catch { _ => None })
+  guard (source.preview_layout(original, expected_pages) catch { _ => None })
     is Some(layout) else {
     return None
   }
-  let page_edit = {
-    ..payload,
-    page: 1,
-    source: [
-      for i, line in payload.source => { ..line, id: layout.line_ids[i], }
-    ],
-  }
+  let page_edit = { ..edit, page: 1, line_ids: layout.line_ids, }
   guard apply_pdf_edit(
       layout.doc,
       page_edit,
@@ -453,7 +395,7 @@ async fn preview_pdf_layout(
     is Ok(edited) else {
     return None
   }
-  guard extract_protocol_pdf_lines(edited) is Ok(lines) else { return None }
+  guard pdf_blocks(edited) is Ok(lines) else { return None }
   guard (layout.restore_paint(edited) catch { _ => false }) else { return None }
   let bytes = @pdf.pdf_write_document(edited) catch { _ => return None }
   if bytes.length() > MaxOfficeFileBytes {
@@ -469,7 +411,7 @@ async fn preview_pdf_layout(
       doc: edited,
     })
   }
-  Some(PdfTextPreview(data_base64=@base64.encode(bytes), lines~))
+  Some(pdf_preview(bytes, original, lines, payload.segments.join("")))
 }
 
 ///|
@@ -550,7 +492,7 @@ pub async fn edit_pdf_text(
   let expected_pages = doc.endpage() catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
-  let out_bytes = match request {
+  let (out_bytes, preview_target) = match request {
     RestoreSnapshot(data_base64=restore_b64, ..) => {
       if preview {
         return PdfTextRefused(message="History restores cannot be previewed.")
@@ -558,15 +500,43 @@ pub async fn edit_pdf_text(
       let restored = @base64.decode(restore_b64) catch {
         _ => return PdfTextRefused(message="Malformed PDF history snapshot.")
       }
-      restored
+      (restored, None)
     }
     ReplaceText(payload) => {
       if payload.page < 1 || payload.page > expected_pages {
         return PdfTextRefused(message="Page \{payload.page} is out of range.")
       }
+      let original = match source.lookup(payload) {
+        Ok(Some(block)) => block
+        Ok(None) => return PdfTextConflict(current_sig=Some(current_sig))
+        Err(message) => return PdfTextRefused(message~)
+      }
+      let block = original.raw
+      guard original.line.editable &&
+        payload.segments.length() == block.spans.length() else {
+        return PdfTextRefused(message="Invalid PDF text replacement.")
+      }
+      let edit : @textedit.PdfRichBlockEdit = {
+        page: payload.page,
+        line_ids: block.line_ids,
+        expected_line_texts: original.originals,
+        segments: [
+          for i, text in payload.segments => { span_index: Some(i), text, }
+        ],
+        wrap_width_user: if block.is_multiline_paragraph {
+          Some(block.wrap_width_user)
+        } else {
+          None
+        },
+        line_leading_user: if block.is_multiline_paragraph {
+          Some(block.line_leading_user)
+        } else {
+          None
+        },
+      }
       if preview &&
         preview_pdf_layout(
-          source, payload, expected_pages, bundled_fonts_dir, allow_system_fonts,
+          source, payload, original, edit, expected_pages, bundled_fonts_dir, allow_system_fonts,
         )
         is Some(reply) {
         return reply
@@ -578,7 +548,7 @@ pub async fn edit_pdf_text(
         draft.doc
       } else {
         let edited = match
-          apply_pdf_edit(doc, payload, bundled_fonts_dir, allow_system_fonts) {
+          apply_pdf_edit(doc, edit, bundled_fonts_dir, allow_system_fonts) {
           Ok(edited) => edited
           Err(message) => return PdfTextRefused(message~)
         }
@@ -602,7 +572,7 @@ pub async fn edit_pdf_text(
       let written = @pdf.pdf_write_document(output) catch {
         err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
       }
-      written
+      (written, if preview { Some((original, payload)) } else { None })
     }
   }
   if out_bytes.length() > MaxOfficeFileBytes {
@@ -625,14 +595,16 @@ pub async fn edit_pdf_text(
   } else {
     None
   }
-  let updated_lines = match extract_protocol_pdf_lines(reparsed, reuse?) {
+  let updated_lines = match pdf_blocks(reparsed, reuse?) {
     Ok(lines) => lines
     Err(message) => return PdfTextRefused(message~)
   }
-  if preview {
-    return PdfTextPreview(
-      data_base64=@base64.encode(out_bytes),
-      lines=updated_lines,
+  if preview_target is Some((original, payload)) {
+    return pdf_preview(
+      out_bytes,
+      original,
+      updated_lines,
+      payload.segments.join(""),
     )
   }
   let mut conflict : @protocol.EditPdfTextReply? = None
@@ -680,6 +652,6 @@ pub async fn edit_pdf_text(
   PdfTextSaved(
     data_base64=@base64.encode(out_bytes),
     sig=new_sig,
-    lines=updated_lines,
+    lines=updated_lines.map(b => b.line),
   )
 }

@@ -105,9 +105,8 @@ fn PdfInput::edit(
     path,
     expected_sig: sig,
     page: line.page,
-    source: line.source,
+    block_id: line.block_id,
     segments: self.segments,
-    wrap: line.wrap,
   }
 }
 
@@ -117,22 +116,19 @@ fn PdfInput::edit(
 fn pdf_match_line(
   old : @protocol.PdfEditableLine,
   lines : Array[@protocol.PdfEditableLine],
-) -> Int32? {
-  let mut found = None
-  for i, line in lines {
-    if line.editable &&
-      line.page == old.page &&
-      line.text == old.text &&
-      line.baseline_x == old.baseline_x &&
-      line.baseline_y == old.baseline_y &&
-      line.spans == old.spans {
-      if found is Some(_) {
-        return None
-      }
-      found = Some(i)
-    }
+) -> @protocol.PdfEditableLine? {
+  let matches = lines.filter(line => {
+    line.editable &&
+    line.page == old.page &&
+    line.bounds == old.bounds &&
+    line.text == old.text &&
+    line.spans == old.spans
+  })
+  if matches is [line] {
+    Some(line)
+  } else {
+    None
   }
-  found
 }
 
 ///|

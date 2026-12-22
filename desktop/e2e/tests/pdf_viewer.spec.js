@@ -464,7 +464,7 @@ test('native undo keeps a restored character in its original PDF style run', asy
     const split = line.text.indexOf('PDF');
     line.spans = [
       { ...span, text: line.text.slice(0, split), carets: span.carets.slice(0, split + 1) },
-      { ...span, text: line.text.slice(split), font_weight: 700,
+      { ...span, text: line.text.slice(split),
         carets: span.carets.slice(split).map(([i, x]) => [i - split, x]) },
     ];
     return reply;
@@ -554,8 +554,8 @@ test('a second PDF commit waits for the prior signature and follows renumbered o
     if (saves.length !== 1) return next();
     await gate.promise;
     const reply = await next();
-    reply.lines[1].source[0].id = 'p1:s0:o9-9:l1';
-    app.officeFiles['docs/report.pdf'].pdfLines[1].line_id = reply.lines[1].source[0].id;
+    reply.lines[1].block_id = 'p1:s0:o9-9:l1';
+    app.officeFiles['docs/report.pdf'].pdfLines[1].line_id = reply.lines[1].block_id;
     return reply;
   });
   const { boxes, editor } = await openPdfEditor(app);
@@ -574,7 +574,7 @@ test('a second PDF commit waits for the prior signature and follows renumbered o
   }
   await expect.poll(() => saves.length).toBe(2);
   expect(saves[1]).toMatchObject({
-    expected_sig: 'office:pdf:edit-1', source: [{ id: 'p1:s0:o9-9:l1' }], segments: ['Queued change'],
+    expected_sig: 'office:pdf:edit-1', block_id: 'p1:s0:o9-9:l1', segments: ['Queued change'],
   });
   const pageText = page.locator('#openseek-office-surface [data-page-number="1"]');
   await expect(pageText).toContainText('First change');

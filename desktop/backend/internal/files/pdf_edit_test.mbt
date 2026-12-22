@@ -15,9 +15,11 @@ fn plain_line_edit_payload(
     path,
     expected_sig,
     page: line.page,
-    source: line.source,
-    segments: [text],
-    wrap: line.wrap,
+    block_id: line.block_id,
+    // Replacing the entire selection empties any later style runs.
+    segments: [
+      for i in 0..<line.spans.length() => if i == 0 { text } else { "" }
+    ],
   }
 }
 
@@ -35,8 +37,6 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   assert_eq(lines.length(), 4)
   assert_eq(lines[0].text, "OpenSeek PDF preview")
   assert_true(lines[0].editable)
-  assert_true(!lines[0].spans[0].font_family.is_empty())
-  assert_eq(lines[0].spans[0].fill, Some([0.0]))
   assert_true(!lines[0].spans.is_empty())
   let draft = plain_line_edit_payload(
     uri_path,
@@ -45,17 +45,32 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
     "Draft on page two",
   )
   guard @files.edit_pdf_text(ReplaceText(draft), preview=true)
-    is PdfTextPreview(data_base64=preview, lines=preview_lines) else {
+    is PdfTextPreview(data_base64=preview, block=Some(preview_line), ..) else {
     fail("expected a one-page preview")
   }
   let preview_pdf = @pdf.pdf_read_document_from_bytes(@base64.decode(preview))
   assert_eq(preview_pdf.endpage(), 1)
-  assert_eq(preview_lines[0].text, "Draft on page two")
+  assert_eq(preview_line.text, "Draft on page two")
   assert_eq(@fs.read_binary(pdf_path), fixture_bytes)
-  assert_true(
-    lines[0].baseline_y >= lines[0].min_y &&
-    lines[0].baseline_y <= lines[0].max_y,
-  )
+  assert_eq(preview_line.page, 2)
+  assert_eq(preview_line.block_id, draft.block_id)
+  for preview in [true, false] {
+    assert_true(
+      @files.edit_pdf_text(
+        ReplaceText({ ..draft, block_id: "unknown", }),
+        preview~,
+      )
+      is PdfTextConflict(..),
+    )
+    assert_true(
+      @files.edit_pdf_text(
+        ReplaceText({ ..draft, segments: ["a", "b"], }),
+        preview~,
+      )
+      is PdfTextRefused(..),
+    )
+  }
+  assert_eq(@fs.read_binary(pdf_path), fixture_bytes)
   let saved = @files.edit_pdf_text(
     ReplaceText(
       plain_line_edit_payload(
@@ -185,8 +200,6 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
 }
 
 ///|
-
-///|
 async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk bytes are unchanged" {
   let dir = @fs.tmpdir(prefix="openseek-pdf-edit-meta-")
   defer @fs.remove(dir, recursive=true)
@@ -252,7 +265,7 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
 }
 
 ///|
-async test "inspect_pdf_text retains fill components from ICCBased cs/scn and preserves absent Pattern colors" {
+async test "editing preserves ICCBased ink and leaves unsupported text read-only" {
   let dir = @fs.tmpdir(prefix="openseek-pdf-colourspace-")
   defer @fs.remove(dir, recursive=true)
   let pdf_name = (s : String) => @pdfcore.pdf_name_of_bytes(@utf8.encode(s))
@@ -332,16 +345,24 @@ async test "inspect_pdf_text retains fill components from ICCBased cs/scn and pr
   let pdf_bytes = @pdf.pdf_write_document(doc)
   let pdf_path = "\{dir}/colourspace.pdf"
   let uri_path = write_pdf_fixture(pdf_path, pdf_bytes)
-  guard @files.inspect_pdf_text({ path: uri_path, }) is PdfTextLines(lines~, ..) else {
+  guard @files.inspect_pdf_text({ path: uri_path, })
+    is PdfTextLines(sig~, lines~) else {
     fail("expected PdfTextLines")
   }
   assert_eq(lines.length(), 5)
   assert_false(lines[4].editable)
-  assert_eq(lines[0].spans[0].fill, Some([0.0]))
-  let blue = lines[1].spans[0].fill.unwrap()
-  assert_eq(blue.map(v => (v * 255).round().to_int()), [29, 78, 216])
-  assert_eq(lines[2].spans[0].fill, Some([1.0, 1.0, 1.0]))
-  assert_eq(lines[3].spans[0].fill, None)
+  let edit = plain_line_edit_payload(uri_path, sig, lines[1], "Updated heading")
+  guard @files.edit_pdf_text(ReplaceText(edit)) is PdfTextSaved(..) else {
+    fail("heading edit")
+  }
+  let saved = @pdf.pdf_read_document_from_bytes(@fs.read_binary(pdf_path))
+  let blocks = @textedit.inspect_page_text_blocks(saved, 1)
+  assert_eq(blocks[1].text, "Updated heading")
+  guard blocks[1].spans[0].fill_colour is Some(PdfContentRGB(r, g, b)) else {
+    fail("blue heading")
+  }
+  assert_eq([r, g, b].map(v => (v * 255).round().to_int()), [29, 78, 216])
+  assert_eq(blocks[3].spans[0].fill_colour, None)
 }
 
 ///|
@@ -403,13 +424,8 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   }
   assert_eq(blocks0.length(), 1)
   let para = blocks0[0]
-  assert_true(para.wrap is Some(_))
-  assert_eq(para.source.length(), 2)
   assert_eq(para.spans.length(), 4)
-  assert_eq(para.spans[0].font_family, "Helvetica")
-  assert_eq(para.spans[1].font_family, "Courier")
-  assert_eq(para.spans[1].font_size_user, 9.0)
-  assert_eq(para.spans[1].fill, Some([1.0, 1.0, 1.0]))
+  assert_eq(para.spans.last().unwrap().line_index, 1)
   assert_eq(para.spans[0].carets.length(), para.spans[0].text.length() + 1)
   assert_eq(para.spans[1].carets.length(), 8)
   assert_true(
@@ -420,21 +436,20 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
     path: uri_path,
     expected_sig: sig0,
     page: 1,
-    source: para.source,
+    block_id: para.block_id,
     segments: [
       para.spans[0].text,
       "theorem",
       " to give a descriptive orem identifier for ",
       "it; kernel checks proof validity.",
     ],
-    wrap: para.wrap,
   }
   guard @files.edit_pdf_text(
       ReplaceText(edit),
       preview=true,
       allow_system_fonts=false,
     )
-    is PdfTextPreview(lines=preview_lines, ..) else {
+    is PdfTextPreview(block=Some(preview), ..) else {
     fail("expected rich preview")
   }
   assert_eq(@fs.read_binary(pdf_path), orig_bytes)
@@ -443,17 +458,20 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
     fail("expected PdfTextSaved for rich paragraph edit")
   }
   assert_eq(blocks1.length(), 1)
-  assert_eq(preview_lines, blocks1)
-  assert_true(blocks1[0].source.length() >= 3)
-  let mono_spans = [
-    for s in blocks1[0].spans if s.font_family == "Courier" => s
-  ]
-  assert_eq(mono_spans.length(), 1)
-  assert_eq(mono_spans[0].text.trim(), "theorem")
-  assert_eq(mono_spans[0].font_size_user, 9.0)
-  for s in blocks1[0].spans {
+  assert_eq(preview.spans, blocks1[0].spans)
+  assert_eq(preview.bounds, blocks1[0].bounds)
+  let actual = @pdf.pdf_read_document_from_bytes(@base64.decode(edited_b64))
+  let block = @textedit.inspect_page_text_blocks(actual, 1)[0]
+  assert_true(block.line_ids.length() >= 3)
+  guard block.spans.filter(s => s.font_profile.basefont == "Courier") is [mono] else {
+    fail("inline run")
+  }
+  assert_eq(mono.text.trim(), "theorem")
+  assert_eq(mono.font_size_user, 9.0)
+  assert_eq(mono.fill_colour, Some(PdfContentRGB(1.0, 1.0, 1.0)))
+  for s in block.spans {
     if s.text.contains("orem") && !s.text.contains("theorem") {
-      assert_eq(s.font_family, "Helvetica")
+      assert_eq(s.font_profile.basefont, "Helvetica")
       assert_eq(s.font_size_user, 11.0)
     }
   }
@@ -472,8 +490,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   }
   assert_eq(@fs.read_binary(pdf_path), orig_bytes)
   assert_eq(blocks2.length(), 1)
-  assert_eq(blocks2[0].source.length(), 2)
-  assert_eq(blocks2[0].text, para.text)
+  assert_eq(blocks2[0], para)
 
   // Redo via `restore_data_base64` forward to `edited_b64`
   let redone = @files.edit_pdf_text(
@@ -497,16 +514,19 @@ async test "preview drafts are isolated and cached pages match fresh inspection 
   guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
     fail("inspect")
   }
+  // Evict the cached source. A block ID must resolve again from the matching file.
+  let other = write_pdf_fixture(dir + "/other.pdf", original)
+  ignore(@files.inspect_pdf_text({ path: other, }))
   let edit = plain_line_edit_payload(path, sig, lines[2], "Final")
   for text in ["Discard", "Final"] {
     guard @files.edit_pdf_text(
         ReplaceText({ ..edit, segments: [text], }),
         preview=true,
       )
-      is PdfTextPreview(lines=page, ..) else {
+      is PdfTextPreview(block=Some(page), ..) else {
       fail("preview")
     }
-    assert_eq(page[0].text, text)
+    assert_eq(page.text, text)
   }
   guard @files.edit_pdf_text(ReplaceText(edit))
     is PdfTextSaved(sig=next, lines=saved, ..) else {
@@ -553,7 +573,7 @@ async test "paragraph previews lay out just the edited block and preserve neighb
           preview=true,
           allow_system_fonts=false,
         )
-        is PdfTextPreview(data_base64~, lines=layout) else {
+        is PdfTextPreview(data_base64~, block=layout, dirty_rect~) else {
         fail("preview")
       }
       let painted = @pdf.pdf_read_document_from_bytes(
@@ -564,13 +584,16 @@ async test "paragraph previews lay out just the edited block and preserve neighb
       let neighbor = lines[if index % 2 == 0 { index + 1 } else { index - 1 }]
       assert_true(blocks.any(b => b.text == neighbor.text))
       if text.is_empty() {
-        assert_true(layout.is_empty())
+        assert_true(layout is None)
+        assert_true(
+          dirty_rect.0 <= line.bounds.0 && dirty_rect.2 >= line.bounds.2,
+        )
         assert_eq(blocks.length(), 1)
       } else {
-        assert_eq(layout.map(b => b.text), [text])
+        assert_eq(layout.map(b => b.text), Some(text))
         assert_eq(blocks.length(), 2)
         assert_eq(blocks[index % 2].text, text)
-        assert_eq(blocks[index % 2].baseline_origin.y, line.baseline_y)
+        assert_eq(blocks[index % 2].bbox.min_y, line.spans[0].min_y)
       }
     }
   }

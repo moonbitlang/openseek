@@ -55,13 +55,6 @@ extern "js" fn PdfViewport::size(self : PdfViewport) -> FixedArray[Double] =
   #|v => [v.width,v.height]
 
 ///|
-extern "js" fn PdfViewport::epsilon(
-  self : PdfViewport,
-  source : @dom.Element,
-) -> Double =
-  #|(v,c) => 0.01 / (v.scale * Math.max(c.width/v.width,c.height/v.height))
-
-///|
 extern "js" fn PdfRenderJob::cancel(self : PdfRenderJob) -> Unit =
   #|task => task.cancel()
 

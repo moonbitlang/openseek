@@ -26,6 +26,7 @@ pub(all) enum PdfEditHistoryKind {
 #derive(Debug, Eq)
 pub(all) struct PdfPendingEdit {
   id : String
+  original : @protocol.PdfEditableLine
   edit : @protocol.EditPdfTextPayload
 }
 
@@ -85,7 +86,7 @@ fn PdfWriteState::blocks(
       after is Some(_) ||
       queue
       .iter()
-      .any(item => item.edit.page == page && item.edit.source[0].id == id)
+      .any(item => item.edit.page == page && item.edit.block_id == id)
   }
 }
 

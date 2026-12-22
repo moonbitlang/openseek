@@ -645,6 +645,7 @@ pub(all) struct PdfOutlineItem {
 #derive(Eq, @debug.Debug)
 pub(all) struct PdfPendingEdit {
   id : String
+  original : @protocol.PdfEditableLine
   edit : @protocol.EditPdfTextPayload
 }
 

@@ -29,7 +29,7 @@ fn PdfOverlay::open_editor(
   point : (Double, Double)?,
 ) -> Unit {
   let field = pdf_child(layer, "textarea", "pdf-inplace-edit-input")
-  field.set_attribute("data-pdf-edit-input", line.line_id())
+  field.set_attribute("data-pdf-edit-input", line.block_id)
   field.set_attribute("aria-label", self.view.edit_label)
   field.set_attribute("spellcheck", "false")
   field.set_attribute("wrap", "off")
@@ -87,7 +87,7 @@ fn PdfEditor::close(
     self.canvas.class_list().add("pdf-inplace-hot-swap-preview")
     self.canvas.set_attribute(
       "data-pending",
-      pdf_edit_id(self.overlay.view.generation, self.input.line.line_id()),
+      pdf_edit_id(self.overlay.view.generation, self.input.line.block_id),
     )
   } else {
     pdf_remove(self.canvas)
@@ -119,15 +119,15 @@ fn PdfEditor::rebase(
   self : PdfEditor,
   lines : Array[@protocol.PdfEditableLine],
 ) -> Unit {
-  guard pdf_match_line(self.input.line, lines) is Some(i) else {
+  guard pdf_match_line(self.input.line, lines) is Some(line) else {
     // Keep an ambiguous draft selectable, but never submit it to another block.
     self.field.set_attribute("readonly", "")
     self.message(self.overlay.view.preview_error)
     self.revision += 1
     return
   }
-  self.input.line = lines[i]
-  self.field.set_attribute("data-pdf-edit-input", lines[i].line_id())
+  self.input.line = line
+  self.field.set_attribute("data-pdf-edit-input", line.block_id)
   self.preview()
 }
 
@@ -376,7 +376,7 @@ async fn PdfEditor::render(self : PdfEditor, revision : Int32) -> Unit {
     edit,
   )
   guard current() else { return }
-  guard reply is PdfTextPreview(data_base64~, lines~) else {
+  guard reply is PdfTextPreview(data_base64~, block~, dirty_rect~) else {
     self.message(
       match reply {
         PdfTextConflict(..) => view.conflict
@@ -392,13 +392,7 @@ async fn PdfEditor::render(self : PdfEditor, revision : Int32) -> Unit {
     source.to_html_canvas_element() is Some(page) else {
     return
   }
-  let draft = pdf_preview_block(original, lines, text)
-  let area = pdf_preview_region(
-    original,
-    draft,
-    self.geom.viewport.epsilon(source),
-  )
-  guard self.paint(page, data_base64, area, current) is Some(canvas) &&
+  guard self.paint(page, data_base64, dirty_rect, current) is Some(canvas) &&
     current() else {
     return
   }
@@ -406,7 +400,7 @@ async fn PdfEditor::render(self : PdfEditor, revision : Int32) -> Unit {
   self.layer.replace_child(canvas.as_node(), self.canvas.as_node())
   self.canvas = canvas
   self.rendered = text
-  self.block = draft.unwrap_or(original)
+  self.block = block.unwrap_or(original)
   self.message("")
   self.layout()
 }

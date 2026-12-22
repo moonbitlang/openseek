@@ -37,12 +37,8 @@ fn PdfProjection::bounds(
   self : PdfProjection,
   line : @protocol.PdfEditableLine,
 ) -> PdfRect {
-  self.rect(
-    line.trimmed_min_x,
-    line.trimmed_min_y,
-    line.trimmed_max_x,
-    line.trimmed_max_y,
-  )
+  let (l, b, r, t) = line.bounds
+  self.rect(l, b, r, t)
 }
 
 ///|

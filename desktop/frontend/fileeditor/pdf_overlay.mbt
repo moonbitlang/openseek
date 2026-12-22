@@ -45,8 +45,8 @@ fn active_pdf_draft(surface_id : String) -> PdfDraft? {
   let line = editor.input.line
   Some({
     page: line.page,
-    line_id: line.line_id(),
-    original: line.source.map(l => l.text).join("\n"),
+    line_id: line.block_id,
+    original: line.text,
     text: editor.input.text,
   })
 }
@@ -210,15 +210,15 @@ fn PdfOverlay::layout(self : PdfOverlay) -> Unit {
       }
     }
     for line in self.view.by_page.get(n).unwrap_or([]) {
-      let box = match boxes.get(line.line_id()) {
+      let box = match boxes.get(line.block_id) {
         Some(box) => {
-          boxes.remove(line.line_id())
+          boxes.remove(line.block_id)
           box
         }
         None => {
           let box = pdf_child(layer, "button", "pdf-inplace-line-box")
           box.set_attribute("type", "button")
-          box.set_attribute("data-pdf-edit-line", line.line_id())
+          box.set_attribute("data-pdf-edit-line", line.block_id)
           box.set_attribute("data-pdf-edit-page", number)
           box
         }
@@ -264,7 +264,7 @@ fn PdfOverlay::activate(
     box.get_attribute("data-pdf-edit-line") is Some(id) &&
     event.to_mouse_event() is Some(mouse) &&
     self.view.by_page.get(n) is Some(rows) &&
-    rows.iter().find_first(row => row.line_id() == id) is Some(line) &&
+    rows.iter().find_first(row => row.block_id == id) is Some(line) &&
     self.projection(page, n) is Some(geom) else {
     return
   }
@@ -293,7 +293,7 @@ fn PdfOverlay::position_box(
   geom : PdfProjection,
 ) -> Unit {
   let disabled = !line.editable ||
-    self.view.write.blocks(line.page, line.line_id())
+    self.view.write.blocks(line.page, line.block_id)
   box.set_property("disabled", @js.Value::cast_from(disabled))
   let label = if line.editable {
     box.class_list().remove("readonly")

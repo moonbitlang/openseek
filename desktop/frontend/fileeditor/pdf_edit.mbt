@@ -188,8 +188,15 @@ fn update_pdf_edit_active(
         ) &&
         document.edit_mode &&
         document.status is PdfReady &&
-        !current.blocks(edit.page, edit.source[0].id) &&
-        !edit.segments.is_empty() else {
+        !current.blocks(edit.page, edit.block_id) &&
+        !edit.segments.is_empty() &&
+        document.text_lines is PdfTextLinesReady(lines) &&
+        lines
+        .iter()
+        .find_first(l => {
+          l.page == edit.page && l.block_id == edit.block_id && l.editable
+        })
+        is Some(original) else {
         let resync = if dispatch is Some(emit) {
           sync_pdf_edit_mode_command(emit, state, ctx, path, sig, document)
         } else {
@@ -198,7 +205,8 @@ fn update_pdf_edit_active(
         return (resync, state)
       }
       let item : PdfPendingEdit = {
-        id: pdf_edit_id(generation, edit.source[0].id),
+        id: pdf_edit_id(generation, edit.block_id),
+        original,
         edit: { ..edit, path: path.path, expected_sig: sig, },
       }
       Saving([..current.queue(), item], after=None)

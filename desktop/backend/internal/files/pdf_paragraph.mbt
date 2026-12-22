@@ -24,14 +24,15 @@ fn pdf_show_range(id : String) -> (Int32, Int32)? {
 // matrix, so never remove a neighbor sharing the paragraph's pen position.
 fn pdf_isolate_paragraph(
   doc : @pdf.PdfDocument,
-  line : @protocol.PdfEditableLine,
+  original : PdfBlock,
 ) -> PdfLayoutPage? raise @pdfcore.PdfError {
   guard doc.pages_of_pagetree() is [page] else { return None }
   let ops = doc.parse_content_ops_with_resources(page.resources, page.content)
+  let line = original.raw
   let mut lo = ops.length()
   let mut hi = -1
-  for source in line.source {
-    guard pdf_show_range(source.id) is Some((a, b)) else { return None }
+  for id in line.line_ids {
+    guard pdf_show_range(id) is Some((a, b)) else { return None }
     guard a >= 0 &&
       b >= a &&
       b < ops.length() &&
@@ -81,7 +82,7 @@ fn pdf_isolate_paragraph(
     _ => return None
   }
   guard blocks is [block] &&
-    block.line_ids.length() == line.source.length() &&
+    block.line_ids.length() == line.line_ids.length() &&
     block.line_ids is [first, ..] &&
     pdf_show_range(first) is Some((start, _)) &&
     start == paint.start &&
@@ -89,7 +90,7 @@ fn pdf_isolate_paragraph(
     return None
   }
   Some({
-    original: line,
+    original,
     doc: isolated,
     line_ids: block.line_ids,
     paint: Some(paint),

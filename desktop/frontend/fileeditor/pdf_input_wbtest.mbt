@@ -8,19 +8,12 @@ fn pdf_input_span(text : String, x : Double) -> @protocol.PdfEditableSpan {
     ],
     min_y: 10,
     max_y: 20,
-    baseline_x: x,
-    baseline_y: 12,
-    font_family: "Helvetica",
-    font_size_user: 10,
-    font_weight: 400,
-    is_italic: false,
-    fill: Some([0.0]),
   }
 }
 
 ///|
 test "PDF input keeps original style indices through a selection edit and undo" {
-  let line = pdf_test_line(1, "a", "ab中文d", 0, 10, 50, 20, 12)
+  let line = pdf_test_line(1, "a", "ab中文d", 0, 10, 50, 20)
   let input = PdfInput::new({
     ..line,
     spans: [
@@ -43,13 +36,10 @@ test "PDF input keeps original style indices through a selection edit and undo" 
 
 ///|
 test "partial undo restores the style of a deleted run at a boundary" {
-  let line = pdf_test_line(1, "a", "ab", 0, 10, 20, 20, 12)
+  let line = pdf_test_line(1, "a", "ab", 0, 10, 20, 20)
   let input = PdfInput::new({
     ..line,
-    spans: [
-      pdf_input_span("a", 0),
-      { ..pdf_input_span("b", 10), font_weight: 700, },
-    ],
+    spans: [pdf_input_span("a", 0), pdf_input_span("b", 10)],
   })
   input.update("abc", 3)
   let styled = input.segments
@@ -71,42 +61,6 @@ test "PDF carets keep UTF-16 offsets across surrogate pairs and soft wrap spaces
     pdf_caret_offsets("只", [pdf_input_span(" 只", 0)])[0].map(s => s.0),
     [0, 0, 1],
   )
-}
-
-///|
-test "PDF region skips unchanged glyphs across merged spans and covers removed text" {
-  let line = pdf_test_line(1, "a", "ab", 0, 10, 20, 20, 12)
-  let old = {
-    ..line,
-    spans: [pdf_input_span("a", 0), pdf_input_span("b", 10)],
-  }
-  let expanded = { ..line, text: "abc", spans: [pdf_input_span("abc", 0)], }
-  let (l, _, r, _) = pdf_preview_region(old, Some(expanded), 0.001)
-  assert_true(l > 10 && l <= 20 && r >= 30)
-  assert_eq(
-    pdf_preview_region(expanded, Some(old), 0.001),
-    pdf_preview_region(old, Some(expanded), 0.001),
-  )
-  let (x, _, u, _) = pdf_preview_region(old, None, 0.001)
-  assert_true(x <= 0 && u >= 20)
-}
-
-///|
-test "only join preview fragments that account for the complete draft" {
-  let line = pdf_test_line(1, "a", "ab", 0, 10, 20, 20, 12)
-  let first = { ..line, spans: [pdf_input_span("ab", 0)], }
-  let last = {
-    ..line,
-    text: "只",
-    trimmed_min_y: 0.0,
-    baseline_y: 2.0,
-    spans: [{ ..pdf_input_span("只", 0), baseline_y: 2.0, }],
-  }
-  let joined = pdf_preview_block(first, [first, last], "ab 只").unwrap()
-  assert_eq(joined.spans.map(s => s.line_index), [0, 1])
-  assert_eq(joined.trimmed_min_y, 0.0)
-  assert_eq(pdf_preview_block(first, [first, last], "abc"), Some(first))
-  assert_true(pdf_preview_block(first, [first, last], "") is None)
 }
 
 ///|

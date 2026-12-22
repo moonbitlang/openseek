@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 33;
+    this.hostProtocol = 34;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -1478,12 +1478,9 @@ export class DesktopBrowserHarness {
     const carets = Array.from({ length: line.text.length + 1 }, (_, i) =>
       [i, line.min_x + (line.max_x - line.min_x) * i / Math.max(1, line.text.length)]);
     return {
-      ...line, source: [{ id: line.line_id, text: line.text }],
-      trimmed_min_x: line.min_x, trimmed_max_x: line.max_x,
-      trimmed_min_y: line.min_y, trimmed_max_y: line.max_y,
-      wrap: null,
-      spans: [{ ...line, line_index: 0, font_family: 'Helvetica', font_size_user: 20,
-        font_weight: 400, is_italic: false, fill: [0], carets }],
+      page: line.page, block_id: line.line_id, text: line.text, editable: true,
+      bounds: [line.min_x, line.min_y, line.max_x, line.max_y],
+      spans: [{ text: line.text, line_index: 0, min_y: line.min_y, max_y: line.max_y, carets }],
     };
   }
 
@@ -1534,21 +1531,21 @@ export class DesktopBrowserHarness {
       updatedLines = structuredClone(snapLines);
       updatedBase64 = params.restore_data_base64;
     } else {
-      const idx = office.pdfLines.findIndex(l => l.page === params.page && l.line_id === params.source[0].id);
+      const idx = office.pdfLines.findIndex(l => l.page === params.page && l.line_id === params.block_id);
       if (idx < 0) {
-        return { kind: 'refused', message: 'Target line not found' };
-      }
-      if (office.pdfLines[idx].text !== params.source[0].text) {
-        return { kind: 'refused', message: 'Text mismatch' };
+        return { kind: 'conflict', current_sig: office.sig };
       }
       const text = params.segments.join('');
       updatedLines = structuredClone(office.pdfLines);
       updatedLines[idx].text = text;
       updatedLines[idx].max_x = updatedLines[idx].min_x + Math.max(20, text.length * 10.5);
       if (preview) {
-        const lines = updatedLines.filter(l => l.page === params.page)
-          .map(l => this.pdfLineWithStops({ ...l, page: 1 }));
-        return { kind: 'preview', data_base64: this.buildTwoPagePdfBase64(lines, true), lines };
+        const lines = updatedLines.filter(l => l.page === params.page).map(l => ({ ...l, page: 1 }));
+        const block = this.pdfLineWithStops(updatedLines[idx]);
+        const dirty_rect = [...block.bounds];
+        dirty_rect[2] = Math.max(dirty_rect[2], office.pdfLines[idx].max_x);
+        return { kind: 'preview', data_base64: this.buildTwoPagePdfBase64(lines, true),
+          block: text ? block : null, dirty_rect };
       }
       updatedBase64 = this.buildTwoPagePdfBase64(updatedLines);
       office.pdfSnapshots.set(updatedBase64, structuredClone(updatedLines));
