@@ -1580,4 +1580,12 @@ fn main {
     )
   })
   app.mount("app")
+  for id in ["boot-splash", "boot-splash-style"] {
+    if @dom.document().get_element_by_id(id).to_option() is Some(node) {
+      let _ : @js.Value = @js.Value::cast_from(node).apply_with_string(
+        "remove",
+        ([] : FixedArray[@js.Value]),
+      )
+    }
+  }
 }

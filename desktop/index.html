@@ -8,6 +8,19 @@
       http-equiv="Content-Security-Policy"
       content="object-src 'none'; base-uri 'none'; frame-src 'none'"
     />
+    <script>
+      (() => {
+        const root = document.documentElement;
+        try {
+          const theme = localStorage.getItem("openseek.theme");
+          if (theme === "dark" || theme === "light") root.dataset.theme = theme;
+        } catch {}
+        const ua = navigator.userAgent || "";
+        if (window.seekMoonMobileShellHost || ua.includes(" SeekMoonIOS/") || ua.includes(" SeekMoonAndroid/")) {
+          root.dataset.bootSplash = "off";
+        }
+      })();
+    </script>
     <!-- interactive-widget makes Chrome shrink the layout viewport when the
          on-screen keyboard opens, so the flex shell compresses (topbar stays,
          composer sits above the keyboard) instead of the whole page panning
@@ -25,6 +38,116 @@
     <meta name="apple-mobile-web-app-title" content="MoonBit 365" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#191919" />
+    <style id="boot-splash-style">
+      :root {
+        --boot-bg: #ffffff;
+        --boot-sidebar: #fafafa;
+        --boot-seam: #f0efea;
+        --boot-bar: #f0f0f0;
+        --boot-logo-primary: #2c2932;
+        --boot-logo-secondary: rgba(25, 25, 25, 0.2);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --boot-bg: #191919;
+          --boot-sidebar: #1f1f1f;
+          --boot-seam: #262b33;
+          --boot-bar: #282828;
+          --boot-logo-primary: #a5a1ad;
+          --boot-logo-secondary: rgba(241, 241, 241, 0.2);
+        }
+      }
+      :root[data-theme="dark"] {
+        --boot-bg: #191919;
+        --boot-sidebar: #1f1f1f;
+        --boot-seam: #262b33;
+        --boot-bar: #282828;
+        --boot-logo-primary: #a5a1ad;
+        --boot-logo-secondary: rgba(241, 241, 241, 0.2);
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--boot-bg);
+      }
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: grid;
+        grid-template-columns: 264px minmax(0, 1fr);
+        background: var(--boot-bg);
+        pointer-events: none;
+        opacity: 0;
+        animation: boot-splash-in 180ms ease-out 120ms forwards;
+      }
+      #app:not(:empty) + #boot-splash,
+      :root[data-seekmoon-mobile-shell] #boot-splash,
+      :root[data-boot-splash="off"] #boot-splash {
+        display: none;
+      }
+      .boot-sidebar {
+        background: var(--boot-sidebar);
+        border-right: 1px solid var(--boot-seam);
+        padding: 16px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .boot-bar {
+        height: 12px;
+        border-radius: 6px;
+        background: var(--boot-bar);
+        animation: boot-pulse 1.5s ease-in-out infinite;
+      }
+      .boot-bar-head {
+        height: 28px;
+        width: 55%;
+        margin-bottom: 10px;
+      }
+      .boot-bar-sm {
+        width: 64%;
+      }
+      .boot-bar-md {
+        width: 82%;
+      }
+      .boot-bar-lg {
+        width: 74%;
+      }
+      .boot-main {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .boot-logo {
+        width: 40px;
+        height: 40px;
+        animation: boot-pulse 1.5s ease-in-out infinite;
+      }
+      @media (max-width: 768px) {
+        #boot-splash {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .boot-sidebar {
+          display: none;
+        }
+      }
+      @keyframes boot-splash-in {
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes boot-pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.45;
+        }
+      }
+    </style>
     <!-- The one document for both the proton window and the console page
          openseek-api serves; package/build.mjs ships it unchanged, with
          frontend.js and these sidecars under /assets/ in every host. Page
@@ -42,6 +165,26 @@
   </head>
   <body>
     <div id="app"></div>
+    <div id="boot-splash" aria-hidden="true">
+      <div class="boot-sidebar">
+        <div class="boot-bar boot-bar-head"></div>
+        <div class="boot-bar boot-bar-md"></div>
+        <div class="boot-bar boot-bar-sm"></div>
+        <div class="boot-bar boot-bar-lg"></div>
+      </div>
+      <div class="boot-main">
+        <svg class="boot-logo" viewBox="0 0 227.188 227.188" fill="none">
+          <path
+            fill="var(--boot-logo-secondary)"
+            d="M77.1 0v21.588h21.588v-21.588z M25.7 25.7v21.588h21.588v-21.588z M51.4 25.7v21.588h21.588v-21.588z M77.1 25.7v21.588h21.588v-21.588z M102.8 25.7v21.588h21.588v-21.588z M25.7 51.4v21.588h21.588v-21.588z M51.4 51.4v21.588h21.588v-21.588z M77.1 51.4v21.588h21.588v-21.588z M102.8 51.4v21.588h21.588v-21.588z M128.5 51.4v21.588h21.588v-21.588z M0 77.1v21.588h21.588v-21.588z M25.7 77.1v21.588h21.588v-21.588z M51.4 77.1v21.588h21.588v-21.588z M77.1 77.1v21.588h21.588v-21.588z M102.8 77.1v21.588h21.588v-21.588z M128.5 77.1v21.588h21.588v-21.588z M0 102.8v21.588h21.588v-21.588z M25.7 102.8v21.588h21.588v-21.588z M51.4 102.8v21.588h21.588v-21.588z M77.1 102.8v21.588h21.588v-21.588z M102.8 102.8v21.588h21.588v-21.588z M128.5 102.8v21.588h21.588v-21.588z M0 128.5v21.588h21.588v-21.588z M25.7 128.5v21.588h21.588v-21.588z M51.4 128.5v21.588h21.588v-21.588z M77.1 128.5v21.588h21.588v-21.588z M102.8 128.5v21.588h21.588v-21.588z M128.5 128.5v21.588h21.588v-21.588z M25.7 154.2v21.588h21.588v-21.588z M51.4 154.2v21.588h21.588v-21.588z M77.1 154.2v21.588h21.588v-21.588z M102.8 154.2v21.588h21.588v-21.588z M25.7 179.9v21.588h21.588v-21.588z M51.4 179.9v21.588h21.588v-21.588z M77.1 179.9v21.588h21.588v-21.588z"
+          />
+          <path
+            fill="var(--boot-logo-primary)"
+            d="M102.8 0v21.588h21.588v-21.588z M128.5 0v21.588h21.588v-21.588z M128.5 25.7v21.588h21.588v-21.588z M154.2 25.7v21.588h21.588v-21.588z M179.9 25.7v21.588h21.588v-21.588z M154.2 51.4v21.588h21.588v-21.588z M179.9 51.4v21.588h21.588v-21.588z M154.2 77.1v21.588h21.588v-21.588z M179.9 77.1v21.588h21.588v-21.588z M205.6 77.1v21.588h21.588v-21.588z M154.2 102.8v21.588h21.588v-21.588z M179.9 102.8v21.588h21.588v-21.588z M205.6 102.8v21.588h21.588v-21.588z M154.2 128.5v21.588h21.588v-21.588z M179.9 128.5v21.588h21.588v-21.588z M205.6 128.5v21.588h21.588v-21.588z M128.5 154.2v21.588h21.588v-21.588z M154.2 154.2v21.588h21.588v-21.588z M179.9 154.2v21.588h21.588v-21.588z M102.8 179.9v21.588h21.588v-21.588z M128.5 179.9v21.588h21.588v-21.588z M154.2 179.9v21.588h21.588v-21.588z M179.9 179.9v21.588h21.588v-21.588z M77.1 205.6v21.588h21.588v-21.588z M102.8 205.6v21.588h21.588v-21.588z M128.5 205.6v21.588h21.588v-21.588z"
+          />
+        </svg>
+      </div>
+    </div>
     <!-- The packager combines pinned xterm distributions with the adapter that
          exposes their constructors through the __openseek_xterm global. -->
     <script src="/assets/xterm.js"></script>
