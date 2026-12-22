@@ -37,7 +37,7 @@ fn cloud_watch_id(ctx : Ctx, files : CloudFiles, selection : String) -> String {
 }
 
 ///|
-fn State::accepts_watch(
+pub fn State::accepts_watch(
   self : State,
   ctx : Ctx,
   root : @common.Uri,

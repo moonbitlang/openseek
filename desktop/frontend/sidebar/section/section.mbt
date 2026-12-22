@@ -71,8 +71,6 @@ pub(all) enum Intent {
   NewCloudConversation
   ImportCloudConversation
   ImportGithubRepository
-  CloudSignIn
-  CancelCloudSignIn
   RefreshCloudConversations
 }
 

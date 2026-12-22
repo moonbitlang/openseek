@@ -120,7 +120,7 @@ test "a code override keeps one source owner for empty or multiple HTML roots" {
     let rendered = @markdown.render_markdown(
       "```custom\ncode\n```",
       source_mapping=true,
-      code_block_renderer=(_, _) => html,
+      code_block_renderer=(_, _) => Some(html),
     )
     guard rendered.projection.block_anchors is [anchor] else {
       fail("expected one source block")
@@ -172,8 +172,10 @@ test "an owned code renderer writes source boundaries on its existing root" {
     code_block_renderer=(block, _) => {
       match block.node_id {
         Some(_) =>
-          "<pre\{@markdown.markdown_source_attributes(block.block_source_range)}>owned</pre>"
-        None => "<pre>missing source identity</pre>"
+          Some(
+            "<pre\{@markdown.markdown_source_attributes(block.block_source_range)}>owned</pre>",
+          )
+        None => Some("<pre>missing source identity</pre>")
       }
     },
   )
@@ -185,34 +187,4 @@ test "an owned code renderer writes source boundaries on its existing root" {
     "<pre\{@markdown.markdown_source_attributes(anchor.source_range)}>owned</pre>",
   )
   assert_true(rendered.projection.code_blocks[0].node_id is Some(_))
-}
-
-///|
-test "diagram wrappers retain their original source-bearing root" {
-  for (language, code) in [("d2", "a -> b"), ("uml", "Alice -> Bob")] {
-    let source = "```\{language}\n\{code}\n```"
-    let render_uml_svg = (_ : String) => Some("<svg/>")
-    let ordinary = @markdown.render_markdown(source, render_uml_svg~)
-    let mapped = @markdown.render_markdown(
-      source,
-      source_mapping=true,
-      render_uml_svg~,
-    )
-    guard mapped.projection.block_anchors is [anchor] else {
-      fail("expected one diagram block")
-    }
-    assert_true(
-      mapped.html.has_prefix("<div class=\"moonbit-viewer-markdown-diagram\""),
-    )
-    assert_true(mapped.html.contains("<svg"))
-    assert_true(
-      mapped.html.contains(
-        @markdown.markdown_source_attributes(anchor.source_range),
-      ),
-    )
-    assert_eq(
-      markdown_html_without_source_attributes(mapped.html),
-      ordinary.html,
-    )
-  }
 }

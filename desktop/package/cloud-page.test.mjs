@@ -10,4 +10,12 @@ test("cloudPage preserves CSP meta before the injected bootstrap script", async 
   const scriptIdx = cloud.indexOf("<script>const startCloudPage");
   assert.ok(cspIdx >= 0, "expected CSP meta tag in cloud.html");
   assert.ok(scriptIdx > cspIdx, "expected bootstrap script to appear after CSP meta");
+  assert.ok(
+    cloud.includes("globalThis.__OPENSEEK_ASSET_BASE__ = base"),
+    "expected cloudPage bootstrap to expose the release asset base path",
+  );
+  assert.ok(
+    cloud.includes('"/console/releases/2026.01.01"'),
+    "expected cloudPage bootstrap to pass the encoded release prefix",
+  );
 });

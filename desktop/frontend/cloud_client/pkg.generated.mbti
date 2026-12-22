@@ -34,6 +34,8 @@ pub async fn read_directory(String, String, String) -> @protocol.ReadDirReply
 
 pub async fn read_file(String, String, String, allow_large? : Bool, max_wire_bytes? : Int32, scope? : @protocol.CloudFileScope) -> @protocol.ReadFileReply
 
+pub async fn read_file_if_changed(String, String, String, if_none_match? : String, allow_large? : Bool, max_wire_bytes? : Int32, scope? : @protocol.CloudFileScope) -> @protocol.ReadFileReply?
+
 pub async fn read_file_index(String, String) -> Array[String]
 
 pub async fn read_moonide_source(String, String, String, allow_large? : Bool) -> @protocol.ReadFileReply

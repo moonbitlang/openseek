@@ -263,19 +263,21 @@ extern "js" fn markdown_test_dispatch_vertical_wheel(
 fn markdown_test_render_code_block(
   code_block : @markdown_core.MarkdownCodeBlock,
   active_language_id : String?,
-) -> String {
+) -> String? {
   let fallback = @markdown_core.render_tokenized_code_block(
     code_block, active_language_id,
   )
   match code_block.language_id {
     Some("mermaid") =>
-      (
-        $|<div class="moonbit-viewer-markdown-diagram" data-diagram-language="mermaid" data-mermaid-state="fallback">
-        $|\{fallback}
-        $|</div>
-        $|
+      Some(
+        (
+          $|<div class="moonbit-viewer-markdown-diagram" data-diagram-language="mermaid" data-mermaid-state="fallback">
+          $|\{fallback}
+          $|</div>
+          $|
+        ),
       )
-    _ => fallback
+    _ => Some(fallback)
   }
 }
 
@@ -624,7 +626,9 @@ test "diagram wheel ownership follows the dynamic viewport marker and listener l
       #|```
     ),
     options=MarkdownRenderOptions(code_block_renderer=fn(_block, _language) {
-      "<div class=\"moonbit-viewer-markdown-diagram\" data-diagram-language=\"diago\"><svg></svg></div>"
+      Some(
+        "<div class=\"moonbit-viewer-markdown-diagram\" data-diagram-language=\"diago\"><svg></svg></div>",
+      )
     }),
     target~,
   )
@@ -712,7 +716,7 @@ test "postprocess removes non-checkbox inputs and disables task checkboxes" {
         #|```
       ),
       options=MarkdownRenderOptions(code_block_renderer=fn(_block, _language) {
-        "<input type=\"text\"><input type=\"checkbox\">"
+        Some("<input type=\"text\"><input type=\"checkbox\">")
       }),
       target~,
     ),
@@ -1168,4 +1172,252 @@ test "theme rerender keeps the last SVG until the newest epoch succeeds" {
   markdown_test_flush_mermaid_microtasks()
   assert_eq(markdown_test_mermaid_render_count(), 4)
   assert_eq(markdown_test_count(target, "svg"), 1)
+}
+
+///|
+test "Diago and UML fences render through the installed renderer and link policy" {
+  install_markdown_test_dom()
+  let requests : Array[(String, String)] = []
+  @diagrams.register(
+    Diago,
+    Renderer(source => {
+      requests.push(("diago", source))
+      Some(
+        "<svg><a href=\"javascript:alert(1)\"><text>diagram</text></a></svg>",
+      )
+    }),
+  )
+  @diagrams.register(
+    Uml,
+    Renderer(source => {
+      requests.push(("uml", source))
+      None
+    }),
+  )
+  defer @diagrams.unregister(Diago)
+  defer @diagrams.unregister(Uml)
+  let target = markdown_test_target()
+  ignore(
+    render_markdown(
+      "```d2\na -> b\n```\n\n```uml\n@startuml\n@@@\n@enduml\n```",
+      options=MarkdownRenderOptions(code_block_renderer=(block, _) => {
+        render_diagram_code_block(block)
+      }),
+      target~,
+    ),
+  )
+  debug_inspect(
+    requests,
+    content=(
+      #|[("diago", "a -> b\n"), ("uml", "@startuml\n@@@\n@enduml\n")]
+    ),
+  )
+  assert_eq(markdown_test_count(target, "svg"), 1)
+  let link = markdown_test_at(target, "a", 0)
+  assert_eq(markdown_test_attribute(link, "href"), "")
+  // A declined compile falls back to an ordinary code block.
+  assert_eq(markdown_test_count(target, "code"), 1)
+}
+
+///|
+// language = javascript
+extern "js" fn markdown_test_defer_tick() -> @js.Promise[Unit] =
+  #| () => new Promise((resolve) => setTimeout(resolve, 0))
+
+///|
+test "diagram fences preempt caller overrides while unsupported or differently cased fences fall through" {
+  install_markdown_test_dom()
+  @diagrams.register(Diago, Renderer(_ => Some("<svg><text>d</text></svg>")))
+  @diagrams.register(Uml, Renderer(_ => Some("<svg><text>u</text></svg>")))
+  defer @diagrams.unregister(Diago)
+  defer @diagrams.unregister(Uml)
+
+  for
+    pair in [
+      ("diago extra", "diago"),
+      ("d2", "diago"),
+      ("uml", "uml"),
+      ("plantuml", "uml"),
+    ] {
+    let (fence, expected_lang) = pair
+    let target = markdown_test_target()
+    let override_called = Ref(false)
+    let rendered = render_markdown(
+      "```\{fence}\na -> b\n```",
+      options=MarkdownRenderOptions(code_block_renderer=fn(block, _) {
+        if render_diagram_code_block(block) is Some(html) {
+          return Some(html)
+        }
+        override_called.val = true
+        Some("<pre data-fallback=\"caller\">fallback</pre>")
+      }),
+      target~,
+    )
+    defer rendered.dispose.dispose()
+    assert_false(override_called.val)
+    assert_eq(markdown_test_count(target, "svg"), 1)
+    let wrapper = markdown_test_at(target, "div", 0)
+    assert_eq(
+      markdown_test_attribute(wrapper, "data-diagram-language"),
+      expected_lang,
+    )
+    assert_true(rendered.has_code_block)
+  }
+
+  for
+    source in [
+      "```graph\na -> b\n```", "```PlantUML\nAlice -> Bob\n```", "```Diago\na -> b\n```",
+      "```\na -> b\n```", "    a -> b",
+    ] {
+    let target = markdown_test_target()
+    let rendered = render_markdown(
+      source,
+      options=MarkdownRenderOptions(language_id="diago", code_block_renderer=(
+        block,
+        lang,
+      ) => {
+        if render_diagram_code_block(block) is Some(html) {
+          Some(html)
+        } else {
+          Some(@markdown_core.render_tokenized_code_block(block, lang))
+        }
+      }),
+      target~,
+    )
+    defer rendered.dispose.dispose()
+    assert_eq(markdown_test_count(target, "svg"), 0)
+    let wrapper = markdown_test_at(target, "div", 0)
+    assert_eq(markdown_test_attribute(wrapper, "data-diagram-language"), "")
+    assert_true(rendered.has_code_block)
+  }
+}
+
+///|
+test "diagram wrappers own their source root while caller overrides keep source wrapping" {
+  install_markdown_test_dom()
+  @diagrams.register(Diago, Renderer(_ => Some("<svg/>")))
+  @diagrams.register(Uml, Renderer(_ => Some("<svg/>")))
+  defer @diagrams.unregister(Diago)
+  defer @diagrams.unregister(Uml)
+
+  for pair in [("d2", "a -> b"), ("uml", "Alice -> Bob")] {
+    let (language, code) = pair
+    let target = markdown_test_target()
+    let rendered = render_markdown(
+      "```\{language}\n\{code}\n```",
+      options=MarkdownRenderOptions(
+        source_mapping=true,
+        code_block_renderer_owns_source_root=true,
+        code_block_renderer=(block, _) => render_diagram_code_block(block),
+      ),
+      target~,
+    )
+    defer rendered.dispose.dispose()
+    guard rendered.projection.block_anchors is [anchor] else {
+      fail("expected one diagram block")
+    }
+    let wrapper = markdown_test_at(target, "div", 0)
+    assert_eq(
+      markdown_test_attribute(wrapper, "class"),
+      "moonbit-viewer-markdown-diagram",
+    )
+    assert_eq(
+      markdown_test_attribute(
+        wrapper,
+        @markdown_core.MarkdownSourceStartAttribute,
+      ),
+      anchor.source_range.start.to_string(),
+    )
+    assert_eq(
+      markdown_test_attribute(
+        wrapper,
+        @markdown_core.MarkdownSourceEndAttribute,
+      ),
+      anchor.source_range.end_exclusive.to_string(),
+    )
+    assert_eq(
+      markdown_test_attribute(
+        wrapper,
+        @markdown_core.MarkdownSourceOwnerAttribute,
+      ),
+      "true",
+    )
+  }
+
+  let custom_target = markdown_test_target()
+  let custom = render_markdown(
+    "```custom\ncode\n```",
+    options=MarkdownRenderOptions(source_mapping=true, code_block_renderer=(
+      _,
+      _,
+    ) => Some("<pre>custom</pre>")),
+    target=custom_target,
+  )
+  defer custom.dispose.dispose()
+  guard custom.projection.block_anchors is [anchor] else {
+    fail("expected one custom code block")
+  }
+  let wrapper = markdown_test_at(custom_target, "div", 0)
+  assert_eq(
+    markdown_test_attribute(wrapper, "class"),
+    "moonbit-viewer-markdown-source-block",
+  )
+  assert_eq(
+    markdown_test_attribute(
+      wrapper,
+      @markdown_core.MarkdownSourceStartAttribute,
+    ),
+    anchor.source_range.start.to_string(),
+  )
+}
+
+///|
+async test "lazy diagram configuration defers only the configured kind and swaps in SVG when loaded" {
+  install_markdown_test_dom()
+  let lazy_diago = @diagrams.LazyModule::new(() => {
+    markdown_test_defer_tick().wait()
+    @diagrams.Renderer(_ => Some("<svg><text>lazy</text></svg>"))
+  })
+  @diagrams.register_lazy(Diago, lazy_diago)
+  defer @diagrams.unregister(Diago)
+
+  let target = markdown_test_target()
+  let override_languages : Array[String] = []
+  let size_changes = Ref(0)
+  let rendered = render_markdown(
+    (
+      #|```d2
+      #|a -> <b/>
+      #|```
+      #|
+      #|```plantuml
+      #|Alice -> Bob
+      #|```
+    ),
+    options=MarkdownRenderOptions(
+      code_block_renderer=fn(block, _) {
+        if render_diagram_code_block(block) is Some(html) {
+          return Some(html)
+        }
+        override_languages.push(block.language_id.unwrap_or(""))
+        Some("<pre data-fallback=\"caller\">fallback</pre>")
+      },
+      on_size_changed=() => size_changes.val += 1,
+    ),
+    target~,
+  )
+  defer rendered.dispose.dispose()
+
+  assert_eq(override_languages, ["plantuml"])
+  let diagram = markdown_test_at(target, "div", 0)
+  assert_eq(markdown_test_attribute(diagram, "data-diagram-language"), "diago")
+  assert_eq(markdown_test_attribute(diagram, "data-diagram-state"), "fallback")
+  assert_eq(markdown_test_count(target, "svg"), 0)
+
+  markdown_test_defer_tick().wait()
+  markdown_test_defer_tick().wait()
+  assert_eq(markdown_test_attribute(diagram, "data-diagram-state"), "rendered")
+  assert_eq(markdown_test_count(target, "svg"), 1)
+  assert_eq(markdown_test_text_content(diagram), "lazy")
+  assert_eq(size_changes.val, 1)
 }

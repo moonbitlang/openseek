@@ -265,6 +265,18 @@ fn sync_native_dialogs(previous : Model, model : Model) -> @cmd.Cmd {
       Close(id) => @dialog.close(id)
     }
   })
+  let skills_open = !@mobile_shell.owns(Skills) &&
+    model.skills_detail_dialog_open()
+  let skills_was_open = !@mobile_shell.owns(Skills) &&
+    previous.skills_detail_dialog_open()
+  if skills_open || skills_was_open {
+    commands.push(
+      sync_skills_diagrams(
+        open=skills_open,
+        dark_mode=model.display.theme.is_dark(model.system_dark),
+      ),
+    )
+  }
   @cmd.batch(commands)
 }
 

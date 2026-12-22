@@ -149,6 +149,21 @@ fn render_block(block : ExcerptBlock) -> @html.Html {
 }
 
 ///|
+fn code_line_no_width(lines : Array[CodeLine]) -> String? {
+  let mut max_line : Int32 = 0
+  for line in lines {
+    if line.number > max_line {
+      max_line = line.number
+    }
+  }
+  if max_line >= 10000 {
+    Some("\{max_line.to_string().length()}.2ch")
+  } else {
+    None
+  }
+}
+
+///|
 /// Structured location carried by an extracted `ExcerptContent`, if any.
 pub fn ExcerptContent::location(self : ExcerptContent) -> ExcerptLocation? {
   match self.inner {
@@ -214,7 +229,10 @@ pub fn render_excerpt_html(content : ExcerptContent) -> @html.Html {
       if truncated {
         rows.push(@html.div(class="excerpt-ellipsis", "· · ·"))
       }
-      @html.div(class="excerpt-code moonbit-source", rows)
+      let attrs = code_line_no_width(lines).map(width => {
+        @html.Attrs::build().style("--excerpt-line-no-width", width)
+      })
+      @html.div(class="excerpt-code moonbit-source", attrs?, rows)
     }
     Sheet(col_headers~, rows~, truncated~, ..) => {
       let head_cells : Array[@html.Html] = [

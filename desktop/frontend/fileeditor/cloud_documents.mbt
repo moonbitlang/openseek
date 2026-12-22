@@ -249,6 +249,11 @@ pub fn forget_cloud_files(
       } else {
         state.office_navigation
       },
+      oversized_navigation: if active {
+        None
+      } else {
+        state.oversized_navigation
+      },
       office_selection: if active {
         None
       } else {

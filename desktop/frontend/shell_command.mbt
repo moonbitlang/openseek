@@ -220,6 +220,7 @@ fn shell_command_finished(
   } else {
     return (@cmd.none, model)
   }
+  let model = model.bump_excerpt_revision(owner)
   let text = @command_context.encode(
     pending.command,
     Ok({ exit_code, text: output, output_limit_reached: truncated, }),

@@ -7,7 +7,6 @@ pub(all) enum Message {
   NoMatchingConversations
   Chats
   CloudSignInHint
-  CloudSidebarSignInHint
   Projects
   CurrentWorkspace
   NewConversation
@@ -80,14 +79,6 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, CloudSignInHint) => "登录后查看对话"
     (TraditionalChinese, CloudSignInHint) => "登入後查看對話"
     (Japanese, CloudSignInHint) => "ログインして会話を表示"
-    (English, CloudSidebarSignInHint) => "Sign in to view Cloud conversations"
-    (Spanish, CloudSidebarSignInHint) =>
-      "Inicia sesión para ver tus conversaciones en la nube"
-    (SimplifiedChinese, CloudSidebarSignInHint) => "登录后查看云端对话"
-    (TraditionalChinese, CloudSidebarSignInHint) =>
-      "登入後查看雲端對話"
-    (Japanese, CloudSidebarSignInHint) =>
-      "ログインしてクラウド会話を表示"
     (English, Projects) => "Projects"
     (Spanish, Projects) => "Proyectos"
     (SimplifiedChinese, Projects) => "项目"

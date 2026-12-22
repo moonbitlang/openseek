@@ -176,6 +176,19 @@ const FpsOverlayStorageKey : String = "openseek.fps_overlay"
 const MinimalTranscriptStorageKey : String = "openseek.minimal_transcript"
 
 ///|
+/// Per-Cloud-session monotonic turn watermark (`seen_tasks` + `finished_tasks`
+/// of the latest turn page) plus exact follow-up request binding for
+/// unknown-task settlements. Immune to paged `OlderLoaded` prepends,
+/// Minimal/Detail toggles, mid-turn disk caches, and stale mid-turn GETs.
+#derive(Eq)
+priv struct CloudExcerptWatermark {
+  seen_tasks : Array[String]
+  finished_tasks : Array[String]
+  max_seq : Int32
+  absorb_request : Int32?
+}
+
+///|
 /// Whether the conversation overview is on screen, kept across launches.
 const OverviewStorageKey : String = "openseek.overview_open"
 
@@ -752,6 +765,9 @@ priv struct Conversation {
   // engine events arrive stamped with this id once the run phase is already
   // back to `NoRun`; routing them needs the retained id.
   last_run_id : String?
+  // Last Host `run_id` whose completion already bumped `excerpt_revision`,
+  // keeping `CancelNotOpen`, `RunsSettled`, and late `Finished` idempotent.
+  excerpt_bumped_run : String?
   // Workflows this conversation's snippets announced, one row per subagent.
   // Live-only, like the lanes: the run's journal and the children's own
   // transcripts in the store are the record, and a reload rebuilds nothing
@@ -1678,6 +1694,10 @@ priv struct Model {
   // The overview's changes card data: the pull requests and branches the
   // agent attached to a conversation.
   changes : @session_changes.State
+  // Monotonic per-conversation invalidation counter for inline file excerpts
+  // (`openseek-file view`), bumped on turn settlement and artifact changes.
+  excerpt_revisions : Map[@interop.ConversationIdentity, Int32]
+  cloud_excerpt_sync : Map[@interop.ConversationIdentity, CloudExcerptWatermark]
   // Whether the conversation overview is on screen. A window preference, like
   // the detailed transcript: it stays across conversation switches and
   // launches. The stylesheet decides whether it is a rail or a panel.
@@ -2975,6 +2995,7 @@ fn empty_conversation(
     workflows: [],
     run: NoRun(ended=None),
     last_run_id: None,
+    excerpt_bumped_run: None,
     controls: @engine_session.State::empty(),
     unseen_finish: false,
     run_started_ms: None,
@@ -3156,6 +3177,8 @@ fn initial_model(
     right_panel_expanded: false,
     jobs: @jobs.State::empty(),
     changes: @session_changes.State::initial(),
+    excerpt_revisions: Map([]),
+    cloud_excerpt_sync: Map([]),
     overview_open: false,
     folded_projects: [],
     moonbit365_privacy_notice: Pending,

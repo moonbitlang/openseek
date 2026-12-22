@@ -3,6 +3,7 @@ import {
   "moonbitlang/editor/language",
   "moonbitlang/editor/platform/log",
   "moonbitlang/editor/viewer",
+  "moonbitlang/editor/viewer/diagrams/svg" @diagrams_svg,
   "moonbitlang/editor/viewer/common/agent_feedback_api",
   "moonbitlang/editor/viewer/common/editor_api",
   "moonbitlang/editor/viewer/common/languages",

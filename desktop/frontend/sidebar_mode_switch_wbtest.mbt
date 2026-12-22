@@ -77,22 +77,17 @@ test "unified sidebar groups Cloud GitHub repositories separately from no-projec
 }
 
 ///|
-test "signed-out unified sidebar places Cloud sign-in hint at the very top" {
+test "signed-out unified sidebar omits the Cloud sign-in placeholder" {
   let signed_out = { ..work_after_cloud(), account: None, }
   let sections = signed_out.sidebar_component_input().sections
-  let browse_entries = sections[0].entries
-  assert_true(
-    browse_entries[0] is @section.Placeholder({ id: "cloud-sign-in", .. }),
-  )
-  assert_true(sections[1].entries[0] is @section.Project(_))
+  assert_false(sections.any(section => section.id == "openseek.status"))
+  assert_true(sections[0].entries[0] is @section.Project(_))
   let recent_model = {
     ..signed_out,
     display: { ..signed_out.display, work_sidebar_layout: RecentConversations, },
   }
   let recent_entries = recent_model.sidebar_component_input().sections[0].entries
-  assert_true(
-    recent_entries[0] is @section.Placeholder({ id: "cloud-sign-in", .. }),
-  )
+  assert_false(recent_entries.any(entry => entry is @section.Placeholder(_)))
 }
 
 ///|

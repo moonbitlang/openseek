@@ -5235,7 +5235,8 @@ fn update_device_msg(
       } else {
         model
       }
-      // Attachment changes are not replayed across a connection gap.
+      // Attachment changes and excerpt-source edits are not replayed across a
+      // connection gap.
       let model = if model.changes.conversation is Some(Host(conversation)) &&
         conversation.channel == channel {
         let (cmd, changes) = @session_changes.update(
@@ -5247,6 +5248,14 @@ fn update_device_msg(
         { ..model, changes, }
       } else {
         model
+      }
+      let mut model = model
+      for conv in model.conversations {
+        if conv.device == channel && conv.run is NoRun(..) {
+          model = model.bump_excerpt_revision(
+            @interop.Host({ channel, session: conv.session_id, }),
+          )
+        }
       }
       guard channel == model.focused else {
         return (@cmd.batch(commands), model)
@@ -5754,11 +5763,13 @@ fn update_device_msg(
       } else {
         closed
       }
-      let updated = model.replace_conversation({
-        ..closed,
-        run: NoRun(ended=None),
-        last_run_id: Some(run_id),
-      })
+      let updated = model
+        .replace_conversation({
+          ..closed,
+          run: NoRun(ended=None),
+          last_run_id: Some(run_id),
+        })
+        .bump_host_run_excerpt(channel, conv.session_id, run_id)
       (
         fetch_runs(
           dispatch,
@@ -7451,6 +7462,7 @@ fn update_device_msg(
       // `BridgeReady`, the rest when opened. Only a lifecycle state that still
       // exactly matches this request's per-session frontier may settle; live
       // Started/Finished transitions received meanwhile are newer truth.
+      let settled_sessions : Array[(String, String?)] = []
       let settled = model.conversations.map(conv => {
         if conv.device != channel {
           return conv
@@ -7460,16 +7472,18 @@ fn update_device_msg(
             return match captured.state {
               SnapshotOpen(run_id~) if conv.run is Open(run_id=current, ..) &&
                 current == run_id &&
-                !live.contains(run_id) =>
+                !live.contains(run_id) => {
                 // The runs reply proves this run is over. Its submissions can
                 // no longer acquire a receipt, so they end with it; the
                 // transcript, not a local notice, says what the run recorded.
+                settled_sessions.push((conv.session_id, Some(run_id)))
                 {
                   ..conv.clear_streams().forget_steers_for_run(run_id),
                   prompt_previews: [],
                   run: NoRun(ended=None),
                   last_run_id: Some(run_id),
                 }
+              }
               SnapshotIdle(last_run_id=Some(run_id)) if conv.run is NoRun(..) &&
                 conv.last_run_id is Some(current) &&
                 current == run_id =>
@@ -7482,6 +7496,7 @@ fn update_device_msg(
                 // The host has no record of this start, so the prompt never
                 // opened a run. Close the local lifecycle and let the entry
                 // go with it.
+                settled_sessions.push((conv.session_id, None))
                 let (settled, _) = conv.settle_pending_prompt(submission_id)
                 {
                   ..settled.clear_streams(),
@@ -7495,7 +7510,18 @@ fn update_device_msg(
         }
         conv
       })
-      (@cmd.none, { ..model, conversations: settled, })
+      let mut next = { ..model, conversations: settled, }
+      for entry in settled_sessions {
+        match entry {
+          (session, Some(run_id)) =>
+            next = next.bump_host_run_excerpt(channel, session, run_id)
+          (session, None) =>
+            next = next.bump_excerpt_revision(
+              @interop.Host({ channel, session, }),
+            )
+        }
+      }
+      (@cmd.none, next)
     }
     ArtifactsChanged(session) => {
       let key : @interop.ConversationKey = { channel, session, }
@@ -7515,7 +7541,10 @@ fn update_device_msg(
       } else {
         @cmd.none
       }
-      (@cmd.batch([cmd, sync_cmd]), { ..model, changes, })
+      let next = model.bump_excerpt_revision(
+        @interop.Host({ channel, session, }),
+      )
+      (@cmd.batch([cmd, sync_cmd]), { ..next, changes, })
     }
     SessionArtifactsSynced(session~, result) =>
       match result {
@@ -7758,6 +7787,13 @@ fn update_device_msg(
         let (model, generation) = model.ensure_transcript_reload_after_current(
           next,
         )
+        let model = if owns_lifecycle &&
+          closed.run is (Starting(..) | Open(..)) &&
+          !run_id.is_empty() {
+          model.bump_host_run_excerpt(channel, session, run_id)
+        } else {
+          model
+        }
         let (sessions, model) = request_sessions_refresh(
           dispatch, channel, model,
         )
@@ -8023,7 +8059,11 @@ fn update_device_msg(
             next,
           )
           commands.push(panel_cmd)
-          next = panel_next
+          next = panel_next.bump_host_run_excerpt(
+            channel,
+            conv.session_id,
+            run_id,
+          )
           // The run just spent from the provider balance or MoonBit 365 quota;
           // re-read it so the composer can warn before the next turn fails.
           if channel == next.focused {
@@ -8039,14 +8079,17 @@ fn update_device_msg(
         // the read answers "this conversation is empty" rather than failing,
         // so the reconciliation ends in Synced either way.
         if first_finish && !base.session_id.is_empty() {
-          match base.sync {
+          let current = next
+            .find_conversation(channel, base.session_id)
+            .unwrap_or(base)
+          match current.sync {
             Reloading(generation~, attempt~, buffered~, reload_after_current~) =>
               // The current snapshot may have been captured before this
               // Finished boundary. Do not start a concurrent read; remember
               // to run exactly one fresh generation after it settles.
               if !reload_after_current {
                 next = next.replace_conversation({
-                  ..base,
+                  ..current,
                   sync: Reloading(
                     generation~,
                     attempt~,
@@ -8056,7 +8099,9 @@ fn update_device_msg(
                 })
               }
             Synced | ReloadFailed(..) => {
-              let (reloading, generation) = next.begin_transcript_reload(base)
+              let (reloading, generation) = next.begin_transcript_reload(
+                current,
+              )
               next = reloading
               if generation is Some(generation) {
                 commands.push(
@@ -8064,7 +8109,7 @@ fn update_device_msg(
                     dispatch,
                     channel,
                     next,
-                    base.session_id,
+                    current.session_id,
                     generation,
                     false,
                   ),

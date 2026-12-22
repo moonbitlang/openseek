@@ -1,5 +1,6 @@
 import {
   "moonbitlang/editor/internal/shell/workbench",
+  "moonbitlang/editor/viewer/diagrams/svg" @diagrams_svg,
 }
 
 supported_targets = "js"

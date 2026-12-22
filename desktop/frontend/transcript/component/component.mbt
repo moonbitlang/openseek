@@ -109,6 +109,7 @@ struct Input {
   streaming_reasoning : String?
   reasoning_complete : Bool
   streaming_identity : String
+  excerpt_revision : Int32
 }
 
 ///|
@@ -145,6 +146,7 @@ pub fn Input::Input(
   streaming_reasoning? : String,
   reasoning_complete~ : Bool = false,
   streaming_identity~ : String,
+  excerpt_revision~ : Int32 = 0,
 ) -> Input {
   {
     locale,
@@ -179,6 +181,7 @@ pub fn Input::Input(
     streaming_reasoning,
     reasoning_complete,
     streaming_identity,
+    excerpt_revision,
   }
 }
 
@@ -226,6 +229,7 @@ priv struct Model {
   next_artifact_request_id : Int32
   excerpt_store : ExcerptStore
   next_excerpt_request_id : Int32
+  excerpt_revision : Int32
 }
 
 ///|
@@ -240,6 +244,7 @@ priv enum Msg {
   ArtifactRetryRequested(String)
   ArtifactResolved(ArtifactOwner, Int32, String, ArtifactReadResult)
   ExcerptVisible(String)
+  ExcerptRevisionChanged
   ExcerptRetryRequested(String)
   ExcerptResolved(ArtifactOwner, Int32, String, ArtifactReadResult)
   ExcerptExtracted(
@@ -300,27 +305,79 @@ fn Model::update(
   let current_artifact_context = () => {
     resolve_artifact_host_context(artifact_context, fallback_artifact_context)
   }
-  let self = if self.artifact_owner == artifact_owner {
-    self
-  } else {
+  let (self, invalidation_cmd) = if self.artifact_owner != artifact_owner {
     if artifact_fetches is Some(scope) {
       scope.abort_all()
     }
     if excerpt_fetches is Some(scope) {
       scope.abort_all()
     }
-    {
-      ..self,
+    (
+      {
+        ..self,
+        artifact_owner,
+        artifact_files: ArtifactFileCache::empty(),
+        excerpt_store: ExcerptStore::empty(),
+        excerpt_revision: input.excerpt_revision,
+      },
+      @cmd.none,
+    )
+  } else if self.excerpt_revision != input.excerpt_revision {
+    let (excerpt_store, cmd, next_excerpt_request_id) = self.excerpt_store.invalidate(
       artifact_owner,
-      artifact_files: ArtifactFileCache::empty(),
-      excerpt_store: ExcerptStore::empty(),
-    }
+      input.cloud_access,
+      self.next_excerpt_request_id,
+      emit,
+      fetches?=excerpt_fetches,
+    )
+    (
+      {
+        ..self,
+        excerpt_store,
+        next_excerpt_request_id,
+        excerpt_revision: input.excerpt_revision,
+      },
+      cmd,
+    )
+  } else {
+    (self, @cmd.none)
   }
   let self = if self.image_owner == image_owner {
     self
   } else {
     { ..self, image_owner, images: ImageCache::empty(), }
   }
+  let (next, msg_cmd) = self.apply_msg(
+    input,
+    msg,
+    emit,
+    image_owner~,
+    artifact_owner~,
+    current_artifact_context~,
+    mounted~,
+    cloud_unauthorized~,
+    artifact_fetches?,
+    excerpt_fetches?,
+    excerpt_specs?,
+  )
+  (next, @cmd.batch([invalidation_cmd, msg_cmd]))
+}
+
+///|
+fn Model::apply_msg(
+  self : Model,
+  input : Input,
+  msg : Msg,
+  emit : @cmd.Emit[Msg],
+  image_owner~ : ImageOwner,
+  artifact_owner~ : ArtifactOwner,
+  current_artifact_context~ : () -> ArtifactHostContext,
+  mounted~ : () -> Bool,
+  cloud_unauthorized~ : @cmd.Emit[@cloud_client.Access],
+  artifact_fetches? : ArtifactFetchScope,
+  excerpt_fetches? : ArtifactFetchScope,
+  excerpt_specs? : Map[String, @workspace_file_ref.FileExcerptRef],
+) -> (Model, @cmd.Cmd) {
   match msg {
     Pinned(pinned) => ({ ..self, pinned, }, @cmd.none)
     NativeJumpToLatest(owner, token, finish) => {
@@ -484,6 +541,7 @@ fn Model::update(
         command,
       )
     }
+    ExcerptRevisionChanged => (self, @cmd.none)
     ExcerptRetryRequested(reference) => {
       let request_id = self.next_excerpt_request_id
       let (excerpt_store, command, started) = self.excerpt_store.retry_read(
@@ -604,6 +662,7 @@ pub fn component(
           next_artifact_request_id: 1,
           excerpt_store: ExcerptStore::empty(),
           next_excerpt_request_id: 1,
+          excerpt_revision: input.excerpt_revision,
         },
         @cmd.batch([
           match input.scroll {
@@ -762,11 +821,13 @@ pub fn component(
     },
     by=pair => pair.1.branch_key(),
   )
-  let status_clock = clock.map2(
+  let revision_signal = excerpt_revision_signal(input, emit)
+  let status_clock = clock.map3(
     blocks.map(blocks => {
       blocks.iter().any(pair => pair.1.has_live_minimal_process())
     }),
-    (clock_ms, live_in_process) => (clock_ms, live_in_process),
+    revision_signal,
+    (clock_ms, live_in_process, _) => (clock_ms, live_in_process),
   )
   state.view4(input, rendered, status_clock, (
     state,
@@ -1032,6 +1093,26 @@ fn report_visible_turn_after_render(
     },
     kind=@cmd.after_render,
   )
+}
+
+///|
+fn excerpt_revision_signal(
+  input : @rabbita.Val[Input],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[Unit] {
+  // Input changes do not refresh subscriptions on `create_state_with_input`.
+  // Key a reactive child state by `(artifact_owner, excerpt_revision)` so every
+  // revision bump mounts once and dispatches `ExcerptRevisionChanged` even when
+  // the transcript DOM is otherwise unchanged.
+  input
+  .map(input => (input.artifact_owner(), input.excerpt_revision))
+  .switch_by(by=pair => "\{pair.0.key()}:\{pair.1}", _ => {
+    let (signal, _) = @rabbita.create_state_with_init(
+      init=_ => ((), emit(ExcerptRevisionChanged)),
+      update=(_, _ : Unit, _) => ((), @cmd.none),
+    )
+    signal
+  })
 }
 
 ///|

@@ -81,7 +81,6 @@ test('Domestic guests claim on first send, resume Cloud and sign in without tran
   expect(prompts()).toHaveLength(1);
   cloud.sessionIds = [sessionA];
   const cut = cloud.requests.length;
-  await expect(page.locator('.cloud-sign-in')).toHaveCount(0);
   await openAccountMenu(page);
   await page.locator('#sidebar-menu-account').click();
   await expect(page).toHaveURL('https://moonbit365.cn/cloud');

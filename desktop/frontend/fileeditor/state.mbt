@@ -506,6 +506,7 @@ pub(all) struct State {
   office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool
   office_navigation : OfficeCitationNavigation?
+  oversized_navigation : OversizedNavigation?
   // Browser selection is provisional until the user accepts its preview.
   office_selection : OfficeSelectionPreview?
   // None when no draft exists; Some("") is an open, empty draft.
@@ -725,6 +726,7 @@ pub fn State::empty() -> State {
     office_search_match: None,
     office_prefer_system_fonts: false,
     office_navigation: None,
+    oversized_navigation: None,
     office_selection: None,
     office_selection_comment: None,
     excel_copy_generation: 0,

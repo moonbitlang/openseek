@@ -730,6 +730,8 @@ async fn publish_artifact(
   }
   let note = if inline_eligible && !inline_preview {
     "\nNote: this HTML/SVG exceeds the 8 MiB inline iframe limit and will render as a downloadable file card."
+  } else if !inline_eligible && is_excerpt_preview_eligible(name) {
+    "\nTo embed a focused inline excerpt in your reply, see `guide:presentation` (`openseek-file view`)."
   } else {
     ""
   }
@@ -746,6 +748,38 @@ async fn publish_artifact(
     brief=@agent_tool.brief_line("artifact publish \{name}"),
     data~,
   )
+}
+
+///|
+fn is_excerpt_preview_eligible(name : String) -> Bool {
+  guard @workspace_file_ref.parse(
+      @workspace_file_ref.FenceLanguage,
+      "artifact/\{name}",
+      closed=true,
+    )
+    is Some(file) else {
+    return false
+  }
+  let ext = file.extension.unwrap_or("").to_lower()
+  if ext
+    is ("docx"
+    | "xlsx"
+    | "pptx"
+    | "pdf"
+    | "png"
+    | "jpg"
+    | "jpeg"
+    | "webp"
+    | "gif"
+    | "csv"
+    | "tsv"
+    | "mdx") {
+    return true
+  }
+  if ext is ("html" | "htm" | "svg") {
+    return false
+  }
+  file.kind is (Text | Code)
 }
 
 ///|
