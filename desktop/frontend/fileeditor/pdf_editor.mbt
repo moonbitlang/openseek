@@ -28,11 +28,11 @@ fn PdfOverlay::open_editor(
   geom : PdfProjection,
   point : (Double, Double)?,
 ) -> Unit {
-  let field = pdf_child(layer, "textarea", "pdf-inplace-edit-input")
+  let field = pdf_child(layer, "input", "pdf-inplace-edit-input")
   field.set_attribute("data-pdf-edit-input", line.block_id)
   field.set_attribute("aria-label", self.view.edit_label)
   field.set_attribute("spellcheck", "false")
-  field.set_attribute("wrap", "off")
+  field.set_attribute("autocomplete", "off")
   field.set_property("value", @js.Value::cast_from(line.text))
   let editor : PdfEditor = {
     overlay: self,
@@ -102,6 +102,7 @@ fn PdfEditor::close(
 fn PdfEditor::commit(self : PdfEditor) -> Unit {
   guard self.overlay.active is Some(active) &&
     physical_equal(self, active) &&
+    !self.composing &&
     !self.field.has_attribute("readonly") else {
     return
   }
@@ -265,20 +266,19 @@ fn PdfEditor::bind_input(self : PdfEditor) -> Unit {
   field.add_event_listener("compositionend", _ => {
     self.composing = false
     update(false)
+    if !(@dom.document().get_active_element() is Some(active) &&
+      physical_equal(active, field)) {
+      self.commit()
+    }
   })
   field.add_event_listener("input", event => {
+    if self.composing {
+      return
+    }
     update(
       event.to_input_event() is Some(input) &&
       input.input_type() is ("historyUndo" | "historyRedo"),
     )
-  })
-  field.add_event_listener("paste", event => {
-    event.prevent_default()
-    let text = pdf_clipboard_text(event)
-    if !text.is_empty() && !field.has_attribute("readonly") {
-      pdf_insert(field, text)
-      update(false)
-    }
   })
   field.add_event_listener("keydown", event => {
     guard event.to_keyboard_event() is Some(ev) &&

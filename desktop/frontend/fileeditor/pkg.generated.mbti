@@ -667,8 +667,8 @@ pub(all) enum PdfTextLinesState {
 #derive(Eq, @debug.Debug)
 pub(all) enum PdfWriteState {
   Idle
-  Saving(Array[PdfPendingEdit], after~ : PdfEditHistoryKind?)
-  Restoring(PdfEditHistoryKind, after~ : PdfEditHistoryKind?)
+  Saving(Array[PdfPendingEdit], after~ : Array[PdfEditHistoryKind])
+  Restoring(PdfEditHistoryKind, after~ : Array[PdfEditHistoryKind])
 }
 
 #derive(Eq)

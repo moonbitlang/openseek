@@ -98,13 +98,13 @@ fn PdfJob::saved(
   }
   let after = match self.write {
     Saving(_, after~) | Restoring(_, after~) => after
-    Idle => None
+    Idle => []
   }
   let rebased = rebase_pdf_queue(self, lines, sig)
   let write = match rebased {
     Some([_, ..] as queue) => Saving(queue, after~)
-    Some([]) if after is Some(kind) => baseline.request_history(Idle, kind)
-    _ => Idle
+    Some([]) => baseline.next_history(after)
+    None => Idle
   }
   Ok(
     (
@@ -228,6 +228,15 @@ fn finish_pdf_write(
   guard attached else { return (@cmd.batch(cmds), state) }
   state = { ..state, error: failure, }
   if saved is Ok(_) {
+    if active &&
+      next.baseline.text_lines is PdfTextLinesReady(lines) &&
+      current_pdf_overlay(OfficeSurfaceId)
+      is Some({ view, active: Some(editor), .. }) &&
+      view.path == path.path &&
+      view.generation == document.generation &&
+      pdf_match_line(editor.input.line, lines) is None {
+      state = state.keep_active_pdf_draft(ctx, path)
+    }
     let updated = {
       ..next.baseline,
       page: document.page,

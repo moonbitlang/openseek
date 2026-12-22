@@ -417,6 +417,9 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   let orig_bytes = @pdf.pdf_write_document(doc)
   let pdf_path = "\{dir}/lean_para.pdf"
   let uri_path = write_pdf_fixture(pdf_path, orig_bytes)
+  if !(@async.platform is Windows) {
+    @fs.chmod(pdf_path, 0o600)
+  }
 
   guard @files.inspect_pdf_text({ path: uri_path, })
     is PdfTextLines(sig=sig0, lines=blocks0) else {
@@ -457,6 +460,18 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   guard edited is PdfTextSaved(data_base64=edited_b64, sig=sig1, lines=blocks1) else {
     fail("expected PdfTextSaved for rich paragraph edit")
   }
+  async fn check_mode(expected : Int32) -> Unit {
+    if @async.platform is Windows {
+      return
+    }
+    let result = @processx.collect_output_no_stdin("node", [
+      "-e", "console.log(require('node:fs').statSync(process.argv[1]).mode & 0o777)",
+      pdf_path,
+    ])
+    assert_eq(result.exit_code, 0, msg=result.stderr_text())
+    assert_eq(result.stdout_text().trim(), expected.to_string())
+  }
+  check_mode(0o600)
   assert_eq(blocks1.length(), 1)
   assert_eq(preview.spans, blocks1[0].spans)
   assert_eq(preview.bounds, blocks1[0].bounds)
@@ -477,6 +492,9 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   }
 
   // Undo via `restore_data_base64` back to `orig_bytes`
+  if !(@async.platform is Windows) {
+    @fs.chmod(pdf_path, 0o640)
+  }
   let undone = @files.edit_pdf_text(
     RestoreSnapshot(
       path=uri_path,
@@ -489,6 +507,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
     fail("expected PdfTextSaved on Undo restore")
   }
   assert_eq(@fs.read_binary(pdf_path), orig_bytes)
+  check_mode(0o640)
   assert_eq(blocks2.length(), 1)
   assert_eq(blocks2[0], para)
 
@@ -500,6 +519,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   guard redone is PdfTextSaved(lines=blocks3, ..) else {
     fail("expected PdfTextSaved on Redo restore")
   }
+  check_mode(0o640)
   assert_eq(blocks3.length(), 1)
   assert_eq(blocks3[0].text, blocks1[0].text)
 }

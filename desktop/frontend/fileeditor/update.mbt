@@ -4682,7 +4682,7 @@ fn update_inner(
               ])
             TabPdf(document~, sig~) =>
               if reused_mounted_pdf {
-                if document.text_lines is PdfTextLinesIdle &&
+                if (doc.stale || document.text_lines is PdfTextLinesIdle) &&
                   document.edit_mode &&
                   document.status is PdfReady {
                   sync_pdf_edit_mode_command(

@@ -18,6 +18,7 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
+  "moonbitlang/core/async/types",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
@@ -42,9 +43,11 @@ warnings = "+test_unqualified_package+unnecessary_annotation+unnecessary_view_op
 supported_targets = "+native"
 
 options(
+  "native-stub": [ "pdf_permissions.c" ],
   "allow-experimental-packages": [
     "moonbitlang/core/async",
     "moonbitlang/core/async/fs",
     "moonbitlang/core/async/os_error",
+    "moonbitlang/core/async/types",
   ],
 )

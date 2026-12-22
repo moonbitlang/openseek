@@ -9,7 +9,7 @@ fn pdf_viewer_toolbar(
     return @html.nothing
   }
   let writing = state.pdf_jobs.contains(path)
-  let ready = document.status is PdfReady
+  let ready = document.status is PdfReady && !state.docs[path].stale
   let pref = office_zoom_preference(state, path, @office_viewer.Pdf)
   let fit_active = pref.fit_width
   let fit_page_active = pref.fit_page

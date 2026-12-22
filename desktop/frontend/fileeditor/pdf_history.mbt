@@ -22,22 +22,29 @@ fn PdfDocument::history_target(
 }
 
 ///|
-// Keep the latest shortcut while a write is in flight. Resolve its snapshot
-// only after every preceding edit has been persisted.
+// Resolve each shortcut only once the preceding write has settled.
+fn PdfDocument::next_history(
+  self : PdfDocument,
+  pending : Array[PdfEditHistoryKind],
+) -> PdfWriteState {
+  for i, kind in pending {
+    if self.history_target(kind) is Some(_) {
+      return Restoring(kind, after=pending[i + 1:].to_owned())
+    }
+  }
+  Idle
+}
+
+///|
 fn PdfDocument::request_history(
   self : PdfDocument,
   write : PdfWriteState,
   kind : PdfEditHistoryKind,
 ) -> PdfWriteState {
   match write {
-    Saving(queue, ..) => Saving(queue, after=Some(kind))
-    Restoring(current, ..) => Restoring(current, after=Some(kind))
-    Idle =>
-      if self.history_target(kind) is Some(_) {
-        Restoring(kind, after=None)
-      } else {
-        Idle
-      }
+    Saving(queue, after~) => Saving(queue, after=[..after, kind])
+    Restoring(current, after~) => Restoring(current, after=[..after, kind])
+    Idle => self.next_history([kind])
   }
 }
 

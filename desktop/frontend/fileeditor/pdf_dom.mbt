@@ -30,14 +30,6 @@ extern "js" fn pdf_select(
   #|(el,start,end,direction) => el.setSelectionRange(start,end,direction)
 
 ///|
-extern "js" fn pdf_insert(el : @dom.Element, text : String) -> Unit =
-  #|(el,text) => el.setRangeText(text,el.selectionStart,el.selectionEnd,"end")
-
-///|
-extern "js" fn pdf_clipboard_text(event : @dom.Event) -> String =
-  #|ev => ev.clipboardData.getData("text/plain").replace(/[\r\n]+/g," ")
-
-///|
 extern "js" fn pdf_word(
   text : String,
   offset : Int32,

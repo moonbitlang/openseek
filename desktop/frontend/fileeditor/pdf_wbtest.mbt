@@ -477,6 +477,38 @@ fn pdf_watcher_read(
 }
 
 ///|
+test "a remounted PDF can become ready before metadata revalidation finishes" {
+  let (state, ctx, path, document) = pdf_fixture()
+  state.docs[path] = { ..state.docs[path], stale: true, }
+  let (_, painted) = update_pdf(
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"ready\",\"pages\":2}",
+    ),
+  )
+  let (_, blocked) = update_pdf(painted, ctx, PdfEditModeToggled)
+  assert_false(blocked.is_pdf_text_editing(ctx))
+  assert_false(
+    painted.accepts_pdf_callback(ctx, ctx.owner, 0, path, "pdf:1", 7),
+  )
+  let (_, fresh) = update(
+    test_emit(),
+    pdf_watcher_read(ctx, path, document.bytes, "pdf:2"),
+    painted,
+    ctx,
+  )
+  assert_true(pdf_in(fresh, path).status is PdfReady)
+  let (_, editing) = update_pdf(fresh, ctx, PdfEditModeToggled)
+  assert_true(editing.is_pdf_text_editing(ctx))
+}
+
+///|
 test "PDF in-place text edit mode transitions, saves atomically, and recovers from conflicts" {
   let (state, ctx, path, document) = pdf_fixture()
   let (_, ready) = apply_pdf_event(
@@ -610,7 +642,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   // Undo (`PdfEditUndoRequested`) restores `orig_bytes` and shifts `new_pdf` to `redo_stack`,
   // and Redo (`PdfEditRedoRequested`) reapplies `new_pdf`!
   let (_, undoing) = update_pdf(saved, ctx, PdfEditUndoRequested)
-  assert_eq(undoing.pdf_write(path), Restoring(PdfHistoryUndo, after=None))
+  assert_eq(undoing.pdf_write(path), Restoring(PdfHistoryUndo, after=[]))
   let (_, undone) = update_pdf(
     undoing,
     ctx,
@@ -620,7 +652,16 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_eq(pdf_in(undone, path).undo_stack, [])
   assert_eq(pdf_in(undone, path).redo_stack, [(2, new_pdf)])
   let (_, redoing) = update_pdf(undone, ctx, PdfEditRedoRequested)
-  assert_eq(redoing.pdf_write(path), Restoring(PdfHistoryRedo, after=None))
+  assert_eq(redoing.pdf_write(path), Restoring(PdfHistoryRedo, after=[]))
+  // A second redo has no target here. The following undo must still run.
+  let (_, twice) = update_pdf(redoing, ctx, PdfEditRedoRequested)
+  let (_, reverse) = update_pdf(twice, ctx, PdfEditUndoRequested)
+  let (_, reversing) = update_pdf(
+    reverse,
+    ctx,
+    saved_reply("pdf:3", 9, new_pdf, "pdf:2", updated_line),
+  )
+  assert_eq(reversing.pdf_write(path), Restoring(PdfHistoryUndo, after=[]))
   let (_, redone) = update_pdf(
     redoing,
     ctx,
@@ -879,7 +920,8 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     assert_eq(observed.pdf_write(path), both.pdf_write(path))
     assert_eq(pdf_in(observed, path).bytes, document.bytes)
   }
-  let (_, requested) = update_pdf(both, ctx, PdfEditUndoRequested)
+  let (_, once) = update_pdf(both, ctx, PdfEditUndoRequested)
+  let (_, requested) = update_pdf(once, ctx, PdfEditUndoRequested)
   let (_, conflict) = update_pdf(
     requested,
     ctx,
@@ -949,13 +991,25 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     restoring.pdf_jobs[path].baseline.undo_stack.last(),
     Some((1, b"%PDF-2")),
   )
-  let (_, done) = update_pdf(
+  let (_, again) = update_pdf(
     restoring,
     closed_ctx,
     finish(
       "pdf:3",
       9,
       PdfTextSaved(data_base64=@base64.encode(b"%PDF-2"), sig="pdf:4", lines=[
+        a, b,
+      ]),
+    ),
+  )
+  assert_true(again.pdf_write(path) is Restoring(PdfHistoryUndo, ..))
+  let (_, done) = update_pdf(
+    again,
+    closed_ctx,
+    finish(
+      "pdf:4",
+      10,
+      PdfTextSaved(data_base64=@base64.encode(document.bytes), sig="pdf:5", lines=[
         a, b,
       ]),
     ),

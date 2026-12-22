@@ -21,20 +21,30 @@ priv enum PdfPreview {
 // One worker per overlay. A cancelled page can still be releasing its
 // document when the next editor starts using the same worker.
 priv struct PdfRenderer {
-  ready : @js.Promise[@js.Nullable[PdfWorker]]
+  ready : @js.Promise[Result[PdfWorker, Error]]
   mut users : Int32
   mut disposed : Bool
 }
 
 ///|
 fn PdfRenderer::new() -> PdfRenderer {
-  { ready: start_pdf_worker(load_pdf_renderer()), users: 0, disposed: false, }
+  let ready = @js.Promise::from_async(() => {
+    Ok(start_pdf_worker(load_pdf_renderer()).wait()) catch {
+      err => Err(err)
+    }
+  })
+  { ready, users: 0, disposed: false, }
 }
 
 ///|
 fn PdfRenderer::release(self : PdfRenderer) -> Unit {
   if self.disposed && self.users == 0 {
-    destroy_pdf_worker(self.ready)
+    @js.Promise::from_async(() => {
+      if self.ready.wait() is Ok(worker) {
+        worker.destroy()
+      }
+    })
+    |> ignore
   }
 }
 
@@ -84,7 +94,7 @@ extern "js" fn import_pdf_renderer(base : String) -> @js.Promise[PdfRuntime] =
 ///|
 extern "js" fn start_pdf_worker(
   runtime : @js.Promise[PdfRuntime],
-) -> @js.Promise[@js.Nullable[PdfWorker]] =
+) -> @js.Promise[PdfWorker] =
   #|runtime => runtime.then(async pdfjs => {
   #|  const worker = pdfjs.createWorker();
   #|  try {
@@ -94,13 +104,11 @@ extern "js" fn start_pdf_worker(
   #|    worker.destroy();
   #|    throw error;
   #|  }
-  #|}).catch(() => null)
+  #|})
 
 ///|
-extern "js" fn destroy_pdf_worker(
-  ready : @js.Promise[@js.Nullable[PdfWorker]],
-) -> Unit =
-  #|ready => { ready.then(handle => handle?.worker.destroy()); }
+extern "js" fn PdfWorker::destroy(self : PdfWorker) -> Unit =
+  #|handle => handle.worker.destroy()
 
 ///|
 // The host returns a single PDF page. PDF.js retains the loaded document
@@ -143,7 +151,7 @@ async fn PdfEditor::paint(
   let renderer = self.overlay.renderer
   let ready = renderer.ready.wait()
   guard current() else { return None }
-  guard ready.to_option() is Some(worker) else {
+  guard ready is Ok(worker) else {
     self.message(self.overlay.view.preview_error)
     return None
   }

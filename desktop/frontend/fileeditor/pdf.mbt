@@ -61,8 +61,8 @@ fn State::pdf_write(self : State, path : @common.Uri) -> PdfWriteState {
 #derive(Debug, Eq)
 pub(all) enum PdfWriteState {
   Idle
-  Saving(Array[PdfPendingEdit], after~ : PdfEditHistoryKind?)
-  Restoring(PdfEditHistoryKind, after~ : PdfEditHistoryKind?)
+  Saving(Array[PdfPendingEdit], after~ : Array[PdfEditHistoryKind])
+  Restoring(PdfEditHistoryKind, after~ : Array[PdfEditHistoryKind])
 }
 
 ///|
@@ -83,7 +83,7 @@ fn PdfWriteState::blocks(
     Idle => false
     Restoring(_, ..) => true
     Saving(queue, after~) =>
-      after is Some(_) ||
+      !after.is_empty() ||
       queue
       .iter()
       .any(item => item.edit.page == page && item.edit.block_id == id)
@@ -455,13 +455,11 @@ fn update_pdf(
   }
   match msg {
     PdfStateChanged(owner~, epoch~, path=event_path, sig~, generation~, event~) => {
-      // An unchanged Cloud document keeps its PDF runtime across read-epoch
-      // invalidation. Its version and render generation still fence events;
-      // interaction callbacks additionally wait for successful validation.
+      // The viewer may paint before a stale tab's read returns. Keep this
+      // generation's runtime state, but defer interaction until validation.
       guard state.accepts_pdf_runtime(
-          ctx, owner, epoch, event_path, sig, generation,
-        ) &&
-        (owner is @interop.Cloud(..) || !state.docs[path].stale) else {
+        ctx, owner, epoch, event_path, sig, generation,
+      ) else {
         return (@cmd.none, state)
       }
       let was_ready = document.status is PdfReady
@@ -473,6 +471,7 @@ fn update_pdf(
         event,
       )
       if !was_ready &&
+        !state.docs[path].stale &&
         dispatch is Some(emit) &&
         active_pdf_document(next_state, ctx) is Some((_, next_doc, next_sig)) &&
         next_doc.status is PdfReady &&

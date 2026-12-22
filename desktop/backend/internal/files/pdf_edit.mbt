@@ -610,7 +610,17 @@ pub async fn edit_pdf_text(
   let mut conflict : @protocol.EditPdfTextReply? = None
   @atomic_file.write_atomic(
     target,
-    temp_file => temp_file.write(out_bytes),
+    temp_file => {
+      temp_file.write(out_bytes)
+      if !(@async.platform is Windows) {
+        let source = @fs.open(target, mode=ReadOnly)
+        defer source.close()
+        if pdf_copy_permissions(source.fd(), temp_file.fd()) != 0 {
+          raise InvalidRequest("Cannot preserve PDF file permissions.")
+        }
+      }
+    },
+    permission=0o600,
     replace=true,
     before_commit=() => {
       match file_signature(target) {
@@ -633,13 +643,14 @@ pub async fn edit_pdf_text(
     },
   ) catch {
     InvalidRequest(_) if conflict is Some(reply) => return reply
+    @os_error.OsError(NotFound | NotDirectory, ..) =>
+      return PdfTextConflict(current_sig=None)
     err => return PdfTextRefused(message="\{err}")
   }
-  let saved = @fs.open(target, mode=ReadOnly) catch {
-    err => return PdfTextRefused(message="\{err}")
+  let new_sig = match verified_pdf_signature(target, out_bytes) {
+    Ok(sig) => sig
+    Err(reply) => return reply
   }
-  defer saved.close()
-  let new_sig = file_stamp(saved.mtime(), saved.ctime(), saved.size())
   ignore(
     remember_pdf_source(
       target,
@@ -654,4 +665,43 @@ pub async fn edit_pdf_text(
     sig=new_sig,
     lines=updated_lines.map(b => b.line),
   )
+}
+
+///|
+#cfg(not(platform="windows"))
+#borrow(source, temp)
+extern "C" fn pdf_copy_permissions(
+  source : @types.Fd,
+  temp : @types.Fd,
+) -> Int32 = "openseek_pdf_copy_permissions"
+
+///|
+#cfg(platform="windows")
+fn pdf_copy_permissions(_source : @types.Fd, _temp : @types.Fd) -> Int32 {
+  0
+}
+
+///|
+// Another writer may have replaced the file between rename and open. Never
+// associate that writer's signature with our bytes or cached layout.
+async fn verified_pdf_signature(
+  target : String,
+  expected : Bytes,
+) -> Result[String, @protocol.EditPdfTextReply] {
+  let saved = @fs.open(target, mode=ReadOnly) catch {
+    @os_error.OsError(NotFound | NotDirectory, ..) =>
+      return Err(PdfTextConflict(current_sig=None))
+    err => return Err(PdfTextRefused(message="\{err}"))
+  }
+  defer saved.close()
+  let size = saved.size()
+  let sig = file_stamp(saved.mtime(), saved.ctime(), size)
+  let matches = size == expected.length().to_int64() &&
+    saved.read_all() == expected
+  match file_signature(target) {
+    Present(latest) if matches && latest == sig => Ok(sig)
+    Present(latest) => Err(PdfTextConflict(current_sig=Some(latest)))
+    Missing => Err(PdfTextConflict(current_sig=None))
+    Failed(message) => Err(PdfTextRefused(message~))
+  }
 }

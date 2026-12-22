@@ -116,6 +116,7 @@ fn update_pdf_edit_active(
     ) {
     return (@cmd.none, state)
   }
+  guard !state.docs[path].stale else { return (@cmd.none, state) }
   let current = state.pdf_write(path)
   let write : PdfWriteState = match msg {
     PdfEditModeToggled => {
@@ -209,7 +210,7 @@ fn update_pdf_edit_active(
         original,
         edit: { ..edit, path: path.path, expected_sig: sig, },
       }
-      Saving([..current.queue(), item], after=None)
+      Saving([..current.queue(), item], after=[])
     }
     _ => return (@cmd.none, state)
   }

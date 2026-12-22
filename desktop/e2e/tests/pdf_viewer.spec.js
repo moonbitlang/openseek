@@ -30,7 +30,6 @@ async function setup(page, sessions = []) {
   await app.install();
   await app.goto();
   await app.openSession();
-  if (!sessions.length) await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
   return app;
 }
 
@@ -454,6 +453,60 @@ async function openPdfEditor(app) {
     editor: page.locator('[data-pdf-edit-input]'),
   };
 }
+
+test('switching PDF blocks cannot commit an unfinished IME composition', async ({ page }) => {
+  const app = await setup(page);
+  const { boxes, editor } = await openPdfEditor(app);
+  await boxes.first().click();
+  await editor.press('End');
+  const ime = await page.context().newCDPSession(page);
+  await ime.send('Input.imeSetComposition', { text: 'zhong', selectionStart: 5, selectionEnd: 5 });
+  await boxes.nth(1).click();
+  await expect(editor).toHaveValue(/zhong$/);
+  await ime.send('Input.insertText', { text: '中' });
+  await editor.press('Enter');
+  await expect.poll(() => app.requests.filter(r => r.method === 'fs.edit_pdf_text')
+    .map(r => r.params.segments.join(''))).toEqual(['OpenSeek PDF preview中']);
+});
+
+test('a multiline paste into PDF text is a single native undo step', async ({ page }) => {
+  const app = await setup(page);
+  const { boxes, editor } = await openPdfEditor(app);
+  await boxes.first().click();
+  await editor.press('End');
+  await editor.press('x');
+  await page.context().grantPermissions(['clipboard-write']);
+  await page.evaluate(() => navigator.clipboard.writeText('a\nb'));
+  await editor.press('ControlOrMeta+v');
+  await expect(editor).toHaveValue('OpenSeek PDF previewxa b');
+  await editor.press('ControlOrMeta+z');
+  await expect(editor).toHaveValue('OpenSeek PDF previewx');
+});
+
+test('an unmatched active PDF draft survives leaving edit mode after a save', async ({ page }) => {
+  const app = await setup(page);
+  const gate = Promise.withResolvers();
+  app.onRpc('fs.edit_pdf_text', async (_, next) => {
+    await gate.promise;
+    const reply = await next();
+    reply.lines[1].bounds[2] += 1;
+    return reply;
+  });
+  const { boxes, editor } = await openPdfEditor(app);
+  await boxes.first().click();
+  try {
+    await editor.fill('First change');
+    await boxes.nth(1).click();
+    await editor.fill('Keep this unsubmitted draft');
+  } finally {
+    gate.resolve();
+  }
+  await expect(editor).toHaveAttribute('readonly', '');
+  await page.getByTestId('pdf-edit-toggle').click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator('details pre')).toContainText('Keep this unsubmitted draft');
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(1);
+});
 
 test('native undo keeps a restored character in its original PDF style run', async ({ page }) => {
   const app = await setup(page);
