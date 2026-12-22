@@ -4,7 +4,7 @@
 priv struct PdfEditSource {
   target : String
   sig : String
-  digest : String
+  digest : FixedArray[Byte]
   doc : @pdf.PdfDocument
   lines : Array[@protocol.PdfEditableLine]?
   mut draft : PdfDraft?
@@ -32,11 +32,11 @@ let pdf_edit_source : Ref[PdfEditSource?] = Ref(None)
 fn remember_pdf_source(
   target : String,
   sig : String,
-  digest : String,
+  digest : FixedArray[Byte],
   doc : @pdf.PdfDocument,
   lines : Array[@protocol.PdfEditableLine]?,
 ) -> PdfEditSource {
-  record_pdf_sig_sha256_digest(target, sig, digest)
+  record_pdf_digest(target, sig, digest)
   let source : PdfEditSource = {
     target,
     sig,
@@ -51,74 +51,25 @@ fn remember_pdf_source(
 }
 
 ///|
-let pdf_sig_sha256_order : Array[String] = []
+// Map iteration follows insertion order. Evict old stamps without maintaining
+// a separate queue of keys.
+let pdf_digests : Map[(String, String), FixedArray[Byte]] = Map([])
 
 ///|
-let pdf_sig_sha256_table : Map[String, String] = Map([])
-
-///|
-fn pdf_sha256_hex(bytes : Bytes) -> String {
-  @crypto.bytes_to_hex_string(@crypto.sha256(bytes)).to_lower()
-}
-
-///|
-fn record_pdf_sig_sha256_digest(
-  canonical_target : String,
+fn record_pdf_digest(
+  target : String,
   sig : String,
-  digest : String,
+  digest : FixedArray[Byte],
 ) -> Unit {
-  if canonical_target.is_empty() || sig.is_empty() {
-    return
+  pdf_digests[(target, sig)] = digest
+  if pdf_digests.length() > 128 && pdf_digests.keys().next() is Some(oldest) {
+    pdf_digests.remove(oldest)
   }
-  let key = "\{canonical_target}\n\{sig}"
-  if !pdf_sig_sha256_table.contains(key) {
-    if pdf_sig_sha256_order.length() >= 128 {
-      let evicted = pdf_sig_sha256_order.remove(0)
-      pdf_sig_sha256_table.remove(evicted)
-    }
-    pdf_sig_sha256_order.push(key)
-  }
-  pdf_sig_sha256_table[key] = digest
-}
-
-///|
-fn record_pdf_sig_sha256(
-  canonical_target : String,
-  sig : String,
-  bytes : Bytes,
-) -> Unit {
-  record_pdf_sig_sha256_digest(canonical_target, sig, pdf_sha256_hex(bytes))
-}
-
-///|
-fn lookup_pdf_sig_sha256(canonical_target : String, sig : String) -> String? {
-  pdf_sig_sha256_table.get("\{canonical_target}\n\{sig}")
 }
 
 ///|
 fn pdf_hex_codepoint(cp : Int32) -> String {
-  let digits : ReadOnlyArray[Char] = [
-    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
-  ]
-  if cp <= 0 {
-    return "0000"
-  }
-  let rev : Array[Char] = []
-  let mut v = cp
-  while v > 0 {
-    rev.push(digits[v & 0xF])
-    v = v >> 4
-  }
-  while rev.length() < 4 {
-    rev.push('0')
-  }
-  let buf = StringBuilder()
-  let mut idx = rev.length() - 1
-  while idx >= 0 {
-    buf.write_char(rev[idx])
-    idx -= 1
-  }
-  buf.to_string()
+  cp.to_string(radix=16).to_upper().pad_start(4, '0')
 }
 
 ///|
@@ -154,80 +105,33 @@ fn pdf_textedit_error_message(err : @textedit.PdfTextEditError) -> String {
 }
 
 ///|
-fn clamp_unit_colour_byte(v : Double) -> Int32 {
-  if v.is_nan() || v <= 0.0 {
-    0
-  } else if v >= 1.0 {
-    255
-  } else {
-    (v * 255.0).round().to_int().clamp(min=0, max=255)
-  }
-}
-
-///|
-fn write_hex_colour_byte(buf : StringBuilder, byte : Int32) -> Unit {
-  let digits : ReadOnlyArray[Char] = [
-    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
-  ]
-  let b = byte.clamp(min=0, max=255)
-  buf.write_char(digits[(b >> 4) & 0xF])
-  buf.write_char(digits[b & 0xF])
-}
-
-///|
-fn pdf_rgb_to_css_hex(r : Int32, g : Int32, b : Int32) -> String {
-  let buf = StringBuilder()
-  buf.write_char('#')
-  write_hex_colour_byte(buf, r)
-  write_hex_colour_byte(buf, g)
-  write_hex_colour_byte(buf, b)
-  buf.to_string()
-}
-
-///|
-fn pdf_colour_to_css_hex(colour : @pdfcolour.PdfContentColour?) -> String? {
-  Some(
-    match colour {
-      // Non-solid fills have no single CSS colour.
-      None => return None
-      Some(PdfContentGrey(grey)) => {
-        let v = clamp_unit_colour_byte(grey)
-        pdf_rgb_to_css_hex(v, v, v)
-      }
-      Some(PdfContentRGB(r, g, b)) =>
-        pdf_rgb_to_css_hex(
-          clamp_unit_colour_byte(r),
-          clamp_unit_colour_byte(g),
-          clamp_unit_colour_byte(b),
-        )
-      Some(PdfContentCMYK(c, m, y, k)) => {
-        let cc = if c.is_nan() { 0.0 } else { c.clamp(min=0.0, max=1.0) }
-        let cm = if m.is_nan() { 0.0 } else { m.clamp(min=0.0, max=1.0) }
-        let cy = if y.is_nan() { 0.0 } else { y.clamp(min=0.0, max=1.0) }
-        let ck = if k.is_nan() { 0.0 } else { k.clamp(min=0.0, max=1.0) }
-        let inv_k = 1.0 - ck
-        pdf_rgb_to_css_hex(
-          clamp_unit_colour_byte((1.0 - cc) * inv_k),
-          clamp_unit_colour_byte((1.0 - cm) * inv_k),
-          clamp_unit_colour_byte((1.0 - cy) * inv_k),
-        )
-      }
-    },
-  )
-}
-
-///|
 fn finite_rect_ok(b : @pdfgeom.PdfRectangle) -> Bool {
-  !b.min_x.is_nan() &&
-  !b.min_y.is_nan() &&
-  !b.max_x.is_nan() &&
-  !b.max_y.is_nan() &&
-  !b.min_x.is_inf() &&
-  !b.min_y.is_inf() &&
-  !b.max_x.is_inf() &&
-  !b.max_y.is_inf() &&
+  b.min_x.is_finite() &&
+  b.min_y.is_finite() &&
+  b.max_x.is_finite() &&
+  b.max_y.is_finite() &&
   b.min_x <= b.max_x &&
   b.min_y <= b.max_y
+}
+
+///|
+fn pdf_baseline(
+  x : Double,
+  y : Double,
+  b : @pdfgeom.PdfRectangle,
+) -> (Double, Double) {
+  (
+    if x.is_finite() {
+      x
+    } else {
+      b.min_x
+    },
+    if y.is_finite() {
+      y
+    } else {
+      b.min_y + (b.max_y - b.min_y) * 0.2
+    },
+  )
 }
 
 ///|
@@ -332,16 +236,7 @@ fn extract_protocol_pdf_lines(
         b
       }
       let base = block.baseline_origin
-      let baseline_x = if base.x.is_nan() || base.x.is_inf() {
-        b.min_x
-      } else {
-        base.x
-      }
-      let baseline_y = if base.y.is_nan() || base.y.is_inf() {
-        b.min_y + (b.max_y - b.min_y) * 0.2
-      } else {
-        base.y
-      }
+      let (baseline_x, baseline_y) = pdf_baseline(base.x, base.y, b)
       let source : Array[@protocol.PdfSourceLine] = []
       for id in block.line_ids {
         guard line_by_id.get(id) is Some(line) else {
@@ -353,42 +248,38 @@ fn extract_protocol_pdf_lines(
         continue
       }
       let proto_spans : Array[@protocol.PdfEditableSpan] = []
-      for sp in block.spans {
-        if sp.font_size_user <= 0.0 ||
-          sp.font_size_user.is_nan() ||
-          sp.font_size_user.is_inf() ||
+      for i, sp in block.spans {
+        // The editor preserves empty runs and sends replacements in this order.
+        if sp.span_index != i ||
+          sp.font_size_user <= 0 ||
+          !sp.font_size_user.is_finite() ||
           !finite_rect_ok(sp.bbox) {
           continue
         }
-        let sbase = sp.baseline_origin
-        let sbx = if sbase.x.is_nan() || sbase.x.is_inf() {
-          sp.bbox.min_x
-        } else {
-          sbase.x
-        }
-        let sby = if sbase.y.is_nan() || sbase.y.is_inf() {
-          sp.bbox.min_y + (sp.bbox.max_y - sp.bbox.min_y) * 0.2
-        } else {
-          sbase.y
-        }
+        let (sbx, sby) = pdf_baseline(
+          sp.baseline_origin.x,
+          sp.baseline_origin.y,
+          sp.bbox,
+        )
         let sprof = sp.font_profile
         proto_spans.push({
           carets: pdf_span_carets(sp, glyphs),
-          span_index: sp.span_index,
           line_index: sp.line_index,
           text: sp.text,
-          min_x: sp.bbox.min_x,
           min_y: sp.bbox.min_y,
-          max_x: sp.bbox.max_x,
           max_y: sp.bbox.max_y,
           baseline_x: sbx,
           baseline_y: sby,
           font_size_user: sp.font_size_user,
           font_weight: sp.font_weight,
           font_family: sprof.basefont,
-          is_monospace: sprof.is_monospace,
           is_italic: sprof.is_italic,
-          text_color: pdf_colour_to_css_hex(sp.fill_colour),
+          fill: match sp.fill_colour {
+            Some(PdfContentGrey(v)) => Some([v])
+            Some(PdfContentRGB(r, g, b)) => Some([r, g, b])
+            Some(PdfContentCMYK(c, m, y, k)) => Some([c, m, y, k])
+            None => None
+          },
         })
       }
       out.push({
@@ -406,9 +297,11 @@ fn extract_protocol_pdf_lines(
         baseline_y,
         text: block.text,
         spans: proto_spans,
-        is_multiline_paragraph: block.is_multiline_paragraph,
-        wrap_width_user: block.wrap_width_user,
-        line_leading_user: block.line_leading_user,
+        wrap: if block.is_multiline_paragraph {
+          Some((block.wrap_width_user, block.line_leading_user))
+        } else {
+          None
+        },
         editable: block.status is Editable &&
         block.baseline_angle_rad.abs() <= 0.01 &&
         !proto_spans.is_empty() &&
@@ -466,7 +359,7 @@ pub async fn inspect_pdf_text(
         remember_pdf_source(
           target,
           sig,
-          pdf_sha256_hex(bytes),
+          @crypto.sha256(bytes),
           doc,
           Some(lines),
         ),
@@ -482,7 +375,6 @@ async fn apply_pdf_edit(
   doc : @pdf.PdfDocument,
   payload : @protocol.EditPdfTextPayload,
   bundled_fonts_dir : String?,
-  extra_fonts : ArrayView[@textedit.FallbackFontData],
   allow_system_fonts : Bool,
 ) -> Result[@pdf.PdfDocument, String] {
   let edit = @textedit.PdfRichBlockEdit::{
@@ -490,24 +382,18 @@ async fn apply_pdf_edit(
     line_ids: payload.source.map(l => l.id),
     expected_line_texts: payload.source.map(l => l.text),
     segments: [
-      for seg in payload.segments => {
-        { span_index: seg.span_index, text: seg.text, }
-      }
+      for i, text in payload.segments => { span_index: Some(i), text, }
     ],
-    wrap_width_user: payload.wrap_width_user,
-    line_leading_user: payload.line_leading_user,
+    wrap_width_user: payload.wrap.map(w => w.0),
+    line_leading_user: payload.wrap.map(w => w.1),
   }
   // pdflite resolves synchronously. Retry only when an asynchronous font
   // lookup supplied a new face for the missing style and glyph.
-  let provided = @textedit.FontResolver::from_fonts(extra_fonts)
   let loaded : Array[
     (@textedit.PdfFontStyleProfile, @textedit.FallbackFontData),
   ] = []
   let mut missing = None
   let fonts = @textedit.FontResolver::custom((profile, cp) => {
-    if provided.resolve(profile, cp) is Some(font) {
-      return Some(font)
-    }
     for (style, font) in loaded {
       if profile == style &&
         @pdf.pdf_sfnt_has_glyph(font.bytes, cp, face_index=font.face_index) {
@@ -545,7 +431,6 @@ async fn preview_pdf_layout(
   payload : @protocol.EditPdfTextPayload,
   expected_pages : Int32,
   bundled_fonts_dir : String?,
-  extra_fonts : ArrayView[@textedit.FallbackFontData],
   allow_system_fonts : Bool,
 ) -> @protocol.EditPdfTextReply? {
   guard (source.preview_layout(payload, expected_pages) catch { _ => None })
@@ -563,7 +448,6 @@ async fn preview_pdf_layout(
       layout.doc,
       page_edit,
       bundled_fonts_dir,
-      extra_fonts,
       allow_system_fonts,
     )
     is Ok(edited) else {
@@ -577,7 +461,7 @@ async fn preview_pdf_layout(
       PdfTextRefused(message="Edited PDF exceeds maximum supported size."),
     )
   }
-  if expected_pages == 1 && layout.paint is None && extra_fonts.is_empty() {
+  if expected_pages == 1 && layout.paint is None {
     source.draft = Some({
       payload,
       bundled_fonts_dir,
@@ -595,7 +479,6 @@ pub async fn edit_pdf_text(
   request : @protocol.PdfWriteRequest,
   preview~ : Bool = false,
   bundled_fonts_dir? : String,
-  extra_fonts~ : ArrayView[@textedit.FallbackFontData] = [],
   allow_system_fonts~ : Bool = true,
 ) -> @protocol.EditPdfTextReply {
   let (path, expected_sig) = match request {
@@ -631,9 +514,9 @@ pub async fn edit_pdf_text(
   }
   let disk_sha256 = match data {
     Cached(cached) => cached.digest
-    Disk(bytes) => pdf_sha256_hex(bytes)
+    Disk(bytes) => @crypto.sha256(bytes)
   }
-  let expected = lookup_pdf_sig_sha256(target, expected_sig)
+  let expected = pdf_digests.get((target, expected_sig))
   let content_matches = match expected {
     Some(digest) => digest == disk_sha256
     None => current_sig == expected_sig
@@ -646,7 +529,7 @@ pub async fn edit_pdf_text(
     Disk(_) if pdf_edit_source.val is Some(cached) &&
       cached.target == target &&
       cached.digest == disk_sha256 => {
-      record_pdf_sig_sha256_digest(target, current_sig, disk_sha256)
+      record_pdf_digest(target, current_sig, disk_sha256)
       let refreshed = { ..cached, sig: current_sig, }
       pdf_edit_source.val = Some(refreshed)
       refreshed
@@ -683,26 +566,23 @@ pub async fn edit_pdf_text(
       }
       if preview &&
         preview_pdf_layout(
-          source, payload, expected_pages, bundled_fonts_dir, extra_fonts, allow_system_fonts,
+          source, payload, expected_pages, bundled_fonts_dir, allow_system_fonts,
         )
         is Some(reply) {
         return reply
       }
-      let updated_doc = if extra_fonts.is_empty() &&
-        source.draft is Some(draft) &&
+      let updated_doc = if source.draft is Some(draft) &&
         draft.payload == payload &&
         draft.bundled_fonts_dir == bundled_fonts_dir &&
         draft.allow_system_fonts == allow_system_fonts {
         draft.doc
       } else {
         let edited = match
-          apply_pdf_edit(
-            doc, payload, bundled_fonts_dir, extra_fonts, allow_system_fonts,
-          ) {
+          apply_pdf_edit(doc, payload, bundled_fonts_dir, allow_system_fonts) {
           Ok(edited) => edited
           Err(message) => return PdfTextRefused(message~)
         }
-        if preview && extra_fonts.is_empty() {
+        if preview {
           source.draft = Some({
             payload,
             bundled_fonts_dir,
@@ -767,7 +647,7 @@ pub async fn edit_pdf_text(
           let latest_bytes = @fs.read_binary(target) catch {
             err => raise InvalidRequest("\{err}")
           }
-          if pdf_sha256_hex(latest_bytes) != disk_sha256 {
+          if @crypto.sha256(latest_bytes) != disk_sha256 {
             conflict = Some(PdfTextConflict(current_sig=Some(latest)))
             raise InvalidRequest("concurrent modification")
           }
@@ -792,7 +672,7 @@ pub async fn edit_pdf_text(
     remember_pdf_source(
       target,
       new_sig,
-      pdf_sha256_hex(out_bytes),
+      @crypto.sha256(out_bytes),
       reparsed,
       Some(updated_lines),
     ),

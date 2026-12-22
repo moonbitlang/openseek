@@ -108,7 +108,7 @@ fn PdfGlyphInterval::matches(
   a.font_size_user == b.font_size_user &&
   a.font_weight == b.font_weight &&
   a.is_italic == b.is_italic &&
-  a.text_color == b.text_color
+  a.fill == b.fill
 }
 
 ///|

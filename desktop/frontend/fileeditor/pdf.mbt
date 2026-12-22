@@ -60,23 +60,15 @@ fn State::pdf_write(self : State, path : @common.Uri) -> PdfWriteState {
 #derive(Debug, Eq)
 pub(all) enum PdfWriteState {
   Idle
-  Saving(Int32, Array[PdfPendingEdit], after~ : PdfEditHistoryKind?)
-  Restoring(Int32, PdfEditHistoryKind, after~ : PdfEditHistoryKind?)
+  Saving(Array[PdfPendingEdit], after~ : PdfEditHistoryKind?)
+  Restoring(PdfEditHistoryKind, after~ : PdfEditHistoryKind?)
 }
 
 ///|
 fn PdfWriteState::queue(self : PdfWriteState) -> Array[PdfPendingEdit] {
   match self {
-    Saving(_, queue, ..) => queue
+    Saving(queue, ..) => queue
     _ => []
-  }
-}
-
-///|
-fn PdfWriteState::owns(self : PdfWriteState, generation : Int32) -> Bool {
-  match self {
-    Saving(started, _, ..) | Restoring(started, _, ..) => generation == started
-    Idle => false
   }
 }
 
@@ -88,8 +80,8 @@ fn PdfWriteState::blocks(
 ) -> Bool {
   match self {
     Idle => false
-    Restoring(_, _, ..) => true
-    Saving(_, queue, after~) =>
+    Restoring(_, ..) => true
+    Saving(queue, after~) =>
       after is Some(_) ||
       queue
       .iter()
@@ -123,12 +115,7 @@ fn push_known_pdf_sig(known : Array[String], sig : String) -> Array[String] {
   if sig.is_empty() || known.contains(sig) {
     return known
   }
-  let next = known.copy()
-  if next.length() >= 32 {
-    ignore(next.remove(0))
-  }
-  next.push(sig)
-  next
+  [..known[(known.length() - 31).max(0):], sig]
 }
 
 ///|

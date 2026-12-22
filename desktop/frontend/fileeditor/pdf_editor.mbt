@@ -245,9 +245,9 @@ fn PdfEditor::bind_pointer(self : PdfEditor) -> Unit {
 ///|
 fn PdfEditor::bind_input(self : PdfEditor) -> Unit {
   let field = self.field
-  let update = () => {
+  let update = (history : Bool) => {
     let range = pdf_selection(field)
-    self.input.update(pdf_value(field), range[0].min(range[1]))
+    self.input.update(pdf_value(field), range[0].min(range[1]), history~)
     self.preview()
   }
   for name in ["selectionchange", "select"] {
@@ -264,15 +264,20 @@ fn PdfEditor::bind_input(self : PdfEditor) -> Unit {
   })
   field.add_event_listener("compositionend", _ => {
     self.composing = false
-    update()
+    update(false)
   })
-  field.add_event_listener("input", _ => update())
+  field.add_event_listener("input", event => {
+    update(
+      event.to_input_event() is Some(input) &&
+      input.input_type() is ("historyUndo" | "historyRedo"),
+    )
+  })
   field.add_event_listener("paste", event => {
     event.prevent_default()
     let text = pdf_clipboard_text(event)
     if !text.is_empty() && !field.has_attribute("readonly") {
       pdf_insert(field, text)
-      update()
+      update(false)
     }
   })
   field.add_event_listener("keydown", event => {

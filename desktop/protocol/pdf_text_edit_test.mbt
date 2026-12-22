@@ -9,39 +9,24 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
   assert_eq(decoded_inspect, inspect_req)
   let span0 : @protocol.PdfEditableSpan = {
     carets: [(0, 72.0), (1, 87.5)],
-    span_index: 0,
     line_index: 0,
     text: "OpenSeek ",
-    min_x: 72.0,
     min_y: 705.5,
-    max_x: 156.0,
     max_y: 728.62,
     baseline_x: 72.0,
     baseline_y: 710.0,
     font_size_user: 20.0,
     font_weight: 700,
     font_family: "STSongti-SC-Bold",
-    is_monospace: false,
     is_italic: false,
-    text_color: Some("#1e3a8a"),
+    fill: Some([0.0, 0.1, 0.8]),
   }
-  let span1 : @protocol.PdfEditableSpan = {
-    carets: [(0, 156.0)],
-    span_index: 1,
-    line_index: 0,
+  let span1 = {
+    ..span0,
     text: "PDF preview",
-    min_x: 156.0,
-    min_y: 707.0,
-    max_x: 286.52,
-    max_y: 725.0,
     baseline_x: 156.0,
-    baseline_y: 710.0,
-    font_size_user: 16.0,
-    font_weight: 500,
     font_family: "FiraCode-Medium",
-    is_monospace: true,
-    is_italic: false,
-    text_color: Some("#e2e8f0"),
+    fill: None,
   }
   let line : @protocol.PdfEditableLine = {
     page: 1,
@@ -61,9 +46,7 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     baseline_y: 710.0,
     text: "OpenSeek PDF preview",
     spans: [span0, span1],
-    is_multiline_paragraph: true,
-    wrap_width_user: 214.52,
-    line_leading_user: 24.0,
+    wrap: Some((214.52, 24.0)),
     editable: true,
   }
   for
@@ -83,12 +66,8 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     expected_sig: "100:0:100:0:2048",
     page: 1,
     source: line.source,
-    segments: [
-      { span_index: Some(0), text: "OpenSeek ", },
-      { span_index: Some(1), text: "PDF edited", },
-    ],
-    wrap_width_user: Some(214.52),
-    line_leading_user: Some(24.0),
+    segments: ["OpenSeek ", "PDF edited"],
+    wrap: line.wrap,
   }
   let decoded_edit : @protocol.EditPdfTextPayload = @json.from_json(
     edit_req.to_json(),
@@ -116,8 +95,10 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     _ => None
   }
   assert_true(missing is None)
-  let deletion = { ..edit_req, segments: [{ span_index: Some(0), text: "", }], }
-  assert_eq(deletion.replacement_text(), "")
+  let deletion = { ..edit_req, segments: [""], wrap: None, }
+  assert_true(
+    deletion.to_json() is { "segments": [String("")], "wrap": Null, .. },
+  )
   let roundtrip : @protocol.EditPdfTextPayload = @json.from_json(
     deletion.to_json(),
   )

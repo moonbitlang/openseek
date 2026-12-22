@@ -49,7 +49,7 @@ export class DesktopBrowserHarness {
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 32;
+    this.hostProtocol = 33;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -1427,119 +1427,51 @@ export class DesktopBrowserHarness {
   }
 
   defaultPdfLines() {
+    const line = (page, row, text, max_x) => {
+      const baseline_y = 710 - row * 36;
+      const op = row ? 5 : 3;
+      return {
+        page, text, line_id: `p${page}:s0:o${op}-${op}:l${row}`,
+        min_x: 72, max_x, min_y: baseline_y - 4.5, max_y: baseline_y + 18.62,
+        baseline_x: 72, baseline_y, editable: true,
+      };
+    };
     return [
-      {
-        page: 1,
-        line_id: 'p1:s0:o3-3:l0',
-        min_x: 72,
-        min_y: 705.5,
-        max_x: 286.52,
-        max_y: 728.62,
-        baseline_x: 72,
-        baseline_y: 710,
-        text: 'OpenSeek PDF preview',
-        font_size_user: 20,
-        font_family: 'Helvetica',
-        is_serif: false,
-        is_monospace: false,
-        is_bold: false,
-        is_italic: false,
-        text_color: '#000000',
-        editable: true,
-      },
-      {
-        page: 1,
-        line_id: 'p1:s0:o5-5:l1',
-        min_x: 72,
-        min_y: 669.5,
-        max_x: 291.0,
-        max_y: 692.62,
-        baseline_x: 72,
-        baseline_y: 674,
-        text: 'Selectable first page text',
-        font_size_user: 20,
-        font_family: 'Helvetica',
-        is_serif: false,
-        is_monospace: false,
-        is_bold: false,
-        is_italic: false,
-        text_color: '#000000',
-        editable: true,
-      },
-      {
-        page: 2,
-        line_id: 'p2:s0:o3-3:l0',
-        min_x: 72,
-        min_y: 705.5,
-        max_x: 274.34,
-        max_y: 728.62,
-        baseline_x: 72,
-        baseline_y: 710,
-        text: 'Second page selection',
-        font_size_user: 20,
-        font_family: 'Helvetica',
-        is_serif: false,
-        is_monospace: false,
-        is_bold: false,
-        is_italic: false,
-        text_color: '#000000',
-        editable: true,
-      },
-      {
-        page: 2,
-        line_id: 'p2:s0:o5-5:l1',
-        min_x: 72,
-        min_y: 669.5,
-        max_x: 447.7,
-        max_y: 692.62,
-        baseline_x: 72,
-        baseline_y: 674,
-        text: 'PDF attachments retain source references',
-        font_size_user: 20,
-        font_family: 'Helvetica',
-        is_serif: false,
-        is_monospace: false,
-        is_bold: false,
-        is_italic: false,
-        text_color: '#000000',
-        editable: true,
-      },
+      line(1, 0, 'OpenSeek PDF preview', 286.52),
+      line(1, 1, 'Selectable first page text', 291),
+      line(2, 0, 'Second page selection', 274.34),
+      line(2, 1, 'PDF attachments retain source references', 447.7),
     ];
   }
 
   buildTwoPagePdfBase64(lines, singlePage = false) {
     const esc = text => text.replaceAll('\\', '\\\\').replaceAll('(', '\\(').replaceAll(')', '\\)');
-    const p1 = lines.filter(l => l.page === 1);
-    const p2 = lines.filter(l => l.page === 2);
-    const s1 = Buffer.from(`BT /F1 20 Tf 72 710 Td (${esc(p1[0]?.text ?? '')}) Tj 0 -36 Td (${esc(p1[1]?.text ?? '')}) Tj ET`, 'latin1');
-    const s2 = Buffer.from(`BT /F1 20 Tf 72 710 Td (${esc(p2[0]?.text ?? '')}) Tj 0 -36 Td (${esc(p2[1]?.text ?? '')}) Tj ET`, 'latin1');
+    const pages = singlePage ? [1] : [1, 2];
+    const kids = pages.map(n => `${2 * n + 2} 0 R`).join(' ');
     const objects = [
-      Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
-      Buffer.from(singlePage ? '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' : '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>'),
-      Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>'),
-      Buffer.concat([Buffer.from(`<< /Length ${s1.length} >>\nstream\n`), s1, Buffer.from('\nendstream')]),
-      Buffer.from('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>'),
-      Buffer.concat([Buffer.from(`<< /Length ${s2.length} >>\nstream\n`), s2, Buffer.from('\nendstream')]),
-      Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
-      Buffer.from('<< /Title (OpenSeek PDF integration fixture) /Producer (OpenSeek tests) >>'),
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     ];
-    const chunks = [Buffer.from('%PDF-1.7\n%\x80\x80\x80\x80\n', 'binary')];
-    let length = chunks[0].length;
-    const offsets = [0];
-    objects.forEach((body, idx) => {
-      offsets.push(length);
-      const chunk = Buffer.concat([Buffer.from(`${idx + 1} 0 obj\n`), body, Buffer.from('\nendobj\n')]);
-      chunks.push(chunk);
-      length += chunk.length;
-    });
-    const xrefOffset = length;
-    const xrefLines = [`xref\n0 ${offsets.length}\n0000000000 65535 f \n`];
-    for (const off of offsets.slice(1)) {
-      xrefLines.push(`${String(off).padStart(10, '0')} 00000 n \n`);
+    for (const page of pages) {
+      const [a, b] = lines.filter(l => l.page === page);
+      const stream = `BT /F1 20 Tf 72 710 Td (${esc(a.text)}) Tj 0 -36 Td (${esc(b.text)}) Tj ET`;
+      objects.push(
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
+        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+      );
     }
-    xrefLines.push(`trailer\n<< /Size ${offsets.length} /Root 1 0 R /Info 8 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
-    chunks.push(Buffer.from(xrefLines.join('')));
-    return Buffer.concat(chunks).toString('base64');
+    let pdf = '%PDF-1.7\n';
+    const offsets = objects.map((object, i) => {
+      const offset = String(pdf.length).padStart(10, '0');
+      pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+      return offset + ' 00000 n \n';
+    });
+    const size = objects.length + 1;
+    const xref = pdf.length;
+    pdf += `xref\n0 ${size}\n0000000000 65535 f \n${offsets.join('')}`;
+    pdf += `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return Buffer.from(pdf, 'latin1').toString('base64');
   }
 
   pdfLineWithStops(line) {
@@ -1549,9 +1481,15 @@ export class DesktopBrowserHarness {
       ...line, source: [{ id: line.line_id, text: line.text }],
       trimmed_min_x: line.min_x, trimmed_max_x: line.max_x,
       trimmed_min_y: line.min_y, trimmed_max_y: line.max_y,
-      wrap_width_user: line.max_x - line.min_x, line_leading_user: 24, is_multiline_paragraph: false,
-      spans: [{ ...line, span_index: 0, line_index: 0, font_weight: 400, carets }],
+      wrap: null,
+      spans: [{ ...line, line_index: 0, font_family: 'Helvetica', font_size_user: 20,
+        font_weight: 400, is_italic: false, fill: [0], carets }],
     };
+  }
+
+  initPdfLines(office) {
+    office.pdfLines ??= this.defaultPdfLines();
+    office.pdfSnapshots ??= new Map([[office.data_base64, structuredClone(office.pdfLines)]]);
   }
 
   inspectPdfText(params) {
@@ -1565,14 +1503,7 @@ export class DesktopBrowserHarness {
     if (rel.endsWith('encrypted.pdf')) {
       return { kind: 'encrypted' };
     }
-    if (!office.pdfLines) {
-      office.pdfLines = this.defaultPdfLines();
-    }
-    if (!office.pdfSnapshots) {
-      office.pdfSnapshots = new Map([
-        [office.data_base64, office.pdfLines.map(line => ({ ...line }))],
-      ]);
-    }
+    this.initPdfLines(office);
     return {
       kind: 'lines',
       sig: office.sig,
@@ -1591,14 +1522,7 @@ export class DesktopBrowserHarness {
     if (office.sig !== params.expected_sig) {
       return { kind: 'conflict', current_sig: office.sig };
     }
-    if (!office.pdfLines) {
-      office.pdfLines = this.defaultPdfLines();
-    }
-    if (!office.pdfSnapshots) {
-      office.pdfSnapshots = new Map([
-        [office.data_base64, office.pdfLines.map(line => ({ ...line }))],
-      ]);
-    }
+    this.initPdfLines(office);
     let updatedLines;
     let updatedBase64;
     if (!preview && !['replace', 'restore'].includes(params.kind)) throw new Error('Missing PDF write kind');
@@ -1607,7 +1531,7 @@ export class DesktopBrowserHarness {
       if (!snapLines) {
         return { kind: 'refused', message: 'Unknown PDF snapshot in harness' };
       }
-      updatedLines = snapLines.map(line => ({ ...line }));
+      updatedLines = structuredClone(snapLines);
       updatedBase64 = params.restore_data_base64;
     } else {
       const idx = office.pdfLines.findIndex(l => l.page === params.page && l.line_id === params.source[0].id);
@@ -1617,27 +1541,17 @@ export class DesktopBrowserHarness {
       if (office.pdfLines[idx].text !== params.source[0].text) {
         return { kind: 'refused', message: 'Text mismatch' };
       }
-      const nextText = params.segments.map(s => s.text).join('');
-      updatedLines = office.pdfLines.map((line, i) => {
-        if (i !== idx) return { ...line };
-        const nextMaxX = line.min_x + Math.max(20, nextText.length * 10.5);
-        return {
-          ...line,
-          text: nextText,
-          max_x: nextMaxX,
-          trimmed_max_x: nextMaxX,
-        };
-      });
+      const text = params.segments.join('');
+      updatedLines = structuredClone(office.pdfLines);
+      updatedLines[idx].text = text;
+      updatedLines[idx].max_x = updatedLines[idx].min_x + Math.max(20, text.length * 10.5);
       if (preview) {
         const lines = updatedLines.filter(l => l.page === params.page)
           .map(l => this.pdfLineWithStops({ ...l, page: 1 }));
         return { kind: 'preview', data_base64: this.buildTwoPagePdfBase64(lines, true), lines };
       }
       updatedBase64 = this.buildTwoPagePdfBase64(updatedLines);
-      office.pdfSnapshots.set(
-        updatedBase64,
-        updatedLines.map(line => ({ ...line })),
-      );
+      office.pdfSnapshots.set(updatedBase64, structuredClone(updatedLines));
     }
     const nextEditCount = (office.editCount || 0) + 1;
     office.editCount = nextEditCount;

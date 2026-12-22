@@ -39,19 +39,14 @@ fn submit_pdf_write(
   job : PdfJob,
 ) -> @cmd.Cmd {
   let { owner, epoch, sig, .. } = job
-  guard owner is @interop.Host(host) && @resource.belongs_to(path, host.channel) else {
-    return @cmd.none
-  }
-  let (generation, page, payload) : (Int32, Int32, @protocol.PdfWriteRequest) = match
-    job.write {
-    Saving(started, [{ edit, .. }, ..], ..) =>
-      (started, edit.page, ReplaceText(edit))
-    Restoring(started, kind, ..) => {
+  let generation = job.baseline.generation
+  let (page, payload) : (Int32, @protocol.PdfWriteRequest) = match job.write {
+    Saving([{ edit, .. }, ..], ..) => (edit.page, ReplaceText(edit))
+    Restoring(kind, ..) => {
       guard job.baseline.history_target(kind) is Some((page, target)) else {
         return @cmd.none
       }
       (
-        started,
         page,
         RestoreSnapshot(
           path=path.path,
@@ -62,33 +57,18 @@ fn submit_pdf_write(
     }
     _ => return @cmd.none
   }
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let result = try {
-        let reply = @interop.bridge_request(
-          host.channel,
-          @commands.fs_edit_pdf_text,
-          payload,
-        )
-        Ok(reply)
-      } catch {
-        error => Err(Bridge(@interop.bridge_problem(error)))
-      }
-      scheduler.add(
-        dispatch(
-          PdfTextEditFinished(
-            owner~,
-            epoch~,
-            path~,
-            sig~,
-            generation~,
-            page~,
-            result~,
-          ),
-        ),
-      )
-    })
-    |> ignore
+  pdf_request(owner, path, @commands.fs_edit_pdf_text, payload, result => {
+    dispatch(
+      PdfTextEditFinished(
+        owner~,
+        epoch~,
+        path~,
+        sig~,
+        generation~,
+        page~,
+        result~,
+      ),
+    )
   })
 }
 
@@ -98,7 +78,7 @@ fn PdfJob::saved(
   page : Int32,
   generation : Int32,
   reply : Result[@protocol.EditPdfTextReply, Failure],
-) -> Result[(PdfJob, Bool), Failure] {
+) -> Result[(PdfJob, Failure?), Failure] {
   let result = match reply {
     Ok(result) => result
     Err(error) => return Err(error)
@@ -129,16 +109,25 @@ fn PdfJob::saved(
     text_lines: PdfTextLinesReady(lines),
   }
   let after = match self.write {
-    Saving(_, _, after~) | Restoring(_, _, after~) => after
+    Saving(_, after~) | Restoring(_, after~) => after
     Idle => None
   }
   let rebased = rebase_pdf_queue(self, lines, sig)
   let write = match rebased {
-    Some([_, ..] as queue) => Saving(generation, queue, after~)
+    Some([_, ..] as queue) => Saving(queue, after~)
     Some([]) if after is Some(kind) => baseline.request_history(Idle, kind)
     _ => Idle
   }
-  Ok(({ ..self, baseline, sig, write, }, rebased is None))
+  Ok(
+    (
+      { ..self, baseline, sig, write, },
+      if rebased is None {
+        Some(PdfEditConflict)
+      } else {
+        None
+      },
+    ),
+  )
 }
 
 ///|
@@ -148,7 +137,7 @@ fn PdfPendingEdit::draft(self : PdfPendingEdit) -> PdfDraft {
     page: edit.page,
     line_id: edit.source[0].id,
     original: edit.source.map(l => l.text).join("\n"),
-    text: edit.replacement_text(),
+    text: edit.segments.join(""),
   }
 }
 
@@ -173,13 +162,12 @@ fn finish_pdf_write(
     job.owner == owner &&
     job.epoch == epoch &&
     job.sig == sig &&
-    job.write.owns(generation) else {
+    job.baseline.generation == generation else {
     return (@cmd.none, state)
   }
   let saved = job.saved(page, state.pdf_generation + 1, result)
   let (next, failure) = match saved {
-    Ok((next, ambiguous)) =>
-      (next, if ambiguous { Some(Failure::PdfEditConflict) } else { None })
+    Ok(outcome) => outcome
     Err(error) => ({ ..job, write: Idle, }, Some(error))
   }
   let pdf_jobs = state.pdf_jobs.copy()

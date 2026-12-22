@@ -6,24 +6,8 @@ fn push_pdf_undo_snapshot(
   stack : Array[(Int32, Bytes)],
   snapshot : (Int32, Bytes),
 ) -> Array[(Int32, Bytes)] {
-  let next = stack.copy()
-  if next.length() >= max_pdf_undo_history {
-    ignore(next.remove(0))
-  }
-  next.push(snapshot)
-  next
-}
-
-///|
-fn pop_pdf_history_snapshot(
-  stack : Array[(Int32, Bytes)],
-) -> Array[(Int32, Bytes)] {
-  if stack.is_empty() {
-    return []
-  }
-  let next = stack.copy()
-  ignore(next.pop())
-  next
+  let start = (stack.length() + 1 - max_pdf_undo_history).max(0)
+  [..stack[start:], snapshot]
 }
 
 ///|
@@ -46,12 +30,11 @@ fn PdfDocument::request_history(
   kind : PdfEditHistoryKind,
 ) -> PdfWriteState {
   match write {
-    Saving(started, queue, ..) => Saving(started, queue, after=Some(kind))
-    Restoring(started, current, ..) =>
-      Restoring(started, current, after=Some(kind))
+    Saving(queue, ..) => Saving(queue, after=Some(kind))
+    Restoring(current, ..) => Restoring(current, after=Some(kind))
     Idle =>
       if self.history_target(kind) is Some(_) {
-        Restoring(self.generation, kind, after=None)
+        Restoring(kind, after=None)
       } else {
         Idle
       }
@@ -66,7 +49,7 @@ fn PdfDocument::history_after_write(
   new_bytes : Bytes,
 ) -> (Array[(Int32, Bytes)], Array[(Int32, Bytes)]) {
   match write {
-    Idle | Saving(_, _, ..) =>
+    Idle | Saving(_, ..) =>
       if new_bytes != document.bytes {
         (
           push_pdf_undo_snapshot(document.undo_stack, (page, document.bytes)),
@@ -75,15 +58,15 @@ fn PdfDocument::history_after_write(
       } else {
         (document.undo_stack, document.redo_stack)
       }
-    Restoring(_, PdfHistoryUndo, ..) =>
+    Restoring(PdfHistoryUndo, ..) =>
       (
-        pop_pdf_history_snapshot(document.undo_stack),
+        document.undo_stack[:document.undo_stack.length() - 1].to_owned(),
         push_pdf_undo_snapshot(document.redo_stack, (page, document.bytes)),
       )
-    Restoring(_, PdfHistoryRedo, ..) =>
+    Restoring(PdfHistoryRedo, ..) =>
       (
         push_pdf_undo_snapshot(document.undo_stack, (page, document.bytes)),
-        pop_pdf_history_snapshot(document.redo_stack),
+        document.redo_stack[:document.redo_stack.length() - 1].to_owned(),
       )
   }
 }

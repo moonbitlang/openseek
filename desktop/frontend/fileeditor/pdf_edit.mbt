@@ -29,50 +29,49 @@ fn sync_pdf_edit_mode_command(
       mount_pdf_edit_overlay_cmd(
         dispatch, state, ctx, path, sig, document, lines,
       )
-    PdfTextLinesIdle =>
-      request_pdf_text_lines(
-        dispatch,
-        state,
-        ctx,
-        path,
-        sig,
-        document.generation,
-      )
     PdfTextLinesLoading => @cmd.none
+    PdfTextLinesIdle => {
+      let owner = ctx.owner
+      let epoch = state.surface_epoch(owner)
+      pdf_request(
+        owner,
+        path,
+        @commands.fs_inspect_pdf_text,
+        { path: path.path, },
+        result => {
+          dispatch(
+            PdfTextLinesLoaded(
+              owner~,
+              epoch~,
+              path~,
+              sig~,
+              generation=document.generation,
+              result~,
+            ),
+          )
+        },
+      )
+    }
   }
 }
 
 ///|
-fn request_pdf_text_lines(
-  dispatch : @cmd.Emit[Msg],
-  state : State,
-  ctx : Ctx,
+fn[Payload : ToJson, Reply : FromJson] pdf_request(
+  owner : @interop.ConversationIdentity,
   path : @common.Uri,
-  sig : String,
-  generation : Int32,
+  command : @commands.Command[Payload, Reply],
+  payload : Payload,
+  finish : (Result[Reply, Failure]) -> @cmd.Cmd,
 ) -> @cmd.Cmd {
-  let owner = ctx.owner
   guard owner is @interop.Host(host) && @resource.belongs_to(path, host.channel) else {
     return @cmd.none
   }
-  let epoch = state.surface_epoch(owner)
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let result = try {
-        let reply = @interop.bridge_request(
-          host.channel,
-          @commands.fs_inspect_pdf_text,
-          { path: path.path, },
-        )
-        Ok(reply)
-      } catch {
+      let result = Ok(@interop.bridge_request(host.channel, command, payload)) catch {
         error => Err(Bridge(@interop.bridge_problem(error)))
       }
-      scheduler.add(
-        dispatch(
-          PdfTextLinesLoaded(owner~, epoch~, path~, sig~, generation~, result~),
-        ),
-      )
+      scheduler.add(finish(result))
     })
     |> ignore
   })
@@ -137,44 +136,30 @@ fn update_pdf_edit_active(
           next_state,
         )
       } else {
-        let needs_fetch = document.text_lines is PdfTextLinesIdle
-        let next_lines = if needs_fetch {
-          PdfTextLinesLoading
-        } else {
-          document.text_lines
-        }
-        let next_doc = { ..document, edit_mode: true, text_lines: next_lines, }
-        let next_state = {
-          ..state.with_pdf_document(path, next_doc),
-          office_selection: None,
-          office_selection_comment: None,
-          error: None,
-        }
-        let clear_cmds : Array[@cmd.Cmd] = [
+        let editing = { ..document, edit_mode: true, }
+        let commands = [
           @office_viewer.clear_selection_command(OfficeSurfaceId),
           hide_office_feedback(),
         ]
         if dispatch is Some(emit) {
-          if needs_fetch {
-            clear_cmds.push(
-              request_pdf_text_lines(
-                emit,
-                next_state,
-                ctx,
-                path,
-                sig,
-                next_doc.generation,
-              ),
-            )
-          } else if next_doc.text_lines is PdfTextLinesReady(lines) {
-            clear_cmds.push(
-              mount_pdf_edit_overlay_cmd(
-                emit, next_state, ctx, path, sig, next_doc, lines,
-              ),
-            )
-          }
+          commands.push(
+            sync_pdf_edit_mode_command(emit, state, ctx, path, sig, editing),
+          )
         }
-        (@cmd.batch(clear_cmds), next_state)
+        let next = if editing.text_lines is PdfTextLinesIdle {
+          { ..editing, text_lines: PdfTextLinesLoading, }
+        } else {
+          editing
+        }
+        (
+          @cmd.batch(commands),
+          {
+            ..state.with_pdf_document(path, next),
+            office_selection: None,
+            office_selection_comment: None,
+            error: None,
+          },
+        )
       }
     }
     PdfEditUndoRequested | PdfEditRedoRequested => {
@@ -212,16 +197,11 @@ fn update_pdf_edit_active(
         }
         return (resync, state)
       }
-      let queue = current.queue().copy()
-      queue.push({
+      let item : PdfPendingEdit = {
         id: pdf_edit_id(generation, edit.source[0].id),
         edit: { ..edit, path: path.path, expected_sig: sig, },
-      })
-      let started = match current {
-        Saving(started, _, ..) => started
-        _ => generation
       }
-      Saving(started, queue, after=None)
+      Saving([..current.queue(), item], after=None)
     }
     _ => return (@cmd.none, state)
   }
@@ -271,34 +251,20 @@ fn finish_pdf_inspection(
         ctx.active_file == Some(path)
       let failure : Failure = match result {
         Ok(PdfTextLines(sig=reply_sig, lines~)) => {
-          if reply_sig != cur_sig && document.known_sigs.contains(reply_sig) {
-            let reset_doc = { ..document, text_lines: PdfTextLinesIdle, }
-            let reset_state = state.with_pdf_document(path, reset_doc)
-            let retry_cmd = if is_active &&
-              reset_doc.edit_mode &&
-              reset_doc.status is PdfReady &&
-              dispatch is Some(emit) {
-              request_pdf_text_lines(
-                emit,
-                reset_state,
-                ctx,
-                path,
-                cur_sig,
-                reset_doc.generation,
-              )
+          // Keep bytes and text geometry on the same revision. A superseded
+          // inspection needs a retry, a new disk revision needs a file read.
+          let next_doc = {
+            ..document,
+            text_lines: if reply_sig == cur_sig {
+              PdfTextLinesReady(lines)
             } else {
-              @cmd.none
-            }
-            return (retry_cmd, reset_state)
+              PdfTextLinesIdle
+            },
           }
-          // The signature, bytes and geometry must describe the same revision.
-          // Do not publish the inspected revision before the file read settles.
-          if reply_sig != cur_sig {
-            let next = state.with_pdf_document(path, {
-              ..document,
-              text_lines: PdfTextLinesIdle,
-            })
-            let cmd = if dispatch is Some(emit) {
+          let next = state.with_pdf_document(path, next_doc)
+          guard dispatch is Some(emit) else { return (@cmd.none, next) }
+          if !document.matches_sig(cur_sig, reply_sig) {
+            return (
               read_file(
                 emit,
                 owner,
@@ -307,25 +273,18 @@ fn finish_pdf_inspection(
                 doc.name,
                 range=None,
                 cloud?=ctx.cloud_files,
-              )
-            } else {
-              @cmd.none
-            }
-            return (cmd, next)
+              ),
+              next,
+            )
           }
-          let next_doc = { ..document, text_lines: PdfTextLinesReady(lines), }
-          let next_state = state.with_pdf_document(path, next_doc)
           let cmd = if is_active &&
             next_doc.edit_mode &&
-            next_doc.status is PdfReady &&
-            dispatch is Some(emit) {
-            mount_pdf_edit_overlay_cmd(
-              emit, next_state, ctx, path, cur_sig, next_doc, lines,
-            )
+            next_doc.status is PdfReady {
+            sync_pdf_edit_mode_command(emit, next, ctx, path, cur_sig, next_doc)
           } else {
             @cmd.none
           }
-          return (cmd, next_state)
+          return (cmd, next)
         }
         Ok(PdfTextEncrypted) => PdfEditEncrypted
         Ok(PdfTextInspectFailed(message~)) => Diagnostic(message)

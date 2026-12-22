@@ -453,6 +453,30 @@ test "read failure notices do not double-terminate localized failures" {
 }
 
 ///|
+fn pdf_watcher_read(
+  ctx : Ctx,
+  path : @common.Uri,
+  bytes : Bytes,
+  sig : String,
+) -> Msg {
+  FileLoaded(
+    owner=ctx.owner,
+    epoch=0,
+    path~,
+    name="report.pdf",
+    file=Office(
+      data_base64=@base64.encode(bytes),
+      media_type="application/pdf",
+      sig~,
+    ),
+    file_link_generation=None,
+    review_generation=None,
+    range=None,
+    annotation=None,
+  )
+}
+
+///|
 test "PDF in-place text edit mode transitions, saves atomically, and recovers from conflicts" {
   let (state, ctx, path, document) = pdf_fixture()
   let (_, ready) = apply_pdf_event(
@@ -469,8 +493,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_true(editing.is_pdf_text_editing(ctx))
   assert_true(pdf_in(editing, path).text_lines is PdfTextLinesLoading)
   let sample_line = pdf_test_line(
-    2, "p2:s0:o3-3:l0", 72.0, 705.5, 274.34, 728.62, 72.0, 710.0, "Second page selection",
-    20.0,
+    2, "p2:s0:o3-3:l0", "Second page selection", 72.0, 705.5, 274.34, 728.62, 710.0,
   )
   let (_, loaded_lines) = update_pdf(
     editing,
@@ -497,9 +520,8 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       expected_sig: "pdf:1",
       page: 2,
       source: [{ id: "p2:s0:o3-3:l0", text: "Second page selection", }],
-      segments: [{ span_index: Some(0), text: "Second page edited", }],
-      wrap_width_user: None,
-      line_leading_user: None,
+      segments: ["Second page edited"],
+      wrap: None,
     }),
   )
   assert_eq(
@@ -543,8 +565,8 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   // Successful save keeps status == PdfReady (no full-screen loading flash),
   // advances sig + generation, pushes undo_stack, and preserves page=2 and edit_mode=true
   let second_line = pdf_test_line(
-    2, "p2:s0:o5-5:l1", 72.0, 676.8, 280.0, 691.5, 72.0, 680.0, "PDF attachments retain source references",
-    12.0,
+    2, "p2:s0:o5-5:l1", "PDF attachments retain source references", 72.0, 676.8,
+    280.0, 691.5, 680.0,
   )
   let updated_line = {
     ..sample_line,
@@ -553,22 +575,31 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   }
   let orig_bytes = document.bytes
   let new_pdf = b"%PDF-1.7 edited"
-  let (_, saved) = update_pdf(
-    saving,
-    ctx,
-    PdfTextEditFinished(
+  let saved_reply = (
+    sig : String,
+    generation : Int32,
+    bytes : Bytes,
+    next : String,
+    line : @protocol.PdfEditableLine,
+  ) => {
+    Msg::PdfTextEditFinished(
       owner=ctx.owner,
       epoch=0,
       path~,
-      sig="pdf:1",
-      generation=7,
+      sig~,
+      generation~,
       page=2,
       result=Ok(
-        PdfTextSaved(data_base64=@base64.encode(new_pdf), sig="pdf:2", lines=[
-          updated_line, second_line,
+        PdfTextSaved(data_base64=@base64.encode(bytes), sig=next, lines=[
+          line, second_line,
         ]),
       ),
-    ),
+    )
+  }
+  let (_, saved) = update_pdf(
+    saving,
+    ctx,
+    saved_reply("pdf:1", 7, new_pdf, "pdf:2", updated_line),
   )
   assert_true(saved.error is None)
   guard saved.docs.get(path)
@@ -587,45 +618,21 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   // Undo (`PdfEditUndoRequested`) restores `orig_bytes` and shifts `new_pdf` to `redo_stack`,
   // and Redo (`PdfEditRedoRequested`) reapplies `new_pdf`!
   let (_, undoing) = update_pdf(saved, ctx, PdfEditUndoRequested)
-  assert_eq(undoing.pdf_write(path), Restoring(8, PdfHistoryUndo, after=None))
+  assert_eq(undoing.pdf_write(path), Restoring(PdfHistoryUndo, after=None))
   let (_, undone) = update_pdf(
     undoing,
     ctx,
-    PdfTextEditFinished(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      sig="pdf:2",
-      generation=8,
-      page=2,
-      result=Ok(
-        PdfTextSaved(data_base64=@base64.encode(orig_bytes), sig="pdf:3", lines=[
-          sample_line, second_line,
-        ]),
-      ),
-    ),
+    saved_reply("pdf:2", 8, orig_bytes, "pdf:3", sample_line),
   )
   assert_eq(pdf_in(undone, path).bytes, orig_bytes)
   assert_eq(pdf_in(undone, path).undo_stack, [])
   assert_eq(pdf_in(undone, path).redo_stack, [(2, new_pdf)])
   let (_, redoing) = update_pdf(undone, ctx, PdfEditRedoRequested)
-  assert_eq(redoing.pdf_write(path), Restoring(9, PdfHistoryRedo, after=None))
+  assert_eq(redoing.pdf_write(path), Restoring(PdfHistoryRedo, after=None))
   let (_, redone) = update_pdf(
     redoing,
     ctx,
-    PdfTextEditFinished(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      sig="pdf:3",
-      generation=9,
-      page=2,
-      result=Ok(
-        PdfTextSaved(data_base64=@base64.encode(new_pdf), sig="pdf:2", lines=[
-          updated_line, second_line,
-        ]),
-      ),
-    ),
+    saved_reply("pdf:3", 9, new_pdf, "pdf:2", updated_line),
   )
   assert_eq(pdf_in(redone, path).bytes, new_pdf)
   assert_eq(pdf_in(redone, path).undo_stack, [(2, orig_bytes)])
@@ -634,21 +641,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   // deduplicated without resetting edit_mode, text_lines, or generation
   let (_, after_dup_read) = update(
     test_emit(),
-    FileLoaded(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      name="report.pdf",
-      file=FileContent::Office(
-        data_base64=@base64.encode(new_pdf),
-        media_type="application/pdf",
-        sig="pdf:2",
-      ),
-      file_link_generation=None,
-      review_generation=None,
-      range=None,
-      annotation=None,
-    ),
+    pdf_watcher_read(ctx, path, new_pdf, "pdf:2"),
     redone,
     ctx,
   )
@@ -673,9 +666,8 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
           text: "PDF attachments retain source references",
         },
       ],
-      segments: [{ span_index: Some(0), text: "PDF attachments edited twice", }],
-      wrap_width_user: None,
-      line_leading_user: None,
+      segments: ["PDF attachments edited twice"],
+      wrap: None,
     }),
   )
   assert_eq(
@@ -687,41 +679,16 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
 ///|
 test "steady-state PDF runtime events during edit mode do not remount or raise selection errors" {
   let (fixture, ctx, path, document) = pdf_fixture()
-  let sample_line : @protocol.PdfEditableLine = {
-    page: 1,
-    source: [{ id: "p1:s0:o3-3:l0", text: "Editable line", }],
-    min_x: 72.0,
-    min_y: 700.0,
-    max_x: 240.0,
-    max_y: 716.0,
-    trimmed_min_x: 72.0,
-    trimmed_min_y: 700.0,
-    trimmed_max_x: 240.0,
-    trimmed_max_y: 716.0,
-    baseline_x: 72.0,
-    baseline_y: 703.2,
-    text: "Editable line",
-    spans: [],
-    is_multiline_paragraph: false,
-    wrap_width_user: 168.0,
-    line_leading_user: 16.8,
-    editable: true,
-  }
-  let docs = fixture.docs.copy()
-  docs[path] = {
-    ..docs[path],
-    state: TabPdf(
-      document={
-        ..document,
-        status: PdfReady,
-        pages: Some(2),
-        edit_mode: true,
-        text_lines: PdfTextLinesReady([sample_line]),
-      },
-      sig="pdf:1",
-    ),
-  }
-  let state = { ..fixture, docs, }
+  let sample_line = pdf_test_line(
+    1, "p1:s0:o3-3:l0", "Editable line", 72, 700, 240, 716, 703.2,
+  )
+  let state = fixture.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    pages: Some(2),
+    edit_mode: true,
+    text_lines: PdfTextLinesReady([sample_line]),
+  })
   let (_, after_sel_err) = update_pdf(
     dispatch=test_emit(),
     state,
@@ -742,41 +709,16 @@ test "steady-state PDF runtime events during edit mode do not remount or raise s
 ///|
 test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift never roll back or drop PDF saves" {
   let (fixture, ctx, path, document) = pdf_fixture()
-  let line1 : @protocol.PdfEditableLine = {
-    page: 1,
-    source: [{ id: "p1:s0:o3-3:l0", text: "Line one", }],
-    min_x: 72.0,
-    min_y: 700.0,
-    max_x: 240.0,
-    max_y: 716.0,
-    trimmed_min_x: 72.0,
-    trimmed_min_y: 700.0,
-    trimmed_max_x: 240.0,
-    trimmed_max_y: 716.0,
-    baseline_x: 72.0,
-    baseline_y: 703.2,
-    text: "Line one",
-    spans: [],
-    is_multiline_paragraph: false,
-    wrap_width_user: 168.0,
-    line_leading_user: 16.8,
-    editable: true,
-  }
-  let docs = fixture.docs.copy()
-  docs[path] = {
-    ..docs[path],
-    state: TabPdf(
-      document={
-        ..document,
-        status: PdfReady,
-        pages: Some(2),
-        edit_mode: true,
-        text_lines: PdfTextLinesReady([line1]),
-      },
-      sig="pdf:1",
-    ),
-  }
-  let ready = { ..fixture, docs, }
+  let line1 = pdf_test_line(
+    1, "p1:s0:o3-3:l0", "Line one", 72, 700, 240, 716, 703.2,
+  )
+  let ready = fixture.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    pages: Some(2),
+    edit_mode: true,
+    text_lines: PdfTextLinesReady([line1]),
+  })
   // 1. User commits Edit #1 (write is Some(_), RPC in flight)
   let (_, saving1) = update_pdf(
     dispatch=test_emit(),
@@ -787,9 +729,8 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       expected_sig: "pdf:1",
       page: 1,
       source: [{ id: "p1:s0:o3-3:l0", text: "Line one", }],
-      segments: [{ span_index: Some(0), text: "Line one edited", }],
-      wrap_width_user: None,
-      line_leading_user: None,
+      segments: ["Line one edited"],
+      wrap: None,
     }),
   )
   assert_eq(
@@ -800,21 +741,7 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
   // drifted metadata sig ("pdf:1:xattr"); it must NOT clobber write or generation!
   let (_, during_save) = update(
     test_emit(),
-    FileLoaded(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      name="report.pdf",
-      file=FileContent::Office(
-        data_base64=@base64.encode(document.bytes),
-        media_type="application/pdf",
-        sig="pdf:1:xattr",
-      ),
-      file_link_generation=None,
-      review_generation=None,
-      range=None,
-      annotation=None,
-    ),
+    pdf_watcher_read(ctx, path, document.bytes, "pdf:1:xattr"),
     saving1,
     ctx,
   )
@@ -854,21 +781,7 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
   //    arrives AFTER Edit #1 moved the tab to "pdf:2": must NOT roll backwards!
   let (_, after_stale_read) = update(
     test_emit(),
-    FileLoaded(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      name="report.pdf",
-      file=FileContent::Office(
-        data_base64=@base64.encode(document.bytes),
-        media_type="application/pdf",
-        sig="pdf:1",
-      ),
-      file_link_generation=None,
-      review_generation=None,
-      range=None,
-      annotation=None,
-    ),
+    pdf_watcher_read(ctx, path, document.bytes, "pdf:1"),
     saved1,
     ctx,
   )
@@ -884,21 +797,7 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
   //    and the mounted overlay (holding sig="pdf:2", generation=8) can still commit Edit #2!
   let (_, after_meta_drift) = update(
     test_emit(),
-    FileLoaded(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      name="report.pdf",
-      file=FileContent::Office(
-        data_base64=@base64.encode(bytes_v2),
-        media_type="application/pdf",
-        sig="pdf:2:icloud",
-      ),
-      file_link_generation=None,
-      review_generation=None,
-      range=None,
-      annotation=None,
-    ),
+    pdf_watcher_read(ctx, path, bytes_v2, "pdf:2:icloud"),
     after_stale_read,
     ctx,
   )
@@ -919,9 +818,8 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       expected_sig: "pdf:2",
       page: 1,
       source: [{ id: "p1:s0:o3-3:l0", text: "Line one edited", }],
-      segments: [{ span_index: Some(0), text: "Line one edited twice", }],
-      wrap_width_user: None,
-      line_leading_user: None,
+      segments: ["Line one edited twice"],
+      wrap: None,
     }),
   )
   assert_eq(
@@ -934,14 +832,12 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
 fn pdf_test_line(
   page : Int32,
   line_id : String,
+  text : String,
   min_x : Double,
   min_y : Double,
   max_x : Double,
   max_y : Double,
-  baseline_x : Double,
   baseline_y : Double,
-  text : String,
-  font_size_user : Double,
 ) -> @protocol.PdfEditableLine {
   {
     page,
@@ -954,13 +850,11 @@ fn pdf_test_line(
     trimmed_min_y: min_y,
     trimmed_max_x: max_x,
     trimmed_max_y: max_y,
-    baseline_x,
+    baseline_x: min_x,
     baseline_y,
     text,
     spans: [],
-    is_multiline_paragraph: false,
-    wrap_width_user: max_x - min_x,
-    line_leading_user: font_size_user * 1.4,
+    wrap: None,
     editable: true,
   }
 }
@@ -968,8 +862,8 @@ fn pdf_test_line(
 ///|
 test "background PDF saves survive tab close and stop on a failed or ambiguous write" {
   let (fixture, ctx, path, document) = pdf_fixture()
-  let a = pdf_test_line(1, "a", 10, 20, 50, 35, 10, 24, "Alpha", 12)
-  let b = pdf_test_line(1, "b", 10, 40, 50, 55, 10, 44, "Beta", 12)
+  let a = pdf_test_line(1, "a", "Alpha", 10, 20, 50, 35, 24)
+  let b = pdf_test_line(1, "b", "Beta", 10, 40, 50, 55, 44)
   let ready = fixture.with_pdf_document(path, {
     ..document,
     status: PdfReady,
@@ -982,9 +876,8 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
       expected_sig: "pdf:1",
       page: 1,
       source: l.source,
-      segments: [{ span_index: Some(0), text: l.text + "!", }],
-      wrap_width_user: None,
-      line_leading_user: None,
+      segments: [l.text + "!"],
+      wrap: None,
     })
   }
   let (_, first) = update_pdf(ready, ctx, commit(a))
@@ -1075,7 +968,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
   let (_, refreshed) = update_pdf(reopened, ctx, saved([a, b]))
   assert_false(pdf_in(refreshed, path).edit_mode)
   let (_, second) = update_pdf(closed, closed_ctx, saved([a, b]))
-  guard second.pdf_write(path) is Saving(8, [{ edit, .. }], ..) else {
+  guard second.pdf_write(path) is Saving([{ edit, .. }], ..) else {
     fail("missing second save")
   }
   assert_eq(edit.expected_sig, "pdf:2")
@@ -1091,7 +984,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     ),
   )
   // Closing the tab must not drop the undo or resolve it against the first save.
-  assert_true(restoring.pdf_write(path) is Restoring(9, PdfHistoryUndo, ..))
+  assert_true(restoring.pdf_write(path) is Restoring(PdfHistoryUndo, ..))
   assert_eq(
     restoring.pdf_jobs[path].baseline.undo_stack.last(),
     Some((1, b"%PDF-2")),

@@ -2,7 +2,6 @@ import {
   "moonbitlang/openseek/atomic_file",
   "moonbitlang/pdflite" @pdf,
   "moonbitlang/pdflite/content" @pdfcontent,
-  "moonbitlang/pdflite/content/colour" @pdfcolour,
   "moonbitlang/pdflite/core" @pdfcore,
   "moonbitlang/pdflite/geometry" @pdfgeom,
   "moonbitlang/pdflite/textedit",

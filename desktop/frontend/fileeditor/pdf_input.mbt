@@ -4,7 +4,10 @@
 priv struct PdfInput {
   mut line : @protocol.PdfEditableLine
   mut text : String
-  mut segments : Array[@protocol.PdfEditSegment]
+  mut segments : Array[String]
+  // The textarea groups native undo steps. Only it knows which value will
+  // return, so remember recent style boundaries without driving undo ourselves.
+  styles : Map[String, Array[String]]
 }
 
 ///|
@@ -12,22 +15,36 @@ fn PdfInput::new(line : @protocol.PdfEditableLine) -> PdfInput {
   {
     line,
     text: line.text,
-    segments: [
-      for span in line.spans => {
-        { span_index: Some(span.span_index), text: span.text, }
-      }
-    ],
+    styles: Map([]),
+    segments: line.spans.map(span => span.text),
   }
 }
 
 ///|
-fn PdfInput::update(self : PdfInput, value : String, caret : Int32) -> Unit {
+fn PdfInput::update(
+  self : PdfInput,
+  value : String,
+  caret : Int32,
+  history~ : Bool = false,
+) -> Unit {
   let old = self.text
   if value == old {
     return
   }
+  if self.segments.length() > 1 {
+    self.styles[old] = self.segments
+    if self.styles.length() > max_pdf_undo_history &&
+      self.styles.keys().next() is Some(oldest) {
+      self.styles.remove(oldest)
+    }
+    if history && self.styles.get(value) is Some(segments) {
+      self.segments = segments
+      self.text = value
+      return
+    }
+  }
   if value == self.line.text {
-    self.segments = PdfInput::new(self.line).segments
+    self.segments = self.line.spans.map(span => span.text)
     self.text = value
     return
   }
@@ -57,8 +74,7 @@ fn PdfInput::update(self : PdfInput, value : String, caret : Int32) -> Unit {
   let mut offset = 0
   let mut placed = false
   let next = self.segments.copy()
-  for i, segment in self.segments {
-    let text = segment.text
+  for i, text in self.segments {
     let limit = offset + text.length()
     if start <= limit && end >= offset {
       let here = !placed &&
@@ -70,7 +86,7 @@ fn PdfInput::update(self : PdfInput, value : String, caret : Int32) -> Unit {
         placed = true
       }
       buf.write_view(text[(end - offset).min(text.length()):])
-      next[i] = { ..segment, text: buf.to_string(), }
+      next[i] = buf.to_string()
     }
     offset = limit
   }
@@ -91,16 +107,7 @@ fn PdfInput::edit(
     page: line.page,
     source: line.source,
     segments: self.segments,
-    wrap_width_user: if line.is_multiline_paragraph {
-      Some(line.wrap_width_user)
-    } else {
-      None
-    },
-    line_leading_user: if line.is_multiline_paragraph {
-      Some(line.line_leading_user)
-    } else {
-      None
-    },
+    wrap: line.wrap,
   }
 }
 

@@ -359,7 +359,7 @@ pub async fn read_file(
         let canonical = @fs.realpath(file.to_string()) catch {
           _ => file.to_string()
         }
-        record_pdf_sig_sha256(canonical, sig, bytes)
+        record_pdf_digest(canonical, sig, @crypto.sha256(bytes))
       }
       BinaryContent(data_base64=@base64.encode(bytes), media_type~, sig~)
     }
