@@ -1,8 +1,9 @@
 // The terminal panel's bridge calls, routed by the channel that owns each tab.
 // `terminal.open` folds its
-// reply back into the update loop; input writes settle one bounded per-tab
-// queue through InputSettled. Transport loss waits for channel reconnection;
-// other input failures pause that queue with a toast;
+// reply back into the update loop; queued input writes settle one bounded
+// per-tab queue through InputSettled, while a running tab's direct writes
+// (`DirectInput`) report only failures. Transport loss waits for channel
+// reconnection; other input failures pause that queue with a toast;
 // resize/close failures are dropped (their loss only degrades, and a dead
 // session reports itself through `terminal_exit`). Flow-control acks are sent
 // once after xterm renders their output sequence.
@@ -53,6 +54,40 @@ fn open_session(
 }
 
 ///|
+/// Write one input chunk to session `id` and classify a failure.
+async fn write_input(
+  channel : Connection,
+  id : String,
+  chunk : InputChunk,
+) -> Result[Unit, InputWriteFailure] {
+  try {
+    ignore(
+      terminal_request(channel, @commands.terminal_input, {
+        id,
+        data: if chunk.binary {
+          None
+        } else {
+          Some(chunk.data)
+        },
+        data_base64: if chunk.binary {
+          Some(chunk.data)
+        } else {
+          None
+        },
+      }),
+    )
+    Ok(())
+  } catch {
+    error =>
+      if connection_lost(channel, error) {
+        Err(ConnectionLost)
+      } else {
+        Err(WriteFailed(@interop.bridge_error_text(error)))
+      }
+  }
+}
+
+///|
 fn send_input(
   dispatch : @cmd.Emit[Msg],
   channel : Connection,
@@ -62,31 +97,7 @@ fn send_input(
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let result : Result[Unit, InputWriteFailure] = try {
-        ignore(
-          terminal_request(channel, @commands.terminal_input, {
-            id,
-            data: if batch.chunk.binary {
-              None
-            } else {
-              Some(batch.chunk.data)
-            },
-            data_base64: if batch.chunk.binary {
-              Some(batch.chunk.data)
-            } else {
-              None
-            },
-          }),
-        )
-        Ok(())
-      } catch {
-        error =>
-          if connection_lost(channel, error) {
-            Err(ConnectionLost)
-          } else {
-            Err(WriteFailed(@interop.bridge_error_text(error)))
-          }
-      }
+      let result = write_input(channel, id, batch.chunk)
       scheduler.add(
         dispatch(InputSettled(key~, id~, token=batch.token, result~)),
       )

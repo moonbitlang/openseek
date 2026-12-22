@@ -49,6 +49,10 @@ priv struct TermHost {
   /// disposed meanwhile keeps its emulator until the report has read it, so
   /// a command's result is reported exactly once however its tab goes away.
   owed : Map[String, () -> Unit]
+  /// Projection of the tabs whose keystrokes bypass the update loop, by tab
+  /// key (`State::input_routes`), and their writers.
+  mut input_routes : Map[String, InputRoute]
+  writers : Map[String, DirectInput]
   mut resize_wired : Bool
 }
 
@@ -59,6 +63,8 @@ let term_host : TermHost = {
   opening_channels: [],
   pending: Map([]),
   owed: Map([]),
+  input_routes: Map([]),
+  writers: Map([]),
   resize_wired: false,
 }
 
@@ -243,11 +249,12 @@ fn mount_tab(
         ])
         let _ : @js.Value = term.apply_with_string("loadAddon", [web_links])
         let _ : @js.Value = term.apply_with_string("open", [element])
-        // Text input from xterm goes to the update loop tagged with this tab;
-        // the host encodes this path as UTF-8 for the PTY.
+        // Text input from xterm goes to the tab's direct writer, or to the
+        // update loop while the tab has none; the host encodes this path as
+        // UTF-8 for the PTY.
         let on_data = (data : @js.Value) => {
           let text : String = data.cast()
-          scheduler.add(dispatch(UserInput(key~, data=text)))
+          term_host.input(scheduler, dispatch, key, text, binary=false)
         }
         let _ : @js.Value = term.apply_with_string("onData", [
           @js.Value::cast_from(on_data),
@@ -257,10 +264,12 @@ fn mount_tab(
         // encoded. Base64 gives the JSON bridge a byte-transparent spelling.
         let on_binary = (data : @js.Value) => {
           let binary : String = data.cast()
-          scheduler.add(
-            dispatch(
-              BinaryInput(key~, data=@terminal_input.encode_binary(binary)),
-            ),
+          term_host.input(
+            scheduler,
+            dispatch,
+            key,
+            @terminal_input.encode_binary(binary),
+            binary=true,
           )
         }
         let _ : @js.Value = term.apply_with_string("onBinary", [
@@ -368,11 +377,14 @@ pub fn apply_font_size(font_size : Double) -> @cmd.Cmd {
 }
 
 ///|
-/// Project the root-owned session bindings into the high-frequency output
-/// path. This command runs after terminal reconciliation, so `owners` and
-/// `opening_channels` always describe the same accepted State without making
-/// raw output enter the root update loop.
+/// Project the root-owned session bindings into the high-frequency output and
+/// input paths. This command runs after terminal reconciliation, so `owners`,
+/// `opening_channels` and `input_routes` always describe the same accepted
+/// State without making raw output or keystrokes enter the root update loop.
+/// A direct writer whose route is gone (its tab closed, exited or paused) is
+/// retired with its unsent tail.
 fn State::sync_host_routes(self : State) -> @cmd.Cmd {
+  let input_routes = self.input_routes()
   let owners : Map[(Connection, String), String] = Map([])
   let opening_channels : Array[Connection] = []
   for tab in self.tabs {
@@ -390,6 +402,10 @@ fn State::sync_host_routes(self : State) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     term_host.owners = owners
     term_host.opening_channels = opening_channels
+    term_host.input_routes = input_routes
+    term_host.writers.retain((key, writer) => {
+      input_routes.get(key) == Some(writer.route)
+    })
   })
 }
 

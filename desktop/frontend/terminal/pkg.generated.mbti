@@ -52,6 +52,7 @@ pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_
 pub(all) enum InputWriteFailure {
   ConnectionLost
   WriteFailed(String)
+  BufferFull
 }
 
 pub(all) enum Msg {
@@ -70,6 +71,7 @@ pub(all) enum Msg {
   LinkActivated(url~ : String)
   BinaryInput(key~ : String, data~ : String)
   InputSettled(key~ : String, id~ : String, token~ : String, result~ : Result[Unit, InputWriteFailure])
+  DirectInputFailed(key~ : String, id~ : String, failure~ : InputWriteFailure)
   InputFailed(message~ : String)
   ViewportResized(key~ : String, cols~ : Int32, rows~ : Int32)
   CommandFinished(shell~ : String, exit_code~ : Int32?, output~ : String, truncated~ : Bool)
