@@ -35,7 +35,7 @@ extern "js" fn subscribe_titlebar_dialogs(
   change : (Int32) -> Unit,
 ) -> () -> Unit =
   #| change => {
-  #|   const selector = 'dialog[data-slot="dialog"]';
+  #|   const selector = 'dialog:is([data-slot="dialog"], [data-slot="modal-content"])';
   #|   const modals = () => Array.from(document.querySelectorAll(selector + ':modal'));
   #|   let active = [];
   #|   // Removing an open dialog (or its parent) drops its backdrop without a
