@@ -69,6 +69,13 @@ jobs:
       - name: Set up MoonBit
         uses: ./.github/actions/setup-moonbit
 
+      - name: Install Binaryen (wasm-opt)
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+          wasm-opt --version
+
       # Keep one compressed Browser archive. A Desktop release stores it as a
       # GitHub release asset; the API receives the same small archive because
       # `/console/` must remain on the API origin. The browser build never

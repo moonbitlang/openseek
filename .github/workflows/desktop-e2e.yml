@@ -78,6 +78,12 @@ jobs:
       - name: Pull preinstalled Playwright browsers
         run: docker pull "$PLAYWRIGHT_IMAGE"
 
+      - name: Install Binaryen (wasm-opt)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+          wasm-opt --version
+
       - name: Build browser application and IndexedDB contracts
         working-directory: desktop
         # The Moon entrypoint remains a compatibility CLI. The browser build

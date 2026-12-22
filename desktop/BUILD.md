@@ -6,7 +6,8 @@ forward arguments to it. Moon compiles the app, engine, and frontend; Proton
 packages the native app and handles signing and notarization.
 
 Use Node.js 22, `moon`, `moonx`, `curl`, `tar`, and a native compiler for the
-target platform. The build needs no npm install. Allow network access for
+target platform (`wasm-opt` >= 116 from Binaryen is also required for
+`browser --release` builds). The build needs no npm install. Allow network access for
 Proton's CEF setup and the verified build inputs.
 
 ## Development
