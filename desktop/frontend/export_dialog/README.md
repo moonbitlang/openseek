@@ -23,9 +23,7 @@ settles the originating document's pending `requestId` exactly once as
 
 Only an explicit Share action publishes a snapshot. Anyone with the link can
 read it for seven days. Closing the dialog does not revoke it, and a late
-reply must not reopen the dialog. On domestic web, `allow_share=false` removes
-Share from both web and native forms and blocks the action in the update
-logic. Download remains available.
+reply must not reopen the dialog.
 
 - Local native Work captures and uploads on the host with its own account.
 - Remote Work obtains a single upload grant with the client's account. Send
@@ -45,9 +43,6 @@ not invalidate a replacement account.
 A JSON export or public share URL creates a new conversation, preserving its
 records and system prompt. Local share imports fetch public JSON without
 credentials or redirects. Continuing uses the destination workspace's files.
-On domestic web, `allow_share=false` hides share-link import from both web and
-native forms and blocks link actions in the update logic, while JSON file import
-remains available.
 
 Cloud accepts only Cloud exports. Send JSON text or the share URL to
 `POST /v1/sessions/import`; the service fetches links from its account origin,
