@@ -124,16 +124,6 @@ class WorkspacePanelDecoderTest {
             FormControl("abort", "Cancel", true, false), FormControl("submit", "Send", false, false)), state)
     }
 
-    @Test fun projectMenuIncludesSelectionAndOptionalAddAction() {
-        val fields = """"close":$close,"query":"op","projects":[
-            {"id":"select:repo","label":"Open","detail":"/repo","selected":true}]"""
-        val menu = InlineSurfaceState.ProjectMenu("i1", "Title", "op", closeControl, null,
-            listOf(InlineSurfaceState.Project("select:repo", "Open", "/repo", true)))
-        assertEquals(menu, inline("projectMenu", """$fields,"addProject":null"""))
-        assertEquals(menu.copy(addProject = FormControl("add", "Add", true, false)),
-            inline("projectMenu", """$fields,"addProject":${button("add", "Add")}"""))
-    }
-
     @Test fun reviewChangesPreservesOpenControlAndDiff() {
         val state = inline("reviewChanges", """"close":$close,"changes":[
             {"id":"c1","path":"main.kt","detail":"-a\n+b","open":${button("open:1", "Open")}}]""")

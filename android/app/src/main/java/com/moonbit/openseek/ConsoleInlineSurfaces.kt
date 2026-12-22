@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -14,11 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -26,7 +20,6 @@ internal sealed interface InlineSurfaceState {
     val token: String
 
     data class Message(val id: String, val role: String, val text: String, val meta: String)
-    data class Project(val id: String, val label: String, val detail: String, val selected: Boolean)
     data class Change(val id: String, val path: String, val detail: String, val open: FormControl)
 
     data class Subagent(
@@ -37,11 +30,6 @@ internal sealed interface InlineSurfaceState {
     data class ArtifactFollowup(
         override val token: String, val title: String, val message: String, val prompt: String,
         val cancel: FormControl, val confirm: FormControl,
-    ) : InlineSurfaceState
-
-    data class ProjectMenu(
-        override val token: String, val title: String, val query: String, val close: FormControl,
-        val addProject: FormControl?, val projects: List<Project>,
     ) : InlineSurfaceState
 
     data class ReviewChanges(
@@ -61,11 +49,6 @@ internal sealed interface InlineSurfaceState {
                     token, title, text("message"), text("prompt"),
                     getJSONObject("cancel").overlayControl(), getJSONObject("confirm").overlayControl(),
                 )
-                "projectMenu" -> ProjectMenu(
-                    token, title, text("query"), getJSONObject("close").overlayControl(),
-                    optionalObject("addProject")?.overlayControl(),
-                    objects("projects") { Project(it.id(), it.text("label"), it.text("detail"), it.bool("selected")) },
-                )
                 "reviewChanges" -> ReviewChanges(
                     token, title, getJSONObject("close").overlayControl(),
                     objects("changes") { Change(it.id(), it.text("path"), it.text("detail"), it.getJSONObject("open").overlayControl()) },
@@ -80,16 +63,12 @@ internal sealed interface InlineSurfaceState {
 internal fun ConsoleInlineSurfaceOverlay(
     surface: InlineSurfaceState,
     instanceKey: String,
-    onEdit: (id: String, value: String) -> Unit,
     onAction: (id: String) -> Unit,
 ) {
     key(instanceKey) {
         when (surface) {
             is InlineSurfaceState.Subagent -> SubagentTranscript(surface, onAction)
             is InlineSurfaceState.ArtifactFollowup -> ArtifactFollowupDialog(surface, onAction)
-            is InlineSurfaceState.ProjectMenu -> InlineSheet(surface.title, surface.close, onAction) {
-                ProjectMenuContent(surface, onEdit, onAction)
-            }
             is InlineSurfaceState.ReviewChanges -> InlineSheet(surface.title, surface.close, onAction) {
                 ReviewChangesContent(surface.changes, onAction)
             }
@@ -170,41 +149,6 @@ private fun InlineSheet(
             FormHeader(title) { ConsoleBarButton(R.drawable.ic_close, close.label, dismiss, close.enabled) }
             content()
         }
-    }
-}
-
-@Composable
-private fun ColumnScope.ProjectMenuContent(
-    surface: InlineSurfaceState.ProjectMenu,
-    onEdit: (String, String) -> Unit,
-    onAction: (String) -> Unit,
-) {
-    SurfaceTextInput(surface.token, surface.query, { onEdit("query", it) }) { value, change ->
-        OutlinedTextField(
-            value = value, onValueChange = change, singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            label = { Text(stringResource(R.string.search)) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-    }
-    LazyColumn(Modifier.weight(1f, fill = false)) {
-        items(surface.projects, key = { it.id }) { project ->
-            Row(
-                Modifier.fillMaxWidth().selectable(project.selected, role = Role.Button) { onAction(project.id) }
-                    .heightIn(min = 48.dp).padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(project.label, style = MaterialTheme.typography.bodyLarge)
-                    if (project.detail.isNotEmpty()) Text(project.detail, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (project.selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp))
-            }
-        }
-    }
-    surface.addProject?.let { add ->
-        Box(Modifier.padding(horizontal = 12.dp)) { SurfaceActionButton(add, onAction) }
     }
 }
 

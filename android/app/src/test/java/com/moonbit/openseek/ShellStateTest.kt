@@ -270,32 +270,6 @@ class ShellStateTest {
         command("skills", "back", "detail-token")
     }
 
-    @Test fun overviewWorkspaceAndInlineSurfaceCommandsAreBoundToTheirPresentation() {
-        present("overview")
-        state("overview", scoped("schedules"))
-        assertNotNull(shell.overview)
-        assertTrue(shell.handleNativeBack())
-        command("overview", "close")
-        val close = """{"kind":"button","label":"Close","id":"dismiss","enabled":true}"""
-        present("workspacePanel", "files")
-        state("workspacePanel", JSONObject("""{"presentationId":"workspacePanel","token":"workspace","title":"Files",
-            "close":$close,"tabs":[],"launcher":[],"content":[],"viewer":null,"confirmation":null}"""))
-        assertNull(shell.overview)
-        assertEquals("Files", shell.workspacePanel?.title)
-        assertTrue(shell.handleNativeBack())
-        command("workspacePanel", "dismiss", "workspace")
-        present("inlineSurfaces", "projectMenu")
-        state("inlineSurfaces", JSONObject("""{"presentationId":"inlineSurfaces","kind":"projectMenu","token":"inline",
-            "title":"Choose","close":$close,"projects":[],"query":"","addProject":null}"""))
-        assertTrue(shell.inlineSurface is InlineSurfaceState.ProjectMenu)
-        assertTrue(shell.handleNativeBack())
-        command("inlineSurfaces", "dismiss", "inline")
-        present("none")
-        assertNull(shell.inlineSurface)
-        assertNull(shell.workspacePanel)
-        assertFalse(shell.handleNativeBack())
-    }
-
     @Test fun documentAccountScopeAndPresentationChangesRevokeOldControls() {
         state("composer")
         state("composerControls", editorControls())

@@ -19,8 +19,6 @@ fn Model::inline_kind(self : Model, review : Bool) -> String? {
     Some("artifactFollowup")
   } else if self.cloud_subagents is Some(_) {
     Some("subagent")
-  } else if self.select_menu is Some(ProjectMenu(..)) {
-    Some("projectMenu")
   } else if review {
     Some("reviewChanges")
   } else {
@@ -103,46 +101,6 @@ fn Model::inline_snapshot(
       }
     }
     fields["messages"] = Json::array(messages)
-  } else if self.select_menu is Some(ProjectMenu(query~)) {
-    fields["title"] = Json::string(
-      tray_text(
-        locale, "Choose project", "选择项目", "選擇專案", "プロジェクトを選択",
-        "Elegir proyecto",
-      ),
-    )
-    fields["query"] = Json::string(query)
-    form.register_edit("query", value => Open(ProjectMenuQueryChanged(value)))
-    fields["close"] = form.control("close", close, Open(CloseSelectMenu))
-    fields["addProject"] = form.control(
-      "add",
-      shell_text(locale, AddProject),
-      Open(AddProjectRequested),
-    )
-    let current = self.active_conversation().bind(conv => conv.project())
-    let projects : Array[Json] = []
-    let filter = query.trim().to_lower()
-    for project in self.transcript_projects() {
-      let path = project.root.path
-      if !project.label.to_lower().contains(filter) &&
-        !path.to_lower().contains(filter) {
-        continue
-      }
-      let id = "select:" + path
-      ignore(
-        form.control(
-          id,
-          project.label,
-          Open(ProjectMenuProjectChosen(project.root)),
-        ),
-      )
-      projects.push({
-        "id": id,
-        "label": project.label,
-        "detail": path,
-        "selected": current == Some(project.root),
-      })
-    }
-    fields["projects"] = Json::array(projects)
   } else if review is Some(page) {
     fields["title"] = Json::string(
       tray_text(

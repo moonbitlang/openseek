@@ -1,13 +1,8 @@
-// Feature-owned UI messages; both locales are exhaustive.
-
 ///|
 priv enum UiMessage {
-  WhatBuild
-  ChooseProject
-  NoProjects
-  SearchProjects
-  ProjectsLabel
-  NewProject
+  WhatDo
+  AnyIdeas
+  WhereToStart
   JumpLatest
   LoadingOlderHistory
   RecordedSnapshot
@@ -57,17 +52,6 @@ priv enum UiMessage {
 }
 
 ///|
-fn build_in_parts(locale : @i18n.Locale) -> (String, String) {
-  match locale {
-    English => ("What should we build in ", "?")
-    Spanish => ("¿Qué quieres crear en ", "?")
-    SimplifiedChinese => ("想在 ", " 中构建什么？")
-    TraditionalChinese => ("想在 ", " 中構建什麼？")
-    Japanese => ("", " で何を作りましょうか？")
-  }
-}
-
-///|
 fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
   match (locale, message) {
     (English, SubagentTranscript) => "subagent transcript"
@@ -82,36 +66,21 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "正在載入較早的訊息…"
     (Japanese, LoadingOlderHistory) =>
       "以前のメッセージを読み込み中…"
-    (English, WhatBuild) => "What should we build?"
-    (Spanish, WhatBuild) => "¿Qué quieres crear?"
-    (SimplifiedChinese, WhatBuild) => "想构建什么？"
-    (TraditionalChinese, WhatBuild) => "想構建什麼？"
-    (Japanese, WhatBuild) => "何を作りましょうか？"
-    (English, ChooseProject) => "Choose a project"
-    (Spanish, ChooseProject) => "Elegir un proyecto"
-    (SimplifiedChinese, ChooseProject) => "选择项目"
-    (TraditionalChinese, ChooseProject) => "選擇專案"
-    (Japanese, ChooseProject) => "プロジェクトを選択"
-    (English, NoProjects) => "No projects found"
-    (Spanish, NoProjects) => "No se encontraron proyectos"
-    (SimplifiedChinese, NoProjects) => "未找到项目"
-    (TraditionalChinese, NoProjects) => "未找到專案"
-    (Japanese, NoProjects) => "プロジェクトが見つかりません"
-    (English, SearchProjects) => "Search projects"
-    (Spanish, SearchProjects) => "Buscar proyectos"
-    (SimplifiedChinese, SearchProjects) => "搜索项目"
-    (TraditionalChinese, SearchProjects) => "搜尋專案"
-    (Japanese, SearchProjects) => "プロジェクトを検索"
-    (English, ProjectsLabel) => "Projects"
-    (Spanish, ProjectsLabel) => "Proyectos"
-    (SimplifiedChinese, ProjectsLabel) => "项目"
-    (TraditionalChinese, ProjectsLabel) => "專案"
-    (Japanese, ProjectsLabel) => "プロジェクト"
-    (English, NewProject) => "New project"
-    (Spanish, NewProject) => "Nuevo proyecto"
-    (SimplifiedChinese, NewProject) => "新建项目"
-    (TraditionalChinese, NewProject) => "新建專案"
-    (Japanese, NewProject) => "新しいプロジェクト"
+    (English, WhatDo) => "What would you like to do?"
+    (Spanish, WhatDo) => "¿Qué te gustaría hacer?"
+    (SimplifiedChinese, WhatDo) => "想做点什么？"
+    (TraditionalChinese, WhatDo) => "想做點什麼？"
+    (Japanese, WhatDo) => "何をしましょうか？"
+    (English, AnyIdeas) => "Any ideas?"
+    (Spanish, AnyIdeas) => "¿Alguna idea?"
+    (SimplifiedChinese, AnyIdeas) => "有什么想法？"
+    (TraditionalChinese, AnyIdeas) => "有什麼想法？"
+    (Japanese, AnyIdeas) => "何かアイデアはありますか？"
+    (English, WhereToStart) => "Where to start?"
+    (Spanish, WhereToStart) => "¿Por dónde empezar?"
+    (SimplifiedChinese, WhereToStart) => "从哪里开始？"
+    (TraditionalChinese, WhereToStart) => "從哪裡開始？"
+    (Japanese, WhereToStart) => "どこから始める？"
     (English, JumpLatest) => "Jump to latest"
     (Spanish, JumpLatest) => "Ir al final"
     (SimplifiedChinese, JumpLatest) => "跳至最新消息"

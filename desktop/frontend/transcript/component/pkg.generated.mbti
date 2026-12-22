@@ -18,6 +18,8 @@ import {
 // Values
 pub fn component(@rabbita.Val[Input], Actions, native_jump? : (@json.Json) -> Unit) -> @rabbita.Val[@html.Html]
 
+pub fn empty_chat_view(@i18n.Locale, String) -> @html.Html
+
 pub fn preserve_prepend_scroll() -> @cmd.Cmd
 
 pub fn program_calls_view(locale? : @i18n.Locale, @json.Json?, String, origin? : @transcript.TraceOrigin) -> @html.Html?
@@ -39,11 +41,6 @@ pub(all) struct Actions {
   open_session : @cmd.Emit[String]
   fork : @cmd.Emit[Int32]
   edit_user : @cmd.Emit[(Int32, @composer.Draft)]
-  choose_project : @cmd.Emit[@common.Uri]
-  new_project : @cmd.Cmd
-  toggle_project_menu : @cmd.Cmd
-  dismiss_project_menu : @cmd.Cmd
-  project_query_changed : @cmd.Emit[String]
   departed : @cmd.Emit[ScrollPosition]
   load_older : @cmd.Cmd
 }
@@ -55,13 +52,7 @@ pub(all) enum ArtifactInteraction {
 
 #derive(Eq)
 type Input
-pub fn Input::Input(locale? : @i18n.Locale, dark_mode? : Bool, font_size? : Int32, minimal? : Bool, source~ : Source, focused? : @interop.ChannelId, cloud_account? : String, cloud_access? : @cloud_client.Access, identity? : String, active_session~ : String, archived? : Bool, can_fork? : Bool, fork_busy? : Bool, edit_busy? : Bool, forking? : Int32, editable_users? : Array[Int32], scroll? : ScrollPosition, older_history? : Bool, loading_older_history? : Bool, project_label? : String, current_project~ : @common.Uri?, projects~ : Array[ProjectChoice], can_choose_project~ : Bool, project_menu_open~ : Bool, project_query~ : String, root~ : @common.Uri?, items~ : Array[VisibleRow], run? : @transcript.RunHeartbeat, streaming_response~ : String?, streaming_reasoning? : String, reasoning_complete? : Bool, streaming_identity~ : String, excerpt_revision? : Int32) -> Self
-
-#derive(Eq)
-pub(all) struct ProjectChoice {
-  root : @common.Uri
-  label : String
-}
+pub fn Input::Input(locale? : @i18n.Locale, dark_mode? : Bool, font_size? : Int32, minimal? : Bool, source~ : Source, focused? : @interop.ChannelId, cloud_account? : String, cloud_access? : @cloud_client.Access, identity? : String, active_session~ : String, archived? : Bool, can_fork? : Bool, fork_busy? : Bool, edit_busy? : Bool, forking? : Int32, editable_users? : Array[Int32], scroll? : ScrollPosition, older_history? : Bool, loading_older_history? : Bool, current_project? : @common.Uri, root~ : @common.Uri?, items~ : Array[VisibleRow], run? : @transcript.RunHeartbeat, streaming_response~ : String?, streaming_reasoning? : String, reasoning_complete? : Bool, streaming_identity~ : String, excerpt_revision? : Int32) -> Self
 
 #derive(Eq)
 type ScrollAnchor

@@ -44,23 +44,6 @@ test "running shell notices keep their command but cannot reveal a mobile termin
 }
 
 ///|
-test "inline project selection resolves the exact ID sent to the native picker" {
-  let model = { ..test_model(), select_menu: Some(ProjectMenu(query="")), }
-  let menu = model.inline_snapshot(None).unwrap()
-  guard menu.fields["projects"] is [{ "id": String(id), .. }, ..] else {
-    fail("missing project choice")
-  }
-  assert_true(
-    menu.form.resolve(id, None) is Some(Open(ProjectMenuProjectChosen(root))) &&
-    root == model.active().store(),
-  )
-  assert_true(
-    menu.form.resolve("query", Some("lab"))
-    is Some(Open(ProjectMenuQueryChanged("lab"))),
-  )
-}
-
-///|
 test "native subagent transcript distinguishes loading from a loaded reply" {
   let model = integrated_cloud_model()
   let child : CloudSubagents = {

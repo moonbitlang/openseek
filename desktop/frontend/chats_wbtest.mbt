@@ -62,8 +62,6 @@ test "Chats exclude retired local history and user named workspaces remain proje
   assert_true(model.dev().is_chat_workspace(managed))
   assert_true(!model.dev().is_chat_workspace(named))
   assert_true(!model.dev().is_chat_workspace(prefix_sibling))
-  assert_true(!model.can_choose_new_chat_project())
-  assert_eq(model.transcript_projects().length(), 2)
   let work_roots = model
     .work_overview_entries(model.dev())
     .filter_map(entry => {
@@ -301,7 +299,6 @@ test "independent conversations address their host group but only open their own
   )
   assert_eq(draft.active().store(), group)
   assert_true(draft.active().project() is None)
-  assert_true(draft.transcript_content().project is None)
   assert_false(draft.active().wants_fresh_worktree())
   assert_true(draft.worktree_control(draft.active()) is None)
   assert_true(draft.conversation_root(draft.active()) is None)

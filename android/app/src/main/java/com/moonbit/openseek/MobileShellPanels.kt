@@ -59,7 +59,7 @@ internal object MobileShellPanels {
                 PresentationTarget.WorkspacePanel(page)
             }
             "inlineSurfaces" -> {
-                require(page == null || page in setOf("subagent", "artifactFollowup", "projectMenu", "reviewChanges"))
+                require(page == null || page in setOf("subagent", "artifactFollowup", "reviewChanges"))
                 PresentationTarget.InlineSurfaces(page)
             }
             else -> {

@@ -1380,13 +1380,12 @@ type ComposerActionIdentity = @composer.Identity
 ///|
 /// The one custom select menu currently open in the desktop. Explicit
 /// variants keep mutually exclusive menus deterministic across composer and
-/// project-picker views.
+/// session tray views.
 #derive(Eq)
 priv enum SelectMenu {
   OpenSeekModelMenu
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
-  ProjectMenu(query~ : String)
   TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
   TrayProjectMenu(
     query~ : String,
@@ -1400,7 +1399,6 @@ priv enum SelectMenu {
 ///|
 fn SelectMenu::same_menu(self : SelectMenu, other : SelectMenu) -> Bool {
   match (self, other) {
-    (ProjectMenu(..), ProjectMenu(..)) => true
     (TrayEnvironmentMenu(..), TrayEnvironmentMenu(..)) => true
     (TrayProjectMenu(..), TrayProjectMenu(..)) => true
     _ => self == other
@@ -1807,9 +1805,7 @@ priv struct Model {
   // each conversation's unsent draft; textarea edits never touch this field or
   // any other part of the root Model.
   composer_context_generation : Int32
-  // Transient presentation for the visible select or project menu (including
-  // the project menu's live search query). Closes on context changes,
-  // selection, and click-away dismissal.
+  // Closes on context changes, selection, and click-away dismissal.
   select_menu : SelectMenu?
   // The composer consumes ownership moves and retirements in order, including
   // for hidden entries. Archived sessions cannot regain an old local draft
@@ -2067,8 +2063,6 @@ priv enum Msg {
   // close the menu and continue to its original target.
   ToggleSelectMenu(SelectMenu)
   CloseSelectMenu
-  ProjectMenuQueryChanged(String)
-  ProjectMenuProjectChosen(@common.Uri)
   SessionTray(SessionTrayMsg)
   // A pick in the unified model chip, as a `ModelChoice` wire value. Within
   // the visible conversation's own agent it selects that conversation's
@@ -3302,18 +3296,7 @@ fn Model::with_drawer_closed(self : Model) -> Model {
 }
 
 ///|
-fn Model::project_menu_query(self : Model) -> String {
-  match self.select_menu {
-    Some(ProjectMenu(query~)) => query
-    _ => ""
-  }
-}
-
-///|
 fn Model::toggle_select_menu(self : Model, menu : SelectMenu) -> Model {
-  if menu is ProjectMenu(..) && !self.can_choose_new_chat_project() {
-    return self
-  }
   if menu is (TrayEnvironmentMenu(..) | TrayProjectMenu(..) | TrayBranchMenu) &&
     !self.session_tray_editable() {
     return self
@@ -4587,28 +4570,6 @@ fn Model::conversation_for_composer_action(
 fn Model::composing_new_chat(self : Model) -> Bool {
   guard self.active_conversation() is Some(conv) else { return false }
   self.conversation_is_new_chat(conv)
-}
-
-///|
-/// The title switcher exists only while the visible draft still
-/// belongs to a registered project. Keeping this predicate at the root lets
-/// rendering, event admission, and post-update menu cleanup share one rule.
-fn Model::can_choose_new_chat_project(self : Model) -> Bool {
-  guard self.new_chat_project() is Ok(Some(project)) &&
-    self.focused_device() is Some(dev) else {
-    return false
-  }
-  dev.has_workspace(project) && !dev.is_chat_workspace(project)
-}
-
-///|
-/// The visible unsent draft's project.
-fn Model::new_chat_project(self : Model) -> Result[@common.Uri?, String] {
-  if self.composing_new_chat() {
-    Ok(self.active_conversation().bind(conv => conv.project()))
-  } else {
-    Ok(None)
-  }
 }
 
 ///|

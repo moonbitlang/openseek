@@ -2426,22 +2426,10 @@ fn view(
             [
               @html.section(id="transcript", class="transcript", [
                 @html.div(class="stream", [
-                  @html.div(class="empty", [
-                    @html.div(class="empty-badge", [
-                      @icons.icon(@icons.icon_logo),
-                    ]),
-                    @html.h2(
-                      class="empty-title",
-                      tray_text(
-                        model.locale,
-                        "What would you like to build?",
-                        "想构建什么？",
-                        "想建構什麼？",
-                        "何を作りますか？",
-                        "¿Qué te gustaría construir?",
-                      ),
-                    ),
-                  ]),
+                  @transcript_component.empty_chat_view(
+                    model.locale,
+                    "onboarding",
+                  ),
                 ]),
               ]),
               composer_html,

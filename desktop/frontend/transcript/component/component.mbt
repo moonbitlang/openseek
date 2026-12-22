@@ -43,16 +43,6 @@ pub fn VisibleRow::history(
 }
 
 ///|
-/// One registered project offered by the empty transcript's project switcher.
-/// The resource keeps its device identity while `label` is the compact final
-/// path component shown in the title and menu.
-#derive(Eq)
-pub(all) struct ProjectChoice {
-  root : @common.Uri
-  label : String
-}
-
-///|
 /// The conversation data rendered by the component. The application computes
 /// durable chronology and active-run ownership; this package owns only the
 /// transcript subtree and its scroll behavior.
@@ -80,20 +70,7 @@ struct Input {
   scroll : ScrollPosition
   older_history : Bool
   loading_older_history : Bool
-  // The registered project that owns this conversation, kept separate from
-  // `root`: a managed worktree resolves files from its checkout while the
-  // empty-state question should still name the project the user selected.
-  project_label : String?
-  // The registered project behind `project_label`. Kept separate from `root`,
-  // which may be a managed worktree checkout instead of the main project.
   current_project : @common.Uri?
-  // Every registered project on the focused device, in sidebar order.
-  projects : Array[ProjectChoice]
-  // Only an unsent, unpersisted draft may change its project here.
-  can_choose_project : Bool
-  // Root-owned menu state participates in the shell's native-view occlusion.
-  project_menu_open : Bool
-  project_query : String
   // The concrete project or worktree root sent alongside relative Markdown
   // image paths so the owning host, rather than the frontend, resolves them.
   root : @common.Uri?
@@ -133,12 +110,7 @@ pub fn Input::Input(
   scroll~ : ScrollPosition = Pinned,
   older_history~ : Bool = false,
   loading_older_history~ : Bool = false,
-  project_label? : String,
-  current_project~ : @common.Uri?,
-  projects~ : Array[ProjectChoice],
-  can_choose_project~ : Bool,
-  project_menu_open~ : Bool,
-  project_query~ : String,
+  current_project? : @common.Uri,
   root~ : @common.Uri?,
   items~ : Array[VisibleRow],
   run? : @transcript.RunHeartbeat,
@@ -168,12 +140,7 @@ pub fn Input::Input(
     scroll,
     older_history,
     loading_older_history,
-    project_label,
     current_project,
-    projects,
-    can_choose_project,
-    project_menu_open,
-    project_query,
     root,
     items,
     run,
@@ -200,13 +167,6 @@ pub(all) struct Actions {
   open_session : @cmd.Emit[String]
   fork : @cmd.Emit[Int32]
   edit_user : @cmd.Emit[(Int32, @composer.Draft)]
-  /// Start a fresh draft in another registered project.
-  choose_project : @cmd.Emit[@common.Uri]
-  /// Open the shell-owned folder picker to register another project.
-  new_project : @cmd.Cmd
-  toggle_project_menu : @cmd.Cmd
-  dismiss_project_menu : @cmd.Cmd
-  project_query_changed : @cmd.Emit[String]
   /// Where the reader was when this conversation left the screen. The root
   /// keeps it per conversation and hands it back through `Input::scroll`.
   departed : @cmd.Emit[ScrollPosition]
@@ -894,44 +854,6 @@ pub fn component(
       on_jump_latest=emit(JumpToLatest),
     )
   })
-}
-
-///|
-/// The shell owns dismissal (including click-away and Escape). Use manual mode
-/// before opening RUI's native popover so light-dismiss cannot bypass the shell.
-fn show_empty_project_menu_after_render() -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if @dom.document().get_element_by_id(EmptyProjectMenuId).to_option()
-        is Some(element) &&
-        element.to_html_element() is Some(menu) {
-        menu.set_popover(Some("manual"))
-        menu.show_popover()
-      }
-      if @dom.document().get_element_by_id(EmptyProjectSearchId).to_option()
-        is Some(search) {
-        if search.to_html_element() is Some(element) {
-          element.focus()
-        }
-      }
-    },
-    kind=@cmd.after_render,
-  )
-}
-
-///|
-fn focus_empty_project_trigger_after_render() -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if @dom.document().get_element_by_id(EmptyProjectTriggerId).to_option()
-        is Some(trigger) {
-        if trigger.to_html_element() is Some(element) {
-          element.focus()
-        }
-      }
-    },
-    kind=@cmd.after_render,
-  )
 }
 
 ///|

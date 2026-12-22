@@ -454,6 +454,12 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   min-block-size: 100cqb;
 }
 
+html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-child:has(> .empty-title) {
+  padding-block: 0;
+  /* Keep the title reachable even when the keyboard leaves little vertical space. */
+  transform: translateY(min(0px, max(50% - 50cqb, var(--empty-chat-y, 0px))));
+}
+
 .transcript>.stream>.empty:only-child {
   min-block-size: 0;
   margin-block: auto;
@@ -485,35 +491,6 @@ html[data-composer-ime] .native-composer #stream:has(> :not(.empty)) {
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-md);
-}
-
-.empty-project-control {
-  min-inline-size: 0;
-}
-
-.empty-project-trigger {
-  max-inline-size: min(100%, 42vw, 28rem);
-}
-
-.empty-project-menu {
-  max-block-size: min(28rem, calc(100% - 4px));
-}
-
-.empty-project-menu>input {
-  --rui-control-font-size: 1em;
-  flex: none;
-}
-
-.empty-project-options {
-  display: flex;
-  flex-direction: column;
-  min-block-size: 0;
-  overflow-y: auto;
-}
-
-.empty-project-options .ellipsis-label {
-  flex: 1;
-  text-align: start;
 }
 
 .msg {

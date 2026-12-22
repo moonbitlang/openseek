@@ -28,264 +28,6 @@ fn TranscriptRenderKey::empty() -> TranscriptRenderKey {
 }
 
 ///|
-/// Give an unstarted conversation enough location context to distinguish two
-/// otherwise identical new-chat pages. A scratch or onboarding transcript has
-/// no registered project and keeps the generic question.
-fn empty_title(
-  locale~ : @i18n.Locale = English,
-  project_label : String?,
-) -> String {
-  match project_label {
-    Some(project) => {
-      let (prefix, suffix) = build_in_parts(locale)
-      "\{prefix}\{project}\{suffix}"
-    }
-    None => ui(locale, WhatBuild)
-  }
-}
-
-///|
-const EmptyProjectControlId : String = "empty-project-control"
-
-///|
-const EmptyProjectTriggerId : String = "empty-project-trigger"
-
-///|
-const EmptyProjectMenuId : String = "empty-project-menu"
-
-///|
-const EmptyProjectSearchId : String = "empty-project-search"
-
-///|
-/// Parent-owned presentation state and effects for the empty page's project
-/// switcher. Keeping the open flag in the shell lets native views yield while
-/// the popover is visible; the transcript owns only its DOM and interactions.
-priv struct EmptyProjectControl {
-  open : Bool
-  query : String
-  toggle : @cmd.Cmd
-  dismiss : @cmd.Cmd
-  query_changed : @cmd.Emit[String]
-  choose : @cmd.Emit[@common.Uri]
-  new_project : @cmd.Cmd
-}
-
-///|
-fn ProjectChoice::matches(self : ProjectChoice, query : String) -> Bool {
-  let query = query.trim().to_lower()
-  query.is_empty() ||
-  self.label.to_lower().contains(query) ||
-  self.root.path.to_lower().contains(query)
-}
-
-///|
-/// A focus move within the top-layer popover is still inside its logical
-/// control. Only a move outside (including the document losing focus) closes
-/// it. The root subscription handles pointer click-away through the same
-/// control boundary.
-fn EmptyProjectControl::dismiss_on_blur(
-  self : EmptyProjectControl,
-  event : @dom.FocusEvent,
-) -> @cmd.Cmd {
-  if !self.open || @mobile_shell.owns(InlineSurfaces) {
-    return @cmd.none
-  }
-  if event.related_target() is Some(target) &&
-    target.to_node() is Some(next) &&
-    @dom.document().get_element_by_id(EmptyProjectControlId).to_option()
-    is Some(root) &&
-    root.contains(next) {
-    @cmd.none
-  } else {
-    self.dismiss
-  }
-}
-
-///|
-fn EmptyProjectControl::keydown(
-  self : EmptyProjectControl,
-  event : @dom.KeyboardEvent,
-) -> @cmd.Cmd {
-  if event.key() == "Escape" && self.open {
-    event.prevent_default()
-    @cmd.batch([self.dismiss, focus_empty_project_trigger_after_render()])
-  } else {
-    @cmd.none
-  }
-}
-
-///|
-fn EmptyProjectControl::render(
-  locale~ : @i18n.Locale = English,
-  self : EmptyProjectControl,
-  current : @common.Uri,
-  label : String,
-  projects : Array[ProjectChoice],
-) -> @html.Html {
-  let (prefix, suffix) = build_in_parts(locale)
-  let on_blur = event => self.dismiss_on_blur(event)
-  let trigger = @rui.popover_trigger(
-    id=EmptyProjectTriggerId,
-    class="empty-project-trigger",
-    target_id=EmptyProjectMenuId,
-    open=self.open,
-    variant=Link,
-    style=["font:inherit;height:auto;padding:0;vertical-align:baseline"],
-    title=ui(locale, ChooseProject),
-    on_click=self.toggle,
-    attrs=@html.Attrs::build()
-      .aria_label(dynamic_text(locale, DChooseProject(label)))
-      .on_blur(on_blur),
-    @html.span(class="ellipsis-label", label),
-  )
-  let children : Array[@html.Html] = [
-    @html.h2(class="empty-title", [
-      @html.text(prefix),
-      trigger,
-      @html.text(suffix),
-    ]),
-  ]
-  if self.open && !@mobile_shell.owns(InlineSurfaces) {
-    let visible = projects.filter(project => project.matches(self.query))
-    let rows : Array[@html.Html] = []
-    for project in visible {
-      let selected = project.root == current
-      rows.push(
-        @rui.button(
-          variant=Ghost,
-          title=project.root.path,
-          on_click=@cmd.batch([
-            (self.choose)(project.root),
-            focus_empty_project_trigger_after_render(),
-          ]),
-          attrs=@html.Attrs::build()
-            .aria_label(
-              if selected {
-                "\{project.label}, current project — \{project.root.path}"
-              } else {
-                "\{project.label} — \{project.root.path}"
-              },
-            )
-            .aria_current(if selected { "true" } else { "false" })
-            .on_blur(on_blur),
-          [
-            @icons.icon(@icons.icon_folder),
-            @html.span(class="ellipsis-label", project.label),
-            if selected {
-              @icons.icon(@icons.icon_check)
-            } else {
-              @html.nothing
-            },
-          ],
-        ),
-      )
-    }
-    if rows.is_empty() {
-      rows.push(
-        @html.div(
-          attrs=@html.Attrs::build().role("status"),
-          ui(locale, NoProjects),
-        ),
-      )
-    }
-    children.push(
-      @rui.popover_content(
-        id=EmptyProjectMenuId,
-        trigger_id=EmptyProjectTriggerId,
-        class="empty-project-menu",
-        open=self.open,
-        align=End,
-        attrs=@html.Attrs::build()
-          .aria_label(ui(locale, ChooseProject))
-          .on_blur(on_blur),
-        [
-          @rui.input(
-            id=EmptyProjectSearchId,
-            value=self.query,
-            autofocus=true,
-            placeholder=ui(locale, SearchProjects),
-            on_input=self.query_changed,
-            attrs=@html.Attrs::build()
-              .aria_label(ui(locale, SearchProjects))
-              .on_blur(on_blur),
-          ),
-          @html.div(
-            class="empty-project-options",
-            attrs=@html.Attrs::build()
-              .role("group")
-              .aria_label(ui(locale, ProjectsLabel)),
-            rows,
-          ),
-          @rui.separator(),
-          @rui.button(
-            variant=Ghost,
-            style=["justify-content:flex-start"],
-            on_click=@cmd.batch([self.dismiss, self.new_project]),
-            attrs=@html.Attrs::build().on_blur(on_blur),
-            [@icons.icon(@icons.icon_add), @html.span(ui(locale, NewProject))],
-          ),
-        ],
-      ),
-    )
-  }
-  @html.div(
-    class="empty-project-control",
-    attrs=@html.Attrs::build()
-      .id(EmptyProjectControlId)
-      .on_keydown(event => self.keydown(event)),
-    children,
-  )
-}
-
-///|
-fn empty_transcript_view(
-  locale~ : @i18n.Locale = English,
-  input : EmptyContent,
-  project_menu : EmptyProjectControl,
-) -> @html.Html {
-  let children : Array[@html.Html] = [
-    @html.div(class="empty-badge", [@icons.icon(@icons.icon_logo)]),
-  ]
-  let title = match (input.project_label, input.current_project) {
-    (Some(label), Some(project)) if input.can_choose_project &&
-      !input.projects.is_empty() =>
-      project_menu.render(locale~, project, label, input.projects)
-    _ =>
-      @html.h2(class="empty-title", empty_title(locale~, input.project_label))
-  }
-  children.push(title)
-  @html.div(class="empty", children)
-}
-
-///|
-/// Bind the parent-owned effects only while rendering. The empty block itself
-/// remains pure and comparable, so changing the picker state updates this one
-/// stable branch without remounting its input.
-fn EmptyContent::render(
-  locale~ : @i18n.Locale = English,
-  self : EmptyContent,
-  actions : Actions,
-) -> @html.Html {
-  let project_menu : EmptyProjectControl = {
-    open: self.project_menu_open,
-    query: self.project_query,
-    toggle: if self.project_menu_open || @mobile_shell.owns(InlineSurfaces) {
-      actions.toggle_project_menu
-    } else {
-      @cmd.batch([
-        actions.toggle_project_menu,
-        show_empty_project_menu_after_render(),
-      ])
-    },
-    dismiss: actions.dismiss_project_menu,
-    query_changed: actions.project_query_changed,
-    choose: actions.choose_project,
-    new_project: actions.new_project,
-  }
-  empty_transcript_view(locale~, self, project_menu)
-}
-
-///|
 /// One renderer-private key for a direct child of `#transcript`.
 #derive(Eq)
 priv struct TranscriptSectionKey {
@@ -347,37 +89,11 @@ priv struct Block {
 }
 
 ///|
-/// The empty block's pure rendering inputs. Keeping these values in the block
-/// lets `assoc_by` update only this branch when the menu opens or its query
-/// changes, while the stable branch key preserves its DOM and input focus.
-#derive(Eq)
-priv struct EmptyContent {
-  project_label : String?
-  current_project : @common.Uri?
-  projects : Array[ProjectChoice]
-  can_choose_project : Bool
-  project_menu_open : Bool
-  project_query : String
-}
-
-///|
-fn Input::empty_content(self : Input) -> EmptyContent {
-  {
-    project_label: self.project_label,
-    current_project: self.current_project,
-    projects: self.projects,
-    can_choose_project: self.can_choose_project,
-    project_menu_open: self.project_menu_open,
-    project_query: self.project_query,
-  }
-}
-
-///|
 #derive(Eq)
 priv enum BlockContent {
   Minimal(MinimalContent)
   /// Nothing to show: no durable items and nothing streaming.
-  Empty(EmptyContent)
+  Empty
   /// One transcript item. `step_label` is the ordinal an OpenSeek provider
   /// response carries ("#3"); `anchor` is a user turn's overview anchor;
   /// `subrun_parent` is the session a sub-run tool card links its child
@@ -404,16 +120,6 @@ priv enum BlockContent {
 }
 
 ///|
-/// Notices do not consume a new chat's project-selection surface.
-fn Input::has_draft_notices(self : Input) -> Bool {
-  self.can_choose_project &&
-  !self.items.is_empty() &&
-  self.items.all(row => row.item.kind is Failure(_)) &&
-  self.streaming_reasoning is None &&
-  self.streaming_response is None
-}
-
-///|
 /// The direct children of `#stream` in display order. Vector order determines
 /// visual order; the keys only determine node identity.
 fn stream_blocks(input : Input) -> @vector.Vector[Block] {
@@ -427,21 +133,12 @@ fn stream_blocks(input : Input) -> @vector.Vector[Block] {
     return @vector.singleton({
       stream,
       key: TranscriptRenderKey::empty(),
-      content: Empty(input.empty_content()),
+      content: Empty,
     })
   }
   let assistant_name = input.source.assistant_name()
   let subrun_parent = input.subrun_parent()
   let blocks : Array[Block] = []
-  // An opening failure is not a sent conversation: retain the title picker
-  // alongside the notice so the same draft can retry or choose another root.
-  if input.has_draft_notices() {
-    blocks.push({
-      stream,
-      key: TranscriptRenderKey::empty(),
-      content: Empty(input.empty_content()),
-    })
-  }
   // OpenSeek numbers its model steps: every provider response that is not a
   // checkpoint replay is one. Codex and legacy items carry no ordinal.
   let descriptions : Map[String, String] = Map([])
@@ -553,7 +250,7 @@ fn Block::render(
 ) -> @html.Html {
   let on_open = path => (actions.open)(path)
   match self.content {
-    Empty(empty) => empty.render(locale~, actions)
+    Empty => empty_chat_view(locale, self.stream.wire())
     Minimal(content) =>
       content.render(
         locale~,

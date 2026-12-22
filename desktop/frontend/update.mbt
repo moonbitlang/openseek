@@ -1977,30 +1977,6 @@ fn update_msg(
     QuickOpen(msg) => update_quick_open(dispatch, model, msg)
     ToggleSelectMenu(menu) => (@cmd.none, model.toggle_select_menu(menu))
     CloseSelectMenu => (@cmd.none, { ..model, select_menu: None, })
-    ProjectMenuQueryChanged(query) =>
-      if model.select_menu is Some(ProjectMenu(..)) &&
-        model.can_choose_new_chat_project() {
-        (@cmd.none, { ..model, select_menu: Some(ProjectMenu(query~)), })
-      } else {
-        (@cmd.none, model)
-      }
-    ProjectMenuProjectChosen(workspace) => {
-      let menu_open = model.select_menu is Some(ProjectMenu(..))
-      let closed = { ..model, select_menu: None, }
-      guard menu_open &&
-        model.can_choose_new_chat_project() &&
-        @resource.belongs_to(workspace, model.focused) &&
-        model.focused_device() is Some(dev) &&
-        dev.has_workspace(workspace) &&
-        model.new_chat_project() is Ok(Some(current)) else {
-        return (@cmd.none, closed)
-      }
-      if current == workspace {
-        (@cmd.none, closed)
-      } else {
-        update_msg(dispatch, NewChatIn(model.focused, Some(workspace)), closed)
-      }
-    }
     SessionTray(tray_msg) => update_session_tray(dispatch, model, tray_msg)
     ModelPicked(value) => {
       guard ModelChoice::parse(value) is Some(OpenSeekModel(parsed_model)) else {

@@ -15,12 +15,6 @@ test "a Cloud transcript cannot read an absolute image from the local host" {
 }
 
 ///|
-test "empty transcript title names its project when available" {
-  assert_eq(empty_title(Some("openseek")), "What should we build in openseek?")
-  assert_eq(empty_title(None), "What should we build?")
-}
-
-///|
 test "transcript stream children use stable typed keys in display order" {
   let call : @transcript.ToolCall = {
     call_id: "c1",
@@ -46,11 +40,6 @@ test "transcript stream children use stable typed keys in display order" {
     source=OpenSeek,
     focused=@interop.ChannelId::Local,
     active_session="desktop-test",
-    current_project=None,
-    projects=[],
-    can_choose_project=false,
-    project_menu_open=false,
-    project_query="",
     root=None,
     items=[
       {
@@ -123,11 +112,6 @@ test "the live response is one node, replaced by the durable one" {
     source=OpenSeek,
     focused=@interop.ChannelId::Local,
     active_session="desktop-test",
-    current_project=None,
-    projects=[],
-    can_choose_project=false,
-    project_menu_open=false,
-    project_query="",
     root=None,
     items=[user],
     streaming_response=None,
@@ -173,11 +157,6 @@ test "a streaming delta changes only the live block" {
     source=OpenSeek,
     focused=@interop.ChannelId::Local,
     active_session="desktop-test",
-    current_project=None,
-    projects=[],
-    can_choose_project=false,
-    project_menu_open=false,
-    project_query="",
     root=None,
     items=[
       {
@@ -229,11 +208,6 @@ test "transcript stream section key scopes equal session ids by channel" {
     source=OpenSeek,
     focused=@interop.ChannelId::Local,
     active_session="desktop-test",
-    current_project=None,
-    projects=[],
-    can_choose_project=false,
-    project_menu_open=false,
-    project_query="",
     root=None,
     items=[],
     streaming_response=None,

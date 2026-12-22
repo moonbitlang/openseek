@@ -377,7 +377,8 @@ class MainActivity : ComponentActivity() {
         val currentCatalog = shell.catalog
         val visible = shell.chatVisible && shell.recovery == null
         val bottomBar = resolveBottomBar(shell.composer.editor, shell.chatBanner, visible)
-        val composerIme = bottomBar is ComposerBottomBar.Editable && WindowInsets.isImeVisible
+        val editable = bottomBar is ComposerBottomBar.Editable
+        val composerIme = editable && WindowInsets.isImeVisible
         LaunchedEffect(shell.documentId, composerIme) {
             if (!rendererGone && shell.documentId != null && ConsoleOrigin.contains(webView.url)) {
                 webView.evaluateJavascript(
@@ -388,6 +389,30 @@ class MainActivity : ComponentActivity() {
             }
         }
         val density = LocalDensity.current
+        val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        val keyboard = WindowInsets.ime.exclude(safe)
+        val source = WindowInsets.imeAnimationSource.exclude(safe)
+        val target = WindowInsets.imeAnimationTarget.exclude(safe)
+        var controlsHeight by remember { mutableIntStateOf(0) }
+        LaunchedEffect(shell.documentId, editable, density, keyboard, source, target) {
+            if (shell.documentId == null) return@LaunchedEffect
+            snapshotFlow {
+                val height = if (editable) keyboard.getBottom(density) else 0
+                if (height == 0) return@snapshotFlow 0f
+                // Fade out the controls' share of the offset with the IME, not its visibility flag.
+                val start = source.getBottom(density)
+                val end = target.getBottom(density)
+                val full = if (minOf(start, end) == 0) maxOf(start, end, height) else height
+                height + controlsHeight * (height.toFloat() / full)
+            }.collect { overlap ->
+                if (!rendererGone && ConsoleOrigin.contains(webView.url)) {
+                    webView.evaluateJavascript(
+                        "document.documentElement.style.setProperty('--empty-chat-y', (-$overlap / (2 * devicePixelRatio)) + 'px');",
+                        null,
+                    )
+                }
+            }
+        }
         val sidebarWidth = if (shell.showSidebar) 300.dp else 0.dp
         val header = shell.header
         val actions = header?.actions.orEmpty()
@@ -404,7 +429,7 @@ class MainActivity : ComponentActivity() {
             if (shell.showSidebar) SidebarContent(Modifier.width(sidebarWidth).align(Alignment.TopStart))
             Box(
                 Modifier.fillMaxSize().padding(start = sidebarWidth)
-                    .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+                    .windowInsetsPadding(safe)
                     .then(if (shell.chatVisible) Modifier else Modifier.clearAndSetSemantics {}),
             ) {
                 Box(Modifier.matchParentSize().padding(top = with(density) { top.toDp() }).imePadding().clipToBounds(),
@@ -413,7 +438,8 @@ class MainActivity : ComponentActivity() {
                         ConsoleRecoveryOverlay(FormRecovery(page, requireNotNull(shell.presentation).id,
                             { shell.perform(page.token, it) }, shell::openLink))
                     }
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.fillMaxWidth().onSizeChanged { controlsHeight = it.height },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
                         val jump = shell.jump
                         AnimatedVisibility(
                             visible = visible && jump != null, enter = fadeIn(tween(150)), exit = fadeOut(tween(120)),
@@ -502,7 +528,7 @@ class MainActivity : ComponentActivity() {
                     ConsoleWorkspacePanelOverlay(it, instance, edit, action, shell::openLink, wideLayout = wideLayout)
                 }
                 is PresentationTarget.InlineSurfaces -> shell.inlineSurface?.let {
-                    ConsoleInlineSurfaceOverlay(it, instance, edit, action)
+                    ConsoleInlineSurfaceOverlay(it, instance, action)
                 }
                 PresentationTarget.None, PresentationTarget.Web -> Unit
             }
