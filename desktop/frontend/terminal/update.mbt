@@ -80,6 +80,7 @@ fn open_new_tab(
   let tab : Tab = {
     key,
     id: None,
+    transport: None,
     workspace: group,
     workspace_label: workspace_label(ctx),
     session: ctx.session,
@@ -88,7 +89,7 @@ fn open_new_tab(
     size: None,
     opened_size: None,
     command,
-    input: InputQueue::empty(),
+    input: @pty.InputQueue::empty(),
   }
   let state = {
     ..state,
@@ -207,16 +208,36 @@ fn begin_open_session(
   tab : Tab,
   size : @xterm.Size,
 ) -> (@cmd.Cmd, State) {
-  let cmd = open_session(
-    dispatch,
-    tab.workspace.channel(),
-    tab.key,
-    tab.session,
-    tab.workspace_path,
-    size.cols,
-    size.rows,
-    command?=tab.command.map(command => command.text),
-  )
+  let key = tab.key
+  let cmd = tab.workspace
+    .channel()
+    .open_session(
+      opening_id=key,
+      session=tab.session,
+      workspace=tab.workspace_path,
+      cols=size.cols,
+      rows=size.rows,
+      command?=tab.command.map(command => command.text),
+      on_cloud_event=event => {
+        match event {
+          Output(connection~, transport~, id~, sequence~, data~) =>
+            @pty.deliver_output(connection, transport~, id, sequence, data)
+          Exited(connection~, id~, code~, ..) =>
+            dispatch(SessionExited(channel=connection, id~, code~))
+          Disconnected(connection~, authenticated~, reason~, ..) =>
+            dispatch(CloudDisconnected(connection~, authenticated~, reason~))
+        }
+      },
+      on_opened=(channel, transport, id) => {
+        dispatch(Opened(channel~, transport~, key~, id~))
+      },
+      on_failed=failure => {
+        let message = failure
+          .detail()
+          .unwrap_or(ui(English, ConnectionFailed(None)))
+        dispatch(OpenFailed(key~, message~, uncertain=failure.is_uncertain()))
+      },
+    )
   (
     cmd,
     state.replace_tab({
@@ -319,8 +340,11 @@ fn State::retire_missing_session(
       if tab.abandoned(dispatch) is Some(report) {
         commands.push(report)
       }
+      if tab.status is TabOpening(..) {
+        commands.push(@pty.cancel_opening(opening_id=tab.key))
+      }
       if tab.id is Some(id) {
-        commands.push(send_close(ctx.channel, id))
+        commands.push(ctx.channel.send_close(transport?=tab.transport, id~))
       }
     }
   }
@@ -449,8 +473,13 @@ fn update(
         None => []
       }
       let state = drop_tab(state, ctx, key).prune_early_exits()
+      if tab.status is TabOpening(..) {
+        cmds.push(@pty.cancel_opening(opening_id=tab.key))
+      }
       if tab.id is Some(id) {
-        cmds.push(send_close(tab.workspace.channel(), id))
+        cmds.push(
+          tab.workspace.channel().send_close(transport?=tab.transport, id~),
+        )
       }
       let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
       (@cmd.batch(cmds), state)
@@ -469,13 +498,18 @@ fn update(
         let resized = tab.size != Some(size)
         let state = state.replace_tab({ ..tab, size: Some(size), })
         if resized && tab.status is TabRunning && tab.id is Some(id) {
-          (send_resize(tab.workspace.channel(), id, cols, rows), state)
+          (
+            tab.workspace
+            .channel()
+            .send_resize(transport?=tab.transport, id~, cols~, rows~),
+            state,
+          )
         } else {
           (@cmd.none, state)
         }
       }
     }
-    Opened(channel~, key~, id~) => {
+    Opened(channel~, transport~, key~, id~) => {
       let early_exit = state.exited_before_open
         .iter()
         .find_first(exited => exited.0 == channel && exited.1 == id)
@@ -492,7 +526,10 @@ fn update(
         guard state.tab_by_key(key) is Some(tab) &&
           tab.workspace.channel() == channel &&
           tab.status is TabOpening(requested=true) else {
-          return (drop_pending(channel, id), state.prune_early_exits())
+          return (
+            drop_pending(channel, transport, id),
+            state.prune_early_exits(),
+          )
         }
         match tab.command {
           // A quick command (`true`, `ls`) is exactly this race. Its output
@@ -501,7 +538,7 @@ fn update(
           Some(command) =>
             (
               @cmd.batch([
-                flush_pending(channel, key, id),
+                flush_pending(channel, transport, key, id),
                 report_command(dispatch, key, command.shell, exit_code_of(code)),
               ]),
               state
@@ -511,7 +548,12 @@ fn update(
           None => {
             let was_shown = state.open && state.shown == Some(key)
             let state = drop_tab(state, ctx, key).prune_early_exits()
-            let cmds = [drop_pending(channel, id)]
+            let cmds = [
+              @cmd.custom_cmd(_ => {
+                term_host.pty.complete_opening(opening_id=key)
+              }),
+              drop_pending(channel, transport, id),
+            ]
             let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
             (@cmd.batch(cmds), state)
           }
@@ -522,11 +564,21 @@ fn update(
         let (send, tab) = start_input(dispatch, {
           ..tab,
           id: Some(id),
+          transport,
           status: TabRunning,
         })
-        let cmds : Array[@cmd.Cmd] = [flush_pending(channel, key, id)]
+        let cmds : Array[@cmd.Cmd] = [
+          flush_pending(channel, transport, key, id),
+        ]
         if tab.size is Some(latest) && tab.opened_size != Some(latest) {
-          cmds.push(send_resize(channel, id, latest.cols, latest.rows))
+          cmds.push(
+            channel.send_resize(
+              transport?,
+              id~,
+              cols=latest.cols,
+              rows=latest.rows,
+            ),
+          )
         }
         cmds.push(send)
         (@cmd.batch(cmds), state.replace_tab(tab).prune_early_exits())
@@ -535,23 +587,46 @@ fn update(
         // belongs to nobody, so retire it on the host connection that opened
         // it, even if another device is focused now.
         (
-          @cmd.batch([send_close(channel, id), drop_pending(channel, id)]),
+          @cmd.batch([
+            channel.send_close(transport?, id~),
+            drop_pending(channel, transport, id),
+          ]),
           state.prune_early_exits(),
         )
       }
     }
-    OpenFailed(key~, message~) =>
+    OpenFailed(key~, message~, uncertain~) =>
       match state.tab_by_key(key) {
         // Accept open/load failures only while the tab is still opening.
         Some({ command: Some(command), status: TabOpening(..), .. }) => {
           let state = retire_command_tab(state, ctx, key)
-          (dispatch(CommandNotStarted(shell=command.shell, message~)), state)
+          if uncertain {
+            // The open request may have reached the host (e.g. malformed reply):
+            // never restore the draft as guaranteed-unstarted.
+            (
+              dispatch(
+                CommandFinished(
+                  shell=command.shell,
+                  exit_code=None,
+                  output="",
+                  truncated=true,
+                ),
+              ),
+              state,
+            )
+          } else {
+            (dispatch(CommandNotStarted(shell=command.shell, message~)), state)
+          }
         }
         Some({ status: TabOpening(..), .. } as tab) =>
           (
             @cmd.none,
             state
-            .replace_tab({ ..tab, status: TabFailed(message~), })
+            .replace_tab({
+              ..tab,
+              status: TabFailed(message~),
+              input: @pty.InputQueue::empty(),
+            })
             .prune_early_exits(),
           )
         Some(_) | None => (@cmd.none, state)
@@ -564,7 +639,7 @@ fn update(
       }
       let (cmd, tab) = queue_input(dispatch, tab, data, msg is BinaryInput(..))
       let state = if tab.status is TabRunning &&
-        tab.input.failure is None &&
+        tab.input.failure() is None &&
         !data.is_empty() {
         {
           ..state,
@@ -593,7 +668,12 @@ fn update(
       }
       let state = state.replace_tab({ ..tab, size: Some({ cols, rows, }), })
       if checkout_ready && tab.status is TabRunning && tab.id is Some(id) {
-        (send_resize(tab.workspace.channel(), id, cols, rows), state)
+        (
+          tab.workspace
+          .channel()
+          .send_resize(transport?=tab.transport, id~, cols~, rows~),
+          state,
+        )
       } else {
         (@cmd.none, state)
       }
@@ -669,7 +749,7 @@ fn update(
               if commands_opening {
                 @cmd.none
               } else {
-                drop_pending(channel, id)
+                drop_pending(channel, None, id)
               },
               if state.exited_before_open.any(exited => {
                   exited.0 == channel && exited.1 == id
@@ -684,7 +764,7 @@ fn update(
               },
             )
           } else {
-            (drop_pending(channel, id), state)
+            (drop_pending(channel, None, id), state)
           }
       }
   }

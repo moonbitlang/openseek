@@ -1,0 +1,14 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/js",
+  "moonbitlang/editor/base/common",
+  "openseek_desktop/commands",
+  "openseek_desktop/frontend/cloud_client",
+  "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/resource",
+  "openseek_desktop/uri",
+}
+
+supported_targets = "js"

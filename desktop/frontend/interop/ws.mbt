@@ -66,10 +66,24 @@ pub async fn[Payload : ToJson, Reply : @json.FromJson] RpcSession::request(
 }
 
 ///|
-/// Every live (or connecting) WebSocket session, one per device channel.
+priv struct WsEntry {
+  transport_id : Int32
+  session : RpcSession
+}
+
+///|
+/// Monotonic identifier assigned to each WebSocket connection opened by
+/// `ws_connect`. Survives device removal/re-addition so a replacement socket
+/// never inherits a retired socket's identity, while repeated `agent.connected`
+/// readiness notices on the same live socket preserve the same id.
+let next_ws_transport_id : Ref[Int32] = Ref(0)
+
+///|
+/// Every live (or connecting) WebSocket session, one per device channel,
+/// paired with its monotonic physical transport id.
 /// Empty before `ws_connect` (and forever on a proton page, which never
 /// calls it).
-let channels : Map[ChannelId, RpcSession] = Map([])
+let channels : Map[ChannelId, WsEntry] = Map([])
 
 ///|
 /// Build a deferred promise without `Promise.withResolvers`, which older
@@ -147,9 +161,20 @@ pub fn ws_connect(
   let ctor : @js.Value = @js.globalThis.get_with_string("WebSocket")
   let socket : @js.Value = ctor.new([url])
   let session = RpcSession(socket)
-  channels[channel] = session
-  socket.set_with_string("onopen", (_event : @js.Value) => session.open_ = true)
+  next_ws_transport_id.val += 1
+  let transport_id = next_ws_transport_id.val
+  channels[channel] = { transport_id, session, }
+  socket.set_with_string("onopen", (_event : @js.Value) => {
+    if channels.get(channel) is Some(current) &&
+      physical_equal(current.session, session) {
+      session.open_ = true
+    }
+  })
   socket.set_with_string("onmessage", (event : @js.Value) => {
+    guard channels.get(channel) is Some(current) &&
+      physical_equal(current.session, session) else {
+      return
+    }
     handle_message(session, event, on_notification)
   })
   socket.set_with_string("onclose", (_event : @js.Value) => {
@@ -158,7 +183,7 @@ pub fn ws_connect(
     // Only the channel's current session reports down — a replaced socket's
     // late close must not double-trigger that channel's reconnect loop.
     if channels.get(channel) is Some(current) &&
-      physical_equal(current, session) {
+      physical_equal(current.session, session) {
       channels.remove(channel)
       on_down()
     }
@@ -172,14 +197,22 @@ pub fn ws_connect(
 /// fires and nothing schedules a reconnect — this is how a retired device's
 /// channel is stopped for good.
 pub fn ws_close(channel : ChannelId) -> Unit {
-  guard channels.get(channel) is Some(session) else { return }
+  guard channels.get(channel) is Some(entry) else { return }
   channels.remove(channel)
-  session.open_ = false
-  reject_all(session, Closed)
-  let _ : @js.Value = session.socket.apply_with_string(
-    "close",
-    ([] : FixedArray[@js.Value]),
-  )
+  entry.session.close()
+}
+
+///|
+fn current_ws_transport_id(channel : ChannelId) -> Int32? {
+  channels
+  .get(channel)
+  .bind(entry => {
+    if entry.session.open_ {
+      Some(entry.transport_id)
+    } else {
+      None
+    }
+  })
 }
 
 ///|
@@ -189,10 +222,28 @@ async fn ws_request(
   op : String,
   payload : @js.Value,
 ) -> @js.Value {
-  guard channels.get(channel) is Some(session) && session.open_ else {
+  guard channels.get(channel) is Some(entry) && entry.session.open_ else {
     raise BridgeConnectionDown
   }
-  session.request_raw(op, payload)
+  entry.session.request_raw(op, payload)
+}
+
+///|
+/// Send one request pinned to an exact WebSocket transport instance so a late
+/// ACK, resize, input, or close never lands on a replacement socket. Fails
+/// with `BridgeUnsent` before writing anything when the transport has changed.
+async fn ws_request_on_transport(
+  channel : ChannelId,
+  transport_id : Int32,
+  op : String,
+  payload : @js.Value,
+) -> @js.Value {
+  guard channels.get(channel) is Some(entry) &&
+    entry.transport_id == transport_id &&
+    entry.session.open_ else {
+    raise BridgeUnsent("WebSocket transport retired before request was sent")
+  }
+  entry.session.request_raw(op, payload)
 }
 
 ///|
@@ -551,3 +602,70 @@ test "account tickets use v2 while the local Dev console keeps its v1 socket" {
   )
   assert_eq(ws_url("host"), Some("wss://relay.test/v1/devices/host/ws"))
 }
+
+///|
+test "ws_connect allocates monotonic WebSocket transport ids and ws_close clears callbacks" {
+  let previous_ws : @js.Value = @js.globalThis.get_with_string("WebSocket")
+  let previous_loc : @js.Value = @js.globalThis.get_with_string("location")
+  let created : Array[@js.Value] = []
+  let mock_ws : (@js.Value) -> @js.Value = _url => {
+    let ws = @js.Object::new()
+    ws["closed"] = false
+    ws["close"] = @js.Value::cast_from(() => ws["closed"] = true)
+    let value = ws.to_value()
+    created.push(value)
+    value
+  }
+  let make_ctor : ((@js.Value) -> @js.Value) -> @js.Value = fn(f) {
+    make_mock_ws_ctor(f)
+  }
+  @js.globalThis.set_with_string("WebSocket", make_ctor(mock_ws))
+  @js.globalThis.set_with_string(
+    "location",
+    @js.Value::from_json({ "host": "relay.test", "protocol": "https:" }),
+  )
+  let channel = ChannelId::Remote("ws-connect-transport-test")
+  defer {
+    ws_close(channel)
+    @js.globalThis.set_with_string("WebSocket", previous_ws)
+    @js.globalThis.set_with_string("location", previous_loc)
+  }
+  ws_connect("ws-connect-transport-test", on_notification=_ => (), on_down=() => {
+    ()
+  })
+  assert_eq(created.length(), 1)
+  // Before onopen fires, transport is not live yet.
+  assert_eq(current_host_transport(channel), None)
+  let ws_a = created[0]
+  let _ : @js.Value = ws_a.apply_with_string("onopen", [
+    @js.Object::new().to_value(),
+  ])
+  guard current_host_transport(channel) is Some(WebSocket(id=id_a)) else {
+    fail("expected live WebSocket transport id after onopen")
+  }
+  // Repeated reads on the same live socket preserve the exact transport id.
+  assert_eq(current_host_transport(channel), Some(WebSocket(id=id_a)))
+  // Closing removes the entry and clears callbacks on the retired socket.
+  ws_close(channel)
+  assert_eq(current_host_transport(channel), None)
+  assert_true((ws_a.get_with_string("onmessage") : @js.Value).is_undefined())
+  assert_true((ws_a.get_with_string("onopen") : @js.Value).is_undefined())
+  // Reconnecting through ws_connect allocates a strictly newer monotonic id.
+  ws_connect("ws-connect-transport-test", on_notification=_ => (), on_down=() => {
+    ()
+  })
+  assert_eq(created.length(), 2)
+  let ws_b = created[1]
+  let _ : @js.Value = ws_b.apply_with_string("onopen", [
+    @js.Object::new().to_value(),
+  ])
+  guard current_host_transport(channel) is Some(WebSocket(id=id_b)) else {
+    fail("expected live replacement WebSocket transport id")
+  }
+  assert_true(id_b > id_a)
+}
+
+///|
+// language = javascript
+extern "js" fn make_mock_ws_ctor(f : (@js.Value) -> @js.Value) -> @js.Value =
+  #| (f) => function MockWebSocket(url) { return f(url); }

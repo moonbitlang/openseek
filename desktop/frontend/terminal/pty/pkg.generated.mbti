@@ -1,0 +1,114 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/terminal/pty"
+
+import {
+  "moonbit-community/rabbita/cmd",
+  "moonbitlang/core/debug",
+  "moonbitlang/editor/base/common",
+  "openseek_desktop/frontend/interop",
+}
+
+// Values
+pub const InputByteLimit : Int32 = 4194304
+
+pub const InputChunkLimit : Int32 = 4096
+
+pub fn cancel_opening(opening_id~ : String) -> @cmd.Cmd
+
+pub fn deliver_host_output(@interop.ChannelId, String, Int32, String) -> @cmd.Cmd
+
+pub fn deliver_output(Connection, transport~ : TransportId, String, Int32, String) -> @cmd.Cmd
+
+pub let router : Router
+
+pub fn sync_cloud_account((String, String, Int32)?) -> @cmd.Cmd
+
+// Errors
+
+// Types and methods
+pub(all) enum CloudEvent {
+  Output(connection~ : Connection, transport~ : TransportId, id~ : String, sequence~ : Int32, data~ : String)
+  Exited(connection~ : Connection, transport~ : TransportId, id~ : String, code~ : Int32)
+  Disconnected(connection~ : Connection, transport~ : TransportId, authenticated~ : Bool, reason~ : String?)
+}
+
+#derive(Eq, Hash, @debug.Debug)
+pub(all) enum Connection {
+  Host(@interop.ChannelId)
+  Cloud(account~ : String, session~ : String, epoch~ : Int32)
+}
+pub fn Connection::open_session(Self, opening_id~ : String, session~ : String, workspace~ : @common.Uri?, cols~ : Int32, rows~ : Int32, command? : String, on_cloud_event~ : (CloudEvent) -> @cmd.Cmd, on_opened~ : (Self, TransportId?, String) -> @cmd.Cmd, on_failed~ : (OpenFailure) -> @cmd.Cmd) -> @cmd.Cmd
+pub fn Connection::send_close(Self, transport? : TransportId, id~ : String) -> @cmd.Cmd
+pub fn Connection::send_input(Self, transport? : TransportId, id~ : String, batch~ : InputBatch, on_settled~ : (Result[Unit, InputWriteFailure]) -> @cmd.Cmd) -> @cmd.Cmd
+pub fn Connection::send_resize(Self, transport? : TransportId, id~ : String, cols~ : Int32, rows~ : Int32) -> @cmd.Cmd
+
+#derive(Eq, @debug.Debug)
+pub struct InputBatch {
+  token : String
+  chunk : InputChunk
+}
+
+#derive(Eq, @debug.Debug)
+pub struct InputChunk {
+  data : String
+  binary : Bool
+  bytes : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum InputPause {
+  Reconnecting
+  Failed(String)
+}
+
+#derive(Eq, @debug.Debug)
+type InputQueue
+pub fn InputQueue::active(Self) -> InputBatch?
+pub fn InputQueue::clear_active(Self) -> Self
+pub fn InputQueue::empty() -> Self
+pub fn InputQueue::enqueue(Self, String, binary~ : Bool) -> Result[Self, InputWriteFailure]
+pub fn InputQueue::failure(Self) -> InputPause?
+pub fn InputQueue::is_idle(Self) -> Bool
+pub fn InputQueue::pause_failed(Self, String, keep_active? : Bool) -> Self
+pub fn InputQueue::pause_reconnecting(Self) -> Self
+pub fn InputQueue::pending_is_empty(Self) -> Bool
+pub fn InputQueue::take_next_batch(Self) -> (InputBatch, Self)?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum InputWriteFailure {
+  ConnectionLost
+  WriteFailed(String)
+  BufferLimitExceeded
+}
+
+pub(all) struct InputWriterSpec {
+  connection : Connection
+  transport : TransportId?
+  id : String
+  accepting : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OpenFailure {
+  Refused(String)
+  Unsent(String)
+  Unknown(String)
+  CloudUnavailable(String?)
+}
+pub fn OpenFailure::detail(Self) -> String?
+pub fn OpenFailure::is_uncertain(Self) -> Bool
+
+type Router
+pub fn Router::complete_opening(Self, opening_id~ : String) -> Unit
+pub fn Router::disconnect(Self, Connection, transport? : TransportId) -> Unit
+pub fn Router::drop_pending(Self, connection~ : Connection, transport? : TransportId, id~ : String) -> Unit
+pub fn Router::flush_pending(Self, connection~ : Connection, transport? : TransportId, id~ : String, on_output~ : (String, () -> Unit) -> Unit) -> Unit
+pub fn Router::sync_routes(Self, sessions~ : Map[(Connection, TransportId?, String), (String, (String, () -> Unit) -> Unit)], opening_channels~ : Array[Connection], input_writers~ : Map[String, InputWriterSpec]) -> Unit
+pub fn Router::try_dispatch_input(Self, key~ : String, data~ : String, binary~ : Bool, send~ : (@cmd.Cmd) -> Unit, on_paused~ : (String, String, InputWriteFailure) -> @cmd.Cmd) -> Bool
+
+#derive(Eq, Hash, @debug.Debug)
+type TransportId
+
+// Type aliases
+
+// Traits

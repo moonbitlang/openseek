@@ -53,7 +53,7 @@ pub fn State::reconcile(
   input : Input,
 ) -> (State, @cmd.Cmd) {
   let commands : Array[@cmd.Cmd] = []
-  commands.push(sync_cloud_account(input.cloud_access))
+  commands.push(@pty.sync_cloud_account(input.cloud_access))
   let live_channels = input.live_channels.map(channel => {
     Connection::Host(channel)
   })
@@ -148,7 +148,9 @@ pub fn component(
         on_ready=size => {
           dispatch(EmulatorReady(key~, cols=size.cols, rows=size.rows))
         },
-        on_load_error=message => dispatch(OpenFailed(key~, message~)),
+        on_load_error=message => {
+          dispatch(OpenFailed(key~, message~, uncertain=false))
+        },
         on_data=(data, send) => {
           term_host.dispatch_user_input(key, data, binary=false, send, dispatch)
         },

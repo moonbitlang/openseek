@@ -18,7 +18,7 @@ test "Cloud terminal groups and exit events are scoped by connection, not PTY id
   )
   let (_, state) = update(
     emit,
-    Opened(channel=a.channel, key=key_a, id="pty-1"),
+    Opened(channel=a.channel, transport=None, key=key_a, id="pty-1"),
     state,
     a,
   )
@@ -32,7 +32,7 @@ test "Cloud terminal groups and exit events are scoped by connection, not PTY id
   )
   let (_, state) = update(
     emit,
-    Opened(channel=b.channel, key=key_b, id="pty-1"),
+    Opened(channel=b.channel, transport=None, key=key_b, id="pty-1"),
     state,
     b,
   )

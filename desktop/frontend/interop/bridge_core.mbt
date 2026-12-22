@@ -63,6 +63,33 @@ pub fn openseek_api() -> @js.Value? {
 }
 
 ///|
+/// Physical host transport identity, distinct from application-level readiness
+/// counters (`connection_generation`). Re-firing `agent.connected` on the same
+/// live transport preserves this identity; replacing a WebSocket or SSH session
+/// always allocates a new one. `LocalBridge` represents the page-scoped
+/// embedded bridge identity.
+#derive(Eq, Hash, Debug)
+pub(all) enum HostTransport {
+  LocalBridge
+  Ssh(epoch~ : Int32)
+  WebSocket(id~ : Int32)
+}
+
+///|
+/// Current live physical transport backing `channel`, if connected.
+pub fn current_host_transport(channel : ChannelId) -> HostTransport? {
+  match channel {
+    Local => Some(LocalBridge)
+    Remote(_) =>
+      if is_native_ssh(channel) {
+        current_ssh_epoch(channel).map(epoch => Ssh(epoch~))
+      } else {
+        current_ws_transport_id(channel).map(id => WebSocket(id~))
+      }
+  }
+}
+
+///|
 /// Call one typed Desktop command on a channel and wait for its concrete
 /// reply. The command value fixes both generic types, so a caller cannot send
 /// one command's payload under another command name or decode the wrong reply.
@@ -86,6 +113,35 @@ pub async fn[Payload : ToJson, Reply : @json.FromJson] bridge_request(
       } else {
         ws_request(channel, op, payload)
       }
+  }
+  decode_reply(op, reply)
+}
+
+///|
+/// Call one typed Desktop command pinned to an exact physical host transport.
+/// Raises `BridgeUnsent` before writing if the channel has disconnected or
+/// switched to a replacement transport, preventing stale PTY ops from crossing
+/// sockets while keeping `bridge_failure` accurate (`Unsent`, not `Unknown`).
+pub async fn[Payload : ToJson, Reply : @json.FromJson] bridge_request_on_transport(
+  channel : ChannelId,
+  transport : HostTransport,
+  command : @commands.Command[Payload, Reply],
+  payload : Payload,
+) -> Reply {
+  let op = command.name()
+  let payload = @js.Value::from_json(payload.to_json())
+  let reply = match (channel, transport) {
+    (Local, LocalBridge) => {
+      guard openseek_api() is Some(api) && js_prop(api, op) is Some(_) else {
+        raise BridgeUnavailable
+      }
+      wait_bridge_promise(js_method_promise(api, op, payload))
+    }
+    (Remote(_), Ssh(epoch~)) =>
+      ssh_request_on_epoch(channel, epoch, op, payload)
+    (Remote(_), WebSocket(id=transport_id)) =>
+      ws_request_on_transport(channel, transport_id, op, payload)
+    _ => raise BridgeUnsent("Host transport mismatch before request was sent")
   }
   decode_reply(op, reply)
 }

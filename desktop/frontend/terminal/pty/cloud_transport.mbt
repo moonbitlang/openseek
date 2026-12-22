@@ -1,5 +1,9 @@
 ///|
+let next_cloud_transport_id : Ref[Int32] = Ref(0)
+
+///|
 priv struct CloudSocket {
+  transport_id : Int32
   rpc : @interop.RpcSession
   ready : @js.Value
   mut authenticated : Bool
@@ -20,21 +24,26 @@ priv suberror CloudTerminalUnavailable {
 ///|
 impl Show for CloudTerminalUnavailable with fn output(self, logger) {
   let CloudTerminalUnavailable(reason) = self
-  logger.write_string(reason.unwrap_or(ui(English, ConnectionFailed(None))))
+  logger.write_string(reason.unwrap_or("cloud terminal unavailable"))
 }
 
 ///|
 /// Retiring the account closes only this client's sockets. No connection or
 /// command is automatically restored after loss or account replacement.
-fn sync_cloud_account(access : (String, String, Int32)?) -> @cmd.Cmd {
+pub fn sync_cloud_account(access : (String, String, Int32)?) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
     let replaced = cloud_account.val.map(value => (value.0, value.2)) !=
       access.map(value => (value.0, value.2))
     cloud_account.val = access
     if replaced {
-      let sockets = cloud_sockets.values().to_array()
+      let entries = cloud_sockets.to_array()
       cloud_sockets.clear()
-      for socket in sockets {
+      for entry in entries {
+        let (connection, socket) = entry
+        router.disconnect(
+          connection,
+          transport=TransportId::Cloud(socket.transport_id),
+        )
         let _ : @js.Value = socket.ready.apply_with_string("resolve", [false])
         socket.rpc.close()
       }
@@ -54,19 +63,22 @@ fn cloud_socket_is_current(
 
 ///|
 fn close_cloud_socket(
-  dispatch : @cmd.Emit[Msg],
+  on_event : (CloudEvent) -> @cmd.Cmd,
   scheduler : &@cmd.Scheduler,
   connection : Connection,
   socket : CloudSocket,
 ) -> Unit {
   guard cloud_socket_is_current(connection, socket) else { return }
   cloud_sockets.remove(connection)
+  let transport = TransportId::Cloud(socket.transport_id)
+  router.disconnect(connection, transport~)
   let _ : @js.Value = socket.ready.apply_with_string("resolve", [false])
   socket.rpc.close()
   scheduler.add(
-    dispatch(
-      CloudDisconnected(
+    on_event(
+      Disconnected(
         connection~,
+        transport~,
         authenticated=socket.authenticated,
         reason=socket.failure,
       ),
@@ -76,10 +88,10 @@ fn close_cloud_socket(
 
 ///|
 async fn connect_cloud(
-  dispatch : @cmd.Emit[Msg],
+  on_event : (CloudEvent) -> @cmd.Cmd,
   scheduler : &@cmd.Scheduler,
   connection : Connection,
-) -> @interop.RpcSession {
+) -> (@interop.RpcSession, TransportId) {
   guard connection is Cloud(account~, session~, epoch~) &&
     cloud_account.val is Some((current, token, current_epoch)) &&
     current == account &&
@@ -93,7 +105,11 @@ async fn connect_cloud(
     let url = "\{origin}/v1/sessions/\{@uri.encode_component(session)}/terminal"
     let ctor : @js.Value = @js.globalThis.get_with_string("WebSocket")
     let ws : @js.Value = ctor.new([url])
+    next_cloud_transport_id.val += 1
+    let transport_id = next_cloud_transport_id.val
+    let transport = TransportId::Cloud(transport_id)
     let socket = {
+      transport_id,
       rpc: @interop.RpcSession(ws),
       ready: @interop.new_deferred(),
       authenticated: false,
@@ -119,6 +135,7 @@ async fn connect_cloud(
         if frame is { "type": String("authenticated"), .. } {
           socket.authenticated = true
           socket.rpc.authenticated()
+          ignore(router.register_transport(connection, transport))
           let _ : @js.Value = socket.ready.apply_with_string("resolve", [true])
         } else {
           if frame
@@ -126,17 +143,26 @@ async fn connect_cloud(
             !message.is_blank() {
             socket.failure = Some(message)
           }
-          close_cloud_socket(dispatch, scheduler, connection, socket)
+          close_cloud_socket(on_event, scheduler, connection, socket)
         }
       } else {
         socket.rpc.receive(event, notification => {
           let command = match notification {
             TerminalOutput(payload) =>
-              output(connection, payload.id, payload.sequence, payload.data)
+              on_event(
+                Output(
+                  connection~,
+                  transport~,
+                  id=payload.id,
+                  sequence=payload.sequence,
+                  data=payload.data,
+                ),
+              )
             TerminalExit(payload) =>
-              dispatch(
-                SessionExited(
-                  channel=connection,
+              on_event(
+                Exited(
+                  connection~,
+                  transport~,
                   id=payload.id,
                   code=payload.code,
                 ),
@@ -148,7 +174,7 @@ async fn connect_cloud(
       }
     })
     ws.set_with_string("onclose", (_ : @js.Value) => {
-      close_cloud_socket(dispatch, scheduler, connection, socket)
+      close_cloud_socket(on_event, scheduler, connection, socket)
     })
     socket
   })
@@ -156,33 +182,57 @@ async fn connect_cloud(
   guard ready.wait() && cloud_socket_is_current(connection, socket) else {
     raise CloudTerminalUnavailable(socket.failure)
   }
-  socket.rpc
+  (socket.rpc, TransportId::Cloud(socket.transport_id))
 }
 
 ///|
 async fn[Payload : ToJson, Reply : @json.FromJson] terminal_request(
   connection : Connection,
+  transport : TransportId?,
   command : @commands.Command[Payload, Reply],
   payload : Payload,
 ) -> Reply {
-  match connection {
-    Host(channel) => @interop.bridge_request(channel, command, payload)
-    Cloud(..) => {
+  match (connection, transport) {
+    (Host(channel), Some(Host(host_transport))) =>
+      @interop.bridge_request_on_transport(
+        channel, host_transport, command, payload,
+      )
+    (Host(channel), None) => @interop.bridge_request(channel, command, payload)
+    (Host(_), Some(Cloud(_))) => raise CloudTerminalUnavailable(None)
+    (Cloud(..), Some(Cloud(transport_id))) => {
+      guard cloud_sockets.get(connection) is Some(socket) &&
+        socket.transport_id == transport_id &&
+        socket.authenticated else {
+        raise CloudTerminalUnavailable(None)
+      }
+      socket.rpc.request(command, payload)
+    }
+    (Cloud(..), None) => {
       guard cloud_sockets.get(connection) is Some(socket) &&
         socket.authenticated else {
         raise CloudTerminalUnavailable(None)
       }
       socket.rpc.request(command, payload)
     }
+    (Cloud(..), Some(Host(_))) => raise CloudTerminalUnavailable(None)
   }
 }
 
 ///|
-fn connection_lost(connection : Connection, error : Error) -> Bool {
+fn connection_lost(
+  connection : Connection,
+  transport : TransportId?,
+  error : Error,
+) -> Bool {
   match connection {
     Host(channel) => @interop.bridge_connection_lost(channel, error)
-    Cloud(..) =>
-      !cloud_sockets.contains(connection) ||
-      error is CloudTerminalUnavailable(_)
+    Cloud(..) => {
+      let transport_alive = match (cloud_sockets.get(connection), transport) {
+        (Some(socket), Some(Cloud(tid))) => socket.transport_id == tid
+        (Some(_), None) => true
+        _ => false
+      }
+      !transport_alive || error is CloudTerminalUnavailable(_)
+    }
   }
 }
