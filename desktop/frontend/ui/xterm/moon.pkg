@@ -1,0 +1,13 @@
+import {
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/dom",
+  "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/js",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/string",
+  "openseek_desktop/frontend/internal/terminal_input",
+  "openseek_desktop/frontend/ui/widget",
+}
+
+supported_targets = "js"

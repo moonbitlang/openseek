@@ -1,0 +1,408 @@
+///|
+// language = javascript
+extern "js" fn make_mock_buffer_term(
+  rows_json : String,
+  scrollback : Int32,
+  term_rows : Int32,
+  circular_wrap : Bool,
+) -> @js.Value =
+  #|(rowsJson, scrollback, termRows, circularWrap) => {
+  #|  const specs = JSON.parse(rowsJson);
+  #|  const lines = specs.map(spec => ({
+  #|    isWrapped: Boolean(spec.wrapped),
+  #|    length: spec.cells.length,
+  #|    translateToString(trimRight) {
+  #|      let end = spec.cells.length;
+  #|      if (trimRight) {
+  #|        while (end > 0 && spec.cells[end - 1].chars === "" && spec.cells[end - 1].width === 1) {
+  #|          end -= 1;
+  #|        }
+  #|      }
+  #|      let out = "";
+  #|      for (let i = 0; i < end; i++) {
+  #|        const c = spec.cells[i];
+  #|        if (c.width === 0) continue;
+  #|        out += c.chars === "" ? " " : c.chars;
+  #|      }
+  #|      return out;
+  #|    },
+  #|    getCell(idx) {
+  #|      const c = spec.cells[idx];
+  #|      if (!c) return null;
+  #|      return {
+  #|        getChars: () => c.chars,
+  #|        getWidth: () => c.width,
+  #|      };
+  #|    },
+  #|  }));
+  #|  return {
+  #|    rows: termRows,
+  #|    options: { scrollback },
+  #|    buffer: {
+  #|      normal: {
+  #|        length: lines.length,
+  #|        getLine(y) {
+  #|          if (circularWrap && lines.length > 0) {
+  #|            return lines[y % lines.length];
+  #|          }
+  #|          return lines[y];
+  #|        },
+  #|      },
+  #|    },
+  #|  };
+  #|}
+
+///|
+// language = javascript
+extern "js" fn make_mock_runtime() -> @js.Value =
+  #|() => {
+  #|  const state = {
+  #|    fitCalls: 0,
+  #|    focusCalls: 0,
+  #|    disposeCalls: 0,
+  #|    writeBase64Calls: 0,
+  #|    pendingWriteCallbacks: [],
+  #|    pendingFenceCallbacks: [],
+  #|    throwOnWrite: false,
+  #|    proposedDimensions: { cols: 80, rows: 24 },
+  #|    bufferText: "hello world",
+  #|    prevGlobal: globalThis.__openseek_xterm,
+  #|  };
+  #|  const term = {
+  #|    rows: 24,
+  #|    cols: 80,
+  #|    options: { scrollback: 10000 },
+  #|    focus() { state.focusCalls += 1; },
+  #|    dispose() { state.disposeCalls += 1; },
+  #|    write(data, cb) {
+  #|      if (state.throwOnWrite) throw new Error("write overflow");
+  #|      state.pendingFenceCallbacks.push({ data, cb });
+  #|    },
+  #|    buffer: {
+  #|      normal: {
+  #|        length: 1,
+  #|        getLine(y) {
+  #|          if (y !== 0) return undefined;
+  #|          return {
+  #|            isWrapped: false,
+  #|            length: state.bufferText.length,
+  #|            translateToString() { return state.bufferText; },
+  #|            getCell() { return { getChars: () => "d", getWidth: () => 1 }; },
+  #|          };
+  #|        },
+  #|      },
+  #|    },
+  #|  };
+  #|  const fit = {
+  #|    proposeDimensions() { return state.proposedDimensions; },
+  #|    fit() { state.fitCalls += 1; },
+  #|  };
+  #|  const element = { clientWidth: 640, clientHeight: 240 };
+  #|  globalThis.__openseek_xterm = {
+  #|    writeBase64(_term, data, done) {
+  #|      state.writeBase64Calls += 1;
+  #|      if (state.throwOnWrite) throw new Error("writeBase64 failed");
+  #|      state.pendingWriteCallbacks.push({ data, done });
+  #|    },
+  #|  };
+  #|  return {
+  #|    state,
+  #|    term,
+  #|    fit,
+  #|    element,
+  #|    restore() {
+  #|      if (state.prevGlobal === undefined) delete globalThis.__openseek_xterm;
+  #|      else globalThis.__openseek_xterm = state.prevGlobal;
+  #|    },
+  #|    flushNextWrite(times) {
+  #|      const next = state.pendingWriteCallbacks.shift();
+  #|      if (!next) return;
+  #|      for (let i = 0; i < times; i++) next.done(next.data.length);
+  #|    },
+  #|    flushNextFence(times) {
+  #|      const next = state.pendingFenceCallbacks.shift();
+  #|      if (!next) return;
+  #|      for (let i = 0; i < times; i++) next.cb();
+  #|    },
+  #|  };
+  #|}
+
+///|
+fn make_test_handle(
+  mock : @js.Value,
+  focus_tracker~ : FocusTracker = { consumed_seq: None, },
+) -> Handle {
+  let element_val : @js.Value = mock.get_with_string("element")
+  let element : @dom.Element = element_val.cast()
+  let mounted : MountedTerm = {
+    term: mock.get_with_string("term"),
+    fit: mock.get_with_string("fit"),
+    element,
+    observer: None,
+    disposables: [],
+    focus_tracker,
+    prev_props: Props(visible=true, dark_mode=false, font_scale=15),
+    unmounted: false,
+    disposed: false,
+    output_corrupted: false,
+    pending_snapshots: 0,
+    pending_writes: 0,
+    active_writes: [],
+    deferred_fit: false,
+    fit_scheduled: false,
+    needs_initial_fit: true,
+  }
+  { mounted, }
+}
+
+///|
+fn json_cell(chars : String, width : Int32) -> String {
+  "{\"chars\":\"\{chars}\",\"width\":\{width}}"
+}
+
+///|
+test "emulator_text bounds circular-buffer lookahead when row 0 is wrapped" {
+  // Simulate a full circular buffer whose row 0 is a wrapped continuation of an
+  // evicted line. Without `row + 1 < buffer.length`, getLine(length) wraps to
+  // row 0 (isWrapped=true) and drops the final line completely.
+  let row0 = "{\"wrapped\":true,\"cells\":[" +
+    json_cell("A", 1) +
+    "," +
+    json_cell("B", 1) +
+    "]}"
+  let row1 = "{\"wrapped\":false,\"cells\":[" +
+    json_cell("E", 1) +
+    "," +
+    json_cell("N", 1) +
+    "," +
+    json_cell("D", 1) +
+    "]}"
+  let term = make_mock_buffer_term("[\{row0},\{row1}]", 10000, 2, true)
+  guard read_screen_snapshot(term, 12000) is Some(snap) else {
+    fail("expected snapshot")
+  }
+  assert_eq(snap.text, "AB\nEND")
+}
+
+///|
+test "emulator_text distinguishes wide-char wrap padding, fitted wide chars, and erased cells" {
+  // Case 1 (fitted wide char on last two cols): trailing cell is ("", width=0).
+  let fitted_row0 = "{\"wrapped\":false,\"cells\":[" +
+    json_cell("a", 1) +
+    "," +
+    json_cell("文", 2) +
+    "," +
+    json_cell("", 0) +
+    "]}"
+  let fitted_row1 = "{\"wrapped\":true,\"cells\":[" +
+    json_cell("件", 2) +
+    "," +
+    json_cell("", 0) +
+    "]}"
+  let fitted_term = make_mock_buffer_term(
+    "[\{fitted_row0},\{fitted_row1}]",
+    10000,
+    24,
+    false,
+  )
+  guard read_screen_snapshot(fitted_term, 12000) is Some(fitted) else {
+    fail("expected fitted snapshot")
+  }
+  assert_eq(fitted.text, "a文件")
+
+  // Case 2 (wide char wrapped onto row 1 col 0): trailing cell ("", width=1)
+  // followed by next row's col 0 with width=2 -> strip wrap padding.
+  let padded_row0 = "{\"wrapped\":false,\"cells\":[" +
+    json_cell("a", 1) +
+    "," +
+    json_cell("", 1) +
+    "]}"
+  let padded_row1 = "{\"wrapped\":true,\"cells\":[" +
+    json_cell("文", 2) +
+    "," +
+    json_cell("", 0) +
+    "," +
+    json_cell("件", 2) +
+    "," +
+    json_cell("", 0) +
+    "]}"
+  let padded_term = make_mock_buffer_term(
+    "[\{padded_row0},\{padded_row1}]",
+    10000,
+    24,
+    false,
+  )
+  guard read_screen_snapshot(padded_term, 12000) is Some(padded) else {
+    fail("expected padded snapshot")
+  }
+  assert_eq(padded.text, "a文件")
+
+  // Case 3 (erased cell via `\x1b[X` at end of wrapped row, followed by width=1
+  // char `E` on row 1 col 0): must keep the erased blank cell as a space.
+  let erased_row0 = "{\"wrapped\":false,\"cells\":[" +
+    json_cell("a", 1) +
+    "," +
+    json_cell("b", 1) +
+    "," +
+    json_cell("c", 1) +
+    "," +
+    json_cell("", 1) +
+    "]}"
+  let erased_row1 = "{\"wrapped\":true,\"cells\":[" + json_cell("E", 1) + "]}"
+  let erased_term = make_mock_buffer_term(
+    "[\{erased_row0},\{erased_row1}]",
+    10000,
+    24,
+    false,
+  )
+  guard read_screen_snapshot(erased_term, 12000) is Some(erased) else {
+    fail("expected erased snapshot")
+  }
+  assert_eq(erased.text, "abc E")
+}
+
+///|
+test "write_base64 defers fit outside write callbacks, preserves ack order on throw, and settles on dispose" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+  let state : @js.Value = mock.get_with_string("state")
+
+  // Empty chunk settles immediately without calling writeBase64.
+  let empty_done = Ref(0)
+  handle.write_base64("", on_done=() => empty_done.val += 1)
+  assert_eq(empty_done.val, 1)
+  assert_eq((state.get_with_string("writeBase64Calls") : Int32), 0)
+
+  // Fit requested during an active write is NOT called synchronously inside the
+  // write callback (avoiding xterm WriteBuffer.flushSync reentrancy); it is
+  // scheduled onto a microtask instead.
+  let first_done = Ref(0)
+  handle.write_base64("YWJj", on_done=() => first_done.val += 1)
+  assert_false(handle.mounted.request_fit())
+  assert_true(handle.mounted.deferred_fit)
+  assert_eq((state.get_with_string("fitCalls") : Int32), 0)
+  let _ : @js.Value = mock.apply_with_string("flushNextWrite", [
+    @js.Value::cast_from(2),
+  ])
+  assert_eq(first_done.val, 1)
+  assert_eq((state.get_with_string("fitCalls") : Int32), 0)
+  assert_true(handle.mounted.fit_scheduled)
+
+  // Ordered failure: chunk 1 is still parsing while chunk 2 throws. Chunk 2
+  // must NOT settle ahead of chunk 1, and output_corrupted marks truncation.
+  let order : Array[Int32] = []
+  handle.write_base64("MQ==", on_done=() => order.push(1))
+  state.set_with_string("throwOnWrite", true)
+  handle.write_base64("Mg==", on_done=() => order.push(2))
+  assert_true(order.is_empty())
+  assert_true(handle.mounted.output_corrupted)
+  state.set_with_string("throwOnWrite", false)
+  let _ : @js.Value = mock.apply_with_string("flushNextWrite", [
+    @js.Value::cast_from(1),
+  ])
+  assert_eq(order, [1, 2])
+  guard read_screen_snapshot(
+      handle.mounted.term,
+      12000,
+      corrupted=handle.mounted.output_corrupted,
+    )
+    is Some(corrupted_snap) else {
+    fail("expected corrupted snapshot")
+  }
+  assert_true(corrupted_snap.truncated)
+
+  // Disposing while an ordinary write is still outstanding settles its callback
+  // once so flow-control windows cannot stall.
+  let cancelled_done = Ref(0)
+  handle.write_base64("ZGVm", on_done=() => cancelled_done.val += 1)
+  handle.mounted.dispose_now()
+  assert_eq(cancelled_done.val, 1)
+  assert_eq((state.get_with_string("disposeCalls") : Int32), 1)
+}
+
+///|
+test "request_fit keeps needs_initial_fit until proposeDimensions returns a valid grid" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+  let state : @js.Value = mock.get_with_string("state")
+  let undef : @js.Value = mock.get_with_string("nonexistent")
+  state.set_with_string("proposedDimensions", undef)
+  assert_false(handle.mounted.request_fit())
+  assert_true(handle.mounted.needs_initial_fit)
+  assert_eq((state.get_with_string("fitCalls") : Int32), 0)
+  let dims = @js.Object::new()
+  dims["cols"] = 80
+  dims["rows"] = 24
+  state.set_with_string("proposedDimensions", dims.to_value())
+  assert_true(handle.mounted.request_fit())
+  assert_false(handle.mounted.needs_initial_fit)
+  assert_eq((state.get_with_string("fitCalls") : Int32), 1)
+}
+
+///|
+test "snapshot_text drains across unmount before disposing and settles on write throw" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+  let state : @js.Value = mock.get_with_string("state")
+  let captured : Array[ScreenSnapshot?] = []
+
+  // Issue snapshot before unmount (same ordering as TabClosed's immediate drain).
+  handle.mounted.begin_snapshot(max_chars=12000, on_done=snap => {
+    captured.push(snap)
+  })
+  assert_eq(handle.mounted.pending_snapshots, 1)
+
+  // Unmount while snapshot is pending: must NOT dispose yet.
+  handle.mounted.unmounted = true
+  if handle.mounted.pending_snapshots == 0 {
+    handle.mounted.dispose_now()
+  }
+  assert_eq((state.get_with_string("disposeCalls") : Int32), 0)
+
+  // Fence callback fires (even twice): delivers snapshot once, then disposes.
+  let _ : @js.Value = mock.apply_with_string("flushNextFence", [
+    @js.Value::cast_from(2),
+  ])
+  assert_eq(captured.length(), 1)
+  assert_true(captured[0] == Some({ text: "hello world", truncated: false, }))
+  assert_eq((state.get_with_string("disposeCalls") : Int32), 1)
+
+  // Synchronous write throw settles with None and disposes when unmounted.
+  let handle2 = make_test_handle(mock)
+  state.set_with_string("throwOnWrite", true)
+  let failed : Array[ScreenSnapshot?] = []
+  handle2.mounted.begin_snapshot(max_chars=12000, on_done=snap => {
+    failed.push(snap)
+  })
+  assert_true(failed == [None])
+  assert_eq(handle2.mounted.pending_snapshots, 0)
+}
+
+///|
+test "Handle::focus consumes a sequence once across remounts" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let tracker : FocusTracker = { consumed_seq: None, }
+  let first = make_test_handle(mock, focus_tracker=tracker)
+  let state : @js.Value = mock.get_with_string("state")
+  first.focus(seq=3)
+  first.focus(seq=3)
+  assert_eq((state.get_with_string("focusCalls") : Int32), 1)
+  // Replacement instance sharing the widget's FocusTracker must not replay seq=3.
+  let second = make_test_handle(mock, focus_tracker=tracker)
+  second.focus(seq=3)
+  assert_eq((state.get_with_string("focusCalls") : Int32), 1)
+  second.focus(seq=4)
+  assert_eq((state.get_with_string("focusCalls") : Int32), 2)
+}

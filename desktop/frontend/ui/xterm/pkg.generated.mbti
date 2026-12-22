@@ -1,0 +1,45 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openseek_desktop/frontend/ui/xterm"
+
+import {
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/html",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn view(props~ : @rabbita.Val[Props], class? : @rabbita.Val[String], id? : @rabbita.Val[String], on_attach~ : (Handle) -> Unit, on_detach~ : (Handle) -> Unit, on_ready~ : (Size) -> @cmd.Cmd, on_load_error~ : (String) -> @cmd.Cmd, on_data~ : (String, (@cmd.Cmd) -> Unit) -> Unit, on_binary~ : (String, (@cmd.Cmd) -> Unit) -> Unit, on_resize~ : (Size) -> @cmd.Cmd, on_link? : (String) -> @cmd.Cmd) -> @rabbita.Val[@html.Html]
+
+// Errors
+
+// Types and methods
+type Handle
+pub fn Handle::focus(Self, seq~ : Int32) -> Unit
+pub fn Handle::snapshot_text(Self, max_chars~ : Int32, on_done~ : (ScreenSnapshot?) -> @cmd.Cmd) -> @cmd.Cmd
+pub fn Handle::write_base64(Self, String, on_done? : () -> Unit) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub struct Props {
+  visible : Bool
+  focus_seq : Int32?
+  dark_mode : Bool
+  font_scale : Int32
+}
+pub fn Props::Props(visible~ : Bool, focus_seq? : Int32, dark_mode~ : Bool, font_scale~ : Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct ScreenSnapshot {
+  text : String
+  truncated : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Size {
+  cols : Int32
+  rows : Int32
+}
+
+// Type aliases
+
+// Traits
