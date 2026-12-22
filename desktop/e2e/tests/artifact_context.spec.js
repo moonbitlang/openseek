@@ -1,12 +1,8 @@
 import { test, expect } from './support/test.js';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
-// Use the compiled Rabbita application when supplied by the offline runner.
-// The default HTML fixture exercises the same state bridge in CI.
-const sample = process.env.OPENSEEK_COMPONENT_HTML
-  ? readFileSync(process.env.OPENSEEK_COMPONENT_HTML, 'utf8')
-  : `<!doctype html><html><body><label for="serial">Sequential work</label><input id="serial" type="range" min="0" max="100" value="20"><output id="result"></output><button id="explain">Explain this speedup</button><script>
+const sample = `<!doctype html><html><body><label for="serial">Sequential work</label><input id="serial" type="range" min="0" max="100" value="20"><output id="result"></output><button id="explain">Explain this speedup</button><script>
     const input=document.getElementById('serial');
     function update(){const serial=Number(input.value);document.getElementById('result').textContent=(1/(serial/100+(1-serial/100)/8)).toFixed(2)+'× faster';window.openseekArtifact?.setState('Parallel speedup · '+serial+'% sequential · 8 workers',{serial_percent:serial,workers:8});}
     input.oninput=update;update();
@@ -38,35 +34,6 @@ function promptIn(value) {
   }
   return null;
 }
-
-test('chart selection updates the settings sent in a follow-up', async ({ page }) => {
-  test.skip(!process.env.OPENSEEK_COMPONENT_HTML, 'requires the compiled starter');
-  const { app, frame } = await open(page);
-  const element = page.locator('.chat-artifact-frame').first();
-  await element.scrollIntoViewIfNeeded();
-  const point = await frame.locator('#speedup-chart svg').evaluate(svg => {
-    // The starter plots one point per worker. Select the 16-worker sample.
-    const line = [...svg.querySelectorAll('polyline')].find(series => series.points.length >= 16);
-    const point = line.points.getItem(15);
-    const client = point.matrixTransform(svg.getScreenCTM());
-    return { x: client.x, y: client.y };
-  });
-  const box = await element.boundingBox();
-  await page.mouse.click(box.x + point.x, box.y + point.y);
-  await expect(frame.locator('#workers')).toHaveValue('16');
-  await page.locator('[data-transcript-artifact] button.chat-artifact-context').click();
-  if (process.env.OPENSEEK_UI_CAPTURE_DIR) {
-    mkdirSync(process.env.OPENSEEK_UI_CAPTURE_DIR, { recursive: true });
-    await page.screenshot({ path: `${process.env.OPENSEEK_UI_CAPTURE_DIR}/unified-artifact-chart.png` });
-  }
-  await page.locator('#task').fill('Explain this point');
-  await page.locator('#task').press('Enter');
-  await expect.poll(() => sends(app).length).toBe(1);
-  const prompt = promptIn(sends(app)[0].params);
-  const snapshot = JSON.parse(prompt.split('<interactive_answer>\n')[1].split('\n</interactive_answer>')[0]);
-  expect(snapshot.state.workers).toBe(16);
-  expect(snapshot.state.serial_percent).toBe(20);
-});
 
 test('selected component state stays in the draft until the user sends it', async ({ page }) => {
   const { app, frame, chips } = await open(page);

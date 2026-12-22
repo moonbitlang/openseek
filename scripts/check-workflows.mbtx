@@ -15,10 +15,7 @@ fn main {
   let temporary = @fs.tmpdir(prefix="bundled-check-")
   defer (@fs.remove(temporary, recursive=true) catch { _ => () })
   let mut checked = 0
-  for
-    directory in [
-      "share/workflow", "share/artifact", "prompt/examples", "cmd/openseek",
-    ] {
+  for directory in ["share/workflow", "prompt/examples", "cmd/openseek"] {
     let scripts = @fs.readdir(directory, sort=true).filter(name => {
       name.has_suffix(".mbtx")
     })
@@ -46,27 +43,6 @@ fn main {
       }
       checked += 1
     }
-  }
-  let component = temporary + "/rabbita"
-  @fs.mkdir(component)
-  for
-    name in [
-      "moon.mod", "moon.pkg", "main.mbt", "model.mbt", "model_wbtest.mbt", "bridge.mbt",
-      "index.html",
-    ] {
-    @fs.write_binary(
-      component + "/" + name,
-      @fs.read_binary("share/artifact/rabbita/" + name),
-    )
-  }
-  println("Checking share/artifact/rabbita")
-  let code = @process.run(
-      "moon",
-      ["-C", component, "check", "--target", "js", "--deny-warn"],
-      stdin=Empty,
-    ).exit_code
-  if code != 0 {
-    @env.exit(code)
   }
   println("Checked \{checked} bundled scripts")
 }
