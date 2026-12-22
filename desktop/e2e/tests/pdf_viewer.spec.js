@@ -361,6 +361,11 @@ test('PDF element hover and a slightly moving click attach text, page and screen
 
 test('PDF in-place text edit mode edits text across IME composition, preserves page on reload, and cancels on Escape', async ({ page }) => {
   const app = await setup(page);
+  const preview = Promise.withResolvers();
+  app.onRpc('fs.preview_pdf_text', async (request, next) => {
+    if (request.params.replacement_text === 'Earlier') await preview.promise;
+    return next();
+  });
   await openFile(app, 'report.pdf');
   await expectPdf(page);
 
@@ -382,9 +387,13 @@ test('PDF in-place text edit mode edits text across IME composition, preserves p
   await expect(inlineInput).toHaveValue('Second page selection');
 
   // Escape cancels without calling fs.edit_pdf_text
-  await inlineInput.fill('Discarded draft with a longer line');
-  await expect.poll(() => app.requests.find(r => r.method === 'fs.preview_pdf_text')?.params.replacement_text)
-    .toBe('Discarded draft with a longer line');
+  try {
+    await inlineInput.fill('Earlier');
+    await expect.poll(() => app.requests.some(r => r.method === 'fs.preview_pdf_text')).toBe(true);
+    await inlineInput.fill('Discarded draft with a longer line');
+  } finally {
+    preview.resolve();
+  }
   // End follows the draft PDF's last insertion point.
   await expect(async () => {
     await inlineInput.press('Home');
@@ -655,6 +664,34 @@ test('external change while typing keeps the unsubmitted paragraph available for
   await expect(page.locator('.page[data-page-number="1"] .textLayer')).toContainText('External change');
   await expect(page.locator('details').filter({ hasText: 'Typing during reload' })).toHaveCount(1);
   expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text')).toHaveLength(0);
+});
+
+test('keyboard undo during a pending PDF save restores the previous bytes once', async ({ page }) => {
+  const app = await setup(page);
+  const write = Promise.withResolvers();
+  const writes = [];
+  app.onRpc('fs.edit_pdf_text', async (request, next) => {
+    writes.push(request.params.kind);
+    if (request.params.kind === 'replace') await write.promise;
+    return next();
+  });
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  const original = app.officeFiles['docs/report.pdf'].data_base64;
+  await page.getByTestId('pdf-edit-toggle').click();
+  await page.locator('[data-pdf-edit-page="1"]').first().click();
+  const editor = page.locator('[data-pdf-edit-input]');
+  try {
+    await editor.fill('Pending change');
+    await editor.press('Enter');
+    await expect.poll(() => writes.length).toBe(1);
+    await page.keyboard.press('Control+z');
+  } finally {
+    write.resolve();
+  }
+  await expect(page.getByTestId('pdf-redo')).toBeEnabled();
+  expect(writes).toEqual(['replace', 'restore']);
+  expect(app.officeFiles['docs/report.pdf'].data_base64).toBe(original);
 });
 
 test('undo locks editing during restore and redraws the changed page after navigation', async ({ page }) => {

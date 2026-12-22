@@ -248,13 +248,20 @@ fn finish_pdf_write(
             },
           }
           let cmd = if is_active && dispatch is Some(emit) {
-            if next_status is PdfReady {
-              hot_swap_pdf_after_edit_cmd(
-                emit, next_state, ctx, path, next_doc, new_sig, page, new_lines,
-              )
+            let edited_page = if next_status is PdfReady {
+              Some(page)
             } else {
-              show_pdf_document(emit, next_state, ctx, path, next_doc, new_sig)
+              None
             }
+            show_pdf_document(
+              emit,
+              next_state,
+              ctx,
+              path,
+              next_doc,
+              new_sig,
+              edited_page?,
+            )
           } else {
             @cmd.none
           }

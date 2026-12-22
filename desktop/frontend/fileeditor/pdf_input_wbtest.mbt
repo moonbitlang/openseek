@@ -101,3 +101,45 @@ test "only join preview fragments that account for the complete draft" {
   assert_eq(pdf_preview_block(first, [first, last], "abc"), Some(first))
   assert_true(pdf_preview_block(first, [first, last], "") is None)
 }
+
+///|
+test "PDF clicks, keyboard navigation and selection respect a shared wrap offset" {
+  fn caret(offset : Int32, row : Int32, x : Double) -> PdfCaret {
+    {
+      offset,
+      row,
+      span: row,
+      x,
+      rect: { left: x, top: row.to_double() * 20, width: 0, height: 14, },
+    }
+  }
+  let stops = [
+    caret(0, 0, 0),
+    caret(1, 0, 15),
+    caret(2, 0, 30),
+    caret(2, 1, 0),
+    caret(3, 1, 12),
+  ]
+  let clicked = nearest_pdf_caret(stops, s => s.rect.distance_squared(1, 25)).unwrap()
+  assert_eq(clicked.offset, 2)
+  let focus = pdf_caret_at(stops, 2, Some(clicked.row)).unwrap()
+  assert_eq(focus.row, 1)
+  assert_eq(focus.navigate(stops, "End").unwrap().offset, 3)
+  assert_eq(focus.navigate(stops, "Home").unwrap().offset, 2)
+  assert_eq(stops[1].navigate(stops, "ArrowDown").unwrap().offset, 3)
+  assert_eq(stops[4].navigate(stops, "ArrowUp").unwrap().offset, 1)
+  assert_true(stops[0].navigate(stops, "ArrowUp") is None)
+  let rects = pdf_selection_rects(stops, 1, 3)
+  assert_eq(rects.map(r => r.width), [15.0, 12.0])
+  assert_eq(rects.map(r => r.top), [0.0, 20.0])
+}
+
+///|
+test "PDF device crop rounds outwards and clips the overhang at page edges" {
+  let region : PdfRect = { left: 2.25, top: 0.5, width: 11.5, height: 14.1, }
+  let crop = region.snap(14, 20)
+  assert_eq(
+    (crop.left, crop.top, crop.width, crop.height),
+    (1.0, 0.0, 13.0, 16.0),
+  )
+}

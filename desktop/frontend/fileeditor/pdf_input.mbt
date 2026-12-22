@@ -168,25 +168,3 @@ fn pdf_caret_offsets(
   }
   result
 }
-
-///|
-fn pdf_caret_layout(line : @protocol.PdfEditableLine, text : String) -> Json {
-  let offsets = pdf_caret_offsets(text, line.spans)
-  let spans : Array[Json] = [
-    for i, span in line.spans => {
-      {
-        "line_index": Json(span.line_index),
-        "min_y": Json(span.min_y),
-        "max_y": Json(span.max_y),
-        "carets": Json(offsets[i]),
-      }
-    }
-  ]
-  {
-    "trimmed_min_x": Json(line.trimmed_min_x),
-    "trimmed_min_y": Json(line.trimmed_min_y),
-    "trimmed_max_x": Json(line.trimmed_max_x),
-    "trimmed_max_y": Json(line.trimmed_max_y),
-    "spans": Json::array(spans),
-  }
-}

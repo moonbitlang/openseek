@@ -1,157 +1,175 @@
 ///|
-fn hot_swap_pdf_after_edit_cmd(
-  dispatch : @cmd.Emit[Msg],
-  state : State,
-  ctx : Ctx,
-  path : @common.Uri,
-  document : PdfDocument,
-  sig : String,
-  edited_page : Int32,
-  lines : Array[@protocol.PdfEditableLine],
+#external
+priv type PdfSession
+
+///|
+extern "js" fn pdf_session(el : @dom.Element) -> @js.Nullable[PdfSession] =
+  #|el => el.__officeViewerPdf ?? null
+
+///|
+extern "js" fn PdfSession::viewport(
+  self : PdfSession,
+  page : Int32,
+) -> @js.Nullable[PdfViewport] =
+  #|(session,n) => session.viewer?.getPageView(n-1)?.viewport ?? null
+
+///|
+extern "js" fn PdfSession::pending_pages(
+  self : PdfSession,
+) -> @js.Nullable[FixedArray[Int32]] =
+  #|session => session.editSwap ?? null
+
+///|
+// PDF.js owns page nodes and may replace a canvas wrapper while scrolling.
+extern "js" fn PdfSession::observe(
+  self : PdfSession,
+  host : @dom.Element,
+  layout : () -> Unit,
+) -> () -> Unit =
+  #|(session,host,layout) => {
+  #|  let frame;
+  #|  const schedule = () => {
+  #|    frame ??= requestAnimationFrame(() => { frame = null; layout(); });
+  #|  };
+  #|  const bus = session.bus ?? session.eventBus;
+  #|  const events = ["pagerendered", "scalechanging", "rotationchanging", "pagesloaded"];
+  #|  for (const name of events) bus?.on(name, schedule);
+  #|  const observer = new MutationObserver(records => {
+  #|    if (records.some(r => !r.target.closest?.(".pdf-inplace-edit-layer"))) schedule();
+  #|  });
+  #|  observer.observe(host, {childList:true,subtree:true});
+  #|  return () => {
+  #|    observer.disconnect();
+  #|    if (frame != null) cancelAnimationFrame(frame);
+  #|    for (const name of events) bus?.off(name, schedule);
+  #|  };
+  #|}
+
+///|
+// Keep pending redraws on the viewer. The overlay can be closed and
+// reopened while the same PDF.js session finishes loading a save.
+fn refresh_pdf_page(
+  bytes : Bytes,
+  page : Int32,
+  on_selection : (String) -> @cmd.Cmd,
+  on_state : (String) -> @cmd.Cmd,
+  reload : @cmd.Cmd,
 ) -> @cmd.Cmd {
-  let owner = ctx.owner
-  let epoch = state.surface_epoch(owner)
-  let generation = document.generation
-  let bytes = document.bytes
-  let overlay_cmd = mount_pdf_edit_overlay_cmd(
-    dispatch, state, ctx, path, sig, document, lines,
-  )
-  let fallback_cmd = show_pdf_document(
-    dispatch, state, ctx, path, document, sig,
-  )
-  let swap_cmd = @cmd.custom_cmd(
+  @cmd.custom_cmd(
     scheduler => {
-      hot_swap_edited_pdf_document(
-        OfficeSurfaceId,
-        load_pdf_renderer,
-        bytes,
-        edited_page,
-        selection => {
-          scheduler.add(
-            dispatch(
-              PdfSelectionChanged(
-                owner~,
-                epoch~,
-                path~,
-                sig~,
-                generation~,
-                selection~,
-              ),
-            ),
-          )
-        },
-        event => {
-          scheduler.add(
-            dispatch(
-              PdfStateChanged(owner~, epoch~, path~, sig~, generation~, event~),
-            ),
-          )
-        },
-        () => scheduler.add(fallback_cmd),
+      guard pdf_surface(OfficeSurfaceId).to_option() is Some(host) &&
+        pdf_session(host).to_option() is Some(session) else {
+        scheduler.add(reload)
+        return
+      }
+      let previous = session.pending_pages().to_option().unwrap_or([])
+      let pages = FixedArray::from_iter(
+        previous.iter().filter(n => n != page).concat([page].iter()),
       )
+      session.begin_refresh(pages, s => scheduler.add(on_selection(s)), e => {
+        scheduler.add(on_state(e))
+      })
+      let current = () => {
+        host.get_is_connected() &&
+        pdf_session(host).to_option() is Some(live) &&
+        physical_equal(session, live) &&
+        session.pending_pages().to_option() is Some(latest) &&
+        physical_equal(latest, pages)
+      }
+      @js.Promise::from_async(() => {
+        try {
+          let runtime = load_pdf_renderer().wait()
+          guard current() else { return }
+          session
+          .replace_document(runtime, bytes, n => pages.contains(n), current)
+          .wait()
+          for n in pages {
+            guard current() else { return }
+            session.redraw(n).wait()
+          }
+        } catch {
+          _ => if current() { scheduler.add(reload) }
+        }
+        if current() {
+          session.finish_refresh()
+          after_pdf_refresh()
+        }
+      })
+      |> ignore
     },
     kind=@cmd.after_render,
   )
-  @cmd.batch([
-    swap_cmd,
-    overlay_cmd,
-    office_pages_command(state, pdf_surface_config(state, path)),
-  ])
 }
 
 ///|
-extern "js" fn hot_swap_edited_pdf_document(
-  surface_id : String,
-  load_renderer : () -> @js.Promise[@js.Value],
-  bytes : Bytes,
-  edited_page : Int32,
-  on_selection : (String) -> Unit,
-  on_state : (String) -> Unit,
-  on_fallback_reload : () -> Unit,
+extern "js" fn PdfSession::begin_refresh(
+  self : PdfSession,
+  pages : FixedArray[Int32],
+  selection : (String) -> Unit,
+  state : (String) -> Unit,
 ) -> Unit =
-  #|(surfaceId, loadRenderer, bytes, editedPage, onSelection, onState, onFallbackReload) => {
-  #|  if (typeof document !== "object") return;
-  #|  const host = document.getElementById(surfaceId);
-  #|  const session = host?.__officeViewerPdf;
-  #|  if (!host || !session?.alive || !session.viewer?.getPageView) {
-  #|    onFallbackReload();
-  #|    return;
-  #|  }
-  #|  if (session.options) {
-  #|    session.options.onSelection = onSelection;
-  #|    session.options.onState = onState;
-  #|  }
-  #|  // A superseding save inherits every page still waiting for a redraw.
-  #|  const dirty = session.editSwap?.dirty ?? new Set();
-  #|  dirty.add(editedPage);
-  #|  const swap = { dirty };
-  #|  session.editSwap = swap;
-  #|  const current = () => session.alive && host.__officeViewerPdf === session && session.editSwap === swap;
-  #|  (async () => {
-  #|    let newTask = null, retiredTask;
-  #|    try {
-  #|      const pdfjs = await loadRenderer();
-  #|      if (!current()) return;
-  #|      const copy = Uint8Array.from(bytes);
-  #|      const byteLength = copy.byteLength;
-  #|      const digest = await crypto.subtle.digest("SHA-256", copy);
-  #|      const sha256 = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
-  #|      newTask = pdfjs.open(copy);
-  #|      const newDoc = await newTask.promise;
-  #|      if (!current()) {
-  #|        newTask.destroy().catch(() => {});
-  #|        return;
-  #|      }
-  #|      const viewer = session.viewer;
-  #|      if (viewer.pagesCount !== newDoc.numPages) throw new Error("PDF page count changed");
-  #|      // PDFViewer.setDocument tears down the viewport and focused input.
-  #|      // Rebind loaded views together before retiring their previous worker.
-  #|      const pages = [];
-  #|      for (let i = 0; i < newDoc.numPages; i++) {
-  #|        const view = viewer.getPageView(i);
-  #|        if (view?.pdfPage || dirty.has(i + 1)) pages.push(i + 1);
-  #|      }
-  #|      const proxies = await Promise.all(pages.map(n => newDoc.getPage(n)));
-  #|      if (!current()) {
-  #|        newTask.destroy().catch(() => {});
-  #|        return;
-  #|      }
-  #|      retiredTask = session.task;
-  #|      session.task = newTask;
-  #|      session.doc = newDoc;
-  #|      session.identity = {
-  #|        sha256,
-  #|        byte_length: byteLength,
-  #|        parser: { name: "pdfjs", version: pdfjs.version },
-  #|        fingerprints: newDoc.fingerprints,
-  #|        page_count: newDoc.numPages,
-  #|      };
-  #|      session.pages?.clear?.();
-  #|      session.viewer.pdfDocument = newDoc;
-  #|      session.links?.setDocument?.(newDoc);
-  #|      session.find?.setDocument?.(newDoc);
-  #|      for (const [i, number] of pages.entries()) {
-  #|        viewer.getPageView(number - 1).pdfPage = proxies[i];
-  #|      }
-  #|      for (const number of dirty) {
-  #|        if (!current()) return;
-  #|        const pageView = viewer.getPageView(number - 1);
-  #|        pageView.reset({ keepCanvasWrapper: true });
-  #|        // draw() transitions to RUNNING synchronously. Give the running
-  #|        // page priority or PDF.js may pause it behind a prefetched page.
-  #|        const drawing = pageView.draw();
-  #|        pageView.renderingQueue?.renderView(pageView);
-  #|        await drawing;
-  #|      }
-  #|    } catch {
-  #|      if (newTask && newTask !== session.task) newTask.destroy().catch(() => {});
-  #|      if (current()) onFallbackReload();
-  #|    } finally {
-  #|      retiredTask?.destroy?.().catch(() => {});
-  #|      if (current()) {
-  #|        delete session.editSwap;
-  #|        host.__openSeekPdfEditor?.afterRefresh();
-  #|      }
+  #|(session,pages,onSelection,onState) => {
+  #|  session.editSwap = pages;
+  #|  if (session.options) Object.assign(session.options, {onSelection, onState});
+  #|}
+
+///|
+extern "js" fn PdfSession::finish_refresh(self : PdfSession) -> Unit =
+  #|session => { delete session.editSwap; }
+
+///|
+// PDFViewer.setDocument tears down the viewport and the focused input.
+// Acquire the loaded page proxies before rebinding views to the new document.
+extern "js" fn PdfSession::replace_document(
+  self : PdfSession,
+  runtime : PdfRuntime,
+  bytes : Bytes,
+  dirty : (Int32) -> Bool,
+  current : () -> Bool,
+) -> @js.Promise[Unit] =
+  #|async (session, pdfjs, bytes, dirty, current) => {
+  #|  const copy = Uint8Array.from(bytes);
+  #|  const digest = await crypto.subtle.digest("SHA-256", copy);
+  #|  const sha256 = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, "0")).join("");
+  #|  const task = pdfjs.open(copy);
+  #|  const {viewer, task:old} = session;
+  #|  try {
+  #|    const doc = await task.promise;
+  #|    if (!current()) return;
+  #|    if (viewer.pagesCount !== doc.numPages) throw new Error("PDF page count changed");
+  #|    const pages = [];
+  #|    for (let i = 0; i < doc.numPages; i++) {
+  #|      if (viewer.getPageView(i)?.pdfPage || dirty(i+1)) pages.push(i+1);
   #|    }
-  #|  })();
+  #|    const proxies = await Promise.all(pages.map(n => doc.getPage(n)));
+  #|    if (!current()) return;
+  #|    session.task = task;
+  #|    session.doc = doc;
+  #|    session.identity = {
+  #|      sha256, byte_length: bytes.length, parser: {name:"pdfjs",version:pdfjs.version},
+  #|      fingerprints: doc.fingerprints, page_count: doc.numPages,
+  #|    };
+  #|    session.pages?.clear();
+  #|    viewer.pdfDocument = doc;
+  #|    session.links?.setDocument(doc);
+  #|    session.find?.setDocument(doc);
+  #|    for (const [i, number] of pages.entries()) viewer.getPageView(number-1).pdfPage = proxies[i];
+  #|  } finally {
+  #|    const retired = session.task === task ? old : task;
+  #|    retired?.destroy().catch(() => {});
+  #|  }
+  #|}
+
+///|
+// draw() enters RUNNING synchronously. Give it priority over prefetched pages.
+extern "js" fn PdfSession::redraw(
+  self : PdfSession,
+  page : Int32,
+) -> @js.Promise[Unit] =
+  #|async (session,n) => {
+  #|  const view = session.viewer.getPageView(n-1);
+  #|  view.reset({keepCanvasWrapper:true});
+  #|  const drawing = view.draw();
+  #|  view.renderingQueue?.renderView(view);
+  #|  await drawing;
   #|}

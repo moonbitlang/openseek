@@ -205,39 +205,37 @@ fn show_pdf_document(
   path : @common.Uri,
   document : PdfDocument,
   sig : String,
+  edited_page? : Int32,
 ) -> @cmd.Cmd {
   let config = pdf_surface_config(state, path)
+  let owner = ctx.owner
+  let epoch = state.surface_epoch(owner)
+  let generation = document.generation
+  let selection = selection => {
+    dispatch(
+      PdfSelectionChanged(owner~, epoch~, path~, sig~, generation~, selection~),
+    )
+  }
+  let event = event => {
+    dispatch(PdfStateChanged(owner~, epoch~, path~, sig~, generation~, event~))
+  }
   let load = @office_viewer.load_pdf_command(
     config,
     document.bytes,
-    selection => {
-      dispatch(
-        PdfSelectionChanged(
-          owner=ctx.owner,
-          epoch=state.surface_epoch(ctx.owner),
-          path~,
-          sig~,
-          generation=document.generation,
-          selection~,
-        ),
-      )
-    },
-    event => {
-      dispatch(
-        PdfStateChanged(
-          owner=ctx.owner,
-          epoch=state.surface_epoch(ctx.owner),
-          path~,
-          sig~,
-          generation=document.generation,
-          event~,
-        ),
-      )
-    },
-    // Root-absolute (optionally prefixed with Cloud Web's release base).
+    selection,
+    event,
     runtime_url=@interop.resolve_asset_url("/assets/pdf-runtime.js"),
   )
-  @cmd.batch([load, office_pinch_command(dispatch, config)])
+  let reload = @cmd.batch([load, office_pinch_command(dispatch, config)])
+  guard edited_page is Some(page) &&
+    document.text_lines is PdfTextLinesReady(lines) else {
+    return reload
+  }
+  @cmd.batch([
+    refresh_pdf_page(document.bytes, page, selection, event, reload),
+    mount_pdf_edit_overlay_cmd(dispatch, state, ctx, path, sig, document, lines),
+    office_pages_command(state, config),
+  ])
 }
 
 ///|
