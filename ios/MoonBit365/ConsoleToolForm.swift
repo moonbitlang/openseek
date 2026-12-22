@@ -15,6 +15,12 @@ struct ConsoleToolPage: Decodable {
         let maxBytes: Int?
         let tooLarge, copied: String?
         let archive: ConsoleSettings.Archive?
+
+        var linkURL: URL? {
+            guard let url, let target = URL(string: url), target.host != nil,
+                  ["https", "http"].contains(target.scheme?.lowercased()) else { return nil }
+            return target
+        }
     }
 
     let token: String
@@ -23,6 +29,7 @@ struct ConsoleToolPage: Decodable {
     struct Group {
         var title: String?
         var rows: [Item] = []
+        var preview: Item? { rows.first?.id?.hasPrefix("preview:") == true ? rows.first : nil }
     }
 
     var refresh: Item? {
@@ -30,7 +37,16 @@ struct ConsoleToolPage: Decodable {
         return items.first { $0.kind == .button && $0.id == "refresh" }
     }
 
-    var groups: [Group] {
+    struct Layout {
+        var search: Item?
+        var clearFilters: Item?
+        var filters: [Item] = []
+        var repositoryActions: [Item] = []
+        var groups: [Group] = []
+        var skills: [Group] = []
+    }
+
+    var layout: Layout {
         let refreshID = refresh?.id
         var groups: [Group] = []
         for item in items {
@@ -43,12 +59,45 @@ struct ConsoleToolPage: Decodable {
                 groups[groups.count - 1].rows.append(item)
             }
         }
-        return groups
+
+        var layout = Layout()
+        // Only the leading search section owns filters. Editor forms keep
+        // their original order, including any pickers with the same names.
+        if let search = groups.first?.rows.first(where: { $0.id == "query" && $0.input == "search" }) {
+            layout.search = search
+            groups[0].rows.removeAll { item in
+                if item.kind == .button && item.id == "clear" {
+                    layout.clearFilters = item
+                    return true
+                }
+                if item.kind == .picker && ["library", "status", "owner"].contains(item.id) {
+                    layout.filters.append(item)
+                    return true
+                }
+                return item.id == search.id
+            }
+            // GitHub sends the selected repository name just before the branch
+            // picker, followed by optional pagination and the import action.
+            let rows = groups[0].rows
+            if layout.filters.contains(where: { $0.id == "owner" }),
+               let branch = rows.firstIndex(where: { $0.id == "branch" && $0.kind == .picker }), branch > 0,
+               rows[branch - 1].kind == .text, rows.last?.id == "confirm",
+               rows[(branch + 1)...].dropLast().allSatisfy({ $0.id == "more" }) {
+                layout.repositoryActions = Array(rows[(branch - 1)...])
+                groups[0].rows.removeSubrange((branch - 1)...)
+            }
+        }
+        for group in groups where !group.rows.isEmpty {
+            if group.preview == nil { layout.groups.append(group) }
+            else { layout.skills.append(group) }
+        }
+        return layout
     }
 }
 
 struct ConsoleToolForm: View {
     let page: ConsoleToolPage
+    let domain: MobileCommand.Control
     let perform: (String) -> Void
     let edit: (String, String) -> Void
     @State private var pendingURL: (id: String, value: String)?
@@ -67,22 +116,115 @@ struct ConsoleToolForm: View {
     }
 
     var body: some View {
+        if domain == .transfers, page.items.contains(where: { $0.kind == .file }) {
+            importConversation
+        } else if domain == .transfers, let access = page.githubAccess {
+            ConsoleGitHubAccess(access: access, perform: perform)
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
         let confirmation = page.items.last?.archive?.confirmation
-        ConsoleForm {
-            ForEach(Array(page.groups.enumerated()), id: \.offset) { _, group in
-                if let preview = group.rows.first, let id = preview.id, id.hasPrefix("preview:") {
-                    skillCard(group, preview: preview, id: id)
-                } else {
-                    if let title = group.title { Text(verbatim: title).consoleHeading() }
-                    ForEach(Array(group.rows.enumerated()), id: \.offset) { _, item in
-                        row(item)
-                            .id(item.id)
-                            .disabled(item.enabled == false)
+        var layout = page.layout
+        if domain == .settingsGeneral, let account = layout.groups.firstIndex(where: { group in
+            group.rows.contains { $0.id == "signOut" || $0.id == "confirmDeleteAccount" }
+        }) {
+            let accountGroup = layout.groups.remove(at: account)
+            layout.groups.append(accountGroup)
+        }
+        let controls = layout.repositoryActions
+        let preferences = domain == .settingsGeneral || domain == .settingsData || domain == .settingsEngine
+        return ConsoleForm(background: Color(uiColor: domain == .skillsContent ? .systemBackground : .systemGroupedBackground),
+                           spacing: preferences ? 32 : 16) {
+            if let search = layout.search {
+                searchControls(search, filters: layout.filters)
+            }
+            if !layout.skills.isEmpty || layout.clearFilters != nil {
+                HStack {
+                    if !layout.skills.isEmpty {
+                        Text("\(layout.skills.count) results").font(.subheadline).foregroundStyle(.secondary)
                     }
+                    if let clear = layout.clearFilters {
+                        Spacer()
+                        row(clear).disabled(clear.enabled == false)
+                    }
+                }
+            }
+            if !controls.isEmpty && !pinsActions {
+                rows(controls)
+            }
+            ForEach(Array(layout.groups.enumerated()), id: \.offset) { _, group in
+                if group.rows.contains(where: { $0.id?.hasPrefix("select:") == true }) {
+                    if let title = group.title { Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader) }
+                    ForEach(Array(group.rows.enumerated()), id: \.offset) { _, item in
+                        row(item, repository: controls.first?.title)
+                            .disabled(item.enabled == false)
+                            .padding(.horizontal, 16).padding(.vertical, 6)
+                            .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
+                    }
+                } else if domain == .settingsGeneral {
+                    general(group.rows)
+                } else if domain == .settingsData {
+                    ForEach(Array(group.rows.enumerated()), id: \.offset) { _, item in
+                        if item.kind == .toggle, let id = item.id {
+                            VStack(alignment: .leading, spacing: 8) {
+                                toggle(item, id: id).disabled(item.enabled == false)
+                                    .padding(.horizontal, 20).padding(.vertical, 5).consoleGroup()
+                                if let detail = item.detail, !detail.isEmpty {
+                                    Text(verbatim: detail).consoleFootnote()
+                                }
+                            }
+                        } else {
+                            row(item).padding(.horizontal, 20)
+                        }
+                    }
+                } else if domain == .skillsContent, let title = group.title, group.rows.first?.kind == .text {
+                    skillDetails(title: title, items: group.rows)
+                } else if group.rows.contains(where: { $0.kind == .field || $0.kind == .document || $0.kind == .picker }) {
+                    if let title = group.title { Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader) }
+                    rows(group.rows)
+                } else {
+                    VStack(alignment: .leading, spacing: 9) {
+                        if let title = group.title { Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader) }
+                        rows(group.rows)
+                    }
+                    .consoleCard()
+                }
+            }
+            ForEach(layout.skills, id: \.preview?.id) { group in
+                if let preview = group.preview, let id = preview.id {
+                    skillRow(group, preview: preview, id: id)
                 }
             }
             if let archive = page.items.last?.archive {
                 ConsoleArchiveSettings(archive: archive, perform: perform, setFilter: edit)
+            }
+        }
+        .consoleBar(edge: .bottom) {
+            if pinsActions, let repository = controls.first, let confirm = controls.last, let id = confirm.id {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: repository.title).font(.subheadline.weight(.semibold))
+                            .lineLimit(1).truncationMode(.middle)
+                        if let branch = controls.first(where: { $0.kind == .picker }) {
+                            let more = controls.first { $0.id == "more" }
+                            filter(branch, more: more)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Button { submit(id) } label: {
+                        Text(verbatim: confirm.title).font(.headline)
+                            .padding(.horizontal, 8).frame(minHeight: 32)
+                    }
+                    .consoleButton(prominent: true).fixedSize(horizontal: true, vertical: false)
+                    .disabled(confirm.enabled == false)
+                    .accessibilityIdentifier("tool." + id)
+                }
+                .padding(.leading, 20).padding(.trailing, 14).padding(.top, 10).padding(.bottom, 4)
+                .consoleGlass(in: RoundedRectangle(cornerRadius: 30))
+                .padding(.horizontal, 16).padding(.vertical, 8)
             }
         }
         .consoleBar(edge: .top) {
@@ -109,47 +251,147 @@ struct ConsoleToolForm: View {
         }
     }
 
-    private func skillCard(_ group: ConsoleToolPage.Group, preview: ConsoleToolPage.Item, id: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button { submit(id) } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "puzzlepiece.extension.fill").font(.title2).foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: preview.title).font(.headline)
-                        if let source = group.title {
-                            Text(verbatim: source).font(.caption).foregroundStyle(.secondary)
-                        }
-                        detail(preview)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.forward").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                }
-                .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).multilineTextAlignment(.leading)
-            .disabled(preview.enabled == false).accessibilityIdentifier("tool." + id)
-            Divider()
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { skillActions(group) }
-                VStack(alignment: .leading, spacing: 10) { skillActions(group) }
-            }
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var pinsActions: Bool { verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize }
+
+    private func rows(_ items: [ConsoleToolPage.Item], repository: String? = nil) -> some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            row(item, repository: repository)
+                .id(item.id)
+                .disabled(item.enabled == false)
         }
-        .consoleFormRow()
     }
 
-    private func skillActions(_ group: ConsoleToolPage.Group) -> some View {
-        ForEach(Array(group.rows.dropFirst().enumerated()), id: \.offset) { _, item in
+    private func general(_ items: [ConsoleToolPage.Item]) -> some View {
+        ConsoleRows(items: items) { item in
             Group {
-                if let id = item.id, item.kind == .button {
-                    action(item, id: id, onGlass: true)
-                } else if let id = item.id, item.kind == .toggle {
-                    toggle(item, id: id)
+                if item.kind == .picker {
+                    row(item)
+                } else if item.kind == .button, let id = item.id {
+                    Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
+                        HStack(spacing: 12) {
+                            if id == "signOut" { Image(systemName: "rectangle.portrait.and.arrow.right") }
+                            if id == "deleteAccount" { Image(systemName: "trash") }
+                            Text(verbatim: item.title)
+                        }
+                        .foregroundStyle(item.danger == true ? Color.red : .primary)
+                        .consoleSettingRow()
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("tool." + id)
                 } else {
-                    Text(verbatim: item.title).font(.subheadline).foregroundStyle(.secondary)
+                    row(item).padding(.horizontal, 20).padding(.vertical, 5)
                 }
             }
             .disabled(item.enabled == false)
         }
+    }
+
+    private func searchControls(_ search: ConsoleToolPage.Item, filters: [ConsoleToolPage.Item]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(filters.filter { $0.id != "status" }, id: \.id) { item in
+                filter(item, expanded: true)
+            }
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                row(search).disabled(search.enabled == false)
+                if let status = filters.first(where: { $0.id == "status" }) {
+                    filter(status).layoutPriority(1)
+                }
+            }
+        }
+    }
+
+    private func filter(_ item: ConsoleToolPage.Item, expanded: Bool = false, more: ConsoleToolPage.Item? = nil) -> some View {
+        ConsoleOptionMenu(title: item.title, options: item.options ?? [], select: submit,
+                          expanded: expanded, more: more)
+            .disabled(item.enabled == false)
+            .accessibilityIdentifier("tool." + (item.id ?? ""))
+    }
+
+    @ViewBuilder private func skillDetails(title: String, items: [ConsoleToolPage.Item]) -> some View {
+        let controls = items.filter { $0.kind != .document }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader)
+            ForEach(Array(controls.enumerated()), id: \.offset) { index, item in
+                if item.kind == .text && item.error != true {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: item.title).font(.subheadline).foregroundStyle(.secondary)
+                        detail(item)
+                    }
+                    .textSelection(.enabled)
+                } else {
+                    if index > 0 { Divider() }
+                    row(item).disabled(item.enabled == false)
+                }
+            }
+        }
+        .padding(.vertical, 14).padding(.horizontal, 20).consoleGroup()
+        rows(items.filter { $0.kind == .document })
+    }
+
+    private func skillRow(_ group: ConsoleToolPage.Group, preview: ConsoleToolPage.Item, id: String) -> some View {
+        let actions = group.rows.dropFirst()
+        let buttons = actions.filter { $0.kind == .button && $0.id?.hasPrefix("install:") != true }
+        let header = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return VStack(alignment: .leading, spacing: 10) {
+            header {
+                Button { submit(id) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: preview.title).font(.headline)
+                        if let source = group.title {
+                            Text(verbatim: source).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
+                        }
+                    }
+                    .multilineTextAlignment(.leading).consoleFormRow()
+                }
+                .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityIdentifier("tool." + id)
+                .accessibilityValue(Text(verbatim: preview.detail ?? ""))
+                HStack(spacing: 8) {
+                    ForEach(Array(actions.enumerated()), id: \.offset) { _, item in
+                        if item.kind == .text {
+                            Text(verbatim: item.title).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
+                        } else if let id = item.id, item.kind == .toggle {
+                            toggle(item, id: id).labelsHidden().tint(.accentColor)
+                                .disabled(item.enabled == false)
+                        } else if let id = item.id, id.hasPrefix("install:") {
+                            action(item, id: id).disabled(item.enabled == false)
+                        }
+                    }
+                    if !buttons.isEmpty {
+                        Menu {
+                            ForEach(buttons, id: \.id) { item in
+                                if let id = item.id {
+                                    Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
+                                        Text(verbatim: item.title)
+                                    }.disabled(item.enabled == false).accessibilityIdentifier("tool." + id)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Actions for \(preview.title)"))
+                    }
+                }
+                .layoutPriority(1)
+            }
+            if let description = preview.detail, !description.isEmpty {
+                Button { submit(id) } label: {
+                    Text(verbatim: description).font(.subheadline)
+                        .foregroundStyle(Color.primary.opacity(0.76))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityHidden(true)
+            }
+        }
+        .consoleCard()
     }
 
     private func toggle(_ item: ConsoleToolPage.Item, id: String) -> some View {
@@ -160,20 +402,55 @@ struct ConsoleToolForm: View {
         .accessibilityIdentifier("tool." + id)
     }
 
-    private func action(_ item: ConsoleToolPage.Item, id: String, onGlass: Bool = false) -> some View {
-        let primary = ["confirm", "import", "done", "save", "saveModel", "saveKey"].contains(id)
-            || id.hasPrefix("install:") || id.hasPrefix("update:")
-        return Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
+    private func action(_ item: ConsoleToolPage.Item, id: String) -> some View {
+        Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
             Text(verbatim: item.title).fixedSize(horizontal: false, vertical: true)
-                .foregroundColor(item.danger == true ? .red : nil)
-                .frame(maxWidth: onGlass ? nil : .infinity)
         }
-        .consoleButton(prominent: primary && item.danger != true, onGlass: onGlass)
-        .controlSize(.large)
+        .buttonStyle(ConsoleActionStyle(primary: id.hasPrefix("install:") ||
+            ["import", "confirm", "done", "save", "saveModel", "saveKey"].contains(id)))
         .accessibilityIdentifier("tool." + id)
     }
 
-    @ViewBuilder private func row(_ item: ConsoleToolPage.Item) -> some View {
+    private var importConversation: some View {
+        ConsoleForm(spacing: 28) {
+            if let file = page.items.first(where: { $0.kind == .file }) {
+                row(file).disabled(file.enabled == false)
+            }
+            if let link = page.items.first(where: { $0.id == "link" }),
+               let button = page.items.first(where: { $0.id == "import" }) {
+                VStack(alignment: .leading, spacing: 10) {
+                    let layout = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+                        : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        row(link).disabled(link.enabled == false)
+                        Button { submit("import") } label: {
+                            Text(verbatim: button.title)
+                        }
+                        .buttonStyle(ConsoleActionStyle(primary: true))
+                        .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
+                        .disabled(button.enabled == false)
+                        .accessibilityIdentifier("tool.import")
+                    }
+                    .padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 6)
+                    .consoleGroup()
+                    ForEach(Array(page.items.enumerated()), id: \.offset) { _, item in
+                        if item.kind == .text {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: item.title)
+                                    .foregroundStyle(item.error == true ? Color.red : .secondary)
+                                detail(item)
+                            }
+                            .font(.footnote).padding(.horizontal, 20)
+                            .textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func row(_ item: ConsoleToolPage.Item, repository: String? = nil) -> some View {
         let title = Text(verbatim: item.title)
         switch item.kind {
         case .text:
@@ -183,12 +460,11 @@ struct ConsoleToolForm: View {
             }
             .foregroundStyle(item.error == true ? Color.red : Color.primary)
             .textSelection(.enabled)
-            .padding(.horizontal, 6).padding(.vertical, 4)
+            .padding(.vertical, 8).consoleFormRow()
         case .link:
-            if let href = item.url, let url = URL(string: href), url.host != nil,
-               ["https", "http"].contains(url.scheme?.lowercased()) {
+            if let url = item.linkURL {
                 Link(destination: url) { Label { title } icon: { Image(systemName: "arrow.up.right") } }
-                    .consoleButton(prominent: false).controlSize(.large)
+                    .buttonStyle(.plain).consoleFormRow()
             }
         case .file:
             if let id = item.id, let limit = item.maxBytes {
@@ -207,29 +483,35 @@ struct ConsoleToolForm: View {
                     if let copy = item.copy, let source = item.value {
                         Button { UIPasteboard.general.string = source } label: {
                             Label { Text(verbatim: copy) } icon: { Image(systemName: "doc.on.doc") }
-                        }.labelStyle(.iconOnly).consoleButton(prominent: false).buttonBorderShape(.circle)
-                            .controlSize(.large)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.labelStyle(.iconOnly).buttonStyle(.plain)
                     }
                 }
-                ConsoleSkillDocument(markdown: item.detail ?? "")
+                ConsoleSkillDocument(markdown: item.detail ?? "").fixedSize(horizontal: false, vertical: true)
             }
-            .padding(16)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+            .padding(.horizontal, 4)
+            .consoleFormRow()
         case .button:
             if let id = item.id {
                 if id.hasPrefix("select:") || id.hasPrefix("open:") {
+                    let selected = repository.map { id == "select:" + $0 } ?? false
                     Button { submit(id) } label: {
                         HStack(spacing: 12) {
                             if id.hasPrefix("select:") {
-                                Image(systemName: "arrow.triangle.branch").foregroundStyle(.tint)
+                                Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
                             }
                             title.multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(.secondary)
+                            if id.hasPrefix("open:") {
+                                Image(systemName: "chevron.forward").font(.footnote).foregroundStyle(.tertiary)
+                            } else if selected {
+                                Image(systemName: "checkmark").font(.body.weight(.semibold))
+                            }
                         }
-                        .consoleFormRow(interactive: item.enabled != false)
+                        .consoleFormRow()
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("tool." + id)
                 } else {
                     action(item, id: id)
@@ -242,12 +524,21 @@ struct ConsoleToolForm: View {
                     toggle(item, id: id)
                     detail(item)
                 }
-                .consoleFormRow()
             }
         case .picker:
             if let id = item.id {
-                ConsoleOptionMenu(title: item.title, detail: item.detail, options: item.options ?? [], select: submit)
+                let menu = ConsoleOptionMenu(title: item.title, options: item.options ?? [],
+                                             select: submit, isSetting: true)
+                    .accessibilityHint(Text(verbatim: item.detail ?? ""))
                     .accessibilityIdentifier("tool." + id)
+                if domain == .settingsGeneral {
+                    menu
+                } else {
+                    menu.consoleGroup()
+                    if domain == .settingsEngine || domain == .apiSetup {
+                        detail(item).padding(.horizontal, 20)
+                    }
+                }
             }
         case .field:
             if let id = item.id {
@@ -292,7 +583,7 @@ struct ConsoleSearchField: View {
                 }.buttonStyle(.plain).accessibilityLabel("Clear search")
             }
         }
-        .padding(.leading, 16).padding(.trailing, text.isEmpty ? 16 : 4).frame(minHeight: 46)
+        .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 46)
         .consoleGlass(in: Capsule())
     }
 }
@@ -317,22 +608,33 @@ private struct ConsoleToolField: View {
             edit($0)
         })
         VStack(alignment: .leading, spacing: 5) {
-            if item.input != "search" { Text(verbatim: item.title).font(.subheadline.weight(.medium)).padding(.leading, 6) }
+            if item.input != "search" && item.id != "link" && !draft.isEmpty {
+                Text(verbatim: item.title).font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+            }
             Group {
                 if item.input == "search" {
                     ConsoleSearchField(label: item.title, text: text)
+                } else if item.id == "link" {
+                    HStack(spacing: 12) {
+                        Image(systemName: "link").foregroundStyle(.secondary).accessibilityHidden(true)
+                        TextField(item.title, text: text, prompt: Text(verbatim: item.title).foregroundColor(.secondary))
+                            .keyboardType(.URL).accessibilityLabel(Text(verbatim: item.title))
+                    }
+                    .frame(minHeight: 44)
                 } else {
                     Group {
                         if item.input == "password" {
                             SecureField(item.title, text: text)
                         } else {
-                            TextField(item.title, text: text, axis: item.input == "multiline" ? .vertical : .horizontal)
+                            TextField(item.title, text: text,
+                                      prompt: Text(verbatim: item.title).foregroundColor(.secondary),
+                                      axis: item.input == "multiline" ? .vertical : .horizontal)
                                 .lineLimit(item.input == "multiline" ? 4...12 : 1...1)
                                 .keyboardType(item.input == "number" ? .numberPad : item.input == "url" ? .URL : .default)
                         }
                     }
                     .accessibilityLabel(Text(verbatim: item.title))
-                    .consoleFormRow()
+                    .consoleField()
                 }
             }
             .autocorrectionDisabled().textInputAutocapitalization(.never)
@@ -351,7 +653,7 @@ private struct ConsoleToolField: View {
             }
             if item.input == "password", item.hasValue == true, draft.isEmpty {
                 Button("Discard unsaved value") { edit("") }
-                    .consoleButton(prominent: false).controlSize(.large)
+                    .buttonStyle(ConsoleActionStyle())
             }
         }
     }
@@ -376,7 +678,7 @@ private struct ConsoleShareLink: View {
                 }
                 Spacer()
                 ShareLink(item: url)
-            }.consoleButton(prominent: false).controlSize(.large)
+            }.buttonStyle(ConsoleActionStyle())
         }
         .onChange(of: url) { _, _ in copied = false }
     }
@@ -392,11 +694,17 @@ private struct ConsoleImportFile: View {
 
     var body: some View {
         Button { selecting = true } label: {
-            Label { Text(verbatim: item.title) } icon: { Image(systemName: "doc.badge.plus") }
-                .frame(maxWidth: .infinity)
+            HStack(spacing: 12) {
+                Image(systemName: "doc.badge.plus").frame(width: 22)
+                Text(verbatim: item.title).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if reading { ProgressView() }
+                else { Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+            }
+            .consoleSettingRow()
         }
-        .consoleButton(prominent: false)
-        .controlSize(.large)
+        .buttonStyle(.plain)
+        .consoleGroup()
         .disabled(reading)
         .accessibilityIdentifier("tool.file")
         .fileImporter(isPresented: $selecting, allowedContentTypes: [.json]) { result in
@@ -412,7 +720,7 @@ private struct ConsoleImportFile: View {
                 } catch { failure = error.localizedDescription }
             }
         }
-        if let failure { Text(verbatim: failure).foregroundStyle(.red) }
+        if let failure { Text(verbatim: failure).foregroundStyle(.red).font(.footnote).padding(.horizontal, 20) }
     }
 
     nonisolated private static func read(_ url: URL, limit: Int) async throws -> Data {
@@ -468,7 +776,7 @@ struct ConsoleToolScreen: View {
 
     var body: some View {
         let header = content.page.items.first
-        NavigationStack {
+        return NavigationStack {
             content
                 .navigationTitle(Text(verbatim: header?.title ?? ""))
                 .navigationBarTitleDisplayMode(.inline)
@@ -480,7 +788,20 @@ struct ConsoleToolScreen: View {
                             }.disabled(close.disabled).accessibilityIdentifier("tool.close")
                         }
                     }
-                    if let refresh = content.page.refresh, let id = refresh.id {
+                    if let access = content.page.githubAccess, !access.links.isEmpty {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Menu {
+                                ForEach(Array(access.links.enumerated()), id: \.offset) { _, item in
+                                    if let url = item.linkURL { Link(item.title, destination: url) }
+                                }
+                                if let refresh = content.page.refresh {
+                                    Button { content.perform("refresh") } label: {
+                                        Label(refresh.title, systemImage: "arrow.clockwise")
+                                    }.disabled(refresh.enabled == false)
+                                }
+                            } label: { Label("More", systemImage: "ellipsis") }
+                        }
+                    } else if let refresh = content.page.refresh, let id = refresh.id {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button { content.perform(id) } label: {
                                 Label { Text(verbatim: refresh.title) } icon: { Image(systemName: "arrow.clockwise") }

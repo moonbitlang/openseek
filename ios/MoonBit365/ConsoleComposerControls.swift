@@ -41,10 +41,16 @@ struct ComposerControlsView: View {
                             }
                         }
                         if !chips.isEmpty {
-                            strip(chips) { chip($0) }
+                            strip {
+                                HStack(spacing: 8) { ForEach(chips) { chip($0) } }
+                                    .consoleGlassGroup()
+                            }
                         }
                         if !toolbar.isEmpty {
-                            strip(toolbar) { tool($0) }
+                            strip {
+                                HStack(spacing: 0) { ForEach(toolbar) { tool($0) } }
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .padding(.vertical, 6)
@@ -64,14 +70,11 @@ struct ComposerControlsView: View {
             .buttonStyle(.plain)
         }
 
-        private func strip<Cell: View>(_ items: [Item], @ViewBuilder cell: @escaping (Item) -> Cell) -> some View {
+        private func strip<Cells: View>(@ViewBuilder cells: () -> Cells) -> some View {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(items) { item in cell(item) }
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                .consoleGlassGroup()
-                .padding(.horizontal, 12)
+                cells()
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 12)
             }
             .scrollClipDisabled()
             .fixedSize(horizontal: false, vertical: true)
@@ -111,17 +114,21 @@ struct ComposerControlsView: View {
                 if let options = item.options, !options.isEmpty {
                     ForEach(options) { option in
                         Button { send(option.id) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(option.action.label).fontWeight(.medium)
-                                if let detail = option.detail, !detail.isEmpty {
-                                    Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(option.action.label).fontWeight(.medium)
+                                    if let detail = option.detail, !detail.isEmpty {
+                                        Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                }
+                                Spacer()
+                                if option.selected {
+                                    Image(systemName: "checkmark").accessibilityHidden(true)
                                 }
                             }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .padding(.horizontal, 10)
                             .contentShape(Rectangle())
-                            .background(option.selected ? Color(uiColor: .secondarySystemFill) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 14))
                         }
                         .accessibilityIdentifier("composer." + option.id)
                         .accessibilityAddTraits(option.selected ? .isSelected : [])
@@ -161,7 +168,7 @@ struct ComposerControlsView: View {
                                             }
                                             .disabled(change.remove.disabled)
                                         }
-                                        .consoleButton(prominent: false, onGlass: true)
+                                        .consoleButton(prominent: false)
                                         .controlSize(.large)
                                         .consoleFormRow()
                                     }
@@ -196,17 +203,18 @@ struct ComposerControlsView: View {
             .frame(minHeight: 44)
             .padding(.leading, item.image == nil ? 14 : 2)
             .padding(.trailing, item.remove == nil ? 14 : 2)
-            .consoleGlass(in: RoundedRectangle(cornerRadius: 16))
+            .consoleGlass(in: Capsule())
         }
 
         private func chipLabel(_ item: Item) -> some View {
             Text(item.title).lineLimit(1).truncationMode(.middle)
-                .frame(minWidth: 44, maxWidth: 180, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                .frame(minWidth: 44, maxWidth: 180, minHeight: 44, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false).contentShape(Rectangle())
         }
 
         @ViewBuilder private func tool(_ item: Item) -> some View {
             if item.kind == .button {
-                Button { send(item.id) } label: { pill(item, title: item.title, menu: false, enabled: item.enabled == true) }
+                Button { send(item.id) } label: { toolLabel(item, title: item.title, menu: false) }
                     .disabled(item.enabled != true)
                     .accessibilityHint(item.detail ?? "")
                     .accessibilityIdentifier("composer." + item.id)
@@ -237,7 +245,7 @@ struct ComposerControlsView: View {
                             .disabled(option.action.disabled)
                         }
                     }
-                } label: { pill(item, title: selected, menu: true, enabled: enabled) }
+                } label: { toolLabel(item, title: selected, menu: true) }
                 .menuOrder(.fixed)
                 .disabled(!enabled)
                 .accessibilityLabel(item.title)
@@ -247,17 +255,18 @@ struct ComposerControlsView: View {
             }
         }
 
-        private func pill(_ item: Item, title: String, menu: Bool, enabled: Bool) -> some View {
+        private func toolLabel(_ item: Item, title: String, menu: Bool) -> some View {
             HStack(spacing: 5) {
-                Image(systemName: item.symbol)
+                if item.kind != .picker { Image(systemName: item.symbol) }
                 Text(title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
-                if menu { Image(systemName: "chevron.down").font(.caption2) }
+                    .fixedSize(horizontal: true, vertical: false)
+                if menu && item.kind != .picker { Image(systemName: "chevron.down").font(.caption2) }
             }
-            .font(.footnote.weight(.medium))
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .contentShape(Capsule())
-            .consoleGlass(in: Capsule(), interactive: enabled)
+            .font(.footnote)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 10)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
     }
 }
@@ -316,6 +325,8 @@ private struct ComposerActions: View {
             Button(role: action.danger ? .destructive : nil) { send(action.id) } label: {
                 Text(action.label).fixedSize(horizontal: false, vertical: true)
                     .foregroundColor(action.danger ? .red : nil)
+                    .frame(minWidth: 44, minHeight: onGlass ? 44 : nil)
+                    .contentShape(Rectangle())
             }
             .consoleButton(prominent: action.id == "allow", onGlass: onGlass)
             .disabled(action.disabled)
@@ -334,8 +345,8 @@ private struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Button { reviewing = true } label: {
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: approval.message ? "paperplane.fill" : "checkmark.shield.fill")
-                        .font(.title3).foregroundStyle(.tint)
+                    Image(systemName: approval.message ? "paperplane" : "checkmark.shield")
+                        .font(.title3)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(item.title).fontWeight(.semibold).lineLimit(2)
                         detail.lineLimit(3).foregroundStyle(.secondary)

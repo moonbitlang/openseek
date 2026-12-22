@@ -32,30 +32,44 @@ struct ConsoleArchiveSettings: View {
     let perform: (String) -> Void
     let setFilter: (String, String) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 12) {
             if let title = archive.summary.first {
-                Label { Text(verbatim: title) } icon: {
-                    Image(systemName: "archivebox").foregroundStyle(.tint)
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let count = archive.summary.dropFirst().first {
+                        Text(verbatim: count).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
-                .font(.headline).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 4)
             }
-            ForEach(Array(archive.summary.dropFirst().enumerated()), id: \.offset) { _, text in
-                Text(verbatim: text).font(.subheadline).foregroundStyle(.secondary)
+            if let filter = archive.filter {
+                ArchiveFilter(filter: filter, setValue: setFilter)
+            }
+            if let empty = archive.empty {
+                Text(verbatim: empty)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .padding(.horizontal, 20)
+            }
+            ForEach(archive.groups) { group in
+                if archive.groups.count > 1 {
+                    Text(verbatim: group.title).consoleFootnote().accessibilityAddTraits(.isHeader)
+                }
+                ConsoleRows(items: group.rows) { chat in
+                    chatRow(chat)
+                }
+            }
+            ForEach(Array(archive.summary.dropFirst(2).enumerated()), id: \.offset) { _, note in
+                Text(verbatim: note).consoleFootnote()
             }
         }
-        .padding(.horizontal, 6).padding(.top, 12)
         .accessibilityIdentifier("settings.archive")
-        if let filter = archive.filter {
-            ArchiveFilter(filter: filter, setValue: setFilter)
-        }
-        if let empty = archive.empty {
-            Text(verbatim: empty).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 6)
-        }
-        ForEach(archive.groups) { group in
-            Text(verbatim: group.title).consoleHeading()
-            ForEach(group.rows) { chat in chatRow(chat) }
-        }
     }
 
     private func chatRow(_ chat: ConsoleSettings.Archive.Group.Chat) -> some View {
@@ -63,7 +77,6 @@ struct ConsoleArchiveSettings: View {
             Text(verbatim: chat.title).font(.body).lineLimit(2)
             if let badge = chat.badge {
                 Text(verbatim: badge).font(.caption).foregroundStyle(.secondary)
-                    .padding(.horizontal, 8).padding(.vertical, 2).background(.quaternary, in: Capsule())
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -86,16 +99,15 @@ struct ConsoleArchiveSettings: View {
                         }.disabled(action.disabled)
                     }
                 } label: {
-                    Image(systemName: "ellipsis").font(.headline)
-                        .frame(width: 36, height: 36).background(.quaternary, in: Circle())
-                        .frame(width: 44, height: 44).contentShape(Circle())
+                    Image(systemName: "ellipsis.circle").font(.title3)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
                 .disabled(chat.actions.allSatisfy(\.disabled))
                 .accessibilityLabel(Text("Actions for \(chat.title)"))
             }
         }
-        .buttonStyle(.plain)
-        .consoleFormRow()
+        .padding(.leading, 20).padding(.trailing, 8).padding(.vertical, 6)
     }
 }
 

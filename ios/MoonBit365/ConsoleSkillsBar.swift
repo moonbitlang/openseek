@@ -23,17 +23,6 @@ struct ConsoleSkillsBar: View {
     let perform: (String) -> Void
 
     var body: some View {
-        if let content {
-            content.consoleBar(edge: .top) { header }
-        } else {
-            header.consoleGlassGroup()
-                .background {
-                    if #unavailable(iOS 26.0) { Color(uiColor: .systemBackground) }
-                }
-        }
-    }
-
-    private var header: some View {
         VStack(spacing: 0) {
             ZStack {
                 Text(verbatim: page.title).font(.headline).lineLimit(1)
@@ -45,37 +34,41 @@ struct ConsoleSkillsBar: View {
                         .accessibilityIdentifier("skills.close")
                     Spacer()
                     if let list = page.list {
-                        icon("refresh", symbol: "arrow.clockwise", enabled: list.canRefresh)
+                        icon("refresh", symbol: "arrow.clockwise")
+                            .disabled(!list.canRefresh)
                             .accessibilityLabel(Text(verbatim: list.refresh))
                             .accessibilityIdentifier("skills.refresh")
                     }
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(height: 56)
             if let list = page.list {
-                HStack(spacing: 10) {
+                Picker(page.title, selection: Binding(get: { list.tabs.first { $0.selected }?.id ?? "" }, set: perform)) {
                     ForEach(list.tabs) { tab in
-                        Button { if !tab.selected { perform(tab.id) } } label: {
-                            Text(verbatim: tab.title).font(.subheadline.weight(.medium))
-                                .lineLimit(1).minimumScaleFactor(0.75)
-                                .frame(maxWidth: .infinity, minHeight: 28)
-                        }
-                        .consoleButton(prominent: tab.selected)
-                        .accessibilityAddTraits(tab.selected ? .isSelected : [])
+                        Text(verbatim: tab.title).tag(tab.id)
                     }
                 }
+                .pickerStyle(.segmented)
+                .consoleGlass(in: Capsule())
                 .frame(height: 48)
+            }
+            if let content {
+                content.padding(.horizontal, -16)
             }
         }
         .padding(.horizontal, 16)
+        .background {
+            if content != nil { Color(uiColor: .systemBackground).ignoresSafeArea() }
+            else if #unavailable(iOS 26.0) { Color(uiColor: .systemBackground) }
+        }
     }
 
-    private func icon(_ id: String, symbol: String, enabled: Bool = true) -> some View {
+    private func icon(_ id: String, symbol: String) -> some View {
         Button { perform(id) } label: {
             Image(systemName: symbol).font(.body.weight(.medium))
                 .frame(width: 44, height: 44).contentShape(Circle())
         }
-        .buttonStyle(.plain).consoleGlass(in: Circle(), interactive: enabled)
-        .disabled(!enabled)
+        .buttonStyle(.plain).consoleGlass(in: Circle(), interactive: true)
     }
 }

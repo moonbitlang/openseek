@@ -2575,7 +2575,15 @@ fn update_msg(
         msg,
         model.cloud_connectors,
         cloud_token=account.token,
-        open_external=url => open_external_link(dispatch, url),
+        // Mobile presents the provider link next to the code. The local
+        // shell.openExternal bridge is only available on the desktop host.
+        open_external=url => {
+          if native_mobile_shell() {
+            @cmd.none
+          } else {
+            open_external_link(dispatch, url)
+          }
+        },
       )
       let reload = if model.github_import is Some({ connected: false, .. }) &&
         msg

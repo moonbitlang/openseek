@@ -22,10 +22,6 @@ struct ConsoleSettingsDevices: Decodable {
     let empty: String?
     let alerts: [String]
 
-    var actions: [ConsoleSettings.Control] {
-        [add, refresh].compactMap { $0?.control() }
-    }
-
     var rows: [ConsoleSettings.Row] {
         if let empty {
             return [.init(id: "empty", title: empty, detail: nil, values: nil, statuses: [], controls: [])]

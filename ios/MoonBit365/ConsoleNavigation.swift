@@ -26,6 +26,7 @@ import WebKit
     private var hostedGlass: ConsoleHostedGlass?
     private var pageCanvas: UIColor?
     private var underPage: UIColor?
+    private var webDialogID: String?
     private var settings: UIHostingController<ConsoleSettingsScreen>?
     private var settingsNavigation: ConsoleSettingsNavigation?
     private var settingsForm: ConsoleSettingsForm?
@@ -190,6 +191,7 @@ import WebKit
             }
             presentation = next
             updatePresentation()
+            updateWebDialog(next)
         default:
             if let scope = (payload as? [String: Any])?["presentationId"] as? String {
                 guard scope == presentation?.presentationId else { return }
@@ -414,13 +416,42 @@ extension ConsoleNavigation {
         let actionsOnly = model == nil && chatHeader?.actions.isEmpty == false
         menuButton?.showsMenuAsPrimaryAction = actionsOnly
         menuButton?.isHidden = (model == nil && !actionsOnly) || welcome != nil || !conversationExposed
-        let frame = CGRect(x: 12, y: 8, width: 44, height: 44)
+        let size = ConsoleNavigator.headerButtonSize
+        let frame = CGRect(x: 12, y: ConsoleNavigator.headerTopInset, width: size, height: size)
         menuButton?.frame = web.convert(frame, to: menuButton?.superview)
     }
 
+    // A web presentation can be a popover or a modal. Only the latter dims
+    // the document inside WebKit's safe-area frame.
+    private func updateWebDialog(_ next: Presentation?) {
+        webDialogID = nil
+        updateWebBacking()
+        guard let next, next.kind == .web else { return }
+        // The presentation may arrive just before showModal() runs.
+        let checkDialog = """
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            return document.querySelector('dialog:modal')?.id ?? null;
+            """
+        web?.callAsyncJavaScript(checkDialog, arguments: [:], in: nil, in: .defaultClient) { [weak self] result in
+            guard let self, presentation?.presentationId == next.presentationId,
+                  case .success(let id as String) = result else { return }
+            webDialogID = id
+            updateWebBacking()
+        }
+    }
+
     private func updateWebBacking() {
-        guard #available(iOS 26.0, *), let web else { return }
-        parent?.hostedGlassCanvas = hostedGlass?.canvasColor
+        guard let web else { return }
+        let traits = web.traitCollection
+        if presentation?.kind == .settings || webDialogID == "session-import-dialog" {
+            parent?.presentationCanvas = UIColor.systemGroupedBackground.resolvedColor(with: traits)
+        } else if webDialogID != nil {
+            // Matches the 50% black backdrop in ConsoleMobile.css.
+            parent?.presentationCanvas = UIColor(white: traits.userInterfaceStyle == .dark ? 0 : 0.5, alpha: 1)
+        } else {
+            parent?.presentationCanvas = hostedGlass?.canvasColor
+        }
+        guard #available(iOS 26.0, *) else { return }
         let transparent = hostedGlass?.needsTransparentWeb == true
         let fill: UIColor? = transparent ? .clear : pageCanvas
         guard underPage != fill else { return }
@@ -467,7 +498,7 @@ extension ConsoleNavigation {
                   tool.domain == domain else { done(false); return }
             sendControl(domain, token: tool.form.page.token, id: id, value: value, completion: done)
         }
-        let form = ConsoleToolForm(page: page, perform: { [weak self] id in
+        let form = ConsoleToolForm(page: page, domain: domain, perform: { [weak self] id in
             guard let self, self.tool?.form.page.token == page.token else { return }
             toolQueue.enqueue(id)
         }, edit: { [weak self] id, value in
@@ -724,6 +755,7 @@ extension ConsoleNavigation {
         documentActive = false
         shell.reset()
         transferToken = nil
+        webDialogID = nil
         setAppearance(mode: nil, rgb: nil)
         accountID = nil
         accountScope = nil

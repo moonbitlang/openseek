@@ -1,15 +1,15 @@
 import SwiftUI
 
 extension UIButton.Configuration {
-    static func consoleButton(prominent: Bool = false) -> Self {
+    static func consoleButton() -> Self {
         var config: Self
         if #available(iOS 26.0, *) {
-            config = prominent ? .prominentGlass() : .glass()
+            config = .glass()
         } else {
-            config = prominent ? .filled() : .gray()
+            config = .gray()
         }
         config.cornerStyle = .capsule
-        if !prominent { config.baseForegroundColor = .label }
+        config.baseForegroundColor = .label
         return config
     }
 
@@ -37,10 +37,6 @@ final class ConsoleMenuButton: UIButton {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
-
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.insetBy(dx: min(0, (bounds.width - 44) / 2), dy: min(0, (bounds.height - 44) / 2)).contains(point)
-    }
 }
 
 /// Shared control surfaces for the iPhone shell, including older iOS versions.
@@ -71,7 +67,9 @@ extension View {
     }
 
     @ViewBuilder func consoleButton(prominent: Bool, onGlass: Bool = false) -> some View {
-        if #available(iOS 26.0, *), !onGlass {
+        if onGlass {
+            buttonStyle(.plain)
+        } else if #available(iOS 26.0, *) {
             if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
         } else {
             if prominent { buttonStyle(.borderedProminent) } else { buttonStyle(.bordered) }

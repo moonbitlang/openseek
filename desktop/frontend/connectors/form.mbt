@@ -460,10 +460,22 @@ pub fn[A] Form::native_rows(
     enabled=self.refresh.enabled,
   )
   for row in self.rows {
-    form.text(row.title, detail=row.detail.unwrap_or(""))
+    // The native shell can present pending authorization separately from server status.
+    form.items.push({
+      "kind": "text",
+      "id": row.id,
+      "title": row.title,
+      "detail": row.detail.unwrap_or(""),
+    })
     for status in row.statuses {
       match status {
-        Status(value) | Success(value) | Code(value) => form.text(value)
+        Status(value) | Success(value) => form.text(value)
+        Code(value) =>
+          form.items.push({
+            "kind": "text",
+            "id": "connectors:code",
+            "title": value,
+          })
         Error(value) => form.text(value, error=true)
       }
     }
@@ -480,6 +492,7 @@ pub fn[A] Form::native_rows(
           if button.enabled {
             form.items.push({
               "kind": "link",
+              "id": "connectors:authorize",
               "title": button.label,
               "url": url,
             })

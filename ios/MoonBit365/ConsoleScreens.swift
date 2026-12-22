@@ -27,7 +27,6 @@ struct WelcomeScreen: View {
                         .consoleButton(prominent: false).accessibilityIdentifier("welcome.github")
                     }
                     .controlSize(.large).font(.headline)
-                    .consoleGlassGroup()
                 }
                 .frame(maxWidth: 400).padding(24)
                 .frame(maxWidth: .infinity, minHeight: bounds.size.height)
@@ -139,17 +138,6 @@ final class NavigationModel: ObservableObject {
     }
 }
 
-struct NewConversationIcon: View {
-    var body: some View {
-        Image(systemName: "square.and.pencil")
-            .font(.body.weight(.medium))
-            .frame(width: 34, height: 34)
-            .background(.quaternary, in: Circle())
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
-    }
-}
-
 private struct CloudChatRow: View {
     let chat: ConsoleCloudChat
     let model: NavigationModel
@@ -171,10 +159,9 @@ private struct CloudChatRow: View {
                         Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary).padding(.leading, 18)
                     }
                 }
-                .background(chat.current ? Color(uiColor: .secondarySystemFill) : .clear,
+                .background(chat.current ? Color(uiColor: .tertiarySystemFill) : .clear,
                             in: RoundedRectangle(cornerRadius: 14))
                 .contentShape(Rectangle())
-                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14))
         }
         .accessibilityAddTraits(chat.current ? .isSelected : [])
         .accessibilityIdentifier("navigation.recentChat")
@@ -209,6 +196,9 @@ private struct CloudChatRow: View {
 }
 
 struct ConsoleNavigator: View {
+    static let headerButtonSize: CGFloat = 44
+    static let headerTopInset: CGFloat = 4
+
     @ObservedObject var model: NavigationModel
     let perform: (ConsoleCatalog.Action) -> Void
     let openWorkspaces: () -> Void
@@ -258,13 +248,16 @@ struct ConsoleNavigator: View {
         let (recent, groups) = filteredCloudGroups()
         let canCreateCloud = model.catalog.action("newCloud") != nil
         VStack(spacing: 0) {
-            header.padding(.top, 4).padding(.bottom, 8)
+            header.padding(.top, Self.headerTopInset).padding(.bottom, 8)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !showsSearch {
                         shortcuts
                         Divider().padding(.horizontal, 16).padding(.vertical, 12)
                     }
+                    Text("Recent chats").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 16).padding(.vertical, 6)
+                        .accessibilityAddTraits(.isHeader)
                     ForEach(groups) { group in
                         let expanded = !query.isEmpty || !foldedGroups.contains(group.id)
                         HStack(spacing: 4) {
@@ -287,8 +280,8 @@ struct ConsoleNavigator: View {
                                         }
                                     }
                                     .font(.subheadline.weight(.semibold))
-                                    .lineLimit(1).truncationMode(.middle)
-                                    Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                                    .lineLimit(1)
+                                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.secondary)
                                         .accessibilityHidden(true)
@@ -305,7 +298,10 @@ struct ConsoleNavigator: View {
                                     if let repo = group.repository { perform(.newCloudIn(repo)) }
                                     else { perform(.newCloud) }
                                 } label: {
-                                    NewConversationIcon()
+                                    Image(systemName: "square.and.pencil")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .frame(minWidth: 44, minHeight: 44)
                                 }
                                 .accessibilityLabel(group.repository.map { Text("New chat in \($0)") } ?? Text("Start a cloud conversation"))
                                 .accessibilityIdentifier("navigation.newGroupChat")
@@ -321,9 +317,7 @@ struct ConsoleNavigator: View {
                     if let notice = model.catalog.notice {
                         Text(verbatim: notice).font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16)
                         if let retry = model.catalog.action("retry") {
-                            Button(retry.title) { perform(.retry) }
-                                .consoleButton(prominent: false, onGlass: true)
-                                .controlSize(.large).padding(.horizontal, 16)
+                            Button(retry.title) { perform(.retry) }.padding(.horizontal, 16).frame(minHeight: 44)
                         }
                     } else if recent.isEmpty {
                         Text(query.isEmpty ? "No cloud conversations yet." : "No matching conversations.")
@@ -346,7 +340,6 @@ struct ConsoleNavigator: View {
         .foregroundStyle(.primary).buttonStyle(.plain)
     }
 
-    // SidebarDrawer owns the glass. Use system fills for controls on its surface.
     @ViewBuilder private var header: some View {
         if showsSearch {
             HStack(spacing: 8) {
@@ -367,13 +360,13 @@ struct ConsoleNavigator: View {
                     }
                 }
                 .padding(.leading, 14).padding(.trailing, query.isEmpty ? 12 : 0)
-                .frame(minHeight: 44).background(.quaternary, in: Capsule())
+                .frame(minHeight: 44).consoleGlass(in: Capsule())
                 Button { searchFocused = false; query = ""; showsSearch = false } label: {
                     Label("Done", systemImage: "checkmark").labelStyle(.iconOnly)
                         .font(.title3.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .frame(width: 44, height: 44).contentShape(Circle())
+                        .frame(width: Self.headerButtonSize, height: Self.headerButtonSize).contentShape(Circle())
                 }
-                .background(.quaternary, in: Circle()).accessibilityIdentifier("navigation.endSearch")
+                .consoleGlass(in: Circle(), interactive: true).accessibilityIdentifier("navigation.endSearch")
             }.padding(.horizontal, 16)
         } else {
             HStack {
@@ -385,18 +378,24 @@ struct ConsoleNavigator: View {
                 Spacer(minLength: 8)
                 Button { showsSearch = true } label: {
                     Image(systemName: "magnifyingglass").font(.title3.weight(.medium))
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 44, height: 44).contentShape(Circle())
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .frame(width: Self.headerButtonSize, height: Self.headerButtonSize).contentShape(Circle())
                 }
-                .background(.quaternary, in: Circle())
+                .consoleGlass(in: Circle(), interactive: true)
                 .accessibilityLabel("Search recent chats").accessibilityIdentifier("navigation.openSearch")
             }.padding(.leading, 32).padding(.trailing, 24)
         }
     }
 
     @ViewBuilder private var shortcuts: some View {
+        if let tool = model.catalog.action("importCloud") {
+            Button { perform(.importCloud) } label: {
+                shortcutLabel(Text(verbatim: tool.title), icon: tool.symbol)
+            }.accessibilityIdentifier("navigation.importCloud")
+        }
         Button(action: openWorkspaces) { shortcutLabel(Text("Workspaces"), icon: "folder") }
             .accessibilityIdentifier("navigation.workspaces")
-        ForEach(model.catalog.actions.filter { !["newCloud", "settings", "retry"].contains($0.id) }) { tool in
+        ForEach(model.catalog.actions.filter { !["newCloud", "importCloud", "settings", "retry"].contains($0.id) }) { tool in
             Button { perform(ConsoleCatalog.Action(id: tool.id)) } label: {
                 shortcutLabel(Text(verbatim: tool.title), icon: tool.symbol)
             }.accessibilityIdentifier("navigation." + tool.id)
@@ -416,14 +415,12 @@ struct ConsoleNavigator: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            if let create = model.catalog.action("newCloud") {
+            if model.catalog.action("newCloud") != nil {
                 Button { perform(.newCloud) } label: {
-                    Label {
-                        Text(verbatim: create.title)
-                    } icon: { Image(systemName: "square.and.pencil") }
-                        .font(.headline).foregroundStyle(Color(uiColor: .systemBackground))
+                    Label("New chat", systemImage: "square.and.pencil").font(.headline)
+                        .foregroundStyle(.white)
                 }
-                .consoleButton(prominent: true, onGlass: true).controlSize(.large).buttonBorderShape(.capsule).tint(.primary)
+                .consoleButton(prominent: true).controlSize(.large).buttonBorderShape(.capsule).tint(.indigo)
                 .accessibilityHint("Start a cloud conversation")
                 .accessibilityIdentifier("navigation.newCloud")
             }
@@ -435,7 +432,7 @@ struct ConsoleNavigator: View {
                         else { AccountAvatar(name: model.catalog.identity.login, url: model.catalog.identity.avatar) }
                     }.frame(width: 48, height: 48).contentShape(Circle())
                 }
-                .background(.quaternary, in: Circle())
+                .consoleGlass(in: Circle(), interactive: true)
                 .accessibilityLabel(Text(verbatim: settings.title)).accessibilityValue(Text(verbatim: model.catalog.identity.login))
                 .accessibilityIdentifier("navigation.settings")
             } else if !model.catalog.identity.login.isEmpty {

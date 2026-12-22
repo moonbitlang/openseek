@@ -23,14 +23,12 @@ struct RemoteWorkspaces: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
                             deviceFilter(nil)
                             ForEach(remote.devices) { device in deviceFilter(device) }
                         }
-                        .consoleGlassGroup()
-                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .padding(.horizontal, 16).padding(.vertical, 6)
                     }
-                    .scrollClipDisabled()
                     .scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true)
 
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -92,13 +90,16 @@ struct RemoteWorkspaces: View {
                 } else {
                     Text("All")
                 }
-                if selected { Image(systemName: "checkmark").font(.footnote.bold()).accessibilityHidden(true) }
             }
             .font(.body.weight(selected ? .semibold : .regular))
             .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(selected ? Color(uiColor: .systemBackground) : .primary)
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .background {
+                if selected { Color.clear.consoleGlass(in: Capsule(), interactive: true) }
+            }
+            .contentShape(Capsule())
         }
-        .consoleButton(prominent: selected).buttonBorderShape(.capsule).controlSize(.large)
+        .buttonStyle(.plain).foregroundStyle(selected ? .primary : .secondary)
         .accessibilityLabel(device.map { Text(verbatim: remote.displayName(for: $0)) } ?? Text("All"))
         .accessibilityValue(device.map { device in
             device.projectNotice.map { Text(verbatim: $0.text) } ?? (device.online ? Text("Online") : Text("Offline"))
@@ -136,18 +137,18 @@ struct RemoteWorkspaces: View {
             .accessibilityValue(hasChats ? (expanded ? Text("Expanded") : Text("Collapsed")) : Text(""))
             .accessibilityIdentifier("workspaces.project")
             Button { model.workspaceAction(.newConversation(project.id)) } label: {
-                NewConversationIcon()
+                Image(systemName: "square.and.pencil").font(.title3).frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .disabled(!project.offersNewChat)
+            .disabled(!project.offersNewChat).foregroundStyle(.secondary)
             .accessibilityLabel(Text("New chat in \(project.title)")).accessibilityIdentifier("workspaces.newChat")
         }
         .buttonStyle(.plain)
         if expanded {
             ForEach(project.chats) { chat in chatRow(chat, in: project.id).padding(.leading, 36) }
             if project.offersMore {
-                Button("Show more") { model.workspaceAction(.showMore(project.id)) }
-                    .consoleButton(prominent: false).controlSize(.large)
-                    .padding(.leading, 48).padding(.vertical, 6)
+                Button("Show more") { model.workspaceAction(.showMore(project.id)) }.buttonStyle(.plain)
+                    .foregroundStyle(.secondary).padding(.leading, 40).frame(minHeight: 44)
             }
         }
     }
@@ -155,8 +156,8 @@ struct RemoteWorkspaces: View {
     private func chatRow(_ chat: ConsoleWorkspaces.Project.Chat, in project: ConsoleWorkspaces.Project.ID) -> some View {
         Button { model.workspaceAction(.openConversation(project, session: chat.session)) } label: {
             Text(verbatim: chat.title).lineLimit(2).multilineTextAlignment(.leading)
-                .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .background(chat.current ? Color(uiColor: .secondarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .background(chat.current ? Color(uiColor: .secondarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())
         }
         .disabled(!chat.offersOpen)

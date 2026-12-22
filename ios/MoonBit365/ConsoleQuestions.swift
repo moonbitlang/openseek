@@ -18,7 +18,7 @@ struct ConsoleQuestionBar: View {
             let step = session.step
             Button { session.isSheetPresented = true } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "questionmark.bubble.fill").font(.title2).foregroundStyle(.tint)
+                    Image(systemName: "questionmark.bubble").font(.title2)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(step.heading + (step.count > 1 ? "  \(step.index + 1) / \(step.count)" : ""))
                             .font(.caption).foregroundStyle(.secondary)
@@ -65,11 +65,10 @@ private struct QuestionSheet: View {
                         Button { session.queue.enqueue(choice.id) } label: {
                             HStack {
                                 Image(systemName: choice.selected ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(.tint)
                                 Text(choice.action.label).multilineTextAlignment(.leading)
                                 Spacer()
                             }
-                            .consoleFormRow(interactive: choice.action.enabled)
+                            .consoleFormRow()
                         }
                         .buttonStyle(.plain)
                         .disabled(choice.action.disabled)
@@ -78,7 +77,7 @@ private struct QuestionSheet: View {
                     }
                     TextField(step.placeholder, text: Binding(get: { session.text }, set: session.edit), axis: .vertical)
                         .lineLimit(2...6)
-                        .consoleFormRow()
+                        .consoleField()
                         .disabled(!step.enabled)
                         .accessibilityIdentifier("questions.answer")
                     if session.editFailed {

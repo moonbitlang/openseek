@@ -50,9 +50,11 @@ struct ConsoleNotifications: View {
                             }
                         }
                         if let toggle = item.toggle {
-                            Button(toggle.label) { perform(toggle.id) }
-                                .consoleButton(prominent: false, onGlass: true)
-                                .disabled(toggle.disabled)
+                            Button { perform(toggle.id) } label: {
+                                Text(toggle.label).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(toggle.disabled)
                         }
                         if let detail = item.details {
                             Text(detail).font(.footnote.monospaced()).textSelection(.enabled)
