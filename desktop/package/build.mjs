@@ -31,6 +31,19 @@ const Hosts = {
 };
 
 const EsbuildVersion = "0.28.1";
+// Binaryen 116 introduced final WasmGC binary opcodes and --enable-strings.
+const MinWasmOptVersion = 116;
+const WasmOptFlags = [
+  "-Oz",
+  "--enable-gc",
+  "--enable-reference-types",
+  "--enable-multivalue",
+  "--enable-bulk-memory",
+  "--enable-sign-ext",
+  "--enable-nontrapping-float-to-int",
+  "--enable-tail-call",
+  "--enable-strings",
+];
 
 // A development build must not answer to the shipped application's identity.
 // Proton derives the macOS permission grants and the application data
@@ -412,6 +425,26 @@ class Build {
     return join(this.repo, `_build/wasm-gc/${profile}/build/moonbitlang/editor-diagrams/editor-diagrams.wasm`);
   }
 
+  // Verify that `wasm-opt` is available on PATH and new enough for WasmGC.
+  requireWasmOpt() {
+    const result = spawnSync("wasm-opt", ["--version"], { encoding: "utf8", shell: false });
+    if (result.error) {
+      throw new Error(
+        `wasm-opt >= ${MinWasmOptVersion} (Binaryen) is required for release browser builds ` +
+        `(install via \`brew install binaryen\` or from https://github.com/WebAssembly/binaryen/releases): ${result.error.message}`,
+      );
+    }
+    const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+    const match = output.match(/wasm-opt\s+version\s+(\d+)/i);
+    const version = match ? Number.parseInt(match[1], 10) : NaN;
+    if (result.status !== 0 || !Number.isFinite(version) || version < MinWasmOptVersion) {
+      throw new Error(
+        `wasm-opt >= ${MinWasmOptVersion} is required for release browser builds; got "${output || `exit ${result.status}`}"`,
+      );
+    }
+    return "wasm-opt";
+  }
+
   // Every host serves one frontend: the document at its page routes and its
   // resources under the fixed /assets/ prefix that index.html names.
   async stageFrontend(output, profile, minify = false) {
@@ -425,10 +458,17 @@ class Build {
         `--define:globalThis.__SEEKMOON_BROWSER_RELEASE__=${JSON.stringify(process.env.SEEKMOON_BROWSER_RELEASE || "unknown")}`,
         `--outfile=${join(assets, "frontend.js")}`,
       ]);
+      const wasmOpt = this.requireWasmOpt();
+      await this.commandRun(wasmOpt, [
+        ...WasmOptFlags,
+        this.diagramsBundle(profile),
+        "-o",
+        join(assets, "diagrams.wasm"),
+      ]);
     } else {
       await cp(this.frontendBundle(profile), join(assets, "frontend.js"));
+      await cp(this.diagramsBundle(profile), join(assets, "diagrams.wasm"));
     }
-    await cp(this.diagramsBundle(profile), join(assets, "diagrams.wasm"));
     await this.sharedWeb(assets, profile);
     // The web app manifest and its icons; index.html links them.
     for (const name of PwaFiles) {
