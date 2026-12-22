@@ -240,8 +240,8 @@ pub struct Creation {
   id : String
   creation_id : String
   destination : Destination
-  worktree : WorktreeChoice
-  worktree_probe : Int32?
+  worktree : @composer.WorktreeChoice
+  availability : @composer.WorktreeAvailability
   request : Int32
   navigation : Int32
   approval : String
@@ -485,6 +485,7 @@ pub fn State::can_choose_settings(Self, String) -> Bool
 pub fn State::can_compose(Self, String) -> Bool
 pub fn State::can_delete(Self, String) -> Bool
 pub fn State::can_edit(Self, String, SessionEdit) -> Bool
+pub fn State::can_launch(Self, String) -> Bool
 pub fn State::can_send(Self, String) -> Bool
 pub fn State::creating_session(Self) -> Bool
 pub fn State::draft_destination(Self) -> Destination
@@ -550,13 +551,6 @@ pub(all) enum WatchStatus {
   Watching
   Reconnecting
   Disconnected
-}
-
-#derive(Eq)
-pub enum WorktreeChoice {
-  Unavailable
-  ProjectRoot
-  NewWorktree
 }
 
 // Type aliases

@@ -1,12 +1,4 @@
 ///|
-#derive(Eq)
-pub enum WorktreeChoice {
-  Unavailable
-  ProjectRoot
-  NewWorktree
-}
-
-///|
 priv struct WorktreeAvailabilityReply {
   can_create : Bool
 }
@@ -21,11 +13,13 @@ impl FromJson for WorktreeAvailabilityReply with fn from_json(json, path) {
 
 ///|
 pub fn State::draft_worktree_mode(self : State) -> Bool? {
-  match self.creation {
-    Some({ worktree: ProjectRoot, .. }) => Some(false)
-    Some({ worktree: NewWorktree, .. }) => Some(true)
-    _ => None
-  }
+  self.creation.bind(c => c.worktree.draft_mode(c.availability))
+}
+
+///|
+pub fn State::can_launch(self : State, id : String) -> Bool {
+  guard self.creation is Some(c) && c.id == id else { return true }
+  c.worktree.can_launch(c.availability)
 }
 
 ///|
@@ -62,7 +56,7 @@ fn State::select_destination(
     {
       ..state,
       sequence: probe,
-      creation: Some({ ..creation, worktree_probe: Some(probe), }),
+      creation: Some({ ..creation, availability: Checking(probe), }),
     },
     command,
     None,

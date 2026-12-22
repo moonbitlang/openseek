@@ -75,6 +75,7 @@ fn State::update_command(
   guard local_edit ||
     (
       token is Some(_) &&
+      self.can_launch(session) &&
       (
         self.is_draft(session) ||
         (

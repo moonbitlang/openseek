@@ -268,7 +268,7 @@ impl ToJson for Creation with fn to_json(self) {
     Independent => ()
     ExistingProject(id) => {
       body["project_id"] = Json(id.0)
-      if self.worktree is NewWorktree {
+      if self.worktree.wants_fresh() {
         body["worktree"] = true
         body["creation_id"] = Json(self.creation_id)
       }
@@ -313,7 +313,7 @@ fn State::submit_command(
         } catch {
           @json.JsonDecodeError(_) =>
             CreateFailed(self.epoch, submission.request, Malformed)
-          @cloud_client.RequestError(Busy) if creation.worktree is NewWorktree =>
+          @cloud_client.RequestError(Busy) if creation.worktree.wants_fresh() =>
             CreateFailed(self.epoch, submission.request, WorktreeCreationFailed)
           @cloud_client.RequestError(error) =>
             CreateFailed(self.epoch, submission.request, error)

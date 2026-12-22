@@ -1775,18 +1775,50 @@ fn Model::tray_checkout(self : Model) -> (Bool, String?)? {
     conv.branch != Some("") &&
     self.worktree_control(conv) is Some(wt) &&
     wt.enabled &&
-    !(wt.choice is @composer.BoundWorktree(_)) else {
+    wt.choice.draft_mode(Available) is Some(fresh) else {
+    return None
+  }
+  Some((fresh, if conv.shows_git_chip() { conv.branch } else { None }))
+}
+
+///|
+fn Model::blocked_worktree_label(self : Model) -> String? {
+  guard self.cloud_draft_identity() is Some(_) &&
+    self.cloud.creation is Some(draft) &&
+    !draft.worktree.can_launch(draft.availability) else {
     return None
   }
   Some(
-    (
-      wt.choice is @composer.FreshWorktree,
-      if conv.shows_git_chip() {
-        conv.branch
-      } else {
-        None
-      },
-    ),
+    match draft.availability {
+      Checking(_) | Unknown =>
+        tray_text(
+          self.locale,
+          "Checking…",
+          "检查中…",
+          "檢查中…",
+          "確認中…",
+          "Comprobando…",
+        )
+      Failed =>
+        tray_text(
+          self.locale,
+          "Check failed",
+          "检查失败",
+          "檢查失敗",
+          "確認に失敗",
+          "Error al comprobar",
+        )
+      Unavailable =>
+        tray_text(
+          self.locale,
+          "Unavailable",
+          "不可用",
+          "無法使用",
+          "利用不可",
+          "No disponible",
+        )
+      Available => return None
+    },
   )
 }
 
@@ -1909,9 +1941,23 @@ fn render_tray_branch_popover(
       ),
       leading=tray_icon(@icons.icon_worktree),
       selected=is_worktree,
+      disabled=model.blocked_worktree_label() is Some(_),
       on_click=emit(ChooseWorktreeMode(true)),
     ),
   ]
+  if is_cloud &&
+    model.cloud.user_id is Some(account) &&
+    model.cloud.creation is Some(draft) &&
+    draft.destination is ExistingProject(project) &&
+    draft.availability is (Failed | Unavailable) {
+    rows.push(
+      tray_option(
+        id="session-tray-recheck-worktree",
+        title=shell_text(locale, RetryLabel),
+        on_click=dispatch(NewCloudProjectChat(account, project.0)),
+      ),
+    )
+  }
   if branch is Some(branch) {
     rows.push(tray_divider())
     rows.push(
@@ -2072,7 +2118,9 @@ fn render_editable_session_tray(
     slots.push(@html.div(class="session-tray-menu-slot", menu3_children))
   } else if model.tray_checkout() is Some((fresh, branch)) {
     let mode_label = checkout_label(locale, cloud=is_cloud, fresh~)
-    let full_label = if branch is Some(branch) {
+    let full_label = if model.blocked_worktree_label() is Some(status) {
+      mode_label + " · " + status
+    } else if branch is Some(branch) {
       mode_label + " · " + branch
     } else {
       mode_label

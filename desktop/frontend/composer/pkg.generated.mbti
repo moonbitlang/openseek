@@ -404,12 +404,23 @@ pub(all) struct WorktreeArchiveDialog {
 }
 pub fn WorktreeArchiveDialog::message(locale? : @i18n.Locale, Self) -> String
 
+#derive(Eq)
+pub(all) enum WorktreeAvailability {
+  Unknown
+  Checking(Int32)
+  Available
+  Unavailable
+  Failed
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum WorktreeChoice {
   LocalCheckout
   FreshWorktree
   BoundWorktree(String)
 }
+pub fn WorktreeChoice::can_launch(Self, WorktreeAvailability) -> Bool
+pub fn WorktreeChoice::draft_mode(Self, WorktreeAvailability) -> Bool?
 pub fn WorktreeChoice::toggled(Self) -> Self
 pub fn WorktreeChoice::wants_fresh(Self) -> Bool
 

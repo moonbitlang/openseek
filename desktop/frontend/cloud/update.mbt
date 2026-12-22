@@ -406,6 +406,7 @@ pub fn State::can_compose(self : State, id : String) -> Bool {
 ///|
 pub fn State::can_send(self : State, id : String) -> Bool {
   self.conversations.get(id) is Some(conversation) &&
+  self.can_launch(id) &&
   self.can_compose(id) &&
   !self.deletions.contains(id) &&
   // The next turn starts with saved options, never a pending edit.
@@ -805,18 +806,15 @@ pub fn update(
     WorktreeAvailability(epoch, probe, result) => {
       guard epoch == state.epoch &&
         state.creation is Some(creation) &&
-        creation.worktree_probe == Some(probe) else {
+        creation.availability == Checking(probe) else {
         return (state, @cmd.none, None)
       }
-      let worktree : WorktreeChoice = match result {
+      let availability : @composer.WorktreeAvailability = match result {
         Ok(false) => Unavailable
-        Ok(true) if creation.worktree is Unavailable => ProjectRoot
-        _ => creation.worktree
+        Ok(true) => Available
+        Err(_) => Failed
       }
-      let next = {
-        ..state,
-        creation: Some({ ..creation, worktree, worktree_probe: None, }),
-      }
+      let next = { ..state, creation: Some({ ..creation, availability, }), }
       if result is Err(error) && !state.creating_session() {
         let (next, cmd) = next.failed(error)
         return (next, cmd, None)
@@ -825,11 +823,16 @@ pub fn update(
     }
     ChooseWorktree(fresh) => {
       guard state.creation is Some(creation) &&
-        state.draft_worktree_mode() is Some(_) &&
+        creation.destination is ExistingProject(_) &&
+        (!fresh || creation.availability is Available) &&
         !state.creating_session() else {
         return (state, @cmd.none, None)
       }
-      let worktree = if fresh { NewWorktree } else { ProjectRoot }
+      let worktree : @composer.WorktreeChoice = if fresh {
+        FreshWorktree
+      } else {
+        LocalCheckout
+      }
       ({ ..state, creation: Some({ ..creation, worktree, }), }, @cmd.none, None)
     }
     Create | SetDestination(_) => {
@@ -853,8 +856,8 @@ pub fn update(
           {
             ..creation,
             destination,
-            worktree: Unavailable,
-            worktree_probe: None,
+            worktree: LocalCheckout,
+            availability: Unknown,
             creation_id: @uuid.mint(),
             navigation,
           }
@@ -867,8 +870,8 @@ pub fn update(
         id,
         creation_id: @uuid.mint(),
         destination,
-        worktree: Unavailable,
-        worktree_probe: None,
+        worktree: LocalCheckout,
+        availability: Unknown,
         request,
         navigation,
         approval: "review",
@@ -884,6 +887,7 @@ pub fn update(
     }
     TerminalRequested(owner, shell) => {
       guard owner is @interop.Cloud(account~, session=id) &&
+        state.can_launch(id) &&
         state.user_id == Some(account) &&
         token is Some(token) &&
         state.can_compose(id) &&

@@ -273,8 +273,8 @@ pub struct Creation {
   id : String
   creation_id : String
   destination : Destination
-  worktree : WorktreeChoice
-  worktree_probe : Int32?
+  worktree : @composer.WorktreeChoice
+  availability : @composer.WorktreeAvailability
   request : Int32
   navigation : Int32
   approval : String
