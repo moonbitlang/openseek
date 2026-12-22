@@ -5,6 +5,9 @@ const InputByteLimit : Int32 = 4 * 1024 * 1024
 const InputChunkLimit = 4096
 
 ///|
+const InputBufferLimitMessage = "Terminal input buffer limit exceeded; queued input was discarded"
+
+///|
 #derive(Eq)
 priv struct InputChunk {
   data : String
@@ -21,10 +24,10 @@ priv struct InputBatch {
 
 ///|
 /// Keep transport loss distinct until the terminal state handles the reply.
-#derive(Eq)
-pub(all) enum InputWriteFailure {
+priv enum InputWriteFailure {
   ConnectionLost
   WriteFailed(String)
+  BufferLimitExceeded
 }
 
 ///|
@@ -51,6 +54,81 @@ fn InputQueue::empty() -> InputQueue {
 }
 
 ///|
+/// Pure enqueue shared by both the state-backed pre-open queue and `term_host`'s
+/// zero-update direct-input fast path. Returns `Err(BufferLimitExceeded)` when
+/// adding `data` would exceed the byte or chunk limit.
+fn InputQueue::enqueue(
+  self : InputQueue,
+  data : String,
+  binary~ : Bool,
+) -> Result[InputQueue, InputWriteFailure] {
+  guard self.failure is None && !data.is_empty() else { return Ok(self) }
+  let bytes = @utf8.encode(data).length()
+  let active_bytes = match self.active {
+    Some(batch) => batch.chunk.bytes
+    None => 0
+  }
+  guard bytes <= InputByteLimit - self.pending_bytes - active_bytes &&
+    self.pending.length() < InputChunkLimit else {
+    return Err(BufferLimitExceeded)
+  }
+  Ok({
+    ..self,
+    pending: self.pending + [{ data, binary, bytes, }],
+    pending_bytes: self.pending_bytes + bytes,
+  })
+}
+
+///|
+/// Pop the next write batch when no write is in flight and input is not paused.
+/// Consecutive text chunks coalesce up to 64 KiB; binary base64 records stay
+/// separate so padding and byte-transparent framing are never corrupted.
+fn InputQueue::take_next_batch(self : InputQueue) -> (InputBatch, InputQueue)? {
+  guard self.active is None &&
+    self.failure is None &&
+    self.pending.get(0) is Some(first) else {
+    return None
+  }
+  let mut count = 1
+  let mut bytes = first.bytes
+  let pieces = [first.data]
+  if !first.binary {
+    while count < self.pending.length() {
+      let next = self.pending[count]
+      if next.binary || next.bytes > 65536 - bytes {
+        break
+      }
+      pieces.push(next.data)
+      bytes += next.bytes
+      count += 1
+    }
+  }
+  let chunk : InputChunk = {
+    data: pieces.join(""),
+    binary: first.binary,
+    bytes,
+  }
+  let batch : InputBatch = { token: @uuid.mint(), chunk, }
+  let next_queue : InputQueue = {
+    ..self,
+    pending: self.pending[count:].to_owned(),
+    pending_bytes: self.pending_bytes - bytes,
+    active: Some(batch),
+  }
+  Some((batch, next_queue))
+}
+
+///|
+fn pause_input_reason(failure : InputWriteFailure) -> String? {
+  match failure {
+    ConnectionLost => None
+    BufferLimitExceeded => Some(InputBufferLimitMessage)
+    WriteFailed(message) =>
+      Some("Terminal write failed (delivery may be incomplete): " + message)
+  }
+}
+
+///|
 fn pause_input(
   dispatch : @cmd.Emit[Msg],
   tab : Tab,
@@ -73,46 +151,13 @@ fn pause_input(
 
 ///|
 fn start_input(dispatch : @cmd.Emit[Msg], tab : Tab) -> (@cmd.Cmd, Tab) {
-  let queue = tab.input
-  guard tab.status is TabRunning &&
-    tab.id is Some(id) &&
-    queue.active is None &&
-    queue.failure is None &&
-    queue.pending.get(0) is Some(first) else {
+  guard tab.status is TabRunning && tab.id is Some(id) else {
     return (@cmd.none, tab)
   }
-  let mut count = 1
-  let mut bytes = first.bytes
-  let pieces = [first.data]
-  if !first.binary {
-    // Coalesce consecutive text events once, when the previous write finishes.
-    // Binary base64 records remain separate: concatenating encoded strings
-    // would corrupt padding and their byte-transparent meaning.
-    while count < queue.pending.length() {
-      let next = queue.pending[count]
-      if next.binary || next.bytes > 65536 - bytes {
-        break
-      }
-      pieces.push(next.data)
-      bytes += next.bytes
-      count += 1
-    }
+  guard tab.input.take_next_batch() is Some((batch, input)) else {
+    return (@cmd.none, tab)
   }
-  let chunk : InputChunk = {
-    data: pieces.join(""),
-    binary: first.binary,
-    bytes,
-  }
-  let batch : InputBatch = { token: @uuid.mint(), chunk, }
-  let tab = {
-    ..tab,
-    input: {
-      ..queue,
-      pending: queue.pending[count:].to_owned(),
-      pending_bytes: queue.pending_bytes - bytes,
-      active: Some(batch),
-    },
-  }
+  let tab = { ..tab, input, }
   (send_input(dispatch, tab.workspace.channel(), tab.key, id, batch), tab)
 }
 
@@ -126,26 +171,39 @@ fn queue_input(
   guard tab.input.failure is None && !data.is_empty() else {
     return (@cmd.none, tab)
   }
-  let bytes = @utf8.encode(data).length()
-  let active_bytes = match tab.input.active {
-    Some(batch) => batch.chunk.bytes
-    None => 0
+  match tab.input.enqueue(data, binary~) {
+    Err(_) => pause_input(dispatch, tab, InputBufferLimitMessage)
+    Ok(input) => start_input(dispatch, { ..tab, input, })
   }
-  guard bytes <= InputByteLimit - tab.input.pending_bytes - active_bytes &&
-    tab.input.pending.length() < InputChunkLimit else {
-    return pause_input(
-      dispatch, tab, "Terminal input buffer limit exceeded; queued input was discarded",
-    )
+}
+
+///|
+fn apply_input_failure(
+  dispatch : @cmd.Emit[Msg],
+  tab : Tab,
+  failure : InputWriteFailure,
+) -> (@cmd.Cmd, Tab) {
+  match pause_input_reason(failure) {
+    None =>
+      (
+        @cmd.none,
+        {
+          ..tab,
+          input: {
+            pending: [],
+            pending_bytes: 0,
+            active: None,
+            failure: Some(Reconnecting),
+          },
+        },
+      )
+    Some(message) =>
+      if tab.input.failure is Some(_) {
+        (@cmd.none, tab)
+      } else {
+        pause_input(dispatch, tab, message)
+      }
   }
-  let tab = {
-    ..tab,
-    input: {
-      ..tab.input,
-      pending: tab.input.pending + [{ data, binary, bytes, }],
-      pending_bytes: tab.input.pending_bytes + bytes,
-    },
-  }
-  start_input(dispatch, tab)
 }
 
 ///|
@@ -166,29 +224,7 @@ fn finish_input(
   let tab = { ..tab, input: { ..tab.input, active: None, }, }
   let (cmd, tab) = match result {
     Ok(_) => start_input(dispatch, tab)
-    Err(ConnectionLost) =>
-      (
-        @cmd.none,
-        {
-          ..tab,
-          input: {
-            pending: [],
-            pending_bytes: 0,
-            active: None,
-            failure: Some(Reconnecting),
-          },
-        },
-      )
-    Err(WriteFailed(message)) =>
-      if tab.input.failure is Some(_) {
-        (@cmd.none, tab)
-      } else {
-        pause_input(
-          dispatch,
-          tab,
-          "Terminal write failed (delivery may be incomplete): " + message,
-        )
-      }
+    Err(failure) => apply_input_failure(dispatch, tab, failure)
   }
   (cmd, state.replace_tab(tab))
 }

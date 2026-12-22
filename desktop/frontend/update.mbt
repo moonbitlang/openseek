@@ -1583,9 +1583,10 @@ fn update(
   msg : Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  if msg
-    is (Terminal(@terminal.ToggleTerminal)
-    | ComposerAction(@composer.ShellTerminalRequested(..))) &&
+  if (
+      (msg is Terminal(terminal_msg) && terminal_msg.is_toggle()) ||
+      msg is ComposerAction(@composer.ShellTerminalRequested(..))
+    ) &&
     !model.supports_terminal() {
     return (@cmd.none, model)
   }
@@ -4660,52 +4661,13 @@ fn update_msg(
         None => (@cmd.none, model)
       }
     }
-    Terminal(@terminal.LinkActivated(url~)) =>
-      update_msg(dispatch, ExternalLinkClicked(url), model)
-    Terminal(
-      @terminal.CommandFinished(shell~, exit_code~, output~, truncated~) as msg,
-    ) => {
-      // The panel sees it too: the result is read, so the tab can retire.
-      let (retire, terminal) = model.terminal.handle(
-        dispatch.map(next => Terminal(next)),
-        msg,
-        model.terminal_input(),
-      )
-      let (send, model) = shell_command_finished(
-        dispatch,
-        { ..model, terminal, },
-        shell,
-        exit_code,
-        output,
-        truncated,
-      )
-      (@cmd.batch([retire, send]), model)
-    }
-    Terminal(@terminal.CommandNotStarted(shell~, message~)) =>
-      match model.conversation_by_shell(shell) {
-        Some(conv) =>
-          shell_not_started(
-            dispatch,
-            model,
-            conv.device,
-            conv.session_id,
-            shell,
-            message,
-          )
-        None => cloud_shell_not_started(dispatch, model, shell, Raw(message))
-      }
     RunShellCommand(channel~, session~, id~, command~, attempt~) =>
       run_shell_command(dispatch, model, channel, session, id, command, attempt)
     ShellNotStarted(channel~, session~, id~, message~) =>
       shell_not_started(dispatch, model, channel, session, id, message)
-    Terminal(@terminal.InputFailed(message~)) =>
-      model.notify_error(dispatch, message)
     Terminal(msg) => {
       if model.cloud_selected() &&
-        (
-          msg is @terminal.NewTerminal ||
-          (msg is @terminal.ToggleTerminal && !model.terminal.is_open())
-        ) &&
+        msg.requests_open(currently_open=model.terminal.is_open()) &&
         model.cloud_identity() is None {
         let (create, model) = if model.cloud_draft_identity() is None {
           update_cloud(dispatch, @cloud.Create, model)
@@ -4722,12 +4684,49 @@ fn update_msg(
         )
         return (@cmd.batch([create, start]), model)
       }
-      let (cmd, terminal) = model.terminal.handle(
+      let (cmd, terminal, event) = model.terminal.handle(
         dispatch.map(next => Terminal(next)),
         msg,
         model.terminal_input(),
       )
-      (cmd, { ..model, terminal, })
+      let model = { ..model, terminal, }
+      match event {
+        None => (cmd, model)
+        Some(@terminal.LinkActivated(url~)) => {
+          let (open_cmd, model) = update_msg(
+            dispatch,
+            ExternalLinkClicked(url),
+            model,
+          )
+          (@cmd.batch([cmd, open_cmd]), model)
+        }
+        Some(@terminal.InputFailed(message~)) => {
+          let (notify_cmd, model) = model.notify_error(dispatch, message)
+          (@cmd.batch([cmd, notify_cmd]), model)
+        }
+        Some(@terminal.CommandFinished(shell~, exit_code~, output~, truncated~)) => {
+          let (send, model) = shell_command_finished(
+            dispatch, model, shell, exit_code, output, truncated,
+          )
+          (@cmd.batch([cmd, send]), model)
+        }
+        Some(@terminal.CommandNotStarted(shell~, message~)) => {
+          let (restore_cmd, model) = match model.conversation_by_shell(shell) {
+            Some(conv) =>
+              shell_not_started(
+                dispatch,
+                model,
+                conv.device,
+                conv.session_id,
+                shell,
+                message,
+              )
+            None =>
+              cloud_shell_not_started(dispatch, model, shell, Raw(message))
+          }
+          (@cmd.batch([cmd, restore_cmd]), model)
+        }
+      }
     }
     HostActionFailed(message) => model.notify_error(dispatch, message)
     ShareFile(path) => model.share_file(dispatch, path)
@@ -20922,7 +20921,7 @@ fn desktop_model() -> Model {
   let model = { ..test_model(), is_desktop: true, }
   let (_, model) = update(
     test_dispatch(),
-    Terminal(@terminal.TabSelected(key="missing-tab")),
+    Terminal(@terminal.Msg::toggle_maximized()),
     model,
   )
   model
@@ -20933,9 +20932,9 @@ test "terminal visibility changes in the root-owned terminal state" {
   let dispatch = test_dispatch()
   let model = test_model()
   assert_false(model.terminal.is_open())
-  let (_, opened) = update(dispatch, Terminal(@terminal.ToggleTerminal), model)
+  let (_, opened) = update(dispatch, Terminal(@terminal.Msg::toggle()), model)
   assert_true(opened.terminal.is_open())
-  let (_, closed) = update(dispatch, Terminal(@terminal.ToggleTerminal), opened)
+  let (_, closed) = update(dispatch, Terminal(@terminal.Msg::toggle()), opened)
   assert_false(closed.terminal.is_open())
 }
 

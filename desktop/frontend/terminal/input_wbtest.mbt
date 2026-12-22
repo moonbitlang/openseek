@@ -281,3 +281,263 @@ test "connection loss recovers with fresh input only in either callback order" {
     assert_false(messages.any(msg => msg is InputFailed(..)))
   }
 }
+
+///|
+test "direct keystrokes bypass Rabbita update, coalesce text, separate binary, and pause on failure" {
+  let host : TermHost = {
+    handles: Map([]),
+    owners: Map([]),
+    opening_channels: [],
+    direct_inputs: Map([]),
+    active_focus: None,
+    pending: Map([]),
+  }
+  let dispatched : Array[Msg] = []
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(msg => {
+    dispatched.push(msg)
+    @cmd.none
+  })
+  let writes : Array[(String, Bool, String)] = []
+  let write_cmd = (
+    _host : TermHost,
+    _key : String,
+    _route : DirectInputRoute,
+    batch : InputBatch,
+    _dispatch : @cmd.Emit[Msg],
+  ) => {
+    writes.push((batch.chunk.data, batch.chunk.binary, batch.token))
+    @cmd.none
+  }
+  let noop_send : (@cmd.Cmd) -> Unit = _ => ()
+  // Without an accepting route, input falls back to UserInput / BinaryInput.
+  host.dispatch_user_input(
+    "tab-1",
+    "a",
+    binary=false,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  assert_true(dispatched is [UserInput(key="tab-1", data="a")])
+  dispatched.clear()
+  // Install an accepting running route.
+  let route : DirectInputRoute = {
+    channel: Host(@interop.Local),
+    id: "pty-1",
+    accepting: true,
+    queue: InputQueue::empty(),
+  }
+  host.direct_inputs["tab-1"] = route
+  // Three text keystrokes + one binary sequence while first write is in flight.
+  host.dispatch_user_input(
+    "tab-1",
+    "l",
+    binary=false,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  host.dispatch_user_input(
+    "tab-1",
+    "s",
+    binary=false,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  host.dispatch_user_input(
+    "tab-1",
+    "\r",
+    binary=false,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  host.dispatch_user_input(
+    "tab-1",
+    "AQID",
+    binary=true,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  // Zero Rabbita messages emitted; only the first write is in flight.
+  assert_true(dispatched.is_empty())
+  assert_eq(writes.length(), 1)
+  assert_eq(writes[0].0, "l")
+  assert_false(writes[0].1)
+  // Settling first write drains coalesced text ("s\r") directly, still zero Msgs.
+  host.settle_direct_input(
+    "tab-1",
+    route,
+    writes[0].2,
+    Ok(()),
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  assert_true(dispatched.is_empty())
+  assert_eq(writes.length(), 2)
+  assert_eq(writes[1].0, "s\r")
+  assert_false(writes[1].1)
+  // Settling second write drains the separate binary record, still zero Msgs.
+  host.settle_direct_input(
+    "tab-1",
+    route,
+    writes[1].2,
+    Ok(()),
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  assert_true(dispatched.is_empty())
+  assert_eq(writes.length(), 3)
+  assert_eq(writes[2].0, "AQID")
+  assert_true(writes[2].1)
+  // Write failure pauses direct input and dispatches one InputPaused message.
+  host.settle_direct_input(
+    "tab-1",
+    route,
+    writes[2].2,
+    Err(WriteFailed("broken pipe")),
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  assert_false(route.accepting)
+  assert_true(
+    dispatched
+    is [
+      InputPaused(key="tab-1", id="pty-1", failure=WriteFailed("broken pipe")),
+    ],
+  )
+  // Retiring a route while a batch is STILL active fences its late settlement:
+  // neither pending chunks are pumped nor InputPaused is emitted.
+  dispatched.clear()
+  writes.clear()
+  let active_route : DirectInputRoute = {
+    channel: Host(@interop.Local),
+    id: "pty-2",
+    accepting: true,
+    queue: InputQueue::empty(),
+  }
+  host.direct_inputs["tab-2"] = active_route
+  host.dispatch_user_input(
+    "tab-2",
+    "first",
+    binary=false,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  host.dispatch_user_input(
+    "tab-2",
+    "second",
+    binary=false,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  assert_eq(writes.length(), 1)
+  assert_true(active_route.queue.active is Some(_))
+  let active_token = writes[0].2
+  host.direct_inputs.remove("tab-2")
+  host.settle_direct_input(
+    "tab-2",
+    active_route,
+    active_token,
+    Ok(()),
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  assert_eq(writes.length(), 1)
+  assert_true(dispatched.is_empty())
+  host.settle_direct_input(
+    "tab-2",
+    active_route,
+    active_token,
+    Err(ConnectionLost),
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  assert_true(dispatched.is_empty())
+}
+
+///|
+test "hidden terminal responses stay FIFO in the direct queue across workspace switches" {
+  let host : TermHost = {
+    handles: Map([]),
+    owners: Map([]),
+    opening_channels: [],
+    direct_inputs: Map([]),
+    active_focus: None,
+    pending: Map([]),
+  }
+  let dispatched : Array[Msg] = []
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(msg => {
+    dispatched.push(msg)
+    @cmd.none
+  })
+  let writes : Array[(String, String)] = []
+  let write_cmd = (
+    _host : TermHost,
+    _key : String,
+    _route : DirectInputRoute,
+    batch : InputBatch,
+    _dispatch : @cmd.Emit[Msg],
+  ) => {
+    writes.push((batch.chunk.data, batch.token))
+    @cmd.none
+  }
+  let noop_send : (@cmd.Cmd) -> Unit = _ => ()
+  let route : DirectInputRoute = {
+    channel: Host(@interop.Local),
+    id: "pty-bg",
+    accepting: true,
+    queue: InputQueue::empty(),
+  }
+  host.direct_inputs["tab-bg"] = route
+  // User types `a`, then `b`, then switches to another checkout-ready workspace;
+  // `sync_host_routes` keeps `accepting = true` for `tab-bg`, so a hidden
+  // terminal's `ESC[6n]` reply queues behind `b` rather than interleaving.
+  host.dispatch_user_input(
+    "tab-bg",
+    "a",
+    binary=false,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  host.dispatch_user_input(
+    "tab-bg",
+    "b",
+    binary=false,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  host.dispatch_user_input(
+    "tab-bg",
+    "\u{1b}[1;1R",
+    binary=false,
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  assert_true(dispatched.is_empty())
+  assert_eq(writes.length(), 1)
+  assert_eq(writes[0].0, "a")
+  host.settle_direct_input(
+    "tab-bg",
+    route,
+    writes[0].1,
+    Ok(()),
+    noop_send,
+    emit,
+    write_cmd~,
+  )
+  assert_eq(writes.length(), 2)
+  assert_eq(writes[1].0, "b\u{1b}[1;1R")
+}

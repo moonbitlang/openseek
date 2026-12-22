@@ -12,7 +12,7 @@ test "wide mobile chats never offer or open the terminal" {
     )
     let (_, next) = update(
       test_dispatch(),
-      Terminal(@terminal.ToggleTerminal),
+      Terminal(@terminal.Msg::toggle()),
       mobile,
     )
     assert_false(next.terminal.is_open())
@@ -205,17 +205,17 @@ test "a split pane keeps transcript actions available until the terminal covers 
     right_panel_expanded: false,
   }
   assert_true(files.mobile_presentation().transcript_visible)
-  let (_, docked) = update(dispatch, Terminal(@terminal.ToggleTerminal), files)
+  let (_, docked) = update(dispatch, Terminal(@terminal.Msg::toggle()), files)
   assert_true(docked.mobile_presentation().transcript_visible)
   let (_, covered) = update(
     dispatch,
-    Terminal(@terminal.ToggleMaximized),
+    Terminal(@terminal.Msg::toggle_maximized()),
     docked,
   )
   assert_false(covered.mobile_presentation().transcript_visible)
   let (_, restored) = update(
     dispatch,
-    Terminal(@terminal.ToggleMaximized),
+    Terminal(@terminal.Msg::toggle_maximized()),
     covered,
   )
   assert_true(restored.mobile_presentation().transcript_visible)

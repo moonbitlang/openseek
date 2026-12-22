@@ -276,7 +276,7 @@ fn update_cloud_composer_action(
       }
       update_msg(
         dispatch,
-        Terminal(@terminal.RevealCommand(shell=pending.id)),
+        Terminal(@terminal.Msg::reveal_command(shell=pending.id)),
         model,
       )
     }
@@ -827,7 +827,7 @@ fn update_host_composer_action(
       }
       update_msg(
         dispatch,
-        Terminal(@terminal.RevealCommand(shell=pending.id)),
+        Terminal(@terminal.Msg::reveal_command(shell=pending.id)),
         model,
       )
     }

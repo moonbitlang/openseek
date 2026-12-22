@@ -1587,7 +1587,7 @@ fn bridge_notification(
         payload.data,
       )
     TerminalExit(payload) =>
-      @terminal.SessionExited(
+      @terminal.Msg::session_exited(
         channel=@terminal.Host(channel),
         id=payload.id,
         code=payload.code,

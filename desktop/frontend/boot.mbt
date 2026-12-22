@@ -90,7 +90,11 @@ fn app_shortcut_sub_loader(
           app_shortcut_message(keyboard, is_apple) is Some(message) else {
           return
         }
-        if (message is Terminal(@terminal.ToggleTerminal) && !terminal) ||
+        if (
+            message is Terminal(terminal_msg) &&
+            terminal_msg.is_toggle() &&
+            !terminal
+          ) ||
           (
             message is (QuickOpenOpen(_) | ToggleKeyboardShortcuts) &&
             @mobile_shell.owns(TranscriptOnly)
@@ -301,7 +305,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     !keyboard.shift_key() &&
     !keyboard.is_composing() &&
     !keyboard.repeat() {
-    return Some(Terminal(@terminal.ToggleTerminal))
+    return Some(Terminal(@terminal.Msg::toggle()))
   }
   let command = if is_apple {
     keyboard.meta_key() && !keyboard.ctrl_key()
@@ -326,7 +330,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     ("KeyO", false) => Some(AddProjectRequested)
     ("KeyB", false) => Some(ToggleSidebar)
     ("KeyB", true) => Some(ToggleRightPanel)
-    ("KeyJ", false) if is_apple => Some(Terminal(@terminal.ToggleTerminal))
+    ("KeyJ", false) if is_apple => Some(Terminal(@terminal.Msg::toggle()))
     ("KeyF", true) => Some(ExplorerRequested(ExplorerSearch))
     _ => None
   }
