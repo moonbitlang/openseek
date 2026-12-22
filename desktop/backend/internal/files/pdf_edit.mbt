@@ -223,6 +223,7 @@ priv struct PdfEditSource {
   doc : @pdf.PdfDocument
   lines : Array[@protocol.PdfEditableLine]?
   mut draft : PdfDraft?
+  mut layout : PdfLayoutPage?
 }
 
 ///|
@@ -251,7 +252,15 @@ fn remember_pdf_source(
   lines : Array[@protocol.PdfEditableLine]?,
 ) -> PdfEditSource {
   record_pdf_sig_sha256_digest(target, sig, digest)
-  let source : PdfEditSource = { target, sig, digest, doc, lines, draft: None, }
+  let source : PdfEditSource = {
+    target,
+    sig,
+    digest,
+    doc,
+    lines,
+    draft: None,
+    layout: None,
+  }
   pdf_edit_source.val = Some(source)
   source
 }
@@ -834,6 +843,142 @@ pub async fn inspect_pdf_text(
 }
 
 ///|
+async fn apply_pdf_edit(
+  doc : @pdf.PdfDocument,
+  payload : @protocol.EditPdfTextPayload,
+  bundled_fonts_dir : String?,
+  extra_fonts : ArrayView[@textedit.FallbackFontData],
+  allow_system_fonts : Bool,
+) -> Result[@pdf.PdfDocument, String] {
+  let apply_with_resolver = (
+    target_doc : @pdf.PdfDocument,
+    resolver : @textedit.FontResolver,
+  ) => {
+    if !payload.segments.is_empty() {
+      let effective_ids = if payload.line_ids.is_empty() {
+        [payload.line_id]
+      } else {
+        payload.line_ids
+      }
+      let effective_expected = if payload.expected_line_texts.is_empty() {
+        [payload.expected_text]
+      } else {
+        payload.expected_line_texts
+      }
+      let rich_req = @textedit.PdfRichBlockEdit::{
+        page: payload.page,
+        line_ids: effective_ids,
+        expected_line_texts: effective_expected,
+        segments: [
+          for seg in payload.segments => {
+            { span_index: seg.span_index, text: seg.text, }
+          }
+        ],
+        wrap_width_user: payload.wrap_width_user,
+        line_leading_user: payload.line_leading_user,
+      }
+      @textedit.apply_rich_block_edits(target_doc, [rich_req], fonts=resolver)
+    } else {
+      let edit_req = @textedit.PdfTextEdit::{
+        page: payload.page,
+        target: ByLineId(line_id=payload.line_id, char_range=None),
+        expected_text: payload.expected_text,
+        replacement_text: payload.replacement_text,
+        style_override: None,
+        shift_trailing_in_line: true,
+      }
+      @textedit.apply_text_edits(target_doc, [edit_req], fonts=resolver)
+    }
+  }
+  let (edited, _) = try
+    apply_with_resolver(
+      doc.copy(),
+      @textedit.FontResolver::from_fonts(extra_fonts),
+    )
+  catch {
+    FallbackGlyphMissing(..) as missing_err => {
+      if !allow_system_fonts && bundled_fonts_dir is None {
+        return Err(pdf_textedit_error_message(missing_err))
+      }
+      let combined : Array[@textedit.FallbackFontData] = []
+      for f in extra_fonts {
+        combined.push(f)
+      }
+      for
+        f in load_bundled_and_system_fonts(
+          bundled_fonts_dir, allow_system_fonts,
+        ) {
+        combined.push(f)
+      }
+      try
+        apply_with_resolver(
+          doc.copy(),
+          @textedit.FontResolver::from_fonts(combined),
+        )
+      catch {
+        err => return Err(pdf_textedit_error_message(err))
+      } noraise {
+        ok => ok
+      }
+    }
+    err => return Err(pdf_textedit_error_message(err))
+  } noraise {
+    ok => ok
+  }
+  Ok(edited)
+}
+
+///|
+// Resolve the original target once. Subsequent revisions use the same
+// paragraph template, independently of the last draft's line breaks.
+async fn preview_pdf_layout(
+  source : PdfEditSource,
+  payload : @protocol.EditPdfTextPayload,
+  expected_pages : Int32,
+  bundled_fonts_dir : String?,
+  extra_fonts : ArrayView[@textedit.FallbackFontData],
+  allow_system_fonts : Bool,
+) -> @protocol.EditPdfTextReply? {
+  guard (source.preview_layout(payload, expected_pages) catch { _ => None })
+    is Some(layout) else {
+    return None
+  }
+  let page_edit = {
+    ..payload,
+    page: 1,
+    line_id: layout.line_ids[0],
+    line_ids: layout.line_ids,
+  }
+  guard apply_pdf_edit(
+      layout.doc,
+      page_edit,
+      bundled_fonts_dir,
+      extra_fonts,
+      allow_system_fonts,
+    )
+    is Ok(edited) else {
+    return None
+  }
+  guard extract_protocol_pdf_lines(edited) is Ok(lines) else { return None }
+  guard (layout.restore_paint(edited) catch { _ => false }) else { return None }
+  let bytes = @pdf.pdf_write_document(edited) catch { _ => return None }
+  if bytes.length() > MaxOfficeFileBytes {
+    return Some(
+      PdfTextRefused(message="Edited PDF exceeds maximum supported size."),
+    )
+  }
+  if expected_pages == 1 && layout.paint is None && extra_fonts.is_empty() {
+    source.draft = Some({
+      payload,
+      bundled_fonts_dir,
+      allow_system_fonts,
+      doc: edited,
+    })
+  }
+  Some(PdfTextPreview(data_base64=@base64.encode(bytes), lines~))
+}
+
+///|
 /// Preview uses the same edits and fonts as save, but returns a one-page
 /// document before the write path and never advances the on-disk signature.
 pub async fn edit_pdf_text(
@@ -922,45 +1067,12 @@ pub async fn edit_pdf_text(
     if payload.page < 1 || payload.page > expected_pages {
       return PdfTextRefused(message="Page \{payload.page} is out of range.")
     }
-    let apply_with_resolver = (
-      target_doc : @pdf.PdfDocument,
-      resolver : @textedit.FontResolver,
-    ) => {
-      if !payload.segments.is_empty() {
-        let effective_ids = if payload.line_ids.is_empty() {
-          [payload.line_id]
-        } else {
-          payload.line_ids
-        }
-        let effective_expected = if payload.expected_line_texts.is_empty() {
-          [payload.expected_text]
-        } else {
-          payload.expected_line_texts
-        }
-        let rich_req = @textedit.PdfRichBlockEdit::{
-          page: payload.page,
-          line_ids: effective_ids,
-          expected_line_texts: effective_expected,
-          segments: [
-            for seg in payload.segments => {
-              { span_index: seg.span_index, text: seg.text, }
-            }
-          ],
-          wrap_width_user: payload.wrap_width_user,
-          line_leading_user: payload.line_leading_user,
-        }
-        @textedit.apply_rich_block_edits(target_doc, [rich_req], fonts=resolver)
-      } else {
-        let edit_req = @textedit.PdfTextEdit::{
-          page: payload.page,
-          target: ByLineId(line_id=payload.line_id, char_range=None),
-          expected_text: payload.expected_text,
-          replacement_text: payload.replacement_text,
-          style_override: None,
-          shift_trailing_in_line: true,
-        }
-        @textedit.apply_text_edits(target_doc, [edit_req], fonts=resolver)
-      }
+    if preview &&
+      preview_pdf_layout(
+        source, payload, expected_pages, bundled_fonts_dir, extra_fonts, allow_system_fonts,
+      )
+      is Some(reply) {
+      return reply
     }
     let updated_doc = if extra_fonts.is_empty() &&
       source.draft is Some(draft) &&
@@ -969,43 +1081,12 @@ pub async fn edit_pdf_text(
       draft.allow_system_fonts == allow_system_fonts {
       draft.doc
     } else {
-      let (edited, _) = try
-        apply_with_resolver(
-          doc.copy(),
-          @textedit.FontResolver::from_fonts(extra_fonts),
-        )
-      catch {
-        FallbackGlyphMissing(..) as missing_err => {
-          if !allow_system_fonts && bundled_fonts_dir is None {
-            return PdfTextRefused(
-              message=pdf_textedit_error_message(missing_err),
-            )
-          }
-          let combined : Array[@textedit.FallbackFontData] = []
-          for f in extra_fonts {
-            combined.push(f)
-          }
-          for
-            f in load_bundled_and_system_fonts(
-              bundled_fonts_dir, allow_system_fonts,
-            ) {
-            combined.push(f)
-          }
-          try
-            apply_with_resolver(
-              doc.copy(),
-              @textedit.FontResolver::from_fonts(combined),
-            )
-          catch {
-            err =>
-              return PdfTextRefused(message=pdf_textedit_error_message(err))
-          } noraise {
-            ok => ok
-          }
-        }
-        err => return PdfTextRefused(message=pdf_textedit_error_message(err))
-      } noraise {
-        ok => ok
+      let edited = match
+        apply_pdf_edit(
+          doc, payload, bundled_fonts_dir, extra_fonts, allow_system_fonts,
+        ) {
+        Ok(edited) => edited
+        Err(message) => return PdfTextRefused(message~)
       }
       if preview && extra_fonts.is_empty() {
         source.draft = Some({

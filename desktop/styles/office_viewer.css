@@ -1498,7 +1498,6 @@
   cursor: not-allowed;
 }
 
-.pdf-inplace-preview,
 .pdf-inplace-marks {
   position: absolute;
   inset: 0;
@@ -1508,6 +1507,8 @@
 }
 
 .pdf-inplace-preview {
+  position: absolute;
+  pointer-events: none;
   z-index: -1;
 }
 

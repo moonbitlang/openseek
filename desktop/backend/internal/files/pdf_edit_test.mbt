@@ -655,3 +655,55 @@ async test "preview drafts are isolated and cached pages match fresh inspection 
   assert_true(@files.edit_pdf_text(subsequent) is PdfTextConflict(..))
   assert_eq(@fs.read_binary(file), original)
 }
+
+///|
+async test "paragraph previews lay out just the edited block and preserve neighboring text in the painted page" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-layout-")
+  defer @fs.remove(dir, recursive=true)
+  let file = "\{dir}/paragraphs.pdf"
+  let original = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  @fs.write_binary(file, original, create_mode=CreateOrTruncate)
+  let path = @pathx.Path(@fs.realpath(file))
+    .to_absolute()
+    .unwrap()
+    .to_uri_path()
+    .unwrap()
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+    fail("inspect")
+  }
+  for index in [2, 3, 0, 1] {
+    let line = lines[index]
+    for text in ["Short", "A much longer draft", "", "Next"] {
+      let payload = plain_line_edit_payload(
+        path,
+        sig,
+        line.page,
+        line.line_id,
+        line.text,
+        text,
+      )
+      let edit = { ..payload, segments: [{ span_index: Some(0), text, }], }
+      guard @files.edit_pdf_text(edit, preview=true, allow_system_fonts=false)
+        is PdfTextPreview(data_base64~, lines=layout) else {
+        fail("preview")
+      }
+      let painted = @pdf.pdf_read_document_from_bytes(
+        @base64.decode(data_base64),
+      )
+      assert_eq(painted.endpage(), 1)
+      let blocks = @textedit.inspect_page_text_blocks(painted, 1)
+      let neighbor = lines[if index % 2 == 0 { index + 1 } else { index - 1 }]
+      assert_true(blocks.any(b => b.text == neighbor.text))
+      if text.is_empty() {
+        assert_true(layout.is_empty())
+        assert_eq(blocks.length(), 1)
+      } else {
+        assert_eq(layout.map(b => b.text), [text])
+        assert_eq(blocks.length(), 2)
+        assert_eq(blocks[index % 2].text, text)
+        assert_eq(blocks[index % 2].baseline_origin.y, line.baseline_y)
+      }
+    }
+  }
+  assert_eq(@fs.read_binary(file), original)
+}

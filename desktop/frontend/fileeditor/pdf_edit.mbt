@@ -1289,6 +1289,81 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|    for (const key of ["left", "top", "width", "height"]) el.style[key] = rect[key] + "px";
   #|  };
   #|  const bounds = (geom, line) => geom.rect(line.trimmed_min_x, line.trimmed_min_y, line.trimmed_max_x, line.trimmed_max_y);
+  #|  // Reflow can split the paragraph into several inspected blocks. Only
+  #|  // join fragments when they account for the exact input, ignoring wrap spaces.
+  #|  const previewBlock = (line, lines, text) => {
+  #|    const compact = s => s.replace(/\s/gu, "");
+  #|    const target = compact(text);
+  #|    const candidates = lines.filter(b => b.spans.length);
+  #|    if (!target || !candidates.length) return null;
+  #|    const first = nearest(candidates, b =>
+  #|      Math.hypot(b.baseline_x - line.baseline_x, b.baseline_y - line.baseline_y));
+  #|    let content = compact(first.text);
+  #|    if (content === target) return first;
+  #|    const block = { ...first, spans: [...first.spans] };
+  #|    for (let i = candidates.indexOf(first) + 1; i < candidates.length; i++) {
+  #|      const part = candidates[i];
+  #|      content += compact(part.text);
+  #|      if (!target.startsWith(content)) break;
+  #|      for (const span of part.spans) {
+  #|        const prev = block.spans.at(-1);
+  #|        const row = prev.line_index + (Math.abs(span.baseline_y - prev.baseline_y) > 0.01 ? 1 : 0);
+  #|        block.spans.push({ ...span, line_index: row });
+  #|      }
+  #|      for (const axis of ["x", "y"]) {
+  #|        const lo = "trimmed_min_" + axis, hi = "trimmed_max_" + axis;
+  #|        block[lo] = Math.min(block[lo], part[lo]);
+  #|        block[hi] = Math.max(block[hi], part[hi]);
+  #|      }
+  #|      if (content === target) return block;
+  #|    }
+  #|    return first;
+  #|  };
+  #|  // Compare glyph intervals against the saved canvas. Reflow may merge
+  #|  // spans even when every glyph in them stays in exactly the same place.
+  #|  const previewRegion = (original, draft, viewport, source) => {
+  #|    const glyphs = block => {
+  #|      const result = [];
+  #|      for (const span of block?.spans || []) {
+  #|        for (let i = 1; i < span.carets.length; i++) {
+  #|          const [from, x] = span.carets[i-1], [to, end] = span.carets[i];
+  #|          result.push({ span, x, end, text: span.text.slice(from, to) });
+  #|        }
+  #|      }
+  #|      return result;
+  #|    };
+  #|    const old = glyphs(original), next = glyphs(draft);
+  #|    let start = 0, a = old.length, b = next.length;
+  #|    const sx = source.width / viewport.width, sy = source.height / viewport.height;
+  #|    // PDF number serialization can round coordinates by a few millionths.
+  #|    const epsilon = 0.01 / (viewport.scale * Math.max(sx, sy));
+  #|    const same = (x, y) => x.text === y.text && Math.abs(x.x - y.x) < epsilon &&
+  #|      Math.abs(x.end - y.end) < epsilon && Math.abs(x.span.baseline_y - y.span.baseline_y) < epsilon &&
+  #|      x.span.font_family === y.span.font_family && x.span.font_size_user === y.span.font_size_user &&
+  #|      x.span.font_weight === y.span.font_weight && x.span.is_italic === y.span.is_italic &&
+  #|      x.span.text_color === y.span.text_color;
+  #|    while (start < a && start < b && same(old[start], next[start])) start++;
+  #|    while (a > start && b > start && same(old[a - 1], next[b - 1])) { a--; b--; }
+  #|    let left = source.width, top = source.height, right = 0, bottom = 0;
+  #|    const include = ({ span, x: from, end }) => {
+  #|      // Font ink can overhang its advance box (italic bearings, accents).
+  #|      const pad = span.font_size_user * 0.25;
+  #|      const [x, y] = viewport.convertToViewportPoint(Math.min(from, end) - pad, span.min_y - pad);
+  #|      const [u, v] = viewport.convertToViewportPoint(Math.max(from, end) + pad, span.max_y + pad);
+  #|      left = Math.min(left, Math.floor(Math.min(x,u)*sx)-1);
+  #|      top = Math.min(top, Math.floor(Math.min(y,v)*sy)-1);
+  #|      right = Math.max(right, Math.ceil(Math.max(x,u)*sx)+1);
+  #|      bottom = Math.max(bottom, Math.ceil(Math.max(y,v)*sy)+1);
+  #|    };
+  #|    for (let i = start; i < a; i++) include(old[i]);
+  #|    for (let i = start; i < b; i++) include(next[i]);
+  #|    if (start === a && start === b) include({ span: original, x: original.min_x, end: original.max_x });
+  #|    left = Math.max(0, left);
+  #|    top = Math.max(0, top);
+  #|    const width = Math.max(1, Math.min(source.width, right)-left);
+  #|    const height = Math.max(1, Math.min(source.height, bottom)-top);
+  #|    return { left, top, width, height, transform: [sx, 0, 0, sy, -left, -top] };
+  #|  };
   #|  // New text keeps the style at the insertion point. Keep empty span slots
   #|  // because pdflite uses the original indices to identify unchanged runs.
   #|  const replaceRange = (segments, start, end, inserted) => {
@@ -1546,7 +1621,8 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        }
   #|        const asset = name => new URL("/assets/vendor/pdfjs/" + name + "/", document.baseURI).href;
   #|        task = pdfjs.getDocument({
-  #|          worker, data: Uint8Array.from(atob(reply.data_base64), c => c.charCodeAt(0)),
+  #|          worker, data: Uint8Array.fromBase64 ? Uint8Array.fromBase64(reply.data_base64) :
+  #|            Uint8Array.from(atob(reply.data_base64), c => c.charCodeAt(0)),
   #|          cMapUrl: asset("cmaps"), cMapPacked: true, standardFontDataUrl: asset("standard_fonts"),
   #|          wasmUrl: asset("wasm"), iccUrl: asset("iccs"), isEvalSupported: false, enableXfa: false,
   #|        });
@@ -1554,30 +1630,26 @@ extern "js" fn mount_pdf_text_edit_overlay(
   #|        const page = await doc.getPage(1);
   #|        if (!current()) return;
   #|        const source = pageEl.querySelector(".canvasWrapper canvas:not(.hiddenCanvasElement)");
-  #|        const next = document.createElement("canvas");
-  #|        next.width = source.width;
-  #|        next.height = source.height;
+  #|        const draft = previewBlock(line, reply.lines, text);
   #|        const viewport = geom.viewport;
-  #|        renderTask = page.render({ canvasContext: next.getContext("2d"), viewport,
-  #|          transform: [next.width / viewport.width, 0, 0, next.height / viewport.height, 0, 0] });
+  #|        const region = previewRegion(line, draft, viewport, source);
+  #|        const next = document.createElement("canvas");
+  #|        next.width = region.width;
+  #|        next.height = region.height;
+  #|        // Snap the crop in device pixels first, then place it relative to the
+  #|        // original canvas so fractional zoom and rotated pages stay aligned.
+  #|        next.style.left = 100 * region.left / source.width + "%";
+  #|        next.style.top = 100 * region.top / source.height + "%";
+  #|        next.style.width = 100 * region.width / source.width + "%";
+  #|        next.style.height = 100 * region.height / source.height + "%";
+  #|        renderTask = page.render({ canvasContext: next.getContext("2d"), viewport, transform: region.transform });
   #|        await renderTask.promise;
   #|        if (!current()) return;
   #|        next.className = canvas.className;
   #|        canvas.replaceWith(next);
   #|        canvas = next;
   #|        rendered = text;
-  #|        const candidates = reply.lines.filter(b => b.spans.length);
-  #|        block = text.trim() && candidates.length ? nearest(candidates, b =>
-  #|          Math.hypot(b.baseline_x - line.baseline_x, b.baseline_y - line.baseline_y)) : line;
-  #|        // A preview made while an earlier write is pending still has
-  #|        // the old page background. Leave other pending blocks visible.
-  #|        if (pending.size) {
-  #|          const a = bounds(geom, line), b = bounds(geom, block);
-  #|          const x = Math.min(a.left,b.left), y = Math.min(a.top,b.top);
-  #|          const right = Math.max(a.left+a.width,b.left+b.width);
-  #|          const bottom = Math.max(a.top+a.height,b.top+b.height);
-  #|          canvas.style.clipPath = `inset(${y-2}px ${layer.clientWidth-right-2}px ${layer.clientHeight-bottom-2}px ${x-2}px)`;
-  #|        }
+  #|        block = draft || line;
   #|        feedback.textContent = "";
   #|        layout();
   #|      } catch (err) {
