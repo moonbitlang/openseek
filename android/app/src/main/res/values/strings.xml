@@ -25,6 +25,7 @@
     <string name="workspaces">Workspaces</string>
     <string name="remote_workspaces">Remote workspaces</string>
     <string name="recent_chats">Recent chats</string>
+    <string name="chats">Chats</string>
     <string name="no_project_chats">Conversations</string>
     <string name="start_cloud_conversation">Start a cloud conversation</string>
     <string name="no_cloud_conversations">No cloud conversations yet.</string>
