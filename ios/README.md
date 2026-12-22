@@ -1,6 +1,6 @@
 # MoonBit 365 for iOS
 
-UIKit + SwiftUI shell hosting the bundled MoonBit frontend (`Console.webarchive`) over `SeekMoonMobileShell/2`.
+UIKit + SwiftUI shell hosting the bundled MoonBit frontend over `SeekMoonMobileShell/2`.
 See [Mobile App Design & Style Constraints](../docs/design/mobile-app.md) for UI/style rules and [Mobile Shell V2](../desktop/frontend/mobile_shell/README.md) for protocol contracts.
 
 ## Build & Run
@@ -10,7 +10,8 @@ Requires Node.js, MoonBit, and Xcode (iOS 17.4+ simulator or physical iPhone).
 1. Open `ios/MoonBit365.xcodeproj` in Xcode.
 2. Select scheme **MoonBit365** and an iPhone simulator (or your device with Signing & Capabilities configured), then press **⌘R**.
 
-The Xcode build packages the browser frontend from the same checkout (or `SEEKMOON_BROWSER_DIR`) as `Console.webarchive`.
+The Xcode build packages the browser frontend from the same checkout (or `SEEKMOON_BROWSER_DIR`) as `Console.webarchive.lzfse`.
+The app decompresses it in memory off the main thread when WebKit needs a new document. It keeps no expanded copy on disk.
 
 ## TestFlight & CI
 

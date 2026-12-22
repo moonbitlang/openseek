@@ -41,6 +41,7 @@ import WebKit
     }
     private var awaitingDocumentPolicy: (url: URL, navigation: WKNavigation)?
     private var queuedDocument: (url: URL, content: Document)?
+    private var preparingArchive = false
     private(set) var awaitingDocumentCommit = false
     private var signIn: SignIn?
     private var downloads: [WKDownload: (temporaryFile: URL, filename: String)] = [:]
@@ -293,41 +294,54 @@ import WebKit
 
     // WebKit identifies the request by URL in its policy callback. Keep one undecided
     // local load so a newer destination can replace it before it commits.
-    private func startNextDocument() {
-        guard awaitingDocumentPolicy == nil, let next = queuedDocument else { return }
-        queuedDocument = nil
+    private func startNextDocument(archive: Result<Data, Error>? = nil) {
+        guard awaitingDocumentPolicy == nil, !preparingArchive, let next = queuedDocument else { return }
         let started: WKNavigation?
         switch next.content {
         case .html(let html):
             started = web.loadHTMLString(html, baseURL: next.url)
         case .archive(let preservingHistory):
-            started = loadArchive(at: next.url, preservingHistory: preservingHistory)
+            guard let archive else {
+                // All routes use the same bytes. Keep the latest destination queued while decoding.
+                preparingArchive = true
+                let read = Task.detached(priority: .userInitiated) { try Self.readBrowserArchive() }
+                Task { [weak self] in
+                    let result = await read.result
+                    self?.preparingArchive = false
+                    self?.startNextDocument(archive: result)
+                }
+                return
+            }
+            switch archive {
+            case .success(let data):
+                started = loadArchive(data, at: next.url, preservingHistory: preservingHistory)
+                archiveNavigation = started
+            case .failure(let error):
+                started = nil
+                showError(error.localizedDescription, url: next.url)
+            }
         }
+        queuedDocument = nil
         if let started {
             pendingNavigation = started
             awaitingDocumentPolicy = (next.url, started)
         }
     }
 
-    private func loadArchive(at url: URL, preservingHistory: Bool) -> WKNavigation? {
-        do {
-            guard let archive = Bundle.main.url(forResource: "Console", withExtension: "webarchive") else {
-                throw CocoaError(.fileNoSuchFile)
-            }
-            let data = try Data(contentsOf: archive, options: .mappedIfSafe)
-            let mime = "application/x-webarchive"
-            if preservingHistory {
-                pendingNavigation = web.load(data, mimeType: mime, characterEncodingName: "utf-8", baseURL: url)
-            } else {
-                let response = URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil)
-                pendingNavigation = web.loadSimulatedRequest(URLRequest(url: url), response: response, responseData: data)
-            }
-            archiveNavigation = pendingNavigation
-            return pendingNavigation
-        } catch {
-            showError(error.localizedDescription, url: url)
-            return nil
+    nonisolated static func readBrowserArchive() throws -> Data {
+        guard let file = Bundle.main.url(forResource: "Console", withExtension: "webarchive.lzfse") else {
+            throw CocoaError(.fileNoSuchFile)
         }
+        return try NSData(contentsOf: file, options: .mappedIfSafe).decompressed(using: .lzfse) as Data
+    }
+
+    private func loadArchive(_ data: Data, at url: URL, preservingHistory: Bool) -> WKNavigation? {
+        let mime = "application/x-webarchive"
+        if preservingHistory {
+            return web.load(data, mimeType: mime, characterEncodingName: "utf-8", baseURL: url)
+        }
+        let response = URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil)
+        return web.loadSimulatedRequest(URLRequest(url: url), response: response, responseData: data)
     }
 
     private func presentStatusCover() {
@@ -485,7 +499,7 @@ import WebKit
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        guard webView === web else { return }
+        guard webView === web, queuedDocument == nil else { return }
         guard !awaitingDocumentCommit || navigation === pendingNavigation else { return }
         awaitingDocumentCommit = false
         if navigation !== pendingNavigation, let page = webView.url, Console.isPage(page) {
@@ -500,7 +514,7 @@ import WebKit
             Task {
                 do {
                     account = try await accountWeb.evaluateJavaScript("localStorage.getItem('seekmoon.account.v1')") as? String
-                    if archiveNavigation != nil { return }
+                    if archiveNavigation != nil || preparingArchive { return }
                     let cookies = await accountWeb.configuration.websiteDataStore.httpCookieStore.allCookies()
                     let host = Console.origin.host!
                     let hasCookie = cookies.contains { cookie in
@@ -518,6 +532,7 @@ import WebKit
             }
             return
         }
+        guard queuedDocument == nil else { return }
         rememberPage()
         if let navigation, navigation === archiveNavigation {
             Task {
