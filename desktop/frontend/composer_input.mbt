@@ -320,6 +320,48 @@ fn Model::composer_input(self : Model) -> @composer.Input {
     )
   }
   match checkout {
+    None if conv.checkout_location is Independent(..) &&
+      self.device_state(conv.device) is Some(dev) =>
+      match dev.directory_for(conv.session_id) {
+        Some(Missing) =>
+          context.push(
+            @composer.ConversationDirectoryNotice(
+              text=tray_text(
+                self.locale,
+                "The conversation folder is missing. Creating an empty folder won't restore its files.",
+                "对话目录已丢失。创建空目录无法恢复原有文件。",
+                "對話目錄已遺失。建立空目錄無法還原原有檔案。",
+                "会話フォルダーが見つかりません。空のフォルダーを作成してもファイルは復元されません。",
+                "Falta la carpeta de la conversación. Crear una carpeta vacía no recuperará los archivos.",
+              ),
+              button=tray_text(
+                self.locale,
+                "Create empty folder",
+                "创建空目录",
+                "建立空目錄",
+                "空のフォルダーを作成",
+                "Crear carpeta vacía",
+              ),
+              recreate=true,
+            ),
+          )
+        Some(Unavailable(message)) =>
+          context.push(
+            @composer.ConversationDirectoryNotice(
+              text=message,
+              button=tray_text(
+                self.locale,
+                "Retry",
+                "重试",
+                "重試",
+                "再試行",
+                "Reintentar",
+              ),
+              recreate=false,
+            ),
+          )
+        _ => ()
+      }
     None => context.push(@composer.WorktreePlacementNotice)
     Some(@interop.MissingWorktree(name~, ..)) =>
       context.push(
@@ -552,6 +594,7 @@ fn Conversation::sent_prompts(
 ///|
 /// What `/ultrareview [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const UltrareviewPrompt : String =
   #|Review the changes on this branch with the bundled review swarm.
   #|
@@ -564,6 +607,7 @@ const UltrareviewPrompt : String =
 ///|
 /// What `/simplify [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const SimplifyPrompt : String =
   #|Sweep this repository for safe simplifications with the bundled simplify workflow.
   #|
@@ -578,6 +622,7 @@ const SimplifyPrompt : String =
 ///|
 /// What `/shrink [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const ShrinkPrompt : String =
   #|Shrink this repository's public API to a fixed point with the bundled shrink workflow.
   #|
@@ -590,6 +635,7 @@ const ShrinkPrompt : String =
 ///|
 /// What `/dream [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
+// language = markdown
 const DreamPrompt : String =
   #|Consolidate recent OpenSeek sessions into durable project memory and reusable skills with the bundled dream workflow.
   #|

@@ -13,8 +13,8 @@ component/  Playwright drivers/assertions for direct MoonBit scenarios
 moonbit/    js-target scenario libraries plus the single runner executable
 ```
 
-`just test-browser-smoke` is the routine browser-correctness gate and runs both
-the `smoke/` and `component/` directories.
+`moonx cli/just test-browser-smoke` is the routine browser-correctness gate and
+runs both the `smoke/` and `component/` directories.
 
 - Smoke tests prefer real gestures and visible outcomes. Use helpers from
   `support/app.js`; do not call deterministic state-control globals when a
@@ -134,15 +134,5 @@ policy and `showUnused` underline. They intentionally do not claim Code's
 `squiggly-inline-deprecated` strike-through: those effects mutate source
 glyphs and are explicitly deferred for the readonly Markdown projection.
 
-`support/test.js` writes `runner.log` and a failure screenshot. Its page
-listeners make unexpected console/page/request/HTTP errors fail the current
-test instead of leaving a green run with a noisy log. Playwright retains traces
-and screenshots on failure, and component reporters attach compact JSON evidence under
-`test-results/browser/**`. Set `READONLY_EDITOR_TEST_VERBOSE=1` or
-`PW_VERBOSE=1` to mirror logs to the terminal.
-
-The current monorepo
-[editor workflow](../../../.github/workflows/editor.yml) runs
-`just test-browser-smoke` but does not upload `test-results/**`. CI traces,
-`runner.log`, attached reports, and failure screenshots are therefore not
-downloadable after the job finishes.
+For failure logs, screenshots, traces, and CI retention, see **Failure Evidence**
+in [../../docs/harness.md](../../docs/harness.md).

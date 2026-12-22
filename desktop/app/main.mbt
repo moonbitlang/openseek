@@ -24,8 +24,7 @@ fn main {
   // loop directly (the external event loop is the only runner), so UI work
   // and shutdown ordering stay on the thread that owns AppKit and CEF.
   // Proton runs everything in one process and supplies the same resource
-  // directory abstraction on every packaged platform. The development
-  // launcher exposes `desktop/` through the same abstraction.
+  // directory abstraction on every packaged platform.
   let executable = match @env.args() {
     [command, ..] => command
     [] => abort("current executable command is unavailable")
@@ -47,10 +46,7 @@ fn main {
   // process before anything downstream — engine, LSP, mbtx snippets — spawns.
   @shellenv.apply_login_shell_env(executable)
   // Proton knows where this host's files are; everything below is told.
-  let resources : @resources.Resources = {
-    dir: @proton.resource_dir(),
-    packaged: @proton.is_packaged(),
-  }
+  let resources : @resources.Resources = { dir: @proton.resource_dir(), }
   let frontend_entry = @host.frontend_entry_path(resources)
   let engine = @engine.engine_command(resources)
   // Links the application page leaves through, opened once the application
@@ -100,8 +96,7 @@ fn main {
   }
   // The identity this process answers to. A development build never answers
   // to the shipped one: `package/build.mjs` generates a project config
-  // carrying its own, and `proton dev` hands that config on to the host
-  // through PROTON_PROJECT_CONFIG, so this call picks it up either way.
+  // carrying its own, and Proton embeds it in the packaged manifest.
   let development = is_development(app)
   let runtime_dir = @host.prepared_runtime_dir(executable)
   // Account state and optional remote permission. Dev deliberately starts
@@ -163,7 +158,7 @@ fn main {
   // channel the frontend listens on — only to the local origin its asset
   // entry serves from. Host commands use the bridge; account, Cloud and
   // publication requests use their HTTP APIs. Remote browsers use the host
-  // method catalog over the relay WebSocket (docs/remote-protocol.md).
+  // method catalog over the relay WebSocket (docs/protocols/remote-protocol.md).
   // One host per identity: `single_instance` hands a later launch to the
   // process already holding that identity's lock, and that process brings its
   // window to the front. It also gives Proton exclusive ownership of the
@@ -171,7 +166,7 @@ fn main {
   let single_instance = single_instance_wanted(matches, development~)
   let windows_updates = if @core_async.platform is Windows &&
     single_instance &&
-    resources.packaged {
+    @proton.is_packaged() {
     configure_windows_updates(app, resources) catch {
       error if @core_async.is_being_cancelled() => raise error
       error => {

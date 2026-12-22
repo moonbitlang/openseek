@@ -376,9 +376,9 @@ The structural validation set is:
 ```sh
 moon check --target all --warn-list +73 --deny-warn
 moon fmt --check
-just test
-just build
-just test-browser-smoke
+moonx cli/just test
+moonx cli/just build
+moonx cli/just test-browser-smoke
 ```
 
 These are the required checks documented in `docs/quality.md`; run the subset

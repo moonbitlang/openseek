@@ -379,4 +379,144 @@ test "browser event policy drops ERR_ABORTED but keeps real failures" {
       ),
     ),
   )
+  assert_true(
+    @browser_chrome.classify_event(
+      CloudOpenRequested(
+        account="acct-1",
+        request="req-2",
+        session="cloud-1",
+        url="https://example.test/cloud",
+      ),
+    )
+    is Some(
+      CloudOpenRequested(
+        account="acct-1",
+        request="req-2",
+        session="cloud-1",
+        url="https://example.test/cloud",
+      ),
+    ),
+  )
+}
+
+///|
+test "classified native browser notifications preserve failure and termination states" {
+  let (preview, id) = @preview.open_page(
+    @preview.State::empty(),
+    url="https://example.test",
+  )
+  let (placed, _, _) = step(
+    @browser_chrome.State(),
+    PaneMeasured(rect=default_rect),
+    preview~,
+    desired=id,
+  )
+  // Real load failure updates the matching page without disturbing placement.
+  guard @browser_chrome.classify_event(
+      LoadFailed(
+        id~,
+        url="https://example.test",
+        code=-102,
+        text="ERR_CONNECTION_REFUSED",
+      ),
+    )
+    is Some(Preview(load_failed)) else {
+    fail("expected LoadFailed to classify as a preview message")
+  }
+  let failed_preview = @preview.update(load_failed, preview)
+  let (_, after_fail_chrome) = placed.on_preview_msg(load_failed, dark=false)
+  assert_true(after_fail_chrome == placed)
+  assert_eq(
+    @preview.page(failed_preview, id).unwrap().failure,
+    Some("https://example.test: ERR_CONNECTION_REFUSED"),
+  )
+  assert_false(@preview.page(failed_preview, id).unwrap().loading)
+  // ERR_ABORTED is dropped, and stale-URL or unknown-tab failures leave the
+  // current page failure intact.
+  assert_true(
+    @browser_chrome.classify_event(
+      LoadFailed(id~, url="https://example.test", code=-3, text="ERR_ABORTED"),
+    )
+    is None,
+  )
+  guard @browser_chrome.classify_event(
+      LoadFailed(
+        id~,
+        url="https://other.test",
+        code=-105,
+        text="ERR_NAME_NOT_RESOLVED",
+      ),
+    )
+    is Some(Preview(stale_url_failure)) else {
+    fail("expected stale URL failure to classify")
+  }
+  assert_true(
+    @preview.update(stale_url_failure, failed_preview) == failed_preview,
+  )
+  guard @browser_chrome.classify_event(
+      LoadFailed(
+        id=id + 99,
+        url="https://example.test",
+        code=-102,
+        text="ERR_CONNECTION_REFUSED",
+      ),
+    )
+    is Some(Preview(unknown_tab_failure)) else {
+    fail("expected unknown tab failure to classify")
+  }
+  assert_true(
+    @preview.update(unknown_tab_failure, failed_preview) == failed_preview,
+  )
+  // Renderer process termination is preserved even with code -3, and later
+  // title/loading notifications do not clear its failure state.
+  guard @browser_chrome.classify_event(
+      RendererProcessTerminated(
+        id~,
+        url="https://example.test",
+        code=-3,
+        text="Renderer process terminated (status 3): killed",
+      ),
+    )
+    is Some(Preview(terminated_msg)) else {
+    fail("expected RendererProcessTerminated to classify as LoadFailed")
+  }
+  let terminated_preview = @preview.update(terminated_msg, preview)
+  let (_, after_terminated_chrome) = placed.on_preview_msg(
+    terminated_msg,
+    dark=false,
+  )
+  assert_true(after_terminated_chrome == placed)
+  assert_eq(
+    @preview.page(terminated_preview, id).unwrap().failure,
+    Some("https://example.test: Renderer process terminated (status 3): killed"),
+  )
+  guard @browser_chrome.classify_event(TitleUpdated(id~, title="Crashed tab"))
+    is Some(Preview(title_msg)) else {
+    fail("expected TitleUpdated to classify")
+  }
+  guard @browser_chrome.classify_event(LoadingChanged(id~, loading=false))
+    is Some(Preview(loading_msg)) else {
+    fail("expected LoadingChanged to classify")
+  }
+  let settled_terminated = @preview.update(
+    loading_msg,
+    @preview.update(title_msg, terminated_preview),
+  )
+  assert_eq(
+    @preview.page(settled_terminated, id).unwrap().failure,
+    Some("https://example.test: Renderer process terminated (status 3): killed"),
+  )
+  // A subsequent committed navigation clears the failure state.
+  guard @browser_chrome.classify_event(
+      Navigated(id~, url="https://recovered.test"),
+    )
+    is Some(Preview(navigated_msg)) else {
+    fail("expected Navigated to classify")
+  }
+  let recovered = @preview.update(navigated_msg, settled_terminated)
+  assert_eq(
+    @preview.page(recovered, id).unwrap().url,
+    Some("https://recovered.test"),
+  )
+  assert_true(@preview.page(recovered, id).unwrap().failure is None)
 }

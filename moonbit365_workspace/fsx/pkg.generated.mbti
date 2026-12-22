@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moonbit365_workspace/fsx"
+
+import {
+  "moonbitlang/moonbit365_workspace/pathx",
+}
+
+// Values
+pub async fn ensure_dir(@pathx.Path) -> Unit
+
+pub async fn exists(@pathx.Path) -> Bool
+
+pub async fn is_dir(@pathx.Path) -> Bool
+
+pub async fn read_text_if_exists(@pathx.Path) -> String?
+
+pub async fn write_text(@pathx.Path, String) -> Unit
+
+// Errors
+
+// Types and methods
+type FileLock
+pub async fn FileLock::acquire(@pathx.Path) -> Self
+pub fn FileLock::release(Self) -> Unit
+
+// Type aliases
+
+// Traits

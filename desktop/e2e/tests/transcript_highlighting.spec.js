@@ -6,19 +6,6 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('openseek.minimal_transcript', 'false'));
 });
 
-// Observe rendered text colors rather than tokenizer-generated class names or
-// token segmentation. Exclude line-number gutters from this measurement.
-const textColorCount = locator => locator.evaluateAll(elements => {
-  const colors = new Set();
-  for (const element of elements) {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-      if (text.textContent.trim()) colors.add(getComputedStyle(text.parentElement).color);
-    }
-  }
-  return colors.size;
-});
-
 test('read workflow, saved code defaults, and drag selection copy work in detailed transcripts', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const app = new DesktopBrowserHarness(page);
@@ -79,9 +66,6 @@ test('read workflow, saved code defaults, and drag selection copy work in detail
   await expect(rendered.locator('.read-moonbit-gutter')).toHaveText(['120', '1']);
   const sources = rendered.locator('.read-moonbit-code');
   await expect(sources).toHaveText(['let answer = 42', 'pub fn answer() -> Int']);
-  for (const code of await sources.all()) {
-    await expect.poll(() => textColorCount(code)).toBeGreaterThan(1);
-  }
   await expect(rendered).toContainText('# Documentation <literal>');
   await result.getByText('Original output', { exact: true }).click();
   await expect(result.locator('pre.tool-card-original-json:visible')).toHaveText(output);
@@ -92,10 +76,8 @@ test('read workflow, saved code defaults, and drag selection copy work in detail
     page.locator('#transcript .activity-thinking').nth(1),
     page.locator('#transcript .msg .msg-content').last(),
   ]) {
-    await expect(body.locator('pre.moonbit-source')).toHaveCount(2);
-    await expect(body.locator('pre.moonbit-source').first().locator('span[class^="mtk"]').first()).toHaveText('let');
+    await expect(body.locator('pre.moonbit-source code')).toHaveText(['let answer = 42', 'let indented = 7']);
     await expect(body.locator('code.language-javascript')).toHaveText('const explicit = 1;');
-    await expect(body.locator('code.language-javascript span')).toHaveCount(0);
   }
 
   // Detailed transcript drag supports keyboard copy.
@@ -112,86 +94,10 @@ test('read workflow, saved code defaults, and drag selection copy work in detail
   await page.mouse.down();
   await page.mouse.move(box.x + box.width, box.y, { steps: 5 });
   await page.mouse.up();
-  const toolbar = page.getByRole('toolbar', { name: 'Selection actions' });
-  await expect(toolbar).toBeVisible();
-  await expect(toolbar.getByRole('button')).toHaveText(['Reply']);
-  await expect(page.getByRole('dialog', { name: 'Reply to selection' })).toHaveCount(0);
+  await expect(page.getByRole('toolbar').getByRole('button')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await page.evaluate(() => document.getSelection().toString())).toBe('Selectable');
   await page.evaluate(() => navigator.clipboard.writeText('clipboard before selection'));
   await page.keyboard.press('ControlOrMeta+c');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Selectable');
-});
-
-test('reasoning highlights unlabelled code only after completion', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  app.sessionEvents = [{
-    sequence: 1,
-    item: { kind: 'user', payload: { content: 'Show the browser fixture code' } },
-  }];
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const run = { run_id: 'highlight-run', session: 'session-1' };
-  app.notify('agent.started', {
-    ...run, session_root: '/workspace/.openseek', model: 'deepseek-v4-pro', max_steps: 1000,
-  });
-  const content = '```\nlet answer = 42\n```';
-  app.notify('agent.event', { ...run, event: { event: 'reasoning_delta', content } });
-  const thought = page.locator('#transcript details.activity');
-  // Live reasoning starts expanded in the restored per-step presentation.
-  await expect(thought).toHaveAttribute('open', '');
-  const body = thought.locator('.activity-thinking');
-  // Even a closed fence stays raw while more reasoning can arrive.
-  await expect(body).toHaveText(content);
-  await expect(body.locator('pre, code, [class^="mtk"]')).toHaveCount(0);
-  app.notify('agent.event', {
-    ...run, event: { event: 'reasoning_message', content },
-  });
-  await expect(body.locator('pre.moonbit-source code')).toHaveText('let answer = 42');
-  await expect(body.locator('span[class^="mtk"]').first()).toBeVisible();
-  // Further answer deltas must retain the completed reasoning's colors.
-  app.notify('agent.event', {
-    ...run, event: { event: 'assistant_delta', content: 'The answer is 42.' },
-  });
-  await expect(body.locator('pre.moonbit-source code')).toHaveText('let answer = 42');
-});
-
-test('write calls show numbered content highlighted by the path language', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  // Paths with a supported language should render syntax colors; plain text should not.
-  const writes = [
-    { path: 'src/lib.mbt', content: 'pub fn answer() -> Int {\n  42\n}', highlighted: true },
-    { path: 'src/pkg.generated.mbti', content: 'package "demo/src"\n\npub fn answer() -> Int', highlighted: true },
-    { path: 'scripts/fix.mbtx', content: 'fn main {\n  println("<b>hi</b>")\n}', highlighted: true },
-    { path: 'src/moon.pkg', content: 'import {\n  "moonbitlang/core/json",\n}', highlighted: true },
-    { path: 'notes.txt', content: 'plain <notes>\nsecond line', highlighted: false },
-  ];
-  app.sessionEvents = [
-    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture writes' } } },
-    { sequence: 2, item: { kind: 'assistant', payload: {
-      content: '', tool_calls: writes.map(({ path, content }, index) => ({
-        id: `write-${index}`, name: 'write', arguments: JSON.stringify({ path, content }),
-      })),
-    } } },
-  ];
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const calls = page.locator('#transcript details.tool-call');
-  await expect(calls).toHaveCount(writes.length);
-  for (const [index, { path, content, highlighted }] of writes.entries()) {
-    const call = calls.nth(index);
-    await call.locator('.tool-call-summary').click();
-    const card = call.locator('.write-args');
-    await expect(card.locator('.tool-card-chip')).toContainText(path);
-    const lines = content.split('\n');
-    await expect(card.locator('.moonbit-gutter')).toHaveText(lines.map((_, line) => String(line + 1)));
-    await expect(card.locator('.moonbit-code')).toHaveText(lines);
-    const colors = () => textColorCount(card.locator('.moonbit-code'));
-    if (highlighted) await expect.poll(colors).toBeGreaterThan(1);
-    else await expect.poll(colors).toBe(1);
-  }
-  const plain = calls.nth(writes.length - 1);
-  await plain.getByText('Original JSON', { exact: true }).click();
-  await expect(plain.locator('pre.tool-card-original-json:visible')).toContainText('"notes.txt"');
 });

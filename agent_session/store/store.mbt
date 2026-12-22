@@ -532,7 +532,8 @@ pub async fn SessionStore::read_base_prompt(
 /// The copy is `Session::fork` of the source as it is durably recorded now —
 /// read under the source's shared lock, so it is one consistent log even
 /// while another process appends to it — and carries the source's display
-/// title and model. The scratch/artifact subtree is copied so inherited file references
+/// title and model. Both the flat `artifacts/` directory and any legacy
+/// `scratch/artifact/` subtree are copied so inherited artifact references
 /// resolve to independent files. Predictions, job logs, and other scratch
 /// files are the source's own working state and are not copied.
 /// Sub-run sessions are not copied either, and nothing
@@ -589,8 +590,13 @@ pub async fn SessionStore::fork(
       fail("session \{fork.value()} already exists")
     error => raise error
   }
+  let source_artifacts = self.artifacts_dir(source)
+  if path_entry_exists_no_follow(source_artifacts) {
+    validate_artifact_directory(self.session_dir(source), source_artifacts)
+    copy_flat_artifacts(source_artifacts, self.artifacts_dir(fork))
+  }
   let source_files = self.artifact_dir(source)
-  if @fs.exists(source_files) {
+  if path_entry_exists_no_follow(source_files) {
     validate_artifact_directory(self.scratch_dir(source), source_files)
     let destination = self.artifact_dir(fork)
     @fs.mkdir(destination, recursive=true, permission=0o700)

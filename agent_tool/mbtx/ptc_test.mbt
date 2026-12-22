@@ -297,3 +297,60 @@ async test "PTC write preserves existing permissions and scope restrictions" {
     })
   })
 }
+
+///|
+async test "PTC scripts reach artifact via @tools.call while direct writes to artifacts_dir are blocked" {
+  @vfs.with_tmpdir(root => {
+    let ws = "\{root}/ws"
+    let scratch = "\{root}/scratch"
+    let artifacts = "\{root}/artifacts"
+    @fs.mkdir(ws)
+    @fs.mkdir(scratch)
+    @async.with_task_group(group => {
+      let state = @agent_tool.FileStateMap()
+      let tools = @agent_tool.Tools([
+        state.serialize(
+          @artifact.definition(
+            artifacts_dir=artifacts,
+            workspace_root=ws,
+            scratch_dir=scratch,
+          ),
+        ),
+      ])
+      let service = @ptc.Service::start(group, tools, call_timeout_ms=5000)
+      let tool = @mbtx.definition(
+        workspace_root=ws,
+        file_state=state,
+        scratch_dir=scratch,
+        artifacts=true,
+        program_service=service,
+      )
+      let out = @async.with_timeout(30000, () => {
+        dispatch(tool, {
+          "source": (
+            #|---
+            #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async", "moonbitlang/core/async/fs" }
+            #|---
+            #|fn main {
+            #|  let direct_blocked = try {
+            #|    @fs.mkdir("ARTIFACTS_DIR", recursive=true)
+            #|    @fs.write_text("ARTIFACTS_DIR/bypass.html", "bad", create_mode=CreateNew)
+            #|    false
+            #|  } catch { _ => true }
+            #|  if !direct_blocked { fail("direct write to artifacts_dir succeeded") }
+            #|  let pub_res = @tools.call("artifact", { "action": "publish", "name": "ptc-v1.html", "content": "<h1>PTC</h1>" })
+            #|  if pub_res.is_error { fail(pub_res.content) }
+            #|  let read_res = @tools.call("artifact", { "action": "read", "name": "ptc-v1.html" })
+            #|  if read_res.is_error || read_res.content != "<h1>PTC</h1>" { fail(read_res.content) }
+            #|  println("PTC artifact ok")
+            #|}
+          ).replace_all(old="ARTIFACTS_DIR", new=artifacts),
+        })
+      })
+      assert_false(out.is_error, msg=out.content)
+      assert_true(out.content.contains("PTC artifact ok"))
+      assert_eq(@fs.read_text("\{artifacts}/ptc-v1.html"), "<h1>PTC</h1>")
+      assert_false(@fs.exists("\{artifacts}/bypass.html"))
+    })
+  })
+}

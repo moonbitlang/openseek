@@ -34,6 +34,21 @@ priv enum UiMessage {
 }
 
 ///|
+pub fn menu_labels(locale : @i18n.Locale) -> Map[String, Json] {
+  {
+    "pin": Json::string(ui(locale, PinLabel)),
+    "unpin": Json::string(ui(locale, UnpinLabel)),
+    "rename": Json::string(
+      ui(locale, RenameLabel).trim_end(chars="…").to_owned(),
+    ),
+    "archive": Json::string(ui(locale, ArchiveLabel)),
+    "delete": Json::string(
+      ui(locale, DeleteLabel).trim_end(chars="…").to_owned(),
+    ),
+  }
+}
+
+///|
 fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
   match (locale, message) {
     (English, PinLabel) => "Pin"

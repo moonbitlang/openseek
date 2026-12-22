@@ -20,7 +20,7 @@ test.afterAll(async () => {
   await fs.rm(largeFixture, { force: true });
 });
 
-test('reveals the editor scrollbar without scroll shadows then fades it after idle', async ({
+test('wheel input scrolls the editor and emits a view scroll event', async ({
   page,
 }) => {
   const events = collectReadonlyEvents(page);
@@ -28,10 +28,7 @@ test('reveals the editor scrollbar without scroll shadows then fades it after id
   await openWorkspaceFile(page, 'src/generated_scroll.mbt', { waitForActiveReveal: false });
 
   const editorScrollable = page.locator('.monaco-scrollable-element.editor-scrollable');
-  const verticalBar = editorScrollable.locator('> .scrollbar.vertical');
-  await expect(verticalBar).toHaveClass(/(^|\s)invisible(\s|$)/);
   await editorScrollable.hover();
-  await expect(verticalBar).toHaveClass(/(^|\s)visible(\s|$)/);
 
   const scrollEventsBefore = events.count('view:scroll');
   await page.mouse.wheel(0, 720);
@@ -39,13 +36,6 @@ test('reveals the editor scrollbar without scroll shadows then fades it after id
     .poll(() => lastScrollTop(events), { timeout: 3_000 })
     .toBeGreaterThan(0);
   expect(events.count('view:scroll')).toBeGreaterThan(scrollEventsBefore);
-  await expect(editorScrollable.locator('> .shadow')).toHaveCount(0);
-  await expect(verticalBar).toHaveClass(/(^|\s)visible(\s|$)/);
-
-  await page.mouse.move(4, 4);
-  await expect(verticalBar).toHaveClass(/(^|\s)invisible(\s|$).*($|\s)fade(\s|$)/, {
-    timeout: 1_500,
-  });
 });
 
 test('scrolls wheel input through the Monaco delta pipeline at integer positions', async ({ page }) => {

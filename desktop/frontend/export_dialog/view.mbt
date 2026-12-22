@@ -176,8 +176,8 @@ pub fn Model::view(
       @html.div(
         [
           ..match content.source {
-            File(HostFile(_, { path, .. }) | CloudFile(path~, ..)) =>
-              [@rui.dialog_description(path)]
+            File(source) =>
+              [@rui.dialog_description(file_source_display_path(source))]
             _ => []
           },
           @rui.dialog_description(
@@ -281,6 +281,15 @@ fn share_progress_label(
 }
 
 ///|
+fn file_source_display_path(source : FileSource) -> String {
+  match source {
+    HostFile(_, { path, .. }) | CloudFile(path~, scope=Workspace, ..) => path
+    CloudFile(path~, scope=Artifact, ..) =>
+      @workspace_file_ref.artifact_display_path(path)
+  }
+}
+
+///|
 pub fn Model::native_form(
   self : Model,
   locale : @i18n.Locale,
@@ -295,8 +304,8 @@ pub fn Model::native_form(
     ui(locale, if file { CloseLabel } else { CloseDialog }),
     Close,
   )
-  if content.source is File(HostFile(_, { path, .. }) | CloudFile(path~, ..)) {
-    form.text(path)
+  if content.source is File(source) {
+    form.text(file_source_display_path(source))
   }
   form.text(
     ui(

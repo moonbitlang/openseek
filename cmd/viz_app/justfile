@@ -1,7 +1,7 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 default:
-    just --list
+    moonx cli/just --list
 
 # Build the session viewer and run its Playwright suite.
 test-browser:

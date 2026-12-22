@@ -1,5 +1,13 @@
 ///|
-const HistoryCacheTimeoutMs = 1000
+const HistoryCacheShortTimeoutMs = 1000
+
+///|
+// Allow the refresh to proceed without a validator after this delay.
+const HistoryRefreshDelayMs = 1000
+
+///|
+// Allow a slow cache to finish after the network refresh starts.
+const HistoryCacheTimeoutMs = 15000
 
 ///|
 fn History::cache_page(self : History) -> @protocol.CloudHistoryCachePage {
@@ -51,6 +59,22 @@ fn ios_history_cache() -> @js.Value? {
 }
 
 ///|
+// WKScriptMessageHandler has no abort signal. Promise.wait() shields such a
+// call from cancellation, so bound the promise itself before awaiting it.
+// language = javascript
+extern "js" fn bound_ios_cache_reply(
+  reply : @js.Promise[@js.Value],
+  timeout_ms : Int32,
+) -> @js.Promise[@js.Value] =
+  #| (reply, ms) => {
+  #|   let timer;
+  #|   const deadline = new Promise((_, reject) => {
+  #|     timer = setTimeout(() => reject(new Error("History cache timeout")), ms);
+  #|   });
+  #|   return Promise.race([reply, deadline]).finally(() => clearTimeout(timer));
+  #| }
+
+///|
 async fn State::history_cache(
   self : State,
   token : String,
@@ -65,14 +89,18 @@ async fn State::history_cache(
     }
   } else if ios_history_cache() is Some(handler) {
     let request : @protocol.CloudHistoryCacheRequest = { token, action, }
-    @async.with_timeout(HistoryCacheTimeoutMs, () => {
+    let timeout = match action {
+      Read(..) | List => HistoryCacheTimeoutMs
+      _ => HistoryCacheShortTimeoutMs
+    }
+    try {
       let reply = @interop.js_method_promise(
         handler,
         "postMessage",
         @js.Value::from_json(request.to_json()),
-      ).wait()
-      @json.from_json(reply.to_json())
-    }) catch {
+      )
+      @json.from_json(bound_ios_cache_reply(reply, timeout).wait().to_json())
+    } catch {
       _ => Done
     }
   } else {
@@ -124,13 +152,30 @@ fn State::read_persistent_history(
       history_reading: true,
       history_cache_request: Some(request),
     }),
-    run(emit, () => {
-      let history = match
-        self.history_cache(token, Read(session~, view=self.history_view)) {
-        Page(Some(page)) => cached_history(page)
-        _ => None
-      }
-      CachedHistoryLoaded(self.epoch, session, request, history)
+    @cmd.custom_cmd(scheduler => {
+      @js.Promise::from_async(() => {
+        let timer = if native_history_cache() {
+          None
+        } else {
+          let slow = Msg::HistoryCacheSlow(self.epoch, session, request)
+          Some(
+            @base_browser.schedule_timeout(
+              () => scheduler.add(emit(slow)),
+              HistoryRefreshDelayMs,
+            ),
+          )
+        }
+        defer (if timer is Some(timer) { timer.dispose() })
+        let history = match
+          self.history_cache(token, Read(session~, view=self.history_view)) {
+          Page(Some(page)) => cached_history(page)
+          _ => None
+        }
+        scheduler.add(
+          emit(CachedHistoryLoaded(self.epoch, session, request, history)),
+        )
+      })
+      |> ignore
     }),
   )
 }

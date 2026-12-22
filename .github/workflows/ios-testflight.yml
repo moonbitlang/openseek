@@ -14,7 +14,7 @@ on:
         required: false
         type: string
       upload:
-        description: Upload to App Store Connect / TestFlight (uncheck to run tests and archive verification only)
+        description: Upload to App Store Connect / TestFlight (uncheck to stop after verifying the unsigned archive)
         required: false
         default: true
         type: boolean
@@ -24,12 +24,11 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
   testflight:
-    name: Build, test, and upload iOS
+    name: Check, archive, and upload iOS
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -93,36 +92,30 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Check full iOS integration results for this commit
-        id: integration
+      - uses: ./.github/actions/check-ios
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: ./.github/actions/setup-moonbit
+
+      # build.mjs verifies these downloads by SHA-256 on every build.
+      - name: Cache browser dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/seekmoon-browser/target/vendor-web/cache
+          key: ios-browser-${{ runner.arch }}-${{ hashFiles('desktop/package/build.mjs') }}
+
+      - name: Build the versioned browser for the archive
         env:
-          GH_TOKEN: ${{ github.token }}
+          SEEKMOON_BROWSER_RELEASE: ${{ steps.config.outputs.version }} (${{ steps.config.outputs.build_number }})
         run: |
           set -euo pipefail
-          # Check the latest attempt, including failures and runs still in progress.
-          if run_id="$(
-            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ios-integration.yml/runs" \
-              -f event=workflow_dispatch -f head_sha="$GITHUB_SHA" -F per_page=1 |
-            jq -er --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
-              .workflow_runs[0]
-              | select(.head_sha == $sha and .head_repository.full_name == $repo
-                       and .event == "workflow_dispatch" and .status == "completed"
-                       and .conclusion == "success")
-              | .id | numbers
-            '
-          )"; then
-            echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-            echo "Reusing [full iOS tests]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id) for \`$GITHUB_SHA\`. Running unit and smoke tests." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "No confirmed integration result for \`$GITHUB_SHA\`. Running the full iOS suite." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Test the release candidate
-        uses: ./.github/actions/ios-tests
-        with:
-          version: ${{ steps.config.outputs.version }}
-          build-number: ${{ steps.config.outputs.build_number }}
-          integration-run: ${{ steps.integration.outputs.run_id }}
+          staging="$RUNNER_TEMP/seekmoon-browser"
+          node desktop/package/build.mjs browser --release --staging-dir "$staging"
+          test -s "$staging/browser/index.html"
+          echo "SEEKMOON_BROWSER_DIR=$staging/browser" >> "$GITHUB_ENV"
 
       - name: Archive Release build
         run: |
@@ -203,6 +196,6 @@ jobs:
             if [[ "${{ inputs.upload }}" == "true" ]]; then
               echo "- **Status**: Uploaded to App Store Connect (TestFlight processing typically takes 5–15 minutes)."
             else
-              echo "- **Status**: Dry run succeeded (tests passed and archive verified; upload skipped)."
+              echo "- **Status**: Dry run succeeded. Lint and Swift unit tests passed. Unsigned archive verified."
             fi
           } >> "$GITHUB_STEP_SUMMARY"

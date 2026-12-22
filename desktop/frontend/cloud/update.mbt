@@ -64,20 +64,25 @@ fn State::list(
 }
 
 ///|
+priv enum PendingHistory {
+  Reuse
+  RefreshAfter
+  Supersede
+}
+
+///|
 fn State::load(
   self : State,
   id : String,
   token : String?,
   emit : @cmd.Emit[Msg],
-  reuse~ : Bool = false,
+  pending~ : PendingHistory = RefreshAfter,
 ) -> (State, @cmd.Cmd) {
   guard token is Some(token) else { return (self, @cmd.none) }
   let conversation = self.conversations.get(id).unwrap_or(Conversation::empty())
-  if conversation.history_reading {
-    // One latest-page read at a time. A revisit shares it. A durable SSE
-    // boundary needs a snapshot that started after it, so the settled read
-    // is applied and then followed by exactly one more read.
-    return if reuse {
+  if conversation.history_reading && !(pending is Supersede) {
+    // Revisits share a read. A durable event needs one follow-up after it.
+    return if pending is Reuse {
       (self, @cmd.none)
     } else {
       (
@@ -196,6 +201,23 @@ fn State::load_older(
       }
     }),
   )
+}
+
+///|
+fn history_access_denied(error : Failure?) -> Bool {
+  error is Some(Unauthorized | Http(403))
+}
+
+///|
+fn Conversation::pending_cache_after_failure(
+  self : Conversation,
+  error : Failure?,
+) -> Int32? {
+  if history_access_denied(error) {
+    None
+  } else {
+    self.history_cache_request
+  }
 }
 
 ///|
@@ -521,7 +543,11 @@ pub fn update(
       }
       (
         next,
-        @cmd.batch([next.cache_account_changed(state.user_id), command, catalog]),
+        @cmd.batch([
+          next.cache_account_changed(state.user_id, emit),
+          command,
+          catalog,
+        ]),
         None,
       )
     }
@@ -1019,6 +1045,12 @@ pub fn update(
         None,
       )
     }
+    DeletedInAnotherTab(epoch, id) => {
+      guard epoch == state.epoch && !state.retired.contains(id) else {
+        return (state, @cmd.none, None)
+      }
+      (state.forget(id), @cmd.none, None)
+    }
     Deleted(epoch, id, request) => {
       guard epoch == state.epoch && state.deletions.get(id) == Some(request) else {
         return (state, @cmd.none, None)
@@ -1138,10 +1170,12 @@ pub fn update(
             let (next, command) = next.send_pending(id, token, emit)
             return (next, command, None)
           }
-          if admitted ||
-            promoted ||
-            (baseline && conversation.watch_status == Reconnecting) ||
-            refresh_history {
+          if baseline && conversation.watch_status == Reconnecting {
+            // A pre-baseline GET may still be hung on the old connection.
+            // Only a read started after this snapshot can finish recovery.
+            let (next, command) = next.load(id, token, emit, pending=Supersede)
+            (next, command, None)
+          } else if admitted || promoted || refresh_history {
             let (next, command) = next.load(id, token, emit)
             (next, command, None)
           } else {
@@ -1211,11 +1245,19 @@ pub fn update(
       }
       let retry = retry_observation(error)
       let request = state.sequence + 1
+      // Before the first snapshot, this connection has not supplied any
+      // state that the in-flight history request could have missed.
+      let interrupted = if !history_access_denied(error) &&
+        conversation.last_seq is None &&
+        conversation.history_reading {
+        conversation
+      } else {
+        conversation.fence_history(request)
+      }
       let next = state.replace(id, {
-        ..conversation.clear_progress().fence_history(request),
+        ..interrupted.clear_progress(),
         live_task: None,
-        // Fence history reads from the interrupted connection. Only a fresh
-        // snapshot can establish the run state for the following history read.
+        history_cache_request: conversation.pending_cache_after_failure(error),
         stream: None,
         history_resume_baseline: None,
         watch_request: conversation.watch_request + 1,
@@ -1254,12 +1296,16 @@ pub fn update(
       let conversation = state.conversations
         .get(id)
         .unwrap_or(Conversation::empty())
+      let read_cache = !conversation.history_cached &&
+        !conversation.history_reading
+      // While retrying the initial load, detach the previous observer so its
+      // disconnect cannot invalidate the replacement read.
       let next = if (
           conversation.outgoing is Some(_) &&
           conversation.watch_status != Disconnected
         ) ||
         conversation.sending ||
-        conversation.stream is Some({ active: true, .. }) {
+        (!read_cache && conversation.stream is Some({ active: true, .. })) {
         state
       } else {
         state.replace(id, {
@@ -1274,23 +1320,30 @@ pub fn update(
             conversation.history_resume_baseline
           },
           watch_request: conversation.watch_request + 1,
-          watch_status: Watching,
+          // Both automatic retries and explicit reopens after a disconnect
+          // must replace a shared GET when the new snapshot arrives.
+          watch_status: if conversation.history_reading &&
+            conversation.watch_status != Watching {
+            Reconnecting
+          } else {
+            Watching
+          },
           stream: None,
           last_seq: None,
           notice: None,
         })
       }
-      let (next, command) = if token is Some(token) &&
-        !conversation.history_cached &&
-        !conversation.history_reading &&
-        conversation.history_cache_request is None {
+      // Share an active refresh. Once it fails, reopening supersedes any
+      // outstanding cache read without waiting for the bridge deadline.
+      let (next, command) = if read_cache && token is Some(token) {
         next.read_persistent_history(id, token, emit)
       } else {
-        next.load(id, token, emit, reuse=true)
+        next.load(id, token, emit, pending=Reuse)
       }
       (next, command, None)
     }
-    CachedHistoryLoaded(epoch, id, request, history) => {
+    HistoryCacheSlow(epoch, id, request)
+    | CachedHistoryLoaded(epoch, id, request, _) => {
       guard epoch == state.epoch &&
         state.conversations.get(id) is Some(conversation) &&
         conversation.history_cache_request == Some(request) else {
@@ -1298,6 +1351,15 @@ pub fn update(
       }
       let awaiting_cache = conversation.request == request &&
         conversation.history_reading
+      guard msg is CachedHistoryLoaded(_, _, _, history) else {
+        guard awaiting_cache && token is Some(_) else {
+          return (state, @cmd.none, None)
+        }
+        // The slow timer starts the refresh but keeps the cache reply eligible.
+        let next = state.replace(id, { ..conversation, history_reading: false, })
+        let (next, command) = next.load(id, token, emit)
+        return (next, command, None)
+      }
       // A boundary observed during the cache read is covered by the network
       // read that follows it, which starts after that boundary.
       let conversation = {
@@ -1484,8 +1546,9 @@ pub fn update(
         } else {
           conversation.pending
         },
-        // A successful read does not mean the failed send was admitted.
+        // History alone cannot confirm a failed send or restore a lost stream.
         notice: if conversation.pending is Some(_) ||
+          conversation.watch_status == Disconnected ||
           (!observed && conversation.control is Some(_)) {
           conversation.notice
         } else {
@@ -1561,6 +1624,12 @@ pub fn update(
         history_cache_request: None,
         loading: false,
         history_required: false,
+        pending: if !conversation.sending &&
+          conversation.pending.map_or(true, p => p.result_id is None) {
+          None
+        } else {
+          conversation.pending
+        },
         watch_status: if observing && conversation.last_seq is Some(_) {
           Watching
         } else {
@@ -1594,6 +1663,9 @@ pub fn update(
       let next = state.replace(id, {
         ..conversation,
         history_reading: false,
+        history_cache_request: conversation.pending_cache_after_failure(
+          Some(error),
+        ),
         loading: false,
         watch_status: if recovering && !retry {
           Disconnected
@@ -1835,12 +1907,12 @@ pub fn update(
         state.replace(id, {
           ..conversation,
           pending: Some({ ..pending, content, }),
-          initial_submission: if pending.result_id is None {
+          initial_submission: if !pending.preserves_draft() {
             conversation.initial_submission.map(_ => draft)
           } else {
             conversation.initial_submission
           },
-          initial_attachments: if pending.result_id is None {
+          initial_attachments: if !pending.preserves_draft() {
             []
           } else {
             conversation.initial_attachments
@@ -1934,7 +2006,8 @@ fn State::submit(
       | ReviewChanges(_)
       | SemanticSearch(_)
       | BrowserAnnotation(..)
-      | SemanticSearchArtifact(_))
+      | SemanticSearchArtifact(_)
+      | InteractiveAnswer(_))
     }) else {
     return (state, @cmd.none, None)
   }
@@ -1953,7 +2026,7 @@ fn State::submit(
     id,
     {
       request: state.sequence + 1,
-      input: Prompt(content~, draft~, attachments~),
+      input: Prompt(content~, draft~, attachments~, preserve_draft=false),
     },
     emit,
     token,

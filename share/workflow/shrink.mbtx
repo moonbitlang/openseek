@@ -18,7 +18,7 @@ import {
 /// finds nothing left to shrink: one worker per package resolves each
 /// exported item no other package uses, a fresh explore child reviews each
 /// change, and each round becomes one pull request stacked on the previous
-/// round's, never merged (docs/plans/shrink-fixed-point.md).
+/// round's, never merged.
 let shrink_command : @argparse.Command = @argparse.Command(
   "@builtin/shrink.mbtx",
   about=(
@@ -202,8 +202,8 @@ const ReviewSteps : Int = 60
 const NameChars : Int = 40
 
 ///|
-/// What workers and reviewers are told about shrinking a package's API: the
-/// method of shrink_package.md and the traps past sweeps hit.
+/// Guidance for workers and reviewers on shrinking a package's API and
+/// avoiding the traps past sweeps hit.
 const Guidance : String =
   #|# Shrinking a MoonBit package's public API
   #|
@@ -872,7 +872,7 @@ async fn manifests(names : Array[String]) -> Array[(String, String)] {
 
 ///|
 /// Packages that other packages import only for their tests: test kits,
-/// whose test-only items are their purpose (shrink_package.md).
+/// whose test-only items are their purpose.
 async fn test_kits() -> Array[String] {
   let production : Array[String] = []
   let tests : Array[String] = []

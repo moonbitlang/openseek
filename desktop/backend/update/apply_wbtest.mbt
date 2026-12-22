@@ -11,7 +11,7 @@ async test "bundle replacement checks the containing directory" {
         @fs.remove(root, recursive=true)
       })
     })
-    let bundle = "\{root}/SeekMoon.app"
+    let bundle = "\{root}/MoonBit365.app"
     @fs.mkdir(bundle)
     @debug.assert_eq(bundle_replacement_failure(bundle), None)
     @fs.chmod(root, 0o500)
@@ -33,7 +33,7 @@ async test "an unavailable destination stops apply before any mutation" {
         @fs.remove(root, recursive=true)
       })
     })
-    let bundle = "\{root}/SeekMoon.app"
+    let bundle = "\{root}/MoonBit365.app"
     let staged = "\{root}/Staged.app"
     let aside = aside_path(bundle)
     @fs.mkdir(bundle)
@@ -65,8 +65,8 @@ async test "a relaunch marker is taken only by the bundle it names" {
   defer @fs.remove(work, recursive=true)
   // Bundle paths under the fixture: cleanup removes `<bundle>.old`, and a
   // test must not reach for one beside a real installation.
-  let installed = "\{work}/installed/SeekMoon.app"
-  let development = "\{work}/checkout/SeekMoonDev.app"
+  let installed = "\{work}/installed/MoonBit365.app"
+  let development = "\{work}/checkout/MoonBit365Dev.app"
   write_relaunch_marker(work_dir=work, bundle_path=installed)
   // The development build exits first, and starts again: neither its exit
   // nor its launch cleanup touches the installed application's marker.
@@ -81,7 +81,7 @@ async test "a relaunch marker is taken only by the bundle it names" {
 async test "launch cleanup removes this bundle's own stale marker" {
   let work = @fs.tmpdir(prefix="openseek-update-stale-marker-")
   defer @fs.remove(work, recursive=true)
-  let installed = "\{work}/installed/SeekMoon.app"
+  let installed = "\{work}/installed/MoonBit365.app"
   write_relaunch_marker(work_dir=work, bundle_path=installed)
   cleanup_leftovers(work_dir=work, bundle_path=installed)
   assert_false(take_relaunch_marker(work_dir=work, bundle_path=installed))

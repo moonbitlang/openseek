@@ -7,10 +7,8 @@ test('one connection notice replaces pending inventory failures and preserves th
   const app = new DesktopBrowserHarness(page);
   await app.install();
   await app.goto();
-  // Startup shows "Open a project" until workspace.list answers, then moves
-  // to New chat. On a narrow layout that screen change closes the drawer, so
-  // open it only once startup has settled.
-  await page.getByRole('heading', { name: 'New chat', exact: true }).waitFor();
+  // Wait for the workspace composer before opening the narrow-layout drawer.
+  await expect(page.locator('#task')).toBeEditable();
   await page.locator('.sidebar-toggle').click();
   await app.openSession();
   await page.locator('#task').fill('Keep this unsent draft');
@@ -28,26 +26,28 @@ test('one connection notice replaces pending inventory failures and preserves th
   app.notify('session.changed', { change: 'created', session: 'new-session', workspace: '/workspace' });
   await expect.poll(() => pending.filter(m => m === 'worktree.list').length).toBeGreaterThanOrEqual(8);
   await expect.poll(() => pending.includes('session.list')).toBe(true);
+  const connections = app.socketURLs.length;
+  const status = page.locator('.run-status');
+  const connected = await status.innerText();
   app.connectionAvailable = false;
   app.socket.close({ code: 1001, reason: 'fixture offline' });
-  await expect(page.locator('#task')).toHaveValue('Keep this unsent draft');
-  await page.waitForTimeout(250);
-  await expect(page.locator('.notification')).toHaveCount(0);
-  const banner = page.locator('.composer-banner:visible');
+  const banner = page.locator('.composer-banner[role="status"]:visible');
   await expect(banner).toHaveCount(1);
-  await expect(banner).toContainText(/reconnecting/i);
-  await expect(page.locator('.run-status')).toContainText('Reconnecting');
-  await expect(banner).toHaveAttribute('role', 'status');
+  await expect(banner).not.toBeEmpty();
+  await expect(status).not.toHaveText(connected);
+  await expect(page.locator('.notification')).toHaveCount(0);
+  await expect(page.locator('#task')).toHaveValue('Keep this unsent draft');
   await expect(page.locator('#send')).toBeDisabled();
   expect(await draft.evaluate(el => el === document.querySelector('#task'))).toBe(true);
   await expect(page.locator('#task')).toBeFocused();
   // A longer outage still shows just one notice; reconnect restores readiness without a send.
-  await page.waitForTimeout(2200);
+  await expect.poll(() => app.socketURLs.length, { timeout: 15000 }).toBeGreaterThan(connections);
   await expect(banner).toHaveCount(1);
   await expect(page.locator('.notification')).toHaveCount(0);
   restorePending();
   app.connectionAvailable = true;
   await expect(banner).toHaveCount(0, { timeout: 15000 });
+  await expect(status).toHaveText(connected);
   await expect(page.locator('#send')).toBeEnabled();
   await expect(page.locator('#task')).toHaveValue('Keep this unsent draft');
   expect(app.requests.filter(r => r.method === 'agent.start')).toHaveLength(0);

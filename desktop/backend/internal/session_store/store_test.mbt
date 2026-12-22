@@ -62,6 +62,20 @@ async test "a session lookup raises when a store cannot be inspected" {
   assert_eq(@session_store.workspace_of("absent", workspaces~), None)
   assert_eq(@session_store.live_root_of("absent", workspaces~), None)
   assert_eq(@session_store.archived_root_of("absent", workspaces~), None)
+  assert_eq(@session_store.unique_live_scope("chat", workspaces~).root, store)
+  @fsx.ensure_dir(root.join("home/.openseek/conversation/sessions/chat"))
+  for
+    (session, expected) in [
+      ("chat", "multiple workspaces hold this conversation"),
+      ("absent", "no saved conversation for this session"),
+    ] {
+    try @session_store.unique_live_scope(session, workspaces~) catch {
+      @session_store.StoreError(message) => assert_eq(message, expected)
+      error => raise error
+    } noraise {
+      _ => fail("resolved a missing or ambiguous session")
+    }
+  }
   let overlong = "n".repeat(300)
   assert_true(
     lookup_refused(() => {

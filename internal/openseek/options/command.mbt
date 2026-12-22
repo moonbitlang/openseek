@@ -9,6 +9,30 @@ fn dir_option() -> @argparse.OptionArg {
 }
 
 ///|
+/// Session artifacts directory override for `run` and `serve`. Deliberately
+/// has no environment variable binding so a child run cannot inherit its
+/// parent's artifacts root.
+fn artifacts_dir_option() -> @argparse.OptionArg {
+  OptionArg(
+    "artifacts-dir",
+    long="artifacts-dir",
+    default_values=[""],
+    about="Directory for durable session artifacts; defaults to <session-dir>/artifacts for durable sessions.",
+  )
+}
+
+///|
+/// Disable the built-in `artifact` tool and session artifact store for `run`
+/// and `serve`.
+fn no_artifacts_flag() -> @argparse.FlagArg {
+  FlagArg(
+    "no-artifacts",
+    long="no-artifacts",
+    about="Disable durable session artifacts and do not register the built-in artifact tool.",
+  )
+}
+
+///|
 /// Engine-only options for the agent-running subcommands (`run`, `serve`,
 /// `mcp`). The agent-shared options (`--api-key`, `--model`, `--api-url`,
 /// `--max-steps`, `--thinking`, `--session`, `--session-root`) are root globals
@@ -87,6 +111,7 @@ pub fn root_command() -> @argparse.Command {
         about="Run one task headlessly; print its answer on stdout and its progress on stderr.",
         options=[
           ..agent_options(),
+          artifacts_dir_option(),
           review_deadline_option(),
           // Only `run` and `serve` build an approval channel. On the shared
           // bundle this also reached `mcp`, where it parses and then does
@@ -98,7 +123,7 @@ pub fn root_command() -> @argparse.Command {
           OptionArg(
             "result-file",
             long="result-file",
-            about="Write how the run ended (status, answer, session, token usage) to this file as JSON once it is over; see docs/run-result.md. A missing file means the run did not finish.",
+            about="Write how the run ended (status, answer, session, token usage) to this file as JSON once it is over; see docs/protocols/run-result.md. A missing file means the run did not finish.",
           ),
           OptionArg(
             "result-root",
@@ -120,7 +145,7 @@ pub fn root_command() -> @argparse.Command {
             "input-format",
             long="input-format",
             default_values=["text"],
-            about="text: the task is the command-line words. json: read one JSON request from stdin instead (see docs/run-result.md).",
+            about="text: the task is the command-line words. json: read one JSON request from stdin instead (see docs/protocols/run-result.md).",
           ),
         ],
         flags=[
@@ -129,6 +154,7 @@ pub fn root_command() -> @argparse.Command {
             long="no-session",
             about="Run ephemerally: do not record this run to a durable session.",
           ),
+          no_artifacts_flag(),
           FlagArg(
             "inspect",
             long="inspect",
@@ -152,13 +178,19 @@ pub fn root_command() -> @argparse.Command {
       Command(
         "serve",
         about="Session server: read JSONL commands (prompt/steer/cancel/compact/goal) from stdin.",
-        options=[..agent_options(), review_deadline_option(), approval_option()],
+        options=[
+          ..agent_options(),
+          artifacts_dir_option(),
+          review_deadline_option(),
+          approval_option(),
+        ],
         flags=[
           FlagArg(
             "no-session",
             long="no-session",
             about="Run ephemerally: do not record this server's conversation to a durable session.",
           ),
+          no_artifacts_flag(),
           review_gate_flag(),
         ],
       ),

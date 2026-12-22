@@ -9,6 +9,7 @@
 priv type BrowserDefinitionGate
 
 ///|
+// language = javascript
 extern "js" fn BrowserDefinitionGate::new() -> BrowserDefinitionGate =
   #| () => {
   #|   let release;
@@ -485,6 +486,7 @@ fn wait_for_definition_fixture(
 }
 
 ///|
+// language = javascript
 extern "js" fn install_definition_controls(
   outer_root : @rdom.Element,
   markdown_root : @rdom.Element,

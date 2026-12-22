@@ -242,7 +242,7 @@ fn Model::transcript_content(self : Model) -> TranscriptContent {
     {
       source: OpenSeek,
       session: self.active_session,
-      project: Some(conversation.project()),
+      project: conversation.project(),
       root: self
       .conversation_placement(conversation)
       .bind(value => value.checkout_root()),
@@ -296,7 +296,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     )
   }
   if self.screen is Chat &&
-    self.cloud_identity() is Some(owner) &&
+    self.cloud_identity() is Some(@interop.Cloud(account~, session~) as owner) &&
     self.cloud_conversation() is Some(conversation) {
     let items = conversation.items(self.locale)
     let (streaming_reasoning, reasoning_complete) = conversation.visible_reasoning(
@@ -308,8 +308,13 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       font_size~,
       minimal=self.minimal_transcript_effective(),
       source=OpenSeek,
+      cloud_account=account,
+      cloud_access?=self.account
+        .filter(auth => auth.user.user_id == account)
+        .map(auth => { token: auth.token, epoch: self.cloud.epoch, }),
       identity=owner.key(),
-      active_session=owner.session(),
+      active_session=session,
+      archived=self.cloud_archived(),
       scroll=self.remembered_scroll(),
       current_project=None,
       projects=[],
@@ -334,6 +339,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       // Deltas do not change the committed-event count, so the live bubble
       // keeps one identity until a semantic response/step boundary.
       streaming_identity="\{conversation.task.unwrap_or("idle")}:\{conversation.document.events.unwrap_or([]).last().map_or(0, event => event.sequence)}",
+      excerpt_revision=self.excerpt_revision(owner),
     )
   }
   let content = self.transcript_content()
@@ -380,7 +386,7 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
         if pending.source.matches_record(
             conversation.device,
             conversation.session_id,
-            conversation.project(),
+            conversation.store(),
             conversation.record,
           ) {
           if pending.kind is AfterAnswer(through~) {
@@ -404,7 +410,49 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
     streaming_reasoning?=content.streaming_reasoning,
     reasoning_complete=content.reasoning_complete,
     streaming_identity=content.streaming_identity,
+    excerpt_revision=self.excerpt_revision(
+      @interop.ConversationIdentity::Host({
+        channel: self.focused,
+        session: content.session,
+      }),
+    ),
   )
+}
+
+///|
+fn Model::excerpt_revision(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+) -> Int32 {
+  self.excerpt_revisions.get(owner).unwrap_or(0)
+}
+
+///|
+fn Model::bump_excerpt_revision(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+) -> Model {
+  let excerpt_revisions = self.excerpt_revisions.copy()
+  excerpt_revisions[owner] = excerpt_revisions.get(owner).unwrap_or(0) + 1
+  { ..self, excerpt_revisions, }
+}
+
+///|
+fn Model::bump_host_run_excerpt(
+  self : Model,
+  channel : @interop.ChannelId,
+  session : String,
+  run_id : String,
+) -> Model {
+  guard self.find_conversation(channel, session) is Some(conv) else {
+    return self
+  }
+  if conv.excerpt_bumped_run == Some(run_id) {
+    return self
+  }
+  self
+  .replace_conversation({ ..conv, excerpt_bumped_run: Some(run_id), })
+  .bump_excerpt_revision(@interop.Host({ channel, session, }))
 }
 
 ///|

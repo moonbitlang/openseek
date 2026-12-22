@@ -3,6 +3,7 @@
 ///|
 fn moonbit_syntax_and_api() -> String {
   (
+    // language = markdown
     #|# MoonBit Syntax And Library APIs
     #|
     #|The examples below are inline scripts that CI checks with `--deny-warn`.

@@ -292,6 +292,51 @@ async fn check_attachment_requests() -> Unit {
 }
 
 ///|
+async fn check_download_file_requests() -> Unit {
+  let requests = []
+  {
+    let restore = mock_file_http(200, (url, method_, authorization) => {
+      requests.push((url, method_, authorization))
+      "raw file payload"
+    })
+    defer restore()
+    let bytes = @cloud_client.download_file(
+      "test-token", "session/?", "dir/hello world#?.bin",
+    )
+    assert_eq(bytes, b"raw file payload")
+  }
+  assert_eq(requests, [
+    (
+      @cloud.cloud_origin +
+      "/v1/sessions/session%2F%3F/files/download?path=dir%2Fhello%20world%23%3F.bin",
+      "GET",
+      "Bearer test-token",
+    ),
+  ])
+  let cases : Array[(Int32, (@cloud.Failure) -> Bool)] = [
+    (401, failure => failure is Unauthorized),
+    (403, failure => failure is Http(403)),
+    (404, failure => failure is Http(404)),
+    (409, failure => failure is Busy),
+    (500, failure => failure is Http(500)),
+    (-1, failure => failure is Unreachable),
+  ]
+  for (status, expected) in cases {
+    let restore = mock_file_http(status, (_, _, _) => "")
+    defer restore()
+    assert_true(
+      try {
+        ignore(@cloud_client.download_file("test-token", "session", "file.bin"))
+        false
+      } catch {
+        @cloud_client.RequestError(failure) => expected(failure)
+        _ => false
+      },
+    )
+  }
+}
+
+///|
 async test "Cloud workspace HTTP preserves request, content, and failure contracts" {
   // The async test runner schedules tests concurrently. Keep these fetch
   // substitutions in one test so each request observes its own transport.
@@ -301,4 +346,5 @@ async test "Cloud workspace HTTP preserves request, content, and failure contrac
   check_file_failures()
   check_large_file_request()
   check_attachment_requests()
+  check_download_file_requests()
 }

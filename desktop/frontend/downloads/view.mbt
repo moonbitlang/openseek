@@ -5,12 +5,7 @@ pub fn Model::list(
   locale : @i18n.Locale,
   include_android~ : Bool = true,
 ) -> @html.Html {
-  @html.div([
-    @html.p(class="downloads-migration", text(locale, RenameReinstallNotice)),
-    self.targets_list(locale, target => {
-      include_android || !(target.os is Android)
-    }),
-  ])
+  self.targets_list(locale, target => include_android || !(target.os is Android))
 }
 
 ///|

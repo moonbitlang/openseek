@@ -19,6 +19,7 @@ pub(all) struct Document {
 }
 
 ///|
+// language = javascript
 extern "js" fn BrowserFile::native_path(
   self : BrowserFile,
 ) -> @js.Nullable[String] =

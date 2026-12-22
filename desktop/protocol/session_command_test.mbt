@@ -17,7 +17,7 @@ test "native session commands reuse launch settings and native command codecs" {
     }
     let payload : @protocol.SessionCommandPayload = @json.from_json(json)
     assert_true(payload.command == command)
-    assert_eq(payload.settings.workspace, Some("/workspace"))
+    assert_eq(payload.settings.workspace, "/workspace")
     assert_eq(
       payload.settings.system_prompt,
       Some("Custom instructions\n中文"),
@@ -47,17 +47,28 @@ test "native session commands reuse launch settings and native command codecs" {
   for
     json in (
       [
-        { "session": "s" },
-        { "session": "s", "command": null },
-        { "session": "s", "command": { "command": "cancel" }, "run_id": 7 },
-        { "session": "s", "command": { "command": "goal" } },
+        { "session": "s", "workspace": "/workspace" },
+        { "session": "s", "workspace": "/workspace", "command": null },
         {
           "session": "s",
+          "workspace": "/workspace",
+          "command": { "command": "cancel" },
+          "run_id": 7,
+        },
+        {
+          "session": "s",
+          "workspace": "/workspace",
+          "command": { "command": "goal" },
+        },
+        {
+          "session": "s",
+          "workspace": "/workspace",
           "command": { "command": "compact" },
           "max_steps": "wrong",
         },
         {
           "session": "s",
+          "workspace": "/workspace",
           "command": { "command": "compact" },
           "system_prompt": false,
         },

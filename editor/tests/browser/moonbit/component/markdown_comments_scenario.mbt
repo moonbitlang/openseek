@@ -6,6 +6,7 @@
 
 ///|
 fn markdown_comments_initial_source() -> String {
+  // language = moonbit
   let source =
     #|/// # Start comment
     #|/// Start prose with [fixture link](https://example.test/docs).
@@ -40,6 +41,7 @@ fn markdown_comments_initial_source() -> String {
 
 ///|
 fn markdown_comments_mermaid_source() -> String {
+  // language = moonbit
   let source =
     #|/// # Mermaid fixture
     #|/// Two valid diagrams render independently while the invalid diagram keeps its tokenized source fallback.
@@ -75,6 +77,7 @@ fn markdown_comments_mermaid_offscreen_source() -> String {
     source <+ "m_pad_\{line}"
   }
   source.write_string(
+    // language = moonbit
     (
       #|
       #|/// # Offscreen Mermaid fixture
@@ -157,7 +160,7 @@ pub fn run_markdown_comments_test() -> Unit {
     }),
     folding_rules: None,
   })
-  languages.set_tokens_provider("moonbit", @lang_moonbit.MoonBitTokenizer())
+  languages.set_tokens_provider("moonbit", scenario_moonbit_tokenizers())
   |> ignore
   let services = @viewer.ViewerServices(
     languages=languages.language_handle(log_handle),
@@ -230,10 +233,12 @@ fn poll_markdown_comments_ready(
 }
 
 ///|
+// language = javascript
 extern "js" fn markdown_comments_controls_installed() -> Bool =
   #| () => Boolean(globalThis.__markdownCommentsControls)
 
 ///|
+// language = javascript
 extern "js" fn install_markdown_comments_controls(
   initial_root : @rdom.Element,
   state_json : () -> String,

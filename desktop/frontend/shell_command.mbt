@@ -88,7 +88,7 @@ fn run_shell_command(
     return (@cmd.none, model)
   }
   let target = {
-    ..model.activate(channel, session, conv.project()),
+    ..model.activate(channel, session, conv.store()),
     screen: Chat,
   }
   match
@@ -220,6 +220,7 @@ fn shell_command_finished(
   } else {
     return (@cmd.none, model)
   }
+  let model = model.bump_excerpt_revision(owner)
   let text = @command_context.encode(
     pending.command,
     Ok({ exit_code, text: output, output_limit_reached: truncated, }),

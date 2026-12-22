@@ -1,4 +1,4 @@
-// The auth.* op bodies (docs/remote-protocol.md): they run the sign-in
+// The auth.* op bodies (docs/protocols/remote-protocol.md): they run the sign-in
 // flows in `auth` and carry failures in `AuthActionReply::AuthError` so the
 // local bridge cannot flatten a raised error into "op ext:openseek/… failed".
 // They live here — not in `auth` — so `auth.changed` can go through the hub,

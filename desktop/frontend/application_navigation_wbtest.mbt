@@ -642,7 +642,7 @@ test "per-workspace drafts reuse existing drafts, ignore racing rotations, and c
     ..base.replace_device({
       ..dev.with_workspaces([proj_a, proj_b]),
       project_catalog: Some(Ok(())),
-      active_project: Some(proj_b),
+      active_store: Some(proj_b),
     }),
     is_desktop: true,
     conversations: [draft_a, draft_b],
@@ -740,4 +740,157 @@ test "failed, errored, worktree-bound, and previously run conversations are not 
     active_session: "rejected",
   }
   assert_true(model.workspace_draft(Local, workspace) is None)
+}
+
+///|
+test "archived session deep links report load errors and recover on retry" {
+  let dispatch = test_dispatch()
+  let deep_link : @routes.Location = {
+    device: Some("local"),
+    target: Session("arch-1"),
+  }
+  let initial = {
+    ..test_model(),
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some(deep_link),
+      phase: Waiting,
+    },
+  }
+  // Live catalog resolves empty while archived catalog fails: report the
+  // failure with retry available instead of marking the deep link missing.
+  let dev = initial.dev()
+  let (_, after_live) = update_dev(
+    dispatch,
+    SessionsLoaded(
+      [],
+      connection_generation=dev.connection_generation,
+      request_generation=dev.sessions_request_generation,
+    ),
+    initial,
+  )
+  let (_, catalog_failed) = update_dev(
+    dispatch,
+    ArchivedFailed(
+      message="Archive store offline",
+      connection_generation=dev.connection_generation,
+      request_generation=dev.archived_request_generation,
+    ),
+    after_live,
+  )
+  assert_true(
+    catalog_failed.navigation.phase is Failed("Archive store offline"),
+  )
+  assert_true(
+    catalog_failed.navigation_notice()
+    is Some({ message: "Archive store offline", can_retry: true, .. }),
+  )
+  // Retrying reloads both catalogs and opens the archived session once listed.
+  let (_, retrying_catalog) = update(
+    dispatch,
+    Navigation(Retry),
+    catalog_failed,
+  )
+  assert_true(retrying_catalog.navigation.phase is Waiting)
+  assert_true(retrying_catalog.navigation.sessions is None)
+  assert_true(retrying_catalog.navigation.archived is None)
+  let retry_dev = retrying_catalog.dev()
+  let (_, after_retry_live) = update_dev(
+    dispatch,
+    SessionsLoaded(
+      [],
+      connection_generation=retry_dev.connection_generation,
+      request_generation=retry_dev.sessions_request_generation,
+    ),
+    retrying_catalog,
+  )
+  let (_, opened) = update_dev(
+    dispatch,
+    ArchivedLoaded(
+      [placed_archived_item("arch-1")],
+      connection_generation=retry_dev.connection_generation,
+      request_generation=retry_dev.archived_request_generation,
+      fresh_session="fresh",
+    ),
+    after_retry_live,
+  )
+  assert_true(opened.navigation.phase is Active)
+  assert_true(
+    opened.host_selection()
+    is Some({ session: "arch-1", record: ArchivedRecord, .. }),
+  )
+  assert_true(
+    opened.loading_conversation == Some({ channel: Local, session: "arch-1", }),
+  )
+  guard opened.active_conversation() is Some(conv) &&
+    conv.is_archived_read_only() &&
+    conv.sync is Reloading(generation=first_generation, ..) else {
+    fail("expected archived deep link to start reloading")
+  }
+  // Exhausting transcript load attempts surfaces a retryable load error for the
+  // archived deep link.
+  let mut load_failed = opened
+  for _ in 0..<TranscriptReloadMaxAttempts {
+    load_failed = update_dev(
+        dispatch,
+        SessionLoadFailed(
+          session="arch-1",
+          message="Archive read failed",
+          generation=first_generation,
+        ),
+        load_failed,
+      ).1
+  }
+  assert_true(load_failed.loading_conversation is None)
+  assert_true(
+    load_failed.notifications.any(toast => {
+      toast.message ==
+      Raw("\{TranscriptRefreshFailedNotice} (Archive read failed)")
+    }),
+  )
+  assert_true(
+    load_failed.active_conversation() is Some(failed_conv) &&
+    failed_conv.sync is ReloadFailed(..),
+  )
+  // Retrying the failed archived conversation clears the error, starts a fresh
+  // reload generation, and recovers the archived read-only transcript.
+  let (_, retrying_load) = update(
+    dispatch,
+    RetrySelectedConversation,
+    load_failed,
+  )
+  assert_true(retrying_load.conversation_load_failure is None)
+  assert_true(
+    retrying_load.loading_conversation ==
+    Some({ channel: Local, session: "arch-1", }),
+  )
+  guard retrying_load.active_conversation() is Some(reloading_conv) &&
+    reloading_conv.sync is Reloading(generation=retry_generation, ..) &&
+    retry_generation > first_generation else {
+    fail("expected retry to allocate a fresh reload generation")
+  }
+  let (_, recovered) = update_dev(
+    dispatch,
+    SessionLoaded(
+      session="arch-1",
+      items=[],
+      watermark=0,
+      goal=None,
+      user_submissions=[],
+      goal_markers=[],
+      prediction=None,
+      generation=retry_generation,
+    ),
+    retrying_load,
+  )
+  assert_true(recovered.loading_conversation is None)
+  assert_true(recovered.conversation_load_failure is None)
+  assert_true(recovered.navigation.phase is Active)
+  assert_eq(recovered.active_session, "arch-1")
+  assert_true(
+    recovered.active_conversation() is Some(loaded_conv) &&
+    loaded_conv.is_archived_read_only() &&
+    loaded_conv.sync is Synced,
+  )
+  assert_true(recovered.chat_column() is Transcript(..))
 }

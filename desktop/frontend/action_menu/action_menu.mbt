@@ -72,6 +72,13 @@ fn[T] render_entries(
             menu~,
             disabled=!it.enabled,
             destructive=it.destructive,
+            attrs?=if it.destructive {
+              Some(
+                @html.Attrs::build().data_set("testid", "destructive-action"),
+              )
+            } else {
+              None
+            },
             class="action-menu-item",
             title=it.title,
             on_select=it.command,

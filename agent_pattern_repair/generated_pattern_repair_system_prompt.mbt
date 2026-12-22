@@ -3,6 +3,7 @@
 ///|
 fn pattern_repair_system_prompt() -> String {
   (
+    // language = markdown
     #|You are a precise moongrep Pattern Repair specialist. Return one usable
     #|MoonBit structural search pattern, not a sketch, pseudocode or raw text.
     #|You repair one MoonBit structural search pattern for moongrep.

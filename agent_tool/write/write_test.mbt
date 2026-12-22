@@ -457,3 +457,77 @@ async test "write accepts filename through dispatch and rejects conflicting path
     assert_false(@fs.exists(other))
   })
 }
+
+///|
+async test "write blocks denied_writes roots directly, via symlink .., and via existing file symlink" {
+  @vfs.with_tmpdir(ws => {
+    let artifacts = "\{ws}/.openseek/sessions/s1/artifacts"
+    let scratch = "\{ws}/.openseek/sessions/s1/scratch"
+    @fs.mkdir(scratch, recursive=true)
+    let scratch_link = "\{ws}/scratch-link"
+    @fs.symlink(target=scratch, scratch_link)
+    let denied = @write_scope.DeniedWriteRoots(
+      [artifacts],
+      reason="artifacts directory is managed by the artifact tool",
+    )
+    let tool = @write.definition(workspace_root=ws, denied_writes=denied)
+    guard tool.execute is Async(run) else { fail("expected async write") }
+    // Direct, backslash-parent, unnormalized-`..`, NUL-truncated, and symlink-`..`
+    // writes all fail before creating artifacts/ or subdirectories inside it.
+    for
+      path in [
+        ".openseek/sessions/s1/artifacts/pwn.html",
+        ".openseek\\sessions\\s1\\artifacts\\poison\\x.txt",
+        ".openseek\\sessions\\s1\\artifacts\\x.txt",
+        ".openseek\\sessions\\s1\\artifacts\\poison\\..\\..\\escape.txt",
+        "\{ws}/.openseek/sessions/s1/artifacts/poison/../../escape.txt",
+        "\{ws}/.openseek/sessions/s1/artifacts/../escape.txt",
+        "\{ws}/.openseek/sessions/s1/artifacts/poison\u{0}/../../escape.txt",
+        "\{ws}/scratch-link/../artifacts/pwn.html",
+        "\{ws}/scratch-link/../artifacts/poison/../../escape.txt",
+      ] {
+      guard run({ "path": Json(path), "content": "<p>bad</p>" })
+        is Respond(output) else {
+        fail("expected Respond")
+      }
+      assert_true(output.is_error, msg="expected block for \{path}")
+      assert_true(
+        output.content.contains("write blocked"),
+        msg="expected write blocked for \{path}, got: \{output.content}",
+      )
+    }
+    assert_false(@fs.exists(artifacts))
+    // Legitimate WriteScope(allowed=["src/foo.mbt"]) still creates its parent
+    // directory `src` when paired with denied_writes.
+    let scoped = @write_scope.WriteScope::create(root=ws, allowed_paths=[
+      "src/foo.mbt",
+    ])
+    let scoped_tool = @write.definition(
+      workspace_root=ws,
+      write_scope=scoped,
+      denied_writes=denied,
+    )
+    guard scoped_tool.execute is Async(run_scoped) else {
+      fail("expected async write")
+    }
+    guard run_scoped({ "path": "src/foo.mbt", "content": "pub let x = 1\n" })
+      is Respond(scoped_ok) else {
+      fail("expected Respond")
+    }
+    assert_false(scoped_ok.is_error, msg=scoped_ok.content)
+    assert_eq(@fs.read_text("\{ws}/src/foo.mbt"), "pub let x = 1\n")
+    // Overwriting an existing artifact via an outside symlink is also blocked.
+    @fs.mkdir(artifacts, recursive=true)
+    let published = "\{artifacts}/v1.html"
+    @fs.write_text(published, "original", create_mode=CreateOrTruncate)
+    let alias_file = "\{ws}/alias.html"
+    @fs.symlink(target=published, alias_file)
+    guard run({ "path": "alias.html", "content": "clobbered" })
+      is Respond(output) else {
+      fail("expected Respond")
+    }
+    assert_true(output.is_error)
+    assert_true(output.content.contains("write blocked"))
+    assert_eq(@fs.read_text(published), "original")
+  })
+}

@@ -67,8 +67,9 @@ internal class ShellState(
     private var workspaces: MobileShellViews.Workspaces? = null
     var catalog by mutableStateOf<ConsoleCatalog?>(null)
         private set
-    var cloudHistory by mutableStateOf(emptyList<RecentChat>())
+    var history by mutableStateOf<AccountHistory?>(null)
         private set
+    val cloudHistory get() = history?.chats.orEmpty()
     var drawerOpen by NavigationState(false)
     var wideSidebarOpen by mutableStateOf(true)
     var wideLayout by mutableStateOf(false)
@@ -195,7 +196,7 @@ internal class ShellState(
         sidebar = null
         workspaces = null
         catalog = null
-        cloudHistory = emptyList()
+        history = null
         workspacesRefreshing = false
         workspacesOpen = false
         drawerOpen = false
@@ -266,8 +267,11 @@ internal class ShellState(
             }
             "account" -> identify(MobileAccount.decode(data))
             "cloudHistory" -> {
+                val selected = cloudHistory.firstOrNull { it.current }?.id
                 accountHistory.present(AccountHistory.decode(data))
-                cloudHistory = accountHistory.chats
+                history = accountHistory.current
+                if (selected != null && history?.account == selected.account &&
+                    cloudHistory.none { it.id == selected || it.current }) drawerOpen = false
             }
             "sidebar" -> {
                 sidebar = MobileShellViews.sidebar(data)
@@ -327,7 +331,7 @@ internal class ShellState(
             waitingControls.clear()
         }
         accountHistory.identify(next?.id)
-        cloudHistory = accountHistory.chats
+        history = accountHistory.current
         updateCatalog()
     }
 
@@ -504,6 +508,14 @@ internal class ShellState(
 
     fun openRecentChat(id: RecentChatId) {
         if (cloudHistory.any { it.id == id }) navigate(MobileCommand.open(id), close = true)
+    }
+
+    fun historyAction(id: RecentChatId, action: HistoryAction) {
+        val current = history ?: return
+        if (action == HistoryAction.Undo) {
+            if (current.undo != id) return
+        } else if (current.chats.none { it.id == id && it.editable }) return
+        send(MobileCommand.history(id, action), null)
     }
 
     fun sidebarAction(source: ConsoleCatalog, name: String, repository: String? = null) {

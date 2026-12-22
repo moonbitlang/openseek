@@ -9,11 +9,13 @@ pub fn query_text(selector : String) -> String? {
 }
 
 ///|
+// language = javascript
 extern "js" fn query_text_present(selector : String) -> String =
   #| (selector) => document.querySelector(selector).textContent ?? ""
 
 ///|
 /// Number of elements matching `selector`.
+// language = javascript
 pub extern "js" fn query_count(selector : String) -> Int32 =
   #| (selector) => document.querySelectorAll(selector).length
 
@@ -28,10 +30,12 @@ pub fn query_attribute(selector : String, name : String) -> String? {
 }
 
 ///|
+// language = javascript
 extern "js" fn query_has_attribute(selector : String, name : String) -> Bool =
   #| (selector, name) => document.querySelector(selector)?.hasAttribute(name) ?? false
 
 ///|
+// language = javascript
 extern "js" fn query_attribute_present(
   selector : String,
   name : String,
@@ -40,6 +44,7 @@ extern "js" fn query_attribute_present(
 
 ///|
 /// Browser timer helper for MoonBit-authored test code.
+// language = javascript
 pub extern "js" fn set_timeout(callback : () -> Unit, ms : Int32) -> Unit =
   #| (callback, ms) => {
   #|   globalThis.setTimeout(callback, Number(ms) || 0);
@@ -47,5 +52,6 @@ pub extern "js" fn set_timeout(callback : () -> Unit, ms : Int32) -> Unit =
 
 ///|
 /// Monotonic browser timestamp in milliseconds.
+// language = javascript
 pub extern "js" fn now_ms() -> Double =
   #| () => globalThis.performance?.now() ?? Date.now()

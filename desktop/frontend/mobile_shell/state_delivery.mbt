@@ -3,6 +3,7 @@
 let retry_delays_ms : Array[Int32] = [100, 500, 2000]
 
 ///|
+// language = javascript
 extern "js" fn retry_after(ms : Int32, run : () -> Unit) -> () -> Unit =
   #|(ms, run) => {
   #|  const timer = setTimeout(run, ms);

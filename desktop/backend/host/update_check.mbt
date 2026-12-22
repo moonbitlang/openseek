@@ -382,9 +382,9 @@ async test "a bundle that cannot update itself leaves the staging directory alon
   defer @fs.remove(work.to_string(), recursive=true)
   // An unsigned code object stands in for the bundle: what the probe reads
   // is whether anyone signed it, not what it contains.
-  let bundle = work.join("SeekMoonDev.app")
+  let bundle = work.join("MoonBit365Dev.app")
   @fs.write_text(bundle.to_string(), "unsigned", create_mode=CreateNew)
-  let staged = work.join("update/extract/SeekMoon.app")
+  let staged = work.join("update/extract/MoonBit365.app")
   @fs.mkdir(staged.to_string(), recursive=true)
   let updates : SelfUpdate = {
     windows: None,
@@ -406,7 +406,7 @@ async test "a bundle that cannot update itself leaves the staging directory alon
 async test "a bundle whose signature cannot be read sweeps nothing and says so" {
   let work : @pathx.Path = Path(@fs.tmpdir(prefix="openseek-update-unread-"))
   defer @fs.remove(work.to_string(), recursive=true)
-  let staged = work.join("update/extract/SeekMoon.app")
+  let staged = work.join("update/extract/MoonBit365.app")
   @fs.mkdir(staged.to_string(), recursive=true)
   let updates : SelfUpdate = {
     windows: None,

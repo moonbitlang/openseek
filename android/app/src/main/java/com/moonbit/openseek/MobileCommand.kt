@@ -2,6 +2,15 @@ package com.moonbit.openseek
 
 import org.json.JSONObject
 
+internal sealed class HistoryAction(val wire: String) {
+    data object Pin : HistoryAction("pin")
+    data object Unpin : HistoryAction("unpin")
+    data class Rename(val title: String) : HistoryAction("rename")
+    data object Archive : HistoryAction("archive")
+    data object Delete : HistoryAction("delete")
+    data object Undo : HistoryAction("undo")
+}
+
 internal sealed interface WorkspaceAction {
     data object NewConversation : WorkspaceAction
     data class OpenConversation(val session: String) : WorkspaceAction
@@ -30,8 +39,15 @@ internal class MobileCommand private constructor(
     companion object {
         private fun MobileAccount.commandData() = JSONObject().put("account", id).put("scope", scope)
 
-        fun open(id: RecentChatId) = MobileCommand("cloudHistory", "open",
-            JSONObject().put("account", id.account).put("session", id.session))
+        private fun RecentChatId.commandData() = JSONObject().put("account", account).put("session", session)
+
+        fun open(id: RecentChatId) = MobileCommand("cloudHistory", "open", id.commandData())
+
+        fun history(id: RecentChatId, action: HistoryAction) = MobileCommand(
+            "cloudHistory", action.wire, id.commandData().apply {
+                if (action is HistoryAction.Rename) put("title", action.title)
+            },
+        )
 
         fun sidebar(owner: MobileAccount, id: String, repository: String? = null) =
             MobileCommand(

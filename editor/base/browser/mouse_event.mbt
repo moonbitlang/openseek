@@ -69,15 +69,18 @@ pub fn StandardMouseEvent::StandardMouseEvent(
 
 ///|
 /// FFI gap-fill: the vendored `@rdom` `IsUIEvent` exposes no `detail`.
+// language = javascript
 extern "js" fn ui_event_detail(e : @rdom.MouseEvent) -> Int32 =
   #| (e) => e.detail | 0
 
 ///|
 /// FFI gap-fill: no `Event.type` binding in the vendored `@rdom`.
+// language = javascript
 extern "js" fn event_type(e : @rdom.MouseEvent) -> String =
   #| (e) => e.type
 
 ///|
 /// FFI gap-fill: no `Event.defaultPrevented` binding in the vendored `@rdom`.
+// language = javascript
 extern "js" fn event_default_prevented(e : @rdom.MouseEvent) -> Bool =
   #| (e) => !!e.defaultPrevented

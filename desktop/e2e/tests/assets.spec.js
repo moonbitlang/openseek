@@ -5,7 +5,7 @@ test('packaged assets stay under /assets/ across navigation and reload: host bas
   const app = new DesktopBrowserHarness(page);
   app.sessionEvents = [
     { sequence: 1, item: { kind: 'user', payload: { content: 'Show the browser fixture assets' } } },
-    { sequence: 2, item: { kind: 'assistant', payload: { content: '```mermaid\nflowchart LR\nAsset --> Loaded\n```' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: { content: '```mermaid\nflowchart LR\nAsset --> Loaded\n```\n\n```d2\nasset -> loaded\n```' } } },
   ];
   await app.install();
   // Proton prepends its own root base before running application scripts;
@@ -27,12 +27,33 @@ test('packaged assets stay under /assets/ across navigation and reload: host bas
   await expect(page.locator('base')).toHaveCount(1);
   await app.openSession();
   await expect(page.locator('.chat-mermaid svg')).toContainText('Loaded');
+  await expect(page.locator('[data-diagram-language="diago"] svg:not(svg svg)')).toBeVisible();
   await page.reload();
   await expect(page.locator('.chat-mermaid svg')).toContainText('Loaded');
+  await expect(page.locator('[data-diagram-language="diago"] svg:not(svg svg)')).toBeVisible();
   expect(assets.some(asset => asset.url.endsWith('/assets/frontend.js'))).toBe(true);
+  expect(assets.some(asset => asset.url.endsWith('/assets/diagrams.js'))).toBe(true);
   expect(assets.some(asset => asset.url.endsWith('/assets/mermaid/mermaid.esm.min.mjs'))).toBe(true);
   for (const asset of assets) {
     expect(new URL(asset.url).pathname).toMatch(/^\/assets\//);
     expect(asset.status).toBe(200);
   }
+});
+
+test('plain conversation without diagrams does not fetch Mermaid or diagram assets', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = [
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Say hello' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: { content: 'Plain text reply without diagrams.' } } },
+  ];
+  await app.install();
+  const scripts = [];
+  page.on('response', response => {
+    if (response.request().resourceType() === 'script') scripts.push(response.url());
+  });
+  await page.goto('/index.html?device=device-a');
+  await app.openSession();
+  await expect(page.locator('#transcript')).toContainText('Plain text reply without diagrams.');
+  expect(scripts.some(url => url.includes('/mermaid/'))).toBe(false);
+  expect(scripts.some(url => url.endsWith('/assets/diagrams.js'))).toBe(false);
 });

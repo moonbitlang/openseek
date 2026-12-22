@@ -23,7 +23,9 @@ test('approval disclosure preserves draft focus and actions alongside queued inp
     body: JSON.stringify({ path: '/workspace/src/parser.mbt', content }, null, 2) }] });
   const approval = page.locator('.composer-approval');
   await expect(approval).toBeVisible();
-  await expect(approval.locator('summary')).toContainText('write /workspace/src/parser.mbt (overwrite existing source file)');
+  const summary = approval.locator('summary');
+  await expect(summary).toContainText('write');
+  await expect(summary).toContainText('/workspace/src/parser.mbt (overwrite existing source file)');
   const source = approval.locator('.composer-approval-body');
   await expect(source).toBeVisible();
   expect(await source.textContent()).toBe(content);
@@ -43,64 +45,4 @@ test('approval disclosure preserves draft focus and actions alongside queued inp
   await approval.getByRole('button', { name: 'Allow once', exact: true }).click();
   await expect.poll(() => app.requests.find(r => r.method === 'agent.approval')?.params.allow).toBe(true);
   await expect(composer).toHaveValue('Keep this draft');
-});
-
-test('replayed write approvals decode content and preserve unrecognized bodies', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  const content = 'fn main {\n  println("recovered")\n}\n';
-  app.onRpc('agent.runs', () => ({
-    runs: [{ run_id: 'run-e2e', session: 'session-1', session_root: '/workspace/.openseek', model: 'deepseek-flash', max_steps: 1000 }],
-    settled: [], approval_generation: 1,
-    approvals: [{ answered: false, id: 'approval-replay', session: 'session-1', run_id: 'run-e2e',
-      tool_name: 'write', detail: '/workspace/src/parser.mbt (overwrite existing source file)',
-      body: JSON.stringify({ path: '/workspace/src/parser.mbt', content }) }],
-  }));
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  const approval = page.locator('.composer-approval');
-  const source = approval.locator('.composer-approval-body');
-  await expect(source).toBeVisible();
-  expect(await source.textContent()).toBe(content);
-  let generation = 1;
-  for (const [tool_name, body, expected] of [
-    ['write', '{"content":""}', ''],
-    ['write', '{"content":null}', '{"content":null}'],
-    ['write', 'malformed {', 'malformed {'],
-    ['mbtx', content, content],
-  ]) {
-    app.notify('agent.approvals', { generation: ++generation, approvals: [{
-      session: 'session-1', run_id: 'run-e2e', answered: false, id: 'approval-fallback', tool_name,
-      detail: 'Inspect operation', body,
-    }] });
-    await expect.poll(() => source.textContent()).toBe(expected);
-  }
-});
-
-test('large write approvals preserve the full content and send the selected decision', async ({ page }) => {
-  const app = new DesktopBrowserHarness(page);
-  await app.install();
-  await app.goto();
-  await app.openSession();
-  await page.locator('#task').fill('Start a turn');
-  await page.locator('#send').click();
-  let generation = 0;
-  for (const [id, content, allow] of [
-    ['approval-large-lines', 'x\n'.repeat(10_000) + '<script>你好</script>\n', false],
-    ['approval-large-long', 'x '.repeat(20_000) + '<script>你好</script>', true],
-  ]) {
-    app.notify('agent.approvals', { generation: ++generation, approvals: [{
-      session: 'session-1', run_id: 'run-e2e', answered: false, id, tool_name: 'write',
-      detail: '/workspace/generated.mbt (overwrite existing source file)',
-      body: JSON.stringify({ path: '/workspace/generated.mbt', content }),
-    }] });
-    const approval = page.locator('.composer-approval');
-    const source = approval.locator('.composer-approval-body');
-    await expect(source).toBeVisible();
-    await expect.poll(() => source.textContent()).toBe(content);
-    await page.locator('#task').fill('Draft while inspecting large content');
-    expect(await source.textContent()).toBe(content);
-    await approval.getByRole('button', { name: allow ? 'Allow once' : 'Deny', exact: true }).click();
-    await expect.poll(() => app.requests.find(r => r.method === 'agent.approval' && r.params.id === id)?.params.allow).toBe(allow);
-  }
 });

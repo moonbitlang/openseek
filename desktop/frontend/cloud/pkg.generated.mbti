@@ -25,21 +25,19 @@ pub async fn answer_question(String, @openseek_protocol.UserQuestionAnswer) -> @
 
 pub let cloud_origin : String
 
-pub fn discard_legacy_credential() -> Unit
-
 pub async fn export_snapshot(String, String) -> @protocol.SessionSnapshot
 
-pub async fn file_unchanged(String, String, String, String) -> Bool
+pub async fn file_unchanged(String, String, String, String, scope? : @protocol.CloudFileScope) -> Bool
 
 pub async fn import_session(String, @protocol.SessionImportSource) -> Result[String, @cloud_client.Failure]
 
 pub async fn read_directory(String, String, String) -> @protocol.ReadDirReply
 
-pub async fn read_file(String, String, String, allow_large? : Bool) -> @protocol.ReadFileReply
+pub async fn read_file(String, String, String, allow_large? : Bool, max_wire_bytes? : Int32, scope? : @protocol.CloudFileScope) -> @protocol.ReadFileReply
 
 pub async fn read_file_index(String, String) -> Array[String]
 
-pub async fn share(String, String, String, path? : String) -> String
+pub async fn share(String, String, String, path? : String, scope? : @protocol.CloudFileScope) -> String
 
 pub async fn submit_feedback(String, String, @protocol.FeedbackMetadata) -> @protocol.FeedbackReceipt
 
@@ -78,7 +76,7 @@ pub struct CachedTranscript {
 pub enum CommandInput {
   Native(@openseek_protocol.Command)
   Terminal(@composer.ShellCommand?)
-  Prompt(content~ : @openseek_protocol.Content, draft~ : @composer.Draft, attachments~ : Array[@protocol.AttachmentSource])
+  Prompt(content~ : @openseek_protocol.Content, draft~ : @composer.Draft, attachments~ : Array[@protocol.AttachmentSource], preserve_draft~ : Bool)
 }
 
 #derive(Eq)
@@ -101,6 +99,7 @@ pub struct ControlInput {
   acknowledged : Bool
   unknown : Bool
   result_id : String?
+  preserve_draft : Bool
 }
 
 #derive(Eq)
@@ -233,6 +232,7 @@ pub fn Conversation::should_detach_pending_submission(Self) -> Bool
 pub fn Conversation::visible_items(Self, @i18n.Locale) -> Array[VisibleItem]
 pub fn Conversation::visible_reasoning(Self, Array[@transcript.TranscriptItem]) -> (String?, Bool)
 pub fn Conversation::with_command_result(Self, Self, String) -> (Self, Bool)
+pub fn Conversation::with_preserved_draft(Self, Self) -> (Self, Bool)
 
 #derive(Eq)
 pub struct Creation {
@@ -307,6 +307,7 @@ pub(all) enum Msg {
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
+  DeletedInAnotherTab(Int32, String)
   DeleteFailed(Int32, String, Int32, @cloud_client.Failure)
   Edit(account~ : String, session~ : String, edit~ : SessionEdit)
   Edited(Int32, String, Int32)
@@ -322,6 +323,7 @@ pub(all) enum Msg {
   Created(Int32, Int32, String)
   CreateFailed(Int32, Int32, @cloud_client.Failure)
   Loaded(Int32, String, Int32, History)
+  HistoryCacheSlow(Int32, String, Int32)
   CachedHistoryLoaded(Int32, String, Int32, History?)
   LoadOlder(String)
   OlderLoaded(Int32, String, Int32, History)
@@ -496,6 +498,7 @@ pub struct Submission {
   known_tasks : Array[String]
   first_history_offset : Int32
   result_id : String?
+  preserve_draft : Bool
 }
 
 #derive(Eq)

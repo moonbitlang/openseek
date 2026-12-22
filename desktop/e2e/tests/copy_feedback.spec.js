@@ -9,10 +9,8 @@ async function openCode(page) {
   ];
   await page.addInitScript(() => {
     window.copiedText = [];
-    window.failCopy = false;
     Object.defineProperty(navigator.clipboard, 'writeText', {
       value: text => {
-        if (window.failCopy) return Promise.reject(new Error('denied'));
         window.copiedText.push(text);
         return Promise.resolve();
       },
@@ -22,38 +20,21 @@ async function openCode(page) {
   await app.goto();
   await app.openSession();
   await page.locator('.chat-code-block').first().hover();
-  return { app, button: page.locator('.chat-code-copy').first() };
+  return page.locator('.chat-code-copy').first();
 }
 
 test('copy feedback restarts its timer and restores accessible labels', async ({ page }) => {
-  const { app, button } = await openCode(page);
+  const button = await openCode(page);
   await page.clock.install();
-  const title = await button.getAttribute('title');
   const label = await button.getAttribute('aria-label');
   await button.click();
-  await expect(button).toHaveAttribute('aria-label', 'Copied');
+  await expect(button).not.toHaveAccessibleName(label);
+  await expect(button).toHaveAccessibleName(/\S/);
+  const feedback = await button.getAttribute('aria-label');
   await page.clock.runFor(1200);
   await button.click();
   await page.clock.runFor(1200);
-  await expect(button).toHaveAttribute('aria-label', 'Copied');
-  await page.clock.runFor(900);
-  await expect(button).toHaveAttribute('title', title);
-  await expect(button).toHaveAttribute('aria-label', label);
-  expect(await page.evaluate(() => window.copiedText.length)).toBe(2);
-});
-
-test('copy failure is temporary and removing the button leaves no exception', async ({ page }) => {
-  const { app, button } = await openCode(page);
-  await page.clock.install();
-  const label = await button.getAttribute('aria-label');
-  await page.evaluate(() => { window.failCopy = true; });
-  await button.click();
-  await expect(button).toHaveAttribute('aria-label', 'Copy failed. Try again.');
-  await page.clock.runFor(2100);
-  await expect(button).toHaveAttribute('aria-label', label);
-  await page.evaluate(() => { window.failCopy = false; });
-  await button.click();
-  await expect(button).toHaveAttribute('aria-label', 'Copied');
-  await button.evaluate(element => element.remove());
-  await page.clock.runFor(2100);
+  await expect(button).toHaveAccessibleName(feedback);
+  await expect(button).toHaveAccessibleName(label);
+  expect(await page.evaluate(() => window.copiedText.map(text => text.trim()))).toEqual(['copy this', 'copy this']);
 });

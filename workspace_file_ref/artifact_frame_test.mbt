@@ -49,3 +49,27 @@ test "artifact_srcdoc strips SVG XML prolog and doctype internal DTD subset clea
     ),
   )
 }
+
+///|
+test "artifact_srcdoc binds height_token when provided and omits it by default" {
+  let untokenized = @workspace_file_ref.artifact_srcdoc(
+    "<div>Plain</div>",
+    bridge_script="",
+  )
+  assert_true(untokenized.contains("const heightToken = null;"))
+  assert_true(
+    untokenized.contains("const postHeight = parent.postMessage.bind(parent);"),
+  )
+  assert_true(
+    untokenized.contains(
+      "{ type: \"openseek-artifact-height\", height, token: heightToken }",
+    ),
+  )
+  let tokenized = @workspace_file_ref.artifact_srcdoc(
+    "<div>Tokenized</div>",
+    bridge_script="",
+    height_token="frame-height-token",
+  )
+  assert_true(tokenized.contains("const heightToken = \"frame-height-token\";"))
+  assert_false(tokenized.contains("const heightToken = null;"))
+}

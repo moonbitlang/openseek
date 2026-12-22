@@ -379,17 +379,20 @@ fn conversation_open_message(id : @conversation.Id) -> Msg {
     )
   }
   match id.source() {
-    @conversation.OpenSeekLive => OpenSession(channel, id.conversation())
-    @conversation.OpenSeekArchived => {
+    @conversation.OpenSeekLive | @conversation.OpenSeekArchived => {
       // The row carries the store its record lives in; without one the click
       // would name a session id in no particular store.
       guard id.root() is Some(root) &&
         @resource.of_path(channel, root) is Some(workspace) else {
         return HostActionFailed(
-          "Sidebar open has no route for archived row with no store",
+          "Sidebar open has no route for row with no store",
         )
       }
-      OpenArchivedSession(channel, session=id.conversation(), workspace~)
+      if id.source() is @conversation.OpenSeekArchived {
+        OpenArchivedSession(channel, session=id.conversation(), workspace~)
+      } else {
+        OpenSessionIn(channel, id.conversation(), workspace)
+      }
     }
     source =>
       HostActionFailed("Sidebar open has no route for source \{Repr(source)}")
@@ -506,7 +509,6 @@ fn SidebarDispatcher::project_new(
       self.emit(NewChatIn(channel, Some(project)))
     }
     "cloud.github" => self.emit(NewCloudRepoChat(id.root()))
-    "cloud.chats" => self.emit(NewCloudRepoChat(""))
     source => self.unroutable("new chat", "\{source}@\{id.channel()}")
   }
 }
@@ -581,12 +583,11 @@ fn SidebarDispatcher::section_action(
     match intent {
       @section.PickProject(channel) => PickProject(channel)
       UnifiedNewConversation => NewChatRequested
+      NewIndependentConversation => NewIndependentChat
       NewWorkConversation => NewChat
       NewCloudConversation => CloudAction(@cloud.Create)
       ImportGithubRepository => GithubImport(Show)
       ImportCloudConversation => OpenCloudImport
-      CloudSignIn => RemoteConnectClicked
-      CancelCloudSignIn => RemoteCancelClicked
       RefreshCloudConversations => CloudAction(@cloud.Refresh)
     },
   )
@@ -648,9 +649,12 @@ fn main {
   if @mobile_shell.owns(Appearance) {
     Theme::System.publish_appearance(host_prefers_dark(false))
   }
-  // Every host serves the frontend's resources under /assets/, independent of
-  // the page route (index.html names the same root-absolute directory).
-  @editor_viewer.set_mermaid_module_url("/assets/mermaid/mermaid.esm.min.mjs")
+  // Every host serves the frontend's resources under /assets/, optionally
+  // prefixed by Cloud Web's same-origin release base.
+  @editor_viewer.set_mermaid_module_url(
+    @interop.resolve_asset_url("/assets/mermaid/mermaid.esm.min.mjs"),
+  )
+  @diagrams.use_module(@interop.resolve_asset_url("/assets/diagrams.js"))
   // Proton installs the bridge synchronously when the page's JS context is
   // created, so this is a one-time read of the page's environment, not a
   // wait for something that may still arrive.
@@ -696,19 +700,14 @@ fn main {
   })
   let app = @rabbita.new(() => {
     // The native catalog and the web sidebar consume the same unfiltered project rows.
-    let mut last_overview : (Model, Array[@project.Input])? = None
-    fn workspace_overview(model : Model) -> Array[@project.Input] {
+    let mut last_overview : (Model, SidebarHostOverview)? = None
+    fn workspace_overview(model : Model) -> SidebarHostOverview {
       if last_overview is Some((previous, entries)) &&
         model.same_workspace_overview(previous) {
         last_overview = Some((model, entries))
         return entries
       }
-      let projects : Array[@project.Input] = []
-      for device in model.devices {
-        if device.state is Some(dev) {
-          projects.append(model.work_project_inputs(dev))
-        }
-      }
+      let projects = model.sidebar_host_overview()
       last_overview = Some((model, projects))
       projects
     }
@@ -1165,6 +1164,7 @@ fn main {
                 ArtifactFollowupRequested(slot~, prompt~, title~, snapshot~)
             }
           }),
+          cloud_unauthorized: emit.map(access => CloudArtifactExpired(access)),
           choose_project: emit.map(project => ProjectMenuProjectChosen(project)),
           new_project: emit(AddProjectRequested),
           toggle_project_menu: emit(ToggleSelectMenu(ProjectMenu(query=""))),
@@ -1250,6 +1250,7 @@ fn main {
         open_link: url => emit(ExternalLinkClicked(url)),
         open_external_link: url => open_external_link(emit, url),
         open_file: path => emit(OpenFile(path)),
+        open_workspace_file: uri => emit(OpenWorkspaceFile(uri)),
         reveal_file: path => emit(RevealFile(path)),
         share_file: path => emit(ShareFile(path)),
         download_file: path => emit(DownloadFile(path)),

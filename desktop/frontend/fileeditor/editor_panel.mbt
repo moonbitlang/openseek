@@ -97,18 +97,15 @@ priv struct ViewerHost {
   mut markdown_viewer : @viewer.MarkdownViewer?
   // The MBTI host uses the same interactive SVG viewport as diagrams rendered
   // in Markdown. Cache the rendered input so unrelated app updates do not
-  // repeat UML layout while its stable host remains mounted, and retain the
-  // viewport handle so every borrowed listener and DOM node is released before
-  // replacing that SVG.
+  // repeat UML layout while its stable host remains mounted.
   mut mbti_resource : String?
   mut mbti_source : String?
-  mut mbti_diagram_viewports : @diagram_viewport.DiagramViewports?
+  mbti_slot : DiagramSlot
   // Package graph layout is also imperative. Cache the complete presentation
   // so root-level sync messages cannot recreate a loading/error live region or
-  // make a screen reader announce the same status repeatedly. Its generated
-  // SVG has an independent Markdown diagram viewport lifetime.
+  // make a screen reader announce the same status repeatedly.
   mut package_graph : PackageGraphState?
-  mut package_diagram_viewports : @diagram_viewport.DiagramViewports?
+  package_slot : DiagramSlot
   // Desired full-comparison layout survives a pre-mount command in the same
   // way font settings do for the source Viewer.
   mut diff_options : @viewer.DiffEditorOptions
@@ -171,9 +168,9 @@ let viewer_state : ViewerHost = {
   markdown_viewer: None,
   mbti_resource: None,
   mbti_source: None,
-  mbti_diagram_viewports: None,
+  mbti_slot: DiagramSlot(),
   package_graph: None,
-  package_diagram_viewports: None,
+  package_slot: DiagramSlot(),
   diff_options: @viewer.DiffEditorOptions(
     editor_options=@viewer.ViewerOptions(
       theme="light",
@@ -335,27 +332,14 @@ fn working_feedback_message(
 }
 
 ///|
-/// Register syntax highlighting for the languages the panel can recognize.
-/// MoonBit source and standalone `.mbtx` scripts share a tokenizer and language
-/// services. Files of any other type render as plain text.
+/// Register syntax highlighting for the languages the panel can recognize:
+/// the editor's highlighting languages. MoonBit source and standalone `.mbtx`
+/// scripts share a tokenizer and language services. Files of any other type
+/// render as plain text.
 fn register_tokenizers() -> Unit {
-  @languages.languages.set_tokens_provider(
-    "moonbit",
-    @lang_moonbit.MoonBitTokenizer(),
-  )
-  |> ignore
-  @languages.languages.set_tokens_provider(
-    "javascript",
-    @lang_javascript.JavascriptTokenizer(),
-  )
-  |> ignore
-  @languages.languages.set_tokens_provider("json", @lang_json.JsonTokenizer())
-  |> ignore
-  @languages.languages.set_tokens_provider(
-    "moonbit-config",
-    @lang_moon_config.MoonConfigTokenizer(),
-  )
-  |> ignore
+  @syntax_languages.register_editor_languages((language_id, create) => {
+    @languages.languages.set_tokens_provider(language_id, create) |> ignore
+  })
   install_moonbit_markdown_comment_provider()
 }
 
@@ -382,6 +366,20 @@ fn uses_moon_mod_presentation(name : String) -> Bool {
 }
 
 ///|
+/// The model language for the code or rich Markdown Viewer. A Markdown file
+/// shown as source is coloured as Markdown, including a literate `.mbt.md`
+/// whose rendered model stays `moonbit` for its code blocks. Only the language
+/// differs: the text, and so every offset hover and navigation resolve, is the
+/// file's own.
+fn viewer_language_id(name : String, markdown_source~ : Bool) -> String {
+  if markdown_source && uses_markdown_presentation(name) {
+    "markdown"
+  } else {
+    language_id(name)
+  }
+}
+
+///|
 fn markdown_resource_kind(name : String) -> @viewer.MarkdownResourceKind {
   if name.to_lower().has_suffix(".mbt.md") {
     @viewer.MoonBitMarkdown
@@ -391,9 +389,9 @@ fn markdown_resource_kind(name : String) -> @viewer.MarkdownResourceKind {
 }
 
 ///|
-/// The language for diff-editor models. Markdown documents diff as
-/// unhighlighted source: tokenizing them as code (e.g. `.mbt.md` as MoonBit)
-/// would paint prose like source code.
+/// The language for diff-editor models. Markdown documents diff as Markdown
+/// source: tokenizing them as code (e.g. `.mbt.md` as MoonBit) would paint
+/// prose like source code.
 fn diff_language_id(name : String) -> String {
   if uses_markdown_presentation(name) {
     "markdown"
@@ -1007,7 +1005,12 @@ fn show_history_diff_in_viewer(
       dispose_diff_comparison_models(previous)
     }
   })
-  @cmd.batch([clear_office_surface(), show, request_viewer_remeasure()])
+  @cmd.batch([
+    park_markdown_view_state(),
+    clear_office_surface(),
+    show,
+    request_viewer_remeasure(),
+  ])
 }
 
 ///|
@@ -1159,6 +1162,61 @@ fn mount_generated_svg_viewport(
 }
 
 ///|
+/// Shared imperative lifetime for a generated SVG diagram host (MBTI or
+/// package-dependency graph). Each transition advances `epoch` and disposes
+/// any mounted viewport so late async loads can never overwrite a newer view.
+priv struct DiagramSlot {
+  mut epoch : Int32
+  mut viewports : @diagram_viewport.DiagramViewports?
+}
+
+///|
+fn DiagramSlot::DiagramSlot() -> DiagramSlot {
+  { epoch: 0, viewports: None, }
+}
+
+///|
+fn DiagramSlot::dispose_viewports(self : DiagramSlot) -> Unit {
+  if self.viewports is Some(viewports) {
+    viewports.dispose()
+  }
+  self.viewports = None
+}
+
+///|
+fn DiagramSlot::clear(self : DiagramSlot, host_id : String) -> Unit {
+  self.epoch += 1
+  self.dispose_viewports()
+  if @dom.document().get_element_by_id(host_id).to_option() is Some(host) {
+    host.set_inner_html("")
+  }
+}
+
+///|
+fn DiagramSlot::render_async(
+  self : DiagramSlot,
+  host : @dom.Element,
+  kind : @diagrams.DiagramKind,
+  source : String,
+  on_error : (@dom.Element) -> Unit,
+) -> Unit {
+  self.epoch += 1
+  let epoch = self.epoch
+  self.dispose_viewports()
+  host.set_inner_html("")
+  @js.Promise::from_async(() => {
+    let loaded = @diagrams.load(kind) catch { _ => None }
+    guard self.epoch == epoch else { return }
+    if loaded is Some(renderer) && renderer.render(source) is Some(svg) {
+      self.viewports = Some(mount_generated_svg_viewport(host, svg))
+    } else {
+      on_error(host)
+    }
+  })
+  |> ignore
+}
+
+///|
 /// Render a generated interface into the stable MBTI host at most once per
 /// resource/content pair. The UML module returns generated SVG at this trusted
 /// insertion boundary; a malformed interface gets an explicit error surface
@@ -1177,47 +1235,39 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
   }
   viewer_state.mbti_resource = Some(resource_key)
   viewer_state.mbti_source = Some(source)
-  if viewer_state.mbti_diagram_viewports is Some(viewports) {
-    viewports.dispose()
-  }
-  viewer_state.mbti_diagram_viewports = None
-  match @viewer.render_mbti_diagram_svg(source) {
-    Some(svg) =>
-      viewer_state.mbti_diagram_viewports = Some(
-        mount_generated_svg_viewport(host, svg),
-      )
-    None => {
-      let message =
-        #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
-      host.set_inner_html(
-        match viewer_locale() {
-          SimplifiedChinese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">无法渲染 UML 图，请查看源码。</div>"
-          TraditionalChinese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">無法渲染 UML 圖，請檢視原始碼。</div>"
-          Japanese =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">UML 図を表示できません。ソースを確認してください。</div>"
-          English => message
-          Spanish =>
-            "<div class=\"mbti-diagram-error\" role=\"status\">No se pudo renderizar el diagrama UML. Consulta el código fuente.</div>"
-        },
-      )
-    }
-  }
+  viewer_state.mbti_slot.render_async(
+    host,
+    Mbti,
+    source,
+    show_mbti_diagram_error,
+  )
+}
+
+///|
+fn show_mbti_diagram_error(host : @dom.Element) -> Unit {
+  // language = htmlmixed
+  let message =
+    #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
+  host.set_inner_html(
+    match viewer_locale() {
+      SimplifiedChinese =>
+        "<div class=\"mbti-diagram-error\" role=\"status\">无法渲染 UML 图，请查看源码。</div>"
+      TraditionalChinese =>
+        "<div class=\"mbti-diagram-error\" role=\"status\">無法渲染 UML 圖，請檢視原始碼。</div>"
+      Japanese =>
+        "<div class=\"mbti-diagram-error\" role=\"status\">UML 図を表示できません。ソースを確認してください。</div>"
+      English => message
+      Spanish =>
+        "<div class=\"mbti-diagram-error\" role=\"status\">No se pudo renderizar el diagrama UML. Consulta el código fuente.</div>"
+    },
+  )
 }
 
 ///|
 fn clear_mbti_diagram() -> Unit {
   viewer_state.mbti_resource = None
   viewer_state.mbti_source = None
-  if viewer_state.mbti_diagram_viewports is Some(viewports) {
-    viewports.dispose()
-  }
-  viewer_state.mbti_diagram_viewports = None
-  if @dom.document().get_element_by_id(MbtiDiagramHostId).to_option()
-    is Some(host) {
-    host.set_inner_html("")
-  }
+  viewer_state.mbti_slot.clear(MbtiDiagramHostId)
 }
 
 ///|
@@ -1225,10 +1275,7 @@ fn clear_mbti_diagram() -> Unit {
 /// Host-provided text as HTML. Only SVG returned by the pinned UML renderer is
 /// inserted through the trusted `innerHTML` boundary below.
 fn show_package_diagram_status(host : @dom.Element, message : String) -> Unit {
-  if viewer_state.package_diagram_viewports is Some(viewports) {
-    viewports.dispose()
-  }
-  viewer_state.package_diagram_viewports = None
+  viewer_state.package_slot.dispose_viewports()
   host.set_inner_html("")
   let status = @dom.document().create_element("div")
   status.set_attribute("class", "package-diagram-status")
@@ -1253,7 +1300,8 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
     }
     viewer_state.package_graph = Some(state)
     match state {
-      PackageGraphLoading(_) =>
+      PackageGraphLoading(_) => {
+        viewer_state.package_slot.epoch += 1
         show_package_diagram_status(
           host,
           match viewer_locale() {
@@ -1264,33 +1312,25 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
             Spanish => "Cargando grafo de dependencias…"
           },
         )
+      }
       PackageGraphReady(_, source) =>
-        match @viewer.render_package_dep_diagram_svg(source) {
-          Some(svg) => {
-            if viewer_state.package_diagram_viewports is Some(viewports) {
-              viewports.dispose()
-            }
-            viewer_state.package_diagram_viewports = Some(
-              mount_generated_svg_viewport(host, svg),
-            )
-          }
-          None =>
-            show_package_diagram_status(
-              host,
-              match viewer_locale() {
-                SimplifiedChinese =>
-                  "无法渲染依赖图，请查看源码。"
-                TraditionalChinese =>
-                  "無法渲染依賴圖，請檢視原始碼。"
-                Japanese =>
-                  "依存関係グラフを表示できません。ソースを確認してください。"
-                English => "Cannot render dependency graph. View source."
-                Spanish =>
-                  "No se pudo renderizar el grafo de dependencias. Consulta el código fuente."
-              },
-            )
-        }
-      PackageGraphFailed(_, message) =>
+        viewer_state.package_slot.render_async(host, PackageDeps, source, host => {
+          show_package_diagram_status(
+            host,
+            match viewer_locale() {
+              SimplifiedChinese => "无法渲染依赖图，请查看源码。"
+              TraditionalChinese =>
+                "無法渲染依賴圖，請檢視原始碼。"
+              Japanese =>
+                "依存関係グラフを表示できません。ソースを確認してください。"
+              English => "Cannot render dependency graph. View source."
+              Spanish =>
+                "No se pudo renderizar el grafo de dependencias. Consulta el código fuente."
+            },
+          )
+        })
+      PackageGraphFailed(_, message) => {
+        viewer_state.package_slot.epoch += 1
         show_package_diagram_status(
           host,
           match viewer_locale() {
@@ -1302,6 +1342,7 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
             Spanish => "No se pudo cargar el grafo de dependencias: \{message}"
           },
         )
+      }
     }
   })
 }
@@ -1309,14 +1350,7 @@ fn show_package_graph_in_viewer(state : PackageGraphState) -> @cmd.Cmd {
 ///|
 fn clear_package_graph() -> Unit {
   viewer_state.package_graph = None
-  if viewer_state.package_diagram_viewports is Some(viewports) {
-    viewports.dispose()
-  }
-  viewer_state.package_diagram_viewports = None
-  if @dom.document().get_element_by_id(PackageDiagramHostId).to_option()
-    is Some(host) {
-    host.set_inner_html("")
-  }
+  viewer_state.package_slot.clear(PackageDiagramHostId)
 }
 
 ///|
@@ -1359,6 +1393,8 @@ fn show_file_in_viewer(
   range~ : @common.Range? = None,
   annotation? : String,
   restore_scroll~ : Bool = false,
+  markdown_source~ : Bool = false,
+  mbti_diagram~ : Bool = false,
   review_original? : String,
   diff? : (String, String),
   search_highlights? : @grep_search.EditorHighlights,
@@ -1372,7 +1408,7 @@ fn show_file_in_viewer(
       viewer_state.markdown_viewer is Some(markdown_viewer) else {
       return
     }
-    let show_markdown = uses_markdown_presentation(name)
+    let show_markdown = uses_markdown_presentation(name) && !markdown_source
     // The URI is the file's absolute path and host identity. The hover
     // provider pairs it with the active navigation root. A notice document
     // (withheld binary/oversized file) has no file behind it, so its inert
@@ -1387,8 +1423,10 @@ fn show_file_in_viewer(
         _ => return
       }
     }
-    if uses_mbti_presentation(name) {
+    if uses_mbti_presentation(name) && mbti_diagram {
       show_mbti_diagram(uri, content)
+    } else {
+      clear_mbti_diagram()
     }
     if !uses_moon_mod_presentation(name) {
       clear_package_graph()
@@ -1445,7 +1483,10 @@ fn show_file_in_viewer(
         if code_model is Some(_) && viewer.save_view_state() is Some(view_state) {
           viewer_state.view_states[prev.to_string()] = view_state
         }
+        // A hidden rendered host has no offsets to read; its position was
+        // parked before the render that hid it.
         if markdown_model is Some(_) &&
+          editor_surface_host_visible(MarkdownViewerHostId) &&
           markdown_viewer.save_view_state() is Some(view_state) {
           viewer_state.markdown_view_states[prev.to_string()] = view_state
         }
@@ -1455,7 +1496,7 @@ fn show_file_in_viewer(
       let text_model = @model.TextModel(
         uri,
         name,
-        language_id(name),
+        viewer_language_id(name, markdown_source~),
         version,
         "v\{version}",
         content,
@@ -1553,7 +1594,10 @@ fn show_file_in_viewer(
       // resource's feedback permission.
       services.feedback.set_feedback_enabled(
         uri,
-        live && feedback_enabled && document.scheme != "openseek-cloud-stdlib",
+        live &&
+        feedback_enabled &&
+        document.scheme != "openseek-cloud-stdlib" &&
+        document.scheme != "openseek-cloud-artifact",
       )
       if live && !show_markdown {
         // A fresh document view starts with no bubbles (comments become
@@ -1622,7 +1666,12 @@ fn show_file_in_viewer(
       }
     }
   })
-  @cmd.batch([clear_office_surface(), show, request_viewer_remeasure()])
+  @cmd.batch([
+    park_markdown_view_state(),
+    clear_office_surface(),
+    show,
+    request_viewer_remeasure(),
+  ])
 }
 
 ///|
@@ -1674,15 +1723,34 @@ fn clear_viewer() -> @cmd.Cmd {
   let clear = @cmd.custom_cmd(_scheduler => {
     detach_viewer_models()
     viewer_state.view_states.retain((key, _) => {
-      key.has_prefix("openseek-cloud:")
+      key.has_prefix("openseek-cloud:") ||
+      key.has_prefix("openseek-cloud-artifact:")
     })
     viewer_state.markdown_view_states.retain((key, _) => {
-      key.has_prefix("openseek-cloud:")
+      key.has_prefix("openseek-cloud:") ||
+      key.has_prefix("openseek-cloud-artifact:")
     })
     clear_diff_comparison()
     clear_semantic_review_editors()
   })
   @cmd.batch([clear, clear_office_surface()])
+}
+
+///|
+/// Save the rendered Markdown reading position while its host is still
+/// visible. A show runs after the next render, and a render that hides the
+/// host (the tab switched to Source, a file shown as code, or a comparison)
+/// leaves the widget measuring a hidden viewport whose offsets read as zero.
+fn park_markdown_view_state() -> @cmd.Cmd {
+  @cmd.custom_cmd(_scheduler => {
+    if viewer_state.document is Some(document) &&
+      viewer_state.markdown_viewer is Some(markdown_viewer) &&
+      markdown_viewer.get_model() is Some(_) &&
+      editor_surface_host_visible(MarkdownViewerHostId) &&
+      markdown_viewer.save_view_state() is Some(view_state) {
+      viewer_state.markdown_view_states[document.to_string()] = view_state
+    }
+  })
 }
 
 ///|
@@ -1768,8 +1836,9 @@ fn apply_diagnostics(
 
 ///|
 /// The viewer language id for a file name. MoonBit source (`.mbt`, `.mbti`,
-/// `.mbt.md`, `.mbtx`), MoonBit manifests, JavaScript, JSON, and JSONL have
-/// tokenizers; everything else falls back to unhighlighted plain text.
+/// `.mbt.md`, `.mbtx`), MoonBit manifests, JavaScript, TypeScript, JSON,
+/// JSONL, CSS, SCSS, Less, HTML, SQL, TOML and YAML have tokenizers;
+/// everything else falls back to unhighlighted plain text.
 /// Standalone scripts use the same MoonBit language services as package source.
 fn language_id(name : String) -> String {
   let lower = name.to_lower()
@@ -1784,8 +1853,26 @@ fn language_id(name : String) -> String {
     lower.has_suffix(".mjs") ||
     lower.has_suffix(".cjs") {
     "javascript"
+  } else if lower.has_suffix(".ts") ||
+    lower.has_suffix(".mts") ||
+    lower.has_suffix(".cts") {
+    "typescript"
   } else if lower.has_suffix(".json") || lower.has_suffix(".jsonl") {
     "json"
+  } else if lower.has_suffix(".css") {
+    "css"
+  } else if lower.has_suffix(".scss") {
+    "scss"
+  } else if lower.has_suffix(".less") {
+    "less"
+  } else if lower.has_suffix(".html") || lower.has_suffix(".htm") {
+    "html"
+  } else if lower.has_suffix(".sql") {
+    "sql"
+  } else if lower.has_suffix(".toml") {
+    "toml"
+  } else if lower.has_suffix(".yaml") || lower.has_suffix(".yml") {
+    "yaml"
   } else if lower.has_suffix(".md") {
     "markdown"
   } else {
@@ -1796,7 +1883,11 @@ fn language_id(name : String) -> String {
 ///|
 /// Save value-only reading positions before the mounted model is disposed.
 fn park_cloud_view_state() -> Unit {
-  guard viewer_state.document is Some(path) && path.scheme == "openseek-cloud" else {
+  guard viewer_state.document is Some(path) &&
+    (
+      path.scheme == "openseek-cloud" ||
+      path.scheme == "openseek-cloud-artifact"
+    ) else {
     return
   }
   if viewer_state.viewer is Some(viewer) &&
@@ -1817,6 +1908,23 @@ fn forget_cloud_view_states(root : @common.Uri) -> @cmd.Cmd {
     let prefix = root.to_string()
     viewer_state.view_states.retain((key, _) => !key.has_prefix(prefix))
     viewer_state.markdown_view_states.retain((key, _) => !key.has_prefix(prefix))
+  })
+}
+
+///|
+fn forget_unmatched_cloud_view_states(
+  surviving_roots : Array[String],
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(_ => {
+    let keep = (key : String) => {
+      (
+        !key.has_prefix("openseek-cloud://") &&
+        !key.has_prefix("openseek-cloud-artifact://")
+      ) ||
+      surviving_roots.any(prefix => key.has_prefix(prefix))
+    }
+    viewer_state.view_states.retain((key, _) => keep(key))
+    viewer_state.markdown_view_states.retain((key, _) => keep(key))
   })
 }
 

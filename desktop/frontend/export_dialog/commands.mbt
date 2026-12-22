@@ -81,6 +81,10 @@ fn Model::share(
                   File(CloudFile(path~, ..)) => Some(path)
                   _ => None
                 },
+                scope=match source {
+                  File(CloudFile(scope~, ..)) => scope
+                  _ => Workspace
+                },
               ) catch {
                 @cloud.RequestError::RequestError(@cloud.Failure::Unauthorized) =>
                   raise AccountUnauthorized

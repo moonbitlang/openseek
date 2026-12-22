@@ -4,7 +4,7 @@ package "openseek_desktop/frontend/interop"
 import {
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/js",
-  "moonbitlang/async/js_async",
+  "moonbitlang/core/async/js_async",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/editor/base/common",
@@ -57,6 +57,8 @@ pub fn page_query_param(String) -> String?
 pub fn page_ws_origin() -> String?
 
 pub fn register_ssh_profile(@protocol.SshProfile) -> Unit
+
+pub fn resolve_asset_url(String) -> String
 
 pub fn session_command_lane(ChannelId, String) -> String
 

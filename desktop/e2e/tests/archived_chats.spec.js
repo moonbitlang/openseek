@@ -27,9 +27,8 @@ test('archived chats live in Settings with filter, read-only open, restore and d
   const archived = await openArchivedChats(page);
   const archivedRow = title => archived.locator('.archived-chat-row').filter({ hasText: title });
   await expect(page).toHaveURL(workUrl);
-  const main = page.getByRole('dialog', { name: 'Settings', exact: true });
-
-  const filter = main.getByRole('searchbox', { name: 'Filter archived chats', exact: true });
+  const main = page.locator('#settings-dialog');
+  const filter = archived.getByRole('searchbox');
   await filter.fill('TRIP');
   await expect(main.getByRole('button', { name: 'Trip plan', exact: true })).toBeVisible();
   await expect(main.getByRole('button', { name: 'Parser notes', exact: true })).toHaveCount(0);
@@ -53,13 +52,14 @@ test('archived chats live in Settings with filter, read-only open, restore and d
   await expect.poll(() => app.requests.filter(r => r.method === 'session.unarchive').map(r => r.params.session)).toEqual(['work-archive']);
 
   await archivedRow('Trip plan').getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Delete permanently', exact: true })).toBeVisible();
+  const confirmation = page.locator('#delete-chat-dialog');
+  await expect(confirmation).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Delete permanently', exact: true })).toHaveCount(0);
+  await expect(confirmation).toBeHidden();
   await expect(main).toBeVisible();
   await archivedRow('Trip plan').getByRole('button', { name: 'Delete', exact: true }).click();
-  await page.getByRole('button', { name: 'Delete permanently', exact: true }).click();
-  expect(app.requests.filter(r => r.method === 'session.delete_archived').map(r => r.params.session)).toEqual(['notes-archive']);
+  await confirmation.getByRole('button', { name: 'Delete permanently', exact: true }).click();
+  await expect.poll(() => app.requests.filter(r => r.method === 'session.delete_archived').map(r => r.params.session)).toEqual(['notes-archive']);
   await main.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(main).not.toBeVisible();
 });

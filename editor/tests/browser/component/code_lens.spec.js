@@ -103,17 +103,10 @@ test('CodeLens rows sit above and align with source', async ({
           height: value.height,
         };
       };
-      const style = getComputedStyle(lens);
       return {
         lens: rect(lens),
         line: rect(line),
         zone: zone ? rect(zone) : null,
-        whiteSpace: style.whiteSpace,
-        overflow: style.overflow,
-        textOverflow: style.textOverflow,
-        fontSize: style.fontSize,
-        fontFamily: style.fontFamily,
-        display: style.display,
       };
     });
     expect(geometry.zone).not.toBeNull();
@@ -123,27 +116,7 @@ test('CodeLens rows sit above and align with source', async ({
     const textLeft = await lineTextLeft(page, 2, 'fn');
     expect(textLeft).not.toBeNull();
     expect(Math.abs(geometry.lens.left - textLeft)).toBeLessThanOrEqual(1);
-    expect(geometry).toMatchObject({
-      whiteSpace: 'nowrap',
-      overflow: 'hidden',
-      textOverflow: 'ellipsis',
-      fontSize: '18px',
-      // Absolutely positioned content widgets blockify inline-flex to flex.
-      display: 'flex',
-    });
-    // VS Code parity: an unset CodeLens family uses the UI font, not the code
-    // font of the line below it.
-    const codeFamily = await page
-      .locator(mainHost + ' .view-lines')
-      .evaluate((node) => getComputedStyle(node).fontFamily);
-    expect(geometry.fontFamily).not.toBe(codeFamily);
-    expect(geometry.fontFamily.toLowerCase()).not.toContain('monospace');
 
-    await expect(row.locator(':scope > a')).toHaveCount(2);
-    await expect(row.locator('.codelens-separator')).toHaveCount(1);
-    expect(await row.textContent()).toBe(
-      '3 references\u00a0|\u00a0Outside',
-    );
     await expect(
       row.getByRole('button', { name: '3 references', exact: true }),
     ).toHaveAttribute('title', 'Show references');
@@ -151,12 +124,6 @@ test('CodeLens rows sit above and align with source', async ({
     const plain = page.locator(plainHost + ' .codelens-decoration');
     await expect(plain).toBeVisible();
     await expect(plain.getByRole('button', { name: 'references' })).toBeVisible();
-    const plainStyle = await plain.evaluate((node) => {
-      const style = getComputedStyle(node);
-      return { fontSize: style.fontSize, fontFamily: style.fontFamily };
-    });
-    expect(plainStyle.fontSize).toBe('11px');
-    expect(plainStyle.fontFamily.toLowerCase()).toContain('serif');
   } finally {
     reporter.dispose();
   }

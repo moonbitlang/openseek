@@ -9,6 +9,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "moonbitlang/moonbit365_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/worktree/types",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol",
   "openseek_desktop/frontend/cloud_client",
@@ -78,6 +79,7 @@ pub(all) enum Action {
   QueuedInputEditRequested(identity~ : Identity, id~ : String)
   QueuedInputSteerRequested(identity~ : Identity, id~ : String)
   QueuedInputDeleteRequested(identity~ : Identity, id~ : String)
+  ConversationDirectoryRequested(identity~ : Identity, recreate~ : Bool)
   WorktreePlacementRetried(identity~ : Identity)
   MissingWorktreeRebuildRequested(identity~ : Identity)
   MissingWorktreeArchiveRequested(identity~ : Identity)
@@ -131,6 +133,7 @@ pub(all) enum ContextComponent {
   QueuedInputPanel(items~ : Array[QueuedInput], enabled~ : Bool)
   CompactionNotice(queued~ : Bool)
   ContextYieldNotice(continue_available~ : Bool)
+  ConversationDirectoryNotice(text~ : String, button~ : String, recreate~ : Bool)
   WorktreePlacementNotice
   MissingWorktreeNoticeComponent(MissingWorktreeNotice)
 }
@@ -394,7 +397,7 @@ pub(all) enum StatusComponent {
 }
 
 pub(all) struct WorktreeArchiveDialog {
-  refusal : @protocol.ArchiveNeedsForceReply
+  refusal : @types.ArchiveNeedsForceReply
   conversation_noun : String
   cancel : @cmd.Cmd
   confirm : @cmd.Cmd

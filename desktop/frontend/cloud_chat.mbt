@@ -1,4 +1,58 @@
 ///|
+fn add_unique_task(tasks : Array[String], id : String) -> Unit {
+  if !id.is_empty() && !tasks.contains(id) {
+    tasks.push(id)
+  }
+}
+
+///|
+/// Extract only the latest turn's `task_id` (invariant under `OlderLoaded`
+/// prepends and multi-page `HistoryWindow` assembly), whether that task has a
+/// durable `task_finished` record, and the highest observed event sequence.
+fn cloud_latest_turn(conv : @cloud.Conversation) -> (String?, Bool, Int32) {
+  let mut last_task : String? = None
+  for i = conv.records.length() - 1; i >= 0; i = i - 1 {
+    let id = conv.records[i].task_id
+    if !id.is_empty() {
+      last_task = Some(id)
+      break
+    }
+  }
+  if last_task is None {
+    last_task = match conv.last_finished_task {
+      Some(t) if !t.is_empty() => Some(t)
+      _ =>
+        match conv.task {
+          Some(t) if !t.is_empty() => Some(t)
+          _ => None
+        }
+    }
+  }
+  let has_task_finished = match last_task {
+    Some(id) =>
+      conv.records.any(r => r.task_id == id && r.kind == "task_finished")
+    None => false
+  }
+  let mut max_seq = 0
+  for event in conv.document.events.unwrap_or([]) {
+    if event.sequence > max_seq {
+      max_seq = event.sequence
+    }
+  }
+  (last_task, has_task_finished, max_seq)
+}
+
+///|
+fn cloud_artifacts_event_bumps_excerpt(
+  session_id : String,
+  before_seq : Int32?,
+  after_seq : Int32?,
+  artifacts_session : String,
+) -> Bool {
+  artifacts_session == session_id && before_seq != after_seq
+}
+
+///|
 fn Model::host_selection(self : Model) -> ConversationSelection? {
   match self.selected_conversation {
     Some(HostSelection(selection)) => Some(selection)
@@ -228,6 +282,7 @@ fn update_cloud(
   }
   let deleted = message
     is (@cloud.Deleted(_, _, _)
+    | @cloud.DeletedInAnotherTab(_, _)
     | @cloud.DeleteFailed(_, _, _, @cloud.Failure::Http(404)))
   let mut navigation = model.navigation
   if before.user_id is Some(account) {
@@ -281,6 +336,8 @@ fn update_cloud(
   let mut file_panel = model.file_panel
   let docks = model.docks.copy()
   let pending_previews = model.pending_previews.copy()
+  let excerpt_revisions = model.excerpt_revisions.copy()
+  let cloud_excerpt_sync = model.cloud_excerpt_sync.copy()
   let file_commands : Array[@cmd.Cmd] = []
   let mut changes = model.changes
   if model.overview_conversation() is Some(Cloud(account~, session~) as owner) &&
@@ -361,6 +418,8 @@ fn update_cloud(
     }
     pending_previews.retain((owner, _) => keep(owner))
     docks.retain((owner, _) => keep(owner))
+    excerpt_revisions.retain((owner, _) => keep(owner))
+    cloud_excerpt_sync.retain((owner, _) => keep(owner))
   }
   if before.user_id is Some(account) {
     for session in removed {
@@ -371,8 +430,11 @@ fn update_cloud(
       )
       file_panel = panel
       file_commands.push(clear)
-      docks.remove(@interop.Cloud(account~, session~))
-      pending_previews.remove(@interop.Cloud(account~, session~))
+      let owner = @interop.Cloud(account~, session~)
+      docks.remove(owner)
+      pending_previews.remove(owner)
+      excerpt_revisions.remove(owner)
+      cloud_excerpt_sync.remove(owner)
     }
   }
   let approval_owner = match model.cloud_draft_identity() {
@@ -382,6 +444,8 @@ fn update_cloud(
   let next = {
     ..model,
     changes,
+    excerpt_revisions,
+    cloud_excerpt_sync,
     docks,
     pending_previews,
     file_panel,
@@ -452,24 +516,304 @@ fn update_cloud(
   // Streams may finish while another conversation is on screen. Retire that
   // session's file cache at the same transition as a foreground completion.
   let mut file_panel = next.file_panel
+  let mut next = next
+  let sync_map = next.cloud_excerpt_sync.copy()
+  let bumped_excerpts : Map[String, Unit] = Map([])
   if before.user_id == next.cloud.user_id && before.user_id is Some(account) {
     for session, conversation in before.conversations {
       if conversation.generating &&
-        next.cloud.conversations
-        .get(session)
-        .map_or(false, conversation => !conversation.generating) {
+        next.cloud.conversations.get(session) is Some(after_conv) &&
+        !after_conv.generating {
+        let owner = @interop.Cloud(account~, session~)
         let (refresh, panel) = @fileeditor.update(
           dispatch.map(msg => FileEditor(msg)),
-          @fileeditor.RunSettled(owner=@interop.Cloud(account~, session~)),
+          @fileeditor.RunSettled(owner~),
           file_panel,
           file_ctx(next),
         )
         file_commands.push(refresh)
         file_panel = panel
+        next = next.bump_excerpt_revision(owner)
+        bumped_excerpts[session] = ()
+        let (before_last, before_has_finished, before_max_seq) = cloud_latest_turn(
+          conversation,
+        )
+        let (after_last, after_has_finished, after_max_seq) = cloud_latest_turn(
+          after_conv,
+        )
+        let is_loaded_here = match message {
+          @cloud.Loaded(epoch, loaded_id, _, _) =>
+            epoch == cloud.epoch && loaded_id == session
+          _ => false
+        }
+        let prev_wm = sync_map.get(owner)
+        let seen = match prev_wm {
+          Some(wm) => wm.seen_tasks.copy()
+          None => []
+        }
+        let prev_finished = match prev_wm {
+          Some(wm) => wm.finished_tasks
+          None => []
+        }
+        let finished = prev_finished.copy()
+        if before_last is Some(t) {
+          add_unique_task(seen, t)
+          if before_has_finished {
+            add_unique_task(finished, t)
+          }
+        }
+        let mut next_seq = match prev_wm {
+          Some(wm) => wm.max_seq
+          None => 0
+        }
+        if before_max_seq > next_seq {
+          next_seq = before_max_seq
+        }
+        if after_max_seq > next_seq {
+          next_seq = after_max_seq
+        }
+        if is_loaded_here {
+          if after_last is Some(t) {
+            add_unique_task(seen, t)
+            if after_has_finished {
+              add_unique_task(finished, t)
+            }
+          }
+          if after_conv.task is Some(t) {
+            add_unique_task(seen, t)
+          }
+          if conversation.task is Some(t) {
+            add_unique_task(seen, t)
+          }
+          sync_map[owner] = {
+            seen_tasks: seen,
+            finished_tasks: finished,
+            max_seq: next_seq,
+            absorb_request: None,
+          }
+        } else {
+          // An explicit `task_finished` stream event always identifies the
+          // settled task directly, even if an earlier HTTP `Loaded` already
+          // persisted its `task_finished` record before SSE caught up.
+          let explicit_finished_task : String? = match message {
+            @cloud.StreamEvent(_, id, _, { kind: "task_finished", task_id, .. })
+            | @cloud.WatchEvent(
+              _,
+              id,
+              _,
+              EngineEvent({ kind: "task_finished", task_id, .. }),
+            ) if id == session && !task_id.is_empty() => Some(task_id)
+            _ => None
+          }
+          // Otherwise guard BOTH `after_conv.task` and `conversation.task`
+          // against stale already-finished task IDs (including records moved
+          // to `other_history` during a mid-turn view toggle).
+          fn is_known_finished(t : String) -> Bool {
+            prev_finished.contains(t) ||
+            conversation.records.any(r => {
+              r.task_id == t && r.kind == "task_finished"
+            }) ||
+            conversation.other_history.map_or(false, other => {
+              other.records.any(r => r.task_id == t && r.kind == "task_finished")
+            })
+          }
+          let mut settled_known = false
+          if explicit_finished_task is Some(t) {
+            add_unique_task(seen, t)
+            add_unique_task(finished, t)
+            settled_known = true
+          }
+          if after_conv.task is Some(t) &&
+            !t.is_empty() &&
+            !is_known_finished(t) {
+            add_unique_task(seen, t)
+            add_unique_task(finished, t)
+            settled_known = true
+          }
+          if conversation.task is Some(t) &&
+            !t.is_empty() &&
+            !is_known_finished(t) {
+            add_unique_task(seen, t)
+            add_unique_task(finished, t)
+            settled_known = true
+          }
+          let absorb_request = if !settled_known && after_conv.history_reading {
+            Some(after_conv.request)
+          } else {
+            None
+          }
+          sync_map[owner] = {
+            seen_tasks: seen,
+            finished_tasks: finished,
+            max_seq: next_seq,
+            absorb_request,
+          }
+        }
       }
     }
   }
-  let next = { ..next, file_panel, }
+  if cloud.user_id is Some(account) &&
+    message
+    is @cloud.WatchEvent(epoch, id, stream, ArtifactsChanged(session~, ..)) &&
+    !bumped_excerpts.contains(id) &&
+    epoch == cloud.epoch &&
+    stream.active &&
+    cloud.conversations.get(id) is Some(conversation) &&
+    conversation.stream is Some(current_stream) &&
+    physical_equal(current_stream, stream) &&
+    cloud_artifacts_event_bumps_excerpt(
+      id,
+      before.conversations.get(id).bind(c => c.last_seq),
+      conversation.last_seq,
+      session,
+    ) {
+    next = next.bump_excerpt_revision(@interop.Cloud(account~, session=id))
+    bumped_excerpts[id] = ()
+  }
+  if cloud.user_id is Some(account) &&
+    message is @cloud.CachedHistoryLoaded(epoch, id, request, Some(_)) &&
+    epoch == cloud.epoch &&
+    before.conversations.get(id).bind(c => c.history_cache_request) ==
+    Some(request) &&
+    cloud.conversations.get(id) is Some(after) {
+    let owner = @interop.Cloud(account~, session=id)
+    if !sync_map.contains(owner) {
+      let (last_task, has_finished, max_seq) = cloud_latest_turn(after)
+      let seen : Array[String] = []
+      let finished : Array[String] = []
+      if last_task is Some(t) {
+        seen.push(t)
+        if has_finished {
+          finished.push(t)
+        }
+      }
+      sync_map[owner] = {
+        seen_tasks: seen,
+        finished_tasks: finished,
+        max_seq,
+        absorb_request: None,
+      }
+    }
+  }
+  let settled_history_reply : (Int32, String, Int32)? = match message {
+    @cloud.Loaded(epoch, id, request, _)
+    | @cloud.HistoryUnchanged(epoch, id, request, _) =>
+      Some((epoch, id, request))
+    _ => None
+  }
+  if cloud.user_id is Some(account) &&
+    settled_history_reply is Some((epoch, id, request)) &&
+    !bumped_excerpts.contains(id) &&
+    epoch == cloud.epoch &&
+    before.conversations.get(id).map(c => c.request) == Some(request) &&
+    cloud.conversations.get(id) is Some(after) &&
+    !after.generating {
+    let owner = @interop.Cloud(account~, session=id)
+    let (after_last, after_has_finished, after_max_seq) = cloud_latest_turn(
+      after,
+    )
+    match sync_map.get(owner) {
+      None => {
+        let seen : Array[String] = []
+        let finished : Array[String] = []
+        if after_last is Some(t) {
+          seen.push(t)
+          if after_has_finished {
+            finished.push(t)
+          }
+        }
+        sync_map[owner] = {
+          seen_tasks: seen,
+          finished_tasks: finished,
+          max_seq: after_max_seq,
+          absorb_request: None,
+        }
+      }
+      Some(prev) => {
+        let has_new_task = match after_last {
+          Some(t) => !prev.seen_tasks.contains(t)
+          None => false
+        }
+        let became_finished = match after_last {
+          Some(t) => after_has_finished && !prev.finished_tasks.contains(t)
+          None => false
+        }
+        let seq_advanced_without_tasks = after_last is None &&
+          prev.seen_tasks.is_empty() &&
+          after_max_seq > prev.max_seq
+        let has_newer_content = has_new_task ||
+          became_finished ||
+          seq_advanced_without_tasks
+        let absorbing_this_request = prev.absorb_request == Some(request)
+        let next_absorb = if absorbing_this_request &&
+          !has_newer_content &&
+          after.request > request &&
+          after.history_reading {
+          Some(after.request)
+        } else {
+          None
+        }
+        let seen = prev.seen_tasks.copy()
+        let finished = prev.finished_tasks.copy()
+        if after_last is Some(t) {
+          add_unique_task(seen, t)
+          if after_has_finished {
+            add_unique_task(finished, t)
+          }
+        }
+        let next_seq = if after_max_seq > prev.max_seq {
+          after_max_seq
+        } else {
+          prev.max_seq
+        }
+        if has_newer_content && !absorbing_this_request {
+          next = next.bump_excerpt_revision(owner)
+        }
+        sync_map[owner] = {
+          seen_tasks: seen,
+          finished_tasks: finished,
+          max_seq: next_seq,
+          absorb_request: next_absorb,
+        }
+      }
+    }
+  }
+  if cloud.user_id is Some(account) &&
+    message is @cloud.LoadFailed(epoch, id, request, _) &&
+    epoch == cloud.epoch {
+    let owner = @interop.Cloud(account~, session=id)
+    if sync_map.get(owner) is Some(prev) && prev.absorb_request == Some(request) {
+      sync_map[owner] = { ..prev, absorb_request: None, }
+    }
+  }
+  let next = { ..next, file_panel, cloud_excerpt_sync: sync_map, }
+  // Mobile command completion acknowledges dispatch, not the subsequent PATCH or DELETE.
+  let next = if @mobile_shell.owns(CloudHistory) &&
+    @mobile_shell.owns(Notifications) &&
+    cloud.notice is Some(notice) &&
+    !cloud.needs_sign_in &&
+    (match message {
+      @cloud.EditFailed(epoch, id, request, _) =>
+        epoch == before.epoch &&
+        before.metadata_saves.get(id)
+        is Some({ request: pending, edit: Rename(_) | Archive(_), .. }) &&
+        pending == request &&
+        !cloud.retired.contains(id)
+      @cloud.DeleteFailed(epoch, id, request, _) =>
+        epoch == before.epoch &&
+        before.deletions.get(id) == Some(request) &&
+        !cloud.retired.contains(id)
+      _ => false
+    }) {
+    let (report, notified) = next.notify(
+      dispatch,
+      Raw(notice.text(next.locale)),
+    )
+    file_commands.push(report)
+    notified
+  } else {
+    next
+  }
   if message is @cloud.CreateFailed(epoch, request, failure) &&
     epoch == before.epoch &&
     before.creation is Some(creation) &&
@@ -822,8 +1166,8 @@ fn Model::cloud_chat_rows(
 ///|
 fn Model::cloud_sidebar_groups(
   self : Model,
-) -> (Array[@project.Input], @project.Input?) {
-  guard self.cloud.user_id is Some(account) else { return ([], None) }
+) -> (Array[@project.Input], Array[(RowStamp, @conversation.Input)]) {
+  guard self.cloud.user_id is Some(account) else { return ([], []) }
   let pinned_keys = Set::from_array(self.pinned_conversations)
   let active_session = match (self.screen, self.cloud_identity()) {
     (Chat, Some(@interop.Cloud(account=owner, session~))) if owner == account =>
@@ -856,7 +1200,7 @@ fn Model::cloud_sidebar_groups(
       self.conversation_rename,
       pinned=pinned_keys.contains(row_id.key()),
       grouped=is_repo,
-      nested=true,
+      nested=is_repo,
       pull_request=pull_request_badge(
         self.changes,
         self.locale,
@@ -908,35 +1252,7 @@ fn Model::cloud_sidebar_groups(
       ),
     )
   }
-  let repo_groups = ordered_by_recency(stamped_repos)
-  let show_loose = !loose_rows.is_empty() ||
-    (!self.work_available() && self.cloud_list_placeholder() is None)
-  let loose_group : @project.Input? = if show_loose {
-    let conversations = ordered_conversations(loose_rows)
-    let id = @project.Id(source="cloud.chats", channel=account, root="")
-    let label = @sidebar_messages.text(self.locale, NoProjectChats)
-    let activation = if conversations.any(c => c.active) {
-      active_session
-    } else {
-      None
-    }
-    Some({
-      id,
-      kind: @project.CloudChats,
-      title: label,
-      label,
-      host: None,
-      activation,
-      can_start,
-      managed: false,
-      reorderable: false,
-      initial_folded: self.folded_projects.contains(id.key()),
-      conversations,
-    })
-  } else {
-    None
-  }
-  (repo_groups, loose_group)
+  (ordered_by_recency(stamped_repos), loose_rows)
 }
 
 ///|
@@ -1029,6 +1345,11 @@ fn cloud_chat_row(
         []
       },
       pull_request,
+      origin: if !archived && item.github_resource is None {
+        Some(Cloud)
+      } else {
+        None
+      },
       run_mark: @conversation.RunMark::for_task(
         running=item.generating ||
           conversation.map_or(false, conversation => {

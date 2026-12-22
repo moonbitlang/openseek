@@ -1,7 +1,0 @@
-import {
-  "openseek_desktop/package/internal/cli",
-}
-
-supported_targets = "native"
-
-pkgtype(kind: "executable")

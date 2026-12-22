@@ -125,6 +125,7 @@ async fn BrowserViews::inspect_element(
 }
 
 ///|
+// language = javascript
 let browser_element_script : String =
   #|function() {
   #|  const el = this.nodeType === 1 ? this : this.parentElement;

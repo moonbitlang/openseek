@@ -271,8 +271,10 @@ fn render_markdown_document(
       language_id~,
       base_uri~,
       code_block_renderer=(code_block, active_language_id) => {
-        render_markdown_document_code_block(
-          code_block, active_language_id, resource_kind,
+        Some(
+          render_markdown_document_code_block(
+            code_block, active_language_id, resource_kind,
+          ),
         )
       },
       on_size_changed~,
@@ -306,6 +308,10 @@ fn render_markdown_document_code_block(
     })
   } else {
     @markdown_core.render_tokenized_code_block(code_block, active_language_id)
+  }
+  if @browser_markdown.render_diagram_code_block(code_block, fallback=tokenized)
+    is Some(html) {
+    return html
   }
   let body = match code_block.language_id {
     Some("mermaid") =>
@@ -502,6 +508,7 @@ fn markdown_semantic_line_downgrade_attributes() -> Array[String] {
 }
 
 ///|
+// language = javascript
 extern "js" fn markdown_semantic_line_text(element : @rdom.Element) -> String =
   #| (element) => String(element.textContent || "")
 

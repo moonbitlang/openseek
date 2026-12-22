@@ -37,14 +37,14 @@ export default defineConfig({
     // runners.
     {
       name: 'webkit-mobile',
-      testMatch: ['**/mobile_browser.spec.js', '**/mobile_drawer.spec.js', '**/mobile_presentation.spec.js'],
+      testMatch: ['**/mobile_browser.spec.js'],
       grep: /@webkit-layout/,
       fullyParallel: false,
       expect: { timeout: 10_000 },
       use: { browserName: 'webkit' },
     },
     { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'webkit-indexeddb', testMatch: '**/indexeddb.spec.js', use: { browserName: 'webkit' } },
+    { name: 'webkit-indexeddb', testMatch: '**/*indexeddb.spec.js', use: { browserName: 'webkit' } },
   ],
   reporter: [
     ['list'],

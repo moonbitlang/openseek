@@ -36,20 +36,20 @@ import { appendFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { windowsManifest, windowsSignature, verifyWindowsInstaller, verifyWindowsManifest } from "./windows-update.mjs";
+import { updateOrigin, windowsManifest, windowsSignature, verifyWindowsInstaller, verifyWindowsManifest } from "./windows-update.mjs";
 
 // Everything one release ships, in upload order. `file` is both the name in
 // dist/ and the asset name in the version's GitHub release; `label` names the
 // download in the release summary.
 const Artifacts = [
-  { platform: "macos-arm64", label: "Updater ZIP", file: "MoonBit365.app.zip", legacyFile: "SeekMoon.app.zip" },
-  { platform: "macos-arm64-dmg", label: "Installer DMG", file: "MoonBit365.dmg", legacyFile: "SeekMoon.dmg" },
+  { platform: "macos-arm64", label: "Updater ZIP", file: "MoonBit365.app.zip" },
+  { platform: "macos-arm64-dmg", label: "Installer DMG", file: "MoonBit365.dmg" },
   // Also uploaded to the API: `/console/` serves it from the API origin.
   // Keep `SeekMoon.browser.tar.gz` until existing Android installs no longer hardcode it.
   { platform: "browser", label: "Browser bundle", file: "SeekMoon.browser.tar.gz" },
-  { platform: "android", label: "Android APK", file: "MoonBit365-android.apk", legacyFile: "SeekMoon-android.apk" },
+  { platform: "android", label: "Android APK", file: "MoonBit365-android.apk" },
   // Renamed from Proton's `moonbit365-setup.exe` by the release workflow.
-  { platform: "windows-x64", label: "Windows installer", file: "MoonBit365-windows-x64-setup.exe", legacyFile: "SeekMoon-windows-x64-setup.exe" },
+  { platform: "windows-x64", label: "Windows installer", file: "MoonBit365-windows-x64-setup.exe" },
 ];
 const Browser = Artifacts.find(artifact => artifact.platform === "browser");
 const Windows = Artifacts.find(artifact => artifact.platform === "windows-x64");
@@ -120,26 +120,13 @@ export class Release {
     return found[0];
   }
 
-  supersededAssets(release) {
-    const legacy = new Set(Artifacts.map(artifact => artifact.legacyFile).filter(file => file));
-    return (release?.assets ?? []).filter(asset => legacy.has(asset.name));
-  }
-
   // The asset GitHub serves for an artifact: present, with the digest GitHub
   // computed on upload, and, when the checkout holds the artifact, the very
-  // bytes the checkout holds. Rollbacks may resolve pre-rename legacy names.
-  githubAsset(release, artifact, local, { allowLegacy = false } = {}) {
-    const candidates = allowLegacy && artifact.legacyFile
-      ? [artifact.file, artifact.legacyFile]
-      : [artifact.file];
-    const matches = release.assets.filter(asset => candidates.includes(asset.name));
-    if (matches.length > 1) {
-      throw new Error(`GitHub release ${release.tag_name} has both ${artifact.file} and ${artifact.legacyFile}`);
-    }
-    const [asset] = matches;
+  // bytes the checkout holds.
+  githubAsset(release, artifact, local) {
+    const asset = release.assets.find(asset => asset.name === artifact.file);
     if (!asset) {
-      const expected = candidates.join(" or ");
-      throw new Error(`GitHub release ${release.tag_name} has no ${expected}`);
+      throw new Error(`GitHub release ${release.tag_name} has no ${artifact.file}`);
     }
     const sha256 = asset.digest?.match(/^sha256:([0-9a-f]{64})$/)?.[1];
     if (!sha256) throw new Error(`GitHub reports no SHA-256 digest for ${asset.name}`);
@@ -287,26 +274,15 @@ export class Release {
       if (!release) {
         this.gh(["release", "create", version, "--repo", repository, "--draft",
           "--target", commit, "--title", `MoonBit 365 ${version}`,
-          "--notes", `MoonBit 365 Desktop ${version}.\n\nSeekMoon has been renamed to MoonBit 365. Existing SeekMoon users should download and install MoonBit 365 instead of updating in place.`]);
-      } else {
-        if (release.target_commitish !== commit) {
-          this.gh(["release", "edit", version, "--repo", repository, "--target", commit]);
-        }
-        // `gh release upload --clobber` replaces only identical filenames; remove
-        // any pre-rename assets left on a reused draft before uploading new ones.
-        for (const stale of this.supersededAssets(release)) {
-          this.gh(["release", "delete-asset", version, stale.name, "--repo", repository, "--yes"]);
-        }
+          "--notes", `MoonBit 365 Desktop ${version}.`]);
+      } else if (release.target_commitish !== commit) {
+        this.gh(["release", "edit", version, "--repo", repository, "--target", commit]);
       }
       for (const artifact of GithubArtifacts) {
         const local = await this.localArtifact(artifact);
         this.gh(["release", "upload", version, local.path, "--repo", repository, "--clobber"]);
       }
       release = this.githubRelease(version);
-      const stale = this.supersededAssets(release);
-      if (stale.length > 0) {
-        throw new Error(`GitHub draft ${version} still has superseded assets: ${stale.map(asset => asset.name).join(", ")}`);
-      }
       for (const artifact of GithubArtifacts) {
         this.githubAsset(release, artifact, await this.localArtifact(artifact));
         console.log(`${artifact.file} verified on GitHub`);
@@ -378,7 +354,7 @@ export class Release {
   windowsTarget(version) {
     return {
       version: version.replace(/^v/, ""),
-      url: `https://github.com/${this.repository()}/releases/download/${version}/${Windows.file}`,
+      url: `${updateOrigin}/${this.repository()}/releases/download/${version}/${Windows.file}`,
       publicKey: this.env("OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY"),
     };
   }
@@ -398,6 +374,8 @@ export class Release {
       return response;
     };
     const target = this.windowsTarget(version);
+    // Rollbacks may restore an installer signed before regional delivery.
+    if (channel === `download/${version}`) target.legacyUrl = `${base}/${Windows.file}`;
     const document = Buffer.from(await (await get(`${base}/${windowsManifest}`)).arrayBuffer());
     const signature = await (await get(`${base}/${windowsSignature}`)).text();
     const entry = verifyWindowsManifest(document, signature, target);
@@ -500,19 +478,14 @@ export class Release {
     else if (!/^v[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(version)) throw new Error(`invalid rollback version: ${version}`);
     const release = this.githubRelease(version);
     if (!release) throw new Error(`${version} has no GitHub release`);
-    if (fromCheckout) {
-      const stale = this.supersededAssets(release);
-      if (stale.length > 0) {
-        throw new Error(`GitHub release ${version} has superseded assets: ${stale.map(asset => asset.name).join(", ")}`);
-      }
-    } else if (release.draft) {
+    if (!fromCheckout && release.draft) {
       throw new Error(`GitHub release ${version} is a draft and cannot be rolled back to`);
     }
     const policy = fromCheckout ? await this.releasePolicy() : this.rollbackPolicy(version);
     const platforms = {};
     for (const artifact of Artifacts) {
       const local = fromCheckout ? await this.localArtifact(artifact) : undefined;
-      const served = this.githubAsset(release, artifact, local, { allowLegacy: !fromCheckout });
+      const served = this.githubAsset(release, artifact, local);
       platforms[artifact.platform] = {
         file: served.file,
         sha256: served.sha256,

@@ -3,8 +3,7 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/editor/viewer/html" @preview,
-  "moonbitlang/editor/syntax/lang_moonbit",
-  "moonbitlang/editor/syntax/lang_javascript",
+  "moonbitlang/editor/syntax/languages" @syntax_languages,
 }
 
 supported_targets = "js"

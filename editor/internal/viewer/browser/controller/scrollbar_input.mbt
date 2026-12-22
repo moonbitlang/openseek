@@ -176,6 +176,7 @@ pub fn MouseHandler::handle_editor_wheel(
 }
 
 ///|
+// language = javascript
 extern "js" fn wheel_event_default_prevented(event : @rdom.Event) -> Bool =
   #| (event) => event.defaultPrevented
 

@@ -646,10 +646,12 @@ test "parse_check_output groups diagnostics per file in LSP shape" {
   let warning =
     $|{"$message_type":"diagnostic","level":"warning","path":\{Json(lib_path.to_string()).stringify()},"loc":"9:7-9:19","message":"Warning (unused_value): Unused variable 'x'"}
   // The same file may also be reported relative to the checked module.
+  // language = json
   let error_ =
     #|{"$message_type":"diagnostic","level":"error","path":"src/./lib.mbt","loc":"15:3-15:15","message":"Expr Type Mismatch"}
   let other =
     $|{"$message_type":"diagnostic","level":"warning","path":\{Json(other_path.to_string()).stringify()},"loc":"1:1-1:2","message":"Warning (deprecated): gone"}
+  // language = json
   let file_level =
     #|{"$message_type":"diagnostic","level":"error","path":"moon.pkg","message":"module-level boom"}
   let grouped = parse_check_output(

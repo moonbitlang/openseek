@@ -6,7 +6,7 @@
 // notification. Those commits, plus the `session.load` snapshot, are the
 // durable transcript's only sources on the client; the live `agent.event`
 // stream only settles transient stream and lifecycle state in commit-aware
-// clients (docs/remote-protocol.md).
+// clients (docs/protocols/remote-protocol.md).
 //
 // The actor is the design's ordering backbone: every read of the record —
 // watcher-less kicks, the poll fallback, a routed `session.load`, the final
@@ -1031,7 +1031,9 @@ async test "workspace detach drains an orphaned pending follower before commit" 
         emitted.any(event => event is SessionCommit({ sequence: 1, .. }))
     })
     assert_true(drained_before_commit)
-    assert_true(detached is Workspaces([], chat_root=None))
+    assert_true(
+      detached is Workspaces([], chat_root=None, conversation_workspace=None),
+    )
     assert_true(manager.followers.get(session) is None)
     group.return_immediately()
   })

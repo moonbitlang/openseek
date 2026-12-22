@@ -20,6 +20,8 @@ pub fn markdown_nodes(
   open_file? : (String) -> @cmd.Cmd,
   artifact_view? : (@workspace_file_ref.WorkspaceFileRef) -> @html.Html,
   defer_artifacts~ : Bool = false,
+  excerpt_view? : (@workspace_file_ref.FileExcerptRef) -> @html.Html,
+  defer_excerpts~ : Bool = false,
   render_math~ : (String, Bool) -> @html.Html = math_node,
 ) -> Array[@html.Html] {
   render_markdown(
@@ -28,6 +30,8 @@ pub fn markdown_nodes(
     open_file?,
     artifact_view?,
     defer_artifacts~,
+    excerpt_view?,
+    defer_excerpts~,
     render_math~,
   )
 }
@@ -49,6 +53,8 @@ fn render_markdown(
   open_file? : (String) -> @cmd.Cmd,
   artifact_view? : (@workspace_file_ref.WorkspaceFileRef) -> @html.Html,
   defer_artifacts~ : Bool = false,
+  excerpt_view? : (@workspace_file_ref.FileExcerptRef) -> @html.Html,
+  defer_excerpts~ : Bool = false,
   render_math~ : (String, Bool) -> @html.Html = math_node,
   user_preview~ : Bool = false,
 ) -> Array[@html.Html] {
@@ -65,6 +71,8 @@ fn render_markdown(
       open_file,
       artifact_view,
       defer_artifacts,
+      excerpt_view,
+      defer_excerpts,
       render_math,
       citations: [],
       footnotes: Footnotes::new(),
@@ -94,6 +102,8 @@ priv struct MarkdownRender {
   open_file : ((String) -> @cmd.Cmd)?
   artifact_view : ((@workspace_file_ref.WorkspaceFileRef) -> @html.Html)?
   defer_artifacts : Bool
+  excerpt_view : ((@workspace_file_ref.FileExcerptRef) -> @html.Html)?
+  defer_excerpts : Bool
   render_math : (String, Bool) -> @html.Html
   // Per-render state: repeated references share one entry, and message-local
   // source actions never depend on document-global fragment IDs.
@@ -139,6 +149,8 @@ fn MarkdownRender::push_block(
           self.open_file,
           artifact_view?=self.artifact_view,
           defer_artifacts=self.defer_artifacts,
+          excerpt_view?=self.excerpt_view,
+          defer_excerpts=self.defer_excerpts,
           user_preview=self.user_preview,
         ),
       )
@@ -183,6 +195,8 @@ fn code_block(
   open_file : ((String) -> @cmd.Cmd)?,
   artifact_view? : (@workspace_file_ref.WorkspaceFileRef) -> @html.Html,
   defer_artifacts~ : Bool = false,
+  excerpt_view? : (@workspace_file_ref.FileExcerptRef) -> @html.Html,
+  defer_excerpts~ : Bool = false,
   user_preview~ : Bool = false,
 ) -> @html.Html {
   let source = lines_text(block.code)
@@ -194,6 +208,16 @@ fn code_block(
   if !user_preview && language == @workspace_file_ref.FenceLanguage {
     if defer_artifacts && info == @workspace_file_ref.ArtifactFenceLanguage {
       return @html.nothing
+    }
+    if defer_excerpts && info == @workspace_file_ref.ViewFenceLanguage {
+      return @html.nothing
+    }
+    if info == @workspace_file_ref.ViewFenceLanguage &&
+      @workspace_file_ref.parse_view(info, source, closed~) is Some(excerpt) {
+      if excerpt_view is Some(render) {
+        return render(excerpt)
+      }
+      return workspace_file_card(locale, excerpt.file, open_file)
     }
     if @workspace_file_ref.parse(info, source, closed~) is Some(reference) {
       if reference.artifact {
@@ -251,28 +275,23 @@ fn code_block_body(
     (!render_diagrams || block.layout is Fenced({ closing_fence: None, .. })) {
     return @html.pre(@html.code(class="language-\{language}", source))
   }
-  if language == "mermaid" || language == "d2" || language == "diago" {
+  if diagram {
     // Rabbita owns only this container and its source attribute. The transcript
     // subscription owns its children, including the escaped loading fallback,
     // so asynchronous SVG replacement cannot invalidate Rabbita child nodes.
+    let container_class = match language {
+      "mermaid" => "chat-mermaid"
+      "uml" | "plantuml" => "chat-uml"
+      _ => "chat-diago"
+    }
     return @html.div(
-      class=if language == "mermaid" { "chat-mermaid" } else { "chat-diago" },
+      class=container_class,
       attrs=@html.Attrs::build()
         .data_set("transcript-diagram", language)
         .data_set("transcript-diagram-source", source)
         .inner_html(
           "<pre><code class=\"language-\{language}\">\{@common.escape_html(source)}</code></pre>",
         ),
-      ([] : Array[@html.Html]),
-    )
-  }
-  if (language == "uml" || language == "plantuml") &&
-    @editor_viewer.render_uml_diagram_svg(source) is Some(svg) {
-    return @html.div(
-      class="chat-markdown-diagram moonbit-viewer-markdown-diagram",
-      attrs=@html.Attrs::build()
-        .data_set("diagram-language", "uml")
-        .inner_html(svg),
       ([] : Array[@html.Html]),
     )
   }
@@ -327,6 +346,18 @@ fn code_block_is_closed(block : @cmark.CodeBlock) -> Bool {
 }
 
 ///|
+/// Localized hover/accessibility title for opening a file reference.
+pub fn open_file_title(locale : @i18n.Locale, label : String) -> String {
+  match locale {
+    SimplifiedChinese => "打开 \{label}"
+    TraditionalChinese => "開啟 \{label}"
+    Japanese => "\{label} を開く"
+    English => "Open \{label}"
+    Spanish => "Abrir \{label}"
+  }
+}
+
+///|
 /// Render a file reference using the same compact card as workspace outputs.
 pub fn workspace_file_card(
   locale : @i18n.Locale,
@@ -339,13 +370,7 @@ pub fn workspace_file_card(
     None => "FILE"
   }
   let label = if reference.artifact { reference.name } else { reference.path }
-  let title = match locale {
-    SimplifiedChinese => "打开 \{label}"
-    TraditionalChinese => "開啟 \{label}"
-    Japanese => "\{label} を開く"
-    English => "Open \{label}"
-    Spanish => "Abrir \{label}"
-  }
+  let title = open_file_title(locale, label)
   let attrs = @html.Attrs::build()
     .aria_label(title)
     .data_set("workspace-file-reference", reference.path)
@@ -375,7 +400,8 @@ pub fn workspace_file_card(
 }
 
 ///|
-fn workspace_file_kind_class(kind : @workspace_file_ref.FileKind) -> String {
+/// CSS class name corresponding to a workspace file kind.
+pub fn workspace_file_kind_class(kind : @workspace_file_ref.FileKind) -> String {
   match kind {
     Spreadsheet => "spreadsheet"
     Document => "document"

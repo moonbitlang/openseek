@@ -138,9 +138,7 @@ pub(all) struct ChangedFile {
 }
 
 #derive(Eq)
-pub struct ChangedFileReview {
-  // private fields
-}
+type ChangedFileReview
 
 #derive(Eq)
 pub(all) struct CloudFiles {
@@ -328,6 +326,12 @@ pub enum HistoryDiffSide {
 }
 
 #derive(Eq)
+pub(all) enum MarkdownViewMode {
+  MarkdownRendered
+  MarkdownSource
+}
+
+#derive(Eq)
 pub(all) enum MbtiViewMode {
   MbtiDiagram
   MbtiSource
@@ -459,6 +463,7 @@ pub(all) enum Msg {
   RevealSemanticReviewSectionChange(String, Bool)
   ToggleReviewProgress
   MbtiViewModeSelected(MbtiViewMode)
+  MarkdownViewModeSelected(MarkdownViewMode)
   MoonModViewModeSelected(MoonModViewMode)
   PackageGraphRequestLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, source~ : String)
   PackageGraphRequestFailed(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, message~ : String)
@@ -544,6 +549,16 @@ pub struct OfficeZoomPreference {
   fit_width : Bool
   fit_page : Bool
   zoom : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct OversizedNavigation {
+  owner : @interop.ConversationIdentity
+  epoch : Int32
+  generation : Int32
+  path : @common.Uri
+  range : @common.Range?
+  annotation : String?
 }
 
 #derive(Eq)
@@ -637,9 +652,7 @@ pub(all) struct ResizeHandles {
 pub fn ResizeHandles::empty() -> Self
 
 #derive(Eq)
-pub struct ReviewActiveHunk {
-  // private fields
-}
+type ReviewActiveHunk
 
 #derive(Eq)
 pub(all) enum ReviewBaseline {
@@ -671,22 +684,16 @@ pub enum ReviewFileProgress {
 }
 
 #derive(Eq)
-pub struct ReviewHunk {
-  // private fields
-}
+type ReviewHunk
 
 #derive(Eq)
-pub struct ReviewHunkPosition {
-  // private fields
-}
+type ReviewHunkPosition
 
 #derive(Eq)
 type ReviewNavigationDestination
 
 #derive(Eq)
-pub struct ReviewNavigationDisplay {
-  // private fields
-}
+type ReviewNavigationDisplay
 
 #derive(Eq)
 pub(all) struct ReviewState {
@@ -742,6 +749,7 @@ pub(all) struct State {
   office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool
   office_navigation : OfficeCitationNavigation?
+  oversized_navigation : OversizedNavigation?
   office_selection : OfficeSelectionPreview?
   office_selection_comment : String?
   excel_copy_generation : Int32
@@ -815,6 +823,7 @@ pub(all) struct State {
   download : @common.Uri?
   download_generation : Int32
   mbti_view_modes : Map[@common.Uri, MbtiViewMode]
+  markdown_view_modes : Map[@common.Uri, MarkdownViewMode]
   moon_mod_view_modes : Map[@common.Uri, MoonModViewMode]
   package_graphs : Map[@common.Uri, PackageGraphState]
   package_graph_generation : Int32
@@ -826,6 +835,7 @@ pub fn State::accepts_office_callback(Self, Ctx, @interop.ConversationIdentity, 
 pub fn State::accepts_office_region(Self, Ctx, OfficeRegionRequest) -> Bool
 pub fn State::accepts_pdf_callback(Self, Ctx, @interop.ConversationIdentity, Int32, @common.Uri, String, Int32) -> Bool
 pub fn State::accepts_review_context(Self, @mention_context.ReviewChanges) -> Bool
+pub fn State::accepts_watch(Self, Ctx, @common.Uri, String) -> Bool
 pub fn State::dismiss_office_selection(Self, Ctx, OfficeSelectionPreview) -> (@cmd.Cmd, Self)
 pub fn State::empty() -> Self
 pub fn State::has_pinned_office_selection(Self, Ctx) -> Bool

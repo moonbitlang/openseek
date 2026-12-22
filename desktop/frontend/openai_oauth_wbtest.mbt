@@ -538,7 +538,7 @@ test "openai oauth reasoning chip uses per-model levels, defaults to default_rea
     ready.max_steps,
     conv.session_id,
     "sub-1",
-    workspace=conv.project(),
+    workspace=conv.store(),
     approval=ApprovalAsk,
     supports_reasoning=false,
     reasoning_effort?=ready.conversation_openai_reasoning(conv),

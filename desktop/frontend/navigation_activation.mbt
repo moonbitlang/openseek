@@ -155,7 +155,7 @@ fn activate_navigation(
     Cloud | CloudSession(..) | CloudDraft(..) => (@cmd.none, model, Active)
     Chat => return replace_with_new_navigation(dispatch, model, ChatNew)
     ChatNew =>
-      match dev.registered_draft_project() {
+      match dev.draft_store() {
         Some(project) =>
           match model.workspace_draft(model.focused, project) {
             Some(draft) if !draft.draft_empty() =>
@@ -172,12 +172,12 @@ fn activate_navigation(
                   screen: Chat,
                   loading_conversation: None,
                   conversation_load_failure: None,
-                }.with_active_project(Some(project)),
+                }.with_active_store(Some(project)),
                 Active,
               )
             None => {
               let next = model
-                .with_active_project(Some(project))
+                .with_active_store(Some(project))
                 .request_new_navigation()
               (
                 rotate_session(dispatch, next.focused, next.navigation.revision),
@@ -193,10 +193,10 @@ fn activate_navigation(
         (
           @cmd.none,
           {
-            ..model.activate(model.focused, id, conv.project()),
+            ..model.activate(model.focused, id, conv.store()),
             screen: Chat,
             loading_conversation: None,
-          }.with_active_project(Some(conv.project())),
+          }.with_active_store(Some(conv.store())),
           Active,
         )
       } else {
@@ -212,16 +212,16 @@ fn activate_navigation(
           )
         }
         let next = {
-          ..model.activate(model.focused, id, conv.project()),
+          ..model.activate(model.focused, id, conv.store()),
           screen: Chat,
           loading_conversation: if conv.sync is Reloading(..) {
             Some({ channel: model.focused, session: id, })
           } else {
             None
           },
-        }.with_active_project(Some(conv.project()))
+        }.with_active_store(Some(conv.store()))
         (@cmd.none, next, Active)
-      } else if model.session_project(model.focused, id) is Some(_) {
+      } else if model.session_store(model.focused, id) is Some(_) {
         let (cmd, next) = update_msg(
           dispatch,
           OpenSession(model.focused, id),

@@ -1,5 +1,5 @@
-// Deliberate exports whose consumers live outside this workspace (see
-// shrink_package.md): the window host in `desktop/app` is a sibling module with
+// Deliberate exports whose consumers live outside this workspace.
+// The window host in `desktop/app` is a sibling module with
 // its own `moon.work`, so `moon ide analyze` run from the repository root never
 // sees its uses. Each block below names the caller that needs it.
 

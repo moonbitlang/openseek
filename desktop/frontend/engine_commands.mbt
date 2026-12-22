@@ -29,7 +29,7 @@ fn send_session_command(
   id : String,
   command : @wire.Command,
 ) -> @cmd.Cmd {
-  let workspace = conv.project()
+  let workspace = conv.store()
   guard @resource.belongs_to(workspace, conv.device) else { return @cmd.none }
   let payload : @protocol.SessionCommandPayload = {
     command,
@@ -48,7 +48,7 @@ fn send_session_command(
       ),
       reasoning_effort: model.conversation_openai_reasoning(conv),
       max_steps: parsed_max_steps(model.max_steps),
-      workspace: Some(workspace.path),
+      workspace: workspace.path,
       approval: Some(model.approval_for(conv.device, conv.session_id)),
     },
   }

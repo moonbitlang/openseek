@@ -78,3 +78,32 @@ test "saved PDF page metadata has an explicit bounded compatibility path" {
     "report.pdf#page=3",
   )
 }
+
+///|
+test "page and slide labels match case-insensitively for their own format" {
+  for
+    summary in ["Report — Page 7", "Report — PAGE 7.", "Report — page 7"] {
+    assert_eq(
+      @office_location.citation_destination("/docs/report.pdf", summary),
+      "/docs/report.pdf#page=7",
+    )
+  }
+  for
+    summary in ["Deck — Slide 3", "Deck — SLIDE 3", "演示 — 第 3 张"] {
+    assert_eq(
+      @office_location.citation_destination("/docs/deck.pptx", summary),
+      "/docs/deck.pptx#slide=3",
+    )
+  }
+  // `page` labels belong to PDFs and `slide` labels to decks.
+  assert_eq(
+    @office_location.citation_destination("/docs/deck.pptx", "Deck — Page 3"),
+    "/docs/deck.pptx",
+  )
+  assert_eq(
+    @office_location.citation_destination(
+      "/docs/report.pdf", "Report — Slide 3",
+    ),
+    "/docs/report.pdf",
+  )
+}

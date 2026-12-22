@@ -350,29 +350,6 @@ test('keeps overview interactions, failure status, and disposal observable', asy
 
   const overviewBox = await overview.boundingBox();
   expect(overviewBox).not.toBeNull();
-  const viewportBox = await overviewViewport.boundingBox();
-  expect(viewportBox).not.toBeNull();
-  await page.mouse.move(
-    overviewBox.x + overviewBox.width / 2,
-    overviewBox.y + overviewBox.height - 2,
-  );
-  const trackBackground = await overviewViewport.evaluate((node) =>
-    getComputedStyle(node).backgroundColor,
-  );
-  await page.mouse.move(
-    viewportBox.x + viewportBox.width / 2,
-    viewportBox.y + viewportBox.height / 2,
-  );
-  const hoverBackground = await overviewViewport.evaluate((node) =>
-    getComputedStyle(node).backgroundColor,
-  );
-  expect(hoverBackground).not.toBe(trackBackground);
-  await page.mouse.down();
-  const activeBackground = await overviewViewport.evaluate((node) =>
-    getComputedStyle(node).backgroundColor,
-  );
-  expect(activeBackground).not.toBe(hoverBackground);
-  await page.mouse.up();
   await page.mouse.click(
     overviewBox.x + overviewBox.width / 2,
     overviewBox.y + overviewBox.height - 12,

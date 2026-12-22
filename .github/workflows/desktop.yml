@@ -82,6 +82,7 @@ jobs:
             package/office_fonts.test.mjs \
             package/office_pdf.test.mjs \
             package/precompress.test.mjs \
+            package/cloud-page.test.mjs \
             scripts/release.test.mjs
 
       - name: Set up MoonBit

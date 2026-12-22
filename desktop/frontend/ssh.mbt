@@ -11,7 +11,7 @@ priv enum SshIntent {
 #derive(Eq)
 priv enum SshOpenTarget {
   Project(@common.Uri?)
-  Session(String)
+  Session(String, @common.Uri?)
   Archived(String, @common.Uri)
 }
 
@@ -28,7 +28,8 @@ fn SshPendingOpen::message(self : SshPendingOpen) -> Msg {
   let channel : @interop.ChannelId = Remote(self.host)
   match self.target {
     Project(workspace) => NewChatIn(channel, workspace)
-    Session(id) => OpenSession(channel, id)
+    Session(id, None) => OpenSession(channel, id)
+    Session(id, Some(store)) => OpenSessionIn(channel, id, store)
     Archived(id, workspace) =>
       OpenArchivedSession(channel, session=id, workspace~)
   }
@@ -41,7 +42,8 @@ fn ssh_open_target(msg : Msg, model : Model) -> SshPendingOpen? {
   guard model.is_desktop else { return None }
   let (channel, target) : (@interop.ChannelId, SshOpenTarget) = match msg {
     NewChatIn(channel, workspace) => (channel, Project(workspace))
-    OpenSession(channel, id) => (channel, Session(id))
+    OpenSession(channel, id) => (channel, Session(id, None))
+    OpenSessionIn(channel, id, store) => (channel, Session(id, Some(store)))
     OpenArchivedSession(channel, session~, workspace~) =>
       (channel, Archived(session, workspace))
     _ => return None
@@ -1664,7 +1666,7 @@ fn ssh_context(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         title=host.display_label(),
         attrs=@html.Attrs::build().aria_label(host.display_label()),
         on_click=dispatch(Ssh(Details(id))),
-        [@icons.icon(@icons.icon_server), @html.span(host.display_label())],
+        [@icons.icon(@icons.icon_vm), @html.span(host.display_label())],
       ),
       ssh_status(model, id),
       ..if !model.ssh_online(id) {
@@ -1688,10 +1690,12 @@ fn ssh_visible_host(ui : SshUi) -> String? {
 ///|
 /// Secret input lives only in the DOM and the single local command. It never
 /// enters the model, message history, profile store, or renderer snapshots.
+// language = javascript
 extern "js" fn ssh_take_secret() -> String =
   #|() => { const input = document.getElementById('ssh-auth-input'); if (!input) return ''; const value = input.value; input.value = ''; return value; }
 
 ///|
+// language = javascript
 extern "js" fn ssh_reset_secret() -> Unit =
   #|() => { const input = document.getElementById('ssh-auth-input'); if (input) { input.value = ''; input.type = 'password'; input.focus(); } else { document.getElementById('ssh-auth-continue')?.focus(); } }
 

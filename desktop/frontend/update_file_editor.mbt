@@ -299,8 +299,8 @@ fn update_file_editor(
     @fileeditor.SearchMatchSelected(path~, range~) =>
       match model.cloud_identity() {
         Some(owner) =>
-          open_cloud_file(dispatch, model, owner, path, Some(range))
-        None => request_open_path(dispatch, model, path, Some(range))
+          open_cloud_workspace_file(dispatch, model, owner, path, Some(range))
+        None => request_open_workspace_path(dispatch, model, path, Some(range))
       }
     @fileeditor.FileSelected(path~, ..) =>
       if model.cloud_selected() {
@@ -309,7 +309,7 @@ fn update_file_editor(
         }
         open_cloud_relative(dispatch, model, root, path, None)
       } else {
-        request_open_path(dispatch, model, path.0, None)
+        request_open_workspace_path(dispatch, model, path.0, None)
       }
     @fileeditor.ChangedFileSelected(change) =>
       open_changed_file(dispatch, model, change, navigation_last=None)
@@ -322,7 +322,8 @@ fn update_file_editor(
         return (@cmd.none, model)
       }
       match owner {
-        Host(_) => request_open_path(dispatch, model, path.path, Some(range))
+        Host(_) =>
+          request_open_workspace_path(dispatch, model, path.path, Some(range))
         Cloud(..) => {
           let model = model.begin_editor_navigation()
           show_editor_resource(
@@ -359,6 +360,22 @@ fn update_file_editor(
       update_msg(dispatch, Github(@github.UpdatePullRequest(review.url)), model)
     }
     _ => delegate_file_editor_update(dispatch, msg, model)
+  }
+}
+
+///|
+fn Model::owner_idle(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+) -> Bool {
+  match owner {
+    @interop.Cloud(account~, session~) =>
+      self.cloud.user_id == Some(account) &&
+      !self.cloud.conversations.get(session).map_or(false, c => c.generating)
+    @interop.Host(key) =>
+      self
+      .find_conversation(key.channel, key.session)
+      .map_or(true, c => c.run is NoRun(..))
   }
 }
 
@@ -411,11 +428,12 @@ fn delegate_file_editor_update(
   }
   let before = model.file_panel
   let model = { ..model, preview, }
+  let ctx = file_ctx(model)
   let (cmd, panel) = @fileeditor.update(
     dispatch.map(msg => FileEditor(msg)),
     msg,
     before,
-    file_ctx(model),
+    ctx,
   )
   if msg is @fileeditor.FileWatchFailed(message~, ..) {
     let next = { ..model, file_panel: panel, }
@@ -443,6 +461,22 @@ fn delegate_file_editor_update(
     model.github
   }
   let next = { ..model, file_panel: panel, github, }
+  let next = match msg {
+    @fileeditor.WorkspaceInvalidated(
+      owner=@interop.Cloud(account~, ..) as owner,
+      auth_epoch~,
+    ) if before.owner == Some(owner) &&
+      owner == ctx.owner &&
+      ctx.cloud_files.map(files => files.epoch) == Some(auth_epoch) &&
+      model.cloud.user_id == Some(account) &&
+      model.cloud.epoch == auth_epoch &&
+      model.owner_idle(owner) => next.bump_excerpt_revision(owner)
+    @fileeditor.FsChanged(root~, generation~, changes=Some(items)) if !items.is_empty() &&
+      before.owner == Some(ctx.owner) &&
+      before.accepts_watch(ctx, root, generation) &&
+      model.owner_idle(ctx.owner) => next.bump_excerpt_revision(ctx.owner)
+    _ => next
+  }
   let (reveal_cmd, next) = finish_review_context_load(
     dispatch, msg, before, next,
   )

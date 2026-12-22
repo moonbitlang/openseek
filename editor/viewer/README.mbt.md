@@ -11,15 +11,23 @@ dependency rules that are intentionally not encoded in public signatures.
 
 ## Diagram embedding
 
-Consumers with their own Markdown parser can use `render_diago_diagram_svg`
-for D2/Diago and `render_uml_diagram_svg` for UML/PlantUML. Both return `None`
-for invalid input so the consumer can retain the source as code.
-Browser D2 diagrams read `--font-family-sans` and `--font-family-mono` from
-the document root. Set these CSS properties to comma-separated font families.
-Diago measures with the fonts available when the diagram is compiled.
-If a web font loads later, the browser can display it in the existing SVG;
-the node sizes and positions stay fixed. With no host font stack, diagrams
-use `system-ui, sans-serif` and `monospace`.
+D2/Diago, UML/PlantUML, MBTI, and package-dependency diagrams render through
+`viewer/diagrams`. Their browser compilers live in `viewer/diagrams/svg`, which
+is large, so each host chooses once at startup how to reach them:
+
+- `@diagrams_svg.register_bundled()` links them into the host bundle; or
+- `@diagrams.use_module(url)` lazily imports the ES module built from
+  `viewer/diagrams/module` on first use, keeping the initial bundle small.
+  Individual formats can also be registered per `DiagramKind` via
+  `@diagrams.register` / `@diagrams.register_lazy`.
+
+Consumers call `@diagrams.try_get(kind)` for synchronous access once loaded or
+`@diagrams.load(kind)` to trigger and await loading. Browser D2 diagrams read
+`--font-family-sans` and `--font-family-mono` from the document root. Set these
+CSS properties to comma-separated font families. Diago measures with the fonts
+available when the diagram is compiled. If a web font loads later, the browser
+can display it in the existing SVG; the node sizes and positions stay fixed.
+With no host font stack, diagrams use `system-ui, sans-serif` and `monospace`.
 
 `MermaidDiagram` owns a single diagram inside a caller-owned, childless DOM
 container. It uses the same local Mermaid assets, strict rendering policy,
@@ -302,7 +310,8 @@ moon -C editor check viewer internal/viewer/code_editor_widget --target js --den
 moon -C editor test internal/viewer/code_editor_widget --target js --deny-warn
 ```
 
-Run `just check` from the repository root for the integration gate.
+Run `moonx cli/just check` from the repository root for the integration gate.
 
-Browser behavior is covered by `just editor-test-browser`; the real downstream
-acceptance target remains packaged SeekMoon through its Proton/CEF CDP path.
+Browser behavior is covered by `moonx cli/just editor-test-browser`; the real
+downstream acceptance target remains packaged SeekMoon through its Proton/CEF
+CDP path.

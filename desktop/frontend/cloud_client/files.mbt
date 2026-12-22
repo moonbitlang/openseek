@@ -62,40 +62,229 @@ pub async fn create_preview(
 }
 
 ///|
+fn file_scope_query(scope : @protocol.CloudFileScope) -> String {
+  match scope {
+    Workspace => ""
+    Artifact => "&scope=artifact"
+  }
+}
+
+///|
 fn file_content_path(
   session : String,
   path : String,
   allow_large : Bool,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> String {
   let query = if allow_large { "&allow_large=true" } else { "" }
-  "/v1/sessions/\{@uri.encode_component(session)}/files/content?path=\{@uri.encode_component(path)}\{query}"
+  let scope_query = file_scope_query(scope)
+  "/v1/sessions/\{@uri.encode_component(session)}/files/content?path=\{@uri.encode_component(path)}\{query}\{scope_query}"
 }
+
+///|
+/// Decode `ReadFileReply` with the JS engine's native UTF-8 and JSON decoders
+/// so multi-megabyte `allow_large=true` artifact payloads do not stall the UI
+/// thread or time out under pure-MoonBit JSON parsing.
+extern "js" fn decode_read_file_reply_raw(bytes : Bytes) -> FixedArray[String] =
+  #| (bytes) => {
+  #|   try {
+  #|     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  #|     const v = JSON.parse(text);
+  #|     if (!v || typeof v !== "object" || Array.isArray(v)) return [];
+  #|     if (v.kind === "binary") return ["binary"];
+  #|     if (v.kind === "oversized") return ["oversized"];
+  #|     if (
+  #|       v.kind === "content" &&
+  #|       typeof v.content === "string" &&
+  #|       typeof v.absolute === "string" &&
+  #|       typeof v.sig === "string"
+  #|     ) {
+  #|       return ["content", v.content, v.absolute, v.sig];
+  #|     }
+  #|     if (
+  #|       v.kind === "binary_content" &&
+  #|       typeof v.data_base64 === "string" &&
+  #|       typeof v.media_type === "string" &&
+  #|       typeof v.sig === "string"
+  #|     ) {
+  #|       return ["binary_content", v.data_base64, v.media_type, v.sig];
+  #|     }
+  #|     return [];
+  #|   } catch {
+  #|     return [];
+  #|   }
+  #| }
+
+///|
+#external
+priv type RawFileResponse
+
+///|
+/// Read a `/files/content` response directly via `fetch` + streaming reader so
+/// multi-megabyte `allow_large=true` artifact payloads bypass the small-chunk
+/// coroutine pipe in `@http.request`, enforce an optional wire byte cap before
+/// buffering the whole body, and cancel unread bodies on non-2xx responses.
+extern "js" fn fetch_raw_file(
+  url : String,
+  authorization : String,
+  if_none_match : String,
+  signal : @js_async.AbortSignal,
+  max_wire_bytes : Int32,
+) -> @js_async.Promise[RawFileResponse] =
+  #| async (url, authorization, ifNoneMatch, signal, maxWireBytes) => {
+  #|   const headers = { Authorization: authorization };
+  #|   if (ifNoneMatch) headers["If-None-Match"] = ifNoneMatch;
+  #|   const response = await fetch(url, {
+  #|     method: "GET",
+  #|     headers,
+  #|     signal,
+  #|   });
+  #|   const status = response.status;
+  #|   if (status === 304) {
+  #|     try { await response.body?.cancel(); } catch {}
+  #|     return {
+  #|       status,
+  #|       etag: response.headers.get("ETag") || ifNoneMatch,
+  #|       bytes: new Uint8Array(0),
+  #|       oversized: false,
+  #|     };
+  #|   }
+  #|   if (status !== 200 && status !== 201 && status !== 204) {
+  #|     try { await response.body?.cancel(); } catch {}
+  #|     return { status, etag: "", bytes: new Uint8Array(0), oversized: false };
+  #|   }
+  #|   const etag = response.headers.get("ETag") || "";
+  #|   if (maxWireBytes > 0) {
+  #|     const contentLength = Number(response.headers.get("Content-Length") || "");
+  #|     if (Number.isFinite(contentLength) && contentLength > maxWireBytes) {
+  #|       try { await response.body?.cancel(); } catch {}
+  #|       return { status, etag, bytes: new Uint8Array(0), oversized: true };
+  #|     }
+  #|     if (response.body && typeof response.body.getReader === "function") {
+  #|       const reader = response.body.getReader();
+  #|       const chunks = [];
+  #|       let total = 0;
+  #|       try {
+  #|         while (true) {
+  #|           const { done, value } = await reader.read();
+  #|           if (done) break;
+  #|           if (!value || value.byteLength === 0) continue;
+  #|           total += value.byteLength;
+  #|           if (total > maxWireBytes) {
+  #|             try { await reader.cancel(); } catch {}
+  #|             return { status, etag, bytes: new Uint8Array(0), oversized: true };
+  #|           }
+  #|           chunks.push(value);
+  #|         }
+  #|       } finally {
+  #|         try { reader.releaseLock(); } catch {}
+  #|       }
+  #|       const bytes = new Uint8Array(total);
+  #|       let offset = 0;
+  #|       for (const chunk of chunks) {
+  #|         bytes.set(chunk, offset);
+  #|         offset += chunk.byteLength;
+  #|       }
+  #|       return { status, etag, bytes, oversized: false };
+  #|     }
+  #|   }
+  #|   const bytes = new Uint8Array(await response.arrayBuffer());
+  #|   if (maxWireBytes > 0 && bytes.byteLength > maxWireBytes) {
+  #|     return { status, etag, bytes: new Uint8Array(0), oversized: true };
+  #|   }
+  #|   return { status, etag, bytes, oversized: false };
+  #| }
+
+///|
+extern "js" fn RawFileResponse::status(self : RawFileResponse) -> Int32 =
+  #| (r) => r.status
+
+///|
+extern "js" fn RawFileResponse::etag(self : RawFileResponse) -> String =
+  #| (r) => r.etag
+
+///|
+extern "js" fn RawFileResponse::bytes(self : RawFileResponse) -> Bytes =
+  #| (r) => r.bytes
+
+///|
+extern "js" fn RawFileResponse::oversized(self : RawFileResponse) -> Bool =
+  #| (r) => Boolean(r.oversized)
 
 ///|
 /// A Cloud content signature is the server's opaque HTTP validator. It stays
 /// with the existing cached document; Host signatures keep their own meaning.
-fn validated_reply(
-  json : Json,
+fn decode_read_file_reply(
+  bytes : Bytes,
   etag : String?,
 ) -> @protocol.ReadFileReply raise RequestError {
-  let reply : @protocol.ReadFileReply = @json.from_json(json) catch {
+  match decode_read_file_reply_raw(bytes) {
+    ["binary"] => @protocol.Binary
+    ["oversized"] => @protocol.Oversized
+    ["content", content, absolute, _] => {
+      guard etag is Some(sig) && !sig.is_empty() else {
+        raise RequestError(Malformed)
+      }
+      @protocol.Content(content~, absolute~, sig~)
+    }
+    ["binary_content", data_base64, media_type, _] => {
+      guard etag is Some(sig) && !sig.is_empty() else {
+        raise RequestError(Malformed)
+      }
+      @protocol.BinaryContent(data_base64~, media_type~, sig~)
+    }
     _ => raise RequestError(Malformed)
   }
-  match reply {
-    Content(content~, absolute~, ..) => {
-      guard etag is Some(sig) && !sig.is_empty() else {
-        raise RequestError(Malformed)
+}
+
+///|
+/// Read a body under the existing size policy, optionally validating against
+/// a cached HTTP `ETag` (`If-None-Match`). Returns `None` on HTTP `304 Not
+/// Modified` without transferring the response body.
+pub async fn read_file_if_changed(
+  token : String,
+  session : String,
+  path : String,
+  if_none_match? : String,
+  allow_large~ : Bool = false,
+  max_wire_bytes~ : Int32 = 0,
+  scope~ : @protocol.CloudFileScope = Workspace,
+) -> @protocol.ReadFileReply? {
+  let validator = if_none_match.unwrap_or("")
+  let raw = @js_async.run_promise(signal => {
+    fetch_raw_file(
+      cloud_origin + file_content_path(session, path, allow_large, scope~),
+      "Bearer " + token,
+      validator,
+      signal,
+      max_wire_bytes,
+    )
+  }) catch {
+    err =>
+      if @async.is_being_cancelled() {
+        raise err
+      } else {
+        raise RequestError(Unreachable)
       }
-      Content(content~, absolute~, sig~)
-    }
-    BinaryContent(data_base64~, media_type~, ..) => {
-      guard etag is Some(sig) && !sig.is_empty() else {
-        raise RequestError(Malformed)
-      }
-      BinaryContent(data_base64~, media_type~, sig~)
-    }
-    Binary | Oversized => reply
   }
+  if raw.status() == 304 && !validator.is_empty() {
+    return None
+  }
+  check_status(raw.status())
+  if raw.oversized() {
+    return Some(@protocol.Oversized)
+  }
+  let etag = raw.etag()
+  Some(
+    decode_read_file_reply(
+      raw.bytes(),
+      if etag.is_empty() {
+        None
+      } else {
+        Some(etag)
+      },
+    ),
+  )
 }
 
 ///|
@@ -105,18 +294,21 @@ pub async fn read_file(
   session : String,
   path : String,
   allow_large~ : Bool = false,
+  max_wire_bytes~ : Int32 = 0,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> @protocol.ReadFileReply {
-  let (response, data) = @http.request(
-    cloud_origin + file_content_path(session, path, allow_large),
-    Get,
-    { "Authorization": "Bearer " + token },
-    "",
-  ) catch {
-    _ => raise RequestError(Unreachable)
+  match
+    read_file_if_changed(
+      token,
+      session,
+      path,
+      allow_large~,
+      max_wire_bytes~,
+      scope~,
+    ) {
+    Some(reply) => reply
+    None => raise RequestError(Malformed)
   }
-  check_status(response.code)
-  let json = data.json() catch { _ => raise RequestError(Malformed) }
-  validated_reply(json, response.headers.get("ETag"))
 }
 
 ///|
@@ -146,6 +338,7 @@ pub async fn file_signature(
   session : String,
   path : String,
   cached? : String,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> @protocol.FileSignature {
   let headers : Map[@http.CaseInsensitiveString, String] = {
     "Authorization": "Bearer " + token,
@@ -154,7 +347,7 @@ pub async fn file_signature(
     headers["If-None-Match"] = sig
   }
   let (response, _) = @http.request(
-    cloud_origin + file_content_path(session, path, true),
+    cloud_origin + file_content_path(session, path, true, scope~),
     Head,
     headers,
     "",
@@ -168,10 +361,10 @@ pub async fn file_signature(
     return Missing
   }
   check_status(response.code)
-  guard response.headers.get("ETag") is Some(sig) else {
-    raise RequestError(Malformed)
-  }
-  Present(sig)
+  // A 200 OK without ETag occurs when the file grew past the server's
+  // HEAD read limit; returning an empty signature never matches a cached
+  // validator and triggers a reload into the oversized state.
+  Present(response.headers.get("ETag").unwrap_or(""))
 }
 
 ///|
@@ -182,12 +375,31 @@ pub async fn file_unchanged(
   session : String,
   path : String,
   etag : String,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> Bool {
-  match file_signature(token, session, path, cached=etag) {
-    Present(sig) => sig == etag
-    Missing => raise RequestError(Http(404))
-    Failed(_) => raise RequestError(Malformed)
+  let headers : Map[@http.CaseInsensitiveString, String] = {
+    "Authorization": "Bearer " + token,
+    "If-None-Match": etag,
   }
+  let (response, _) = @http.request(
+    cloud_origin + file_content_path(session, path, true, scope~),
+    Head,
+    headers,
+    "",
+  ) catch {
+    _ => raise RequestError(Unreachable)
+  }
+  if response.code == 304 {
+    return true
+  }
+  if response.code == 404 {
+    raise RequestError(Http(404))
+  }
+  check_status(response.code)
+  // A 200 OK without ETag occurs when the file grew past the server's
+  // HEAD read limit (64 MiB); treat it as changed so callers fall back to
+  // `/files/download`.
+  response.headers.get("ETag") == Some(etag)
 }
 
 ///|
@@ -225,10 +437,11 @@ pub async fn download_file(
   token : String,
   session : String,
   path : String,
+  scope~ : @protocol.CloudFileScope = Workspace,
 ) -> Bytes {
   let (response, data) = @http.get(
     cloud_origin +
-    "/v1/sessions/\{@uri.encode_component(session)}/files/download?path=\{@uri.encode_component(path)}",
+    "/v1/sessions/\{@uri.encode_component(session)}/files/download?path=\{@uri.encode_component(path)}\{file_scope_query(scope)}",
     headers={ "Authorization": "Bearer " + token },
   ) catch {
     _ => raise RequestError(Unreachable)

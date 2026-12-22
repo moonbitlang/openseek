@@ -12,19 +12,79 @@ pub const ArtifactFrameMaxHeight : Int32 = 16000
 
 pub const FenceLanguage : String = "openseek-file"
 
-pub fn artifact_srcdoc(String, bridge_script~ : String) -> String
+pub const MaxExcerptContext : Int32 = 4
+
+pub const MaxFlatArtifactNameBytes : Int32 = 128
+
+pub const ViewFenceLanguage : String = "openseek-file view"
+
+pub fn artifact_display_path(String) -> String
+
+pub fn artifact_srcdoc(String, bridge_script~ : String, height_token? : String) -> String
+
+pub fn classify_export_artifact_path(String) -> ExportArtifactClass
 
 pub fn file_icon_path(FileKind) -> String
 
 pub fn file_kind(String) -> FileKind
 
+pub fn has_unsafe_filename_chars(String) -> Bool
+
+pub fn is_valid_flat_artifact_name(String) -> Bool
+
+pub fn is_windows_reserved_name(String) -> Bool
+
 pub fn markdown_parts(String) -> Array[MarkdownPart]
 
+pub fn normalize_relative_path(String) -> String?
+
 pub fn parse(String, String, closed~ : Bool) -> WorkspaceFileRef?
+
+pub fn parse_focus_spec(String) -> FocusSpec?
+
+pub fn parse_view(String, String, closed~ : Bool) -> FileExcerptRef?
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ArtifactLocation {
+  SessionArtifact(String)
+  LegacyScratchArtifact(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExcerptAnchor {
+  DocxParagraph(start~ : Int32, end~ : Int32)
+  DocxTable(table~ : Int32, row~ : Int32?, col~ : Int32?)
+  HeadingAnchor(String)
+  SheetRange(sheet~ : String?, r1~ : Int32, c1~ : Int32, r2~ : Int32, c2~ : Int32, range_ref~ : String)
+  Slide(slide~ : Int32, shape_start~ : Int32?, shape_end~ : Int32?)
+  PdfPage(page~ : Int32, block_start~ : Int32?, block_end~ : Int32?)
+  Lines(start~ : Int32, end~ : Int32)
+  BlockRange(start~ : Int32, end~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExportArtifactClass {
+  SessionArtifact(ArtifactLocation)
+  InvalidSessionArtifact
+  WorkspacePath
+}
+
+#derive(Eq, @debug.Debug)
+pub struct FileExcerptRef {
+  file : WorkspaceFileRef
+  start : String?
+  end : String?
+  focus : FocusSpec?
+  context : Int32?
+  caption : String?
+}
+pub fn FileExcerptRef::cache_key(Self) -> String
+pub fn FileExcerptRef::location_summary(Self) -> String?
+pub fn FileExcerptRef::parse_anchor(Self) -> ExcerptAnchor?
+
 #derive(Eq, @debug.Debug)
 pub enum FileKind {
   Spreadsheet
@@ -39,9 +99,17 @@ pub enum FileKind {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum FocusSpec {
+  Exact(String)
+  Span(start~ : String, end~ : String)
+}
+pub fn FocusSpec::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub enum MarkdownPart {
   Text(String)
   File(WorkspaceFileRef)
+  Excerpt(FileExcerptRef)
 }
 
 #derive(Eq, @debug.Debug)
@@ -52,7 +120,9 @@ pub struct WorkspaceFileRef {
   kind : FileKind
   artifact : Bool
 }
+pub fn WorkspaceFileRef::artifact_location(Self) -> ArtifactLocation?
 pub fn WorkspaceFileRef::artifact_path(Self) -> String?
+pub fn WorkspaceFileRef::normalized_path(Self) -> String
 
 // Type aliases
 

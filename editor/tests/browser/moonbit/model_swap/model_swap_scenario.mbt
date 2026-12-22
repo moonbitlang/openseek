@@ -9,6 +9,7 @@
 ///|
 /// Whether the document's active element is the given selector's first
 /// match (no `document.activeElement` binding in the vendored `@rdom`).
+// language = javascript
 extern "js" fn active_element_matches(selector : String) -> Bool =
   #| (selector) => {
   #|   const el = document.querySelector(selector);
@@ -19,6 +20,7 @@ extern "js" fn active_element_matches(selector : String) -> Bool =
 /// Pauses the MoonBit-side scenario at a visible browser state so Playwright
 /// can create the persistent hover widget before the swap, then exercise its
 /// scrollbar after the new per-View MouseHandler is installed.
+// language = javascript
 extern "js" fn install_model_swap_continue(
   phase : String,
   callback : () -> Unit,
@@ -290,6 +292,7 @@ pub fn run_model_swap_test() -> Unit {
 ///|
 /// Preserve the browser scheduling used by the default Viewer marker store
 /// while keeping the concrete backing in this scenario's ownership scope.
+// language = javascript
 extern "js" fn model_swap_queue_microtask(callback : () -> Unit) -> Unit =
   #| (callback) => globalThis.queueMicrotask(callback)
 

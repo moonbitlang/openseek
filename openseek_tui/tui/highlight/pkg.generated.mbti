@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek_tui/tui/highlight"
+
+import {
+  "bobzhang/codemirror-lang/syntax",
+  "moonbitlang/core/debug",
+  "moonbitlang/openseek_tui/tui/style",
+}
+
+// Values
+pub fn highlight_lines(String, ArrayView[StringView]) -> Array[Array[Segment]]?
+
+pub fn language_for_path(StringView) -> String?
+
+pub fn tag_style(@syntax.Tag) -> @style.Style
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Segment {
+  text : String
+  style : @style.Style
+}
+
+// Type aliases
+
+// Traits

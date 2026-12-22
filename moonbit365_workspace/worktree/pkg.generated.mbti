@@ -1,0 +1,66 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moonbit365_workspace/worktree"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/debug",
+  "moonbitlang/moonbit365_workspace/pathx",
+  "moonbitlang/moonbit365_workspace/worktree/types",
+}
+
+// Values
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror WorktreeError {
+  WorktreeError(String)
+}
+
+// Types and methods
+pub(all) struct CheckoutSettings {
+  checkout_submodules : Bool
+  submodule_checkout_timeout_seconds : Int32
+}
+
+pub enum ForkCheckout {
+  WorkspaceRoot(@pathx.Absolute)
+  NewWorktree(dir~ : @pathx.Absolute, uncommitted~ : Array[String], omitted~ : Int32)
+}
+pub fn ForkCheckout::dir(Self) -> @pathx.Absolute
+
+pub(all) struct Host {
+  registry : Registry
+  lifecycle_lock : @async.Mutex
+  registered_dir : async (@pathx.Absolute) -> @pathx.Absolute?
+  registered : async () -> Array[@pathx.Absolute]
+  settings : async (@pathx.Absolute) -> CheckoutSettings
+  workspace_of : async (String) -> @pathx.Absolute?
+  ensure_not_archived : async (String) -> Unit
+  has_history : async (String) -> Bool
+  session_is_live : (String) -> Bool
+  session_is_moving : (String) -> Bool
+  record_exists : async (@pathx.Absolute, String) -> Bool
+  drain_sessions : async (Array[String]) -> Unit
+}
+pub async fn Host::archive_check(Self, String) -> @types.ArchiveNeedsForceReply?
+pub async fn Host::archive_checkout(Self, String, Bool, workspace? : @pathx.Absolute, family? : Array[String], on_committed? : (String, Array[@types.WorktreeInfo]) -> Unit) -> @types.ArchiveNeedsForceReply?
+pub async fn Host::checkout_removal(Self, String, workspace? : @pathx.Absolute, family? : Array[String]) -> @types.CheckoutRemoval?
+pub async fn Host::create(Self, @pathx.Absolute, String, (Array[@types.WorktreeInfo]) -> Unit, name? : String) -> @types.WorktreeCreateReply
+pub async fn Host::remove(Self, @pathx.Absolute, String, Bool, (Array[@types.WorktreeInfo]) -> Unit) -> @types.WorktreesReply
+
+pub(all) struct Registry {
+  metadata_dir : (@pathx.Absolute) -> @pathx.Absolute
+  write_text_atomic : async (String, String) -> Unit
+}
+pub async fn Registry::add_session_to_new_worktree(Self, @pathx.Absolute, session~ : String, worktree_of~ : String, async (ForkCheckout) -> Unit, record_exists~ : async () -> Bool, (Array[@types.WorktreeInfo]) -> Unit, settings~ : async (@pathx.Absolute) -> CheckoutSettings) -> Unit
+pub async fn Registry::add_session_to_worktree(Self, @pathx.Absolute, session~ : String, worktree_of~ : String, async (@pathx.Absolute) -> Unit, record_exists~ : async () -> Bool, (Array[@types.WorktreeInfo]) -> Unit) -> Unit
+pub async fn Registry::drop_placements(Self, @pathx.Absolute, Array[String]) -> Array[@types.WorktreeInfo]?
+pub async fn Registry::list(Self, @pathx.Absolute) -> @types.WorktreesReply
+pub async fn Registry::owner_dir(Self, @pathx.Absolute, @pathx.Absolute) -> @pathx.Absolute
+pub async fn Registry::run_dir(Self, @pathx.Absolute, String) -> @pathx.Absolute
+pub async fn Registry::tree_base(Self, @pathx.Absolute, String) -> String?
+pub async fn Registry::tree_dir(Self, @pathx.Absolute, String) -> @pathx.Absolute?
+
+// Type aliases
+
+// Traits

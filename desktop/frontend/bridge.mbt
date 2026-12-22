@@ -1,5 +1,5 @@
 // The engine-host bridge: typed access to the host's methods and
-// notifications (docs/remote-protocol.md). Methods go through
+// notifications (docs/protocols/remote-protocol.md). Methods go through
 // `@interop.bridge_request`; notifications arrive either as `openseek.*`
 // proton events (the desktop window) or as JSON-RPC notifications on the
 // page's WebSocket (a browser through the relay). `frontend/bridge` owns both
@@ -838,13 +838,12 @@ async fn request_agent_start(
   let submission_id = payload.submission_id.unwrap()
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   try {
-    if payload.workspace is Some(workspace) &&
-      @mention_context.parse(payload.task) is Some(parsed) {
+    if @mention_context.parse(payload.task) is Some(parsed) {
       @composer.stage_attachments(
         channel,
         session,
-        workspace,
-        workspace,
+        payload.workspace,
+        payload.workspace,
         parsed.mentions,
       )
     }
@@ -936,7 +935,7 @@ fn start_payload(
     system_prompt,
     max_steps: parsed_max_steps(max_steps),
     session,
-    workspace: Some(workspace.path),
+    workspace: workspace.path,
   }
 }
 

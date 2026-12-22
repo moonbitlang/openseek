@@ -4,6 +4,7 @@ test "start and steer payloads preserve submission ids" {
     "task": "hello",
     "images": [],
     "session": "s-start",
+    "workspace": "/project",
     "submission_id": "submission-start",
     "thinking": "high",
   })
@@ -24,6 +25,7 @@ test "start and steer payloads may omit submission ids" {
     "task": "hello",
     "images": [],
     "session": "s-start",
+    "workspace": "/project",
   })
   assert_true(start.submission_id is None)
   let steer : @protocol.SteerPayload = @json.from_json({
@@ -39,22 +41,24 @@ test "client-authored session roots are ignored" {
     "task": "hello",
     "images": [],
     "session": "s-start",
+    "workspace": "/project",
     "session_root": "/client/chosen/store",
   })
   assert_eq(start.session, "s-start")
-  assert_true(start.workspace is None)
+  assert_eq(start.workspace, "/project")
   let compact : @protocol.SessionCommandSettings = @json.from_json({
     "session": "s-compact",
+    "workspace": "/project",
     "session_root": "/client/chosen/store",
   })
   assert_eq(compact.session, "s-compact")
-  assert_true(compact.workspace is None)
+  assert_eq(compact.workspace, "/project")
 }
 
 ///|
 test "start payload requires a session" {
   let decoded : @protocol.StartPayload? = Some(
-    @json.from_json({ "task": "hello", "images": [] }),
+    @json.from_json({ "task": "hello", "images": [], "workspace": "/project" }),
   ) catch {
     _ => None
   }

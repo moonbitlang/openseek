@@ -117,6 +117,7 @@ pub fn definition(
   read_only~ : Bool = false,
   file_state~ : @agent_tool.FileStateMap = FileStateMap(),
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   bg_runtime? : @bgjobs.BgJobRuntime,
   job_dir? : String,
   scratch_dir? : String,
@@ -127,6 +128,7 @@ pub fn definition(
   approval? : @agent_runtime.ApprovalChannel,
   approval_guidance? : String,
   subagents~ : Bool = false,
+  artifacts~ : Bool = false,
   program_service? : @ptc.Service,
   on_program_trace? : (Json) -> Unit,
   on_program_output? : (@bgjobs.ImageOutput) -> Unit,
@@ -148,11 +150,11 @@ pub fn definition(
       escalation=approval is Some(_),
       approval_guidance?,
       delegation=subagents,
+      artifacts~,
       auto_background_after_ms~,
       foreground_timeout_ms~,
       build_timeout_ms~,
       workspace_writes~,
-      scratch_dir?,
     ),
     schema=JsonSchema(
       schema(
@@ -180,6 +182,7 @@ pub fn definition(
           read_only~,
           file_state~,
           write_scope?,
+          denied_writes?,
           saved~,
           bg_runtime?,
           job_dir?,
@@ -334,6 +337,7 @@ async fn execute(
   read_only~ : Bool,
   file_state~ : @agent_tool.FileStateMap,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   saved~ : Ref[String?],
   bg_runtime? : @bgjobs.BgJobRuntime,
   job_dir? : String,
@@ -375,6 +379,7 @@ async fn execute(
           source,
           read_only~,
           write_scope?,
+          denied_writes?,
           scratch_dir?,
         )
       }) catch {
@@ -1715,15 +1720,16 @@ fn description(
   escalation~ : Bool,
   approval_guidance? : String,
   delegation~ : Bool,
+  artifacts~ : Bool,
   auto_background_after_ms~ : Int32,
   foreground_timeout_ms~ : Int32,
   build_timeout_ms~ : Int32,
   workspace_writes~ : WorkspaceWrites,
-  scratch_dir? : String,
 ) -> String {
   // Paragraphs are written in the order the model reads them; `"\n\n"`
   // separates paragraphs and `"\n"` continues a bullet list.
   let sb = StringBuilder()
+  // language = markdown
   sb <+
     #|Compile and run a self-contained MoonBit program and return its merged
     #|stdout/stderr and exit status.
@@ -1782,6 +1788,7 @@ fn description(
       #|genuinely what the task needs, say so rather than working around it.
   }
   sb <+ "\n\n"
+  // language = markdown
   sb <+
     #|## Isolation and limits
     #|
@@ -1794,6 +1801,7 @@ fn description(
   sb <+ "\n"
   match workspace_writes {
     Allowed =>
+      // language = markdown
       sb <+
         #|- Direct filesystem IO READS anywhere and WRITES inside the workspace, its
         #|  own `@fs.tmpdir()`, and the configured session scratch directory shown in
@@ -1805,6 +1813,7 @@ fn description(
         #|  normally. Writing outside these roots is refused by policy — not a
         #|  filesystem fault to debug or route around.
     Denied =>
+      // language = markdown
       sb <+
         #|- Direct filesystem IO READS anywhere and WRITES only its own `@fs.tmpdir()`
         #|  and the configured session scratch directory shown in Environment. Use the
@@ -1815,6 +1824,7 @@ fn description(
         #|  is that rule firing, not a filesystem fault to debug or route around.
   }
   sb <+ "\n"
+  // language = markdown
   sb <+
     #|- DNS and outbound connections are allowed. A snippet may bind/listen only on
     #|  IPv4 or IPv6 localhost; wildcard and external-interface binds are refused.
@@ -1857,6 +1867,7 @@ fn description(
     // "explore, review" and "four live" after workers and a 16-child limit landed.
     if delegation {
       sb <+ "\n\n"
+      // language = markdown
       sb <+
         #|## Delegating to subagents
         #|
@@ -1896,12 +1907,13 @@ fn description(
       $|This context has no background-job runtime. A run may stay in the foreground
       $|for up to \{duration_label(foreground_timeout_ms)}; at that deadline it is cancelled and reported as a timeout.
   }
-  // File artifacts live under the session scratch directory, so the
-  // instructions for producing them exist only where that directory does.
-  if scratch_dir is Some(_) {
+  // Session artifacts are advertised only where the `artifact` tool is wired
+  // (also reachable via PTC from mbtx scripts).
+  if artifacts {
     sb <+ "\n\n"
+    // language = markdown
     sb <+
-      #|File artifacts: write completed files under <session scratch>/artifact and reference scratch/artifact/FILENAME in an openseek-file fence. Add artifact to the fence info for an interactive HTML/SVG preview. Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
+      #|Session artifacts: keep temporary scripts and build files in session scratch, then publish finished deliverables through the `artifact` tool (`action="publish"`, also callable from PTC scripts via `@tools.call("artifact", { "action": "publish", ... })`) and reference `artifact/FILENAME` in an `openseek-file` fence (add `artifact` to the fence info for an interactive HTML/SVG preview). Read the artifacts guide with @builtin/agent-guide.mbtx (args=["artifacts"], ptc=false).
   }
   sb.to_string()
 }

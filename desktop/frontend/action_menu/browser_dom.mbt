@@ -10,22 +10,27 @@ priv type BrowserSelection
 priv type BrowserRange
 
 ///|
+// language = javascript
 extern "js" fn browser_selection() -> @js.Nullable[BrowserSelection] =
   #| () => document.getSelection()
 
 ///|
+// language = javascript
 extern "js" fn BrowserSelection::collapsed(self : BrowserSelection) -> Bool =
   #| selection => selection.isCollapsed
 
 ///|
+// language = javascript
 extern "js" fn BrowserSelection::count(self : BrowserSelection) -> Int32 =
   #| selection => selection.rangeCount
 
 ///|
+// language = javascript
 extern "js" fn BrowserSelection::text(self : BrowserSelection) -> String =
   #| selection => selection.toString()
 
 ///|
+// language = javascript
 extern "js" fn BrowserSelection::range(
   self : BrowserSelection,
   index : Int32,
@@ -33,11 +38,13 @@ extern "js" fn BrowserSelection::range(
   #| (selection, index) => selection.getRangeAt(index)
 
 ///|
+// language = javascript
 extern "js" fn BrowserRange::bounds(self : BrowserRange) -> @dom.DOMRect =
   #| range => range.getBoundingClientRect()
 
 ///|
 /// The element that contains the whole range.
+// language = javascript
 extern "js" fn BrowserRange::container(
   self : BrowserRange,
 ) -> @js.Nullable[@dom.Element] =
@@ -49,6 +56,7 @@ extern "js" fn BrowserRange::container(
 ///|
 /// Paint the current selection's range as the named CSS custom highlight, so
 /// it stays visible after the native selection moves elsewhere.
+// language = javascript
 extern "js" fn pin_selection_highlight(name : String) -> Unit =
   #| name => {
   #|   const selection = document.getSelection()
@@ -59,24 +67,29 @@ extern "js" fn pin_selection_highlight(name : String) -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn clear_selection_highlight(name : String) -> Unit =
   #| name => {
   #|   if (globalThis.Highlight) CSS.highlights.delete(name)
   #| }
 
 ///|
+// language = javascript
 extern "js" fn viewport_width() -> Double =
   #| () => window.innerWidth
 
 ///|
+// language = javascript
 extern "js" fn viewport_height() -> Double =
   #| () => window.innerHeight
 
 ///|
+// language = javascript
 extern "js" fn anchor_href(anchor : @dom.Element) -> String =
   #| anchor => anchor.href
 
 ///|
+// language = javascript
 extern "js" fn anchor_protocol(anchor : @dom.Element) -> String =
   #| anchor => anchor.protocol
 
@@ -84,6 +97,7 @@ extern "js" fn anchor_protocol(anchor : @dom.Element) -> String =
 /// WebKit does not send contextmenu for every touch hold. Feed a stationary
 /// press through the existing region handler. Let scroll, selection and taps
 /// pass through unless that handler consumed the gesture.
+// language = javascript
 extern "js" fn install_context_press() -> () -> Unit =
   #| () => {
   #|   let timer, start, handled = false;

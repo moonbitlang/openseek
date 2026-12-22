@@ -14,6 +14,24 @@ fn Model::native_skills_toolbar(self : Model) -> @skills.ToolbarPage? {
 }
 
 ///|
+let skills_diagram_renderers : @markdown.DiagramRenderers = DiagramRenderers(() => {
+  ()
+})
+
+///|
+fn sync_skills_diagrams(open~ : Bool, dark_mode~ : Bool) -> @cmd.Cmd {
+  @cmd.custom_cmd(kind=AfterRender, _ => {
+    if open &&
+      @dom.document().get_element_by_id("skill-detail-dialog").to_option()
+      is Some(dialog) {
+      skills_diagram_renderers.refresh(dialog, dark_mode~)
+    } else {
+      skills_diagram_renderers.dispose()
+    }
+  })
+}
+
+///|
 fn Model::skills_detail_dialog_open(self : Model) -> Bool {
   self.skills_dialog_open &&
   self.skills.detail_open(self.skills_input().library) &&

@@ -20,32 +20,99 @@ fn MarkdownViewerWidgetFoldState::MarkdownViewerWidgetFoldState() -> MarkdownVie
 }
 
 ///|
-fn MarkdownViewerWidgetAttachment::initialize_folding(
-  self : MarkdownViewerWidgetAttachment,
+/// Seeds one record per section with the default auto-collapse policy.
+fn MarkdownViewerWidgetFoldState::reset(
+  self : MarkdownViewerWidgetFoldState,
+  projection : @markdown_core.MarkdownDocumentProjection,
+  source : String,
 ) -> Unit {
-  guard self.view is Some(view) else { return }
-  let source = self.model.model.get_value()
-  let projection = view.projection()
   let sections = @markdown_core.markdown_sections(projection)
   let keys = @markdown_core.markdown_section_keys(sections, projection, source)
   let defaults = @markdown_core.markdown_default_collapsed_sections(
     projection, source,
   )
-  self.fold.source = source
-  self.fold.section_keys = keys
-  self.fold.records.clear()
+  self.source = source
+  self.section_keys = keys
+  self.records.clear()
   for section_index, section in sections {
     guard section_index < keys.length() else { continue }
-    self.fold.records[keys[section_index]] = {
+    self.records[keys[section_index]] = {
       collapsed: defaults.contains(section_index),
       fingerprint: markdown_viewer_fold_fingerprint(section, source),
     }
   }
+}
+
+///|
+/// The reader's fold decisions for one exact source text. They carry no
+/// meaning for any other text, so restore checks the source identity and the
+/// section keys before applying a single decision.
+#derive(Eq, Debug)
+priv struct MarkdownViewerWidgetSavedFolding {
+  source_length : Int32
+  source_hash : Int32
+  section_keys : Array[String]
+  collapsed : Array[Bool]
+}
+
+///|
+fn MarkdownViewerWidgetFoldState::save(
+  self : MarkdownViewerWidgetFoldState,
+) -> MarkdownViewerWidgetSavedFolding {
+  {
+    source_length: self.source.length(),
+    source_hash: self.source.hash(),
+    section_keys: self.section_keys.copy(),
+    collapsed: self.section_keys.map(key => {
+      self.records.get(key) is Some(record) && record.collapsed
+    }),
+  }
+}
+
+///|
+/// Applies `saved` when it was taken from this exact source text and section
+/// structure, and reports whether it did. Any other state leaves the current
+/// folding, which a fresh attachment has seeded from the defaults.
+fn MarkdownViewerWidgetFoldState::restore(
+  self : MarkdownViewerWidgetFoldState,
+  saved : MarkdownViewerWidgetSavedFolding,
+) -> Bool {
+  guard saved.source_length == self.source.length() &&
+    saved.source_hash == self.source.hash() &&
+    saved.section_keys == self.section_keys &&
+    saved.collapsed.length() == saved.section_keys.length() else {
+    return false
+  }
+  for index, key in saved.section_keys {
+    if self.records.get(key) is Some(record) {
+      record.collapsed = saved.collapsed[index]
+    }
+  }
+  true
+}
+
+///|
+fn MarkdownViewerWidgetAttachment::initialize_folding(
+  self : MarkdownViewerWidgetAttachment,
+) -> Unit {
+  guard self.view is Some(view) else { return }
+  self.fold.reset(view.projection(), self.model.model.get_value())
   view.set_section_fold_toggle_handler(section_index => {
     self.toggle_section(section_index) |> ignore
   })
   self.apply_folding()
   self.apply_toc()
+}
+
+///|
+/// Restores saved fold decisions onto the live view; see
+/// `MarkdownViewerWidgetFoldState::restore`.
+fn MarkdownViewerWidgetAttachment::restore_folding(
+  self : MarkdownViewerWidgetAttachment,
+  saved : MarkdownViewerWidgetSavedFolding,
+) -> Unit {
+  guard self.view is Some(_) && self.fold.restore(saved) else { return }
+  self.apply_folding()
 }
 
 ///|

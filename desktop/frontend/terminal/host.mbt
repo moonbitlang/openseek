@@ -518,6 +518,7 @@ const CommandOutputMaxChars = 12000
 /// rows are joined back into their lines and trailing blank lines dropped.
 /// Returns `{ text, truncated }`, keeping the last `max_chars` characters;
 /// `truncated` also covers output that outran the emulator's scrollback.
+// language = javascript
 extern "js" fn emulator_text(term : @js.Value, max_chars : Int32) -> @js.Value =
   #|(term, maxChars) => {
   #|  const buffer = term.buffer.normal;

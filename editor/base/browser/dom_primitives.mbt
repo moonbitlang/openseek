@@ -2,11 +2,13 @@
 /// Reads the element's inner layout width, including padding but excluding
 /// borders and scrollbars. This is the `clientWidth` used by Monaco's
 /// `ElementSizeObserver`; unlike a bounding rect it ignores CSS transforms.
+// language = javascript
 pub extern "js" fn element_client_width(element : @rdom.Element) -> Double =
   #| (element) => element?.clientWidth ?? 0
 
 ///|
 /// Reads the element's inner layout height with `clientHeight` semantics.
+// language = javascript
 pub extern "js" fn element_client_height(element : @rdom.Element) -> Double =
   #| (element) => element?.clientHeight ?? 0
 
@@ -14,21 +16,25 @@ pub extern "js" fn element_client_height(element : @rdom.Element) -> Double =
 /// Reads the element's unscaled layout width. This intentionally remains
 /// distinct from `get_bounding_client_rect`, whose dimensions include CSS
 /// transforms.
+// language = javascript
 pub extern "js" fn element_offset_width(element : @rdom.Element) -> Double =
   #| (element) => element?.offsetWidth ?? 0
 
 ///|
 /// Reads the element's unscaled layout height.
+// language = javascript
 pub extern "js" fn element_offset_height(element : @rdom.Element) -> Double =
   #| (element) => element?.offsetHeight ?? 0
 
 ///|
 /// Whether the element currently participates in an attached document tree.
+// language = javascript
 pub extern "js" fn element_is_connected(element : @rdom.Element) -> Bool =
   #| (element) => element?.isConnected === true
 
 ///|
 /// Writes one inline CSS property without replacing sibling properties.
+// language = javascript
 pub extern "js" fn set_style_property(
   element : @rdom.Element,
   name : String,
@@ -39,6 +45,7 @@ pub extern "js" fn set_style_property(
 ///|
 /// Reads one inline CSS property without requiring an `HTMLElement` downcast.
 /// This is useful for SVG-capable containers and narrow DOM test doubles.
+// language = javascript
 pub extern "js" fn element_style_value(
   element : @rdom.Element,
   name : String,
@@ -47,6 +54,7 @@ pub extern "js" fn element_style_value(
 
 ///|
 /// Reads the priority associated with one inline CSS property.
+// language = javascript
 pub extern "js" fn element_style_priority(
   element : @rdom.Element,
   name : String,
@@ -62,6 +70,7 @@ pub extern "js" fn remove_style_property(
 
 ///|
 /// Writes one inline CSS property together with its explicit priority.
+// language = javascript
 pub extern "js" fn set_style_property_with_priority(
   element : @rdom.Element,
   name : String,
@@ -75,6 +84,7 @@ pub extern "js" fn set_style_property_with_priority(
 ///|
 /// Removes an element if attached. `HTMLElement.remove()` is idempotent; the
 /// parent-node fallback preserves that behavior for narrow test DOMs.
+// language = javascript
 pub extern "js" fn remove_element(element : @rdom.Element) -> Unit =
   #| (element) => {
   #|   if (typeof element?.remove === "function") element.remove();
@@ -83,11 +93,13 @@ pub extern "js" fn remove_element(element : @rdom.Element) -> Unit =
 
 ///|
 /// Focuses an element without allowing the browser to scroll it into view.
+// language = javascript
 pub extern "js" fn focus_prevent_scroll(element : @rdom.Element) -> Unit =
   #| (element) => element?.focus?.({ preventScroll: true })
 
 ///|
 /// Whether `child` is the container itself or one of its descendants.
+// language = javascript
 pub extern "js" fn element_contains(
   container : @rdom.Element,
   child : @rdom.Element,
@@ -96,12 +108,14 @@ pub extern "js" fn element_contains(
 
 ///|
 /// Whether the element's owner document currently focuses the element.
+// language = javascript
 pub extern "js" fn element_has_focus(element : @rdom.Element) -> Bool =
   #| (element) => Boolean(element?.ownerDocument?.activeElement === element)
 
 ///|
 /// Whether the active element from this element's owner document is contained
 /// by the element. Using the owner document preserves iframe/document seams.
+// language = javascript
 pub extern "js" fn element_contains_active_element(
   element : @rdom.Element,
 ) -> Bool =
@@ -114,6 +128,7 @@ pub extern "js" fn element_contains_active_element(
 /// Whether this DOM event originated exactly at `element`. This is stricter
 /// than listener placement: a listener on `element` also receives events that
 /// bubble from descendants.
+// language = javascript
 pub extern "js" fn event_target_is(
   event : @rdom.Event,
   element : @rdom.Element,
@@ -162,6 +177,7 @@ extern "js" fn owner_native_selection(
 ) -> @js.Nullable[@js.Value] = "boundary => boundary?.ownerDocument?.getSelection?.()"
 
 ///|
+// language = javascript
 extern "js" fn node_has_matching_ancestor(
   node : @js.Value,
   boundary : @rdom.Element,
@@ -185,6 +201,7 @@ extern "js" fn native_resize_observer_disconnect(
 ) -> Unit = "observer => observer.disconnect()"
 
 ///|
+// language = javascript
 extern "js" fn resize_observer_class(
   target : @rdom.Element,
 ) -> @js.Nullable[@js.Value] =

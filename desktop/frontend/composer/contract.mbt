@@ -192,6 +192,11 @@ pub(all) enum ContextComponent {
   // while the draft holds something of the person's own: the offered
   // continuation must never replace text, mentions, or images already there.
   ContextYieldNotice(continue_available~ : Bool)
+  ConversationDirectoryNotice(
+    text~ : String,
+    button~ : String,
+    recreate~ : Bool,
+  )
   WorktreePlacementNotice
   MissingWorktreeNoticeComponent(MissingWorktreeNotice)
 }
@@ -360,6 +365,7 @@ pub(all) enum Action {
   QueuedInputEditRequested(identity~ : Identity, id~ : String)
   QueuedInputSteerRequested(identity~ : Identity, id~ : String)
   QueuedInputDeleteRequested(identity~ : Identity, id~ : String)
+  ConversationDirectoryRequested(identity~ : Identity, recreate~ : Bool)
   WorktreePlacementRetried(identity~ : Identity)
   MissingWorktreeRebuildRequested(identity~ : Identity)
   MissingWorktreeArchiveRequested(identity~ : Identity)
@@ -409,6 +415,7 @@ pub fn Action::identity(self : Action) -> Identity {
     | QueuedInputEditRequested(identity~, ..)
     | QueuedInputSteerRequested(identity~, ..)
     | QueuedInputDeleteRequested(identity~, ..)
+    | ConversationDirectoryRequested(identity~, ..)
     | WorktreePlacementRetried(identity~)
     | MissingWorktreeRebuildRequested(identity~)
     | MissingWorktreeArchiveRequested(identity~) => identity

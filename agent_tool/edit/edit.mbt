@@ -61,12 +61,14 @@ pub(all) struct PostEditCheck {
 pub fn definition(
   workspace_root~ : String = ".",
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   post_check? : PostEditCheck,
 ) -> @agent_tool.AgentToolDefinition {
   AgentToolDefinition(
     program_callable=true,
     name="edit",
     description=(
+      // language = markdown
       #|Replace the first exact text span at or after arguments.start_line (and
       #|through arguments.end_line if supplied) in arguments.path with
       #|arguments.new_string. Both line numbers are 1-based and inclusive. Because
@@ -116,6 +118,7 @@ pub fn definition(
         "revert_on_parse_errors": {
           "type": "boolean",
           "description": (
+            // language = markdown
             #|Syntax gate, on by default. Before the edit is written to a syntax-checkable
             #|file (.mbt, .mbt.md, .mbtx, moon.mod, moon.pkg), the edited result is parsed
             #|standalone (moonc syncheck); an edit that would INTRODUCE new lex/parse
@@ -163,6 +166,7 @@ pub fn definition(
         "replace_all_preview": {
           "type": "boolean",
           "description": (
+            // language = markdown
             #|Preview mode: the file is NOT modified. Every match of old_string in the
             #|start_line/end_line range is listed with surrounding context lines, plus a
             #|ready-to-use multi_edit `edits` array — REVIEW the sites, keep the entries
@@ -183,6 +187,7 @@ pub fn definition(
         workspace_root,
         arguments,
         write_scope?,
+        denied_writes?,
         post_check?,
       )
     }),
@@ -194,6 +199,7 @@ async fn execute_with_workspace(
   workspace_root : String,
   arguments : Json,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
   let input = @decode.decode(arguments) catch {
@@ -211,8 +217,7 @@ async fn execute_with_workspace(
   // nothing, so they stay readable everywhere; the write itself is gated
   // again in commit_edit, immediately before the file is touched.
   if !input.replace_all_preview &&
-    write_scope is Some(scope) &&
-    scope.deny_reason(path) is Some(reason) {
+    @write_scope.deny_write(write_scope?, denied_writes?, path) is Some(reason) {
     return failure(
       path,
       "write blocked: \{reason}",
@@ -222,7 +227,7 @@ async fn execute_with_workspace(
   }
   // A filesystem failure (a missing or unreadable file) is an outcome of
   // this tool, with data, not a raise for the dispatcher to render without.
-  edit_file(input, path~, write_scope?, post_check?) catch {
+  edit_file(input, path~, write_scope?, denied_writes?, post_check?) catch {
     error =>
       failure(
         path,
@@ -238,6 +243,7 @@ async fn edit_file(
   input : @decode.EditInput,
   path~ : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
   // Every failure names the file it tried to edit so the viz can show
@@ -299,7 +305,8 @@ async fn edit_file(
         "edited \{@agent_tool.brief_basename(path)}:\{brief_span} (insert)",
       )
     }
-    let new_content = "\{content.unsafe_substring(start=0, end=at)}\{input.new_string}\{content.unsafe_substring(start=at, end=content.length())}"
+    let (before, after) = content.split_at(at)
+    let new_content = "\{before}\{input.new_string}\{after}"
     return commit_edit(
       path,
       original_content=content,
@@ -310,6 +317,7 @@ async fn edit_file(
       summary~,
       ok_brief~,
       write_scope?,
+      denied_writes?,
       post_check?,
     )
   }
@@ -334,7 +342,7 @@ async fn edit_file(
           )
       }
   }
-  let norm_global = region.prefix.length() + match_start
+  let norm_global = region.start_offset + match_start
   let orig_global = offset_map[norm_global]
   let orig_end = if norm_global + norm_old.length() < offset_map.length() {
     offset_map[norm_global + norm_old.length()]
@@ -342,7 +350,9 @@ async fn edit_file(
     content.length()
   }
   let match_line = line_number_at_offset(content, orig_global)
-  let new_content = "\{content.unsafe_substring(start=0, end=orig_global)}\{input.new_string}\{content.unsafe_substring(start=orig_end, end=content.length())}"
+  let (before, _) = content.split_at(orig_global)
+  let (_, after) = content.split_at(orig_end)
+  let new_content = "\{before}\{input.new_string}\{after}"
   let summary = if is_quote_match {
     "ok: replaced 1 occurrence(s) at line \{match_line} in \{path} (quote-normalized match)"
   } else {
@@ -363,6 +373,7 @@ async fn edit_file(
     summary~,
     ok_brief="edited \{@agent_tool.brief_basename(path)}:\{match_line} (1×)",
     write_scope?,
+    denied_writes?,
     post_check?,
   )
 }
@@ -502,7 +513,7 @@ async fn preview_replace_all(
     }
   }
 
-  let prefix_length = region.prefix.length()
+  let prefix_length = region.start_offset
   let needle = input.old_string[:]
   let mut from = 0
   while region.body[from:].find(needle) is Some(found) {
@@ -721,12 +732,8 @@ fn line_text_at(
   } else {
     content.length()
   }
-  let text = content.unsafe_substring(start~, end~)
-  if text.has_suffix("\n") {
-    text.unsafe_substring(start=0, end=text.length() - 1)
-  } else {
-    text
-  }
+  let end = if end > start && content[end - 1] == '\n' { end - 1 } else { end }
+  content[start:end].to_owned()
 }
 
 ///|
@@ -764,6 +771,7 @@ async fn commit_edit(
   summary~ : String,
   ok_brief~ : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
   post_check? : PostEditCheck,
 ) -> @agent_tool.ToolAction {
   if @manifest_error.write_error(path, new_content) is Some(message) {
@@ -871,9 +879,10 @@ async fn commit_edit(
   // Containment re-check at the moment of writing: everything above awaited
   // (the parse gate, the baseline check), and a path component may have been
   // re-linked underneath the tool meanwhile.
-  if write_scope is Some(scope) {
+  if write_scope is Some(_) || denied_writes is Some(_) {
     for candidate in [path, target] {
-      if scope.deny_reason(candidate) is Some(reason) {
+      if @write_scope.deny_write(write_scope?, denied_writes?, candidate)
+        is Some(reason) {
         return failure(
           path,
           "write blocked: \{reason}",
@@ -895,6 +904,7 @@ async fn commit_edit(
           original_content,
           written=new_content,
           write_scope?,
+          denied_writes?,
         )
       })
       // Cancellation carries no data, so a rollback that failed while
@@ -995,6 +1005,7 @@ async fn commit_edit(
       head="moon check could not verify the tree after the edit (\{reason})",
       detail="",
       write_scope?,
+      denied_writes?,
     )
   }
 
@@ -1032,6 +1043,7 @@ async fn commit_edit(
         tally,
         keep,
         write_scope?,
+        denied_writes?,
       )
   }
 }
@@ -1123,6 +1135,7 @@ async fn guarded_outcome(
   after : @auto_check.CheckErrors,
   keep : (String?, Map[String, Json]) -> @agent_tool.ToolAction,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
   // Identity differences describe diagnostics; only count changes decide rollback.
   let delta = @auto_check.introduced(before, after)
@@ -1224,6 +1237,7 @@ async fn guarded_outcome(
     head=what,
     detail="\{detail}\{caveat}\{advice}",
     write_scope?,
+    denied_writes?,
   )
 }
 
@@ -1242,12 +1256,14 @@ async fn revert_edit(
   head~ : String,
   detail~ : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> @agent_tool.ToolAction {
   let restore_failure = restore_content(
     target,
     original_content,
     written~,
     write_scope?,
+    denied_writes?,
   )
   let content = match restore_failure {
     None =>
@@ -1274,8 +1290,9 @@ async fn restore_content(
   original_content : String,
   written~ : String,
   write_scope? : @write_scope.WriteScope,
+  denied_writes? : @write_scope.DeniedWriteRoots,
 ) -> String? {
-  if write_scope is Some(scope) && scope.deny_reason(path) is Some(reason) {
+  if @write_scope.deny_write(write_scope?, denied_writes?, path) is Some(reason) {
     return Some("write blocked: \{reason}")
   }
   // `path` is the resolved target pinned before the baseline; if it now
@@ -1491,8 +1508,8 @@ fn edit_reject_report(
 
 ///|
 priv struct EditRegion {
-  prefix : String
   body : String
+  start_offset : Int32
 }
 
 ///|
@@ -1510,10 +1527,7 @@ fn select_edit_region(
   // clamps make ranges beyond EOF select an empty suffix without panicking.
   let start = start.clamp(min=0, max=content.length())
   let end = end.clamp(min=start, max=content.length())
-  {
-    prefix: content.unsafe_substring(start=0, end=start),
-    body: content.unsafe_substring(start~, end~),
-  }
+  { body: content[start:end].to_owned(), start_offset: start, }
 }
 
 ///|
@@ -1575,9 +1589,9 @@ fn old_string_context(
     let ls = @line_offset.line_start_offset(content, line_no)
     let le = @line_offset.line_end_offset(content, line_no)
     let line_text = if le > ls && content[le - 1] == '\n' {
-      content.unsafe_substring(start=ls, end=le - 1)
+      content[ls:le - 1]
     } else {
-      content.unsafe_substring(start=ls, end=le)
+      content[ls:le]
     }
     let gutter = if line_no >= start_line &&
       (end_line is None || line_no <= search_end) {
@@ -1603,6 +1617,7 @@ test "inserted_line_span counts the lines the insert occupies" {
 
 ///|
 test "edit_reject_report excerpts the would-be content and asks for a re-issue" {
+  // language = moonbit
   let would_be =
     #|///|
     #|pub fn f() -> Int {

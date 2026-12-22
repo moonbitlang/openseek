@@ -55,7 +55,13 @@ async fn EngineManager::sweep_archived_deletions_in(
     }
   }
   for name in entries {
-    @fs.remove(deleting.join(name).to_string(), recursive=true) catch {
+    try {
+      if @session_store.conversation_scope(self.workspaces) is Some(scope) &&
+        root == scope.root {
+        scope.release_directory(name)
+      }
+      @fs.remove(deleting.join(name).to_string(), recursive=true)
+    } catch {
       error =>
         if @xlog.warn() is Some(event) {
           event
@@ -89,8 +95,8 @@ priv struct SessionFamilyMove {
   // remove the retained worktree placement even if the project detaches
   // meanwhile.
   workspace : @pathx.Absolute?
-  // Canonical protocol spelling of `workspace`, "" when no registered project
-  // claims the store. Every session.changed callback carries it so same-ID
+  // Canonical project or conversation group path.
+  // Every session.changed callback carries it so same-ID
   // records in other stores do not inherit this family's disposition.
   workspace_token : String
   members : Array[String]
@@ -151,7 +157,7 @@ async fn EngineManager::claim_session_family_move(
   manager : EngineManager,
   session : String,
   archived~ : Bool,
-  selected? : @session_store.ArchivedStore,
+  selected? : @session_store.Scope,
 ) -> SessionFamilyMove {
   manager.workspace_lifecycle_lock.acquire()
   let mut placement_locked = true
@@ -166,7 +172,7 @@ async fn EngineManager::claim_session_family_move(
       manager.workspace_lifecycle_lock.release()
     }
   }
-  if selected is Some(selected) {
+  if selected is Some(selected) && !selected.standalone {
     // `from_workspace` runs before this lock is acquired. Detach uses the
     // same lock, so repeat the registration check here and keep the selected
     // store stable until the record and pending-operation claims are visible.
@@ -174,7 +180,7 @@ async fn EngineManager::claim_session_family_move(
       is Some(registered) &&
       @workspaces.store_root(registered) == selected.root else {
       raise EngineError(
-        "\{selected.workspace_token} is not a registered workspace",
+        "\{selected.workspace.resource_path()} is not a registered workspace",
       )
     }
   }
@@ -230,8 +236,14 @@ async fn EngineManager::claim_session_family_move(
       }
     }
   }
-  let (workspace, workspace_token) = if selected is Some(selected) {
-    (Some(selected.workspace), selected.workspace_token)
+  let (workspace, workspace_token) = if @session_store.conversation_scope(
+      manager.workspaces,
+    )
+    is Some(scope) &&
+    scope.root == root {
+    (None, scope.workspace.resource_path())
+  } else if selected is Some(selected) {
+    (Some(selected.workspace), selected.workspace.resource_path())
   } else {
     let workspace = manager.workspaces
       .registered()
@@ -458,15 +470,17 @@ async fn archive_session_commit(
   // (the next prompt respawns) — so nothing irreversible has happened yet;
   // a removal that succeeds while the record move below then fails leaves a
   // live conversation safely blocked on its retained missing placement.
-  let refusal = @worktree.WorktreeOwner::openseek(session).archive_checkout(
-    manager.worktree_host(),
-    force,
-    workspace?=family.workspace,
-    family=family.members,
-    on_committed?=on_worktree_changed,
-  )
-  if refusal is Some(refusal) {
-    return Some(refusal)
+  if family.workspace is Some(workspace) {
+    let refusal = @worktree.WorktreeOwner::openseek(session).archive_checkout(
+      manager.worktree_host(),
+      force,
+      workspace~,
+      family=family.members,
+      on_committed?=on_worktree_changed,
+    )
+    if refusal is Some(refusal) {
+      return Some(refusal)
+    }
   }
   // The rename and notification are the commit. Cancellation is delayed only
   // across this finite section; before pending cancellation can propagate,
@@ -545,7 +559,7 @@ async fn delete_archived_session_commit(
   on_committed : (String, String) -> Unit,
   on_worktree_changed? : (String, Array[@protocol.WorktreeInfo]) -> Unit,
 ) -> Unit {
-  let selected = @session_store.ArchivedStore::for_workspace(
+  let selected = @session_store.Scope::for_workspace(
     workspace,
     workspaces=manager.workspaces,
   )
@@ -588,7 +602,7 @@ pub async fn delete_session(
   on_worktree_changed? : (String, Array[@protocol.WorktreeInfo]) -> Unit,
 ) -> @protocol.SessionDeleteReply {
   let session = checked_session_id(session)
-  let selected = @session_store.ArchivedStore::for_workspace(
+  let selected = @session_store.Scope::for_workspace(
     workspace,
     workspaces=manager.workspaces,
   )
@@ -622,29 +636,31 @@ pub async fn delete_session(
   // named: one that appeared since — repaired by another client while the
   // dialog was open — is reported instead. The claim keeps a further repair
   // out from here on.
-  let owner = @worktree.WorktreeOwner::openseek(session)
-  if owner.checkout_removal(
+  if !selected.standalone {
+    let owner = @worktree.WorktreeOwner::openseek(session)
+    if owner.checkout_removal(
+        manager.worktree_host(),
+        workspace=selected.workspace,
+        family=family.members,
+      )
+      is Some(found) &&
+      worktree != Some(found.worktree) {
+      return Unconfirmed(found)
+    }
+    // As in archiving, a dirty refusal lands after the idle engine closed and
+    // before anything irreversible; a removal that succeeds while the record
+    // move below then fails leaves a live conversation blocked on its retained
+    // missing placement.
+    let refusal = owner.archive_checkout(
       manager.worktree_host(),
+      force,
       workspace=selected.workspace,
       family=family.members,
+      on_committed?=on_worktree_changed,
     )
-    is Some(found) &&
-    worktree != Some(found.worktree) {
-    return Unconfirmed(found)
-  }
-  // As in archiving, a dirty refusal lands after the idle engine closed and
-  // before anything irreversible; a removal that succeeds while the record
-  // move below then fails leaves a live conversation blocked on its retained
-  // missing placement.
-  let refusal = owner.archive_checkout(
-    manager.worktree_host(),
-    force,
-    workspace=selected.workspace,
-    family=family.members,
-    on_committed?=on_worktree_changed,
-  )
-  if refusal is Some({ worktree, dirty_paths, dirty_path_count, }) {
-    return Unconfirmed({ worktree, dirty_paths, dirty_path_count, })
+    if refusal is Some({ worktree, dirty_paths, dirty_path_count, }) {
+      return Unconfirmed({ worktree, dirty_paths, dirty_path_count, })
+    }
   }
   let before_commit : (async (@pathx.Absolute) -> Unit)? = if edit_replacement
     is Some(edit) {
@@ -682,10 +698,13 @@ pub async fn delete_session_check(
   workspace : String,
 ) -> @protocol.SessionDeleteCheckReply {
   let session = checked_session_id(session)
-  let selected = @session_store.ArchivedStore::for_workspace(
+  let selected = @session_store.Scope::for_workspace(
     workspace,
     workspaces=manager.workspaces,
   )
+  if selected.standalone {
+    return { checkout: None, }
+  }
   {
     checkout: @worktree.WorktreeOwner::openseek(session).checkout_removal(
       manager.worktree_host(),
@@ -1092,7 +1111,7 @@ async test "selected archived store is revalidated after detachment" {
   let manager = new_engine_manager("unused", workspaces~)
   manager.pump = Serving(sessions=Map([]))
   let workspace_token = workspace.resource_path()
-  let selected = @session_store.ArchivedStore::for_workspace(
+  let selected = @session_store.Scope::for_workspace(
     workspace_token,
     workspaces~,
   )

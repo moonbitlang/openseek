@@ -42,7 +42,7 @@ pub(all) enum Failure {
 #derive(Eq, @debug.Debug)
 pub(all) enum FileSource {
   HostFile(@interop.ChannelId, @protocol.ReadFilePayload)
-  CloudFile(account~ : String, session~ : String, path~ : String)
+  CloudFile(account~ : String, session~ : String, path~ : String, scope~ : @protocol.CloudFileScope)
 }
 
 #derive(Eq)

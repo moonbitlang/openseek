@@ -44,10 +44,12 @@ impl ToJson for NativePageSnapshot with fn to_json(self) {
 }
 
 ///|
+// language = javascript
 extern "js" fn console_page_href() -> String =
   #|() => location.href
 
 ///|
+// language = javascript
 extern "js" fn after_page_paint(done : () -> Unit) -> Unit =
   #|done => requestAnimationFrame(() => requestAnimationFrame(done))
 

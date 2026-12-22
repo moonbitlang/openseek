@@ -190,6 +190,7 @@ test "Cloud dropped queued steer restores its complete editable content" {
         acknowledged: true,
         unknown: false,
         result_id: None,
+        preserve_draft: false,
       },
     ],
   }

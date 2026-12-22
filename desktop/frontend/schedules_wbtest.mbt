@@ -295,3 +295,75 @@ test "a cloud reservation blocks interaction before generation starts" {
   assert_true(polling.schedules.pending is None)
   assert_true({ ..model, account: None, }.schedule_owner() is Cloud(None, _))
 }
+
+///|
+test "automatic workspace directory and save-and-run-now defaults work without selecting a project" {
+  let dispatch = test_dispatch()
+  let base = test_model().with_dev(dev => {
+    ..dev.with_workspaces([]),
+    active_store: None,
+  })
+  let model = {
+    ..base,
+    schedules_dialog_open: true,
+    schedules: { ..SchedulePage::empty(), owner: Some(Device(base.focused)), },
+  }
+  let (_, opened) = update_schedules(dispatch, New, model)
+  guard opened.schedules.form is Some(initial_form) else {
+    fail("expected New to open the schedule form")
+  }
+  assert_eq(initial_form.workspace, None)
+  assert_false(initial_form.once)
+  assert_eq(initial_form.minutes, "30")
+  assert_eq(initial_form.timeout, "30")
+  let (_, named) = update_schedules(
+    dispatch,
+    Field(Name("  Nightly  ")),
+    opened,
+  )
+  let (_, tasked) = update_schedules(
+    dispatch,
+    Field(Task("Check repository")),
+    named,
+  )
+  guard tasked.schedules.form is Some(ready_form) else {
+    fail("expected schedule form to remain open")
+  }
+  guard schedule_form_spec(Device(base.focused), ready_form) is Ok(spec) else {
+    fail("expected default automatic workspace schedule spec to be valid")
+  }
+  assert_eq(spec.name, "Nightly")
+  assert_eq(spec.workspace, None)
+  assert_eq(spec.task, "Check repository")
+  assert_eq(spec.model, None)
+  assert_eq(spec.timing, Every(30))
+  assert_eq(spec.timeout_minutes, 30)
+  // Save and run now works with workspace=None and no projects attached.
+  let (_, saving) = update_schedules(dispatch, Save(true), tasked)
+  assert_true(saving.schedules.pending is Some(Change))
+  assert_true(saving.schedules.error is None)
+  assert_true(saving.schedules.owner == Some(Device(base.focused)))
+  let entry : @protocol.ScheduleEntry = {
+    id: "auto-plan",
+    spec,
+    state: Active(next_at=100),
+    run_requested: true,
+    skipped: None,
+  }
+  let (_, saved) = update_schedules(
+    dispatch,
+    Loaded(
+      Device(base.focused),
+      saving.schedules.sequence,
+      true,
+      Snapshot({ entries: [entry], runs: [], }),
+    ),
+    saving,
+  )
+  assert_true(saved.schedules.pending is None)
+  assert_true(saved.schedules.form is None)
+  assert_eq(saved.schedules.snapshot.entries, [entry])
+  // Editing the saved automatic-workspace schedule keeps workspace=None.
+  let (_, editing) = update_schedules(dispatch, Edit("auto-plan"), saved)
+  assert_eq(editing.schedules.form.map(form => form.workspace), Some(None))
+}

@@ -494,7 +494,8 @@ fn event_card(
     Tool(result) => tool_card(seq, time, result, escalated, tags, subrun)
     Runtime(notice) => runtime_card(seq, time, notice.content())
     Summary(summary) => summary_card(seq, time, summary)
-    Terminal(terminal) => terminal_card(seq, time, terminal, step_label~)
+    Terminal(terminal) =>
+      terminal_card(seq, time, terminal, step_label~, session_id=subrun.parent)
   }
 }
 
@@ -1492,11 +1493,17 @@ fn summary_label(from~ : Int32, to~ : Int32) -> String {
 }
 
 ///|
+fn terminal_projects_files(terminal : @agent_session.TurnTerminal) -> Bool {
+  terminal is Finished(_)
+}
+
+///|
 fn terminal_card(
   seq : Int32,
   time : String,
   terminal : @agent_session.TurnTerminal,
   step_label~ : String,
+  session_id~ : String,
 ) -> @html.Html {
   let (kind, message) = match terminal {
     // A yield and step exhaustion keep the badges older logs rendered them
@@ -1507,10 +1514,15 @@ fn terminal_card(
     MaxStepsExhausted => ("failed", @agent_session.MaxStepsExhaustedMessage)
     Failed(message) => ("failed", message)
   }
+  let project_files = terminal_projects_files(terminal)
   let body : Array[@html.Html] = [
     @html.span(class="badge badge-\{kind}") <| kind,
     ..if !message.is_blank() {
-      [text_block(message)]
+      if project_files {
+        workspace_file_content(message, session_id~)
+      } else {
+        [text_block(message)]
+      }
     },
   ]
   card("terminal", "Turn ended", seq, time~, body, step_label~)
@@ -2468,32 +2480,34 @@ fn model_failed_call_ids(
 ///|
 /// Renders ordered session content without exposing base64 as transcript text.
 fn model_content_view(content : @agent_session.Content) -> Array[@html.Html] {
-  content
-  .iter()
-  .filter_map(part => {
-    match part {
-      Text(text) => if text.is_blank() { None } else { Some(text_block(text)) }
-      Image(image) =>
-        Some(
-          if standalone_export() {
-            @html.img(src=image.data_url(), alt="Image", style=[
-              "max-width:100%",
-            ])
-          } else {
-            text_block(
-              "[Image: \{image.media_type}, \{image.bytes.length()} bytes]",
-            )
-          },
-        )
+  let parts = content.iter().collect()
+  let out : Array[@html.Html] = []
+  let mut index = 0
+  while index < parts.length() {
+    match parts[index] {
+      // The `image` tool's `Image: <path>` header names the image right after
+      // it, when that image is the one it describes; it then becomes that
+      // image's caption instead of a line of text.
+      Text(text) if image_tool_header(text) is Some(header) &&
+        parts.get(index + 1) is Some(Image(image)) &&
+        header.describes(image.media_type, image.bytes.length()) => {
+        out.push(image_figure(durable_image_facts(image), Some(header.path)))
+        index += 2
+        continue
+      }
+      Text(text) => if !text.is_blank() { out.push(text_block(text)) }
+      Image(image) => out.push(image_figure(durable_image_facts(image), None))
     }
-  })
-  .collect()
+    index += 1
+  }
+  out
 }
 
 ///|
 /// Read-only host context bridge for standalone/viewer artifact iframes.
 /// Keeps `srcdoc` invariant across theme switches so toggling the viewer theme
 /// updates the iframe live via `postMessage` without reloading its state.
+// language = javascript
 let artifact_frame_bridge : String =
   #|let hostContext = null;
   #|const applyHostContext = next => {
@@ -2582,6 +2596,7 @@ fn workspace_file_content(
           out.push(workspace_file_card(reference))
         }
       }
+      Excerpt(excerpt) => out.push(workspace_excerpt_card(excerpt))
     }
   }
   if out.is_empty() {
@@ -2592,6 +2607,7 @@ fn workspace_file_content(
 }
 
 ///|
+// language = javascript
 extern "js" fn embedded_artifact(
   session : String,
   path : String,
@@ -2602,10 +2618,6 @@ extern "js" fn embedded_artifact(
   #|  const files = JSON.parse(entry);
   #|  return typeof files[path] === "string" ? files[path] : null;
   #|}
-
-///|
-extern "js" fn standalone_export() -> Bool =
-  #|() => typeof globalThis.__OPENSEEK_DATA__ === "object"
 
 ///|
 /// A standalone export has no desktop host to open a path through. Keep this
@@ -2629,6 +2641,55 @@ fn workspace_file_card(
           class="workspace-file-kind",
           workspace_file_kind_label(reference.kind),
         ),
+      ]),
+    ],
+  )
+}
+
+///|
+fn excerpt_card_subtitle(
+  excerpt : @workspace_file_ref.FileExcerptRef,
+) -> String {
+  let detail_parts : Array[String] = []
+  if excerpt.caption is Some(caption) {
+    detail_parts.push(caption)
+  }
+  if excerpt.location_summary() is Some(loc) && excerpt.caption != Some(loc) {
+    detail_parts.push(loc)
+  }
+  if detail_parts.is_empty() {
+    workspace_file_kind_label(excerpt.file.kind)
+  } else {
+    detail_parts.join(" · ")
+  }
+}
+
+///|
+/// Render an `openseek-file view` reference in a standalone export as a clean
+/// static card carrying filename, caption, and formatted location without
+/// embedding or fetching binary document bytes.
+fn workspace_excerpt_card(
+  excerpt : @workspace_file_ref.FileExcerptRef,
+) -> @html.Html {
+  let reference = excerpt.file
+  let kind_class = workspace_file_kind_class(reference.kind)
+  let subtitle = excerpt_card_subtitle(excerpt)
+  @html.div(
+    class="workspace-file-card \{kind_class} workspace-file-card-static",
+    attrs=@html.Attrs::build().aria_label("Workspace file: \{reference.path}"),
+    [
+      @html.span(
+        class="workspace-file-glyph \{kind_class}",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        [workspace_file_icon(reference.kind)],
+      ),
+      @html.span(class="workspace-file-copy", [
+        @html.span(
+          class="workspace-file-name",
+          title=reference.path,
+          reference.name,
+        ),
+        @html.span(class="workspace-file-kind", title=subtitle, subtitle),
       ]),
     ],
   )
@@ -3316,9 +3377,20 @@ fn request_content_view(
   render_workspace_files~ : Bool = false,
   session_id~ : String = "",
 ) -> Array[@html.Html] {
+  let parts = content.iter().collect()
   let out : Array[@html.Html] = []
-  for part in content.iter() {
-    match part {
+  let mut index = 0
+  while index < parts.length() {
+    match parts[index] {
+      // See `model_content_view`: the image tool's header captions its image.
+      Text(text) if image_tool_header(text) is Some(header) &&
+        parts.get(index + 1) is Some(ImageUrl(url~)) &&
+        data_url_image_facts(url) is Some(facts) &&
+        header.describes(facts.media_type, facts.byte_count) => {
+        out.push(image_figure(facts, Some(header.path)))
+        index += 2
+        continue
+      }
       Text(text) =>
         if !text.is_blank() {
           if render_workspace_files {
@@ -3328,25 +3400,13 @@ fn request_content_view(
           }
         }
       File(file_id~) => out.push(text_block("Image file: \{file_id}"))
-      ImageUrl(url~) => {
-        let image = if standalone_export() {
-          Some(@agent_session.Image::from_data_url(url)) catch {
-            _ => None
-          }
-        } else {
-          None
-        }
-        match image {
-          Some(image) =>
-            out.push(
-              @html.img(src=image.data_url(), alt="Image", style=[
-                "max-width:100%",
-              ]),
-            )
+      ImageUrl(url~) =>
+        match data_url_image_facts(url) {
+          Some(facts) => out.push(image_figure(facts, None))
           None => out.push(text_block("[Image]"))
         }
-      }
     }
+    index += 1
   }
   out
 }

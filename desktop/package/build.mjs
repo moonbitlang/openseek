@@ -1,3 +1,4 @@
+import { updateOrigin, windowsManifest } from "../scripts/windows-update.mjs";
 import { cloudPage } from "./cloud-page.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -37,8 +38,8 @@ const EsbuildVersion = "0.28.1";
 // it, so sharing the identity means a locally built app and the installed one
 // hand each other their launches.
 //
-// A packaged app cannot choose its identity at startup the way an unbundled
-// host can: Proton reads it from the manifest inside the bundle and rejects
+// A packaged app cannot choose its identity at startup: Proton reads it from
+// the manifest inside the bundle and rejects
 // any disagreement. So a development build is stamped here instead, from a
 // generated copy of the project config. The suffix is what the host looks for
 // when deciding whether to take part in single instance, so it is spelled in
@@ -76,6 +77,23 @@ async function removeBuildTree(path) {
     }
   }
   throw new Error(`could not remove build output at ${path}`);
+}
+
+async function cleanPackageOutput(output, { staging = false, backups = false }) {
+  let entries;
+  try {
+    entries = await readdir(output, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  for (const entry of entries) {
+    const lower = entry.name.toLowerCase();
+    const isStaging = staging && entry.isDirectory() && lower.startsWith(".moonbit365") && lower.endsWith(".staging");
+    const bare = lower.startsWith(".") ? lower.slice(1) : lower;
+    const isBackup = backups && bare.startsWith("moonbit365") && bare.endsWith(".backup");
+    if (isStaging || isBackup) await removeBuildTree(join(output, entry.name));
+  }
 }
 
 
@@ -172,11 +190,11 @@ class Build {
   parse() {
     const options = { help: { type: "boolean", short: "h" } };
     if (this.command === "browser") options["staging-dir"] = { type: "string" };
-    if (this.command !== "dev") options.release = { type: "boolean" };
+    options.release = { type: "boolean" };
     // A release-quality build can still take the development identity: it then
     // installs beside a shipped app instead of competing with it for the same
     // bundle id and single-instance slot.
-    if (this.command !== "dev") options["dev-identity"] = { type: "boolean" };
+    options["dev-identity"] = { type: "boolean" };
     if (this.command === "macos" || this.command === "windows") {
       options.target = { type: "string", multiple: true };
     }
@@ -363,7 +381,9 @@ class Build {
       cwd: this.desktop,
     });
     await this.webAssets();
-    await this.commandRun("moon", ["build", "cmd/viz_app", "--target", "js", ...release], { cwd: this.repo });
+    // The diagram module holds the renderers frontend.js loads on the first
+    // diagram; boot names /assets/diagrams.js.
+    await this.commandRun("moon", ["build", "cmd/viz_app", "editor/viewer/diagrams/module", "--target", "js", ...release], { cwd: this.repo });
     if (browser) {
       // The console bundle openseek-api serves: the same document and
       // frontend.js the packaged app loads, so the e2e suite can drive one
@@ -386,22 +406,31 @@ class Build {
     return join(this.repo, `_build/js/${profile}/build/openseek_desktop/frontend/frontend.js`);
   }
 
+  // The ES module of the diagram renderers.
+  diagramsBundle(profile) {
+    return join(this.repo, `_build/js/${profile}/build/moonbitlang/editor/viewer/diagrams/module/module.js`);
+  }
+
   // Every host serves one frontend: the document at its page routes and its
   // resources under the fixed /assets/ prefix that index.html names.
   async stageFrontend(output, profile, minify = false) {
     const assets = join(output, "assets");
     await mkdir(assets, { recursive: true });
     await cp(join(this.desktop, "index.html"), join(output, "index.html"));
-    if (minify) {
-      // Keep the compiler's IIFE scope; only minify, never bundle/tree-shake.
+    // Keep each compiler output's module format; only minify, never
+    // bundle/tree-shake.
+    const stage = async (bundle, name, format, extraArgs = []) => {
+      if (!minify) return await cp(bundle, join(assets, name));
       await this.commandRun(this.esbuildBinary, [
-        this.frontendBundle(profile), "--minify", "--format=iife", "--platform=browser",
-        `--define:globalThis.__SEEKMOON_BROWSER_RELEASE__=${JSON.stringify(process.env.SEEKMOON_BROWSER_RELEASE || "unknown")}`,
-        `--outfile=${join(assets, "frontend.js")}`,
+        bundle, "--minify", `--format=${format}`, "--platform=browser",
+        ...extraArgs,
+        `--outfile=${join(assets, name)}`,
       ]);
-    } else {
-      await cp(this.frontendBundle(profile), join(assets, "frontend.js"));
-    }
+    };
+    await stage(this.frontendBundle(profile), "frontend.js", "iife", [
+      `--define:globalThis.__SEEKMOON_BROWSER_RELEASE__=${JSON.stringify(process.env.SEEKMOON_BROWSER_RELEASE || "unknown")}`,
+    ]);
+    await stage(this.diagramsBundle(profile), "diagrams.js", "esm");
     await this.sharedWeb(assets, profile);
     // The web app manifest and its icons; index.html links them.
     for (const name of PwaFiles) {
@@ -566,10 +595,6 @@ class Build {
   // the shipped one, because a development build does not take part in single
   // instance at all: nothing is competing for the identity, so nothing has to
   // tell one development build from the next.
-  //
-  // `proton dev` passes this path on to the host as PROTON_PROJECT_CONFIG and
-  // the host reads its identity from there, so an unbundled run and a
-  // development package pick it up the same way.
   async developmentConfig() {
     const config = JSON.parse(await readFile(join(this.desktop, "proton.project.json"), "utf8"));
     config.identifier = `${config.identifier}${DevelopmentSuffix}`;
@@ -593,13 +618,19 @@ class Build {
     // staying a separate app from the shipped one.
     const devIdentity = !options.release || options.devIdentity;
     const product = devIdentity ? DevelopmentProduct : "MoonBit365";
+    const output = join(this.desktop, "dist");
+    // Proton's promote() renames a prior bundle to `<product>.app.backup` and
+    // swallows deletion failures. A partially deleted backup loses its bundled
+    // `lib/core/moon.mod` boundary and breaks MoonBit package discovery, so clear
+    // leftover backups before running `moon build`.
+    await cleanPackageOutput(output, { backups: true });
     await this.web(profile);
     const engine = await this.native(profile);
     const vendors = await this.vendors();
     await this.stage(profile, engine, vendors);
     if (this.command === "windows" && !devIdentity && process.env.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY?.trim()) {
       const endpoint = process.env.OPENSEEK_WINDOWS_UPDATE_ENDPOINT?.trim()
-        || "https://github.com/moonbitlang/openseek/releases/latest/download/windows-update.json";
+        || `${updateOrigin}/desktop/releases/latest/${windowsManifest}`;
       await writeFile(join(this.desktop, "seekmoon/windows-update-channel.json"), JSON.stringify({
         endpoint, public_key: process.env.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY,
       }));
@@ -637,18 +668,9 @@ class Build {
     // Proton reuses its staging directory inside the output folder. A run that
     // failed midway leaves build output there, and the next run then signs over
     // files that are not part of the new app — which surfaces as
-    // "a sealed resource is missing or invalid". Clearing it first makes every
-    // package run independent of the previous one.
-    try {
-      const output = join(this.desktop, "dist");
-      for (const entry of await readdir(output, { withFileTypes: true })) {
-        if (entry.isDirectory() && (entry.name.startsWith(".moonbit365") || entry.name.startsWith(".seekmoon")) && entry.name.endsWith(".staging")) {
-          await removeBuildTree(join(output, entry.name));
-        }
-      }
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
+    // "a sealed resource is missing or invalid". Clearing staging and leftover
+    // backups first makes every package run independent of the previous one.
+    await cleanPackageOutput(output, { staging: true, backups: true });
     try {
       const args = ["-C", ".", "package", "--config", config];
       for (const target of new Set(formats)) args.push("--format", target);
@@ -670,26 +692,28 @@ class Build {
           console.error(`Could not retrieve Apple notarization report: ${diagnosticError.message}`);
         }
       }
+      await cleanPackageOutput(output, { backups: true }).catch(cleanupError => {
+        console.error(`Could not clean leftover package backup: ${cleanupError.message}`);
+      });
       throw error;
     }
+    // Proton's promote() ignores remove_tree errors on `<artifact>.backup`.
+    // Retry cleanup here and fail loudly if a backup tree still remains (for
+    // example, while an older app bundle is still running).
+    await cleanPackageOutput(output, { backups: true });
     const bundle = `dist/${product}.app`;
     if (this.command === "macos" && options.open) await this.commandRun("open", [join(this.desktop, bundle)]);
   }
 
   async run() {
-    if (!["macos", "windows", "linux", "browser", "dev"].includes(this.command)) {
-      throw new Error("expected build command: macos, windows, linux, browser, or dev");
+    if (!["macos", "windows", "linux", "browser"].includes(this.command)) {
+      throw new Error("expected build command: macos, windows, linux, or browser");
     }
     const options = this.parse();
     if (!options) return;
-    if (this.command === "browser") return await this.web(options.release ? "release" : "debug", true);
-    if (this.command === "dev") {
-      await this.web("debug");
-      await this.commandRun("moon", ["build", ".", "--target", "native"], { cwd: this.repo });
-      // The same development identity a packaged development build gets, for
-      // the same reason: never the shipped one.
-      const config = await this.developmentConfig();
-      return await this.proton(["-C", ".", "dev", "--config", config, "--no-frontend"]);
+    if (this.command === "browser") {
+      await cleanPackageOutput(join(this.desktop, "dist"), { backups: true });
+      return await this.web(options.release ? "release" : "debug", true);
     }
     await this.package(options);
   }

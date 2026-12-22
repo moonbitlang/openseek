@@ -18,11 +18,11 @@ pub async fn create_preview(String, String, String) -> String
 
 pub let domestic_site : Bool
 
-pub async fn download_file(String, String, String) -> Bytes
+pub async fn download_file(String, String, String, scope? : @protocol.CloudFileScope) -> Bytes
 
-pub async fn file_signature(String, String, String, cached? : String) -> @protocol.FileSignature
+pub async fn file_signature(String, String, String, cached? : String, scope? : @protocol.CloudFileScope) -> @protocol.FileSignature
 
-pub async fn file_unchanged(String, String, String, String) -> Bool
+pub async fn file_unchanged(String, String, String, String, scope? : @protocol.CloudFileScope) -> Bool
 
 pub async fn import_attachment(String, String, @protocol.AttachmentSource) -> @protocol.ImportAttachmentReply
 
@@ -32,7 +32,9 @@ pub async fn prepare_attachment(String, String, @protocol.AttachmentSource) -> @
 
 pub async fn read_directory(String, String, String) -> @protocol.ReadDirReply
 
-pub async fn read_file(String, String, String, allow_large? : Bool) -> @protocol.ReadFileReply
+pub async fn read_file(String, String, String, allow_large? : Bool, max_wire_bytes? : Int32, scope? : @protocol.CloudFileScope) -> @protocol.ReadFileReply
+
+pub async fn read_file_if_changed(String, String, String, if_none_match? : String, allow_large? : Bool, max_wire_bytes? : Int32, scope? : @protocol.CloudFileScope) -> @protocol.ReadFileReply?
 
 pub async fn read_file_index(String, String) -> Array[String]
 

@@ -81,7 +81,7 @@ design, a review *reports* rather than *edits*.
 ## Using it
 
 Headless, through `run`'s JSON request and result file (see
-[docs/run-result.md](../docs/run-result.md)). The model is `--model`; the step
+[docs/protocols/run-result.md](../docs/protocols/run-result.md)). The model is `--model`; the step
 ceiling is `--max-steps`, else the request's `limits.max_steps`, else
 `default_review_max_steps` (120):
 

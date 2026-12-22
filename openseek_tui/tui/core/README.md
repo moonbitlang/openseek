@@ -9,8 +9,8 @@ reach them as `@tui.Input`, `@tui.Event`, and so on.
 
 Each renderable type knows how to project itself into a [`doc`](../doc/) `Doc`
 (via `@doc.ToDoc`), so the UI can draw an item without `core` knowing anything
-about styling or terminals — the meaning lives here, the appearance lives in
-`doc`.
+about terminals: the meaning lives here, the appearance lives in `doc`, `style`
+and `highlight`.
 
 ## Usage
 
@@ -48,3 +48,11 @@ TranscriptItem::ToolCall(
 `@doc.ToDoc::to_doc(item)`. A submitted `Input` is rendered by committing it as
 `TranscriptItem::Input(...)`. Tool styling comes from `ToolStatus` (completed,
 failed).
+
+A `Response` is coloured as Markdown by [`highlight`](../highlight/): headings,
+links, inline code and quotes take their colours, and a fenced code block is
+coloured in the language its fence names. Only colours change; the text,
+Markdown markers included, is shown as written. A response is shown as plain
+text when it is longer than 65,536 UTF-16 code units or has a line longer than
+2,000, which keeps highlighting cheap for huge or dense replies, and when the
+highlighter has no tokenizer for Markdown.

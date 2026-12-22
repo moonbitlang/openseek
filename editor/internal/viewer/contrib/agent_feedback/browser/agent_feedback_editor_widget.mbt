@@ -771,7 +771,13 @@ fn AgentFeedbackEditorWidget::render_markdown_target(
   if self.disposed {
     return
   }
-  let rendered = @browser_markdown.render_markdown(markdown, target~)
+  let rendered = @browser_markdown.render_markdown(
+    markdown,
+    options=MarkdownRenderOptions(code_block_renderer=(block, _) => {
+      @browser_markdown.render_diagram_code_block(block)
+    }),
+    target~,
+  )
   self.markdown_disposables.set(key, rendered.dispose)
 }
 
@@ -839,6 +845,7 @@ fn widget_icon_button(
 ///|
 /// Whether the event target sits inside an ancestor with the given class —
 /// the widget's click-exclusion gates (`target.closest(...)` upstream).
+// language = javascript
 extern "js" fn widget_event_in_class(
   event : @rdom.Event,
   class_name : String,
@@ -848,6 +855,7 @@ extern "js" fn widget_event_in_class(
 ///|
 /// Whether a non-collapsed DOM selection lives inside the widget — the
 /// "don't navigate when the user just selected comment text" gate.
+// language = javascript
 extern "js" fn widget_has_selection_inside(element : @rdom.Element) -> Bool =
   #| (el) => {
   #|   const selection = el.ownerDocument.defaultView?.getSelection?.();
@@ -855,5 +863,6 @@ extern "js" fn widget_has_selection_inside(element : @rdom.Element) -> Bool =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn input_move_caret_to_end(element : @rdom.Element) -> Unit =
   #| (el) => { const len = (el.value ?? '').length; el.setSelectionRange?.(len, len) }

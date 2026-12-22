@@ -98,6 +98,8 @@ pub let connectors_list : Command[@protocol.EmptyPayload, @moonbitlang/openseek_
 
 pub let connectors_poll : Command[@moonbitlang/openseek_connectors/types.ConnectorRequest, @moonbitlang/openseek_connectors/types.ConnectorReply]
 
+pub let conversation_workspace : Command[@protocol.ConversationWorkspacePayload, @protocol.ConversationWorkspaceReply]
+
 pub let extension_contract : @proton_contract.ExtensionContract
 
 pub let fs_browse : Command[@protocol.BrowseDirectoryPayload, @protocol.BrowseDirectoryReply]
@@ -340,11 +342,11 @@ pub let workspace_settings_get : Command[@protocol.WorkspaceSettingsGetPayload, 
 
 pub let workspace_settings_set : Command[@protocol.WorkspaceSettingsSetPayload, @protocol.WorkspaceSettingsPayload]
 
-pub let worktree_create : Command[@protocol.WorktreeCreatePayload, @protocol.WorktreeCreateResult]
+pub let worktree_create : Command[@moonbitlang/moonbit365_workspace/worktree/types.WorktreeCreatePayload, @moonbitlang/moonbit365_workspace/worktree/types.WorktreeCreateResult]
 
-pub let worktree_list : Command[@protocol.WorktreeListPayload, @protocol.WorktreesReply]
+pub let worktree_list : Command[@moonbitlang/moonbit365_workspace/worktree/types.WorktreeListPayload, @moonbitlang/moonbit365_workspace/worktree/types.WorktreesReply]
 
-pub let worktree_remove : Command[@protocol.WorktreeRemovePayload, @protocol.WorktreesReply]
+pub let worktree_remove : Command[@moonbitlang/moonbit365_workspace/worktree/types.WorktreeRemovePayload, @moonbitlang/moonbit365_workspace/worktree/types.WorktreesReply]
 
 // Errors
 

@@ -1,6 +1,6 @@
 name = "moonbitlang/openseek"
 
-version = "0.9.3"
+version = "0.9.5"
 
 import {
   "moonbitlang/async@0.22.11",
@@ -8,9 +8,10 @@ import {
   "moonbitlang/x@0.5.10",
   "moonbitlang/jsonl@0.2.1",
   "moonbitlang/openseek_protocol@0.7.0",
-  "moonbit-community/rabbita@0.18.0",
-  "moonbit-community/office-viewer@0.3.3",
-  "moonbitlang/editor@0.4.6",
+  "moonbit-community/rabbita@0.19.0",
+  "moonbit-community/office-viewer@0.3.4",
+  "moonbitlang/editor@0.5.0",
+  "bobzhang/codemirror-lang@0.3.2",
   "moonbitlang/workflow@0.11.1",
   "Yoorkin/multipart@0.2.2",
   "moonbit-community/yaml@0.0.10",

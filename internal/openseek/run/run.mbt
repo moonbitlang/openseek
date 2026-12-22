@@ -2,7 +2,7 @@
 /// `openseek run [TASK…]` — a headless one-shot agent run: the answer on
 /// stdout, minimal progress on stderr. With
 /// `--input-format json` it reads one request from stdin instead, and with
-/// `--kind` it runs a preset; see docs/run-result.md.
+/// `--kind` it runs a preset; see docs/protocols/run-result.md.
 pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
   let result_file = result_file_path(matches)
   // A launch that pins `--result-root` decides where the result may go: the
@@ -42,6 +42,8 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
       }
       // --no-session contradicts an explicit --session; reject up front.
       @options.reject_session_contradiction(matches)
+      // Reject contradictory or empty artifact CLI options up front.
+      @options.reject_artifacts_contradiction(matches)
       // So does --inspect: there is no session to show.
       if inspect_requested(matches) &&
         matches.flags.get("no-session") is Some(true) {
@@ -247,6 +249,12 @@ async fn run_general(
         ),
         system_prompt=system_prompt_text,
       )
+      let session_artifacts_dir = if !delegate ||
+        @setup.artifacts_disabled(matches) {
+        None
+      } else {
+        @setup.artifacts_dir_override(matches, workspace_root~)
+      }
       // Ephemeral parent: children keep their transcripts in-memory too —
       // a sibling session of a parent that never persisted would dangle.
       run_task_turn(
@@ -255,6 +263,7 @@ async fn run_general(
         turn~,
         append_item=(session, item) => session.append(item),
         session_scratch_dir~,
+        session_artifacts_dir?,
         chat~,
         client~,
         task~,
@@ -313,6 +322,15 @@ async fn run_general(
         workspace_root~,
         resources~,
       )
+      let session_artifacts_dir = if !delegate ||
+        @setup.artifacts_disabled(matches) {
+        None
+      } else {
+        match @setup.artifacts_dir_override(matches, workspace_root~) {
+          Some(dir) => Some(dir)
+          None => Some(store.artifacts_dir(id))
+        }
+      }
       turn.session = Some(id.value())
       run_task_turn(
         matches,
@@ -321,6 +339,7 @@ async fn run_general(
         append_item=(session, item) => writer.append(session, item),
         job_log_dir=store.job_logs_dir(id),
         session_scratch_dir=store.scratch_dir(id),
+        session_artifacts_dir?,
         chat~,
         client~,
         task~,

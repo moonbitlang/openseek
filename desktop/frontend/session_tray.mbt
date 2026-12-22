@@ -22,7 +22,7 @@ priv enum SessionTrayMsg {
   CloseProjectGithubIfSeq(Int32)
   KeepProjectGithubOpen
   ChooseHostProject(@interop.ChannelId, @common.Uri)
-  ChooseCloudNoProject
+  ChooseNoProject
   ChooseGithubRepo(@github_types.Repository)
   ImportCloudConversation
   NewProject(@interop.ChannelId)
@@ -64,6 +64,7 @@ fn Model::with_composer_draft_moved(
 }
 
 ///|
+// language = javascript
 extern "js" fn position_session_tray_surfaces() -> Unit =
   #|() => {
   #|  if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -181,6 +182,7 @@ fn position_session_tray_cmd() -> @cmd.Cmd {
 }
 
 ///|
+// language = javascript
 extern "js" fn scroll_selected_tray_options() -> Unit =
   #|() => {
   #|  if (typeof requestAnimationFrame !== "function") return;
@@ -355,7 +357,7 @@ fn switch_draft_to_host_channel(
     Some(ws) => Some(ws)
     None =>
       match base.device_state(channel) {
-        Some(dev) => dev.target_project()
+        Some(dev) => dev.target_store()
         None =>
           if channel is Remote(host_id) {
             base.ssh_ui.hosts
@@ -394,6 +396,26 @@ fn switch_draft_to_host_channel(
       (@cmd.batch([route_cmd, focus_cmd]), next)
     }
   }
+}
+
+///|
+fn start_independent_chat(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  if model.cloud_selected() || !model.work_available() {
+    return switch_draft_to_cloud(dispatch, model, github_resource=None)
+  }
+  guard model.focused_device() is Some(dev) &&
+    dev.conversation_workspace is Some(store) else {
+    return (@cmd.none, model)
+  }
+  switch_draft_to_host_channel(
+    dispatch,
+    model,
+    dev.channel,
+    explicit_workspace=store,
+  )
 }
 
 ///|
@@ -671,7 +693,7 @@ fn update_session_tray(
       if !model.cloud_selected() &&
         !model.cloud_new_session_pending &&
         model.focused == channel &&
-        model.active_conversation().map(c => c.project()) == Some(workspace) {
+        model.active_conversation().bind(c => c.project()) == Some(workspace) {
         (@cmd.none, { ..model, select_menu: None, })
       } else {
         switch_draft_to_host_channel(
@@ -681,8 +703,7 @@ fn update_session_tray(
           explicit_workspace=workspace,
         )
       }
-    ChooseCloudNoProject =>
-      switch_draft_to_cloud(dispatch, model, github_resource=None)
+    ChooseNoProject => start_independent_chat(dispatch, model)
     ChooseGithubRepo(repo) => {
       let picker = model.github_import.unwrap_or_else(GithubPicker::fresh)
       let updated_picker = {
@@ -962,6 +983,7 @@ fn tray_pill(
 
 ///|
 fn tray_option(
+  id? : String,
   title~ : String,
   desc~ : String = "",
   has_desc~ : Bool = !desc.is_empty(),
@@ -1026,6 +1048,7 @@ fn tray_option(
     @html.nothing
   }
   @html.button(
+    id?,
     type_="button",
     class=cls,
     disabled~,
@@ -1184,7 +1207,7 @@ fn render_tray_environment_popover(
           "在遠端 SSH 主機上執行", "リモート SSH マシンで実行",
           "Se ejecuta en un servidor SSH remoto",
         ),
-        leading=tray_icon(@icons.icon_server),
+        leading=tray_icon(@icons.icon_vm),
         selected=!is_cloud && model.focused is Remote(_),
         active_sub=ssh_open,
         arrow=true,
@@ -1530,6 +1553,14 @@ fn render_tray_github_subpane(
 }
 
 ///|
+fn no_project_label(locale : @i18n.Locale) -> String {
+  tray_text(
+    locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
+    "Sin proyecto",
+  )
+}
+
+///|
 fn render_tray_project_popover(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -1553,10 +1584,8 @@ fn render_tray_project_popover(
   if is_cloud {
     primary.push(
       tray_option(
-        title=tray_text(
-          locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
-          "Sin proyecto",
-        ),
+        id="session-tray-no-project",
+        title=no_project_label(locale),
         desc=tray_text(
           locale, "Clean Cloud sandbox environment", "纯净云端沙箱环境",
           "純淨雲端沙箱環境", "クリーンなクラウド環境", "Entorno limpio en la nube",
@@ -1564,7 +1593,7 @@ fn render_tray_project_popover(
         leading=tray_icon(@icons.icon_comment_discussion),
         selected=model.cloud.draft_github_resource() is None,
         on_enter=close_gh_on_hover,
-        on_click=emit(ChooseCloudNoProject),
+        on_click=emit(ChooseNoProject),
       ),
     )
     primary.push(tray_divider())
@@ -1616,7 +1645,21 @@ fn render_tray_project_popover(
       ),
     )
     let q = query.trim().to_lower()
-    let current_project = model.active_conversation().map(c => c.project())
+    let current = model.active_conversation()
+    let current_project = current.bind(c => c.project())
+    if model.focused_device() is Some({ conversation_workspace: Some(_), .. }) &&
+      (q.is_empty() || no_project_label(locale).to_lower().contains(q)) {
+      primary.push(
+        tray_option(
+          id="session-tray-no-project",
+          title=no_project_label(locale),
+          leading=tray_icon(@icons.icon_comment_discussion),
+          selected=current is Some({ checkout_location: Independent(..), .. }),
+          on_click=emit(ChooseNoProject),
+        ),
+      )
+      primary.push(tray_divider())
+    }
     let project_rows : Array[@html.Html] = []
     for uri in model.host_projects_for_channel(channel) {
       let label = @resource.label(uri)
@@ -1812,7 +1855,7 @@ fn render_editable_session_tray(
       Remote(id) =>
         if model.is_desktop {
           (
-            @icons.icon_server,
+            @icons.icon_vm,
             model.host_device_display_name(Remote(id)),
             Some(model.ssh_online(id)),
           )
@@ -1850,19 +1893,16 @@ fn render_editable_session_tray(
   let (proj_icon, proj_label, proj_muted) : (() -> @html.Html, String, Bool) = if is_cloud {
     match model.cloud.draft_github_resource() {
       Some((repo, _)) => (@icons.icon_github, repo, false)
-      None =>
-        (
-          @icons.icon_comment_discussion,
-          tray_text(
-            locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
-            "Sin proyecto",
-          ),
-          true,
-        )
+      None => (@icons.icon_comment_discussion, no_project_label(locale), true)
     }
   } else {
-    match model.active_conversation().map(c => c.project()) {
-      Some(uri) => (@icons.icon_folder, @resource.label(uri), false)
+    match model.active_conversation() {
+      Some(conv) =>
+        match conv.project() {
+          None =>
+            (@icons.icon_comment_discussion, no_project_label(locale), true)
+          Some(uri) => (@icons.icon_folder, @resource.label(uri), false)
+        }
       None =>
         (
           @icons.icon_folder,

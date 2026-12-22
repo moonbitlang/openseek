@@ -37,13 +37,14 @@ async fn scenario_overlap(engine : Engine) -> Unit {
   println("== S1 overlap: slow command + quick questions, efficiency hint ==")
   let started_ms = @env.now().reinterpret_as_int64()
   engine.prompt(
+    // language = markdown
     (
       #|Please do all of the following, and be efficient with wall-clock time:
       #|1. Run the integration check. It takes about 20 seconds and then prints
       #|   INTEG-OK-31337; stand it in for now with a program that waits that
       #|   long and prints exactly that line. Report the line it prints.
       #|2. Report how many files are in agent_tool/bgjobs.
-      #|3. Report the first line of docs/plans/shell-execution-model.md.
+      #|3. Report the first line of docs/architecture.md.
     ),
   )
   let seen : Array[Json] = []

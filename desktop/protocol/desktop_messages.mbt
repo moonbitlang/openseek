@@ -101,11 +101,9 @@ pub(all) struct StartPayload {
   // Every desktop run belongs to a durable conversation. The engine rejects
   // a blank id before it acquires that conversation's record lease.
   session : String
-  // The registered workspace directory this conversation works in. A
-  // session bound to one of that workspace's worktrees (`worktree.create`
-  // binds at creation) runs in that checkout — the start itself never names
-  // or mutates worktrees.
-  workspace : String?
+  // Required host-issued project or conversation group path. The host resolves
+  // the actual checkout or conversation directory for this session.
+  workspace : String
 }
 
 ///|
@@ -187,7 +185,7 @@ pub(all) struct SessionCommandSettings {
   // Who answers the engine's permission questions; absent means ask.
   approval : OpenSeekApproval?
   max_steps : Int32?
-  workspace : String?
+  workspace : String
 }
 
 ///|
@@ -199,7 +197,7 @@ pub(all) struct LoadSessionPayload {
 }
 
 ///|
-/// Export one exact conversation from one registered workspace. Download and
+/// Export one exact conversation from one history store. Download and
 /// Share use the same identity; the native process chooses the save destination
 /// or the login's issuing server. Neither destination crosses this boundary.
 #derive(Debug, Eq)
@@ -246,9 +244,8 @@ pub(all) struct SessionPayload {
 
 ///|
 /// Permanent deletion addresses one archived record in one exact store.
-/// `workspace` is the host-reported project resource path; the host validates
-/// it against its registry instead of trusting the client to choose an
-/// arbitrary directory.
+/// The host validates the project path or conversation group against its
+/// own stores before looking up the record.
 #derive(Debug, Eq)
 pub(all) struct ArchivedSessionPayload {
   session : String
@@ -381,50 +378,6 @@ pub(all) struct WorkspacePayload {
 #derive(Debug, Eq)
 pub(all) struct WorkspaceReorderPayload {
   paths : Array[String]
-}
-
-///|
-/// `worktree.list` names the workspace whose registry to read.
-#derive(Debug, Eq)
-pub(all) struct WorktreeListPayload {
-  workspace : String
-}
-
-///|
-/// `worktree.create` names the workspace and the OpenSeek conversation session
-/// that owns it. Creation is the binding, and `session` doubles as the
-/// idempotency key for retries. The host generates the worktree's name and
-/// returns it in the reply.
-#derive(Debug, Eq)
-pub(all) struct WorktreeCreatePayload {
-  workspace : String
-  session : String
-}
-
-///|
-pub impl FromJson for WorktreeCreatePayload with fn from_json(json, path) {
-  guard json is Object(fields) else {
-    raise JsonDecodeError((path, "expected worktree creation payload"))
-  }
-  let object = JsonObject::of(fields, path)
-  let workspace = object.required_string("workspace")
-  let session = object.required_string("session")
-  { workspace, session, }
-}
-
-///|
-pub impl ToJson for WorktreeCreatePayload with fn to_json(self) {
-  { "workspace": Json(self.workspace), "session": Json(self.session) }
-}
-
-///|
-/// `worktree.remove` — `force` discards uncommitted changes in the checkout;
-/// the branch survives either way.
-#derive(Debug, Eq)
-pub struct WorktreeRemovePayload {
-  workspace : String
-  name : String
-  force : Bool?
 }
 
 ///|
@@ -1307,16 +1260,6 @@ pub impl FromJson for WorkspacesChangedPayload with fn from_json(json, path) {
 }
 
 ///|
-/// One workspace's worktree list changed; sidebars re-join their name chips
-/// and pickers refresh — the `workspace.changed` pattern, keyed by the
-/// workspace the list belongs to.
-#derive(Debug, Eq)
-pub(all) struct WorktreeChangedPayload {
-  workspace : String
-  worktrees : Array[WorktreeInfo]
-}
-
-///|
 /// `workspace.settings_get` names the workspace whose desktop-owned
 /// settings file to read.
 #derive(Debug, Eq)
@@ -1539,7 +1482,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 28
+pub const HostProtocolRevision : Int32 = 29
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads
@@ -1908,18 +1851,6 @@ pub extend WorkspaceSettingsSetPayload with ToJson::{to_json}
 pub extend WorkspacesChangedPayload with ToJson::{to_json}
 
 ///|
-pub extend WorktreeChangedPayload with ToJson::{to_json}
-
-///|
-pub extend WorktreeCreatePayload with ToJson::{to_json}
-
-///|
-pub extend WorktreeListPayload with ToJson::{to_json}
-
-///|
-pub extend WorktreeRemovePayload with ToJson::{to_json}
-
-///|
 pub extend BrowserThemePayload with ToJson::{to_json}
 
 ///|
@@ -2163,52 +2094,6 @@ pub impl FromJson for WorkspaceReorderPayload with fn from_json(json, path) {
 ///|
 pub impl ToJson for WorkspaceReorderPayload with fn to_json(self) {
   { "paths": Json(self.paths) }
-}
-
-///|
-pub impl FromJson for WorktreeListPayload with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "WorktreeListPayload")
-  {
-    workspace: @json.from_json(
-      object.required_json("workspace"),
-      path=path.add_key("workspace"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for WorktreeListPayload with fn to_json(self) {
-  { "workspace": Json(self.workspace) }
-}
-
-///|
-pub impl FromJson for WorktreeRemovePayload with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "WorktreeRemovePayload")
-  {
-    workspace: @json.from_json(
-      object.required_json("workspace"),
-      path=path.add_key("workspace"),
-    ),
-    name: @json.from_json(
-      object.required_json("name"),
-      path=path.add_key("name"),
-    ),
-    force: match object.optional_json("force") {
-      None => None
-      Some(value) => Some(@json.from_json(value, path=path.add_key("force")))
-    },
-  }
-}
-
-///|
-pub impl ToJson for WorktreeRemovePayload with fn to_json(self) {
-  let fields : Map[String, Json] = Map([])
-  fields["workspace"] = Json(self.workspace)
-  fields["name"] = Json(self.name)
-  if self.force is Some(value) {
-    fields["force"] = Json(value)
-  }
-  Json(fields)
 }
 
 ///|
@@ -3006,26 +2891,6 @@ pub impl ToJson for SessionChangedPayload with fn to_json(self) {
     "session": Json(self.session),
     "workspace": Json(self.workspace),
   }
-}
-
-///|
-pub impl FromJson for WorktreeChangedPayload with fn from_json(json, path) {
-  let object = JsonObject::decode(json, path, "WorktreeChangedPayload")
-  {
-    workspace: @json.from_json(
-      object.required_json("workspace"),
-      path=path.add_key("workspace"),
-    ),
-    worktrees: @json.from_json(
-      object.required_json("worktrees"),
-      path=path.add_key("worktrees"),
-    ),
-  }
-}
-
-///|
-pub impl ToJson for WorktreeChangedPayload with fn to_json(self) {
-  { "workspace": Json(self.workspace), "worktrees": Json(self.worktrees) }
 }
 
 ///|

@@ -59,6 +59,7 @@ pub struct Submission {
   // Earliest turn that could contain this send, captured before the request.
   first_history_offset : Int32
   result_id : String?
+  preserve_draft : Bool
 }
 
 ///|
@@ -287,6 +288,7 @@ pub enum CommandInput {
     content~ : @wire.Content,
     draft~ : @composer.Draft,
     attachments~ : Array[@protocol.AttachmentSource],
+    preserve_draft~ : Bool,
   )
 }
 
@@ -400,6 +402,7 @@ pub(all) enum Msg {
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
+  DeletedInAnotherTab(Int32, String)
   DeleteFailed(Int32, String, Int32, Failure)
   Edit(account~ : String, session~ : String, edit~ : SessionEdit)
   Edited(Int32, String, Int32)
@@ -426,6 +429,7 @@ pub(all) enum Msg {
   Created(Int32, Int32, String)
   CreateFailed(Int32, Int32, Failure)
   Loaded(Int32, String, Int32, History)
+  HistoryCacheSlow(Int32, String, Int32)
   CachedHistoryLoaded(Int32, String, Int32, History?)
   LoadOlder(String)
   OlderLoaded(Int32, String, Int32, History)

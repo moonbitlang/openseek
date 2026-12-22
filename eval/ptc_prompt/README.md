@@ -9,9 +9,9 @@ from `DEEPSEEK`, never copied into commands or reports.
 
 ## Capability A/B
 
-SDK 0.1.0 is published and the host's real-script tests pass. Build a baseline
-engine from the SDK-only PR (#1518, original host tools) and a candidate from
-the host bridge (#1519). Then compare free tool choice with an identical prompt:
+The current system prompt uses `moonbitlang/openseek_tools@0.5.0`. Compare
+an SDK-only baseline engine with a candidate that supports the PTC host bridge.
+Give both engines the same prompt and let each choose its tools:
 
 ```sh
 moon run eval/ptc_prompt/ptc_eval.mbtx run \
@@ -22,8 +22,8 @@ moon run eval/ptc_prompt/ptc_eval.mbtx run \
 
 The runner uses the current rendered prompt for **both** variants and records
 both binary hashes and equal prompt hashes. Supplying `--require-ptc` is rejected
-in capability mode because the baseline does not offer it. Keep these results separate from the historical prompt-only comparison below.
-The current release comparison is recorded in `capability-results-2026-09-15.md`.
+in capability mode because the baseline does not offer it. Keep these results
+separate from the historical prompt-only comparison below.
 
 All trials share model, fixture bytes, step cap (24), and timeout (600s). Pair
 launch order alternates across repetitions. Output directories must be new.
@@ -43,9 +43,9 @@ Cases (repeat `--cases` to select a subset; all three by default):
 
 ## Historical prompt-only A/B
 
-`baseline.md`, `candidate.md`, `candidate_expanded.md`, and the 2026-09-15 results
-preserve the original injected-client experiment. Both variants had PTC. The
-current SDK prompt is not the prompt tested in those artifacts.
+`--prompt-ab` loads [baseline.md](baseline.md) and [candidate.md](candidate.md)
+as alternative PTC sections for the same injected-client engine. Both variants
+have PTC; neither uses the current SDK prompt.
 
 To reproduce the original experiment, use an engine built from `c5c1210d2`
 (original PR #1516) and explicitly select `--prompt-ab`:
@@ -74,7 +74,7 @@ results. Three repeats are exploratory, not a cross-model guarantee.
 
 ```sh
 moon run eval/ptc_prompt/ptc_eval.mbtx run --analyze-only \
-  --out .moonagent/eval_runs/ptc_prompt_ab
+  --out .moonagent/eval_runs/ptc_capability_ab
 moon test eval/ptc_prompt/ptc_eval.mbtx
 ```
 
@@ -120,14 +120,9 @@ errors, actual PTC use, wall time, and token usage alongside correctness.
 Two repetitions per variant are exploratory evidence, not a statistical
 non-regression guarantee. Raw code and transcripts remain in the run directory.
 
-The initial parser cohort used 64 steps and 900 seconds. The first pair passed
-all withheld parser tests but did not finish their review workflows within those
-limits. A separate matched follow-up uses 128 steps and 1800 seconds; keep the
-cohorts separate when analyzing results.
-
-See [the YAML parser report](yaml-results-2026-09-15.md) for artifact
-correctness, workflow completion, actual PTC use, and budget limits. The
-runners write `manifest.json` (model, limits, prompt and binary hashes) and
+Report artifact correctness separately from workflow completion, and keep
+runs with different step or time limits separate. The runners write
+`manifest.json` (model, limits, prompt and binary hashes) and
 `results.json` (per-trial metrics and artifact paths) next to their logs;
 both are regenerated on each run and are not committed.
 

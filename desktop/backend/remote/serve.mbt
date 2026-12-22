@@ -1,5 +1,5 @@
 // One remote client's connection: JSON-RPC 2.0 over a WebSocket the host
-// dialed out through the relay (docs/remote-protocol.md). Requests fan out
+// dialed out through the relay (docs/protocols/remote-protocol.md). Requests fan out
 // to the shared dispatcher concurrently; notifications flow back from the
 // hub. The bridge and this file are the only two transports, and everything
 // below the envelope is the typed Endpoint selected from `@api.endpoints`.
@@ -136,7 +136,7 @@ fn enqueue_outgoing(
 }
 
 ///|
-/// JSON-RPC error codes (docs/remote-protocol.md).
+/// JSON-RPC error codes (docs/protocols/remote-protocol.md).
 const CodeParseError = -32700
 
 ///|

@@ -14,7 +14,11 @@ flowchart LR
 
 `language_id_codec` starts with `null`, `plaintext`, `moonbit`, `javascript`,
 `typescript`, and `json`. `encode_language_id` returns `0` for an unregistered
-language; `register` allocates a stable id and is idempotent.
+language; `register` allocates a stable id and is idempotent. Allocation
+stops at `MAX_LANGUAGE_ID` (255): once ids `0..=255` are taken, `register`
+returns `0` (the null language) for a new language and does not record it, so
+an overflowing language loses only its language tag, never its colour, token
+type or font style.
 
 ```mbt check
 ///|

@@ -799,6 +799,7 @@ fn css_pixels_double(value : Double) -> String {
 }
 
 ///|
+// language = javascript
 extern "js" fn view_zone_element_has_attribute(
   element : @rdom.Element,
   name : String,

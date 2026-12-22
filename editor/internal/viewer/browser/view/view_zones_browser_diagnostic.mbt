@@ -11,10 +11,12 @@ fn offer_view_zones_browser_diagnostic(view_zones : ViewZones) -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn has_view_zones_browser_diagnostic_receiver() -> Bool =
   #| () => typeof globalThis.__acceptReadonlyEditorViewZonesDiagnostic === "function"
 
 ///|
+// language = javascript
 extern "js" fn accept_view_zones_browser_diagnostic(
   should_render : () -> Bool,
   did_render : () -> Unit,

@@ -1,6 +1,5 @@
-// Deliberate exports with no in-repo production consumer outside this
-// package (see shrink_package.md): test seams. Each entry documents its
-// reason and the consumer `moon ide analyze` counts.
+// Test seams with no in-repo production consumer outside this package.
+// Each entry documents its reason and the consumer `moon ide analyze` counts.
 
 ///|
 /// How many of a run's children are still running. The panel uses it inside

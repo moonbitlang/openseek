@@ -79,6 +79,9 @@ composer_max_rows=…), …)`.
 `Ui` is a thin façade; the work is spread across the packages it drives:
 [`core`](core/) is the semantic model it produces and re-exports (`Input`,
 `Event`, `TranscriptItem`); [`doc`](doc/) is the styled-text vocabulary;
+[`highlight`](highlight/) colours source code with the shared highlighting
+engine (`bobzhang/codemirror-lang`), in the 16 basic terminal colours so it
+follows the terminal's theme;
 [`render`](internal/render/) lays the input area out into a surface;
 [`internal/viewport`](internal/viewport/) draws that surface to the real
 terminal and manages scrollback; [`internal/composer`](internal/composer/) and

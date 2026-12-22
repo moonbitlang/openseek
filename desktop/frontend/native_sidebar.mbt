@@ -56,6 +56,7 @@ fn Model::native_sidebar_catalog(self : Model) -> NativeSidebarCatalog? {
 }
 
 ///|
+// language = javascript
 extern "js" fn native_sidebar_avatar(src : String) -> @js.Nullable[String] =
   #|src => {
   #|  if (!src) return null;
@@ -112,7 +113,6 @@ fn NativeSidebarCatalog::actions(
     items.push(Section("newCloud", New, NewCloudConversation))
   }
   if self.can_import {
-    items.push(Section("importGithub", ImportGithub, ImportGithubRepository))
     items.push(
       Section("importCloud", ImportConversation, ImportCloudConversation),
     )

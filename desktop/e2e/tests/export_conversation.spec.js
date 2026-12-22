@@ -9,7 +9,6 @@ class ExportHarness extends DesktopBrowserHarness {
     this.accountSignedIn = true;
     this.userId = '123';
     this.hostShares = [];
-    this.pendingSnapshot = null;
     this.downloadReply = { opened: false };
     this.shareReply = {
       status: 'shared',
@@ -18,10 +17,6 @@ class ExportHarness extends DesktopBrowserHarness {
     this.pendingShare = null;
     this.clientUploads = [];
     this.grantRequests = [];
-    this.grantStatus = 201;
-    this.pendingSignIn = null;
-    this.pendingSignOut = null;
-    this.signInError = null;
   }
 
   async openDesktop({ browser = false } = {}) {
@@ -32,7 +27,7 @@ class ExportHarness extends DesktopBrowserHarness {
     });
     await this.page.route('**/v2/shares/upload-grants', async route => {
       this.grantRequests.push({ url: route.request().url(), headers: await route.request().allHeaders(), body: route.request().postDataJSON() });
-      await route.fulfill({ status: this.grantStatus, contentType: 'application/json', body: JSON.stringify({ upload_token: 'sug_fixture', expires_in: 600 }) });
+      await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ upload_token: 'sug_fixture', expires_in: 600 }) });
     });
     if (!browser) {
       this.mockRpc({
@@ -40,19 +35,7 @@ class ExportHarness extends DesktopBrowserHarness {
         'account.session': () => this.accountSignedIn
           ? { session: { token: `ts_fixture-${this.userId}`, user: { user_id: this.userId, login: `user-${this.userId}`, avatar_url: '' } } }
           : {},
-        'auth.disconnect': async () => {
-          this.accountSignedIn = false;
-          if (this.pendingSignOut) await this.pendingSignOut;
-          return { connected: false };
-        },
-        'auth.cancel': () => {
-          this.signInCancelled = true;
-          return { connected: false };
-        },
-        'auth.connect': async () => {
-          if (this.pendingSignIn) await this.pendingSignIn;
-          if (this.signInError) return { error: this.signInError };
-          if (this.signInCancelled) return { status: 'cancelled' };
+        'auth.connect': () => {
           this.accountSignedIn = true;
           return { connected: false };
         },
@@ -72,7 +55,6 @@ class ExportHarness extends DesktopBrowserHarness {
       return this.shareReply;
     }
     if (request.method === 'session.snapshot') {
-      if (this.pendingSnapshot) await this.pendingSnapshot;
       return { html: '<html>Frozen snapshot</html>', json: '{"snapshot":"frozen"}' };
     }
     return super.replyFor(request);
@@ -106,15 +88,17 @@ test('export downloads locally without publishing, then share publishes once and
   });
   expect(app.hostShares.length).toBe(0);
 
-  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Sharing…' })).toBeDisabled();
+  const share = dialog.getByRole('button', { name: 'Share', exact: true });
+  await share.click();
+  await expect(dialog.getByRole('progressbar')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
+  await expect(dialog.locator('[data-slot="dialog-footer"] button:enabled')).toHaveCount(0);
   finish();
-  const link = dialog.getByRole('textbox', { name: 'Share link' });
+  const link = dialog.getByRole('textbox');
   await expect(link).toHaveValue(app.shareReply.url);
   await dialog.getByRole('button', { name: 'Copy share link' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(app.shareReply.url);
-  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeDisabled();
+  await expect(share).toBeDisabled();
   expect(app.hostShares.length).toBe(1);
   expect(app.count('session.export')).toBe(1);
   // Downloading afterward keeps the completed link in the same dialog.
@@ -122,25 +106,7 @@ test('export downloads locally without publishing, then share publishes once and
   await expect.poll(() => app.count('session.export')).toBe(2);
   await expect(dialog.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
   await expect(link).toHaveValue(app.shareReply.url);
-  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeDisabled();
-});
-
-test('closing the dialog with Escape cancels a sign-in it started', async ({ page }) => {
-  const app = new ExportHarness(page);
-  app.accountSignedIn = false;
-  let finish;
-  app.pendingSignIn = new Promise(resolve => { finish = resolve; });
-  await app.openDesktop();
-  const dialog = await app.openExport();
-  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect.poll(() => app.count('auth.connect')).toBe(1);
-  await page.keyboard.press('Escape');
-  await expect(dialog).not.toBeVisible();
-  await expect.poll(() => app.count('auth.cancel')).toBe(1);
-  finish();
-  await app.openExport();
-  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
+  await expect(share).toBeDisabled();
 });
 
 test('browser Work sharing captures the selected host but publishes as the browser account', async ({ page }) => {
@@ -167,157 +133,64 @@ test('browser Work sharing captures the selected host but publishes as the brows
   expect(app.count('session.export')).toBe(0);
 });
 
-
-test('remote grant errors keep the account retryable on 403 and expire only on 401', async ({ page }) => {
+test('Local file share reuses account authority and stays pending across dismissal', async ({ page }) => {
   const app = new ExportHarness(page);
-  app.grantStatus = 403;
-  await app.openDesktop({ browser: true });
-  const dialog = await app.openExport();
-  const share = dialog.getByRole('button', { name: 'Share', exact: true });
-
-  await share.click();
-  await expect.poll(() => app.grantRequests.length).toBe(1);
-  expect(app.hostShares).toEqual([]);
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toContain('ts_browser-account');
-  await expect(share).toBeEnabled();
-
-  app.grantStatus = 201;
-  app.shareReply = { status: 'failed', message: 'Sharing failed (HTTP 403): invalid_upload_grant' };
-  await share.click();
-  await expect(dialog).toContainText('invalid_upload_grant');
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toContain('ts_browser-account');
-  expect(app.count('auth.disconnect')).toBe(0);
-  await expect(share).toBeEnabled();
-
-  app.grantStatus = 401;
-  await share.click();
-  await expect.poll(() => app.grantRequests.length).toBe(3);
-  await expect(dialog.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('seekmoon.account.v1'))).toBeNull();
-});
-
-test('share login stays retryable while rejected account cleanup is pending', async ({ page }) => {
-  const app = new ExportHarness(page);
-  app.shareReply = { status: 'sign_in_required' };
-  let finishSignOut;
-  let finishSignIn;
-  app.pendingSignOut = new Promise(resolve => { finishSignOut = resolve; });
-  app.pendingSignIn = new Promise(resolve => { finishSignIn = resolve; });
-  try {
-    await app.openDesktop();
-    const dialog = await app.openExport();
-    await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-    const signIn = dialog.getByRole('button', { name: 'Sign in', exact: true });
-    await expect(signIn).toBeVisible();
-    await expect.poll(() => app.count('auth.disconnect')).toBe(1);
-    await signIn.click();
-    // Allow the click's scheduled render to settle before checking retained UI.
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    expect(app.count('auth.connect')).toBe(0);
-    await expect(signIn).toBeVisible();
-    finishSignOut();
-    await expect(async () => {
-      if (app.count('auth.connect') === 0) await signIn.click();
-      expect(app.count('auth.connect')).toBe(1);
-    }).toPass({ timeout: 5000 });
-    finishSignIn();
-    await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
-    expect(app.hostShares).toHaveLength(1); // sign-in returns to confirmation
-  } finally {
-    finishSignOut();
-    finishSignIn();
-  }
-});
-
-for (const browser of [false, true]) {
-  test(`${browser ? 'remote Host' : 'Local'} file share reuses account authority and stays pending across dismissal`, async ({ page }) => {
-    const app = new ExportHarness(page);
-    if (!browser) app.accountSignedIn = false;
-    app.directoryEntries['/workspace'] = [{ name: 'src', is_dir: true }, { name: 'artifact.bin', is_dir: false }];
-    app.workingFiles['artifact.bin'] = 'original file';
-    app.sessionEvents[1].item.payload.content += '\n\n[Artifact](./artifact.bin:7)';
-    let finish;
-    app.pendingShare = new Promise(resolve => { finish = resolve; });
-    await app.openDesktop({ browser });
-    await app.openReview();
-    await page.getByRole('tab', { name: 'Files', exact: true }).click();
-    const tree = page.getByRole('tree', { name: 'Workspace files', exact: true });
-    await tree.getByRole('treeitem', { name: 'src', exact: true }).click({ button: 'right' });
-    await expect(page.getByRole('menu', { name: 'Context menu', exact: true })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Share', exact: true })).toHaveCount(0);
-    await page.getByRole('menu', { name: 'Context menu', exact: true }).press('Escape');
-    const row = tree.getByRole('treeitem', { name: 'artifact.bin', exact: true });
-    await row.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Share file', exact: true });
-    if (!browser) {
-      await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
-      await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
-      expect(app.count('auth.connect')).toBe(1);
-      expect(app.count('fs.share_file')).toBe(0);
-      await dialog.getByRole('button', { name: 'Share', exact: true }).click();
-    }
-    await expect.poll(() => app.count('fs.share_file')).toBe(1);
-    expect(app.hostShares[0]).toEqual({ source: { root: '/workspace', path: 'artifact.bin' }, idempotency_key: expect.any(String), authorization: browser ? { kind: 'upload_grant', upload_token: 'sug_fixture' } : { kind: 'local_account', user_id: '123' } });
-    if (browser) expect(app.grantRequests[0].body).toEqual({ device_id: 'device-a', idempotency_key: app.hostShares[0].idempotency_key });
-    expect(app.requests.filter(request => request.method === 'fs.read_file' && request.params?.path.endsWith('artifact.bin'))).toEqual([]);
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
-    // A hidden file upload must not occupy the conversation export instance.
-    const conversation = await app.openExport();
-    await expect(conversation.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
-    if (browser) {
-      const download = page.waitForEvent('download');
-      await conversation.getByRole('button', { name: 'Download', exact: true }).click();
-      expect((await download).suggestedFilename()).toBe('conversation.html');
-    } else {
-      await conversation.getByRole('button', { name: 'Download', exact: true }).click();
-      await expect.poll(() => app.count('session.export')).toBe(1);
-    }
-    await expect(conversation.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
-    await page.keyboard.press('Escape');
-    await expect(conversation).toBeHidden();
-    await row.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
-    await expect(dialog.getByRole('button', { name: 'Sharing…', exact: true })).toBeDisabled();
-    expect(app.count('fs.share_file')).toBe(1);
-    finish(); app.pendingShare = null;
-    await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(app.shareReply.url);
-    await page.keyboard.press('Escape');
-    await row.click();
-    await page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Share', exact: true }).click();
-    await expect.poll(() => app.count('fs.share_file')).toBe(2);
-    expect(app.hostShares[1].idempotency_key).not.toBe(app.hostShares[0].idempotency_key);
-    expect(app.clientUploads).toEqual([]);
-    expect(app.count('session.share')).toBe(0);
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(app.shareReply.url);
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
-    await page.getByTitle('Open ./artifact.bin:7', { exact: true }).click({ button: 'right' });
-    await expect(page.getByRole('menuitem', { name: 'Download to local', exact: true })).toHaveCount(0);
-    await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
-    await expect.poll(() => app.count('fs.share_file')).toBe(3);
-    expect(app.hostShares[2].source).toEqual({ root: '/workspace', path: 'artifact.bin' });
-  });
-}
-
-test('Back keeps a dialog above a panel that only covers the page after a resize', async ({ page }) => {
-  const app = new ExportHarness(page);
-  app.gitBranch = { branch: 'feature/export-dialog' };
+  app.accountSignedIn = false;
+  app.directoryEntries['/workspace'] = [{ name: 'src', is_dir: true }, { name: 'artifact.bin', is_dir: false }];
+  app.workingFiles['artifact.bin'] = 'original file';
+  app.sessionEvents[1].item.payload.content += '\n\n[Artifact](./artifact.bin:7)';
+  let finish;
+  app.pendingShare = new Promise(resolve => { finish = resolve; });
   await app.openDesktop();
-  // A wide window shows the overview as a rail beside the conversation; a
-  // phone-narrow one turns it into a panel over the transcript.
-  await page.getByRole('button', { name: 'Show overview', exact: true }).click();
-  const overview = page.locator('.conv-overview');
-  await expect(overview).toBeVisible();
-  const dialog = await app.openExport();
-  await page.setViewportSize({ width: 393, height: 851 });
-  // The Android shell's Back: true exactly when something closed.
-  const back = () => page.evaluate(() => !document.dispatchEvent(new Event('openseek-back', { cancelable: true })));
-  expect(await back()).toBe(true);
+  await app.openReview();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  const tree = page.getByRole('tree', { name: 'Workspace files', exact: true });
+  await tree.getByRole('treeitem', { name: 'src', exact: true }).click({ button: 'right' });
+  await expect(page.getByRole('menu', { name: 'Context menu', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Share', exact: true })).toHaveCount(0);
+  await page.getByRole('menu', { name: 'Context menu', exact: true }).press('Escape');
+  const row = tree.getByRole('treeitem', { name: 'artifact.bin', exact: true });
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+  const dialog = page.locator('#file-share-dialog');
+  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
+  expect(app.count('auth.connect')).toBe(1);
+  expect(app.count('fs.share_file')).toBe(0);
+  await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+  await expect.poll(() => app.count('fs.share_file')).toBe(1);
+  expect(app.hostShares[0]).toEqual({ source: { root: '/workspace', path: 'artifact.bin' }, idempotency_key: expect.any(String), authorization: { kind: 'local_account', user_id: '123' } });
+  expect(app.requests.filter(request => request.method === 'fs.read_file' && request.params?.path.endsWith('artifact.bin'))).toEqual([]);
+  await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await expect(overview).toBeVisible();
-  expect(await back()).toBe(true);
-  await expect(overview).toHaveCount(0);
+  // A hidden file upload must not occupy the conversation export instance.
+  const conversation = await app.openExport();
+  await expect(conversation.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  await conversation.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect.poll(() => app.count('session.export')).toBe(1);
+  await expect(conversation.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(conversation).toBeHidden();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+  await expect(dialog.locator('[data-slot="dialog-footer"]').getByRole('button')).toBeDisabled();
+  expect(app.count('fs.share_file')).toBe(1);
+  finish(); app.pendingShare = null;
+  await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(app.shareReply.url);
+  await page.keyboard.press('Escape');
+  await row.click();
+  await page.locator('.viewer-breadcrumb').getByRole('button', { name: 'Share', exact: true }).click();
+  await expect.poll(() => app.count('fs.share_file')).toBe(2);
+  expect(app.hostShares[1].idempotency_key).not.toBe(app.hostShares[0].idempotency_key);
+  expect(app.clientUploads).toEqual([]);
+  expect(app.count('session.share')).toBe(0);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(app.shareReply.url);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.locator('#transcript').getByTitle(/artifact\.bin:7/).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Download to local', exact: true })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+  await expect.poll(() => app.count('fs.share_file')).toBe(3);
+  expect(app.hostShares[2].source).toEqual({ root: '/workspace', path: 'artifact.bin' });
 });

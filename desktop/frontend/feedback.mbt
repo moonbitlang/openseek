@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn browser_build_version() -> String =
   #| () => globalThis.__SEEKMOON_BROWSER_RELEASE__ ?? "unknown"
 
@@ -66,7 +67,7 @@ fn Model::submit_feedback(
             return Err(Diagnostic("The conversation is unavailable."))
           }
           let title = self
-            .activate(key.channel, key.session, conv.project())
+            .activate(key.channel, key.session, conv.store())
             .selected_conversation_title()
           let reply = @interop.bridge_request(
             key.channel,
@@ -115,6 +116,7 @@ fn Model::submit_feedback(
 ///|
 /// Browser sign-in navigates this tab away. Keep only the explicitly retried
 /// draft in this tab, and consume it once on return to its conversation.
+// language = javascript
 extern "js" fn remember_feedback_login(record : String) -> Bool =
   #| record => {
   #|   try { sessionStorage.setItem("seekmoon.feedback.login", record); return true; }
@@ -122,6 +124,7 @@ extern "js" fn remember_feedback_login(record : String) -> Bool =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn take_feedback_login() -> @js.Nullable[String] =
   #| () => {
   #|   try {

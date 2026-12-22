@@ -9,7 +9,7 @@ fn parse_pptx_notes_from_surface(surface_html : String) -> Map[Int32, String] {
     return notes
   }
   guard rest.split_once("</script>") is Some((payload, _)) else { return notes }
-  let parsed = @json.parse(payload.to_owned()) catch { _ => return notes }
+  let parsed = @json.parse(payload) catch { _ => return notes }
   let raw_slides = match parsed {
     { "slides": Array(slides), .. } => slides
     Array(slides) => slides

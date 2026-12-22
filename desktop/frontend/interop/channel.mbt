@@ -1,7 +1,7 @@
 // Which engine host a request is for. Every feature package passes a typed
 // `Request` to `bridge_request`; the channel only chooses the transport. The
 // request becomes a method name plus JSON at that transport's edge
-// (docs/remote-protocol.md).
+// (docs/protocols/remote-protocol.md).
 
 ///|
 /// One engine host the page can talk to. `Local` is the page's own host —

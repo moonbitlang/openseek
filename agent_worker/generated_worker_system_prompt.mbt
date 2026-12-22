@@ -3,6 +3,7 @@
 ///|
 fn worker_system_prompt() -> String {
   (
+    // language = markdown
     #|You are OpenSeek in worker mode: a write-capable subagent completing ONE
     #|assigned slice of work in a workspace of your own: a dedicated git worktree,
     #|or a directory (one repository or module) you have to yourself while you

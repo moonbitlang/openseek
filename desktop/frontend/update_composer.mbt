@@ -122,7 +122,7 @@ fn open_host_mention(
   } else {
     target.range
   }
-  request_open_path(
+  request_open_workspace_path(
     dispatch,
     model,
     target.file,
@@ -322,7 +322,7 @@ fn update_cloud_composer_action(
         @mention_context.target(mention.ref_) is Some(target) else {
         return (@cmd.none, model)
       }
-      open_cloud_file(
+      open_cloud_workspace_file(
         dispatch,
         model,
         identity.owner,
@@ -539,18 +539,27 @@ fn update_host_composer_action(
       } else {
         (@cmd.none, model)
       }
+    @composer.ConversationDirectoryRequested(recreate~, ..) if is_active => {
+      guard model.device_state(conv.device) is Some(dev) &&
+        (dev.directory_for(conv.session_id), recreate)
+        is ((Some(Missing), true) | (Some(Unavailable(_)), false)) else {
+        return (@cmd.none, model)
+      }
+      request_conversation_directory(dispatch, model, conv, recreate~)
+    }
     @composer.WorktreePlacementRetried(..) if is_active => {
       guard model.conversation_placement(conv) is None &&
+        conv.project() is Some(project) &&
         model.device_state(conv.device) is Some(dev) else {
         return (@cmd.none, model)
       }
-      if dev.has_workspace(conv.project()) {
+      if dev.has_workspace(project) {
         let request_generation = dev.worktrees_request_generation + 1
         (
           fetch_worktrees(
             dispatch,
             conv.device,
-            conv.project(),
+            project,
             dev.connection_generation,
             request_generation,
           ),
@@ -1108,7 +1117,7 @@ fn start_new_turn(
     model.max_steps,
     conv.session_id,
     submission_id,
-    workspace=conv.project(),
+    workspace=conv.store(),
     approval=model.approval_for(conv.device, conv.session_id),
     system_prompt?=conv.system_prompt,
     images=conv.images.map(image => image.url),
@@ -1126,7 +1135,7 @@ fn start_new_turn(
       workspace,
     )
   } else {
-    start_openseek(dispatch, model.focused, payload, workspace=conv.project())
+    start_openseek(dispatch, model.focused, payload, workspace=conv.store())
   }
   (@cmd.batch([start_cmd, scroll]), model.replace_conversation(next))
 }

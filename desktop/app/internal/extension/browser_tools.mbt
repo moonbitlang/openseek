@@ -76,6 +76,7 @@ impl @json.FromJson for Document with fn from_json(json, path) {
 }
 
 ///|
+// language = javascript
 let document_script : String =
   #|({origin: performance.timeOrigin, entry: globalThis.navigation?.currentEntry?.key ?? null, complete: document.readyState === "complete", url: location.href, title: document.title})
 

@@ -352,23 +352,34 @@ async fn erase_cursor_row(tty : @tty.Tty) -> Unit {
 }
 
 ///|
-async fn apply_style(tty : @tty.Tty, style : @style.Style) -> Unit {
+/// The terminal commands that draw `span`: its style, its text, then a style
+/// reset, so nothing the span set carries over to the next span.
+fn span_commands(span : @surface.Span) -> Array[@tty.Command] {
+  let style = span.style()
+  let commands : Array[@tty.Command] = []
   if style.foreground != Default {
-    tty.set_foreground(style.foreground)
+    commands.push(SetForeground(style.foreground))
   }
   if style.background != Default {
-    tty.set_background(style.background)
+    commands.push(SetBackground(style.background))
+  }
+  if style.bold {
+    commands.push(SetBold)
+  }
+  if style.italic {
+    commands.push(SetItalic)
   }
   if style.underline {
-    tty.set_underline()
+    commands.push(SetUnderline)
   }
+  commands.push(Print(span.text()))
+  commands.push(ResetStyle)
+  commands
 }
 
 ///|
 async fn write_span(tty : @tty.Tty, span : @surface.Span) -> Unit {
-  apply_style(tty, span.style())
-  tty.write(span.text())
-  tty.reset_style()
+  tty.execute(span_commands(span))
 }
 
 ///|

@@ -46,9 +46,8 @@ async function prepareInspect(repository, staged) {
 // .moonignore would also exclude the members when publishing them separately.
 const rootExclusions = [
   "desktop", "editor", "connectors", "schedules", "moonbit365_workspace", "protocol", "tools_sdk", "cmd/viz_app", "inspect", "openseek_tui",
-  "tests", "eval", "docs/plans", ".github", ".agents", ".codex",
-  "moon.work", "justfile", "AGENTS.md", "agent-improvement-guide.md",
-  "improvement.md", "shrink_package.md", "desktop-dev.html", "web/viz_app.js",
+  "tests", "eval", "docs/guides", ".github", ".agents", ".codex",
+  "moon.work", "justfile", "AGENTS.md", "web/viz_app.js",
 ];
 const generatedDirectories = new Set([
   "_build", "target", ".mooncakes", "node_modules", ".moonagent", ".repos",

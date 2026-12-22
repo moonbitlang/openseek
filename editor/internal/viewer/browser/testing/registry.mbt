@@ -112,6 +112,7 @@ fn set_hidden_lines_for_browser_diagnostic(
 ///|
 /// Product hosts do not install the optional probe, leaving the private
 /// control absent from their JavaScript surface as well as MoonBit's API.
+// language = javascript
 extern "js" fn offer_browser_hidden_lines_diagnostic(
   set_hidden_lines : (String, Int32, Int32, String, Bool) -> Bool,
 ) -> Unit =

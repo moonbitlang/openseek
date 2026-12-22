@@ -91,7 +91,7 @@ async fn expand_example_links(markdown : String, base_dir : String) -> String {
         let body = text.strip_suffix("\n").unwrap_or(text[:])
         out.write_string("```mbtx\n\{body}\n```")
       }
-      None => out.write_string(line.to_owned())
+      None => out.write_view(line)
     }
   }
   out.to_string()
@@ -141,6 +141,7 @@ fn generated_source(
     $|///|
     $|fn \{function_name}() -> String {
     $|  (
+    $|    // language = markdown
     $|\{out => for line in lines { out <+ "    #|\{line}\n" }}  )
     $|}
     $|
@@ -208,6 +209,7 @@ test "generated source matches dev_build output shape" {
       #|///|
       #|fn base_prompt() -> String {
       #|  (
+      #|    // language = markdown
       #|    #|# Title
       #|    #|
       #|    #|body
@@ -234,6 +236,7 @@ test "generated source preserves missing final newline" {
       #|///|
       #|fn default_prompt() -> String {
       #|  (
+      #|    // language = markdown
       #|    #|one
       #|    #|two
       #|  )
@@ -245,6 +248,7 @@ test "generated source preserves missing final newline" {
 
 ///|
 test "generated source filters markdown comments" {
+  // language = markdown
   let markdown =
     #|# Title
     #|
@@ -283,6 +287,7 @@ test "generated source filters markdown comments" {
       #|///|
       #|fn default_prompt() -> String {
       #|  (
+      #|    // language = markdown
       #|    #|# Title
       #|    #|
       #|    #|
@@ -328,6 +333,7 @@ test "generated source filters multiline inline comments" {
       #|///|
       #|fn default_prompt() -> String {
       #|  (
+      #|    // language = markdown
       #|    #|foo  bar
       #|    #|
       #|  )

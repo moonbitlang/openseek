@@ -448,10 +448,15 @@ async fn check_native_command_requests() -> Unit {
     )
     is Accepted,
   )
+  assert_true(
+    control("fixture", "session/?", "task", QueueAdd(id="q", content~))
+    is Accepted,
+  )
   assert_eq(
     queued[0].0,
     cloud_origin + "/v1/sessions/session%2F%3F/queue?client_id=client%2F1",
   )
+  assert_eq(queued[1].0, cloud_origin + "/v1/sessions/session%2F%3F/queue")
 }
 
 ///|
@@ -630,6 +635,9 @@ async test "Cloud control HTTP and SSE preserve operation and ownership contract
   check_control_failures()
   check_control_state_requests()
   check_approval_mode_requests()
+  check_jobs_instance_not_running()
+  check_jobs_snapshot_before_http_202()
+  check_job_stop_result_ignores_unrelated_request_id()
 }
 
 ///|

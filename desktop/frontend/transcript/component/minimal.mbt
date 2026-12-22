@@ -643,6 +643,15 @@ fn minimal_activity_views(
 }
 
 ///|
+fn MinimalContent::has_file_excerpts(self : MinimalContent) -> Bool {
+  match self {
+    Prose(text~, ..) => text.contains(@workspace_file_ref.ViewFenceLanguage)
+    Messages(parts) => parts.any(part => part.content.has_file_excerpts())
+    _ => false
+  }
+}
+
+///|
 fn MinimalContent::render(
   locale~ : @i18n.Locale = English,
   self : MinimalContent,
@@ -651,6 +660,7 @@ fn MinimalContent::render(
   content_version~ : Int32 = 0,
   live_version~ : Int32 = 0,
   artifact_view? : (@workspace_file_ref.WorkspaceFileRef) -> @html.Html,
+  excerpt_view? : (@workspace_file_ref.FileExcerptRef) -> @html.Html,
 ) -> @html.Html {
   match self {
     Messages(parts) => {
@@ -675,6 +685,7 @@ fn MinimalContent::render(
               content_version~,
               live_version~,
               artifact_view?,
+              excerpt_view?,
             )
           },
           by=_ => version,
@@ -695,6 +706,7 @@ fn MinimalContent::render(
     Prose(text~, assistant~, finished~, live~, completed_at~, fork~) =>
       assistant_message_view(
         artifact_view?,
+        excerpt_view?,
         locale~,
         text,
         path => (actions.open)(path),

@@ -30,8 +30,8 @@ import {
 }
 
 import {
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/openseek_protocol" @wire,
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",

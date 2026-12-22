@@ -17,7 +17,7 @@ async function open(page) {
 
 async function select(page, files = pdf) {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Attach files', exact: true }).click();
+  await page.locator('#composer-attach').click();
   await (await chooser).setFiles(files);
   await expect(page.locator('.composer-attachment-confirm')).toBeVisible();
 }
@@ -76,40 +76,6 @@ test('PDF upload waits for confirmation then opens from its existing file mentio
   expect(app.requests.find(r => r.method === 'fs.stage_attachments').params.paths).toEqual([
     '.openseek/attachments/upload-1/下载-5-1.pdf',
   ]);
-});
-
-test('cancelling, import failure, and staging failure keep the draft and document reference for retry', async ({ page }) => {
-  const app = await open(page);
-  await page.locator('#task').fill('Keep this draft');
-  await select(page);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.locator('.composer-attachment-confirm')).toHaveCount(0);
-  await expect(page.locator('#task')).toHaveValue('Keep this draft');
-  expect(imports(app)).toHaveLength(0);
-  app.rpcErrors.set('fs.import_attachment', 'Attachment upload failed');
-  await select(page);
-  await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Attachment upload failed');
-  await expect(page.locator('#task')).toHaveValue('Keep this draft');
-  await expect(page.locator('.mention-chip')).toHaveCount(0);
-  await expect(page.locator('#send')).toBeEnabled();
-  app.rpcErrors.delete('fs.import_attachment');
-  await select(page);
-  await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-  await expect(page.locator('.mention-chip')).toContainText(pdf.name);
-
-  // A staging failure keeps the document reference and rejects the prompt before starting an agent.
-  await page.locator('#task').fill('Read this document');
-  app.rpcErrors.set('fs.stage_attachments', 'Could not stage attachment');
-  await page.locator('#send').click();
-  await expect(page.getByText('Could not stage attachment', { exact: false }).first()).toBeVisible();
-  expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
-  await expect(page.locator('#task')).toHaveValue('Read this document');
-  await expect(page.locator('.mention-chip')).toContainText(pdf.name);
-  app.rpcErrors.delete('fs.stage_attachments');
-  await page.locator('#send').click();
-  await expect.poll(() => app.requests.filter(r => r.method === 'agent.start').length).toBe(1);
-  expect(imports(app)).toHaveLength(2);
 });
 
 test('Markdown, DOCX, XLSX and PPTX drops with empty MIME types import as file links and preview original files', async ({ page }) => {

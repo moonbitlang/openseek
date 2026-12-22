@@ -95,11 +95,7 @@ fn native_directory(
     if part.is_empty() {
       continue
     }
-    path = if path.is_empty() {
-      part.to_owned()
-    } else {
-      path + "/" + part.to_owned()
-    }
+    path = if path.is_empty() { part.to_owned() } else { "\{path}/\{part}" }
     crumbs.push((path, path))
   }
   if !directory.is_root() {
@@ -406,7 +402,22 @@ fn Model::native_viewer(
   let (path, target, document) : (String, String?, NativeDocument) = match tab {
     File(path=file) => {
       guard panel.docs.get(file) is Some(doc) else { return Json::null() }
-      let path = self.workspace_relative(file).map_or(file.path, path => path.0)
+      let path = match self.workspace_relative(file) {
+        Some(relative) => relative.0
+        None =>
+          match self.cloud_identity() {
+            Some(Cloud(account~, session~)) =>
+              match
+                @resource.cloud_artifact_root(
+                  @cloud.cloud_origin, account, session,
+                ).bind(root => @resource.relative_to(file, root)) {
+                Some(relative) if !relative.is_root() =>
+                  @workspace_file_ref.artifact_display_path(relative.0)
+                _ => file.path
+              }
+            _ => file.path
+          }
+      }
       let target = if self.workspace_file(file.to_string()) == Some(file) &&
         !(doc.state is TabDeleted) {
         Some(file.to_string())
@@ -517,6 +528,7 @@ fn Model::native_viewer(
     "saveAction": null,
     "previewAction": if target is Some(file) &&
       self.cloud_identity() is Some(_) &&
+      !file.has_prefix("openseek-cloud-artifact:") &&
       @fileeditor.is_html_file(path) {
       form.control(
         "preview",

@@ -3,10 +3,21 @@ package "openseek_desktop/backend/internal/session_import"
 
 import {
   "moonbitlang/openseek/agent_session",
+  "moonbitlang/openseek/workspace_file_ref",
   "openseek_desktop/protocol",
 }
 
 // Values
+pub const MaxArtifactBytes : Int32 = 8_388_608
+
+pub const MaxArtifactFiles : Int32 = 64
+
+pub const MaxArtifactsTotalBytes : Int32 = 16_777_216
+
+pub const MaxImportBytes : Int32 = 16777216
+
+pub fn ascii_lower_path(String) -> String
+
 pub async fn prepare(@protocol.SessionImportSource) -> Array[Record]
 
 pub fn share_json_url(String) -> String raise
@@ -18,9 +29,15 @@ pub(all) suberror SessionImportError {
 pub impl Show for SessionImportError
 
 // Types and methods
+pub struct ImportedArtifact {
+  location : @workspace_file_ref.ArtifactLocation
+  content : String
+}
+
 pub struct Record {
   title : String
   session : @agent_session.Session
+  artifacts : Array[ImportedArtifact]
 }
 
 // Type aliases

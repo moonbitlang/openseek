@@ -321,19 +321,26 @@ fn handle_agent_event(
     AgentStep => {
       state.step_response = None
       state.streaming_preview = None
+      state.thinking_span = None
     }
     // The retried request streams from scratch: drop what the abandoned
-    // attempt previewed, so its deltas are not joined onto it.
+    // attempt previewed, so its deltas are not joined onto it. The thinking
+    // span is left alone: it runs from the step's first reasoning delta to the
+    // last one before its answer, whichever attempt they came in.
     StreamRetry => state.streaming_preview = None
     ReasoningDelta(text) =>
       if text != "" && !(state.streaming_preview is Some(Response(_))) {
-        let current = match state.streaming_preview {
-          Some(Reasoning(current)) => Some(current)
-          _ => None
+        let now_ms = @env.now().reinterpret_as_int64()
+        match state.thinking_span {
+          None =>
+            state.thinking_span = Some({
+              started_ms: now_ms,
+              last_delta_ms: now_ms,
+              answered: false,
+            })
+          Some(span) => if !span.answered { span.last_delta_ms = now_ms }
         }
-        state.streaming_preview = Some(
-          Reasoning(append_streaming_preview(current, text)),
-        )
+        state.streaming_preview = Some(Reasoning)
       }
     AssistantDelta(text) =>
       if text != "" {
@@ -341,18 +348,26 @@ fn handle_agent_event(
           Some(Response(current)) => Some(current)
           _ => None
         }
+        // The answer has begun: the thinking it followed is over.
+        if state.thinking_span is Some(span) {
+          span.answered = true
+        }
         state.streaming_preview = Some(
           Response(append_streaming_preview(current, text)),
         )
       }
     // The turn's full reasoning, emitted once streaming ends and before the
     // assistant message commits — so the transcript reads thought → answer.
+    // The transcript keeps only how long it took; the text itself stays in
+    // the session log.
     ReasoningMessage(text) => {
-      if state.streaming_preview is Some(Reasoning(_)) {
+      if state.streaming_preview is Some(Reasoning) {
         state.streaming_preview = None
       }
+      let duration_secs = state.thinking_span.map(ThinkingSpan::duration_secs)
+      state.thinking_span = None
       if !text.is_blank() {
-        cmds.push(AppendItem(reasoning_item(text)))
+        cmds.push(AppendItem(reasoning_item(duration_secs)))
       }
     }
     // Prompt steering took effect at the engine's step boundary: echo the input
@@ -2249,10 +2264,10 @@ test "a finished subrun shows its steps, or unknown usage when unaccounted" {
 
 ///|
 test "compact_lines strips CRLF so tool output has no stray carriage returns" {
-  inspect(compact_lines("a\r\nb\r\nc", 6).join("|"), content="a|b|c")
+  inspect(@preview.compact_lines("a\r\nb\r\nc", 6).join("|"), content="a|b|c")
   // Truncation still works and the kept lines carry no `\r`.
   inspect(
-    compact_lines("a\r\nb\r\nc\r\nd\r\ne", 3).join("|"),
+    @preview.compact_lines("a\r\nb\r\nc\r\nd\r\ne", 3).join("|"),
     content="a|... +3 lines|e",
   )
 }
@@ -2397,7 +2412,13 @@ async test "a shell command runs locally and posts its output" {
       #|            width: 12,
       #|            cjk: false,
       #|          },
-      #|          style: { foreground: Default, background: Default, underline: false },
+      #|          style: {
+      #|            foreground: Default,
+      #|            background: Default,
+      #|            bold: false,
+      #|            italic: false,
+      #|            underline: false,
+      #|          },
       #|        },
       #|      ],
       #|    },
@@ -2446,6 +2467,8 @@ async test "a shell command runs locally and posts its output" {
       #|            style: {
       #|              foreground: Basic(BrightBlack),
       #|              background: Default,
+      #|              bold: false,
+      #|              italic: false,
       #|              underline: false,
       #|            },
       #|          },
@@ -2583,7 +2606,7 @@ test "streamed newlines collapse so the preview stays one line" {
 }
 
 ///|
-test "reasoning streams live, then commits one thought item" {
+test "reasoning shows as thinking, then commits a one-line timed thought" {
   let state = drain_test_state()
   let _ = update(state, UiInput(Steer(Prompt("do it"))))
   let items : Array[@ui.TranscriptItem] = []
@@ -2592,14 +2615,30 @@ test "reasoning streams live, then commits one thought item" {
     { "event": "reasoning_delta", "content": "Let me" },
     items,
   )
+  // The first delta of the step starts the thinking clock; later ones keep it.
+  guard state.thinking_span is Some(first_span) else {
+    fail("expected the first reasoning delta to start the thinking clock")
+  }
   append_items(
     state,
     { "event": "reasoning_delta", "content": " think" },
     items,
   )
-  assert_true(state.streaming_preview is Some(Reasoning("Let me think")))
+  guard state.thinking_span is Some(span) else {
+    fail("expected thinking timing")
+  }
+  assert_true(physical_equal(span, first_span))
+  assert_true(state.streaming_preview is Some(Reasoning))
   assert_eq(items.length(), 0)
-  // The turn's reasoning lands as one `✻` thought item.
+  // Pretend the model has been thinking for 12 seconds.
+  let now_ms = @env.now().reinterpret_as_int64()
+  state.thinking_span = Some({
+    started_ms: now_ms - 12_000L,
+    last_delta_ms: now_ms,
+    answered: false,
+  })
+  // The step's reasoning lands as one `✻ thought for 12s` line, without its
+  // text.
   append_items(
     state,
     {
@@ -2609,7 +2648,8 @@ test "reasoning streams live, then commits one thought item" {
     items,
   )
   assert_true(state.streaming_preview is None)
-  guard items is [Thought(_)] else { fail("expected a single Thought item") }
+  assert_true(state.thinking_span is None)
+  assert_true(draws_same(items, [expected_thought("thought for 12s")]))
   // Blank reasoning never appends an empty aside.
   append_items(
     state,
@@ -2618,7 +2658,117 @@ test "reasoning streams live, then commits one thought item" {
   )
   append_items(state, { "event": "reasoning_message", "content": "  " }, items)
   assert_true(state.streaming_preview is None)
+  assert_true(state.thinking_span is None)
   assert_eq(items.length(), 1)
+}
+
+///|
+test "a thought ends at its last reasoning delta, not at tool calls" {
+  let state = drain_test_state()
+  let _ = update(state, UiInput(Steer(Prompt("do it"))))
+  let items : Array[@ui.TranscriptItem] = []
+  append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
+  // Each reasoning delta moves the end of the span along.
+  let now_ms = @env.now().reinterpret_as_int64()
+  state.thinking_span = Some({
+    started_ms: now_ms - 75_000L,
+    last_delta_ms: now_ms - 75_000L,
+    answered: false,
+  })
+  // A retry before any answer keeps the start: the step is still thinking.
+  append_items(
+    state,
+    {
+      "event": "stream_retry",
+      "attempt": 1,
+      "max_attempts": 3,
+      "reason": "connection reset",
+    },
+    items,
+  )
+  append_items(state, { "event": "reasoning_delta", "content": "m" }, items)
+  guard state.thinking_span is Some({ started_ms, last_delta_ms, .. }) else {
+    fail("expected thinking timing")
+  }
+  assert_eq(started_ms, now_ms - 75_000L)
+  assert_true(last_delta_ms >= now_ms)
+  // Pretend the reasoning stopped 15 seconds in, and a tool call's
+  // arguments — which the TUI never sees — streamed for a minute after.
+  state.thinking_span = Some({
+    started_ms: now_ms - 75_000L,
+    last_delta_ms: now_ms - 60_000L,
+    answered: false,
+  })
+  append_items(state, { "event": "reasoning_message", "content": "hm" }, items)
+  assert_true(draws_same(items, [expected_thought("thought for 15s")]))
+}
+
+///|
+test "a thought ends before its answer, across a retry" {
+  let state = drain_test_state()
+  let _ = update(state, UiInput(Steer(Prompt("do it"))))
+  let items : Array[@ui.TranscriptItem] = []
+  append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
+  let now_ms = @env.now().reinterpret_as_int64()
+  let last_reasoning_ms = now_ms - 60_000L
+  state.thinking_span = Some({
+    started_ms: now_ms - 75_000L,
+    last_delta_ms: last_reasoning_ms,
+    answered: false,
+  })
+  append_items(
+    state,
+    { "event": "assistant_delta", "content": "answer" },
+    items,
+  )
+  // A retry streams the step's reasoning again; once the answer has begun,
+  // it no longer extends the thought.
+  append_items(
+    state,
+    {
+      "event": "stream_retry",
+      "attempt": 1,
+      "max_attempts": 3,
+      "reason": "connection reset",
+    },
+    items,
+  )
+  append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
+  append_items(
+    state,
+    { "event": "assistant_delta", "content": "answer" },
+    items,
+  )
+  guard state.thinking_span is Some({ last_delta_ms, .. }) else {
+    fail("expected thinking timing")
+  }
+  assert_eq(last_delta_ms, last_reasoning_ms)
+  append_items(state, { "event": "reasoning_message", "content": "hm" }, items)
+  assert_true(draws_same(items, [expected_thought("thought for 15s")]))
+  append_items(
+    state,
+    { "event": "assistant_message", "content": "answer" },
+    items,
+  )
+  // A step whose reasoning never committed leaves no timing behind: the
+  // next step times its own thinking from scratch.
+  append_items(state, { "event": "reasoning_delta", "content": "hm" }, items)
+  assert_true(state.thinking_span is Some(_))
+  append_items(state, { "event": "agent_step", "step": 2 }, items)
+  assert_true(state.thinking_span is None)
+}
+
+///|
+test "reasoning that arrives whole commits an untimed thought" {
+  let state = drain_test_state()
+  let _ = update(state, UiInput(Steer(Prompt("do it"))))
+  let items : Array[@ui.TranscriptItem] = []
+  append_items(
+    state,
+    { "event": "reasoning_message", "content": "all at once" },
+    items,
+  )
+  assert_true(draws_same(items, [expected_thought("thought")]))
 }
 
 ///|
@@ -2636,9 +2786,23 @@ test "late reasoning cannot replace a live response preview" {
     { "event": "assistant_delta", "content": "answer" },
     items,
   )
+  // Pretend the thinking began and ended 20 seconds ago.
+  let then_ms = @env.now().reinterpret_as_int64() - 20_000L
+  state.thinking_span = Some({
+    started_ms: then_ms,
+    last_delta_ms: then_ms,
+    answered: true,
+  })
   append_items(state, { "event": "reasoning_delta", "content": " late" }, items)
   assert_true(state.streaming_preview is Some(Response("answer")))
   assert_eq(items.length(), 0)
+  // Nor does it stretch the thought.
+  append_items(
+    state,
+    { "event": "reasoning_message", "content": "thinking late" },
+    items,
+  )
+  assert_true(draws_same(items, [expected_thought("thought for 0s")]))
 }
 
 ///|
@@ -2760,7 +2924,13 @@ test "replaying a recorded engine session renders the transcript" {
       #|              width: 9,
       #|              cjk: false,
       #|            },
-      #|            style: { foreground: Default, background: Default, underline: false },
+      #|            style: {
+      #|              foreground: Default,
+      #|              background: Default,
+      #|              bold: false,
+      #|              italic: false,
+      #|              underline: false,
+      #|            },
       #|          },
       #|        ],
       #|      },
@@ -2791,6 +2961,8 @@ test "replaying a recorded engine session renders the transcript" {
       #|              style: {
       #|                foreground: Basic(BrightBlack),
       #|                background: Default,
+      #|                bold: false,
+      #|                italic: false,
       #|                underline: false,
       #|              },
       #|            },

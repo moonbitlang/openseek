@@ -15,6 +15,15 @@ You can browse and install extra skills here:
   requirement. State the triggering input or user action and the expected
   result so the check has a concrete purpose and completion criterion.
 
+## Documentation Layout
+
+- Keep only `README.md` and `AGENTS.md` at the repository root.
+- Put cross-module docs in `docs/design/`, `docs/protocols/`, or `docs/guides/`
+  and index them in [docs/README.md](docs/README.md).
+- Keep single-module docs in the owning package directory.
+- Keep `docs/plans/`, `docs/workflows/`, and dated one-off experiment logs out
+  of the main repository.
+
 ## Project Structure
 
 - MoonBit packages are organized per directory; each directory contains a
@@ -67,20 +76,22 @@ Start with the smallest checks that exercise the changed behavior. Expand to
 consumers, integration paths, or more targets when shared behavior/styles,
 public contracts, dependencies, or build configuration affect them; explain why.
 Report checks, results, failures, and remaining gaps. A green backend suite does
-not establish UI correctness.
+not establish UI correctness. For any UI, visual, or presentation change,
+explicitly notify the user to inspect the rendered UI rather than rebuilding
+frontend/browser bundles or running browser previews by default.
 
 Commands below run from the repository root.
 
 | Change | Targeted checks |
 | --- | --- |
 | Documentation only | Diff and referenced paths/commands; affected cram document if executable examples change. |
-| Pure CSS or static presentation assets | Rebuild/serve the frontend and inspect the affected UI in relevant themes, viewports, and interactions. Do not add assertions for presentation. No automatic MoonBit, backend/CLI, or root gates. |
+| Pure CSS or static presentation assets | Explicitly notify the user to visually inspect the affected UI in relevant themes, viewports, and interactions. Do not rebuild/serve the frontend by default, and do not add assertions for presentation. No automatic MoonBit, backend/CLI, or root gates. |
 | MoonBit source | `moon check` and relevant `moon test` cases for affected packages/targets; review the generated interface diff and run `moon fmt` for those packages. |
 | CLI arguments, output, exit status, or requests | Owning package tests and matching document under `tests/cram/` or `openseek_tui/tests/cram/`. |
-| Background jobs, turn completion, or serve controls | Owning package tests and `just test-turn-finish`. |
+| Background jobs, turn completion, or serve controls | Owning package tests and `moonx cli/just test-turn-finish`. |
 | Subagents, review, or workers | Owning package tests and the matching integration script from `test-subagents` in [justfile](justfile). |
-| Bundled workflows | Relevant cram document, `just check-workflows` for compilation, or `just test-workflows` for hosted behavior. |
-| Service startup or engine resolution | Owning native package tests and `just test-app-server`. |
+| Bundled workflows | Relevant cram document, `moonx cli/just check-workflows` for compilation, or `moonx cli/just test-workflows` for hosted behavior. |
+| Service startup or engine resolution | Owning native package tests and `moonx cli/just test-app-server`. |
 | Editor, Desktop, or session-viewer UI/host integration | [Editor guidance](editor/AGENTS.md), [Desktop guidance](desktop/AGENTS.md), or [session-viewer browser tests](cmd/viz_app/e2e/README.md). |
 
 Command details: `moon test --help`,
@@ -88,25 +99,36 @@ Command details: `moon test --help`,
 Select packages/files/test names for MoonBit tests and individual scripts for
 CLI integration; script assertions in `main` require `moon run`, not `moon test`.
 
-Full gates remain available when justified or explicitly required: `just check`,
-`just test`, and `just build`; their individual test groups are in [justfile](justfile).
-Root gates exclude `desktop/app` and browser suites; use the host-specific
-entries in the linked guides. CI requirements are unchanged.
+Full gates remain available when justified or explicitly required:
+`moonx cli/just check`, `moonx cli/just test`, and `moonx cli/just build`; their
+individual test groups are in [justfile](justfile). Root gates exclude
+`desktop/app` and browser suites; use the host-specific entries in the linked
+guides. CI requirements are unchanged.
 
-### When To Add End-To-End Tests
+### End-To-End Test Rules
 
 Before adding an end-to-end test or assertion, name the triggering action,
 the observable outcome that must remain true across valid implementations,
 and the integration failure a narrower test would miss. If the outcome is
 not a durable behavioral invariant, or a smaller test can protect it, do
-not add the end-to-end assertion.
+not add the end-to-end assertion. Keep state permutations in unit/model tests.
 
-UI styling is not such an invariant. Do not use end-to-end assertions or
-pixel snapshots to lock down the current look: colors, spacing, decorative
-node counts, CSS classes, keyframes, and animation timing can change without
-breaking behavior. A test that fails on a valid redesign creates maintenance
-work without protecting correctness. Review presentation against the current
-design in a preview instead. If a style change can make a control unreachable,
-assert that the user can still reach and use it, not how it is laid out. For
-example, check that finishing a task removes its live status row, not how
-many dots the row shows while the task runs.
+- **Do not lock fragile surface details**: never use end-to-end assertions,
+  selectors, or pixel snapshots to pin volatile presentation or copy data
+  that can legitimately change without breaking behavior — including colors,
+  spacing, decorative node counts, CSS classes, keyframes, animation timing,
+  localized UI wording/translations, or incidental ordering/formatting.
+  Have the user inspect presentation directly; assert only durable behavior (e.g.,
+  finishing a task removes its live status row, not its wording or dot count).
+- **Use stable selectors and retrying assertions**: target controls via
+  stable `id`, explicit `data-testid`, or structural/landmark roles rather
+  than hardcoded display copy (assert specific text only when the wording
+  itself is a product or compliance contract); use retrying assertions
+  instead of fixed sleeps.
+- **Avoid unrelated entry coupling**: do not route a test through an unrelated
+  UI entry or feature gate just to trigger setup (e.g., triggering auth or
+  connector loads through an optional menu item that may be hidden on some
+  sites or platforms).
+- **Run affected specs when changing visibility or gating**: when changing
+  visible UI entries, platform/site gates (such as `is_domestic_web()`), or
+  menu availability, run the affected browser specs alongside unit tests.

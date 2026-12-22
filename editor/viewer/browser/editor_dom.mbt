@@ -410,16 +410,19 @@ extern "js" fn window_scroll_x() -> Double = "() => window.scrollX"
 extern "js" fn window_scroll_y() -> Double = "() => window.scrollY"
 
 ///|
+// language = javascript
 extern "js" fn keyboard_event_key(e : @rdom.Event) -> String =
   #| (e) => e.key || ""
 
 ///|
+// language = javascript
 extern "js" fn document_add_keydown_capture(
   callback : (@rdom.Event) -> Unit,
 ) -> Unit =
   #| (cb) => document.addEventListener("keydown", cb, true)
 
 ///|
+// language = javascript
 extern "js" fn document_remove_keydown_capture(
   callback : (@rdom.Event) -> Unit,
 ) -> Unit =

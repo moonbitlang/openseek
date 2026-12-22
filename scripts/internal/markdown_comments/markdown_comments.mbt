@@ -221,12 +221,12 @@ fn remove_source_ranges(
       continue
     }
     if first > cursor {
-      out.write_string(markdown.unsafe_substring(start=cursor, end=first))
+      out.write_view(markdown[cursor:first])
     }
     cursor = last_exclusive
   }
   if cursor < len {
-    out.write_string(markdown.unsafe_substring(start=cursor, end=len))
+    out.write_view(markdown[cursor:])
   }
   out.to_string()
 }

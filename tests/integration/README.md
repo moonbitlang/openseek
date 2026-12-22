@@ -1,7 +1,7 @@
 # Background job lifecycle
 
-Included in `just test` and native CI. Run it separately with
-`just test-turn-finish`, or directly against the native CLI:
+Included in `moonx cli/just test` and native CI. Run it separately with
+`moonx cli/just test-turn-finish`, or directly against the native CLI:
 
 ```sh
 moon build . --target native
@@ -24,26 +24,26 @@ job is released, proving that the command dispatcher wakes the active turn.
 
 # Subagents
 
-`just test-subagents` runs `tests/integration/subagents.mbtx` against the native
-CLI: a `run` with a durable session starts two explore subagents with the
-`subagent` tool, waits, reads both reports with `job_output`, and finishes. One
-local scripted server answers the parent and the two real child processes,
+`moonx cli/just test-subagents` runs `tests/integration/subagents.mbtx` against
+the native CLI: a `run` with a durable session starts two explore subagents with
+the `subagent` tool, waits, reads both reports with `job_output`, and finishes.
+One local scripted server answers the parent and the two real child processes,
 which reach it through the forwarded `--api-url`; a child is recognized by its
 `submit_answer` tool and routed by a marker in its query. Afterwards each
 child's session holds its transcript and `report.json`, and no claim file is
 left. No model credentials or network are needed.
 
-`tests/integration/subagent_send.mbtx` (also under `just test-subagents`)
-redirects a running explore subagent with `subagent_send`: the child's first
-step is held until the instruction is posted, and its next model request must
-carry it.
+`tests/integration/subagent_send.mbtx` (also under
+`moonx cli/just test-subagents`) redirects a running explore subagent with
+`subagent_send`: the child's first step is held until the instruction is posted,
+and its next model request must carry it.
 
-`tests/integration/approval_review.mbtx` (also under `just test-subagents`)
-runs `run --approval review`: the model asks `mbtx` to run an escalated snippet
-that deletes a file outside the workspace, and a real `--kind approval` child
-answers the permission question. The child's `allow` lets the snippet delete
-the file and its `deny` keeps it; either way it saw the user's message and its
-transcript records the verdict.
+`tests/integration/approval_review.mbtx` (also under
+`moonx cli/just test-subagents`) runs `run --approval review`: the model asks
+`mbtx` to run an escalated snippet that deletes a file outside the workspace,
+and a real `--kind approval` child answers the permission question. The child's
+`allow` lets the snippet delete the file and its `deny` keeps it; either way it
+saw the user's message and its transcript records the verdict.
 
 # File artifact scripts
 
@@ -73,12 +73,10 @@ moon run tests/integration/artifact_generation --target native -- ENGINE_SETTING
 
 The client reads the configured DeepSeek key and creates an isolated temporary
 workspace and scratch. The model authors, checks, tests and packages a small
-Rabbita explanation.
-It saves the generated page, source revision, answer and session trace in the
-printed acceptance directory.
-An unfinished acceptance can continue by passing that directory as a second
-argument. This command is not part of `just test` and needs explicit live
-service configuration.
+Rabbita explanation. It saves the generated page, source revision, answer and
+session trace in the printed acceptance directory. An unfinished acceptance can
+continue by passing that directory as a second argument. This command is not
+part of `moonx cli/just test` and needs explicit live service configuration.
 
 # Built-in guide acceptance
 
@@ -92,7 +90,7 @@ next provider request with the guide body, rather than the terminal preview.
 
 # Bundled workflows
 
-`just test-workflows` runs the native MoonBit fixture package at
+`moonx cli/just test-workflows` runs the native MoonBit fixture package at
 `tests/integration/workflows`. It compiles the actual bundled scripts as Wasm
 and runs them against a fake host: a local HTTP server that speaks the PTC
 protocol (`OPENSEEK_PTC`) and answers `subagent`, `job_wait`, `job_output` and
@@ -117,5 +115,5 @@ moon run tests/integration/workflows
 ```
 
 The native CI job runs that command too, since its target matrix does not invoke
-`just test`. These subprocess/symlink fixtures run on Linux and macOS. The
-pre-existing background lifecycle suite above is separate.
+`moonx cli/just test`. These subprocess/symlink fixtures run on Linux and macOS.
+The pre-existing background lifecycle suite above is separate.

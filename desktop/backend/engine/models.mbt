@@ -203,7 +203,7 @@ async test "saved custom models persist and route runs through the custom endpoi
       approval: None,
       max_steps: None,
       session: "s-custom",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_eq(custom_run.api_key, "sk-slot")
     assert_eq(
@@ -226,7 +226,7 @@ async test "saved custom models persist and route runs through the custom endpoi
       approval: None,
       max_steps: None,
       session: "s-custom-flash",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_eq(flash_run.key_env, "DEEPSEEK")
     assert_eq(flash_run.context_window, Some(262_144))
@@ -243,7 +243,7 @@ async test "saved custom models persist and route runs through the custom endpoi
       approval: None,
       max_steps: None,
       session: "s-custom-pro",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_eq(pro_run.key_env, "DEEPSEEK")
     assert_false(pro_run.supports_images())
@@ -264,7 +264,7 @@ async test "saved custom models persist and route runs through the custom endpoi
       approval: None,
       max_steps: None,
       session: "s-official",
-      workspace: Some(workspace),
+      workspace,
     })
     assert_eq(official_run.api_key, "sk-official")
     assert_true(official_run.api_url is None)

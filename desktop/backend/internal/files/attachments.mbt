@@ -45,15 +45,17 @@ async fn load_attachment(
       let path = resolve_attachment_file(path)
       let file = @fs.open(path.to_string(), mode=ReadOnly)
       defer file.close()
+      guard file.kind() is Regular else {
+        raise InvalidRequest("attachment must be a file")
+      }
       let size = file.size()
       guard size <= MaxOfficeFileBytes.to_int64() else {
         raise InvalidRequest("attachments must be 20 MiB or smaller")
       }
-      {
-        name: path.to_path().basename().to_owned(),
-        bytes: file.at(0).read_exactly(size.to_int()),
-        path: Some(path),
+      guard read_bounded(file, MaxOfficeFileBytes) is Some(bytes) else {
+        raise InvalidRequest("attachments must be 20 MiB or smaller")
       }
+      { name: path.to_path().basename().to_owned(), bytes, path: Some(path), }
     }
     AttachmentBytes(name~, data_base64~) => {
       guard data_base64.length() <= (MaxOfficeFileBytes + 2) / 3 * 4 else {
@@ -80,8 +82,19 @@ async fn load_attachment(
 ///|
 pub async fn prepare_attachment(
   payload : @protocol.PrepareAttachmentPayload,
+  workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.PrepareAttachmentReply {
-  let root = attachment_workspace(payload.session, payload.workspace)
+  if @session_store.conversation_scope(workspaces) is Some(scope) &&
+    payload.workspace == scope.workspace.resource_path() &&
+    scope.conversation_directory(payload.session) is None {
+    let file = load_attachment(payload.source)
+    return AttachmentUploadRequired(name=file.name)
+  }
+  let root = attachment_workspace(
+    payload.session,
+    payload.workspace,
+    workspaces~,
+  )
   if payload.source is AttachmentPath(raw_path) {
     let path = resolve_attachment_file(raw_path)
     if path.relative_to(root~) is Some(relative) {
@@ -125,6 +138,10 @@ pub async fn import_attachment(
   payload : @protocol.PrepareAttachmentPayload,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.ImportAttachmentReply {
+  if @session_store.conversation_scope(workspaces) is Some(scope) &&
+    payload.workspace == scope.workspace.resource_path() {
+    ignore(scope.ensure_conversation(payload.session))
+  }
   let root = attachment_workspace(
     payload.session,
     payload.workspace,
@@ -168,7 +185,13 @@ pub async fn stage_attachments(
     payload.workspace,
     workspaces~,
   )
-  let source_root = @pathx.Absolute::parse_resource_path(payload.source_root)
+  let source_root = if payload.source_root == payload.workspace &&
+    @session_store.conversation_scope(workspaces) is Some(scope) &&
+    payload.workspace == scope.workspace.resource_path() {
+    root
+  } else {
+    @pathx.Absolute::parse_resource_path(payload.source_root)
+  }
   let source_root = @pathx.Path(@fs.realpath(source_root.to_string())).resolve()
   for relative in payload.paths {
     guard relative.split("/").collect()

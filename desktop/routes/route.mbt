@@ -83,8 +83,6 @@ pub fn parse(path : String) -> Result[Location, RouteError] {
     ["chat", "new"] => ChatNew
     ["chat", "session", id] => Session(id)
     ["chat", "draft", id] => ChatDraft(id)
-    // Legacy Codex URLs from older sessions fall back to Chat.
-    ["codex", ..] => Chat
     _ => return Err(InvalidRoute)
   }
   Ok({ device: Some(device), target, })

@@ -1,6 +1,7 @@
 // Runs in the hosted document. Start the requests in the head while the
 // browser parses the page. Only execute the selected copy of each script.
 function prepareCloudPage(base, styles, scripts) {
+  globalThis.__OPENSEEK_ASSET_BASE__ = base;
   const cdn = "https://seekmoon-assets.moonbitlang.cn";
   const useCDN = location.origin === "https://moonbit365.com";
   const relList = document.createElement("link").relList;
@@ -87,5 +88,9 @@ export function cloudPage(index, release) {
     });
   const args = [`/console/releases/${encodeURIComponent(release)}`, styles, scripts];
   const head = `<script>const startCloudPage = (${prepareCloudPage})(${args.map(x => JSON.stringify(x)).join(", ")});</script>`;
+  const cspMeta = /<meta\b[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>/i;
+  if (cspMeta.test(html)) {
+    return html.replace(cspMeta, (tag) => tag + "\n" + head);
+  }
   return html.replace(charset, () => charset + "\n" + head);
 }

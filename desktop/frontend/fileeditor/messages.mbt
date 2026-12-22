@@ -124,6 +124,8 @@ priv enum UiMessage {
   WorkspaceLabel
   DiagramLabel
   SourceLabel
+  RenderedLabel
+  MarkdownView
   MoonModuleView
   DependencyGraph
   LineLabel
@@ -974,6 +976,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, SourceLabel) => "源码"
     (TraditionalChinese, SourceLabel) => "原始碼"
     (Japanese, SourceLabel) => "ソース"
+    (English, RenderedLabel) => "Rendered"
+    (Spanish, RenderedLabel) => "Renderizado"
+    (SimplifiedChinese, RenderedLabel) => "渲染"
+    (TraditionalChinese, RenderedLabel) => "轉譯"
+    (Japanese, RenderedLabel) => "レンダリング"
+    (English, MarkdownView) => "Markdown view"
+    (Spanish, MarkdownView) => "Vista de Markdown"
+    (SimplifiedChinese, MarkdownView) => "Markdown 视图"
+    (TraditionalChinese, MarkdownView) => "Markdown 檢視"
+    (Japanese, MarkdownView) => "Markdown ビュー"
     (English, MoonModuleView) => "Moon module view"
     (Spanish, MoonModuleView) => "Vista de módulo MoonBit"
     (SimplifiedChinese, MoonModuleView) => "Moon 模块视图"

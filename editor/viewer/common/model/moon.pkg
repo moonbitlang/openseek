@@ -1,4 +1,5 @@
 import {
+  "bobzhang/codemirror-lang/syntax" @highlight,
   "moonbitlang/editor/base/common" @base_common,
   "moonbitlang/editor/syntax",
   "moonbitlang/editor/viewer/common/services",
@@ -6,6 +7,7 @@ import {
 }
 
 import {
+  "bobzhang/codemirror-lang/syntax/moonbit" @highlight_moonbit,
   "moonbitlang/editor/syntax/examples/plain_tokenizer",
 } for "wbtest"
 

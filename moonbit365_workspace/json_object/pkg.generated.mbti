@@ -1,0 +1,33 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/moonbit365_workspace/json_object"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct JsonObject {
+  fields : Map[String, @json.Json]
+  path : @json.DecodeContext
+}
+pub fn JsonObject::decode(@json.Json, @json.DecodeContext, String) -> Self raise @json.JsonDecodeError
+pub fn JsonObject::of(Map[String, @json.Json], @json.DecodeContext) -> Self
+pub fn JsonObject::optional_bool(Self, String) -> Bool? raise @json.JsonDecodeError
+pub fn JsonObject::optional_int(Self, String) -> Int32? raise @json.JsonDecodeError
+pub fn JsonObject::optional_json(Self, String) -> @json.Json?
+pub fn JsonObject::optional_string(Self, String) -> String? raise @json.JsonDecodeError
+pub fn JsonObject::required_array(Self, String) -> Array[@json.Json] raise @json.JsonDecodeError
+pub fn[T : @json.FromJson] JsonObject::required_array_of(Self, String) -> Array[T] raise @json.JsonDecodeError
+pub fn JsonObject::required_bool(Self, String) -> Bool raise @json.JsonDecodeError
+pub fn JsonObject::required_int(Self, String) -> Int32 raise @json.JsonDecodeError
+pub fn JsonObject::required_json(Self, String) -> @json.Json raise @json.JsonDecodeError
+pub fn JsonObject::required_string(Self, String) -> String raise @json.JsonDecodeError
+pub fn JsonObject::required_string_array(Self, String) -> Array[String] raise @json.JsonDecodeError
+
+// Type aliases
+
+// Traits

@@ -243,7 +243,9 @@ test "closing, changing account or replacing the export rejects late native save
       })
     },
     model => {
-      model.open_file(CloudFile(account="123", session="other", path="file"))
+      model.open_file(
+        CloudFile(account="123", session="other", path="file", scope=Workspace),
+      )
     },
   ]
   for reset in retire {
@@ -460,7 +462,7 @@ test "file sharing survives dismissal and reopening without starting another ope
 test "file share failures allow explicit retry and account changes fence hidden responses" {
   let emit : @cmd.Emit[Msg] = _ => @cmd.none
   let (_, opened) = Model().open_file(
-    CloudFile(account="123", session="cloud", path="data.bin"),
+    CloudFile(account="123", session="cloud", path="data.bin", scope=Workspace),
   )
   let (_, pending) = opened.advance(emit, Share)
   let (_, failed) = pending.advance(
@@ -565,4 +567,89 @@ test "disabling share keeps download available and ignores Share" {
     allow_share=false,
   )
   assert_true(downloading.content is Some({ operation: Downloading, .. }))
+}
+
+///|
+test "closing the dialog while SigningIn clears state, fences late replies, and allows reopening" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let session_source : @protocol.SessionExportPayload = {
+    session: "a",
+    workspace: "/workspace",
+    title: "A",
+    archived: false,
+  }
+  let file_source = HostFile(@interop.Local, {
+    max_bytes: None,
+    root: Some("/workspace"),
+    path: "report.bin",
+  })
+  let (_, open_session) = Model().open(session_source)
+  let (_, open_file) = Model().open_file(file_source)
+  for opened in [open_session, open_file] {
+    let (_, needs_login) = opened.update(emit, Share)
+    assert_true(needs_login.content is Some({ operation: SignInRequired, .. }))
+    let (_, signing_in) = needs_login.update(emit, SignIn)
+    assert_true(signing_in.content is Some({ operation: SigningIn, .. }))
+    let (_, closed) = signing_in.update(emit, Close, desktop=true)
+    let (_, closed_again) = signing_in.update(emit, Close, desktop=true)
+    assert_true(closed == closed_again)
+    assert_false(closed.is_open())
+    assert_true(closed.content is None)
+    assert_false(closed.file_pending())
+    for result in [Ok(()), Err(@account_failure.Diagnostic("Cancelled"))] {
+      let (_, late) = closed.update(
+        emit,
+        SignedIn(generation=signing_in.generation, result),
+        desktop=true,
+      )
+      assert_true(late == closed)
+    }
+    let (_, changed) = closed.account_changed(Ok(()))
+    assert_false(changed.is_open())
+    assert_true(changed.content is None)
+    let (_, reopened) = closed.open(session_source)
+    assert_true(reopened.generation > signing_in.generation)
+    assert_true(reopened.content is Some({ operation: Ready, .. }))
+  }
+}
+
+///|
+test "remote share 401 expiry requires sign-in while upload-grant HTTP 403 stays retryable" {
+  let emit : @cmd.Emit[Msg] = _ => @cmd.none
+  let (_, opened) = Model().open(
+    { session: "a", workspace: "/workspace", title: "A", archived: false, },
+    channel=Remote("device-1"),
+  )
+  let (_, pending) = opened.advance(emit, Share)
+  let expired_msg = Published(
+    generation=pending.generation,
+    Ok(@protocol.SignInRequired),
+  )
+  assert_true(pending.account_expired(expired_msg))
+  assert_false(
+    pending.account_expired(
+      Published(generation=pending.generation - 1, Ok(@protocol.SignInRequired)),
+    ),
+  )
+  let (_, needs_sign_in) = pending.advance(emit, expired_msg)
+  assert_true(needs_sign_in.content is Some({ operation: SignInRequired, .. }))
+  assert_false(needs_sign_in.account_expired(expired_msg))
+  let forbidden_msg = Published(
+    generation=pending.generation,
+    Err(ShareAuthorizationHttp(403)),
+  )
+  assert_false(pending.account_expired(forbidden_msg))
+  let (_, failed_403) = pending.advance(emit, forbidden_msg)
+  let (_, failed_403_again) = pending.advance(emit, forbidden_msg)
+  assert_true(failed_403 == failed_403_again)
+  assert_true(
+    failed_403.content
+    is Some({ operation: Failed(ShareAuthorizationHttp(403)), .. }),
+  )
+  assert_true(
+    Failure::ShareAuthorizationHttp(403).text(English).contains("HTTP 403"),
+  )
+  let (_, retried) = failed_403.advance(emit, Share)
+  assert_true(retried.generation > failed_403.generation)
+  assert_true(retried.content is Some({ operation: Sharing(Preparing), .. }))
 }

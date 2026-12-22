@@ -54,7 +54,9 @@ fn generated_source(scripts : Array[(String, String)]) -> String {
   )
   for script in scripts {
     let (name, text) = script
-    out.write_string("    \"\{name}\" =>\n      Some(\n        (\n")
+    out.write_string(
+      "    \"\{name}\" =>\n      Some(\n        (\n          // language = mbtx\n",
+    )
     for line in text.replace_all(old="\r\n", new="\n").split("\n") {
       out.write_string("          #|\{line}\n")
     }
@@ -78,6 +80,7 @@ test "generated source embeds each script under its name" {
       #|    "a.mbtx" =>
       #|      Some(
       #|        (
+      #|          // language = mbtx
       #|          #|fn main {
       #|          #|}
       #|          #|

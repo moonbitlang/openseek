@@ -114,10 +114,12 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
   match self {
     OpenCloudConversation(..)
     | OpenSession(_, _)
+    | OpenSessionIn(_, _, _)
     | OpenArchivedSession(_, ..)
     | OpenSessionHere(_)
     | NewChat
     | NewChatIn(_, _)
+    | NewIndependentChat
     | CloudAction(@cloud.Create)
     | NewChatRequested
     | NewCloudRepoChat(_)
@@ -129,14 +131,30 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
 
 ///|
 /// Host file selections first ask the host to classify the path, so only the
-/// resolved editor reply opens a document during this transition. A Cloud
-/// Quick Open pick names an indexed file and opens it synchronously.
+/// resolved editor reply opens a document during this transition. Cloud file
+/// opens resolve directly into `show_editor_resource` synchronously and must
+/// not trigger a second untagged read during panel reconciliation.
 fn Msg::opens_file_before_panel_reconciliation(
   self : Msg,
   model : Model,
 ) -> Bool {
   self is OpenPathResolved(_, Editor(_)) ||
-  (model.cloud_selected() && self is QuickOpen(@quick_open.Pick(_)))
+  (
+    model.cloud_selected() &&
+    self
+    is (OpenFile(_)
+    | OpenWorkspaceFile(_)
+    | CloudSubagentLink(_)
+    | TranscriptLinkOpened(..)
+    | TranscriptLocationOpened(_, ..)
+    | ComposerAction(@composer.MentionOpened(..))
+    | FileEditor(
+      @fileeditor.SearchMatchSelected(..)
+      | @fileeditor.FileSelected(..)
+      | @fileeditor.OpenNavigationLocation(..),
+    )
+    | QuickOpen(@quick_open.Pick(_)))
+  )
 }
 
 ///|
@@ -247,6 +265,18 @@ fn sync_native_dialogs(previous : Model, model : Model) -> @cmd.Cmd {
       Close(id) => @dialog.close(id)
     }
   })
+  let skills_open = !@mobile_shell.owns(Skills) &&
+    model.skills_detail_dialog_open()
+  let skills_was_open = !@mobile_shell.owns(Skills) &&
+    previous.skills_detail_dialog_open()
+  if skills_open || skills_was_open {
+    commands.push(
+      sync_skills_diagrams(
+        open=skills_open,
+        dark_mode=model.display.theme.is_dark(model.system_dark),
+      ),
+    )
+  }
   @cmd.batch(commands)
 }
 
@@ -377,7 +407,14 @@ fn reconcile_transient_overlays(
     model
   }
   let model = if model.artifact_followup is Some(followup) &&
-    model.transcript_slot().map(slot => slot.key()) != Some(followup.slot) {
+    (
+      model.transcript_slot().map(slot => slot.key()) != Some(followup.slot) ||
+      !model.accepts_composer_action(followup.identity) ||
+      (
+        followup.identity.owner is @interop.Cloud(..) &&
+        (account_changed || model.cloud_archived())
+      )
+    ) {
     { ..model, artifact_followup: None, }
   } else {
     model
@@ -784,6 +821,9 @@ fn reconcile_update(
   let (navigation_cmd, model) = reconcile_navigation(
     dispatch, msg, previous, model,
   )
+  let (directory_cmd, model) = reconcile_conversation_directory(
+    dispatch, msg, previous, model,
+  )
   let (skills_cmd, model) = reconcile_skills_dialog(
     dispatch, msg, previous, model,
   )
@@ -833,7 +873,7 @@ fn reconcile_update(
   )
   (
     @cmd.batch([
-      history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, connectors_cmd,
+      directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, connectors_cmd,
       preferences_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd, right_panel_cmd,
       overview_terminal_jobs_cmd, browser_preview_cmd,
     ]),

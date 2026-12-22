@@ -424,6 +424,7 @@ pub fn State::comment_count(self : State, path : String) -> Int32 {
 }
 
 ///|
+// language = javascript
 extern "js" fn comment_date(value : String, locale : String) -> String =
   #| (value, locale) => {
   #|   const date = new Date(value);

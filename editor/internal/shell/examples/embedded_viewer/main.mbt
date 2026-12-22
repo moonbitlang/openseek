@@ -114,6 +114,7 @@ fn memory_workspace() -> MemoryWorkspace {
   documents["\{memory_root}/oversized-line.mbt"] = oversized_diff_line("m")
   documents["\{memory_root}/identical.mbt"] = identical_diff_document()
   documents["\{memory_root}/README.md"] = (
+    // language = markdown
     #|# Embedded Markdown document
     #|
     #|This URI-backed in-memory model is rendered directly by the public **MarkdownViewer**.
@@ -124,6 +125,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   documents["\{memory_root}/Guide.MD"] = "# Uppercase Markdown\n"
   documents["\{memory_root}/tour.MBT.MD"] = (
+    // language = markdown
     #|# MoonBit Markdown
     #|
     #|```mbt check
@@ -133,6 +135,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   documents["\{memory_root}/moon.mod"] = "name = \"embedded-example\"\n"
   documents["\{memory_root}/src/main.mbt"] = (
+    // language = moonbit
     #|///|
     #|fn main {
     #|  println(greeting())
@@ -140,6 +143,7 @@ fn memory_workspace() -> MemoryWorkspace {
     #|
   )
   documents["\{memory_root}/src/lib/util.mbt"] = (
+    // language = moonbit
     #|///|
     #|pub fn util_answer() -> Int {
     #|  42
@@ -179,6 +183,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   original_documents["\{memory_root}/identical.mbt"] = identical_diff_document()
   original_documents["\{memory_root}/README.md"] = (
+    // language = markdown
     #|# Embedded document
     #|
     #|This in-memory model is rendered by the public MarkdownViewer.
@@ -186,6 +191,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   original_documents["\{memory_root}/Guide.MD"] = "# Old uppercase Markdown\n"
   original_documents["\{memory_root}/tour.MBT.MD"] = (
+    // language = markdown
     #|# Old MoonBit Markdown
     #|
     #|```mbt check
@@ -195,6 +201,7 @@ fn memory_workspace() -> MemoryWorkspace {
   )
   original_documents["\{memory_root}/moon.mod"] = ""
   original_documents["\{memory_root}/src/main.mbt"] = (
+    // language = moonbit
     #|///|
     #|fn main {
     #|  println("hello")
@@ -202,6 +209,7 @@ fn memory_workspace() -> MemoryWorkspace {
     #|
   )
   original_documents["\{memory_root}/src/lib/util.mbt"] = (
+    // language = moonbit
     #|///|
     #|pub fn util_answer() -> Int {
     #|  41
@@ -342,17 +350,11 @@ impl @language.MarkdownCommentProvider for EmbeddedAlignmentMarkdownProvider wit
       continue
     }
     let start_line_number = line_number
-    let markdown : Array[String] = []
+    let markdown : Array[StringView] = []
     while line_number <= snapshot.line_count() {
-      let line = snapshot.get_line_content(line_number).trim().to_owned()
-      if !line.has_prefix("//~") {
-        break
-      }
-      let mut start = 3
-      if start < line.length() && line[start].to_int() == 32 {
-        start += 1
-      }
-      markdown.push(line.unsafe_substring(start~, end=line.length()))
+      let line = snapshot.get_line_content(line_number).trim()
+      guard line =~ (re"^//~ ?", after=content) else { break }
+      markdown.push(content)
       line_number += 1
     }
     blocks.push({
@@ -767,6 +769,7 @@ fn set_embed_diff_options(inline : Bool, sash_enabled : Bool) -> @rabbita.Cmd {
 }
 
 ///|
+// language = javascript
 extern "js" fn embed_ready_animation_frame(callback : () -> Unit) -> Unit =
   #| (callback) => { globalThis.requestAnimationFrame(callback); }
 
@@ -1004,6 +1007,7 @@ fn main {
   // executing it in the example. The discarded function value keeps every
   // supported root/common signature checked by the real embedding package.
   let _ = compile_external_viewer_api_contract
+  @diagrams_svg.register_bundled()
   @languages.languages.register_markdown_comment_provider(
     LanguageId("moonbit"),
     EmbeddedAlignmentMarkdownProvider::{ },
@@ -1011,16 +1015,9 @@ fn main {
   |> ignore
   // Highlighting needs no server: the language package is composed in
   // by import and registered through the viewer languages facade.
-  @languages.languages.set_tokens_provider(
-    "moonbit",
-    @lang_moonbit.MoonBitTokenizer(),
-  )
-  |> ignore
-  @languages.languages.set_tokens_provider(
-    "moonbit-config",
-    @lang_moon_config.MoonConfigTokenizer(),
-  )
-  |> ignore
+  @syntax_languages.register_editor_languages((language_id, create) => {
+    @languages.languages.set_tokens_provider(language_id, create) |> ignore
+  })
   let app = @rabbita.new(() => {
     let tree_view = embed_tree().view()
     let (model, emit) = @rabbita.create_state(

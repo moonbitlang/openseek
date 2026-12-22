@@ -110,6 +110,16 @@ pub(all) enum MbtiViewMode {
 }
 
 ///|
+/// The presentation selected for an ordinary Markdown file. Rendered is the
+/// default; Source shows the same text, coloured as Markdown, in the code
+/// Viewer. Diff/review and historical comparisons ignore this preference.
+#derive(Eq)
+pub(all) enum MarkdownViewMode {
+  MarkdownRendered
+  MarkdownSource
+}
+
+///|
 /// The presentation selected for an ordinary `moon.mod`. The dependency
 /// graph is the default, while positioned navigation, reviews, and history
 /// keep the source surface.
@@ -481,7 +491,8 @@ pub(all) struct State {
   // survives conversation switches.
   tree_open : Bool
   // Keep the PDF zoom fallback and each Office file's fit/manual zoom choice
-  // across conversation switches. Search and font preferences remain shared.
+  // across conversation switches. Font preferences remain shared while search
+  // queries reset at owner/checkout boundaries.
   office_zoom : Int32
   office_zoom_preferences : Map[@common.Uri, OfficeZoomPreference]
   office_slides : Map[@common.Uri, Int32]
@@ -495,6 +506,7 @@ pub(all) struct State {
   office_search_match : (Int32, Int32)?
   office_prefer_system_fonts : Bool
   office_navigation : OfficeCitationNavigation?
+  oversized_navigation : OversizedNavigation?
   // Browser selection is provisional until the user accepts its preview.
   office_selection : OfficeSelectionPreview?
   // None when no draft exists; Some("") is an open, empty draft.
@@ -672,6 +684,9 @@ pub(all) struct State {
   // so a closed and later reopened interface starts as source again. A
   // positioned open records `MbtiSource` over an explicit diagram selection.
   mbti_view_modes : Map[@common.Uri, MbtiViewMode]
+  // Per-tab Markdown presentation. Absence is the default
+  // (`MarkdownRendered`), so a closed and reopened file renders again.
+  markdown_view_modes : Map[@common.Uri, MarkdownViewMode]
   // Per-tab moon.mod presentation and the Host-produced package graph JSON.
   // Absence from `moon_mod_view_modes` defaults to source;
   // absence from `package_graphs` means the next active rendered view starts
@@ -711,6 +726,7 @@ pub fn State::empty() -> State {
     office_search_match: None,
     office_prefer_system_fonts: false,
     office_navigation: None,
+    oversized_navigation: None,
     office_selection: None,
     office_selection_comment: None,
     excel_copy_generation: 0,
@@ -786,6 +802,7 @@ pub fn State::empty() -> State {
     download_generation: 0,
     docs: Map([]),
     mbti_view_modes: Map([]),
+    markdown_view_modes: Map([]),
     moon_mod_view_modes: Map([]),
     package_graphs: Map([]),
     package_graph_generation: 0,
@@ -800,6 +817,16 @@ pub fn State::empty() -> State {
 /// source/diagram selections then live only for that tab's lifetime.
 fn State::mbti_view_mode(self : State, path : @common.Uri) -> MbtiViewMode {
   self.mbti_view_modes.get(path).unwrap_or(MbtiSource)
+}
+
+///|
+/// An open Markdown tab renders by default without storing a map entry.
+/// Explicit rendered/source selections live only for that tab's lifetime.
+fn State::markdown_view_mode(
+  self : State,
+  path : @common.Uri,
+) -> MarkdownViewMode {
+  self.markdown_view_modes.get(path).unwrap_or(MarkdownRendered)
 }
 
 ///|
@@ -825,6 +852,21 @@ pub fn State::prepare_owner(
 ) -> State {
   guard self.owner != Some(owner) else { return self }
   let (docs, cloud_documents) = self.switch_documents(owner, open_files)
+  let office_slide_notes = retain_settled_document_uris(
+    self.office_slide_notes,
+    docs,
+    cloud_documents,
+  )
+  let office_outlines = retain_settled_document_uris(
+    self.office_outlines,
+    docs,
+    cloud_documents,
+  )
+  let markdown_view_modes = retain_settled_document_uris(
+    self.markdown_view_modes,
+    docs,
+    cloud_documents,
+  )
   {
     ..State::empty(),
     owner: Some(owner),
@@ -833,13 +875,13 @@ pub fn State::prepare_owner(
     tree_open: self.tree_open,
     office_zoom: self.office_zoom,
     office_zoom_preferences: self.office_zoom_preferences,
-    office_slide_notes: self.office_slide_notes,
+    office_slide_notes,
     office_notes_open: self.office_notes_open,
-    office_outlines: self.office_outlines,
+    office_outlines,
+    markdown_view_modes,
     office_pages_open: self.office_pages_open,
     office_pages_tab: self.office_pages_tab,
     pdf_invert_dark: self.pdf_invert_dark,
-    office_query: self.office_query,
     office_prefer_system_fonts: self.office_prefer_system_fonts,
     pdf_generation: self.pdf_generation,
     explorer_mode: self.explorer_mode,
@@ -951,6 +993,35 @@ pub fn Ctx::root(self : Ctx) -> @common.Uri? {
         @resource.cloud_root(@cloud.cloud_origin, account, session)
       })
   }
+}
+
+///|
+/// The separate read-only root for session-scoped Cloud artifacts.
+fn Ctx::cloud_artifact_root(self : Ctx) -> @common.Uri? {
+  match self.owner {
+    Host(_) => None
+    Cloud(account~, session~) =>
+      self.cloud_files.bind(_ => {
+        @resource.cloud_artifact_root(@cloud.cloud_origin, account, session)
+      })
+  }
+}
+
+///|
+/// Resolve a Cloud document URI to its explicit server scope and relative path.
+fn Ctx::cloud_file_target(
+  self : Ctx,
+  path : @common.Uri,
+) -> (@protocol.CloudFileScope, @pathx.Relative)? {
+  if self.relative(path) is Some(relative) && !relative.is_root() {
+    return Some((Workspace, relative))
+  }
+  if self.cloud_artifact_root() is Some(root) &&
+    @resource.relative_to(path, root) is Some(relative) &&
+    !relative.is_root() {
+    return Some((Artifact, relative))
+  }
+  None
 }
 
 ///|
@@ -1291,6 +1362,9 @@ pub(all) enum Msg {
   // Select the ordinary `.mbti` tab's rendered diagram or source. Reviews,
   // history comparisons, and non-MBTI documents ignore the action.
   MbtiViewModeSelected(MbtiViewMode)
+  // Select an ordinary Markdown tab's rendered view or its source. Reviews,
+  // history comparisons, and non-Markdown documents ignore the action.
+  MarkdownViewModeSelected(MarkdownViewMode)
   // Select an ordinary `moon.mod` tab's package dependency graph or source.
   // Reviews, history comparisons, and non-manifest documents ignore it.
   MoonModViewModeSelected(MoonModViewMode)

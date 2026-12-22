@@ -23,6 +23,7 @@ fn test_conversations(
       running: false,
       openable: true,
       rename: None,
+      origin: None,
       run_mark: @conversation.NoRunMark,
       pull_request: None,
       trailing: [],
@@ -119,4 +120,23 @@ test "inherited persisted fold starts folded when inactive and reveals on activa
   let refolded = Fold::Inherit.toggle(active, initial_folded=true)
   assert_true(refolded.is_folded(active, initial_folded=true))
   assert_false(refolded.is_folded(Some("desktop-b"), initial_folded=true))
+}
+
+///|
+test "expanded preview_limit persists independently of fold and unfold transitions" {
+  let rows = test_conversations(20)
+  let initial_visible = preview_visibility(PreviewLimit, rows)
+  assert_true(initial_visible(4))
+  assert_false(initial_visible(5))
+  let expanded = next_preview_limit(PreviewLimit, rows)
+  assert_eq(expanded, 12)
+  let folded = Fold::Open.toggle(None)
+  assert_true(folded.is_folded(None))
+  let unfolded = folded.toggle(None)
+  assert_false(unfolded.is_folded(None))
+  // Folding and unfolding never alters the expanded preview limit or visibility.
+  let visible_after_unfold = preview_visibility(expanded, rows)
+  assert_true(visible_after_unfold(11))
+  assert_false(visible_after_unfold(12))
+  assert_eq(next_preview_limit(expanded, rows), 19)
 }

@@ -54,7 +54,7 @@ engine version and exits successfully.
 
 ```mooncram
 $ openseek_tui.exe --version
-openseek_tui 0.9.3 (openseek 0.9.3)
+openseek_tui 0.9.5 (openseek 0.9.5)
 ```
 
 ## API Key Is Required
@@ -64,7 +64,7 @@ missing key on stderr and exits non-zero — before the terminal UI ever starts.
 (The key is validated in the UI path rather than via argparse `required`, so the
 engine can stay key-optional for offline subcommands like `sessions list`.) The
 message names the model that wanted a key, not the variable that would have
-supplied one; see [`cli.md`](cli.md) for which variable that is.
+supplied one; see [`cli.md`](../../../tests/cram/cli.md) for which variable that is.
 
 ```mooncram
 $ sh <<'EOF'
@@ -158,7 +158,7 @@ $ sh <<'EOF'
 exit-non-zero
 error: @tty.open(): "/dev/tty": No such device or address
 stdout-empty
-moonbitlang/openseek@0.9.3 --help
+moonbitlang/openseek@0.9.5 --help
 ```
 
 Without `moonx` on `PATH` (no MoonBit toolchain), the preflight says so.
@@ -168,7 +168,7 @@ $ sh <<'EOF'
 > ui=$(command -v openseek_tui.exe)
 > env -i PATH=/usr/bin:/bin DEEPSEEK=test-key "$ui"
 > EOF
-error: engine 'moonx moonbitlang/openseek@0.9.3' is not usable: `moonx` was not found on PATH.
+error: engine 'moonx moonbitlang/openseek@0.9.5' is not usable: `moonx` was not found on PATH.
 The default engine runs through moonx, part of the MoonBit toolchain; its first launch downloads the pinned openseek release, so it needs network access to mooncakes.io.
 Install MoonBit, or pass --engine <path> to an openseek binary.
 [1]
@@ -180,16 +180,16 @@ offline), the tail of its output is quoted so the cause is visible.
 ```mooncram
 $ sh <<'EOF'
 > bin=$(mktemp -d)
-> printf '#!/bin/sh\necho "fetching moonbitlang/openseek@0.9.3"\necho "error: failed to download from mooncakes.io" >&2\nexit 1\n' > "$bin/moonx"
+> printf '#!/bin/sh\necho "fetching moonbitlang/openseek@0.9.5"\necho "error: failed to download from mooncakes.io" >&2\nexit 1\n' > "$bin/moonx"
 > chmod +x "$bin/moonx"
 > PATH="$bin:$PATH" env DEEPSEEK=test-key openseek_tui.exe
 > status=$?
 > rm -rf "$bin"
 > exit $status
 > EOF
-error: engine 'moonx moonbitlang/openseek@0.9.3' is not usable: `--help` exited with code 1.
+error: engine 'moonx moonbitlang/openseek@0.9.5' is not usable: `--help` exited with code 1.
 Its output ended with:
-  fetching moonbitlang/openseek@0.9.3
+  fetching moonbitlang/openseek@0.9.5
   error: failed to download from mooncakes.io
 The default engine runs through moonx, part of the MoonBit toolchain; its first launch downloads the pinned openseek release, so it needs network access to mooncakes.io.
 Install MoonBit, or pass --engine <path> to an openseek binary.

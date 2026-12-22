@@ -62,7 +62,7 @@ fn parse_word_outline_from_surface(
     return []
   }
   guard rest.split_once("</script>") is Some((payload, _)) else { return [] }
-  let parsed = @json.parse(payload.to_owned()) catch { _ => return [] }
+  let parsed = @json.parse(payload) catch { _ => return [] }
   let raw_items = match parsed {
     { "items": Array(items), .. } => items
     Array(items) => items
@@ -206,6 +206,7 @@ fn office_outline_view(
 }
 
 ///|
+// language = javascript
 extern "js" fn scroll_word_outline_target(
   surface_id : String,
   selector : String,

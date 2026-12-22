@@ -818,7 +818,7 @@ test "managed local Chats start Cloud even when browsing Work" {
   let managed = channel.test_resource("/app-data/workspaces/old-chat")
   let model = integrated_cloud_model().with_dev(dev => {
     ..dev.with_workspaces([managed]),
-    active_project: Some(managed),
+    active_store: Some(managed),
     chat_root: Some(Ok(root)),
   })
   let model = model.replace_conversation({
@@ -1074,4 +1074,97 @@ test "Cloud foreground Listed bounds PR lookups to newly visible session URLs" {
     ),
     [pr_old],
   )
+}
+
+///|
+test "Cloud ListUnchanged settles mandatory and foreground refreshes while preserving PR rows" {
+  let dispatch = test_dispatch()
+  let pr_url = "https://github.com/moonbitlang/openseek/pull/410"
+  let base = integrated_cloud_model()
+  let sessions = base.cloud.sessions.map(session => {
+    ..session,
+    pull_requests: [pr_url],
+  })
+  let model = { ..base, cloud: { ..base.cloud, sessions, }, }
+  let (_, mandatory) = update(dispatch, CloudAction(@cloud.Refresh), model)
+  assert_true(mandatory.cloud.list_status is Refreshing)
+  let mandatory_unchanged = CloudAction(
+    @cloud.ListUnchanged(
+      mandatory.cloud.epoch,
+      mandatory.cloud.list_request,
+      at_ms=1_000.0,
+    ),
+  )
+  let (_, settled_mandatory) = update(dispatch, mandatory_unchanged, mandatory)
+  let (_, settled_mandatory_again) = update(
+    dispatch, mandatory_unchanged, mandatory,
+  )
+  assert_true(settled_mandatory == settled_mandatory_again)
+  assert_true(settled_mandatory.cloud.list_status is Idle)
+  assert_eq(settled_mandatory.cloud.list_listed_at_ms, Some(1_000.0))
+  assert_true(settled_mandatory.cloud.sessions == sessions)
+  let (_, foreground) = update(
+    dispatch,
+    CloudAction(@cloud.ForegroundRefresh(now_ms=10_000.0)),
+    settled_mandatory,
+  )
+  assert_true(foreground.cloud.list_status is ForegroundRefreshing)
+  let foreground_unchanged = CloudAction(
+    @cloud.ListUnchanged(
+      foreground.cloud.epoch,
+      foreground.cloud.list_request,
+      at_ms=10_000.0,
+    ),
+  )
+  let (_, settled_foreground) = update(
+    dispatch, foreground_unchanged, foreground,
+  )
+  let (_, settled_foreground_again) = update(
+    dispatch, foreground_unchanged, foreground,
+  )
+  assert_true(settled_foreground == settled_foreground_again)
+  assert_true(settled_foreground.cloud.list_status is Idle)
+  assert_eq(settled_foreground.cloud.list_listed_at_ms, Some(10_000.0))
+  assert_true(settled_foreground.cloud.sessions == sessions)
+}
+
+///|
+test "environment-managed remote access stays connected across desktop account logout" {
+  let dispatch = test_dispatch()
+  let env_status = RemoteAccess::from_status({
+    connected: true,
+    server_url: Some("https://relay.example"),
+    managed_by_env: Some(true),
+    user: Some({ login: "octocat", avatar_url: "", }),
+    device: Some({
+      id: "d_env",
+      name: "Env Mac",
+      url: "https://moonbit365.com/console/?device=d_env",
+    }),
+  })
+  assert_true(env_status.connected)
+  assert_true(env_status.managed_by_env)
+  assert_eq(
+    env_status.device_url,
+    Some("https://moonbit365.com/console/?device=d_env"),
+  )
+  let model = { ..integrated_cloud_model(), remote_access: Some(env_status), }
+  let (_, signed_out) = update(dispatch, RemoteDisconnectClicked, model)
+  let (_, signed_out_again) = update(dispatch, RemoteDisconnectClicked, model)
+  assert_true(signed_out == signed_out_again)
+  assert_true(signed_out.account is None)
+  assert_true(signed_out.cloud.user_id is None)
+  assert_true(signed_out.selected_conversation is None)
+  assert_true(signed_out.account_controls.connecting)
+  assert_true(signed_out.remote_access == Some(env_status))
+  assert_eq(signed_out.remote_access_error, None)
+  let (_, settled) = update(
+    dispatch,
+    AccountLoaded(signed_out.account_epoch, Ok(None)),
+    signed_out,
+  )
+  assert_true(settled.account is None)
+  assert_false(settled.account_controls.connecting)
+  assert_true(settled.remote_access == Some(env_status))
+  assert_eq(settled.remote_access_error, None)
 }

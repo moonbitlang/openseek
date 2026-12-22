@@ -164,12 +164,22 @@ pub(all) struct PullRequestBadge {
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) enum Origin {
+  Local(String)
+  Cloud
+  Ssh
+  Remote(String)
+}
+
+///|
 /// Plain, comparable input to one conversation component.
 #derive(Debug, Eq)
 pub(all) struct Input {
   id : Id
   title : String
   label : String
+  origin : Origin?
   nested : Bool
   active : Bool
   pinned : Bool
@@ -257,7 +267,7 @@ fn highlighted_excerpt(
 
 ///|
 fn highlighted(value : String, query : String) -> @html.Html {
-  let query = query.trim().to_owned().to_lower()
+  let query = query.trim().to_lower()
   let children : Array[@html.Html] = []
   let mut rest = value
   while !query.is_empty() {
@@ -334,7 +344,7 @@ fn Input::menu_entries_for_kind(
         Action({
           label: ui(locale, RenameLabel),
           title: ui(locale, RenameConversation),
-          icon: None,
+          icon: Some(@icons.icon(@icons.icon_rename)),
           enabled: true,
           destructive: false,
           command: (actions.rename)(self.id, self.label, scope),
@@ -650,7 +660,24 @@ pub fn component(
     if renaming {
       class += " renaming"
     }
-    let children : Array[@html.Html] = [
+    let children : Array[@html.Html] = []
+    let lead = match input.origin {
+      Some(Cloud) => Some((@messages.text(locale, Cloud), @icons.icon_cloud))
+      Some(Local(name)) => Some((name, @icons.icon_comment_discussion))
+      Some(Ssh) => Some(("SSH", @icons.icon_vm))
+      Some(Remote(_)) | None => None
+    }
+    if lead is Some((title, icon)) {
+      children.push(
+        @html.span(
+          class="conversation-lead-icon",
+          title~,
+          attrs=@html.Attrs::build().role("img").aria_label(title),
+          @icons.icon(icon),
+        ),
+      )
+    }
+    children.push(
       if rename is Some(rename) {
         rename_field(locale, input.id, rename, actions)
       } else if input.openable {
@@ -696,7 +723,7 @@ pub fn component(
       } else {
         @html.span(class="sidebar-label", input.label)
       },
-    ]
+    )
     let status : Array[@html.Html] = []
     if input.pinned {
       let pin_label = ui(locale, PinnedLabel)
@@ -714,6 +741,9 @@ pub fn component(
     }
     if input.status_icon(locale) is Some(icon) {
       status.push(icon)
+    }
+    if input.origin is Some(Remote(name)) {
+      status.push(@html.span(class="conversation-host", title=name, name))
     }
     let menu_kind = input.menu_kind()
     // A live row folds its actions behind one overflow trigger, so Rename

@@ -2,10 +2,12 @@
 // together, separate from application state and interaction policy.
 
 ///|
+// language = javascript
 extern "js" fn clipboard_text(event : @dom.Event) -> @js.Nullable[String] =
   #| event => event.clipboardData?.getData("text/plain") ?? null
 
 ///|
+// language = javascript
 extern "js" fn focus_path_input(select_all : Bool) -> Unit =
   #| (selectAll) => {
   #|   const input = document.getElementById("project-picker-path-input");
