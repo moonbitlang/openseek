@@ -46,6 +46,7 @@
         --boot-bar: #f0f0f0;
         --boot-logo-primary: #2c2932;
         --boot-logo-secondary: rgba(25, 25, 25, 0.2);
+        --boot-text: #565d68;
       }
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme="light"]) {
@@ -55,6 +56,7 @@
           --boot-bar: #282828;
           --boot-logo-primary: #a5a1ad;
           --boot-logo-secondary: rgba(241, 241, 241, 0.2);
+          --boot-text: #969daa;
         }
       }
       :root[data-theme="dark"] {
@@ -64,6 +66,7 @@
         --boot-bar: #282828;
         --boot-logo-primary: #a5a1ad;
         --boot-logo-secondary: rgba(241, 241, 241, 0.2);
+        --boot-text: #969daa;
       }
       html,
       body {
@@ -117,13 +120,29 @@
       }
       .boot-main {
         display: flex;
+        flex-direction: column;
         align-items: center;
         justify-content: center;
+        gap: 14px;
       }
       .boot-logo {
         width: 40px;
         height: 40px;
         animation: boot-pulse 1.5s ease-in-out infinite;
+      }
+      .boot-status {
+        margin: 0;
+        color: var(--boot-text);
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 15px;
+        line-height: 1.5;
+        letter-spacing: 0.01em;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-bar,
+        .boot-logo {
+          animation: none;
+        }
       }
       @media (max-width: 768px) {
         #boot-splash {
@@ -165,15 +184,15 @@
   </head>
   <body>
     <div id="app"></div>
-    <div id="boot-splash" aria-hidden="true">
-      <div class="boot-sidebar">
+    <div id="boot-splash">
+      <div class="boot-sidebar" aria-hidden="true">
         <div class="boot-bar boot-bar-head"></div>
         <div class="boot-bar boot-bar-md"></div>
         <div class="boot-bar boot-bar-sm"></div>
         <div class="boot-bar boot-bar-lg"></div>
       </div>
       <div class="boot-main">
-        <svg class="boot-logo" viewBox="0 0 227.188 227.188" fill="none">
+        <svg class="boot-logo" aria-hidden="true" viewBox="0 0 227.188 227.188" fill="none">
           <path
             fill="var(--boot-logo-secondary)"
             d="M77.1 0v21.588h21.588v-21.588z M25.7 25.7v21.588h21.588v-21.588z M51.4 25.7v21.588h21.588v-21.588z M77.1 25.7v21.588h21.588v-21.588z M102.8 25.7v21.588h21.588v-21.588z M25.7 51.4v21.588h21.588v-21.588z M51.4 51.4v21.588h21.588v-21.588z M77.1 51.4v21.588h21.588v-21.588z M102.8 51.4v21.588h21.588v-21.588z M128.5 51.4v21.588h21.588v-21.588z M0 77.1v21.588h21.588v-21.588z M25.7 77.1v21.588h21.588v-21.588z M51.4 77.1v21.588h21.588v-21.588z M77.1 77.1v21.588h21.588v-21.588z M102.8 77.1v21.588h21.588v-21.588z M128.5 77.1v21.588h21.588v-21.588z M0 102.8v21.588h21.588v-21.588z M25.7 102.8v21.588h21.588v-21.588z M51.4 102.8v21.588h21.588v-21.588z M77.1 102.8v21.588h21.588v-21.588z M102.8 102.8v21.588h21.588v-21.588z M128.5 102.8v21.588h21.588v-21.588z M0 128.5v21.588h21.588v-21.588z M25.7 128.5v21.588h21.588v-21.588z M51.4 128.5v21.588h21.588v-21.588z M77.1 128.5v21.588h21.588v-21.588z M102.8 128.5v21.588h21.588v-21.588z M128.5 128.5v21.588h21.588v-21.588z M25.7 154.2v21.588h21.588v-21.588z M51.4 154.2v21.588h21.588v-21.588z M77.1 154.2v21.588h21.588v-21.588z M102.8 154.2v21.588h21.588v-21.588z M25.7 179.9v21.588h21.588v-21.588z M51.4 179.9v21.588h21.588v-21.588z M77.1 179.9v21.588h21.588v-21.588z"
@@ -183,7 +202,51 @@
             d="M102.8 0v21.588h21.588v-21.588z M128.5 0v21.588h21.588v-21.588z M128.5 25.7v21.588h21.588v-21.588z M154.2 25.7v21.588h21.588v-21.588z M179.9 25.7v21.588h21.588v-21.588z M154.2 51.4v21.588h21.588v-21.588z M179.9 51.4v21.588h21.588v-21.588z M154.2 77.1v21.588h21.588v-21.588z M179.9 77.1v21.588h21.588v-21.588z M205.6 77.1v21.588h21.588v-21.588z M154.2 102.8v21.588h21.588v-21.588z M179.9 102.8v21.588h21.588v-21.588z M205.6 102.8v21.588h21.588v-21.588z M154.2 128.5v21.588h21.588v-21.588z M179.9 128.5v21.588h21.588v-21.588z M205.6 128.5v21.588h21.588v-21.588z M128.5 154.2v21.588h21.588v-21.588z M154.2 154.2v21.588h21.588v-21.588z M179.9 154.2v21.588h21.588v-21.588z M102.8 179.9v21.588h21.588v-21.588z M128.5 179.9v21.588h21.588v-21.588z M154.2 179.9v21.588h21.588v-21.588z M179.9 179.9v21.588h21.588v-21.588z M77.1 205.6v21.588h21.588v-21.588z M102.8 205.6v21.588h21.588v-21.588z M128.5 205.6v21.588h21.588v-21.588z"
           />
         </svg>
+        <p class="boot-status" id="boot-status" role="status" aria-live="polite">Loading…</p>
       </div>
+      <script>
+        (() => {
+          if (document.documentElement.dataset.bootSplash === "off") return;
+          const labels = {
+            en: "Loading…",
+            "zh-Hans": "正在加载…",
+            "zh-Hant": "正在載入…",
+            ja: "読み込み中…",
+            es: "Cargando…",
+          };
+          const resolveTag = (tag) => {
+            const parts = String(tag || "").toLowerCase().split("-");
+            if (parts[0] === "en" || parts[0] === "ja" || parts[0] === "es") return parts[0];
+            if (parts[0] !== "zh") return null;
+            if (parts.includes("hant")) return "zh-Hant";
+            if (parts.includes("hans")) return "zh-Hans";
+            if (parts.includes("tw") || parts.includes("hk") || parts.includes("mo")) return "zh-Hant";
+            if (parts.length === 1 || parts.includes("cn") || parts.includes("sg")) return "zh-Hans";
+            return null;
+          };
+          let lang = null;
+          try {
+            const saved = localStorage.getItem("openseek.language");
+            if (saved && saved !== "system" && Object.prototype.hasOwnProperty.call(labels, saved)) {
+              lang = saved;
+            }
+          } catch {}
+          if (!lang) {
+            const langs = Array.isArray(navigator.languages) && navigator.languages.length
+              ? navigator.languages
+              : [navigator.language];
+            for (const tag of langs) {
+              const matched = resolveTag(tag);
+              if (matched) {
+                lang = matched;
+                break;
+              }
+            }
+          }
+          const el = document.getElementById("boot-status");
+          if (el) el.textContent = labels[lang || "en"];
+        })();
+      </script>
     </div>
     <!-- The packager combines pinned xterm distributions with the adapter that
          exposes their constructors through the __openseek_xterm global. -->
