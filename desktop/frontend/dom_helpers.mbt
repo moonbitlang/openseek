@@ -156,17 +156,6 @@ fn apply_app_font_size(font_size : AppFontSize?) -> @cmd.Cmd {
         (AppFontSize::current().base_pixels() - 1).to_double(),
       ),
     )
-    // The terminal intentionally uses the compact scale, not the code/diff
-    // Viewer's body scale. The registered <length> resolves rem/calc to pixels
-    // after applying the root setting, as it does on mount.
-    let size = @dom.window()
-      .get_computed_style(root)
-      .get_property_value("--font-size-sm")
-      .trim()
-      .to_owned()
-    guard size.strip_suffix("px") is Some(value) else { return }
-    let pixels = @string.parse_double(value) catch { _ => return }
-    scheduler.add(@terminal.apply_font_size(pixels))
   })
 }
 

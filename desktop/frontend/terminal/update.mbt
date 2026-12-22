@@ -31,10 +31,45 @@ fn workspace_label(ctx : Ctx) -> String {
 }
 
 ///|
-/// Create a tab bound to the active conversation's workspace and mount its
-/// emulator (whose ready report spawns the session).
+fn State::request_focus(self : State, key : String) -> (@cmd.Cmd, State) {
+  let seq = self.next_focus_seq + 1
+  (
+    focus_tab(key, seq),
+    { ..self, focus: Some({ key, seq, }), next_focus_seq: seq, },
+  )
+}
+
+///|
+fn State::clear_focus_if(self : State, predicate : (String) -> Bool) -> State {
+  match self.focus {
+    Some(req) if predicate(req.key) => { ..self, focus: None, }
+    _ => self
+  }
+}
+
+///|
+/// Drop early-exit tombstones for channels that no longer have any outstanding
+/// `terminal.open` request (`TabOpening(requested=true)`).
+fn State::prune_early_exits(self : State) -> State {
+  guard !self.exited_before_open.is_empty() else { return self }
+  let filtered = self.exited_before_open.filter(exited => {
+    self.tabs.any(tab => {
+      tab.workspace.channel() == exited.0 &&
+      tab.status is TabOpening(requested=true)
+    })
+  })
+  if filtered.length() == self.exited_before_open.length() {
+    self
+  } else {
+    { ..self, exited_before_open: filtered, }
+  }
+}
+
+///|
+/// Create a tab bound to the active conversation's workspace. Its `@xterm.view`
+/// mounts declaratively via `assoc_by` and reports `EmulatorReady`, which
+/// spawns the backing PTY session.
 fn open_new_tab(
-  dispatch : @cmd.Emit[Msg],
   state : State,
   ctx : Ctx,
   command? : TabCommand,
@@ -50,6 +85,8 @@ fn open_new_tab(
     session: ctx.session,
     workspace_path: ctx.placement.bind(placement => placement.project_root()),
     status: TabOpening(requested=false),
+    size: None,
+    opened_size: None,
     command,
     input: InputQueue::empty(),
   }
@@ -65,13 +102,19 @@ fn open_new_tab(
       state.interrupted_channels
     },
   }
-  let mount = mount_tab(dispatch, key, focus=command is None, show=on_screen)
   // A tab opened for a workspace that is not on screen joins its group
-  // quietly: the display, and that group's remembered tab, stay as they are.
+  // quietly: the display, remembered tab, and focus stay as they are.
   if on_screen {
-    (mount, { ..state, shown: Some(key), }.remember_active(group, key))
+    let state = { ..state, shown: Some(key), }.remember_active(group, key)
+    if command is None {
+      state.request_focus(key)
+    } else {
+      // Clear any unconsumed focus request from a previously displayed shell
+      // so it cannot fire later when this command tab retires automatically.
+      (@cmd.none, { ..state, focus: None, })
+    }
   } else {
-    (mount, state)
+    (@cmd.none, state)
   }
 }
 
@@ -87,7 +130,7 @@ fn open_new_tab(
 /// terminal they are looking at.
 pub fn State::run_command(
   self : State,
-  dispatch : @cmd.Emit[Msg],
+  _dispatch : @cmd.Emit[Msg],
   input : Input,
   shell~ : String,
   command~ : String,
@@ -100,7 +143,6 @@ pub fn State::run_command(
     return CommandUnavailable
   }
   let (cmd, state) = open_new_tab(
-    dispatch,
     self,
     ctx,
     command={ shell, text: command, },
@@ -114,7 +156,7 @@ pub fn State::run_command(
 /// completion may allocate its tab without changing the foreground panel.
 pub fn State::open_terminal(
   self : State,
-  dispatch : @cmd.Emit[Msg],
+  _dispatch : @cmd.Emit[Msg],
   input : Input,
   on_screen~ : Bool,
 ) -> (@cmd.Cmd, State) {
@@ -122,24 +164,68 @@ pub fn State::open_terminal(
   guard ctx.connected && workspace_key(ctx) is Some(_) else {
     return (@cmd.none, self)
   }
-  let (command, state) = if self.active_tab(ctx) is Some(_) {
-    (@cmd.none, self)
-  } else {
-    open_new_tab(dispatch, self, ctx, on_screen~)
+  match self.active_tab(ctx) {
+    Some(tab) =>
+      if on_screen {
+        { ..self, open: true, shown: Some(tab.key), }.request_focus(tab.key)
+      } else {
+        (@cmd.none, self)
+      }
+    None => {
+      let (command, state) = open_new_tab(self, ctx, on_screen~)
+      (command, { ..state, open: state.open || on_screen, })
+    }
   }
-  (command, { ..state, open: state.open || on_screen, })
 }
 
 ///|
-/// Whether a mounted tab should spawn its session now. `checkout_ready` is the
-/// conversation on screen, which a shell tab was opened from; a command tab
-/// was bound to a ready checkout when it was created, for a conversation that
-/// may not be the one on screen any more, so that readiness says nothing
-/// about it.
-fn Tab::awaits_session(self : Tab, checkout_ready : Bool) -> Bool {
-  (checkout_ready || self.command is Some(_)) &&
-  self.status is TabOpening(requested=false) &&
-  self.id is None
+/// Whether a mounted tab is eligible to spawn its PTY now. A command tab was
+/// bound to a ready checkout at creation and starts independently of whichever
+/// conversation is currently displayed; an interactive shell starts only when
+/// its own workspace is the ready active workspace on screen.
+fn Tab::awaits_session(
+  self : Tab,
+  checkout_ready~ : Bool,
+  active_group~ : WorkspaceKey?,
+) -> Bool {
+  guard self.status is TabOpening(requested=false) && self.id is None else {
+    return false
+  }
+  match self.command {
+    Some(_) => true
+    None => checkout_ready && active_group == Some(self.workspace)
+  }
+}
+
+///|
+/// Transition a waiting tab into `TabOpening(requested=true)` and dispatch its
+/// `terminal.open` request, recording the dimensions sent in the open call so
+/// any subsequent pre-open resize can be replayed on `Opened`.
+fn begin_open_session(
+  dispatch : @cmd.Emit[Msg],
+  state : State,
+  tab : Tab,
+  size : @xterm.Size,
+) -> (@cmd.Cmd, State) {
+  let cmd = open_session(
+    dispatch,
+    tab.workspace.channel(),
+    tab.key,
+    tab.session,
+    tab.workspace_path,
+    size.cols,
+    size.rows,
+    command?=tab.command.map(command => command.text),
+  )
+  (
+    cmd,
+    state.replace_tab({
+      ..tab,
+      status: TabOpening(requested=true),
+      size: Some(size),
+      opened_size: Some(size),
+    }),
+  )
 }
 
 ///|
@@ -156,44 +242,63 @@ fn Tab::abandoned(self : Tab, dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd? {
 }
 
 ///|
-/// Remove a tab and dispose its emulator. Emptying the visible group takes
-/// the panel with it: an open panel over an empty group would immediately
-/// respawn a shell (see `sync`), which must not happen when the user
-/// deliberately ended the last one.
-fn drop_tab(state : State, ctx : Ctx, key : String) -> (Array[@cmd.Cmd], State) {
-  let cmds = [dispose_tab(key)]
+/// Remove a tab from `State.tabs`; `assoc_by` unmounts its `@xterm.view` (with
+/// `ui/xterm` draining any already-submitted snapshot before calling
+/// `term.dispose()`). Emptying the visible group takes the panel with it: an
+/// open panel over an empty group would immediately respawn a shell (see
+/// `sync`), which must not happen when the user deliberately ended the last
+/// one.
+fn drop_tab(state : State, ctx : Ctx, key : String) -> State {
   let state = {
     ..state,
     tabs: state.tabs.filter(entry => entry.key != key),
     active: state.active.filter(entry => entry.1 != key),
-  }
-  let state = if state.open && state.visible_tabs(ctx).is_empty() {
-    { ..state, open: false, }
+  }.clear_focus_if(target => target == key)
+  if state.open && state.visible_tabs(ctx).is_empty() {
+    { ..state, open: false, shown: None, focus: None, }
   } else {
     state
   }
-  (cmds, state)
+}
+
+///|
+fn focus_fallback_if_shown(
+  state : State,
+  ctx : Ctx,
+  was_shown : Bool,
+  cmds : Array[@cmd.Cmd],
+) -> State {
+  guard was_shown else { return state }
+  let next_shown = if state.open {
+    state.active_tab(ctx).map(fallback => fallback.key)
+  } else {
+    None
+  }
+  let state = { ..state, shown: next_shown, }
+  match next_shown {
+    Some(fallback) => {
+      let (focus_cmd, focused) = state.request_focus(fallback)
+      cmds.push(focus_cmd)
+      focused
+    }
+    None => state
+  }
 }
 
 ///|
 /// Remove a command tab that is going away by itself: its command reported,
 /// or its session could not be opened. Nobody asked for the tab to go, so the
 /// tab that takes its place on screen must not take the keyboard with it —
-/// the user may be typing in the composer. The display is aimed here, without
-/// focus, so the reconcile that follows finds nothing left to re-aim.
-fn retire_command_tab(
-  state : State,
-  ctx : Ctx,
-  key : String,
-) -> (Array[@cmd.Cmd], State) {
-  let (cmds, state) = drop_tab(state, ctx, key)
+/// the user may be typing in the composer. `shown` is updated atomically here
+/// so `sync` sees no workspace switch and does not request focus.
+fn retire_command_tab(state : State, ctx : Ctx, key : String) -> State {
+  let state = drop_tab(state, ctx, key)
   let shown = if state.open {
     state.active_tab(ctx).map(tab => tab.key)
   } else {
     None
   }
-  cmds.push(apply_shown(shown, focus=false))
-  (cmds, { ..state, shown, })
+  { ..state, shown, }.prune_early_exits()
 }
 
 ///|
@@ -214,7 +319,6 @@ fn State::retire_missing_session(
       if tab.abandoned(dispatch) is Some(report) {
         commands.push(report)
       }
-      commands.push(dispose_tab(tab.key))
       if tab.id is Some(id) {
         commands.push(send_close(ctx.channel, id))
       }
@@ -227,7 +331,9 @@ fn State::retire_missing_session(
       tabs: self.tabs.filter(tab => !retired.contains(tab.key)),
       active: self.active.filter(entry => !retired.contains(entry.1)),
       shown: None,
-    },
+    }
+    .clear_focus_if(target => retired.contains(target))
+    .prune_early_exits(),
   )
 }
 
@@ -271,21 +377,23 @@ fn update(
     ToggleTerminal =>
       if state.open {
         // Hide only — every shell keeps running for the panel's return.
-        (@cmd.none, { ..state, open: false, })
+        (@cmd.none, { ..state, open: false, shown: None, focus: None, })
       } else if !checkout_ready {
         // An unresolved placement cannot safely choose a terminal group; a
         // missing checkout likewise has no directory in which to start one.
         (@cmd.none, state)
       } else {
         match state.active_tab(ctx) {
-          // This workspace group already has shells; `sync` reveals its
-          // tab once `open` flips.
-          Some(_) => (@cmd.none, { ..state, open: true, })
+          // This workspace group already has shells; reveal and focus it.
+          Some(tab) =>
+            { ..state, open: true, shown: Some(tab.key), }.request_focus(
+              tab.key,
+            )
           // First open in this workspace: start its first shell.
           None if ctx.connected &&
             !(ctx.channel is Cloud(..) &&
             state.interrupted_channels.contains(ctx.channel)) => {
-            let (cmd, state) = open_new_tab(dispatch, state, ctx)
+            let (cmd, state) = open_new_tab(state, ctx)
             (cmd, { ..state, open: true, })
           }
           // A remote socket can be between attempts. Keep the panel visible
@@ -297,7 +405,7 @@ fn update(
       }
     NewTerminal =>
       if checkout_ready && ctx.connected {
-        open_new_tab(dispatch, state, ctx)
+        open_new_tab(state, ctx)
       } else {
         (@cmd.none, state)
       }
@@ -311,48 +419,50 @@ fn update(
       guard state.tab_by_key(key) is Some(tab) else {
         return (@cmd.none, state)
       }
-      (@cmd.none, state.remember_active(tab.workspace, key))
+      let state = state.remember_active(tab.workspace, key)
+      if state.open {
+        { ..state, shown: Some(key), }.request_focus(key)
+      } else {
+        (@cmd.none, state)
+      }
     }
     TabClosed(key~) => {
       guard state.tab_by_key(key) is Some(tab) else {
         return (@cmd.none, state)
       }
-      // A command tab reads its screen before the emulator is disposed.
-      let cmds = match tab.abandoned(dispatch) {
+      let was_shown = state.open && state.shown == Some(key)
+      // A command tab reads its screen before `assoc_by` unmounts the widget;
+      // `report_command` runs in the immediate drain so `ui/xterm` retains the
+      // underlying terminal until the snapshot callback completes.
+      let cmds : Array[@cmd.Cmd] = match tab.abandoned(dispatch) {
         Some(report) => [report]
         None => []
       }
-      let (dropped, state) = drop_tab(state, ctx, key)
-      cmds.append(dropped)
+      let state = drop_tab(state, ctx, key).prune_early_exits()
       if tab.id is Some(id) {
         cmds.push(send_close(tab.workspace.channel(), id))
       }
-      // `sync` reveals the group's fallback tab, if the closed one was on
-      // screen.
+      let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
       (@cmd.batch(cmds), state)
     }
     EmulatorReady(key~, cols~, rows~) => {
-      // Ready reports are idempotent (mount_tab re-reports on reveal); only
-      // a tab still waiting for its first session spawns one.
+      // Ready reports are idempotent; record the latest size and spawn the PTY
+      // if this tab is eligible now. If a shell's checkout is unresolved right
+      // now, `sync` replays `begin_open_session` once its workspace returns.
       guard state.tab_by_key(key) is Some(tab) else {
         return (@cmd.none, state)
       }
-      if tab.awaits_session(checkout_ready) {
-        (
-          open_session(
-            dispatch,
-            tab.workspace.channel(),
-            key,
-            tab.session,
-            tab.workspace_path,
-            cols,
-            rows,
-            command?=tab.command.map(command => command.text),
-          ),
-          state.replace_tab({ ..tab, status: TabOpening(requested=true), }),
-        )
+      let size : @xterm.Size = { cols, rows, }
+      if tab.awaits_session(checkout_ready~, active_group=workspace_key(ctx)) {
+        begin_open_session(dispatch, state, tab, size)
       } else {
-        (@cmd.none, state)
+        let resized = tab.size != Some(size)
+        let state = state.replace_tab({ ..tab, size: Some(size), })
+        if resized && tab.status is TabRunning && tab.id is Some(id) {
+          (send_resize(tab.workspace.channel(), id, cols, rows), state)
+        } else {
+          (@cmd.none, state)
+        }
       }
     }
     Opened(channel~, key~, id~) => {
@@ -371,8 +481,8 @@ fn update(
         }
         guard state.tab_by_key(key) is Some(tab) &&
           tab.workspace.channel() == channel &&
-          tab.status is TabOpening(..) else {
-          return (drop_pending(channel, id), state)
+          tab.status is TabOpening(requested=true) else {
+          return (drop_pending(channel, id), state.prune_early_exits())
         }
         match tab.command {
           // A quick command (`true`, `ls`) is exactly this race. Its output
@@ -384,51 +494,57 @@ fn update(
                 flush_pending(channel, key, id),
                 report_command(dispatch, key, command.shell, exit_code_of(code)),
               ]),
-              state.replace_tab({ ..tab, status: TabExited(code~), }),
+              state
+              .replace_tab({ ..tab, status: TabExited(code~), })
+              .prune_early_exits(),
             )
           None => {
-            let (cmds, state) = drop_tab(state, ctx, key)
-            cmds.push(drop_pending(channel, id))
+            let was_shown = state.open && state.shown == Some(key)
+            let state = drop_tab(state, ctx, key).prune_early_exits()
+            let cmds = [drop_pending(channel, id)]
+            let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
             (@cmd.batch(cmds), state)
           }
         }
       } else if state.tab_by_key(key) is Some(tab) &&
         tab.workspace.channel() == channel &&
-        tab.status is TabOpening(..) {
+        tab.status is TabOpening(requested=true) {
         let (send, tab) = start_input(dispatch, {
           ..tab,
           id: Some(id),
           status: TabRunning,
         })
-        (
-          @cmd.batch([flush_pending(channel, key, id), send]),
-          state.replace_tab(tab),
-        )
+        let cmds : Array[@cmd.Cmd] = [flush_pending(channel, key, id)]
+        if tab.size is Some(latest) && tab.opened_size != Some(latest) {
+          cmds.push(send_resize(channel, id, latest.cols, latest.rows))
+        }
+        cmds.push(send)
+        (@cmd.batch(cmds), state.replace_tab(tab).prune_early_exits())
       } else {
         // The tab was closed while the open was in flight; the session
         // belongs to nobody, so retire it on the host connection that opened
         // it, even if another device is focused now.
         (
           @cmd.batch([send_close(channel, id), drop_pending(channel, id)]),
-          state,
+          state.prune_early_exits(),
         )
       }
     }
     OpenFailed(key~, message~) =>
       match state.tab_by_key(key) {
-        // Nothing ran, so there is no screen worth keeping: the tab goes and
-        // the command is handed back.
-        Some({ command: Some(command), .. }) => {
-          let (cmds, state) = retire_command_tab(state, ctx, key)
-          cmds.push(dispatch(CommandNotStarted(shell=command.shell, message~)))
-          (@cmd.batch(cmds), state)
+        // Accept open/load failures only while the tab is still opening.
+        Some({ command: Some(command), status: TabOpening(..), .. }) => {
+          let state = retire_command_tab(state, ctx, key)
+          (dispatch(CommandNotStarted(shell=command.shell, message~)), state)
         }
-        Some(tab) =>
+        Some({ status: TabOpening(..), .. } as tab) =>
           (
             @cmd.none,
-            state.replace_tab({ ..tab, status: TabFailed(message~), }),
+            state
+            .replace_tab({ ..tab, status: TabFailed(message~), })
+            .prune_early_exits(),
           )
-        None => (@cmd.none, state)
+        Some(_) | None => (@cmd.none, state)
       }
     UserInput(key~, data~) | BinaryInput(key~, data~) => {
       guard checkout_ready &&
@@ -454,15 +570,17 @@ fn update(
     InputSettled(key~, id~, token~, result~) =>
       finish_input(dispatch, state, key, id, token, result)
     LinkActivated(url=_) | InputFailed(message=_) => (@cmd.none, state)
-    ViewportResized(key~, cols~, rows~) =>
-      if checkout_ready &&
-        state.tab_by_key(key) is Some(tab) &&
-        tab.status is TabRunning &&
-        tab.id is Some(id) {
+    ViewportResized(key~, cols~, rows~) => {
+      guard state.tab_by_key(key) is Some(tab) else {
+        return (@cmd.none, state)
+      }
+      let state = state.replace_tab({ ..tab, size: Some({ cols, rows, }), })
+      if checkout_ready && tab.status is TabRunning && tab.id is Some(id) {
         (send_resize(tab.workspace.channel(), id, cols, rows), state)
       } else {
         (@cmd.none, state)
       }
+    }
     // The command's result is with the conversation now, so its tab has
     // served: it retires like a shell tab whose shell exited. A tab already
     // torn down (closed, disconnected) is simply not found.
@@ -473,26 +591,33 @@ fn update(
         .find_first(tab => {
           tab.command is Some(command) && command.shell == shell
         }) {
-        Some(tab) => {
-          let (cmds, state) = retire_command_tab(state, ctx, tab.key)
-          (@cmd.batch(cmds), state)
-        }
+        Some(tab) => (@cmd.none, retire_command_tab(state, ctx, tab.key))
         None => (@cmd.none, state)
       }
     // Its tab was dropped where the open failed.
     CommandNotStarted(..) => (@cmd.none, state)
-    RevealCommand(shell~) => {
-      let state = match
+    RevealCommand(shell~) =>
+      match
         state.tabs
         .iter()
         .find_first(tab => {
           tab.command is Some(command) && command.shell == shell
         }) {
-        Some(tab) => state.remember_active(tab.workspace, tab.key)
-        None => state
+        Some(tab) => {
+          let state = {
+            ..state.remember_active(tab.workspace, tab.key),
+            open: true,
+            shown: Some(tab.key),
+          }
+          state.request_focus(tab.key)
+        }
+        None => {
+          // Open the panel without manufacturing a focus request for an
+          // unrelated fallback terminal if the command already retired.
+          let shown = state.active_tab(ctx).map(tab => tab.key)
+          (@cmd.none, { ..state, open: true, shown, })
+        }
       }
-      (@cmd.none, { ..state, open: true, })
-    }
     SessionExited(channel~, id~, code~) =>
       match state.tab_by_id(channel, id) {
         // The command ended, on its own or interrupted. The tab stays, with
@@ -505,18 +630,22 @@ fn update(
         // The shell ended (Ctrl+D, `exit`, or a crash): its tab retires,
         // and the visible group's last tab takes the panel with it.
         Some(tab) => {
-          let (cmds, state) = drop_tab(state, ctx, tab.key)
+          let was_shown = state.open && state.shown == Some(tab.key)
+          let state = drop_tab(state, ctx, tab.key).prune_early_exits()
+          let cmds : Array[@cmd.Cmd] = []
+          let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
           (@cmd.batch(cmds), state)
         }
         None =>
           if state.tabs.any(tab => {
-              tab.workspace.channel() == channel && tab.status is TabOpening(..)
+              tab.workspace.channel() == channel &&
+              tab.status is TabOpening(requested=true)
             }) {
             // A command tab may be the one opening: keep the output buffered
             // for it until the reply says whose session this was.
             let commands_opening = state.tabs.any(tab => {
               tab.workspace.channel() == channel &&
-              tab.status is TabOpening(..) &&
+              tab.status is TabOpening(requested=true) &&
               tab.command is Some(_)
             })
             (
@@ -572,7 +701,6 @@ fn disconnect(
       } else if tab.abandoned(dispatch) is Some(report) {
         commands.push(report)
       }
-      commands.push(dispose_tab(tab.key))
     }
   }
   let shown = match state.shown {
@@ -603,7 +731,7 @@ fn disconnect(
       exited_before_open: state.exited_before_open.filter(owner => {
         owner.0 != channel
       }),
-    },
+    }.clear_focus_if(target => retired_keys.contains(target)),
   )
 }
 
@@ -621,79 +749,64 @@ fn exit_code_of(code : Int32) -> Int32? {
 }
 
 ///|
-/// Reconcile the emulator display with the active conversation after every
+/// Reconcile the terminal state with the active conversation after every
 /// message (the main package calls this like `@fileeditor.sync`). A
 /// conversation switch produces no terminal message, yet it changes which
-/// workspace group — and so which tab's emulator — belongs on screen; and
-/// with the panel open, landing in a workspace that has no shell yet starts
-/// its first one, so every workspace greets the user with its own terminal.
+/// workspace group belongs on screen; with the panel open, landing in a
+/// workspace that has no shell yet starts its first one, and returning to a
+/// workspace with a parked ready emulator replays `terminal.open`.
 fn sync(
   dispatch : @cmd.Emit[Msg],
   state : State,
   ctx : Ctx,
 ) -> (State, @cmd.Cmd) {
+  let state = state.prune_early_exits()
   if ctx.placement is None {
     // Preserve existing groups, but reveal none of them while this
     // conversation's group is unknown. A later placement reply can then
     // select or create the correct group without migrating any tab.
-    let shown_changed = state.shown is Some(_)
-    let theme_changed = state.synced_dark_mode != Some(ctx.dark_mode)
-    let commands : Array[@cmd.Cmd] = []
-    if shown_changed {
-      commands.push(apply_shown(None))
-    }
-    if theme_changed {
-      commands.push(apply_theme())
-    }
-    return (
-      { ..state, shown: None, synced_dark_mode: Some(ctx.dark_mode), },
-      @cmd.batch(commands),
-    )
+    return ({ ..state, shown: None, }, @cmd.none)
   }
   if ctx.placement is Some(@interop.MissingWorktree(..)) {
-    let shown_changed = state.shown is Some(_)
-    let theme_changed = state.synced_dark_mode != Some(ctx.dark_mode)
     let (commands, state) = state.retire_missing_session(dispatch, ctx)
-    if shown_changed {
-      commands.push(apply_shown(None))
+    return (state, @cmd.batch(commands))
+  }
+  let commands : Array[@cmd.Cmd] = []
+  let mut state = state
+  let checkout_ready = ctx.placement is Some(placement) && placement.is_ready()
+  let active_group = workspace_key(ctx)
+  // Replay `terminal.open` for any tab whose emulator reported dimensions
+  // while its workspace was not ready (or a command tab still waiting).
+  for tab in state.tabs {
+    guard tab.size is Some(size) &&
+      tab.awaits_session(checkout_ready~, active_group~) else {
+      continue
     }
-    if theme_changed {
-      commands.push(apply_theme())
-    }
-    return (
-      { ..state, synced_dark_mode: Some(ctx.dark_mode), },
-      @cmd.batch(commands),
-    )
+    let (open_cmd, next_state) = begin_open_session(dispatch, state, tab, size)
+    commands.push(open_cmd)
+    state = next_state
   }
   if state.open &&
     ctx.connected &&
     state.visible_tabs(ctx).is_empty() &&
     !(ctx.channel is Cloud(..) &&
     state.interrupted_channels.contains(ctx.channel)) {
-    let (cmd, state) = open_new_tab(dispatch, state, ctx)
-    let theme_changed = state.synced_dark_mode != Some(ctx.dark_mode)
-    let state = { ..state, synced_dark_mode: Some(ctx.dark_mode), }
-    if theme_changed {
-      return (state, @cmd.batch([cmd, apply_theme()]))
-    }
-    return (state, cmd)
+    let (cmd, next_state) = open_new_tab(state, ctx)
+    commands.push(cmd)
+    return (next_state, @cmd.batch(commands))
   }
   let desired = if state.open {
     state.active_tab(ctx).map(tab => tab.key)
   } else {
     None
   }
-  let shown_changed = desired != state.shown
-  let theme_changed = state.synced_dark_mode != Some(ctx.dark_mode)
-  let state = {
-    ..state,
-    shown: desired,
-    synced_dark_mode: Some(ctx.dark_mode),
+  if desired != state.shown {
+    state = { ..state, shown: desired, }
+    if desired is Some(key) {
+      let (focus_cmd, focused) = state.request_focus(key)
+      commands.push(focus_cmd)
+      state = focused
+    }
   }
-  match (shown_changed, theme_changed) {
-    (false, false) => (state, @cmd.none)
-    (true, false) => (state, apply_shown(desired))
-    (false, true) => (state, apply_theme())
-    (true, true) => (state, @cmd.batch([apply_shown(desired), apply_theme()]))
-  }
+  (state, @cmd.batch(commands))
 }

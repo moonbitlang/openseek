@@ -41,6 +41,12 @@ test "an exit before the open reply cannot revive a dead terminal" {
   let ctx = local_ctx("exit-race", @interop.WorkspaceRoot(root=workspace))
   let (_, opening) = update(emit, ToggleTerminal, State::empty(), ctx)
   let key = opening.tabs[0].key
+  let (_, opening) = update(
+    emit,
+    EmulatorReady(key~, cols=80, rows=24),
+    opening,
+    ctx,
+  )
   let terminal_id = "terminal-exit-race"
   let (_, exited) = update(
     emit,
@@ -73,19 +79,74 @@ test "an exit before the open reply cannot revive a dead terminal" {
 }
 
 ///|
-test "sync records color-scheme changes even when the shown tab is unchanged" {
-  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
-  guard @resource.of_path(@interop.ChannelId::Local, "/scratch/theme")
-    is Some(scratch_root) else {
-    fail("scratch resource fixture was invalid")
+test "targeted focus requests follow explicit reveals and never steal composer focus" {
+  let (ctx, input, _, emit) = command_fixture("focus-rules")
+  // Opening an interactive shell targets it for focus.
+  let (_, shell_open) = update(emit, ToggleTerminal, State::empty(), ctx)
+  let shell_key = shell_open.tabs[0].key
+  guard shell_open.focus is Some({ key: focus_key, seq: seq_a, }) else {
+    fail("expected initial shell focus request")
   }
-  let light_ctx = local_ctx("theme", @interop.Scratch(root=Some(scratch_root)))
-  let (light, _) = sync(emit, State::empty(), light_ctx)
-  assert_true(light.shown is None)
-  assert_true(light.synced_dark_mode is Some(false))
-  let (dark, _) = sync(emit, light, { ..light_ctx, dark_mode: true, })
-  assert_true(dark.shown is None)
-  assert_true(dark.synced_dark_mode is Some(true))
+  assert_eq(focus_key, shell_key)
+  // Running a foreground `!` command invalidates any unconsumed shell focus
+  // request so automatic command retirement can never steal composer focus.
+  let cmd_state = start_command(shell_open, emit, input, "s-1", "ls")
+  let cmd_key = cmd_state.tabs[1].key
+  assert_true(cmd_state.focus is None)
+  assert_eq(cmd_state.shown, Some(cmd_key))
+  // Retiring the command automatically returns display to the shell without
+  // issuing a focus request.
+  let (_, retired) = update(
+    emit,
+    CommandFinished(shell="s-1", exit_code=Some(0), output="", truncated=false),
+    cmd_state,
+    ctx,
+  )
+  assert_eq(retired.shown, Some(shell_key))
+  assert_true(retired.focus is None)
+  let (synced, _) = sync(emit, retired, ctx)
+  assert_true(synced.focus is None)
+  // Opening a second shell focuses it with a fresh seq; closing the inactive
+  // first shell leaves focus untouched.
+  let (_, two) = update(emit, NewTerminal, synced, ctx)
+  let second_key = two.tabs[1].key
+  guard two.focus is Some({ key: second_focus_key, seq: seq_b, }) else {
+    fail("expected focus on second shell")
+  }
+  assert_eq(second_focus_key, second_key)
+  assert_true(seq_b > seq_a)
+  let (_, closed_inactive) = update(emit, TabClosed(key=shell_key), two, ctx)
+  assert_true(closed_inactive.focus == two.focus)
+  // Opening a third shell and closing it (active) hands focus back to second.
+  let (_, with_third) = update(emit, NewTerminal, closed_inactive, ctx)
+  let third_key = with_third.tabs[1].key
+  let (_, closed_active) = update(
+    emit,
+    TabClosed(key=third_key),
+    with_third,
+    ctx,
+  )
+  assert_true(
+    closed_active.focus is Some({ key, seq, }) &&
+    key == second_key &&
+    seq > with_third.next_focus_seq,
+  )
+  // RevealCommand for an already-retired command opens panel without focusing
+  // an unrelated fallback shell.
+  let (_, hidden) = update(emit, ToggleTerminal, closed_active, ctx)
+  let (_, revealed_missing) = update(
+    emit,
+    RevealCommand(shell="already-gone"),
+    hidden,
+    ctx,
+  )
+  assert_true(revealed_missing.open)
+  assert_true(revealed_missing.focus is None)
+  let (synced_missing, _) = sync(emit, revealed_missing, ctx)
+  assert_true(synced_missing.focus is None)
+  // open_terminal on screen reuses existing tab and requests focus.
+  let (_, reused) = synced_missing.open_terminal(emit, input, on_screen=true)
+  assert_true(reused.focus is Some({ key, .. }) && key == second_key)
 }
 
 ///|
@@ -115,6 +176,12 @@ test "terminal UUIDs route independently of the focused device" {
     local_ctx,
   )
   let local_key = local_opening.tabs[0].key
+  let (_, local_opening) = update(
+    emit,
+    EmulatorReady(key=local_key, cols=80, rows=24),
+    local_opening,
+    local_ctx,
+  )
   let local_id = "terminal-local"
   let (_, local_running) = update(
     emit,
@@ -124,6 +191,12 @@ test "terminal UUIDs route independently of the focused device" {
   )
   let (_, both_opening) = update(emit, NewTerminal, local_running, remote_ctx)
   let remote_key = both_opening.tabs[1].key
+  let (_, both_opening) = update(
+    emit,
+    EmulatorReady(key=remote_key, cols=80, rows=24),
+    both_opening,
+    remote_ctx,
+  )
   let remote_id = "terminal-remote"
   let (_, both_running) = update(
     emit,
@@ -169,6 +242,8 @@ test "a disconnected channel retires only its terminal tabs" {
         session: "local",
         workspace_path: Some(local_workspace),
         status: TabRunning,
+        size: Some({ cols: 80, rows: 24, }),
+        opened_size: Some({ cols: 80, rows: 24, }),
         command: None,
         input: InputQueue::empty(),
       },
@@ -180,6 +255,8 @@ test "a disconnected channel retires only its terminal tabs" {
         session: "remote",
         workspace_path: Some(remote_workspace),
         status: TabRunning,
+        size: Some({ cols: 80, rows: 24, }),
+        opened_size: Some({ cols: 80, rows: 24, }),
         command: None,
         input: InputQueue::empty(),
       },
@@ -189,11 +266,12 @@ test "a disconnected channel retires only its terminal tabs" {
       (Project(remote, remote_workspace), "tab-remote"),
     ],
     shown: Some("tab-remote"),
+    focus: Some({ key: "tab-remote", seq: 1, }),
+    next_focus_seq: 1,
     exited_before_open: [
       (Host(remote), "exited-remote", 0),
       (Host(local_channel), "exited-local", 0),
     ],
-    synced_dark_mode: Some(false),
     live_channels: [Host(local_channel), Host(remote)],
     interrupted_channels: [],
     cloud_failures: [],
@@ -268,6 +346,12 @@ test "a missing checkout refuses new PTYs and retires only its conversation" {
   )
   let (_, opening) = update(emit, ToggleTerminal, State::empty(), ctx)
   let opening_key = opening.tabs[0].key
+  let (_, opening) = update(
+    emit,
+    EmulatorReady(key=opening_key, cols=80, rows=24),
+    opening,
+    ctx,
+  )
   let (_, running) = update(
     emit,
     Opened(
@@ -285,6 +369,12 @@ test "a missing checkout refuses new PTYs and retires only its conversation" {
   }
   let (_, other_opening) = update(emit, NewTerminal, running, other_ctx)
   let other_key = other_opening.tabs[1].key
+  let (_, other_opening) = update(
+    emit,
+    EmulatorReady(key=other_key, cols=80, rows=24),
+    other_opening,
+    other_ctx,
+  )
   let (_, both_running) = update(
     emit,
     Opened(
@@ -470,6 +560,12 @@ test "a command tab waits for its report after exit, then retires" {
   let (ctx, input, _, emit) = command_fixture("exit-command")
   let opening = start_command(State::empty(), emit, input, "s-1", "ls")
   let key = opening.tabs[0].key
+  let (_, opening) = update(
+    emit,
+    EmulatorReady(key~, cols=80, rows=24),
+    opening,
+    ctx,
+  )
   let (_, running) = update(
     emit,
     Opened(channel=Host(@interop.ChannelId::Local), key~, id="pty-1"),
@@ -504,6 +600,12 @@ test "a quick command that exits before its open reply still reports" {
   let (ctx, input, _, emit) = command_fixture("quick-command")
   let opening = start_command(State::empty(), emit, input, "s-1", "true")
   let key = opening.tabs[0].key
+  let (_, opening) = update(
+    emit,
+    EmulatorReady(key~, cols=80, rows=24),
+    opening,
+    ctx,
+  )
   let (_, early) = update(
     emit,
     SessionExited(
@@ -574,10 +676,25 @@ test "a command tab opens its session whatever conversation is on screen" {
   // The conversation on screen may have no resolved checkout; a shell tab
   // waits for it, the command tab does not.
   let tab = opening.tabs[0]
-  assert_true(tab.awaits_session(false))
-  assert_false({ ..tab, command: None, }.awaits_session(false))
-  assert_true({ ..tab, command: None, }.awaits_session(true))
-  assert_false({ ..tab, status: TabRunning, }.awaits_session(true))
+  assert_true(tab.awaits_session(checkout_ready=false, active_group=None))
+  assert_false(
+    { ..tab, command: None, }.awaits_session(
+      checkout_ready=false,
+      active_group=Some(tab.workspace),
+    ),
+  )
+  assert_true(
+    { ..tab, command: None, }.awaits_session(
+      checkout_ready=true,
+      active_group=Some(tab.workspace),
+    ),
+  )
+  assert_false(
+    { ..tab, status: TabRunning, }.awaits_session(
+      checkout_ready=true,
+      active_group=Some(tab.workspace),
+    ),
+  )
 }
 
 ///|
@@ -600,4 +717,156 @@ test "a command for a workspace that is not on screen leaves the display alone" 
   assert_true(started.shown == shown)
   // The group's remembered tab is still the shell.
   assert_true(started.active_tab(ctx) is Some({ command: None, .. }))
+}
+
+///|
+test "readiness replays when returning from unresolved placement and never leaks across workspaces" {
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  guard @resource.of_path(@interop.ChannelId::Local, "/work/a") is Some(ws_a) &&
+    @resource.of_path(@interop.ChannelId::Local, "/work/c") is Some(ws_c) else {
+    fail("invalid workspace fixtures")
+  }
+  let ctx_a = local_ctx("chat-a", @interop.WorkspaceRoot(root=ws_a))
+  let ctx_b = { ..ctx_a, session: "chat-b", placement: None, }
+  let ctx_c = local_ctx("chat-c", @interop.WorkspaceRoot(root=ws_c))
+  // Ordering 1: Open A -> unresolved B -> EmulatorReady A -> ready C -> return A.
+  let (_, opened_a) = update(emit, ToggleTerminal, State::empty(), ctx_a)
+  let key_a = opened_a.tabs[0].key
+  let (parked, _) = sync(emit, opened_a, ctx_b)
+  let (_, recorded) = update(
+    emit,
+    EmulatorReady(key=key_a, cols=100, rows=30),
+    parked,
+    ctx_b,
+  )
+  assert_true(recorded.tabs[0].status is TabOpening(requested=false))
+  assert_eq(recorded.tabs[0].size, Some({ cols: 100, rows: 30, }))
+  let (at_c, _) = sync(emit, recorded, ctx_c)
+  assert_true(at_c.tabs[0].status is TabOpening(requested=false))
+  let (back_at_a, _) = sync(emit, at_c, ctx_a)
+  assert_true(back_at_a.tabs[0].status is TabOpening(requested=true))
+  assert_eq(back_at_a.tabs[0].opened_size, Some({ cols: 100, rows: 30, }))
+
+  // Ordering 2: Open A -> unresolved B -> ready C -> EmulatorReady A -> return A.
+  let (_, opened_a2) = update(emit, ToggleTerminal, State::empty(), ctx_a)
+  let key_a2 = opened_a2.tabs[0].key
+  let (parked2, _) = sync(emit, opened_a2, ctx_b)
+  let (at_c2, _) = sync(emit, parked2, ctx_c)
+  let (_, ready_while_at_c) = update(
+    emit,
+    EmulatorReady(key=key_a2, cols=90, rows=28),
+    at_c2,
+    ctx_c,
+  )
+  assert_true(ready_while_at_c.tabs[0].status is TabOpening(requested=false))
+  assert_eq(ready_while_at_c.tabs[0].size, Some({ cols: 90, rows: 28, }))
+  let (back_at_a2, _) = sync(emit, ready_while_at_c, ctx_a)
+  assert_true(back_at_a2.tabs[0].status is TabOpening(requested=true))
+  assert_eq(back_at_a2.tabs[0].opened_size, Some({ cols: 90, rows: 28, }))
+}
+
+///|
+test "pre-open resizes update tab size independently of opened_size" {
+  let (ctx, _, _, emit) = command_fixture("pre-open-resize")
+  let (_, state) = update(emit, ToggleTerminal, State::empty(), ctx)
+  let key = state.tabs[0].key
+  let (_, state) = update(
+    emit,
+    EmulatorReady(key~, cols=80, rows=24),
+    state,
+    ctx,
+  )
+  assert_eq(state.tabs[0].opened_size, Some({ cols: 80, rows: 24, }))
+  let (_, resized) = update(
+    emit,
+    ViewportResized(key~, cols=120, rows=40),
+    state,
+    ctx,
+  )
+  assert_eq(resized.tabs[0].size, Some({ cols: 120, rows: 40, }))
+  assert_eq(resized.tabs[0].opened_size, Some({ cols: 80, rows: 24, }))
+  let (_, running) = update(
+    emit,
+    Opened(channel=ctx.channel, key~, id="pty-1"),
+    resized,
+    ctx,
+  )
+  assert_true(running.tabs[0].status is TabRunning)
+  assert_eq(running.tabs[0].size, Some({ cols: 120, rows: 40, }))
+}
+
+///|
+test "closing TabOpening(true) ignores late OpenFailed and prunes obsolete early exits" {
+  let (ctx, input, sent, emit) = command_fixture("late-open-fail")
+  let opening = start_command(State::empty(), emit, input, "s-1", "sleep 5")
+  let key = opening.tabs[0].key
+  let (_, opening) = update(
+    emit,
+    EmulatorReady(key~, cols=80, rows=24),
+    opening,
+    ctx,
+  )
+  // Inject an unrelated early exit while this open is pending.
+  let (_, with_early) = update(
+    emit,
+    SessionExited(channel=ctx.channel, id="unrelated-pty", code=0),
+    opening,
+    ctx,
+  )
+  assert_eq(with_early.exited_before_open.length(), 1)
+  // User closes the opening command tab; obsolete early exits are pruned.
+  let (_, closed) = update(emit, TabClosed(key~), with_early, ctx)
+  assert_true(closed.tabs.is_empty())
+  assert_true(closed.exited_before_open.is_empty())
+  // Late OpenFailed must not emit CommandNotStarted.
+  let (_, after_fail) = update(
+    emit,
+    OpenFailed(key~, message="late failure"),
+    closed,
+    ctx,
+  )
+  assert_true(after_fail == closed)
+  assert_false(sent.any(msg => msg is CommandNotStarted(..)))
+}
+
+///|
+test "OpenFailed is accepted in TabOpening(false) and ignored once TabRunning" {
+  let (ctx, input, sent, emit) = command_fixture("open-fail-guard")
+  let cmd_opening = start_command(State::empty(), emit, input, "s-load", "ls")
+  let cmd_key = cmd_opening.tabs[0].key
+  let (_, failed) = update(
+    emit,
+    OpenFailed(key=cmd_key, message="xterm bundle is unavailable"),
+    cmd_opening,
+    ctx,
+  )
+  assert_true(failed.tabs.is_empty())
+  assert_true(
+    sent
+    is [
+      ..,
+      CommandNotStarted(shell="s-load", message="xterm bundle is unavailable"),
+    ],
+  )
+  let (_, shell) = update(emit, ToggleTerminal, State::empty(), ctx)
+  let shell_key = shell.tabs[0].key
+  let (_, shell) = update(
+    emit,
+    EmulatorReady(key=shell_key, cols=80, rows=24),
+    shell,
+    ctx,
+  )
+  let (_, running) = update(
+    emit,
+    Opened(channel=ctx.channel, key=shell_key, id="pty-run"),
+    shell,
+    ctx,
+  )
+  let (_, after_late_fail) = update(
+    emit,
+    OpenFailed(key=shell_key, message="stale"),
+    running,
+    ctx,
+  )
+  assert_true(after_late_fail == running)
 }
