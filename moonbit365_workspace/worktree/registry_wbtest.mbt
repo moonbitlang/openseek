@@ -69,6 +69,13 @@ async test "worktree registry decode drops malformed entries" {
   }
   @fsx.write_text(registry.worktrees_file(root).to_path(), payload.stringify())
   let entries = registry.read_worktrees_unlocked(root)
+  try {
+    ignore(registry.list(root, strict=true))
+    fail("incomplete registry accepted as a complete snapshot")
+  } catch {
+    WorktreeError(_) => ()
+    error => raise error
+  }
   assert_eq(entries.length(), 4)
   assert_eq(entries[0].name, "ok")
   assert_true(entries[0].checkout is Branch("openseek/ok"))
@@ -140,15 +147,12 @@ async test "single-member registry rows read as member lists and are rewritten a
 
 ///|
 #cfg(not(platform="windows"))
-async test "external metadata and host records govern a shared checkout" {
-  let root = worktree_test_root("worktree-host-")
-  defer @fs.remove(root.to_string(), recursive=true)
-  let repo = root.join("repo")
-  prepare_git_repo(repo)
-  let metadata = root.join("metadata")
-  let registry = test_registry(metadata)
-  let records = Map::from_array([("second", repo)])
-  let host : Host = {
+fn test_worktree_host(
+  repo : @pathx.Absolute,
+  registry : Registry,
+  records : Map[String, @pathx.Absolute],
+) -> Host {
+  {
     registry,
     lifecycle_lock: Mutex(),
     registered_dir: dir => if dir == repo { Some(dir) } else { None },
@@ -165,6 +169,19 @@ async test "external metadata and host records govern a shared checkout" {
     record_exists: (dir, session) => records.get(session) == Some(dir),
     drain_sessions: _ => (),
   }
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "external metadata and host records govern a shared checkout" {
+  let root = worktree_test_root("worktree-host-")
+  defer @fs.remove(root.to_string(), recursive=true)
+  let repo = root.join("repo")
+  prepare_git_repo(repo)
+  let metadata = root.join("metadata")
+  let registry = test_registry(metadata)
+  let records = Map::from_array([("second", repo)])
+  let host = test_worktree_host(repo, registry, records)
   let created = host.create(repo, "first", _ => ())
   let checkout = repo.join(".worktrees").join(created.name)
   registry.add_session_to_worktree(
