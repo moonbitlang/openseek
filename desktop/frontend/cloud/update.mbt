@@ -426,28 +426,36 @@ pub fn State::can_send(self : State, id : String) -> Bool {
 
 ///|
 fn State::forget(self : State, id : String) -> State {
+  self.forget_sessions([id])
+}
+
+///|
+fn State::forget_sessions(self : State, ids : Array[String]) -> State {
+  let removed = Set::from_array(ids)
   let conversations = self.conversations.copy()
-  conversations.remove(id)
   let deletions = self.deletions.copy()
-  deletions.remove(id)
   let metadata_saves = self.metadata_saves.copy()
-  metadata_saves.remove(id)
   let unlisted_archives = self.unlisted_archives.copy()
-  unlisted_archives.remove(id)
+  let retired = Set::from_array(self.retired)
+  for id in removed {
+    conversations.remove(id)
+    deletions.remove(id)
+    metadata_saves.remove(id)
+    unlisted_archives.remove(id)
+    retired.insert(id)
+  }
   {
     ..self,
-    sessions: self.sessions.filter(session => session.id != id),
+    sessions: self.sessions.filter(session => !removed.contains(session.id)),
     unlisted_archives,
     list_etag: None,
-    cached_sessions: self.cached_sessions.filter(session => session.id != id),
+    cached_sessions: self.cached_sessions.filter(session => {
+      !removed.contains(session.id)
+    }),
     conversations,
     deletions,
     metadata_saves,
-    retired: if self.retired.contains(id) {
-      self.retired
-    } else {
-      [..self.retired, id]
-    },
+    retired: retired.to_array(),
   }
 }
 
@@ -730,6 +738,10 @@ pub fn update(
           })
         }
       })
+      // A project can be created before the startup cache read finishes.
+      for project in state.projects {
+        projects[project.id] = project
+      }
       (
         {
           ..state,
@@ -741,6 +753,54 @@ pub fn update(
         @cmd.none,
         None,
       )
+    }
+    ChangeProject(account, edit) => {
+      guard token is Some(token) &&
+        state.user_id == Some(account) &&
+        state.project_request is None &&
+        edit.valid_for(state) else {
+        return (state, @cmd.none, None)
+      }
+      let request = state.sequence + 1
+      let next = {
+        ..state,
+        sequence: request,
+        project_request: Some(request),
+        notice: None,
+      }
+      (next, run(emit, () => edit.send(token, next, request)), None)
+    }
+    ProjectReply(epoch, request, result) => {
+      guard state.epoch == epoch && state.project_request == Some(request) else {
+        return (state, @cmd.none, None)
+      }
+      let next = { ..state, project_request: None, }
+      match result {
+        Err(error) =>
+          ({ ..next, needs_sign_in: error is Unauthorized, }, @cmd.none, None)
+        Ok(Saved(project)) => {
+          let projects = next.projects.copy()
+          match projects.search_by(p => p.id == project.id) {
+            Some(index) => projects[index] = project
+            None => projects.push(project)
+          }
+          let saved = { ..next, projects, }
+          let (refreshing, cmd) = saved.list(token, emit)
+          let cache = if saved.sessions.any(row => {
+              row.project_id == Some(project.id)
+            }) {
+            saved.cache_titles(token, saved.sessions)
+          } else {
+            @cmd.none
+          }
+          (refreshing, @cmd.batch([cache, cmd]), None)
+        }
+        Ok(Removed(id, previous)) => {
+          let (removed, cmd) = next.remove_project(id, previous, token)
+          let (refreshing, refresh) = removed.list(token, emit)
+          (refreshing, @cmd.batch([cmd, refresh]), None)
+        }
+      }
     }
     Create | SetDestination(_) => {
       let destination = if msg is SetDestination(target) {

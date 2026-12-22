@@ -10,6 +10,7 @@ priv enum DynamicMessage {
   DDeleteConversation(String)
   DDeleteIndependentConversation(String)
   DDeleteCloudConversation(String)
+  DDeleteCloudProject(String)
   DDeleteWorktreeConversation(String, String)
   DDeleteDirtyWorktreeConversation(String, String, String)
 }
@@ -65,6 +66,16 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (SimplifiedChinese, DOffline(name)) => "\{name} 已离线"
     (TraditionalChinese, DOffline(name)) => "\{name} 已離線"
     (Japanese, DOffline(name)) => "\{name} はオフラインです"
+    (English, DDeleteCloudProject(name)) =>
+      "Deleting “\{name}” will stop all running tasks and permanently delete the project, its files, worktrees and all conversations, including archived conversations. This cannot be undone."
+    (SimplifiedChinese, DDeleteCloudProject(name)) =>
+      "删除“\{name}”会停止所有正在运行的任务，并永久删除项目、文件、工作树和全部对话（包括已归档的对话）。此操作无法撤销。"
+    (TraditionalChinese, DDeleteCloudProject(name)) =>
+      "刪除「\{name}」將停止所有執行中的工作，並永久刪除專案、檔案、工作樹和所有對話（包括已封存的對話）。此操作無法復原。"
+    (Japanese, DDeleteCloudProject(name)) =>
+      "「\{name}」の実行中のタスクをすべて停止し、プロジェクト、ファイル、ワークツリー、アーカイブ済みを含むすべての会話を完全に削除します。この操作は取り消せません。"
+    (Spanish, DDeleteCloudProject(name)) =>
+      "Al eliminar «\{name}» se detendrán todas las tareas en curso y se eliminarán permanentemente el proyecto, sus archivos, los árboles de trabajo y todas las conversaciones, incluidas las archivadas. Esta acción no se puede deshacer."
     (English, DDeleteCloudConversation(p0)) =>
       "Permanently delete “\{p0}”? Published shares remain."
     (Spanish, DDeleteCloudConversation(p0)) =>

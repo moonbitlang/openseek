@@ -582,6 +582,7 @@ fn SidebarDispatcher::section_action(
   self.emit(
     match intent {
       @section.PickProject(channel) => PickProject(channel)
+      AddCloudProject(..) => EditCloudProjectName(None)
       UnifiedNewConversation => NewChatRequested
       NewIndependentConversation => NewIndependentChat
       NewWorkConversation => NewChat
@@ -608,6 +609,8 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
   }
   let project : @project.Actions = {
     new_conversation: id => self.project_new(id),
+    rename_cloud: id => self.emit(EditCloudProjectName(Some(id))),
+    delete_cloud: id => self.emit(RequestCloudProjectDelete(id)),
     import_conversation: id => self.project_import(id),
     open_settings: id => self.project_settings(id),
     detach: id => self.project_detach(id),

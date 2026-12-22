@@ -378,12 +378,46 @@ fn Input::row_menu(
 ) -> @action_menu.Definition? {
   let locale = self.locale
   for section in self.sections {
+    if target == section.id + "-add" &&
+      section.header
+      is Some(
+        (_, Some({ intent: AddCloudProject(allow_github=true), .. } as action)),
+      ) {
+      return Some({
+        label: action.title,
+        entries: [
+          Action({
+            label: @messages.text(locale, NewBlankProject),
+            title: "",
+            icon: Some(@icons.icon(@icons.icon_new_folder)),
+            enabled: !action.disabled,
+            destructive: false,
+            command: (actions.run)(action.intent),
+          }),
+          Action({
+            label: @messages.text(locale, ImportGithub),
+            title: "",
+            icon: Some(@icons.icon(@icons.icon_github)),
+            enabled: !action.disabled,
+            destructive: false,
+            command: (actions.run)(ImportGithubRepository),
+          }),
+        ],
+      })
+    }
     for entry in section.entries {
       let (scope, conversation_actions) = match entry {
         Project(project) => {
           if project.managed && project.id.key() == target {
             return Some({
-              label: @messages.text(locale, WorkspaceActions),
+              label: @messages.text(
+                locale,
+                if project.kind is CloudProject {
+                  MoreActions
+                } else {
+                  WorkspaceActions
+                },
+              ),
               entries: project.menu_entries(actions.project, locale~),
             })
           }

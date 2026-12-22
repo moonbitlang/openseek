@@ -1613,6 +1613,7 @@ priv struct Model {
   session_search : @session_search.Model
   session_search_hosts : HostSessionSearchState
   github_import : GithubPicker?
+  cloud_project_editor : CloudProjectEditor?
   cloud_new_session_pending : Bool
   session_import_dialog : @session_import.Model
   cloud_subagents : CloudSubagents?
@@ -2159,6 +2160,11 @@ priv enum Msg {
   FinishApiSetup
   ToggleSidebar
   NewCloudProjectChat(String, String)
+  EditCloudProjectName(@project.Id?)
+  CloudProjectNameChanged(String)
+  SaveCloudProjectName
+  CancelCloudProjectName
+  RequestCloudProjectDelete(@project.Id)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])
   ConversationPinToggled(String, Bool)
@@ -3235,6 +3241,7 @@ fn initial_model(
     session_search: @session_search.Model(),
     session_search_hosts: HostSessionSearchState::empty(),
     github_import: None,
+    cloud_project_editor: None,
     cloud_new_session_pending: false,
     session_import_dialog: @session_import.Model(),
     cloud_subagents: None,
@@ -3270,6 +3277,7 @@ fn Model::sidebar_open(self : Model) -> Bool {
 fn Model::can_open_keyboard_shortcuts(self : Model) -> Bool {
   !(self.is_desktop && self.bridge_state() is BridgeLost(_)) &&
   self.project_picker is None &&
+  self.cloud_project_editor is None &&
   self.workspace_settings_dialog is None &&
   self.archive_confirm is None &&
   !(self.delete_confirm is Open(_)) &&

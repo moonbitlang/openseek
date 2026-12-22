@@ -19,6 +19,7 @@ fn Model::covering_tool_overlay(
   web_only~ : Bool = false,
 ) -> Bool {
   model.project_picker is Some(_) ||
+  model.cloud_project_editor is Some(_) ||
   model.ssh_ui.editor_open ||
   model.ssh_ui.details is Some(_) ||
   (
@@ -110,8 +111,11 @@ fn sync_browser_view(
 
 ///|
 fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
-  ignore(model)
   match self {
+    CloudAction(@cloud.ProjectReply(epoch, request, Ok(Saved(_)))) =>
+      model.cloud.epoch == epoch &&
+      model.cloud.project_request == Some(request) &&
+      model.cloud_project_editor is Some({ project: None, .. })
     OpenCloudConversation(..)
     | OpenSession(_, _)
     | OpenSessionIn(_, _, _)
@@ -209,6 +213,11 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       model.web_delete_account_open(),
     ),
     ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
+    (
+      "cloud-project-dialog",
+      previous.cloud_project_editor is Some(_),
+      model.cloud_project_editor is Some(_),
+    ),
     (
       "api-setup-dialog",
       previous.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
@@ -511,6 +520,7 @@ fn reconcile_transient_overlays(
     {
       ..model,
       github_import: None,
+      cloud_project_editor: None,
       cloud_connectors: @connectors.State::empty(),
     }
   } else {

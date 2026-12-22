@@ -44,6 +44,7 @@ fn Model::quick_open_input(self : Model) -> @quick_open.Input? {
 /// still ask the input whether it `supports` the requested provider.
 fn Model::quick_open_target(self : Model) -> @quick_open.Input? {
   guard self.project_picker is None &&
+    self.cloud_project_editor is None &&
     self.archive_confirm is None &&
     !(self.delete_confirm is Open(_)) &&
     !self.keyboard_shortcuts_open &&

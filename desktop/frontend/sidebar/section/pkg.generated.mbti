@@ -62,6 +62,7 @@ pub(all) struct Input {
 #derive(Eq, @debug.Debug)
 pub(all) enum Intent {
   PickProject(@interop.ChannelId)
+  AddCloudProject(allow_github~ : Bool)
   UnifiedNewConversation
   NewIndependentConversation
   NewWorkConversation

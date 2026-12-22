@@ -312,6 +312,8 @@ pub(all) enum Msg {
   ForegroundRefresh(now_ms~ : Double)
   Create
   SetDestination(Destination)
+  ChangeProject(String, ProjectChange)
+  ProjectReply(Int32, Int32, Result[ProjectOutcome, @cloud_client.Failure])
   Open(String)
   Delete(String)
   Deleted(Int32, String, Int32)
@@ -386,6 +388,17 @@ pub struct PendingCommand {
   input : CommandInput
 }
 
+pub(all) enum ProjectChange {
+  CreateProject(String)
+  RenameProject(@types.ProjectId, String)
+  DeleteProject(@types.ProjectId)
+}
+
+pub(all) enum ProjectOutcome {
+  Saved(@types.Project)
+  Removed(@types.ProjectId, Array[String])
+}
+
 #derive(Eq)
 pub struct QueueEntry {
   id : String
@@ -445,6 +458,7 @@ pub(all) struct State {
   epoch : Int32
   needs_sign_in : Bool
   projects : Array[@types.Project]
+  project_request : Int32?
   sessions : Array[Session]
   unlisted_archives : @set.Set[String]
   cached_sessions : Array[Session]

@@ -436,7 +436,28 @@ export class CloudHarness {
         return route.fulfill({ status: 204, headers });
       }
     }
-    if (path === '/v1/projects') return json({ projects: this.projects });
+    if (path === '/v1/projects') {
+      if (request.method() === 'POST') {
+        const project = { id: crypto.randomUUID(), name: request.postDataJSON().name };
+        this.projects.push(project);
+        return json(project, 201);
+      }
+      return json({ projects: this.projects });
+    }
+    if (path.startsWith('/v1/projects/')) {
+      const project = this.projects.find(p => path === '/v1/projects/' + p.id);
+      if (!project) return json({}, 404);
+      if (request.method() === 'PATCH') {
+        project.name = request.postDataJSON().name;
+        return json(project);
+      }
+      if (request.method() === 'DELETE' && new URL(request.url()).searchParams.get('confirm') === 'true') {
+        this.projects = this.projects.filter(p => p !== project);
+        this.sessionIds = this.sessionIds.filter(id => this.sessionSettings.get(id)?.project_id !== project.id);
+        return route.fulfill({ status: 204, headers });
+      }
+      return json({}, 400);
+    }
     if (path === '/v1/sessions/import' && request.method() === 'POST') {
       if (this.importStatus !== 201) {
         return route.fulfill({ status: this.importStatus, headers, contentType: 'text/plain', body: '' });

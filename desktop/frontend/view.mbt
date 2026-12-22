@@ -671,13 +671,12 @@ fn Model::independent_chat_action(self : Model) -> @section.Action? {
 ///|
 fn Model::sidebar_add_project(self : Model) -> @section.Action? {
   if self.cloud_selected() || !self.work_available() {
-    guard !self.is_domestic_web() && self.cloud_account() is Some(_) else {
-      return None
-    }
+    guard self.cloud_account() is Some(_) else { return None }
     return Some({
-      title: @sidebar_messages.text(self.locale, ImportGithub),
-      intent: ImportGithubRepository,
-      disabled: false,
+      title: shell_text(self.locale, AddProject),
+      intent: AddCloudProject(allow_github=!self.is_domestic_web()),
+      disabled: self.cloud.project_request is Some(_) ||
+      !self.can_create_cloud_conversation(),
     })
   }
   guard self.focused_device() is Some(dev) else { return None }
@@ -2577,6 +2576,7 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
+    cloud_project_editor(dispatch, model),
     github_import_dialog(dispatch, model),
     model.session_import_dialog.view(
       model.locale,

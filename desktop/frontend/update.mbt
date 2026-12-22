@@ -2737,6 +2737,64 @@ fn update_msg(
       }
     ToggleSidebar => (@cmd.none, model.with_sidebar_open(!model.sidebar_open()))
     CloseSidebar => (@cmd.none, model.with_sidebar_open(false))
+    EditCloudProjectName(target) => {
+      guard model.cloud_account() is Some(_) &&
+        model.cloud.project_request is None else {
+        return (@cmd.none, model)
+      }
+      let project = target.bind(id => model.cloud_project(id))
+      if target is Some(_) && project is None {
+        return (@cmd.none, model)
+      }
+      let editor : CloudProjectEditor = {
+        project,
+        name: project.map_or("", p => p.name),
+        error: None,
+      }
+      (@cmd.none, { ..model, cloud_project_editor: Some(editor), })
+    }
+    CloudProjectNameChanged(name) => {
+      guard model.cloud_project_editor is Some(editor) &&
+        model.cloud.project_request is None else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        {
+          ..model,
+          cloud_project_editor: Some({ ..editor, name, error: None, }),
+        },
+      )
+    }
+    CancelCloudProjectName =>
+      (@cmd.none, { ..model, cloud_project_editor: None, })
+    SaveCloudProjectName => {
+      guard model.cloud_project_editor is Some(editor) &&
+        editor.can_save(model.cloud) &&
+        model.cloud_account() is Some(account) else {
+        return (@cmd.none, model)
+      }
+      let change : @cloud.ProjectChange = match editor.project {
+        Some(project) => RenameProject(project.id, editor.name)
+        None => CreateProject(editor.name)
+      }
+      update_cloud(dispatch, @cloud.ChangeProject(account, change), model)
+    }
+    RequestCloudProjectDelete(id) => {
+      guard model.cloud_project(id) is Some(project) &&
+        model.cloud.project_request is None else {
+        return (@cmd.none, model)
+      }
+      (
+        @cmd.none,
+        {
+          ..model,
+          delete_confirm: Open(
+            CloudProjectDelete(account=id.channel(), project~),
+          ),
+        },
+      )
+    }
     NewCloudProjectChat(account, id) => {
       guard model.cloud.user_id == Some(account) &&
         model.can_create_cloud_conversation() &&
@@ -3185,6 +3243,21 @@ fn update_msg(
     CancelArchiveDiscard => (@cmd.none, { ..model, archive_confirm: None, })
     ConfirmDeleteSession =>
       match model.delete_confirm {
+        Open(CloudProjectDelete(account~, project~)) => {
+          let closed = {
+            ..model,
+            delete_confirm: model.delete_confirm.close(),
+          }
+          guard model.cloud_account() == Some(account) &&
+            model.cloud.project_name(project.id) == Some(project.name) else {
+            return (@cmd.none, closed)
+          }
+          update_cloud(
+            dispatch,
+            @cloud.ChangeProject(account, DeleteProject(project.id)),
+            closed,
+          )
+        }
         Open(CloudDelete(account~, session~, ..)) => {
           guard model.cloud.user_id == Some(account) else {
             return (

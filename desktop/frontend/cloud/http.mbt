@@ -73,8 +73,13 @@ async fn list_sessions(
 
 ///|
 async fn delete_session(token : String, session : String) -> Unit {
+  delete_resource(token, "/v1/sessions/\{@uri.encode_component(session)}")
+}
+
+///|
+async fn delete_resource(token : String, path : String) -> Unit {
   let (response, _) = @http.request(
-    cloud_origin + "/v1/sessions/\{@uri.encode_component(session)}",
+    cloud_origin + path,
     Delete,
     { "Authorization": "Bearer " + token },
     "",

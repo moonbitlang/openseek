@@ -65,6 +65,7 @@ pub fn Entry::conversations(self : Entry) -> Array[@conversation.Input] {
 #derive(Debug, Eq)
 pub(all) enum Intent {
   PickProject(@interop.ChannelId)
+  AddCloudProject(allow_github~ : Bool)
   UnifiedNewConversation
   NewIndependentConversation
   NewWorkConversation
@@ -406,12 +407,13 @@ pub fn component(
       },
     )
   let (folded, set_folded) = @rabbita.create_variable(false)
-  input.map5(entry_rows, locale, folded, search, (
+  input.map6(entry_rows, locale, folded, search, menu.target(), (
     input,
     entry_rows,
     locale,
     folded,
     search,
+    target,
   ) => {
     // The shipped iPhone shell uses the legacy class and `section:<id>:` prefix.
     let key = "section:\{input.id}:group"
@@ -474,23 +476,38 @@ pub fn component(
           ),
         ]
         if action is Some(action) && !searching {
+          let element_id = input.id + "-add"
+          let attrs = @html.Attrs::build().aria_label(action.title)
+          let (attrs, command) = if action.intent
+            is AddCloudProject(allow_github=true) {
+            (
+              menu.trigger_attrs(
+                target=element_id,
+                element_id~,
+                open=target == Some(element_id),
+                align=End,
+                attrs~,
+              ),
+              menu.toggle(target=element_id, element_id~, align=End),
+            )
+          } else {
+            (attrs, (actions.run)(action.intent))
+          }
           header.push(
             @rui.button(
               variant=Ghost,
               size=IconSm,
               class="sidebar-section-add",
-              id=input.id + "-add",
+              id=element_id,
               title=action.title,
-              attrs=@html.Attrs::build().aria_label(action.title),
+              attrs~,
               disabled=action.disabled,
-              on_click=@cmd.batch([
-                set_folded(_ => false),
-                (actions.run)(action.intent),
-              ]),
+              on_click=@cmd.batch([set_folded(_ => false), command]),
               @icons.icon(
                 match action.intent {
-                  PickProject(_) | ImportGithubRepository =>
-                    @icons.icon_new_folder
+                  PickProject(_)
+                  | AddCloudProject(..)
+                  | ImportGithubRepository => @icons.icon_new_folder
                   _ => @icons.icon_add
                 },
               ),
