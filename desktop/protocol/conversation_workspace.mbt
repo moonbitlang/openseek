@@ -46,7 +46,7 @@ pub impl FromJson for ConversationWorkspaceReply with fn from_json(json, path) {
 pub impl ToJson for ConversationWorkspaceReply with fn to_json(self) {
   {
     "workspace": self.workspace,
-    "directory": self.directory,
+    "directory": self.directory.map_or(Json::null(), value => Json(value)),
     "missing": self.missing,
     "shared": self.shared,
   }
