@@ -114,10 +114,6 @@
   color: var(--color-text-primary);
 }
 
-.sidebar-section-toggle[aria-expanded="false"] .workspace-chevron {
-  transform: rotate(-90deg);
-}
-
 .sidebar-section .sidebar-section-entries:has(> .sidebar-conversation) {
   row-gap: var(--sidebar-conversation-gap);
 }
@@ -605,10 +601,6 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   stroke: currentColor;
   stroke-width: 0.35;
   stroke-linejoin: round;
-}
-
-.workspace-disclosure[aria-expanded="false"]>.workspace-chevron {
-  transform: rotate(-90deg);
 }
 
 @media (prefers-reduced-motion: reduce) {

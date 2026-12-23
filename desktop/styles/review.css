@@ -1,7 +1,3 @@
-.editor.mode-picker.mode-review .viewer-stack::after {
-  content: "Select a changed file to review";
-}
-
 /* Review splits the tree inventory into two independently scrolling panes:
    current working changes above and immutable Git history below. */
 .file-tree.review-git-tree {
