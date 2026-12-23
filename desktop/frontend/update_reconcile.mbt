@@ -769,7 +769,7 @@ fn reconcile_overview_terminal_jobs(
   }
   // Discrete, non-lossy lifecycle invalidations for the independent terminal
   // component (host disconnect, Cloud account change/sign-out, missing
-  // worktree) plus controlled panel visibility updates — never gated on rAF.
+  // worktree), controlled panel visibility updates, and synchronous `Sync`.
   let (terminal_cmd, model) = reconcile_terminal_lifecycle(
     dispatch, msg, previous, model,
   )

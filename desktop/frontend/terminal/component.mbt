@@ -81,15 +81,6 @@ pub fn Controller::dispatch(
 }
 
 ///|
-let next_terminal_sub_id : Ref[Int32] = Ref(0)
-
-///|
-fn fresh_terminal_sub_key() -> String {
-  next_terminal_sub_id.val += 1
-  "__openseek_terminal_\{next_terminal_sub_id.val}"
-}
-
-///|
 /// Mount the self-contained terminal surface (`.terminal-surface`) with
 /// component-local tab/PTY state and one keyed `@xterm.view` per live tab via
 /// `Val::assoc_by`.
@@ -115,7 +106,6 @@ pub fn view(
     on_input_failed,
   }
   let sync_props : @rabbita.Val[SyncProps] = props.map(p => p.sync_props())
-  let sub_key = fresh_terminal_sub_key()
   let (state, dispatch) = @rabbita.create_state_with_input(
     input=sync_props,
     init=(emit, initial) => {
@@ -127,7 +117,7 @@ pub fn view(
     },
     subscriptions=(_, _, emit) => {
       @sub.custom_sub(
-        sub_key,
+        "terminal_controller",
         @sub.Scope::Local,
         TerminalSub,
         @sub.SubLoader((_, _) => {

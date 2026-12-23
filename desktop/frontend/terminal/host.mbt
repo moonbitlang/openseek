@@ -208,9 +208,7 @@ fn report_command(
     guard term_host.handles.get(key) is Some(handle) else {
       scheduler.add(
         dispatch(
-          Notify(
-            CommandFinished(shell~, exit_code~, output="", truncated=false),
-          ),
+          CommandFinished(shell~, exit_code~, output="", truncated=false),
         ),
       )
       return
@@ -223,9 +221,7 @@ fn report_command(
           // never present lost output as a known-complete empty screen.
           None => ("", true)
         }
-        dispatch(
-          Notify(CommandFinished(shell~, exit_code~, output~, truncated~)),
-        )
+        dispatch(CommandFinished(shell~, exit_code~, output~, truncated~))
       }),
     )
   })

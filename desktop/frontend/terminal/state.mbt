@@ -288,7 +288,7 @@ pub fn Target::readiness(self : Target) -> TargetReadiness {
 /// `dark_mode` and `font_scale` are visual-only and excluded from `Sync`
 /// coordination.
 #derive(Eq)
-pub struct Props {
+struct Props {
   panel : PanelState
   panel_op_seq : Int32
   target : Target
@@ -520,19 +520,6 @@ pub fn Command::retire_session(
 }
 
 ///|
-/// Internal boundary events converted into root callbacks inside `step`.
-priv enum Event {
-  InputFailed(message~ : String)
-  CommandFinished(
-    shell~ : String,
-    exit_code~ : Int32?,
-    output~ : String,
-    truncated~ : Bool,
-  )
-  CommandNotStarted(shell~ : String, message~ : String)
-}
-
-///|
 priv struct Callbacks {
   on_panel_action : (PanelAction) -> @cmd.Cmd
   on_command_not_started : (String, String) -> @cmd.Cmd
@@ -580,6 +567,15 @@ priv enum Msg {
   InputAccepted(connection~ : Connection)
   /// One tab's emulator re-fit to a new grid size.
   ViewportResized(key~ : String, cols~ : Int32, rows~ : Int32)
-  /// Internal event surfaced to root callbacks.
-  Notify(Event)
+  /// Command tab output snapshot finished and is ready to report to root.
+  CommandFinished(
+    shell~ : String,
+    exit_code~ : Int32?,
+    output~ : String,
+    truncated~ : Bool,
+  )
+  /// Command failed before starting on the host/Cloud PTY.
+  CommandNotStarted(shell~ : String, message~ : String)
+  /// PTY input failed and should be surfaced to the user.
+  InputFailed(message~ : String)
 }

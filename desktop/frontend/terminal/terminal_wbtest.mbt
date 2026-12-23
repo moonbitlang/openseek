@@ -204,14 +204,7 @@ test "targeted focus requests follow explicit reveals and never steal composer f
   let (_, retired) = update(
     emit,
     callbacks,
-    Notify(
-      CommandFinished(
-        shell="s-1",
-        exit_code=Some(0),
-        output="",
-        truncated=false,
-      ),
-    ),
+    CommandFinished(shell="s-1", exit_code=Some(0), output="", truncated=false),
     cmd_state,
     input,
   )
@@ -792,14 +785,7 @@ test "a command tab waits for its report after exit, then retires" {
   let (_, reported) = update(
     emit,
     callbacks,
-    Notify(
-      CommandFinished(
-        shell="s-1",
-        exit_code=Some(2),
-        output="",
-        truncated=false,
-      ),
-    ),
+    CommandFinished(shell="s-1", exit_code=Some(2), output="", truncated=false),
     exited,
     input,
   )
@@ -1584,20 +1570,18 @@ test "background command retirement before Sync preserves pending reopen focus" 
   let (_, after_bg_retire) = update(
     emit,
     callbacks,
-    Notify(
-      CommandFinished(
-        shell="s-bg-done",
-        exit_code=Some(0),
-        output="",
-        truncated=false,
-      ),
+    CommandFinished(
+      shell="s-bg-done",
+      exit_code=Some(0),
+      output="",
+      truncated=false,
     ),
     closed_fg,
     reopen_input,
   )
   assert_true(after_bg_retire.shown is None)
   assert_eq(after_bg_retire.last_open_seq, 1)
-  // Sync (via Command::sync or coalesced props) now focuses the reopened shell.
+  // Sync now focuses the reopened shell.
   let (_, focused) = update(
     emit,
     callbacks,
@@ -1639,13 +1623,11 @@ test "retiring a shown command from workspace A after switching to B preserves B
   let (_, after_retire) = update(
     emit,
     callbacks,
-    Notify(
-      CommandFinished(
-        shell="s-a",
-        exit_code=Some(0),
-        output="ok",
-        truncated=false,
-      ),
+    CommandFinished(
+      shell="s-a",
+      exit_code=Some(0),
+      output="ok",
+      truncated=false,
     ),
     with_cmd_a,
     input_b_next,

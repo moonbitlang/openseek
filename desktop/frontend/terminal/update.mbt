@@ -761,7 +761,7 @@ fn update(
     // The command's result is with the conversation now, so its tab has
     // served: it retires like a shell tab whose shell exited. A tab already
     // torn down (closed, disconnected) is simply not found.
-    Notify(CommandFinished(shell~, exit_code~, output~, truncated~)) => {
+    CommandFinished(shell~, exit_code~, output~, truncated~) => {
       let report_cmd = (callbacks.on_command_finished)(
         shell, exit_code, output, truncated,
       )
@@ -783,10 +783,9 @@ fn update(
         None => (report_cmd, state)
       }
     }
-    Notify(CommandNotStarted(shell~, message~)) =>
+    CommandNotStarted(shell~, message~) =>
       ((callbacks.on_command_not_started)(shell, message), state)
-    Notify(InputFailed(message~)) =>
-      ((callbacks.on_input_failed)(message), state)
+    InputFailed(message~) => ((callbacks.on_input_failed)(message), state)
     SessionExited(channel~, transport~, id~, code~) =>
       match state.tab_by_session(channel, id, transport?) {
         Some(tab) =>
@@ -853,11 +852,9 @@ fn disconnect(
       if never_started && tab.command is Some(command) {
         commands.push(
           dispatch(
-            Notify(
-              CommandNotStarted(
-                shell=command.shell,
-                message=reason.unwrap_or(ui(English, ConnectionFailed(None))),
-              ),
+            CommandNotStarted(
+              shell=command.shell,
+              message=reason.unwrap_or(ui(English, ConnectionFailed(None))),
             ),
           ),
         )
@@ -913,7 +910,7 @@ fn exit_code_of(code : Int32) -> Int32? {
 
 ///|
 /// Idempotently coordinate component-local terminal state with the latest
-/// `SyncProps`. Runs via coalesced `props.map` scheduling: switching
+/// `SyncProps`. Runs on mount and on `Command::sync()`: switching
 /// conversations, opening the panel on an empty workspace, replaying ready
 /// emulators, and focus handoff all converge here.
 fn sync(

@@ -47,13 +47,7 @@ pub(all) struct PanelState {
 pub fn PanelState::closed() -> Self
 
 #derive(Eq)
-pub struct Props {
-  panel : PanelState
-  panel_op_seq : Int32
-  target : Target
-  dark_mode : Bool
-  font_scale : Int32
-}
+type Props
 pub fn Props::Props(panel~ : PanelState, panel_op_seq~ : Int32, target~ : Target, dark_mode~ : Bool, font_scale? : Int32) -> Self
 
 #derive(Eq)

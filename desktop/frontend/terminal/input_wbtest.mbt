@@ -76,7 +76,7 @@ test "InputPaused fences stale session ids, preserves first pause reason, and su
   assert_true(paused.tabs[0].phase is Running(_))
   assert_true(paused.tabs[0].input_pause is Some(Failed(_)))
   assert_eq(messages.length(), 1)
-  assert_true(messages[0] is Notify(InputFailed(..)))
+  assert_true(messages[0] is InputFailed(..))
   // A late ConnectionLost must not overwrite the first pause reason or double-emit.
   let after_late_loss = update(
       emit,
@@ -180,7 +180,7 @@ test "connection loss recovers cleanly in either callback order and InputAccepte
         open_sync(ctx),
       ).1
     assert_false(state.interrupted_channels.contains(Host(remote)))
-    assert_false(messages.any(msg => msg is Notify(InputFailed(..))))
+    assert_false(messages.any(msg => msg is InputFailed(..)))
   }
 }
 

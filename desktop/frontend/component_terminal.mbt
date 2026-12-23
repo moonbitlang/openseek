@@ -46,8 +46,9 @@ fn Model::terminal_cloud_access(self : Model) -> @pty.CloudAccount? {
 ///|
 /// Emit non-lossy lifecycle invalidations to the independent terminal
 /// component (host disconnect, Cloud account change/sign-out, missing
-/// worktree) and enforce root-owned controlled panel visibility invariants.
-/// Runs synchronously after every root transition rather than waiting on rAF.
+/// worktree), enforce root-owned controlled panel visibility invariants, and
+/// coordinate `Command::sync()` in the same microtask drain when coordination
+/// inputs change.
 fn reconcile_terminal_lifecycle(
   dispatch : @cmd.Emit[Msg],
   msg : Msg,
