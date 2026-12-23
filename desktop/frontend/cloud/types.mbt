@@ -1,32 +1,7 @@
 ///|
-/// A creation reply can identify the project before the server returns the
-/// assigned worktree. Older offline catalogs also know at most the project.
-#derive(Eq)
-pub(all) enum SessionLocation {
-  Known(@workspace.Location)
-  Unresolved(@workspace.ProjectId?)
-}
-
-///|
-pub fn Session::project_id(self : Session) -> @workspace.ProjectId? {
-  match self.location {
-    Known(location) => location.project_id()
-    Unresolved(id) => id
-  }
-}
-
-///|
-pub fn Session::known_location(self : Session) -> @workspace.Location? {
-  match self.location {
-    Known(location) => Some(location)
-    Unresolved(_) => None
-  }
-}
-
-///|
 #derive(Eq)
 pub(all) struct Session {
-  location : SessionLocation
+  location : @interop.SessionLocation
   github_resource : (String, String)?
   pull_requests : Array[String]
   id : String
@@ -285,19 +260,11 @@ fn Conversation::empty() -> Conversation {
 
 ///|
 #derive(Eq)
-pub(all) enum Destination {
-  Independent
-  ExistingProject(@workspace.ProjectId)
-  ImportGithub(String, String)
-}
-
-///|
-#derive(Eq)
 pub struct Creation {
   // A page-local composer entry, never sent as a Cloud session ID.
   id : String
   creation_id : String
-  destination : Destination
+  destination : @interop.Destination
   worktree : @composer.WorktreeChoice
   availability : @composer.WorktreeAvailability
   request : Int32
@@ -439,7 +406,7 @@ pub(all) enum Msg {
   Refresh
   ForegroundRefresh(now_ms~ : Double)
   Create
-  SetDestination(Destination)
+  SetDestination(@interop.Destination)
   WorktreeAvailability(Int32, Int32, Result[Bool, Failure])
   ChooseWorktree(Bool)
   ChangeProject(String, ProjectChange)
@@ -572,16 +539,23 @@ fn decode_project(item : Json) -> @workspace.Project raise RequestError {
 }
 
 ///|
-fn decode_location(item : Json) -> @workspace.Location raise RequestError {
+fn decode_location(item : Json) -> @interop.SessionLocation raise RequestError {
   guard item is Object(fields) else {
     raise @cloud_client.RequestError(Malformed)
   }
   match (fields.get("project_id"), fields.get("worktree_id")) {
-    (None, None) => Standalone
+    (None, None) =>
+      // Older repository records have no project id. They must never be
+      // promoted to independent chats by a cache write or a view.
+      if fields.get("github_resource") is Some(Object(_)) {
+        Unresolved(None)
+      } else {
+        Known(Standalone)
+      }
     (Some(String(id)), None) if !id.is_empty() =>
-      Project(@workspace.ProjectId(id))
+      Known(Project(@workspace.ProjectId(id)))
     (Some(String(id)), Some(String(name))) if !id.is_empty() && !name.is_empty() =>
-      Worktree(@workspace.ProjectId(id), @workspace.WorktreeId(name))
+      Known(Worktree(@workspace.ProjectId(id), @workspace.WorktreeId(name)))
     _ => raise @cloud_client.RequestError(Malformed)
   }
 }
@@ -592,7 +566,7 @@ fn decode_sessions(json : Json) -> Array[Session] raise RequestError {
     raise @cloud_client.RequestError(Malformed)
   }
   items.map(item => {
-    location: Known(decode_location(item)),
+    location: decode_location(item),
     github_resource: match item {
       {
         "github_resource": {
@@ -727,7 +701,7 @@ pub fn State::draft_identity(self : State) -> @interop.ConversationIdentity? {
 }
 
 ///|
-pub fn State::draft_destination(self : State) -> Destination {
+pub fn State::draft_destination(self : State) -> @interop.Destination {
   self.creation.map_or(Independent, creation => creation.destination)
 }
 

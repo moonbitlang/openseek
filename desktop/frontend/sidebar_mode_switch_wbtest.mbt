@@ -37,7 +37,7 @@ test "cloud projects are identified by account and id, including empty and same-
   let empty = @workspace_types.ProjectId("empty")
   let sessions : Array[@cloud.Session] = [
     {
-      location: Known(Project(first)),
+      location: Known(Worktree(first, @workspace_types.WorktreeId("wt-1"))),
       github_resource: Some(("moonbitlang/core", "release-0.6")),
       scheduled: false,
       pull_requests: [],
@@ -89,7 +89,9 @@ test "cloud projects are identified by account and id, including empty and same-
       ],
     },
   }
-  let (projects, loose) = model.cloud_sidebar_groups()
+  let recent = []
+  let (projects, loose) = model.cloud_sidebar_groups(recent~)
+  assert_true(recent == model.cloud_chat_rows())
   assert_eq(projects.length(), 4)
   assert_eq(projects[0].label, "Core")
   assert_eq(projects[0].conversations.length(), 1)
@@ -97,7 +99,7 @@ test "cloud projects are identified by account and id, including empty and same-
   assert_eq(projects[2].label, "Core")
   assert_true(projects[0].id.key() != projects[2].id.key())
   assert_true(projects[3].conversations.is_empty())
-  assert_eq(projects[0].conversations[0].label, "Add binary search")
+  assert_eq(projects[0].conversations[0].label, "Add binary search · wt-1")
   assert_eq(loose.length(), 1)
   assert_eq(loose[0].1.label, "Weather today")
   let active = {

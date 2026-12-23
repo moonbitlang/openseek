@@ -117,9 +117,10 @@ test "mobile keeps legacy history searchable but only known independent chats be
     is { "title": "Layout", "displayTitle": String(label), .. } &&
     label.contains("wt-1"),
   )
-  assert_eq(rows.filter(row => row.independent).map(row => row.id.session), [
-    "chat",
-  ])
+  assert_eq(
+    rows.filter(row => row.location.is_independent()).map(row => row.id.session),
+    ["chat"],
+  )
   assert_true(
     rows.any(row => {
       row.id.session == "project" &&

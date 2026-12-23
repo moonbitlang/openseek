@@ -120,8 +120,8 @@ test "rechecking a failed worktree request never retries in the project root" {
     Created(1, resent.creation.unwrap().request, "created"),
   )
   let row = created.sessions[0]
-  assert_true(row.project_id() == Some(@workspace.ProjectId("proj")))
-  assert_true(row.known_location() is None)
+  assert_true(row.location.project_id() == Some(@workspace.ProjectId("proj")))
+  assert_true(row.location is Unresolved(_))
   assert_eq(
     ToJson::to_json(resent.creation.unwrap()),
     ToJson::to_json(fresh.creation.unwrap()),
@@ -157,7 +157,7 @@ test "project selection, GitHub import and independent creation send exclusive d
     pending,
     Created(1, pending.creation.unwrap().request, "new"),
   )
-  assert_true(sent.sessions[0].project_id() == Some(id))
+  assert_true(sent.sessions[0].location.project_id() == Some(id))
   let importing = metadata_update(
     draft,
     SetDestination(ImportGithub("org/core", "dev")),
@@ -211,7 +211,7 @@ test "a project missing from a concurrent catalog read does not orphan its chats
       },
     ],
   })
-  assert_true(rows[0].project_id() == Some(project))
+  assert_true(rows[0].location.project_id() == Some(project))
   let state = {
     ..State::empty(),
     user_id: Some("a"),
@@ -547,6 +547,13 @@ test "a project conversation keeps its worktree when the catalog reloads" {
     Unresolved(Some(id)),
   )
   assert_true(cached_location(None, projects) == Unresolved(None))
+  // A legacy GitHub row without a project is not an independent chat.
+  assert_true(
+    decode_location({
+      "github_resource": { "repo": "org/repo", "branch": "main" },
+    }) ==
+    Unresolved(None),
+  )
   assert_true(cached_location(Some(Independent), projects) == Known(Standalone))
 }
 

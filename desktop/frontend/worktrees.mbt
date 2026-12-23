@@ -98,371 +98,188 @@ fn fetch_worktrees(
 }
 
 ///|
-/// The worktree launch mode's first start: create the environment (the
-/// host names it), bind the composing conversation, then fire the same
-/// `agent.start` a plain submit would — one command, so a create failure
-/// settles through the ordinary start-rejection path and restores the
-/// draft.
-fn start_in_new_worktree(
-  locale~ : @i18n.Locale = English,
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  payload : @protocol.StartPayload,
-  workspace : @common.Uri,
-) -> @cmd.Cmd {
-  guard @resource.belongs_to(workspace, channel) else { return @cmd.none }
-  let session = payload.session
-  let submission_id = payload.submission_id.unwrap()
-  let device_dispatch = dispatch.map((msg : DeviceMsg) => {
-    FromDevice(channel, msg)
-  })
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      // The whole chain holds this session's command lane, not just the
-      // start: two of these started together would run independent creates,
-      // and whichever reply came back first would start its run first.
-      @interop.in_ordered_lane(
-        @interop.session_command_lane(channel, session),
-        () => {
-          // The session is the create's idempotency key: a retry after a lost
-          // reply gets the same worktree back instead of minting a second one.
-          let result : @protocol.WorktreeCreateResult = @interop.bridge_request(
-            channel,
-            @commands.worktree_create,
-            { workspace: workspace.path, session, },
-          ) catch {
-            _ => {
-              // Nothing started: reject the submission so the draft restores.
-              scheduler.add(
-                device_dispatch(
-                  WorktreeSetupFailed(
-                    session~,
-                    submission_id~,
-                    message=match locale {
-                      SimplifiedChinese =>
-                        "主机无响应，无法创建工作树。请重试或切回本地。"
-                      TraditionalChinese =>
-                        "主機無回應，無法建立工作樹。請重試或切回本地。"
-                      Japanese =>
-                        "ホスト無応答のためワークツリーを作成できません。再試行するかローカルへ切替えてください。"
-                      English =>
-                        "Host unresponsive; worktree not created. Retry or switch to Local."
-                      Spanish =>
-                        "El host no respondió; no se creó el worktree. Reintenta o cambia a Local."
-                    },
-                  ),
-                ),
-              )
-              return
-            }
-          }
-          let reply = match result {
-            WorktreeCreatedReply(reply) => reply
-            WorktreeCreateError(message) => {
-              scheduler.add(
-                device_dispatch(
-                  WorktreeSetupFailed(
-                    session~,
-                    submission_id~,
-                    message=(match locale {
-                        SimplifiedChinese => "无法创建工作树："
-                        TraditionalChinese => "無法建立工作樹："
-                        Japanese =>
-                          "ワークツリーを作成できません："
-                        English => "Couldn’t create the worktree. "
-                        Spanish => "No se pudo crear el worktree. "
-                      }) +
-                      message,
-                  ),
-                ),
-              )
-              return
-            }
-          }
-          // The host generates the name; the reply carries it so the chain
-          // knows what to bind.
-          guard !reply.name.is_empty() else {
-            scheduler.add(
-              device_dispatch(
-                WorktreeSetupFailed(
-                  session~,
-                  submission_id~,
-                  message=match locale {
-                    SimplifiedChinese =>
-                      "主机响应不完整，无法创建工作树。请重试或切回本地。"
-                    TraditionalChinese =>
-                      "主機回覆不完整，無法建立工作樹。請重試或切回本地。"
-                    Japanese =>
-                      "ホスト応答が不完全なためワークツリーを作成できません。再試行するかローカルへ切替えてください。"
-                    English =>
-                      "Incomplete host reply; worktree not created. Retry or switch to Local."
-                    Spanish =>
-                      "Respuesta incompleta del host; no se creó el worktree. Reintenta o cambia a Local."
-                  },
-                ),
-              ),
-            )
-            return
-          }
-          // Bind the conversation's local state before the start settles, so
-          // the chip and a retried submit both know the environment. The
-          // canonical registry list still arrives as `worktree.changed` from
-          // the commit seam, and the start itself carries no worktree — the
-          // host routes the bound session's cwd through the registry.
-          scheduler.add(
-            device_dispatch(
-              WorktreeCreated(workspace~, name=reply.name, session~),
-            ),
-          )
-          request_agent_start(scheduler, dispatch, channel, payload)
-        },
-      ) catch {
-        // Unreachable: the lane only ever wakes its waiters, never fails
-        // them, and the work it runs is `noraise`. The type cannot say so.
-        _ => ()
-      }
-    })
-    |> ignore
-  })
+/// Any of these can be the first action that fixes the session's checkout.
+priv enum WorktreeLaunch {
+  Prompt(@protocol.StartPayload)
+  Goal(@protocol.SessionCommandPayload, String)
+  Shell(String)
 }
 
 ///|
-/// The workspace a goal command must create a worktree in before it may be
-/// sent, or `None` when it can go straight out.
-///
-/// A goal is the first thing that pins an unstarted conversation's placement:
-/// the host spawns its engine to receive the command, and the goal's own
-/// durable card then makes `wants_fresh_worktree` false. Sent straight
-/// through, that leaves the engine in the workspace root and silently retires
-/// the launch mode before the first prompt ever runs — so the mode has to act
-/// here exactly as it does on that first prompt.
-fn Conversation::goal_creates_worktree(self : Conversation) -> @common.Uri? {
-  guard self.wants_fresh_worktree() else { return None }
-  self.project()
+priv enum WorktreeSetupError {
+  Unconfirmed(String)
+  Refused(String)
+  Incomplete
 }
 
 ///|
-/// Set (or clear) the standing goal of a conversation whose worktree launch
-/// mode has not bound an environment yet: create and bind it first, exactly
-/// as the first prompt would, then send the goal into it.
-///
-/// Sending the goal straight through would spawn this session's engine in the
-/// workspace root, and the durable goal card it commits would then make
-/// `wants_fresh_worktree` false — so the user's first real prompt would
-/// silently run in the main checkout with the launch mode they chose quietly
-/// discarded. A goal is not a turn, but it is the first thing that pins the
-/// session's placement, so it has to establish the environment too.
-fn send_command_in_new_worktree(
+fn WorktreeLaunch::failed(
+  self : WorktreeLaunch,
   locale : @i18n.Locale,
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  workspace : @common.Uri,
-  payload : @protocol.SessionCommandPayload,
-  id : String,
-) -> @cmd.Cmd {
-  let session = payload.settings.session
-  guard @resource.belongs_to(workspace, channel) else { return @cmd.none }
-  let device_dispatch = dispatch.map((msg : DeviceMsg) => {
-    FromDevice(channel, msg)
-  })
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      // The whole chain holds this session's goal lane, not just the send.
-      // Two of these started together would otherwise run independent
-      // creates, and whichever reply came back first would send its goal
-      // first — so a Clear issued after a Set could be overtaken by it, which
-      // is the very inversion the lane exists to prevent.
-      @interop.in_ordered_lane(
-        @interop.session_command_lane(channel, session),
-        () => {
-          // The session is the create's idempotency key, exactly as on the start
-          // path: a retry after a lost reply gets the same worktree back.
-          let result : @protocol.WorktreeCreateResult = @interop.bridge_request(
-            channel,
-            @commands.worktree_create,
-            { workspace: workspace.path, session, },
-          ) catch {
-            _ => {
-              // The goal itself definitely never went out, so its draft comes
-              // back either way. What differs is the *worktree*: a create whose
-              // reply was lost may well have bound this session host-side, and
-              // saying "setup failed" would let the composer offer Local again
-              // over a durable binding — after which an ordinary start still
-              // runs in that worktree. Say which happened, and let the registry
-              // settle the placement (see `Model::checkout_placement`).
-              scheduler.add(
-                device_dispatch(
-                  SessionCommandDelivered(
-                    session~,
-                    id~,
-                    command=payload.command,
-                    delivery=@engine_session.Rejected,
-                    message=Some(
-                      match locale {
-                        SimplifiedChinese =>
-                          "主机无响应，工作树创建未确认（可能已绑定）；目标未发送。"
-                        TraditionalChinese =>
-                          "主機無回應，工作樹建立未確認（可能已繫結）；目標未傳送。"
-                        Japanese =>
-                          "ホスト無応答のためワークツリー作成を確認できません（関連付け済みの可能性あり）。目標は未送信です。"
-                        English =>
-                          "Host unresponsive; worktree unconfirmed (may already be bound). Goal not sent."
-                        Spanish =>
-                          "El host no respondió; worktree sin confirmar (pudo asociarse). Objetivo no enviado."
-                      },
-                    ),
-                  ),
-                ),
-              )
-              return
-            }
-          }
-          let reply = match result {
-            WorktreeCreatedReply(reply) => reply
-            WorktreeCreateError(message) => {
-              scheduler.add(
-                device_dispatch(
-                  SessionCommandDelivered(
-                    session~,
-                    id~,
-                    command=payload.command,
-                    delivery=@engine_session.Rejected,
-                    message=Some(
-                      (match locale {
-                        SimplifiedChinese => "无法创建工作树："
-                        TraditionalChinese => "無法建立工作樹："
-                        Japanese =>
-                          "ワークツリーを作成できません："
-                        English => "Couldn’t create the worktree. "
-                        Spanish => "No se pudo crear el worktree. "
-                      }) +
-                      message,
-                    ),
-                  ),
-                ),
-              )
-              return
-            }
-          }
-          guard !reply.name.is_empty() else {
-            scheduler.add(
-              device_dispatch(
-                SessionCommandDelivered(
-                  session~,
-                  id~,
-                  command=payload.command,
-                  delivery=@engine_session.Rejected,
-                  message=Some(
-                    match locale {
-                      SimplifiedChinese =>
-                        "主机响应不完整，无法创建工作树；目标未发送。"
-                      TraditionalChinese =>
-                        "主機回覆不完整，無法建立工作樹；目標未傳送。"
-                      Japanese =>
-                        "ホスト応答が不完全なためワークツリーを作成できません。目標は未送信です。"
-                      English =>
-                        "Incomplete host reply; worktree not created. Goal not sent."
-                      Spanish =>
-                        "Respuesta incompleta del host; no se creó el worktree. Objetivo no enviado."
-                    },
-                  ),
-                ),
-              ),
-            )
-            return
-          }
-          // Bind before the goal settles, so the chip and a retried submit both
-          // know the environment. The canonical registry list still arrives as
-          // `worktree.changed`; the goal carries no worktree, because the host
-          // routes a bound session's cwd through its registry.
-          scheduler.add(
-            device_dispatch(
-              WorktreeCreated(workspace~, name=reply.name, session~),
-            ),
-          )
-          request_session_command(scheduler, dispatch, channel, payload, id)
-        },
-      ) catch {
-        // Unreachable: the lane only ever wakes its waiters, never fails
-        // them, and the work it runs is `noraise`. The type cannot say so.
-        _ => ()
-      }
-    })
-    |> ignore
-  })
-}
-
-///|
-/// Run the first `!` command of a conversation whose worktree launch mode has
-/// not bound an environment yet: create and bind it first, exactly as the
-/// first prompt or goal would, then run the command in it. Running it in the
-/// workspace root instead would leave output in the conversation that makes
-/// `wants_fresh_worktree` false, quietly discarding the launch mode the user
-/// chose. A failed setup runs nothing and hands the command back.
-fn run_shell_in_new_worktree(
-  locale~ : @i18n.Locale = English,
-  dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   session : String,
-  workspace : @common.Uri,
-  id~ : String,
+  error : WorktreeSetupError,
+) -> Msg {
+  fn message() -> String {
+    match error {
+      Refused(reason) =>
+        (match locale {
+          SimplifiedChinese => "无法创建工作树："
+          TraditionalChinese => "無法建立工作樹："
+          Japanese => "ワークツリーを作成できません："
+          English => "Couldn’t create the worktree. "
+          Spanish => "No se pudo crear el worktree. "
+        }) +
+        reason
+      Unconfirmed(_) if self is Goal(_, _) =>
+        match locale {
+          SimplifiedChinese =>
+            "主机无响应，工作树创建未确认（可能已绑定）；目标未发送。"
+          TraditionalChinese =>
+            "主機無回應，工作樹建立未確認（可能已繫結）；目標未傳送。"
+          Japanese =>
+            "ホスト無応答のためワークツリー作成を確認できません（関連付け済みの可能性あり）。目標は未送信です。"
+          English =>
+            "Host unresponsive; worktree unconfirmed (may already be bound). Goal not sent."
+          Spanish =>
+            "El host no respondió; worktree sin confirmar (pudo asociarse). Objetivo no enviado."
+        }
+      Unconfirmed(_) =>
+        match locale {
+          SimplifiedChinese =>
+            "主机无响应，无法创建工作树。请重试或切回本地。"
+          TraditionalChinese =>
+            "主機無回應，無法建立工作樹。請重試或切回本地。"
+          Japanese =>
+            "ホスト無応答のためワークツリーを作成できません。再試行するかローカルへ切替えてください。"
+          English =>
+            "Host unresponsive; worktree not created. Retry or switch to Local."
+          Spanish =>
+            "El host no respondió; no se creó el worktree. Reintenta o cambia a Local."
+        }
+      Incomplete if self is Goal(_, _) =>
+        match locale {
+          SimplifiedChinese =>
+            "主机响应不完整，无法创建工作树；目标未发送。"
+          TraditionalChinese =>
+            "主機回覆不完整，無法建立工作樹；目標未傳送。"
+          Japanese =>
+            "ホスト応答が不完全なためワークツリーを作成できません。目標は未送信です。"
+          English =>
+            "Incomplete host reply; worktree not created. Goal not sent."
+          Spanish =>
+            "Respuesta incompleta del host; no se creó el worktree. Objetivo no enviado."
+        }
+      Incomplete =>
+        match locale {
+          SimplifiedChinese =>
+            "主机响应不完整，无法创建工作树。请重试或切回本地。"
+          TraditionalChinese =>
+            "主機回覆不完整，無法建立工作樹。請重試或切回本地。"
+          Japanese =>
+            "ホスト応答が不完全なためワークツリーを作成できません。再試行するかローカルへ切替えてください。"
+          English =>
+            "Incomplete host reply; worktree not created. Retry or switch to Local."
+          Spanish =>
+            "Respuesta incompleta del host; no se creó el worktree. Reintenta o cambia a Local."
+        }
+    }
+  }
+  match self {
+    Prompt(payload) =>
+      FromDevice(
+        channel,
+        WorktreeSetupFailed(
+          session~,
+          submission_id=payload.submission_id.unwrap(),
+          message=message(),
+        ),
+      )
+    Goal(payload, id) =>
+      FromDevice(
+        channel,
+        SessionCommandDelivered(
+          session~,
+          id~,
+          command=payload.command,
+          delivery=@engine_session.Rejected,
+          message=Some(message()),
+        ),
+      )
+    Shell(id) => {
+      let detail = match error {
+        Unconfirmed(text) | Refused(text) => text
+        Incomplete => "incomplete reply"
+      }
+      ShellNotStarted(
+        channel~,
+        session~,
+        id~,
+        message=shell_text(locale, ShellWorktreeFailed) + detail,
+      )
+    }
+  }
+}
+
+///|
+/// Keep creation and the first request in the same session lane. If the
+/// reply is lost, retrying with this session ID recovers the same binding.
+/// A shell command waits for the terminal to see that exact worktree.
+fn launch_in_worktree(
+  locale : @i18n.Locale,
+  dispatch : @cmd.Emit[Msg],
+  conv : Conversation,
+  launch : WorktreeLaunch,
 ) -> @cmd.Cmd {
+  let channel = conv.device
+  let session = conv.session_id
+  let workspace = conv.store()
   guard @resource.belongs_to(workspace, channel) else { return @cmd.none }
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      // The create holds this session's command lane, like the start and goal
-      // chains: two of them started together must not run independent creates.
-      // The session is its idempotency key, so a retry after a lost reply gets
-      // the same worktree back.
-      let created : Result[String, String] = @interop.in_ordered_lane(
+      fn reject(error) {
+        scheduler.add(dispatch(launch.failed(locale, channel, session, error)))
+      }
+      @interop.in_ordered_lane(
         @interop.session_command_lane(channel, session),
         () => {
-          match
-            @interop.bridge_request(channel, @commands.worktree_create, {
-              workspace: workspace.path,
-              session,
-            }) {
-            WorktreeCreatedReply(reply) if !reply.name.is_empty() =>
-              Ok(reply.name)
-            WorktreeCreatedReply(_) => Err("incomplete reply")
-            WorktreeCreateError(message) => Err(message)
+          let result : @protocol.WorktreeCreateResult = @interop.bridge_request(
+            channel,
+            @commands.worktree_create,
+            { workspace: workspace.path, session, },
+          )
+          let name = match result {
+            WorktreeCreateError(message) => return reject(Refused(message))
+            WorktreeCreatedReply(reply) if reply.name.is_empty() =>
+              return reject(Incomplete)
+            WorktreeCreatedReply(reply) => reply.name
           }
-        },
-      ) catch {
-        error => Err(@interop.bridge_error_text(error))
-      }
-      match created {
-        Ok(name) => {
-          // Bind before the command runs, so the chip and the next submit
-          // both know the environment; the terminal then opens in it.
           scheduler.add(
             dispatch(
               FromDevice(channel, WorktreeCreated(workspace~, name~, session~)),
             ),
           )
-          scheduler.add(
-            dispatch(
-              RunShellCommand(
-                channel~,
-                session~,
-                id~,
-                expected_worktree=Some(name),
-                attempt=0,
-              ),
-            ),
-          )
-        }
-        Err(detail) =>
-          scheduler.add(
-            dispatch(
-              ShellNotStarted(
-                channel~,
-                session~,
-                id~,
-                message=shell_text(locale, ShellWorktreeFailed) + detail,
-              ),
-            ),
-          )
+          match launch {
+            Prompt(payload) =>
+              request_agent_start(scheduler, dispatch, channel, payload)
+            Goal(payload, id) =>
+              request_session_command(scheduler, dispatch, channel, payload, id)
+            Shell(id) =>
+              scheduler.add(
+                dispatch(
+                  RunShellCommand(
+                    channel~,
+                    session~,
+                    id~,
+                    expected_worktree=Some(name),
+                    attempt=0,
+                  ),
+                ),
+              )
+          }
+        },
+      ) catch {
+        error => reject(Unconfirmed(@interop.bridge_error_text(error)))
       }
     })
     |> ignore
@@ -592,49 +409,25 @@ fn DeviceState::conversation_checkout(
   self : DeviceState,
   project : @common.Uri,
   session : String,
-  current : HostCheckout,
+  current? : HostCheckout,
 ) -> HostCheckout {
-  if current.store == project &&
-    current.location is Worktree(_, _) &&
-    !self.is_independent_store(project) &&
-    !(self.workspace(project) is Some({ worktrees: Some(_), .. })) {
-    return current
+  let initial = self.initial_checkout(project)
+  if initial.location.is_independent() {
+    return initial
   }
-  self.registered_checkout(project, session)
-}
-
-///|
-fn DeviceState::registered_checkout(
-  self : DeviceState,
-  store : @common.Uri,
-  session : String,
-) -> HostCheckout {
-  let initial = self.initial_checkout(store)
-  if initial.location is Project(_) &&
-    self.worktree_row(store, session) is Some(row) {
-    worktree_checkout(store, row.name)
+  if self.workspace(project) is Some({ worktrees: Some(_), .. }) {
+    return match self.worktree_row(project, session) {
+      Some(row) => worktree_checkout(project, row.name)
+      None => initial
+    }
+  }
+  if current is Some(current) &&
+    current.store == project &&
+    current.location.worktree_name() is Some(_) {
+    current
   } else {
     initial
   }
-}
-
-///|
-/// A listed session may not have an open conversation yet. The host
-/// registry supplies the same location for search, history and open rows.
-fn DeviceState::listed_location(
-  self : DeviceState,
-  store : @common.Uri,
-  session : String,
-  open : Conversation?,
-) -> @workspace_types.Location {
-  // A successful create may precede the registry notification. The update
-  // handler reconciles the open checkout as each new registry arrives.
-  if open is Some(conv) &&
-    conv.store() == store &&
-    conv.checkout.location is (Worktree(_, _) | Standalone) {
-    return conv.checkout.location
-  }
-  self.registered_checkout(store, session).location
 }
 
 ///|
@@ -647,7 +440,8 @@ fn Model::conversation_placement(
   conv : Conversation,
 ) -> @interop.CheckoutPlacement? {
   match conv.checkout.location {
-    Standalone =>
+    Unresolved(_) => None
+    Known(Standalone) =>
       match
         self
         .device_state(conv.device)
@@ -655,7 +449,7 @@ fn Model::conversation_placement(
         Some(Available(root)) => Some(@interop.Scratch(root~))
         _ => None
       }
-    Project(_) => {
+    Known(Project(_)) => {
       let root = conv.store()
       guard self.device_state(conv.device) is Some(dev) &&
         dev.workspace(root) is Some({ worktrees: Some(_), .. }) else {
@@ -663,7 +457,7 @@ fn Model::conversation_placement(
       }
       Some(@interop.WorkspaceRoot(root~))
     }
-    Worktree(_, _) => {
+    Known(Worktree(_, _)) => {
       let project = conv.store()
       // The durable name is not a directory. Wait for the registry row before
       // exposing a live placement so no file or terminal request can combine
@@ -728,66 +522,44 @@ fn DeviceState::worktree_generation(
 /// setup attempt leaves it intact: the retry after a failed create must
 /// re-enter the chain, never silently fall back to the workspace root.
 fn Conversation::wants_fresh_worktree(self : Conversation) -> Bool {
-  self.worktree_mode &&
-  self.checkout.location is Project(_) &&
+  self.worktree.wants_fresh() &&
+  self.checkout.location is Known(Project(_)) &&
   self.messages.is_empty()
 }
 
 ///|
-/// Whether the composer may still choose where this conversation runs.
-///
-/// Durable emptiness, not `has_begun`: a rejected setup attempt leaves a
-/// restored draft behind, and hiding the toggle then would lock the user into
-/// retrying the failing create with no way back to Local.
-///
-/// A command already sent settles it, though — that command *is* the choice
-/// being exercised. The start, goal, and `!` chains create the worktree
-/// and bind it asynchronously, and neither re-reads the mode when the reply
-/// lands, so flipping the chip during that window would not move what is in
-/// flight. It would only leave the chip disagreeing with where the
-/// conversation is being pinned.
-fn Model::can_choose_launch_mode(self : Model, conv : Conversation) -> Bool {
-  let root = conv.store()
-  guard conv.checkout.location is Project(_) &&
-    !(self.device_state(conv.device) is Some(dev) && dev.is_chat_workspace(root)) &&
-    conv.messages.is_empty() &&
-    conv.run is NoRun(..) &&
-    conv.controls.pending is None &&
-    conv.shell_commands.is_empty() else {
-    return false
-  }
-  // The registry, not the provisional Project variant, decides whether this
-  // session has already become a worktree. A create whose reply was lost can
-  // leave the conversation as Project while the host is already bound, and
-  // offering Local over that would put the chip at odds with the next start.
-  //
-  // Only a positive binding closes the choice. An unloaded registry answers
-  // `None`, and absence of evidence is not evidence of binding — the mode is
-  // a local preference the create path re-reads when it sends, so refusing it
-  // before the list arrives would take the choice away for a reason that is
-  // only ever "not known yet".
-  !(self.device_state(conv.device) is Some(dev) &&
-  dev.worktree_row(root, conv.session_id) is Some(_))
-}
-
-///|
-/// The composer's launch-mode chip: visible while the conversation can
-/// still choose (a workspace conversation that has not begun), fixed to
-/// the worktree's name once the chain has bound one.
+/// A rejected setup leaves the draft empty and eligible to retry. Once a
+/// command is in flight, the launch choice is fixed until it settles.
 fn Model::worktree_control(
   self : Model,
   conv : Conversation,
 ) -> @composer.WorktreeControl? {
-  guard conv.messages.is_empty() else { return None }
-  let choice = match conv.checkout.location {
-    Standalone => return None
-    Project(_) if self.device_state(conv.device) is Some(dev) &&
-      dev.is_chat_workspace(conv.store()) => return None
-    Worktree(_, id) => @composer.BoundWorktree(id.0)
-    Project(_) if conv.worktree_mode => @composer.FreshWorktree
-    Project(_) => @composer.LocalCheckout
+  let store = conv.store()
+  let dev = self.device_state(conv.device)
+  if dev is Some(dev) && dev.is_chat_workspace(store) {
+    return None
   }
-  Some({ choice, enabled: self.can_choose_launch_mode(conv), })
+  // A lost create reply can leave a provisional root even though the
+  // registry already has the binding. Use the same lookup as the sidebar.
+  let location = self.host_location(
+    conv.device,
+    conv.session_id,
+    store,
+    Some(conv),
+  )
+  @composer.WorktreeControl::resolve(
+    location,
+    empty=conv.messages.is_empty(),
+    draft=conv.worktree,
+    busy=!(conv.run is NoRun(..)) ||
+      conv.controls.pending is Some(_) ||
+      !conv.shell_commands.is_empty(),
+  )
+}
+
+///|
+fn Model::can_choose_launch_mode(self : Model, conv : Conversation) -> Bool {
+  self.worktree_control(conv) is Some({ enabled: true, .. })
 }
 
 // Tests for the worktree flow's pure pieces: the notification decoder and
@@ -800,7 +572,7 @@ fn worktree_name_for(
   project : @common.Uri,
   session : String,
 ) -> String? {
-  location_worktree(dev.listed_location(project, session, None))
+  dev.conversation_checkout(project, session).location.worktree_name()
 }
 
 ///|
@@ -870,16 +642,16 @@ test "the launch mode toggles only before the conversation begins" {
     )
   }
   let (_, on) = toggle(model)
-  assert_true(on.active().worktree_mode)
+  assert_true(on.active().worktree.wants_fresh())
   // The chip decides only this conversation. The workspace's own default
   // for future chats is a durable setting edited on its settings page, and
   // the chip must not silently rewrite it.
   assert_false(on.default_worktree_mode(Local, workspace))
   // Replaying the same event from the same model is pure.
   let (_, replayed) = toggle(model)
-  assert_true(replayed.active().worktree_mode)
+  assert_true(replayed.active().worktree.wants_fresh())
   let (_, off) = toggle(on)
-  assert_false(off.active().worktree_mode)
+  assert_false(off.active().worktree.wants_fresh())
   // A begun conversation keeps its environment; the toggle is inert.
   let begun = test_model().replace_conversation({
     ..test_conversation(),
@@ -889,14 +661,14 @@ test "the launch mode toggles only before the conversation begins" {
     ],
   })
   let (_, still) = toggle(begun)
-  assert_false(still.active().worktree_mode)
+  assert_false(still.active().worktree.wants_fresh())
   // A conversation already bound to a worktree has nothing left to choose.
   let bound = test_model().replace_conversation({
     ..test_conversation(),
     checkout: worktree_checkout(workspace, "wt"),
   })
   let (_, still_bound) = toggle(bound)
-  assert_false(still_bound.active().worktree_mode)
+  assert_false(still_bound.active().worktree.wants_fresh())
 }
 
 ///|
@@ -916,7 +688,7 @@ test "new conversations inherit only their workspace's launch default" {
     preferred_model,
   )
   assert_eq(inherited.active().checkout, project_checkout(preferred))
-  assert_true(inherited.active().worktree_mode)
+  assert_true(inherited.active().worktree.wants_fresh())
   let other_model = preferred_model.with_dev(dev => {
     ..dev,
     active_store: Some(other),
@@ -927,7 +699,7 @@ test "new conversations inherit only their workspace's launch default" {
     other_model,
   )
   assert_eq(other_chat.active().checkout, project_checkout(other))
-  assert_false(other_chat.active().worktree_mode)
+  assert_false(other_chat.active().worktree.wants_fresh())
   // The mirror is per device state: the same path on a device this page
   // does not hold answers the safe Local default.
   let remote_workspace = @interop.ChannelId::Remote("device-a").test_resource(
@@ -948,7 +720,7 @@ test "a repeated rotation keeps an existing conversation's launch choice" {
   let existing = {
     ..test_conversation(),
     checkout: project_checkout(workspace),
-    worktree_mode: false,
+    worktree: LocalCheckout,
   }
   let model = test_model()
     .replace_conversation(existing)
@@ -963,7 +735,7 @@ test "a repeated rotation keeps an existing conversation's launch choice" {
     SessionRotated({ channel: Local, session: "desktop-test", }),
     model,
   )
-  assert_false(replayed.active().worktree_mode)
+  assert_false(replayed.active().worktree.wants_fresh())
 }
 
 ///|
@@ -974,7 +746,7 @@ test "the launch mode stops being a choice once a placement is in flight" {
   let composing : Conversation = {
     ..test_conversation(),
     checkout: project_checkout(workspace),
-    worktree_mode: true,
+    worktree: FreshWorktree,
   }
   // `worktree.create` is out. The chain read the mode when it was sent and
   // will bind whatever comes back, so a flip now could not move it — it would
@@ -1002,7 +774,7 @@ test "the launch mode stops being a choice once a placement is in flight" {
       ),
       pinned_model,
     )
-    assert_true(kept.active().worktree_mode)
+    assert_true(kept.active().worktree.wants_fresh())
     // And the typed component state says which mode is being established
     // without offering an action that cannot do anything.
     guard test_model().worktree_control(pinned) is Some(control) else {
@@ -1022,7 +794,7 @@ test "the launch mode stops being a choice once a placement is in flight" {
     ),
     composing_model,
   )
-  assert_false(free.active().worktree_mode)
+  assert_false(free.active().worktree.wants_fresh())
   guard test_model().worktree_control(composing) is Some(offered) else {
     fail("expected worktree control state")
   }
@@ -1036,7 +808,7 @@ test "a worktree the registry says is bound closes the choice" {
   let composing : Conversation = {
     ..test_conversation(),
     checkout: project_checkout(workspace),
-    worktree_mode: true,
+    worktree: FreshWorktree,
   }
   // A create whose reply was lost leaves the local binding empty while the
   // host is already bound. Offering Local over that would put the chip at
@@ -1061,6 +833,10 @@ test "a worktree the registry says is bound closes the choice" {
         generation=1,
       ),
     )
+  assert_true(
+    bound.worktree_control(composing)
+    is Some({ choice: BoundWorktree("wt-1"), enabled: false, }),
+  )
   assert_false(bound.can_choose_launch_mode(composing))
   let (_, kept) = update(
     dispatch,
@@ -1069,7 +845,7 @@ test "a worktree the registry says is bound closes the choice" {
     ),
     bound,
   )
-  assert_true(kept.active().worktree_mode)
+  assert_true(kept.active().worktree.wants_fresh())
   // An unloaded registry is not evidence of binding: the mode is a local
   // preference the create path re-reads when it sends.
   assert_true(
@@ -1087,7 +863,7 @@ test "worktree created binds the composing conversation" {
     .replace_conversation({
       ..test_conversation(),
       checkout: project_checkout(workspace),
-      worktree_mode: true,
+      worktree: FreshWorktree,
     })
     .with_dev(dev => {
       dev
@@ -1100,7 +876,7 @@ test "worktree created binds the composing conversation" {
     model,
   )
   assert_true(bound.active().worktree_name() is Some("wt-1"))
-  assert_false(bound.active().worktree_mode)
+  assert_false(bound.active().worktree.wants_fresh())
   // Binding one conversation leaves the workspace's own default alone.
   assert_true(bound.default_worktree_mode(Local, workspace))
   // A created notice for an unknown session changes nothing.
@@ -1129,15 +905,13 @@ test "local and SSH search rows and reopened conversations keep a missing worktr
       id,
       @workspace_types.WorktreeId("wt-1"),
     )
-    assert_eq(dev.listed_location(store, "typo", None), Project(id))
-    assert_eq(dev.listed_location(store, "layout", None), tree)
+    assert_eq(
+      dev.conversation_checkout(store, "typo").location,
+      Known(Project(id)),
+    )
     let conv = {
       ..empty_conversation(channel, "layout", store),
-      checkout: dev.conversation_checkout(
-        store,
-        "layout",
-        project_checkout(store),
-      ),
+      checkout: dev.conversation_checkout(store, "layout"),
     }
     let model = {
       ..test_model(),
@@ -1146,7 +920,7 @@ test "local and SSH search rows and reopened conversations keep a missing worktr
     }
     assert_eq(
       model.conversation_location(Host({ channel, session: "layout", })),
-      Some(tree),
+      Some(Known(tree)),
     )
     assert_true(
       model.conversation_placement(conv)
@@ -1300,13 +1074,7 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
   // retained registry row still keeps its terminal group away from main.
   let resumed = gone.replace_conversation({
     ..gone.active(),
-    checkout: gone
-    .dev()
-    .conversation_checkout(
-      workspace,
-      "desktop-test",
-      project_checkout(workspace),
-    ),
+    checkout: gone.dev().conversation_checkout(workspace, "desktop-test"),
   })
   assert_true(
     terminal_ctx(resumed).placement
@@ -1429,7 +1197,7 @@ test "a worktree mode submit opens the run like any other" {
     .replace_conversation({
       ..test_conversation(),
       checkout: project_checkout(workspace),
-      worktree_mode: true,
+      worktree: FreshWorktree,
       task: "go",
     })
     .with_dev(dev => {
@@ -1442,7 +1210,7 @@ test "a worktree mode submit opens the run like any other" {
   inspect(sent.active().task, content="")
   // The mode survives until the chain's create binds a name, so a rejected
   // create (which restores the draft) can retry in the same mode.
-  assert_true(sent.active().worktree_mode)
+  assert_true(sent.active().worktree.wants_fresh())
 }
 
 ///|
@@ -1842,7 +1610,7 @@ test "a worktree commit broadcast supersedes lists and unbinds removed names" {
   // now — exactly what the host's registry prune did to the mapping — and
   // every placement derived from the dead checkout (the file root and the
   // composer's branch chip) went with it.
-  assert_true(changed.active().checkout.location is Project(_))
+  assert_true(changed.active().checkout.location is Known(Project(_)))
   assert_true(changed.active().branch is None)
   assert_eq(changed.conversation_root(changed.active()), Some(workspace))
   // A root arrived under the open palette, so the post-message reconciliation
@@ -1871,7 +1639,7 @@ test "a failed worktree setup is an actionable toast and keeps retry eligible" {
     .replace_conversation({
       ..test_conversation(),
       checkout: project_checkout(workspace),
-      worktree_mode: true,
+      worktree: FreshWorktree,
       task: "go",
     })
     .with_dev(dev => {
@@ -1912,7 +1680,7 @@ test "a failed worktree setup is an actionable toast and keeps retry eligible" {
   assert_eq(rejected.notifications[0].message.text(English), message)
   // The next submit re-enters the create-then-start chain instead of silently
   // running in the workspace root.
-  assert_true(rejected.active().worktree_mode)
+  assert_true(rejected.active().worktree.wants_fresh())
   assert_true(rejected.active().wants_fresh_worktree())
   // Every rejected workspace start refreshes the registry. Besides keeping a
   // failed setup honest, this is how an externally deleted checkout becomes
@@ -1930,7 +1698,7 @@ test "a failed worktree setup is an actionable toast and keeps retry eligible" {
     ),
     rejected,
   )
-  assert_false(switched.active().worktree_mode)
+  assert_false(switched.active().worktree.wants_fresh())
   assert_true(switched.default_worktree_mode(Local, workspace))
 }
 
@@ -1983,7 +1751,7 @@ test "a remote removal closes this client's discard dialog" {
     unrelated,
   )
   assert_true(swept.archive_confirm is None)
-  assert_true(swept.active().checkout.location is Project(_))
+  assert_true(swept.active().checkout.location is Known(Project(_)))
 }
 
 ///|
@@ -2018,7 +1786,7 @@ test "every conversation bound to a shared worktree is placed in it" {
     WorktreesChanged([{ ..shared, sessions: ["desktop-else"], }], workspace~),
     model,
   )
-  assert_true(left.active().checkout.location is Project(_))
+  assert_true(left.active().checkout.location is Known(Project(_)))
   assert_true(
     worktree_name_for(left.dev(), workspace, "desktop-else") is Some("wt"),
   )
@@ -2061,7 +1829,7 @@ test "a removed worktree's probes cannot repopulate the composer" {
     WorktreesChanged([], workspace~),
     described,
   )
-  assert_true(swept.active().checkout.location is Project(_))
+  assert_true(swept.active().checkout.location is Known(Project(_)))
   assert_true(swept.active().branch is None)
   assert_true(swept.active().pull_request is None)
   // Their answers arrive afterwards, describing a directory that is gone. A
@@ -2089,7 +1857,7 @@ test "a removed worktree's probes cannot repopulate the composer" {
   )
   let (_, listed) = update_dev(dispatch, list_reply, described)
   let (_, replayed) = update_dev(dispatch, list_reply, described)
-  assert_true(listed.active().checkout.location is Project(_))
+  assert_true(listed.active().checkout.location is Known(Project(_)))
   assert_true(listed.active().branch is None)
   assert_true(listed.active().diffstat is None)
   assert_true(listed.active().pull_request is None)
@@ -2224,10 +1992,10 @@ fn Model::rebind_project_conversations(
     let checkout = dev.conversation_checkout(
       workspace,
       conv.session_id,
-      conv.checkout,
+      current=conv.checkout,
     )
-    if conv.checkout.location is Worktree(_, _) &&
-      checkout.location is Project(_) {
+    if conv.checkout.location is Known(Worktree(_, _)) &&
+      checkout.location is Known(Project(_)) {
       { ..conv.forget_git(fence~), checkout, }
     } else {
       { ..conv, checkout, }

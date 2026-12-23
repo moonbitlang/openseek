@@ -592,21 +592,28 @@ priv enum SettlementFrontierMatch {
 #derive(Eq, Debug)
 priv struct HostCheckout {
   store : @common.Uri
-  location : @workspace_types.Location
+  location : @interop.SessionLocation
 }
 
 ///|
 fn project_checkout(store : @common.Uri) -> HostCheckout {
-  { store, location: Project(@workspace_types.ProjectId(store.path)), }
+  {
+    store,
+    location: @interop.Destination::ExistingProject(
+      @workspace_types.ProjectId(store.path),
+    ).initial_location(),
+  }
 }
 
 ///|
 fn worktree_checkout(store : @common.Uri, name : String) -> HostCheckout {
   {
     store,
-    location: Worktree(
-      @workspace_types.ProjectId(store.path),
-      @workspace_types.WorktreeId(name),
+    location: Known(
+      Worktree(
+        @workspace_types.ProjectId(store.path),
+        @workspace_types.WorktreeId(name),
+      ),
     ),
   }
 }
@@ -627,35 +634,83 @@ fn DeviceState::initial_checkout(
   store : @common.Uri,
 ) -> HostCheckout {
   if self.is_independent_store(store) {
-    { store, location: Standalone, }
+    { store, location: @interop.Destination::Independent.initial_location(), }
   } else {
     project_checkout(store)
   }
 }
 
 ///|
-fn location_worktree(location : @workspace_types.Location) -> String? {
-  match location {
-    Worktree(_, id) => Some(id.0)
-    Project(_) | Standalone => None
+fn Model::host_location(
+  self : Model,
+  channel : @interop.ChannelId,
+  session : String,
+  store : @common.Uri,
+  open : Conversation?,
+) -> @interop.SessionLocation {
+  if open is Some(conv) &&
+    conv.store() == store &&
+    !(conv.checkout.location is Known(Project(_))) {
+    return conv.checkout.location
+  }
+  match self.device_state(channel) {
+    Some(dev) => dev.conversation_checkout(store, session).location
+    None => project_checkout(store).location
   }
 }
 
 ///|
-/// Look up an open conversation without consulting the focused environment.
-/// A draft's choice of a fresh worktree never supplies a durable binding.
+/// Resolve the selected or listed conversation on its own host. A host
+/// list can name a store before the transcript has been opened. A fresh
+/// binding can also arrive before the registry update that confirms it.
 fn Model::conversation_location(
   self : Model,
   owner : @interop.ConversationIdentity,
-) -> @workspace_types.Location? {
+  store? : @common.Uri,
+) -> @interop.SessionLocation? {
   match owner {
-    Host(key) =>
-      self
-      .find_conversation(key.channel, key.session)
-      .map(conv => conv.checkout.location)
+    Host(key) => {
+      let open = self.find_conversation(key.channel, key.session)
+      guard (match store {
+          Some(_) => store
+          None => open.map(conv => conv.store())
+        })
+        is Some(root) else {
+        return None
+      }
+      Some(self.host_location(key.channel, key.session, root, open))
+    }
     Cloud(account~, session~) =>
-      self.cloud_session(account, session).bind(row => row.known_location())
+      self.cloud_session(account, session).map(row => row.location)
   }
+}
+
+///|
+/// A selection can precede its transcript. Resolve it by account or device
+/// and store, including while loading history or showing a retry screen.
+fn Model::selected_location(self : Model) -> @interop.SessionLocation? {
+  if self.cloud_identity() is Some(owner) {
+    return self.conversation_location(owner)
+  }
+  self
+  .conversation_selection()
+  .bind(row => {
+    self.conversation_location(
+      Host({ channel: row.channel, session: row.session, }),
+      store=row.workspace,
+    )
+  })
+}
+
+///|
+fn Model::current_destination(
+  self : Model,
+  cloud~ : Bool,
+) -> @interop.Destination? {
+  if cloud && self.cloud_identity() is None {
+    return Some(self.cloud.draft_destination())
+  }
+  self.selected_location().bind(location => location.destination())
 }
 
 ///|
@@ -740,7 +795,7 @@ priv struct Conversation {
   // the first prompt in a fresh host-named worktree instead of the
   // workspace root. Consumed by the create-then-start chain, which binds
   // `checkout` to `Worktree` and clears this.
-  worktree_mode : Bool
+  worktree : @composer.WorktreeChoice
   // The model this conversation's next turn runs with, chosen on the
   // composer's chip. Per conversation, not per app: a long refactor can sit
   // on the high tier while a quick question beside it stays cheap. Born from
@@ -3001,7 +3056,7 @@ fn empty_conversation(
     schedule_check: Idle,
     record: LiveRecord,
     checkout: project_checkout(project),
-    worktree_mode: false,
+    worktree: LocalCheckout,
     engine_model: model,
     reasoning,
     reasoning_effort,
@@ -4454,7 +4509,9 @@ fn Model::stored_conversation(
     ),
     checkout: self
     .device_state(channel)
-    .map_or(project_checkout(project), dev => dev.initial_checkout(project)),
+    .map_or(project_checkout(project), dev => {
+      dev.conversation_checkout(project, session)
+    }),
     record,
   }
 }
@@ -4868,17 +4925,13 @@ fn Conversation::store(self : Conversation) -> @common.Uri {
 
 ///|
 fn Conversation::project(self : Conversation) -> @common.Uri? {
-  if self.checkout.location is Standalone {
-    None
-  } else {
-    Some(self.store())
-  }
+  self.checkout.location.project_id().map(_ => self.store())
 }
 
 ///|
 /// This conversation's worktree registry name, when it is bound to one.
 fn Conversation::worktree_name(self : Conversation) -> String? {
-  location_worktree(self.checkout.location)
+  self.checkout.location.worktree_name()
 }
 
 ///|

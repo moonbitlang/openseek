@@ -153,6 +153,15 @@ pub(all) enum WorktreeChoice {
 }
 
 ///|
+pub fn WorktreeChoice::draft(fresh : Bool) -> WorktreeChoice {
+  if fresh {
+    FreshWorktree
+  } else {
+    LocalCheckout
+  }
+}
+
+///|
 pub fn WorktreeChoice::toggled(self : WorktreeChoice) -> WorktreeChoice {
   match self {
     LocalCheckout => FreshWorktree
@@ -186,22 +195,41 @@ pub fn WorktreeChoice::can_launch(
 }
 
 ///|
-pub fn WorktreeChoice::draft_mode(
-  self : WorktreeChoice,
-  availability : WorktreeAvailability,
-) -> Bool? {
-  match self {
-    BoundWorktree(_) => None
-    FreshWorktree => Some(true)
-    LocalCheckout => if availability is Available { Some(false) } else { None }
-  }
-}
-
-///|
 #derive(Eq)
 pub(all) struct WorktreeControl {
   choice : WorktreeChoice
   enabled : Bool
+}
+
+///|
+/// Only an empty project draft has a choice. A confirmed binding wins
+/// over any stale draft preference and remains read-only.
+pub fn WorktreeControl::resolve(
+  location : @interop.SessionLocation,
+  empty~ : Bool,
+  draft? : WorktreeChoice,
+  busy~ : Bool = false,
+) -> WorktreeControl? {
+  guard empty else { return None }
+  match location {
+    Known(Worktree(_, id)) =>
+      Some({ choice: BoundWorktree(id.0), enabled: false, })
+    Known(Project(_)) => draft.map(choice => { choice, enabled: !busy, })
+    Known(Standalone) | Unresolved(_) => None
+  }
+}
+
+///|
+pub fn WorktreeControl::draft_mode(
+  self : WorktreeControl,
+  availability : WorktreeAvailability,
+) -> Bool? {
+  guard self.enabled else { return None }
+  match self.choice {
+    BoundWorktree(_) => None
+    FreshWorktree => Some(true)
+    LocalCheckout => if availability is Available { Some(false) } else { None }
+  }
 }
 
 ///|

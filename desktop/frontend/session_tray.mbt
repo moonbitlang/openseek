@@ -284,7 +284,7 @@ fn ensure_github_picker_loaded(
 fn switch_draft_to_cloud(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-  destination? : @cloud.Destination,
+  destination? : @interop.Destination,
 ) -> (@cmd.Cmd, Model) {
   let base = { ..model, select_menu: None, }
   if base.can_create_cloud_conversation() {
@@ -810,16 +810,18 @@ fn update_session_tray(
         )
       }
       guard closed.active_conversation() is Some(conv) &&
-        closed.can_choose_launch_mode(conv) &&
-        conv.checkout.location is Project(_) else {
+        closed.can_choose_launch_mode(conv) else {
         return (@cmd.none, closed)
       }
-      if conv.worktree_mode == wants_worktree {
+      if conv.worktree.wants_fresh() == wants_worktree {
         (@cmd.none, closed)
       } else {
         (
           @cmd.none,
-          closed.replace_conversation({ ..conv, worktree_mode: wants_worktree, }),
+          closed.replace_conversation({
+            ..conv,
+            worktree: @composer.WorktreeChoice::draft(wants_worktree),
+          }),
         )
       }
     }
@@ -1129,7 +1131,7 @@ fn render_tray_environment_popover(
 ) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
-  let is_cloud = model.cloud_selected() || model.cloud_new_session_pending
+  let is_cloud = model.tray_in_cloud()
   let close_ssh_on_hover = () => {
     if ssh_open {
       emit(ScheduleCloseEnvironmentSsh)
@@ -1306,7 +1308,7 @@ fn render_tray_github_subpane(
     tray_emit(KeepProjectGithubOpen)
   })
   let pane_cls = "menu-surface session-tray-pane session-tray-subpane session-tray-github-pane"
-  let current_gh = if model.cloud_selected() || model.cloud_new_session_pending {
+  let current_gh = if model.tray_in_cloud() {
     model.cloud.draft_github_resource().map(pair => pair.0)
   } else {
     None
@@ -1577,7 +1579,7 @@ fn render_tray_project_popover(
 ) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
-  let is_cloud = model.cloud_selected() || model.cloud_new_session_pending
+  let is_cloud = model.tray_in_cloud()
   let close_gh_on_hover = () => {
     if github_open {
       emit(ScheduleCloseProjectGithub)
@@ -1602,36 +1604,69 @@ fn render_tray_project_popover(
     )
   }
   let q = query.trim().to_lower()
-  if is_cloud {
-    let destination = model.cloud.draft_destination()
+  let destination = model.current_destination(cloud=is_cloud)
+  if is_cloud ||
+    (
+      model.focused_device() is Some({ conversation_workspace: Some(_), .. }) &&
+      (q.is_empty() || no_project_label(locale).to_lower().contains(q))
+    ) {
     primary.push(
       tray_option(
         id="session-tray-no-project",
         title=no_project_label(locale),
         leading=tray_icon(@icons.icon_comment_discussion),
-        selected=destination is Independent,
+        selected=destination is Some(Independent),
         on_enter=close_gh_on_hover,
         on_click=emit(ChooseNoProject),
       ),
     )
     primary.push(tray_divider())
+  }
+  let rows : Array[@html.Html] = []
+  fn add_project(
+    project : @workspace_types.Project,
+    path : String?,
+    action : @cmd.Cmd,
+  ) {
+    if !q.is_empty() &&
+      !project.name.to_lower().contains(q) &&
+      !path.map_or(false, p => p.to_lower().contains(q)) {
+      return
+    }
+    rows.push(
+      tray_option(
+        id?=if is_cloud {
+          Some("session-tray-cloud-project-" + project.id.0)
+        } else {
+          None
+        },
+        title=project.name,
+        desc=path.unwrap_or(""),
+        leading=tray_icon(
+          if is_cloud {
+            @icons.icon_cloud
+          } else {
+            @icons.icon_folder
+          },
+        ),
+        selected=destination == Some(ExistingProject(project.id)),
+        compact=true,
+        ellipsis=true,
+        tooltip=path.unwrap_or(project.name),
+        on_enter=close_gh_on_hover,
+        on_click=action,
+      ),
+    )
+  }
+  if is_cloud {
     if model.cloud.user_id is Some(account) && !model.cloud.projects.is_empty() {
-      let rows = [
-        for project in model.cloud.projects if q.is_empty() ||
-        project.name.to_lower().contains(q) => {
-          tray_option(
-            id="session-tray-cloud-project-" + project.id.0,
-            title=project.name,
-            leading=tray_icon(@icons.icon_cloud),
-            selected=destination == ExistingProject(project.id),
-            compact=true,
-            ellipsis=true,
-            tooltip=project.name,
-            on_enter=close_gh_on_hover,
-            on_click=dispatch(NewCloudProjectChat(account, project.id.0)),
-          )
-        }
-      ]
+      for project in model.cloud.projects {
+        add_project(
+          project,
+          None,
+          dispatch(NewCloudProjectChat(account, project.id.0)),
+        )
+      }
       primary.push(@html.div(class="session-tray-scroll-list", rows))
       primary.push(tray_divider())
     }
@@ -1686,44 +1721,18 @@ fn render_tray_project_popover(
     )
   } else {
     let channel = model.focused
-    let current = model.active_conversation()
-    let current_project = current.bind(c => c.project())
-    if model.focused_device() is Some({ conversation_workspace: Some(_), .. }) &&
-      (q.is_empty() || no_project_label(locale).to_lower().contains(q)) {
-      primary.push(
-        tray_option(
-          id="session-tray-no-project",
-          title=no_project_label(locale),
-          leading=tray_icon(@icons.icon_comment_discussion),
-          selected=current
-            is Some({ checkout: { location: Standalone, .. }, .. }),
-          on_click=emit(ChooseNoProject),
-        ),
-      )
-      primary.push(tray_divider())
-    }
-    let project_rows : Array[@html.Html] = []
     for uri in model.host_projects_for_channel(channel) {
-      let label = @resource.label(uri)
-      if q.is_empty() ||
-        label.to_lower().contains(q) ||
-        uri.path.to_lower().contains(q) {
-        project_rows.push(
-          tray_option(
-            title=label,
-            desc=uri.path,
-            leading=tray_icon(@icons.icon_folder),
-            selected=current_project == Some(uri),
-            compact=true,
-            ellipsis=true,
-            tooltip=uri.path,
-            on_click=emit(ChooseHostProject(channel, uri)),
-          ),
-        )
-      }
+      add_project(
+        {
+          id: @workspace_types.ProjectId(uri.path),
+          name: @resource.label(uri),
+        },
+        Some(uri.path),
+        emit(ChooseHostProject(channel, uri)),
+      )
     }
-    if project_rows.is_empty() {
-      project_rows.push(
+    if rows.is_empty() {
+      rows.push(
         @html.div(
           class="session-tray-empty",
           tray_text(
@@ -1733,7 +1742,7 @@ fn render_tray_project_popover(
         ),
       )
     }
-    primary.push(@html.div(class="session-tray-scroll-list", project_rows))
+    primary.push(@html.div(class="session-tray-scroll-list", rows))
     if model.work_available() {
       primary.push(tray_divider())
       primary.push(
@@ -1764,19 +1773,20 @@ fn render_tray_project_popover(
 }
 
 ///|
+fn Model::tray_in_cloud(self : Model) -> Bool {
+  self.cloud_selected() || self.cloud_new_session_pending
+}
+
+///|
 fn Model::tray_checkout(self : Model) -> (Bool, String?)? {
-  if self.cloud_selected() || self.cloud_new_session_pending {
-    guard self.cloud_draft_identity() is Some(_) &&
-      !self.cloud.creating_session() else {
-      return None
-    }
+  if self.tray_in_cloud() {
+    guard self.cloud_draft_identity() is Some(_) else { return None }
     return self.cloud.draft_worktree_mode().map(fresh => (fresh, None))
   }
   guard self.active_conversation() is Some(conv) &&
     conv.branch != Some("") &&
     self.worktree_control(conv) is Some(wt) &&
-    wt.enabled &&
-    wt.choice.draft_mode(Available) is Some(fresh) else {
+    wt.draft_mode(Available) is Some(fresh) else {
     return None
   }
   Some((fresh, if conv.shows_git_chip() { conv.branch } else { None }))
@@ -1853,7 +1863,7 @@ fn render_tray_branch_popover(
 ) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
-  let is_cloud = model.cloud_selected() || model.cloud_new_session_pending
+  let is_cloud = model.tray_in_cloud()
 
   if is_cloud &&
     model.cloud.draft_github_resource() is Some((repo_name, active_branch)) {
@@ -1980,7 +1990,7 @@ fn render_editable_session_tray(
 ) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
-  let is_cloud = model.cloud_selected() || model.cloud_new_session_pending
+  let is_cloud = model.tray_in_cloud()
 
   // Menu 1: Environment
   let env_open = model.select_menu is Some(TrayEnvironmentMenu(..))
@@ -2027,38 +2037,30 @@ fn render_editable_session_tray(
 
   // Menu 2: Project / From GitHub
   let proj_open = model.select_menu is Some(TrayProjectMenu(..))
-  let (proj_icon, proj_label, proj_muted) : (() -> @html.Html, String, Bool) = if is_cloud {
-    match model.cloud.draft_destination() {
-      ImportGithub(repo, _) => (@icons.icon_github, repo, false)
-      ExistingProject(id) =>
-        (
-          @icons.icon_cloud,
-          model.cloud
-          .project_name(id)
-          .unwrap_or(@sidebar_messages.text(locale, Projects)),
-          false,
-        )
-      Independent =>
-        (@icons.icon_comment_discussion, no_project_label(locale), true)
-    }
-  } else {
-    match model.active_conversation() {
-      Some(conv) =>
-        match conv.project() {
-          None =>
-            (@icons.icon_comment_discussion, no_project_label(locale), true)
-          Some(uri) => (@icons.icon_folder, @resource.label(uri), false)
-        }
-      None =>
-        (
-          @icons.icon_folder,
-          tray_text(
-            locale, "Select Project", "选择项目", "選擇專案", "プロジェクトを選択",
-            "Seleccionar proyecto",
-          ),
-          true,
-        )
-    }
+  let (proj_icon, proj_label, proj_muted) : (() -> @html.Html, String, Bool) = match
+    model.current_destination(cloud=is_cloud) {
+    Some(ImportGithub(repo, _)) => (@icons.icon_github, repo, false)
+    Some(Independent) =>
+      (@icons.icon_comment_discussion, no_project_label(locale), true)
+    Some(ExistingProject(id)) if is_cloud =>
+      (
+        @icons.icon_cloud,
+        model.cloud
+        .project_name(id)
+        .unwrap_or(@sidebar_messages.text(locale, Projects)),
+        false,
+      )
+    Some(ExistingProject(_)) if model.active_conversation() is Some(conv) =>
+      (@icons.icon_folder, @resource.label(conv.store()), false)
+    _ =>
+      (
+        @icons.icon_folder,
+        tray_text(
+          locale, "Select Project", "选择项目", "選擇專案", "プロジェクトを選択",
+          "Seleccionar proyecto",
+        ),
+        true,
+      )
   }
   let menu2_children : Array[@html.Html] = [
     tray_pill(

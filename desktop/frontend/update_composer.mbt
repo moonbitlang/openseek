@@ -541,13 +541,12 @@ fn update_host_composer_action(
     @composer.WorktreeModeToggled(..) if is_active =>
       // One predicate with the chip that offers this (`can_choose_launch_mode`).
       // Decides only THIS conversation; workspace default lives in settings.
-      if model.can_choose_launch_mode(conv) &&
-        conv.checkout.location is Project(_) {
+      if model.can_choose_launch_mode(conv) {
         (
           @cmd.none,
           model.replace_conversation({
             ..conv,
-            worktree_mode: !conv.worktree_mode,
+            worktree: conv.worktree.toggled(),
           }),
         )
       } else {
@@ -604,7 +603,7 @@ fn update_host_composer_action(
     @composer.MissingWorktreeRebuildRequested(..) if is_active => {
       guard model.conversation_placement(conv)
         is Some(@interop.MissingWorktree(..)) &&
-        conv.checkout is { store: workspace, location: Worktree(_, _), } else {
+        conv.checkout is { store: workspace, location: Known(Worktree(_, _)), } else {
         return (@cmd.none, model)
       }
       (
@@ -1170,7 +1169,6 @@ fn start_new_turn(
   clear_draft~ : Bool,
 ) -> (@cmd.Cmd, Model) {
   let (model, submission_id) = model.allocate_submission_id()
-  let fresh_worktree = conv.wants_fresh_worktree()
   let openai_effort = model.conversation_openai_reasoning(conv)
   let prompt : PendingPrompt = {
     submission_id,
@@ -1222,15 +1220,8 @@ fn start_new_turn(
       model.supports_reasoning_for(conv.device, conv.engine_model),
     reasoning_effort?=openai_effort,
   )
-  let start_cmd = if fresh_worktree &&
-    conv.checkout is { store: workspace, location: Project(_), } {
-    start_in_new_worktree(
-      locale=model.locale,
-      dispatch,
-      model.focused,
-      payload,
-      workspace,
-    )
+  let start_cmd = if conv.wants_fresh_worktree() {
+    launch_in_worktree(model.locale, dispatch, conv, Prompt(payload))
   } else {
     start_openseek(dispatch, model.focused, payload, workspace=conv.store())
   }

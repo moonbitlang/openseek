@@ -252,18 +252,6 @@ fn open_session_on(
         conversation.engine_model,
       ),
     }
-    let conversation = if model.device_state(channel) is Some(dev) {
-      {
-        ..conversation,
-        checkout: dev.conversation_checkout(
-          project,
-          session_id,
-          conversation.checkout,
-        ),
-      }
-    } else {
-      conversation
-    }
     let (model, generation) = model.begin_transcript_reload(conversation)
     let next = { ..model, screen: Chat, loading_conversation: Some(owner), }.with_active_store(
       Some(project),
@@ -309,22 +297,18 @@ fn Model::open_archived_session_on(
   let known = self.find_conversation(channel, session_id)
   let conversation = match known {
     Some(conv) if conv.is_archived_read_only() && conv.store() == workspace =>
-      conv
+      self
+      .device_state(channel)
+      .map_or(conv, dev => {
+        ..conv,
+        checkout: dev.conversation_checkout(
+          workspace,
+          session_id,
+          current=conv.checkout,
+        ),
+      })
     _ =>
       self.stored_conversation(channel, session_id, workspace, ArchivedRecord)
-  }
-  let conversation = if self.device_state(channel) is Some(dev) {
-    {
-      ..conversation,
-      record: ArchivedRecord,
-      checkout: dev.conversation_checkout(
-        workspace,
-        session_id,
-        conversation.checkout,
-      ),
-    }
-  } else {
-    { ..conversation, record: ArchivedRecord, }
   }
   let (model, generation) = self.begin_transcript_reload(conversation)
   let next = {
@@ -606,7 +590,7 @@ fn adopt_projects(
             checkout: dev.conversation_checkout(
               fallback.workspace,
               fallback.id,
-              fallback_conv.checkout,
+              current=fallback_conv.checkout,
             ),
           })
         // `activate` just placed this session, so it is on screen.
@@ -1564,7 +1548,9 @@ fn replace_removed_selection(
         Some(fresh) =>
           activated.replace_conversation({
             ..fresh,
-            worktree_mode: model.default_worktree_mode(channel, workspace),
+            worktree: @composer.WorktreeChoice::draft(
+              model.default_worktree_mode(channel, workspace),
+            ),
           })
         None => activated
       }
@@ -3067,14 +3053,9 @@ fn update_msg(
     NewChatRequested => {
       if model.cloud_selected() || !model.work_available() {
         if model.can_create_cloud_conversation() {
-          let destination : @cloud.Destination = match model.cloud_identity() {
-            Some(@interop.Cloud(account~, session~)) =>
-              model
-              .cloud_session(account, session)
-              .bind(item => item.project_id())
-              .map_or(Independent, id => ExistingProject(id))
-            _ => model.cloud.draft_destination()
-          }
+          let destination = model
+            .current_destination(cloud=true)
+            .unwrap_or(Independent)
           return switch_draft_to_cloud(dispatch, model, destination~)
         } else if model.work_available() {
           return update(dispatch, NewChat, model)
@@ -3381,10 +3362,12 @@ fn update_msg(
           {
             ..conv,
             checkout: dev.initial_checkout(project),
-            worktree_mode: if existing is Some(existing) {
-              existing.worktree_mode
+            worktree: if existing is Some(existing) {
+              existing.worktree
             } else {
-              dev.default_worktree_mode(project)
+              @composer.WorktreeChoice::draft(
+                dev.default_worktree_mode(project),
+              )
             },
           }
         } else {
@@ -6324,7 +6307,7 @@ fn update_device_msg(
       // The chain's checkout exists: bind the composing conversation, so
       // the chip shows and a retried submit reuses the same environment.
       guard model.find_conversation(channel, session) is Some(conv) &&
-        conv.checkout is { store: current, location: Project(_), } &&
+        conv.checkout is { store: current, location: Known(Project(_)), } &&
         current == workspace else {
         return (@cmd.none, model)
       }
@@ -6333,7 +6316,7 @@ fn update_device_msg(
         model.replace_conversation({
           ..conv,
           checkout: worktree_checkout(workspace, name),
-          worktree_mode: false,
+          worktree: LocalCheckout,
         }),
       )
     }
@@ -7208,7 +7191,7 @@ fn update_device_msg(
             checkout: dev.conversation_checkout(
               project,
               session,
-              existing.checkout,
+              current=existing.checkout,
             ),
           }
         // A rootless legacy event asserts nothing: the run's own store is
@@ -10312,11 +10295,11 @@ test "a background list cannot redirect a same-ID conversation on either host" {
     fail("same-id conversations disappeared")
   }
   assert_true(
-    local_conv.checkout is { store: workspace, location: Project(_), } &&
+    local_conv.checkout is { store: workspace, location: Known(Project(_)), } &&
     workspace.path == "/local",
   )
   assert_true(
-    remote_conv.checkout is { store: workspace, location: Project(_), } &&
+    remote_conv.checkout is { store: workspace, location: Known(Project(_)), } &&
     workspace.path == "/remote-old",
   )
 }
@@ -10444,7 +10427,7 @@ fn apply_sessions_loaded(
         checkout: dev.conversation_checkout(
           conv.store(),
           conv.session_id,
-          conv.checkout,
+          current=conv.checkout,
         ),
       }
     } else {
@@ -11480,7 +11463,7 @@ test "a restored session keeps the placement its listing named" {
   assert_eq(restored.active_session, session)
   // Placement stays stable across transcript restoration: it follows the
   // project the listing named, not anything the transcript carries.
-  assert_true(restored.active().checkout.location is Project(_))
+  assert_true(restored.active().checkout.location is Known(Project(_)))
   assert_true(
     restored.conversation_root(restored.active()) is Some(root) &&
     root.path == "/work",
@@ -12226,7 +12209,7 @@ test "started routes by session without restating its placement" {
   )
   // A rootless Started names no store, so it must not restate placement: the
   // conversation keeps the project it already had.
-  assert_true(next.active().checkout.location is Project(_))
+  assert_true(next.active().checkout.location is Known(Project(_)))
   assert_true(
     next.conversation_root(next.active()) is Some(root) && root.path == "/work",
   )
@@ -17696,7 +17679,7 @@ test "archive broadcast invalidates the active send target before list replies" 
   inspect(invalidated.active().session_id, content="desktop-fresh")
   assert_eq(invalidated.dev().active_store, Some(workspace))
   assert_eq(invalidated.active().checkout, project_checkout(workspace))
-  assert_true(invalidated.active().worktree_mode)
+  assert_true(invalidated.active().worktree.wants_fresh())
   inspect(invalidated.active().task, content="")
   assert_true(invalidated.active().mentions.is_empty())
   assert_true(invalidated.dev().archived.any(item => item.id == "desktop-test"))

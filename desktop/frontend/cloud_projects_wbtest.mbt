@@ -293,20 +293,22 @@ test "one session ID resolves independently on this device, an SSH host and each
   }
   assert_true(
     model.conversation_location(Host({ channel: machine, session, })) ==
-    Some(Project(@workspace_types.ProjectId("/Website"))),
+    Some(Known(Project(@workspace_types.ProjectId("/Website")))),
   )
   assert_true(
     model.conversation_location(Host({ channel: ssh, session, })) ==
     Some(
-      Worktree(
-        @workspace_types.ProjectId("/Website"),
-        @workspace_types.WorktreeId("wt-2"),
+      Known(
+        Worktree(
+          @workspace_types.ProjectId("/Website"),
+          @workspace_types.WorktreeId("wt-2"),
+        ),
       ),
     ),
   )
   assert_true(
     model.conversation_location(Cloud(account="fixture-user", session~)) ==
-    Some(Worktree(id, tree)),
+    Some(Known(Worktree(id, tree))),
   )
   assert_true(
     model.conversation_location(Cloud(account="other", session~)) is None,

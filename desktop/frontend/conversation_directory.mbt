@@ -55,7 +55,7 @@ fn request_conversation_directory(
 ) -> (@cmd.Cmd, Model) {
   let channel = conv.device
   let session = conv.session_id
-  guard conv.checkout is { store: group, location: Standalone, } &&
+  guard conv.checkout is { store: group, location: Known(Standalone), } &&
     model.device_state(channel) is Some(dev) &&
     dev.bridge is Connected else {
     return (@cmd.none, model)
@@ -105,7 +105,7 @@ fn reconcile_conversation_directory(
     model.active_conversation() is Some(conv) &&
     model.device_state(conv.device) is Some(dev) &&
     dev.bridge is Connected &&
-    conv.checkout.location is Standalone else {
+    conv.checkout.location.is_independent() else {
     return (@cmd.none, model)
   }
   let refresh = match msg {

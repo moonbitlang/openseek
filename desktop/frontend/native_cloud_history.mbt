@@ -62,14 +62,13 @@ fn history_labels(locale : @i18n.Locale) -> Json {
 priv struct NativeCloudChat {
   id : @mobile_shell.CloudChatId
   title : String
-  location : @workspace_types.Location?
+  location : @interop.SessionLocation
   current : Bool
   pinned : Bool
   editable : Bool
   removable : Bool
   project_id : String?
   project_name : String?
-  independent : Bool
 }
 
 ///|
@@ -83,10 +82,10 @@ impl ToJson for NativeCloudChat with fn to_json(self) {
     "removable": Json::boolean(self.removable),
     "projectId": self.project_id.map_or(Json::null(), Json::string),
     "projectName": self.project_name.map_or(Json::null(), Json::string),
-    "independent": Json(self.independent),
+    "independent": Json(self.location.is_independent()),
   }
-  if self.location is Some(Worktree(_, _)) {
-    fields["displayTitle"] = Json(with_worktree_name(self.title, self.location))
+  if self.location.worktree_name() is Some(_) {
+    fields["displayTitle"] = Json(self.location.label(self.title))
   }
   Json::object(fields)
 }
@@ -166,10 +165,10 @@ fn NativeCloudHistoryInput::chats(
   ordered_by_recency(
     [
       for session in self.cloud.sidebar_sessions() if !session.archived => {
-        let project = session.project_id()
+        let project = session.location.project_id()
         let chat : NativeCloudChat = {
           id: { account, session: session.id, },
-          location: session.known_location(),
+          location: session.location,
           title: cloud_chat_title(
             session,
             self.locale,
@@ -184,8 +183,6 @@ fn NativeCloudHistoryInput::chats(
           Some(@interop.Cloud(account~, session=session.id)),
           project_id: project.map(id => id.0),
           project_name: project.bind(id => self.cloud.project_name(id)),
-          independent: session.location is Known(Standalone) &&
-          session.github_resource is None,
         }
         (cloud_chat_stamp(session), chat)
       }

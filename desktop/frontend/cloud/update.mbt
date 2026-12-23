@@ -599,7 +599,9 @@ pub fn update(
         state.sessions
       }
       let ids = Set::from_array(projects.map(project => project.id))
-      if rows.any(row => row.project_id() is Some(id) && !ids.contains(id)) {
+      if rows.any(row => {
+          row.location.project_id() is Some(id) && !ids.contains(id)
+        }) {
         return (
           { ..state, list_status: Failed, list_listed_at_ms: None, },
           @cmd.none,
@@ -774,7 +776,7 @@ pub fn update(
           let saved = { ..next, projects, }
           let (refreshing, cmd) = saved.list(token, emit)
           let cache = if saved.sessions.any(row => {
-              row.project_id() == Some(project.id)
+              row.location.project_id() == Some(project.id)
             }) {
             saved.cache_titles(token, saved.sessions)
           } else {
@@ -808,16 +810,11 @@ pub fn update(
       (next, @cmd.none, None)
     }
     ChooseWorktree(fresh) => {
+      let worktree = @composer.WorktreeChoice::draft(fresh)
       guard state.creation is Some(creation) &&
-        creation.destination is ExistingProject(_) &&
-        (!fresh || creation.availability is Available) &&
-        !state.creating_session() else {
+        state.draft_worktree_control(creation) is Some({ enabled: true, .. }) &&
+        worktree.can_launch(creation.availability) else {
         return (state, @cmd.none, None)
-      }
-      let worktree : @composer.WorktreeChoice = if fresh {
-        FreshWorktree
-      } else {
-        LocalCheckout
       }
       ({ ..state, creation: Some({ ..creation, worktree, }), }, @cmd.none, None)
     }
@@ -907,16 +904,9 @@ pub fn update(
           title: None,
           updated_at: None,
           scheduled: false,
-          location: match creation.destination {
-            Independent => Known(Standalone)
-            ImportGithub(_, _) => Unresolved(None)
-            ExistingProject(project) =>
-              if creation.worktree is FreshWorktree {
-                Unresolved(Some(project))
-              } else {
-                Known(Project(project))
-              }
-          },
+          location: creation.destination.initial_location(
+            fresh=creation.worktree.wants_fresh(),
+          ),
           github_resource: state.draft_github_resource(),
           pull_requests: [],
           generating: false,

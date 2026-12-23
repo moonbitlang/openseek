@@ -133,9 +133,9 @@ fn Model::finish_fork(
           checkout: dev.conversation_checkout(
             pending.source.workspace,
             reply.session,
-            conv.checkout,
+            current=conv.checkout,
           ),
-          worktree_mode: false,
+          worktree: LocalCheckout,
         })
         model = {
           ..model,

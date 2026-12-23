@@ -125,7 +125,7 @@ fn State::cache_mutation(
 fn cached_location(
   location : @protocol.CloudHistoryLocation?,
   projects : Map[@workspace.ProjectId, @workspace.Project],
-) -> SessionLocation {
+) -> @interop.SessionLocation {
   fn project(raw : String, name : String) -> @workspace.ProjectId {
     let id = @workspace.ProjectId(raw)
     projects[id] = { id, name, }
@@ -147,12 +147,7 @@ fn State::cache_location(
   session : Session,
 ) -> @protocol.CloudHistoryLocation? {
   match session.location {
-    Known(Standalone) =>
-      if session.github_resource is None {
-        Some(Independent)
-      } else {
-        None
-      }
+    Known(Standalone) => Some(Independent)
     Known(Project(id)) =>
       self.project_name(id).map(name => ProjectRoot(id.0, name))
     Known(Worktree(id, tree)) =>
