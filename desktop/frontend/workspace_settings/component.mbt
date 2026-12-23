@@ -1,5 +1,6 @@
-// Workspace settings is a stable native dialog. The root owns its target
-// and persistence; this component owns only native dialog visibility.
+// Workspace settings is a controlled top-layer modal. The root owns its
+// target and persistence; `ui/modal` owns dialog mounting, focus, and
+// dismissal.
 
 ///|
 /// The workspace settings values the dialog renders. `Unloaded` means the
@@ -27,14 +28,9 @@ pub(all) struct Target {
 ///|
 #derive(Eq)
 pub(all) struct Input {
-  target : Target?
+  target : Target
   settings : SettingsSnapshot
   error : String?
-}
-
-///|
-pub fn Input::inactive() -> Input {
-  { target: None, settings: Unloaded, error: None, }
 }
 
 ///|
@@ -53,11 +49,12 @@ pub(all) struct Actions {
 
 ///|
 fn dialog_contents(
+  modal~ : @modal.Modal,
   locale~ : @i18n.Locale = English,
   input : Input,
   actions : Actions,
-) -> Array[@html.Html] {
-  guard input.target is Some(target) else { return [] }
+) -> @html.Html {
+  let target = input.target
   let workspace = target.workspace
   let disabled = input.settings is Unloaded
   // Unloaded settings render with display-only placeholders; the controls
@@ -163,11 +160,14 @@ fn dialog_contents(
       desc=ui(locale, TimeoutDescription),
     ),
   ]
-  [
-    @rui.dialog_header([
-      @rui.dialog_title(
-        id="workspace-settings-title",
-        ui(locale, WorkspaceSettingsLabel),
+  @html.fragment([
+    @modal.header([
+      @modal.title(modal~, ui(locale, WorkspaceSettingsLabel)),
+      @modal.close_button(
+        modal~,
+        aria_label=ui(locale, CloseLabel),
+        title=ui(locale, CloseLabel),
+        @icons.icon(@icons.icon_close),
       ),
     ]),
     @html.div(class="dialog-scroll-body dialog-content", [
@@ -203,64 +203,28 @@ fn dialog_contents(
         @html.nothing
       },
     ]),
-  ]
+  ])
 }
 
 ///|
-/// Each visibility transition schedules the native dialog operation after
-/// layout while keeping the dialog element itself mounted.
-fn dialog_component(
-  locale : @rabbita.Val[@i18n.Locale],
-  input : @rabbita.Val[Input],
-  actions : Actions,
-  opening : Bool,
-) -> @rabbita.Val[@html.Html] {
-  let (mounted, _) = @rabbita.create_state_with_init(
-    init=_ => {
-      (
-        (),
-        if opening {
-          @dialog.show(DialogId)
-        } else {
-          @dialog.close(DialogId)
-        },
-      )
-    },
-    update=(state, _ : Unit, _) => (state, @cmd.none),
-  )
-  mounted.view3(input, locale, (_, input, locale) => {
-    @rui.dialog(
-      id=DialogId,
-      class="dialog-size-medium dialog-scroll-layout",
-      close_label=ui(locale, CloseLabel),
-      closedby="any",
-      on_cancel=@dialog.close(DialogId),
-      on_close=_ => actions.dismiss,
-      attrs=@html.Attrs::build()
-        .aria_labelledby("workspace-settings-title")
-        .aria_describedby("workspace-settings-description"),
-      dialog_contents(locale~, input, actions),
-    )
-  })
-}
-
-///|
-/// Visibility changes schedule `@dialog.show` or `@dialog.close`. Ordinary
-/// setting or locale updates keep the dialog mounted without re-triggering it.
+/// Controlled workspace settings modal mounted only while `input` is `Some(_)`.
 pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
-  input : @rabbita.Val[Input],
+  input : @rabbita.Val[Input?],
   actions : Actions,
 ) -> @rabbita.Val[@html.Html] {
-  input
-  .map(input => input.target is Some(_))
-  .switch_by(opening => dialog_component(locale, input, actions, opening), by=opening => {
-    if opening {
-      "open"
-    } else {
-      "closed"
-    }
-  })
+  @modal.view(
+    id=DialogId,
+    target=input,
+    on_close=actions.dismiss,
+    aria_describedby="workspace-settings-description",
+    class="dialog-size-medium dialog-scroll-layout",
+    children=(modal, open_input) => {
+      open_input.view2(locale, (input, locale) => {
+        dialog_contents(modal~, locale~, input, actions)
+      })
+    },
+  )
 }
 
 ///|
