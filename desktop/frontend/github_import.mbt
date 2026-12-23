@@ -652,19 +652,19 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     @sidebar_messages.text(locale, Import)
   }
   let title = @sidebar_messages.text(locale, ImportGithub)
-  @rui.dialog(
+  @ui.management_dialog(
     id="github-import-dialog",
-    class="dialog-size-medium dialog-scroll-layout",
+    title=Some(title),
+    title_id="github-import-title",
+    size=Medium,
+    scroll=ScrollableBody,
+    body_class="picker-content",
     show_close=!creating,
     closedby=if creating { "none" } else { "any" },
     close_label=text("Close", "关闭", "關閉", "閉じる", "Cerrar"),
     on_close=_ => emit(Close),
     on_cancel=emit(Close),
-    attrs=@html.Attrs::build().aria_labelledby("github-import-title"),
-    [
-      @rui.dialog_header([@rui.dialog_title(id="github-import-title", title)]),
-      @html.div(class="picker-content dialog-scroll-body dialog-content", body),
-      @rui.dialog_footer(class="picker-footer", [
+    footer=@rui.dialog_footer(class="picker-footer", [
         @html.div(
           class="picker-current-location",
           if p.selected is Some(repo) {
@@ -690,6 +690,6 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
           ),
         ]),
       ]),
-    ],
+    body,
   )
 }

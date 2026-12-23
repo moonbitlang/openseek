@@ -93,16 +93,8 @@ fn cloud_subagents_dialog(
   locale : @i18n.Locale,
   page : CloudSubagents?,
 ) -> @html.Html {
-  let title = shell_text(locale, SubagentTranscripts)
-  let children : Array[@html.Html] = []
-  if page is Some(page) {
-    let heading = title +
-      " · " +
-      @transcript.subrun_label(page.child).unwrap_or(page.child)
-    children.push(
-      @rui.dialog_header(@rui.dialog_title(id="cloud-subagents-title", heading)),
-    )
-    let body : Array[@html.Html] = []
+  let body : Array[@html.Html] = []
+  let title = if page is Some(page) {
     match page.content {
       None => body.push(@html.p(shell_text(locale, LoadingConversation)))
       Some(Err(error)) => {
@@ -130,15 +122,19 @@ fn cloud_subagents_dialog(
           )
         }
     }
-    children.push(@html.div(class="dialog-scroll-body dialog-content", body))
+    Some(shell_text(locale, SubagentTranscripts) + " · " + @transcript.subrun_label(page.child).unwrap_or(page.child))
+  } else {
+    None
   }
-  @rui.dialog(
+  @ui.management_dialog(
     id=CloudSubagentsDialog,
-    class="dialog-size-large dialog-surface dialog-scroll-layout",
+    title~,
+    title_id="cloud-subagents-title",
+    size=Large,
+    scroll=ScrollableBody,
     close_label=shell_text(locale, DismissLabel),
     on_close=_ => dispatch(CloseCloudSubagents),
     on_cancel=dispatch(CloseCloudSubagents),
-    attrs=@html.Attrs::build().aria_labelledby("cloud-subagents-title"),
-    children,
+    body,
   )
 }
