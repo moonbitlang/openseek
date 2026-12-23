@@ -651,11 +651,15 @@ pub fn CloudHistoryCacheRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudHistoryCacheRequest
 pub impl @json.ToJson for CloudHistoryCacheRequest
 
-#derive(Eq, @json.FromJson, @json.ToJson)
+#derive(Eq)
 pub(all) enum CloudHistoryLocation {
   Independent
   Project(String, String)
+  ProjectRoot(String, String)
+  Worktree(String, String, String)
 }
+pub impl @json.FromJson for CloudHistoryLocation
+pub impl @json.ToJson for CloudHistoryLocation
 
 #derive(Eq)
 pub(all) enum CloudHistoryView {

@@ -61,6 +61,17 @@ fn unlisted_conversation_label(
 }
 
 ///|
+fn with_worktree_name(
+  label : String,
+  location : @workspace_types.Location?,
+) -> String {
+  match location.bind(location_worktree) {
+    Some(name) => label + " · " + name
+    None => label
+  }
+}
+
+///|
 /// One sidebar row's component input. A conversation with a turn in flight
 /// gets a pulsing dot, so background work stays visible while another
 /// conversation is on screen. A durable, idle row also carries a
@@ -74,14 +85,14 @@ fn session_component_input(
   nested~ : Bool = false,
   origin? : @conversation.Origin,
   pinned_keys? : Set[String],
-  worktree? : String,
-  root? : String,
+  store? : @common.Uri,
 ) -> @conversation.Input {
   let active = model.screen is Chat &&
     channel == model.focused &&
     session_id == model.active_session
+  let root = store.map(uri => uri.path)
   let conv = match model.find_conversation(channel, session_id) {
-    Some(conv) if root is Some(path) && conv.store().path != path => None
+    Some(conv) if store is Some(uri) && conv.store() != uri => None
     known => known
   }
   let running = conv is Some(conv) && conv.is_running()
@@ -107,7 +118,12 @@ fn session_component_input(
   // The row's own tooltip carries the worktree name, joined from the
   // registry (or the local binding while the first turn is still on its way
   // to the store).
-  let title = if worktree is Some(name) {
+  let location = store.bind(uri => {
+    model
+    .device_state(channel)
+    .map(dev => dev.listed_location(uri, session_id, conv))
+  })
+  let title = if location.bind(location_worktree) is Some(name) {
     dynamic_text(
       model.locale,
       DWorktreeArchiveHint(session_id.to_string(), name.to_string()),
@@ -132,7 +148,7 @@ fn session_component_input(
     // key in the sidebar's keyed container.
     id,
     title,
-    label,
+    label: with_worktree_name(label, location),
     nested,
     active,
     pinned: is_pinned,
@@ -185,11 +201,8 @@ fn Model::push_group_component_inputs(
   origin? : @conversation.Origin,
   pinned_keys? : Set[String],
 ) -> Unit {
-  // Every row in this group shares the group's store placement; it becomes
-  // the `root` half of each conversation's component id.
-  let root = workspace.path
   let items : Array[@transcript.SessionListItem] = []
-  let local_worktrees : Map[String, String?] = Map([])
+  let composing : Set[String] = Set([])
   for conv in self.conversations.rev_iter() {
     if conv.device != dev.channel ||
       conv.store() != workspace ||
@@ -199,16 +212,7 @@ fn Model::push_group_component_inputs(
       !conv.has_begun() {
       continue
     }
-    // A fresh worktree conversation knows its binding locally; once the
-    // first turn is durable the registry mapping takes over.
-    let worktree = if conv.checkout_location is Independent(..) {
-      None
-    } else if conv.worktree_name() is Some(name) {
-      Some(name)
-    } else {
-      worktree_name_for(dev, workspace, conv.session_id)
-    }
-    local_worktrees[conv.session_id] = worktree
+    composing.insert(conv.session_id)
     items.push({
       id: conv.session_id,
       title: Some(unlisted_conversation_label(locale=self.locale, conv)),
@@ -241,7 +245,7 @@ fn Model::push_group_component_inputs(
     }
   }
   for item in items {
-    let stamp = if local_worktrees.contains(item.id) {
+    let stamp = if composing.contains(item.id) {
       ComposingNow
     } else {
       match item.updated_at_ms {
@@ -257,16 +261,11 @@ fn Model::push_group_component_inputs(
           dev.channel,
           item.id,
           session_item_label(item),
-          archivable=!local_worktrees.contains(item.id),
+          archivable=!composing.contains(item.id),
           nested=origin is None,
           origin?,
           pinned_keys?,
-          worktree?=match local_worktrees.get(item.id) {
-            Some(worktree) => worktree
-            None if dev.is_independent_store(workspace) => None
-            None => worktree_name_for(dev, workspace, item.id)
-          },
-          root~,
+          store=workspace,
         ),
       ),
     )
@@ -485,7 +484,7 @@ fn Conversation::same_workspace_row(
   (
     self.session_id == previous.session_id &&
     self.device == previous.device &&
-    self.checkout_location == previous.checkout_location &&
+    self.checkout == previous.checkout &&
     self.record == previous.record &&
     self.run == previous.run &&
     self.unseen_finish == previous.unseen_finish &&
@@ -1908,11 +1907,25 @@ fn Model::minimal_transcript_effective(self : Model) -> Bool {
 }
 
 ///|
+/// Keep checkout names out of titles used for renames, forks and exports.
+fn Model::conversation_display_title(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+) -> String {
+  with_worktree_name(
+    self.selected_conversation_title(),
+    self.conversation_location(owner),
+  )
+}
+
+///|
 /// The conversation identity and live run state precede the header controls.
 fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] {
   let items = model.conversation_heading(
     conv.device,
-    model.selected_conversation_title(),
+    model.conversation_display_title(
+      Host({ channel: conv.device, session: conv.session_id, }),
+    ),
     session_tooltip(model, conv),
     conv.project(),
   )
@@ -2122,7 +2135,11 @@ fn web_topbar(
         if column is Access(Device(_)) {
           "MoonBit 365"
         } else if model.cloud_selected() {
-          model.cloud_title()
+          if model.cloud_identity() is Some(owner) {
+            model.conversation_display_title(owner)
+          } else {
+            model.cloud_title()
+          }
         } else {
           shell_text(model.locale, NewChatLabel)
         },
@@ -2143,8 +2160,22 @@ fn web_topbar(
     match column {
       Transcript(conversation=conv, ..) => conversation_header(model, conv)
       _ => {
-        let title = model.selected_conversation_title()
         let selected = model.conversation_selection()
+        let location = selected.bind(row => {
+          model
+          .device_state(row.channel)
+          .map(dev => {
+            dev.listed_location(
+              row.workspace,
+              row.session,
+              model.find_conversation(row.channel, row.session),
+            )
+          })
+        })
+        let title = with_worktree_name(
+          model.selected_conversation_title(),
+          location,
+        )
         model.conversation_heading(
           selected.map_or(model.focused, selected => selected.channel),
           title,

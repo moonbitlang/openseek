@@ -850,7 +850,7 @@ test "Local worktree supports session artifact Share/Preview URIs and isolates O
     ..test_model()
     .replace_conversation({
       ..conv,
-      checkout_location: Worktree(project=project_uri, name="wt-art"),
+      checkout: worktree_checkout(project_uri, "wt-art"),
     })
     .with_dev(dev => {
       dev
@@ -1086,7 +1086,7 @@ test "Local reveal_file_target strips editor and office suffixes and isolates op
     ..test_model()
     .replace_conversation({
       ..conv,
-      checkout_location: Worktree(project=project_uri, name="wt-rev"),
+      checkout: worktree_checkout(project_uri, "wt-rev"),
     })
     .with_dev(dev => {
       dev

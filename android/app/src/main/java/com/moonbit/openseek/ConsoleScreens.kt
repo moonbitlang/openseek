@@ -499,7 +499,7 @@ internal fun SidebarDrawerPanel(
         if (!showsSearch) recentChats.filter { it.independent }
         else if (!hasQuery) recentChats
         else recentChats.filter { chat ->
-            chat.title.contains(query, ignoreCase = true) ||
+            chat.displayTitle.contains(query, ignoreCase = true) ||
                 (chat.projectName?.contains(query, ignoreCase = true) == true)
         }
     }
@@ -1026,7 +1026,7 @@ private fun DrawerChatRow(
                     onDismissRequest = { popup = null },
                     title = { Text(if (deleting) labels.deleteTitle else labels.rename) },
                     text = {
-                        if (deleting) Text("${chat.title}\n\n${labels.deleteBody}")
+                        if (deleting) Text("${chat.displayTitle}\n\n${labels.deleteBody}")
                         else OutlinedTextField(title, { title = it }, singleLine = true)
                     },
                     confirmButton = {
@@ -1077,7 +1077,7 @@ private fun DrawerChatContent(chat: RecentChat, click: Modifier, indented: Boole
             Icon(painterResource(R.drawable.ic_pin), null, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
-            text = chat.title,
+            text = chat.displayTitle,
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (chat.current) FontWeight.Medium else FontWeight.Normal,
             ),

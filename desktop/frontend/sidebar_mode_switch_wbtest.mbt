@@ -37,7 +37,7 @@ test "cloud projects are identified by account and id, including empty and same-
   let empty = @workspace_types.ProjectId("empty")
   let sessions : Array[@cloud.Session] = [
     {
-      project_id: Some(first),
+      location: Known(Project(first)),
       github_resource: Some(("moonbitlang/core", "release-0.6")),
       scheduled: false,
       pull_requests: [],
@@ -51,7 +51,7 @@ test "cloud projects are identified by account and id, including empty and same-
       thinking: @protocol.ThinkingHigh,
     },
     {
-      project_id: None,
+      location: Known(Standalone),
       github_resource: None,
       scheduled: false,
       pull_requests: [],
@@ -68,13 +68,13 @@ test "cloud projects are identified by account and id, including empty and same-
   sessions.push({
     ..sessions[0],
     id: "gh-2",
-    project_id: Some(second),
+    location: Known(Project(second)),
     updated_at: Some(50.0),
   })
   sessions.push({
     ..sessions[1],
     id: "no-git",
-    project_id: Some(@workspace_types.ProjectId("notes")),
+    location: Known(Project(@workspace_types.ProjectId("notes"))),
   })
   let model = {
     ..base,
@@ -162,7 +162,7 @@ test "independent sessions share one timeline across hosts and cloud, outside pr
     ],
   })
   let cloud_session : @cloud.Session = {
-    project_id: None,
+    location: Known(Standalone),
     github_resource: None,
     scheduled: false,
     pull_requests: [],

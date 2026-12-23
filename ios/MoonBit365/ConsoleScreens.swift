@@ -60,6 +60,8 @@ struct ConsoleCloudChat: Decodable, Identifiable {
     }
     let id: ID
     let title: String
+    let displayTitle: String?
+    var label: String { displayTitle ?? title }
     let current: Bool
     let projectId: String?
     let projectName: String?
@@ -151,7 +153,7 @@ private struct CloudChatRow: View {
     var body: some View {
         let pinned = chat.pinned == true
         let row = Button { model.openCloudChat(chat.id) } label: {
-            Text(verbatim: chat.title)
+            Text(verbatim: chat.label)
                 .font(.body.weight(chat.current ? .medium : .regular))
                 .lineLimit(1).truncationMode(.tail)
                 .padding(.leading, indented || pinned ? 40 : 16).padding(.trailing, 16).padding(.vertical, 6)
@@ -192,7 +194,7 @@ private struct CloudChatRow: View {
                 Button(labels.cancel, role: .cancel) {}
                 Button(labels.delete, role: .destructive) { model.editCloudChat(chat.id, .delete) }
                     .disabled(chat.removable != true)
-            } message: { Text(verbatim: chat.title + "\n\n" + labels.deleteBody) }
+            } message: { Text(verbatim: chat.label + "\n\n" + labels.deleteBody) }
         } else { row }
     }
 }
@@ -225,7 +227,7 @@ struct ConsoleNavigator: View {
         }
         let recent = model.cloudChats.filter { chat in
             query.isEmpty ||
-                chat.title.localizedCaseInsensitiveContains(query) ||
+                chat.label.localizedCaseInsensitiveContains(query) ||
                 (chat.projectName?.localizedCaseInsensitiveContains(query) == true)
         }
         var projectOrder: [String] = []

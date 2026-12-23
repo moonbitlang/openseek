@@ -1381,13 +1381,13 @@ test "a goal on an unbound worktree conversation creates the worktree first" {
   // own durable card retires the mode before the first prompt runs.
   let unbound : Conversation = {
     ..test_conversation(),
-    checkout_location: Project(root=workspace),
+    checkout: project_checkout(workspace),
     worktree_mode: true,
   }
   assert_true(unbound.goal_creates_worktree() is Some(_))
   // Already bound: placement is settled, so the goal goes straight out.
   assert_true(
-    { ..unbound, checkout_location: Worktree(project=workspace, name="wt-1"), }.goal_creates_worktree()
+    { ..unbound, checkout: worktree_checkout(workspace, "wt-1"), }.goal_creates_worktree()
     is None,
   )
   // Local mode is a deliberate choice to run in the workspace itself.

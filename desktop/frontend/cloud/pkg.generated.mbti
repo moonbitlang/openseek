@@ -422,7 +422,7 @@ pub(all) struct Record {
 
 #derive(Eq)
 pub(all) struct Session {
-  project_id : @types.ProjectId?
+  location : SessionLocation
   github_resource : (String, String)?
   pull_requests : Array[String]
   id : String
@@ -435,6 +435,8 @@ pub(all) struct Session {
   model : @deepseek.DsVariant
   thinking : @protocol.Thinking
 }
+pub fn Session::known_location(Self) -> @types.Location?
+pub fn Session::project_id(Self) -> @types.ProjectId?
 
 #derive(Eq)
 pub(all) enum SessionEdit {
@@ -455,6 +457,12 @@ pub enum SessionListStatus {
 }
 
 #derive(Eq)
+pub(all) enum SessionLocation {
+  Known(@types.Location)
+  Unresolved(@types.ProjectId?)
+}
+
+#derive(Eq)
 pub(all) struct State {
   history_view : @protocol.CloudHistoryView
   client_tools : Bool
@@ -467,7 +475,6 @@ pub(all) struct State {
   sessions : Array[Session]
   unlisted_archives : @set.Set[String]
   cached_sessions : Array[Session]
-  cached_unknown : @set.Set[String]
   cached_catalog_pending : Bool
   conversations : Map[String, Conversation]
   sequence : Int32

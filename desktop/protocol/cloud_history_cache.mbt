@@ -39,10 +39,37 @@ pub(all) struct CloudHistoryCachePage {
 }
 
 ///|
-#derive(Eq, ToJson, FromJson)
+#derive(Eq)
 pub(all) enum CloudHistoryLocation {
   Independent
+  // Legacy catalogs recorded project membership without checkout identity.
   Project(String, String)
+  ProjectRoot(String, String)
+  Worktree(String, String, String)
+}
+
+///|
+/// Retain the original string and tagged array encodings in existing caches.
+pub impl ToJson for CloudHistoryLocation with fn to_json(self) {
+  match self {
+    Independent => "Independent"
+    Project(id, name) => ["Project", Json(id), Json(name)]
+    ProjectRoot(id, name) => ["ProjectRoot", Json(id), Json(name)]
+    Worktree(id, name, tree) => ["Worktree", Json(id), Json(name), Json(tree)]
+  }
+}
+
+///|
+pub impl FromJson for CloudHistoryLocation with fn from_json(json, path) {
+  match json {
+    String("Independent") => Independent
+    Array([String("Project"), String(id), String(name)]) => Project(id, name)
+    Array([String("ProjectRoot"), String(id), String(name)]) if !id.is_empty() =>
+      ProjectRoot(id, name)
+    Array([String("Worktree"), String(id), String(name), String(tree)]) if !id.is_empty() &&
+      !tree.is_empty() => Worktree(id, name, tree)
+    _ => raise JsonDecodeError((path, "invalid Cloud history location"))
+  }
 }
 
 ///|

@@ -27,7 +27,7 @@ fn State::project_sessions(
   id : @workspace.ProjectId,
 ) -> Array[String] {
   [
-    for row in self.sidebar_sessions() if row.project_id == Some(id) => row.id
+    for row in self.sidebar_sessions() if row.project_id() == Some(id) => row.id
   ]
 }
 

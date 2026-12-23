@@ -346,7 +346,7 @@ fn Model::host_composer_input_for(
     )
   }
   match checkout {
-    None if conv.checkout_location is Independent(..) &&
+    None if conv.checkout.location is Standalone &&
       self.device_state(conv.device) is Some(dev) =>
       match dev.directory_for(conv.session_id) {
         Some(Missing) =>

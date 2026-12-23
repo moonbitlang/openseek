@@ -27,6 +27,7 @@ internal data class RecentChat(
     val pinned: Boolean = false,
     val editable: Boolean = false,
     val removable: Boolean = false,
+    val displayTitle: String = title,
 )
 
 internal data class HistoryLabels(

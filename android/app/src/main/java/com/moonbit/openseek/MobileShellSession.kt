@@ -46,10 +46,12 @@ internal data class AccountHistory(
             val chats = obj.getJSONArray("chats")
             val rows = List(chats.length()) { index ->
                 val row = chats.getJSONObject(index)
+                val title = row.get("title") as String
                 RecentChat(
                     chatId(row.getJSONObject("id")),
-                    row.get("title") as String,
+                    title,
                     row.get("current") as Boolean,
+                    displayTitle = row.opt("displayTitle") as? String ?: title,
                     projectId = row.opt("projectId") as? String,
                     projectName = row.opt("projectName") as? String,
                     independent = row.opt("independent") == true,

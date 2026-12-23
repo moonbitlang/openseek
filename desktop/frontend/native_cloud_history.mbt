@@ -62,6 +62,7 @@ fn history_labels(locale : @i18n.Locale) -> Json {
 priv struct NativeCloudChat {
   id : @mobile_shell.CloudChatId
   title : String
+  location : @workspace_types.Location?
   current : Bool
   pinned : Bool
   editable : Bool
@@ -83,6 +84,9 @@ impl ToJson for NativeCloudChat with fn to_json(self) {
     "projectId": self.project_id.map_or(Json::null(), Json::string),
     "projectName": self.project_name.map_or(Json::null(), Json::string),
     "independent": Json(self.independent),
+  }
+  if self.location is Some(Worktree(_, _)) {
+    fields["displayTitle"] = Json(with_worktree_name(self.title, self.location))
   }
   Json::object(fields)
 }
@@ -162,10 +166,15 @@ fn NativeCloudHistoryInput::chats(
   ordered_by_recency(
     [
       for session in self.cloud.sidebar_sessions() if !session.archived => {
-        let grouped = session.project_id is Some(_)
+        let project = session.project_id()
         let chat : NativeCloudChat = {
           id: { account, session: session.id, },
-          title: cloud_chat_title(session, self.locale, grouped~),
+          location: session.known_location(),
+          title: cloud_chat_title(
+            session,
+            self.locale,
+            grouped=project is Some(_),
+          ),
           pinned: pins.contains(history_key(account, session.id)),
           editable: !self.cloud.sessions.is_empty() &&
           !self.cloud.metadata_saves.contains(session.id) &&
@@ -173,13 +182,10 @@ fn NativeCloudHistoryInput::chats(
           removable: !session.generating && !self.busy.contains(session.id),
           current: self.current ==
           Some(@interop.Cloud(account~, session=session.id)),
-          project_id: session.project_id.map(id => id.0),
-          project_name: session.project_id.bind(id => {
-            self.cloud.project_name(id)
-          }),
-          independent: !grouped &&
-          session.github_resource is None &&
-          !self.cloud.cached_unknown.contains(session.id),
+          project_id: project.map(id => id.0),
+          project_name: project.bind(id => self.cloud.project_name(id)),
+          independent: session.location is Known(Standalone) &&
+          session.github_resource is None,
         }
         (cloud_chat_stamp(session), chat)
       }

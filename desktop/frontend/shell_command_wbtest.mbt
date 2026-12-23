@@ -383,7 +383,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   let base = test_model()
     .replace_conversation({
       ..test_model().active(),
-      checkout_location: Project(root=workspace),
+      checkout: project_checkout(workspace),
       worktree_mode: true,
     })
     .with_dev(dev => {

@@ -1,7 +1,32 @@
 ///|
+/// A creation reply can identify the project before the server returns the
+/// assigned worktree. Older offline catalogs also know at most the project.
+#derive(Eq)
+pub(all) enum SessionLocation {
+  Known(@workspace.Location)
+  Unresolved(@workspace.ProjectId?)
+}
+
+///|
+pub fn Session::project_id(self : Session) -> @workspace.ProjectId? {
+  match self.location {
+    Known(location) => location.project_id()
+    Unresolved(id) => id
+  }
+}
+
+///|
+pub fn Session::known_location(self : Session) -> @workspace.Location? {
+  match self.location {
+    Known(location) => Some(location)
+    Unresolved(_) => None
+  }
+}
+
+///|
 #derive(Eq)
 pub(all) struct Session {
-  project_id : @workspace.ProjectId?
+  location : SessionLocation
   github_resource : (String, String)?
   pull_requests : Array[String]
   id : String
@@ -359,7 +384,6 @@ pub(all) struct State {
   sessions : Array[Session]
   unlisted_archives : Set[String]
   cached_sessions : Array[Session]
-  cached_unknown : Set[String]
   cached_catalog_pending : Bool
   conversations : Map[String, Conversation]
   sequence : Int32
@@ -389,7 +413,6 @@ pub fn State::empty() -> State {
     sessions: [],
     unlisted_archives: Set([]),
     cached_sessions: [],
-    cached_unknown: Set([]),
     cached_catalog_pending: false,
     conversations: Map([]),
     sequence: 0,
@@ -549,17 +572,27 @@ fn decode_project(item : Json) -> @workspace.Project raise RequestError {
 }
 
 ///|
+fn decode_location(item : Json) -> @workspace.Location raise RequestError {
+  guard item is Object(fields) else {
+    raise @cloud_client.RequestError(Malformed)
+  }
+  match (fields.get("project_id"), fields.get("worktree_id")) {
+    (None, None) => Standalone
+    (Some(String(id)), None) if !id.is_empty() =>
+      Project(@workspace.ProjectId(id))
+    (Some(String(id)), Some(String(name))) if !id.is_empty() && !name.is_empty() =>
+      Worktree(@workspace.ProjectId(id), @workspace.WorktreeId(name))
+    _ => raise @cloud_client.RequestError(Malformed)
+  }
+}
+
+///|
 fn decode_sessions(json : Json) -> Array[Session] raise RequestError {
   guard json is { "sessions": Array(items), .. } else {
     raise @cloud_client.RequestError(Malformed)
   }
   items.map(item => {
-    project_id: match item {
-      { "project_id": String(id), .. } if !id.is_empty() =>
-        Some(@workspace.ProjectId(id))
-      Object(fields) if !fields.contains("project_id") => None
-      _ => raise @cloud_client.RequestError(Malformed)
-    },
+    location: Known(decode_location(item)),
     github_resource: match item {
       {
         "github_resource": {

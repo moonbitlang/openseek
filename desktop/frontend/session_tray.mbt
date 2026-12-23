@@ -811,7 +811,7 @@ fn update_session_tray(
       }
       guard closed.active_conversation() is Some(conv) &&
         closed.can_choose_launch_mode(conv) &&
-        conv.checkout_location is Project(..) else {
+        conv.checkout.location is Project(_) else {
         return (@cmd.none, closed)
       }
       if conv.worktree_mode == wants_worktree {
@@ -1695,7 +1695,8 @@ fn render_tray_project_popover(
           id="session-tray-no-project",
           title=no_project_label(locale),
           leading=tray_icon(@icons.icon_comment_discussion),
-          selected=current is Some({ checkout_location: Independent(..), .. }),
+          selected=current
+            is Some({ checkout: { location: Standalone, .. }, .. }),
           on_click=emit(ChooseNoProject),
         ),
       )

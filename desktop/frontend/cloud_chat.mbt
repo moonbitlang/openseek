@@ -115,29 +115,32 @@ fn Model::cloud_archived(self : Model) -> Bool {
 }
 
 ///|
+fn Model::cloud_session(
+  self : Model,
+  account : String,
+  session : String,
+) -> @cloud.Session? {
+  guard self.cloud.user_id == Some(account) else { return None }
+  self.cloud.sidebar_sessions().iter().find_first(item => item.id == session)
+}
+
+///|
 fn Model::cloud_title(self : Model) -> String {
   if self.cloud_identity() is None && self.cloud_draft_identity() is None {
     return @sidebar_messages.text(self.locale, Chats)
   }
-  if self.selected_conversation is Some(CloudSelection(account~, session~)) &&
-    self.cloud.user_id == Some(account) {
-    for item in self.cloud.sidebar_sessions() {
-      if item.id == session {
-        if item.project_id is Some(id) &&
-          self.cloud.project_name(id) is Some(name) {
-          return item.title.map_or(name, title => title + " · " + name)
-        }
-        return match item.github_resource {
-          Some((repo, branch)) =>
-            item.title.map_or(repo, title => title + " · " + repo) +
-            " · " +
-            branch
-          None => item.title.unwrap_or(shell_text(self.locale, NewChatLabel))
-        }
-      }
-    }
+  guard self.cloud_identity() is Some(Cloud(account~, session~)) &&
+    self.cloud_session(account, session) is Some(item) else {
+    return shell_text(self.locale, NewChatLabel)
   }
-  shell_text(self.locale, NewChatLabel)
+  if item.project_id() is Some(id) && self.cloud.project_name(id) is Some(name) {
+    return item.title.map_or(name, title => title + " · " + name)
+  }
+  match item.github_resource {
+    Some((repo, branch)) =>
+      item.title.map_or(repo, title => title + " · " + repo) + " · " + branch
+    None => item.title.unwrap_or(shell_text(self.locale, NewChatLabel))
+  }
 }
 
 ///|
@@ -1170,6 +1173,15 @@ fn Model::cloud_composer_input_for(
       status: if self.cloud_draft_identity() == Some(owner) &&
         self.session_tray_editable() {
         self.cloud_draft_default_status()
+      } else if !is_draft &&
+        conversation.records.is_empty() &&
+        self.conversation_location(owner) is Some(Worktree(_, id)) {
+        [
+          @composer.WorktreeStatus({
+            choice: BoundWorktree(id.0),
+            enabled: false,
+          }),
+        ]
       } else {
         []
       },
@@ -1262,7 +1274,7 @@ fn Model::cloud_sidebar_groups(
       channel=account,
       conversation=item.id,
     )
-    let in_project = item.project_id is Some(_)
+    let in_project = item.project_id() is Some(_)
     let stamped = cloud_chat_row(
       item,
       account,
@@ -1283,7 +1295,7 @@ fn Model::cloud_sidebar_groups(
         owner=@interop.Cloud(account~, session=item.id),
       ),
     )
-    match item.project_id {
+    match item.project_id() {
       Some(id) =>
         match project_rows.get(id) {
           Some(existing) => existing.push(stamped)
@@ -1382,14 +1394,22 @@ fn cloud_chat_row(
     cloud_chat_stamp(item),
     {
       id,
-      title: item.title.unwrap_or(
-        if grouped {
-          shell_text(locale, NewChatLabel)
-        } else {
-          item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0)
-        },
+      title: with_worktree_name(
+        item.title.unwrap_or(
+          if grouped {
+            shell_text(locale, NewChatLabel)
+          } else {
+            item.github_resource.map_or(shell_text(locale, NewChatLabel), r => {
+              r.0
+            })
+          },
+        ),
+        item.known_location(),
       ),
-      label: cloud_chat_title(item, locale, grouped~),
+      label: with_worktree_name(
+        cloud_chat_title(item, locale, grouped~),
+        item.known_location(),
+      ),
       nested,
       active,
       pinned: !archived && pinned,
@@ -1421,7 +1441,7 @@ fn cloud_chat_row(
         []
       },
       pull_request,
-      origin: if !archived && item.project_id is None {
+      origin: if !archived && item.project_id() is None {
         Some(Cloud)
       } else {
         None

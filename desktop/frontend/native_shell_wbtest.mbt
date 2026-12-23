@@ -34,7 +34,12 @@ test "mobile history selects by ID and rejects an action after sign-out" {
   let other = {
     ..first,
     id: "22222222-2222-4222-8222-222222222222",
-    project_id: Some(@workspace_types.ProjectId("p")),
+    location: Known(
+      Worktree(
+        @workspace_types.ProjectId("p"),
+        @workspace_types.WorktreeId("wt-1"),
+      ),
+    ),
     updated_at: Some(50),
   }
   let model = {
@@ -83,15 +88,14 @@ test "mobile history selects by ID and rejects an action after sign-out" {
 test "mobile keeps legacy history searchable but only known independent chats belong on home" {
   let base = mobile_model("mac")
   let entries : Array[@protocol.CloudHistoryCacheEntry] = @json.from_json([
+    {
+      "session": "tree",
+      "title": "Layout",
+      "location": ["Worktree", "p", "Core", "wt-1"],
+    },
     { "session": "legacy", "title": "Old chat" },
-    {
-      "session": "chat",
-      "location": Json(@protocol.CloudHistoryLocation::Independent),
-    },
-    {
-      "session": "project",
-      "location": Json(@protocol.CloudHistoryLocation::Project("p", "Core")),
-    },
+    { "session": "chat", "location": "Independent" },
+    { "session": "project", "location": ["Project", "p", "Core"] },
   ])
   let state = {
     ..base.cloud,
@@ -106,7 +110,13 @@ test "mobile keeps legacy history searchable but only known independent chats be
     navigation=0,
   )
   let rows = { ..base, cloud, }.native_cloud_history_input().chats()
-  assert_eq(rows.length(), 3)
+  assert_eq(rows.length(), 4)
+  let tree = rows.iter().find_first(row => row.id.session == "tree").unwrap()
+  assert_true(
+    ToJson::to_json(tree)
+    is { "title": "Layout", "displayTitle": String(label), .. } &&
+    label.contains("wt-1"),
+  )
   assert_eq(rows.filter(row => row.independent).map(row => row.id.session), [
     "chat",
   ])

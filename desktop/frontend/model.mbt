@@ -587,13 +587,28 @@ priv enum SettlementFrontierMatch {
 }
 
 ///|
-/// Host-side conversation identity. Independent conversations have a store
-/// but no project. The host resolves the working directory separately.
+/// Host requests need a URI even for standalone conversations. Keep that
+/// transport address alongside the same location used for Cloud sessions.
 #derive(Eq, Debug)
-priv enum CheckoutLocation {
-  Independent(store~ : @common.Uri)
-  Project(root~ : @common.Uri)
-  Worktree(project~ : @common.Uri, name~ : String)
+priv struct HostCheckout {
+  store : @common.Uri
+  location : @workspace_types.Location
+}
+
+///|
+fn project_checkout(store : @common.Uri) -> HostCheckout {
+  { store, location: Project(@workspace_types.ProjectId(store.path)), }
+}
+
+///|
+fn worktree_checkout(store : @common.Uri, name : String) -> HostCheckout {
+  {
+    store,
+    location: Worktree(
+      @workspace_types.ProjectId(store.path),
+      @workspace_types.WorktreeId(name),
+    ),
+  }
 }
 
 ///|
@@ -607,33 +622,39 @@ priv enum ConversationRecord {
 }
 
 ///|
-fn DeviceState::initial_location(
+fn DeviceState::initial_checkout(
   self : DeviceState,
   store : @common.Uri,
-) -> CheckoutLocation {
+) -> HostCheckout {
   if self.is_independent_store(store) {
-    Independent(store~)
+    { store, location: Standalone, }
   } else {
-    Project(root=store)
+    project_checkout(store)
   }
 }
 
 ///|
-/// Store identity for session requests, drafts and history.
-fn CheckoutLocation::store(self : CheckoutLocation) -> @common.Uri {
-  match self {
-    Independent(store~) => store
-    Project(root~) => root
-    Worktree(project~, ..) => project
+fn location_worktree(location : @workspace_types.Location) -> String? {
+  match location {
+    Worktree(_, id) => Some(id.0)
+    Project(_) | Standalone => None
   }
 }
 
 ///|
-/// The worktree registry name, present only for a worktree checkout location.
-fn CheckoutLocation::worktree_name(self : CheckoutLocation) -> String? {
-  match self {
-    Worktree(name~, ..) => Some(name)
-    Independent(..) | Project(..) => None
+/// Look up an open conversation without consulting the focused environment.
+/// A draft's choice of a fresh worktree never supplies a durable binding.
+fn Model::conversation_location(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+) -> @workspace_types.Location? {
+  match owner {
+    Host(key) =>
+      self
+      .find_conversation(key.channel, key.session)
+      .map(conv => conv.checkout.location)
+    Cloud(account~, session~) =>
+      self.cloud_session(account, session).bind(row => row.known_location())
   }
 }
 
@@ -712,14 +733,13 @@ priv struct Conversation {
   // Live records accept engine mutations. An archived record is a read-only
   // snapshot source until an unarchive notification moves it back to live.
   record : ConversationRecord
-  // Stored checkout binding: registered project or project-owned worktree.
-  // One value keeps those mutually exclusive bindings from drifting apart and
-  // is the only stored source for filesystem and language-server routing.
-  checkout_location : CheckoutLocation
+  // The host store and the conversation's durable location travel together.
+  // The registry separately determines whether the checkout is available.
+  checkout : HostCheckout
   // The composer's launch mode for a conversation that has not begun: run
   // the first prompt in a fresh host-named worktree instead of the
   // workspace root. Consumed by the create-then-start chain, which binds
-  // `checkout_location` to `Worktree` and clears this.
+  // `checkout` to `Worktree` and clears this.
   worktree_mode : Bool
   // The model this conversation's next turn runs with, chosen on the
   // composer's chip. Per conversation, not per app: a long refactor can sit
@@ -2980,7 +3000,7 @@ fn empty_conversation(
     session_id,
     schedule_check: Idle,
     record: LiveRecord,
-    checkout_location: Project(root=project),
+    checkout: project_checkout(project),
     worktree_mode: false,
     engine_model: model,
     reasoning,
@@ -4432,9 +4452,9 @@ fn Model::stored_conversation(
         .unwrap_or(self.default_model),
       reasoning?=recorded.map(recorded => recorded.reasoning),
     ),
-    checkout_location: self
+    checkout: self
     .device_state(channel)
-    .map_or(Project(root=project), dev => dev.initial_location(project)),
+    .map_or(project_checkout(project), dev => dev.initial_checkout(project)),
     record,
   }
 }
@@ -4843,22 +4863,22 @@ fn Conversation::worth_keeping(self : Conversation) -> Bool {
 
 ///|
 fn Conversation::store(self : Conversation) -> @common.Uri {
-  self.checkout_location.store()
+  self.checkout.store
 }
 
 ///|
 fn Conversation::project(self : Conversation) -> @common.Uri? {
-  match self.checkout_location {
-    Independent(..) => None
-    Project(root~) => Some(root)
-    Worktree(project~, ..) => Some(project)
+  if self.checkout.location is Standalone {
+    None
+  } else {
+    Some(self.store())
   }
 }
 
 ///|
 /// This conversation's worktree registry name, when it is bound to one.
 fn Conversation::worktree_name(self : Conversation) -> String? {
-  self.checkout_location.worktree_name()
+  location_worktree(self.checkout.location)
 }
 
 ///|

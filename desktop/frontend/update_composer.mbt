@@ -542,7 +542,7 @@ fn update_host_composer_action(
       // One predicate with the chip that offers this (`can_choose_launch_mode`).
       // Decides only THIS conversation; workspace default lives in settings.
       if model.can_choose_launch_mode(conv) &&
-        conv.checkout_location is Project(..) {
+        conv.checkout.location is Project(_) {
         (
           @cmd.none,
           model.replace_conversation({
@@ -604,7 +604,7 @@ fn update_host_composer_action(
     @composer.MissingWorktreeRebuildRequested(..) if is_active => {
       guard model.conversation_placement(conv)
         is Some(@interop.MissingWorktree(..)) &&
-        conv.checkout_location is Worktree(project=workspace, ..) else {
+        conv.checkout is { store: workspace, location: Worktree(_, _), } else {
         return (@cmd.none, model)
       }
       (
@@ -1223,7 +1223,7 @@ fn start_new_turn(
     reasoning_effort?=openai_effort,
   )
   let start_cmd = if fresh_worktree &&
-    conv.checkout_location is Project(root=workspace) {
+    conv.checkout is { store: workspace, location: Project(_), } {
     start_in_new_worktree(
       locale=model.locale,
       dispatch,
