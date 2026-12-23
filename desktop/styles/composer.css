@@ -548,11 +548,6 @@ main>.cloud-icp-filing {
   color: var(--color-text-secondary);
 }
 
-.session-tray-option:has(.menu-option-description) > .session-tray-option-icon {
-  align-self: flex-start;
-  height: 1lh;
-}
-
 .session-tray-option.selected .session-tray-option-icon,
 .session-tray-option:hover:not(:disabled) .session-tray-option-icon,
 .session-tray-option.active-sub .session-tray-option-icon {
@@ -582,8 +577,9 @@ main>.cloud-icp-filing {
 }
 
 .session-tray-option:has(.menu-option-description) > .session-tray-status-dot {
-  align-self: flex-start;
-  margin-top: 0.44em;
+  align-self: start;
+  margin-top: 0.5lh;
+  translate: 0 -50%;
 }
 
 .session-tray-status-dot.online {
@@ -600,7 +596,7 @@ main>.cloud-icp-filing {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   line-height: 1.4;
-  text-align: center;
+  text-align: start;
 }
 
 .session-tray-subpane-actions {
