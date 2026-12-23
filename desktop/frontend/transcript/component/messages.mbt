@@ -91,8 +91,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, WhereToStart) => "どこから始める？"
     (English, CardSlidesTitle) => "Create Slides"
     (Spanish, CardSlidesTitle) => "Crear presentación"
-    (SimplifiedChinese, CardSlidesTitle) => "制作演示文稿"
-    (TraditionalChinese, CardSlidesTitle) => "製作簡報"
+    (SimplifiedChinese, CardSlidesTitle) => "PPT"
+    (TraditionalChinese, CardSlidesTitle) => "簡報"
     (Japanese, CardSlidesTitle) => "スライド作成"
     (English, CardSlidesPrompt) =>
       "Create a presentation about [topic] for [target audience], around [10] slides, focusing on [key points]"
@@ -106,8 +106,8 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "【テーマ】についてのプレゼン資料を作成してください。対象は【対象読者】、約【10】枚で、重点は【主なポイント】です"
     (English, CardGame3dTitle) => "Build a 3D Game"
     (Spanish, CardGame3dTitle) => "Crear juego 3D"
-    (SimplifiedChinese, CardGame3dTitle) => "制作 3D 游戏"
-    (TraditionalChinese, CardGame3dTitle) => "製作 3D 遊戲"
+    (SimplifiedChinese, CardGame3dTitle) => "3D 游戏"
+    (TraditionalChinese, CardGame3dTitle) => "3D 遊戲"
     (Japanese, CardGame3dTitle) => "3D ゲーム作成"
     (English, CardGame3dPrompt) =>
       "Build a 3D game with the theme [game theme] and core gameplay centered on [gameplay mechanics]"
