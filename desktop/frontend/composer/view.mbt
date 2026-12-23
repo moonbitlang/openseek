@@ -86,7 +86,7 @@ fn ModelSelect::picker(
     change=action_emit.map(value => ModelSelected(identity~, value~, draft~)),
     title=self.title,
     aria_label=ui(locale, ModelLabel),
-    presentation=Composer(@icons.icon(@icons.icon_sparkle), false),
+    glyph=@icons.icon(@icons.icon_sparkle),
   )
 }
 
@@ -137,7 +137,8 @@ fn ReasoningSelect::picker(
     change=action_emit.map(value => ReasoningSelected(identity~, value~)),
     title=self.title,
     aria_label=ui(locale, ReasoningEffort),
-    presentation=Composer(@icons.icon(@icons.icon_lightbulb), true),
+    glyph=@icons.icon(@icons.icon_lightbulb),
+    align_right=true,
   )
 }
 
@@ -321,7 +322,6 @@ fn ApprovalSelect::picker(
     title~,
     aria_label=ui(locale, ApprovalMode),
     heading=ui(locale, ApprovalMode),
-    presentation=Composer(@html.text(""), false),
   )
 }
 
