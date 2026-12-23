@@ -213,22 +213,13 @@ fn Actions::conversation_group_component(
   search : @rabbita.Val[@conversation.Search],
   menu~ : @menu.Menu[String],
 ) -> @rabbita.Val[(String, @html.Html)] {
-  let rows = input
-    .map3(locale, search, (group, locale, search) => {
-      @vector.from_array(group.conversations.map(row => (locale, row, search)))
-    })
-    .assoc_by(
-      (_, row) => {
-        @conversation.component(
-          row.map(parts => parts.0),
-          row.map(parts => parts.1),
-          self.conversation,
-          row.map(parts => parts.2),
-          menu~,
-        )
-      },
-      by=row => row.1.id(),
-    )
+  let rows = @conversation.rows(
+    input.map(group => group.conversations),
+    self.conversation,
+    locale,
+    search,
+    menu~,
+  )
   let (folded, toggle) = @rabbita.create_state_with_init(
     init=_ => (false, @cmd.none),
     update=(folded, _ : Unit, _) => (!folded, @cmd.none),
@@ -462,13 +453,7 @@ pub fn component(
               .aria_controls(content_id),
             on_click=set_folded(value => !value),
             disabled=searching,
-            [
-              @html.span(class="sidebar-label", title),
-              @html.span(
-                class="workspace-chevron",
-                @icons.icon(@icons.icon_chevron_down),
-              ),
-            ],
+            @project.disclosure_heading(title, collapsed~),
           ),
         ]
         @html.div(

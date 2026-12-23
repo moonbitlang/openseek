@@ -1461,10 +1461,6 @@ main>.cloud-icp-filing {
   height: var(--icon-size);
 }
 
-.changes-chip [aria-expanded="true"] .changes-chevron .icon {
-  transform: rotate(180deg);
-}
-
 .composer-changes-popup {
   position: absolute;
   bottom: calc(100% + 12px);
@@ -1574,10 +1570,6 @@ main>.cloud-icp-filing {
 .changes-file-header>.changes-chevron {
   /* Align with the filename's line box, not the two-line path block. */
   height: 1lh;
-}
-
-.changes-file-header[aria-expanded="false"] .changes-chevron .icon {
-  transform: rotate(-90deg);
 }
 
 .changes-file-path {

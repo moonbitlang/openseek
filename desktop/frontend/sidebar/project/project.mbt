@@ -311,6 +311,14 @@ pub fn Input::menu_entries(
 }
 
 ///|
+pub fn disclosure_heading(label : String, collapsed~ : Bool) -> @html.Html {
+  @html.fragment([
+    @html.span(class="sidebar-label", label),
+    @ui.disclosure_indicator(expanded=!collapsed, class="workspace-chevron"),
+  ])
+}
+
+///|
 pub fn disclosure_label(
   key : String,
   label : String,
@@ -360,14 +368,7 @@ pub fn disclosure_label(
           }
           @cmd.none
         }),
-      [
-        lead,
-        @html.span(class="sidebar-label", label),
-        @html.span(
-          class="workspace-chevron",
-          @icons.icon(@icons.icon_chevron_down),
-        ),
-      ],
+      [lead, disclosure_heading(label, collapsed~)],
     ),
   )
 }
@@ -482,21 +483,13 @@ pub fn component(
       (next_preview_limit(limit, rows), @cmd.none)
     },
   )
-  let conversation_inputs = input.map3(locale, search, (input, locale, search) => {
-    @vector.from_array(input.conversations.map(row => (locale, row, search)))
-  })
-  let conversation_rows = conversation_inputs.assoc_by(
-    (_, conversation) => {
-      @conversation.component(
-        conversation.map(pair => pair.0),
-        conversation.map(pair => pair.1),
-        actions.conversation,
-        conversation.map(parts => parts.2),
-        scope?,
-        menu~,
-      )
-    },
-    by=conversation => conversation.1.id(),
+  let conversation_rows = @conversation.rows(
+    input.map(input => input.conversations),
+    actions.conversation,
+    locale,
+    search,
+    scope?,
+    menu~,
   )
   let expanded = input.map2(menu.target(), (project, target) => {
     target is Some(active) && active == project.id.key()
