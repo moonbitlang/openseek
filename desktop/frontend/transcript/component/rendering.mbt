@@ -93,7 +93,7 @@ priv struct Block {
 priv enum BlockContent {
   Minimal(MinimalContent)
   /// Nothing to show: no durable items and nothing streaming.
-  Empty
+  Empty(interactive~ : Bool)
   /// One transcript item. `step_label` is the ordinal an OpenSeek provider
   /// response carries ("#3"); `anchor` is a user turn's overview anchor;
   /// `subrun_parent` is the session a sub-run tool card links its child
@@ -133,7 +133,7 @@ fn stream_blocks(input : Input) -> @vector.Vector[Block] {
     return @vector.singleton({
       stream,
       key: TranscriptRenderKey::empty(),
-      content: Empty,
+      content: Empty(interactive=!input.archived && input.run is None),
     })
   }
   let assistant_name = input.source.assistant_name()
@@ -250,7 +250,16 @@ fn Block::render(
 ) -> @html.Html {
   let on_open = path => (actions.open)(path)
   match self.content {
-    Empty => empty_chat_view(locale, self.stream.wire())
+    Empty(interactive~) =>
+      empty_chat_view(
+        locale,
+        self.stream.wire(),
+        select_prompt?=if interactive {
+          Some(actions.select_prompt)
+        } else {
+          None
+        },
+      )
     Minimal(content) =>
       content.render(
         locale~,

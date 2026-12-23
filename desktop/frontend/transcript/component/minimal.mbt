@@ -498,7 +498,7 @@ fn Input::minimal_blocks(self : Input) -> @vector.Vector[Block] {
     builder.blocks.push({
       stream: builder.stream,
       key: TranscriptRenderKey::empty(),
-      content: Empty,
+      content: Empty(interactive=!self.archived && self.run is None),
     })
   }
   @vector.from_array(builder.blocks)

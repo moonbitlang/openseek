@@ -1958,7 +1958,9 @@ fn update_msg(
     ComposerReply(_)
     | ComposerCommandResult(_)
     | TerminalCommand(_)
-    | TranscriptArtifactContextRequested(_, ..) => (@cmd.none, model)
+    | TranscriptArtifactContextRequested(_, ..)
+    | TranscriptPromptSelected(..)
+    | PromptCardSelected(_) => (@cmd.none, model)
     SemanticSelectionMaterialized(owner~, submission_id~, artifact~) =>
       finish_semantic_materialization(
         dispatch, model, owner, submission_id, artifact,
