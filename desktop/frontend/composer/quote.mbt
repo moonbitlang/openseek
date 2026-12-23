@@ -25,6 +25,7 @@ pub(all) struct QuoteReply {
 /// Office feedback already carries its comment in the structured selection.
 pub(all) enum ReplyContent {
   Text(quote~ : String?, comment~ : String)
+  PromptTemplate(String)
   OfficeSelection(String)
   Annotation(Mention)
   ReviewChanges(@mention_context.ReviewChanges, adding~ : Bool)
@@ -50,6 +51,40 @@ extern "js" fn reveal_message_end(id : String) -> Unit =
   #|   input.focus({ preventScroll: true })
   #|   input.setSelectionRange(input.value.length, input.value.length)
   #|   input.scrollTop = input.scrollHeight
+  #| }
+
+///|
+/// Focus the message input and select the first `【...】` or `[...]`
+/// placeholder starting at `from_index`, falling back to the end of the text.
+// language = javascript
+extern "js" fn reveal_prompt_placeholder(
+  id : String,
+  from_index : Int32,
+) -> Unit =
+  #| (id, fromIndex) => {
+  #|   const input = document.getElementById(id)
+  #|   if (!(input instanceof HTMLTextAreaElement)) return
+  #|   input.focus({ preventScroll: true })
+  #|   const value = input.value
+  #|   const start = Math.max(0, Math.min(fromIndex, value.length))
+  #|   let bestStart = -1
+  #|   let bestEnd = -1
+  #|   for (const [open, close] of [["【", "】"], ["[", "]"]]) {
+  #|     const openIdx = value.indexOf(open, start)
+  #|     if (openIdx === -1) continue
+  #|     const closeIdx = value.indexOf(close, openIdx + open.length)
+  #|     if (closeIdx === -1) continue
+  #|     if (bestStart === -1 || openIdx < bestStart) {
+  #|       bestStart = openIdx
+  #|       bestEnd = closeIdx + close.length
+  #|     }
+  #|   }
+  #|   if (bestStart !== -1) {
+  #|     input.setSelectionRange(bestStart, bestEnd)
+  #|   } else {
+  #|     input.setSelectionRange(value.length, value.length)
+  #|     input.scrollTop = input.scrollHeight
+  #|   }
   #| }
 
 ///|
@@ -106,8 +141,55 @@ fn Model::quote_replied(
     (reply.images.is_empty() || input.presentation.images_enabled) else {
     return (self, reply.declined)
   }
+  if reply.content is PromptTemplate(template) {
+    let trimmed = template.trim().to_owned()
+    if trimmed.is_empty() {
+      return (self, reply.declined)
+    }
+    let replace = entry.draft.task.trim().is_empty() ||
+      entry.last_template == Some(entry.draft.task)
+    let (task, last_template, focus_offset) = if replace {
+      (trimmed, Some(trimmed), 0)
+    } else {
+      let prefix = entry.draft.task.trim_end().to_owned() + "\n\n"
+      (prefix + trimmed, None, prefix.length())
+    }
+    let (model, changed) = self.commit_entry_change(
+      entry,
+      {
+        ..entry,
+        draft: {
+          ..entry.draft,
+          task,
+          images: [..entry.draft.images, ..reply.images],
+        },
+        last_template,
+        completion: None,
+        history_back: None,
+      },
+      @cmd.none,
+      action_emit,
+    )
+    let (model, submitted) = if reply.send {
+      model.update(input, SubmitRequested, emit, action_emit)
+    } else {
+      (model, @cmd.none)
+    }
+    return (
+      model,
+      @cmd.batch([
+        changed,
+        submitted,
+        reply.accepted,
+        focus_prompt_template(focus_offset),
+      ]),
+    )
+  }
   let insertion = match reply.content {
-    OfficeSelection(_) | Annotation(_) | ReviewChanges(_, ..) => ""
+    PromptTemplate(_)
+    | OfficeSelection(_)
+    | Annotation(_)
+    | ReviewChanges(_, ..) => ""
     Text(quote=Some(quote), comment~) =>
       quote_insertion(entry.draft.task, quote, comment)
     Text(quote=None, comment~) => {
@@ -130,7 +212,7 @@ fn Model::quote_replied(
     Annotation(mention) => entry.draft.with_mention(mention)
     ReviewChanges(selection, adding~) =>
       entry.draft.with_review_changes(selection, adding~)
-    Text(..) => entry.draft
+    Text(..) | PromptTemplate(_) => entry.draft
   }
   let (model, changed) = self.commit_entry_change(
     entry,
@@ -160,6 +242,21 @@ pub fn focus_message_end() -> @cmd.Cmd {
       } else if !@mobile_shell.owns(Composer) ||
         @mobile_shell.composer_cloud_only() {
         reveal_message_end(MessageInputId)
+      }
+    },
+    kind=@cmd.after_render,
+  )
+}
+
+///|
+fn focus_prompt_template(from_index : Int32) -> @cmd.Cmd {
+  @cmd.custom_cmd(
+    _ => {
+      if shell_editor_focus.val is Some(focus) {
+        focus()
+      } else if !@mobile_shell.owns(Composer) ||
+        @mobile_shell.composer_cloud_only() {
+        reveal_prompt_placeholder(MessageInputId, from_index)
       }
     },
     kind=@cmd.after_render,

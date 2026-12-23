@@ -2380,6 +2380,12 @@ fn view(
                   @transcript_component.empty_chat_view(
                     model.locale,
                     "onboarding",
+                    select_prompt?=if model.composer_input().quote_target()
+                      is Some(_) {
+                      Some(dispatch.map(prompt => PromptCardSelected(prompt)))
+                    } else {
+                      None
+                    },
                   ),
                 ]),
               ]),

@@ -476,3 +476,46 @@ test "editor feedback conversion preserves exact text and revision navigation" {
     )
   }
 }
+
+///|
+fn Model::template_selected(
+  self : Model,
+  input : Input,
+  template : String,
+) -> Model {
+  self.update(
+    input,
+    QuoteReplied({
+      identity: input.identity,
+      content: PromptTemplate(template),
+      images: [],
+      send: false,
+      accepted: @cmd.none,
+      declined: @cmd.none,
+    }),
+    Msg::test_emit(),
+    Action::test_emit(),
+  ).0
+}
+
+///|
+test "prompt templates replace untouched starter templates and append after user edits" {
+  let input = Input::fixture("")
+  let first = "帮我制作一份关于【填写主题】的演示文稿"
+  let second = "帮我制作一个 3D 游戏，主题是【游戏主题】"
+  let after_first = Model(input).template_selected(input, first)
+  assert_eq(after_first.active(input).draft.task, first)
+  let switched = after_first.template_selected(input, second)
+  assert_eq(switched.active(input).draft.task, second)
+  let (edited, _) = switched.update(
+    input,
+    TextChanged("帮我制作一个 3D 游戏，主题是太空探险   "),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let appended = edited.template_selected(input, first)
+  assert_eq(
+    appended.active(input).draft.task,
+    "帮我制作一个 3D 游戏，主题是太空探险\n\n" + first,
+  )
+}

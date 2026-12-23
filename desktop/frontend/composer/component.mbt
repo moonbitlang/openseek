@@ -110,6 +110,9 @@ priv struct Entry {
   // How far back in `Input::history` the draft was recalled from (1 is the
   // latest prompt), or `None` while the draft is the user's own.
   history_back : Int32?
+  // Starter card template placed in the draft and not yet edited by the user,
+  // so picking another starter card replaces it instead of stacking templates.
+  last_template : String?
 }
 
 ///|
@@ -151,6 +154,7 @@ fn Entry::Entry(input : Input) -> Entry {
     detached_submission: None,
     results: [],
     history_back: None,
+    last_template: None,
   }
 }
 
@@ -353,6 +357,11 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
       } else {
         None
       },
+      last_template: if self.detached_submission is Some(_) {
+        self.last_template
+      } else {
+        None
+      },
     }
   }
   let self = if discard_inputs {
@@ -384,6 +393,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
             attachments: held,
           }),
           history_back: None,
+          last_template: None,
         }
       }
       (Some(detached), _) if !removed.is_empty() =>
@@ -409,6 +419,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
       ],
       detached_submission: None,
       history_back: None,
+      last_template: None,
     }
   } else {
     self
@@ -725,7 +736,7 @@ fn Entry::edited(
     )
   }
   let draft = { ..self.draft, task: value, }
-  let self = { ..self, history_back: None, }
+  let self = { ..self, history_back: None, last_template: None, }
   // A draft that is a shell command opens no completion menu: `@`, `#`, and
   // `$` are shell text there, not mentions.
   if input.shell_command(draft) is Some(_) {

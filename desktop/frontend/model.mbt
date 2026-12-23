@@ -2040,6 +2040,8 @@ priv enum Msg {
     slot~ : String,
     @mention_context.ArtifactSnapshot,
   )
+  TranscriptPromptSelected(slot~ : String, prompt~ : String)
+  PromptCardSelected(String)
   ArtifactFollowupRequested(
     slot~ : String,
     prompt~ : String,

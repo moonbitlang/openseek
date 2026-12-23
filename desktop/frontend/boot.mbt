@@ -802,6 +802,38 @@ fn main {
               }
               None => (@cmd.none, model)
             }
+          TranscriptPromptSelected(slot~, prompt~) =>
+            match model.artifact_quote_target(slot) {
+              Some(ChatComposer(identity)) =>
+                (
+                  (composer_reply.val)({
+                    identity,
+                    content: @composer.PromptTemplate(prompt),
+                    images: [],
+                    send: false,
+                    accepted: @cmd.none,
+                    declined: @cmd.none,
+                  }),
+                  model,
+                )
+              None => (@cmd.none, model)
+            }
+          PromptCardSelected(prompt) =>
+            match model.composer_input().quote_target() {
+              Some(identity) if model.quote_screen() is Some(ChatQuote) =>
+                (
+                  (composer_reply.val)({
+                    identity,
+                    content: @composer.PromptTemplate(prompt),
+                    images: [],
+                    send: false,
+                    accepted: @cmd.none,
+                    declined: @cmd.none,
+                  }),
+                  model,
+                )
+              _ => (@cmd.none, model)
+            }
           _ => update(emit, msg, model)
         }
         if login_draft.val is Some((owner, draft, held)) && next.screen is Chat {
@@ -1149,6 +1181,9 @@ fn main {
           edit_user: emit.map(request => {
             let (sequence, draft) = request
             UserMessageEditRequested(slot~, sequence~, draft~)
+          }),
+          select_prompt: emit.map(prompt => {
+            TranscriptPromptSelected(slot~, prompt~)
           }),
           show_review_changes: inline_emit.map(changes => {
             ShowReview(slot, changes)
