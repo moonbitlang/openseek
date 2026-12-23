@@ -1151,18 +1151,11 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
 
 .sidebar-account-menu {
   --rui-menu-min-width: 14rem;
-  --rui-accent: light-dark(var(--color-bg-subtle), var(--color-control-highlight-overlay));
-}
-
-.sidebar-account-menu :is([data-slot="dropdown-menu-label"], [data-slot="menu-label"]) {
-  color: var(--color-text-muted);
 }
 
 .sidebar-account-menu [role="menuitem"] {
   --icon-size: var(--icon-md);
-  gap: var(--space-3) !important;
-  padding: var(--space-2) var(--space-3) !important;
-  white-space: normal !important;
+  white-space: normal;
 }
 
 .sidebar-button {

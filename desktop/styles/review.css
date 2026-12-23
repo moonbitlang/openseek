@@ -1360,24 +1360,6 @@ button.git-history-file.selected {
   height: 0.5rem;
 }
 
-.review-hunk-context-menu button {
-  display: block;
-  width: 100%;
-  padding: var(--space-4);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--color-text-primary);
-  text-align: left;
-  cursor: pointer;
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-xs);
-}
-
-.review-hunk-context-menu button:enabled:hover {
-  background: var(--color-hover-subtle);
-}
-
 .review-hunk-context {
   z-index: 1;
 }

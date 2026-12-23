@@ -310,6 +310,7 @@ fn append_review_context_action(
     let item = @dom.document().create_element("button")
     item.set_attribute("type", "button")
     item.set_attribute("role", "menuitem")
+    item.set_attribute("class", "action-menu-item")
     item.append_child(@dom.document().create_text_node(label).as_node())
     item.add_event_listener("click", event => {
       event.stop_propagation()
