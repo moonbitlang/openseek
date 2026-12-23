@@ -14,6 +14,34 @@ pub fn js_prop(value : @js.Value, key : String) -> @js.Value? {
 }
 
 ///|
+pub fn browser_platform() -> String {
+  guard js_prop(@js.globalThis, "navigator") is Some(navigator) else {
+    return ""
+  }
+  if js_prop(navigator, "userAgentData") is Some(user_agent_data) &&
+    js_prop(user_agent_data, "platform") is Some(value) &&
+    (@js.Cast::into(value) : String?) is Some(platform) &&
+    !platform.is_empty() {
+    return platform
+  }
+  if js_prop(navigator, "platform") is Some(value) &&
+    (@js.Cast::into(value) : String?) is Some(platform) {
+    platform
+  } else {
+    ""
+  }
+}
+
+///|
+pub fn browser_is_apple() -> Bool {
+  let platform = browser_platform().to_lower()
+  platform.contains("mac") ||
+  platform.contains("iphone") ||
+  platform.contains("ipad") ||
+  platform.contains("ipod")
+}
+
+///|
 /// `Promise.resolve(target[method](payload))`: one settled promise whether
 /// the method returned a promise, returned a plain value, or threw
 /// synchronously — the throw surfaces here as the raised error.

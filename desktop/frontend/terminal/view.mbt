@@ -274,7 +274,7 @@ fn surface_view(
   items.push(
     @html.button(
       class="terminal-close",
-      title=ui(locale, HideTerminal),
+      title=toggle_title(locale, open=true),
       on_click=on_panel_action(Hide),
       "✕",
     ),

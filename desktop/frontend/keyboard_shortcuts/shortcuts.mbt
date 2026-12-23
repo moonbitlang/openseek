@@ -39,11 +39,51 @@ pub(all) struct Section {
 }
 
 ///|
-fn render_chords(
-  chords : Array[Array[Key]],
+fn render_chord(chord : Array[Key], is_apple~ : Bool) -> Array[String] {
+  chord.map(key => key.label(is_apple~))
+}
+
+///|
+fn terminal_chord() -> Array[Key] {
+  [Ctrl, Literal("`")]
+}
+
+///|
+fn hint(
+  locale : @i18n.Locale,
+  label : String,
+  chord : Array[Key],
   is_apple~ : Bool,
-) -> Array[Array[String]] {
-  chords.map(chord => chord.map(key => key.label(is_apple~)))
+) -> String {
+  let keys = render_chord(chord, is_apple~).join(
+    if is_apple {
+      ""
+    } else {
+      "+"
+    },
+  )
+  match locale {
+    English | Spanish => "\{label} (\{keys})"
+    SimplifiedChinese | TraditionalChinese | Japanese => "\{label}（\{keys}）"
+  }
+}
+
+///|
+pub fn edit_path_hint(
+  locale : @i18n.Locale,
+  label : String,
+  is_apple~ : Bool,
+) -> String {
+  hint(locale, label, [Mod, Literal("L")], is_apple~)
+}
+
+///|
+pub fn terminal_hint(
+  locale : @i18n.Locale,
+  label : String,
+  is_apple~ : Bool,
+) -> String {
+  hint(locale, label, terminal_chord(), is_apple~)
 }
 
 ///|
@@ -61,7 +101,7 @@ pub fn sections(
 ) -> Array[Section] {
   let item = (message : Message, chords : Array[Array[Key]]) => Entry::{
     label: text(locale, message),
-    chords: render_chords(chords, is_apple~),
+    chords: chords.map(chord => render_chord(chord, is_apple~)),
   }
   let general : Array[Entry] = [
     item(NewConversation, [[Mod, Literal("N")]]),
@@ -80,9 +120,9 @@ pub fn sections(
     item(
       ToggleTerminal,
       if is_apple {
-        [[Mod, Literal("J")], [Ctrl, Literal("`")]]
+        [[Mod, Literal("J")], terminal_chord()]
       } else {
-        [[Ctrl, Literal("`")]]
+        [terminal_chord()]
       },
     ),
   ]
