@@ -15,6 +15,10 @@ test "PDF fit-page, invert, and speaker notes preferences update and survive own
   let (_, ready) = apply_pdf_event(
     state, path, document, "{\"status\":\"ready\",\"pages\":4}",
   )
+  let initial = office_zoom_preference(ready, path, @office_viewer.Pdf)
+  assert_true(initial.fit_width)
+  assert_false(initial.fit_page)
+
   let (_, fitted_page) = update(test_emit(), PdfFitPage, ready, ctx)
   let pref = office_zoom_preference(fitted_page, path, @office_viewer.Pdf)
   assert_false(pref.fit_width)

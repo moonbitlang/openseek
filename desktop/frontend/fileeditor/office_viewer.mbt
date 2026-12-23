@@ -288,7 +288,7 @@ fn office_zoom_preference(
   state.office_zoom_preferences
   .get(path)
   .unwrap_or({
-    fit_width: kind == Word || kind == PowerPoint,
+    fit_width: kind == Word || kind == PowerPoint || kind == Pdf,
     fit_page: false,
     zoom: 100,
   })
