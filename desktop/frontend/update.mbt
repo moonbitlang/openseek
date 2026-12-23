@@ -4719,19 +4719,9 @@ fn update_msg(
           (@cmd.batch([cmd, send]), model)
         }
         Some(@terminal.CommandNotStarted(shell~, message~)) => {
-          let (restore_cmd, model) = match model.conversation_by_shell(shell) {
-            Some(conv) =>
-              shell_not_started(
-                dispatch,
-                model,
-                conv.device,
-                conv.session_id,
-                shell,
-                message,
-              )
-            None =>
-              cloud_shell_not_started(dispatch, model, shell, Raw(message))
-          }
+          let (restore_cmd, model) = shell_command_not_started(
+            dispatch, model, shell, message,
+          )
           (@cmd.batch([cmd, restore_cmd]), model)
         }
       }

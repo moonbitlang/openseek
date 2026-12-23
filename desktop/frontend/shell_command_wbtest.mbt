@@ -134,26 +134,41 @@ test "a result that cannot be sent yet settles declined for composer recovery" {
 }
 
 ///|
-test "a ! command that never ran goes back to an empty composer only" {
-  let dispatch = test_dispatch()
+test "a ! command that never ran restores through the shared composer protocol" {
+  let restores : Array[(@interop.ConversationIdentity, String)] = []
+  let capture = @cmd.Emit(message => {
+    if message is ComposerCommandResult(@composer.Restore(input, text)) {
+      restores.push((input.identity.owner, text))
+    }
+    @cmd.none
+  })
   let conv = test_model().active()
+  let host_owner = @interop.Host({
+    channel: conv.device,
+    session: conv.session_id,
+  })
   let empty = test_model().replace_conversation({
     ..conv,
     shell_commands: [{ id: "s1", command: "moon test", }],
   })
-  let (_, restored) = shell_not_started(
-    dispatch,
-    empty,
-    conv.device,
-    conv.session_id,
-    "s1",
-    "no terminal",
+  let (_, restored) = shell_command_not_started(
+    capture, empty, "s1", "no terminal",
   )
   assert_true(restored.active().shell_commands.is_empty())
-  assert_eq(restored.active().task, "!moon test")
-  // Newer writing there is never overwritten.
+  // Draft restoration goes through `@composer.Restore` rather than mutating
+  // `conv.task`, while keeping draft presence true so a fresh chat stays kept.
+  assert_eq(restored.active().task, "")
+  assert_true(restored.active().composer_draft_present)
+  assert_true(restored.active().worth_keeping())
+  assert_true(
+    restored.notifications.any(toast => toast.message == Raw("no terminal")),
+  )
+  assert_eq(restores, [(host_owner, "!moon test")])
+  // Existing host root draft is preserved untouched; composer decides whether
+  // to ignore Restore when its entry holds a newer draft.
+  restores.clear()
   let (_, kept) = shell_not_started(
-    dispatch,
+    capture,
     with_running_shell(test_model(), conv),
     conv.device,
     conv.session_id,
@@ -162,6 +177,42 @@ test "a ! command that never ran goes back to an empty composer only" {
   )
   assert_true(kept.active().shell_commands.is_empty())
   assert_eq(kept.active().task, "my own draft")
+  assert_true(kept.active().composer_draft_present)
+  assert_eq(restores, [(host_owner, "!ls")])
+  // Cloud unstarted commands share the exact same Restore handoff.
+  restores.clear()
+  let cloud_base = integrated_cloud_model()
+  let cloud_owner = cloud_base.cloud_identity().unwrap()
+  let cloud_session = cloud_owner.session()
+  let cloud_with_shell = {
+    ..cloud_base,
+    cloud: cloud_base.cloud.replace(cloud_session, {
+      ..cloud_base.cloud.conversations[cloud_session],
+      shell_commands: [{ id: "c1", command: "pwd", }],
+    }),
+  }
+  let (_, cloud_restored) = shell_command_not_started(
+    capture, cloud_with_shell, "c1", "cloud denied",
+  )
+  assert_true(
+    cloud_restored.cloud.conversations[cloud_session].shell_commands.is_empty(),
+  )
+  assert_true(
+    cloud_restored.notifications.any(toast => {
+      toast.message == Raw("cloud denied")
+    }),
+  )
+  assert_eq(restores, [(cloud_owner, "!pwd")])
+  // An unknown shell id emits nothing.
+  restores.clear()
+  let (_, unchanged) = shell_command_not_started(
+    capture, cloud_restored, "missing", "ignored",
+  )
+  assert_true(restores.is_empty())
+  assert_eq(
+    unchanged.notifications.length(),
+    cloud_restored.notifications.length(),
+  )
 }
 
 ///|
@@ -350,11 +401,19 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   assert_eq(submitted.active().task, "")
   assert_true(submitted.terminal == base.terminal)
   assert_true(submitted.active().goal_creates_worktree() == Some(workspace))
-  // Worktree setup failure restores `!pwd`, surfaces the error, and leaves
-  // worktree mode ready for retry without opening a terminal.
+  // Worktree setup failure restores `!pwd` via `@composer.Restore`, surfaces
+  // the error, and leaves worktree mode ready for retry without opening a
+  // terminal.
+  let restored_drafts : Array[String] = []
+  let capture = @cmd.Emit(message => {
+    if message is ComposerCommandResult(@composer.Restore(_, text)) {
+      restored_drafts.push(text)
+    }
+    @cmd.none
+  })
   let failure_message = shell_text(English, ShellWorktreeFailed) + "git failed"
   let (_, failed) = update(
-    dispatch,
+    capture,
     ShellNotStarted(
       channel=conv.device,
       session=conv.session_id,
@@ -364,8 +423,10 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
     submitted,
   )
   assert_true(failed.active().shell_commands.is_empty())
-  assert_eq(failed.active().task, "!pwd")
+  assert_eq(failed.active().task, "")
   assert_true(failed.active().composer_draft_present)
+  assert_true(failed.active().worth_keeping())
+  assert_eq(restored_drafts, ["!pwd"])
   assert_true(failed.active().worktree_mode)
   assert_true(failed.active().goal_creates_worktree() == Some(workspace))
   assert_false(failed.terminal.is_open())
@@ -413,8 +474,9 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
     waiting.active().shell_commands == [{ id: retry_id, command: "pwd", }],
   )
   // Mismatched expected_worktree rejects without starting in the wrong checkout.
+  restored_drafts.clear()
   let (_, mismatched) = update(
-    dispatch,
+    capture,
     RunShellCommand(
       channel=conv.device,
       session=conv.session_id,
@@ -425,7 +487,9 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
     waiting,
   )
   assert_true(mismatched.active().shell_commands.is_empty())
-  assert_eq(mismatched.active().task, "!pwd")
+  assert_eq(mismatched.active().task, "")
+  assert_true(mismatched.active().composer_draft_present)
+  assert_eq(restored_drafts, ["!pwd"])
   // Once the worktree registry row lands, `RunShellCommand` opens a terminal
   // tab in the newly created worktree.
   let ready = waiting.with_dev(dev => {

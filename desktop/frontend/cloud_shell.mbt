@@ -80,13 +80,5 @@ fn cloud_shell_not_started(
     }),
   }
   let owner = @interop.Cloud(account~, session~)
-  let restore = model
-    .command_result_input(owner)
-    .map_or(@cmd.none, input => {
-      dispatch(
-        ComposerCommandResult(@composer.Restore(input, "!" + pending.command)),
-      )
-    })
-  let (report, model) = model.notify(dispatch, notice)
-  (@cmd.batch([report, restore]), model)
+  restore_unstarted_shell(dispatch, model, owner, pending.command, notice)
 }
