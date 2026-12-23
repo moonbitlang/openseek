@@ -482,26 +482,20 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     let repos = p.visible_repos()
     let rows = repos.map(r => {
       let selected = p.selected is Some(repo) && r.full_name == repo.full_name
-      @project_picker.picker_row(
+      @ui.picker_row(
         r.full_name,
         @icons.icon(@icons.icon_github),
+        Compact(emit(Select(r)), disabled=busy),
         selected~,
-        disabled=busy,
-        on_click=emit(Select(r)),
         attrs=@html.Attrs::build().aria_pressed(selected.to_string()),
       )
     })
     if rows.is_empty() && !p.loading_repos && p.error is None {
       rows.push(
-        @html.div(
-          class="picker-empty",
-          attrs=@html.Attrs::build().role("status"),
-          @html.span(
-            class="picker-empty-title",
-            text(
-              "No repositories found", "未找到仓库", "找不到儲存庫", "リポジトリが見つかりません",
-              "No se encontraron repositorios",
-            ),
+        @project_picker.picker_empty(
+          text(
+            "No repositories found", "未找到仓库", "找不到儲存庫", "リポジトリが見つかりません",
+            "No se encontraron repositorios",
           ),
         ),
       )
@@ -532,13 +526,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       ),
     )
   } else if p.loading_repos {
-    body.push(
-      @html.div(
-        class="picker-empty",
-        attrs=@html.Attrs::build().role("status"),
-        loading,
-      ),
-    )
+    body.push(@project_picker.picker_empty(loading))
   }
   if p.selected is Some(_) {
     let branch_label = text(
@@ -665,31 +653,31 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     on_close=_ => emit(Close),
     on_cancel=emit(Close),
     footer=@rui.dialog_footer(class="picker-footer", [
-        @html.div(
-          class="picker-current-location",
-          if p.selected is Some(repo) {
-            [
-              @html.span(class="picker-current-label", repo_label),
-              @html.span(class="picker-current-path", repo.full_name),
-            ]
-          } else {
-            []
-          },
+      @html.div(
+        class="picker-current-location",
+        if p.selected is Some(repo) {
+          [
+            @html.span(class="picker-current-label", repo_label),
+            @html.span(class="picker-current-path", repo.full_name),
+          ]
+        } else {
+          []
+        },
+      ),
+      @html.div(class="picker-actions", [
+        @rui.button(
+          variant=Outline,
+          disabled=creating,
+          on_click=emit(Close),
+          text("Cancel", "取消", "取消", "キャンセル", "Cancelar"),
         ),
-        @html.div(class="picker-actions", [
-          @rui.button(
-            variant=Outline,
-            disabled=creating,
-            on_click=emit(Close),
-            text("Cancel", "取消", "取消", "キャンセル", "Cancelar"),
-          ),
-          @rui.button(
-            disabled=busy || p.selected is None,
-            on_click=emit(Confirm),
-            caption,
-          ),
-        ]),
+        @rui.button(
+          disabled=busy || p.selected is None,
+          on_click=emit(Confirm),
+          caption,
+        ),
       ]),
+    ]),
     body,
   )
 }

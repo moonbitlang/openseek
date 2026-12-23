@@ -4,7 +4,6 @@
 .git-graph-message>span,
 .git-graph-load-error,
 .git-commit-files-message.error .git-commit-files-message-content>span,
-.breadcrumb-picker-failed,
 .search-empty.error,
 .search-pattern-repair-status.error,
 .github-checkout-message>span,
@@ -658,12 +657,6 @@
   font-family: var(--font-family-mono);
 }
 
-.file-panel-empty {
-  padding: var(--space-5);
-  font-size: var(--font-size-md);
-  color: var(--color-text-secondary);
-}
-
 .tree-row {
   position: relative;
   --tree-indent: calc(4px + var(--tree-depth) * var(--tree-step));
@@ -969,8 +962,7 @@
   font-size: var(--font-size-xs);
 }
 
-.breadcrumb-picker-heading-icon,
-.breadcrumb-picker-icon {
+.breadcrumb-picker-heading-icon {
   display: grid;
   place-items: center;
   flex: 0 0 auto;
@@ -979,7 +971,8 @@
 }
 
 .breadcrumb-picker-heading-icon svg,
-.breadcrumb-picker-icon svg {
+.breadcrumb-picker-icon,
+.breadcrumb-picker-list .picker-row-icon svg {
   width: var(--icon-lg);
   height: var(--icon-lg);
 }
@@ -1011,54 +1004,6 @@
   padding: var(--space-2) 0;
 }
 
-.breadcrumb-picker-row {
-  appearance: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  width: 100%;
-  min-width: 0;
-  height: 2rem;
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: 0;
-  color: var(--color-text-secondary);
-  background: transparent;
-  font: inherit;
-  font-size: var(--font-size-md);
-  text-align: left;
-  cursor: pointer;
-}
-
-.breadcrumb-picker-row:hover {
-  background-image: var(--hover-layer);
-}
-
-.breadcrumb-picker-row:focus-visible {
-  outline: none;
-  background-color: var(--color-bg-subtle);
-}
-
-.breadcrumb-picker-row.selected {
-  color: var(--color-accent);
-  background-color: var(--color-accent-soft);
-}
-
-.breadcrumb-picker-icon {
-  color: var(--color-text-secondary);
-}
-
-.breadcrumb-picker-icon.folder {
-  color: var(--color-text-muted);
-}
-
-.breadcrumb-picker-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .breadcrumb-picker-chevron {
   flex: 0 0 auto;
   margin-left: auto;
@@ -1068,16 +1013,6 @@
 
 .breadcrumb-picker-chevron.hidden {
   visibility: hidden;
-}
-
-.breadcrumb-picker-empty {
-  padding: 1rem var(--space-5);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
-.breadcrumb-picker-failed {
-  color: var(--color-danger);
 }
 
 .review-mode-toolbar,

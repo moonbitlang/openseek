@@ -1178,9 +1178,7 @@ fn render_tray_environment_popover(
       ]),
     ]
     if model.ssh_ui.hosts.is_empty() {
-      ssh_rows.push(
-        @html.div(class="session-tray-empty", ssh_text(locale, NoHosts)),
-      )
+      ssh_rows.push(@ui.list_message(ssh_text(locale, NoHosts)))
     } else {
       for host in model.ssh_ui.hosts {
         let online = model.ssh_online(host.id)
@@ -1254,8 +1252,7 @@ fn render_tray_github_subpane(
           ),
         ]),
       ]),
-      @html.div(
-        class="session-tray-empty",
+      @ui.list_message(
         tray_text(
           locale, "Sign in to MoonBit Cloud to browse and run GitHub repositories.",
           "登录 MoonBit 云端账号后即可选择并运行 GitHub 仓库。",
@@ -1287,7 +1284,7 @@ fn render_tray_github_subpane(
   )
   guard model.github_import is Some(p) else {
     return @html.div(class=pane_cls, attrs=keep_open, [
-      @html.div(class="session-tray-empty", loading_msg),
+      @ui.list_message(loading_msg),
     ])
   }
 
@@ -1395,8 +1392,7 @@ fn render_tray_github_subpane(
       })
     if repo_buttons.is_empty() {
       repo_buttons.push(
-        @html.div(
-          class="session-tray-empty",
+        @ui.list_message(
           if p.loading_repos {
             loading_msg
           } else {
@@ -1423,7 +1419,7 @@ fn render_tray_github_subpane(
       ),
     )
   } else if p.loading_repos {
-    rows.push(@html.div(class="session-tray-empty", loading_msg))
+    rows.push(@ui.list_message(loading_msg))
   }
 
   fn external_auth_link(url : String, label : String) -> @html.Html {
@@ -1650,8 +1646,7 @@ fn render_tray_project_popover(
     }
     if project_rows.is_empty() {
       project_rows.push(
-        @html.div(
-          class="session-tray-empty",
+        @ui.list_message(
           tray_text(
             locale, "No projects found", "未找到项目", "未找到專案", "プロジェクトが見つかりません",
             "No se encontraron proyectos",

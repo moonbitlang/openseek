@@ -377,82 +377,8 @@
   overscroll-behavior: contain;
 }
 
-.quick-open-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  min-height: 42px;
-  padding: var(--space-4) var(--space-4);
-  border-radius: var(--radius-control);
-  color: color-mix(in srgb, var(--color-text-primary) 76%, transparent);
-  cursor: default;
-}
-
-.quick-open-row:hover {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
-}
-.quick-open-row.selected {
-  background-color: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-}
-
 .quick-open-kind {
-  flex: 0 0 18px;
-  width: 18px;
-  color: var(--color-text-muted);
   font-size: var(--font-size-lg);
-}
-
-.quick-open-row.selected .quick-open-kind,
-.quick-open-row:hover .quick-open-kind {
-  color: var(--color-accent);
-}
-
-.quick-open-row-text {
-  min-width: 0;
-  flex: 1 1 auto;
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-5);
-}
-
-.quick-open-name {
-  min-width: 0;
-  max-width: 52%;
-  flex: 0 1 auto;
-  overflow: hidden;
-  color: inherit;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-emphasis);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.quick-open-detail {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.quick-open-empty {
-  min-height: 76px;
-  display: grid;
-  place-items: center;
-  padding: var(--space-6);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  text-align: center;
-}
-
-.quick-open-empty.error {
-  color: var(--color-danger);
-  -webkit-user-select: text;
-  user-select: text;
 }
 
 /* The codicon font/base class ships in viewer.css. These are the symbol

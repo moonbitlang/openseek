@@ -611,7 +611,7 @@ button.git-history-file.selected {
   height: var(--git-graph-row-height);
 }
 
-.git-graph-body>.file-panel-empty {
+.git-graph-body>.list-message {
   min-height: var(--git-graph-row-height);
   padding: var(--space-2) var(--space-4);
 }

@@ -720,23 +720,9 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   display: none;
 }
 
-.picker-path-editor-cancel {
+.icon-button.picker-path-editor-cancel {
   --icon-size: var(--icon-xs);
-  display: grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-.picker-path-editor-cancel:hover {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
+  --icon-button-size: 1.75rem;
 }
 
 .picker-crumb {
@@ -807,6 +793,8 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
 
 .picker-list {
   --picker-folder-icon-width: 20px;
+  --picker-row-height: 2.75rem;
+  --picker-row-inset: var(--space-5);
   flex: 1 1 23rem;
   min-height: 0;
   overflow-y: auto;
@@ -839,58 +827,6 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
 
 .picker-list-rows {
   min-height: calc(100% - 2.25rem);
-}
-
-.picker-row {
-  --icon-size: var(--icon-md);
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0 var(--space-5);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  font: inherit;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-primary);
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-align: left;
-}
-
-.picker-row:not(:disabled):hover {
-  background-image: var(--hover-layer);
-}
-
-.picker-row.selected:not(:disabled) {
-  background-color: var(--color-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--color-accent-border);
-}
-
-.picker-row:not(:disabled):focus-visible {
-  box-shadow: inset 0 0 0 2px var(--color-focus-ring);
-}
-
-.picker-row-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--picker-folder-icon-width);
-  color: var(--color-text-secondary);
-}
-
-.picker-row.selected:not(:disabled) .picker-row-icon {
-  color: var(--color-accent);
-}
-
-.picker-row-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .picker-row-chevron {
@@ -933,26 +869,6 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
 .picker-create-submit {
   min-height: 2.5rem;
   padding: 0 var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.picker-create-submit {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-}
-
-.picker-create-cancel:not(:disabled):hover {
-  color: var(--color-text-primary);
-}
-
-.picker-create-submit:not(:disabled):hover {
-  background-image: var(--hover-layer);
 }
 
 .picker-empty {

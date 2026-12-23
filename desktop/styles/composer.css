@@ -531,14 +531,6 @@ main>.cloud-icp-filing {
   translate: 0 -50%;
 }
 
-.session-tray-empty {
-  padding: 12px 10px;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.4;
-  text-align: start;
-}
-
 .session-tray-subpane-actions {
   display: flex;
   justify-content: center;

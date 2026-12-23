@@ -665,11 +665,11 @@ fn tree_pane(
     }
   }
   let inventory = if !ctx.checkout_ready() && ctx.placement is None {
-    [@html.div(class="file-panel-empty", ui(locale, WaitingPlacement))]
+    [@ui.list_message(ui(locale, WaitingPlacement))]
   } else if ctx.placement is Some(@interop.MissingWorktree(..)) {
-    [@html.div(class="file-panel-empty", ui(locale, MissingCheckout))]
+    [@ui.list_message(ui(locale, MissingCheckout))]
   } else if ctx.owner.session().is_empty() {
-    [@html.div(class="file-panel-empty", ui(locale, NoConversation))]
+    [@ui.list_message(ui(locale, NoConversation))]
   } else {
     match state.explorer_mode {
       ExplorerFiles => file_inventory(locale~, dispatch, state, ctx)
@@ -972,7 +972,7 @@ fn git_graph_inventory(
 ) -> Array[@html.Html] {
   match state.git_graph {
     GitGraphIdle | GitGraphLoading =>
-      [@html.div(class="file-panel-empty", ui(locale, LoadingHistory))]
+      [@ui.list_message(ui(locale, LoadingHistory))]
     GitGraphFailed(message) =>
       [
         @html.div(class="git-graph-message", [
@@ -985,7 +985,7 @@ fn git_graph_inventory(
         ]),
       ]
     GitGraphReady(repository=false, ..) =>
-      [@html.div(class="file-panel-empty", ui(locale, GitUnavailable))]
+      [@ui.list_message(ui(locale, GitUnavailable))]
     GitGraphReady(
       snapshot~,
       commits~,
@@ -995,7 +995,7 @@ fn git_graph_inventory(
       ..
     ) => {
       if commits.is_empty() {
-        return [@html.div(class="file-panel-empty", ui(locale, EmptyBranch))]
+        return [@ui.list_message(ui(locale, EmptyBranch))]
       }
       let layouts = graph_rows(commits, snapshot)
       let children : Array[@html.Html] = []
@@ -1566,9 +1566,9 @@ fn file_inventory(
   let entries = visible_entries(state)
   let focus = tree_focus_target(state)
   let children = if !state.children.contains("") {
-    [@html.div(class="file-panel-empty", ui(locale, LoadingLabel))]
+    [@ui.list_message(ui(locale, LoadingLabel))]
   } else if entries.is_empty() {
-    [@html.div(class="file-panel-empty", ui(locale, EmptyWorkspace))]
+    [@ui.list_message(ui(locale, EmptyWorkspace))]
   } else {
     entries.map(pair => tree_row(dispatch, state, ctx, pair.0, pair.1, focus))
   }
@@ -1593,19 +1593,19 @@ fn change_inventory_rows(
 ) -> Array[@html.Html] {
   match state.changes {
     ChangeListIdle | ChangeListLoading(_) =>
-      [@html.div(class="file-panel-empty", ui(locale, LoadingChanges))]
+      [@ui.list_message(ui(locale, LoadingChanges))]
     ChangeListFailed(message) =>
       [
-        @html.div(
-          class="file-panel-empty",
+        @ui.list_message(
           dynamic_text(locale, DChangesFailed(message.to_string())),
+          tone=Error,
         ),
       ]
     ChangeListReady(repository=false, ..) =>
-      [@html.div(class="file-panel-empty", ui(locale, GitUnavailable))]
+      [@ui.list_message(ui(locale, GitUnavailable))]
     ChangeListReady(files~, ..) =>
       if files.is_empty() {
-        [@html.div(class="file-panel-empty", ui(locale, NoChangedFiles))]
+        [@ui.list_message(ui(locale, NoChangedFiles))]
       } else {
         let reviewable = files.filter(change => change.selectable())
         let reviewed = reviewable.count_if(change => {
@@ -1626,9 +1626,7 @@ fn change_inventory_rows(
         ]
         let visible = filtered_changes(state)
         if visible.is_empty() {
-          rows.push(
-            @html.div(class="file-panel-empty", ui(locale, NoFilterMatches)),
-          )
+          rows.push(@ui.list_message(ui(locale, NoFilterMatches)))
         }
         let tree_rows = change_tree_rows(state)
         let focus = change_tree_focus_target(state, tree_rows)
@@ -3434,7 +3432,7 @@ fn breadcrumb_picker(
   let listed = state.children.get(directory)
   let rows : Array[@html.Html] = match listed {
     Some(entries) if entries.is_empty() =>
-      [@html.div(class="breadcrumb-picker-empty", ui(locale, EmptyFolder))]
+      [@ui.list_message(ui(locale, EmptyFolder))]
     Some(entries) =>
       [
         for index, entry in entries => {
@@ -3449,11 +3447,11 @@ fn breadcrumb_picker(
         }
       ]
     None if state.loading.contains(directory) =>
-      [@html.div(class="breadcrumb-picker-empty", ui(locale, LoadingLabel))]
+      [@ui.list_message(ui(locale, LoadingLabel))]
     None =>
       [
-        @html.div(
-          class="breadcrumb-picker-empty breadcrumb-picker-failed",
+        @ui.list_message(
+          tone=Error,
           match state.directory_errors.get(directory) {
             Some(message) =>
               dynamic_text(locale, DFolderFailed(message.text(locale)))
@@ -3506,20 +3504,22 @@ fn breadcrumb_picker_row(
   let selected = !entry.is_dir &&
     ctx.active_file is Some(active) &&
     ctx.relative(active) == Some(entry.path)
-  @html.button(
-    type_="button",
-    class=if selected {
-      "breadcrumb-picker-row selected"
+  let on_click = if entry.is_dir {
+    dispatch(RevealDirectory(entry.path))
+  } else {
+    dispatch(FileSelected(path=entry.path, name=entry.name))
+  }
+  @ui.picker_row(
+    entry.name,
+    if entry.is_dir {
+      @icons.icon_folder()
     } else {
-      "breadcrumb-picker-row"
+      workspace_file_icon(entry.name, class="breadcrumb-picker-icon")
     },
-    title=entry.path.0,
-    on_click=if entry.is_dir {
-      dispatch(RevealDirectory(entry.path))
-    } else {
-      dispatch(FileSelected(path=entry.path, name=entry.name))
-    },
+    Compact(on_click, disabled=false),
+    selected~,
     attrs=@html.Attrs::build()
+      .title(entry.path.0)
       .id(breadcrumb_entry_id(index))
       .role("menuitem")
       .data_set("path", entry.path.0)
@@ -3542,22 +3542,14 @@ fn breadcrumb_picker_row(
           _ => @cmd.none
         }
       }),
-    [
-      if entry.is_dir {
-        @html.span(class="breadcrumb-picker-icon folder", @icons.icon_folder())
+    trailing=@html.span(
+      class=if entry.is_dir {
+        "breadcrumb-picker-chevron"
       } else {
-        workspace_file_icon(entry.name, class="breadcrumb-picker-icon")
+        "breadcrumb-picker-chevron hidden"
       },
-      @html.span(class="breadcrumb-picker-name", entry.name),
-      @html.span(
-        class=if entry.is_dir {
-          "breadcrumb-picker-chevron"
-        } else {
-          "breadcrumb-picker-chevron hidden"
-        },
-        "›",
-      ),
-    ],
+      "›",
+    ),
   )
 }
 
