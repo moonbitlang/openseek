@@ -20,7 +20,8 @@ pub fn[C : @html.IsChildren] icon_button(
   disabled~ : Bool = false,
   attrs~ : @html.Attrs = @html.Attrs::build(),
 ) -> @html.Html {
-  let base_class = match size.unwrap_or(if compact { Compact } else { Regular }) {
+  let base_class = match
+    size.unwrap_or(if compact { Compact } else { Regular }) {
     Regular => "icon-button"
     Compact => "icon-button icon-button-compact"
     Action => "icon-button icon-button-action"

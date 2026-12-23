@@ -13,21 +13,41 @@ pub fn[C : @html.IsChildren] button_link(variant? : ButtonVariant, compact? : Bo
 
 pub fn close_button(String, on_click~ : @cmd.Cmd, disabled? : Bool) -> @html.Html
 
+pub fn confirmation_dialog(id~ : String, cancel_label~ : String, confirm_label~ : String, destructive~ : Bool, confirm_id? : String, confirm_disabled? : Bool, cancel_disabled? : Bool, on_cancel? : @cmd.Cmd, on_close? : @cmd.Emit[String], message_class? : String, subject? : @html.Html, error? : @html.Html, Confirmation?) -> @html.Html
+
 pub fn dialog_page(Array[@html.Html], class~ : String, attrs? : @html.Attrs) -> @html.Html
 
-pub fn form_row(String, Array[@html.Html], desc? : String, stack? : Bool, hidden? : Bool, desc_invalid? : Bool) -> @html.Html
+pub fn disclosure_indicator(expanded~ : Bool, class? : String, popup? : Bool) -> @html.Html
+
+pub fn form_row(String, Array[@html.Html], desc? : String, for_? : String, stack? : Bool, hidden? : Bool, desc_invalid? : Bool) -> @html.Html
 
 pub fn[C : @html.IsChildren] form_section(icon? : () -> @html.Html, String, C, actions? : Array[@html.Html], card? : Bool) -> @html.Html
 
 pub fn[C : @html.IsChildren] ghost_control(active? : Bool, open? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, on_click? : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
 
-pub fn[C : @html.IsChildren] icon_button(String, C, on_click~ : @cmd.Cmd, compact? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, attrs? : @html.Attrs) -> @html.Html
+pub fn[C : @html.IsChildren] icon_button(String, C, on_click? : @cmd.Cmd, size? : IconButtonSize, compact? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, attrs? : @html.Attrs) -> @html.Html
+
+pub fn inline_error(String, announce~ : ErrorAnnouncement, verbatim? : Bool) -> @html.Html
+
+pub fn list_message(String, tone? : ListMessageTone, attrs? : @html.Attrs) -> @html.Html
+
+pub fn[C : @html.IsChildren] management_dialog(id~ : String, title~ : String?, title_id? : String, size~ : ManagementSize, scroll~ : DialogScroll, class? : String, body_class? : String, heading? : (@html.Html) -> @html.Html, footer? : @html.Html, close_label~ : String, show_close? : Bool, closedby? : String, on_close? : @cmd.Emit[String], on_cancel~ : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
 
 pub fn[C : @html.IsChildren] menu_surface(class? : String, id? : String, attrs? : @html.Attrs, C) -> @html.Html
 
+pub fn[C : @html.IsChildren] notification(NotificationKind, C) -> @html.Html
+
+pub fn picker_row(String, @html.Html, PickerRow, selected~ : Bool, attrs~ : @html.Attrs, trailing? : @html.Html) -> @html.Html
+
+pub fn progress_fill(class~ : String, percent_tenths? : Int32) -> @html.Html
+
+pub fn progress_track(class~ : String, Array[@html.Html]) -> @html.Html
+
+pub fn search_field(id~ : String, value~ : String, placeholder~ : String, label? : String, on_input~ : @cmd.Emit[String], input_type? : @html.InputType, disabled? : Bool, autofocus? : Bool, compact? : Bool, class? : String, attrs? : @html.Attrs, input_attrs? : @html.Attrs, trailing? : @html.Html) -> @html.Html
+
 pub fn[C : @html.IsChildren] segmented_control(variant? : SegmentedVariant, class? : String, id? : String, attrs? : @html.Attrs, C) -> @html.Html
 
-pub fn[C : @html.IsChildren] segmented_option(active? : Bool, class? : String, id? : String, title? : String, disabled? : Bool, on_click? : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
+pub fn[C : @html.IsChildren] segmented_option(selection~ : SegmentSelection, class? : String, id? : String, title? : String, disabled? : Bool, on_click? : @cmd.Cmd, attrs? : @html.Attrs, C) -> @html.Html
 
 pub fn settings_segmented(label~ : String, Array[SegmentedChoice], disabled? : Bool, id? : String) -> @html.Html
 
@@ -43,6 +63,62 @@ pub(all) enum ButtonVariant {
   Secondary
   Primary
   Danger
+}
+
+pub(all) struct Confirmation {
+  title : String
+  message : String
+  cancel : ConfirmationCancel
+  confirm : @cmd.Cmd
+}
+
+pub(all) enum ConfirmationCancel {
+  Run(@cmd.Cmd)
+  SubmitDialog
+}
+
+pub(all) enum DialogScroll {
+  ScrollableBody
+  IndependentPanes
+}
+
+pub(all) enum ErrorAnnouncement {
+  Alert
+  Status
+  Inherit
+}
+
+pub(all) enum IconButtonSize {
+  Regular
+  Compact
+  Action
+  Inline
+}
+
+pub(all) enum ListMessageTone {
+  Neutral
+  Error
+}
+
+pub(all) enum ManagementSize {
+  Medium
+  Large
+}
+
+pub(all) enum NotificationKind {
+  Toast(String, @cmd.Cmd)
+  Progress
+  Failure
+}
+
+pub(all) enum PickerRow {
+  Compact(@cmd.Cmd, disabled~ : Bool)
+  Detail(String)
+}
+
+pub(all) enum SegmentSelection {
+  Pressed(Bool)
+  Tab(Bool)
 }
 
 pub(all) struct SegmentedChoice {

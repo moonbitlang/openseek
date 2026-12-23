@@ -40,7 +40,11 @@ fn delete_account_dialog(
     cancel_label=@settings.text(locale, Cancel),
     confirm_label=@settings.text(
       locale,
-      if deleting { DeletingAccount } else { DeleteAccount },
+      if deleting {
+        DeletingAccount
+      } else {
+        DeleteAccount
+      },
     ),
     destructive=true,
     cancel_disabled=deleting,

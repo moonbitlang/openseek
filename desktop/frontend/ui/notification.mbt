@@ -16,7 +16,13 @@ pub fn[C : @html.IsChildren] notification(
     Progress | Failure =>
       @html.div(
         class="notification",
-        attrs=@html.Attrs::build().role(if kind is Failure { "alert" } else { "status" }),
+        attrs=@html.Attrs::build().role(
+          if kind is Failure {
+            "alert"
+          } else {
+            "status"
+          },
+        ),
         content,
       )
   }

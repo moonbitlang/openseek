@@ -50,7 +50,10 @@ pub fn[C : @html.IsChildren] management_dialog(
     if title is Some(title) {
       [
         @rui.dialog_header(heading(@rui.dialog_title(id=label, title))),
-        @html.div(class="dialog-scroll-body " + body + " " + body_class, content),
+        @html.div(
+          class="dialog-scroll-body " + body + " " + body_class,
+          content,
+        ),
         footer,
       ]
     } else {

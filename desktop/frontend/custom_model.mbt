@@ -85,7 +85,11 @@ fn CustomModelWindow::text(self : CustomModelWindow) -> String {
 
 ///|
 fn CustomModelWindow::error(self : CustomModelWindow) -> @settings.Message? {
-  if self is Invalid(_) { Some(ModelContextWindowInvalid) } else { None }
+  if self is Invalid(_) {
+    Some(ModelContextWindowInvalid)
+  } else {
+    None
+  }
 }
 
 ///|
@@ -129,7 +133,7 @@ fn CustomModelDraft::submission(
   self : CustomModelDraft,
   existing : Array[@protocol.CustomModel],
 ) -> CustomModelSubmission {
-  let blocked : CustomModelSubmission = { id_error: None, model: None }
+  let blocked : CustomModelSubmission = { id_error: None, model: None, }
   let id = self.id.trim().to_owned()
   if id.is_empty() {
     return blocked
@@ -142,7 +146,7 @@ fn CustomModelDraft::submission(
         (parsed is Some(model) && custom_model_matches(entry, model))
       )
     }) {
-    return { id_error: Some(ModelIdDuplicate), model: None }
+    return { id_error: Some(ModelIdDuplicate), model: None, }
   }
   if self.original is None && existing.length() >= @protocol.MaxCustomModels {
     return blocked
@@ -157,7 +161,11 @@ fn CustomModelDraft::submission(
     id_error: None,
     model: Some({
       id,
-      label: if label.is_empty() { None } else { Some(label) },
+      label: if label.is_empty() {
+        None
+      } else {
+        Some(label)
+      },
       context_window,
     }),
   }
@@ -265,7 +273,16 @@ fn Model::update_custom_model(
     (LabelChanged(value), Some(draft)) =>
       (@cmd.none, { ..self, custom_model: Some({ ..draft, label: value, }), })
     (WindowChanged(value), Some(draft)) =>
-      (@cmd.none, { ..self, custom_model: Some({ ..draft, window: CustomModelWindow::parse(value), }), })
+      (
+        @cmd.none,
+        {
+          ..self,
+          custom_model: Some({
+            ..draft,
+            window: CustomModelWindow::parse(value),
+          }),
+        },
+      )
     (Cancel, _) => (@cmd.none, { ..self, custom_model: None, })
     (Submit, Some(draft)) => {
       guard !self.host_settings_saving() &&
@@ -347,18 +364,15 @@ test "custom model draft validates ids, windows, and applies edits in place" {
   assert_true(CustomModelWindow::parse("131,072") is Parsed(_, 131_072))
   // Duplicate id and canonical built-in alias are rejected.
   assert_true(
-    { ..empty, id: "alpha-model", }.submission(existing).id_error is Some(ModelIdDuplicate),
+    { ..empty, id: "alpha-model", }.submission(existing).id_error
+    is Some(ModelIdDuplicate),
   )
   assert_true(
     { ..empty, id: "deepseek-v4-flash", }.submission(existing).id_error
     is Some(ModelIdDuplicate),
   )
   // Renaming replaces in place, keeping list order.
-  let edit = {
-    ..CustomModelDraft::of(existing[0]),
-    id: "alpha-v2",
-    label: "",
-  }
+  let edit = { ..CustomModelDraft::of(existing[0]), id: "alpha-v2", label: "", }
   let renamed = edit.apply(existing, edit.submission(existing).model.unwrap())
   assert_eq(renamed.map(m => m.id), ["alpha-v2", "deepseek-flash"])
   assert_eq(renamed[0].label, None)
@@ -399,9 +413,11 @@ test "custom_models_settings_patch omits providers unless a custom key is bundle
     }
   ]
   assert_true(
-    { ..CustomModelDraft::empty(), id: "overflow", }.submission(full).model is None,
+    { ..CustomModelDraft::empty(), id: "overflow", }.submission(full).model
+    is None,
   )
   assert_true(
-    { ..CustomModelDraft::of(full[0]), label: "Renamed", }.submission(full).model is Some(_),
+    { ..CustomModelDraft::of(full[0]), label: "Renamed", }.submission(full).model
+    is Some(_),
   )
 }

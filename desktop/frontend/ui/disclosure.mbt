@@ -5,7 +5,11 @@ pub fn disclosure_indicator(
   popup~ : Bool = false,
 ) -> @html.Html {
   let angle = if popup {
-    if expanded { 180 } else { 0 }
+    if expanded {
+      180
+    } else {
+      0
+    }
   } else if expanded {
     0
   } else {

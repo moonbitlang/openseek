@@ -1773,7 +1773,10 @@ fn ssh_auth_region(
       ),
       ..if request.retry {
         [
-          @ui.inline_error(ssh_text(locale, AuthenticationFailed), announce=Alert),
+          @ui.inline_error(
+            ssh_text(locale, AuthenticationFailed),
+            announce=Alert,
+          ),
         ]
       } else {
         []

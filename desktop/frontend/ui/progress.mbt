@@ -4,10 +4,7 @@ pub fn progress_track(class~ : String, fills : Array[@html.Html]) -> @html.Html 
 }
 
 ///|
-pub fn progress_fill(
-  class~ : String,
-  percent_tenths? : Int,
-) -> @html.Html {
+pub fn progress_fill(class~ : String, percent_tenths? : Int32) -> @html.Html {
   let style = match percent_tenths {
     Some(n) => ["--progress-width: \{n / 10}.\{n % 10}%"]
     None => []

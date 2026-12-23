@@ -17,7 +17,13 @@ pub fn search_field(
   let children = [
     @rui.input_group_addon(for_=id, @icons.icon(@icons.icon_search)),
     @rui.input_group_input(
-      id~, input_type~, value~, placeholder~, disabled~, autofocus?, on_input~,
+      id~,
+      input_type~,
+      value~,
+      placeholder~,
+      disabled~,
+      autofocus?,
+      on_input~,
       attrs=input_attrs.aria_label(label.unwrap_or(placeholder)),
     ),
   ]

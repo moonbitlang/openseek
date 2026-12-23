@@ -122,7 +122,11 @@ fn cloud_subagents_dialog(
           )
         }
     }
-    Some(shell_text(locale, SubagentTranscripts) + " · " + @transcript.subrun_label(page.child).unwrap_or(page.child))
+    Some(
+      shell_text(locale, SubagentTranscripts) +
+      " · " +
+      @transcript.subrun_label(page.child).unwrap_or(page.child),
+    )
   } else {
     None
   }

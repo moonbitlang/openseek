@@ -142,17 +142,17 @@ fn settings_dialog_view(
           None
         },
         attrs=@html.Attrs::build().on_submit(event => {
-            // Route the web close button through the same transition as
-            // native Close, before the browser can hide the dialog itself.
-            if !event.get_default_prevented() &&
-              event.target().to_element() is Some(form) &&
-              form.get_attribute("method") == Some("dialog") {
-              event.prevent_default()
-              emit(CloseSettings)
-            } else {
-              @cmd.none
-            }
-          }),
+          // Route the web close button through the same transition as
+          // native Close, before the browser can hide the dialog itself.
+          if !event.get_default_prevented() &&
+            event.target().to_element() is Some(form) &&
+            form.get_attribute("method") == Some("dialog") {
+            event.prevent_default()
+            emit(CloseSettings)
+          } else {
+            @cmd.none
+          }
+        }),
         on_cancel=emit(
           if deleting {
             CancelDeleteSession
