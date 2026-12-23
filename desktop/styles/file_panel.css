@@ -389,22 +389,6 @@
   display: none;
 }
 
-/* The picker reuses the file chrome (tree + viewer area); the overlay
-   covers whatever document the viewer last showed. */
-.editor.mode-picker .viewer-stack::after {
-  content: "Select a file to open";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-7);
-  background: var(--color-bg-canvas);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-md);
-}
-
 .tab-action {
   --icon-button-size: calc(var(--font-size-base) * 26 / var(--type-ref));
 }

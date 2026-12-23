@@ -93,6 +93,7 @@ priv enum UiMessage {
   NoConversation
   PreviewAnyway
   LoadingFile
+  PickerPrompt(ExplorerMode)
   ExplorerViews
   WorkspaceFiles
   FilesLabel
@@ -257,6 +258,21 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, DownloadingFile) => "正在下載…"
     (Japanese, DownloadingFile) => "ダウンロード中…"
     (Spanish, DownloadingFile) => "Descargando…"
+    (English, PickerPrompt(ExplorerFiles)) => "Select a file to open"
+    (SimplifiedChinese, PickerPrompt(ExplorerFiles)) => "选择要打开的文件"
+    (TraditionalChinese, PickerPrompt(ExplorerFiles)) => "選擇要開啟的檔案"
+    (Japanese, PickerPrompt(ExplorerFiles)) => "開くファイルを選択"
+    (Spanish, PickerPrompt(ExplorerFiles)) => "Selecciona un archivo para abrirlo"
+    (English, PickerPrompt(ExplorerChanges)) => "Select a changed file to review"
+    (SimplifiedChinese, PickerPrompt(ExplorerChanges)) => "选择要审查的已更改文件"
+    (TraditionalChinese, PickerPrompt(ExplorerChanges)) => "選擇要審查的已變更檔案"
+    (Japanese, PickerPrompt(ExplorerChanges)) => "レビューする変更済みファイルを選択"
+    (Spanish, PickerPrompt(ExplorerChanges)) => "Selecciona un archivo modificado para revisarlo"
+    (English, PickerPrompt(ExplorerSearch)) => "Select a search result to open"
+    (SimplifiedChinese, PickerPrompt(ExplorerSearch)) => "选择要打开的搜索结果"
+    (TraditionalChinese, PickerPrompt(ExplorerSearch)) => "選擇要開啟的搜尋結果"
+    (Japanese, PickerPrompt(ExplorerSearch)) => "開く検索結果を選択"
+    (Spanish, PickerPrompt(ExplorerSearch)) => "Selecciona un resultado de búsqueda para abrirlo"
     (English, LoadingFile) => "Loading file…"
     (SimplifiedChinese, LoadingFile) => "正在加载文件…"
     (TraditionalChinese, LoadingFile) => "正在載入檔案…"

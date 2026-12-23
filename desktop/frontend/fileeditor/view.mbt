@@ -496,10 +496,7 @@ fn active_office_surface(
 }
 
 ///|
-/// The notice covering the viewer while the active document has nothing to
-/// show — a deleted, unavailable, binary, or oversized file. Plain panel
-/// chrome laid over the (cleared) viewer, so a notice never renders as a
-/// highlighted source document. Always in the DOM; blank and hidden otherwise.
+/// Keep the viewer mounted beneath picker prompts and document notices.
 fn viewer_notice(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
@@ -576,7 +573,7 @@ fn viewer_notice(
           }
         None => ""
       }
-    None => ""
+    None => ui(locale, PickerPrompt(state.explorer_mode))
   }
   let content = [@html.span(text)]
   let preview = state.large_preview_file(ctx)
