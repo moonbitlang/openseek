@@ -45,6 +45,8 @@ test("package checked-in docs and workflows; edits change the resource snapshot"
       "skills/moonbitlang-office-cli/.mooncakes.json",
       "skills/moonbit-community-proton/SKILL.md",
       "skills/moonbit-community-proton/.mooncakes.json",
+      "skills/moonbit-community-three/SKILL.md",
+      "skills/moonbit-community-three/.mooncakes.json",
     ]) {
       assert.deepEqual(await readFile(join(staged, path)), await readFile(join(source, path)));
     }
