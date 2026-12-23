@@ -1,4 +1,4 @@
-import { test, expect } from './support/test.js';
+import { test, expect, terminalText } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 test('terminal maximizes into the conversation and restores the saved split', async ({ page }) => {
@@ -22,7 +22,7 @@ test('terminal maximizes into the conversation and restores the saved split', as
   await page.mouse.up();
   const height = await panel.evaluate(el => el.getBoundingClientRect().height);
   app.notify('terminal.output', { id: 'terminal-1', sequence: 1, data: Buffer.from('PRESERVED_TERMINAL\r\n').toString('base64') });
-  await expect(page.locator('.terminal-instance:visible .xterm-rows')).toContainText('PRESERVED_TERMINAL');
+  await expect.poll(() => terminalText(page.locator('.terminal-instance:visible'))).toContain('PRESERVED_TERMINAL');
   const emulator = await page.locator('.terminal-instance:visible .xterm').elementHandle();
   await maximize.click();
   await expect(maximize).toHaveAttribute('aria-pressed', 'true');
@@ -34,7 +34,7 @@ test('terminal maximizes into the conversation and restores the saved split', as
   await expect(composer).toHaveValue('Keep this draft');
   await expect.poll(async () => Math.abs(await panel.evaluate(el => el.getBoundingClientRect().height) - height)).toBeLessThan(1);
   expect(await emulator.evaluate(el => el.isConnected)).toBe(true);
-  await expect(page.locator('.terminal-instance:visible .xterm-rows')).toContainText('PRESERVED_TERMINAL');
+  await expect.poll(() => terminalText(page.locator('.terminal-instance:visible'))).toContain('PRESERVED_TERMINAL');
   await maximize.click();
   await page.locator('.terminal-close').click();
   await expect(composer).toBeVisible();

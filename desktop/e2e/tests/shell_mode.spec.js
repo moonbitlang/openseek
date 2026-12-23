@@ -1,4 +1,4 @@
-import { test, expect } from './support/test.js';
+import { test, expect, terminalText } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 async function open(page) {
@@ -112,7 +112,7 @@ test('the running row opens the terminal, where Ctrl+C interrupts the command', 
   await showTerminal(page);
   // What it printed while nobody was looking is on its screen.
   await expect(page.locator('.terminal-tab')).toContainText('sleep 100000');
-  await expect(page.locator('.terminal-instance .xterm-rows').last()).toContainText('waiting...');
+  await expect.poll(() => terminalText(page.locator('.terminal-instance').last())).toContain('waiting...');
   await page.locator('.terminal-instance .xterm').last().click();
   await page.keyboard.press('Control+C');
   await expect.poll(() => app.requests.find(r => r.method === 'terminal.input')?.params)
