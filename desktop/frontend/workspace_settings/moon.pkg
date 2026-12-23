@@ -1,15 +1,14 @@
 import {
-  "moonbit-community/rui",
   "openseek_desktop/frontend/i18n",
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
-  "moonbit-community/rabbita/dialog",
   "moonbit-community/rabbita/html",
   "moonbitlang/editor/base/common",
   "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/resource",
   "openseek_desktop/frontend/ui",
+  "openseek_desktop/frontend/ui/modal",
 }
 
 supported_targets = "js"

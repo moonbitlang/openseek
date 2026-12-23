@@ -11,7 +11,7 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], Actions) -> @rabbita.Val[@html.Html]
+pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input?], Actions) -> @rabbita.Val[@html.Html]
 
 // Errors
 
@@ -25,12 +25,11 @@ pub(all) struct Actions {
 
 #derive(Eq)
 pub(all) struct Input {
-  target : Target?
+  target : Target
   settings : SettingsSnapshot
   error : String?
 }
 pub fn Input::equal(Self, Self) -> Bool
-pub fn Input::inactive() -> Self
 pub fn Input::not_equal(Self, Self) -> Bool
 
 #derive(Eq)
