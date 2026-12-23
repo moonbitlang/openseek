@@ -1269,7 +1269,7 @@ fn api_settings_rows(
       @settings.text(model.locale, EndpointUrl),
       [
         @rui.input(
-          class="setting-input",
+          class="form-input",
           input_type=@html.InputType::Text,
           value=model.custom_url,
           placeholder="https://host/v1",
@@ -1310,7 +1310,7 @@ fn api_settings_rows(
           @settings.text(model.locale, label),
           [
             @rui.input(
-              class="setting-input",
+              class="form-input",
               input_type=@html.InputType::Password,
               value=model.setup_api_key,
               placeholder=if model.key_saved {
@@ -1447,7 +1447,7 @@ fn openai_oauth_account_row(
     controls.push(@html.div(class="api-key-buttons", action_buttons))
     controls.push(
       @rui.input(
-        class="setting-input",
+        class="form-input",
         input_type=@html.InputType::Text,
         value=model.openai_oauth_callback_input,
         placeholder=@settings.text(model.locale, OpenAIOAuthCallbackPlaceholder),
@@ -1614,7 +1614,7 @@ fn engine_preferences_section(
       @settings.text(locale, MaxSteps),
       [
         @rui.input(
-          class="setting-input",
+          class="form-input compact",
           input_type=@html.InputType::Number,
           value=max_steps,
           placeholder="1000",

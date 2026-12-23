@@ -423,26 +423,6 @@ fn schedule_run_row(
 }
 
 ///|
-fn schedule_form_row(
-  id : String,
-  label : String,
-  control : @html.Html,
-  desc? : String,
-  stack~ : Bool = false,
-) -> @html.Html {
-  let text : Array[@html.Html] = [
-    @html.label(for_=id, class="form-row-label", label),
-  ]
-  if desc is Some(desc) && !desc.is_empty() {
-    text.push(@html.div(class="form-row-description", desc))
-  }
-  @html.div(class=if stack { "form-row stack" } else { "form-row" }, [
-    @html.div(class="form-row-text", text),
-    @html.div(class="form-row-controls", [control]),
-  ])
-}
-
-///|
 fn schedule_form_page(
   emit : @cmd.Emit[SchedulePageMsg],
   locale : @i18n.Locale,
@@ -476,17 +456,17 @@ fn schedule_form_page(
     )
   }
   let details_section = @ui.form_section(ui(locale, DetailsSection), [
-    schedule_form_row(
-      "schedule-name",
+    @ui.form_row(
+      for_="schedule-name",
       ui(locale, NameLabel),
-      @rui.input(
+      [@rui.input(
         id="schedule-name",
-        class="schedule-input",
+        class="form-input",
         value=form.name,
         placeholder=ui(locale, NamePlaceholder),
         attrs=@html.Attrs::build().data_set("focus-owner", ""),
         on_input=emit.map(value => Field(Name(value))),
-      ),
+      )],
     ),
     if page.owner is Some(Device(_)) {
       let options = [
@@ -497,10 +477,10 @@ fn schedule_form_page(
           @rui.native_select_option(value=project.path, project.path),
         )
       }
-      schedule_form_row(
-        "schedule-workspace",
+      @ui.form_row(
+        for_="schedule-workspace",
         ui(locale, WorkingDirectory),
-        @rui.native_select(
+        [@rui.native_select(
           id="schedule-workspace",
           class="schedule-select",
           value=form.workspace.unwrap_or("auto"),
@@ -510,30 +490,30 @@ fn schedule_form_page(
             Field(Workspace(if value == "auto" { None } else { Some(value) }))
           }),
           options,
-        ),
+        )],
       )
     } else {
       @html.nothing
     },
-    schedule_form_row(
-      "schedule-task",
+    @ui.form_row(
+      for_="schedule-task",
       ui(locale, TaskLabel),
-      @rui.textarea(
+      [@rui.textarea(
         id="schedule-task",
         class="schedule-textarea",
         value=form.task,
         placeholder=ui(locale, TaskPlaceholder),
         attrs=@html.Attrs::build().data_set("focus-owner", ""),
         on_input=emit.map(value => Field(Task(value))),
-      ),
+      )],
       stack=true,
     ),
   ])
   let execution_section = @ui.form_section(ui(locale, ExecutionSection), [
-    schedule_form_row(
-      "schedule-timing",
+    @ui.form_row(
+      for_="schedule-timing",
       ui(locale, ScheduleLabel),
-      @rui.native_select(
+      [@rui.native_select(
         id="schedule-timing",
         class="schedule-select-compact",
         value=if form.once { "once" } else { "every" },
@@ -544,41 +524,41 @@ fn schedule_form_page(
           @rui.native_select_option(value="every", ui(locale, EveryLabel)),
           @rui.native_select_option(value="once", ui(locale, OnceIn)),
         ],
-      ),
+      )],
     ),
-    schedule_form_row(
-      "schedule-minutes",
+    @ui.form_row(
+      for_="schedule-minutes",
       ui(locale, MinutesLabel),
-      @rui.input(
+      [@rui.input(
         id="schedule-minutes",
-        class="schedule-input-number",
+        class="form-input compact",
         value=form.minutes,
         attrs=@html.Attrs::build().data_set("focus-owner", ""),
         on_input=emit.map(value => Field(Minutes(value))),
-      ),
+      )],
     ),
-    schedule_form_row(
-      "schedule-timeout",
+    @ui.form_row(
+      for_="schedule-timeout",
       ui(locale, TimeoutMinutes),
-      @rui.input(
+      [@rui.input(
         id="schedule-timeout",
-        class="schedule-input-number",
+        class="form-input compact",
         value=form.timeout,
         attrs=@html.Attrs::build().data_set("focus-owner", ""),
         on_input=emit.map(value => Field(Timeout(value))),
-      ),
+      )],
     ),
-    schedule_form_row(
-      "schedule-model",
+    @ui.form_row(
+      for_="schedule-model",
       ui(locale, ModelLabel),
-      @rui.input(
+      [@rui.input(
         id="schedule-model",
-        class="schedule-input",
+        class="form-input",
         value=form.model,
         placeholder=ui(locale, ModelPlaceholder),
         attrs=@html.Attrs::build().data_set("focus-owner", ""),
         on_input=emit.map(value => Field(Model(value))),
-      ),
+      )],
       desc=ui(locale, ModelDescription),
     ),
   ])

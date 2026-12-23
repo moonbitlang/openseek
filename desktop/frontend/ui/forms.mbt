@@ -41,11 +41,16 @@ pub fn form_row(
   name : String,
   controls : Array[@html.Html],
   desc? : String,
+  for_? : String,
   stack~ : Bool = false,
   hidden~ : Bool = false,
   desc_invalid~ : Bool = false,
 ) -> @html.Html {
-  let text : Array[@html.Html] = [@html.div(class="form-row-label", name)]
+  let label = match for_ {
+    Some(id) => @html.label(for_=id, class="form-row-label", name)
+    None => @html.div(class="form-row-label", name)
+  }
+  let text = [label]
   if desc is Some(desc) && !desc.is_empty() {
     if desc_invalid {
       text.push(

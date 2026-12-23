@@ -102,6 +102,21 @@
   align-items: stretch;
 }
 
+.form-row .form-input {
+  --rui-control-font-size: var(--font-size-sm);
+}
+
+@media (width > 760px) {
+  .form-row:not(.stack) .form-input {
+    --app-input-width: var(--form-input-width, 13.5rem);
+  }
+
+  .form-row:not(.stack) .form-input.compact {
+    --app-input-width: var(--form-input-width, 8rem);
+    text-align: var(--form-number-align, end);
+  }
+}
+
 /* Keep the model editor actions aligned. */
 .form-row.custom-model-save-row {
   justify-content: flex-end;

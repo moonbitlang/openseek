@@ -93,9 +93,10 @@ fn custom_model_editor_rows(
     label : @settings.Message,
     on_input : @cmd.Emit[String],
     invalid : Bool,
+    compact : Bool,
   ) => {
     @rui.input(
-      class="setting-input",
+      class=if compact { "form-input compact" } else { "form-input" },
       invalid~,
       input_type=@html.InputType::Text,
       value~,
@@ -118,6 +119,7 @@ fn custom_model_editor_rows(
           ModelId,
           dispatch.map(value => CustomModel(IdChanged(value))),
           id_error is Some(_),
+          false,
         ),
       ],
       desc=match id_error {
@@ -135,6 +137,7 @@ fn custom_model_editor_rows(
           ModelName,
           dispatch.map(value => CustomModel(LabelChanged(value))),
           false,
+          false,
         ),
       ],
       desc=@settings.text(locale, ModelNameHint),
@@ -148,6 +151,7 @@ fn custom_model_editor_rows(
           ModelContextWindow,
           dispatch.map(value => CustomModel(WindowChanged(value))),
           !draft.window_ok(),
+          true,
         ),
       ],
       desc=if draft.window_ok() {

@@ -236,7 +236,7 @@ h2 {
   white-space: nowrap;
 }
 
-.settings-content .form-row :is(input.setting-input, textarea.prompt-input) {
+.settings-content .form-row textarea.prompt-input {
   --rui-control-font-size: var(--font-size-sm);
 }
 
@@ -248,15 +248,6 @@ h2 {
 
     .form-row:not(.stack) .setting-select-button {
       --setting-select-font-size: var(--font-size-sm);
-    }
-
-    .form-row:not(.stack) input.setting-input {
-      --app-input-width: 13.5rem;
-    }
-
-    .form-row:not(.stack) input.setting-input[type="number"] {
-      --app-input-width: 8rem;
-      text-align: end;
     }
   }
 }
@@ -282,6 +273,8 @@ h2 {
   }
 
   .form-row-controls {
+    --form-input-width: 100%;
+    --form-number-align: start;
     width: 100%;
     min-width: 0;
     flex-wrap: wrap;
@@ -1406,17 +1399,6 @@ dialog.schedules-dialog {
   gap: var(--space-6);
 }
 
-.schedule-form .form-row:not(.stack) .schedule-input {
-  --app-input-width: 16rem;
-  --rui-control-font-size: var(--font-size-sm);
-}
-
-.schedule-form .form-row:not(.stack) .schedule-input-number {
-  --app-input-width: 7rem;
-  --rui-control-font-size: var(--font-size-sm);
-  text-align: end;
-}
-
 .schedule-form .form-row:not(.stack) .schedule-select {
   width: 16rem !important;
 }
@@ -1478,15 +1460,14 @@ dialog.schedules-dialog {
   }
 
   .schedule-form .form-row-controls {
+    --form-input-width: 100%;
+    --form-number-align: start;
     width: 100%;
     justify-content: flex-start;
   }
 
-  .schedule-form .form-row:not(.stack) .schedule-input,
-  .schedule-form .form-row:not(.stack) .schedule-input-number,
   .schedule-form .form-row:not(.stack) .schedule-select,
   .schedule-form .form-row:not(.stack) .schedule-select-compact {
-    --app-input-width: 100%;
     width: 100% !important;
     text-align: start;
   }
