@@ -1047,10 +1047,7 @@ fn tray_option(
       @icons.icon(@icons.icon_chevron_right),
     )
   } else if selected {
-    @html.span(
-      class="session-tray-option-check",
-      @icons.icon(@icons.icon_check),
-    )
+    @html.span(class="session-tray-option-check", @rui.ui_check_icon())
   } else {
     @html.nothing
   }

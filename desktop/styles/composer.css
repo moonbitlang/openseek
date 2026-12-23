@@ -630,10 +630,6 @@ main>.cloud-icp-filing {
   width: 16px;
 }
 
-.session-tray-option-check {
-  color: var(--color-accent);
-}
-
 .session-tray-option-arrow {
   color: var(--color-text-muted);
 }

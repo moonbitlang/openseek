@@ -160,7 +160,6 @@
 
 .menu-option[data-slot="select-item"] > [data-slot="select-item-indicator"] {
   position: static !important;
-  color: var(--color-accent);
 }
 
 .source-selector [data-slot="select-item"],

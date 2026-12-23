@@ -303,9 +303,9 @@ fn ViewOption::row_contents(
   let check = @html.span(
     class="custom-select-option-check",
     if selected {
-      "✓"
+      @rui.ui_check_icon()
     } else {
-      ""
+      @html.nothing
     },
   )
   let text = if self.description is Some(description) {

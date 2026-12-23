@@ -110,9 +110,6 @@
 .custom-select-option-check {
   display: grid;
   place-items: center;
-  color: var(--color-accent);
-  line-height: inherit;
-  text-align: center;
 }
 
 .custom-select-option-text {
