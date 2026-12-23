@@ -23,7 +23,7 @@ dialog.dialog-size-large {
   height: min(64rem, 84dvh);
 }
 
-#delete-chat-dialog {
+dialog.confirmation-dialog {
   overflow-wrap: anywhere;
 }
 

@@ -113,35 +113,21 @@ pub fn State::confirm_restart_modal(
   dispatch : @cmd.Emit[Msg],
   locale~ : @i18n.Locale = English,
 ) -> @html.Html {
-  @rui.dialog(
+  @ui.confirmation_dialog(
     id=RestartDialogId,
-    class="dialog-size-small",
-    show_close=false,
+    cancel_label=text(locale, KeepWorking),
+    confirm_label=text(locale, RestartNow),
+    destructive=false,
     on_close=_ => dispatch(CancelRestart),
-    attrs=@html.Attrs::build().aria_labelledby("update-restart-title"),
     if self is ConfirmingRestart(version~) {
-      [
-        @rui.dialog_header(
-          @rui.dialog_title(
-            id="update-restart-title",
-            text(locale, RestartQuestion(version)),
-          ),
-        ),
-        @html.div(text(locale, InterruptForUpdate)),
-        @rui.dialog_footer([
-          @rui.button(
-            variant=Outline,
-            on_click=@dialog.close(RestartDialogId),
-            text(locale, KeepWorking),
-          ),
-          @rui.button(
-            on_click=dispatch(ConfirmRestart),
-            text(locale, RestartNow),
-          ),
-        ]),
-      ]
+      Some({
+        title: text(locale, RestartQuestion(version)),
+        message: text(locale, InterruptForUpdate),
+        cancel: Run(@dialog.close(RestartDialogId)),
+        confirm: dispatch(ConfirmRestart),
+      })
     } else {
-      []
+      None
     },
   )
 }

@@ -528,40 +528,26 @@ fn delete_modal(
   cloud : @cloud.State,
 ) -> @html.Html {
   let (message, enabled) = delete_prompt(locale, confirm, cloud)
-  @rui.dialog(
+  let cancel = dispatch(CancelDeleteSession)
+  @ui.confirmation_dialog(
     id="delete-chat-dialog",
-    class="dialog-size-small",
-    show_close=false,
-    on_cancel=dispatch(CancelDeleteSession),
-    attrs=@html.Attrs::build().aria_labelledby("delete-chat-title"),
-    [
-      @rui.dialog_header(
-        @rui.dialog_title(
-          id="delete-chat-title",
-          if confirm
-            is (Open(CloudProjectDelete(..)) | Closed(CloudProjectDelete(..))) {
-            @sidebar_messages.text(locale, DeleteProject)
-          } else {
-            shell_text(locale, DeleteChatQuestion)
-          },
-        ),
-      ),
-      @html.div(message),
-      @rui.dialog_footer([
-        @rui.button(
-          variant=Outline,
-          on_click=dispatch(CancelDeleteSession),
-          shell_text(locale, CancelLabel),
-        ),
-        @rui.button(
-          id="delete-chat-confirm",
-          variant=Destructive,
-          disabled=!enabled,
-          on_click=dispatch(ConfirmDeleteSession),
-          shell_text(locale, DeletePermanently),
-        ),
-      ]),
-    ],
+    cancel_label=shell_text(locale, CancelLabel),
+    confirm_label=shell_text(locale, DeletePermanently),
+    confirm_id="delete-chat-confirm",
+    destructive=true,
+    confirm_disabled=!enabled,
+    on_cancel=cancel,
+    Some({
+      title: if confirm
+        is (Open(CloudProjectDelete(..)) | Closed(CloudProjectDelete(..))) {
+        @sidebar_messages.text(locale, DeleteProject)
+      } else {
+        shell_text(locale, DeleteChatQuestion)
+      },
+      message,
+      cancel: Run(cancel),
+      confirm: dispatch(ConfirmDeleteSession),
+    }),
   )
 }
 
