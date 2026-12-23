@@ -52,23 +52,7 @@ fn breadcrumb_entry_id(index : Int32) -> String {
 }
 
 ///|
-fn focus_breadcrumb_entry_after_render(index : Int32) -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if @dom.document()
-        .get_element_by_id(breadcrumb_entry_id(index))
-        .to_option()
-        is Some(row) &&
-        row.to_html_element() is Some(element) {
-        element.focus()
-      }
-    },
-    kind=@cmd.after_render,
-  )
-}
-
-///|
-fn focus_explorer_tab_after_render(id : String) -> @cmd.Cmd {
+fn focus_after_render(id : String) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       if @dom.document().get_element_by_id(id).to_option() is Some(tab) &&
@@ -145,7 +129,7 @@ fn explorer_tab(
             event.prevent_default()
             @cmd.batch([
               dispatch(ExplorerModeSelected(target)),
-              focus_explorer_tab_after_render(explorer_tab_id(target)),
+              focus_after_render(explorer_tab_id(target)),
             ])
           }
           None => @cmd.none
@@ -3505,28 +3489,17 @@ fn breadcrumb_picker_row(
       .data_set("path", entry.path.0)
       .aria_current(if selected { "page" } else { "false" })
       .on_keydown(event => {
-        match event.key() {
-          "Escape" => {
+        match @menu.navigation(event) {
+          Some(Dismiss) => dispatch(HighlightCleared(directory))
+          Some(Move(target)) => {
+            guard target.index(Some(index), total, wrap=false) is Some(next) &&
+              next != index else {
+              return @cmd.none
+            }
             event.prevent_default()
-            dispatch(HighlightCleared(directory))
+            focus_after_render(breadcrumb_entry_id(next))
           }
-          "ArrowDown" if index + 1 < total => {
-            event.prevent_default()
-            focus_breadcrumb_entry_after_render(index + 1)
-          }
-          "ArrowUp" if index > 0 => {
-            event.prevent_default()
-            focus_breadcrumb_entry_after_render(index - 1)
-          }
-          "Home" if index > 0 => {
-            event.prevent_default()
-            focus_breadcrumb_entry_after_render(0)
-          }
-          "End" if index + 1 < total => {
-            event.prevent_default()
-            focus_breadcrumb_entry_after_render(total - 1)
-          }
-          "ArrowRight" if entry.is_dir => {
+          None if entry.is_dir && event.key() == "ArrowRight" => {
             event.prevent_default()
             dispatch(RevealDirectory(entry.path))
           }

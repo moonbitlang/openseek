@@ -286,32 +286,20 @@ fn append_review_context_action(
       event.to_keyboard_event() is Some(key) else {
       return
     }
-    if key.key() == "Escape" {
-      event.prevent_default()
-      event.stop_propagation()
-      menu.set_attribute("hidden", "")
-      button.set_attribute("aria-expanded", "false")
-      @base_browser.focus_prevent_scroll(button)
-    } else if key.key() == "ArrowDown" || key.key() == "ArrowUp" {
-      event.prevent_default()
-      event.stop_propagation()
-      menu.remove_attribute("hidden")
-      button.set_attribute("aria-expanded", "true")
-      let items = [ for item in menu.query_selector_all("button") => item ]
-      guard !items.is_empty() else { return }
-      let current = items.search_by(item => {
-        @base_browser.element_contains_active_element(item)
-      })
-      let next = match current {
-        Some(index) =>
-          (
-            index +
-            (if key.key() == "ArrowDown" { 1 } else { items.length() - 1 })
-          ) %
-          items.length()
-        None => if key.key() == "ArrowDown" { 0 } else { items.length() - 1 }
+    guard @menu.navigation(key, edges=false) is Some(action) else { return }
+    event.stop_propagation()
+    match action {
+      Dismiss => {
+        menu.set_attribute("hidden", "")
+        button.set_attribute("aria-expanded", "false")
+        @base_browser.focus_prevent_scroll(button)
       }
-      @base_browser.focus_prevent_scroll(items[next])
+      Move(target) => {
+        event.prevent_default()
+        menu.remove_attribute("hidden")
+        button.set_attribute("aria-expanded", "true")
+        @menu.focus_item(menu, target~, prevent_scroll=true)
+      }
     }
   })
   for
