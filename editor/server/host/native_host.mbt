@@ -625,39 +625,9 @@ fn static_route(path : String) -> (String, String)? {
       Some(("browser-tests/runner.mjs", "text/javascript; charset=utf-8"))
     "/browser-tests/runner.mjs.map" =>
       Some(("browser-tests/runner.mjs.map", "application/json; charset=utf-8"))
-    _ => mermaid_static_route(path)
+    "/mermaid.wasm" => Some(("mermaid.wasm", "application/wasm"))
+    _ => None
   }
-}
-
-///|
-/// Keep the server's static surface closed while allowing Mermaid's
-/// content-hashed ESM chunks to change on a deliberate version bump.
-fn mermaid_static_route(path : String) -> (String, String)? {
-  if path == "/mermaid/mermaid.esm.min.mjs" {
-    return Some(
-      ("mermaid/mermaid.esm.min.mjs", "text/javascript; charset=utf-8"),
-    )
-  }
-  if path == "/mermaid/LICENSE" {
-    return Some(("mermaid/LICENSE", "text/plain; charset=utf-8"))
-  }
-  let prefix = "/mermaid/chunks/mermaid.esm.min/"
-  let name = match path.strip_prefix(prefix) {
-    Some(rest) => rest
-    None => return None
-  }
-  guard name.has_suffix(".mjs") else { return None }
-  guard !name.is_empty() &&
-    name.all(char => {
-      char.is_ascii_alphabetic() ||
-      char.is_ascii_digit() ||
-      char == '-' ||
-      char == '_' ||
-      char == '.'
-    }) else {
-    return None
-  }
-  Some((path[1:].to_owned(), "text/javascript; charset=utf-8"))
 }
 
 ///|

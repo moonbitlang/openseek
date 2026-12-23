@@ -21,6 +21,10 @@ is large, so each host chooses once at startup how to reach them:
   Individual formats can also be registered per `DiagramKind` via
   `@diagrams.register` / `@diagrams.register_lazy`.
 
+Mermaid is registered separately, with `@diagrams.use_mermaid_module(url)`. Its
+renderer also takes a theme and an SVG id, and it is a file of its own so a page
+downloads only the renderers it uses.
+
 Consumers call `@diagrams.try_get(kind)` for synchronous access once loaded or
 `@diagrams.load(kind)` to trigger and await loading. Browser D2 diagrams read
 `--font-family-sans` and `--font-family-mono` from the document root. Set these
@@ -30,7 +34,7 @@ can display it in the existing SVG; the node sizes and positions stay fixed.
 With no host font stack, diagrams use `system-ui, sans-serif` and `monospace`.
 
 `MermaidDiagram` owns a single diagram inside a caller-owned, childless DOM
-container. It uses the same local Mermaid assets, strict rendering policy,
+container. It uses the same Mermaid renderer, sanitizer,
 escaped source fallback, and stale-result protection as `MarkdownViewer`.
 Call `set_dark_mode` when the application appearance changes, and `dispose`
 before replacing its source or removing its container. Its size callback lets

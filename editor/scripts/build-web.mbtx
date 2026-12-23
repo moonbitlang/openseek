@@ -96,6 +96,17 @@ fn main {
     @fs.read_file("viewer/browser/view/codicon/codicon.ttf"),
     create_mode=@fs.CreateOrTruncate,
   )
+  // The lazily fetched Mermaid renderer; `moon build` leaves it in one layout
+  // because `editor/diagrams` is always a dependency-qualified module.
+  let mermaid_wasm = "_build/wasm-gc/debug/build/moonbitlang/editor-diagrams/mermaid/mermaid.wasm"
+  if !@fs.exists(mermaid_wasm) {
+    fail("missing \{mermaid_wasm}; run `moon build` first")
+  }
+  @fs.write_file(
+    "\{target_dir}/mermaid.wasm",
+    @fs.read_file(mermaid_wasm),
+    create_mode=@fs.CreateOrTruncate,
+  )
   @fs.write_file(
     "\{target_dir}/index.html",
     index_html(),

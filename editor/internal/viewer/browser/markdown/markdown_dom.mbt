@@ -5,7 +5,8 @@ priv struct MarkdownDomLifetime {
   owner_document : @rdom.Document
   listeners : Array[@base_common.Disposable]
   mermaid_diagrams : Array[MermaidDiagram]
-  mermaid_module_loader : MermaidModuleLoader
+  /// Counts Mermaid render requests, so a superseded one stops committing.
+  mut mermaid_epoch : Int32
   options : MarkdownRenderOptions
   mut target_token : MarkdownTargetToken?
   mut active : Bool
@@ -24,19 +25,18 @@ priv struct MarkdownDomLifetime {
 /// parse: inert parse
 /// policy: sanitizing policy pass
 /// target: caller target
-/// mermaid: Mermaid queue
+/// mermaid: lazy Mermaid renderer
 ///
 /// html -> parse
 /// parse -> policy
 /// policy -> target: replace once
-/// target -> mermaid: enqueue wrappers
-/// mermaid -> target: fresh SVG commit
+/// target -> mermaid: fence sources
+/// mermaid -> policy: untrusted SVG
 /// ```
 fn install_markdown_dom(
   target : @rdom.Element,
   html : String,
   options : MarkdownRenderOptions,
-  mermaid_module_loader : MermaidModuleLoader,
 ) -> MarkdownDomLifetime {
   let owner_document = markdown_owner_document(target)
   let lifetime : MarkdownDomLifetime = {
@@ -44,7 +44,7 @@ fn install_markdown_dom(
     owner_document,
     listeners: [],
     mermaid_diagrams: [],
-    mermaid_module_loader,
+    mermaid_epoch: 0,
     options,
     target_token: None,
     active: true,
@@ -60,7 +60,7 @@ fn install_markdown_dom(
   replace_target_with_markdown_content(target, content)
   lifetime.render_diagrams(pending_diagrams)
   if options.mermaid_theme is Some(theme) {
-    lifetime.rerender_mermaid(mermaid_theme_name(theme))
+    lifetime.rerender_mermaid(theme)
   }
   lifetime
 }
@@ -199,7 +199,6 @@ fn MarkdownDomLifetime::postprocess_diagrams(
       self.mermaid_diagrams.push({
         wrapper: diagram,
         source: markdown_diagram_source(diagram),
-        epoch: 0,
       })
     }
     if markdown_attribute_or_empty(diagram, "data-diagram-state") == "fallback" {
@@ -320,9 +319,6 @@ fn MarkdownDomLifetime::dispose(self : MarkdownDomLifetime) -> Unit {
     return
   }
   self.active = false
-  for diagram in self.mermaid_diagrams {
-    diagram.epoch += 1
-  }
   while self.listeners.pop() is Some(listener) {
     listener.dispose()
   }
@@ -341,26 +337,6 @@ fn MarkdownDomLifetime::is_current(self : MarkdownDomLifetime) -> Bool {
     self.target,
     token,
   )
-}
-
-///|
-fn MarkdownDomLifetime::rerender_mermaid(
-  self : MarkdownDomLifetime,
-  theme : String,
-) -> Unit {
-  if !self.active || self.options.mermaid_theme is None {
-    return
-  }
-  for diagram in self.mermaid_diagrams {
-    diagram.epoch += 1
-    mermaid_runtime.enqueue({
-      lifetime: self,
-      diagram,
-      epoch: diagram.epoch,
-      theme,
-      loader: self.mermaid_module_loader,
-    })
-  }
 }
 
 ///|

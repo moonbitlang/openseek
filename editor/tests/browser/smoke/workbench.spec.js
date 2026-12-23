@@ -98,6 +98,11 @@ test('resizes the explorer with an accessible splitter and restores desktop widt
     '.moonbit-viewer-markdown-document',
   );
   await expect(markdownRoot).toBeVisible();
+  // The README's Mermaid fence fetches its renderer; let that finish, because
+  // the reload below would cancel it and count as a failed request.
+  await expect(
+    markdownRoot.locator('[data-mermaid-state="rendered"]'),
+  ).toBeVisible();
 
   const before = await page.locator('.editor-main').evaluate((main) => {
     const sidebar = main.querySelector('#workspace-explorer')

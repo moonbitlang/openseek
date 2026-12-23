@@ -1,10 +1,6 @@
 ///|
 /// Mermaid's supported color modes for browser Markdown rendering.
-#derive(Eq, Debug)
-pub(all) enum MermaidTheme {
-  Light
-  Dark
-}
+pub using @diagrams {type MermaidTheme}
 
 ///|
 /// Browser policy and callbacks for one synchronous Markdown render.
@@ -70,15 +66,7 @@ pub fn RenderedMarkdown::rerender_mermaid(
   self : RenderedMarkdown,
   theme : MermaidTheme,
 ) -> Unit {
-  self.dom_lifetime.rerender_mermaid(mermaid_theme_name(theme))
-}
-
-///|
-fn mermaid_theme_name(theme : MermaidTheme) -> String {
-  match theme {
-    Light => "light"
-    Dark => "dark"
-  }
+  self.dom_lifetime.rerender_mermaid(theme)
 }
 
 ///|
@@ -87,24 +75,6 @@ fn mermaid_theme_name(theme : MermaidTheme) -> String {
 /// children are replaced. Disposing a result never removes the target itself.
 pub fn render_markdown(
   markdown : String,
-  options~ : MarkdownRenderOptions = MarkdownRenderOptions(),
-  target? : @rdom.Element,
-) -> RenderedMarkdown {
-  render_markdown_with_mermaid_loader(
-    markdown,
-    local_mermaid_module_loader,
-    options~,
-    target?,
-  )
-}
-
-///|
-/// Package-private loader injection keeps white-box tests deterministic without
-/// publishing a runtime asset override. The production entry point always
-/// supplies the build-staged local loader.
-fn render_markdown_with_mermaid_loader(
-  markdown : String,
-  mermaid_module_loader : MermaidModuleLoader,
   options~ : MarkdownRenderOptions = MarkdownRenderOptions(),
   target? : @rdom.Element,
 ) -> RenderedMarkdown {
@@ -120,12 +90,7 @@ fn render_markdown_with_mermaid_loader(
     Some(target) => target
     None => @rdom.document().create_element("div")
   }
-  let lifetime = install_markdown_dom(
-    element,
-    converted.html,
-    options,
-    mermaid_module_loader,
-  )
+  let lifetime = install_markdown_dom(element, converted.html, options)
   {
     element,
     dispose: @base_common.Disposable::from(() => lifetime.dispose()),

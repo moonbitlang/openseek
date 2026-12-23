@@ -283,17 +283,16 @@ js-only. Concrete browser runtime packages live below the module-private
   disposal. The public browser-only `viewer/browser/diagram_viewport` package
   owns the reusable pan/zoom/fit/resize controller and its stylesheet at
   `viewer/browser/diagram_viewport/diagram_viewport.css`. Narrow JS bindings
-  provide inert-template parsing, browser URL resolution, realm registries,
-  dynamic import, and Mermaid API calls.
+  provide inert-template parsing, browser URL resolution, and realm registries.
   Its diagram-wheel listener rechecks wrapper classes for every event:
   `moonbit-viewer-markdown-diagram-viewport` declines the generic native-scroll
   handoff so ordinary wheel input reaches the editor, while unmarked hover and
   agent-feedback diagrams retain their existing inner-scroll behavior. Its
-  opt-in Mermaid lifetime lazily imports the pinned official module from the
-  build-staged same-origin `mermaid/` tree. Its
-  realm-wide MoonBit runtime caches the API, serializes global configuration
-  with rendering, and rejects stale asynchronous DOM commits through
-  per-diagram epochs and target ownership. Successful full-document and
+  opt-in Mermaid lifetime draws with the renderer the host registered in
+  `viewer/diagrams`, normally the WasmGC module built from `diagrams/mermaid`
+  and fetched on first use. It sanitizes every SVG, and rejects stale
+  asynchronous DOM commits through a per-target request epoch and target
+  ownership. Successful full-document and
   Markdown-comment Mermaid commits refresh the same pan/zoom/fit/resize
   viewport owner used by synchronous D2/Diago output, including after theme
   replacement. The full Markdown document and root Markdown-comment

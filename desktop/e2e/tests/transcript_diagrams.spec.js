@@ -140,3 +140,43 @@ test('streaming mermaid renders only closed fences, including in committed messa
   await expect(diagrams.first().locator('svg').first()).toBeVisible();
   await expect(page.locator('#transcript pre code').last()).toHaveText('flowchart LR\nFinal --> Done');
 });
+
+test('transcript Mermaid labels cannot run script', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  const source = [
+    'flowchart LR',
+    'A["<img src=x onerror=alert(1)>"] --> B["<b onclick=alert(2)>bold</b>"]',
+    'click B "javascript:alert(3)"',
+  ].join('\n');
+  app.sessionEvents = [
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the hostile label fixture' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: { content: `\`\`\`mermaid\n${source}\n\`\`\`` } } },
+  ];
+  const dialogs = [];
+  page.on('dialog', dialog => { dialogs.push(dialog.message()); dialog.dismiss(); });
+  await app.install();
+  await app.goto();
+  await app.openSession();
+  const diagram = page.locator('#transcript .chat-mermaid');
+  await expect(diagram.locator('svg')).toContainText('bold');
+  await expect(diagram.locator('[onerror], [onclick], [href^="javascript"], img')).toHaveCount(0);
+  await diagram.locator('svg').getByText('bold').click();
+  expect(dialogs).toEqual([]);
+});
+
+test('transcript keeps Mermaid source when its renderer cannot load', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = [
+    { sequence: 1, item: { kind: 'user', payload: { content: 'Show the offline fixture' } } },
+    { sequence: 2, item: { kind: 'assistant', payload: { content: '```mermaid\nflowchart LR\nA --> B\n```' } } },
+  ];
+  await app.install();
+  await page.route('**/assets/mermaid.wasm', route => route.abort());
+  const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/assets/mermaid.wasm'));
+  await app.goto();
+  await app.openSession();
+  await failed;
+  const diagram = page.locator('#transcript .chat-mermaid');
+  await expect(diagram.locator('pre code')).toHaveText('flowchart LR\nA --> B');
+  await expect(diagram.locator('svg')).toHaveCount(0);
+});

@@ -1,0 +1,17 @@
+import {
+  "moonbit-community/mermaid" @mermaid_mbt,
+  "moonbitlang/editor-diagrams/js/nullable_string",
+}
+
+supported_targets = "wasm-gc"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+      "imported-string-constants": "_",
+    },
+  },
+)

@@ -65,10 +65,18 @@ extern "js" fn install_markdown_test_dom() -> Unit =
   #|     }
   #|     querySelectorAll(selector) {
   #|       const wanted = selector.split(",").map((part) => part.trim().toUpperCase());
+  #|       const matches = (element, part) => {
+  #|         const [tag, ancestor] = part.split(/\s+/).reverse();
+  #|         if (tag !== "*" && tag !== element.tagName) return false;
+  #|         if (!ancestor) return true;
+  #|         let node = element.parentNode;
+  #|         while (node && node.tagName !== ancestor) node = node.parentNode;
+  #|         return Boolean(node);
+  #|       };
   #|       const result = [];
   #|       const visit = (node) => {
   #|         for (const child of node.childNodes) {
-  #|           if (child.nodeType === 1 && (wanted.includes("*") || wanted.includes(child.tagName))) result.push(child);
+  #|           if (child.nodeType === 1 && wanted.some((part) => matches(child, part))) result.push(child);
   #|           visit(child);
   #|         }
   #|       };
@@ -128,6 +136,7 @@ extern "js" fn install_markdown_test_dom() -> Unit =
   #|     }
   #|     setAttribute(name, value) { this.attributes.set(name.toLowerCase(), String(value)); }
   #|     getAttribute(name) { return this.attributes.get(name.toLowerCase()) ?? null; }
+  #|     getAttributeNames() { return Array.from(this.attributes.keys()); }
   #|     removeAttribute(name) { this.attributes.delete(name.toLowerCase()); }
   #|     remove() { this.parentNode?.removeChild(this); }
   #|     set innerHTML(value) { parseInto(this.tagName === "TEMPLATE" ? this.content : this, value, this.ownerDocument); }
@@ -280,188 +289,6 @@ fn markdown_test_render_code_block(
     _ => Some(fallback)
   }
 }
-
-///|
-/// Each installation creates a new loader identity so the product's
-/// loader-keyed module cache cannot leak between tests.
-extern "js" fn markdown_test_mermaid_loader(
-  load_mode : String,
-  render_mode : String,
-) -> MermaidModuleLoader =
-  #| (loadMode, renderMode) => {
-  #|   const state = {
-  #|     loadMode,
-  #|     renderMode,
-  #|     urls: [],
-  #|     initializations: [],
-  #|     renders: [],
-  #|     binds: [],
-  #|     pendingRenders: [],
-  #|     currentTheme: "",
-  #|   };
-  #|   const escaped = (value) => String(value)
-  #|     .replaceAll("&", "&amp;")
-  #|     .replaceAll("\"", "&quot;")
-  #|     .replaceAll("<", "&lt;")
-  #|     .replaceAll(">", "&gt;");
-  #|   const renderResult = (entry) => ({
-  #|     svg:
-  #|       `<svg data-test-render-index="${entry.index}" ` +
-  #|       `data-test-mermaid-id="${escaped(entry.id)}" ` +
-  #|       `data-test-mermaid-theme="${escaped(entry.theme)}">` +
-  #|       `<text>rendered ${entry.index}</text></svg>`,
-  #|     bindFunctions(wrapper) {
-  #|       state.binds.push(wrapper);
-  #|       wrapper.setAttribute("data-test-mermaid-bound", String(entry.index));
-  #|     },
-  #|   });
-  #|   const api = {
-  #|     initialize(config) {
-  #|       state.currentTheme = String(config?.theme ?? "");
-  #|       state.initializations.push(config);
-  #|     },
-  #|     render(id, source) {
-  #|       const entry = {
-  #|         index: state.renders.length,
-  #|         id: String(id),
-  #|         source: String(source),
-  #|         theme: state.currentTheme,
-  #|       };
-  #|       state.renders.push(entry);
-  #|       if (state.renderMode === "reject") {
-  #|         return Promise.reject(new Error("test Mermaid render failure"));
-  #|       }
-  #|       if (state.renderMode === "defer") {
-  #|         return new Promise((resolve, reject) => {
-  #|           state.pendingRenders.push({ entry, resolve, reject });
-  #|         });
-  #|       }
-  #|       return Promise.resolve(renderResult(entry));
-  #|     },
-  #|   };
-  #|   const loader = (url) => {
-  #|     state.urls.push(String(url));
-  #|     if (state.loadMode === "reject") {
-  #|       return Promise.reject(new Error("test Mermaid load failure"));
-  #|     }
-  #|     return Promise.resolve({ default: api });
-  #|   };
-  #|   state.renderResult = renderResult;
-  #|   globalThis.__moonbitMarkdownMermaidTestState = state;
-  #|   return loader;
-  #| }
-
-///|
-extern "js" fn markdown_test_set_mermaid_load_mode(mode : String) -> Unit =
-  #| mode => {
-  #|   globalThis.__moonbitMarkdownMermaidTestState.loadMode = mode;
-  #| }
-
-///|
-extern "js" fn markdown_test_set_mermaid_render_mode(mode : String) -> Unit =
-  #| mode => {
-  #|   globalThis.__moonbitMarkdownMermaidTestState.renderMode = mode;
-  #| }
-
-///|
-/// MoonBit's focused JS tests are synchronous, while the product deliberately
-/// uses real Promise chains. Node exposes this microtask checkpoint to its own
-/// runtime; repeated checkpoints make every currently runnable continuation
-/// observable without replacing the product queue with a synchronous fake.
-extern "js" fn markdown_test_flush_mermaid_microtasks() -> Unit =
-  #| () => {
-  #|   for (let index = 0; index < 20; index += 1) {
-  #|     process._tickCallback();
-  #|   }
-  #| }
-
-///|
-extern "js" fn markdown_test_mermaid_load_count() -> Int32 = "() => globalThis.__moonbitMarkdownMermaidTestState.urls.length"
-
-///|
-extern "js" fn markdown_test_mermaid_url(index : Int32) -> String = "(index) => globalThis.__moonbitMarkdownMermaidTestState.urls[index] ?? ''"
-
-///|
-extern "js" fn markdown_test_mermaid_initialize_count() -> Int32 = "() => globalThis.__moonbitMarkdownMermaidTestState.initializations.length"
-
-///|
-extern "js" fn markdown_test_mermaid_config_string(
-  index : Int32,
-  field : String,
-) -> String =
-  #| (index, field) => {
-  #|   const value = globalThis.__moonbitMarkdownMermaidTestState.initializations[index]?.[field];
-  #|   return value === undefined || value === null ? "" : String(value);
-  #| }
-
-///|
-extern "js" fn markdown_test_mermaid_config_bool(
-  index : Int32,
-  field : String,
-) -> Bool =
-  #| (index, field) =>
-  #|   globalThis.__moonbitMarkdownMermaidTestState.initializations[index]?.[field] === true
-
-///|
-extern "js" fn markdown_test_mermaid_config_has_secure(
-  index : Int32,
-  field : String,
-) -> Bool =
-  #| (index, field) => {
-  #|   const secure = globalThis.__moonbitMarkdownMermaidTestState.initializations[index]?.secure;
-  #|   return Array.isArray(secure) && secure.includes(field);
-  #| }
-
-///|
-extern "js" fn markdown_test_mermaid_render_count() -> Int32 = "() => globalThis.__moonbitMarkdownMermaidTestState.renders.length"
-
-///|
-extern "js" fn markdown_test_mermaid_render_id(index : Int32) -> String = "(index) => globalThis.__moonbitMarkdownMermaidTestState.renders[index]?.id ?? ''"
-
-///|
-extern "js" fn markdown_test_mermaid_render_source(index : Int32) -> String = "(index) => globalThis.__moonbitMarkdownMermaidTestState.renders[index]?.source ?? ''"
-
-///|
-extern "js" fn markdown_test_mermaid_render_theme(index : Int32) -> String = "(index) => globalThis.__moonbitMarkdownMermaidTestState.renders[index]?.theme ?? ''"
-
-///|
-extern "js" fn markdown_test_mermaid_bind_count() -> Int32 = "() => globalThis.__moonbitMarkdownMermaidTestState.binds.length"
-
-///|
-extern "js" fn markdown_test_mermaid_pending_render_count() -> Int32 = "() => globalThis.__moonbitMarkdownMermaidTestState.pendingRenders.length"
-
-///|
-extern "js" fn markdown_test_install_mermaid_id_collisions() -> Unit =
-  #| () => {
-  #|   for (const id of [
-  #|     "moonbit-markdown-mermaid-collision-1",
-  #|     "dmoonbit-markdown-mermaid-collision-2",
-  #|     "imoonbit-markdown-mermaid-collision-3",
-  #|   ]) {
-  #|     const element = document.createElement("div");
-  #|     element.setAttribute("id", id);
-  #|     document.appendChild(element);
-  #|   }
-  #| }
-
-///|
-fn markdown_test_seed_mermaid_id_collisions() -> Unit {
-  mermaid_runtime.id_nonce = "collision"
-  mermaid_runtime.next_diagram_id = 0
-  markdown_test_install_mermaid_id_collisions()
-}
-
-///|
-extern "js" fn markdown_test_document_has_id(id : String) -> Bool = "(id) => document.getElementById(id) !== null"
-
-///|
-extern "js" fn markdown_test_resolve_next_mermaid_render() -> Unit =
-  #| () => {
-  #|   const state = globalThis.__moonbitMarkdownMermaidTestState;
-  #|   const pending = state.pendingRenders.shift();
-  #|   if (!pending) throw new Error("no pending Mermaid render");
-  #|   pending.resolve(state.renderResult(pending.entry));
-  #| }
 
 ///|
 extern "js" fn markdown_test_count_mermaid_wrappers(
@@ -729,10 +556,79 @@ test "postprocess removes non-checkbox inputs and disables task checkboxes" {
 }
 
 ///|
-test "Mermaid is exact-lowercase and the option controls all module work" {
+/// Mermaid renderer stub: records every request and answers with a tiny SVG,
+/// or rejects while `accept` is false. `loads` counts module loads, which wait
+/// one timer tick and fail while `load_fails` is set.
+priv struct MermaidStub {
+  renders : Array[(String, MermaidTheme, String)]
+  mut loads : Int32
+  mut load_fails : Bool
+  mut accept : Bool
+}
+
+///|
+priv suberror MermaidStubLoadFailed
+
+///|
+fn MermaidStub::install() -> MermaidStub {
+  let stub : MermaidStub = {
+    renders: [],
+    loads: 0,
+    load_fails: false,
+    accept: true,
+  }
+  @diagrams.register_mermaid(
+    LazyModule(() => {
+      stub.loads += 1
+      markdown_test_defer_tick().wait()
+      if stub.load_fails {
+        raise MermaidStubLoadFailed
+      }
+      MermaidRenderer((source, theme, id) => {
+        stub.renders.push((source, theme, id))
+        if stub.accept {
+          Some("<svg id=\"\{id}\"><text>\{stub.renders.length()}</text></svg>")
+        } else {
+          None
+        }
+      })
+    }),
+  )
+  stub
+}
+
+///|
+fn markdown_test_mermaid_options(
+  theme? : MermaidTheme,
+  on_size_changed? : () -> Unit,
+) -> MarkdownRenderOptions {
+  MarkdownRenderOptions(
+    code_block_renderer=markdown_test_render_code_block,
+    mermaid_theme?=theme,
+    on_size_changed?,
+  )
+}
+
+///|
+/// Long enough for a stub load plus the render that follows it.
+async fn markdown_test_settle_mermaid() -> Unit {
+  for _ in 0..<3 {
+    markdown_test_defer_tick().wait()
+  }
+}
+
+///|
+const MermaidTestSource : String =
+  #|```mermaid
+  #|graph TD
+  #|  A --> B
+  #|```
+
+///|
+async fn test_mermaid_is_exact_lowercase_and_opt_in() -> Unit {
   install_markdown_test_dom()
-  let mermaid_loader = markdown_test_mermaid_loader("resolve", "resolve")
-  let target = markdown_test_target()
+  let stub = MermaidStub::install()
+  defer @diagrams.unregister_mermaid()
   let source = "<script>alert('escaped')</script>&"
   let markdown =
     $|```mermaid
@@ -746,432 +642,240 @@ test "Mermaid is exact-lowercase and the option controls all module work" {
     $|```mermaid-extra
     $|other
     $|```
-  let rendered = render_markdown_with_mermaid_loader(
+  let target = markdown_test_target()
+  let rendered = render_markdown(
     markdown,
-    mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-    ),
+    options=markdown_test_mermaid_options(),
     target~,
   )
   assert_eq(markdown_test_count_mermaid_wrappers(target), 1)
   assert_eq(markdown_test_count_tokenized_fallbacks(target), 3)
   assert_eq(markdown_test_count(target, "script"), 0)
-  let wrapper = markdown_test_mermaid_wrapper_at(target, 0)
-  assert_true(markdown_test_text_content(wrapper).contains(source))
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_load_count(), 0)
-  assert_eq(markdown_test_count(target, "svg"), 0)
-
+  assert_true(
+    markdown_test_text_content(markdown_test_mermaid_wrapper_at(target, 0)).contains(
+      source,
+    ),
+  )
   // A renderer created without the option stays opted out even if a caller
   // later asks its generic lifetime to rerender.
   rendered.rerender_mermaid(Dark)
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_load_count(), 0)
+  markdown_test_settle_mermaid()
+  assert_eq(stub.loads, 0)
   assert_eq(markdown_test_count(target, "svg"), 0)
   rendered.dispose.dispose()
 
   let enabled_target = markdown_test_target()
-  let enabled = render_markdown_with_mermaid_loader(
+  let enabled = render_markdown(
     markdown,
-    mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-      mermaid_theme=Light,
-    ),
+    options=markdown_test_mermaid_options(theme=Light),
     target=enabled_target,
   )
-  assert_eq(markdown_test_count_mermaid_wrappers(enabled_target), 1)
   assert_eq(markdown_test_count_tokenized_fallbacks(enabled_target), 3)
   assert_eq(markdown_test_count(enabled_target, "script"), 0)
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_load_count(), 1)
-  assert_eq(markdown_test_mermaid_render_count(), 1)
-  assert_eq(markdown_test_mermaid_render_source(0), "\{source}\n")
+  markdown_test_settle_mermaid()
+  assert_eq(stub.loads, 1)
+  assert_eq(stub.renders.map(render => render.0), ["\{source}\n"])
   assert_eq(markdown_test_count(enabled_target, "svg"), 1)
   enabled.dispose.dispose()
 }
 
 ///|
-test "successful Mermaid commits use the local module config unique ids and size callback" {
+async fn test_mermaid_diagrams_share_one_load() -> Unit {
   install_markdown_test_dom()
-  let mermaid_loader = markdown_test_mermaid_loader("resolve", "resolve")
+  let stub = MermaidStub::install()
+  defer @diagrams.unregister_mermaid()
   let target = markdown_test_target()
   let size_changes = Ref(0)
-  let rendered = render_markdown_with_mermaid_loader(
-    (
-      #|```mermaid
-      #|graph TD
-      #|  A --> B
-      #|```
-      #|
-      #|```mermaid
-      #|sequenceDiagram
-      #|  A->>B: hello
-      #|```
-    ),
-    mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-      on_size_changed=() => size_changes.val += 1,
-      mermaid_theme=Light,
-    ),
+  let rendered = render_markdown(
+    "\{MermaidTestSource}\n\n\{MermaidTestSource}",
+    options=markdown_test_mermaid_options(theme=Light, on_size_changed=() => {
+      size_changes.val += 1
+    }),
     target~,
   )
-  // Safe source remains visible while the asynchronous renderer is pending.
+  // Safe source remains visible while the renderer loads.
   assert_eq(markdown_test_count_tokenized_fallbacks(target), 2)
-  assert_eq(markdown_test_count(target, "svg"), 0)
   assert_eq(size_changes.val, 0)
-  markdown_test_flush_mermaid_microtasks()
-
-  assert_eq(markdown_test_mermaid_load_count(), 1)
-  assert_eq(markdown_test_mermaid_url(0), "mermaid/mermaid.esm.min.mjs")
-  assert_eq(markdown_test_mermaid_initialize_count(), 2)
-  assert_eq(markdown_test_mermaid_render_count(), 2)
-  assert_eq(markdown_test_mermaid_bind_count(), 2)
+  markdown_test_settle_mermaid()
+  assert_eq(stub.loads, 1)
   assert_eq(markdown_test_count(target, "svg"), 2)
-  assert_eq(size_changes.val, 2)
-  assert_eq(markdown_test_mermaid_config_string(0, "startOnLoad"), "false")
-  assert_eq(markdown_test_mermaid_config_string(0, "securityLevel"), "strict")
-  assert_true(markdown_test_mermaid_config_bool(0, "suppressErrorRendering"))
-  assert_eq(markdown_test_mermaid_config_string(0, "theme"), "default")
-  assert_true(markdown_test_mermaid_config_has_secure(0, "theme"))
-  assert_true(markdown_test_mermaid_config_has_secure(0, "themeVariables"))
-  assert_true(markdown_test_mermaid_config_has_secure(0, "themeCSS"))
-  assert_true(markdown_test_mermaid_config_has_secure(0, "darkMode"))
-  assert_eq(
-    markdown_test_mermaid_render_source(0),
-    (
-      #|graph TD
-      #|  A --> B
-      #|
-    ),
-  )
-  assert_eq(
-    markdown_test_mermaid_render_source(1),
-    (
-      #|sequenceDiagram
-      #|  A->>B: hello
-      #|
-    ),
-  )
-  assert_false(
-    markdown_test_mermaid_render_id(0) == markdown_test_mermaid_render_id(1),
-  )
+  assert_eq(size_changes.val, 1)
   assert_true(
-    markdown_test_mermaid_render_id(0).contains("moonbit-markdown-mermaid-"),
+    stub.renders
+    is [("graph TD\n  A --> B\n", Light, first), (_, Light, second)] &&
+    first != second &&
+    first.has_prefix("moonbit-markdown-mermaid-"),
   )
   rendered.dispose.dispose()
 }
 
 ///|
-test "Mermaid ids avoid host and temporary-element collisions" {
+// language = javascript
+extern "js" fn markdown_test_append_to_document(id : String) -> Unit =
+  #| (id) => {
+  #|   const element = document.createElement("div");
+  #|   element.setAttribute("id", id);
+  #|   document.appendChild(element);
+  #| }
+
+///|
+test "Mermaid ids skip ids the document already uses" {
   install_markdown_test_dom()
-  let mermaid_loader = markdown_test_mermaid_loader("resolve", "resolve")
-  markdown_test_seed_mermaid_id_collisions()
-  let target = markdown_test_target()
-  let rendered = render_markdown_with_mermaid_loader(
-    (
-      #|```mermaid
-      #|graph TD
-      #|  A --> B
-      #|```
-    ),
-    mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-      mermaid_theme=Light,
-    ),
-    target~,
-  )
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(
-    markdown_test_mermaid_render_id(0),
-    "moonbit-markdown-mermaid-collision-4",
-  )
-  assert_true(
-    markdown_test_document_has_id("moonbit-markdown-mermaid-collision-1"),
-  )
-  assert_true(
-    markdown_test_document_has_id("dmoonbit-markdown-mermaid-collision-2"),
-  )
-  assert_true(
-    markdown_test_document_has_id("imoonbit-markdown-mermaid-collision-3"),
-  )
-  rendered.dispose.dispose()
+  let document = @rdom.document()
+  let ids : MermaidIds = { nonce: "taken", last: 0, }
+  let first = ids.next(document)
+  markdown_test_append_to_document("moonbit-markdown-mermaid-taken-2")
+  assert_eq(first, "moonbit-markdown-mermaid-taken-1")
+  assert_eq(ids.next(document), "moonbit-markdown-mermaid-taken-3")
 }
 
 ///|
-test "Mermaid load and syntax failures keep fallback and retry cleanly" {
+async fn test_mermaid_failures_keep_what_is_shown() -> Unit {
   install_markdown_test_dom()
-  let load_mermaid_loader = markdown_test_mermaid_loader("reject", "resolve")
-  let load_target = markdown_test_target()
-  let mut load_size_changes = 0
-  let load_failure = render_markdown_with_mermaid_loader(
-    (
-      #|```mermaid
-      #|graph TD
-      #|  offline --> fallback
-      #|```
-    ),
-    load_mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-      on_size_changed=() => load_size_changes += 1,
-      mermaid_theme=Light,
-    ),
-    target=load_target,
-  )
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_load_count(), 1)
-  assert_eq(markdown_test_mermaid_render_count(), 0)
-  assert_eq(markdown_test_count(load_target, "svg"), 0)
-  assert_eq(markdown_test_count_tokenized_fallbacks(load_target), 1)
-  assert_eq(load_size_changes, 0)
-
-  // A rejected module promise is evicted, so the same loader identity can
-  // succeed when a later theme rerender retries it.
-  markdown_test_set_mermaid_load_mode("resolve")
-  load_failure.rerender_mermaid(Dark)
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_load_count(), 2)
-  assert_eq(markdown_test_mermaid_render_count(), 1)
-  assert_eq(markdown_test_mermaid_render_theme(0), "dark")
-  assert_eq(markdown_test_count(load_target, "svg"), 1)
-  assert_eq(load_size_changes, 1)
-  load_failure.dispose.dispose()
-
-  let syntax_mermaid_loader = markdown_test_mermaid_loader("resolve", "reject")
-  let syntax_target = markdown_test_target()
-  let mut syntax_size_changes = 0
-  let syntax_failure = render_markdown_with_mermaid_loader(
-    (
-      #|```mermaid
-      #|this is invalid Mermaid
-      #|```
-    ),
-    syntax_mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-      on_size_changed=() => syntax_size_changes += 1,
-      mermaid_theme=Light,
-    ),
-    target=syntax_target,
-  )
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_load_count(), 1)
-  assert_eq(markdown_test_mermaid_render_count(), 1)
-  assert_eq(markdown_test_count(syntax_target, "svg"), 0)
-  assert_eq(markdown_test_count_tokenized_fallbacks(syntax_target), 1)
-  assert_eq(syntax_size_changes, 0)
-
-  // A render rejection does not poison either the module cache or render
-  // queue; the next request uses the cached module and succeeds.
-  markdown_test_set_mermaid_render_mode("resolve")
-  syntax_failure.rerender_mermaid(Dark)
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_load_count(), 1)
-  assert_eq(markdown_test_mermaid_initialize_count(), 2)
-  assert_eq(markdown_test_mermaid_render_count(), 2)
-  assert_eq(markdown_test_mermaid_render_theme(1), "dark")
-  assert_eq(markdown_test_count(syntax_target, "svg"), 1)
-  assert_eq(syntax_size_changes, 1)
-  syntax_failure.dispose.dispose()
-}
-
-///|
-test "target reuse and dispose reject late Mermaid render commits" {
-  install_markdown_test_dom()
-  let mermaid_loader = markdown_test_mermaid_loader("resolve", "defer")
-  let target = markdown_test_target()
-  let mut first_size_changes = 0
-  let first = render_markdown_with_mermaid_loader(
-    (
-      #|```mermaid
-      #|graph TD
-      #|  old --> stale
-      #|```
-    ),
-    mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-      on_size_changed=() => first_size_changes += 1,
-      mermaid_theme=Light,
-    ),
-    target~,
-  )
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_pending_render_count(), 1)
-  let first_wrapper = markdown_test_mermaid_wrapper_at(target, 0)
-
-  let mut second_size_changes = 0
-  let second = render_markdown_with_mermaid_loader(
-    (
-      #|```mermaid
-      #|graph TD
-      #|  current --> visible
-      #|```
-    ),
-    mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-      on_size_changed=() => second_size_changes += 1,
-      mermaid_theme=Dark,
-    ),
-    target~,
-  )
-  assert_true(markdown_test_same_element(first.element, second.element))
-  let second_wrapper = markdown_test_mermaid_wrapper_at(target, 0)
-  assert_false(markdown_test_same_element(first_wrapper, second_wrapper))
-
-  // The global queue is still waiting for the old target lifetime.
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_pending_render_count(), 1)
-  markdown_test_resolve_next_mermaid_render()
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(first_size_changes, 0)
-  assert_eq(markdown_test_count(target, "svg"), 0)
-  assert_eq(markdown_test_mermaid_pending_render_count(), 1)
-
-  // The current target lifetime may commit normally after the stale work has
-  // drained.
-  markdown_test_resolve_next_mermaid_render()
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(second_size_changes, 1)
-  assert_eq(markdown_test_count(target, "svg"), 1)
-  assert_eq(markdown_test_mermaid_bind_count(), 1)
-  assert_eq(markdown_test_mermaid_render_count(), 2)
-  assert_false(
-    markdown_test_mermaid_render_id(0) == markdown_test_mermaid_render_id(1),
-  )
-
-  let mut third_size_changes = 0
-  let third = render_markdown_with_mermaid_loader(
-    (
-      #|```mermaid
-      #|graph TD
-      #|  disposed --> fallback
-      #|```
-    ),
-    mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-      on_size_changed=() => third_size_changes += 1,
-      mermaid_theme=Light,
-    ),
-    target~,
-  )
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_pending_render_count(), 1)
-  third.dispose.dispose()
-  third.dispose.dispose()
-  markdown_test_resolve_next_mermaid_render()
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(third_size_changes, 0)
-  assert_eq(markdown_test_count(target, "svg"), 0)
-  assert_eq(markdown_test_count_tokenized_fallbacks(target), 1)
-  assert_eq(markdown_test_mermaid_bind_count(), 1)
-
-  // Superseded handles remain idempotent and cannot dispose another lifetime.
-  first.dispose.dispose()
-  second.dispose.dispose()
-  assert_eq(markdown_test_count_tokenized_fallbacks(target), 1)
-}
-
-///|
-test "theme rerender keeps the last SVG until the newest epoch succeeds" {
-  install_markdown_test_dom()
-  let mermaid_loader = markdown_test_mermaid_loader("resolve", "resolve")
+  let stub = MermaidStub::install()
+  defer @diagrams.unregister_mermaid()
   let target = markdown_test_target()
   let size_changes = Ref(0)
-  let rendered = render_markdown_with_mermaid_loader(
-    (
-      #|```mermaid
-      #|graph TD
-      #|  theme --> redraw
-      #|```
-    ),
-    mermaid_loader,
-    options=MarkdownRenderOptions(
-      code_block_renderer=markdown_test_render_code_block,
-      on_size_changed=() => size_changes.val += 1,
-      mermaid_theme=Light,
-    ),
+  stub.load_fails = true
+  let rendered = render_markdown(
+    MermaidTestSource,
+    options=markdown_test_mermaid_options(theme=Light, on_size_changed=() => {
+      size_changes.val += 1
+    }),
     target~,
   )
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_count(target, "svg"), 1)
-  assert_eq(size_changes.val, 1)
-  let initial_svg = markdown_test_at(target, "svg", 0)
-  let initial_render = markdown_test_attribute(
-    initial_svg, "data-test-render-index",
-  )
-  assert_eq(
-    markdown_test_attribute(initial_svg, "data-test-mermaid-theme"),
-    "default",
-  )
+  markdown_test_settle_mermaid()
+  assert_eq(stub.loads, 1)
+  assert_eq(markdown_test_count(target, "svg"), 0)
+  assert_eq(markdown_test_count_tokenized_fallbacks(target), 1)
 
-  // A failed dark redraw retains the last successful light SVG and does not
-  // report a size change.
-  markdown_test_set_mermaid_render_mode("reject")
-  rendered.rerender_mermaid(Dark)
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_count(target, "svg"), 1)
-  assert_eq(
-    markdown_test_attribute(
-      markdown_test_at(target, "svg", 0),
-      "data-test-render-index",
-    ),
-    initial_render,
-  )
-  assert_eq(size_changes.val, 1)
-
-  // Two rapid redraws serialize through Mermaid, but only the newest epoch may
-  // replace the SVG after both promises eventually resolve.
-  markdown_test_set_mermaid_render_mode("defer")
-  rendered.rerender_mermaid(Dark)
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_pending_render_count(), 1)
+  // A failed load is not cached. A rejected diagram keeps its source.
+  stub.load_fails = false
+  stub.accept = false
   rendered.rerender_mermaid(Light)
-  markdown_test_resolve_next_mermaid_render()
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_pending_render_count(), 1)
-  assert_eq(
-    markdown_test_attribute(
-      markdown_test_at(target, "svg", 0),
-      "data-test-render-index",
-    ),
-    initial_render,
-  )
+  markdown_test_settle_mermaid()
+  assert_eq(stub.loads, 2)
+  assert_eq(stub.renders.length(), 1)
+  assert_eq(markdown_test_count_tokenized_fallbacks(target), 1)
+  assert_eq(size_changes.val, 0)
+
+  stub.accept = true
+  rendered.rerender_mermaid(Dark)
+  markdown_test_settle_mermaid()
+  assert_eq(stub.loads, 2)
+  assert_true(stub.renders.last() is Some((_, Dark, _)))
+  assert_eq(markdown_test_text_content(markdown_test_at(target, "svg", 0)), "2")
   assert_eq(size_changes.val, 1)
 
-  markdown_test_resolve_next_mermaid_render()
-  markdown_test_flush_mermaid_microtasks()
-  let final_svg = markdown_test_at(target, "svg", 0)
-  assert_false(
-    markdown_test_attribute(final_svg, "data-test-render-index") ==
-    initial_render,
+  // A rejected redraw keeps the last successful SVG.
+  stub.accept = false
+  rendered.rerender_mermaid(Light)
+  markdown_test_settle_mermaid()
+  assert_eq(stub.renders.length(), 3)
+  assert_eq(markdown_test_text_content(markdown_test_at(target, "svg", 0)), "2")
+  assert_eq(size_changes.val, 1)
+  rendered.dispose.dispose()
+}
+
+///|
+async fn test_mermaid_rejects_late_results() -> Unit {
+  install_markdown_test_dom()
+  let stub = MermaidStub::install()
+  defer @diagrams.unregister_mermaid()
+  let target = markdown_test_target()
+  let stale_changes = Ref(0)
+  let options = markdown_test_mermaid_options(theme=Light, on_size_changed=() => {
+    stale_changes.val += 1
+  })
+  // The load is pending while the target is reused, so only the second
+  // lifetime may draw, and its older theme request never does.
+  let first = render_markdown(MermaidTestSource, options~, target~)
+  let size_changes = Ref(0)
+  let second = render_markdown(
+    MermaidTestSource,
+    options=markdown_test_mermaid_options(theme=Light, on_size_changed=() => {
+      size_changes.val += 1
+    }),
+    target~,
+  )
+  second.rerender_mermaid(Dark)
+  markdown_test_settle_mermaid()
+  assert_eq(stub.loads, 1)
+  assert_true(stub.renders is [(_, Dark, _)])
+  assert_eq(stale_changes.val, 0)
+  assert_eq(size_changes.val, 1)
+  first.dispose.dispose()
+  assert_eq(markdown_test_count(target, "svg"), 1)
+
+  let third = render_markdown(MermaidTestSource, options~, target~)
+  third.dispose.dispose()
+  third.dispose.dispose()
+  third.rerender_mermaid(Dark)
+  markdown_test_settle_mermaid()
+  assert_eq(stub.renders.length(), 1)
+  assert_eq(stale_changes.val, 0)
+  assert_eq(markdown_test_count(target, "svg"), 0)
+  assert_eq(markdown_test_count_tokenized_fallbacks(target), 1)
+}
+
+///|
+async fn test_mermaid_svg_policy() -> Unit {
+  install_markdown_test_dom()
+  let target = markdown_test_target()
+  @diagrams.register_mermaid(
+    @diagrams.LazyModule::ready(
+      MermaidRenderer((_, _, _) => {
+        Some(
+          (
+            #|<svg><style>#id{fill:red}</style><script>x</script>
+            #|<a xlink:href="https://example.test/ok">link</a>
+            #|<a xlink:href="javascript:alert(1)">bad</a>
+            #|<use xlink:href="#marker"></use><use href="https://example.test/x.svg#a"></use>
+            #|<foreignObject><style>body{display:none}</style><div onclick="alert(1)">label</div>
+            #|<img src="x" onerror="alert(1)"></foreignObject></svg>
+          ),
+        )
+      }),
+    ),
+  )
+  defer @diagrams.unregister_mermaid()
+  let rendered = render_markdown(
+    MermaidTestSource,
+    options=markdown_test_mermaid_options(theme=Light),
+    target~,
+  )
+  defer rendered.dispose.dispose()
+  markdown_test_settle_mermaid()
+  assert_eq(markdown_test_count(target, "script"), 0)
+  assert_eq(markdown_test_count(target, "img"), 0)
+  assert_eq(markdown_test_count(target, "style"), 1)
+  let label = markdown_test_find_text(target, "div", "label")
+  assert_eq(markdown_test_attribute(label, "onclick"), "")
+  let link = markdown_test_find_text(target, "a", "link")
+  assert_eq(markdown_test_attribute(link, "href"), "https://example.test/ok")
+  assert_eq(markdown_test_attribute(link, "rel"), "noopener noreferrer")
+  let bad = markdown_test_find_text(target, "a", "bad")
+  assert_eq(markdown_test_attribute(bad, "href"), "")
+  assert_eq(markdown_test_attribute(bad, "xlink:href"), "")
+  assert_eq(
+    markdown_test_attribute(markdown_test_at(target, "use", 0), "xlink:href"),
+    "#marker",
   )
   assert_eq(
-    markdown_test_attribute(final_svg, "data-test-mermaid-theme"),
-    "default",
+    markdown_test_attribute(markdown_test_at(target, "use", 1), "href"),
+    "",
   )
-  assert_eq(size_changes.val, 2)
-  assert_eq(markdown_test_mermaid_bind_count(), 2)
-  assert_eq(markdown_test_mermaid_render_count(), 4)
-  assert_eq(markdown_test_mermaid_render_theme(1), "dark")
-  assert_eq(markdown_test_mermaid_render_theme(2), "dark")
-  assert_eq(markdown_test_mermaid_render_theme(3), "default")
-  assert_false(
-    markdown_test_mermaid_render_id(2) == markdown_test_mermaid_render_id(3),
-  )
+}
 
-  rendered.dispose.dispose()
-  rendered.dispose.dispose()
-  rendered.rerender_mermaid(Dark)
-  markdown_test_flush_mermaid_microtasks()
-  assert_eq(markdown_test_mermaid_render_count(), 4)
-  assert_eq(markdown_test_count(target, "svg"), 1)
+///|
+/// One test, because async tests in a package interleave and these share the
+/// host-wide Mermaid registration.
+async test "Mermaid rendering lifecycle" {
+  test_mermaid_is_exact_lowercase_and_opt_in()
+  test_mermaid_diagrams_share_one_load()
+  test_mermaid_failures_keep_what_is_shown()
+  test_mermaid_rejects_late_results()
+  test_mermaid_svg_policy()
 }
 
 ///|

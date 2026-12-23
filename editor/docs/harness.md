@@ -105,8 +105,8 @@ packages statically imported by `tests/browser/moonbit/runner`, the only
 browser-test executable, so shared editor dependencies are linked once.
 `scripts/build-web.mbtx` assembles the production reference app and embed page,
 then owner-adjacent CSS and codicons, under `web/dist`;
-`scripts/stage_mermaid` adds the pinned, SHA-256-verified local Mermaid ESM
-tree. `scripts/build-browser-tests.mbtx` stages the MoonBit scenarios used by
+the same script copies the Mermaid WasmGC module built from `diagrams/mermaid`.
+`scripts/build-browser-tests.mbtx` stages the MoonBit scenarios used by
 browser correctness as one `runner.html`/`runner.mjs` pair under
 `web/dist/browser-tests`. Before staging, the assembler requires the runner and
 source map to exist in exactly one of the module-qualified or unqualified

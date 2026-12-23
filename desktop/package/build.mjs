@@ -155,12 +155,6 @@ const WebArchives = {
     sha: "0736eb452b084aa89bb831607acef30fec266e19f36597bc4a6cc5d2656472ef",
     path: "node_modules/@xterm/addon-webgl",
   },
-  mermaid: {
-    filename: "mermaid-11.16.0.tgz",
-    url: "https://registry.npmjs.org/mermaid/-/mermaid-11.16.0.tgz",
-    sha: "ff48c94a0a0458b377a5187ad01407184d2a182e6476c2015b7068ff58355fae",
-    path: "mermaid",
-  },
   relativeTime: {
     filename: "relative-time-element-5.3.1.tgz",
     url: "https://registry.npmjs.org/@github/relative-time-element/-/relative-time-element-5.3.1.tgz",
@@ -370,6 +364,7 @@ class Build {
     await cp(join(work, "katex/dist/contrib/copy-tex.min.js"), join(output, "vendor/katex/copy-tex.min.js"));
     await cp(join(work, "snapdom/dist/snapdom.js"), join(output, "snapdom.js"));
     await cp(join(work, "snapdom/LICENSE"), join(output, "snapdom.LICENSE"));
+    await cp(join(this.repo, ".mooncakes/moonbit-community/mermaid/LICENSE"), join(output, "mermaid.LICENSE"));
     await stageOfficePdfAssets(
       join(work, "pdfjs"), output,
       join(this.officeViewerSource(), "public", "pdf-runtime.js"),
@@ -382,11 +377,6 @@ class Build {
     await this.commandRun(esbuildBinary, [join(work, "xterm.css"), "--bundle", "--minify",
       `--outfile=${join(output, "xterm.css")}`]);
 
-    const mermaid = join(output, "mermaid");
-    await mkdir(join(mermaid, "chunks"), { recursive: true });
-    await cp(join(work, "mermaid/dist/mermaid.esm.min.mjs"), join(mermaid, "mermaid.esm.min.mjs"));
-    await cp(join(work, "mermaid/dist/chunks/mermaid.esm.min"), join(mermaid, "chunks/mermaid.esm.min"), { recursive: true });
-    await cp(join(work, "mermaid/LICENSE"), join(mermaid, "LICENSE"));
     await cp(join(work, "relative-time/dist/bundle.js"), join(output, "relative-time.js"));
     await cp(join(work, "relative-time/LICENSE"), join(output, "relative-time.LICENSE"));
   }
@@ -400,10 +390,12 @@ class Build {
       cwd: this.desktop,
     });
     await this.webAssets();
-    // The diagram module holds the WasmGC renderers frontend.js loads on the
-    // first diagram; boot names /assets/diagrams.wasm.
     await this.commandRun("moon", ["build", "cmd/viz_app", "--target", "js", ...release], { cwd: this.repo });
-    await this.commandRun("moon", ["build", "editor/diagrams", "--target", "wasm-gc", ...release], { cwd: this.repo });
+    // The WasmGC renderers frontend.js loads on the first diagram of their
+    // kind; boot names /assets/diagrams.wasm and /assets/mermaid.wasm.
+    for (const path of ["editor/diagrams", "editor/diagrams/mermaid"]) {
+      await this.commandRun("moon", ["build", path, "--target", "wasm-gc", ...release], { cwd: this.repo });
+    }
     if (browser) {
       // The console bundle openseek-api serves: the same document and
       // frontend.js the packaged app loads, so the e2e suite can drive one
@@ -426,9 +418,13 @@ class Build {
     return join(this.repo, `_build/js/${profile}/build/openseek_desktop/frontend/frontend.js`);
   }
 
-  // The WasmGC module of the diagram renderers.
-  diagramsBundle(profile) {
-    return join(this.repo, `_build/wasm-gc/${profile}/build/moonbitlang/editor-diagrams/editor-diagrams.wasm`);
+  // The WasmGC diagram renderer modules, by staged asset name.
+  diagramBundles(profile) {
+    const built = join(this.repo, `_build/wasm-gc/${profile}/build/moonbitlang/editor-diagrams`);
+    return {
+      "diagrams.wasm": join(built, "editor-diagrams.wasm"),
+      "mermaid.wasm": join(built, "mermaid/mermaid.wasm"),
+    };
   }
 
   // Verify that `wasm-opt` is available on PATH and new enough for WasmGC.
@@ -465,15 +461,14 @@ class Build {
         `--outfile=${join(assets, "frontend.js")}`,
       ]);
       const wasmOpt = this.requireWasmOpt();
-      await this.commandRun(wasmOpt, [
-        ...WasmOptFlags,
-        this.diagramsBundle(profile),
-        "-o",
-        join(assets, "diagrams.wasm"),
-      ]);
+      for (const [name, bundle] of Object.entries(this.diagramBundles(profile))) {
+        await this.commandRun(wasmOpt, [...WasmOptFlags, bundle, "-o", join(assets, name)]);
+      }
     } else {
       await cp(this.frontendBundle(profile), join(assets, "frontend.js"));
-      await cp(this.diagramsBundle(profile), join(assets, "diagrams.wasm"));
+      for (const [name, bundle] of Object.entries(this.diagramBundles(profile))) {
+        await cp(bundle, join(assets, name));
+      }
     }
     await this.sharedWeb(assets, profile);
     // The web app manifest and its icons; index.html links them.
@@ -492,7 +487,7 @@ class Build {
 
   async sharedWeb(output, profile) {
     const generated = join(this.webTarget, "web");
-    for (const name of ["app.css", "ui-fonts.css", "viewer.css", "xterm.js", "xterm.css", "relative-time.js", "relative-time.LICENSE", "snapdom.js", "snapdom.LICENSE", "page-thumbnails.js", "page-thumbnails.css"]) {
+    for (const name of ["app.css", "ui-fonts.css", "viewer.css", "xterm.js", "xterm.css", "relative-time.js", "relative-time.LICENSE", "snapdom.js", "snapdom.LICENSE", "mermaid.LICENSE", "page-thumbnails.js", "page-thumbnails.css"]) {
       await cp(join(generated, name), join(output, name));
     }
     await cp(join(this.desktop, "styles/skills-compact.css"), join(output, "skills-compact.css"));
@@ -502,7 +497,7 @@ class Build {
       throw new Error(`generated Office font assets are missing under ${fonts}`);
     }
     await cp(join(generated, "pdf-runtime.js"), join(output, "pdf-runtime.js"));
-    for (const name of ["fonts", "licenses/office-viewer", "vendor/pdfjs", "vendor/katex", "mermaid"]) {
+    for (const name of ["fonts", "licenses/office-viewer", "vendor/pdfjs", "vendor/katex"]) {
       await stageWebAssetTree(join(generated, name), join(output, name), profile);
     }
   }

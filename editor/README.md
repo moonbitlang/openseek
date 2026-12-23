@@ -78,23 +78,22 @@ boundary.
 
 Whole-line Markdown comments render exact lowercase `d2`/`diago` and
 `uml`/`plantuml` fences synchronously with the bundled Diago and
-`moonbit-community/uml` compilers. Exact lowercase `mermaid` fences use Mermaid's official
-browser implementation. The web build downloads
-the pinned `mermaid@11.16.0` npm archive, verifies its SHA-256 digest, and
-stages the minified ESM entry, relative chunks, and license under
-`web/dist/mermaid/`. Mermaid remains a lazy runtime import, but it is loaded
-from that same-origin directory rather than a public CDN.
+`moonbit-community/uml` compilers. Exact lowercase `mermaid` fences are drawn by
+`moonbit-community/mermaid`, a MoonBit port of Mermaid. It is large, so it is
+compiled to its own WasmGC module from `editor/diagrams/mermaid`, staged as
+`web/dist/mermaid.wasm`, and fetched when the first Mermaid fence renders.
 
 Generated inline diagram SVG is not a sanitization boundary. Embedders must
 trust every viewer Markdown source that can contain `d2`, `diago`, `uml`, or
 `plantuml` fences, including workspace comments, hover-provider results, and
-agent-feedback bodies. Embedders that enable Mermaid rendering must stage
-the generated `mermaid/` tree at the document resource base, allow same-origin
-module scripts in their CSP, and permit the inline styles used inside Mermaid
-SVG output. A clean build needs registry access once; the verified archive is
-cached under `target/vendor-mermaid/cache/`, so later builds can reuse it
-offline. If the local asset is missing or blocked, or if a diagram is invalid,
-the viewer keeps the safe tokenized source code visible.
+agent-feedback bodies. Mermaid SVG is different: its labels can hold HTML, so
+the viewer sanitizes it before insertion.
+
+Embedders that enable Mermaid rendering must serve `mermaid.wasm`, name it with
+`@diagrams.use_mermaid_module(url)`, allow `'wasm-unsafe-eval'` if their CSP
+restricts scripts, and permit the inline styles used inside Mermaid SVG output.
+If the module is missing or blocked, or if a diagram is invalid, the viewer
+keeps the safe tokenized source code visible.
 
 ## Repository Development
 

@@ -11,13 +11,21 @@ pub fn is_configured(DiagramKind) -> Bool
 
 pub async fn load(DiagramKind) -> Renderer?
 
+pub async fn load_mermaid() -> MermaidRenderer?
+
 pub fn register(DiagramKind, Renderer) -> Unit
 
 pub fn register_lazy(DiagramKind, @browser.LazyModule[Renderer]) -> Unit
 
+pub fn register_mermaid(@browser.LazyModule[MermaidRenderer]) -> Unit
+
 pub fn try_get(DiagramKind) -> Renderer?
 
 pub fn unregister(DiagramKind) -> Unit
+
+pub fn unregister_mermaid() -> Unit
+
+pub fn use_mermaid_module(String) -> Unit
 
 pub fn use_module(String) -> Unit
 
@@ -30,6 +38,15 @@ pub(all) enum DiagramKind {
   Uml
   Mbti
   PackageDeps
+}
+
+pub(all) struct MermaidRenderer((String, MermaidTheme, String) -> String?)
+pub fn MermaidRenderer::render(Self, String, theme~ : MermaidTheme, id~ : String) -> String?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MermaidTheme {
+  Light
+  Dark
 }
 
 pub(all) struct Renderer((String) -> String?)

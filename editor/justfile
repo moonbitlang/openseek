@@ -13,11 +13,10 @@ test: test-moon
 
 # Compilation is plain moon build; the js entry points land under
 # _build/js/debug/build/ and scripts/build-web.mbtx stages them from there.
-# Assemble the JS/CSS/font/HTML outputs and the verified local Mermaid runtime into web/dist
+# Assemble the JS/CSS/font/HTML outputs and the Mermaid WasmGC module into web/dist
 dist-front-end:
     moon build
     moon run scripts/build-web.mbtx
-    moon run --target native scripts/stage_mermaid
 
 # Stage the single browser-correctness runner into web/dist/browser-tests
 build-browser-tests: dist-front-end

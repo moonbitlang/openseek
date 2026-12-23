@@ -1,7 +1,0 @@
-import {
-  "moonbitlang/editor/scripts/mermaid_assets",
-}
-
-supported_targets = "native"
-
-pkgtype(kind: "executable")

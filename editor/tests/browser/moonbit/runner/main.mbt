@@ -2,6 +2,7 @@
 fn main {
   // Scenarios render diagrams with the renderer linked into this bundle.
   @diagrams_svg.register_bundled()
+  @diagrams.use_mermaid_module("/mermaid.wasm")
   match scenario_parameter().to_option() {
     Some(scenario) => run_scenario(scenario)
     None => report_runner_failure("missing required `scenario` query parameter")

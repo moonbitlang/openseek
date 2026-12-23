@@ -1356,8 +1356,8 @@ private let pageFixtureHTML = """
         try await waitForFrontend(web, at: url)
         let assetsLoaded = try await web.callAsyncJavaScript("""
             const viewer = await fetch('/assets/viz/index.html');
-            const mermaid = await import('/assets/mermaid/mermaid.esm.min.mjs');
-            return (await viewer.text()).includes('OpenSeek session viewer') && typeof mermaid.default.render === 'function';
+            const mermaid = await fetch('/assets/mermaid.wasm');
+            return (await viewer.text()).includes('OpenSeek session viewer') && mermaid.ok && (await mermaid.arrayBuffer()).byteLength > 0;
             """, arguments: [:], in: nil, contentWorld: .page)
         XCTAssertEqual(assetsLoaded as? Bool, true)
     }

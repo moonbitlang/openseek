@@ -54,6 +54,29 @@ fn markdown_comments_mermaid_source() -> String {
     #|/// ```mermaid
     #|/// sequenceDiagram
     #|/// Alice->>Bob: VALID_SECOND
+    #|/// Bob->>Alice: reply 1
+    #|/// Alice->>Bob: message 2
+    #|/// Bob->>Alice: reply 3
+    #|/// Alice->>Bob: message 4
+    #|/// Bob->>Alice: reply 5
+    #|/// Alice->>Bob: message 6
+    #|/// Bob->>Alice: reply 7
+    #|/// Alice->>Bob: message 8
+    #|/// Bob->>Alice: reply 9
+    #|/// Alice->>Bob: message 10
+    #|/// Bob->>Alice: reply 11
+    #|/// Alice->>Bob: message 12
+    #|/// Bob->>Alice: reply 13
+    #|/// Alice->>Bob: message 14
+    #|/// Bob->>Alice: reply 15
+    #|/// Alice->>Bob: message 16
+    #|/// Bob->>Alice: reply 17
+    #|/// Alice->>Bob: message 18
+    #|/// Bob->>Alice: reply 19
+    #|/// Alice->>Bob: message 20
+    #|/// Bob->>Alice: reply 21
+    #|/// Alice->>Bob: message 22
+    #|/// Bob->>Alice: reply 23
     #|/// ```
     #|///
     #|/// ```mermaid

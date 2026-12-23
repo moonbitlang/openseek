@@ -465,8 +465,8 @@ test "routes: the entry, the console's account routes, then the bundle" {
   assert_true(route(Get, "/sw.js", entry="index.html") is Static("sw.js"))
   assert_eq(content_type("sw.js"), "text/javascript; charset=utf-8")
   assert_true(
-    route(Get, "/mermaid/chunks/x.mjs", entry="index.html")
-    is Static("mermaid/chunks/x.mjs"),
+    route(Get, "/vendor/pdfjs/x.mjs", entry="index.html")
+    is Static("vendor/pdfjs/x.mjs"),
   )
 }
 
@@ -495,7 +495,7 @@ test "content types cover the bundled asset set" {
   assert_eq(content_type("index.html"), "text/html; charset=utf-8")
   assert_eq(content_type("frontend.js"), "text/javascript; charset=utf-8")
   assert_eq(
-    content_type("mermaid/mermaid.esm.min.mjs"),
+    content_type("vendor/pdfjs/pdf.min.mjs"),
     "text/javascript; charset=utf-8",
   )
   assert_eq(content_type("viewer.css"), "text/css; charset=utf-8")
