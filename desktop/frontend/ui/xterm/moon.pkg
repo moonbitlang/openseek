@@ -4,8 +4,11 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/js",
+  "moonbitlang/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/string",
+  "moonbitlang/editor/base/browser" @base_browser,
+  "openseek_desktop/frontend/assets",
   "openseek_desktop/frontend/internal/terminal_input",
   "openseek_desktop/frontend/ui/widget",
 }
