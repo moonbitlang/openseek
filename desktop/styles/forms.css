@@ -182,6 +182,10 @@
   }
 }
 
+.search-field {
+  --rui-ring: var(--color-focus-ring);
+}
+
 .search-field.compact {
   --icon-size: var(--icon-sm);
   --rui-input-group-height: 1.875rem;
