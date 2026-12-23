@@ -797,10 +797,6 @@ summary.github-checks-summary::-webkit-details-marker {
   opacity: .4;
 }
 
-.github-checkout.pending .icon {
-  animation: jobs-spin 1s linear infinite;
-}
-
 .github-current {
   display: inline-flex;
   flex: none;
@@ -839,8 +835,9 @@ summary.github-checks-summary::-webkit-details-marker {
   color: var(--color-danger);
 }
 
+.github-checkout.pending .icon,
 .github-checkout-notification.pending .github-checkout-message>.icon {
-  animation: jobs-spin 1s linear infinite;
+  animation: var(--spinner-animation);
 }
 
 .github-checkout-details {
@@ -858,14 +855,6 @@ summary.github-checks-summary::-webkit-details-marker {
 
 .github-checkout-discard {
   --rui-button-fg: var(--color-danger);
-}
-
-@media (prefers-reduced-motion: reduce) {
-
-  .github-checkout.pending .icon,
-  .github-checkout-notification.pending .icon {
-    animation: none;
-  }
 }
 
 @media (hover: none) {

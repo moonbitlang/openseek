@@ -287,7 +287,42 @@ html {
   }
 }
 
-@keyframes spinRunDot {
+:root {
+  --spinner-animation: spinner-turn 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --spinner-animation: none;
+  }
+}
+
+.spinner,
+.jobs-status-running::before,
+.run-dot.running {
+  border: var(--spinner-stroke, 1.5px) solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: var(--spinner-animation);
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+  animation-duration: 0.8s;
+}
+
+.spinner.accent {
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-accent);
+}
+
+.spinner-icon {
+  display: inline-flex;
+  animation: var(--spinner-animation);
+}
+
+@keyframes spinner-turn {
   to {
     transform: rotate(360deg);
   }

@@ -582,13 +582,7 @@
 }
 
 .browser-nav-button.loading .icon svg {
-  animation: browser-reload-spin 1s linear infinite;
-}
-
-@keyframes browser-reload-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: var(--spinner-animation);
 }
 
 .icon.rotate-left svg {
@@ -1331,12 +1325,6 @@
 
 .workflow-row-detail:empty {
   display: none;
-}
-
-@keyframes jobs-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .browser-annotation {

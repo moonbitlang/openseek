@@ -190,11 +190,7 @@
   .msg,
   .msg.streaming .msg-content::after,
   .activity-row,
-  .browser-nav-button.loading .icon svg,
-  .conversation-load-spinner,
-  .run-dot.pulse,
-  .run-dot.running,
-  .sidebar-run-status.running .icon {
+  .run-dot.pulse {
     animation: none;
   }
 }

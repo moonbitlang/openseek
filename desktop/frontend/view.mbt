@@ -828,7 +828,7 @@ fn settings_sign_in_controls(
   let controls : Array[@html.Html] = if model.connecting {
     [
       @html.span(
-        class="conversation-load-spinner",
+        class="spinner accent",
         attrs=@html.Attrs::build().aria_hidden("true"),
         "",
       ),
