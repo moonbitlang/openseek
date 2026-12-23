@@ -26,7 +26,6 @@ test "selected option does not request a change command" {
     }),
     title="Provider",
     aria_label="Provider",
-    presentation=@select.Setting,
   )
   ignore(control.render())
   @debug.assert_eq(requested_changes, ["custom"])

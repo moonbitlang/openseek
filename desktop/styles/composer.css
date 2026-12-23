@@ -526,38 +526,7 @@ main>.cloud-icp-filing {
 
 .session-tray-option {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
   flex: none;
-  margin: 0;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  line-height: 1.35;
-  text-align: left;
-  cursor: pointer;
-}
-
-.session-tray-option.compact {
-  padding: 6px 10px;
-}
-
-.session-tray-option:has(.session-tray-option-desc) {
-  align-items: flex-start;
-}
-
-.session-tray-option.selected {
-  background-color: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
-}
-
-.session-tray-option.active-sub,
-.session-tray-option:hover:not(:disabled) {
-  background-image: var(--hover-layer);
 }
 
 .session-tray-option.action-link {
@@ -579,62 +548,19 @@ main>.cloud-icp-filing {
   color: var(--color-text-secondary);
 }
 
-.session-tray-option:has(.session-tray-option-desc) > .session-tray-option-icon {
-  height: 1.35em;
-}
-
 .session-tray-option.selected .session-tray-option-icon,
 .session-tray-option:hover:not(:disabled) .session-tray-option-icon,
 .session-tray-option.active-sub .session-tray-option-icon {
   color: var(--color-text-primary);
 }
 
-.session-tray-option-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.session-tray-option-title {
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-regular);
-  line-height: 1.35;
-}
-
-.session-tray-option > .session-tray-option-title {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.session-tray-option.action-link .session-tray-option-title {
-  color: inherit;
-}
-
-.session-tray-option-desc {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.3;
-}
-
-.session-tray-option-check,
 .session-tray-option-arrow {
   --icon-size: var(--icon-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  align-self: center;
   flex: none;
   width: 16px;
-}
-
-.session-tray-option-check {
-  color: var(--color-accent);
-}
-
-.session-tray-option-arrow {
   color: var(--color-text-muted);
 }
 
@@ -650,8 +576,10 @@ main>.cloud-icp-filing {
   border-radius: 50%;
 }
 
-.session-tray-option:has(.session-tray-option-desc) > .session-tray-status-dot {
-  margin-top: 0.44em;
+.session-tray-option:has(.menu-option-description) > .session-tray-status-dot {
+  align-self: start;
+  margin-top: 0.5lh;
+  translate: 0 -50%;
 }
 
 .session-tray-status-dot.online {
@@ -668,7 +596,7 @@ main>.cloud-icp-filing {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   line-height: 1.4;
-  text-align: center;
+  text-align: start;
 }
 
 .session-tray-subpane-actions {
@@ -690,6 +618,7 @@ main>.cloud-icp-filing {
 
 .session-tray-footer-note {
   --icon-size: var(--icon-sm);
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1478,13 +1407,9 @@ main>.cloud-icp-filing {
   transform: rotate(45deg);
 }
 
-/* Container units keep the top-layer menu sized to a chat column narrowed by
-   the editor panel. Shared anchor positioning prefers below and flips when
-   needed. */
+/* The chat column and the anchor's chosen side can each be the tighter bound. */
 .composer-picker-menu {
-  width: max-content;
-  min-width: min(170px, calc(100cqi - 20px));
-  max-width: min(340px, calc(100cqi - 20px));
+  --menu-available-width: min(100%, calc(100cqi - 20px));
 }
 
 /* The reasoning chip follows the model chip. Right anchoring makes its short
@@ -1496,10 +1421,6 @@ main>.cloud-icp-filing {
 /* Both pickers sit at the toolbar's right end, so their menus grow left. */
 .composer-status-trailing .composer-picker-menu {
   position-area: block-end span-inline-start;
-}
-
-.composer-picker .custom-select-option {
-  font-size: var(--font-size-sm);
 }
 
 .composer-image {

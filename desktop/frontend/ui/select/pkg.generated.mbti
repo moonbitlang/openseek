@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub fn option_contents(String, description~ : String?, selected~ : Bool?, ellipsis? : Bool) -> Array[@html.Html]
+
 pub fn setting(id~ : String, options~ : Array[SettingOption], selected~ : String, aria_label~ : String, change~ : @cmd.Emit[String], disabled? : Bool, class? : String) -> @rabbita.Val[@html.Html]
 
 // Errors
@@ -25,20 +27,16 @@ pub(all) struct Control {
   title : String
   aria_label : String
   heading : String?
-  presentation : Presentation
+  glyph : @html.Html
+  align_right : Bool
 }
-pub fn Control::Control(id~ : String, groups~ : Array[Group], selected~ : String, disabled~ : Bool, open~ : Bool, toggle~ : @cmd.Cmd, dismiss~ : @cmd.Cmd, change~ : @cmd.Emit[String], title~ : String, aria_label~ : String, heading? : String, presentation~ : Presentation) -> Self
+pub fn Control::Control(id~ : String, groups~ : Array[Group], selected~ : String, disabled~ : Bool, open~ : Bool, toggle~ : @cmd.Cmd, dismiss~ : @cmd.Cmd, change~ : @cmd.Emit[String], title~ : String, aria_label~ : String, heading? : String, glyph? : @html.Html, align_right? : Bool) -> Self
 pub fn Control::open_picker(Self) -> @cmd.Cmd
 pub fn Control::render(Self) -> @html.Html
 
 pub(all) struct Group {
   label : String
   options : Array[ViewOption]
-}
-
-pub(all) enum Presentation {
-  Composer(@html.Html, Bool)
-  Setting
 }
 
 #derive(Eq)
