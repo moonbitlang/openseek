@@ -205,11 +205,11 @@ fn update_cloud(
     // hidden background tab.
     guard model.screen is Chat &&
       model.cloud_identity() == Some(owner) &&
-      model.terminal_ctx_for(owner) is Some(ctx) else {
+      model.terminal_ctx_for(owner) is Some(ctx) &&
+      @terminal.check_target(ctx) is @terminal.Ready else {
       return (@cmd.none, model)
     }
-    let (command, terminal) = model.terminal.open_terminal(ctx)
-    return (command, { ..model, terminal, })
+    return (@cmd.none, model.open_terminal_panel())
   }
   // Reopening an existing draft also uses Create, including during first Send.
   if (

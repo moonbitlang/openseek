@@ -1,27 +1,144 @@
 ///|
-/// Project the active conversation and live device set into the terminal
-/// package. The projection is read-only; the opaque terminal state itself is
-/// stored once in the application Model.
-fn Model::terminal_input(self : Model) -> @terminal.Input {
-  @terminal.Input(
+fn Model::open_terminal_panel(self : Model) -> Model {
+  {
+    ..self,
+    terminal_panel: { ..self.terminal_panel, open: true, },
+    terminal_panel_op_seq: self.terminal_panel_op_seq + 1,
+  }
+}
+
+///|
+fn Model::close_terminal_panel(self : Model) -> Model {
+  if !self.terminal_panel.open {
+    self
+  } else {
+    {
+      ..self,
+      terminal_panel: { ..self.terminal_panel, open: false, },
+      terminal_panel_op_seq: self.terminal_panel_op_seq + 1,
+    }
+  }
+}
+
+///|
+fn Model::live_host_channels(self : Model) -> Array[@interop.ChannelId] {
+  self.devices
+  .iter()
+  .filter_map(device => {
+    if device.state is Some({ bridge: Connected, reconnect_failures: 0, .. }) {
+      Some(device.channel)
+    } else {
+      None
+    }
+  })
+  .to_array()
+}
+
+///|
+fn Model::terminal_cloud_access(self : Model) -> @pty.CloudAccount? {
+  self.account.map(account => {
+    account: account.user.user_id,
+    token: account.token,
+    epoch: self.cloud.epoch,
+  })
+}
+
+///|
+/// Emit non-lossy lifecycle invalidations to the independent terminal
+/// component (host disconnect, Cloud account change/sign-out, missing
+/// worktree) and enforce root-owned controlled panel visibility invariants.
+/// Runs synchronously after every root transition rather than waiting on rAF.
+fn reconcile_terminal_lifecycle(
+  dispatch : @cmd.Emit[Msg],
+  msg : Msg,
+  previous : Model,
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  let commands : Array[@cmd.Cmd] = []
+  let mut model = model
+  let prev_cloud = previous.terminal_cloud_access()
+  let next_cloud = model.terminal_cloud_access()
+  if msg is Init || prev_cloud != next_cloud {
+    commands.push(@pty.sync_cloud_account(next_cloud))
+    if prev_cloud is Some(prev) &&
+      next_cloud.map(access => (access.account, access.epoch)) !=
+      Some((prev.account, prev.epoch)) {
+      commands.push(
+        dispatch(
+          TerminalCommand(
+            @terminal.Command::disconnect_cloud_account(
+              account=prev.account,
+              epoch=prev.epoch,
+            ),
+          ),
+        ),
+      )
+      if model.terminal_panel.open && previous.cloud_selected() {
+        model = model.close_terminal_panel()
+      }
+    }
+  }
+  let next_live = model.live_host_channels()
+  for channel in previous.live_host_channels() {
+    if !next_live.contains(channel) {
+      commands.push(
+        dispatch(TerminalCommand(@terminal.Command::disconnect_host(channel~))),
+      )
+    }
+  }
+  let prev_ctx = terminal_ctx(previous)
+  let next_ctx = terminal_ctx(model)
+  if next_ctx.placement is Some(@interop.MissingWorktree(..)) &&
+    next_ctx.channel is @pty.Host(channel) &&
+    (
+      prev_ctx.channel != next_ctx.channel ||
+      prev_ctx.session != next_ctx.session ||
+      !(prev_ctx.placement is Some(@interop.MissingWorktree(..)))
+    ) {
+    commands.push(
+      dispatch(
+        TerminalCommand(
+          @terminal.Command::retire_session(channel~, session=next_ctx.session),
+        ),
+      ),
+    )
+  }
+  // A signed-out console with no active devices closes the panel, while
+  // retained reconnecting devices preserve the user's visibility preference.
+  if model.terminal_panel.open &&
+    !(model.has_active_devices() || model.account is Some(_)) {
+    model = model.close_terminal_panel()
+  }
+  // Bump `terminal_panel_op_seq` when switching active workspace group while
+  // the panel is open so a delayed `CloseLastTab` from the old workspace
+  // cannot close the new workspace's panel. Conversations sharing one project
+  // workspace keep the same sequence so switching between them does not steal
+  // composer focus.
+  if model.terminal_panel.open && !prev_ctx.same_workspace(next_ctx) {
+    model = { ..model, terminal_panel_op_seq: model.terminal_panel_op_seq + 1, }
+  }
+  // Coordinate the independent terminal component in the same microtask drain
+  // whenever coordination inputs (`open`, `panel_op_seq`, `ctx`) change,
+  // reusing `prev_ctx` and `next_ctx` resolved above. Pure visual updates
+  // (`maximized`, `dark_mode`, `font_scale`) and unrelated root updates (such
+  // as streaming tokens) emit nothing.
+  if previous.terminal_panel.open != model.terminal_panel.open ||
+    previous.terminal_panel_op_seq != model.terminal_panel_op_seq ||
+    prev_ctx != next_ctx {
+    commands.push(dispatch(TerminalCommand(@terminal.Command::sync())))
+  }
+  (@cmd.batch(commands), model)
+}
+
+///|
+/// Project the active conversation and controlled panel state into the
+/// independent `@terminal.view` component.
+fn Model::terminal_props(self : Model) -> @terminal.Props {
+  @terminal.Props(
+    panel=self.terminal_panel,
+    panel_op_seq=self.terminal_panel_op_seq,
     ctx=terminal_ctx(self),
-    live_channels=self.devices
-      .iter()
-      .filter_map(device => {
-        if device.state
-          is Some({ bridge: Connected, reconnect_failures: 0, .. }) {
-          Some(device.channel)
-        } else {
-          None
-        }
-      })
-      .to_array(),
-    has_devices=self.has_active_devices(),
-    cloud_access?=self.account.map(account => {
-      account: account.user.user_id,
-      token: account.token,
-      epoch: self.cloud.epoch,
-    }),
+    dark_mode=self.display.theme.is_dark(self.system_dark),
     font_scale=self.display.app_font_size
       .map(AppFontSize::base_pixels)
       .unwrap_or(AppFontSizeDefaultPixels),
@@ -35,7 +152,6 @@ fn Model::terminal_ctx_for(
   self : Model,
   owner : @interop.ConversationIdentity,
 ) -> @terminal.Ctx? {
-  let dark_mode = self.display.theme.is_dark(self.system_dark)
   match owner {
     @interop.Host({ channel, session, }) => {
       guard self.find_conversation(channel, session) is Some(conv) else {
@@ -50,7 +166,6 @@ fn Model::terminal_ctx_for(
           channel~,
           session~,
           placement=self.conversation_placement(conv),
-          dark_mode~,
           connected~,
         ),
       )
@@ -63,13 +178,7 @@ fn Model::terminal_ctx_for(
         self.cloud.can_compose(session) &&
         !self.cloud.retired.contains(session)
       Some(
-        @terminal.Ctx::cloud(
-          account~,
-          session~,
-          epoch=self.cloud.epoch,
-          ready~,
-          dark_mode~,
-        ),
+        @terminal.Ctx::cloud(account~, session~, epoch=self.cloud.epoch, ready~),
       )
     }
   }
@@ -98,22 +207,32 @@ fn terminal_resize_handle() -> @rabbita.Val[@html.Html] {
 
 ///|
 /// Bottom drawer shell owned by the application layout layer. Keeps the
-/// terminal surface and its emulators mounted at a fixed `.content` sibling
-/// slot while hidden so tabs and PTYs outlive panel closes and page switches.
+/// independent `@terminal.view` surface and its emulators mounted at a fixed
+/// `.content` sibling slot while hidden so tabs and PTYs outlive panel closes
+/// and page switches.
 fn terminal_panel_view(
+  controller~ : @terminal.Controller,
   locale : @rabbita.Val[@i18n.Locale],
   state : @rabbita.Val[Model],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
   let resize_handle = terminal_resize_handle()
-  let surface = @terminal.component(
-    locale,
-    state.map(model => model.terminal_input()),
-    state.map(model => model.terminal),
-    emit.map(msg => Terminal(msg)),
+  let surface = @terminal.view(
+    controller~,
+    locale~,
+    props=state.map(Model::terminal_props),
+    on_panel_action=action => emit(TerminalPanelAction(action)),
+    on_command_not_started=(shell, message) => {
+      emit(TerminalCommandNotStarted(shell~, message~))
+    },
+    on_command_finished=(shell, exit_code, output, truncated) => {
+      emit(TerminalCommandFinished(shell~, exit_code~, output~, truncated~))
+    },
+    on_link=url => emit(ExternalLinkClicked(url)),
+    on_input_failed=message => emit(TerminalInputFailed(message~)),
   )
   state
-  .map(model => model.terminal.is_open())
+  .map(model => model.terminal_panel.open)
   .view3(resize_handle, surface, (open, resize_handle, surface) => {
     @html.div(
       attrs=@html.Attrs::build().class(

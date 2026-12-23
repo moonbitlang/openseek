@@ -122,7 +122,7 @@ test "Cloud unread completion uses the shared focus and panel read receipts" {
         ..finished,
         window_focused: true,
         right_panel_open: false,
-        terminal: @terminal.State::empty(),
+        terminal_panel: @terminal.PanelState::closed(),
       },
     )
     assert_true(opened.cloud_identity() == hidden.cloud_identity())

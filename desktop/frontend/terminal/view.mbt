@@ -63,7 +63,11 @@ priv struct PanelViewState {
 }
 
 ///|
-fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
+fn State::panel_view_state(
+  self : State,
+  ctx : Ctx,
+  maximized~ : Bool,
+) -> PanelViewState {
   let can_new_tab = ctx.placement is Some(placement) && placement.is_ready()
   let (visible, active) = match (can_new_tab, workspace_key(ctx)) {
     (true, Some(group)) => {
@@ -118,13 +122,7 @@ fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
   } else {
     NoBanner
   }
-  {
-    maximized: self.maximized,
-    host_name: ctx.host_name,
-    can_new_tab,
-    tabs,
-    banner,
-  }
+  { maximized, host_name: ctx.host_name, can_new_tab, tabs, banner, }
 }
 
 ///|
@@ -201,6 +199,7 @@ fn banner_content(
 fn surface_view(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
+  on_panel_action : (PanelAction) -> @cmd.Cmd,
   view_state : PanelViewState,
   instances~ : Map[String, @html.Html] = Map([]),
 ) -> @html.Html {
@@ -251,7 +250,7 @@ fn surface_view(
       attrs=@html.Attrs::build()
         .aria_label(maximize_label)
         .aria_pressed(view_state.maximized.to_string()),
-      on_click=dispatch(ToggleMaximized),
+      on_click=on_panel_action(ToggleMaximized),
       @svg.svg(
         width=16,
         height=16,
@@ -276,7 +275,7 @@ fn surface_view(
     @html.button(
       class="terminal-close",
       title=ui(locale, HideTerminal),
-      on_click=dispatch(ToggleTerminal),
+      on_click=on_panel_action(Hide),
       "✕",
     ),
   )

@@ -5,22 +5,34 @@ import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/terminal/pty",
 }
 
 // Values
-pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], @rabbita.Val[State], @cmd.Emit[Msg]) -> @rabbita.Val[@html.Html]
+pub fn check_target(Ctx) -> TargetReadiness
+
+pub fn view(controller~ : Controller, locale~ : @rabbita.Val[@i18n.Locale], props~ : @rabbita.Val[Props], on_panel_action~ : (PanelAction) -> @cmd.Cmd, on_command_not_started~ : (String, String) -> @cmd.Cmd, on_command_finished~ : (String, Int32?, String, Bool) -> @cmd.Cmd, on_link~ : (String) -> @cmd.Cmd, on_input_failed~ : (String) -> @cmd.Cmd) -> @rabbita.Val[@html.Html]
 
 // Errors
 
 // Types and methods
-pub(all) enum CommandStart {
-  CommandStarted(@cmd.Cmd, State)
-  CommandUnresolved
-  CommandUnavailable
-}
+#derive(Eq)
+type Command
+pub fn Command::close_active() -> Self
+pub fn Command::disconnect_cloud_account(account~ : String, epoch~ : Int32) -> Self
+pub fn Command::disconnect_host(channel~ : @interop.ChannelId) -> Self
+pub fn Command::retire_session(channel~ : @interop.ChannelId, session~ : String) -> Self
+pub fn Command::reveal_command(shell~ : String) -> Self
+pub fn Command::run_command(ctx~ : Ctx, shell~ : String, command~ : String, on_screen? : Bool) -> Self
+pub fn Command::session_exited(channel~ : @pty.Connection, id~ : String, code~ : Int32) -> Self
+pub fn Command::sync() -> Self
+
+type Controller
+pub fn Controller::dispatch(Self, Command, on_command_not_started~ : (String, String) -> @cmd.Cmd) -> @cmd.Cmd
+pub fn Controller::new() -> Self
 
 #derive(Eq)
 pub struct Ctx {
@@ -29,41 +41,42 @@ pub struct Ctx {
   channel : @pty.Connection
   session : String
   placement : @interop.CheckoutPlacement?
-  dark_mode : Bool
   connected : Bool
 }
-pub fn Ctx::Ctx(host_name? : String, connection_notice? : String, channel~ : @interop.ChannelId, session~ : String, placement~ : @interop.CheckoutPlacement?, dark_mode~ : Bool, connected~ : Bool) -> Self
-pub fn Ctx::cloud(account~ : String, session~ : String, ready~ : Bool, epoch~ : Int32, dark_mode~ : Bool) -> Self
+pub fn Ctx::Ctx(host_name? : String, connection_notice? : String, channel~ : @interop.ChannelId, session~ : String, placement~ : @interop.CheckoutPlacement?, connected~ : Bool) -> Self
+pub fn Ctx::cloud(account~ : String, session~ : String, ready~ : Bool, epoch~ : Int32) -> Self
+pub fn Ctx::same_workspace(Self, Self) -> Bool
 
-pub(all) enum Event {
-  LinkActivated(url~ : String)
-  InputFailed(message~ : String)
-  CommandFinished(shell~ : String, exit_code~ : Int32?, output~ : String, truncated~ : Bool)
-  CommandNotStarted(shell~ : String, message~ : String)
+#derive(Eq, @debug.Debug)
+pub(all) enum PanelAction {
+  ToggleMaximized
+  Hide
+  CloseLastTab(op_seq~ : Int32)
 }
 
-#derive(Eq)
-type Input
-pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_devices~ : Bool, cloud_access? : @pty.CloudAccount, font_scale? : Int32) -> Self
-
-type Msg
-pub fn Msg::close_active() -> Self
-pub fn Msg::is_toggle(Self) -> Bool
-pub fn Msg::requests_open(Self, currently_open~ : Bool) -> Bool
-pub fn Msg::reveal_command(shell~ : String) -> Self
-pub fn Msg::session_exited(channel~ : @pty.Connection, id~ : String, code~ : Int32) -> Self
-pub fn Msg::toggle() -> Self
-pub fn Msg::toggle_maximized() -> Self
+#derive(Eq, @debug.Debug)
+pub(all) struct PanelState {
+  open : Bool
+  maximized : Bool
+}
+pub fn PanelState::closed() -> Self
 
 #derive(Eq)
-type State
-pub fn State::empty() -> Self
-pub fn State::handle(Self, @cmd.Emit[Msg], Msg, Input) -> (@cmd.Cmd, Self, Event?)
-pub fn State::is_maximized(Self) -> Bool
-pub fn State::is_open(Self) -> Bool
-pub fn State::open_terminal(Self, Ctx) -> (@cmd.Cmd, Self)
-pub fn State::reconcile(Self, @cmd.Emit[Msg], Input) -> (Self, @cmd.Cmd)
-pub fn State::run_command(Self, @cmd.Emit[Msg], Ctx, shell~ : String, command~ : String, on_screen~ : Bool) -> CommandStart
+pub struct Props {
+  panel : PanelState
+  panel_op_seq : Int32
+  ctx : Ctx
+  dark_mode : Bool
+  font_scale : Int32
+}
+pub fn Props::Props(panel~ : PanelState, panel_op_seq~ : Int32, ctx~ : Ctx, dark_mode~ : Bool, font_scale? : Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TargetReadiness {
+  Ready
+  Unresolved
+  Unavailable
+}
 
 // Type aliases
 

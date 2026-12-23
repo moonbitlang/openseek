@@ -5,14 +5,16 @@ fn input_fixture() -> (Ctx, State) raise {
     fail("invalid fixture")
   }
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let callbacks = noop_callbacks()
   let ctx = local_ctx("input", @interop.WorkspaceRoot(root~))
-  let (_, state) = update(emit, ToggleTerminal, State::empty(), ctx)
+  let (state, _) = sync(emit, State::empty(), open_sync(ctx))
   let key = state.tabs[0].key
   let (_, state) = update(
     emit,
+    callbacks,
     EmulatorReady(key~, cols=80, rows=24),
     state,
-    ctx,
+    open_sync(ctx),
   )
   (ctx, state)
 }
@@ -24,47 +26,52 @@ test "InputPaused fences stale session ids, preserves first pause reason, and su
     messages.push(msg)
     @cmd.none
   })
+  let callbacks = noop_callbacks()
   let (ctx, opening) = input_fixture()
   let key = opening.tabs[0].key
   let running = update(
       emit,
+      callbacks,
       Opened(key~, session=test_session(Host(@interop.ChannelId::Local), "pty")),
       opening,
-      ctx,
+      open_sync(ctx),
     ).1
   // Mismatched session id or pre-open None on a Running tab is ignored.
   assert_true(
     update(
       emit,
+      callbacks,
       InputPaused(
         key~,
         session_id=Some("other-pty"),
         failure=WriteFailed("stale"),
       ),
       running,
-      ctx,
+      open_sync(ctx),
     ).1 ==
     running,
   )
   assert_true(
     update(
       emit,
+      callbacks,
       InputPaused(key~, session_id=None, failure=BufferLimitExceeded),
       running,
-      ctx,
+      open_sync(ctx),
     ).1 ==
     running,
   )
   // Matching write failure pauses the tab and emits one InputFailed event.
   let paused = update(
       emit,
+      callbacks,
       InputPaused(
         key~,
         session_id=Some("pty"),
         failure=WriteFailed("PTY write failed"),
       ),
       running,
-      ctx,
+      open_sync(ctx),
     ).1
   assert_true(paused.tabs[0].phase is Running(_))
   assert_true(paused.tabs[0].input_pause is Some(Failed(_)))
@@ -73,9 +80,10 @@ test "InputPaused fences stale session ids, preserves first pause reason, and su
   // A late ConnectionLost must not overwrite the first pause reason or double-emit.
   let after_late_loss = update(
       emit,
+      callbacks,
       InputPaused(key~, session_id=Some("pty"), failure=ConnectionLost),
       paused,
-      ctx,
+      open_sync(ctx),
     ).1
   assert_true(after_late_loss == paused)
   assert_eq(messages.length(), 1)
@@ -93,7 +101,6 @@ test "connection loss recovers cleanly in either callback order and InputAccepte
     channel: Host(remote),
     session: "input",
     placement: Some(@interop.WorkspaceRoot(root~)),
-    dark_mode: false,
     connected: true,
   }
   for reply_first in [true, false] {
@@ -102,63 +109,76 @@ test "connection loss recovers cleanly in either callback order and InputAccepte
       messages.push(msg)
       @cmd.none
     })
-    let (_, opening) = update(emit, ToggleTerminal, State::empty(), ctx)
+    let callbacks = noop_callbacks()
+    let (opening, _) = sync(emit, State::empty(), open_sync(ctx))
     let key = opening.tabs[0].key
     let (_, opening) = update(
       emit,
+      callbacks,
       EmulatorReady(key~, cols=80, rows=24),
       opening,
-      ctx,
+      open_sync(ctx),
     )
     let mut state = update(
         emit,
+        callbacks,
         Opened(key~, session=test_session(Host(remote), "old")),
         opening,
-        ctx,
+        open_sync(ctx),
       ).1
-    state = { ..state, live_channels: [Host(remote)], }
     let failure = InputPaused(
       key~,
       session_id=Some("old"),
       failure=ConnectionLost,
     )
     if reply_first {
-      state = update(emit, failure, state, ctx).1
+      state = update(emit, callbacks, failure, state, open_sync(ctx)).1
       assert_true(state.tabs[0].input_pause is Some(Reconnecting))
     }
     let down = { ..ctx, connected: false, }
-    state = state.reconcile(
+    state = update(
         emit,
-        Input(ctx=down, live_channels=[], has_devices=true),
-      ).0
-    assert_true(state.open)
+        callbacks,
+        External(Command::disconnect_host(channel=remote)),
+        state,
+        open_sync(down),
+      ).1
     assert_true(state.tabs.is_empty())
     assert_true(state.interrupted_channels.contains(Host(remote)))
     if !reply_first {
-      assert_true(update(emit, failure, state, down).1 == state)
+      assert_true(
+        update(emit, callbacks, failure, state, open_sync(down)).1 == state,
+      )
     }
-    state = state.reconcile(
-        emit,
-        Input(ctx~, live_channels=[remote], has_devices=true),
-      ).0
+    state = sync(emit, state, open_sync(ctx)).0
     assert_eq(state.tabs.length(), 1)
     let replacement_key = state.tabs[0].key
     assert_true(replacement_key != key)
     state = update(
         emit,
+        callbacks,
         EmulatorReady(key=replacement_key, cols=80, rows=24),
         state,
-        ctx,
+        open_sync(ctx),
       ).1
     state = update(
         emit,
+        callbacks,
         Opened(key=replacement_key, session=test_session(Host(remote), "new")),
         state,
-        ctx,
+        open_sync(ctx),
       ).1
     assert_true(state.tabs[0].input_pause is None)
-    assert_true(update(emit, failure, state, ctx).1 == state)
-    state = update(emit, InputAccepted(connection=Host(remote)), state, ctx).1
+    assert_true(
+      update(emit, callbacks, failure, state, open_sync(ctx)).1 == state,
+    )
+    state = update(
+        emit,
+        callbacks,
+        InputAccepted(connection=Host(remote)),
+        state,
+        open_sync(ctx),
+      ).1
     assert_false(state.interrupted_channels.contains(Host(remote)))
     assert_false(messages.any(msg => msg is Notify(InputFailed(..))))
   }
@@ -167,20 +187,23 @@ test "connection loss recovers cleanly in either callback order and InputAccepte
 ///|
 test "OpenFailed on a shell tab clears pre-open input pause state" {
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let callbacks = noop_callbacks()
   let (ctx, opening) = input_fixture()
   let key = opening.tabs[0].key
   let (_, overflowed) = update(
     emit,
+    callbacks,
     InputPaused(key~, session_id=None, failure=BufferLimitExceeded),
     opening,
-    ctx,
+    open_sync(ctx),
   )
   assert_true(overflowed.tabs[0].input_pause is Some(Failed(_)))
   let (_, failed) = update(
     emit,
+    callbacks,
     OpenFailed(key~, message="open refused", uncertain=false),
     overflowed,
-    ctx,
+    open_sync(ctx),
   )
   assert_true(failed.tabs[0].phase is Failed(message="open refused"))
   assert_true(failed.tabs[0].input_pause is None)

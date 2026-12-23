@@ -16,7 +16,7 @@ fn Model::native_chat_header(self : Model) -> NativeChatHeader? {
     self.native_sidebar_account() is Some(_) &&
     (self.cloud_selected() || !self.is_console_gated()) &&
     !self.file_panel_visible() &&
-    !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&
+    !(self.terminal_panel_visible() && self.terminal_panel.maximized) &&
     !(self.narrow && self.sidebar.drawer_open) &&
     !self.sidebar_tool_dialog_open() &&
     !(self.github_import is Some({ native_open: true, .. })) &&

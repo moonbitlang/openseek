@@ -43,17 +43,23 @@ fn run_cloud_shell(
     model.terminal_ctx_for(owner) is Some(ctx) else {
     return cloud_shell_not_started(dispatch, model, shell.id, ShellUnavailable)
   }
-  match
-    model.terminal.run_command(
-      dispatch.map(msg => Terminal(msg)),
-      ctx,
-      shell=shell.id,
-      command=shell.command,
-      on_screen=model.screen is Chat && model.cloud_identity() == Some(owner),
-    ) {
-    @terminal.CommandStarted(command, terminal) =>
-      (command, { ..model, terminal, })
-    @terminal.CommandUnavailable | @terminal.CommandUnresolved =>
+  match @terminal.check_target(ctx) {
+    @terminal.Ready =>
+      (
+        dispatch(
+          TerminalCommand(
+            @terminal.Command::run_command(
+              ctx~,
+              shell=shell.id,
+              command=shell.command,
+              on_screen=model.screen is Chat &&
+                model.cloud_identity() == Some(owner),
+            ),
+          ),
+        ),
+        model,
+      )
+    @terminal.Unavailable | @terminal.Unresolved =>
       cloud_shell_not_started(dispatch, model, shell.id, ShellUnavailable)
   }
 }

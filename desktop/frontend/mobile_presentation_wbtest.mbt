@@ -10,14 +10,10 @@ test "wide mobile chats never offer or open the terminal" {
     assert_false(
       mobile.chat_header_actions(column).any(action => action is Terminal(..)),
     )
-    let (_, next) = update(
-      test_dispatch(),
-      Terminal(@terminal.Msg::toggle()),
-      mobile,
-    )
-    assert_false(next.terminal.is_open())
+    let (_, next) = update(test_dispatch(), ToggleTerminal, mobile)
+    assert_false(next.terminal_panel.open)
     assert_false(
-      { ..mobile, terminal: maximized_terminal_for_task_status(), }.terminal_panel_visible(),
+      { ..mobile, terminal_panel: maximized_terminal_for_task_status(), }.terminal_panel_visible(),
     )
   }
 }
@@ -44,7 +40,7 @@ test "running shell notices keep their command but cannot reveal a mobile termin
     ),
     model,
   )
-  assert_true(next.terminal == model.terminal)
+  assert_eq(next.terminal_panel, model.terminal_panel)
 }
 
 ///|
@@ -209,17 +205,17 @@ test "a split pane keeps transcript actions available until the terminal covers 
     right_panel_expanded: false,
   }
   assert_true(files.mobile_presentation().transcript_visible)
-  let (_, docked) = update(dispatch, Terminal(@terminal.Msg::toggle()), files)
+  let (_, docked) = update(dispatch, ToggleTerminal, files)
   assert_true(docked.mobile_presentation().transcript_visible)
   let (_, covered) = update(
     dispatch,
-    Terminal(@terminal.Msg::toggle_maximized()),
+    TerminalPanelAction(@terminal.ToggleMaximized),
     docked,
   )
   assert_false(covered.mobile_presentation().transcript_visible)
   let (_, restored) = update(
     dispatch,
-    Terminal(@terminal.Msg::toggle_maximized()),
+    TerminalPanelAction(@terminal.ToggleMaximized),
     covered,
   )
   assert_true(restored.mobile_presentation().transcript_visible)

@@ -104,24 +104,30 @@ fn run_shell_command(
     placement.worktree_name() != expected_worktree {
     return fail_start()
   }
-  match
-    model.terminal.run_command(
-      dispatch.map(next => Terminal(next)),
-      ctx,
-      shell=id,
-      command=pending.command,
-      on_screen=model.screen is Chat &&
-        model
-        .conversation_selection()
-        .map_or(false, selected => {
-          selected.channel == channel && selected.session == session
-        }),
-    ) {
-    @terminal.CommandStarted(cmd, terminal) => (cmd, { ..model, terminal, })
+  match @terminal.check_target(ctx) {
+    @terminal.Ready =>
+      (
+        dispatch(
+          TerminalCommand(
+            @terminal.Command::run_command(
+              ctx~,
+              shell=id,
+              command=pending.command,
+              on_screen=model.screen is Chat &&
+                model
+                .conversation_selection()
+                .map_or(false, selected => {
+                  selected.channel == channel && selected.session == session
+                }),
+            ),
+          ),
+        ),
+        model,
+      )
     // A worktree created a moment ago is bound before its registry row
     // arrives (`worktree.changed`), and the terminal needs that row to know
     // the checkout. Ask again shortly, for a bounded while.
-    @terminal.CommandUnresolved if attempt < ShellPlacementRetries =>
+    @terminal.Unresolved if attempt < ShellPlacementRetries =>
       (
         @cmd.delay(
           dispatch(
@@ -137,7 +143,7 @@ fn run_shell_command(
         ),
         model,
       )
-    @terminal.CommandUnresolved | @terminal.CommandUnavailable => fail_start()
+    @terminal.Unresolved | @terminal.Unavailable => fail_start()
   }
 }
 

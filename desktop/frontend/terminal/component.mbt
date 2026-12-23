@@ -1,135 +1,161 @@
-///|
-/// Default application font-size scale (in base px) matching `tokens.css`.
-const DefaultFontScale : Int32 = 15
+// Independent Rabbita 0.19 terminal surface component with a narrow imperative
+// `Controller` handle (analogous to React `useRef` / `useImperativeHandle`).
+// Coordination updates (`Command::sync`) and lifecycle invalidations are
+// delivered through `Controller` in the same microtask drain as the root
+// transition so the `Val` view graph remains completely pure with zero
+// animation-frame lag.
 
 ///|
-/// Application-owned values read by the terminal component. Tabs and emulator
-/// lifecycle remain exclusively in the terminal Model.
-#derive(Eq)
-struct Input {
-  ctx : Ctx
-  live_channels : Array[@interop.ChannelId]
-  // Stays true while a channel reconnects; only a device-less (signed-out)
-  // console closes the panel. `live_channels` separately retires the dead PTY
-  // generation.
-  has_devices : Bool
-  cloud_access : @pty.CloudAccount?
-  /// Application base font size in pixels, used as a reactive invalidation key
-  /// for re-reading `--font-size-sm` from CSSOM inside `@xterm.view`.
-  font_scale : Int32
+priv suberror TerminalSub {
+  TerminalSub
 }
 
 ///|
-pub fn Input::Input(
-  ctx~ : Ctx,
-  live_channels~ : Array[@interop.ChannelId],
-  has_devices~ : Bool,
-  cloud_access? : @pty.CloudAccount,
-  font_scale~ : Int32 = DefaultFontScale,
-) -> Input {
-  { ctx, live_channels, has_devices, cloud_access, font_scale, }
+priv struct ControllerBinding {
+  id : Int32
+  emit : @cmd.Emit[Msg]
 }
 
 ///|
-/// A signed-out console has no devices. Close the panel at that ownership
-/// boundary, but preserve the user's visibility choice while retained devices
-/// reconnect; their old PTYs are still retired through `live_channels`
-/// reconciliation.
-fn State::close_without_devices(self : State, has_devices : Bool) -> State {
-  if has_devices {
-    self
-  } else {
-    { ..self, open: false, shown: None, focus: None, }
+/// Narrow cross-component command handle bound to the mounted `@terminal.view`
+/// instance through its own Rabbita subscription lifecycle.
+struct Controller {
+  mut next_id : Int32
+  mut binding : ControllerBinding?
+}
+
+///|
+pub fn Controller::new() -> Controller {
+  { next_id: 0, binding: None, }
+}
+
+///|
+fn Controller::bind(self : Controller, emit : @cmd.Emit[Msg]) -> Int32 {
+  self.next_id += 1
+  let id = self.next_id
+  self.binding = Some({ id, emit, })
+  id
+}
+
+///|
+fn Controller::unbind(self : Controller, id : Int32) -> Unit {
+  if self.binding is Some(current) && current.id == id {
+    self.binding = None
   }
 }
 
 ///|
-/// Reconcile parent-owned inputs after every root update. Channel retirement
-/// and conversation switches are ordinary state transitions; the root bridge
-/// subscriptions own transport installation separately.
-pub fn State::reconcile(
-  self : State,
-  dispatch : @cmd.Emit[Msg],
-  input : Input,
-) -> (State, @cmd.Cmd) {
-  let commands : Array[@cmd.Cmd] = []
-  commands.push(@pty.sync_cloud_account(input.cloud_access))
-  let live_channels = input.live_channels.map(channel => {
-    Connection::Host(channel)
-  })
-  for
-    connection in self.live_channels +
-    self.tabs.map(tab => tab.workspace.channel()) {
-    if connection is Cloud(account~, epoch~, ..) &&
-      input.cloud_access.map(access => (access.account, access.epoch)) ==
-      Some((account, epoch)) &&
-      !live_channels.contains(connection) {
-      live_channels.push(connection)
-    }
-  }
-  let mut state = self
-  for channel in self.live_channels {
-    if !live_channels.contains(channel) {
-      let was_shown = state.shown
-        .bind(key => state.tab_by_key(key))
-        .map_or(false, tab => tab.workspace.channel() == channel)
-      let (command, next) = disconnect(dispatch, state, channel)
-      commands.push(command)
-      state = if channel is Cloud(..) {
-        {
-          ..next,
-          open: next.open && !was_shown,
-          cloud_failures: next.cloud_failures.filter(failed => {
-            failed.0 != channel
-          }),
-          interrupted_channels: next.interrupted_channels.filter(current => {
-            current != channel
-          }),
-        }
-      } else {
-        next
+fn Controller::deliver(
+  self : Controller,
+  captured_id : Int32?,
+  command : Command,
+  on_command_not_started~ : (String, String) -> @cmd.Cmd,
+) -> @cmd.Cmd {
+  match (captured_id, self.binding) {
+    (Some(expected), Some(current)) if expected == current.id =>
+      (current.emit)(External(command))
+    _ =>
+      match command.kind {
+        RunCommand(shell~, ..) =>
+          on_command_not_started(shell, ui(English, ConnectionFailed(None)))
+        _ => @cmd.none
       }
-    }
   }
-  state = state.close_without_devices(
-    input.has_devices || input.cloud_access is Some(_),
-  )
-  let (state, sync_command) = sync(dispatch, state, input.ctx)
-  commands.push(sync_command)
-  // Output and running-tab keystrokes bypass Rabbita, so refresh the terminal
-  // package's imperative routing after the low-frequency state transition that
-  // can change it. This is a projection of `State`, not a second state owner.
-  commands.push(state.sync_host_routes(dispatch, input.ctx))
-  ({ ..state, live_channels, }, @cmd.batch(commands))
 }
 
 ///|
-/// Render the root-owned terminal surface (`.terminal-surface`) and mount one
-/// keyed `@xterm.view` per live tab via `Val::assoc_by`. The outer drawer
-/// shell (`.terminal-panel` and its resize handle) is owned by the application
-/// layout layer.
-pub fn component(
-  locale : @rabbita.Val[@i18n.Locale],
-  input : @rabbita.Val[Input],
-  state : @rabbita.Val[State],
-  dispatch : @cmd.Emit[Msg],
+/// Dispatch one discrete command to the bound terminal component.
+/// Validates binding identity at execution time so commands queued for a
+/// retired component instance cannot be delivered to a later mount, and
+/// surfaces `CommandNotStarted` explicitly when `RunCommand` hits an unmounted
+/// controller instead of silently dropping it.
+pub fn Controller::dispatch(
+  self : Controller,
+  command : Command,
+  on_command_not_started~ : (String, String) -> @cmd.Cmd,
+) -> @cmd.Cmd {
+  let captured_id = self.binding.map(b => b.id)
+  @cmd.custom_cmd(scheduler => {
+    scheduler.add(self.deliver(captured_id, command, on_command_not_started~))
+  })
+}
+
+///|
+let next_terminal_sub_id : Ref[Int32] = Ref(0)
+
+///|
+fn fresh_terminal_sub_key() -> String {
+  next_terminal_sub_id.val += 1
+  "__openseek_terminal_\{next_terminal_sub_id.val}"
+}
+
+///|
+/// Mount the self-contained terminal surface (`.terminal-surface`) with
+/// component-local tab/PTY state and one keyed `@xterm.view` per live tab via
+/// `Val::assoc_by`.
+///
+/// The outer `.terminal-panel` drawer shell and resize handle are owned by the
+/// application layout layer, which must keep this component mounted while
+/// hidden so live tabs and PTYs outlive panel closes and page switches.
+pub fn view(
+  controller~ : Controller,
+  locale~ : @rabbita.Val[@i18n.Locale],
+  props~ : @rabbita.Val[Props],
+  on_panel_action~ : (PanelAction) -> @cmd.Cmd,
+  on_command_not_started~ : (String, String) -> @cmd.Cmd,
+  on_command_finished~ : (String, Int32?, String, Bool) -> @cmd.Cmd,
+  on_link~ : (String) -> @cmd.Cmd,
+  on_input_failed~ : (String) -> @cmd.Cmd,
 ) -> @rabbita.Val[@html.Html] {
-  let active_key : @rabbita.Val[String?] = state.map2(input, (state, input) => {
-    if state.open {
+  let callbacks : Callbacks = {
+    on_panel_action,
+    on_command_not_started,
+    on_command_finished,
+    on_link,
+    on_input_failed,
+  }
+  let sync_props : @rabbita.Val[SyncProps] = props.map(p => p.sync_props())
+  let sub_key = fresh_terminal_sub_key()
+  let (state, dispatch) = @rabbita.create_state_with_input(
+    input=sync_props,
+    init=(emit, initial) => {
+      let (next, cmd) = sync(emit, State::empty(), initial)
+      (next, @cmd.batch([cmd, next.sync_host_routes(emit, initial.ctx)]))
+    },
+    update=(current, input, msg, emit) => {
+      step(emit, callbacks, current, input, msg)
+    },
+    subscriptions=(_, _, emit) => {
+      @sub.custom_sub(
+        sub_key,
+        @sub.Scope::Local,
+        TerminalSub,
+        @sub.SubLoader((_, _) => {
+          let binding_id = controller.bind(emit)
+          Some({
+            unload: _ => controller.unbind(binding_id),
+            update_tagger: _ => (),
+          })
+        }),
+      )
+    },
+  )
+  let active_key : @rabbita.Val[String?] = state.map2(sync_props, (state, input) => {
+    if input.open && !state.is_closing_panel(input) {
       state.active_tab(input.ctx).map(tab => tab.key)
     } else {
       None
     }
   })
   let focus_req : @rabbita.Val[FocusRequest?] = state.map(state => state.focus)
-  let dark_mode : @rabbita.Val[Bool] = input.map(input => input.ctx.dark_mode)
-  let font_scale : @rabbita.Val[Int32] = input.map(input => input.font_scale)
+  let dark_mode : @rabbita.Val[Bool] = props.map(p => p.dark_mode)
+  let font_scale : @rabbita.Val[Int32] = props.map(p => p.font_scale)
   let tab_keys : @rabbita.Val[@vector.Vector[String]] = state.map(state => {
     @vector.from_array(state.tabs.map(tab => tab.key))
   })
   let rendered_tabs = tab_keys.assoc_by(
     (key, _) => {
-      let props : @rabbita.Val[@xterm.Props] = active_key.map4(
+      let xterm_props : @rabbita.Val[@xterm.Props] = active_key.map4(
         focus_req,
         dark_mode,
         font_scale,
@@ -143,7 +169,7 @@ pub fn component(
         },
       )
       @xterm.view(
-        props~,
+        props=xterm_props,
         on_attach=handle => term_host.attach(key, handle),
         on_detach=handle => term_host.detach(key, handle),
         on_ready=size => {
@@ -161,29 +187,26 @@ pub fn component(
         on_resize=size => {
           dispatch(ViewportResized(key~, cols=size.cols, rows=size.rows))
         },
-        on_link=url => dispatch(Notify(LinkActivated(url~))),
+        on_link=url => (callbacks.on_link)(url),
       ).map(html => (key, html))
     },
     by=key => key,
   )
-  let view_state : @rabbita.Val[PanelViewState] = state.map2(input, (
+  let view_state : @rabbita.Val[PanelViewState] = state.map2(props, (
     state,
-    input,
-  ) => state.panel_view_state(input.ctx))
+    props,
+  ) => state.panel_view_state(props.ctx, maximized=props.panel.maximized))
   view_state.view3(locale, rendered_tabs, (view_state, locale, rendered_tabs) => {
     let instances : Map[String, @html.Html] = Map([])
     for entry in rendered_tabs {
       instances[entry.0] = entry.1
     }
-    surface_view(locale~, dispatch, view_state, instances~)
+    surface_view(
+      locale~,
+      dispatch,
+      callbacks.on_panel_action,
+      view_state,
+      instances~,
+    )
   })
-}
-
-///|
-test "terminal visibility distinguishes disconnect from device removal" {
-  let open = { ..State::empty(), open: true, }
-  let disconnected = open.close_without_devices(true)
-  assert_true(disconnected.open)
-  let signed_out = open.close_without_devices(false)
-  assert_false(signed_out.open)
 }
