@@ -493,20 +493,27 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   font-size: var(--font-size-md);
 }
 
+.empty:has(> .prompt-pills) {
+  container: empty-chat / inline-size;
+}
+
 .prompt-pills {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, max-content));
   align-items: center;
   justify-content: center;
   gap: var(--space-4);
+  width: fit-content;
+  min-width: 0;
   max-width: 100%;
   margin-top: 1.15rem;
+  margin-inline: auto;
 }
 
 .prompt-pill {
   --icon-size: var(--icon-lg);
   appearance: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
@@ -586,24 +593,13 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   }
 }
 
-@container main-pane (width < 560px) {
-  .empty:has(> .prompt-pills) {
-    padding-inline: var(--space-3);
-  }
-
+@container empty-chat (width < 44rem) {
   .prompt-pills {
-    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: fit-content;
-    max-width: 100%;
-    margin-inline: auto;
-    gap: var(--space-4);
   }
 
   .prompt-pill {
     justify-content: flex-start;
-    min-height: 2.375rem;
-    padding-inline: 1rem;
   }
 
   .prompt-pill-label {
@@ -612,7 +608,18 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   }
 }
 
-@container main-pane (width < 280px) {
+@container main-pane (width < 560px) {
+  .empty:has(> .prompt-pills) {
+    padding-inline: var(--space-3);
+  }
+
+  .prompt-pill {
+    min-height: 2.375rem;
+    padding-inline: 1rem;
+  }
+}
+
+@container empty-chat (width < 16rem) {
   .prompt-pills {
     grid-template-columns: minmax(0, 1fr);
   }
