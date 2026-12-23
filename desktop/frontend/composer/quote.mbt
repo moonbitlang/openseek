@@ -42,47 +42,62 @@ pub fn Input::quote_target(self : Input) -> Identity? {
 }
 
 ///|
-/// Move to the message input and show the end of its text.
 // language = javascript
-extern "js" fn reveal_message_end(id : String) -> Unit =
-  #| id => {
-  #|   const input = document.getElementById(id)
-  #|   if (!(input instanceof HTMLTextAreaElement)) return
-  #|   input.focus({ preventScroll: true })
-  #|   input.setSelectionRange(input.value.length, input.value.length)
-  #|   input.scrollTop = input.scrollHeight
+extern "js" fn set_textarea_selection_range(
+  input : @dom.HTMLElement,
+  start : Int32,
+  end : Int32,
+) -> Unit =
+  #| (input, start, end) => {
+  #|   if (input instanceof HTMLTextAreaElement) input.setSelectionRange(start, end)
   #| }
 
 ///|
-/// Focus the message input and select the first `【...】` or `[...]`
-/// placeholder, falling back to the end of the text.
-// language = javascript
-extern "js" fn reveal_prompt_placeholder(id : String) -> Unit =
-  #| id => {
-  #|   const input = document.getElementById(id)
-  #|   if (!(input instanceof HTMLTextAreaElement)) return
-  #|   input.focus({ preventScroll: true })
-  #|   const value = input.value
-  #|   let bestStart = -1
-  #|   let bestEnd = -1
-  #|   for (const [open, close] of [["【", "】"], ["[", "]"]]) {
-  #|     const openIdx = value.indexOf(open)
-  #|     if (openIdx === -1) continue
-  #|     const closeIdx = value.indexOf(close, openIdx + open.length)
-  #|     if (closeIdx === -1) continue
-  #|     if (bestStart === -1 || openIdx < bestStart) {
-  #|       bestStart = openIdx
-  #|       bestEnd = closeIdx + close.length
-  #|     }
-  #|   }
-  #|   if (bestStart !== -1) {
-  #|     input.scrollTop = 0
-  #|     input.setSelectionRange(bestStart, bestEnd)
-  #|   } else {
-  #|     input.setSelectionRange(value.length, value.length)
-  #|     input.scrollTop = input.scrollHeight
-  #|   }
-  #| }
+/// UTF-16 offset range `(start, end)` of the first non-empty `【...】` or
+/// `[...]` placeholder in `text`, including its brackets.
+fn first_prompt_placeholder(text : String) -> (Int32, Int32)? {
+  let mut best : (Int32, Int32)? = None
+  for pair in [("【", "】"), ("[", "]")] {
+    let (open, close) = pair
+    let mut search_from = 0
+    while text[search_from:].find(open) is Some(rel_open) {
+      let open_idx = search_from + rel_open
+      let after_open = open_idx + open.length()
+      guard text[after_open:].find(close) is Some(rel_close) else { break }
+      let end_idx = after_open + rel_close + close.length()
+      if rel_close > 0 {
+        match best {
+          Some((best_start, _)) if open_idx >= best_start => ()
+          _ => best = Some((open_idx, end_idx))
+        }
+        break
+      }
+      search_from = end_idx
+    }
+  }
+  best
+}
+
+///|
+/// Focus the message `<textarea>` and either highlight its first placeholder or
+/// place the caret at the end of its text.
+fn focus_textarea_selection(id : String, select_placeholder~ : Bool) -> Unit {
+  guard @dom.document().get_element_by_id(id).to_option() is Some(element) &&
+    element.matches("textarea") &&
+    element.to_html_element() is Some(input) else {
+    return
+  }
+  let value = input.get_property("value").to_option().unwrap_or("")
+  input.focus_with_options(prevent_scroll=true)
+  if select_placeholder && first_prompt_placeholder(value) is Some((start, end)) {
+    input.set_scroll_top(0.0)
+    set_textarea_selection_range(input, start, end)
+  } else {
+    let end = value.length()
+    set_textarea_selection_range(input, end, end)
+    input.set_scroll_top(input.get_scroll_height())
+  }
+}
 
 ///|
 /// What replying to `text` with `comment` writes after a draft holding
@@ -163,7 +178,12 @@ fn Model::quote_replied(
     }
     return (
       model,
-      @cmd.batch([changed, submitted, reply.accepted, focus_prompt_template()]),
+      @cmd.batch([
+        changed,
+        submitted,
+        reply.accepted,
+        focus_composer(select_placeholder=true),
+      ]),
     )
   }
   // A `!` draft is a shell command; a reply appended to it would run as one.
@@ -218,15 +238,14 @@ fn Model::quote_replied(
 }
 
 ///|
-/// Focus the message composer after its draft has rendered, preserving text.
-pub fn focus_message_end() -> @cmd.Cmd {
+fn focus_composer(select_placeholder~ : Bool) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       if shell_editor_focus.val is Some(focus) {
         focus()
       } else if !@mobile_shell.owns(Composer) ||
         @mobile_shell.composer_cloud_only() {
-        reveal_message_end(MessageInputId)
+        focus_textarea_selection(MessageInputId, select_placeholder~)
       }
     },
     kind=@cmd.after_render,
@@ -234,16 +253,7 @@ pub fn focus_message_end() -> @cmd.Cmd {
 }
 
 ///|
-fn focus_prompt_template() -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if shell_editor_focus.val is Some(focus) {
-        focus()
-      } else if !@mobile_shell.owns(Composer) ||
-        @mobile_shell.composer_cloud_only() {
-        reveal_prompt_placeholder(MessageInputId)
-      }
-    },
-    kind=@cmd.after_render,
-  )
+/// Focus the message composer after its draft has rendered, preserving text.
+pub fn focus_message_end() -> @cmd.Cmd {
+  focus_composer(select_placeholder=false)
 }
