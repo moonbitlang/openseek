@@ -322,6 +322,20 @@ html {
   animation: var(--spinner-animation);
 }
 
+.progress-track {
+  display: flex;
+  height: 5px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+}
+
+.progress-fill {
+  flex: none;
+  width: var(--progress-width, 0%);
+  height: 100%;
+  transition: width var(--progress-transition, 0.2s ease);
+}
+
 @keyframes spinner-turn {
   to {
     transform: rotate(360deg);

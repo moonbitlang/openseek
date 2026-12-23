@@ -55,10 +55,13 @@ pub fn State::settings_controls(
         @rui.button(@settings.text(locale, RestartToInstall(version))),
       )
     Downloading(version~, progress~) => {
-      let (fill_class, fill_style) = match progress.percentage() {
+      let fill = match progress.percentage() {
         Some(percent) =>
-          ("update-progress-fill", ["--progress-width: \{percent}%"])
-        None => ("update-progress-fill indeterminate", [])
+          @ui.progress_fill(
+            class="update-progress-fill",
+            percent_tenths=percent * 10,
+          )
+        None => @ui.progress_fill(class="update-progress-fill indeterminate")
       }
       controls.push(
         @html.div(class="update-progress", [
@@ -66,12 +69,7 @@ pub fn State::settings_controls(
             class="update-status",
             progress.status_text(version, locale~),
           ),
-          // The runtime supplies only the measured percentage. CSS owns the
-          // width property and appearance; the adjacent text is the
-          // accessible progress value.
-          @html.div(class="update-progress-track", [
-            @html.div(class=fill_class, style=fill_style, ""),
-          ]),
+          @ui.progress_track(class="update-progress-track", [fill]),
         ]),
       )
     }

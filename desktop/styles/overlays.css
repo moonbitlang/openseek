@@ -350,17 +350,12 @@
 }
 .update-progress-track {
   width: 100%;
-  height: 5px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
   background: var(--color-control-surface);
 }
 .update-progress-fill {
-  width: var(--progress-width, 0%);
-  height: 100%;
+  --progress-transition: 120ms linear;
   border-radius: inherit;
   background: var(--color-accent);
-  transition: width 120ms linear;
 }
 .update-progress-fill.indeterminate {
   width: 35%;
