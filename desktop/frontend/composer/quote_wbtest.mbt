@@ -499,12 +499,26 @@ fn Model::template_selected(
 }
 
 ///|
-test "prompt templates replace untouched starter templates and append after user edits" {
-  let input = Input::fixture("")
+test "prompt templates always replace existing input text while keeping attachments" {
+  let base = Input::fixture("")
+  let input = {
+    ..base,
+    shell: ShellAvailable,
+    presentation: { ..base.presentation, images_enabled: true, },
+  }
+  let image : Image = {
+    name: "report.png",
+    url: "data:image/png;base64,image",
+  }
   let first = "帮我制作一份关于【填写主题】的演示文稿"
   let second = "帮我制作一个 3D 游戏，主题是【游戏主题】"
-  let after_first = Model(input).template_selected(input, first)
+  let initial = Model(input).with_entry({
+    ..Entry(input),
+    draft: { ..input.draft, images: [image], },
+  })
+  let after_first = initial.template_selected(input, first)
   assert_eq(after_first.active(input).draft.task, first)
+  assert_eq(after_first.active(input).draft.images, [image])
   let switched = after_first.template_selected(input, second)
   assert_eq(switched.active(input).draft.task, second)
   let (edited, _) = switched.update(
@@ -513,9 +527,15 @@ test "prompt templates replace untouched starter templates and append after user
     Msg::test_emit(),
     Action::test_emit(),
   )
-  let appended = edited.template_selected(input, first)
-  assert_eq(
-    appended.active(input).draft.task,
-    "帮我制作一个 3D 游戏，主题是太空探险\n\n" + first,
+  let replaced = edited.template_selected(input, first)
+  assert_eq(replaced.active(input).draft.task, first)
+  assert_eq(replaced.active(input).draft.images, [image])
+  let (shell_typed, _) = replaced.update(
+    input,
+    TextChanged("!echo hello"),
+    Msg::test_emit(),
+    Action::test_emit(),
   )
+  let replaced_shell = shell_typed.template_selected(input, second)
+  assert_eq(replaced_shell.active(input).draft.task, second)
 }

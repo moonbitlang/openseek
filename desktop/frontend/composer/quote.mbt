@@ -55,22 +55,18 @@ extern "js" fn reveal_message_end(id : String) -> Unit =
 
 ///|
 /// Focus the message input and select the first `【...】` or `[...]`
-/// placeholder starting at `from_index`, falling back to the end of the text.
+/// placeholder, falling back to the end of the text.
 // language = javascript
-extern "js" fn reveal_prompt_placeholder(
-  id : String,
-  from_index : Int32,
-) -> Unit =
-  #| (id, fromIndex) => {
+extern "js" fn reveal_prompt_placeholder(id : String) -> Unit =
+  #| id => {
   #|   const input = document.getElementById(id)
   #|   if (!(input instanceof HTMLTextAreaElement)) return
   #|   input.focus({ preventScroll: true })
   #|   const value = input.value
-  #|   const start = Math.max(0, Math.min(fromIndex, value.length))
   #|   let bestStart = -1
   #|   let bestEnd = -1
   #|   for (const [open, close] of [["【", "】"], ["[", "]"]]) {
-  #|     const openIdx = value.indexOf(open, start)
+  #|     const openIdx = value.indexOf(open)
   #|     if (openIdx === -1) continue
   #|     const closeIdx = value.indexOf(close, openIdx + open.length)
   #|     if (closeIdx === -1) continue
@@ -80,6 +76,7 @@ extern "js" fn reveal_prompt_placeholder(
   #|     }
   #|   }
   #|   if (bestStart !== -1) {
+  #|     input.scrollTop = 0
   #|     input.setSelectionRange(bestStart, bestEnd)
   #|   } else {
   #|     input.setSelectionRange(value.length, value.length)
@@ -135,9 +132,7 @@ fn Model::quote_replied(
   emit : @cmd.Emit[Msg],
   action_emit : @cmd.Emit[Action],
 ) -> (Model, @cmd.Cmd) {
-  // A `!` draft is a shell command; a reply appended to it would run as one.
   guard input.quote_target() == Some(reply.identity) &&
-    input.shell_command(entry.draft) is None &&
     (reply.images.is_empty() || input.presentation.images_enabled) else {
     return (self, reply.declined)
   }
@@ -146,24 +141,15 @@ fn Model::quote_replied(
     if trimmed.is_empty() {
       return (self, reply.declined)
     }
-    let replace = entry.draft.task.trim().is_empty() ||
-      entry.last_template == Some(entry.draft.task)
-    let (task, last_template, focus_offset) = if replace {
-      (trimmed, Some(trimmed), 0)
-    } else {
-      let prefix = entry.draft.task.trim_end().to_owned() + "\n\n"
-      (prefix + trimmed, None, prefix.length())
-    }
     let (model, changed) = self.commit_entry_change(
       entry,
       {
         ..entry,
         draft: {
           ..entry.draft,
-          task,
+          task: trimmed,
           images: [..entry.draft.images, ..reply.images],
         },
-        last_template,
         completion: None,
         history_back: None,
       },
@@ -177,13 +163,12 @@ fn Model::quote_replied(
     }
     return (
       model,
-      @cmd.batch([
-        changed,
-        submitted,
-        reply.accepted,
-        focus_prompt_template(focus_offset),
-      ]),
+      @cmd.batch([changed, submitted, reply.accepted, focus_prompt_template()]),
     )
+  }
+  // A `!` draft is a shell command; a reply appended to it would run as one.
+  guard input.shell_command(entry.draft) is None else {
+    return (self, reply.declined)
   }
   let insertion = match reply.content {
     PromptTemplate(_)
@@ -249,14 +234,14 @@ pub fn focus_message_end() -> @cmd.Cmd {
 }
 
 ///|
-fn focus_prompt_template(from_index : Int32) -> @cmd.Cmd {
+fn focus_prompt_template() -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       if shell_editor_focus.val is Some(focus) {
         focus()
       } else if !@mobile_shell.owns(Composer) ||
         @mobile_shell.composer_cloud_only() {
-        reveal_prompt_placeholder(MessageInputId, from_index)
+        reveal_prompt_placeholder(MessageInputId)
       }
     },
     kind=@cmd.after_render,
