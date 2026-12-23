@@ -1014,6 +1014,9 @@ test "PanelViewState stays equal across ViewportResized and changes on InputPaus
   )
   assert_true(resized != running)
   assert_true(resized.panel_view_state(ctx) == before)
+  let (_, hidden, _) = resized.handle(emit, Msg::toggle(), input)
+  assert_false(hidden.is_open())
+  assert_true(hidden.panel_view_state(ctx) == before)
   let (_, paused, _) = resized.handle(
     emit,
     InputPaused(

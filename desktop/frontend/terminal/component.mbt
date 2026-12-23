@@ -104,15 +104,16 @@ pub fn State::reconcile(
 }
 
 ///|
-/// Render the root-owned terminal state and mount one keyed `@xterm.view` per
-/// live tab via `Val::assoc_by`.
+/// Render the root-owned terminal surface (`.terminal-surface`) and mount one
+/// keyed `@xterm.view` per live tab via `Val::assoc_by`. The outer drawer
+/// shell (`.terminal-panel` and its resize handle) is owned by the application
+/// layout layer.
 pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
   input : @rabbita.Val[Input],
   state : @rabbita.Val[State],
   dispatch : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  let resize_handle = terminal_resize_handle()
   let active_key : @rabbita.Val[String?] = state.map2(input, (state, input) => {
     if state.open {
       state.active_tab(input.ctx).map(tab => tab.key)
@@ -169,17 +170,12 @@ pub fn component(
     state,
     input,
   ) => state.panel_view_state(input.ctx))
-  view_state.view4(locale, resize_handle, rendered_tabs, (
-    view_state,
-    locale,
-    resize_handle,
-    rendered_tabs,
-  ) => {
+  view_state.view3(locale, rendered_tabs, (view_state, locale, rendered_tabs) => {
     let instances : Map[String, @html.Html] = Map([])
     for entry in rendered_tabs {
       instances[entry.0] = entry.1
     }
-    panel_view(locale~, dispatch, view_state, resize_handle~, instances~)
+    surface_view(locale~, dispatch, view_state, instances~)
   })
 }
 

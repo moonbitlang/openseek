@@ -74,3 +74,56 @@ fn Model::terminal_ctx_for(
     }
   }
 }
+
+///|
+/// Drag-to-resize for the bottom terminal panel's top seam. Writes
+/// `--terminal-height` directly via CSSOM on `.content`; each mounted
+/// `@xterm.view`'s ResizeObserver in `ui/xterm` notices each size change and
+/// re-fits the visible emulator.
+fn terminal_resize_handle() -> @rabbita.Val[@html.Html] {
+  @resize_handle.resize_handle(
+    spec=@rabbita.Val::constant(
+      @resize_handle.Spec(
+        axis=Row,
+        container=".content",
+        edge=End,
+        property="--terminal-height",
+        min_px=180.0,
+        reserve_px=180.0,
+      ),
+    ),
+    class=@rabbita.Val::constant("resize-handle terminal-resize-handle"),
+  )
+}
+
+///|
+/// Bottom drawer shell owned by the application layout layer. Keeps the
+/// terminal surface and its emulators mounted at a fixed `.content` sibling
+/// slot while hidden so tabs and PTYs outlive panel closes and page switches.
+fn terminal_panel_view(
+  locale : @rabbita.Val[@i18n.Locale],
+  state : @rabbita.Val[Model],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  let resize_handle = terminal_resize_handle()
+  let surface = @terminal.component(
+    locale,
+    state.map(model => model.terminal_input()),
+    state.map(model => model.terminal),
+    emit.map(msg => Terminal(msg)),
+  )
+  state
+  .map(model => model.terminal.is_open())
+  .view3(resize_handle, surface, (open, resize_handle, surface) => {
+    @html.div(
+      attrs=@html.Attrs::build().class(
+        if open {
+          "terminal-panel open"
+        } else {
+          "terminal-panel"
+        },
+      ),
+      [resize_handle, surface],
+    )
+  })
+}

@@ -86,6 +86,7 @@ import {
   "openseek_desktop/frontend/preview",
   "openseek_desktop/frontend/browser_chrome",
   "openseek_desktop/frontend/resource",
+  "openseek_desktop/frontend/ui/resize_handle",
   "openseek_desktop/frontend/ui/select",
   "openseek_desktop/frontend/self_update",
   "openseek_desktop/frontend/source_selector",
