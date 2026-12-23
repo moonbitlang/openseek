@@ -1,0 +1,12 @@
+import {
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/js",
+  "moonbitlang/editor/base/browser" @base_browser,
+  "openseek_desktop/frontend/interop",
+}
+
+import {
+  "moonbitlang/async",
+} for "test"
+
+supported_targets = "js"

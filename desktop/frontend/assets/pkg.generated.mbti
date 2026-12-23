@@ -1,0 +1,23 @@
+// Generated file, DON'T EDIT IT
+package "openseek_desktop/frontend/assets"
+
+import {
+  "moonbit-community/rabbita/cmd",
+}
+
+// Values
+pub fn is_stylesheet_loaded(String) -> Bool
+
+pub async fn load_script(String) -> Unit
+
+pub async fn load_stylesheet(String) -> Unit
+
+pub fn with_stylesheet(String, on_ready~ : @cmd.Cmd, on_error~ : (String) -> @cmd.Cmd) -> @cmd.Cmd
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
