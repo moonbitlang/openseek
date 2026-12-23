@@ -1411,11 +1411,9 @@ main>.cloud-icp-filing {
   transform: rotate(45deg);
 }
 
-/* Container units keep the top-layer menu sized to a chat column narrowed by
-   the editor panel. Shared anchor positioning prefers below and flips when
-   needed. */
+/* The chat column and the anchor's chosen side can each be the tighter bound. */
 .composer-picker-menu {
-  --menu-available-width: calc(100cqi - 20px);
+  --menu-available-width: min(100%, calc(100cqi - 20px));
 }
 
 /* The reasoning chip follows the model chip. Right anchoring makes its short
