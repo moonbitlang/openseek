@@ -61,6 +61,13 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    focusCalls: 0,
   #|    disposeCalls: 0,
   #|    writeBase64Calls: 0,
+  #|    loadAddonCalls: 0,
+  #|    webglConstructCalls: 0,
+  #|    webglDisposeCalls: 0,
+  #|    webglLossSubDisposeCalls: 0,
+  #|    webglThrowOnConstruct: false,
+  #|    webglThrowOnLoad: false,
+  #|    webglLossCallback: null,
   #|    pendingWriteCallbacks: [],
   #|    pendingFenceCallbacks: [],
   #|    throwOnWrite: false,
@@ -74,6 +81,11 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    options: { scrollback: 10000 },
   #|    focus() { state.focusCalls += 1; },
   #|    dispose() { state.disposeCalls += 1; },
+  #|    loadAddon(addon) {
+  #|      state.loadAddonCalls += 1;
+  #|      if (state.webglThrowOnLoad) throw new Error("loadAddon failed");
+  #|      state.loadedAddon = addon;
+  #|    },
   #|    write(data, cb) {
   #|      if (state.throwOnWrite) throw new Error("write overflow");
   #|      state.pendingFenceCallbacks.push({ data, cb });
@@ -98,7 +110,23 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    fit() { state.fitCalls += 1; },
   #|  };
   #|  const element = { clientWidth: 640, clientHeight: 240 };
+  #|  class MockWebglAddon {
+  #|    constructor() {
+  #|      state.webglConstructCalls += 1;
+  #|      if (state.webglThrowOnConstruct) throw new Error("webgl2 unsupported");
+  #|    }
+  #|    onContextLoss(cb) {
+  #|      state.webglLossCallback = cb;
+  #|      return {
+  #|        dispose() { state.webglLossSubDisposeCalls += 1; },
+  #|      };
+  #|    }
+  #|    dispose() {
+  #|      state.webglDisposeCalls += 1;
+  #|    }
+  #|  }
   #|  globalThis.__openseek_xterm = {
+  #|    WebglAddon: MockWebglAddon,
   #|    writeBase64(_term, data, done) {
   #|      state.writeBase64Calls += 1;
   #|      if (state.throwOnWrite) throw new Error("writeBase64 failed");
@@ -124,6 +152,12 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|      if (!next) return;
   #|      for (let i = 0; i < times; i++) next.cb();
   #|    },
+  #|    triggerWebglContextLoss() {
+  #|      if (state.webglLossCallback) state.webglLossCallback();
+  #|    },
+  #|    removeWebglAddon() {
+  #|      delete globalThis.__openseek_xterm.WebglAddon;
+  #|    },
   #|  };
   #|}
 
@@ -139,6 +173,7 @@ fn make_test_handle(
     fit: mock.get_with_string("fit"),
     element,
     observer: None,
+    webgl: NotLoaded,
     disposables: [],
     focus_tracker,
     unmounted: false,
@@ -563,4 +598,98 @@ async test "mount_widget_slot leaves focus on the previous control until xterm f
   doc["activeElement"] = search
   assert_false(should_restore_focus(slot.focus_baseline))
   unmount_widget_slot(slot, _ => ())
+}
+
+///|
+test "ensure_webgl loads once and falls back cleanly on context loss" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+  let state : @js.Value = mock.get_with_string("state")
+
+  // First call loads WebglAddon once; repeated calls are no-ops.
+  handle.mounted.ensure_webgl()
+  handle.mounted.ensure_webgl()
+  assert_eq((state.get_with_string("webglConstructCalls") : Int32), 1)
+  assert_eq((state.get_with_string("loadAddonCalls") : Int32), 1)
+  assert_true(handle.mounted.webgl is Loaded(_, Some(_)))
+
+  // Context loss disposes listener and addon once and disables retries.
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerWebglContextLoss",
+    no_args(),
+  )
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerWebglContextLoss",
+    no_args(),
+  )
+  assert_eq((state.get_with_string("webglLossSubDisposeCalls") : Int32), 1)
+  assert_eq((state.get_with_string("webglDisposeCalls") : Int32), 1)
+  assert_true(handle.mounted.webgl is Disabled)
+  handle.mounted.ensure_webgl()
+  assert_eq((state.get_with_string("webglConstructCalls") : Int32), 1)
+}
+
+///|
+test "ensure_webgl falls back to DOM when addon is unavailable or throws" {
+  // Missing WebglAddon constructor.
+  let mock1 = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock1.apply_with_string("restore", no_args())
+  }
+  let _ : @js.Value = mock1.apply_with_string("removeWebglAddon", no_args())
+  let h1 = make_test_handle(mock1)
+  h1.mounted.ensure_webgl()
+  assert_true(h1.mounted.webgl is Disabled)
+
+  // Constructor throws (e.g. WebGL2 unsupported).
+  let mock2 = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock2.apply_with_string("restore", no_args())
+  }
+  let state2 : @js.Value = mock2.get_with_string("state")
+  state2.set_with_string("webglThrowOnConstruct", true)
+  let h2 = make_test_handle(mock2)
+  h2.mounted.ensure_webgl()
+  assert_true(h2.mounted.webgl is Disabled)
+  assert_eq((state2.get_with_string("loadAddonCalls") : Int32), 0)
+
+  // loadAddon throws: disposes listener and addon and disables WebGL.
+  let mock3 = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock3.apply_with_string("restore", no_args())
+  }
+  let state3 : @js.Value = mock3.get_with_string("state")
+  state3.set_with_string("webglThrowOnLoad", true)
+  let h3 = make_test_handle(mock3)
+  h3.mounted.ensure_webgl()
+  assert_true(h3.mounted.webgl is Disabled)
+  assert_eq((state3.get_with_string("webglLossSubDisposeCalls") : Int32), 1)
+  assert_eq((state3.get_with_string("webglDisposeCalls") : Int32), 1)
+}
+
+///|
+test "detach_listeners disposes WebGL context-loss listener without forcing DOM recreation" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+  let state : @js.Value = mock.get_with_string("state")
+  handle.mounted.ensure_webgl()
+  handle.mounted.unmounted = true
+  handle.mounted.detach_listeners()
+  assert_eq((state.get_with_string("webglLossSubDisposeCalls") : Int32), 1)
+  assert_eq((state.get_with_string("webglDisposeCalls") : Int32), 0)
+  // Late context-loss callback after unmount is a no-op.
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerWebglContextLoss",
+    no_args(),
+  )
+  assert_eq((state.get_with_string("webglDisposeCalls") : Int32), 0)
+  handle.mounted.dispose_now()
+  assert_true(handle.mounted.webgl is Disabled)
+  assert_eq((state.get_with_string("disposeCalls") : Int32), 1)
 }

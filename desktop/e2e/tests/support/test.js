@@ -6,8 +6,63 @@ import { test as base, expect } from '@playwright/test';
 // unless they are tagged `@motion` because they check motion itself.
 const stillCSS = '*, *::before, *::after { transition: none !important; animation: none !important; }';
 
+// Track mounted xterm instances so terminal specs can read the active buffer
+// whether xterm renders through WebGL (<canvas>) or falls back to DOM rows.
+const installTerminalReader = () => {
+  const terminals = new WeakMap();
+  let bundle;
+  Object.defineProperty(globalThis, '__openseek_xterm', {
+    configurable: true,
+    get() {
+      return bundle;
+    },
+    set(value) {
+      if (value && typeof value.Terminal === 'function') {
+        const BaseTerminal = value.Terminal;
+        bundle = {
+          ...value,
+          Terminal: class extends BaseTerminal {
+            open(parent) {
+              super.open(parent);
+              if (parent) terminals.set(parent, this);
+              if (this.element) terminals.set(this.element, this);
+            }
+          },
+        };
+      } else {
+        bundle = value;
+      }
+    },
+  });
+  globalThis.__openseek_e2e_terminal_text = el => {
+    if (!el) return '';
+    const host = el.closest?.('.terminal-instance') ?? el;
+    const term =
+      terminals.get(el) ||
+      terminals.get(host) ||
+      terminals.get(host?.querySelector?.('.xterm'));
+    if (!term) {
+      return el.querySelector?.('.xterm-rows')?.textContent ?? el.textContent ?? '';
+    }
+    const buf = term.buffer?.active;
+    if (!buf) return '';
+    const lines = [];
+    for (let i = 0; i < buf.length; i++) {
+      const line = buf.getLine(i);
+      if (line) lines.push(line.translateToString(true));
+    }
+    return lines.join('\n');
+  };
+};
+
+export async function terminalText(locator) {
+  if (await locator.count() === 0) return '';
+  return locator.evaluate(el => globalThis.__openseek_e2e_terminal_text(el));
+}
+
 export const test = base.extend({
   context: async ({ context }, use, testInfo) => {
+    await context.addInitScript(installTerminalReader);
     if (!testInfo.tags.includes('@motion')) {
       // A constructed sheet adds no DOM node that a test could observe.
       await context.addInitScript(css => {

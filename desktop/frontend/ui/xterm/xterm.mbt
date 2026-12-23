@@ -65,11 +65,19 @@ priv struct PendingWrite {
 }
 
 ///|
+priv enum WebglState {
+  NotLoaded
+  Loaded(@js.Value, @js.Value?)
+  Disabled
+}
+
+///|
 priv struct MountedTerm {
   term : @js.Value
   fit : @js.Value
   element : @dom.Element
   mut observer : @js.Value?
+  mut webgl : WebglState
   disposables : Array[@js.Value]
   focus_tracker : FocusTracker
   mut unmounted : Bool
@@ -389,6 +397,66 @@ fn MountedTerm::drain_completed_writes(self : MountedTerm) -> Unit {
 }
 
 ///|
+fn MountedTerm::detach_webgl_listener(self : MountedTerm) -> Unit {
+  if self.webgl is Loaded(addon, Some(sub)) {
+    self.webgl = Loaded(addon, None)
+    try_call_no_args(sub, "dispose")
+  }
+}
+
+///|
+/// Attach `@xterm/addon-webgl` once the terminal is visible, falling back
+/// silently to xterm's DOM renderer if WebGL2 is unavailable or loses context.
+fn MountedTerm::ensure_webgl(self : MountedTerm) -> Unit {
+  guard !self.unmounted && !self.disposed else { return }
+  guard self.webgl is NotLoaded else { return }
+  guard xterm_module() is Some(module_) else { return }
+  guard js_prop(module_, "WebglAddon") is Some(webgl_ctor) else {
+    self.webgl = Disabled
+    return
+  }
+  let mut created_addon : @js.Value? = None
+  let mut created_sub : @js.Value? = None
+  try {
+    let _ : @js.Value = @js.Error_::wrap(() => {
+      let addon : @js.Value = webgl_ctor.new(no_args())
+      created_addon = Some(addon)
+      let loss_sub : @js.Value? = if js_prop(addon, "onContextLoss") is Some(_) {
+        let on_loss = (_ : @js.Value) => {
+          guard !self.unmounted && !self.disposed else { return }
+          guard self.webgl is Loaded(current, sub) else { return }
+          self.webgl = Disabled
+          if sub is Some(disposable) {
+            try_call_no_args(disposable, "dispose")
+          }
+          try_call_no_args(current, "dispose")
+        }
+        let sub : @js.Value = addon.apply_with_string("onContextLoss", [
+          @js.Value::cast_from(on_loss),
+        ])
+        created_sub = Some(sub)
+        Some(sub)
+      } else {
+        None
+      }
+      self.webgl = Loaded(addon, loss_sub)
+      let _ : @js.Value = self.term.apply_with_string("loadAddon", [addon])
+      @js.Value::cast_from(0)
+    })
+  } catch {
+    _ => {
+      self.webgl = Disabled
+      if created_sub is Some(sub) {
+        try_call_no_args(sub, "dispose")
+      }
+      if created_addon is Some(addon) {
+        try_call_no_args(addon, "dispose")
+      }
+    }
+  }
+}
+
+///|
 /// Dispose the underlying xterm instance and settle any still-outstanding write
 /// completion callbacks in order so caller flow-control windows cannot stall.
 fn MountedTerm::dispose_now(self : MountedTerm) -> Unit {
@@ -396,6 +464,8 @@ fn MountedTerm::dispose_now(self : MountedTerm) -> Unit {
   self.disposed = true
   self.deferred_fit = false
   self.fit_scheduled = false
+  self.detach_webgl_listener()
+  self.webgl = Disabled
   for entry in self.active_writes {
     entry.done = true
   }
@@ -405,6 +475,7 @@ fn MountedTerm::dispose_now(self : MountedTerm) -> Unit {
 
 ///|
 fn MountedTerm::detach_listeners(self : MountedTerm) -> Unit {
+  self.detach_webgl_listener()
   if self.observer is Some(observer) {
     try_call_no_args(observer, "disconnect")
     self.observer = None
@@ -745,6 +816,7 @@ fn mount_xterm_into(
     fit,
     element: el,
     observer: None,
+    webgl: NotLoaded,
     disposables: [],
     focus_tracker,
     unmounted: false,
@@ -781,6 +853,7 @@ fn mount_xterm_into(
       // `on_ready`. Only clear `needs_initial_fit` once cell metrics are
       // actually measurable.
       if initial.visible {
+        mounted.ensure_webgl()
         ignore(mounted.request_fit())
       }
       mounted.install_listeners(dispatch, on_data, on_binary, on_resize)
@@ -898,6 +971,7 @@ fn update_widget_slot(slot : WidgetSlot, next : Props) -> Unit {
         }
       }
       if !prev.visible && next.visible {
+        mounted.ensure_webgl()
         refit = true
       }
       if refit && next.visible {

@@ -149,6 +149,12 @@ const WebArchives = {
     sha: "673cbe9787e0a1c71d27752b72fb76a8115eac77cc9fbc824d5e11bc2a50c9d3",
     path: "node_modules/@xterm/addon-web-links",
   },
+  webgl: {
+    filename: "addon-webgl-0.20.0-beta.300.tgz",
+    url: "https://registry.npmjs.org/@xterm/addon-webgl/-/addon-webgl-0.20.0-beta.300.tgz",
+    sha: "0736eb452b084aa89bb831607acef30fec266e19f36597bc4a6cc5d2656472ef",
+    path: "node_modules/@xterm/addon-webgl",
+  },
   mermaid: {
     filename: "mermaid-11.16.0.tgz",
     url: "https://registry.npmjs.org/mermaid/-/mermaid-11.16.0.tgz",
