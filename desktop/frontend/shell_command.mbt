@@ -142,9 +142,28 @@ fn run_shell_command(
 }
 
 ///|
-/// `!` command `id` never ran: retire its row, say why, and hand the command
-/// back to the composer the way a rejected prompt restores its draft. Newer
-/// writing there is never overwritten.
+/// Restore an unstarted `!` command through the shared composer protocol and
+/// surface `notice`. The composer keeps any newer draft intact.
+fn restore_unstarted_shell(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  owner : @interop.ConversationIdentity,
+  command : String,
+  notice : NotificationMessage,
+) -> (@cmd.Cmd, Model) {
+  let restore = model
+    .command_result_input(owner)
+    .map_or(@cmd.none, input => {
+      dispatch(ComposerCommandResult(@composer.Restore(input, "!" + command)))
+    })
+  let (report, model) = model.notify(dispatch, notice)
+  (@cmd.batch([report, restore]), model)
+}
+
+///|
+/// `!` command `id` never ran on a Host conversation: retire its row, keep
+/// draft presence across the asynchronous composer restore so a fresh chat
+/// stays kept, and hand the command back via `@composer.Restore`.
 fn shell_not_started(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -158,19 +177,39 @@ fn shell_not_started(
     is Some(pending) else {
     return (@cmd.none, model)
   }
-  let restore = conv.task.is_blank() && !conv.composer_draft_present
-  model
-  .replace_conversation({
+  let owner = @interop.Host({ channel, session, })
+  let model = model.replace_conversation({
     ..conv,
     shell_commands: conv.shell_commands.filter(other => other.id != id),
-    task: if restore {
-      "!" + pending.command
-    } else {
-      conv.task
-    },
-    composer_draft_present: conv.composer_draft_present || restore,
+    // Keep draft presence true while `@composer.Restore` is in flight so a
+    // fresh "New chat" does not momentarily appear empty (`draft_empty()`).
+    composer_draft_present: true,
   })
-  .notify_error(dispatch, message)
+  restore_unstarted_shell(dispatch, model, owner, pending.command, Raw(message))
+}
+
+///|
+/// `!` command `shell` never ran on whichever Host or Cloud conversation owns
+/// it: retire its row, restore `!<command>` through `@composer.Restore`, and
+/// report `message`.
+fn shell_command_not_started(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  shell : String,
+  message : String,
+) -> (@cmd.Cmd, Model) {
+  match model.conversation_by_shell(shell) {
+    Some(conv) =>
+      shell_not_started(
+        dispatch,
+        model,
+        conv.device,
+        conv.session_id,
+        shell,
+        message,
+      )
+    None => cloud_shell_not_started(dispatch, model, shell, Raw(message))
+  }
 }
 
 ///|

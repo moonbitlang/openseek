@@ -82,6 +82,51 @@ test "blocked results stay recoverable and restoring a command never overwrites 
 }
 
 ///|
+test "Restore after synchronous shell submission clears pending_submission and restores only when empty" {
+  let initial = Input::shell_fixture("!  echo hi  ")
+  let (submitted, _) = Model(initial).update(
+    initial,
+    SubmitRequested,
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let acknowledged = {
+    ..initial,
+    draft: { ..initial.draft, task: "", },
+    submission_sequence: initial.submission_sequence + 1,
+  }
+  let actions : Array[Action] = []
+  let (restored, _) = submitted.command_result(
+    Restore(acknowledged, "!echo hi"),
+    Msg::test_emit(),
+    @cmd.Emit(action => {
+      actions.push(action)
+      @cmd.none
+    }),
+  )
+  let restored_entry = restored.active(acknowledged)
+  assert_eq(restored_entry.draft.task, "!echo hi")
+  assert_true(restored_entry.pending_submission is None)
+  assert_true(
+    actions is [DraftPresenceChanged(present=true, cleared_source=None, ..)],
+  )
+  // If the user typed a newer draft after submission was acknowledged, Restore
+  // leaves that draft intact.
+  let (retyped, _) = submitted.update(
+    acknowledged,
+    TextChanged("newer writing"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let (kept, _) = retyped.command_result(
+    Restore(acknowledged, "!echo hi"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  assert_eq(kept.active(acknowledged).draft.task, "newer writing")
+}
+
+///|
 test "background command results and late admission remain scoped to their own entry" {
   let first = Input::fixture("draft A")
   let second = {
