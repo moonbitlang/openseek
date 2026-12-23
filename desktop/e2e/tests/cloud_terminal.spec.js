@@ -41,7 +41,7 @@ test('Cloud terminal authenticates before RPC and reuses xterm input, resize and
   expect(terminal.requests('terminal.ack')[0].params).toEqual({ id: 'terminal-1', sequence: 1 });
   await page.setViewportSize({ width: 1100, height: 800 });
   await expect.poll(() => terminal.requests('terminal.resize').length).toBeGreaterThan(0);
-  await page.locator('.terminal-tab-close').click();
+  await page.locator('.terminal-tab .tab-close').click();
   await expect.poll(() => terminal.requests('terminal.close').length).toBe(1);
   expect(cloud.hostRequests.filter(request => request.method.startsWith('terminal.'))).toEqual([]);
 });

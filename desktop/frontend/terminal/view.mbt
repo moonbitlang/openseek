@@ -151,11 +151,9 @@ fn tab_view(
         on_click=dispatch(TabSelected(key=tab.key)),
         [@html.span(class="terminal-tab-label", tab.label), ..status],
       ),
-      @html.button(
-        class="terminal-tab-close",
-        title=ui(locale, CloseTerminal),
+      @ui.close_button(
+        ui(locale, CloseTerminal),
         on_click=dispatch(TabClosed(key=tab.key)),
-        "✕",
       ),
     ],
   )
@@ -215,11 +213,12 @@ fn surface_view(
   }
   if view_state.can_new_tab {
     items.push(
-      @html.button(
+      @ui.icon_button(
+        ui(locale, NewTerminal),
+        @icons.icon(@icons.icon_add),
         class="terminal-new",
-        title=ui(locale, NewTerminal),
+        compact=true,
         on_click=dispatch(NewTerminal),
-        "+",
       ),
     )
   }
@@ -244,13 +243,8 @@ fn surface_view(
     },
   )
   items.push(
-    @html.button(
-      class="terminal-maximize",
-      title=maximize_label,
-      attrs=@html.Attrs::build()
-        .aria_label(maximize_label)
-        .aria_pressed(view_state.maximized.to_string()),
-      on_click=on_panel_action(ToggleMaximized),
+    @ui.icon_button(
+      maximize_label,
       @svg.svg(
         width=16,
         height=16,
@@ -269,14 +263,19 @@ fn surface_view(
           ),
         ],
       ),
+      class="terminal-maximize",
+      compact=true,
+      attrs=@html.Attrs::build().aria_pressed(view_state.maximized.to_string()),
+      on_click=on_panel_action(ToggleMaximized),
     ),
   )
   items.push(
-    @html.button(
+    @ui.icon_button(
+      toggle_title(locale, open=true),
+      @icons.icon(@icons.icon_close),
       class="terminal-close",
-      title=toggle_title(locale, open=true),
+      compact=true,
       on_click=on_panel_action(Hide),
-      "✕",
     ),
   )
   // Keyed map of declarative `@xterm.view` widgets (always a Map, including
