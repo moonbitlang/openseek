@@ -72,14 +72,12 @@ test "keyboard shortcuts modal toggles cleanly, covers native browser views, and
   let (_, opened) = update(test_dispatch(), ToggleKeyboardShortcuts, base)
   assert_true(opened.keyboard_shortcuts_open)
   assert_true(covering_overlay(opened))
-  assert_true(
-    native_dialog_ops(base, opened) is [Show("keyboard-shortcuts-dialog")],
-  )
+  // ui/modal owns native <dialog> showModal/close; root reconciliation must not
+  // emit duplicate native_dialog_ops for the shortcuts modal.
+  assert_true(native_dialog_ops(base, opened).is_empty())
   let (_, closed) = update(test_dispatch(), ToggleKeyboardShortcuts, opened)
   assert_false(closed.keyboard_shortcuts_open)
-  assert_true(
-    native_dialog_ops(opened, closed) is [Close("keyboard-shortcuts-dialog")],
-  )
+  assert_true(native_dialog_ops(opened, closed).is_empty())
   // Opening from Settings keeps both dialogs open with Shortcuts above Settings.
   let (_, settings_open) = update(test_dispatch(), OpenSetup, base)
   let (_, nested) = update(
@@ -89,10 +87,7 @@ test "keyboard shortcuts modal toggles cleanly, covers native browser views, and
   )
   assert_true(nested.settings_open)
   assert_true(nested.keyboard_shortcuts_open)
-  assert_true(
-    native_dialog_ops(settings_open, nested)
-    is [Show("keyboard-shortcuts-dialog")],
-  )
+  assert_true(native_dialog_ops(settings_open, nested).is_empty())
   let (_, back_to_settings) = update(
     test_dispatch(),
     CloseKeyboardShortcuts,
@@ -112,8 +107,7 @@ test "keyboard shortcuts modal toggles cleanly, covers native browser views, and
   )
   assert_true(reopened_from_settings.keyboard_shortcuts_open)
   assert_true(
-    native_dialog_ops(reopen_setup, reopened_from_settings)
-    is [Show("keyboard-shortcuts-dialog")],
+    native_dialog_ops(reopen_setup, reopened_from_settings).is_empty(),
   )
   // Quick Open does not open over Keyboard Shortcuts.
   assert_true(opened.quick_open_target() is None)

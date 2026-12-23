@@ -2,9 +2,6 @@
 pub const DialogId : String = "keyboard-shortcuts-dialog"
 
 ///|
-const TitleId : String = "keyboard-shortcuts-title"
-
-///|
 /// Abstract key token rendered with macOS symbols on Apple platforms and
 /// standard key labels on Windows/Linux.
 #derive(Eq, Debug)
@@ -203,36 +200,44 @@ fn footer_view(locale : @i18n.Locale, is_apple~ : Bool) -> @html.Html {
 }
 
 ///|
-/// Modal cheat sheet listing the app's keyboard shortcuts.
-pub fn dialog_view(
-  locale~ : @i18n.Locale,
+/// Controlled top-layer modal cheat sheet listing the app's keyboard
+/// shortcuts, lazily mounted via `ui/modal` only while `open` is `true`.
+pub fn component(
+  open~ : @rabbita.Val[Bool],
+  locale~ : @rabbita.Val[@i18n.Locale],
   is_apple~ : Bool,
   is_desktop~ : Bool,
-  open~ : Bool,
   on_close~ : @cmd.Cmd,
-) -> @html.Html {
-  let children = if open {
-    let groups = sections(locale~, is_apple~, is_desktop~).map(section_view)
-    [
-      @rui.dialog_header([@rui.dialog_title(id=TitleId, text(locale, Title))]),
-      @html.div(
-        class="dialog-scroll-body dialog-content keyboard-shortcuts-body",
-        [
-          @html.div(class="keyboard-shortcuts-grid", groups),
-          footer_view(locale, is_apple~),
-        ],
-      ),
-    ]
-  } else {
-    []
-  }
-  @rui.dialog(
+  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
     id=DialogId,
+    target=open.map(open => if open { Some(()) } else { None }),
+    on_close~,
+    on_open_sub?,
     class="dialog-scroll-layout dialog-surface keyboard-shortcuts-dialog",
-    close_label=text(locale, CloseLabel),
-    on_close=_ => on_close,
-    on_cancel=on_close,
-    attrs=@html.Attrs::build().aria_labelledby(TitleId),
-    children,
+    children=(modal, _) => {
+      locale.view(locale => {
+        let groups = sections(locale~, is_apple~, is_desktop~).map(section_view)
+        @html.fragment([
+          @modal.header([
+            @modal.title(modal~, text(locale, Title)),
+            @modal.close_button(
+              modal~,
+              aria_label=text(locale, CloseLabel),
+              title=text(locale, CloseLabel),
+              @icons.icon(@icons.icon_close),
+            ),
+          ]),
+          @html.div(
+            class="dialog-scroll-body dialog-content keyboard-shortcuts-body",
+            [
+              @html.div(class="keyboard-shortcuts-grid", groups),
+              footer_view(locale, is_apple~),
+            ],
+          ),
+        ])
+      })
+    },
   )
 }

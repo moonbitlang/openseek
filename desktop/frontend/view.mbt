@@ -2534,13 +2534,6 @@ fn view(
       dispatch.map(msg => SessionImport(msg)),
       allow_share=!model.is_domestic_web(),
     ),
-    @keyboard_shortcuts.dialog_view(
-      locale=model.locale,
-      is_apple=model.is_apple,
-      is_desktop=model.is_desktop,
-      open=model.keyboard_shortcuts_open,
-      on_close=dispatch(CloseKeyboardShortcuts),
-    ),
     model.export_dialog.view(
       locale=model.locale,
       dispatch.map(msg => ExportDialog(msg)),

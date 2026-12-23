@@ -1538,6 +1538,16 @@ fn main {
       },
     )
     let schedules = schedules_dialog_view(state, locale, emit)
+    let shortcuts = @keyboard_shortcuts.component(
+      open=state.map(model => model.keyboard_shortcuts_open),
+      locale~,
+      is_apple=app_shortcut_platform_is_apple(),
+      is_desktop=desktop,
+      on_close=emit(CloseKeyboardShortcuts),
+      on_open_sub=close => {
+        @dismiss.on_back("keyboard-shortcuts-back", level=TopLayer, _ => close)
+      },
+    )
     let api_setup = state
       .map(model => model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup))
       .switch_by(
@@ -1557,19 +1567,30 @@ fn main {
         },
         by=open => open.to_string(),
       )
-    shell.view7(
+    shell.view8(
       context_menu,
       subagents,
       settings,
       skills,
       schedules,
       api_setup,
-      (shell, menu, subagents, settings, skills, schedules, api_setup) => {
+      shortcuts,
+      (
+        shell,
+        menu,
+        subagents,
+        settings,
+        skills,
+        schedules,
+        api_setup,
+        shortcuts,
+      ) => {
         let (skills, detail) = skills
         @rui.theme(
           style=["display:contents"],
           @html.fragment([
             shell, menu, subagents, settings, skills, detail, schedules, api_setup,
+            shortcuts,
           ]),
         )
       },
