@@ -191,12 +191,12 @@ pub fn[T : Eq] view(
               let (next_armed, dismiss) = update_backdrop(armed, msg)
               (next_armed, if dismiss { on_close } else { @cmd.none })
             },
-            subscriptions=(_, _) => {
+            subscriptions=(_, emit) => {
               let subs : Array[@sub.Sub] = [
                 on_modal_cancel(
                   key=id + "-cancel",
                   content_id=id,
-                  on_cancel=@cmd.Emit(_ => on_close),
+                  on_cancel=@cmd.Emit(_ => emit(Cancel)),
                 ),
               ]
               if on_open_sub is Some(extra) {

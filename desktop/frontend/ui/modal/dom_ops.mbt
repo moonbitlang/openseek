@@ -140,9 +140,15 @@ fn restore_focus_cmd(
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      // Skip restoration if the modal remounted before render.
-      guard @dom.document().get_element_by_id(content_id).to_option() is None else {
-        return
+      let doc = @dom.document()
+      // Close the outgoing native dialog immediately so the page is no longer
+      // inert and focus returns before any replacement dialog's show_modal()
+      // runs after_render (preserving the close-before-show invariant).
+      if doc.get_element_by_id(content_id).to_option() is Some(el) &&
+        el.to_html_element().bind(html => html.to_html_dialog_element())
+        is Some(dialog) &&
+        dialog.open() {
+        dialog.close()
       }
       let target = focus_target.val
       focus_target.val = empty_return_focus()
@@ -157,7 +163,7 @@ fn restore_focus_cmd(
         html.focus_with_options(prevent_scroll=true)
       }
     },
-    kind=@cmd.after_render,
+    kind=@cmd.immediately,
   )
 }
 

@@ -2,6 +2,7 @@
 priv enum BackdropMsg {
   PointerDown(Bool)
   Click(Bool)
+  Cancel
 }
 
 ///|
@@ -9,6 +10,7 @@ fn update_backdrop(armed : Bool, msg : BackdropMsg) -> (Bool, Bool) {
   match msg {
     PointerDown(outside) => (outside, false)
     Click(outside) => (false, armed && outside)
+    Cancel => (false, true)
   }
 }
 
@@ -169,4 +171,19 @@ test "update_backdrop dismisses only when pointerdown and click both land outsid
   let (after_drag, dismiss4) = update_backdrop(inside, Click(true))
   @debug.assert_eq(after_drag, false)
   @debug.assert_eq(dismiss4, false)
+
+  // Native closedby="any" emits cancel before click on the same backdrop
+  // gesture: Cancel disarms armed state so the trailing Click does not
+  // dispatch on_close a second time.
+  let (rearmed, _) = update_backdrop(false, PointerDown(true))
+  @debug.assert_eq(rearmed, true)
+  let (after_cancel, dismiss5) = update_backdrop(rearmed, Cancel)
+  @debug.assert_eq(after_cancel, false)
+  @debug.assert_eq(dismiss5, true)
+  let (after_trailing_click, dismiss6) = update_backdrop(
+    after_cancel,
+    Click(true),
+  )
+  @debug.assert_eq(after_trailing_click, false)
+  @debug.assert_eq(dismiss6, false)
 }
