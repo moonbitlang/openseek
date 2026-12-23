@@ -1283,7 +1283,7 @@ test "CloseActive closes the last tab with CloseLastTab and suppresses respawn u
 ///|
 test "Controller fences stale bindings and reports unmounted RunCommand" {
   let (ctx, _, _, _) = command_fixture("ctrl-fence")
-  let ctrl = Controller::new()
+  let ctrl = Controller()
   let delivered_a : Array[Msg] = []
   let delivered_b : Array[Msg] = []
   let not_started : Array[(String, String)] = []

@@ -29,8 +29,8 @@ pub fn Command::session_exited(channel~ : @pty.Connection, id~ : String, code~ :
 pub fn Command::sync() -> Self
 
 type Controller
+pub fn Controller::Controller() -> Self
 pub fn Controller::dispatch(Self, Command, on_command_not_started~ : (String, String) -> @cmd.Cmd) -> @cmd.Cmd
-pub fn Controller::new() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PanelAction {

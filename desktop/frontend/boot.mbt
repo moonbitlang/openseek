@@ -719,7 +719,7 @@ fn main {
     let composer_result : Ref[@cmd.Emit[@composer.CommandResult]] = Ref(
       @cmd.Emit(_ => @cmd.none),
     )
-    let terminal_ctrl = @terminal.Controller::new()
+    let terminal_ctrl = @terminal.Controller()
     let workspace = @mobile_shell.owns(WorkspacePanel)
     let inline = @mobile_shell.owns(InlineSurfaces)
     let (state, emit, inline_emit) = create_shell_state(

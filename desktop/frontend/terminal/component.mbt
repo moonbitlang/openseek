@@ -25,7 +25,7 @@ struct Controller {
 }
 
 ///|
-pub fn Controller::new() -> Controller {
+pub fn Controller::Controller() -> Controller {
   { next_id: 0, binding: None, }
 }
 
