@@ -249,11 +249,30 @@ fn prompt_preview(
 }
 
 ///|
-fn Creation::body(self : Creation) -> Json {
+priv struct CreatedSession {
+  id : String
+}
+
+///|
+impl FromJson for CreatedSession with fn from_json(json, path) {
+  guard json is { "id": String(id), .. } else {
+    raise @json.JsonDecodeError((path, "expected created session ID"))
+  }
+  { id, }
+}
+
+///|
+impl ToJson for Creation with fn to_json(self) {
   let body : Map[String, Json] = { "approval": Json(self.approval) }
   match self.destination {
     Independent => ()
-    ExistingProject(id) => body["project_id"] = Json(id.0)
+    ExistingProject(id) => {
+      body["project_id"] = Json(id.0)
+      if self.worktree.wants_fresh() {
+        body["worktree"] = true
+        body["creation_id"] = Json(self.creation_id)
+      }
+    }
     ImportGithub(repo, branch) => {
       body["creation_id"] = Json(self.creation_id)
       body["github_resource"] = { "repo": Json(repo), "branch": Json(branch) }
@@ -279,21 +298,23 @@ fn State::submit_command(
     { ..conversation, outgoing: Some(submission), notice: None, },
   )
   if self.creation is Some(creation) && creation.id == session {
-    let body = creation.body()
+    let body = ToJson::to_json(creation)
     return (
       {
         ..next,
         creation: Some({ ..creation, request: submission.request, navigation, }),
       },
       run(emit, () => {
-        Created(
-          self.epoch,
-          submission.request,
-          required_string(
+        try {
+          let reply : CreatedSession = @json.from_json(
             request(cloud_origin, "/v1/sessions", Post, token~, body~),
-            "id",
-          ),
-        ) catch {
+          )
+          Created(self.epoch, submission.request, reply.id)
+        } catch {
+          @json.JsonDecodeError(_) =>
+            CreateFailed(self.epoch, submission.request, Malformed)
+          @cloud_client.RequestError(Busy) if creation.worktree.wants_fresh() =>
+            CreateFailed(self.epoch, submission.request, WorktreeCreationFailed)
           @cloud_client.RequestError(error) =>
             CreateFailed(self.epoch, submission.request, error)
           _ => CreateFailed(self.epoch, submission.request, Unreachable)

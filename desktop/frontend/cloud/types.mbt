@@ -273,6 +273,8 @@ pub struct Creation {
   id : String
   creation_id : String
   destination : Destination
+  worktree : @composer.WorktreeChoice
+  availability : @composer.WorktreeAvailability
   request : Int32
   navigation : Int32
   approval : String
@@ -415,6 +417,8 @@ pub(all) enum Msg {
   ForegroundRefresh(now_ms~ : Double)
   Create
   SetDestination(Destination)
+  WorktreeAvailability(Int32, Int32, Result[Bool, Failure])
+  ChooseWorktree(Bool)
   ChangeProject(String, ProjectChange)
   ProjectReply(Int32, Int32, Result[ProjectOutcome, Failure])
   Open(String)

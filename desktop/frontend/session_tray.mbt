@@ -802,6 +802,13 @@ fn update_session_tray(
     }
     ChooseWorktreeMode(wants_worktree) => {
       let closed = { ..model, select_menu: None, }
+      if closed.cloud_draft_identity() is Some(_) {
+        return update_cloud(
+          dispatch,
+          @cloud.ChooseWorktree(wants_worktree),
+          closed,
+        )
+      }
       guard closed.active_conversation() is Some(conv) &&
         closed.can_choose_launch_mode(conv) &&
         conv.checkout_location is Project(..) else {
@@ -1756,6 +1763,89 @@ fn render_tray_project_popover(
 }
 
 ///|
+fn Model::tray_checkout(self : Model) -> (Bool, String?)? {
+  if self.cloud_selected() || self.cloud_new_session_pending {
+    guard self.cloud_draft_identity() is Some(_) &&
+      !self.cloud.creating_session() else {
+      return None
+    }
+    return self.cloud.draft_worktree_mode().map(fresh => (fresh, None))
+  }
+  guard self.active_conversation() is Some(conv) &&
+    conv.branch != Some("") &&
+    self.worktree_control(conv) is Some(wt) &&
+    wt.enabled &&
+    wt.choice.draft_mode(Available) is Some(fresh) else {
+    return None
+  }
+  Some((fresh, if conv.shows_git_chip() { conv.branch } else { None }))
+}
+
+///|
+fn Model::blocked_worktree_label(self : Model) -> String? {
+  guard self.cloud_draft_identity() is Some(_) &&
+    self.cloud.creation is Some(draft) &&
+    !draft.worktree.can_launch(draft.availability) else {
+    return None
+  }
+  Some(
+    match draft.availability {
+      Checking(_) | Unknown =>
+        tray_text(
+          self.locale,
+          "Checking…",
+          "检查中…",
+          "檢查中…",
+          "確認中…",
+          "Comprobando…",
+        )
+      Failed =>
+        tray_text(
+          self.locale,
+          "Check failed",
+          "检查失败",
+          "檢查失敗",
+          "確認に失敗",
+          "Error al comprobar",
+        )
+      Unavailable =>
+        tray_text(
+          self.locale,
+          "Unavailable",
+          "不可用",
+          "無法使用",
+          "利用不可",
+          "No disponible",
+        )
+      Available => return None
+    },
+  )
+}
+
+///|
+fn checkout_label(
+  locale : @i18n.Locale,
+  cloud~ : Bool,
+  fresh~ : Bool,
+) -> String {
+  if fresh {
+    tray_text(
+      locale, "New worktree", "新建工作树", "新建工作樹", "新規ワークツリー",
+      "Nuevo worktree",
+    )
+  } else if cloud {
+    tray_text(
+      locale, "Project root", "项目主目录", "專案主目錄", "プロジェクトルート",
+      "Directorio principal del proyecto",
+    )
+  } else {
+    tray_text(
+      locale, "Local", "本地目录", "本地目錄", "ローカル", "Local",
+    )
+  }
+}
+
+///|
 fn render_tray_branch_popover(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -1764,11 +1854,8 @@ fn render_tray_branch_popover(
   let emit = dispatch.map(m => SessionTray(m))
   let is_cloud = model.cloud_selected() || model.cloud_new_session_pending
 
-  if is_cloud {
-    guard model.cloud.draft_github_resource()
-      is Some((repo_name, active_branch)) else {
-      return @html.nothing
-    }
+  if is_cloud &&
+    model.cloud.draft_github_resource() is Some((repo_name, active_branch)) {
     let branches = match model.github_import {
       Some(p) if p.selected is Some(r) &&
         r.full_name == repo_name &&
@@ -1821,8 +1908,9 @@ fn render_tray_branch_popover(
     ])
   }
 
-  guard model.active_conversation() is Some(conv) else { return @html.nothing }
-  let is_worktree = conv.worktree_mode
+  guard model.tray_checkout() is Some((is_worktree, branch)) else {
+    return @html.nothing
+  }
   let rows : Array[@html.Html] = [
     @html.div(
       class="session-tray-section-title",
@@ -1832,9 +1920,8 @@ fn render_tray_branch_popover(
       ),
     ),
     tray_option(
-      title=tray_text(
-        locale, "Local", "本地目录", "本地目錄", "ローカル", "Local",
-      ),
+      id="session-tray-project-root",
+      title=checkout_label(locale, cloud=is_cloud, fresh=false),
       desc=tray_text(
         locale, "Modify the current checkout directly", "直接在当前目录中修改",
         "直接在目前目錄中修改", "現在のディレクトリで直接作業",
@@ -1845,10 +1932,8 @@ fn render_tray_branch_popover(
       on_click=emit(ChooseWorktreeMode(false)),
     ),
     tray_option(
-      title=tray_text(
-        locale, "New worktree", "新建工作树", "新建工作樹", "新規ワークツリー",
-        "Nuevo worktree",
-      ),
+      id="session-tray-new-worktree",
+      title=checkout_label(locale, cloud=is_cloud, fresh=true),
       desc=tray_text(
         locale, "Isolated Git worktree for this session", "创建隔离的 Git Worktree",
         "建立隔離的 Git Worktree", "分離された Git ワークツリーを作成",
@@ -1856,10 +1941,24 @@ fn render_tray_branch_popover(
       ),
       leading=tray_icon(@icons.icon_worktree),
       selected=is_worktree,
+      disabled=model.blocked_worktree_label() is Some(_),
       on_click=emit(ChooseWorktreeMode(true)),
     ),
   ]
-  if conv.shows_git_chip() && conv.branch is Some(branch) {
+  if is_cloud &&
+    model.cloud.user_id is Some(account) &&
+    model.cloud.creation is Some(draft) &&
+    draft.destination is ExistingProject(project) &&
+    draft.availability is (Failed | Unavailable) {
+    rows.push(
+      tray_option(
+        id="session-tray-recheck-worktree",
+        title=shell_text(locale, RetryLabel),
+        on_click=dispatch(NewCloudProjectChat(account, project.0)),
+      ),
+    )
+  }
+  if branch is Some(branch) {
     rows.push(tray_divider())
     rows.push(
       @html.div(class="session-tray-footer-note", [
@@ -1995,53 +2094,40 @@ fn render_editable_session_tray(
 
   // Menu 3: Worktree / Branch
   let branch_open = model.select_menu is Some(TrayBranchMenu)
-  if is_cloud {
-    if model.cloud.draft_github_resource() is Some((_, branch)) {
-      let menu3_children : Array[@html.Html] = [
-        tray_pill(
-          id="session-tray-branch-trigger",
-          label=branch,
-          aria_label=tray_text(
-            locale,
-            "Choose branch, current branch " + branch,
-            "选择分支，当前分支为 " + branch,
-            "選擇分支，當前分支為 " + branch,
-            "ブランチを選択、現在のブランチ：" + branch,
-            "Elegir rama, rama actual " + branch,
-          ),
-          icon=@icons.icon_git_branch,
-          open=branch_open,
-          on_click=emit(ToggleBranchMenu),
+  if is_cloud && model.cloud.draft_github_resource() is Some((_, branch)) {
+    let menu3_children : Array[@html.Html] = [
+      tray_pill(
+        id="session-tray-branch-trigger",
+        label=branch,
+        aria_label=tray_text(
+          locale,
+          "Choose branch, current branch " + branch,
+          "选择分支，当前分支为 " + branch,
+          "選擇分支，當前分支為 " + branch,
+          "ブランチを選択、現在のブランチ：" + branch,
+          "Elegir rama, rama actual " + branch,
         ),
-      ]
-      if branch_open {
-        menu3_children.push(render_tray_branch_popover(dispatch, model))
-      }
-      slots.push(@html.div(class="session-tray-menu-slot", menu3_children))
+        icon=@icons.icon_git_branch,
+        open=branch_open,
+        on_click=emit(ToggleBranchMenu),
+      ),
+    ]
+    if branch_open {
+      menu3_children.push(render_tray_branch_popover(dispatch, model))
     }
-  } else if model.active_conversation() is Some(conv) &&
-    !(conv.branch == Some("")) &&
-    model.worktree_control(conv) is Some(wt) &&
-    wt.enabled &&
-    !(wt.choice is @composer.BoundWorktree(_)) {
-    let mode_label = if wt.choice is @composer.FreshWorktree {
-      tray_text(
-        locale, "New worktree", "新建工作树", "新建工作樹", "新規ワークツリー",
-        "Nuevo worktree",
-      )
-    } else {
-      tray_text(
-        locale, "Local", "本地目录", "本地目錄", "ローカル", "Local",
-      )
-    }
-    let full_label = if conv.shows_git_chip() && conv.branch is Some(branch) {
+    slots.push(@html.div(class="session-tray-menu-slot", menu3_children))
+  } else if model.tray_checkout() is Some((fresh, branch)) {
+    let mode_label = checkout_label(locale, cloud=is_cloud, fresh~)
+    let full_label = if model.blocked_worktree_label() is Some(status) {
+      mode_label + " · " + status
+    } else if branch is Some(branch) {
       mode_label + " · " + branch
     } else {
       mode_label
     }
-    let wt_icon = if wt.choice is @composer.FreshWorktree {
+    let wt_icon = if fresh {
       @icons.icon_worktree
-    } else if conv.shows_git_chip() && conv.branch is Some(_) {
+    } else if branch is Some(_) {
       @icons.icon_git_branch
     } else {
       @icons.icon_folder

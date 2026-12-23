@@ -22,6 +22,16 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
       "この会話はすでに生成中です。履歴を読み込み中…"
     (Spanish, Busy) =>
       "Esta conversación ya está generando una respuesta. Cargando su historial…"
+    (English, WorktreeCreationFailed) =>
+      "Couldn’t create the worktree. Check the project’s Git status and try again."
+    (SimplifiedChinese, WorktreeCreationFailed) =>
+      "无法创建工作树。请检查项目的 Git 状态后重试。"
+    (TraditionalChinese, WorktreeCreationFailed) =>
+      "無法建立工作樹。請檢查專案的 Git 狀態後重試。"
+    (Japanese, WorktreeCreationFailed) =>
+      "ワークツリーを作成できませんでした。プロジェクトの Git の状態を確認して再試行してください。"
+    (Spanish, WorktreeCreationFailed) =>
+      "No se pudo crear el worktree. Comprueba el estado de Git del proyecto y vuelve a intentarlo."
     (English, Http(status)) => "Cloud answered HTTP \{status}. Try again."
     (SimplifiedChinese, Http(status)) =>
       "云端返回 HTTP \{status}。请重试。"

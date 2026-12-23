@@ -167,6 +167,37 @@ pub fn WorktreeChoice::wants_fresh(self : WorktreeChoice) -> Bool {
 }
 
 ///|
+/// A capability refresh can block a choice, but cannot change it.
+#derive(Eq)
+pub(all) enum WorktreeAvailability {
+  Unknown
+  Checking(Int32)
+  Available
+  Unavailable
+  Failed
+}
+
+///|
+pub fn WorktreeChoice::can_launch(
+  self : WorktreeChoice,
+  availability : WorktreeAvailability,
+) -> Bool {
+  !self.wants_fresh() || availability is Available
+}
+
+///|
+pub fn WorktreeChoice::draft_mode(
+  self : WorktreeChoice,
+  availability : WorktreeAvailability,
+) -> Bool? {
+  match self {
+    BoundWorktree(_) => None
+    FreshWorktree => Some(true)
+    LocalCheckout => if availability is Available { Some(false) } else { None }
+  }
+}
+
+///|
 #derive(Eq)
 pub(all) struct WorktreeControl {
   choice : WorktreeChoice

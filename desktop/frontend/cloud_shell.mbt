@@ -8,6 +8,7 @@ fn submit_cloud_shell(
   guard owner is @interop.Cloud(account~, session~) &&
     model.cloud.user_id == Some(account) &&
     model.cloud.can_compose(session) &&
+    model.cloud.can_launch(session) &&
     model.cloud.conversations.get(session) is Some(conv) &&
     conv.outgoing is None else {
     return (@cmd.none, model)

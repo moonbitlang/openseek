@@ -55,6 +55,57 @@ test('first send reveals the conversation inside a folded project and section', 
   await expect(last.locator(cloud.row(sessionC))).toBeInViewport({ ratio: 1 });
 });
 
+test('a failed worktree creation keeps the draft and retries the same creation before sending', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  cloud.projects = [{ id: 'repo', name: 'Docs' }];
+  cloud.worktreeProjects.add('repo');
+  cloud.createStatus = 409;
+  await cloud.install();
+  await cloud.goto();
+  const mode = page.locator('#session-tray-branch-trigger');
+  await target(page).click();
+  await page.locator('#session-tray-cloud-project-repo').click();
+  await mode.click();
+  await page.locator('#session-tray-new-worktree').click();
+  const task = page.locator('#task');
+  const creations = () => cloud.requests.filter(r => r.path === '/v1/sessions' && r.method === 'POST')
+    .map(r => JSON.parse(r.body));
+  const commands = () => cloud.requests.filter(r => r.path.endsWith('/commands'));
+  await task.fill('Make the change separately');
+  await task.press('Enter');
+  await expect.poll(creations).toHaveLength(1);
+  await expect(task).toHaveValue('Make the change separately');
+  await expect(mode).toBeVisible();
+  const [original] = creations();
+  expect(original).toMatchObject({ project_id: 'repo', worktree: true, creation_id: expect.any(String) });
+  expect(commands()).toHaveLength(0);
+  await expect(cloud.row(sessionC)).toHaveCount(0);
+  // A capability refresh after a failed send must never route Enter to
+  // the project root. Exercise both keyboard submission and the retry menu.
+  cloud.worktreeProjects.clear();
+  await target(page).click();
+  await page.locator('#session-tray-cloud-project-repo').click();
+  await mode.click();
+  const retry = page.locator('#session-tray-recheck-worktree');
+  await expect(retry).toBeVisible();
+  await mode.click();
+  await task.press('Enter');
+  await expect(task).toHaveValue('Make the change separately');
+  await mode.click();
+  cloud.worktreeProjects.add('repo');
+  await retry.click();
+  await mode.click();
+  await expect(page.locator('#session-tray-new-worktree')).toBeEnabled();
+  await mode.click();
+  expect(creations()).toEqual([original]);
+  cloud.createStatus = 201;
+  await task.press('Enter');
+  await expect.poll(commands).toHaveLength(1);
+  expect(creations()).toEqual([original, original]);
+  expect(commands()[0].path).toBe('/v1/sessions/' + sessionC + '/commands');
+  await expect(project(page, 'repo').locator(cloud.row(sessionC))).toBeVisible();
+});
+
 test('project deletion needs confirmation and targets only the selected project ID', async ({ page }) => {
   const cloud = new CloudHarness(page);
   cloud.projects = [{ id: 'one', name: 'Core' }, { id: 'two', name: 'Core' }];

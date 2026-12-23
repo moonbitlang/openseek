@@ -406,6 +406,7 @@ pub fn State::can_compose(self : State, id : String) -> Bool {
 ///|
 pub fn State::can_send(self : State, id : String) -> Bool {
   self.conversations.get(id) is Some(conversation) &&
+  self.can_launch(id) &&
   self.can_compose(id) &&
   !self.deletions.contains(id) &&
   // The next turn starts with saved options, never a pending edit.
@@ -802,6 +803,38 @@ pub fn update(
         }
       }
     }
+    WorktreeAvailability(epoch, probe, result) => {
+      guard epoch == state.epoch &&
+        state.creation is Some(creation) &&
+        creation.availability == Checking(probe) else {
+        return (state, @cmd.none, None)
+      }
+      let availability : @composer.WorktreeAvailability = match result {
+        Ok(false) => Unavailable
+        Ok(true) => Available
+        Err(_) => Failed
+      }
+      let next = { ..state, creation: Some({ ..creation, availability, }), }
+      if result is Err(error) && !state.creating_session() {
+        let (next, cmd) = next.failed(error)
+        return (next, cmd, None)
+      }
+      (next, @cmd.none, None)
+    }
+    ChooseWorktree(fresh) => {
+      guard state.creation is Some(creation) &&
+        creation.destination is ExistingProject(_) &&
+        (!fresh || creation.availability is Available) &&
+        !state.creating_session() else {
+        return (state, @cmd.none, None)
+      }
+      let worktree : @composer.WorktreeChoice = if fresh {
+        FreshWorktree
+      } else {
+        LocalCheckout
+      }
+      ({ ..state, creation: Some({ ..creation, worktree, }), }, @cmd.none, None)
+    }
     Create | SetDestination(_) => {
       let destination = if msg is SetDestination(target) {
         target
@@ -820,39 +853,41 @@ pub fn update(
         let next_creation = if creation.destination == destination {
           { ..creation, navigation, }
         } else {
-          { ..creation, destination, creation_id: @uuid.mint(), navigation, }
+          {
+            ..creation,
+            destination,
+            worktree: LocalCheckout,
+            availability: Unknown,
+            creation_id: @uuid.mint(),
+            navigation,
+          }
         }
-        return (
-          { ..state, creation: Some(next_creation), notice: None, },
-          @cmd.none,
-          None,
-        )
+        return state.select_destination(next_creation, token, emit)
       }
       let request = state.sequence + 1
       let id = "draft:\{request}"
-      let next = {
-        ..state,
-        sequence: request,
-        creation: Some({
-          id,
-          creation_id: @uuid.mint(),
-          destination,
-          request,
-          navigation,
-          approval: "review",
-          model: V4Flash,
-          thinking: ThinkingHigh,
-        }),
-        notice: None,
-      }.replace(id, {
+      let creation : Creation = {
+        id,
+        creation_id: @uuid.mint(),
+        destination,
+        worktree: LocalCheckout,
+        availability: Unknown,
+        request,
+        navigation,
+        approval: "review",
+        model: V4Flash,
+        thinking: ThinkingHigh,
+      }
+      let next = { ..state, sequence: request, }.replace(id, {
         ..Conversation::empty(),
         loading: false,
         history_required: false,
       })
-      (next, @cmd.none, None)
+      next.select_destination(creation, token, emit)
     }
     TerminalRequested(owner, shell) => {
       guard owner is @interop.Cloud(account~, session=id) &&
+        state.can_launch(id) &&
         state.user_id == Some(account) &&
         token is Some(token) &&
         state.can_compose(id) &&
