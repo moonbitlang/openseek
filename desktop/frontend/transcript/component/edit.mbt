@@ -38,9 +38,10 @@ fn UserEditAction::render(
     Japanese => "メッセージを編集"
     Spanish => "Editar mensaje"
   }
-  @html.button(
+  @ui.icon_button(
+    label,
     class="message-copy message-edit",
-    type_="button",
+    size=Action,
     title=if self.disabled && !self.sending {
       match locale {
         SimplifiedChinese => "任务运行中无法编辑"
@@ -53,9 +54,7 @@ fn UserEditAction::render(
       label
     },
     disabled=self.disabled,
-    attrs=@html.Attrs::build()
-      .id("user-message-edit-trigger-\{self.sequence}")
-      .aria_label(label),
+    id="user-message-edit-trigger-\{self.sequence}",
     on_click=edit,
     @icons.icon(@icons.icon_edit),
   )

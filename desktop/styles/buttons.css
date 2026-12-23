@@ -1,4 +1,4 @@
-/* Legacy button links, PDF actions and code-copy controls retain this recipe.
+/* Legacy button links and PDF actions retain this recipe.
    RUI buttons do not carry .button, keeping their state and size recipes isolated. */
 .button {
   --button-color: var(--color-text-primary);
@@ -158,6 +158,21 @@ a.button:not(.compact) {
 
   &.icon-button-compact {
     --icon-button-size: calc(var(--font-size-base) * 24 / var(--type-ref));
+  }
+
+  &:where(.icon-button-action, .icon-button-inline) {
+    --icon-size: var(--icon-md);
+    --icon-button-size: 28px;
+    border: 0;
+    color: var(--color-text-muted);
+
+    &:enabled:hover {
+      color: var(--color-text-primary);
+    }
+  }
+
+  &.icon-button-inline {
+    --icon-button-size: 26px;
   }
 }
 

@@ -1,10 +1,18 @@
 ///|
-/// A square icon-only action button. `compact=true` uses the smaller control
-/// footprint for inline headers and search fields.
+pub(all) enum IconButtonSize {
+  Regular
+  Compact
+  Action
+  Inline
+}
+
+///|
+/// An explicit size takes precedence over the `compact` shorthand.
 pub fn[C : @html.IsChildren] icon_button(
   label : String,
   content : C,
-  on_click~ : @cmd.Cmd,
+  on_click? : @cmd.Cmd,
+  size? : IconButtonSize,
   compact~ : Bool = false,
   class~ : String = "",
   id? : String,
@@ -12,10 +20,11 @@ pub fn[C : @html.IsChildren] icon_button(
   disabled~ : Bool = false,
   attrs~ : @html.Attrs = @html.Attrs::build(),
 ) -> @html.Html {
-  let base_class = if compact {
-    "icon-button icon-button-compact"
-  } else {
-    "icon-button"
+  let base_class = match size.unwrap_or(if compact { Compact } else { Regular }) {
+    Regular => "icon-button"
+    Compact => "icon-button icon-button-compact"
+    Action => "icon-button icon-button-action"
+    Inline => "icon-button icon-button-inline"
   }
   let full_class = if class.is_empty() {
     base_class
@@ -28,7 +37,7 @@ pub fn[C : @html.IsChildren] icon_button(
     type_="button",
     title=title.unwrap_or(label),
     disabled~,
-    on_click~,
+    on_click?,
     attrs=attrs.aria_label(label),
     content,
   )

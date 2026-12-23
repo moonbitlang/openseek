@@ -709,28 +709,9 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   margin-top: 4px;
 }
 
-.message-copy {
-  --icon-size: var(--icon-md);
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
 .assistant-message-time {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-}
-
-.message-copy:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 
 .codicon-markdown::before {
@@ -912,24 +893,7 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
 }
 
 .chat-code-copy {
-  --icon-size: var(--icon-md);
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  line-height: 1;
-  cursor: pointer;
   transition: color 120ms ease, opacity 120ms ease;
-}
-
-.chat-code-copy:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 
 /* Flatten interactive diagram actions into the same slim header strip as code
@@ -1496,21 +1460,6 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
 .msg-content.markdown .chat-excerpt-open {
   --icon-size: var(--icon-sm);
   flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-.msg-content.markdown .chat-excerpt-open:hover {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 
 .msg-content.markdown .chat-excerpt-body {
@@ -1787,7 +1736,7 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   .msg-content.markdown .chat-excerpt-loc { max-width: 48%; }
   .msg-content.markdown .chat-excerpt-body { max-height: min(360px, 50dvh); padding: 12px 14px; }
   .msg-content.markdown .chat-excerpt-card.presentation .chat-excerpt-body { padding: 14px; }
-  .msg-content.markdown .chat-excerpt-open { width: 36px; height: 36px; }
+  .msg-content.markdown .chat-excerpt-open { --icon-button-size: 36px; }
   .msg-content.markdown .excerpt-code-line { gap: 10px; padding: 0 12px 0 8px; }
   .msg-content.markdown .excerpt-line-no { flex: 0 0 var(--excerpt-line-no-width, 2.6em); }
   .msg-content.markdown .excerpt-table { font-size: 12.5px; }
