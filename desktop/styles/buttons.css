@@ -197,6 +197,10 @@ a.button:not(.compact) {
   }
 }
 
+:is(.icon-button, .tab-close):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
 /* Compact segmented toggle group (`@ui.segmented_control` + `@ui.segmented_option`).
    Default (`Surface`) renders a subtle pill track with a raised surface active item;
    `.segmented-tinted` renders a bordered track with an accent-tinted active item. */

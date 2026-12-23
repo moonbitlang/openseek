@@ -162,7 +162,8 @@
   white-space: nowrap;
 }
 
-:is(.action-menu-item, [data-slot="menu-item"]) {
+:where(.selection-actions, .menu-surface) > .action-menu-item,
+[data-slot="menu-item"] {
   position: relative;
   display: flex;
   width: 100%;
@@ -192,7 +193,8 @@
      a different item from the one Enter activates. */
   &:not(:disabled, [aria-disabled="true"]):is(
     [data-slot="menu-item"]:focus,
-    :not([data-slot="menu-item"]):is(:hover, :focus-visible)
+    :focus-visible,
+    :not(:has(> :focus-visible)) > :not([data-slot="menu-item"]):hover
   ) {
     background-color: var(--menu-item-highlight, var(--color-bg-subtle));
   }
