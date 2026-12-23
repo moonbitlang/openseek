@@ -120,7 +120,7 @@ pub fn view(
     input=sync_props,
     init=(emit, initial) => {
       let (next, cmd) = sync(emit, State::empty(), initial)
-      (next, @cmd.batch([cmd, next.sync_host_routes(emit, initial.ctx)]))
+      (next, @cmd.batch([cmd, next.sync_host_routes(emit, initial.target)]))
     },
     update=(current, input, msg, emit) => {
       step(emit, callbacks, current, input, msg)
@@ -142,7 +142,7 @@ pub fn view(
   )
   let active_key : @rabbita.Val[String?] = state.map2(sync_props, (state, input) => {
     if input.open && !state.is_closing_panel(input) {
-      state.active_tab(input.ctx).map(tab => tab.key)
+      state.active_tab(input.target).map(tab => tab.key)
     } else {
       None
     }
@@ -195,7 +195,7 @@ pub fn view(
   let view_state : @rabbita.Val[PanelViewState] = state.map2(props, (
     state,
     props,
-  ) => state.panel_view_state(props.ctx, maximized=props.panel.maximized))
+  ) => state.panel_view_state(props.target, maximized=props.panel.maximized))
   view_state.view3(locale, rendered_tabs, (view_state, locale, rendered_tabs) => {
     let instances : Map[String, @html.Html] = Map([])
     for entry in rendered_tabs {

@@ -6,13 +6,13 @@ test "a blank Cloud terminal cannot fall back to the selected local workspace" {
     CloudAction(@cloud.Create),
     integrated_cloud_model(),
   )
-  let ctx = terminal_ctx(blank)
+  let ctx = terminal_target(blank)
   assert_true(ctx.channel is @pty.Cloud(account="fixture-user", ..))
   assert_true(ctx.placement is None)
   let (_, starting) = update(dispatch, ToggleTerminal, blank)
   assert_true(starting.cloud.creating_session())
   assert_false(starting.terminal_panel.open)
-  assert_true(terminal_ctx(starting).placement is None)
+  assert_true(terminal_target(starting).placement is None)
 }
 
 ///|

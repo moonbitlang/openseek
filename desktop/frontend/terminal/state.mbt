@@ -190,16 +190,16 @@ fn State::empty() -> State {
 }
 
 ///|
-/// The terminal package's read-only view of one conversation/workspace target
-/// (no visual theme fields).
+/// The terminal component's read-only view of one conversation/workspace
+/// target (no visual theme fields).
 #derive(Eq)
-pub struct Ctx {
+pub struct Target {
   host_name : String?
   /// The owning host's offline status, when it manages its own connection
   /// attempts (SSH can be authenticating, failed, or explicitly cancelled).
   /// None keeps the automatic WebSocket recovery notice for other hosts.
   connection_notice : String?
-  /// The host connection that owns every terminal opened from this context.
+  /// The host connection that owns every terminal opened from this target.
   channel : Connection
   session : String
   /// `None` until the host has identified this conversation's placement on
@@ -213,15 +213,15 @@ pub struct Ctx {
 }
 
 ///|
-/// Construct the terminal's read-only view of a Host conversation.
-pub fn Ctx::Ctx(
+/// Construct the terminal's read-only view of a Host conversation target.
+pub fn Target::Target(
   host_name? : String,
   connection_notice? : String,
   channel~ : @interop.ChannelId,
   session~ : String,
   placement~ : @interop.CheckoutPlacement?,
   connected~ : Bool,
-) -> Ctx {
+) -> Target {
   {
     channel: Host(channel),
     session,
@@ -233,12 +233,12 @@ pub fn Ctx::Ctx(
 }
 
 ///|
-pub fn Ctx::cloud(
+pub fn Target::cloud(
   account~ : String,
   session~ : String,
   ready~ : Bool,
   epoch~ : Int32,
-) -> Ctx {
+) -> Target {
   {
     host_name: Some("Cloud"),
     connection_notice: None,
@@ -254,13 +254,13 @@ pub fn Ctx::cloud(
 }
 
 ///|
-/// Whether two contexts share the same terminal workspace tab group.
-pub fn Ctx::same_workspace(self : Ctx, other : Ctx) -> Bool {
+/// Whether two targets share the same terminal workspace tab group.
+pub fn Target::same_workspace(self : Target, other : Target) -> Bool {
   workspace_key(self) == workspace_key(other)
 }
 
 ///|
-/// Synchronous readiness check for launching a `!` command on `ctx`,
+/// Synchronous readiness check for launching a `!` command on `Target`,
 /// independent of internal terminal tabs.
 #derive(Eq, @debug.Debug)
 pub(all) enum TargetReadiness {
@@ -273,10 +273,10 @@ pub(all) enum TargetReadiness {
 }
 
 ///|
-pub fn check_target(ctx : Ctx) -> TargetReadiness {
-  guard ctx.connected else { return Unavailable }
-  guard ctx.placement is Some(placement) else { return Unresolved }
-  if placement.is_ready() && workspace_key(ctx) is Some(_) {
+pub fn Target::readiness(self : Target) -> TargetReadiness {
+  guard self.connected else { return Unavailable }
+  guard self.placement is Some(placement) else { return Unresolved }
+  if placement.is_ready() && workspace_key(self) is Some(_) {
     Ready
   } else {
     Unavailable
@@ -291,7 +291,7 @@ pub fn check_target(ctx : Ctx) -> TargetReadiness {
 pub struct Props {
   panel : PanelState
   panel_op_seq : Int32
-  ctx : Ctx
+  target : Target
   dark_mode : Bool
   /// Application base font size in pixels, used as a reactive invalidation key
   /// for re-reading `--font-size-sm` from CSSOM inside `@xterm.view`.
@@ -302,11 +302,11 @@ pub struct Props {
 pub fn Props::Props(
   panel~ : PanelState,
   panel_op_seq~ : Int32,
-  ctx~ : Ctx,
+  target~ : Target,
   dark_mode~ : Bool,
   font_scale~ : Int32 = DefaultFontScale,
 ) -> Props {
-  { panel, panel_op_seq, ctx, dark_mode, font_scale, }
+  { panel, panel_op_seq, target, dark_mode, font_scale, }
 }
 
 ///|
@@ -316,29 +316,33 @@ pub fn Props::Props(
 priv struct SyncProps {
   open : Bool
   panel_op_seq : Int32
-  ctx : Ctx
+  target : Target
 }
 
 ///|
 fn Props::sync_props(self : Props) -> SyncProps {
-  { open: self.panel.open, panel_op_seq: self.panel_op_seq, ctx: self.ctx, }
+  {
+    open: self.panel.open,
+    panel_op_seq: self.panel_op_seq,
+    target: self.target,
+  }
 }
 
 ///|
 /// The workspace group the active conversation belongs to, once its placement
 /// has loaded. Returning `None` keeps an unresolved worktree conversation out
 /// of the project-root group.
-fn workspace_key(ctx : Ctx) -> WorkspaceKey? {
-  guard ctx.placement is Some(placement) else { return None }
-  guard ctx.channel is Host(channel) else {
-    return match ctx.channel {
+fn workspace_key(target : Target) -> WorkspaceKey? {
+  guard target.placement is Some(placement) else { return None }
+  guard target.channel is Host(channel) else {
+    return match target.channel {
       Cloud(account~, session~, epoch~) =>
         Some(Cloud(account~, session~, epoch~))
       Host(_) => None
     }
   }
   match placement {
-    @interop.Scratch(..) => Some(Scratch(channel, ctx.session))
+    @interop.Scratch(..) => Some(Scratch(channel, target.session))
     @interop.WorkspaceRoot(root~) => Some(Project(channel, root))
     @interop.Worktree(project~, name~, ..)
     | @interop.MissingWorktree(project~, name~) =>
@@ -348,10 +352,10 @@ fn workspace_key(ctx : Ctx) -> WorkspaceKey? {
 
 ///|
 /// The tabs of the active conversation's workspace group, in creation order.
-fn State::visible_tabs(self : State, ctx : Ctx) -> Array[Tab] {
-  guard ctx.placement is Some(placement) &&
+fn State::visible_tabs(self : State, target : Target) -> Array[Tab] {
+  guard target.placement is Some(placement) &&
     placement.is_ready() &&
-    workspace_key(ctx) is Some(key) else {
+    workspace_key(target) is Some(key) else {
     return []
   }
   self.tabs.filter(tab => tab.workspace == key)
@@ -376,10 +380,10 @@ fn State::active_tab_in(
 ///|
 /// The tab the panel should show for the active conversation's workspace:
 /// the remembered choice while it still exists, else the group's newest tab.
-fn State::active_tab(self : State, ctx : Ctx) -> Tab? {
-  guard ctx.placement is Some(placement) &&
+fn State::active_tab(self : State, target : Target) -> Tab? {
+  guard target.placement is Some(placement) &&
     placement.is_ready() &&
-    workspace_key(ctx) is Some(group) else {
+    workspace_key(target) is Some(group) else {
     return None
   }
   self.active_tab_in(group, self.tabs.filter(tab => tab.workspace == group))
@@ -444,7 +448,12 @@ struct Command {
 #derive(Eq)
 priv enum CommandKind {
   SyncNow
-  RunCommand(ctx~ : Ctx, shell~ : String, command~ : String, on_screen~ : Bool)
+  RunCommand(
+    target~ : Target,
+    shell~ : String,
+    command~ : String,
+    on_screen~ : Bool,
+  )
   RevealCommand(shell~ : String)
   CloseActive
   SessionExited(channel~ : Connection, id~ : String, code~ : Int32)
@@ -462,12 +471,12 @@ pub fn Command::sync() -> Command {
 
 ///|
 pub fn Command::run_command(
-  ctx~ : Ctx,
+  target~ : Target,
   shell~ : String,
   command~ : String,
   on_screen~ : Bool = true,
 ) -> Command {
-  { kind: RunCommand(ctx~, shell~, command~, on_screen~), }
+  { kind: RunCommand(target~, shell~, command~, on_screen~), }
 }
 
 ///|

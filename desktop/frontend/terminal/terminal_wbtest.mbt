@@ -6,7 +6,10 @@ fn test_session(connection : Connection, id : String) -> @pty.Session {
 }
 
 ///|
-fn local_ctx(session : String, placement : @interop.CheckoutPlacement) -> Ctx {
+fn local_ctx(
+  session : String,
+  placement : @interop.CheckoutPlacement,
+) -> Target {
   {
     host_name: None,
     connection_notice: None,
@@ -18,13 +21,13 @@ fn local_ctx(session : String, placement : @interop.CheckoutPlacement) -> Ctx {
 }
 
 ///|
-fn open_sync(ctx : Ctx, op_seq~ : Int32 = 1) -> SyncProps {
-  { open: true, panel_op_seq: op_seq, ctx, }
+fn open_sync(target : Target, op_seq~ : Int32 = 1) -> SyncProps {
+  { open: true, panel_op_seq: op_seq, target, }
 }
 
 ///|
-fn closed_sync(ctx : Ctx, op_seq~ : Int32 = 0) -> SyncProps {
-  { open: false, panel_op_seq: op_seq, ctx, }
+fn closed_sync(target : Target, op_seq~ : Int32 = 0) -> SyncProps {
+  { open: false, panel_op_seq: op_seq, target, }
 }
 
 ///|
@@ -289,7 +292,7 @@ test "terminal UUIDs route independently of the focused device" {
   guard @resource.of_path(remote, "/work/project") is Some(remote_workspace) else {
     fail("remote workspace resource fixture was invalid")
   }
-  let remote_ctx : Ctx = {
+  let remote_ctx : Target = {
     ..local_ctx,
     channel: Host(remote),
     placement: Some(@interop.WorkspaceRoot(root=remote_workspace)),
@@ -449,7 +452,7 @@ test "an open panel waits for a reconnected channel before replacing its PTY" {
   guard @resource.of_path(remote, "/scratch/reconnect") is Some(scratch_root) else {
     fail("scratch resource fixture was invalid")
   }
-  let disconnected_ctx : Ctx = {
+  let disconnected_ctx : Target = {
     host_name: None,
     connection_notice: None,
     channel: Host(remote),
@@ -618,7 +621,11 @@ test "an unresolved placement cannot reveal or create a project terminal" {
   }
   let main = local_ctx("main-chat", @interop.WorkspaceRoot(root=workspace))
   let (project_opening, _) = sync(emit, State::empty(), open_sync(main))
-  let unresolved : Ctx = { ..main, session: "restored-chat", placement: None, }
+  let unresolved : Target = {
+    ..main,
+    session: "restored-chat",
+    placement: None,
+  }
   // The existing project tab stays alive for its owner, but the restored
   // conversation cannot see it or create another tab under the same key.
   let (waiting, _) = sync(emit, project_opening, open_sync(unresolved))
@@ -653,7 +660,7 @@ test "an unresolved placement cannot reveal or create a project terminal" {
 /// record what the component dispatches.
 fn command_fixture(
   session : String,
-) -> (Ctx, Callbacks, RecordedCallbacks, @cmd.Emit[Msg]) {
+) -> (Target, Callbacks, RecordedCallbacks, @cmd.Emit[Msg]) {
   guard @resource.of_path(@interop.ChannelId::Local, "/work/project")
     is Some(workspace) else {
     abort("workspace resource fixture was invalid")
@@ -672,13 +679,13 @@ fn start_command(
   input : SyncProps,
   shell : String,
   command : String,
-  target? : Ctx,
+  target? : Target,
 ) -> State {
-  let ctx = target.unwrap_or(input.ctx)
+  let target = target.unwrap_or(input.target)
   let (_, started) = update(
     emit,
     callbacks,
-    External(Command::run_command(ctx~, shell~, command~)),
+    External(Command::run_command(target~, shell~, command~)),
     state,
     input,
   )
@@ -716,13 +723,13 @@ test "a ! command gets its own tab without opening the panel" {
 test "a ! command cannot run where no terminal can and reports CommandNotStarted via External" {
   let (ctx, callbacks, rec, emit) = command_fixture("no-terminal")
   let away = { ..ctx, connected: false, }
-  assert_eq(check_target(away), Unavailable)
+  assert_eq(away.readiness(), Unavailable)
   let unplaced = { ..ctx, placement: None, }
-  assert_eq(check_target(unplaced), Unresolved)
+  assert_eq(unplaced.readiness(), Unresolved)
   let (_, after_away) = update(
     emit,
     callbacks,
-    External(Command::run_command(ctx=away, shell="s-1", command="ls")),
+    External(Command::run_command(target=away, shell="s-1", command="ls")),
     State::empty(),
     closed_sync(ctx),
   )
@@ -1284,7 +1291,11 @@ test "Controller fences stale bindings and reports unmounted RunCommand" {
     not_started.push((shell, message))
     @cmd.none
   }
-  let run_cmd = Command::run_command(ctx~, shell="s-unbound", command="echo hi")
+  let run_cmd = Command::run_command(
+    target=ctx,
+    shell="s-unbound",
+    command="echo hi",
+  )
   // Unmounted controller fails RunCommand explicitly instead of dropping it.
   ctrl.deliver(None, run_cmd, on_command_not_started=on_not_started) |> ignore
   assert_eq(not_started.length(), 1)
@@ -1322,7 +1333,7 @@ test "Controller fences stale bindings and reports unmounted RunCommand" {
   )
   ctrl.deliver(
     Some(id_a),
-    Command::run_command(ctx~, shell="s-stale", command="pwd"),
+    Command::run_command(target=ctx, shell="s-stale", command="pwd"),
     on_command_not_started=on_not_started,
   )
   |> ignore
@@ -1359,8 +1370,8 @@ test "same_workspace matches shared Host projects and distinguishes other groups
   )
   let scratch1 = local_ctx("s-1", @interop.Scratch(root=None))
   let scratch2 = local_ctx("s-2", @interop.Scratch(root=None))
-  let cloud1 = Ctx::cloud(account="u1", session="c1", ready=true, epoch=1)
-  let cloud2 = Ctx::cloud(account="u1", session="c2", ready=true, epoch=1)
+  let cloud1 = Target::cloud(account="u1", session="c1", ready=true, epoch=1)
+  let cloud2 = Target::cloud(account="u1", session="c2", ready=true, epoch=1)
   assert_true(a1.same_workspace(a2))
   assert_false(a1.same_workspace(b1))
   assert_false(a1.same_workspace(wt))
@@ -1390,21 +1401,21 @@ test "Props::sync_props excludes maximized, dark_mode, and font_scale from coord
   let base = Props(
     panel={ open: true, maximized: false, },
     panel_op_seq=1,
-    ctx~,
+    target=ctx,
     dark_mode=false,
     font_scale=15,
   )
   let visual_changed = Props(
     panel={ open: true, maximized: true, },
     panel_op_seq=1,
-    ctx~,
+    target=ctx,
     dark_mode=true,
     font_scale=18,
   )
   let closed = Props(
     panel={ open: false, maximized: false, },
     panel_op_seq=2,
-    ctx~,
+    target=ctx,
     dark_mode=false,
     font_scale=15,
   )
@@ -1461,8 +1472,13 @@ test "background workspace tab exit before Sync does not close an empty foregrou
 test "deferred RunCommand after workspace change before Sync preserves composer focus" {
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
   let (callbacks, _) = recorded_callbacks()
-  let old_ctx = Ctx::cloud(account="u1", session="old", ready=true, epoch=1)
-  let new_ctx = Ctx::cloud(account="u1", session="created", ready=true, epoch=1)
+  let old_ctx = Target::cloud(account="u1", session="old", ready=true, epoch=1)
+  let new_ctx = Target::cloud(
+    account="u1",
+    session="created",
+    ready=true,
+    epoch=1,
+  )
   let (opened_old, _) = sync(emit, State::empty(), open_sync(old_ctx, op_seq=1))
   assert_eq(opened_old.last_open_seq, 1)
   // Workspace switches to `created` (op_seq=2) and `RunCommand` lands before
@@ -1471,7 +1487,7 @@ test "deferred RunCommand after workspace change before Sync preserves composer 
   let (_, launched) = update(
     emit,
     callbacks,
-    External(Command::run_command(ctx=new_ctx, shell="s1", command="pwd")),
+    External(Command::run_command(target=new_ctx, shell="s1", command="pwd")),
     opened_old,
     input_new,
   )
@@ -1501,14 +1517,14 @@ test "deferred RunCommand for a background sibling chat in the same project does
   let (_, after_bg_cmd) = update(
     emit,
     callbacks,
-    External(Command::run_command(ctx=ctx_a, shell="s-bg", command="ls")),
+    External(Command::run_command(target=ctx_a, shell="s-bg", command="ls")),
     opened_b,
     input_b,
   )
   assert_eq(after_bg_cmd.tabs.length(), 2)
   assert_eq(after_bg_cmd.shown, Some(shell_key))
   assert_eq(after_bg_cmd.active_tab(ctx_b).map(tab => tab.key), Some(shell_key))
-  // Even when `target` still equals `input.ctx` (e.g. root has selected an
+  // Even when `target` still equals `input.target` (e.g. root has selected an
   // unloaded conversation while `active_session` has not caught up yet),
   // `on_screen=false` keeps the command out of the foreground slot.
   let (_, after_nav_cmd) = update(
@@ -1516,7 +1532,7 @@ test "deferred RunCommand for a background sibling chat in the same project does
     callbacks,
     External(
       Command::run_command(
-        ctx=ctx_b,
+        target=ctx_b,
         shell="s-pending-nav",
         command="pwd",
         on_screen=false,
@@ -1550,7 +1566,7 @@ test "background command retirement before Sync preserves pending reopen focus" 
     callbacks,
     External(
       Command::run_command(
-        ctx=ctx_bg,
+        target=ctx_bg,
         shell="s-bg-done",
         command="true",
         on_screen=false,
@@ -1612,7 +1628,7 @@ test "retiring a shown command from workspace A after switching to B preserves B
   let (_, with_cmd_a) = update(
     emit,
     callbacks,
-    External(Command::run_command(ctx=ctx_a, shell="s-a", command="ls")),
+    External(Command::run_command(target=ctx_a, shell="s-a", command="ls")),
     opened_a,
     input_a,
   )

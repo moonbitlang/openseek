@@ -161,7 +161,7 @@ test "reconcile_terminal_lifecycle emits discrete disconnect_host, disconnect_cl
     conversations: [wt_conv],
     active_session: wt_conv.session_id,
   }
-  assert_true(terminal_ctx(with_wt).placement is Some(@interop.Worktree(..)))
+  assert_true(terminal_target(with_wt).placement is Some(@interop.Worktree(..)))
   let (_, retired) = update(
     dispatch,
     FromDevice(
@@ -171,7 +171,7 @@ test "reconcile_terminal_lifecycle emits discrete disconnect_host, disconnect_cl
     with_wt,
   )
   assert_true(
-    terminal_ctx(retired).placement is Some(@interop.MissingWorktree(..)),
+    terminal_target(retired).placement is Some(@interop.MissingWorktree(..)),
   )
   assert_true(
     commands ==

@@ -65,11 +65,11 @@ priv struct PanelViewState {
 ///|
 fn State::panel_view_state(
   self : State,
-  ctx : Ctx,
+  target : Target,
   maximized~ : Bool,
 ) -> PanelViewState {
-  let can_new_tab = ctx.placement is Some(placement) && placement.is_ready()
-  let (visible, active) = match (can_new_tab, workspace_key(ctx)) {
+  let can_new_tab = target.placement is Some(placement) && placement.is_ready()
+  let (visible, active) = match (can_new_tab, workspace_key(target)) {
     (true, Some(group)) => {
       let visible = self.tabs.filter(tab => tab.workspace == group)
       (visible, self.active_tab_in(group, visible))
@@ -90,14 +90,14 @@ fn State::panel_view_state(
   })
   let banner = if self.cloud_failures
     .iter()
-    .find_first(failed => failed.0 == ctx.channel)
+    .find_first(failed => failed.0 == target.channel)
     is Some((_, reason)) {
     CloudFailure(reason)
-  } else if ctx.channel is Cloud(..) &&
-    self.interrupted_channels.contains(ctx.channel) {
+  } else if target.channel is Cloud(..) &&
+    self.interrupted_channels.contains(target.channel) {
     CloudClosed
-  } else if !ctx.connected {
-    Disconnected(ctx.connection_notice)
+  } else if !target.connected {
+    Disconnected(target.connection_notice)
   } else if active is Some(tab) {
     match tab.phase {
       Waiting | Opening(..) => Starting
@@ -108,21 +108,21 @@ fn State::panel_view_state(
           Some(Reconnecting) => InputReconnecting
           Some(Failed(message)) => Error(message)
           None =>
-            if self.interrupted_channels.contains(ctx.channel) {
+            if self.interrupted_channels.contains(target.channel) {
               ReconnectedNewShell
             } else {
               NoBanner
             }
         }
     }
-  } else if ctx.placement is None {
+  } else if target.placement is None {
     WaitingForPlacement
-  } else if ctx.placement is Some(@interop.MissingWorktree(..)) {
+  } else if target.placement is Some(@interop.MissingWorktree(..)) {
     CheckoutMissing
   } else {
     NoBanner
   }
-  { maximized, host_name: ctx.host_name, can_new_tab, tabs, banner, }
+  { maximized, host_name: target.host_name, can_new_tab, tabs, banner, }
 }
 
 ///|

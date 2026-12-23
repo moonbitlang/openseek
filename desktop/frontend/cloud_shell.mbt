@@ -40,16 +40,16 @@ fn run_cloud_shell(
   shell : ShellCommand,
 ) -> (@cmd.Cmd, Model) {
   guard owner is @interop.Cloud(..) &&
-    model.terminal_ctx_for(owner) is Some(ctx) else {
+    model.terminal_target_for(owner) is Some(target) else {
     return cloud_shell_not_started(dispatch, model, shell.id, ShellUnavailable)
   }
-  match @terminal.check_target(ctx) {
+  match target.readiness() {
     @terminal.Ready =>
       (
         dispatch(
           TerminalCommand(
             @terminal.Command::run_command(
-              ctx~,
+              target~,
               shell=shell.id,
               command=shell.command,
               on_screen=model.screen is Chat &&

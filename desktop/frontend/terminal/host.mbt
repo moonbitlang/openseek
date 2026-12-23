@@ -108,9 +108,10 @@ fn dispatch_user_input(
 fn State::sync_host_routes(
   self : State,
   dispatch : @cmd.Emit[Msg],
-  ctx : Ctx,
+  target : Target,
 ) -> @cmd.Cmd {
-  let checkout_ready = ctx.placement is Some(placement) && placement.is_ready()
+  let checkout_ready = target.placement is Some(placement) &&
+    placement.is_ready()
   let routes : Array[@pty.Route] = []
   for tab in self.tabs {
     match tab.phase {

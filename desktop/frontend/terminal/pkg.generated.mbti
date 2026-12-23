@@ -12,8 +12,6 @@ import {
 }
 
 // Values
-pub fn check_target(Ctx) -> TargetReadiness
-
 pub fn view(controller~ : Controller, locale~ : @rabbita.Val[@i18n.Locale], props~ : @rabbita.Val[Props], on_panel_action~ : (PanelAction) -> @cmd.Cmd, on_command_not_started~ : (String, String) -> @cmd.Cmd, on_command_finished~ : (String, Int32?, String, Bool) -> @cmd.Cmd, on_link~ : (String) -> @cmd.Cmd, on_input_failed~ : (String) -> @cmd.Cmd) -> @rabbita.Val[@html.Html]
 
 // Errors
@@ -26,26 +24,13 @@ pub fn Command::disconnect_cloud_account(account~ : String, epoch~ : Int32) -> S
 pub fn Command::disconnect_host(channel~ : @interop.ChannelId) -> Self
 pub fn Command::retire_session(channel~ : @interop.ChannelId, session~ : String) -> Self
 pub fn Command::reveal_command(shell~ : String) -> Self
-pub fn Command::run_command(ctx~ : Ctx, shell~ : String, command~ : String, on_screen? : Bool) -> Self
+pub fn Command::run_command(target~ : Target, shell~ : String, command~ : String, on_screen? : Bool) -> Self
 pub fn Command::session_exited(channel~ : @pty.Connection, id~ : String, code~ : Int32) -> Self
 pub fn Command::sync() -> Self
 
 type Controller
 pub fn Controller::dispatch(Self, Command, on_command_not_started~ : (String, String) -> @cmd.Cmd) -> @cmd.Cmd
 pub fn Controller::new() -> Self
-
-#derive(Eq)
-pub struct Ctx {
-  host_name : String?
-  connection_notice : String?
-  channel : @pty.Connection
-  session : String
-  placement : @interop.CheckoutPlacement?
-  connected : Bool
-}
-pub fn Ctx::Ctx(host_name? : String, connection_notice? : String, channel~ : @interop.ChannelId, session~ : String, placement~ : @interop.CheckoutPlacement?, connected~ : Bool) -> Self
-pub fn Ctx::cloud(account~ : String, session~ : String, ready~ : Bool, epoch~ : Int32) -> Self
-pub fn Ctx::same_workspace(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PanelAction {
@@ -65,11 +50,25 @@ pub fn PanelState::closed() -> Self
 pub struct Props {
   panel : PanelState
   panel_op_seq : Int32
-  ctx : Ctx
+  target : Target
   dark_mode : Bool
   font_scale : Int32
 }
-pub fn Props::Props(panel~ : PanelState, panel_op_seq~ : Int32, ctx~ : Ctx, dark_mode~ : Bool, font_scale? : Int32) -> Self
+pub fn Props::Props(panel~ : PanelState, panel_op_seq~ : Int32, target~ : Target, dark_mode~ : Bool, font_scale? : Int32) -> Self
+
+#derive(Eq)
+pub struct Target {
+  host_name : String?
+  connection_notice : String?
+  channel : @pty.Connection
+  session : String
+  placement : @interop.CheckoutPlacement?
+  connected : Bool
+}
+pub fn Target::Target(host_name? : String, connection_notice? : String, channel~ : @interop.ChannelId, session~ : String, placement~ : @interop.CheckoutPlacement?, connected~ : Bool) -> Self
+pub fn Target::cloud(account~ : String, session~ : String, ready~ : Bool, epoch~ : Int32) -> Self
+pub fn Target::readiness(Self) -> TargetReadiness
+pub fn Target::same_workspace(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TargetReadiness {

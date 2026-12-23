@@ -1411,13 +1411,13 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
 /// owns every PTY opened from it; a remote connection is considered
 /// unavailable from its first socket loss because its old PTYs are torn down
 /// at that boundary, even before the page escalates to BridgeLost.
-fn terminal_ctx(model : Model) -> @terminal.Ctx {
+fn terminal_target(model : Model) -> @terminal.Target {
   let cloud = match model.cloud_draft_identity() {
     Some(owner) => Some(owner)
     None => model.cloud_identity()
   }
   if model.cloud_selected() && cloud is Some(@interop.Cloud(account~, session~)) {
-    return @terminal.Ctx::cloud(
+    return @terminal.Target::cloud(
       account~,
       session~,
       epoch=model.cloud.epoch,
@@ -1429,7 +1429,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
     )
   }
   if model.cloud_selected() {
-    return @terminal.Ctx(
+    return @terminal.Target(
       channel=model.focused,
       session="",
       placement=None,
@@ -1446,7 +1446,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
     Some(dev) => dev.bridge is Connected && dev.reconnect_failures == 0
     None => false
   }
-  @terminal.Ctx(
+  @terminal.Target(
     connection_notice?=match active.owner.channel {
       Remote(id) if model.ssh_ui.hosts.any(host => host.id == id) =>
         Some(ssh_connection_status(model, id))
@@ -4690,8 +4690,8 @@ fn update_msg(
         )
         (@cmd.batch([create, start]), model)
       } else {
-        let ctx = terminal_ctx(model)
-        if ctx.placement is Some(placement) && placement.is_ready() {
+        let target = terminal_target(model)
+        if target.placement is Some(placement) && placement.is_ready() {
           (@cmd.none, model.open_terminal_panel())
         } else {
           (@cmd.none, model)

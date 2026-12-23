@@ -205,8 +205,8 @@ fn update_cloud(
     // hidden background tab.
     guard model.screen is Chat &&
       model.cloud_identity() == Some(owner) &&
-      model.terminal_ctx_for(owner) is Some(ctx) &&
-      @terminal.check_target(ctx) is @terminal.Ready else {
+      model.terminal_target_for(owner) is Some(target) &&
+      target.readiness() is @terminal.Ready else {
       return (@cmd.none, model)
     }
     return (@cmd.none, model.open_terminal_panel())

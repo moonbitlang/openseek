@@ -1,5 +1,5 @@
 ///|
-fn input_fixture() -> (Ctx, State) raise {
+fn input_fixture() -> (Target, State) raise {
   guard @resource.of_path(@interop.ChannelId::Local, "/work/input")
     is Some(root) else {
     fail("invalid fixture")
@@ -95,7 +95,7 @@ test "connection loss recovers cleanly in either callback order and InputAccepte
   guard @resource.of_path(remote, "/work/input") is Some(root) else {
     fail("invalid fixture")
   }
-  let ctx : Ctx = {
+  let ctx : Target = {
     host_name: None,
     connection_notice: None,
     channel: Host(remote),

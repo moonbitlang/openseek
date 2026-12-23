@@ -97,20 +97,20 @@ fn run_shell_command(
   }
   let owner = @interop.Host({ channel, session, })
   guard conv.worktree_name() == expected_worktree &&
-    model.terminal_ctx_for(owner) is Some(ctx) else {
+    model.terminal_target_for(owner) is Some(target) else {
     return fail_start()
   }
-  if ctx.placement is Some(placement) &&
+  if target.placement is Some(placement) &&
     placement.worktree_name() != expected_worktree {
     return fail_start()
   }
-  match @terminal.check_target(ctx) {
+  match target.readiness() {
     @terminal.Ready =>
       (
         dispatch(
           TerminalCommand(
             @terminal.Command::run_command(
-              ctx~,
+              target~,
               shell=id,
               command=pending.command,
               on_screen=model.screen is Chat &&

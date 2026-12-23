@@ -86,19 +86,22 @@ fn reconcile_terminal_lifecycle(
       )
     }
   }
-  let prev_ctx = terminal_ctx(previous)
-  let next_ctx = terminal_ctx(model)
-  if next_ctx.placement is Some(@interop.MissingWorktree(..)) &&
-    next_ctx.channel is @pty.Host(channel) &&
+  let prev_target = terminal_target(previous)
+  let next_target = terminal_target(model)
+  if next_target.placement is Some(@interop.MissingWorktree(..)) &&
+    next_target.channel is @pty.Host(channel) &&
     (
-      prev_ctx.channel != next_ctx.channel ||
-      prev_ctx.session != next_ctx.session ||
-      !(prev_ctx.placement is Some(@interop.MissingWorktree(..)))
+      prev_target.channel != next_target.channel ||
+      prev_target.session != next_target.session ||
+      !(prev_target.placement is Some(@interop.MissingWorktree(..)))
     ) {
     commands.push(
       dispatch(
         TerminalCommand(
-          @terminal.Command::retire_session(channel~, session=next_ctx.session),
+          @terminal.Command::retire_session(
+            channel~,
+            session=next_target.session,
+          ),
         ),
       ),
     )
@@ -114,17 +117,17 @@ fn reconcile_terminal_lifecycle(
   // cannot close the new workspace's panel. Conversations sharing one project
   // workspace keep the same sequence so switching between them does not steal
   // composer focus.
-  if model.terminal_panel.open && !prev_ctx.same_workspace(next_ctx) {
+  if model.terminal_panel.open && !prev_target.same_workspace(next_target) {
     model = { ..model, terminal_panel_op_seq: model.terminal_panel_op_seq + 1, }
   }
   // Coordinate the independent terminal component in the same microtask drain
-  // whenever coordination inputs (`open`, `panel_op_seq`, `ctx`) change,
-  // reusing `prev_ctx` and `next_ctx` resolved above. Pure visual updates
+  // whenever coordination inputs (`open`, `panel_op_seq`, `target`) change,
+  // reusing `prev_target` and `next_target` resolved above. Pure visual updates
   // (`maximized`, `dark_mode`, `font_scale`) and unrelated root updates (such
   // as streaming tokens) emit nothing.
   if previous.terminal_panel.open != model.terminal_panel.open ||
     previous.terminal_panel_op_seq != model.terminal_panel_op_seq ||
-    prev_ctx != next_ctx {
+    prev_target != next_target {
     commands.push(dispatch(TerminalCommand(@terminal.Command::sync())))
   }
   (@cmd.batch(commands), model)
@@ -137,7 +140,7 @@ fn Model::terminal_props(self : Model) -> @terminal.Props {
   @terminal.Props(
     panel=self.terminal_panel,
     panel_op_seq=self.terminal_panel_op_seq,
-    ctx=terminal_ctx(self),
+    target=terminal_target(self),
     dark_mode=self.display.theme.is_dark(self.system_dark),
     font_scale=self.display.app_font_size
       .map(AppFontSize::base_pixels)
@@ -146,12 +149,12 @@ fn Model::terminal_props(self : Model) -> @terminal.Props {
 }
 
 ///|
-/// Project one explicit conversation owner into a `@terminal.Ctx` without
+/// Project one explicit conversation owner into a `@terminal.Target` without
 /// mutating or fabricating selection state.
-fn Model::terminal_ctx_for(
+fn Model::terminal_target_for(
   self : Model,
   owner : @interop.ConversationIdentity,
-) -> @terminal.Ctx? {
+) -> @terminal.Target? {
   match owner {
     @interop.Host({ channel, session, }) => {
       guard self.find_conversation(channel, session) is Some(conv) else {
@@ -162,7 +165,7 @@ fn Model::terminal_ctx_for(
         None => false
       }
       Some(
-        @terminal.Ctx(
+        @terminal.Target(
           channel~,
           session~,
           placement=self.conversation_placement(conv),
@@ -178,7 +181,12 @@ fn Model::terminal_ctx_for(
         self.cloud.can_compose(session) &&
         !self.cloud.retired.contains(session)
       Some(
-        @terminal.Ctx::cloud(account~, session~, epoch=self.cloud.epoch, ready~),
+        @terminal.Target::cloud(
+          account~,
+          session~,
+          epoch=self.cloud.epoch,
+          ready~,
+        ),
       )
     }
   }

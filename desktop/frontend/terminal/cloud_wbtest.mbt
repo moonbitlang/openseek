@@ -1,14 +1,14 @@
 ///|
-fn cloud_ctx(session : String) -> Ctx {
-  Ctx::cloud(account="account", session~, ready=true, epoch=1)
+fn cloud_target(session : String) -> Target {
+  Target::cloud(account="account", session~, ready=true, epoch=1)
 }
 
 ///|
 test "Cloud terminal groups and exit events are scoped by connection, not PTY id" {
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
   let callbacks = noop_callbacks()
-  let a = cloud_ctx("a")
-  let b = cloud_ctx("b")
+  let a = cloud_target("a")
+  let b = cloud_target("b")
   let (_, state) = open_new_tab(State::empty(), a)
   let key_a = state.tabs[0].key
   let (_, state) = update(
@@ -59,7 +59,7 @@ test "Cloud terminal groups and exit events are scoped by connection, not PTY id
 test "Cloud disconnect never respawns a terminal until an explicit new terminal" {
   let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
   let callbacks = noop_callbacks()
-  let ctx = cloud_ctx("a")
+  let ctx = cloud_target("a")
   let (state, _) = sync(emit, State::empty(), open_sync(ctx))
   assert_eq(state.tabs.length(), 1)
   let (_, state) = update(
@@ -95,7 +95,7 @@ test "failed Cloud authentication restores an unstarted bang command and account
     @cmd.none
   })
   let callbacks = noop_callbacks()
-  let ctx = cloud_ctx("a")
+  let ctx = cloud_target("a")
   let (_, state) = open_new_tab(State::empty(), ctx, command={
     shell: "submission",
     text: "echo hi",
@@ -142,7 +142,7 @@ test "failed Cloud authentication restores an unstarted bang command and account
 
 ///|
 test "repeated emulator readiness opens only one PTY while authentication is pending" {
-  let ctx = cloud_ctx("session")
+  let ctx = cloud_target("session")
   let emit = @cmd.Emit(_ => @cmd.none)
   let callbacks = noop_callbacks()
   let (_, state) = update(
