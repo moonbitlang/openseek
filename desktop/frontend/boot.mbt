@@ -1267,12 +1267,7 @@ fn main {
     let terminal_html = if mobile || native_mobile_shell() {
       @rabbita.Val::constant(@html.nothing)
     } else {
-      @terminal.component(
-        state.map(model => model.locale),
-        state.map(model => model.terminal_input()),
-        state.map(model => model.terminal),
-        emit.map(msg => Terminal(msg)),
-      )
+      terminal_panel_view(state.map(model => model.locale), state, emit)
     }
     let sidebar_html = if native_sidebar {
       @rabbita.Val::constant(@html.nothing)

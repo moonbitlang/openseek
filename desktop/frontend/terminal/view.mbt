@@ -1,7 +1,8 @@
-// The panel: a titlebar with the workspace group's tab strip over the
-// emulators' stable container element. Rendered on every screen from the
-// first paint — CSS hides the whole panel while closed — so the attached
-// emulators are never torn down (see host.mbt).
+// The terminal surface: a titlebar with the workspace group's tab strip over
+// the emulators' stable container element. The outer `.terminal-panel` drawer
+// shell and top resize handle belong to the application layout layer, which
+// keeps this surface mounted while hidden so attached emulators are never torn
+// down (see host.mbt).
 
 ///|
 #derive(Eq)
@@ -48,14 +49,12 @@ priv enum StatusBanner {
 }
 
 ///|
-/// Projected view state of the panel chrome. Derived via `state.map2(input, ...)`
-/// so state mutations that do not affect rendered chrome (such as
+/// Projected view state of the surface chrome. Derived via `state.map2(input, ...)`
+/// so state mutations that do not affect rendered chrome (such as `open`,
 /// `ViewportResized`, `InputSettled`, `TabOpening` transitions, or `focus`
-/// updates) produce an equal projection and skip re-rendering `panel_view` and
-/// the outer shell.
+/// updates) produce an equal projection and skip re-rendering `surface_view`.
 #derive(Eq)
 priv struct PanelViewState {
-  open : Bool
   maximized : Bool
   host_name : String?
   can_new_tab : Bool
@@ -120,7 +119,6 @@ fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
     NoBanner
   }
   {
-    open: self.open,
     maximized: self.maximized,
     host_name: ctx.host_name,
     can_new_tab,
@@ -200,11 +198,10 @@ fn banner_content(
 }
 
 ///|
-fn panel_view(
+fn surface_view(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
   view_state : PanelViewState,
-  resize_handle~ : @html.Html = @html.nothing,
   instances~ : Map[String, @html.Html] = Map([]),
 ) -> @html.Html {
   let items : Array[@html.Html] = [
@@ -289,20 +286,8 @@ fn panel_view(
     attrs=@html.Attrs::build().id(TerminalHostId).class("terminal-host"),
     instances,
   )
-  @html.div(
-    attrs=@html.Attrs::build().class(
-      if view_state.open {
-        "terminal-panel open"
-      } else {
-        "terminal-panel"
-      },
-    ),
-    [
-      resize_handle,
-      @html.div(class="terminal-surface", [
-        @html.div(class="terminal-titlebar", items),
-        host,
-      ]),
-    ],
-  )
+  @html.div(class="terminal-surface", [
+    @html.div(class="terminal-titlebar", items),
+    host,
+  ])
 }
