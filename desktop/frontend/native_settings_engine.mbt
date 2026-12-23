@@ -249,6 +249,7 @@ fn ApiSettingsInput::native_models(
     )
   }
   if self.custom_model is Some(draft) {
+    let submission = draft.submission(self.models)
     form.section(
       text(if draft.original is Some(_) { EditModel } else { AddModel }),
     )
@@ -257,7 +258,7 @@ fn ApiSettingsInput::native_models(
       text(ModelId),
       draft.id,
       value => CustomModel(IdChanged(value)),
-      detail=text(draft.id_error(self.models).unwrap_or(ModelIdHint)),
+      detail=text(submission.id_error.unwrap_or(ModelIdHint)),
     )
     form.field(
       "label",
@@ -269,22 +270,16 @@ fn ApiSettingsInput::native_models(
     form.field(
       "window",
       text(ModelContextWindow),
-      draft.window,
+      draft.window.text(),
       value => CustomModel(WindowChanged(value)),
       input="number",
-      detail=text(
-        if draft.window_ok() {
-          ModelContextWindowHint
-        } else {
-          ModelContextWindowInvalid
-        },
-      ),
+      detail=text(draft.window.error().unwrap_or(ModelContextWindowHint)),
     )
     form.button(
       "saveModel",
       text(SaveModel),
       CustomModel(Submit),
-      enabled=!self.saving && draft.can_submit(self.models),
+      enabled=!self.saving && submission.model is Some(_),
     )
     form.button("cancelModel", text(Cancel), CustomModel(Cancel))
   } else {
