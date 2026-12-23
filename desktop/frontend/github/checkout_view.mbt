@@ -52,10 +52,8 @@ pub fn checkout_notification(
     return @html.nothing
   }
   let failed = notice.dismiss is Some(_)
-  @html.div(
-    class="github-checkout-notification" +
-      (if failed { " failed" } else { " pending" }),
-    attrs=@html.Attrs::build().role(if failed { "alert" } else { "status" }),
+  @ui.notification(
+    if failed { Failure } else { Progress },
     [
       @html.div(class="github-checkout-message", [
         @icons.icon(if failed { @icons.icon_error } else { @icons.icon_sync }),

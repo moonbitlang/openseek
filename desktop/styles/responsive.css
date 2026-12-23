@@ -139,7 +139,7 @@
     padding: var(--space-7);
     align-items: stretch;
   }
-  .portal-button-link {
+  .portal-card a.button {
     text-align: center;
     padding: 1rem var(--space-6);
   }

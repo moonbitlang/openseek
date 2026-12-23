@@ -188,8 +188,8 @@ fn DeviceAccess::web_view(
       card.push(@html.h2(shell_text(locale, SignInLabel)))
       card.push(@html.p(shell_text(locale, BrowserAccess)))
       card.push(
-        @html.a(
-          class="portal-button-link",
+        @ui.button_link(
+          variant=Primary,
           href=console.login_url(),
           escape=true,
           shell_text(locale, SignInLabel),
@@ -254,8 +254,8 @@ fn DeviceAccess::web_view(
     )
     if mobile_page && console.page_device is Some(_) {
       card.push(
-        @html.a(
-          class="portal-button-link",
+        @ui.button_link(
+          variant=Primary,
           href="/cloud",
           escape=true,
           shell_text(locale, BackToCloudChats),

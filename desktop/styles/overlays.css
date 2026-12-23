@@ -206,24 +206,33 @@
   top: 16px;
   align-items: flex-start;
 }
-/* Host failures can include a full CLI help page. Scroll the diagnostics
-   instead of letting a bottom-anchored notice grow above the viewport. */
 .notification {
   flex-shrink: 0;
+  max-width: 100%;
+  padding: var(--space-5) 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+.notification.toast,
+.notification[role="alert"] {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+/* Host failures can include a full CLI help page. Scroll the diagnostics
+   instead of letting a bottom-anchored notice grow above the viewport. */
+.notification:where(.toast) {
   max-height: min(240px, 35dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   white-space: pre-wrap;
   cursor: pointer;
-  padding: var(--space-5) 1rem;
-  border: 1px solid var(--color-danger-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  box-shadow: var(--shadow-overlay);
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-normal);
-  overflow-wrap: anywhere;
   animation: notification-in 160ms ease-out;
 }
 @keyframes notification-in {
@@ -342,17 +351,10 @@
 .portal-card {
   margin-top: 8vh;
 }
-.portal-button-link {
-  display: inline-block;
+.portal-card a.button {
+  height: auto;
   padding: var(--space-4) 1rem;
-  border-radius: var(--radius-control);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  text-decoration: none;
-  font-size: var(--font-size-md);
-}
-.portal-button-link:hover {
-  background-image: var(--hover-layer);
+  white-space: normal;
 }
 
 /* ---------- unified file / workspace-symbol Quick Open ---------- */
