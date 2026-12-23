@@ -97,31 +97,37 @@ fn run_shell_command(
   }
   let owner = @interop.Host({ channel, session, })
   guard conv.worktree_name() == expected_worktree &&
-    model.terminal_ctx_for(owner) is Some(ctx) else {
+    model.terminal_target_for(owner) is Some(target) else {
     return fail_start()
   }
-  if ctx.placement is Some(placement) &&
+  if target.placement is Some(placement) &&
     placement.worktree_name() != expected_worktree {
     return fail_start()
   }
-  match
-    model.terminal.run_command(
-      dispatch.map(next => Terminal(next)),
-      ctx,
-      shell=id,
-      command=pending.command,
-      on_screen=model.screen is Chat &&
-        model
-        .conversation_selection()
-        .map_or(false, selected => {
-          selected.channel == channel && selected.session == session
-        }),
-    ) {
-    @terminal.CommandStarted(cmd, terminal) => (cmd, { ..model, terminal, })
+  match target.readiness() {
+    @terminal.Ready =>
+      (
+        dispatch(
+          TerminalCommand(
+            @terminal.Command::run_command(
+              target~,
+              shell=id,
+              command=pending.command,
+              on_screen=model.screen is Chat &&
+                model
+                .conversation_selection()
+                .map_or(false, selected => {
+                  selected.channel == channel && selected.session == session
+                }),
+            ),
+          ),
+        ),
+        model,
+      )
     // A worktree created a moment ago is bound before its registry row
     // arrives (`worktree.changed`), and the terminal needs that row to know
     // the checkout. Ask again shortly, for a bounded while.
-    @terminal.CommandUnresolved if attempt < ShellPlacementRetries =>
+    @terminal.Unresolved if attempt < ShellPlacementRetries =>
       (
         @cmd.delay(
           dispatch(
@@ -137,7 +143,7 @@ fn run_shell_command(
         ),
         model,
       )
-    @terminal.CommandUnresolved | @terminal.CommandUnavailable => fail_start()
+    @terminal.Unresolved | @terminal.Unavailable => fail_start()
   }
 }
 

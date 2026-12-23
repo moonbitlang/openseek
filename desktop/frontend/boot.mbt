@@ -90,11 +90,7 @@ fn app_shortcut_sub_loader(
           app_shortcut_message(keyboard, is_apple) is Some(message) else {
           return
         }
-        if (
-            message is Terminal(terminal_msg) &&
-            terminal_msg.is_toggle() &&
-            !terminal
-          ) ||
+        if (message is ToggleTerminal && !terminal) ||
           (
             message is (QuickOpenOpen(_) | ToggleKeyboardShortcuts) &&
             @mobile_shell.owns(TranscriptOnly)
@@ -305,7 +301,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     !keyboard.shift_key() &&
     !keyboard.is_composing() &&
     !keyboard.repeat() {
-    return Some(Terminal(@terminal.Msg::toggle()))
+    return Some(ToggleTerminal)
   }
   let command = if is_apple {
     keyboard.meta_key() && !keyboard.ctrl_key()
@@ -330,7 +326,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     ("KeyO", false) => Some(AddProjectRequested)
     ("KeyB", false) => Some(ToggleSidebar)
     ("KeyB", true) => Some(ToggleRightPanel)
-    ("KeyJ", false) if is_apple => Some(Terminal(@terminal.Msg::toggle()))
+    ("KeyJ", false) if is_apple => Some(ToggleTerminal)
     ("KeyF", true) => Some(ExplorerRequested(ExplorerSearch))
     _ => None
   }
@@ -723,6 +719,7 @@ fn main {
     let composer_result : Ref[@cmd.Emit[@composer.CommandResult]] = Ref(
       @cmd.Emit(_ => @cmd.none),
     )
+    let terminal_ctrl = @terminal.Controller()
     let workspace = @mobile_shell.owns(WorkspacePanel)
     let inline = @mobile_shell.owns(InlineSurfaces)
     let (state, emit, inline_emit) = create_shell_state(
@@ -759,6 +756,14 @@ fn main {
               model,
             )
           ComposerReply(reply) => ((composer_reply.val)(reply), model)
+          TerminalCommand(command) =>
+            (
+              terminal_ctrl.dispatch(command, on_command_not_started=(
+                shell,
+                message,
+              ) => emit(TerminalCommandNotStarted(shell~, message~))),
+              model,
+            )
           ComposerCommandResult(result) => {
             let result = match result {
               @composer.Ready(input, id, text) =>
@@ -1267,7 +1272,12 @@ fn main {
     let terminal_html = if mobile || native_mobile_shell() {
       @rabbita.Val::constant(@html.nothing)
     } else {
-      terminal_panel_view(state.map(model => model.locale), state, emit)
+      terminal_panel_view(
+        controller=terminal_ctrl,
+        state.map(model => model.locale),
+        state,
+        emit,
+      )
     }
     let sidebar_html = if native_sidebar {
       @rabbita.Val::constant(@html.nothing)

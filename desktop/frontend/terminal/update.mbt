@@ -1,9 +1,9 @@
-// The panel's update loop. Two deliberate properties:
+// The terminal component's update loop. Two deliberate properties:
 //
 // Shells OUTLIVE conversation switches. Their running jobs, history, and
 // working directories are the user's work, so nothing here retires a
 // session because the active conversation changed — switching devices or
-// workspaces only changes which tab group the panel shows, and each group's
+// workspaces only changes which tab group the surface shows, and each group's
 // shells keep running (and rendering into their hidden emulators) meanwhile.
 //
 // A tab never migrates: it is bound at creation to the conversation and
@@ -22,8 +22,8 @@
 ///|
 /// The display label for the active conversation's workspace: the project
 /// directory's name, or "scratch" for a conversation without one.
-fn workspace_label(ctx : Ctx) -> String {
-  guard ctx.placement is Some(placement) &&
+fn workspace_label(target : Target) -> String {
+  guard target.placement is Some(placement) &&
     placement.project_root() is Some(project) else {
     return "scratch"
   }
@@ -65,23 +65,25 @@ fn State::prune_early_exits(self : State) -> State {
 }
 
 ///|
-/// Create a tab bound to the active conversation's workspace. Its `@xterm.view`
+/// Create a tab bound to the target conversation's workspace. Its `@xterm.view`
 /// mounts declaratively via `assoc_by` and reports `EmulatorReady`, which
 /// spawns the backing PTY session.
 fn open_new_tab(
   state : State,
-  ctx : Ctx,
+  target : Target,
   command? : TabCommand,
   on_screen~ : Bool = true,
+  panel_open~ : Bool = true,
+  panel_op_seq? : Int32,
 ) -> (@cmd.Cmd, State) {
-  guard workspace_key(ctx) is Some(group) else { return (@cmd.none, state) }
+  guard workspace_key(target) is Some(group) else { return (@cmd.none, state) }
   let key = @uuid.mint()
   let tab : Tab = {
     key,
     workspace: group,
-    workspace_label: workspace_label(ctx),
-    session: ctx.session,
-    workspace_path: ctx.placement.bind(placement => placement.project_root()),
+    workspace_label: workspace_label(target),
+    session: target.session,
+    workspace_path: target.placement.bind(placement => placement.project_root()),
     phase: Waiting,
     size: None,
     command,
@@ -90,11 +92,14 @@ fn open_new_tab(
   let state = {
     ..state,
     tabs: state.tabs + [tab],
+    closing_panel: None,
     cloud_failures: state.cloud_failures.filter(failed => {
-      failed.0 != ctx.channel
+      failed.0 != target.channel
     }),
-    interrupted_channels: if ctx.channel is Cloud(..) {
-      state.interrupted_channels.filter(connection => connection != ctx.channel)
+    interrupted_channels: if target.channel is Cloud(..) {
+      state.interrupted_channels.filter(connection => {
+        connection != target.channel
+      })
     } else {
       state.interrupted_channels
     },
@@ -102,68 +107,23 @@ fn open_new_tab(
   // A tab opened for a workspace that is not on screen joins its group
   // quietly: the display, remembered tab, and focus stay as they are.
   if on_screen {
-    let state = { ..state, shown: Some(key), }.remember_active(group, key)
-    if command is None {
-      state.request_focus(key)
+    let state = state.remember_active(group, key)
+    if !panel_open {
+      (@cmd.none, state)
     } else {
-      // Clear any unconsumed focus request from a previously displayed shell
-      // so it cannot fire later when this command tab retires automatically.
-      (@cmd.none, { ..state, focus: None, })
+      let last_open_seq = panel_op_seq.unwrap_or(state.last_open_seq)
+      if command is None {
+        { ..state, shown: Some(key), last_open_seq, }.request_focus(key)
+      } else {
+        // Clear any unconsumed focus request from a previously displayed shell
+        // so it cannot fire later when this command tab retires automatically,
+        // and record the observed panel sequence so a following `Sync` does
+        // not treat a preceding workspace switch as an explicit panel reopen.
+        (@cmd.none, { ..state, shown: Some(key), focus: None, last_open_seq, })
+      }
     }
   } else {
     (@cmd.none, state)
-  }
-}
-
-///|
-/// Run one `!` command in a new command tab of its conversation's workspace.
-/// The panel's visibility is left as it is: the command runs whether or not
-/// anyone is watching, and the user opens the terminal (or `RevealCommand`)
-/// to see or interrupt it. Anything but `CommandStarted` ran nothing.
-///
-/// `ctx` describes the command's own conversation, which need not be the one
-/// on screen: `on_screen` says whether it is. A command started for a
-/// conversation the user has since left must not put its emulator over the
-/// terminal they are looking at.
-pub fn State::run_command(
-  self : State,
-  _dispatch : @cmd.Emit[Msg],
-  ctx : Ctx,
-  shell~ : String,
-  command~ : String,
-  on_screen~ : Bool,
-) -> CommandStart {
-  guard ctx.connected else { return CommandUnavailable }
-  guard ctx.placement is Some(placement) else { return CommandUnresolved }
-  guard placement.is_ready() && workspace_key(ctx) is Some(_) else {
-    return CommandUnavailable
-  }
-  let (cmd, state) = open_new_tab(
-    self,
-    ctx,
-    command={ shell, text: command, },
-    on_screen~,
-  )
-  CommandStarted(cmd, state)
-}
-
-///|
-/// Open and focus the foreground terminal panel after deferred Cloud session
-/// creation completes.
-pub fn State::open_terminal(self : State, ctx : Ctx) -> (@cmd.Cmd, State) {
-  guard ctx.connected &&
-    ctx.placement is Some(placement) &&
-    placement.is_ready() &&
-    workspace_key(ctx) is Some(_) else {
-    return (@cmd.none, self)
-  }
-  match self.active_tab(ctx) {
-    Some(tab) =>
-      { ..self, open: true, shown: Some(tab.key), }.request_focus(tab.key)
-    None => {
-      let (command, state) = open_new_tab(self, ctx, on_screen=true)
-      (command, { ..state, open: true, })
-    }
   }
 }
 
@@ -268,35 +228,60 @@ fn Tab::teardown_cmds(self : Tab, dispatch : @cmd.Emit[Msg]) -> Array[@cmd.Cmd] 
 }
 
 ///|
+fn State::is_closing_panel(self : State, input : SyncProps) -> Bool {
+  match (self.closing_panel, workspace_key(input.target)) {
+    (Some(closing), Some(group)) =>
+      closing.group == group && closing.op_seq == input.panel_op_seq
+    _ => false
+  }
+}
+
+///|
 /// Remove a tab from `State.tabs`; `assoc_by` unmounts its `@xterm.view` (with
 /// `ui/xterm` draining any already-submitted snapshot before calling
-/// `term.dispose()`). Emptying the visible group takes the panel with it: an
-/// open panel over an empty group would immediately respawn a shell (see
-/// `sync`), which must not happen when the user deliberately ended the last
-/// one.
-fn drop_tab(state : State, ctx : Ctx, key : String) -> State {
+/// `term.dispose()`). Emptying the visible group asks the root to close the
+/// panel and records `closing_panel` so an intervening `Sync` cannot respawn
+/// a replacement shell before root updates `panel.open`.
+fn drop_tab(
+  callbacks : Callbacks,
+  state : State,
+  input : SyncProps,
+  key : String,
+) -> (@cmd.Cmd, State) {
+  let removed_group = state.tab_by_key(key).map(tab => tab.workspace)
   let state = {
     ..state,
     tabs: state.tabs.filter(entry => entry.key != key),
     active: state.active.filter(entry => entry.1 != key),
   }.clear_focus_if(target => target == key)
-  if state.open && state.visible_tabs(ctx).is_empty() {
-    { ..state, open: false, shown: None, focus: None, }
+  if input.open &&
+    workspace_key(input.target) is Some(group) &&
+    removed_group == Some(group) &&
+    state.visible_tabs(input.target).is_empty() {
+    (
+      (callbacks.on_panel_action)(CloseLastTab(op_seq=input.panel_op_seq)),
+      {
+        ..state,
+        shown: None,
+        focus: None,
+        closing_panel: Some({ group, op_seq: input.panel_op_seq, }),
+      },
+    )
   } else {
-    state
+    (@cmd.none, state)
   }
 }
 
 ///|
 fn focus_fallback_if_shown(
   state : State,
-  ctx : Ctx,
+  input : SyncProps,
   was_shown : Bool,
   cmds : Array[@cmd.Cmd],
 ) -> State {
   guard was_shown else { return state }
-  let next_shown = if state.open {
-    state.active_tab(ctx).map(fallback => fallback.key)
+  let next_shown = if input.open && !state.is_closing_panel(input) {
+    state.active_tab(input.target).map(fallback => fallback.key)
   } else {
     None
   }
@@ -317,14 +302,33 @@ fn focus_fallback_if_shown(
 /// tab that takes its place on screen must not take the keyboard with it —
 /// the user may be typing in the composer. `shown` is updated atomically here
 /// so `sync` sees no workspace switch and does not request focus.
-fn retire_command_tab(state : State, ctx : Ctx, key : String) -> State {
-  let state = drop_tab(state, ctx, key)
-  let shown = if state.open {
-    state.active_tab(ctx).map(tab => tab.key)
+fn retire_command_tab(
+  callbacks : Callbacks,
+  state : State,
+  input : SyncProps,
+  key : String,
+) -> (@cmd.Cmd, State) {
+  let was_shown = state.shown == Some(key)
+  let removed_group = state.tab_by_key(key).map(tab => tab.workspace)
+  let (close_cmd, state) = drop_tab(callbacks, state, input, key)
+  // Retiring a background command must never overwrite `shown` or consume
+  // `last_open_seq` for an unrelated pending panel open or workspace switch.
+  if !was_shown {
+    return (close_cmd, state.prune_early_exits())
+  }
+  // Only suppress fallback focus when the retiring command belonged to the
+  // current workspace and no newer panel op is pending; otherwise clear
+  // `shown` so the pending `SyncNow` hands focus to the new workspace/open.
+  let active = input.open &&
+    !state.is_closing_panel(input) &&
+    removed_group == workspace_key(input.target) &&
+    state.last_open_seq == input.panel_op_seq
+  let shown = if active {
+    state.active_tab(input.target).map(tab => tab.key)
   } else {
     None
   }
-  { ..state, shown, }.prune_early_exits()
+  (close_cmd, { ..state, shown, }.prune_early_exits())
 }
 
 ///|
@@ -333,8 +337,9 @@ fn retire_command_tab(state : State, ctx : Ctx, key : String) -> State {
 /// `discard_opening`) run synchronously before `report_command` or focus handoff.
 fn finish_tab_exit(
   dispatch : @cmd.Emit[Msg],
+  callbacks : Callbacks,
   state : State,
-  ctx : Ctx,
+  input : SyncProps,
   tab : Tab,
   code~ : Int32,
   pre_cmds~ : Array[@cmd.Cmd] = [],
@@ -349,10 +354,12 @@ fn finish_tab_exit(
       )
     }
     None => {
-      let was_shown = state.open && state.shown == Some(tab.key)
-      let state = drop_tab(state, ctx, tab.key).prune_early_exits()
+      let was_shown = input.open && state.shown == Some(tab.key)
+      let (close_cmd, dropped) = drop_tab(callbacks, state, input, tab.key)
+      let state = dropped.prune_early_exits()
       let cmds = pre_cmds.copy()
-      let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
+      cmds.push(close_cmd)
+      let state = focus_fallback_if_shown(state, input, was_shown, cmds)
       (@cmd.batch(cmds), state)
     }
   }
@@ -363,20 +370,26 @@ fn finish_tab_exit(
 /// A shell may keep an OS handle to the deleted directory, so merely hiding
 /// its emulator would let it reappear after Repair with a stale cwd. Tabs
 /// belonging to other conversations in the same project remain alive.
-fn State::retire_missing_session(
+fn State::retire_session(
   self : State,
   dispatch : @cmd.Emit[Msg],
-  ctx : Ctx,
+  channel : Connection,
+  session : String,
 ) -> (Array[@cmd.Cmd], State) {
   let retired : Array[String] = []
   let commands : Array[@cmd.Cmd] = []
   for tab in self.tabs {
-    if tab.workspace.channel() == ctx.channel && tab.session == ctx.session {
+    if tab.workspace.channel() == channel && tab.session == session {
       retired.push(tab.key)
       for cmd in tab.teardown_cmds(dispatch) {
         commands.push(cmd)
       }
     }
+  }
+  guard !retired.is_empty() else { return ([], self) }
+  let shown = match self.shown {
+    Some(key) if retired.contains(key) => None
+    other => other
   }
   (
     commands,
@@ -384,7 +397,7 @@ fn State::retire_missing_session(
       ..self,
       tabs: self.tabs.filter(tab => !retired.contains(tab.key)),
       active: self.active.filter(entry => !retired.contains(entry.1)),
-      shown: None,
+      shown,
     }
     .clear_focus_if(target => retired.contains(target))
     .prune_early_exits(),
@@ -392,33 +405,167 @@ fn State::retire_missing_session(
 }
 
 ///|
-pub fn State::handle(
-  self : State,
+/// Retire every Cloud terminal connection owned by `(account, epoch)` when the
+/// user signs out or switches accounts.
+fn disconnect_cloud_account(
   dispatch : @cmd.Emit[Msg],
-  msg : Msg,
-  input : Input,
-) -> (@cmd.Cmd, State, Event?) {
-  let event : Event? = match msg {
-    Notify(event) => Some(event)
-    _ => None
+  state : State,
+  account : String,
+  epoch : Int32,
+) -> (@cmd.Cmd, State) {
+  let targets : Array[Connection] = []
+  fn collect(connection : Connection) {
+    if connection is Cloud(account=a, epoch=e, ..) &&
+      a == account &&
+      e == epoch &&
+      !targets.contains(connection) {
+      targets.push(connection)
+    }
   }
-  // Tab keys and terminal ids are UUIDs, so a delayed reply from a retired
-  // connection cannot attach itself to a later tab or PTY.
-  let (cmd, next) = update(dispatch, msg, self, input.ctx)
-  (cmd, next, event)
+  for tab in state.tabs {
+    collect(tab.workspace.channel())
+  }
+  for failed in state.cloud_failures {
+    collect(failed.0)
+  }
+  for interrupted in state.interrupted_channels {
+    collect(interrupted)
+  }
+  guard !targets.is_empty() else { return (@cmd.none, state) }
+  let cmds : Array[@cmd.Cmd] = []
+  let mut next = state
+  for connection in targets {
+    let (cmd, updated) = disconnect(dispatch, next, connection)
+    cmds.push(cmd)
+    next = {
+      ..updated,
+      cloud_failures: updated.cloud_failures.filter(failed => {
+        failed.0 != connection
+      }),
+      interrupted_channels: updated.interrupted_channels.filter(current => {
+        current != connection
+      }),
+    }
+  }
+  (@cmd.batch(cmds), next)
 }
 
 ///|
-/// Apply one accepted terminal message. Root integration calls `State::handle`
-/// so retired channel replies are fenced before entering this state machine.
+/// Apply one component message and refresh imperative `@pty.Router` + focus
+/// routing so every internal state transition keeps the PTY router in sync.
+fn step(
+  dispatch : @cmd.Emit[Msg],
+  callbacks : Callbacks,
+  state : State,
+  input : SyncProps,
+  msg : Msg,
+) -> (State, @cmd.Cmd) {
+  let (cmd, next) = update(dispatch, callbacks, msg, state, input)
+  let route_cmd = next.sync_host_routes(dispatch, input.target)
+  (next, @cmd.batch([cmd, route_cmd]))
+}
+
+///|
+/// Apply one accepted terminal message inside the independent component.
 fn update(
   dispatch : @cmd.Emit[Msg],
+  callbacks : Callbacks,
   msg : Msg,
   state : State,
-  ctx : Ctx,
+  input : SyncProps,
 ) -> (@cmd.Cmd, State) {
-  let checkout_ready = ctx.placement is Some(placement) && placement.is_ready()
+  let active_target = input.target
+  let checkout_ready = active_target.placement is Some(placement) &&
+    placement.is_ready()
   match msg {
+    External(command) =>
+      match command.kind {
+        SyncNow => {
+          let (next, cmd) = sync(dispatch, state, input)
+          (cmd, next)
+        }
+        RunCommand(target~, shell~, command=text, on_screen~) =>
+          match target.readiness() {
+            Ready => {
+              let is_foreground = on_screen &&
+                target.channel == active_target.channel &&
+                target.session == active_target.session &&
+                workspace_key(target) == workspace_key(active_target)
+              open_new_tab(
+                state,
+                target,
+                command={ shell, text, },
+                on_screen=is_foreground,
+                panel_open=input.open,
+                panel_op_seq=input.panel_op_seq,
+              )
+            }
+            Unresolved | Unavailable =>
+              (
+                (callbacks.on_command_not_started)(
+                  shell,
+                  ui(English, ConnectionFailed(None)),
+                ),
+                state,
+              )
+          }
+        RevealCommand(shell~) =>
+          match
+            state.tabs
+            .iter()
+            .find_first(tab => {
+              tab.command is Some(command) && command.shell == shell
+            }) {
+            Some(tab) => {
+              let state = {
+                ..state.remember_active(tab.workspace, tab.key),
+                shown: Some(tab.key),
+                closing_panel: None,
+                last_open_seq: input.panel_op_seq,
+              }
+              state.request_focus(tab.key)
+            }
+            None => {
+              // Reveal without manufacturing a focus request for an unrelated
+              // fallback terminal if the command already retired.
+              let shown = state.active_tab(active_target).map(tab => tab.key)
+              (
+                @cmd.none,
+                {
+                  ..state,
+                  shown,
+                  closing_panel: None,
+                  last_open_seq: input.panel_op_seq,
+                },
+              )
+            }
+          }
+        CloseActive =>
+          match state.active_tab(active_target) {
+            Some(tab) if input.open =>
+              update(dispatch, callbacks, TabClosed(key=tab.key), state, input)
+            _ => (@cmd.none, state)
+          }
+        SessionExited(channel~, id~, code~) =>
+          update(
+            dispatch,
+            callbacks,
+            SessionExited(channel~, transport=None, id~, code~),
+            state,
+            input,
+          )
+        DisconnectHost(channel~) => disconnect(dispatch, state, Host(channel))
+        DisconnectCloudAccount(account~, epoch~) =>
+          disconnect_cloud_account(dispatch, state, account, epoch)
+        RetireSession(channel~, session~) => {
+          let (cmds, next) = state.retire_session(
+            dispatch,
+            Host(channel),
+            session,
+          )
+          (@cmd.batch(cmds), next)
+        }
+      }
     CloudDisconnected(connection~, authenticated~, reason~) =>
       disconnect(
         dispatch,
@@ -427,60 +574,26 @@ fn update(
         never_started=!authenticated,
         reason~,
       )
-    ToggleMaximized =>
-      if state.open {
-        (@cmd.none, { ..state, maximized: !state.maximized, })
-      } else {
-        (@cmd.none, state)
-      }
-    ToggleTerminal =>
-      if state.open {
-        // Hide only — every shell keeps running for the panel's return.
-        (@cmd.none, { ..state, open: false, shown: None, focus: None, })
-      } else if !checkout_ready {
-        // An unresolved placement cannot safely choose a terminal group; a
-        // missing checkout likewise has no directory in which to start one.
-        (@cmd.none, state)
-      } else {
-        match state.active_tab(ctx) {
-          // This workspace group already has shells; reveal and focus it.
-          Some(tab) =>
-            { ..state, open: true, shown: Some(tab.key), }.request_focus(
-              tab.key,
-            )
-          // First open in this workspace: start its first shell.
-          None if ctx.connected &&
-            !(ctx.channel is Cloud(..) &&
-            state.interrupted_channels.contains(ctx.channel)) => {
-            let (cmd, state) = open_new_tab(state, ctx)
-            (cmd, { ..state, open: true, })
-          }
-          // A remote socket can be between attempts. Keep the panel visible
-          // with its disconnected status; `sync` starts a fresh PTY only
-          // after this channel reports ready again. A disconnected Cloud
-          // terminal stays ended until the user requests a new terminal.
-          None => (@cmd.none, { ..state, open: true, })
-        }
-      }
     NewTerminal =>
-      if checkout_ready && ctx.connected {
-        open_new_tab(state, ctx)
+      if checkout_ready && active_target.connected {
+        open_new_tab(
+          state,
+          active_target,
+          panel_open=input.open,
+          panel_op_seq=input.panel_op_seq,
+        )
       } else {
         (@cmd.none, state)
-      }
-    CloseActiveTerminal =>
-      match state.active_tab(ctx) {
-        Some(tab) if state.open =>
-          update(dispatch, TabClosed(key=tab.key), state, ctx)
-        _ => (@cmd.none, state)
       }
     TabSelected(key~) => {
       guard state.tab_by_key(key) is Some(tab) else {
         return (@cmd.none, state)
       }
       let state = state.remember_active(tab.workspace, key)
-      if state.open {
-        { ..state, shown: Some(key), }.request_focus(key)
+      if input.open {
+        { ..state, shown: Some(key), last_open_seq: input.panel_op_seq, }.request_focus(
+          key,
+        )
       } else {
         (@cmd.none, state)
       }
@@ -489,13 +602,15 @@ fn update(
       guard state.tab_by_key(key) is Some(tab) else {
         return (@cmd.none, state)
       }
-      let was_shown = state.open && state.shown == Some(key)
+      let was_shown = input.open && state.shown == Some(key)
       // A command tab reads its screen before `assoc_by` unmounts the widget;
       // `report_command` runs in the immediate drain so `ui/xterm` retains the
       // underlying terminal until the snapshot callback completes.
       let cmds = tab.teardown_cmds(dispatch)
-      let state = drop_tab(state, ctx, key).prune_early_exits()
-      let state = focus_fallback_if_shown(state, ctx, was_shown, cmds)
+      let (close_cmd, dropped) = drop_tab(callbacks, state, input, key)
+      let state = dropped.prune_early_exits()
+      cmds.push(close_cmd)
+      let state = focus_fallback_if_shown(state, input, was_shown, cmds)
       (@cmd.batch(cmds), state)
     }
     EmulatorReady(key~, cols~, rows~) => {
@@ -506,7 +621,10 @@ fn update(
         return (@cmd.none, state)
       }
       let size : @xterm.Size = { cols, rows, }
-      if tab.awaits_session(checkout_ready~, active_group=workspace_key(ctx)) {
+      if tab.awaits_session(
+          checkout_ready~,
+          active_group=workspace_key(active_target),
+        ) {
         begin_open_session(dispatch, state, tab, size)
       } else {
         let resized = tab.size != Some(size)
@@ -550,9 +668,15 @@ fn update(
           Some(_) => claim_opening(key, session)
           None => discard_opening(key, session)
         }
-        finish_tab_exit(dispatch, state, ctx, tab, code=exited.code, pre_cmds=[
-          pre_cmd,
-        ])
+        finish_tab_exit(
+          dispatch,
+          callbacks,
+          state,
+          input,
+          tab,
+          code=exited.code,
+          pre_cmds=[pre_cmd],
+        )
       } else if state.tab_by_key(key) is Some(tab) &&
         tab.workspace.channel() == session.connection() &&
         tab.phase is Opening(sent_size~) {
@@ -579,29 +703,17 @@ fn update(
       match state.tab_by_key(key) {
         // Accept open/load failures only while the tab is still opening.
         Some({ command: Some(command), phase: Waiting | Opening(..), .. }) => {
-          let state = retire_command_tab(state, ctx, key)
-          if uncertain {
+          let (close_cmd, state) = retire_command_tab(
+            callbacks, state, input, key,
+          )
+          let report_cmd = if uncertain {
             // The open request may have reached the host (e.g. malformed reply):
             // never restore the draft as guaranteed-unstarted.
-            (
-              dispatch(
-                Notify(
-                  CommandFinished(
-                    shell=command.shell,
-                    exit_code=None,
-                    output="",
-                    truncated=true,
-                  ),
-                ),
-              ),
-              state,
-            )
+            (callbacks.on_command_finished)(command.shell, None, "", true)
           } else {
-            (
-              dispatch(Notify(CommandNotStarted(shell=command.shell, message~))),
-              state,
-            )
+            (callbacks.on_command_not_started)(command.shell, message)
           }
+          (@cmd.batch([close_cmd, report_cmd]), state)
         }
         Some({ phase: Waiting | Opening(..), .. } as tab) =>
           (
@@ -649,18 +761,10 @@ fn update(
     // The command's result is with the conversation now, so its tab has
     // served: it retires like a shell tab whose shell exited. A tab already
     // torn down (closed, disconnected) is simply not found.
-    Notify(CommandFinished(shell~, ..)) =>
-      match
-        state.tabs
-        .iter()
-        .find_first(tab => {
-          tab.command is Some(command) && command.shell == shell
-        }) {
-        Some(tab) => (@cmd.none, retire_command_tab(state, ctx, tab.key))
-        None => (@cmd.none, state)
-      }
-    Notify(_) => (@cmd.none, state)
-    RevealCommand(shell~) =>
+    CommandFinished(shell~, exit_code~, output~, truncated~) => {
+      let report_cmd = (callbacks.on_command_finished)(
+        shell, exit_code, output, truncated,
+      )
       match
         state.tabs
         .iter()
@@ -668,23 +772,24 @@ fn update(
           tab.command is Some(command) && command.shell == shell
         }) {
         Some(tab) => {
-          let state = {
-            ..state.remember_active(tab.workspace, tab.key),
-            open: true,
-            shown: Some(tab.key),
-          }
-          state.request_focus(tab.key)
+          let (close_cmd, next) = retire_command_tab(
+            callbacks,
+            state,
+            input,
+            tab.key,
+          )
+          (@cmd.batch([close_cmd, report_cmd]), next)
         }
-        None => {
-          // Open the panel without manufacturing a focus request for an
-          // unrelated fallback terminal if the command already retired.
-          let shown = state.active_tab(ctx).map(tab => tab.key)
-          (@cmd.none, { ..state, open: true, shown, })
-        }
+        None => (report_cmd, state)
       }
+    }
+    CommandNotStarted(shell~, message~) =>
+      ((callbacks.on_command_not_started)(shell, message), state)
+    InputFailed(message~) => ((callbacks.on_input_failed)(message), state)
     SessionExited(channel~, transport~, id~, code~) =>
       match state.tab_by_session(channel, id, transport?) {
-        Some(tab) => finish_tab_exit(dispatch, state, ctx, tab, code~)
+        Some(tab) =>
+          finish_tab_exit(dispatch, callbacks, state, input, tab, code~)
         None =>
           if state.tabs.any(tab => {
               tab.workspace.channel() == channel && tab.phase is Opening(..)
@@ -747,11 +852,9 @@ fn disconnect(
       if never_started && tab.command is Some(command) {
         commands.push(
           dispatch(
-            Notify(
-              CommandNotStarted(
-                shell=command.shell,
-                message=reason.unwrap_or(ui(English, ConnectionFailed(None))),
-              ),
+            CommandNotStarted(
+              shell=command.shell,
+              message=reason.unwrap_or(ui(English, ConnectionFailed(None))),
             ),
           ),
         )
@@ -806,32 +909,42 @@ fn exit_code_of(code : Int32) -> Int32? {
 }
 
 ///|
-/// Reconcile the terminal state with the active conversation after every
-/// message (the main package calls this like `@fileeditor.sync`). A
-/// conversation switch produces no terminal message, yet it changes which
-/// workspace group belongs on screen; with the panel open, landing in a
-/// workspace that has no shell yet starts its first one, and returning to a
-/// workspace with a parked ready emulator replays `terminal.open`.
+/// Idempotently coordinate component-local terminal state with the latest
+/// `SyncProps`. Runs on mount and on `Command::sync()`: switching
+/// conversations, opening the panel on an empty workspace, replaying ready
+/// emulators, and focus handoff all converge here.
 fn sync(
   dispatch : @cmd.Emit[Msg],
   state : State,
-  ctx : Ctx,
+  input : SyncProps,
 ) -> (State, @cmd.Cmd) {
-  let state = state.prune_early_exits()
-  if ctx.placement is None {
+  let target = input.target
+  let active_group = workspace_key(target)
+  let closing_panel = match state.closing_panel {
+    Some(closing) if input.open &&
+      closing.op_seq == input.panel_op_seq &&
+      active_group == Some(closing.group) => Some(closing)
+    _ => None
+  }
+  let state = { ..state, closing_panel, }.prune_early_exits()
+  if target.placement is None {
     // Preserve existing groups, but reveal none of them while this
     // conversation's group is unknown. A later placement reply can then
     // select or create the correct group without migrating any tab.
-    return ({ ..state, shown: None, }, @cmd.none)
+    return ({ ..state, shown: None, focus: None, }, @cmd.none)
   }
-  if ctx.placement is Some(@interop.MissingWorktree(..)) {
-    let (commands, state) = state.retire_missing_session(dispatch, ctx)
-    return (state, @cmd.batch(commands))
+  if target.placement is Some(@interop.MissingWorktree(..)) {
+    let (commands, state) = state.retire_session(
+      dispatch,
+      target.channel,
+      target.session,
+    )
+    return ({ ..state, shown: None, focus: None, }, @cmd.batch(commands))
   }
   let commands : Array[@cmd.Cmd] = []
   let mut state = state
-  let checkout_ready = ctx.placement is Some(placement) && placement.is_ready()
-  let active_group = workspace_key(ctx)
+  let checkout_ready = target.placement is Some(placement) &&
+    placement.is_ready()
   // Replay `terminal.open` for any tab whose emulator reported dimensions
   // while its workspace was not ready (or a command tab still waiting).
   for tab in state.tabs {
@@ -843,22 +956,45 @@ fn sync(
     commands.push(open_cmd)
     state = next_state
   }
-  if state.open &&
-    ctx.connected &&
-    state.visible_tabs(ctx).is_empty() &&
-    !(ctx.channel is Cloud(..) &&
-    state.interrupted_channels.contains(ctx.channel)) {
-    let (cmd, next_state) = open_new_tab(state, ctx)
+  let closing_active = state.is_closing_panel(input)
+  if input.open &&
+    !closing_active &&
+    target.connected &&
+    state.visible_tabs(target).is_empty() &&
+    !(target.channel is Cloud(..) &&
+    state.interrupted_channels.contains(target.channel)) {
+    let (cmd, next_state) = open_new_tab(
+      state,
+      target,
+      panel_open=true,
+      panel_op_seq=input.panel_op_seq,
+    )
     commands.push(cmd)
     return (next_state, @cmd.batch(commands))
   }
-  let desired = if state.open {
-    state.active_tab(ctx).map(tab => tab.key)
+  let desired = if input.open && !closing_active {
+    state.active_tab(target).map(tab => tab.key)
   } else {
     None
   }
-  if desired != state.shown {
-    state = { ..state, shown: desired, }
+  let reopened = input.open &&
+    !closing_active &&
+    state.last_open_seq != input.panel_op_seq
+  if desired != state.shown || reopened {
+    state = {
+      ..state,
+      shown: desired,
+      last_open_seq: if input.open {
+        input.panel_op_seq
+      } else {
+        state.last_open_seq
+      },
+      focus: if input.open {
+        state.focus
+      } else {
+        None
+      },
+    }
     if desired is Some(key) {
       let (focus_cmd, focused) = state.request_focus(key)
       commands.push(focus_cmd)

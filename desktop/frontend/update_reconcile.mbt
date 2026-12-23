@@ -88,7 +88,7 @@ fn browser_geometry(model : Model, desired : Int32) -> @browser_chrome.Geometry 
     desired,
     sidebar_open: model.sidebar_open(),
     narrow: model.narrow,
-    terminal_open: model.terminal.is_open(),
+    terminal_open: model.terminal_panel.open,
     right_panel_expanded: model.right_panel_expanded,
     tree_layout: model.display.tree_layout.wire(),
   }
@@ -749,6 +749,7 @@ fn reconcile_right_panel_and_github(
 /// Reconcile overview attachments, terminal state, and background jobs watch.
 fn reconcile_overview_terminal_jobs(
   dispatch : @cmd.Emit[Msg],
+  msg : Msg,
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
@@ -766,15 +767,12 @@ fn reconcile_overview_terminal_jobs(
     }
     _ => (@cmd.none, model)
   }
-  // Terminal input changes are reconciled as part of the root transition.
-  // Host transport installation is declared separately by the root
-  // subscriptions, so terminal reconciliation owns only terminal state.
-  let terminal_emit = dispatch.map(msg => Terminal(msg))
-  let terminal_input = model.terminal_input()
-  let (terminal, terminal_cmd) = model.terminal.reconcile(
-    terminal_emit, terminal_input,
+  // Discrete, non-lossy lifecycle invalidations for the independent terminal
+  // component (host disconnect, Cloud account change/sign-out, missing
+  // worktree), controlled panel visibility updates, and synchronous `Sync`.
+  let (terminal_cmd, model) = reconcile_terminal_lifecycle(
+    dispatch, msg, previous, model,
   )
-  let model = { ..model, terminal, }
   let owner = model.jobs_owner()
   let connected = match owner {
     Some(Cloud(_, connection)) => connection is Some(_)
@@ -910,7 +908,7 @@ fn reconcile_update(
     dispatch, msg, previous, model,
   )
   let (overview_terminal_jobs_cmd, model) = reconcile_overview_terminal_jobs(
-    dispatch, previous, model,
+    dispatch, msg, previous, model,
   )
   let (browser_preview_cmd, model) = reconcile_browser_and_preview(
     dispatch, model,

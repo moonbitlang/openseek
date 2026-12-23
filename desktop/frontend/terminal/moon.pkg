@@ -1,10 +1,12 @@
 import {
+  "moonbitlang/core/debug",
   "moonbitlang/core/immut/vector",
   "openseek_desktop/frontend/i18n",
   "moonbit-community/rabbita/svg",
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/editor/base/common",
   "openseek_desktop/frontend/internal/uuid/browser" @uuid,
   "openseek_desktop/frontend/interop",

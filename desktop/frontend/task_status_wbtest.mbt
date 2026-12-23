@@ -1,23 +1,6 @@
 ///|
-fn maximized_terminal_for_task_status() -> @terminal.State {
-  let emit : @cmd.Emit[@terminal.Msg] = @cmd.Emit(_ => @cmd.none)
-  let input = @terminal.Input(
-    ctx=@terminal.Ctx(
-      channel=Local,
-      session="desktop-test",
-      placement=Some(@interop.Scratch(root=None)),
-      dark_mode=false,
-      connected=false,
-    ),
-    live_channels=[],
-    has_devices=true,
-  )
-  let (_, open, _) = @terminal.State::empty().handle(
-    emit,
-    @terminal.Msg::toggle(),
-    input,
-  )
-  open.handle(emit, @terminal.Msg::toggle_maximized(), input).1
+fn maximized_terminal_for_task_status() -> @terminal.PanelState {
+  { open: true, maximized: true, }
 }
 
 ///|
@@ -26,7 +9,7 @@ test "OpenSeek completion behind a maximized terminal stays unread until reveale
   let model = {
     ..running_model(),
     window_focused: true,
-    terminal: maximized_terminal_for_task_status(),
+    terminal_panel: maximized_terminal_for_task_status(),
   }
   let (_, completed) = update_dev(
     dispatch,
@@ -34,8 +17,13 @@ test "OpenSeek completion behind a maximized terminal stays unread until reveale
     model,
   )
   assert_true(completed.active().unseen_finish)
-  for msg in [@terminal.Msg::toggle_maximized(), @terminal.Msg::toggle()] {
-    let (_, revealed) = update(dispatch, Terminal(msg), completed)
+  for
+    msg in [
+      TerminalPanelAction(@terminal.ToggleMaximized),
+      ToggleTerminal,
+      TerminalPanelAction(@terminal.Hide),
+    ] {
+    let (_, revealed) = update(dispatch, msg, completed)
     assert_false(revealed.active().unseen_finish)
     assert_true(revealed.transcript_is_visible())
   }

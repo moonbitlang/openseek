@@ -40,20 +40,26 @@ fn run_cloud_shell(
   shell : ShellCommand,
 ) -> (@cmd.Cmd, Model) {
   guard owner is @interop.Cloud(..) &&
-    model.terminal_ctx_for(owner) is Some(ctx) else {
+    model.terminal_target_for(owner) is Some(target) else {
     return cloud_shell_not_started(dispatch, model, shell.id, ShellUnavailable)
   }
-  match
-    model.terminal.run_command(
-      dispatch.map(msg => Terminal(msg)),
-      ctx,
-      shell=shell.id,
-      command=shell.command,
-      on_screen=model.screen is Chat && model.cloud_identity() == Some(owner),
-    ) {
-    @terminal.CommandStarted(command, terminal) =>
-      (command, { ..model, terminal, })
-    @terminal.CommandUnavailable | @terminal.CommandUnresolved =>
+  match target.readiness() {
+    @terminal.Ready =>
+      (
+        dispatch(
+          TerminalCommand(
+            @terminal.Command::run_command(
+              target~,
+              shell=shell.id,
+              command=shell.command,
+              on_screen=model.screen is Chat &&
+                model.cloud_identity() == Some(owner),
+            ),
+          ),
+        ),
+        model,
+      )
+    @terminal.Unavailable | @terminal.Unresolved =>
       cloud_shell_not_started(dispatch, model, shell.id, ShellUnavailable)
   }
 }

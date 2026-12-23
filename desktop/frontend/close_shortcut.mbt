@@ -16,7 +16,7 @@ fn focused_close_message() -> Msg? {
     is Some(_) {
     None
   } else if element.closest(".terminal-panel") is Some(_) {
-    Some(Terminal(@terminal.Msg::close_active()))
+    Some(TerminalCommand(@terminal.Command::close_active()))
   } else if element.closest(".editor") is Some(_) {
     Some(CloseActiveDockTab)
   } else {

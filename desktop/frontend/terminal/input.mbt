@@ -28,7 +28,7 @@ fn apply_input_failure(
     Some(message) => {
       let message = "\{message}; input is paused. Close this terminal and open a new one."
       (
-        dispatch(Notify(InputFailed(message~))),
+        dispatch(InputFailed(message~)),
         { ..tab, input_pause: Some(Failed(message)), },
       )
     }

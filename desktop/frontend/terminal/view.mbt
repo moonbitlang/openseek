@@ -63,9 +63,13 @@ priv struct PanelViewState {
 }
 
 ///|
-fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
-  let can_new_tab = ctx.placement is Some(placement) && placement.is_ready()
-  let (visible, active) = match (can_new_tab, workspace_key(ctx)) {
+fn State::panel_view_state(
+  self : State,
+  target : Target,
+  maximized~ : Bool,
+) -> PanelViewState {
+  let can_new_tab = target.placement is Some(placement) && placement.is_ready()
+  let (visible, active) = match (can_new_tab, workspace_key(target)) {
     (true, Some(group)) => {
       let visible = self.tabs.filter(tab => tab.workspace == group)
       (visible, self.active_tab_in(group, visible))
@@ -86,14 +90,14 @@ fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
   })
   let banner = if self.cloud_failures
     .iter()
-    .find_first(failed => failed.0 == ctx.channel)
+    .find_first(failed => failed.0 == target.channel)
     is Some((_, reason)) {
     CloudFailure(reason)
-  } else if ctx.channel is Cloud(..) &&
-    self.interrupted_channels.contains(ctx.channel) {
+  } else if target.channel is Cloud(..) &&
+    self.interrupted_channels.contains(target.channel) {
     CloudClosed
-  } else if !ctx.connected {
-    Disconnected(ctx.connection_notice)
+  } else if !target.connected {
+    Disconnected(target.connection_notice)
   } else if active is Some(tab) {
     match tab.phase {
       Waiting | Opening(..) => Starting
@@ -104,27 +108,21 @@ fn State::panel_view_state(self : State, ctx : Ctx) -> PanelViewState {
           Some(Reconnecting) => InputReconnecting
           Some(Failed(message)) => Error(message)
           None =>
-            if self.interrupted_channels.contains(ctx.channel) {
+            if self.interrupted_channels.contains(target.channel) {
               ReconnectedNewShell
             } else {
               NoBanner
             }
         }
     }
-  } else if ctx.placement is None {
+  } else if target.placement is None {
     WaitingForPlacement
-  } else if ctx.placement is Some(@interop.MissingWorktree(..)) {
+  } else if target.placement is Some(@interop.MissingWorktree(..)) {
     CheckoutMissing
   } else {
     NoBanner
   }
-  {
-    maximized: self.maximized,
-    host_name: ctx.host_name,
-    can_new_tab,
-    tabs,
-    banner,
-  }
+  { maximized, host_name: target.host_name, can_new_tab, tabs, banner, }
 }
 
 ///|
@@ -201,6 +199,7 @@ fn banner_content(
 fn surface_view(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
+  on_panel_action : (PanelAction) -> @cmd.Cmd,
   view_state : PanelViewState,
   instances~ : Map[String, @html.Html] = Map([]),
 ) -> @html.Html {
@@ -251,7 +250,7 @@ fn surface_view(
       attrs=@html.Attrs::build()
         .aria_label(maximize_label)
         .aria_pressed(view_state.maximized.to_string()),
-      on_click=dispatch(ToggleMaximized),
+      on_click=on_panel_action(ToggleMaximized),
       @svg.svg(
         width=16,
         height=16,
@@ -276,7 +275,7 @@ fn surface_view(
     @html.button(
       class="terminal-close",
       title=ui(locale, HideTerminal),
-      on_click=dispatch(ToggleTerminal),
+      on_click=on_panel_action(Hide),
       "✕",
     ),
   )
