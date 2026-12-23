@@ -71,6 +71,7 @@
 }
 
 .ssh-status {
+  --host-dot-size: 6px;
   display: inline-flex;
   gap: var(--space-3);
   align-items: center;
@@ -79,18 +80,19 @@
   flex-shrink: 0;
 }
 
-.ssh-dot {
-  width: 6px;
-  height: 6px;
+.host-connection-dot {
+  flex: none;
+  width: var(--host-dot-size, 7px);
+  aspect-ratio: 1;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--color-text-muted);
 }
 
-.ssh-status.online .ssh-dot {
+.host-connection-dot.online {
   background: var(--color-success);
 }
 
-.ssh-dot.pending {
+.host-connection-dot.pending {
   background: var(--color-warning);
   animation: ssh-pulse 1.4s ease-in-out infinite;
 }
@@ -102,7 +104,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ssh-dot.pending {
+  .host-connection-dot.pending {
     animation: none;
   }
 }

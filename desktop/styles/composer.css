@@ -568,27 +568,10 @@ main>.cloud-icp-filing {
   color: var(--color-accent);
 }
 
-.session-tray-status-dot {
-  display: inline-block;
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-
-.session-tray-option:has(.menu-option-description) > .session-tray-status-dot {
+.session-tray-option:has(.menu-option-description) > .host-connection-dot {
   align-self: start;
   margin-top: 0.5lh;
   translate: 0 -50%;
-}
-
-.session-tray-status-dot.online {
-  background: var(--color-success);
-}
-
-.session-tray-status-dot.offline {
-  background: var(--color-text-muted);
-  opacity: 0.45;
 }
 
 .session-tray-empty {

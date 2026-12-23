@@ -931,18 +931,6 @@ fn tray_icon(glyph : () -> @html.Html) -> @html.Html {
 }
 
 ///|
-fn tray_dot(online : Bool) -> @html.Html {
-  @html.span(
-    class=if online {
-      "session-tray-status-dot online"
-    } else {
-      "session-tray-status-dot offline"
-    },
-    "",
-  )
-}
-
-///|
 fn tray_divider() -> @html.Html {
   @html.div(class="session-tray-divider", @html.nothing)
 }
@@ -977,7 +965,7 @@ fn tray_pill(
       @html.span(class="session-tray-pill-icon", @icons.icon(icon)),
       @html.span(class="session-tray-pill-label ellipsis-label", label),
       match status_dot {
-        Some(online) => tray_dot(online)
+        Some(online) => host_connection_dot(online)
         None => @html.nothing
       },
       @html.span(
@@ -1242,7 +1230,7 @@ fn render_tray_environment_popover(
           tray_option(
             title=host.display_label(),
             desc=host.connection_label() + " · " + status_label,
-            leading=tray_dot(online),
+            leading=host_connection_dot(online),
             selected=!is_cloud && model.focused == Remote(host.id),
             on_click=emit(ChooseSshEnvironment(host.id)),
           ),

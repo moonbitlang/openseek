@@ -1240,22 +1240,31 @@ fn ssh_status(model : Model, id : String) -> @html.Html {
 }
 
 ///|
+fn host_connection_dot(online : Bool, connecting~ : Bool = false) -> @html.Html {
+  @html.span(
+    class=if connecting {
+      "host-connection-dot pending"
+    } else if online {
+      "host-connection-dot online"
+    } else {
+      "host-connection-dot"
+    },
+    attrs=@html.Attrs::build().aria_hidden("true"),
+    "",
+  )
+}
+
+///|
 fn ssh_status_badge(
   online : Bool,
   connecting : Bool,
   label : String,
 ) -> @html.Html {
   @html.span(
-    class=if online { "ssh-status online" } else { "ssh-status" },
+    class="ssh-status",
     attrs=@html.Attrs::build().role("status").aria_label(label),
     title=label,
-    [
-      @html.span(
-        class=if connecting { "ssh-dot pending" } else { "ssh-dot" },
-        "",
-      ),
-      @html.span(label),
-    ],
+    [host_connection_dot(online, connecting~), @html.span(label)],
   )
 }
 
