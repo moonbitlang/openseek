@@ -112,7 +112,7 @@
 /* OpenSSH output includes fingerprints and fixed-column warning banners.
    Preserve its lines; scrolling must not reflow them into misleading fragments. */
 .ssh-output,
-.ssh-error {
+.inline-error.verbatim {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
@@ -131,10 +131,6 @@
   background: var(--color-bg-subtle);
   -webkit-user-select: text;
   user-select: text;
-}
-
-.ssh-error {
-  color: var(--color-danger);
 }
 
 .ssh-subtitle {

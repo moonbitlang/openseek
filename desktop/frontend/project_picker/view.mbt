@@ -113,12 +113,7 @@ pub fn view(
                 }),
             ),
             if error is Some(message) {
-              @html.div(
-                class="form-row-description danger",
-                style=["margin-top:var(--space-3)"],
-                attrs=@html.Attrs::build().role("alert"),
-                message,
-              )
+              @ui.inline_error(message, announce=Alert)
             } else {
               @html.nothing
             },

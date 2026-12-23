@@ -104,7 +104,6 @@
 .export-status:empty { margin-top: 0; }
 .export-link-row input { flex: 1; min-width: 0; }
 .export-link-row .export-copy-success { --rui-button-fg: var(--color-success); }
-.export-error { color: var(--color-danger); -webkit-user-select: text; user-select: text; }
 
 .downloads-status { margin: 0; color: var(--color-text-secondary); }
 .cloud-home-downloads {
@@ -278,14 +277,6 @@
 }
 #workspace-settings-dialog .form-layout {
   gap: 1.5em;
-}
-.workspace-settings-error {
-  -webkit-user-select: text;
-  user-select: text;
-  margin-top: 1em;
-  color: var(--color-danger);
-  font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
 }
 .update-status {
   align-self: center;

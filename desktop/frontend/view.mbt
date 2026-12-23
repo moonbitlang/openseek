@@ -933,11 +933,7 @@ fn settings_account_banner(
         @html.div(class="settings-profile-actions", controls),
       ]),
       if model.error is Some(failure) {
-        @html.div(
-          class="form-row-description danger",
-          attrs=@html.Attrs::build().role("alert"),
-          failure.text(locale),
-        )
+        @ui.inline_error(failure.text(locale), announce=Alert)
       } else {
         @html.nothing
       },
@@ -968,8 +964,8 @@ fn settings_privacy_row(
   }
   if preferences.error is Some(error) {
     controls.push(
-      @html.span(
-        attrs=@html.Attrs::build().role("alert"),
+      @ui.inline_error(
+        announce=Alert,
         @settings.text(
           locale,
           if preferences.value is Some(_) {
@@ -1046,7 +1042,7 @@ fn settings_notifications_row(
       )
   }
   if error is Some(error) {
-    controls.push(@html.span(attrs=@html.Attrs::build().role("alert"), error))
+    controls.push(@ui.inline_error(error, announce=Alert))
   }
   Some(
     @ui.form_row(
@@ -1565,12 +1561,12 @@ fn openai_oauth_account_row(
     )
   }
   if oauth.last_error is Some(err) && !err.is_blank() {
-    controls.push(@html.span(class="form-row-description danger", err))
+    controls.push(@ui.inline_error(err, announce=Inherit))
   }
   if oauth.models_error is Some(err) &&
     !err.is_blank() &&
     oauth.last_error != Some(err) {
-    controls.push(@html.span(class="form-row-description danger", err))
+    controls.push(@ui.inline_error(err, announce=Inherit))
   }
   @ui.form_row(
     @settings.text(model.locale, Account),
@@ -1967,13 +1963,7 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         model.ssh_ui.hosts.any(host => host.id == id) {
         card.push(@html.p(ssh_connection_status(model, id)))
         if model.ssh_ui.host_errors.get(id) is Some(error) {
-          card.push(
-            @html.pre(
-              class="ssh-error",
-              attrs=@html.Attrs::build().role("alert"),
-              error,
-            ),
-          )
+          card.push(@ui.inline_error(error, announce=Alert, verbatim=true))
         }
       } else {
         card.push(@html.p(shell_text(model.locale, ConnectingDevice)))

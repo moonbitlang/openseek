@@ -53,11 +53,7 @@ fn delete_account_dialog(
       @html.nothing
     },
     error=if error is Some(failure) {
-      @html.div(
-        class="form-row-description danger",
-        attrs=@html.Attrs::build().role("alert"),
-        failure.text(locale),
-      )
+      @ui.inline_error(failure.text(locale), announce=Alert)
     } else {
       @html.nothing
     },
