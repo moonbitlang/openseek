@@ -279,23 +279,15 @@ fn list_page(
     } else {
       toolbar_state.tab_list(locale, emit)
     },
-    @rui.input_group(
-      class="search-field",
+    @ui.search_field(
+      id="skills-search",
+      input_type=@html.InputType::Search,
+      value=state.query,
+      placeholder=ui(locale, Search),
+      on_input=emit.map(value => QueryChanged(value)),
+      disabled=!input.available(),
       attrs=@html.Attrs::build().data_set("focus-owner", ""),
-      [
-        @rui.input_group_addon(for_="skills-search", icon(icon_search)),
-        @rui.input_group_input(
-          input_type=@html.InputType::Search,
-          value=state.query,
-          placeholder=ui(locale, Search),
-          on_input=emit.map(value => QueryChanged(value)),
-          attrs=@html.Attrs::build()
-            .id("skills-search")
-            .data_set("focus-target", "")
-            .aria_label(ui(locale, Search))
-            .disabled(!input.available()),
-        ),
-      ],
+      input_attrs=@html.Attrs::build().data_set("focus-target", ""),
     ),
     if !discover {
       filter

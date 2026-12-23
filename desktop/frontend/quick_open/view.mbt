@@ -197,9 +197,7 @@ fn dialog_contents(
     (Message::SearchSymbols.text(locale), Message::Symbols.text(locale))
   }
   let base_input_attrs = key_attrs(emit, selected)
-    .id(InputId)
     .role("combobox")
-    .aria_label(dialog_label)
     .aria_controls(ListId)
     .aria_expanded("true")
     .aria_autocomplete("list")
@@ -252,16 +250,15 @@ fn dialog_contents(
     _ => "false"
   }
   @html.div([
-    @rui.input_group(class="quick-open-input-wrap", [
-      @rui.input_group_addon(for_=InputId, @icons.icon(@icons.icon_search)),
-      @rui.input_group_input(
-        input_type=@html.InputType::Text,
-        value=open.value,
-        placeholder~,
-        on_input=emit.map(value => ValueChanged(value)),
-        attrs=input_attrs,
-      ),
-    ]),
+    @ui.search_field(
+      class="quick-open-input-wrap",
+      id=InputId,
+      label=dialog_label,
+      value=open.value,
+      placeholder~,
+      on_input=emit.map(value => ValueChanged(value)),
+      input_attrs~,
+    ),
     @html.div(
       class="quick-open-group-label",
       attrs=@html.Attrs::build().id("quick-open-group-label"),

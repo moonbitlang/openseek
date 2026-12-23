@@ -170,7 +170,23 @@
   }
 }
 
+.search-field.compact {
+  --icon-size: var(--icon-sm);
+  --rui-input-group-height: 1.875rem;
+  --rui-input-group-padding-start: 6px;
+  min-height: 0 !important;
+}
+
+.search-field.compact input {
+  --rui-control-font-size: var(--font-size-xs);
+  --rui-control-line-height: 1.25;
+}
+
 @media (max-width: 760px) {
+  .search-field input[data-slot] {
+    --rui-control-font-size: max(16px, 1em);
+  }
+
   .form-row {
     flex-direction: column;
     align-items: stretch;
