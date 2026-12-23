@@ -100,9 +100,27 @@ dialog.dialog-scroll-layout[open] {
   overflow: auto;
 }
 
-.dialog-scroll-layout > div > .dialog-scroll-body {
+.dialog-scroll-layout > div > .dialog-scroll-body,
+.dialog-scroll-layout > .dialog-scroll-body {
   grid-area: body;
   min-height: 0;
+}
+
+.dialog-scroll-layout > [data-slot="modal-header"] {
+  grid-area: header / header / header / close;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-4) 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dialog-scroll-layout > [data-slot="modal-header"] > [data-slot="modal-close"] {
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
 }
 
 .dialog-pane-container {

@@ -1,181 +1,44 @@
 ///|
-/// Opaque controller handle for a headless `Modal[T]` instance.
+/// Context handle passed into a mounted controlled modal's `children`.
 ///
-/// Owns a single top-layer native `<dialog>` surface (opened via `show_modal`),
-/// `Escape` and backdrop dismissal, automatic focus restoration, and active-only
-/// subscriptions while open.
-struct Modal[T] {
+/// Provides consistent accessible IDs (`title_id`, `description_id`) and the
+/// modal's `close()` dismissal command for subparts like `title`,
+/// `description`, and `close_button`.
+struct Modal {
   id : String
-  content_id : String
   title_id : String
   description_id : String
-  session : @rabbita.Val[Session[T]?]
-  emit : @cmd.Emit[Msg[T]]
-  backdrop_armed : Ref[Bool]
+  on_close : @cmd.Cmd
 }
 
 ///|
-/// Return the base id passed to `root`.
-pub fn[T] Modal::id(self : Modal[T]) -> String {
+/// Return the DOM id of the `<dialog>` element.
+pub fn Modal::id(self : Modal) -> String {
   self.id
 }
 
 ///|
-/// Return the DOM id of the `<dialog>` `content` element (for `aria-controls`).
-pub fn[T] Modal::content_id(self : Modal[T]) -> String {
-  self.content_id
-}
-
-///|
 /// Return the DOM id applied by `title` (for `aria-labelledby`).
-pub fn[T] Modal::title_id(self : Modal[T]) -> String {
+pub fn Modal::title_id(self : Modal) -> String {
   self.title_id
 }
 
 ///|
 /// Return the DOM id applied by `description` (for `aria-describedby`).
-pub fn[T] Modal::description_id(self : Modal[T]) -> String {
+pub fn Modal::description_id(self : Modal) -> String {
   self.description_id
 }
 
 ///|
-/// Reactive open flag for this modal.
-pub fn[T : Eq] Modal::is_open(self : Modal[T]) -> @rabbita.Val[Bool] {
-  self.session.map(s => s is Some(_))
+/// Return the dismissal command passed to `view`.
+pub fn Modal::close(self : Modal) -> @cmd.Cmd {
+  self.on_close
 }
 
 ///|
-/// Reactive active target payload while open (`None` when closed).
-pub fn[T : Eq] Modal::target(self : Modal[T]) -> @rabbita.Val[T?] {
-  self.session.map(s => s.map(cur => cur.target))
-}
-
-///|
-/// Open (or retarget) the modal with `target`.
-///
-/// - Pass `trigger_id` when a button opens the modal so Safari focus quirks
-///   still restore focus to that button on close.
-/// - Pass `initial_focus_id` to focus a specific descendant after mounting
-///   (otherwise native `<dialog>` focusing steps apply).
-pub fn[T] Modal::open(
-  self : Modal[T],
-  target~ : T,
-  trigger_id? : String,
-  initial_focus_id? : String,
-) -> @cmd.Cmd {
-  (self.emit)(Open(target~, trigger_id~, initial_focus_id~))
-}
-
-///|
-/// Close the modal if open, or open it with `target` if closed.
-pub fn[T] Modal::toggle(
-  self : Modal[T],
-  target~ : T,
-  trigger_id? : String,
-  initial_focus_id? : String,
-) -> @cmd.Cmd {
-  (self.emit)(Toggle(target~, trigger_id~, initial_focus_id~))
-}
-
-///|
-/// Close the modal, optionally restoring focus to the automatically captured
-/// trigger / previously focused element (defaults to `true`).
-pub fn[T] Modal::close(
-  self : Modal[T],
-  restore_focus~ : Bool = true,
-) -> @cmd.Cmd {
-  (self.emit)(Close(restore_focus~))
-}
-
-///|
-/// Build ARIA attributes for a button trigger that opens this modal.
-/// Combine with `on_click=modal.open(target~, trigger_id=...)`.
-pub fn[T] Modal::trigger_attrs(
-  self : Modal[T],
-  open~ : Bool,
-  attrs? : @html.Attrs,
-) -> @html.Attrs {
-  let base_attrs = match attrs {
-    Some(a) => a.copy()
-    None => @html.Attrs::build()
-  }
-  base_attrs
-  .aria_haspopup("dialog")
-  .aria_expanded(if open { "true" } else { "false" })
-  .aria_controls(self.content_id)
-  .data_set("slot", "modal-trigger")
-  .data_set("state", if open { "open" } else { "closed" })
-}
-
-///|
-/// Headless modal root owning a single modal state cell and active-only
-/// subscriptions.
-///
-/// - Pass `on_open_change` to observe open/close transitions.
-/// - Pass `on_open_sub` to attach extra subscriptions only while the modal is
-///   open. The callback receives a `close` command that closes the modal and
-///   restores focus.
-pub fn[T : Eq] root(
-  id~ : String,
-  on_open_change? : (Bool) -> @cmd.Cmd,
-  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
-  children~ : (Modal[T]) -> @rabbita.Val[@html.Html],
-) -> @rabbita.Val[@html.Html] {
-  let content_id = id + "-content"
-  let title_id = id + "-title"
-  let description_id = id + "-description"
-  let latest_rev : Ref[Int32] = Ref(0)
-  let focus_target : Ref[ReturnFocus] = Ref(empty_return_focus())
-  let backdrop_armed : Ref[Bool] = Ref(false)
-  let (model, emit) = @rabbita.create_state(
-    initial_model(),
-    update=(current, msg, _emit) => {
-      update_model(
-        content_id~,
-        latest_rev~,
-        focus_target~,
-        backdrop_armed~,
-        on_open_change~,
-        current,
-        msg,
-      )
-    },
-    subscriptions=(current, emit) => {
-      match current.session {
-        None => @sub.none
-        Some(_) => {
-          let close_with_focus = emit(Close(restore_focus=true))
-          let subs : Array[@sub.Sub] = [
-            on_modal_cancel(
-              key=content_id + "-cancel",
-              content_id~,
-              on_cancel=@cmd.Emit(_ => close_with_focus),
-            ),
-          ]
-          if on_open_sub is Some(extra) {
-            subs.push(extra(close_with_focus))
-          }
-          @sub.batch(subs)
-        }
-      }
-    },
-  )
-  let session = model.map(m => m.session)
-  let handle : Modal[T] = {
-    id,
-    content_id,
-    title_id,
-    description_id,
-    session,
-    emit,
-    backdrop_armed,
-  }
-  children(handle)
-}
-
-///|
-fn[T] build_dialog_html(
-  modal~ : Modal[T],
+fn build_dialog_html(
+  modal~ : Modal,
+  backdrop_emit~ : @cmd.Emit[BackdropMsg],
   body : @html.Html,
   allow_escape : Bool,
   allow_backdrop : Bool,
@@ -186,8 +49,7 @@ fn[T] build_dialog_html(
   style : Array[String],
   attrs : @html.Attrs?,
 ) -> @html.Html {
-  let content_id = modal.content_id
-  let backdrop_armed = modal.backdrop_armed
+  let content_id = modal.id
   let base_attrs = match attrs {
     Some(a) => a.copy()
     None => @html.Attrs::build()
@@ -210,19 +72,18 @@ fn[T] build_dialog_html(
     .data_set("state", "open")
     .on_pointerdown(event => {
       if allow_backdrop {
-        arm_backdrop_cmd(content_id~, backdrop_armed~, event)
+        backdrop_event_cmd(content_id~, event, outside => {
+          backdrop_emit(PointerDown(outside))
+        })
       } else {
         @cmd.none
       }
     })
     .on_click(event => {
       if allow_backdrop {
-        backdrop_click_dismiss_cmd(
-          content_id~,
-          backdrop_armed~,
-          event,
-          modal.close(restore_focus=true),
-        )
+        backdrop_event_cmd(content_id~, event, outside => {
+          backdrop_emit(Click(outside))
+        })
       } else {
         @cmd.none
       }
@@ -242,7 +103,7 @@ fn[T] build_dialog_html(
         dialog.open() {
         @cmd.none
       } else {
-        modal.close(restore_focus=true)
+        modal.on_close
       }
     },
     attrs=dialog_attrs,
@@ -251,47 +112,110 @@ fn[T] build_dialog_html(
 }
 
 ///|
-/// Top-layer modal `<dialog>` surface mounted only while `modal` is open.
+/// Controlled top-layer modal `<dialog>` surface mounted only while `target`
+/// is `Some(_)`.
 ///
 /// - Uses `Val::switch_by` so closed modals render `@html.nothing` and tear
 ///   down any child state cells and subscriptions automatically.
 /// - Opens via native `HTMLDialogElement::show_modal` for top-layer stacking,
-///   inertness, and `::backdrop`.
-/// - Supports reactive `close_on_escape` and `close_on_backdrop` policies so
-///   callers can temporarily lock dismissal while an async action is in flight.
-/// - Passes a reactive `Val[T]` target into `children`.
-pub fn[T : Eq] content(
-  modal~ : Modal[T],
+///   inertness, and `::backdrop`, and automatically captures and restores focus
+///   across open/close transitions.
+/// - Intercepts Escape (`cancel`) and pointerdown-armed backdrop clicks,
+///   routing them to `on_close` while respecting reactive `close_on_escape` and
+///   `close_on_backdrop` policies.
+/// - Pass `on_open_sub` to attach extra subscriptions only while open (for
+///   example `@dismiss.on_back`).
+pub fn[T : Eq] view(
+  id~ : String,
+  target~ : @rabbita.Val[T?],
+  on_close~ : @cmd.Cmd,
+  trigger_id? : String,
+  initial_focus_id? : String,
+  restore_focus~ : Bool = true,
   aria_label? : @rabbita.Val[String],
   aria_labelledby? : String,
   aria_describedby? : String,
   close_on_escape~ : @rabbita.Val[Bool] = @rabbita.Val::constant(true),
   close_on_backdrop~ : @rabbita.Val[Bool] = @rabbita.Val::constant(true),
+  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
   class? : String,
   style~ : Array[String] = [],
   attrs? : @html.Attrs,
-  children~ : (@rabbita.Val[T]) -> @rabbita.Val[@html.Html],
+  children~ : (Modal, @rabbita.Val[T]) -> @rabbita.Val[@html.Html],
 ) -> @rabbita.Val[@html.Html] {
-  modal.session.switch_by(
+  let modal : Modal = {
+    id,
+    title_id: id + "-title",
+    description_id: id + "-description",
+    on_close,
+  }
+  let focus_target : Ref[ReturnFocus] = Ref(empty_return_focus())
+  target.switch_by(
     init => {
       match init {
-        None => @rabbita.Val::constant(@html.nothing)
-        Some(init_sess) => {
-          let target_val = modal.session.map(opt => {
-            match opt {
-              Some(s) => s.target
-              None => init_sess.target
-            }
-          })
-          match aria_label {
+        None => {
+          if focus_target.val.is_empty() {
+            return @rabbita.Val::constant(@html.nothing)
+          }
+          let (closed, _) = @rabbita.create_state_with_init(
+            init=(_ : @cmd.Emit[Unit]) => {
+              (
+                (),
+                restore_focus_cmd(
+                  content_id=id,
+                  focus_target~,
+                  restore=restore_focus,
+                ),
+              )
+            },
+            update=(s, _, _) => (s, @cmd.none),
+          )
+          closed.map(_ => @html.nothing)
+        }
+        Some(init_target) => {
+          let (mounted, backdrop_emit) = @rabbita.create_state_with_init(
+            init=(_ : @cmd.Emit[BackdropMsg]) => {
+              (
+                false,
+                @cmd.batch([
+                  capture_return_focus_cmd(
+                    content_id=id,
+                    focus_target~,
+                    trigger_id~,
+                  ),
+                  open_modal_cmd(content_id=id, initial_focus_id~),
+                ]),
+              )
+            },
+            update=(armed, msg, _) => {
+              let (next_armed, dismiss) = update_backdrop(armed, msg)
+              (next_armed, if dismiss { on_close } else { @cmd.none })
+            },
+            subscriptions=(_, _) => {
+              let subs : Array[@sub.Sub] = [
+                on_modal_cancel(
+                  key=id + "-cancel",
+                  content_id=id,
+                  on_cancel=@cmd.Emit(_ => on_close),
+                ),
+              ]
+              if on_open_sub is Some(extra) {
+                subs.push(extra(on_close))
+              }
+              @sub.batch(subs)
+            },
+          )
+          let target_val = target.map(opt => opt.unwrap_or(init_target))
+          let dialog_html = match aria_label {
             Some(label_val) =>
-              children(target_val).view4(
+              children(modal, target_val).view4(
                 close_on_escape,
                 close_on_backdrop,
                 label_val,
                 (body, allow_escape, allow_backdrop, label_text) => {
                   build_dialog_html(
                     modal~,
+                    backdrop_emit~,
                     body,
                     allow_escape,
                     allow_backdrop,
@@ -305,25 +229,27 @@ pub fn[T : Eq] content(
                 },
               )
             None =>
-              children(target_val).view3(close_on_escape, close_on_backdrop, (
-                body,
-                allow_escape,
-                allow_backdrop,
-              ) => {
-                build_dialog_html(
-                  modal~,
-                  body,
-                  allow_escape,
-                  allow_backdrop,
-                  None,
-                  aria_labelledby,
-                  aria_describedby,
-                  class,
-                  style,
-                  attrs,
-                )
-              })
+              children(modal, target_val).view3(
+                close_on_escape,
+                close_on_backdrop,
+                (body, allow_escape, allow_backdrop) => {
+                  build_dialog_html(
+                    modal~,
+                    backdrop_emit~,
+                    body,
+                    allow_escape,
+                    allow_backdrop,
+                    None,
+                    aria_labelledby,
+                    aria_describedby,
+                    class,
+                    style,
+                    attrs,
+                  )
+                },
+              )
           }
+          mounted.map(_ => ()).map2(dialog_html, (_, html) => html)
         }
       }
     },
@@ -332,7 +258,7 @@ pub fn[T : Eq] content(
 }
 
 ///|
-/// Header container inside a modal `content`.
+/// Header container inside a modal `view`.
 pub fn[C : @html.IsChildren] header(
   class? : String,
   style~ : Array[String] = [],
@@ -353,8 +279,8 @@ pub fn[C : @html.IsChildren] header(
 
 ///|
 /// Accessible title heading bound to `modal.title_id()`.
-pub fn[T, C : @html.IsChildren] title(
-  modal~ : Modal[T],
+pub fn[C : @html.IsChildren] title(
+  modal~ : Modal,
   class? : String,
   style~ : Array[String] = [],
   attrs? : @html.Attrs,
@@ -375,8 +301,8 @@ pub fn[T, C : @html.IsChildren] title(
 
 ///|
 /// Accessible description text bound to `modal.description_id()`.
-pub fn[T, C : @html.IsChildren] description(
-  modal~ : Modal[T],
+pub fn[C : @html.IsChildren] description(
+  modal~ : Modal,
   class? : String,
   style~ : Array[String] = [],
   attrs? : @html.Attrs,
@@ -396,7 +322,7 @@ pub fn[T, C : @html.IsChildren] description(
 }
 
 ///|
-/// Footer action container inside a modal `content`.
+/// Footer action container inside a modal `view`.
 pub fn[C : @html.IsChildren] footer(
   class? : String,
   style~ : Array[String] = [],
@@ -416,12 +342,12 @@ pub fn[C : @html.IsChildren] footer(
 }
 
 ///|
-/// Dismiss button wired to `modal.close(restore_focus=true)`.
+/// Dismiss button wired to `modal.close()`.
 ///
 /// Leave `aria_label` unset for buttons with visible text so assistive
 /// technology uses the visible label; pass `aria_label` for icon-only buttons.
-pub fn[T, C : @html.IsChildren] close_button(
-  modal~ : Modal[T],
+pub fn[C : @html.IsChildren] close_button(
+  modal~ : Modal,
   disabled~ : Bool = false,
   aria_label? : String,
   title? : String,
@@ -443,8 +369,8 @@ pub fn[T, C : @html.IsChildren] close_button(
     @cmd.none
   } else {
     match on_close {
-      Some(extra) => @cmd.batch([extra, modal.close(restore_focus=true)])
-      None => modal.close(restore_focus=true)
+      Some(extra) => @cmd.batch([extra, modal.on_close])
+      None => modal.on_close
     }
   }
   @html.button(
