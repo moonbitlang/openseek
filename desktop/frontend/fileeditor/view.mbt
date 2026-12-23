@@ -1680,6 +1680,49 @@ fn ChangedFile::kind_class(self : ChangedFile) -> String {
 }
 
 ///|
+priv enum TreeRowSlot {
+  Directory(Bool)
+  File(@html.Html)
+}
+
+///|
+fn tree_row_parts(
+  class~ : String,
+  path~ : @pathx.Relative,
+  label~ : String,
+  depth~ : Int32,
+  position~ : Int32?,
+  siblings~ : Int32,
+  selected~ : Bool,
+  focused~ : Bool,
+  slot~ : TreeRowSlot,
+) -> (@html.Attrs, @html.Html) {
+  let highlight = selected && slot is File(_)
+  let attrs = @html.Attrs::build()
+    .class("tree-row " + class + (if highlight { " selected" } else { "" }))
+    .style("--tree-depth", depth.to_string())
+    .role("treeitem")
+    .aria_label(label)
+    .aria_level((depth + 1).to_string())
+    .aria_setsize(siblings.to_string())
+    .aria_selected(selected.to_string())
+    .data_set("path", path.0)
+    .tabindex(if focused { 0 } else { -1 })
+  let attrs = match position {
+    Some(index) => attrs.aria_posinset((index + 1).to_string())
+    None => attrs
+  }
+  match slot {
+    Directory(expanded) =>
+      (
+        attrs.aria_expanded(expanded.to_string()),
+        @ui.disclosure_indicator(expanded~, class="tree-twistie"),
+      )
+    File(icon) => (attrs, icon)
+  }
+}
+
+///|
 fn change_tree_row(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
@@ -1695,11 +1738,8 @@ fn change_tree_row(
   let reviewable = row.node.changes.any(change => change.selectable())
   let progress = change_tree_review_state(state, row.node.changes)
   let mut class = match item {
-    ChangeDirectory(_) => "tree-row change-directory"
-    ChangeFile(change) => "tree-row change-row \{change.kind_class()}"
-  }
-  if selected {
-    class += " selected"
+    ChangeDirectory(_) => "change-directory"
+    ChangeFile(change) => "change-row \{change.kind_class()}"
   }
   if progress is ReviewComplete {
     class += " reviewed"
@@ -1717,16 +1757,29 @@ fn change_tree_row(
       ui(locale, OpenDiffPrefix) + change.status_title()
     ChangeFile(change) => change.unselectable_title(locale~)
   }
-  let attrs = @html.Attrs::build()
-    .role("treeitem")
-    .aria_label(label)
-    .aria_level((row.depth + 1).to_string())
-    .aria_posinset((row.position + 1).to_string())
-    .aria_setsize(row.siblings.to_string())
-    .aria_selected(selected.to_string())
+  let (attrs, leading) = tree_row_parts(
+    class~,
+    path=item.path(),
+    label~,
+    depth=row.depth,
+    position=Some(row.position),
+    siblings=row.siblings,
+    selected~,
+    focused=focus == Some(item),
+    slot=match item {
+      ChangeDirectory(_) => Directory(row.expanded)
+      ChangeFile(_) =>
+        File(
+          @html.span(
+            class="tree-twistie",
+            attrs=@html.Attrs::build().aria_hidden("true"),
+            @html.nothing,
+          ),
+        )
+    },
+  )
+  let attrs = attrs
     .aria_current(if selected { "page" } else { "false" })
-    .data_set("path", item.path().0)
-    .tabindex(if focus == Some(item) { 0 } else { -1 })
     .on_focus(_ => dispatch(ChangeTreeFocused(item)))
     .on_keydown(event => {
       if event.alt_key() || event.ctrl_key() || event.meta_key() {
@@ -1748,13 +1801,11 @@ fn change_tree_row(
     None => attrs
   }
   let attrs = match item {
-    ChangeDirectory(_) => attrs.aria_expanded(row.expanded.to_string())
+    ChangeDirectory(_) => attrs
     ChangeFile(_) => attrs.aria_disabled((!reviewable).to_string())
   }
   @html.div(
-    class~,
     title~,
-    style=["--tree-depth: \{row.depth}"],
     attrs~,
     on_click=@cmd.batch([
       focus_change_tree_after_render(state, Some(item)),
@@ -1767,19 +1818,7 @@ fn change_tree_row(
       },
     ]),
     [
-      @html.span(
-        class=if row.expanded {
-          "tree-twistie expanded"
-        } else {
-          "tree-twistie"
-        },
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        if item is ChangeDirectory(_) {
-          @icons.icon_chevron_down()
-        } else {
-          @html.nothing
-        },
-      ),
+      leading,
       @html.button(
         class="change-review-checkbox",
         type_="button",
@@ -3726,42 +3765,30 @@ fn tree_row(
   depth : Int32,
   focus : @pathx.Relative?,
 ) -> @html.Html {
-  let indent_style = "--tree-depth: \{depth}"
-  let expanded = state.expanded.contains(entry.path)
-  let children = [
-    if entry.is_dir {
-      @html.span(
-        class="tree-twistie",
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        @icons.icon_chevron_down(),
-      )
-    } else {
-      workspace_file_icon(entry.name, class="tree-entry-icon")
-    },
-    @html.span(class="tree-name", entry.name),
-    // Decorative guides never intercept clicks or change the label's slot.
-    @html.span(
-      class="tree-indent-guides",
-      attrs=@html.Attrs::build().aria_hidden("true"),
-      @html.nothing,
-    ),
-  ]
   let siblings = state.children
     .get(FileChange::parent(entry.path))
     .unwrap_or([])
   let position = siblings.search_by(item => item.path == entry.path)
   let selected = ctx.active_file is Some(active) &&
     ctx.relative(active) == Some(entry.path)
-  let attrs = @html.Attrs::build()
+  let (attrs, leading) = tree_row_parts(
+    class=if entry.is_dir { "tree-dir" } else { "tree-file" },
+    path=entry.path,
+    label=entry.name,
+    depth~,
+    position~,
+    siblings=siblings.length(),
+    selected~,
+    focused=focus == Some(entry.path),
+    slot=if entry.is_dir {
+      Directory(state.expanded.contains(entry.path))
+    } else {
+      File(workspace_file_icon(entry.name, class="tree-entry-icon"))
+    },
+  )
+  let attrs = attrs
     .id("workspace-tree-\{entry.path.0}")
-    .role("treeitem")
-    .aria_label(entry.name)
-    .aria_level((depth + 1).to_string())
-    .aria_setsize(siblings.length().to_string())
-    .aria_selected(selected.to_string())
-    .data_set("path", entry.path.0)
     .data_set("context-file", entry.path.0)
-    .tabindex(if focus == Some(entry.path) { 0 } else { -1 })
     .on_focus(_ => dispatch(TreeFocused(entry.path)))
     .on_keydown(event => {
       if event.alt_key() || event.ctrl_key() || event.meta_key() {
@@ -3779,38 +3806,19 @@ fn tree_row(
         Some(TreeStay) | None => @cmd.none
       }
     })
-  let attrs = if position is Some(position) {
-    attrs.aria_posinset((position + 1).to_string())
-  } else {
-    attrs
-  }
-  let attrs = if entry.is_dir {
-    let attrs = attrs.aria_expanded(expanded.to_string())
-    match ctx.root() {
-      Some(root) =>
-        attrs.data_set(
-          "context-workspace-dir",
-          @resource.join_relative(root, entry.path).to_string(),
-        )
-      None => attrs
-    }
-  } else if ctx.root() is Some(root) {
+  let attrs = if ctx.root() is Some(root) {
     attrs.data_set(
-      "context-workspace-file",
+      if entry.is_dir {
+        "context-workspace-dir"
+      } else {
+        "context-workspace-file"
+      },
       @resource.join_relative(root, entry.path).to_string(),
     )
   } else {
     attrs
   }
   @html.div(
-    class=if entry.is_dir {
-      "tree-row tree-dir"
-    } else if selected {
-      "tree-row tree-file selected"
-    } else {
-      "tree-row tree-file"
-    },
-    style=[indent_style],
     attrs~,
     on_click=@cmd.batch([
       focus_tree_after_render(Some(entry.path)),
@@ -3820,7 +3828,16 @@ fn tree_row(
         dispatch(FileSelected(path=entry.path, name=entry.name))
       },
     ]),
-    children,
+    [
+      leading,
+      @html.span(class="tree-name", entry.name),
+      // Decorative guides never intercept clicks or change the label's slot.
+      @html.span(
+        class="tree-indent-guides",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        @html.nothing,
+      ),
+    ],
   )
 }
 

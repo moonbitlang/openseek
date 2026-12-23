@@ -713,12 +713,6 @@
 .tree-twistie svg {
   width: 16px;
   height: 16px;
-  transform: rotate(-90deg);
-}
-
-.tree-twistie.expanded svg,
-.tree-dir[aria-expanded="true"] .tree-twistie svg {
-  transform: rotate(0deg);
 }
 
 .workspace-file-list .tree-twistie svg {
