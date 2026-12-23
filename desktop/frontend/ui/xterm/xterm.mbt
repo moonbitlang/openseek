@@ -430,6 +430,7 @@ fn MountedTerm::ensure_webgl(self : MountedTerm) -> Unit {
             try_call_no_args(disposable, "dispose")
           }
           try_call_no_args(current, "dispose")
+          ignore(self.request_fit())
         }
         let sub : @js.Value = addon.apply_with_string("onContextLoss", [
           @js.Value::cast_from(on_loss),

@@ -627,6 +627,7 @@ test "ensure_webgl loads once and falls back cleanly on context loss" {
   )
   assert_eq((state.get_with_string("webglLossSubDisposeCalls") : Int32), 1)
   assert_eq((state.get_with_string("webglDisposeCalls") : Int32), 1)
+  assert_eq((state.get_with_string("fitCalls") : Int32), 1)
   assert_true(handle.mounted.webgl is Disabled)
   handle.mounted.ensure_webgl()
   assert_eq((state.get_with_string("webglConstructCalls") : Int32), 1)

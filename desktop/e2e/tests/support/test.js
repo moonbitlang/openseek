@@ -46,8 +46,10 @@ const installTerminalReader = () => {
     }
     const buf = term.buffer?.active;
     if (!buf) return '';
+    const start = buf.viewportY ?? 0;
+    const end = Math.min(buf.length, start + (term.rows ?? buf.length));
     const lines = [];
-    for (let i = 0; i < buf.length; i++) {
+    for (let i = start; i < end; i++) {
       const line = buf.getLine(i);
       if (line) lines.push(line.translateToString(true));
     }
