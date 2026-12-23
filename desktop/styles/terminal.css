@@ -41,16 +41,9 @@
 }
 
 .terminal-resize-handle {
-  --resize-handle-line-size: 100% 2px;
-  position: fixed;
   position-anchor: --terminal-edge;
   top: anchor(top);
-  right: anchor(right);
-  left: anchor(left);
   z-index: 3;
-  height: var(--resize-handle-height);
-  transform: translateY(-50%);
-  cursor: row-resize;
 }
 /* Keep the conversation and its header mounted, retaining scroll position
    and draft input. The saved --terminal-height remains untouched. */

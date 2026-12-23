@@ -366,6 +366,27 @@ html {
   initial-value: 0;
 }
 
+:is(.sidebar-resize-handle, .editor-resize-handle, .tree-resize-handle, .terminal-resize-handle) {
+  position: fixed;
+
+  &[data-axis="col"] {
+    top: anchor(top);
+    bottom: anchor(bottom);
+    width: var(--resize-handle-width);
+    transform: translateX(-50%);
+    cursor: col-resize;
+  }
+
+  &[data-axis="row"] {
+    --resize-handle-line-size: 100% 2px;
+    left: anchor(left);
+    right: anchor(right);
+    height: var(--resize-handle-height);
+    transform: translateY(-50%);
+    cursor: row-resize;
+  }
+}
+
 .resize-handle:is(:hover, [data-resizing]),
 .review-split-handle:focus-visible {
   background: linear-gradient(var(--color-accent), var(--color-accent)) center / var(--resize-handle-line-size, 2px 100%) no-repeat;

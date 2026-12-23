@@ -332,7 +332,7 @@ pub fn resize_handle(
     id?,
     class~,
     attrs=p => {
-      let a = @html.Attrs::build()
+      let a = @html.Attrs::build().data_set("axis", p.spec.axis.attr_value())
       if p.label is Some(_) || p.spec.keyboard_target is Some(_) {
         ignore(
           a.role("separator").aria_orientation(p.spec.axis.aria_orientation()),
