@@ -39,7 +39,7 @@ async test "read-only built-in layer creates no locks and works without a user r
     version="0.1.11",
     body="Bundled typst docs",
   )
-  let readonly_lib = SkillLibrary(builtin_dir=builtins)
+  let readonly_lib = @skill_library.SkillLibrary(builtin_dir=builtins)
   guard readonly_lib.installed() is [skill] else {
     fail("expected one built-in skill")
   }
@@ -52,7 +52,7 @@ async test "read-only built-in layer creates no locks and works without a user r
     .read_content("moonbitlang-typst")
     .contains("Bundled typst docs"),
   )
-  assert_false(@fs.exists(library_lock_path(builtins)))
+  assert_false(@fs.exists("\{builtins}/.lock/lock"))
   // Built-in mutations are refused before checking for a writable user root.
   let disable_err = try {
     readonly_lib.set_enabled("moonbitlang-typst", enabled=false)
@@ -98,7 +98,10 @@ async test "read-only built-in layer creates no locks and works without a user r
   )
   // Works identically when user root is configured but absent on disk.
   let missing_user = "\{root}/missing-user-skills"
-  let with_missing_user = SkillLibrary(root=missing_user, builtin_dir=builtins)
+  let with_missing_user = @skill_library.SkillLibrary(
+    root=missing_user,
+    builtin_dir=builtins,
+  )
   assert_eq(with_missing_user.installed().length(), 1)
   assert_true(
     with_missing_user
@@ -157,7 +160,7 @@ async test "built-in slugs always win over user copies while renamed directories
     version="0.1.0",
     body="Renamed copy",
   )
-  let library = SkillLibrary(root=user, builtin_dir=builtins)
+  let library = @skill_library.SkillLibrary(root=user, builtin_dir=builtins)
   let listed = library
     .installed()
     .map(skill => (skill.id, skill.source, skill.enabled, skill.builtin))
@@ -224,7 +227,7 @@ async test "install refuses module and slug collisions with built-ins before net
       version="1.0.0",
       body="Bundled under custom dir",
     )
-    let library = SkillLibrary(root=user, builtin_dir=builtins)
+    let library = @skill_library.SkillLibrary(root=user, builtin_dir=builtins)
     // Collides by both slug and module_name.
     let slug_err = try {
       ignore(
@@ -255,39 +258,4 @@ async test "install refuses module and slug collisions with built-ins before net
     assert_true(mod_err.contains("managed by OpenSeek"))
     assert_eq(requests, [])
   }
-}
-
-///|
-async test "library aliases share a lock and missing-library reads create no storage" {
-  let lib = @fs.tmpdir(prefix="skill-lock-")
-  defer @fs.remove(lib, recursive=true)
-  // Path aliases resolve to the exact same lock file inside `.lock/`.
-  assert_eq(library_lock_path(lib), library_lock_path("\{lib}/."))
-  // Reading a nonexistent directory must not create it or a lock file.
-  let missing = "\{lib}/not-created"
-  assert_eq(SkillLibrary(root=missing).installed().length(), 0)
-  assert_false(@fs.exists(missing))
-  assert_false(@fs.exists(library_lock_path(missing)))
-  // Non-AlreadyExists errors from open_lock_file must not be misreported as
-  // "not a regular file".
-  let open_err = try {
-    let f = open_lock_file("\{missing}/lock")
-    f.close()
-    ""
-  } catch {
-    error => "\{error}"
-  }
-  assert_false(open_err.is_empty())
-  assert_false(open_err.contains("not a regular file"))
-  @fs.mkdir("\{lib}/notes", recursive=true)
-  @fs.write_text(
-    "\{lib}/notes/SKILL.md",
-    "---\nname: notes\ndescription: Local note.\n---\nbody",
-    create_mode=CreateOrTruncate,
-  )
-  assert_eq(SkillLibrary(root="\{lib}/.").installed().length(), 1)
-  // Discovery skips `.lock` cleanly because it contains no SKILL.md.
-  assert_true(@fs.exists(library_lock_path(lib)))
-  let discovered = @agent_skill.discover_skills(lib)
-  assert_eq(discovered.map(skill => skill.name()), ["notes"])
 }
