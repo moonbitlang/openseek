@@ -141,8 +141,8 @@ priv enum ExcerptBody {
 ///|
 /// Extracted, bounded partial excerpt ready for declarative Rabbita rendering.
 #derive(Eq, Debug)
-pub struct ExcerptContent {
-  priv inner : ExcerptBody
+struct ExcerptContent {
+  inner : ExcerptBody
 }
 
 ///|
