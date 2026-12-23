@@ -13,12 +13,12 @@ function prepareCloudPage(base, styles, scripts) {
     const rel = kind === "module" ? "modulepreload" : "preload";
     if (!relList.supports(rel)) return Promise.resolve(path);
 
-    function preload(url) {
+    function preload(url, cors) {
       return new Promise((resolve, reject) => {
         const link = document.createElement("link");
         link.rel = rel;
         if (kind !== "module") link.as = kind;
-        link.crossOrigin = "anonymous";
+        if (cors) link.crossOrigin = "anonymous";
         link.onload = () => resolve(url);
         link.onerror = reject;
         link.href = url;
@@ -26,46 +26,63 @@ function prepareCloudPage(base, styles, scripts) {
       });
     }
 
-    if (!useCDN) return preload(path).catch(() => path);
-    const remote = preload(cdn + path);
+    if (!useCDN) return preload(path, false).catch(() => path);
+    const remote = preload(cdn + path, true);
     let timer;
     const local = new Promise(resolve => {
       timer = setTimeout(resolve, 4000);
       remote.catch(resolve);
-    }).then(() => preload(path));
+    }).then(() => preload(path, true));
     return Promise.any([remote, local]).catch(() => path).finally(() => clearTimeout(timer));
   }
 
   const frontend = select("/assets/frontend.js", "module");
+  // Same-origin hosts attach stylesheets directly instead of preloading them
+  // first so cached and cache-disabled loads never fetch stylesheets twice.
   const sheets = styles.map(file => {
-    const url = select(file, "style");
     const sheet = document.createElement("link");
     sheet.rel = "stylesheet";
-    sheet.crossOrigin = "anonymous";
+    if (useCDN) sheet.crossOrigin = "anonymous";
     document.head.append(sheet); // Reserve its position in the CSS cascade.
-    return url.then(href => new Promise(resolve => {
+    if (!useCDN) {
+      return new Promise(resolve => {
+        sheet.onload = sheet.onerror = resolve;
+        sheet.href = base + file;
+      });
+    }
+    return select(file, "style").then(href => new Promise(resolve => {
       sheet.onload = sheet.onerror = resolve;
       sheet.href = href;
     }));
   });
-  const sources = scripts.map(({ file, type }) => ({ type, url: select(file, type) }));
+  const classic = scripts.filter(({ type }) => type === "script").map(({ file }) => select(file, "script"));
+  const modules = scripts.filter(({ type }) => type === "module").map(({ file }) => (
+    useCDN ? select(file, "module") : Promise.resolve(base + file)
+  ));
 
   return async () => {
     await Promise.all(sheets);
-    // Classic scripts run in document order before deferred module scripts.
-    for (const kind of ["script", "module"]) {
-      for (const { type, url } of sources) {
-        if (type !== kind) continue;
-        const src = await url;
-        await new Promise(resolve => {
-          const script = document.createElement("script");
-          if (type === "module") script.type = "module";
-          script.crossOrigin = "anonymous";
-          script.onload = script.onerror = resolve;
-          script.src = src;
-          document.body.append(script);
-        });
-      }
+    // Sidecar ES modules (such as custom elements) upgrade asynchronously and
+    // do not need to block the main application entry.
+    for (const url of modules) {
+      url.then(src => {
+        const script = document.createElement("script");
+        script.type = "module";
+        if (useCDN) script.crossOrigin = "anonymous";
+        script.src = src;
+        document.body.append(script);
+      });
+    }
+    // Classic scripts finish executing in document order before the entry module.
+    for (const url of classic) {
+      const src = await url;
+      await new Promise(resolve => {
+        const script = document.createElement("script");
+        if (useCDN) script.crossOrigin = "anonymous";
+        script.onload = script.onerror = resolve;
+        script.src = src;
+        document.body.append(script);
+      });
     }
     await import(await frontend);
   };
