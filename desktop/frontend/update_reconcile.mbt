@@ -180,11 +180,6 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       model.web_settings_dialog_open(),
     ),
     (
-      @keyboard_shortcuts.DialogId,
-      previous.keyboard_shortcuts_open,
-      model.keyboard_shortcuts_open,
-    ),
-    (
       "skills-dialog",
       !@mobile_shell.owns(Skills) && previous.skills_dialog_open,
       !@mobile_shell.owns(Skills) && model.skills_dialog_open,
