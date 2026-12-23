@@ -180,20 +180,18 @@ fn mode_control(
 ) -> @html.Html {
   @ui.segmented_control(variant=Tinted, class="search-mode", [
     @ui.segmented_option(
-      active=mode is Text,
+      selection=Pressed(mode is Text),
       class="search-mode-button",
       attrs=@html.Attrs::build()
         .aria_label(ui(locale, TextSearch))
-        .aria_pressed((mode is Text).to_string())
         .on_click(_ => emit(ModeChanged(Text))),
       ui(locale, TextLabel),
     ),
     @ui.segmented_option(
-      active=mode is Semantic,
+      selection=Pressed(mode is Semantic),
       class="search-mode-button",
       attrs=@html.Attrs::build()
         .aria_label(ui(locale, CodeSearch))
-        .aria_pressed((mode is Semantic).to_string())
         .on_click(_ => emit(ModeChanged(Semantic))),
       ui(locale, CodeLabel),
     ),

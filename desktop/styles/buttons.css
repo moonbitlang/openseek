@@ -224,7 +224,7 @@ a.button:not(.compact) {
     cursor: default;
   }
 
-  &:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
+  &:where(.active) {
     background: var(--color-bg-surface);
     color: var(--color-text-primary);
     box-shadow: 0 0 0 1px var(--color-seam);
@@ -236,7 +236,7 @@ a.button:not(.compact) {
     background-image: var(--hover-layer);
   }
 
-  &:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
+  &:where(.active) {
     background-color: var(--color-accent-soft);
     color: var(--color-accent);
     font-weight: var(--font-weight-control);
@@ -259,7 +259,7 @@ a.button:not(.compact) {
   white-space: nowrap;
 }
 
-.settings-segmented .segmented-option:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
+.settings-segmented .segmented-option:where(.active) {
   background: var(--color-bg-elevated);
   color: var(--color-text-primary);
   font-weight: var(--font-weight-control);

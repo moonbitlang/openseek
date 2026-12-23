@@ -26,19 +26,26 @@ pub fn[C : @html.IsChildren] segmented_control(
 }
 
 ///|
-/// One interactive segment inside a `@ui.segmented_control`.
-/// Preserves caller-supplied semantic classes and ARIA attributes (`aria-pressed`
-/// for button groups or `role="tab"` + `aria-selected` for tab strips).
+pub(all) enum SegmentSelection {
+  Pressed(Bool)
+  Tab(Bool)
+}
+
+///|
 pub fn[C : @html.IsChildren] segmented_option(
-  active~ : Bool = false,
+  selection~ : SegmentSelection,
   class~ : String = "",
   id? : String,
   title? : String,
   disabled? : Bool,
   on_click? : @cmd.Cmd,
-  attrs? : @html.Attrs,
+  attrs~ : @html.Attrs = @html.Attrs::build(),
   content : C,
 ) -> @html.Html {
+  let (active, attrs) = match selection {
+    Pressed(value) => (value, attrs.aria_pressed(value.to_string()))
+    Tab(value) => (value, attrs.role("tab").aria_selected(value.to_string()))
+  }
   let parts : Array[String] = ["segmented-option"]
   if !class.is_empty() {
     parts.push(class)
@@ -53,7 +60,7 @@ pub fn[C : @html.IsChildren] segmented_option(
     type_="button",
     disabled?,
     on_click?,
-    attrs?,
+    attrs~,
     content,
   )
 }
@@ -81,10 +88,9 @@ pub fn settings_segmented(
     attrs=@html.Attrs::build().role("group").aria_label(label),
     choices.map(choice => {
       segmented_option(
-        active=choice.active,
+        selection=Pressed(choice.active),
         disabled~,
         on_click=choice.on_click,
-        attrs=@html.Attrs::build().aria_pressed(choice.active.to_string()),
         choice.label,
       )
     }),

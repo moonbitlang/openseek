@@ -2576,14 +2576,13 @@ fn mbti_view_button(
 ) -> @html.Html {
   let active = selected == mode
   @ui.segmented_option(
-    active~,
+    selection=Pressed(active),
     class="review-mode-button",
     on_click=if active {
       @cmd.none
     } else {
       dispatch(MbtiViewModeSelected(mode))
     },
-    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
     label,
   )
 }
@@ -2669,14 +2668,13 @@ fn markdown_view_button(
 ) -> @html.Html {
   let active = selected == mode
   @ui.segmented_option(
-    active~,
+    selection=Pressed(active),
     class="review-mode-button",
     on_click=if active {
       @cmd.none
     } else {
       dispatch(MarkdownViewModeSelected(mode))
     },
-    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
     label,
   )
 }
@@ -2743,14 +2741,12 @@ fn moon_mod_view_button(
   mode : MoonModViewMode,
   label : String,
 ) -> @html.Html {
-  let active = selected == mode
   @ui.segmented_option(
-    active~,
+    selection=Pressed(selected == mode),
     class="review-mode-button",
     // An already-selected failed dependency view treats another click as an
     // explicit retry; the update loop leaves every other same-mode click inert.
     on_click=dispatch(MoonModViewModeSelected(mode)),
-    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
     label,
   )
 }
@@ -2924,7 +2920,7 @@ fn review_diff_mode_button(
   enabled~ : Bool,
 ) -> @html.Html {
   @ui.segmented_option(
-    active~,
+    selection=Pressed(active),
     class="review-mode-button",
     title=match locale {
       SimplifiedChinese => "使用\{mode.label(locale~)}差异"
@@ -2945,8 +2941,7 @@ fn review_diff_mode_button(
           English => "\{mode.label(locale~)} diff"
           Spanish => "Diferencias de \{mode.label(locale~)}"
         },
-      )
-      .aria_pressed(active.to_string()),
+      ),
     mode.label(locale~),
   )
 }
@@ -2968,15 +2963,14 @@ fn review_mode_toolbar(
   let moon = supports_moon_diff(path.path)
   let children : Array[@html.Html] = [
     @ui.segmented_option(
-      active=!diff,
+      selection=Pressed(!diff),
       class="review-mode-button",
       title=ui(locale, ShowFile),
       disabled=!enabled,
       on_click=if diff { dispatch(ToggleReviewDiff) } else { @cmd.none },
       attrs=@html.Attrs::build()
         .data_set("review-mode", "file")
-        .aria_label(ui(locale, FileView))
-        .aria_pressed((!diff).to_string()),
+        .aria_label(ui(locale, FileView)),
       ui(locale, FileLabel),
     ),
     @html.span(
@@ -3368,7 +3362,7 @@ fn review_diff_layout_toggle(
     attrs=@html.Attrs::build().role("group").aria_label(ui(locale, DiffLayout)),
     [
       @ui.segmented_option(
-        active=shown_ready && !inline,
+        selection=Pressed(shown_ready && !inline),
         class="review-layout-button",
         title=ui(locale, SideBySideHint),
         disabled=!ready,
@@ -3379,12 +3373,11 @@ fn review_diff_layout_toggle(
         },
         attrs=@html.Attrs::build()
           .data_set("layout", "side-by-side")
-          .aria_label(ui(locale, SplitDiffLayout))
-          .aria_pressed((shown_ready && !inline).to_string()),
+          .aria_label(ui(locale, SplitDiffLayout)),
         ui(locale, SplitLabel),
       ),
       @ui.segmented_option(
-        active=shown_ready && inline,
+        selection=Pressed(shown_ready && inline),
         class="review-layout-button",
         title=ui(locale, UnifiedDiffHint),
         disabled=!ready,
@@ -3395,8 +3388,7 @@ fn review_diff_layout_toggle(
         },
         attrs=@html.Attrs::build()
           .data_set("layout", "inline")
-          .aria_label(ui(locale, UnifiedDiffLayout))
-          .aria_pressed((shown_ready && inline).to_string()),
+          .aria_label(ui(locale, UnifiedDiffLayout)),
         ui(locale, UnifiedLabel),
       ),
     ],
