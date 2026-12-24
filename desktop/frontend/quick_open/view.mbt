@@ -15,33 +15,16 @@ fn row_id(index : Int32) -> String {
 }
 
 ///|
-/// Open the palette and focus its input after rendering the search run.
-fn focus_after_render() -> @cmd.Cmd {
-  @cmd.batch([
-    @dialog.show(DialogId),
-    @cmd.custom_cmd(
-      _ => {
-        if @dom.document().get_element_by_id(InputId).to_option() is Some(input) {
-          if input.to_html_element() is Some(element) {
-            element.focus()
-          }
-        }
-      },
-      kind=@cmd.after_render,
-    ),
-  ])
-}
-
-///|
-fn dismiss_if_closed(emit : @cmd.Emit[Msg]) -> @cmd.Cmd {
-  // A pick retires its run immediately, but native `close` arrives later.
-  // Let any show queued by the next shortcut run before checking that close.
+/// Focus the palette's search input after rendering. Handles re-invoking a
+/// shortcut while already open as well as same-frame close-and-reopen where
+/// `@modal.view` reuses its open branch without re-running `initial_focus_id`.
+fn focus_input_after_render() -> @cmd.Cmd {
   @cmd.custom_cmd(
-    scheduler => {
-      if @dom.document().get_element_by_id(DialogId).to_option() is Some(node) &&
-        node.to_html_dialog_element() is Some(dialog) &&
-        !dialog.open() {
-        scheduler.add(emit(Dismiss))
+    _ => {
+      if @dom.document().get_element_by_id(InputId).to_option() is Some(input) {
+        if input.to_html_element() is Some(element) {
+          element.focus()
+        }
       }
     },
     kind=@cmd.after_render,
@@ -156,26 +139,12 @@ fn empty_view(open : Open, locale : @i18n.Locale) -> @html.Html {
 }
 
 ///|
-fn State::view(
-  self : State,
-  emit : @cmd.Emit[Msg],
-  locale : @i18n.Locale,
-) -> @html.Html {
-  let label = if self.open is Some(open) && open.provider() is Symbols {
+fn dialog_aria_label(open : Open?, locale : @i18n.Locale) -> String {
+  if open is Some(open) && open.provider() is Symbols {
     Message::SearchWorkspaceSymbols.text(locale)
   } else {
     Message::SearchWorkspaceFiles.text(locale)
   }
-  @rui.dialog(
-    id=DialogId,
-    class="dialog-size-medium",
-    show_close=false,
-    on_close=_ => dismiss_if_closed(emit),
-    attrs=@html.Attrs::build().aria_label(label),
-    self.open
-    .map(open => dialog_contents(emit, open, locale, label))
-    .unwrap_or(@html.nothing),
-  )
 }
 
 ///|

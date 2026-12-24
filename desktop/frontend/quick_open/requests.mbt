@@ -68,17 +68,7 @@ fn file_request(
             for path in reply.files if !path.is_empty() => @pathx.Relative(path)
           ]
           scheduler.add(
-            emit(
-              FilesLoaded(
-                owner~,
-                cache_key~,
-                query~,
-                generation~,
-                files~,
-                from_cache=reply.from_cache,
-                limit_hit=reply.limit_hit,
-              ),
-            ),
+            emit(FilesLoaded(owner~, cache_key~, query~, generation~, files~)),
           )
         }
       }

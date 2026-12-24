@@ -1975,8 +1975,11 @@ fn update_msg(
       !model.right_panel_open =>
       update_file_editor(dispatch, msg, { ..model, right_panel_open: true, })
     FileEditor(msg) => update_file_editor(dispatch, msg, model)
-    QuickOpenOpen(provider) => open_quick_open(dispatch, model, provider)
-    QuickOpen(msg) => update_quick_open(dispatch, model, msg)
+    QuickOpenOpen(provider) => open_quick_open(model, provider)
+    QuickOpenSync => (@cmd.none, model)
+    QuickOpenAccepted(seq~, root~, target~) =>
+      accept_quick_open(dispatch, model, seq~, root~, target~)
+    QuickOpenDismissed(seq~) => dismiss_quick_open(model, seq~)
     ToggleSelectMenu(menu) => (@cmd.none, model.toggle_select_menu(menu))
     CloseSelectMenu => (@cmd.none, { ..model, select_menu: None, })
     SessionTray(tray_msg) => update_session_tray(dispatch, model, tray_msg)
@@ -3419,18 +3422,17 @@ fn update_msg(
       // paint over the picker while every keystroke went to the picker behind
       // it. The palette holds nothing worth preserving — unlike the picker's
       // own browse position, which is why it refuses to reopen over itself.
-      let (quick_open_cmd, quick_open) = model.quick_open.close()
       let (browse_cmd, picker) = @project_picker.State::open(
         channel,
         dispatch.map(msg => ProjectPicker(msg)),
       )
       (
-        @cmd.batch([focus_cmd, quick_open_cmd, browse_cmd]),
+        @cmd.batch([focus_cmd, browse_cmd]),
         {
           ..model,
           // A newer project choice supersedes any outstanding chat allocation.
           // Its directory may still be created, but its reply must not adopt it.
-          quick_open,
+          quick_open: None,
           project_picker: Some(picker),
         },
       )
@@ -18460,7 +18462,9 @@ test "only synchronous file-open messages suppress panel reactivation" {
     ),
   )
   assert_false(
-    QuickOpen(@quick_open.Pick(0)).opens_file_before_panel_reconciliation(host),
+    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
+      host,
+    ),
   )
   assert_true(
     OpenPathResolved(
@@ -21936,7 +21940,7 @@ test "full-screen modals hide the native view and closing restores it" {
     QuickOpenOpen(@quick_open.Symbols),
     restored,
   )
-  assert_true(searching.quick_open.is_open())
+  assert_true(searching.quick_open_open())
   assert_true(searching.browser_chrome.shown() is None)
 }
 
