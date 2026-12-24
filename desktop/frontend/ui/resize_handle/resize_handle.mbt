@@ -247,10 +247,6 @@ priv struct DragSession {
   handle : @dom.Element
   mut spec : Spec
   mut dragging : Bool
-  mut frame_id : Double?
-  dispatch : (@cmd.Cmd) -> Unit
-  on_frame : (() -> Unit)?
-  on_end : @cmd.Cmd?
   mut mousedown : ((@dom.Event) -> Unit)?
   mut mousemove : ((@dom.Event) -> Unit)?
   mut mouseup : ((@dom.Event) -> Unit)?
@@ -280,27 +276,7 @@ fn DragSession::start(self : DragSession, event : @dom.Event) -> Unit {
 }
 
 ///|
-fn DragSession::schedule_frame(self : DragSession) -> Unit {
-  guard self.frame_id is None && self.on_frame is Some(on_frame) else { return }
-  self.frame_id = Some(
-    @dom.window().request_animation_frame(_ => {
-      self.frame_id = None
-      on_frame()
-    }),
-  )
-}
-
-///|
-fn DragSession::cancel_frame(self : DragSession) -> Unit {
-  if self.frame_id is Some(id) {
-    self.frame_id = None
-    @dom.window().cancel_animation_frame(id)
-  }
-}
-
-///|
-fn DragSession::end(self : DragSession, notify~ : Bool) -> Unit {
-  self.cancel_frame()
+fn DragSession::end(self : DragSession) -> Unit {
   guard self.dragging else { return }
   self.dragging = false
   let doc = @dom.document()
@@ -314,19 +290,15 @@ fn DragSession::end(self : DragSession, notify~ : Bool) -> Unit {
   if doc.get_document_element() is Some(root) {
     root.remove_attribute(ResizingAttr)
   }
-  if notify && self.on_end is Some(cmd) {
-    (self.dispatch)(cmd)
-  }
 }
 
 ///|
 /// Declarative drag-to-resize grab strip backed by `@widget.widget`.
 ///
 /// Owns pointer dragging, container measurement, clamping, CSS custom property
-/// updates, optional keyboard stepping (`spec.keyboard_target`), and optional
-/// per-frame coalescing (`on_frame`). Document-level `mousemove` / `mouseup`
-/// capture listeners are attached only during an active drag and cleaned up
-/// automatically on drag end or unmount.
+/// updates, and optional keyboard stepping (`spec.keyboard_target`).
+/// Document-level `mousemove` / `mouseup` capture listeners are attached only
+/// during an active drag and cleaned up automatically on drag end or unmount.
 ///
 /// Lifecycle contract (inherited from `@widget.widget`):
 /// - Construct inside a component scope (`switch_by`, `assoc_by`, or root
@@ -339,8 +311,6 @@ pub fn resize_handle(
   id? : @rabbita.Val[String],
   label? : @rabbita.Val[String],
   key_step~ : Int32 = 24,
-  on_frame? : () -> Unit,
-  on_end? : @cmd.Cmd,
 ) -> @rabbita.Val[@html.Html] {
   let props : @rabbita.Val[HandleProps] = match label {
     Some(label_val) =>
@@ -376,15 +346,11 @@ pub fn resize_handle(
       }
       a
     },
-    on_mount=(el, initial, dispatch) => {
+    on_mount=(el, initial, _dispatch) => {
       let session : DragSession = {
         handle: el,
         spec: initial.spec,
         dragging: false,
-        frame_id: None,
-        dispatch,
-        on_frame,
-        on_end,
         mousedown: None,
         mousemove: None,
         mouseup: None,
@@ -395,9 +361,8 @@ pub fn resize_handle(
           return
         }
         session.spec.apply_pointer(mouse)
-        session.schedule_frame()
       }
-      let mouseup : (@dom.Event) -> Unit = _ => session.end(notify=true)
+      let mouseup : (@dom.Event) -> Unit = _ => session.end()
       session.mousedown = Some(mousedown)
       session.mousemove = Some(mousemove)
       session.mouseup = Some(mouseup)
@@ -412,7 +377,7 @@ pub fn resize_handle(
       }
     },
     on_unmount=session => {
-      session.end(notify=false)
+      session.end()
       if session.mousedown is Some(down_fn) {
         session.handle.remove_event_listener_with_options(
           "mousedown",

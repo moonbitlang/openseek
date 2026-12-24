@@ -489,6 +489,54 @@ let semantic_review_order : Array[String] = []
 let semantic_review_active_key : Ref[String?] = Ref(None)
 
 ///|
+let semantic_review_resize_observer : Ref[(@dom.Element, @common.Disposable)?] = Ref(
+  None,
+)
+
+///|
+let semantic_review_resize_scroll_frame : Ref[Double?] = Ref(None)
+
+///|
+fn dispose_semantic_review_resize_observer() -> Unit {
+  if semantic_review_resize_scroll_frame.val is Some(id) {
+    semantic_review_resize_scroll_frame.val = None
+    @dom.window().cancel_animation_frame(id)
+  }
+  if semantic_review_resize_observer.val is Some((_, observer)) {
+    observer.dispose()
+    semantic_review_resize_observer.val = None
+  }
+}
+
+///|
+fn ensure_semantic_review_resize_observer(host : @dom.Element) -> Unit {
+  if semantic_review_resize_observer.val is Some((observed, _)) &&
+    observed.is_same_node(host.as_node()) {
+    return
+  }
+  dispose_semantic_review_resize_observer()
+  if @base_browser.observe_element_resize(host, () => {
+      if !semantic_review_editors.is_empty() &&
+        editor_surface_host_visible(SemanticReviewHostId) {
+        update_semantic_review_scroll_width()
+        if semantic_review_resize_scroll_frame.val is None {
+          semantic_review_resize_scroll_frame.val = Some(
+            @dom.window().request_animation_frame(_ => {
+              semantic_review_resize_scroll_frame.val = None
+              if !semantic_review_editors.is_empty() {
+                update_semantic_review_scroll_width()
+              }
+            }),
+          )
+        }
+      }
+    })
+    is Some(observer) {
+    semantic_review_resize_observer.val = Some((host, observer))
+  }
+}
+
+///|
 /// Fences deferred reveal events and animation frames across rapid navigation,
 /// section replacement, and surface teardown.
 let semantic_review_navigation_generation : Ref[Int32] = Ref(0)
@@ -511,6 +559,9 @@ priv enum SemanticReviewNavigationDirection {
 fn update_semantic_review_scroll_width() -> Unit {
   guard @dom.document().get_element_by_id(SemanticReviewHostId).to_option()
     is Some(host) else {
+    return
+  }
+  if host.class_list().contains("moonbit-viewer-surface-hidden") {
     return
   }
   let mut max_scroll = 0.0
@@ -1342,10 +1393,19 @@ fn refresh_semantic_review_editor_options() -> Unit {
 
 ///|
 fn clear_semantic_review_editors() -> Unit {
+  let had_state = semantic_review_projection.val is Some(_) ||
+    !semantic_review_editors.is_empty() ||
+    !semantic_review_order.is_empty() ||
+    semantic_review_active_key.val is Some(_) ||
+    semantic_review_resize_observer.val is Some(_)
+  dispose_semantic_review_resize_observer()
   semantic_review_projection.val = None
   semantic_review_navigation_generation.val += 1
   semantic_review_navigation_pending.val = false
   semantic_review_navigation_scroll_top.val = None
+  if !had_state {
+    return
+  }
   let keys = semantic_review_editors.to_array().map(pair => pair.0)
   for key in keys {
     if semantic_review_editors.get(key) is Some(entry) {
@@ -1632,6 +1692,11 @@ fn reconcile_semantic_review_editors(
     layout: state.review_diff_layout,
   }
   let host = @dom.document().get_element_by_id(SemanticReviewHostId).to_option()
+  if host is Some(host) {
+    ensure_semantic_review_resize_observer(host)
+  } else {
+    dispose_semantic_review_resize_observer()
+  }
   let needs_reconcile = !(semantic_review_projection.val
     is Some((previous, previous_host)) &&
     previous == projection &&

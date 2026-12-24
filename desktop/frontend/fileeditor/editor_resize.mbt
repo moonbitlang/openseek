@@ -38,15 +38,6 @@ pub fn ResizeHandles::empty() -> ResizeHandles {
 }
 
 ///|
-fn layout_editor_surface_cmd() -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => {
-    ignore(
-      @dom.window().request_animation_frame(_ => layout_active_editor_surface()),
-    )
-  })
-}
-
-///|
 fn editor_resize_handle() -> @rabbita.Val[@html.Html] {
   @resize_handle.resize_handle(
     spec=@rabbita.Val::constant(
@@ -60,8 +51,6 @@ fn editor_resize_handle() -> @rabbita.Val[@html.Html] {
       ),
     ),
     class=@rabbita.Val::constant("resize-handle editor-resize-handle"),
-    on_frame=layout_active_editor_surface,
-    on_end=layout_editor_surface_cmd(),
   )
 }
 
@@ -96,8 +85,6 @@ fn tree_resize_handle(
   @resize_handle.resize_handle(
     spec~,
     class=@rabbita.Val::constant("resize-handle tree-resize-handle"),
-    on_frame=layout_active_editor_surface,
-    on_end=layout_editor_surface_cmd(),
   )
 }
 
@@ -138,7 +125,6 @@ fn git_graph_resize_handle(
           }
         }),
         label=locale.map(locale => ui(locale, ResizeGraph)),
-        on_end=layout_editor_surface_cmd(),
       )
     },
     by=visible => if visible { "shown" } else { "hidden" },
