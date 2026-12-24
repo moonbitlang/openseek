@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "openseek_desktop/frontend/transcript/component"
 
 import {
@@ -18,7 +18,7 @@ import {
 // Values
 pub fn component(@rabbita.Val[Input], Actions, native_jump? : (@json.Json) -> Unit) -> @rabbita.Val[@html.Html]
 
-pub fn empty_chat_view(@i18n.Locale, String) -> @html.Html
+pub fn empty_chat_view(@i18n.Locale, String, select_prompt? : @cmd.Emit[String]) -> @html.Html
 
 pub fn preserve_prepend_scroll() -> @cmd.Cmd
 
@@ -41,6 +41,7 @@ pub(all) struct Actions {
   open_session : @cmd.Emit[String]
   fork : @cmd.Emit[Int32]
   edit_user : @cmd.Emit[(Int32, @composer.Draft)]
+  select_prompt : @cmd.Emit[String]
   departed : @cmd.Emit[ScrollPosition]
   load_older : @cmd.Cmd
 }

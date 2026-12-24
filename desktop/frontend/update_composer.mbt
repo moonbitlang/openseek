@@ -288,10 +288,9 @@ fn update_cloud_composer_action(
         conv.shell_commands.any(pending => pending.id == id) else {
         return (@cmd.none, model)
       }
-      update_msg(
-        dispatch,
-        Terminal(@terminal.Msg::reveal_command(shell=id)),
-        model,
+      (
+        dispatch(TerminalCommand(@terminal.Command::reveal_command(shell=id))),
+        model.open_terminal_panel(),
       )
     }
     @composer.GoalEditStarted(identity~) | @composer.GoalCleared(identity~) => {
@@ -841,10 +840,9 @@ fn update_host_composer_action(
         conv.shell_commands.any(pending => pending.id == id) else {
         return (@cmd.none, model)
       }
-      update_msg(
-        dispatch,
-        Terminal(@terminal.Msg::reveal_command(shell=id)),
-        model,
+      (
+        dispatch(TerminalCommand(@terminal.Command::reveal_command(shell=id))),
+        model.open_terminal_panel(),
       )
     }
     @composer.SlashCommand(command~, ..) =>

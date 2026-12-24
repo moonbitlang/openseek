@@ -230,7 +230,7 @@ fn pdf_surface_config(
 }
 
 ///|
-fn show_pdf_document(
+fn mount_pdf_runtime(
   dispatch : @cmd.Emit[Msg],
   state : State,
   ctx : Ctx,
@@ -268,6 +268,64 @@ fn show_pdf_document(
     mount_pdf_edit_overlay_cmd(dispatch, state, ctx, path, sig, document, lines),
     office_pages_command(state, config),
   ])
+}
+
+///|
+const PdfViewerStylesheetPath = "/assets/vendor/pdfjs/web/pdf_viewer.css"
+
+///|
+fn show_pdf_document(
+  dispatch : @cmd.Emit[Msg],
+  state : State,
+  ctx : Ctx,
+  path : @common.Uri,
+  document : PdfDocument,
+  sig : String,
+  edited_page? : Int32,
+) -> @cmd.Cmd {
+  if @assets.is_stylesheet_loaded(PdfViewerStylesheetPath) {
+    return mount_pdf_runtime(
+      dispatch,
+      state,
+      ctx,
+      path,
+      document,
+      sig,
+      edited_page?,
+    )
+  }
+  let owner = ctx.owner
+  let epoch = state.surface_epoch(ctx.owner)
+  let generation = document.generation
+  @assets.with_stylesheet(
+    PdfViewerStylesheetPath,
+    on_ready=dispatch(
+      PdfStateChanged(
+        owner~,
+        epoch~,
+        path~,
+        sig~,
+        generation~,
+        event="{\"status\":\"stylesheet-ready\"}",
+      ),
+    ),
+    on_error=message => {
+      let payload : Map[String, Json] = {
+        "status": Json("error"),
+        "message": Json(message),
+      }
+      dispatch(
+        PdfStateChanged(
+          owner~,
+          epoch~,
+          path~,
+          sig~,
+          generation~,
+          event=Json::object(payload).stringify(),
+        ),
+      )
+    },
+  )
 }
 
 ///|
@@ -331,14 +389,13 @@ fn pdf_event_int(value : Json, allow_zero~ : Bool = false) -> Int32? {
 }
 
 ///|
-fn apply_pdf_event(
+fn apply_pdf_event_json(
   locale~ : @i18n.Locale = English,
   state : State,
   path : @common.Uri,
   document : PdfDocument,
-  raw : String,
+  event : Json,
 ) -> (@cmd.Cmd, State) {
-  let event = @json.parse(raw) catch { _ => return (@cmd.none, state) }
   let mut command = @cmd.none
   let next = match event {
     { "status": String("ready"), "pages": pages, .. } => {
@@ -462,13 +519,20 @@ fn update_pdf(
       ) else {
         return (@cmd.none, state)
       }
+      let parsed = @json.parse(event) catch { _ => return (@cmd.none, state) }
+      if parsed is { "status": String("stylesheet-ready"), .. } {
+        guard document.status is PdfLoading && dispatch is Some(emit) else {
+          return (@cmd.none, state)
+        }
+        return (mount_pdf_runtime(emit, state, ctx, path, document, sig), state)
+      }
       let was_ready = document.status is PdfReady
-      let (cmd, next_state) = apply_pdf_event(
+      let (cmd, next_state) = apply_pdf_event_json(
         locale=ctx.locale,
         state,
         path,
         document,
-        event,
+        parsed,
       )
       if !was_ready &&
         !state.docs[path].stale &&

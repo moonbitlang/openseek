@@ -1,5 +1,6 @@
 // Declarative Rabbita widget wrapping the packaged xterm.js emulator
-// (`globalThis.__openseek_xterm`) via `@widget.widget`.
+// (loaded on demand as `globalThis.__openseek_xterm` alongside
+// `/assets/xterm.css`) via `@widget.widget`.
 //
 // Owns DOM mounting, ResizeObserver fitting, CSSOM typography/theme sync,
 // binary input encoding, graceful unmount draining for final screen snapshots,
@@ -64,14 +65,21 @@ priv struct PendingWrite {
 }
 
 ///|
+priv enum WebglState {
+  NotLoaded
+  Loaded(@js.Value, @js.Value?)
+  Disabled
+}
+
+///|
 priv struct MountedTerm {
   term : @js.Value
   fit : @js.Value
   element : @dom.Element
   mut observer : @js.Value?
+  mut webgl : WebglState
   disposables : Array[@js.Value]
   focus_tracker : FocusTracker
-  mut prev_props : Props
   mut unmounted : Bool
   mut disposed : Bool
   mut output_corrupted : Bool
@@ -91,8 +99,17 @@ struct Handle {
 
 ///|
 priv enum WidgetState {
+  Loading
   Failed
   Active(Handle)
+}
+
+///|
+priv struct WidgetSlot {
+  mut state : WidgetState
+  mut props : Props
+  mut unmounted : Bool
+  mut focus_baseline : @js.Value?
 }
 
 ///|
@@ -135,6 +152,54 @@ fn try_call_no_args(target : @js.Value, method_ : String) -> Unit {
 ///|
 fn xterm_module() -> @js.Value? {
   js_prop(@js.globalThis, "__openseek_xterm")
+}
+
+///|
+/// Load `/assets/xterm.css` and `/assets/xterm.js` in parallel via `LazyModule`
+/// before mounting the first terminal so `FitAddon.fit()` measures the styled
+/// layout. Any failure (CSS or JS) propagates so `LazyModule` retries on a
+/// subsequent mount instead of caching a broken state.
+let xterm_loader : @base_browser.LazyModule[@js.Value] = @base_browser.LazyModule(() => {
+    @async.with_task_group(group => {
+      let css = group.spawn(() => @assets.load_stylesheet("/assets/xterm.css"))
+      let js = group.spawn(() => {
+        if xterm_module() is None {
+          @assets.load_script("/assets/xterm.js")
+        }
+      })
+      css.wait()
+      js.wait()
+    })
+    guard xterm_module() is Some(module_) else {
+      fail("xterm script did not register __openseek_xterm")
+    }
+    module_
+  },
+)
+
+///|
+fn current_active_element() -> @js.Value? {
+  guard js_prop(@js.globalThis, "document") is Some(doc) else { return None }
+  js_prop(doc, "activeElement")
+}
+
+///|
+/// Preserve focus changes the user made while xterm assets were downloading:
+/// only focus the newly mounted terminal if focus is still on the baseline
+/// element captured when the mount (or latest focus request) started, or has
+/// fallen back to `document.body` / `documentElement`.
+fn should_restore_focus(baseline : @js.Value?) -> Bool {
+  guard current_active_element() is Some(active) else { return true }
+  if js_prop(@js.globalThis, "document") is Some(doc) {
+    if js_prop(doc, "body") is Some(body) && physical_equal(active, body) {
+      return true
+    }
+    if js_prop(doc, "documentElement") is Some(root) &&
+      physical_equal(active, root) {
+      return true
+    }
+  }
+  baseline.map_or(false, base => physical_equal(base, active))
 }
 
 ///|
@@ -332,6 +397,67 @@ fn MountedTerm::drain_completed_writes(self : MountedTerm) -> Unit {
 }
 
 ///|
+fn MountedTerm::detach_webgl_listener(self : MountedTerm) -> Unit {
+  if self.webgl is Loaded(addon, Some(sub)) {
+    self.webgl = Loaded(addon, None)
+    try_call_no_args(sub, "dispose")
+  }
+}
+
+///|
+/// Attach `@xterm/addon-webgl` once the terminal is visible, falling back
+/// silently to xterm's DOM renderer if WebGL2 is unavailable or loses context.
+fn MountedTerm::ensure_webgl(self : MountedTerm) -> Unit {
+  guard !self.unmounted && !self.disposed else { return }
+  guard self.webgl is NotLoaded else { return }
+  guard xterm_module() is Some(module_) else { return }
+  guard js_prop(module_, "WebglAddon") is Some(webgl_ctor) else {
+    self.webgl = Disabled
+    return
+  }
+  let mut created_addon : @js.Value? = None
+  let mut created_sub : @js.Value? = None
+  try {
+    let _ : @js.Value = @js.Error_::wrap(() => {
+      let addon : @js.Value = webgl_ctor.new(no_args())
+      created_addon = Some(addon)
+      let loss_sub : @js.Value? = if js_prop(addon, "onContextLoss") is Some(_) {
+        let on_loss = (_ : @js.Value) => {
+          guard !self.unmounted && !self.disposed else { return }
+          guard self.webgl is Loaded(current, sub) else { return }
+          self.webgl = Disabled
+          if sub is Some(disposable) {
+            try_call_no_args(disposable, "dispose")
+          }
+          try_call_no_args(current, "dispose")
+          ignore(self.request_fit())
+        }
+        let sub : @js.Value = addon.apply_with_string("onContextLoss", [
+          @js.Value::cast_from(on_loss),
+        ])
+        created_sub = Some(sub)
+        Some(sub)
+      } else {
+        None
+      }
+      self.webgl = Loaded(addon, loss_sub)
+      let _ : @js.Value = self.term.apply_with_string("loadAddon", [addon])
+      @js.Value::cast_from(0)
+    })
+  } catch {
+    _ => {
+      self.webgl = Disabled
+      if created_sub is Some(sub) {
+        try_call_no_args(sub, "dispose")
+      }
+      if created_addon is Some(addon) {
+        try_call_no_args(addon, "dispose")
+      }
+    }
+  }
+}
+
+///|
 /// Dispose the underlying xterm instance and settle any still-outstanding write
 /// completion callbacks in order so caller flow-control windows cannot stall.
 fn MountedTerm::dispose_now(self : MountedTerm) -> Unit {
@@ -339,6 +465,8 @@ fn MountedTerm::dispose_now(self : MountedTerm) -> Unit {
   self.disposed = true
   self.deferred_fit = false
   self.fit_scheduled = false
+  self.detach_webgl_listener()
+  self.webgl = Disabled
   for entry in self.active_writes {
     entry.done = true
   }
@@ -348,6 +476,7 @@ fn MountedTerm::dispose_now(self : MountedTerm) -> Unit {
 
 ///|
 fn MountedTerm::detach_listeners(self : MountedTerm) -> Unit {
+  self.detach_webgl_listener()
   if self.observer is Some(observer) {
     try_call_no_args(observer, "disconnect")
     self.observer = None
@@ -663,6 +792,213 @@ fn MountedTerm::install_resize_observer(self : MountedTerm) -> Unit {
 }
 
 ///|
+fn mount_xterm_into(
+  module_ : @js.Value,
+  el : @dom.Element,
+  initial : Props,
+  focus_tracker : FocusTracker,
+  on_attach : (Handle) -> Unit,
+  on_ready : (Size) -> @cmd.Cmd,
+  on_load_error : (String) -> @cmd.Cmd,
+  on_data : (String, (@cmd.Cmd) -> Unit) -> Unit,
+  on_binary : (String, (@cmd.Cmd) -> Unit) -> Unit,
+  on_resize : (Size) -> @cmd.Cmd,
+  on_link : ((String) -> @cmd.Cmd)?,
+  dispatch : (@cmd.Cmd) -> Unit,
+) -> WidgetState {
+  let (term, fit) = create_terminal_and_fit(module_) catch {
+    XtermInitError(message) => {
+      dispatch(on_load_error(message))
+      return Failed
+    }
+  }
+  let mounted : MountedTerm = {
+    term,
+    fit,
+    element: el,
+    observer: None,
+    webgl: NotLoaded,
+    disposables: [],
+    focus_tracker,
+    unmounted: false,
+    disposed: false,
+    output_corrupted: false,
+    pending_snapshots: 0,
+    active_writes: [],
+    deferred_fit: false,
+    fit_scheduled: false,
+    needs_initial_fit: true,
+  }
+  try {
+    let _ : @js.Value = @js.Error_::wrap(() => {
+      if on_link is Some(link_cb) {
+        let on_activate = (_event : @js.Value, url : @js.Value) => {
+          guard !mounted.unmounted else { return }
+          let url : String = url.cast()
+          dispatch(link_cb(url))
+        }
+        let web_links_ctor : @js.Value = module_.get_with_string(
+          "WebLinksAddon",
+        )
+        let web_links : @js.Value = web_links_ctor.new([
+          @js.Value::cast_from(on_activate),
+        ])
+        let _ : @js.Value = term.apply_with_string("loadAddon", [web_links])
+        mounted.disposables.push(web_links)
+      }
+      let _ : @js.Value = term.apply_with_string("open", [
+        @js.Value::cast_from(el),
+      ])
+      // Perform the initial fit before registering `onResize` so an
+      // initial mount fit cannot emit a `ViewportResized` ahead of
+      // `on_ready`. Only clear `needs_initial_fit` once cell metrics are
+      // actually measurable.
+      if initial.visible {
+        mounted.ensure_webgl()
+        ignore(mounted.request_fit())
+      }
+      mounted.install_listeners(dispatch, on_data, on_binary, on_resize)
+      mounted.install_resize_observer()
+      @js.Value::cast_from(0)
+    })
+    let cols : Int32 = term.get_with_string("cols")
+    let rows : Int32 = term.get_with_string("rows")
+    { cols, rows, }
+  } catch {
+    err => {
+      mounted.unmounted = true
+      mounted.detach_listeners()
+      mounted.dispose_now()
+      dispatch(on_load_error("failed to mount xterm: \{err}"))
+      Failed
+    }
+  } noraise {
+    size => {
+      if initial.visible && initial.focus_seq is Some(seq) {
+        mounted.apply_focus(seq)
+      }
+      let handle : Handle = { mounted, }
+      on_attach(handle)
+      dispatch(on_ready(size))
+      Active(handle)
+    }
+  }
+}
+
+///|
+fn mount_widget_slot(
+  loader : @base_browser.LazyModule[@js.Value],
+  el : @dom.Element,
+  initial : Props,
+  focus_tracker : FocusTracker,
+  on_attach : (Handle) -> Unit,
+  on_ready : (Size) -> @cmd.Cmd,
+  on_load_error : (String) -> @cmd.Cmd,
+  on_data : (String, (@cmd.Cmd) -> Unit) -> Unit,
+  on_binary : (String, (@cmd.Cmd) -> Unit) -> Unit,
+  on_resize : (Size) -> @cmd.Cmd,
+  on_link : ((String) -> @cmd.Cmd)?,
+  dispatch : (@cmd.Cmd) -> Unit,
+) -> WidgetSlot {
+  if loader.try_get() is Some(module_) {
+    let state = mount_xterm_into(
+      module_, el, initial, focus_tracker, on_attach, on_ready, on_load_error, on_data,
+      on_binary, on_resize, on_link, dispatch,
+    )
+    return { state, props: initial, unmounted: false, focus_baseline: None, }
+  }
+  let slot : WidgetSlot = {
+    state: Loading,
+    props: initial,
+    unmounted: false,
+    focus_baseline: current_active_element(),
+  }
+  @js.Promise::from_async(() => {
+    let loaded : Result[@js.Value, Error] = Ok(loader.get()) catch {
+      err => Err(err)
+    }
+    guard !slot.unmounted else { return }
+    match loaded {
+      Err(err) => {
+        slot.state = Failed
+        dispatch(on_load_error("failed to load xterm: \{err}"))
+      }
+      Ok(module_) => {
+        if !should_restore_focus(slot.focus_baseline) &&
+          slot.props.focus_seq is Some(seq) {
+          focus_tracker.consumed_seq = Some(seq)
+        }
+        slot.state = mount_xterm_into(
+          module_,
+          el,
+          slot.props,
+          focus_tracker,
+          on_attach,
+          on_ready,
+          on_load_error,
+          on_data,
+          on_binary,
+          on_resize,
+          on_link,
+          dispatch,
+        )
+      }
+    }
+  })
+  |> ignore
+  slot
+}
+
+///|
+fn update_widget_slot(slot : WidgetSlot, next : Props) -> Unit {
+  let prev = slot.props
+  slot.props = next
+  match slot.state {
+    Loading =>
+      if next.focus_seq != prev.focus_seq {
+        slot.focus_baseline = current_active_element()
+      }
+    Failed => ()
+    Active(handle) => {
+      let mounted = handle.mounted
+      guard !mounted.unmounted && !mounted.disposed else { return }
+      let mut refit = false
+      if next.dark_mode != prev.dark_mode || next.font_scale != prev.font_scale {
+        let font_changed = next.font_scale != prev.font_scale
+        let options : @js.Value = mounted.term.get_with_string("options")
+        terminal_style().apply_to(options, include_font=font_changed)
+        if font_changed {
+          refit = true
+        }
+      }
+      if !prev.visible && next.visible {
+        mounted.ensure_webgl()
+        refit = true
+      }
+      if refit && next.visible {
+        ignore(mounted.request_fit())
+      }
+      if next.visible && next.focus_seq is Some(seq) {
+        mounted.apply_focus(seq)
+      }
+    }
+  }
+}
+
+///|
+fn unmount_widget_slot(slot : WidgetSlot, on_detach : (Handle) -> Unit) -> Unit {
+  slot.unmounted = true
+  guard slot.state is Active(handle) else { return }
+  let mounted = handle.mounted
+  mounted.unmounted = true
+  mounted.detach_listeners()
+  on_detach(handle)
+  if mounted.pending_snapshots == 0 {
+    mounted.dispose_now()
+  }
+}
+
+///|
 /// Mount one xterm.js emulator inside a declarative Rabbita component tree.
 ///
 /// Lifecycle contract (inherited from `@widget.widget`):
@@ -700,121 +1036,12 @@ pub fn view(
       )
     },
     on_mount=(el, initial, dispatch) => {
-      guard xterm_module() is Some(module_) else {
-        dispatch(on_load_error("xterm bundle is unavailable"))
-        return Failed
-      }
-      let (term, fit) = create_terminal_and_fit(module_) catch {
-        XtermInitError(message) => {
-          dispatch(on_load_error(message))
-          return Failed
-        }
-      }
-      let mounted : MountedTerm = {
-        term,
-        fit,
-        element: el,
-        observer: None,
-        disposables: [],
-        focus_tracker,
-        prev_props: initial,
-        unmounted: false,
-        disposed: false,
-        output_corrupted: false,
-        pending_snapshots: 0,
-        active_writes: [],
-        deferred_fit: false,
-        fit_scheduled: false,
-        needs_initial_fit: true,
-      }
-      try {
-        let _ : @js.Value = @js.Error_::wrap(() => {
-          if on_link is Some(link_cb) {
-            let on_activate = (_event : @js.Value, url : @js.Value) => {
-              guard !mounted.unmounted else { return }
-              let url : String = url.cast()
-              dispatch(link_cb(url))
-            }
-            let web_links_ctor : @js.Value = module_.get_with_string(
-              "WebLinksAddon",
-            )
-            let web_links : @js.Value = web_links_ctor.new([
-              @js.Value::cast_from(on_activate),
-            ])
-            let _ : @js.Value = term.apply_with_string("loadAddon", [web_links])
-            mounted.disposables.push(web_links)
-          }
-          let _ : @js.Value = term.apply_with_string("open", [
-            @js.Value::cast_from(el),
-          ])
-          // Perform the initial fit before registering `onResize` so an
-          // initial mount fit cannot emit a `ViewportResized` ahead of
-          // `on_ready`. Only clear `needs_initial_fit` once cell metrics are
-          // actually measurable.
-          if initial.visible {
-            ignore(mounted.request_fit())
-          }
-          mounted.install_listeners(dispatch, on_data, on_binary, on_resize)
-          mounted.install_resize_observer()
-          @js.Value::cast_from(0)
-        })
-        let cols : Int32 = term.get_with_string("cols")
-        let rows : Int32 = term.get_with_string("rows")
-        { cols, rows, }
-      } catch {
-        err => {
-          mounted.unmounted = true
-          mounted.detach_listeners()
-          mounted.dispose_now()
-          dispatch(on_load_error("failed to mount xterm: \{err}"))
-          Failed
-        }
-      } noraise {
-        size => {
-          if initial.visible && initial.focus_seq is Some(seq) {
-            mounted.apply_focus(seq)
-          }
-          let handle : Handle = { mounted, }
-          on_attach(handle)
-          dispatch(on_ready(size))
-          Active(handle)
-        }
-      }
+      mount_widget_slot(
+        xterm_loader, el, initial, focus_tracker, on_attach, on_ready, on_load_error,
+        on_data, on_binary, on_resize, on_link, dispatch,
+      )
     },
-    on_update=(st, next) => {
-      guard st is Active(handle) else { return }
-      let mounted = handle.mounted
-      let prev = mounted.prev_props
-      mounted.prev_props = next
-      guard !mounted.unmounted && !mounted.disposed else { return }
-      let mut refit = false
-      if next.dark_mode != prev.dark_mode || next.font_scale != prev.font_scale {
-        let font_changed = next.font_scale != prev.font_scale
-        let options : @js.Value = mounted.term.get_with_string("options")
-        terminal_style().apply_to(options, include_font=font_changed)
-        if font_changed {
-          refit = true
-        }
-      }
-      if !prev.visible && next.visible {
-        refit = true
-      }
-      if refit && next.visible {
-        ignore(mounted.request_fit())
-      }
-      if next.visible && next.focus_seq is Some(seq) {
-        mounted.apply_focus(seq)
-      }
-    },
-    on_unmount=st => {
-      guard st is Active(handle) else { return }
-      let mounted = handle.mounted
-      mounted.unmounted = true
-      mounted.detach_listeners()
-      on_detach(handle)
-      if mounted.pending_snapshots == 0 {
-        mounted.dispose_now()
-      }
-    },
+    on_update=(slot, next) => update_widget_slot(slot, next),
+    on_unmount=slot => unmount_widget_slot(slot, on_detach),
   )
 }

@@ -1,6 +1,8 @@
 import {
   "openseek_desktop/protocol",
+  "openseek_desktop/frontend/assets",
   "openseek_desktop/frontend/pdf_capture",
+  "moonbitlang/editor/base/browser" @base_browser,
   "moonbitlang/core/math",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/js",

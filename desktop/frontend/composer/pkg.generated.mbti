@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "openseek_desktop/frontend/composer"
 
 import {
@@ -362,6 +362,7 @@ pub(all) struct ReasoningSelect {
 
 pub(all) enum ReplyContent {
   Text(quote~ : String?, comment~ : String)
+  PromptTemplate(String)
   OfficeSelection(String)
   Annotation(Mention)
   ReviewChanges(@mention_context.ReviewChanges, adding~ : Bool)

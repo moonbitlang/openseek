@@ -276,14 +276,14 @@ fn Model::finish_workspace_settings_save(
 
 ///|
 /// Project the dialog's own workspace, which may differ from the conversation.
-fn Model::workspace_settings_input(self : Model) -> @workspace_settings.Input {
+fn Model::workspace_settings_input(self : Model) -> @workspace_settings.Input? {
   guard self.workspace_settings_dialog is Some(dialog) &&
     self.device_state(dialog.target.channel) is Some(dev) else {
-    return @workspace_settings.Input::inactive()
+    return None
   }
   let row = dev.workspace_settings_row(dialog.target.workspace)
-  {
-    target: Some(dialog.target),
+  Some({
+    target: dialog.target,
     settings: row
     .map(row => {
       @workspace_settings.SettingsSnapshot::Loaded(
@@ -294,7 +294,7 @@ fn Model::workspace_settings_input(self : Model) -> @workspace_settings.Input {
     })
     .unwrap_or(Unloaded),
     error: dialog.error,
-  }
+  })
 }
 
 ///|
@@ -302,7 +302,7 @@ test "workspace settings input projects the mirror row and falls back inert" {
   let workspace = @interop.ChannelId::Local.test_resource("/proj")
   let model = test_model().with_dev(dev => dev.with_workspaces([workspace]))
   // Without an open dialog the component has no workspace target.
-  assert_true(model.workspace_settings_input().target is None)
+  assert_true(model.workspace_settings_input() is None)
   let (_, loaded) = update_dev(
     test_dispatch(),
     WorkspaceSettingsLoaded(
@@ -323,8 +323,9 @@ test "workspace settings input projects the mirror row and falls back inert" {
       error: None,
     }),
   }
-  let input = dialog.workspace_settings_input()
-  assert_true(input.target is Some(_))
+  guard dialog.workspace_settings_input() is Some(input) else {
+    fail("expected an active workspace settings input")
+  }
   guard input.settings
     is Loaded(
       worktree_mode~,
@@ -346,8 +347,9 @@ test "workspace settings input projects the mirror row and falls back inert" {
       error: None,
     }),
   }
-  let unloaded = empty.workspace_settings_input()
-  assert_true(unloaded.target is Some(_))
+  guard empty.workspace_settings_input() is Some(unloaded) else {
+    fail("expected an active workspace settings input")
+  }
   assert_true(unloaded.settings is Unloaded)
   // A dialog whose device is absent from the roster projects nothing: the
   // device identity cannot anchor the dialog, and a later re-add must mint a
@@ -360,7 +362,7 @@ test "workspace settings input projects the mirror row and falls back inert" {
       error: None,
     }),
   }
-  assert_true(gone.workspace_settings_input().target is None)
+  assert_true(gone.workspace_settings_input() is None)
 }
 
 // Tests below cover the settings mirror's staleness fences, the dialog's

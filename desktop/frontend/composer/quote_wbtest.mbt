@@ -476,3 +476,89 @@ test "editor feedback conversion preserves exact text and revision navigation" {
     )
   }
 }
+
+///|
+fn Model::template_selected(
+  self : Model,
+  input : Input,
+  template : String,
+) -> Model {
+  self.update(
+    input,
+    QuoteReplied({
+      identity: input.identity,
+      content: PromptTemplate(template),
+      images: [],
+      send: false,
+      accepted: @cmd.none,
+      declined: @cmd.none,
+    }),
+    Msg::test_emit(),
+    Action::test_emit(),
+  ).0
+}
+
+///|
+test "prompt templates always replace existing input text while keeping attachments" {
+  let base = Input::fixture("")
+  let input = {
+    ..base,
+    shell: ShellAvailable,
+    presentation: { ..base.presentation, images_enabled: true, },
+  }
+  let image : Image = {
+    name: "report.png",
+    url: "data:image/png;base64,image",
+  }
+  let first = "帮我制作一份关于【填写主题】的演示文稿"
+  let second = "帮我制作一个 3D 游戏，主题是【游戏主题】"
+  let initial = Model(input).with_entry({
+    ..Entry(input),
+    draft: { ..input.draft, images: [image], },
+  })
+  let after_first = initial.template_selected(input, first)
+  assert_eq(after_first.active(input).draft.task, first)
+  assert_eq(after_first.active(input).draft.images, [image])
+  let switched = after_first.template_selected(input, second)
+  assert_eq(switched.active(input).draft.task, second)
+  let (edited, _) = switched.update(
+    input,
+    TextChanged("帮我制作一个 3D 游戏，主题是太空探险   "),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let replaced = edited.template_selected(input, first)
+  assert_eq(replaced.active(input).draft.task, first)
+  assert_eq(replaced.active(input).draft.images, [image])
+  let (shell_typed, _) = replaced.update(
+    input,
+    TextChanged("!echo hello"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  let replaced_shell = shell_typed.template_selected(input, second)
+  assert_eq(replaced_shell.active(input).draft.task, second)
+}
+
+///|
+test "first_prompt_placeholder locates earliest CJK or ASCII placeholder in UTF-16 offsets" {
+  let zh = "帮我制作一份关于【填写主题】的演示文稿，受众是【目标受众】"
+  assert_eq(first_prompt_placeholder(zh), Some((8, 14)))
+  assert_eq(zh[8:14].to_owned(), "【填写主题】")
+  let en = "Create a presentation about [topic] for [target audience]"
+  assert_eq(first_prompt_placeholder(en), Some((28, 35)))
+  assert_eq(en[28:35].to_owned(), "[topic]")
+  let mixed = "Prefix [ascii] before 【中文】"
+  assert_eq(first_prompt_placeholder(mixed), Some((7, 14)))
+  assert_eq(
+    first_prompt_placeholder("帮我分析附件中的 Excel / CSV 表格"),
+    None,
+  )
+  assert_eq(
+    first_prompt_placeholder("Empty [] or 【】 and unclosed [x"),
+    None,
+  )
+  let after_empty = "Skip [] then pick [topic]"
+  assert_eq(first_prompt_placeholder(after_empty), Some((18, 25)))
+  assert_eq(after_empty[18:25].to_owned(), "[topic]")
+}

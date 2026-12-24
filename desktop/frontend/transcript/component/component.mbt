@@ -167,6 +167,7 @@ pub(all) struct Actions {
   open_session : @cmd.Emit[String]
   fork : @cmd.Emit[Int32]
   edit_user : @cmd.Emit[(Int32, @composer.Draft)]
+  select_prompt : @cmd.Emit[String]
   /// Where the reader was when this conversation left the screen. The root
   /// keeps it per conversation and hands it back through `Input::scroll`.
   departed : @cmd.Emit[ScrollPosition]

@@ -90,11 +90,7 @@ fn app_shortcut_sub_loader(
           app_shortcut_message(keyboard, is_apple) is Some(message) else {
           return
         }
-        if (
-            message is Terminal(terminal_msg) &&
-            terminal_msg.is_toggle() &&
-            !terminal
-          ) ||
+        if (message is ToggleTerminal && !terminal) ||
           (
             message is (QuickOpenOpen(_) | ToggleKeyboardShortcuts) &&
             @mobile_shell.owns(TranscriptOnly)
@@ -305,7 +301,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     !keyboard.shift_key() &&
     !keyboard.is_composing() &&
     !keyboard.repeat() {
-    return Some(Terminal(@terminal.Msg::toggle()))
+    return Some(ToggleTerminal)
   }
   let command = if is_apple {
     keyboard.meta_key() && !keyboard.ctrl_key()
@@ -330,7 +326,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     ("KeyO", false) => Some(AddProjectRequested)
     ("KeyB", false) => Some(ToggleSidebar)
     ("KeyB", true) => Some(ToggleRightPanel)
-    ("KeyJ", false) if is_apple => Some(Terminal(@terminal.Msg::toggle()))
+    ("KeyJ", false) if is_apple => Some(ToggleTerminal)
     ("KeyF", true) => Some(ExplorerRequested(ExplorerSearch))
     _ => None
   }
@@ -723,6 +719,7 @@ fn main {
     let composer_result : Ref[@cmd.Emit[@composer.CommandResult]] = Ref(
       @cmd.Emit(_ => @cmd.none),
     )
+    let terminal_ctrl = @terminal.Controller()
     let workspace = @mobile_shell.owns(WorkspacePanel)
     let inline = @mobile_shell.owns(InlineSurfaces)
     let (state, emit, inline_emit) = create_shell_state(
@@ -759,6 +756,14 @@ fn main {
               model,
             )
           ComposerReply(reply) => ((composer_reply.val)(reply), model)
+          TerminalCommand(command) =>
+            (
+              terminal_ctrl.dispatch(command, on_command_not_started=(
+                shell,
+                message,
+              ) => emit(TerminalCommandNotStarted(shell~, message~))),
+              model,
+            )
           ComposerCommandResult(result) => {
             let result = match result {
               @composer.Ready(input, id, text) =>
@@ -796,6 +801,38 @@ fn main {
                 )
               }
               None => (@cmd.none, model)
+            }
+          TranscriptPromptSelected(slot~, prompt~) =>
+            match model.artifact_quote_target(slot) {
+              Some(ChatComposer(identity)) =>
+                (
+                  (composer_reply.val)({
+                    identity,
+                    content: @composer.PromptTemplate(prompt),
+                    images: [],
+                    send: false,
+                    accepted: @cmd.none,
+                    declined: @cmd.none,
+                  }),
+                  model,
+                )
+              None => (@cmd.none, model)
+            }
+          PromptCardSelected(prompt) =>
+            match model.composer_input().quote_target() {
+              Some(identity) if model.quote_screen() is Some(ChatQuote) =>
+                (
+                  (composer_reply.val)({
+                    identity,
+                    content: @composer.PromptTemplate(prompt),
+                    images: [],
+                    send: false,
+                    accepted: @cmd.none,
+                    declined: @cmd.none,
+                  }),
+                  model,
+                )
+              _ => (@cmd.none, model)
             }
           _ => update(emit, msg, model)
         }
@@ -1145,6 +1182,9 @@ fn main {
             let (sequence, draft) = request
             UserMessageEditRequested(slot~, sequence~, draft~)
           }),
+          select_prompt: emit.map(prompt => {
+            TranscriptPromptSelected(slot~, prompt~)
+          }),
           show_review_changes: inline_emit.map(changes => {
             ShowReview(slot, changes)
           }),
@@ -1267,7 +1307,12 @@ fn main {
     let terminal_html = if mobile || native_mobile_shell() {
       @rabbita.Val::constant(@html.nothing)
     } else {
-      terminal_panel_view(state.map(model => model.locale), state, emit)
+      terminal_panel_view(
+        controller=terminal_ctrl,
+        state.map(model => model.locale),
+        state,
+        emit,
+      )
     }
     let sidebar_html = if native_sidebar {
       @rabbita.Val::constant(@html.nothing)
@@ -1528,6 +1573,16 @@ fn main {
       },
     )
     let schedules = schedules_dialog_view(state, locale, emit)
+    let shortcuts = @keyboard_shortcuts.component(
+      open=state.map(model => model.keyboard_shortcuts_open),
+      locale~,
+      is_apple=app_shortcut_platform_is_apple(),
+      is_desktop=desktop,
+      on_close=emit(CloseKeyboardShortcuts),
+      on_open_sub=close => {
+        @dismiss.on_back("keyboard-shortcuts-back", level=TopLayer, _ => close)
+      },
+    )
     let api_setup = state
       .map(model => model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup))
       .switch_by(
@@ -1547,19 +1602,30 @@ fn main {
         },
         by=open => open.to_string(),
       )
-    shell.view7(
+    shell.view8(
       context_menu,
       subagents,
       settings,
       skills,
       schedules,
       api_setup,
-      (shell, menu, subagents, settings, skills, schedules, api_setup) => {
+      shortcuts,
+      (
+        shell,
+        menu,
+        subagents,
+        settings,
+        skills,
+        schedules,
+        api_setup,
+        shortcuts,
+      ) => {
         let (skills, detail) = skills
         @rui.theme(
           style=["display:contents"],
           @html.fragment([
             shell, menu, subagents, settings, skills, detail, schedules, api_setup,
+            shortcuts,
           ]),
         )
       },

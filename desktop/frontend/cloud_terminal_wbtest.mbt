@@ -6,13 +6,13 @@ test "a blank Cloud terminal cannot fall back to the selected local workspace" {
     CloudAction(@cloud.Create),
     integrated_cloud_model(),
   )
-  let ctx = terminal_ctx(blank)
+  let ctx = terminal_target(blank)
   assert_true(ctx.channel is @pty.Cloud(account="fixture-user", ..))
   assert_true(ctx.placement is None)
-  let (_, starting) = update(dispatch, Terminal(@terminal.Msg::toggle()), blank)
+  let (_, starting) = update(dispatch, ToggleTerminal, blank)
   assert_true(starting.cloud.creating_session())
-  assert_false(starting.terminal.is_open())
-  assert_true(terminal_ctx(starting).placement is None)
+  assert_false(starting.terminal_panel.open)
+  assert_true(terminal_target(starting).placement is None)
 }
 
 ///|
@@ -29,7 +29,7 @@ test "old-account Cloud terminal readiness cannot open a terminal after sign-out
     CloudAction(@cloud.TerminalReady(model.cloud.epoch, "cloud-a", None)),
     signed_out,
   )
-  assert_true(ignored.terminal == signed_out.terminal)
+  assert_eq(ignored.terminal_panel, signed_out.terminal_panel)
 }
 
 ///|
@@ -89,7 +89,7 @@ test "Cloud TerminalReady opens the terminal only while the created session stay
   let base = integrated_cloud_model()
   // Draft left before creation completes allocates no hidden terminal tab.
   let (_, draft) = update(dispatch, CloudAction(@cloud.Create), base)
-  let (_, starting) = update(dispatch, Terminal(@terminal.Msg::toggle()), draft)
+  let (_, starting) = update(dispatch, ToggleTerminal, draft)
   let req = starting.cloud.creation.unwrap().request
   let (_, left) = update(
     dispatch,
@@ -106,8 +106,8 @@ test "Cloud TerminalReady opens the terminal only while the created session stay
     CloudAction(@cloud.TerminalReady(created_bg.cloud.epoch, "cloud-bg", None)),
     created_bg,
   )
-  assert_false(ready_bg.terminal.is_open())
-  assert_true(ready_bg.terminal == created_bg.terminal)
+  assert_false(ready_bg.terminal_panel.open)
+  assert_eq(ready_bg.terminal_panel, created_bg.terminal_panel)
   // Staying on the draft opens the panel when creation finishes.
   let (_, created_fg) = update(
     dispatch,
@@ -119,5 +119,5 @@ test "Cloud TerminalReady opens the terminal only while the created session stay
     CloudAction(@cloud.TerminalReady(created_fg.cloud.epoch, "cloud-fg", None)),
     created_fg,
   )
-  assert_true(ready_fg.terminal.is_open())
+  assert_true(ready_fg.terminal_panel.open)
 }

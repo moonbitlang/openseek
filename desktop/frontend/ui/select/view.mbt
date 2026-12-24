@@ -27,15 +27,6 @@ pub(all) struct Group {
 }
 
 ///|
-/// The two visual forms used by the desktop. Both share menu rows, keyboard
-/// behavior, focus restoration, and accessibility; only their trigger geometry
-/// and popup sizing differ.
-pub(all) enum Presentation {
-  Composer(@html.Html, Bool)
-  Setting
-}
-
-///|
 /// Caller-owned input for one custom select. Open state stays in the caller's
 /// model; this component only renders that state and returns commands from DOM
 /// events, preserving Rabbita's pure update boundary.
@@ -52,7 +43,8 @@ pub(all) struct Control {
   aria_label : String
   // A heading names the choice the menu makes, above its rows.
   heading : String?
-  presentation : Presentation
+  glyph : @html.Html
+  align_right : Bool
 }
 
 ///|
@@ -69,7 +61,8 @@ pub fn Control::Control(
   title~ : String,
   aria_label~ : String,
   heading? : String,
-  presentation~ : Presentation,
+  glyph~ : @html.Html = @html.text(""),
+  align_right~ : Bool = false,
 ) -> Control {
   {
     id,
@@ -83,63 +76,36 @@ pub fn Control::Control(
     title,
     aria_label,
     heading,
-    presentation,
+    glyph,
+    align_right,
   }
 }
 
 ///|
-fn Presentation::root_class(self : Presentation) -> String {
-  match self {
-    Composer(_, align_right) =>
-      if align_right {
-        "custom-select composer-picker composer-picker-right"
-      } else {
-        "custom-select composer-picker"
-      }
-    Setting => "custom-select setting-select"
+fn Control::root_class(self : Control) -> String {
+  if self.align_right {
+    "custom-select composer-picker composer-picker-right"
+  } else {
+    "custom-select composer-picker"
   }
 }
 
 ///|
-fn Presentation::button_class(self : Presentation, open : Bool) -> String {
+fn button_class(open : Bool) -> String {
   let state = if open { " open" } else { "" }
-  match self {
-    Composer(_, _) =>
-      "custom-select-button ghost-control composer-model" + state
-    Setting =>
-      "custom-select-button setting-select-button field-surface" + state
-  }
+  "custom-select-button ghost-control composer-model" + state
 }
 
 ///|
-fn Presentation::menu_class(self : Presentation) -> String {
-  match self {
-    Composer(_, _) => "menu-surface custom-select-menu composer-picker-menu"
-    Setting => "menu-surface custom-select-menu setting-select-menu"
-  }
-}
-
-///|
-fn Presentation::trigger_contents(
-  self : Presentation,
+fn Control::trigger_contents(
+  self : Control,
   selected_label : String,
 ) -> Array[@html.Html] {
-  match self {
-    Composer(glyph, _) =>
-      [
-        @html.span(class="composer-model-glyph", glyph),
-        @html.span(class="composer-model-label", selected_label),
-        @html.span(class="composer-model-chevron", ""),
-      ]
-    Setting =>
-      [
-        @html.span(class="setting-select-label", selected_label),
-        @html.span(
-          class="setting-select-chevron",
-          @icons.icon(@icons.icon_chevron_down),
-        ),
-      ]
-  }
+  [
+    @html.span(class="composer-model-glyph", self.glyph),
+    @html.span(class="composer-model-label", selected_label),
+    @html.span(class="composer-model-chevron", ""),
+  ]
 }
 
 ///|
@@ -296,30 +262,6 @@ fn Control::option_attrs(
 }
 
 ///|
-fn ViewOption::row_contents(
-  self : ViewOption,
-  selected : Bool,
-) -> Array[@html.Html] {
-  let check = @html.span(
-    class="custom-select-option-check",
-    if selected {
-      "✓"
-    } else {
-      ""
-    },
-  )
-  let text = if self.description is Some(description) {
-    @html.span(class="custom-select-option-text", [
-      @html.span(class="custom-select-option-label", self.label),
-      @html.span(class="custom-select-option-description", description),
-    ])
-  } else {
-    @html.span(class="custom-select-option-label", self.label)
-  }
-  [text, check]
-}
-
-///|
 // language = javascript
 extern "js" fn in_native_picker_shell() -> Bool =
   #|() => {
@@ -369,32 +311,28 @@ fn Control::iphone_picker(
       ),
     )
   }
-  @html.div(
-    class=self.presentation.root_class() + " iphone-picker",
-    id=self.root_id(),
-    [
-      @html.span(
-        class=self.presentation.button_class(false),
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        self.presentation.trigger_contents(selected_label),
-      ),
-      @html.select(
-        id=self.id,
-        title=self.title,
-        disabled=self.disabled,
-        attrs=@html.Attrs::build()
-          .aria_label(self.aria_label)
-          .data_set("focus-owner", ""),
-        on_change=@cmd.Emit(value => {
-          guard value != self.selected else { return @cmd.none }
-          // Only the model commits the value. Some choices first open a confirmation.
-          restore_selection(self.id, self.selected)
-          (self.change)(value)
-        }),
-        options,
-      ),
-    ],
-  )
+  @html.div(class=self.root_class() + " iphone-picker", id=self.root_id(), [
+    @html.span(
+      class=button_class(false),
+      attrs=@html.Attrs::build().aria_hidden("true"),
+      self.trigger_contents(selected_label),
+    ),
+    @html.select(
+      id=self.id,
+      title=self.title,
+      disabled=self.disabled,
+      attrs=@html.Attrs::build()
+        .aria_label(self.aria_label)
+        .data_set("focus-owner", ""),
+      on_change=@cmd.Emit(value => {
+        guard value != self.selected else { return @cmd.none }
+        // Only the model commits the value. Some choices first open a confirmation.
+        restore_selection(self.id, self.selected)
+        (self.change)(value)
+      }),
+      options,
+    ),
+  ])
 }
 
 ///|
@@ -416,10 +354,7 @@ fn Control::selection(self : Control) -> (String, Int32, Int32) {
 
 ///|
 pub fn Control::open_picker(self : Control) -> @cmd.Cmd {
-  guard !self.disabled &&
-    !(self.presentation is Composer(_, _) && in_native_picker_shell()) else {
-    return @cmd.none
-  }
+  guard !self.disabled && !in_native_picker_shell() else { return @cmd.none }
   let (_, index, count) = self.selection()
   guard count > 0 else { return @cmd.none }
   self.open_at(index)
@@ -437,18 +372,18 @@ fn Control::open_at(self : Control, index : Int32) -> @cmd.Cmd {
 ///|
 pub fn Control::render(self : Control) -> @html.Html {
   let (selected_label, selected_index, option_count) = self.selection()
-  if self.presentation is Composer(_, _) && in_native_picker_shell() {
+  if in_native_picker_shell() {
     return self.iphone_picker(selected_label)
   }
   let children : Array[@html.Html] = [
     @html.button(
-      class=self.presentation.button_class(self.open),
+      class=button_class(self.open),
       type_="button",
       title=self.title,
       disabled=self.disabled,
       on_click=self.toggle_menu(),
       attrs=self.trigger_attrs(selected_index, option_count),
-      self.presentation.trigger_contents(selected_label),
+      self.trigger_contents(selected_label),
     ),
   ]
   if self.open && !self.disabled {
@@ -472,16 +407,16 @@ pub fn Control::render(self : Control) -> @html.Html {
         }
         rows.push(
           @html.button(
-            class=if selected {
-              "menu-option custom-select-option selected"
-            } else {
-              "menu-option custom-select-option"
-            },
+            class="menu-option",
             type_="button",
             title=option.label,
             on_click=choose,
             attrs=self.option_attrs(index, option_count, selected),
-            option.row_contents(selected),
+            option_contents(
+              option.label,
+              description=option.description,
+              selected=Some(selected),
+            ),
           ),
         )
         index += 1
@@ -502,7 +437,7 @@ pub fn Control::render(self : Control) -> @html.Html {
     }
     children.push(
       @html.div(
-        class=self.presentation.menu_class(),
+        class="menu-surface custom-select-menu composer-picker-menu",
         attrs=@html.Attrs::build()
           .id(self.menu_id())
           .role("listbox")
@@ -513,7 +448,7 @@ pub fn Control::render(self : Control) -> @html.Html {
     )
   }
   @html.div(
-    class=self.presentation.root_class(),
+    class=self.root_class(),
     attrs=@html.Attrs::build().id(self.root_id()),
     children,
   )

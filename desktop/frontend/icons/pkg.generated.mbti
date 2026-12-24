@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "openseek_desktop/frontend/icons"
 
 import {
@@ -103,6 +103,8 @@ pub fn icon_git_pull_request_draft() -> @html.Html
 pub fn icon_github() -> @html.Html
 
 pub fn icon_globe() -> @html.Html
+
+pub fn icon_graph_line() -> @html.Html
 
 pub fn icon_image_sparkle() -> @html.Html
 

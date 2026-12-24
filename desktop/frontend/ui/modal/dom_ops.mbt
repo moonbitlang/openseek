@@ -10,6 +10,11 @@ fn empty_return_focus() -> ReturnFocus {
 }
 
 ///|
+fn ReturnFocus::is_empty(self : ReturnFocus) -> Bool {
+  self.element is None && self.trigger_id is None
+}
+
+///|
 fn is_node_inside_content(content_id : String, node : @dom.Node) -> Bool {
   if @dom.document().get_element_by_id(content_id).to_option() is Some(content) {
     content.as_node().is_same_node(node) || content.contains(node)
@@ -60,29 +65,18 @@ fn resolve_external_trigger(
 }
 
 ///|
-fn mark_rev_cmd(rev~ : Int32, latest_rev~ : Ref[Int32]) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => latest_rev.val = rev, kind=@cmd.immediately)
-}
-
-///|
 /// Capture the element that should regain focus when the modal closes.
 ///
-/// - Retains an explicit external `trigger_id` as a fallback in case the
-///   captured active element (for example a transient menu item) unmounts
-///   before the modal closes.
-/// - Preserves the pending return target when reopening from inside an
-///   outgoing modal in the same frame or retargeting while open.
+/// Retains an explicit external `trigger_id` as a fallback in case the
+/// captured active element (for example a transient menu item) unmounts
+/// before the modal closes.
 fn capture_return_focus_cmd(
   content_id~ : String,
-  rev~ : Int32,
-  latest_rev~ : Ref[Int32],
   focus_target~ : Ref[ReturnFocus],
   trigger_id~ : String?,
-  was_open~ : Bool,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      latest_rev.val = rev
       let doc = @dom.document()
       let active_outside : @dom.HTMLElement? = if !is_focus_unowned(content_id) {
         doc.get_active_element().bind(el => el.to_html_element())
@@ -98,15 +92,11 @@ fn capture_return_focus_cmd(
         None => None
       }
       if active_outside is Some(_) || external_trigger_id is Some(_) {
-        let next_trigger_id = match external_trigger_id {
-          Some(_) => external_trigger_id
-          None => if was_open { focus_target.val.trigger_id } else { None }
-        }
         focus_target.val = {
           element: active_outside,
-          trigger_id: next_trigger_id,
+          trigger_id: external_trigger_id,
         }
-      } else if !was_open && !is_active_inside_content(content_id) {
+      } else if !is_active_inside_content(content_id) {
         focus_target.val = empty_return_focus()
       }
     },
@@ -117,16 +107,10 @@ fn capture_return_focus_cmd(
 ///|
 fn open_modal_cmd(
   content_id~ : String,
-  rev~ : Int32,
-  latest_rev~ : Ref[Int32],
   initial_focus_id~ : String?,
-  backdrop_armed~ : Ref[Bool],
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      // Discard superseded open effects when another open/close happened first.
-      guard latest_rev.val == rev else { return }
-      backdrop_armed.val = false
       let doc = @dom.document()
       guard doc.get_element_by_id(content_id).to_option() is Some(el) else {
         return
@@ -151,17 +135,21 @@ fn open_modal_cmd(
 ///|
 fn restore_focus_cmd(
   content_id~ : String,
-  rev~ : Int32,
-  latest_rev~ : Ref[Int32],
   focus_target~ : Ref[ReturnFocus],
-  backdrop_armed~ : Ref[Bool],
   restore~ : Bool,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      // Ignore stale close effects if the modal reopened before render.
-      guard latest_rev.val == rev else { return }
-      backdrop_armed.val = false
+      let doc = @dom.document()
+      // Close the outgoing native dialog immediately so the page is no longer
+      // inert and focus returns before any replacement dialog's show_modal()
+      // runs after_render (preserving the close-before-show invariant).
+      if doc.get_element_by_id(content_id).to_option() is Some(el) &&
+        el.to_html_element().bind(html => html.to_html_dialog_element())
+        is Some(dialog) &&
+        dialog.open() {
+        dialog.close()
+      }
       let target = focus_target.val
       focus_target.val = empty_return_focus()
       guard restore else { return }
@@ -175,7 +163,7 @@ fn restore_focus_cmd(
         html.focus_with_options(prevent_scroll=true)
       }
     },
-    kind=@cmd.after_render,
+    kind=@cmd.immediately,
   )
 }
 
@@ -199,32 +187,13 @@ fn is_backdrop_event(content_id~ : String, event : @dom.MouseEvent) -> Bool {
 }
 
 ///|
-fn arm_backdrop_cmd(
+fn backdrop_event_cmd(
   content_id~ : String,
-  backdrop_armed~ : Ref[Bool],
   event : @dom.MouseEvent,
+  emit : (Bool) -> @cmd.Cmd,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
-    _ => backdrop_armed.val = is_backdrop_event(content_id~, event),
-    kind=@cmd.immediately,
-  )
-}
-
-///|
-fn backdrop_click_dismiss_cmd(
-  content_id~ : String,
-  backdrop_armed~ : Ref[Bool],
-  event : @dom.MouseEvent,
-  on_dismiss : @cmd.Cmd,
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    scheduler => {
-      let armed = backdrop_armed.val
-      backdrop_armed.val = false
-      if armed && is_backdrop_event(content_id~, event) {
-        scheduler.add(on_dismiss)
-      }
-    },
+    scheduler => scheduler.add(emit(is_backdrop_event(content_id~, event))),
     kind=@cmd.immediately,
   )
 }

@@ -1395,13 +1395,13 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
 /// owns every PTY opened from it; a remote connection is considered
 /// unavailable from its first socket loss because its old PTYs are torn down
 /// at that boundary, even before the page escalates to BridgeLost.
-fn terminal_ctx(model : Model) -> @terminal.Ctx {
+fn terminal_target(model : Model) -> @terminal.Target {
   let cloud = match model.cloud_draft_identity() {
     Some(owner) => Some(owner)
     None => model.cloud_identity()
   }
   if model.cloud_selected() && cloud is Some(@interop.Cloud(account~, session~)) {
-    return @terminal.Ctx::cloud(
+    return @terminal.Target::cloud(
       account~,
       session~,
       epoch=model.cloud.epoch,
@@ -1410,15 +1410,13 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
         Some(account) &&
         model.cloud.can_compose(session) &&
         !model.cloud.retired.contains(session),
-      dark_mode=model.display.theme.is_dark(model.system_dark),
     )
   }
   if model.cloud_selected() {
-    return @terminal.Ctx(
+    return @terminal.Target(
       channel=model.focused,
       session="",
       placement=None,
-      dark_mode=model.display.theme.is_dark(model.system_dark),
       connected=false,
     )
   }
@@ -1432,7 +1430,7 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
     Some(dev) => dev.bridge is Connected && dev.reconnect_failures == 0
     None => false
   }
-  @terminal.Ctx(
+  @terminal.Target(
     connection_notice?=match active.owner.channel {
       Remote(id) if model.ssh_ui.hosts.any(host => host.id == id) =>
         Some(ssh_connection_status(model, id))
@@ -1447,7 +1445,6 @@ fn terminal_ctx(model : Model) -> @terminal.Ctx {
     channel=active.owner.channel,
     session=active.owner.session,
     placement=active.placement,
-    dark_mode=model.display.theme.is_dark(model.system_dark),
     connected~,
   )
 }
@@ -1570,7 +1567,7 @@ fn update(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   if (
-      (msg is Terminal(terminal_msg) && terminal_msg.is_toggle()) ||
+      msg is ToggleTerminal ||
       msg is ComposerAction(@composer.ShellTerminalRequested(..))
     ) &&
     !model.supports_terminal() {
@@ -1946,7 +1943,10 @@ fn update_msg(
     // Delivered to the component by boot, alongside the other component inputs.
     ComposerReply(_)
     | ComposerCommandResult(_)
-    | TranscriptArtifactContextRequested(_, ..) => (@cmd.none, model)
+    | TerminalCommand(_)
+    | TranscriptArtifactContextRequested(_, ..)
+    | TranscriptPromptSelected(..)
+    | PromptCardSelected(_) => (@cmd.none, model)
     SemanticSelectionMaterialized(owner~, submission_id~, artifact~) =>
       finish_semantic_materialization(
         dispatch, model, owner, submission_id, artifact,
@@ -4654,10 +4654,10 @@ fn update_msg(
       )
     ShellNotStarted(channel~, session~, id~, message~) =>
       shell_not_started(dispatch, model, channel, session, id, message)
-    Terminal(msg) => {
-      if model.cloud_selected() &&
-        msg.requests_open(currently_open=model.terminal.is_open()) &&
-        model.cloud_identity() is None {
+    ToggleTerminal =>
+      if model.terminal_panel.open {
+        (@cmd.none, model.close_terminal_panel())
+      } else if model.cloud_selected() && model.cloud_identity() is None {
         let (create, model) = if model.cloud_draft_identity() is None {
           update_cloud(dispatch, @cloud.Create, model)
         } else {
@@ -4671,42 +4671,47 @@ fn update_msg(
           @cloud.TerminalRequested(owner, None),
           model,
         )
-        return (@cmd.batch([create, start]), model)
+        (@cmd.batch([create, start]), model)
+      } else {
+        let target = terminal_target(model)
+        if target.placement is Some(placement) && placement.is_ready() {
+          (@cmd.none, model.open_terminal_panel())
+        } else {
+          (@cmd.none, model)
+        }
       }
-      let (cmd, terminal, event) = model.terminal.handle(
-        dispatch.map(next => Terminal(next)),
-        msg,
-        model.terminal_input(),
+    TerminalPanelAction(action) =>
+      match action {
+        @terminal.ToggleMaximized =>
+          if model.terminal_panel.open {
+            (
+              @cmd.none,
+              {
+                ..model,
+                terminal_panel: {
+                  ..model.terminal_panel,
+                  maximized: !model.terminal_panel.maximized,
+                },
+              },
+            )
+          } else {
+            (@cmd.none, model)
+          }
+        @terminal.Hide => (@cmd.none, model.close_terminal_panel())
+        @terminal.CloseLastTab(op_seq~) =>
+          if model.terminal_panel.open && model.terminal_panel_op_seq == op_seq {
+            (@cmd.none, model.close_terminal_panel())
+          } else {
+            (@cmd.none, model)
+          }
+      }
+    TerminalInputFailed(message~) => model.notify_error(dispatch, message)
+    TerminalCommandFinished(shell~, exit_code~, output~, truncated~) =>
+      shell_command_finished(
+        dispatch, model, shell, exit_code, output, truncated,
       )
-      let model = { ..model, terminal, }
-      match event {
-        None => (cmd, model)
-        Some(@terminal.LinkActivated(url~)) => {
-          let (open_cmd, model) = update_msg(
-            dispatch,
-            ExternalLinkClicked(url),
-            model,
-          )
-          (@cmd.batch([cmd, open_cmd]), model)
-        }
-        Some(@terminal.InputFailed(message~)) => {
-          let (notify_cmd, model) = model.notify_error(dispatch, message)
-          (@cmd.batch([cmd, notify_cmd]), model)
-        }
-        Some(@terminal.CommandFinished(shell~, exit_code~, output~, truncated~)) => {
-          let (send, model) = shell_command_finished(
-            dispatch, model, shell, exit_code, output, truncated,
-          )
-          (@cmd.batch([cmd, send]), model)
-        }
-        Some(@terminal.CommandNotStarted(shell~, message~)) => {
-          let (restore_cmd, model) = shell_command_not_started(
-            dispatch, model, shell, message,
-          )
-          (@cmd.batch([cmd, restore_cmd]), model)
-        }
-      }
-    }
+    TerminalCommandNotStarted(shell~, message~) =>
+      shell_command_not_started(dispatch, model, shell, message)
     HostActionFailed(message) => model.notify_error(dispatch, message)
     ShareFile(path) => model.share_file(dispatch, path)
     PreviewOpenRequested(request) => (@cmd.none, model.queue_preview(request))
@@ -11238,7 +11243,10 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
     FromDevice(offline, ChannelDown(websocket_epoch=1)),
     hidden,
   )
-  assert_eq(scheduled.length(), 0)
+  // Channel loss notifies the independent terminal component immediately even
+  // while hidden, without scheduling a background reconnect timer.
+  assert_eq(scheduled.filter(msg => !(msg is TerminalCommand(_))).length(), 0)
+  assert_true(scheduled.any(msg => msg is TerminalCommand(_)))
   guard dropped_hidden.device_state(offline) is Some(dev_paused) else {
     fail("offline device missing")
   }
@@ -11277,9 +11285,10 @@ test "hidden browser pages pause offline reconnects until returning to foregroun
     FromDevice(offline, ChannelDown(websocket_epoch=1)),
     resumed,
   )
-  assert_eq(scheduled.length(), 1)
+  let reconnects = scheduled.filter(msg => !(msg is TerminalCommand(_)))
+  assert_eq(reconnects.length(), 1)
   assert_true(
-    scheduled[0]
+    reconnects[0]
     is FromDevice(
       Remote("d_offline"),
       ReconnectDue(websocket_epoch=1, attempt=1),
@@ -20900,21 +20909,31 @@ fn desktop_model() -> Model {
   let model = { ..test_model(), is_desktop: true, }
   let (_, model) = update(
     test_dispatch(),
-    Terminal(@terminal.Msg::toggle_maximized()),
+    TerminalPanelAction(@terminal.ToggleMaximized),
     model,
   )
   model
 }
 
 ///|
-test "terminal visibility changes in the root-owned terminal state" {
+test "terminal visibility changes in the root-owned controlled panel state" {
   let dispatch = test_dispatch()
   let model = test_model()
-  assert_false(model.terminal.is_open())
-  let (_, opened) = update(dispatch, Terminal(@terminal.Msg::toggle()), model)
-  assert_true(opened.terminal.is_open())
-  let (_, closed) = update(dispatch, Terminal(@terminal.Msg::toggle()), opened)
-  assert_false(closed.terminal.is_open())
+  assert_false(model.terminal_panel.open)
+  let (_, opened) = update(dispatch, ToggleTerminal, model)
+  assert_true(opened.terminal_panel.open)
+  let (_, maximized) = update(
+    dispatch,
+    TerminalPanelAction(@terminal.ToggleMaximized),
+    opened,
+  )
+  assert_true(maximized.terminal_panel.maximized)
+  let (_, closed) = update(dispatch, ToggleTerminal, maximized)
+  assert_false(closed.terminal_panel.open)
+  assert_true(closed.terminal_panel.maximized)
+  let (_, reopened) = update(dispatch, ToggleTerminal, closed)
+  assert_true(reopened.terminal_panel.open)
+  assert_true(reopened.terminal_panel.maximized)
 }
 
 ///|

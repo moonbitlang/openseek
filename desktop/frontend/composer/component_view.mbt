@@ -527,6 +527,7 @@ fn Entry::followup_menu(
     change=emit.map(value => FollowupSelected(value)),
     title=ui(locale, FollowupHint),
     aria_label=ui(locale, FollowupAction),
-    presentation=Composer(@icons.icon(@icons.icon_indent), true),
+    glyph=@icons.icon(@icons.icon_indent),
+    align_right=true,
   ).render()
 }

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "openseek_desktop/frontend/ui/modal"
 
 import {
@@ -9,34 +9,26 @@ import {
 }
 
 // Values
-pub fn[T, C : @html.IsChildren] close_button(modal~ : Modal[T], disabled? : Bool, aria_label? : String, title? : String, class? : String, style? : Array[String], attrs? : @html.Attrs, on_close? : @cmd.Cmd, C) -> @html.Html
+pub fn[C : @html.IsChildren] close_button(modal~ : Modal, disabled? : Bool, aria_label? : String, title? : String, class? : String, style? : Array[String], attrs? : @html.Attrs, on_close? : @cmd.Cmd, C) -> @html.Html
 
-pub fn[T : Eq] content(modal~ : Modal[T], aria_label? : @rabbita.Val[String], aria_labelledby? : String, aria_describedby? : String, close_on_escape? : @rabbita.Val[Bool], close_on_backdrop? : @rabbita.Val[Bool], class? : String, style? : Array[String], attrs? : @html.Attrs, children~ : (@rabbita.Val[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
-
-pub fn[T, C : @html.IsChildren] description(modal~ : Modal[T], class? : String, style? : Array[String], attrs? : @html.Attrs, C) -> @html.Html
+pub fn[C : @html.IsChildren] description(modal~ : Modal, class? : String, style? : Array[String], attrs? : @html.Attrs, C) -> @html.Html
 
 pub fn[C : @html.IsChildren] footer(class? : String, style? : Array[String], attrs? : @html.Attrs, C) -> @html.Html
 
 pub fn[C : @html.IsChildren] header(class? : String, style? : Array[String], attrs? : @html.Attrs, C) -> @html.Html
 
-pub fn[T : Eq] root(id~ : String, on_open_change? : (Bool) -> @cmd.Cmd, on_open_sub? : (@cmd.Cmd) -> @sub.Sub, children~ : (Modal[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
+pub fn[C : @html.IsChildren] title(modal~ : Modal, class? : String, style? : Array[String], attrs? : @html.Attrs, C) -> @html.Html
 
-pub fn[T, C : @html.IsChildren] title(modal~ : Modal[T], class? : String, style? : Array[String], attrs? : @html.Attrs, C) -> @html.Html
+pub fn[T : Eq] view(id~ : String, target~ : @rabbita.Val[T?], on_close~ : @cmd.Cmd, trigger_id? : String, initial_focus_id? : String, restore_focus? : Bool, aria_label? : @rabbita.Val[String], aria_labelledby? : String, aria_describedby? : String, close_on_escape? : @rabbita.Val[Bool], close_on_backdrop? : @rabbita.Val[Bool], on_open_sub? : (@cmd.Cmd) -> @sub.Sub, class? : String, style? : Array[String], attrs? : @html.Attrs, children~ : (Modal, @rabbita.Val[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
 
 // Errors
 
 // Types and methods
-type Modal[T]
-pub fn[T] Modal::close(Self[T], restore_focus? : Bool) -> @cmd.Cmd
-pub fn[T] Modal::content_id(Self[T]) -> String
-pub fn[T] Modal::description_id(Self[T]) -> String
-pub fn[T] Modal::id(Self[T]) -> String
-pub fn[T : Eq] Modal::is_open(Self[T]) -> @rabbita.Val[Bool]
-pub fn[T] Modal::open(Self[T], target~ : T, trigger_id? : String, initial_focus_id? : String) -> @cmd.Cmd
-pub fn[T : Eq] Modal::target(Self[T]) -> @rabbita.Val[T?]
-pub fn[T] Modal::title_id(Self[T]) -> String
-pub fn[T] Modal::toggle(Self[T], target~ : T, trigger_id? : String, initial_focus_id? : String) -> @cmd.Cmd
-pub fn[T] Modal::trigger_attrs(Self[T], open~ : Bool, attrs? : @html.Attrs) -> @html.Attrs
+type Modal
+pub fn Modal::close(Self) -> @cmd.Cmd
+pub fn Modal::description_id(Self) -> String
+pub fn Modal::id(Self) -> String
+pub fn Modal::title_id(Self) -> String
 
 // Type aliases
 

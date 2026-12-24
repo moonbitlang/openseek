@@ -1790,7 +1790,11 @@ priv struct Model {
   // Which overview cards are folded.
   overview : @conversation_overview.State
   github : @github.State
-  terminal : @terminal.State
+  // Controlled visibility state for the independent `@terminal.view` component.
+  terminal_panel : @terminal.PanelState
+  // Monotonic token bumped on root panel open/close and workspace switches so
+  // stale `CloseLastTab(op_seq~)` callbacks cannot close a different workspace.
+  terminal_panel_op_seq : Int32
   // The archive-discard confirmation, staged when the host refused an
   // archive because the conversation's worktree holds uncommitted changes;
   // confirming retries the archive with force.
@@ -2111,6 +2115,8 @@ priv enum Msg {
     slot~ : String,
     @mention_context.ArtifactSnapshot,
   )
+  TranscriptPromptSelected(slot~ : String, prompt~ : String)
+  PromptCardSelected(String)
   ArtifactFollowupRequested(
     slot~ : String,
     prompt~ : String,
@@ -2565,7 +2571,17 @@ priv enum Msg {
   )
   // Terminal UI, host notifications, and xterm callbacks share one root-owned
   // state machine.
-  Terminal(@terminal.Msg)
+  ToggleTerminal
+  TerminalPanelAction(@terminal.PanelAction)
+  TerminalCommand(@terminal.Command)
+  TerminalCommandFinished(
+    shell~ : String,
+    exit_code~ : Int32?,
+    output~ : String,
+    truncated~ : Bool,
+  )
+  TerminalCommandNotStarted(shell~ : String, message~ : String)
+  TerminalInputFailed(message~ : String)
   /// Run `!` command `id` in a terminal tab of its conversation's workspace.
   /// `attempt` counts the retries while that checkout is still loading.
   RunShellCommand(
@@ -3262,7 +3278,8 @@ fn initial_model(
     show_icp_filing,
     overview: @conversation_overview.State::initial(),
     github: @github.State::empty(),
-    terminal: @terminal.State::empty(),
+    terminal_panel: @terminal.PanelState::closed(),
+    terminal_panel_op_seq: 0,
     active_session: "",
     loading_conversation: None,
     transcript_request_generation: 0,
@@ -4772,7 +4789,7 @@ fn Model::file_panel_visible(self : Model) -> Bool {
 fn Model::transcript_is_visible(self : Model) -> Bool {
   self.window_focused &&
   !self.sidebar_tool_dialog_open() &&
-  !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&
+  !(self.terminal_panel_visible() && self.terminal_panel.maximized) &&
   !(self.file_panel_visible() && (self.right_panel_expanded || self.narrow))
 }
 

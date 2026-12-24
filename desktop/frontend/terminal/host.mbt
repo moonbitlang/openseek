@@ -108,9 +108,10 @@ fn dispatch_user_input(
 fn State::sync_host_routes(
   self : State,
   dispatch : @cmd.Emit[Msg],
-  ctx : Ctx,
+  target : Target,
 ) -> @cmd.Cmd {
-  let checkout_ready = ctx.placement is Some(placement) && placement.is_ready()
+  let checkout_ready = target.placement is Some(placement) &&
+    placement.is_ready()
   let routes : Array[@pty.Route] = []
   for tab in self.tabs {
     match tab.phase {
@@ -207,9 +208,7 @@ fn report_command(
     guard term_host.handles.get(key) is Some(handle) else {
       scheduler.add(
         dispatch(
-          Notify(
-            CommandFinished(shell~, exit_code~, output="", truncated=false),
-          ),
+          CommandFinished(shell~, exit_code~, output="", truncated=false),
         ),
       )
       return
@@ -222,9 +221,7 @@ fn report_command(
           // never present lost output as a known-complete empty screen.
           None => ("", true)
         }
-        dispatch(
-          Notify(CommandFinished(shell~, exit_code~, output~, truncated~)),
-        )
+        dispatch(CommandFinished(shell~, exit_code~, output~, truncated~))
       }),
     )
   })

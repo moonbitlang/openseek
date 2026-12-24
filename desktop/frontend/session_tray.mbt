@@ -994,13 +994,11 @@ fn tray_pill(
 fn tray_option(
   id? : String,
   title~ : String,
-  desc~ : String = "",
-  has_desc~ : Bool = !desc.is_empty(),
+  desc? : String,
   leading~ : @html.Html = @html.nothing,
-  selected~ : Bool = false,
+  selected? : Bool,
   active_sub~ : Bool = false,
   arrow~ : Bool = false,
-  compact~ : Bool = false,
   action_link~ : Bool = false,
   ellipsis~ : Bool = false,
   disabled~ : Bool = false,
@@ -1008,50 +1006,30 @@ fn tray_option(
   on_enter? : () -> @cmd.Cmd,
   on_click~ : @cmd.Cmd,
 ) -> @html.Html {
-  let mut cls = "session-tray-option"
-  if compact {
-    cls += " compact"
-  }
+  let mut cls = "menu-option session-tray-option"
   if action_link {
     cls += " action-link"
   }
   if active_sub {
     cls += " active-sub"
   }
-  if selected {
+  if selected is Some(true) {
     cls += " selected"
   }
   let attrs = match on_enter {
     Some(handler) => @html.Attrs::build().on_mouseenter(_ => handler())
     None => @html.Attrs::build()
   }
-  let title_cls = if ellipsis {
-    "session-tray-option-title ellipsis-label"
-  } else {
-    "session-tray-option-title"
-  }
-  let desc_cls = if ellipsis {
-    "session-tray-option-desc ellipsis-label"
-  } else {
-    "session-tray-option-desc"
-  }
-  let body = if has_desc {
-    @html.div(class="session-tray-option-body", [
-      @html.div(class=title_cls, title),
-      @html.div(class=desc_cls, desc),
-    ])
-  } else {
-    @html.span(class="session-tray-option-title ellipsis-label", title)
-  }
+  let body = @select.option_contents(
+    title,
+    description=desc,
+    selected=if arrow { None } else { selected },
+    ellipsis=ellipsis || desc is None,
+  )
   let trailing = if arrow {
     @html.span(
       class="session-tray-option-arrow",
       @icons.icon(@icons.icon_chevron_right),
-    )
-  } else if selected {
-    @html.span(
-      class="session-tray-option-check",
-      @icons.icon(@icons.icon_check),
     )
   } else {
     @html.nothing
@@ -1064,7 +1042,7 @@ fn tray_option(
     title?=tooltip,
     attrs~,
     on_click~,
-    [leading, body, trailing],
+    [leading, ..body, trailing],
   )
 }
 
@@ -1165,8 +1143,7 @@ fn render_tray_environment_popover(
         primary_items.push(
           tray_option(
             title=device.name,
-            desc=device.hostname.unwrap_or(""),
-            has_desc=true,
+            desc?=device.hostname,
             leading=tray_icon(@icons.icon_laptop),
             selected=!is_cloud && model.focused == device.channel,
             on_click=if device.channel is Local {
@@ -1233,7 +1210,10 @@ fn render_tray_environment_popover(
   }
 
   let panes : Array[@html.Html] = [
-    @html.div(class="menu-surface session-tray-pane", primary_items),
+    @html.div(
+      class="menu-surface session-tray-pane described-menu",
+      primary_items,
+    ),
   ]
 
   if model.is_desktop && ssh_open {
@@ -1276,7 +1256,6 @@ fn render_tray_environment_popover(
       tray_option(
         title=ssh_text(locale, AddHost),
         leading=tray_icon(@icons.icon_add),
-        compact=true,
         action_link=true,
         on_click=emit(AddSshHost),
       ),
@@ -1435,8 +1414,6 @@ fn render_tray_github_subpane(
             tray_option(
               title=o.1,
               selected=o.0 == p.owner,
-              compact=true,
-              ellipsis=true,
               on_click=tray_emit(ChooseGithubOwner(o.0)),
             )
           }),
@@ -1461,7 +1438,6 @@ fn render_tray_github_subpane(
           title=r.full_name,
           leading=tray_icon(@icons.icon_github),
           selected=current_gh == Some(r.full_name),
-          compact=true,
           disabled=busy,
           on_click=tray_emit(ChooseGithubRepo(r)),
         )
@@ -1641,7 +1617,7 @@ fn render_tray_project_popover(
           None
         },
         title=project.name,
-        desc=path.unwrap_or(""),
+        desc?=path,
         leading=tray_icon(
           if is_cloud {
             @icons.icon_cloud
@@ -1650,7 +1626,6 @@ fn render_tray_project_popover(
           },
         ),
         selected=destination == Some(ExistingProject(project.id)),
-        compact=true,
         ellipsis=true,
         tooltip=path.unwrap_or(project.name),
         on_enter=close_gh_on_hover,
@@ -1675,7 +1650,6 @@ fn render_tray_project_popover(
         id="session-tray-new-cloud-project",
         title=@sidebar_messages.text(locale, NewProject) + "…",
         leading=tray_icon(@icons.icon_add),
-        compact=true,
         action_link=true,
         disabled=model.cloud_account() is None ||
           model.cloud.project_request is Some(_) ||
@@ -1712,7 +1686,6 @@ fn render_tray_project_popover(
       tray_option(
         title=@sidebar_messages.text(locale, ImportConversation),
         leading=tray_icon(@icons.icon_chat_import),
-        compact=true,
         action_link=true,
         disabled=model.cloud_account() is None,
         on_enter=close_gh_on_hover,
@@ -1752,7 +1725,6 @@ fn render_tray_project_popover(
             "新しいプロジェクト…", "Nuevo proyecto…",
           ),
           leading=tray_icon(@icons.icon_add),
-          compact=true,
           action_link=true,
           on_click=emit(NewProject(model.focused)),
         ),
@@ -1893,7 +1865,6 @@ fn render_tray_branch_popover(
             title=b,
             leading=tray_icon(@icons.icon_git_branch),
             selected=b == active_branch,
-            compact=true,
             on_click=emit(ChooseGithubBranch(b)),
           )
         }),
@@ -1907,7 +1878,6 @@ fn render_tray_branch_popover(
             locale, "Load more branches", "加载更多分支", "載入更多分支",
             "ブランチをさらに読み込む", "Cargar más ramas",
           ),
-          compact=true,
           action_link=true,
           disabled=busy,
           on_click=dispatch(GithubImport(MoreBranches)),
@@ -1979,7 +1949,7 @@ fn render_tray_branch_popover(
     )
   }
   @html.div(class="session-tray-popover", [
-    @html.div(class="menu-surface session-tray-pane", rows),
+    @html.div(class="menu-surface session-tray-pane described-menu", rows),
   ])
 }
 

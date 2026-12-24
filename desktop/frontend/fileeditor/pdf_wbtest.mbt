@@ -1067,3 +1067,88 @@ test "PDF recovery distinguishes deletion, absence and identical edits on differ
   assert_eq(next.pdf_recovery[path].map(d => d.line_id), ["a", "b"])
   assert_eq(next.pdf_recovery[path][0].text, "")
 }
+
+///|
+fn apply_pdf_event(
+  locale~ : @i18n.Locale = English,
+  state : State,
+  path : @common.Uri,
+  document : PdfDocument,
+  raw : String,
+) -> (@cmd.Cmd, State) {
+  let event = @json.parse(raw) catch { _ => return (@cmd.none, state) }
+  apply_pdf_event_json(locale~, state, path, document, event)
+}
+
+///|
+test "pdf stylesheet-ready mounts only the still-current loading generation" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  // Stale generation is ignored and returns no command.
+  let (stale_cmd, stale_next) = update_pdf(
+    dispatch=emit,
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=6,
+      event="{\"status\":\"stylesheet-ready\"}",
+    ),
+  )
+  assert_true(physical_equal(stale_cmd, @cmd.none))
+  assert_true(pdf_in(stale_next, path).status is PdfLoading)
+  // Already-ready generation does not remount on a duplicate stylesheet-ready.
+  let ready_state = state.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+  })
+  let (ready_cmd, _) = update_pdf(
+    dispatch=emit,
+    ready_state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"stylesheet-ready\"}",
+    ),
+  )
+  assert_true(physical_equal(ready_cmd, @cmd.none))
+  // Matching PdfLoading generation stays in PdfLoading and schedules the
+  // runtime mount command.
+  let (mounted_cmd, mounted_next) = update_pdf(
+    dispatch=emit,
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"stylesheet-ready\"}",
+    ),
+  )
+  assert_false(physical_equal(mounted_cmd, @cmd.none))
+  assert_true(pdf_in(mounted_next, path).status is PdfLoading)
+  // Stylesheet load failure routes into PdfFailed for the current generation.
+  let (_, failed) = update_pdf(
+    dispatch=emit,
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"error\",\"message\":\"failed to load stylesheet\"}",
+    ),
+  )
+  assert_true(pdf_in(failed, path).status is PdfFailed(_))
+}

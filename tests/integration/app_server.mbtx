@@ -67,7 +67,8 @@ fn main {
   let moon_home = @env.get_env_var("MOON_HOME").unwrap_or(
     @env.get_env_var("HOME").unwrap_or("") + "/.moon",
   )
-  for program in ["./bin/openseek-app-server", "openseek-app-server"] {
+  for i, program in ["./bin/openseek-app-server", "openseek-app-server"] {
+    let independent = "independent-\{i}"
     @async.with_timeout(15000, () => {
       @async.with_task_group(group => {
         let (input, writer) = @process.write_to_process()
@@ -152,15 +153,22 @@ fn main {
         }
         assert_false(projects.contains(Json(group)))
         let draft = request(ws, 6, "conversation.workspace", {
-          "session": "independent",
+          "session": independent,
         })
-        guard draft is { "workspace": String(workspace), "missing": false, .. } else {
+        guard draft
+          is {
+            "workspace": String(workspace),
+            "directory": Null,
+            "missing": false,
+            "shared": false,
+            ..
+          } else {
           fail(draft.stringify())
         }
         assert_eq(workspace, group)
         ignore(
           request(ws, 7, "agent.start", {
-            "session": "independent",
+            "session": independent,
             "workspace": workspace,
             "task": "fixture",
             "images": [],
@@ -173,8 +181,23 @@ fn main {
         }
         assert_eq(
           @fs.read_file(root + "/engine-cwd").text().trim(),
-          root + "/.openseek/conversation/workspaces/independent",
+          root + "/.openseek/conversation/workspaces/" + independent,
         )
+        let allocated = request(ws, 8, "conversation.workspace", {
+          "session": independent,
+        })
+        guard allocated
+          is {
+            "workspace": String(allocated_workspace),
+            "directory": String(directory),
+            "missing": false,
+            "shared": false,
+            ..
+          } else {
+          fail(allocated.stringify())
+        }
+        assert_eq(allocated_workspace, group)
+        assert_eq(directory, group + "/" + independent)
         ws.close()
         assert_eq(child.wait(), 0)
         @fs.remove(root + "/engine-cwd")

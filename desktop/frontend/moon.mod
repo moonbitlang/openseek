@@ -16,7 +16,7 @@ import {
   "moonbitlang/editor@0.5.0",
   "bobzhang/codemirror-lang@0.3.2",
   "moonbitlang/x@0.5.10",
-  "moonbitlang/openseek@0.9.5",
+  "moonbitlang/openseek@0.9.6",
   "openseek_desktop/backend@0.1.5",
   "openseek_desktop@0.1.5",
   "moonbitlang/async@0.22.11",

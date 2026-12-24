@@ -61,6 +61,13 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    focusCalls: 0,
   #|    disposeCalls: 0,
   #|    writeBase64Calls: 0,
+  #|    loadAddonCalls: 0,
+  #|    webglConstructCalls: 0,
+  #|    webglDisposeCalls: 0,
+  #|    webglLossSubDisposeCalls: 0,
+  #|    webglThrowOnConstruct: false,
+  #|    webglThrowOnLoad: false,
+  #|    webglLossCallback: null,
   #|    pendingWriteCallbacks: [],
   #|    pendingFenceCallbacks: [],
   #|    throwOnWrite: false,
@@ -74,6 +81,11 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    options: { scrollback: 10000 },
   #|    focus() { state.focusCalls += 1; },
   #|    dispose() { state.disposeCalls += 1; },
+  #|    loadAddon(addon) {
+  #|      state.loadAddonCalls += 1;
+  #|      if (state.webglThrowOnLoad) throw new Error("loadAddon failed");
+  #|      state.loadedAddon = addon;
+  #|    },
   #|    write(data, cb) {
   #|      if (state.throwOnWrite) throw new Error("write overflow");
   #|      state.pendingFenceCallbacks.push({ data, cb });
@@ -98,7 +110,23 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    fit() { state.fitCalls += 1; },
   #|  };
   #|  const element = { clientWidth: 640, clientHeight: 240 };
+  #|  class MockWebglAddon {
+  #|    constructor() {
+  #|      state.webglConstructCalls += 1;
+  #|      if (state.webglThrowOnConstruct) throw new Error("webgl2 unsupported");
+  #|    }
+  #|    onContextLoss(cb) {
+  #|      state.webglLossCallback = cb;
+  #|      return {
+  #|        dispose() { state.webglLossSubDisposeCalls += 1; },
+  #|      };
+  #|    }
+  #|    dispose() {
+  #|      state.webglDisposeCalls += 1;
+  #|    }
+  #|  }
   #|  globalThis.__openseek_xterm = {
+  #|    WebglAddon: MockWebglAddon,
   #|    writeBase64(_term, data, done) {
   #|      state.writeBase64Calls += 1;
   #|      if (state.throwOnWrite) throw new Error("writeBase64 failed");
@@ -124,6 +152,12 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|      if (!next) return;
   #|      for (let i = 0; i < times; i++) next.cb();
   #|    },
+  #|    triggerWebglContextLoss() {
+  #|      if (state.webglLossCallback) state.webglLossCallback();
+  #|    },
+  #|    removeWebglAddon() {
+  #|      delete globalThis.__openseek_xterm.WebglAddon;
+  #|    },
   #|  };
   #|}
 
@@ -139,9 +173,9 @@ fn make_test_handle(
     fit: mock.get_with_string("fit"),
     element,
     observer: None,
+    webgl: NotLoaded,
     disposables: [],
     focus_tracker,
-    prev_props: Props(visible=true, dark_mode=false, font_scale=15),
     unmounted: false,
     disposed: false,
     output_corrupted: false,
@@ -404,4 +438,259 @@ test "Handle::focus consumes a sequence once across remounts" {
   assert_eq((state.get_with_string("focusCalls") : Int32), 1)
   second.focus(seq=4)
   assert_eq((state.get_with_string("focusCalls") : Int32), 2)
+}
+
+///|
+suberror MockXtermLoadFailed
+
+///|
+async test "mount_widget_slot reports load errors, retries via LazyModule, and cancels on unmount" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let el : @dom.Element = (mock.get_with_string("element") : @js.Value).cast()
+  let attempts = Ref(0)
+  let loader : @base_browser.LazyModule[@js.Value] = @base_browser.LazyModule(() => {
+    attempts.val += 1
+    @async.sleep(0)
+    if attempts.val == 1 {
+      raise MockXtermLoadFailed
+    }
+    @js.Object::new().to_value()
+  })
+  let errors : Array[String] = []
+  let ready_count = Ref(0)
+  let attach_count = Ref(0)
+  let initial = Props(visible=true, focus_seq=1, dark_mode=false, font_scale=15)
+
+  // Attempt 1 fails -> slot transitions to Failed and invokes on_load_error.
+  let slot1 = mount_widget_slot(
+    loader,
+    el,
+    initial,
+    { consumed_seq: None, },
+    _ => attach_count.val += 1,
+    _ => {
+      ready_count.val += 1
+      @cmd.none
+    },
+    msg => {
+      errors.push(msg)
+      @cmd.none
+    },
+    (_, _) => (),
+    (_, _) => (),
+    _ => @cmd.none,
+    None,
+    _ => (),
+  )
+  assert_true(slot1.state is Loading)
+  @async.sleep(20)
+  assert_eq(attempts.val, 1)
+  assert_true(slot1.state is Failed)
+  assert_eq(errors.length(), 1)
+  assert_eq(attach_count.val, 0)
+  assert_eq(ready_count.val, 0)
+
+  // Attempt 2 retries after the detached failure, but unmounting before load
+  // settles cancels cleanly with no mount, attach, ready, or error callback.
+  let slot2 = mount_widget_slot(
+    loader,
+    el,
+    initial,
+    { consumed_seq: None, },
+    _ => attach_count.val += 1,
+    _ => {
+      ready_count.val += 1
+      @cmd.none
+    },
+    msg => {
+      errors.push(msg)
+      @cmd.none
+    },
+    (_, _) => (),
+    (_, _) => (),
+    _ => @cmd.none,
+    None,
+    _ => (),
+  )
+  assert_true(slot2.state is Loading)
+  let updated = Props(visible=false, focus_seq=2, dark_mode=true, font_scale=16)
+  update_widget_slot(slot2, updated)
+  assert_eq(slot2.props, updated)
+  unmount_widget_slot(slot2, _ => ())
+  assert_true(slot2.unmounted)
+  @async.sleep(20)
+  assert_eq(attempts.val, 2)
+  assert_true(slot2.state is Loading)
+  assert_eq(errors.length(), 1)
+  assert_eq(attach_count.val, 0)
+  assert_eq(ready_count.val, 0)
+}
+
+///|
+test "should_restore_focus skips focus when activeElement moved away from baseline" {
+  let prev_doc : @js.Value = @js.globalThis.get_with_string("document")
+  let body = @js.Object::new().to_value()
+  let root = @js.Object::new().to_value()
+  let button = @js.Object::new().to_value()
+  let composer = @js.Object::new().to_value()
+  let doc = @js.Object::new()
+  doc["body"] = body
+  doc["documentElement"] = root
+  doc["activeElement"] = button
+  @js.globalThis.set_with_string("document", doc.to_value())
+  defer @js.globalThis.set_with_string("document", prev_doc)
+
+  let baseline = current_active_element()
+  // Unchanged baseline keeps focus restoration enabled.
+  assert_true(should_restore_focus(baseline))
+  // Moving focus to another control (e.g. composer) blocks stealing focus.
+  doc["activeElement"] = composer
+  assert_false(should_restore_focus(baseline))
+  // Blur back to document.body still permits focusing the terminal.
+  doc["activeElement"] = body
+  assert_true(should_restore_focus(baseline))
+}
+
+///|
+async test "mount_widget_slot leaves focus on the previous control until xterm finishes loading" {
+  let prev_doc : @js.Value = @js.globalThis.get_with_string("document")
+  let body = @js.Object::new().to_value()
+  let root = @js.Object::new().to_value()
+  let composer = @js.Object::new().to_value()
+  let search = @js.Object::new().to_value()
+  let doc = @js.Object::new()
+  doc["body"] = body
+  doc["documentElement"] = root
+  doc["activeElement"] = composer
+  @js.globalThis.set_with_string("document", doc.to_value())
+  defer @js.globalThis.set_with_string("document", prev_doc)
+
+  let host_focus_calls = Ref(0)
+  let host_obj = @js.Object::new()
+  let host_val = host_obj.to_value()
+  host_obj["focus"] = @js.Value::cast_from(() => host_focus_calls.val += 1)
+  let el : @dom.Element = host_val.cast()
+  let loader : @base_browser.LazyModule[@js.Value] = @base_browser.LazyModule(() => {
+    @async.sleep(20)
+    @js.Object::new().to_value()
+  })
+  let slot = mount_widget_slot(
+    loader,
+    el,
+    Props(visible=true, focus_seq=1, dark_mode=false, font_scale=15),
+    { consumed_seq: None, },
+    _ => (),
+    _ => @cmd.none,
+    _ => @cmd.none,
+    (_, _) => (),
+    (_, _) => (),
+    _ => @cmd.none,
+    None,
+    _ => (),
+  )
+  // Do not move focus onto the empty host while loading; keep composer active
+  // and transfer focus to xterm only once mounted if the user stayed put.
+  assert_eq(host_focus_calls.val, 0)
+  assert_true(should_restore_focus(slot.focus_baseline))
+  doc["activeElement"] = search
+  assert_false(should_restore_focus(slot.focus_baseline))
+  unmount_widget_slot(slot, _ => ())
+}
+
+///|
+test "ensure_webgl loads once and falls back cleanly on context loss" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+  let state : @js.Value = mock.get_with_string("state")
+
+  // First call loads WebglAddon once; repeated calls are no-ops.
+  handle.mounted.ensure_webgl()
+  handle.mounted.ensure_webgl()
+  assert_eq((state.get_with_string("webglConstructCalls") : Int32), 1)
+  assert_eq((state.get_with_string("loadAddonCalls") : Int32), 1)
+  assert_true(handle.mounted.webgl is Loaded(_, Some(_)))
+
+  // Context loss disposes listener and addon once and disables retries.
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerWebglContextLoss",
+    no_args(),
+  )
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerWebglContextLoss",
+    no_args(),
+  )
+  assert_eq((state.get_with_string("webglLossSubDisposeCalls") : Int32), 1)
+  assert_eq((state.get_with_string("webglDisposeCalls") : Int32), 1)
+  assert_eq((state.get_with_string("fitCalls") : Int32), 1)
+  assert_true(handle.mounted.webgl is Disabled)
+  handle.mounted.ensure_webgl()
+  assert_eq((state.get_with_string("webglConstructCalls") : Int32), 1)
+}
+
+///|
+test "ensure_webgl falls back to DOM when addon is unavailable or throws" {
+  // Missing WebglAddon constructor.
+  let mock1 = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock1.apply_with_string("restore", no_args())
+  }
+  let _ : @js.Value = mock1.apply_with_string("removeWebglAddon", no_args())
+  let h1 = make_test_handle(mock1)
+  h1.mounted.ensure_webgl()
+  assert_true(h1.mounted.webgl is Disabled)
+
+  // Constructor throws (e.g. WebGL2 unsupported).
+  let mock2 = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock2.apply_with_string("restore", no_args())
+  }
+  let state2 : @js.Value = mock2.get_with_string("state")
+  state2.set_with_string("webglThrowOnConstruct", true)
+  let h2 = make_test_handle(mock2)
+  h2.mounted.ensure_webgl()
+  assert_true(h2.mounted.webgl is Disabled)
+  assert_eq((state2.get_with_string("loadAddonCalls") : Int32), 0)
+
+  // loadAddon throws: disposes listener and addon and disables WebGL.
+  let mock3 = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock3.apply_with_string("restore", no_args())
+  }
+  let state3 : @js.Value = mock3.get_with_string("state")
+  state3.set_with_string("webglThrowOnLoad", true)
+  let h3 = make_test_handle(mock3)
+  h3.mounted.ensure_webgl()
+  assert_true(h3.mounted.webgl is Disabled)
+  assert_eq((state3.get_with_string("webglLossSubDisposeCalls") : Int32), 1)
+  assert_eq((state3.get_with_string("webglDisposeCalls") : Int32), 1)
+}
+
+///|
+test "detach_listeners disposes WebGL context-loss listener without forcing DOM recreation" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+  let state : @js.Value = mock.get_with_string("state")
+  handle.mounted.ensure_webgl()
+  handle.mounted.unmounted = true
+  handle.mounted.detach_listeners()
+  assert_eq((state.get_with_string("webglLossSubDisposeCalls") : Int32), 1)
+  assert_eq((state.get_with_string("webglDisposeCalls") : Int32), 0)
+  // Late context-loss callback after unmount is a no-op.
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerWebglContextLoss",
+    no_args(),
+  )
+  assert_eq((state.get_with_string("webglDisposeCalls") : Int32), 0)
+  handle.mounted.dispose_now()
+  assert_true(handle.mounted.webgl is Disabled)
+  assert_eq((state.get_with_string("disposeCalls") : Int32), 1)
 }

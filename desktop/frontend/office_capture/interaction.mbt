@@ -1,6 +1,7 @@
 ///|
 priv struct Session {
   host : @js.Value
+  renderer : @js.Value
   overlay : @js.Value
   box : @js.Value
   abort : @js.Value
@@ -174,6 +175,7 @@ fn Session::wire(self : Session) -> Unit {
     self.overlay.apply_with_string("setAttribute", ["aria-busy", "true"])
     snapshot(
       self.host,
+      self.renderer,
       self.format,
       rect,
       visible,
@@ -259,71 +261,164 @@ pub fn start(
       scheduler.add(emit(Some(Err(failure))))
       return
     }
-    let overlay : @js.Value = document().apply_with_string("createElement", [
-      "div",
-    ])
-    overlay.set_with_string("className", "office-region-capture")
-    overlay.apply_with_string("setAttribute", ["role", "region"])
-    overlay.apply_with_string("setAttribute", ["aria-label", hint])
-    let box : @js.Value = document().apply_with_string("createElement", ["div"])
-    box.set_with_string("className", "office-region-capture-box")
-    box.set_with_string("hidden", true)
-    let tip : @js.Value = document().apply_with_string("createElement", ["div"])
-    tip.set_with_string("className", "office-region-capture-hint")
-    tip.set_with_string("textContent", hint)
-    overlay.apply_with_string("append", [box, tip])
-    let abort : @js.Value = @js.globalThis.new_with_string(
+    fn arm_session(renderer : @js.Value) -> Unit {
+      let current : @js.Value = host.get_with_string("firstElementChild")
+      let object : @js.Value = @js.globalThis.get_with_string("Object")
+      let same : Bool = object.apply_with_string("is", [current, root])
+      if !same || !(host.get_with_string("isConnected") : Bool) {
+        scheduler.add(emit(None))
+        return
+      }
+      let overlay : @js.Value = document().apply_with_string("createElement", [
+        "div",
+      ])
+      overlay.set_with_string("className", "office-region-capture")
+      overlay.apply_with_string("setAttribute", ["role", "region"])
+      overlay.apply_with_string("setAttribute", ["aria-label", hint])
+      let box : @js.Value = document().apply_with_string("createElement", [
+        "div",
+      ])
+      box.set_with_string("className", "office-region-capture-box")
+      box.set_with_string("hidden", true)
+      let tip : @js.Value = document().apply_with_string("createElement", [
+        "div",
+      ])
+      tip.set_with_string("className", "office-region-capture-hint")
+      tip.set_with_string("textContent", hint)
+      overlay.apply_with_string("append", [box, tip])
+      let abort : @js.Value = @js.globalThis.new_with_string(
+        "AbortController",
+        ([] : FixedArray[@js.Value]),
+      )
+      let active : Ref[Session?] = Ref(None)
+      let observer : @js.Value = @js.globalThis.new_with_string(
+        "MutationObserver",
+        [
+          () => {
+            if active.val is Some(session) {
+              let current : @js.Value = host.get_with_string(
+                "firstElementChild",
+              )
+              let object : @js.Value = @js.globalThis.get_with_string("Object")
+              let same : Bool = object.apply_with_string("is", [current, root])
+              if !same || !(host.get_with_string("isConnected") : Bool) {
+                session.finish(None)
+              }
+            }
+          },
+        ],
+      )
+      let initial_bounds = bounds(host)
+      let resize : @js.Value = @js.globalThis.new_with_string(
+        "ResizeObserver",
+        [
+          () => {
+            if active.val is Some(session) && bounds(host) != initial_bounds {
+              session.finish(None)
+            }
+          },
+        ],
+      )
+      let session : Session = {
+        host,
+        renderer,
+        overlay,
+        box,
+        abort,
+        observer,
+        resize,
+        format,
+        label,
+        failure,
+        too_large,
+        completed: result => scheduler.add(emit(result)),
+        alive: true,
+        capturing: false,
+        dragging: false,
+        start: None,
+        pointer: None,
+        target: None,
+      }
+      active.val = Some(session)
+      resize.apply_with_string("observe", [host])
+      if !attempt(() => session.wire()) {
+        session.finish(Some(Err(failure)))
+      }
+    }
+    let ready_renderer = match snapdom_loader.try_get() {
+      Some(renderer) => Some(renderer)
+      None => global_snapdom()
+    }
+    if ready_renderer is Some(renderer) {
+      arm_session(renderer)
+      return
+    }
+    // Load snapdom before arming the selection overlay so users never draw a
+    // region only to fail or capture stale zoom geometry after releasing.
+    let cancelled = Ref(false)
+    let loading_abort : @js.Value = @js.globalThis.new_with_string(
       "AbortController",
       ([] : FixedArray[@js.Value]),
     )
-    let active : Ref[Session?] = Ref(None)
-    let observer : @js.Value = @js.globalThis.new_with_string(
-      "MutationObserver",
-      [
-        () => {
-          if active.val is Some(session) {
-            let current : @js.Value = host.get_with_string("firstElementChild")
-            let object : @js.Value = @js.globalThis.get_with_string("Object")
-            let same : Bool = object.apply_with_string("is", [current, root])
-            if !same || !(host.get_with_string("isConnected") : Bool) {
-              session.finish(None)
-            }
-          }
-        },
-      ],
+    let cancel_loading = () => {
+      if !cancelled.val {
+        cancelled.val = true
+        loading_abort.apply_with_string("abort", ([] : FixedArray[@js.Value]))
+        host.set_with_string(
+          "__officeRegionCapture",
+          (@js.Nullable::null() : @js.Nullable[@js.Value]),
+        )
+        scheduler.add(emit(None))
+      }
+    }
+    let cancel_ref = @js.Value::cast_from(cancel_loading)
+    host.set_with_string("__officeRegionCapture", cancel_ref)
+    let listen_options = @js.Object::new()
+    listen_options.set(
+      "signal",
+      (loading_abort.get_with_string("signal") : @js.Value),
     )
-    let initial_bounds = bounds(host)
-    let resize : @js.Value = @js.globalThis.new_with_string("ResizeObserver", [
-      () => {
-        if active.val is Some(session) && bounds(host) != initial_bounds {
-          session.finish(None)
-        }
-      },
+    listen_options.set("capture", true)
+    let on_loading_keydown = (event : @js.Value) => {
+      if (event.get_with_string("key") : String) == "Escape" {
+        stop(event)
+        cancel_loading()
+      }
+    }
+    let on_loading_contextmenu = (event : @js.Value) => {
+      stop(event)
+      cancel_loading()
+    }
+    document().apply_with_string("addEventListener", [
+      @js.Value::cast_from("keydown"),
+      @js.Value::cast_from(on_loading_keydown),
+      listen_options.to_value(),
     ])
-    let session : Session = {
-      host,
-      overlay,
-      box,
-      abort,
-      observer,
-      resize,
-      format,
-      label,
-      failure,
-      too_large,
-      completed: result => scheduler.add(emit(result)),
-      alive: true,
-      capturing: false,
-      dragging: false,
-      start: None,
-      pointer: None,
-      target: None,
-    }
-    active.val = Some(session)
-    resize.apply_with_string("observe", [host])
-    if !attempt(() => session.wire()) {
-      session.finish(Some(Err(failure)))
-    }
+    host.apply_with_string("addEventListener", [
+      @js.Value::cast_from("contextmenu"),
+      @js.Value::cast_from(on_loading_contextmenu),
+      listen_options.to_value(),
+    ])
+    @js.Promise::from_async(() => {
+      let loaded : @js.Value? = Some(snapdom_loader.get()) catch { _ => None }
+      loading_abort.apply_with_string("abort", ([] : FixedArray[@js.Value]))
+      guard !cancelled.val else { return }
+      let object : @js.Value = @js.globalThis.get_with_string("Object")
+      let still_current : Bool = object.apply_with_string("is", [
+        (host.get_with_string("__officeRegionCapture") : @js.Value),
+        cancel_ref,
+      ])
+      guard still_current else { return }
+      host.set_with_string(
+        "__officeRegionCapture",
+        (@js.Nullable::null() : @js.Nullable[@js.Value]),
+      )
+      match loaded {
+        Some(renderer) => arm_session(renderer)
+        None => scheduler.add(emit(Some(Err(failure))))
+      }
+    })
+    |> ignore
   })
 }
 

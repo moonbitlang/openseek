@@ -1067,7 +1067,7 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
     is Some({ review: Some({ generation: 4, .. }), stale: true, .. }),
   )
   assert_true(
-    terminal_ctx(gone).placement
+    terminal_target(gone).placement
     is Some(@interop.MissingWorktree(name="wt", ..)),
   )
   // Session-list reconstruction does not itself carry the worktree name; the
@@ -1077,7 +1077,7 @@ test "a missing checkout stays bound while rebuild and archive remain reachable"
     checkout: gone.dev().conversation_checkout(workspace, "desktop-test"),
   })
   assert_true(
-    terminal_ctx(resumed).placement
+    terminal_target(resumed).placement
     is Some(@interop.MissingWorktree(name="wt", ..)),
   )
   // The binding is NOT dropped: the conversation must never silently read as
@@ -1156,7 +1156,7 @@ test "a restored workspace conversation waits for placement before using root" {
     })
     .with_dev(dev => dev.with_workspaces([workspace]))
   assert_true(unresolved.conversation_placement(unresolved.active()) is None)
-  assert_true(terminal_ctx(unresolved).placement is None)
+  assert_true(terminal_target(unresolved).placement is None)
   // Placement is a separate typed fence; preserving the real identity lets
   // open review state survive while every host-backed action remains parked.
   assert_eq(file_ctx(unresolved).owner.session(), "desktop-test")

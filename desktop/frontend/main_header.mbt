@@ -102,7 +102,7 @@ fn Model::chat_header_actions(
       self.account is Some(_) &&
       !self.cloud_archived() &&
       (saved || self.cloud_draft_identity() is Some(_)) {
-      actions.push(Terminal(open=self.terminal.is_open()))
+      actions.push(Terminal(open=self.terminal_panel.open))
     }
     if saved {
       actions.push(Overview(open=self.overview_open))
@@ -110,7 +110,7 @@ fn Model::chat_header_actions(
   } else if !self.is_console_gated() {
     if self.session_tray_editable() {
       if column is Transcript(..) && show_terminal {
-        actions.push(Terminal(open=self.terminal.is_open()))
+        actions.push(Terminal(open=self.terminal_panel.open))
       }
     } else {
       let source = match column {
@@ -127,7 +127,7 @@ fn Model::chat_header_actions(
       actions.push(HostExport(source))
       if column is Transcript(..) {
         if show_terminal {
-          actions.push(Terminal(open=self.terminal.is_open()))
+          actions.push(Terminal(open=self.terminal_panel.open))
         }
         actions.push(Overview(open=self.overview_open))
       }
@@ -189,7 +189,7 @@ fn ChatHeaderAction::message(self : ChatHeaderAction) -> Msg? {
     HostExport(Some((channel, source))) => Some(OpenExport(channel, source))
     HostExport(None) => None
     CloudExport => Some(OpenCloudExport)
-    Terminal(..) => Some(Terminal(@terminal.Msg::toggle()))
+    Terminal(..) => Some(ToggleTerminal)
     Overview(..) => Some(ToggleOverview)
     Panel(..) => Some(ToggleRightPanel)
   }

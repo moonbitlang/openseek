@@ -7,7 +7,7 @@ fn Model::native_editor_presentation(
     (!@mobile_shell.composer_cloud_only() || self.cloud_selected()) &&
     !self.sidebar_open() &&
     !self.file_panel_visible() &&
-    !(self.terminal_panel_visible() && self.terminal.is_maximized()) &&
+    !(self.terminal_panel_visible() && self.terminal_panel.maximized) &&
     self.quote_screen() is Some(_) else {
     return Hidden
   }

@@ -136,8 +136,32 @@ fn decorate(
 }
 
 ///|
+fn global_snapdom() -> @js.Value? {
+  let value : @js.Value = @js.globalThis.get_with_string("snapdom")
+  if value.is_undefined() || value.is_null() {
+    None
+  } else {
+    Some(value)
+  }
+}
+
+///|
+let snapdom_loader : @base_browser.LazyModule[@js.Value] = @base_browser.LazyModule(() => {
+    if global_snapdom() is Some(renderer) {
+      return renderer
+    }
+    @assets.load_script("/assets/snapdom.js")
+    guard global_snapdom() is Some(renderer) else {
+      fail("snapdom script did not register global snapdom")
+    }
+    renderer
+  },
+)
+
+///|
 fn snapshot(
   host : @js.Value,
+  renderer : @js.Value,
   format : Format,
   selected : Rect,
   visible : Rect,
@@ -246,7 +270,6 @@ fn snapshot(
     options.set("invalidate", true)
     options.set("backgroundColor", "#ffffff")
     if !attempt(() => {
-        let renderer : @js.Value = @js.globalThis.get_with_string("snapdom")
         let promise : @js.Value = renderer.apply_with_string("toCanvas", [
           node,
           options.to_value(),

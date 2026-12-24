@@ -1587,12 +1587,12 @@ fn bridge_notification(
         data=payload.data,
       )
     TerminalExit(payload) =>
-      @terminal.Msg::session_exited(
+      @terminal.Command::session_exited(
         channel=@pty.Host(channel),
         id=payload.id,
         code=payload.code,
       )
-      |> Terminal
+      |> TerminalCommand
       |> dispatch
     _ =>
       if notification_msg(channel, notification) is Some(msg) {

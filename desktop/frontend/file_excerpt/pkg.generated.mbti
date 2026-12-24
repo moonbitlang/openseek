@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "openseek_desktop/frontend/file_excerpt"
 
 import {
@@ -25,9 +25,7 @@ pub fn render_excerpt_html(ExcerptContent) -> @html.Html
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct ExcerptContent {
-  // private fields
-}
+type ExcerptContent
 pub fn ExcerptContent::location(Self) -> ExcerptLocation?
 
 #derive(Eq, @debug.Debug)

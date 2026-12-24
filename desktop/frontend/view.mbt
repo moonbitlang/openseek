@@ -1973,7 +1973,7 @@ fn app_shell_class(sidebar_open : Bool) -> String {
 /// have no active workspace surface to place the panel under.
 fn Model::terminal_panel_visible(self : Model) -> Bool {
   self.supports_terminal() &&
-  self.terminal.is_open() &&
+  self.terminal_panel.open &&
   (
     !self.cloud_selected() ||
     self.cloud_identity() is Some(_) ||
@@ -2352,6 +2352,12 @@ fn view(
                   @transcript_component.empty_chat_view(
                     model.locale,
                     "onboarding",
+                    select_prompt?=if model.composer_input().quote_target()
+                      is Some(_) {
+                      Some(dispatch.map(prompt => PromptCardSelected(prompt)))
+                    } else {
+                      None
+                    },
                   ),
                 ]),
               ]),
@@ -2405,7 +2411,7 @@ fn view(
   }
   if terminal_panel_visible {
     content_class += " terminal-open"
-    if model.terminal.is_maximized() {
+    if model.terminal_panel.maximized {
       content_class += " terminal-maximized"
     }
   }
@@ -2416,7 +2422,7 @@ fn view(
     lifecycle.present(
       page,
       chat_visible=!file_panel_visible &&
-        !(terminal_panel_visible && model.terminal.is_maximized()),
+        !(terminal_panel_visible && model.terminal_panel.maximized),
       editor=editing,
     )
   })
@@ -2505,13 +2511,6 @@ fn view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
       allow_share=!model.is_domestic_web(),
-    ),
-    @keyboard_shortcuts.dialog_view(
-      locale=model.locale,
-      is_apple=model.is_apple,
-      is_desktop=model.is_desktop,
-      open=model.keyboard_shortcuts_open,
-      on_close=dispatch(CloseKeyboardShortcuts),
     ),
     model.export_dialog.view(
       locale=model.locale,

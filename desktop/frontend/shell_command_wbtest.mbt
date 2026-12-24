@@ -393,13 +393,20 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
     })
   let conv = base.active()
   assert_true(conv.wants_fresh_worktree())
+  let terminal_cmds : Array[@terminal.Command] = []
+  let track_dispatch = @cmd.Emit(message => {
+    if message is TerminalCommand(command) {
+      terminal_cmds.push(command)
+    }
+    @cmd.none
+  })
   // First submit defers terminal creation until worktree setup succeeds.
-  let (_, submitted) = submit_shell_command(dispatch, base, conv, "pwd")
+  let (_, submitted) = submit_shell_command(track_dispatch, base, conv, "pwd")
   guard submitted.active().shell_commands is [{ id: first_id, command: "pwd", }] else {
     fail("expected first pending shell command")
   }
   assert_eq(submitted.active().task, "")
-  assert_true(submitted.terminal == base.terminal)
+  assert_true(terminal_cmds.is_empty())
   assert_true(submitted.active().wants_fresh_worktree())
   // Worktree setup failure restores `!pwd` via `@composer.Restore`, surfaces
   // the error, and leaves worktree mode ready for retry without opening a
@@ -429,14 +436,14 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   assert_eq(restored_drafts, ["!pwd"])
   assert_true(failed.active().worktree.wants_fresh())
   assert_true(failed.active().wants_fresh_worktree())
-  assert_false(failed.terminal.is_open())
+  assert_false(failed.terminal_panel.open)
   assert_true(
     failed.notifications.any(toast => toast.message == Raw(failure_message)),
   )
   // Retry submits a fresh command id, still waiting on worktree creation before
   // opening a terminal.
   let (_, retried) = submit_shell_command(
-    dispatch,
+    track_dispatch,
     failed,
     failed.active(),
     "pwd",
@@ -445,7 +452,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
     fail("expected retried pending shell command")
   }
   assert_true(retry_id != first_id)
-  assert_true(retried.terminal == failed.terminal)
+  assert_true(terminal_cmds.is_empty())
   // Worktree creation binds the conversation before `RunShellCommand` opens the
   // terminal. Before the registry row arrives, placement stays unresolved and
   // defers without failing the command.
@@ -459,7 +466,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   assert_false(bound.active().wants_fresh_worktree())
   assert_true(bound.conversation_placement(bound.active()) is None)
   let (_, waiting) = update(
-    dispatch,
+    track_dispatch,
     RunShellCommand(
       channel=conv.device,
       session=conv.session_id,
@@ -469,7 +476,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
     ),
     bound,
   )
-  assert_true(waiting.terminal == bound.terminal)
+  assert_true(terminal_cmds.is_empty())
   assert_true(
     waiting.active().shell_commands == [{ id: retry_id, command: "pwd", }],
   )
@@ -512,7 +519,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
     root == worktree_root,
   )
   let (_, started) = update(
-    dispatch,
+    track_dispatch,
     RunShellCommand(
       channel=conv.device,
       session=conv.session_id,
@@ -522,19 +529,38 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
     ),
     ready,
   )
-  assert_true(started.terminal != ready.terminal)
-  assert_false(started.terminal.is_open())
+  assert_eq(terminal_cmds.length(), 1)
+  assert_false(started.terminal_panel.open)
+  terminal_cmds.clear()
   let (_, revealed) = update(
-    dispatch,
-    Terminal(@terminal.Msg::reveal_command(shell=retry_id)),
+    track_dispatch,
+    ComposerAction(
+      @composer.ShellTerminalRequested(
+        identity=started.composer_input().identity,
+        id=retry_id,
+      ),
+    ),
     started,
   )
-  assert_true(revealed.terminal.is_open())
+  assert_true(revealed.terminal_panel.open)
+  assert_true(
+    terminal_cmds ==
+    [
+      @terminal.Command::reveal_command(shell=retry_id),
+      @terminal.Command::sync(),
+    ],
+  )
 }
 
 ///|
 test "ShellTerminalRequested routes by stable id and ignores unloaded or background owners" {
-  let dispatch = test_dispatch()
+  let terminal_cmds : Array[@terminal.Command] = []
+  let dispatch = @cmd.Emit(message => {
+    if message is TerminalCommand(command) {
+      terminal_cmds.push(command)
+    }
+    @cmd.none
+  })
   let base = test_model()
   let conv = base.active()
   let with_s2 = base.replace_conversation({
@@ -549,13 +575,15 @@ test "ShellTerminalRequested routes by stable id and ignores unloaded or backgro
     id="s-2",
   )
   let identity = model.composer_input().identity
+  terminal_cmds.clear()
   // Missing/finished id is ignored.
   let (_, missing) = update(
     dispatch,
     ComposerAction(@composer.ShellTerminalRequested(identity~, id="s-1")),
     model,
   )
-  assert_false(missing.terminal.is_open())
+  assert_false(missing.terminal_panel.open)
+  assert_true(terminal_cmds.is_empty())
   // Unloaded Host transition ignores stale click from previous active session.
   let (_, loading) = update(
     dispatch,
@@ -567,14 +595,20 @@ test "ShellTerminalRequested routes by stable id and ignores unloaded or backgro
     ComposerAction(@composer.ShellTerminalRequested(identity~, id="s-2")),
     loading,
   )
-  assert_false(ignored_loading.terminal.is_open())
-  // Foreground surviving id reveals the terminal panel.
+  assert_false(ignored_loading.terminal_panel.open)
+  assert_true(terminal_cmds.is_empty())
+  // Foreground surviving id reveals the terminal panel and dispatches RevealCommand.
   let (_, revealed) = update(
     dispatch,
     ComposerAction(@composer.ShellTerminalRequested(identity~, id="s-2")),
     model,
   )
-  assert_true(revealed.terminal.is_open())
+  assert_true(revealed.terminal_panel.open)
+  assert_true(
+    terminal_cmds ==
+    [@terminal.Command::reveal_command(shell="s-2"), @terminal.Command::sync()],
+  )
+  terminal_cmds.clear()
   // Background Cloud click after switching away is ignored.
   let cloud_base = integrated_cloud_model()
   let cloud_identity = cloud_base.composer_input().identity
@@ -590,6 +624,7 @@ test "ShellTerminalRequested routes by stable id and ignores unloaded or backgro
     OpenSession(conv.device, conv.session_id),
     cloud_with_cmd,
   )
+  terminal_cmds.clear()
   let (_, ignored_cloud) = update(
     dispatch,
     ComposerAction(
@@ -597,7 +632,8 @@ test "ShellTerminalRequested routes by stable id and ignores unloaded or backgro
     ),
     cloud_left,
   )
-  assert_false(ignored_cloud.terminal.is_open())
+  assert_false(ignored_cloud.terminal_panel.open)
+  assert_true(terminal_cmds.is_empty())
 }
 
 ///|

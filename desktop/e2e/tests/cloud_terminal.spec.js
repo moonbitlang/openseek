@@ -1,9 +1,9 @@
-import { test, expect } from './support/test.js';
+import { test, expect, terminalText } from './support/test.js';
 import { CloudHarness, sessionA } from './support/cloud_harness.js';
 import { CloudTerminalHarness } from './support/cloud_terminal_harness.js';
 
 const show = page => page.locator('main .terminal-toggle');
-const screen = page => page.locator('.terminal-instance:visible .xterm-rows');
+const screen = page => page.locator('.terminal-instance:visible');
 const input = page => page.locator('.terminal-instance:visible .xterm-helper-textarea');
 
 async function setup(page) {
@@ -36,7 +36,7 @@ test('Cloud terminal authenticates before RPC and reuses xterm input, resize and
   await expect.poll(() => terminal.requests('terminal.input').length).toBe(2);
   expect(terminal.requests('terminal.input')[1].params.data).toBe('\r');
   terminal.output(connection, 'hello from Cloud\r\n');
-  await expect(screen(page)).toContainText('hello from Cloud');
+  await expect.poll(() => terminalText(screen(page))).toContain('hello from Cloud');
   await expect.poll(() => terminal.requests('terminal.ack').length).toBe(1);
   expect(terminal.requests('terminal.ack')[0].params).toEqual({ id: 'terminal-1', sequence: 1 });
   await page.setViewportSize({ width: 1100, height: 800 });
