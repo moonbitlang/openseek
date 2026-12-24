@@ -453,7 +453,7 @@ pub fn component(
               .aria_controls(content_id),
             on_click=set_folded(value => !value),
             disabled=searching,
-            @project.disclosure_heading(title, collapsed~),
+            @html.span(class="sidebar-label", title),
           ),
         ]
         @html.div(

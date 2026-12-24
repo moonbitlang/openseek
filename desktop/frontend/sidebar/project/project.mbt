@@ -311,14 +311,6 @@ pub fn Input::menu_entries(
 }
 
 ///|
-pub fn disclosure_heading(label : String, collapsed~ : Bool) -> @html.Html {
-  @html.fragment([
-    @html.span(class="sidebar-label", label),
-    @ui.disclosure_indicator(expanded=!collapsed, class="workspace-chevron"),
-  ])
-}
-
-///|
 pub fn disclosure_label(
   key : String,
   label : String,
@@ -368,7 +360,7 @@ pub fn disclosure_label(
           }
           @cmd.none
         }),
-      [lead, disclosure_heading(label, collapsed~)],
+      [lead, @html.span(class="sidebar-label", label)],
     ),
   )
 }
@@ -570,7 +562,8 @@ pub fn component(
         channel=input.id.channel(),
         leading_icon=match input.kind {
           Workspace if input.host is Some({ ssh: true, .. }) => @icons.icon_vm
-          Workspace => @icons.icon_folder
+          Workspace if collapsed => @icons.icon_folder
+          Workspace => @icons.icon_folder_opened
           CloudProject => @icons.icon_cloud
         },
       )
