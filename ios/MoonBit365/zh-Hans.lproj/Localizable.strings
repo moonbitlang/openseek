@@ -22,6 +22,8 @@
 "Conversations" = "对话";
 "Authorize" = "授权";
 "More" = "更多";
+"Preview details" = "预览提示";
+"All tools" = "全部工具";
 "GitHub authorization is unavailable." = "暂时无法获取 GitHub 授权。";
 "Retry" = "重试";
 "No cloud conversations yet." = "还没有云端对话。";

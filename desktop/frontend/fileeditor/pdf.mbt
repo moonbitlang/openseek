@@ -258,7 +258,11 @@ fn mount_pdf_runtime(
     event,
     runtime_url=@interop.resolve_asset_url("/assets/pdf-runtime.js"),
   )
-  let reload = @cmd.batch([load, office_pinch_command(dispatch, config)])
+  let reload = @cmd.batch([
+    after_render_effect(ensure_pdf_stream_iteration),
+    load,
+    office_pinch_command(dispatch, config),
+  ])
   guard edited_page is Some(page) &&
     document.text_lines is PdfTextLinesReady(lines) else {
     return reload

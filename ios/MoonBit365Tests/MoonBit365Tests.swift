@@ -1476,6 +1476,7 @@ private let pageFixtureHTML = """
 
     func testDrawerAndPanelActionsDecodeTheSharedFixture() throws {
         struct Fixture: Decodable {
+            let documentToolbar: Snapshot<ConsoleDocument>
             let sidebar: Snapshot<ConsoleCatalog>
             let skills: Snapshot<ConsoleSkillsBar.Page>
             let settingsNavigation: Snapshot<ConsoleSettingsNavigation>
@@ -1484,6 +1485,12 @@ private let pageFixtureHTML = """
         }
         let fixture = try JSONDecoder().decode(Fixture.self, from: shellFixture())
         let catalog = fixture.sidebar.data
+        let toolbar = fixture.documentToolbar.data
+        XCTAssertTrue(try XCTUnwrap(toolbar.paging).previous.disabled)
+        let search = MobileCommand.edit(.documentToolbar, token: toolbar.token, id: toolbar.search.id, value: "Second").wire
+        XCTAssertEqual(search.domain, "documentToolbar")
+        XCTAssertEqual(search.action, "query")
+        XCTAssertEqual(search.data["value"] as? String, "Second")
         XCTAssertEqual(catalog.scope, "7")
         XCTAssertNotNil(catalog.action("settings"))
         XCTAssertNotNil(catalog.action("skills"))

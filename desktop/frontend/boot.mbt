@@ -1029,6 +1029,16 @@ fn main {
             ),
           )
         }
+        if @mobile_shell.owns(DocumentToolbar) && model.file_panel_visible() {
+          subs.push(
+            model.surface_subscription(
+              emit,
+              "native-document-toolbar",
+              @mobile_shell.document_toolbar,
+              Model::native_document_toolbar,
+            ),
+          )
+        }
         if workspace && model.file_panel_visible() {
           subs.push(
             model.surface_subscription(

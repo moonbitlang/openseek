@@ -1,4 +1,31 @@
 ///|
+// PDF.js reads text with "for await" even on WebKit versions that only
+// expose getReader(). Install the missing iterator before indexing starts.
+extern "js" fn ensure_pdf_stream_iteration() -> Unit =
+  #|() => {
+  #|  const proto = ReadableStream.prototype;
+  #|  if (proto[Symbol.asyncIterator]) return;
+  #|  Object.defineProperty(proto, Symbol.asyncIterator, {
+  #|    configurable: true, writable: true,
+  #|    value: proto.values ?? async function* () {
+  #|      const reader = this.getReader();
+  #|      let done = false;
+  #|      try {
+  #|        while (!done) {
+  #|          const chunk = await reader.read();
+  #|          done = chunk.done;
+  #|          if (!done) yield chunk.value;
+  #|        }
+  #|      } finally {
+  #|        const cancel = !done && reader.cancel();
+  #|        reader.releaseLock();
+  #|        await cancel;
+  #|      }
+  #|    }
+  #|  });
+  #|}
+
+///|
 // Browser APIs missing from the current Rabbita DOM bindings.
 extern "js" fn pdf_surface(id : String) -> @js.Nullable[@dom.Element] =
   #|id => typeof document === "object" ? document.getElementById(id) : null

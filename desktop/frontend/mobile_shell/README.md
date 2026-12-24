@@ -16,6 +16,7 @@ Source of truth for wire names, dependencies, and schemas:
 - Each document mints a unique `documentId` and replies with `hello`. Hosts must verify the committed document's `window.consoleMobileShellV2.documentId` before applying snapshots or sending commands.
 - Unclaimed capabilities retain their existing Web path; Web, Desktop, and iOS remain unaffected when newer domains are unoffered.
 - **`transcriptOnly`**: Negotiated only when the host offers the complete required native UI set in [protocol.mbt](protocol.mbt). `exportSave` is negotiated independently.
+- **`documentToolbar`** is optional, including for `transcriptOnly` hosts. Keep the file viewer mounted for Office and PDF. It owns rendering, selection, sheet tabs, annotations and password prompts. The host owns navigation and search only while it has a valid toolbar snapshot.
 - **No `terminal` domain**: Mobile hosts do not support Terminal.
 
 ## 2. Scoping & Lifetime Invariants
@@ -34,6 +35,7 @@ Source of truth for wire names, dependencies, and schemas:
 - **Opaque action IDs**: Hosts send the snapshot's opaque control/option `id` with the current `token` (and optional string `value` for editable controls). Disabled or absent controls have no handler.
 - **Serialized form edits**: Field edits execute FIFO per presentation, coalescing consecutive edits to the same field `id` and attaching the latest valid `token` for that presentation. Action submissions (`Save`, `Confirm`, etc.) wait behind pending edits. On failure or presentation replacement, stop and clear the queue without auto-replaying side-effect commands.
 - **Passwords**: Password fields emit `hasValue: Bool` (never `value`). Clearing sends `""`.
+- **Document controls** use the regular form queue. Reset pending edits when `file` or `version` changes. After mounting the toolbar, set `data-document-toolbar="compact"` on the committed document root. Use `expanded` for the full tool set and preview diagnostics. Remove the attribute on a null or undecodable snapshot or when retiring the toolbar. A host that leaves the attribute unset retains the shared controls.
 - **Single-shot terminal semantics**:
   - `contextMenu`: executes at most one action; write to clipboard only after the `copy` command completes; send `cancel` on dismissal.
   - `exportSave`: `saveResult` settles a pending export `requestId` exactly once (`saved` with optional `displayName`, `cancelled`, or `failed` with nonblank `reason`) on the originating document.

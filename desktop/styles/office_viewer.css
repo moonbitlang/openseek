@@ -130,6 +130,14 @@
   font-display: block;
 }
 
+/* A host sets this only after mounting the native controls. Leave the
+   document, PDF recovery UI and selection-specific actions mounted. */
+html[data-document-toolbar="compact"] .panel-open:has(.office-command-row)
+  :is(.editor-tabsbar, .right-panel-toggle, .office-render-warning, .office-font-substitutions),
+html[data-document-toolbar="compact"] .viewer-breadcrumb:has(.office-command-row):not(:has(.pdf-unsaved-text, .excel-copy-controls)) {
+  display: none !important;
+}
+
 .office-viewer-surface {
   position: relative;
   min-height: 100%;
@@ -350,7 +358,7 @@
   text-align: center;
 }
 
-.pdf-command-row {
+.office-command-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -358,7 +366,7 @@
   padding: 6px 12px;
 }
 
-.pdf-command-row .office-viewer-toolbar,
+.office-command-row .office-viewer-toolbar,
 .pdf-viewer-toolbar {
   flex-wrap: wrap;
   max-width: 100%;
@@ -1131,8 +1139,138 @@
 }
 
 @media (max-width: 760px) {
+  /* Keep file actions in the path row. Scroll each tool group independently
+     so expanding search never pushes controls outside the file panel. */
+  .viewer-breadcrumb:has(.office-command-row) .viewer-breadcrumb-row {
+    padding-inline: 12px 6px;
+    gap: 4px;
+  }
+
+  .viewer-breadcrumb:has(.office-command-row) :is(.breadcrumb-action, .panel-toggle) {
+    --icon-button-size: 36px;
+  }
+
+  .office-command-row {
+    padding: 2px 0;
+    gap: 0;
+  }
+
+  .office-command-row .office-viewer-toolbar {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding: 2px 6px;
+  }
+
+  .office-command-row .office-viewer-toolbar > * {
+    flex-shrink: 0;
+  }
+
+  .office-command-row :is(.office-viewer-control, .pdf-capture-button) {
+    --icon-button-size: 36px;
+    font-size: 16px;
+  }
+
+  .office-command-row .office-viewer-zoom-value {
+    --ghost-control-height: 36px;
+    font-size: var(--font-size-sm);
+  }
+
+  .office-command-row .office-viewer-find {
+    container-type: inline-size;
+    flex: 1 0 40px;
+  }
+
+  .office-command-row :is(.office-viewer-find, .office-find-step, .office-search-count, .pdf-search-count) {
+    order: -1;
+  }
+
+  .office-command-row :is(.office-search-count, .pdf-search-count, .office-slide-total, .pdf-page-total) {
+    margin-inline-start: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .office-command-row .office-viewer-find input {
+    width: 100%;
+    height: 36px;
+    font-size: 16px;
+    background: var(--color-bg-subtle);
+  }
+
+  .office-command-row .office-viewer-find:is(:focus-within, .has-query) {
+    flex-basis: 116px;
+  }
+
+  @container (min-width: 110px) {
+    .office-command-row .office-viewer-find input::placeholder {
+      opacity: 1;
+    }
+  }
+
+  .office-command-row input.office-page-number-input {
+    width: 38px;
+    height: 34px;
+    font-size: 16px;
+  }
+
   .office-viewer-surface.word-mode {
-    padding: 18px 8px 34px;
+    padding: 10px 6px 24px;
+  }
+
+  .office-viewer-surface .word-pages {
+    gap: 14px;
+  }
+
+  /* Stack comments above the document instead of subtracting their gutter
+     from the page width, even while the comments are collapsed. */
+  .office-viewer-surface .office-context-layout {
+    flex-direction: column-reverse;
+    gap: 6px;
+  }
+
+  .office-viewer-surface .office-context-document {
+    min-height: 0;
+  }
+
+  .office-viewer-surface .office-context-layout > .office-context-rail {
+    flex: none;
+    width: 100%;
+    max-height: 35vh;
+    overflow: auto;
+  }
+
+  .office-viewer-surface .office-context-rail:not([open]) {
+    width: 40px;
+    align-self: flex-end;
+    overflow: visible;
+  }
+
+  .office-viewer-surface .office-context-heading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+  }
+
+  /* The desktop renderer positions each card beside its source paragraph. */
+  .office-viewer-surface .office-context-placed {
+    height: auto !important;
+  }
+
+  .office-viewer-surface .office-context-card {
+    position: static;
+    margin: 6px 0;
+  }
+
+  .office-viewer-surface .excel-sheet-tab {
+    min-height: 44px;
+  }
+
+  .office-viewer-surface .pdfViewer {
+    padding: 8px 0 24px;
   }
 }
 
@@ -1298,7 +1436,7 @@
 
 @media (max-width: 760px) {
   .office-presentation-layout>.office-viewer-surface {
-    padding: 18px 8px 34px;
+    padding: 10px 6px 24px;
   }
 }
 
