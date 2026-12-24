@@ -623,7 +623,10 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
         cloud_epoch=Some(file_ctx(cloud).cloud_files.unwrap().epoch),
       ),
     ),
-    QuickOpen(@quick_open.Pick(0)),
+    QuickOpenAccepted(seq=1, root=None, target={
+      path: "scratch/artifact/demo.html",
+      range: None,
+    }),
   ]
   for msg in cloud_open_msgs {
     assert_true(msg.opens_file_before_panel_reconciliation(cloud))

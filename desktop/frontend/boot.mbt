@@ -720,6 +720,7 @@ fn main {
       @cmd.Emit(_ => @cmd.none),
     )
     let terminal_ctrl = @terminal.Controller()
+    let quick_open_ctrl = @quick_open.Controller()
     let workspace = @mobile_shell.owns(WorkspacePanel)
     let inline = @mobile_shell.owns(InlineSurfaces)
     let (state, emit, inline_emit) = create_shell_state(
@@ -764,6 +765,7 @@ fn main {
               ) => emit(TerminalCommandNotStarted(shell~, message~))),
               model,
             )
+          QuickOpenSync => (quick_open_ctrl.sync(), model)
           ComposerCommandResult(result) => {
             let result = match result {
               @composer.Ready(input, id, text) =>
@@ -1484,9 +1486,21 @@ fn main {
       )
     }
     let quick_open_html = @quick_open.component(
-      state.map(model => model.quick_open),
-      emit.map(msg => QuickOpen(msg)),
-      state.map(model => model.locale),
+      controller=quick_open_ctrl,
+      request=state.map(model => {
+        model.quick_open.map(session => session.request)
+      }),
+      scope=state.map(Model::quick_open_scope),
+      open_files=state.map(Model::live_editor_files),
+      active_file=state.map(Model::active_workspace_file),
+      locale=state.map(model => model.locale),
+      on_accept=(seq, root, target) => {
+        emit(QuickOpenAccepted(seq~, root~, target~))
+      },
+      on_dismiss=seq => emit(QuickOpenDismissed(seq~)),
+      on_open_sub=close => {
+        @dismiss.on_back("quick-open-back", level=TopLayer, _ => close)
+      },
     )
     let selection_actions_html = file_feedback.map2(
       @action_menu.selection_component(

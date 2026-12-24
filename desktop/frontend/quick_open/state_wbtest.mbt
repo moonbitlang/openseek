@@ -64,6 +64,11 @@ fn State::step(self : State, msg : Msg, input : Input) -> State {
 }
 
 ///|
+fn State::is_open(self : State) -> Bool {
+  self.open is Some(_)
+}
+
+///|
 fn State::settle(self : State, input : Input) -> State {
   let (_, next) = self.reconcile(test_emit(), input)
   next
@@ -199,8 +204,6 @@ test "file Quick Open populates a cache session before adopting ranked rows" {
         Relative("src/other.mbt"),
         Relative("src/active.mbt"),
       ],
-      from_cache=true,
-      limit_hit=false,
     ),
     input,
   )
@@ -282,8 +285,6 @@ test "file cache keeps the previous key until replacement succeeds" {
       query="",
       generation=initial.generation,
       files=[Relative("src/main.mbt"), Relative("README.md")],
-      from_cache=true,
-      limit_hit=false,
     ),
     input,
   )
@@ -320,8 +321,6 @@ test "file cache keeps the previous key until replacement succeeds" {
       query="",
       generation=ready.generation,
       files=[Relative("wrong.mbt")],
-      from_cache=true,
-      limit_hit=false,
     ),
     input,
   )
@@ -341,8 +340,6 @@ test "file cache keeps the previous key until replacement succeeds" {
       query="src",
       generation=in_flight.generation,
       files=[Relative("src/current.mbt")],
-      from_cache=true,
-      limit_hit=false,
     ),
     input,
   )
@@ -447,4 +444,253 @@ test "symbols without a source path are dropped from the rows" {
   )
   guard ready.open is Some(rows) else { fail("palette expected") }
   assert_eq(rows.items.map(item => item.name()), ["placed"])
+}
+
+///|
+fn cloud_test_input(
+  account~ : String = "account",
+  session~ : String = "cloud-session",
+  epoch~ : Int32 = 1,
+) -> Input raise {
+  guard @resource.cloud_root("https://cloud.moonbitlang.cn", account, session)
+    is Some(root) else {
+    fail("invalid Cloud root")
+  }
+  {
+    owner: @interop.Cloud(account~, session~),
+    cloud_access: Some({ token: "fixture-token", epoch, }),
+    root: Some(root),
+    open_files: [],
+    active_file: None,
+  }
+}
+
+///|
+fn step_silent(state : State, props : Props, msg : Msg) -> State {
+  let (next, _) = step(
+    test_emit(),
+    state,
+    props,
+    msg,
+    on_accept=(_, _, _) => @cmd.none,
+    on_dismiss=_ => @cmd.none,
+  )
+  next
+}
+
+///|
+test "accepting a row closes the palette and returns its target" {
+  let input = test_input(root=test_uri("/work/proj"))
+  let ready = State::empty()
+    .begin(input, Symbols)
+    .step(
+      SymbolsLoaded(owner=Host(test_owner()), query="", generation=1, items=[
+        test_symbol("parse_hover", "src/main.mbt"),
+      ]),
+      input,
+    )
+  let (_, accepted, target) = ready.handle(test_emit(), Pick(0), input)
+  assert_false(accepted.is_open())
+  assert_eq(
+    target,
+    Some({ path: "src/main.mbt", range: Some(@common.Range(5, 2, 5, 13)), }),
+  )
+  let files_input = test_input(root=test_uri("/work/proj"), open_files=[
+    Relative("src/open.mbt"),
+  ])
+  let (_, _, file_target) = State::empty()
+    .begin(files_input, Files)
+    .handle(test_emit(), Pick(0), files_input)
+  assert_eq(file_target, Some({ path: "src/open.mbt", range: None, }))
+}
+
+///|
+test "Cloud file Quick Open ranks the complete index and fences epochs" {
+  let input = cloud_test_input()
+  let owner = @interop.Cloud(account="account", session="cloud-session")
+  let opened = State::empty().begin(input, Files)
+  let loaded = opened
+    .step(ValueChanged("src/#literal"), input)
+    .step(
+      CloudFilesLoaded(owner~, generation=1, files=[
+        Relative("src/#literal.mbt"),
+        Relative("src/other.mbt"),
+      ]),
+      input,
+    )
+  let (_, closed, accepted) = loaded.handle(test_emit(), Pick(0), input)
+  assert_false(closed.is_open())
+  assert_eq(accepted, Some({ path: "src/#literal.mbt", range: None, }))
+  let other = cloud_test_input(account="other")
+  let reopened = opened.settle(other).begin(other, Files)
+  let (_, late, late_accepted) = reopened.handle(
+    test_emit(),
+    CloudFilesLoaded(owner~, generation=1, files=[Relative("private.mbt")]),
+    other,
+  )
+  assert_true(late == reopened)
+  assert_eq(late_accepted, None)
+  assert_false(opened.settle(cloud_test_input(epoch=2)).is_open())
+}
+
+///|
+test "State::sync handles seq 0, arriving roots, provider switches, and warm cache across closes" {
+  let root = test_uri("/work/proj")
+  let rootless = test_input()
+  let placed = test_input(root~)
+  let (_, opened) = State::empty().sync(test_emit(), {
+    request: Some({ provider: Files, seq: 0, }),
+    input: Some(rootless),
+  })
+  assert_true(opened.is_open())
+  assert_eq(opened.last_seq, Some(0))
+  let (_, restarted) = opened.sync(test_emit(), {
+    request: Some({ provider: Files, seq: 0, }),
+    input: Some(placed),
+  })
+  guard restarted.open is Some(after_root) else { fail("palette expected") }
+  assert_eq(after_root.root, Some(root))
+  let loading_key = restarted.cache.loading_key.unwrap()
+  let typed = restarted
+    .step(
+      FileCacheLoaded(
+        owner=test_owner(),
+        cache_key=loading_key,
+        generation=after_root.generation,
+      ),
+      placed,
+    )
+    .step(ValueChanged("main"), placed)
+  let (_, switched) = typed.sync(test_emit(), {
+    request: Some({ provider: Symbols, seq: 2, }),
+    input: Some(placed),
+  })
+  guard switched.open is Some(sym_open) else { fail("palette expected") }
+  assert_eq(sym_open.value, "#main")
+  let (_, closed) = switched.sync(test_emit(), {
+    request: None,
+    input: Some(placed),
+  })
+  assert_false(closed.is_open())
+  assert_eq(closed.cache.active_key, Some(loading_key))
+  let (_, reopened) = closed.sync(test_emit(), {
+    request: Some({ provider: Files, seq: 3, }),
+    input: Some(placed),
+  })
+  assert_true(reopened.is_open())
+  assert_eq(reopened.cache.active_key, Some(loading_key))
+}
+
+///|
+test "step fences stale searches, superseded roots, superseded dismissals, and closed cache warmups" {
+  let root_a = test_uri("/work/proj-a")
+  let root_b = test_uri("/work/proj-b")
+  let input_a = test_input(root=root_a, open_files=[Relative("src/a.mbt")])
+  let input_b = test_input(
+    owner={ channel: @interop.ChannelId::Local, session: "desktop-other", },
+    root=root_b,
+  )
+  let props_a : Props = {
+    request: Some({ provider: Files, seq: 7, }),
+    input: Some(input_a),
+  }
+  let (_, files_a) = State::empty().sync(test_emit(), props_a)
+
+  let mut accepted_tag : (Int32, @common.Uri?, Accepted)? = None
+  let mut dismissed_seq : Int32? = None
+  let (after_pick, _) = step(
+    test_emit(),
+    files_a,
+    props_a,
+    Pick(0),
+    on_accept=(seq, origin_root, target) => {
+      accepted_tag = Some((seq, origin_root, target))
+      @cmd.none
+    },
+    on_dismiss=seq => {
+      dismissed_seq = Some(seq)
+      @cmd.none
+    },
+  )
+  assert_false(after_pick.is_open())
+  assert_eq(
+    accepted_tag,
+    Some((7, Some(root_a), { path: "src/a.mbt", range: None, })),
+  )
+  let (after_trailing, _) = step(
+    test_emit(),
+    after_pick,
+    props_a,
+    Dismiss,
+    on_accept=(_, _, _) => @cmd.none,
+    on_dismiss=seq => {
+      dismissed_seq = Some(seq)
+      @cmd.none
+    },
+  )
+  assert_false(after_trailing.is_open())
+  assert_eq(dismissed_seq, None)
+
+  let props_sym : Props = {
+    request: Some({ provider: Symbols, seq: 1, }),
+    input: Some(input_a),
+  }
+  let (_, sym_open) = State::empty().sync(test_emit(), props_sym)
+  let debouncing = step_silent(sym_open, props_sym, ValueChanged("#foo"))
+  guard debouncing.open is Some(pending) else { fail("palette expected") }
+  let retired = step_silent(
+    debouncing,
+    { request: None, input: Some(input_b), },
+    SymbolsDue(
+      owner=Host(test_owner()),
+      query=pending.query(),
+      generation=pending.generation,
+    ),
+  )
+  assert_false(retired.is_open())
+
+  let rebound_props : Props = {
+    request: Some({ provider: Files, seq: 7, }),
+    input: Some(test_input(root=root_b)),
+  }
+  let mut accepted_rebound = false
+  let (reconciled, _) = step(
+    test_emit(),
+    files_a,
+    rebound_props,
+    Pick(0),
+    on_accept=(_, _, _) => {
+      accepted_rebound = true
+      @cmd.none
+    },
+    on_dismiss=_ => @cmd.none,
+  )
+  assert_false(accepted_rebound)
+  guard reconciled.open is Some(after_rebind) else { fail("palette expected") }
+  assert_eq(after_rebind.root, Some(root_b))
+
+  let typed = step_silent(files_a, props_a, ValueChanged("abc"))
+  let switched_req : Props = {
+    request: Some({ provider: Symbols, seq: 8, }),
+    input: Some(input_a),
+  }
+  let kept = step_silent(typed, switched_req, Dismiss)
+  assert_true(kept.is_open())
+  let switched = step_silent(kept, switched_req, SyncInput)
+  guard switched.open is Some(after_switch) else { fail("palette expected") }
+  assert_eq(after_switch.value, "#abc")
+
+  let loading_key = files_a.cache.loading_key.unwrap()
+  let (_, closed_a) = files_a.sync(test_emit(), { request: None, input: None, })
+  let warmed_closed = step_silent(
+    closed_a,
+    { request: None, input: None, },
+    FileCacheLoaded(
+      owner=test_owner(),
+      cache_key=loading_key,
+      generation=files_a.generation,
+    ),
+  )
+  assert_false(warmed_closed.is_open())
+  assert_eq(warmed_closed.cache.active_key, Some(loading_key))
 }
