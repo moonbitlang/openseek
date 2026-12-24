@@ -77,26 +77,45 @@ fn State::sync_tree_reveal(
     self.explorer_mode is ExplorerFiles &&
     ctx.active_file.bind(file => ctx.relative(file)) is Some(target) &&
     !target.is_root() else {
-    return ({ ..self, tree_reveal: TreeRevealInactive, }, @cmd.none)
+    return (
+      if self.tree_reveal is TreeRevealInactive {
+        self
+      } else {
+        { ..self, tree_reveal: TreeRevealInactive, }
+      },
+      @cmd.none,
+    )
   }
   if self.tree_reveal is TreeRevealSettled(previous) && previous == target {
     return (self, @cmd.none)
   }
-  let state = { ..self, tree_reveal: TreeRevealPending(target), }
+  let state = if self.tree_reveal == TreeRevealPending(target) {
+    self
+  } else {
+    { ..self, tree_reveal: TreeRevealPending(target), }
+  }
   let ancestors = []
   let mut parent = FileChange::parent(target)
   while !parent.is_root() {
     ancestors.push(parent)
     parent = FileChange::parent(parent)
   }
-  let expanded = state.expanded.copy()
+  let mut expanded = state.expanded
+  let mut expanded_copied = false
   let mut directory = @pathx.Relative::root()
   // Verify each child against its parent listing before expanding it. Missing
   // files (including deleted review files) must not reveal a different row.
   for index in ancestors.length()>=..0 {
     guard state.children.get(directory) is Some(entries) else {
       if state.loading.contains(directory) {
-        return ({ ..state, expanded, }, @cmd.none)
+        return (
+          if expanded_copied {
+            { ..state, expanded, }
+          } else {
+            state
+          },
+          @cmd.none,
+        )
       }
       let loading = state.loading.copy()
       loading.push(directory)
@@ -123,6 +142,10 @@ fn State::sync_tree_reveal(
     }
     if index > 0 {
       if !expanded.contains(child) {
+        if !expanded_copied {
+          expanded = expanded.copy()
+          expanded_copied = true
+        }
         expanded.push(child)
       }
       directory = child

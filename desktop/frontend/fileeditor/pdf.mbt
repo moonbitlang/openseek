@@ -60,17 +60,33 @@ pub impl Eq for PdfHistoryEntry with fn equal(self, other) {
   if physical_equal(self, other) {
     return true
   }
-  self.page == other.page &&
-  self.original_text == other.original_text &&
-  self.edited_text == other.edited_text &&
-  pdf_bytes_equal(self.bytes, other.bytes) &&
+  let {
+    page,
+    bytes,
+    typst_patches,
+    original_text,
+    edited_text,
+    fallback_sources,
+  } = self
+  let {
+    page: other_page,
+    bytes: other_bytes,
+    typst_patches: other_typst_patches,
+    original_text: other_original_text,
+    edited_text: other_edited_text,
+    fallback_sources: other_fallback_sources,
+  } = other
+  page == other_page &&
+  original_text == other_original_text &&
+  edited_text == other_edited_text &&
+  pdf_bytes_equal(bytes, other_bytes) &&
   (
-    physical_equal(self.typst_patches, other.typst_patches) ||
-    self.typst_patches == other.typst_patches
+    physical_equal(typst_patches, other_typst_patches) ||
+    typst_patches == other_typst_patches
   ) &&
   (
-    physical_equal(self.fallback_sources, other.fallback_sources) ||
-    self.fallback_sources == other.fallback_sources
+    physical_equal(fallback_sources, other_fallback_sources) ||
+    fallback_sources == other_fallback_sources
   )
 }
 
@@ -151,31 +167,63 @@ pub impl Eq for PdfDocument with fn equal(self, other) {
   if physical_equal(self, other) {
     return true
   }
-  self.generation == other.generation &&
-  self.page == other.page &&
-  self.pages == other.pages &&
-  self.rotation == other.rotation &&
-  self.edit_mode == other.edit_mode &&
-  self.status == other.status &&
-  self.search == other.search &&
-  self.password == other.password &&
-  pdf_bytes_equal(self.bytes, other.bytes) &&
-  (physical_equal(self.outline, other.outline) || self.outline == other.outline) &&
+  let {
+    bytes,
+    generation,
+    status,
+    page,
+    pages,
+    rotation,
+    search,
+    outline,
+    password,
+    edit_mode,
+    text_lines,
+    known_sigs,
+    undo_stack,
+    redo_stack,
+  } = self
+  let {
+    bytes: other_bytes,
+    generation: other_generation,
+    status: other_status,
+    page: other_page,
+    pages: other_pages,
+    rotation: other_rotation,
+    search: other_search,
+    outline: other_outline,
+    password: other_password,
+    edit_mode: other_edit_mode,
+    text_lines: other_text_lines,
+    known_sigs: other_known_sigs,
+    undo_stack: other_undo_stack,
+    redo_stack: other_redo_stack,
+  } = other
+  generation == other_generation &&
+  page == other_page &&
+  pages == other_pages &&
+  rotation == other_rotation &&
+  edit_mode == other_edit_mode &&
+  status == other_status &&
+  search == other_search &&
+  password == other_password &&
+  pdf_bytes_equal(bytes, other_bytes) &&
+  (physical_equal(outline, other_outline) || outline == other_outline) &&
   (
-    physical_equal(self.text_lines, other.text_lines) ||
-    self.text_lines == other.text_lines
+    physical_equal(text_lines, other_text_lines) ||
+    text_lines == other_text_lines
   ) &&
   (
-    physical_equal(self.known_sigs, other.known_sigs) ||
-    self.known_sigs == other.known_sigs
+    physical_equal(known_sigs, other_known_sigs) ||
+    known_sigs == other_known_sigs
   ) &&
   (
-    physical_equal(self.undo_stack, other.undo_stack) ||
-    self.undo_stack == other.undo_stack
+    physical_equal(undo_stack, other_undo_stack) ||
+    undo_stack == other_undo_stack
   ) &&
   (
-    physical_equal(self.redo_stack, other.redo_stack) ||
-    self.redo_stack == other.redo_stack
+    physical_equal(redo_stack, other_redo_stack) ||
+    redo_stack == other_redo_stack
   )
 }
 

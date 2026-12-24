@@ -388,5 +388,9 @@ fn State::sync_review_navigation_display(self : State, ctx : Ctx) -> State {
   } else {
     self.review_navigation_display
   }
-  { ..self, review_navigation_display: display, }
+  if display == self.review_navigation_display {
+    self
+  } else {
+    { ..self, review_navigation_display: display, }
+  }
 }

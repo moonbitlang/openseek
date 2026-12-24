@@ -208,10 +208,17 @@ pub impl Eq for Doc with fn equal(self, other) {
   if physical_equal(self, other) {
     return true
   }
-  self.stale == other.stale &&
-  self.name == other.name &&
-  self.review == other.review &&
-  self.state == other.state
+  let { name, state, review, stale, } = self
+  let {
+    name: other_name,
+    state: other_state,
+    review: other_review,
+    stale: other_stale,
+  } = other
+  stale == other_stale &&
+  name == other_name &&
+  review == other_review &&
+  state == other_state
 }
 
 ///|
