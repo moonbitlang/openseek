@@ -80,6 +80,7 @@
 
 .sidebar-list {
   --sidebar-conversation-gap: calc(1em / 3);
+  font-size: var(--font-size-md);
   /* The scroll container already accounts for the right inset. */
   padding-left: var(--sidebar-content-inset);
 }
@@ -169,7 +170,6 @@
   padding: 0 var(--space-4);
   border-radius: var(--radius-control);
   color: var(--color-text-primary);
-  font-size: var(--font-size-md);
   cursor: pointer;
 }
 
@@ -544,7 +544,6 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   padding: 0 var(--space-4);
   border-radius: var(--radius-control);
   color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
 }
 
 .workspace-content {

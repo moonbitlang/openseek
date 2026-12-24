@@ -445,8 +445,8 @@ pub fn component(
             class="sidebar-section-toggle",
             style=[
               "justify-content:flex-start", "padding-inline:var(--space-4)", "height:2rem",
-              "font-size:var(--font-size-md)", "font-weight:var(--font-weight-emphasis)",
-              "background:transparent", "color:inherit",
+              "font-size:inherit", "font-weight:var(--font-weight-emphasis)", "background:transparent",
+              "color:inherit",
             ],
             attrs=@html.Attrs::build()
               .aria_expanded((!collapsed).to_string())
