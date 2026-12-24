@@ -250,22 +250,25 @@ async test "isolated ApiState resolves attached workspace for preview_open and a
   )
   let source_doc = root.join("note.pdf")
   @fs.write_text(source_doc.to_string(), "%PDF-1.4\n")
-  let imported = @files.import_attachment(
-    {
-      session: "s-iso",
-      workspace: workspace.resource_path(),
-      source: AttachmentPath(source_doc.resource_path()),
-    },
-    workspaces=state.manager.workspaces(),
-  )
-  assert_true(imported.path.has_prefix(".openseek/attachments/"))
+  guard @files.import_attachment(
+      {
+        session: "s-iso",
+        workspace: workspace.resource_path(),
+        source: AttachmentPath(source_doc.resource_path()),
+      },
+      workspaces=state.manager.workspaces(),
+    )
+    is ImportedAttachment(path=imported_path) else {
+    fail("expected feedback attachment import to succeed")
+  }
+  assert_true(imported_path.has_prefix(".openseek/attachments/"))
   ignore(
     @files.stage_attachments(
       {
         session: "s-iso",
         workspace: workspace.resource_path(),
         source_root: workspace.resource_path(),
-        paths: [imported.path],
+        paths: [imported_path],
       },
       workspaces=state.manager.workspaces(),
     ),

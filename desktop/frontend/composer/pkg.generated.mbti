@@ -109,6 +109,7 @@ pub(all) enum AttachmentFailure {
   Cloud(@cloud_client.Failure)
   Bridge(@interop.BridgeProblem)
   Image(@image_input.Failure)
+  Refused(@protocol.AttachmentRefusal)
   WorkspaceRequired
 }
 
