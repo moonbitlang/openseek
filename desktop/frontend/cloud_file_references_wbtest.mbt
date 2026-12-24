@@ -1073,3 +1073,74 @@ test "Local reveal_file_target strips editor and office suffixes and isolates op
     Some((worktree_uri, "artifact/sub")),
   )
 }
+
+///|
+test "Local standalone (No Project) conversations open, reveal, and share session artifacts" {
+  guard @resource.of_path(@interop.Local, "/home/user/.openseek/conversation")
+    is Some(store_root) else {
+    fail("expected standalone store root")
+  }
+  guard @resource.of_path(
+      @interop.Local,
+      "/home/user/.openseek/conversation/workspaces",
+    )
+    is Some(workspaces_uri) else {
+    fail("expected standalone workspaces URI")
+  }
+  guard @resource.of_path(
+      @interop.Local,
+      "/home/user/.openseek/conversation/workspaces/desktop-test",
+    )
+    is Some(checkout_uri) else {
+    fail("expected standalone checkout URI")
+  }
+  let conv = test_conversation()
+  let base = test_model().with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(workspaces_uri),
+    conversation_directory: Some(
+      (conv.session_id, Available(Some(checkout_uri))),
+    ),
+  })
+  let standalone_checkout = match base.device_state(Local) {
+    Some(dev) => dev.initial_checkout(workspaces_uri)
+    None => fail("expected Local device state")
+  }
+  let model = {
+    ..base.replace_conversation({ ..conv, checkout: standalone_checkout, }),
+    is_desktop: true,
+  }
+  assert_eq(
+    model.session_file_target("artifact/deck.pptx"),
+    Some((store_root, "sessions/\{conv.session_id}/artifacts/deck.pptx")),
+  )
+  assert_eq(
+    model.reveal_file_target("artifact/preview.pdf#page=2"),
+    Some((store_root, "sessions/\{conv.session_id}/artifacts/preview.pdf")),
+  )
+  let artifact_uri = @resource.join_relative(
+    store_root,
+    Relative("sessions/\{conv.session_id}/artifacts/preview.pdf"),
+  )
+  assert_eq(model.host_session_artifact_root(artifact_uri), Some(store_root))
+  assert_eq(model.workspace_file("artifact/preview.pdf"), Some(artifact_uri))
+  // Clicking an artifact link in a standalone conversation advances navigation
+  // and opens the resolved PDF/PPTX document in the right panel.
+  let dispatch = test_dispatch()
+  let (_, pending) = update(dispatch, OpenFile("artifact/preview.pdf"), model)
+  assert_eq(pending.file_panel.file_link_generation, 1)
+  let owner : @interop.ConversationKey = {
+    channel: Local,
+    session: conv.session_id,
+  }
+  let (_, opened) = update(
+    dispatch,
+    OpenPathResolved(
+      FileOpenContext::new(owner, 1),
+      Editor({ path: artifact_uri.path, line: None, column: None, }),
+    ),
+    pending,
+  )
+  assert_true(opened.right_panel_open)
+  assert_eq(@dock.active_file(opened.dock_state()), Some(artifact_uri))
+}

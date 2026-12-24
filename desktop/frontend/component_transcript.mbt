@@ -328,6 +328,13 @@ fn Model::transcript_input(self : Model) -> @transcript_component.Input {
       .unwrap_or(false),
     scroll=self.remembered_scroll(),
     current_project?=conversation.bind(conv => conv.project()),
+    standalone_store?=conversation.bind(conv => {
+      if conv.project() is Some(_) {
+        None
+      } else {
+        Some(@common.ext_uri.dirname(conv.store()))
+      }
+    }),
     root=content.root,
     items=host_transcript_rows(content, conversation),
     can_fork=conversation

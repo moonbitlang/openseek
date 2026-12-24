@@ -159,12 +159,18 @@ fn Model::session_file_target(
     self.active_conversation() is Some(conversation) else {
     return None
   }
+  let standalone_store = if conversation.project() is Some(_) {
+    None
+  } else {
+    Some(@common.ext_uri.dirname(conversation.store()))
+  }
   @transcript.file_target(
     conversation.project(),
     None,
     conversation.session_id,
     conversation.is_archived_read_only(),
     path,
+    standalone_store?,
   )
 }
 

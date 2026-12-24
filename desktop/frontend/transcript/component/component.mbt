@@ -71,6 +71,10 @@ struct Input {
   older_history : Bool
   loading_older_history : Bool
   current_project : @common.Uri?
+  // The global conversation store root (`~/.openseek/conversation`) for
+  // standalone ("No Project") host conversations, kept separate from a
+  // temporarily unresolved project root.
+  standalone_store : @common.Uri?
   // The concrete project or worktree root sent alongside relative Markdown
   // image paths so the owning host, rather than the frontend, resolves them.
   root : @common.Uri?
@@ -111,6 +115,7 @@ pub fn Input::Input(
   older_history~ : Bool = false,
   loading_older_history~ : Bool = false,
   current_project? : @common.Uri,
+  standalone_store? : @common.Uri,
   root~ : @common.Uri?,
   items~ : Array[VisibleRow],
   run? : @transcript.RunHeartbeat,
@@ -141,6 +146,7 @@ pub fn Input::Input(
     older_history,
     loading_older_history,
     current_project,
+    standalone_store,
     root,
     items,
     run,
