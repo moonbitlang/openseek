@@ -87,6 +87,7 @@ const NameChars : Int32 = 40
 
 ///|
 /// MoonBit guidance shared by scouts, workers and reviewers.
+// language = markdown
 const Guidance : String =
   #|# Simplifying MoonBit safely
   #|
@@ -155,6 +156,7 @@ const Guidance : String =
   #|  files.
 
 ///|
+// language = markdown
 const VerifyChange : String =
   #|## Verify
   #|`moon check` and `moon test` for the package, then `moon fmt` with the

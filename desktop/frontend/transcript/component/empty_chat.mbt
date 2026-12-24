@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn random_index(count : Int32) -> Int32 =
   #|count => Math.floor(Math.random() * count)
 

@@ -53,6 +53,7 @@ fn PdfRenderer::release(self : PdfRenderer) -> Unit {
 priv type PdfRenderJob
 
 ///|
+// language = javascript
 extern "js" fn PdfViewport::point(
   self : PdfViewport,
   x : Double,
@@ -61,10 +62,12 @@ extern "js" fn PdfViewport::point(
   #|(v,x,y) => v.convertToViewportPoint(x,y)
 
 ///|
+// language = javascript
 extern "js" fn PdfViewport::size(self : PdfViewport) -> FixedArray[Double] =
   #|v => [v.width,v.height]
 
 ///|
+// language = javascript
 extern "js" fn PdfRenderJob::cancel(self : PdfRenderJob) -> Unit =
   #|task => task.cancel()
 
@@ -75,6 +78,7 @@ fn load_pdf_renderer() -> @js.Promise[PdfRuntime] {
 }
 
 ///|
+// language = javascript
 extern "js" fn import_pdf_renderer(base : String) -> @js.Promise[PdfRuntime] =
   #|async base => {
   #|  const asset = path => new URL(base + path, document.baseURI).href;
@@ -92,6 +96,7 @@ extern "js" fn import_pdf_renderer(base : String) -> @js.Promise[PdfRuntime] =
   #|}
 
 ///|
+// language = javascript
 extern "js" fn start_pdf_worker(
   runtime : @js.Promise[PdfRuntime],
 ) -> @js.Promise[PdfWorker] =
@@ -107,12 +112,14 @@ extern "js" fn start_pdf_worker(
   #|})
 
 ///|
+// language = javascript
 extern "js" fn PdfWorker::destroy(self : PdfWorker) -> Unit =
   #|handle => handle.worker.destroy()
 
 ///|
 // The host returns a single PDF page. PDF.js retains the loaded document
 // through the render task, including cancellation.
+// language = javascript
 extern "js" fn PdfWorker::paint(
   self : PdfWorker,
   data : String,

@@ -224,6 +224,7 @@ extern "js" fn scroll_main_to_bottom() -> Unit = "() => { requestAnimationFrame(
 ///|
 /// GET `url` and resolve to its body text; a non-2xx status or a network
 /// failure rejects with `HTTP <code> <reason>` or the browser's message.
+// language = javascript
 extern "js" fn browser_fetch_text(url : String) -> @js.Promise[String] =
   #|(url) => fetch(url).then((response) => {
   #|  if (!response.ok) {

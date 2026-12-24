@@ -37,6 +37,7 @@ fn main {
     }
     catalog.push({ "id": id, "description": text[:end].to_owned() })
     script.write_string("    \{Json::string(id).stringify()} => (\n")
+    script.write_string("      // language = markdown\n")
     for line in text[end + 2:].split("\n") {
       script.write_string("      #|\{line}\n")
     }
@@ -60,5 +61,9 @@ fn main {
       $|
     ),
   )
-  @fs.write_text(script_output, script.to_string(), create_mode=CreateOrTruncate)
+  @fs.write_text(
+    script_output,
+    script.to_string(),
+    create_mode=CreateOrTruncate,
+  )
 }

@@ -204,6 +204,7 @@ const NameChars : Int = 40
 ///|
 /// Guidance for workers and reviewers on shrinking a package's API and
 /// avoiding the traps past sweeps hit.
+// language = markdown
 const Guidance : String =
   #|# Shrinking a MoonBit package's public API
   #|
