@@ -1,7 +1,6 @@
 import {
   "moonbitlang/openseek/mcp/wire",
   "moonbitlang/openseek/jsonrpc",
-  "moonbitlang/openseek/internal/image_validate",
   "moonbitlang/openseek_protocol" @protocol,
 }
 

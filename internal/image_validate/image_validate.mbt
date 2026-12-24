@@ -82,9 +82,9 @@ pub fn validate(image : @protocol.Image) -> Unit raise ImageValidationError {
       let config = @gif.decode_config(image.bytes) catch {
         error => raise CorruptImage(media_type~, detail="\{error}")
       }
-      check_dimensions(media_type, config)
+      check_dimensions(image.media_type, config)
       ignore(
-        @gif.decode(image.bytes, max_pixels=MaxImagePixels) catch {
+        @gif.decode_all(image.bytes, max_pixels=MaxImagePixels) catch {
           error => raise CorruptImage(media_type~, detail="\{error}")
         },
       )

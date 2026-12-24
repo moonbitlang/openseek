@@ -85,9 +85,6 @@ fn server_reply(request : Json) -> Json? {
 }
 
 ///|
-let test_png_base64 : String = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
-
-///|
 /// `server_reply`, except that every `tools/call` answers with a caption, a PNG
 /// image, and an SVG image the model cannot receive.
 fn image_reply(request : Json) -> Json? {
@@ -97,11 +94,7 @@ fn image_reply(request : Json) -> Json? {
         ok(request, {
           "content": [
             { "type": "text", "text": "a screenshot" },
-            {
-              "type": "image",
-              "data": test_png_base64,
-              "mimeType": "image/png",
-            },
+            { "type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png" },
             { "type": "image", "data": "PHN2Zy8+", "mimeType": "image/svg+xml" },
           ],
         }),
@@ -227,10 +220,7 @@ async test "call_tool returns image content as image input" {
     )
     assert_eq(output.images.length(), 1)
     assert_eq(output.images[0].media_type, "image/png")
-    assert_eq(
-      output.images[0],
-      @protocol.Image::from_base64(media_type="image/png", test_png_base64),
-    )
+    assert_eq(output.images[0].bytes, b"\x89PNG\r\n\x1a\n")
   })
 }
 

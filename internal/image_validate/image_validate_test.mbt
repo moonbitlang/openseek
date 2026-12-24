@@ -50,6 +50,7 @@ test "validate rejects truncated JPEG and GIF bytes" {
     (b"\xff\xd8\xff", "image/jpeg"),
     (valid_jpeg[:valid_jpeg.length() - 4].to_owned(), "image/jpeg"),
     (b"GIF89a", "image/gif"),
+    (valid_gif[:valid_gif.length() - 1].to_owned(), "image/gif"),
     (valid_gif[:valid_gif.length() - 4].to_owned(), "image/gif"),
   ]
   for pair in bad_cases {
@@ -64,6 +65,33 @@ test "validate rejects truncated JPEG and GIF bytes" {
     }
     assert_true(rejected, msg=expected_media_type)
   }
+}
+
+///|
+test "validate rejects animated GIF with damaged subsequent frame" {
+  let frame = @gif.decode_all(@gif.encode(sample_rgba(4, 4))).images[0]
+  let anim = @gif.encode_all({
+    images: [frame, frame],
+    delays: [10, 10],
+    loop_count: 0,
+    disposals: [@gif.DISPOSAL_NONE, @gif.DISPOSAL_NONE],
+    config: { width: 4, height: 4, color_model: Paletted, },
+    background_index: b'\x00',
+  })
+  // Valid 2-frame GIF passes.
+  @image_validate.validate(@protocol.Image::from_bytes(anim))
+  // Truncating inside the second frame (keeping frame 1 intact) must fail.
+  let truncated_second = @protocol.Image::from_bytes(
+    anim[:anim.length() - 6].to_owned(),
+  )
+  let rejected = try {
+    @image_validate.validate(truncated_second)
+    false
+  } catch {
+    CorruptImage(media_type="image/gif", ..) => true
+    _ => false
+  }
+  assert_true(rejected)
 }
 
 ///|

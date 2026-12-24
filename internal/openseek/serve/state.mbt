@@ -188,18 +188,8 @@ fn decode_serve_command(json : Json) -> Result[ServeCommand, String] {
     Err(message) => return Err(message)
   }
   match command {
-    Prompt(content~, submission_id~) => {
-      @image_validate.validate_content(content) catch {
-        error => return Err("\{error}")
-      }
-      Ok(Prompt(content, submission_id~))
-    }
-    Steer(content~, submission_id~) => {
-      @image_validate.validate_content(content) catch {
-        error => return Err("\{error}")
-      }
-      Ok(Steer(content, submission_id~))
-    }
+    Prompt(content~, submission_id~) => Ok(Prompt(content, submission_id~))
+    Steer(content~, submission_id~) => Ok(Steer(content, submission_id~))
     JobsSnapshot(request_id~) => Ok(JobsSnapshot(request_id~))
     JobStop(request_id~, generation~, job_id~) =>
       Ok(JobStop(request_id~, generation~, job_id~))
@@ -227,4 +217,24 @@ fn remove_next_pending_prompt(pending : Array[PendingWork]) -> Unit {
 ///|
 fn has_pending_prompt(pending : Array[PendingWork]) -> Bool {
   pending.any(work => work is PendingPrompt(_, ..))
+}
+
+///|
+/// Validate images on an incoming steer before enqueueing it. When validation
+/// fails, emit both the diagnostic `CommandError` and a correlated
+/// `SteerDropped` carrying the original content and `submission_id` so the
+/// controller can restore the rejected draft instead of losing it silently.
+fn invalid_steer_events(
+  content : @agent_session.Content,
+  submission_id : String?,
+) -> Array[@protocol.Event]? {
+  try @image_validate.validate_content(content) catch {
+    error =>
+      Some([
+        CommandError(error="\{error}"),
+        SteerDropped(content~, submission_id~),
+      ])
+  } noraise {
+    _ => None
+  }
 }
