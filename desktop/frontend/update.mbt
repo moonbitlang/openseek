@@ -15499,7 +15499,7 @@ test "peer provider or endpoint change clears staged API key" {
       original: Some("peer-model"),
       id: "peer-model",
       label: "Editing",
-      window: "1000000",
+      window: CustomModelWindow::parse("1000000"),
     }),
   }
   let (_, peer_removed) = update_dev(

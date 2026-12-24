@@ -6,7 +6,7 @@
 ///|
 fn Model::skills_library_choices(
   self : Model,
-) -> Array[@source_selector.Choice[@skills.Library]] {
+) -> Array[@select.Choice[@skills.Library]] {
   self.source_choices(
     self.cloud_skills_access().map(access => @skills.Cloud(access)),
     channel => @skills.Host(channel),

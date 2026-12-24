@@ -78,11 +78,23 @@
   overflow-wrap: anywhere;
 }
 
-/* A description that states why the field's value was refused, not a hint. */
-.form-row-description.danger {
+.inline-error {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   color: var(--color-danger);
   -webkit-user-select: text;
   user-select: text;
+}
+
+.dialog-content > * + .inline-error,
+.form-layout + .inline-error,
+.inline-error + button {
+  margin-top: var(--space-3);
 }
 
 .form-row-controls {
@@ -100,6 +112,21 @@
   width: auto;
   flex-direction: column;
   align-items: stretch;
+}
+
+.form-row .form-input {
+  --rui-control-font-size: var(--font-size-sm);
+}
+
+@media (width > 760px) {
+  .form-row:not(.stack) .form-input {
+    --app-input-width: var(--form-input-width, 13.5rem);
+  }
+
+  .form-row:not(.stack) .form-input.compact {
+    --app-input-width: var(--form-input-width, 8rem);
+    text-align: var(--form-number-align, end);
+  }
 }
 
 /* Keep the model editor actions aligned. */
@@ -155,7 +182,27 @@
   }
 }
 
+.search-field {
+  --rui-ring: var(--color-focus-ring);
+}
+
+.search-field.compact {
+  --icon-size: var(--icon-sm);
+  --rui-input-group-height: 1.875rem;
+  --rui-input-group-padding-start: 6px;
+  min-height: 0 !important;
+}
+
+.search-field.compact input {
+  --rui-control-font-size: var(--font-size-xs);
+  --rui-control-line-height: 1.25;
+}
+
 @media (max-width: 760px) {
+  .search-field input[data-slot] {
+    --rui-control-font-size: max(16px, 1em);
+  }
+
   .form-row {
     flex-direction: column;
     align-items: stretch;

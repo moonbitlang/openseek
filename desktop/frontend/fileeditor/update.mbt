@@ -3673,7 +3673,7 @@ fn update_inner(
           removed_directory_reads[path] = RetryAfterReply
           (@cmd.none, { ..selected, removed_directory_reads, })
         } else if state.children.contains(path) {
-          (focus_breadcrumb_entry_after_render(0), selected)
+          (focus_after_render(breadcrumb_entry_id(0)), selected)
         } else if state.loading.contains(path) {
           (@cmd.none, selected)
         } else {
@@ -3834,7 +3834,7 @@ fn update_inner(
         }
         let breadcrumb_cmd = if state.highlighted is Some(highlighted) &&
           highlighted == path {
-          focus_breadcrumb_entry_after_render(0)
+          focus_after_render(breadcrumb_entry_id(0))
         } else {
           @cmd.none
         }

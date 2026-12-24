@@ -464,15 +464,15 @@ fn api_balance_row(
   @ui.form_row(
     label,
     [
-      @html.span(
-        class=if warning {
-          "form-row-description danger"
-        } else {
-          "form-row-description"
-        },
-        attrs=@html.Attrs::build().role("status"),
-        text,
-      ),
+      if warning {
+        @ui.inline_error(text, announce=Status)
+      } else {
+        @html.span(
+          class="form-row-description",
+          attrs=@html.Attrs::build().role("status"),
+          text,
+        )
+      },
       @html.div(class="api-key-buttons", [
         @rui.button(
           variant=secondary_variant,

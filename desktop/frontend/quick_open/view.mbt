@@ -119,22 +119,18 @@ fn key_attrs(emit : @cmd.Emit[Msg], selected : Int32?) -> @html.Attrs {
 
 ///|
 fn empty_view(open : Open, locale : @i18n.Locale) -> @html.Html {
-  let (class, message) = match (open.phase, open.provider()) {
-    (Debouncing | Loading, Files) =>
-      ("quick-open-empty", Message::IndexingFiles.text(locale))
-    (Debouncing | Loading, Symbols) =>
-      ("quick-open-empty", Message::SearchingSymbols.text(locale))
-    (Failed, Files) =>
-      ("quick-open-empty error", Message::FileSearchFailed.text(locale))
-    (Failed, Symbols) =>
-      ("quick-open-empty error", Message::SymbolSearchFailed.text(locale))
-    (Ready, Files) => ("quick-open-empty", Message::NoFiles.text(locale))
-    (Ready, Symbols) => ("quick-open-empty", Message::NoSymbols.text(locale))
+  let message : Message = match (open.phase, open.provider()) {
+    (Debouncing | Loading, Files) => IndexingFiles
+    (Debouncing | Loading, Symbols) => SearchingSymbols
+    (Failed, Files) => FileSearchFailed
+    (Failed, Symbols) => SymbolSearchFailed
+    (Ready, Files) => NoFiles
+    (Ready, Symbols) => NoSymbols
   }
-  @html.div(
-    class~,
+  @ui.list_message(
+    message.text(locale),
+    tone=if open.phase is Failed { Error } else { Neutral },
     attrs=@html.Attrs::build().role("status").aria_live("polite"),
-    message,
   )
 }
 
@@ -166,9 +162,7 @@ fn dialog_contents(
     (Message::SearchSymbols.text(locale), Message::Symbols.text(locale))
   }
   let base_input_attrs = key_attrs(emit, selected)
-    .id(InputId)
     .role("combobox")
-    .aria_label(dialog_label)
     .aria_controls(ListId)
     .aria_expanded("true")
     .aria_autocomplete("list")
@@ -182,12 +176,15 @@ fn dialog_contents(
   let rows : Array[@html.Html] = [
     for index, item in open.items => {
       let selected = index == open.selected
-      @html.div(
-        class=if selected {
-          "quick-open-row selected"
-        } else {
-          "quick-open-row"
-        },
+      @ui.picker_row(
+        item.name(),
+        @html.span(
+          class="quick-open-kind codicon \{item.icon_class()}",
+          attrs=@html.Attrs::build().aria_hidden("true"),
+          ([] : Array[@html.Html]),
+        ),
+        Detail(item.detail()),
+        selected~,
         attrs=@html.Attrs::build()
           .id(row_id(index))
           .role("option")
@@ -197,17 +194,6 @@ fn dialog_contents(
             event.prevent_default()
             emit(Pick(index))
           }),
-        [
-          @html.span(
-            class="quick-open-kind codicon \{item.icon_class()}",
-            attrs=@html.Attrs::build().aria_hidden("true"),
-            ([] : Array[@html.Html]),
-          ),
-          @html.div(class="quick-open-row-text", [
-            @html.div(class="quick-open-name", item.name()),
-            @html.div(class="quick-open-detail", item.detail()),
-          ]),
-        ],
       )
     }
   ]
@@ -221,16 +207,15 @@ fn dialog_contents(
     _ => "false"
   }
   @html.div([
-    @rui.input_group(class="quick-open-input-wrap", [
-      @rui.input_group_addon(for_=InputId, @icons.icon(@icons.icon_search)),
-      @rui.input_group_input(
-        input_type=@html.InputType::Text,
-        value=open.value,
-        placeholder~,
-        on_input=emit.map(value => ValueChanged(value)),
-        attrs=input_attrs,
-      ),
-    ]),
+    @ui.search_field(
+      class="quick-open-input-wrap",
+      id=InputId,
+      label=dialog_label,
+      value=open.value,
+      placeholder~,
+      on_input=emit.map(value => ValueChanged(value)),
+      input_attrs~,
+    ),
     @html.div(
       class="quick-open-group-label",
       attrs=@html.Attrs::build().id("quick-open-group-label"),

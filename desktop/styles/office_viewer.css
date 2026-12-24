@@ -1483,8 +1483,7 @@ html[data-document-toolbar="compact"] .native-document .viewer-breadcrumb:not(:h
 }
 
 .office-notes-chevron {
-  width: 12px;
-  text-align: center;
+  --icon-size: var(--icon-sm);
   color: var(--color-text-muted);
 }
 

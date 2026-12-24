@@ -5,16 +5,25 @@ import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "openseek_desktop/frontend/mobile_shell",
 }
 
 // Values
-pub fn option_contents(String, description~ : String?, selected~ : Bool?, ellipsis? : Bool) -> Array[@html.Html]
+pub fn[T : Eq] component(@rabbita.Val[Input[T]?], id~ : String, class? : String, @cmd.Emit[T]) -> @rabbita.Val[@html.Html]
 
-pub fn setting(id~ : String, options~ : Array[SettingOption], selected~ : String, aria_label~ : String, change~ : @cmd.Emit[String], disabled? : Bool, class? : String) -> @rabbita.Val[@html.Html]
+pub fn option_contents(String, description~ : String?, selected~ : Bool?, ellipsis? : Bool) -> Array[@html.Html]
 
 // Errors
 
 // Types and methods
+#derive(Eq)
+pub(all) struct Choice[T] {
+  value : T
+  key : String
+  label : String
+  available : Bool
+}
+
 pub(all) struct Control {
   id : String
   groups : Array[Group]
@@ -38,6 +47,15 @@ pub(all) struct Group {
   label : String
   options : Array[ViewOption]
 }
+
+#derive(Eq)
+pub(all) struct Input[T] {
+  label : String
+  selected : T
+  choices : Array[Choice[T]]
+}
+pub fn[T : Eq, M] Input::picker(Self[T], @mobile_shell.Form[M], String, (T) -> M, enabled? : Bool) -> Unit
+pub fn Input::setting(String, String, Array[SettingOption], disabled? : Bool) -> Self[String]
 
 #derive(Eq)
 pub(all) struct SettingOption {

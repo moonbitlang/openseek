@@ -84,7 +84,7 @@ fn app_shortcut_sub_loader(
       let mut files = files
       let mut symbols = symbols
       let target = @dom.document().as_event_target()
-      let is_apple = app_shortcut_platform_is_apple()
+      let is_apple = @interop.browser_is_apple()
       let listener : @dom.Listener = event => {
         guard event.to_keyboard_event() is Some(keyboard) &&
           app_shortcut_message(keyboard, is_apple) is Some(message) else {
@@ -182,43 +182,10 @@ fn app_shortcut_subscription(emit : @cmd.Emit[Msg], model : Model) -> @sub.Sub {
 }
 
 ///|
-/// Browser platform label used to select Cmd on Apple systems and Ctrl
-/// elsewhere, leaving Ctrl chords available to terminal programs on Apple.
-fn app_shortcut_browser_platform() -> String {
-  let navigator = @js.Value::cast_from(@dom.window().navigator())
-  if @interop.js_prop(navigator, "userAgentData") is Some(user_agent_data) &&
-    @interop.js_prop(user_agent_data, "platform") is Some(value) &&
-    (@js.Cast::into(value) : String?) is Some(platform) &&
-    !platform.is_empty() {
-    return platform
-  }
-  if @interop.js_prop(navigator, "platform") is Some(value) &&
-    (@js.Cast::into(value) : String?) is Some(platform) {
-    platform
-  } else {
-    ""
-  }
-}
-
-///|
-fn browser_platform_is_apple(platform : String) -> Bool {
-  let platform = platform.to_lower()
-  platform.contains("mac") ||
-  platform.contains("iphone") ||
-  platform.contains("ipad") ||
-  platform.contains("ipod")
-}
-
-///|
-fn app_shortcut_platform_is_apple() -> Bool {
-  browser_platform_is_apple(app_shortcut_browser_platform())
-}
-
-///|
 fn Model::context_menu_input(self : Model) -> @action_menu.ContextInput {
   let platform = if !self.is_desktop {
     @action_menu.Web
-  } else if browser_platform_is_apple(app_shortcut_browser_platform()) {
+  } else if @interop.browser_is_apple() {
     @action_menu.MacOS
   } else if @common.platform_is_win32() {
     @action_menu.Windows
@@ -734,7 +701,7 @@ fn main {
             android~,
             mobile~,
             native_sidebar~,
-            is_apple=app_shortcut_platform_is_apple(),
+            is_apple=@interop.browser_is_apple(),
           ),
           emit(Init),
         )
@@ -1542,10 +1509,12 @@ fn main {
         },
       },
     )
-    let shell_overlays = @rabbita.Val::map2(
-      quick_open_html,
+    let shell_overlays = quick_open_html.map3(
       selection_actions_html,
-      (quick_open, selection_actions) => (quick_open, selection_actions),
+      github_import_dialog(emit, state),
+      (quick_open, selection_actions, github) => {
+        (quick_open, selection_actions, github)
+      },
     )
     let shell = state.view8(
       terminal_html,
@@ -1598,7 +1567,7 @@ fn main {
     let shortcuts = @keyboard_shortcuts.component(
       open=state.map(model => model.keyboard_shortcuts_open),
       locale~,
-      is_apple=app_shortcut_platform_is_apple(),
+      is_apple=@interop.browser_is_apple(),
       is_desktop=desktop,
       on_close=emit(CloseKeyboardShortcuts),
       on_open_sub=close => {

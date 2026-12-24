@@ -229,34 +229,24 @@ pub fn[T : Eq] content(
                 .data_set("slot", "menu-content")
                 .data_set("state", "open")
                 .on_keydown(event => {
-                  match event.key() {
-                    "ArrowDown" => {
+                  match navigation(event) {
+                    Some(Move(target)) => {
                       event.prevent_default()
-                      move_menu_focus_cmd(content_id~, target=Step(1))
+                      move_menu_focus_cmd(content_id~, target~, roving=true)
                     }
-                    "ArrowUp" => {
-                      event.prevent_default()
-                      move_menu_focus_cmd(content_id~, target=Step(-1))
-                    }
-                    "Home" => {
-                      event.prevent_default()
-                      move_menu_focus_cmd(content_id~, target=First)
-                    }
-                    "End" => {
-                      event.prevent_default()
-                      move_menu_focus_cmd(content_id~, target=Last)
-                    }
-                    "Enter" | " " => {
-                      event.prevent_default()
-                      activate_focused_item_cmd(content_id~)
-                    }
-                    "Escape" => {
-                      event.prevent_default()
+                    Some(Dismiss) => {
                       event.stop_propagation()
                       menu.close(restore_focus=true)
                     }
-                    "Tab" => menu.close(restore_focus=false)
-                    _ => @cmd.none
+                    None =>
+                      match event.key() {
+                        "Enter" | " " => {
+                          event.prevent_default()
+                          activate_focused_item_cmd(content_id~)
+                        }
+                        "Tab" => menu.close(restore_focus=false)
+                        _ => @cmd.none
+                      }
                   }
                 }),
               body,

@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/immut/vector",
   "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/icons",
   "moonbit-community/rabbita/svg",
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
@@ -10,8 +11,10 @@ import {
   "moonbitlang/editor/base/common",
   "openseek_desktop/frontend/internal/uuid/browser" @uuid,
   "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/keyboard_shortcuts",
   "openseek_desktop/frontend/resource",
   "openseek_desktop/frontend/terminal/pty",
+  "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/ui/xterm",
 }
 

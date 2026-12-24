@@ -55,10 +55,13 @@ pub fn State::settings_controls(
         @rui.button(@settings.text(locale, RestartToInstall(version))),
       )
     Downloading(version~, progress~) => {
-      let (fill_class, fill_style) = match progress.percentage() {
+      let fill = match progress.percentage() {
         Some(percent) =>
-          ("update-progress-fill", ["--progress-width: \{percent}%"])
-        None => ("update-progress-fill indeterminate", [])
+          @ui.progress_fill(
+            class="update-progress-fill",
+            percent_tenths=percent * 10,
+          )
+        None => @ui.progress_fill(class="update-progress-fill indeterminate")
       }
       controls.push(
         @html.div(class="update-progress", [
@@ -66,12 +69,7 @@ pub fn State::settings_controls(
             class="update-status",
             progress.status_text(version, locale~),
           ),
-          // The runtime supplies only the measured percentage. CSS owns the
-          // width property and appearance; the adjacent text is the
-          // accessible progress value.
-          @html.div(class="update-progress-track", [
-            @html.div(class=fill_class, style=fill_style, ""),
-          ]),
+          @ui.progress_track(class="update-progress-track", [fill]),
         ]),
       )
     }
@@ -113,35 +111,21 @@ pub fn State::confirm_restart_modal(
   dispatch : @cmd.Emit[Msg],
   locale~ : @i18n.Locale = English,
 ) -> @html.Html {
-  @rui.dialog(
+  @ui.confirmation_dialog(
     id=RestartDialogId,
-    class="dialog-size-small",
-    show_close=false,
+    cancel_label=text(locale, KeepWorking),
+    confirm_label=text(locale, RestartNow),
+    destructive=false,
     on_close=_ => dispatch(CancelRestart),
-    attrs=@html.Attrs::build().aria_labelledby("update-restart-title"),
     if self is ConfirmingRestart(version~) {
-      [
-        @rui.dialog_header(
-          @rui.dialog_title(
-            id="update-restart-title",
-            text(locale, RestartQuestion(version)),
-          ),
-        ),
-        @html.div(text(locale, InterruptForUpdate)),
-        @rui.dialog_footer([
-          @rui.button(
-            variant=Outline,
-            on_click=@dialog.close(RestartDialogId),
-            text(locale, KeepWorking),
-          ),
-          @rui.button(
-            on_click=dispatch(ConfirmRestart),
-            text(locale, RestartNow),
-          ),
-        ]),
-      ]
+      Some({
+        title: text(locale, RestartQuestion(version)),
+        message: text(locale, InterruptForUpdate),
+        cancel: Run(@dialog.close(RestartDialogId)),
+        confirm: dispatch(ConfirmRestart),
+      })
     } else {
-      []
+      None
     },
   )
 }

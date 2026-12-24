@@ -828,7 +828,7 @@ fn settings_sign_in_controls(
   let controls : Array[@html.Html] = if model.connecting {
     [
       @html.span(
-        class="conversation-load-spinner",
+        class="spinner accent",
         attrs=@html.Attrs::build().aria_hidden("true"),
         "",
       ),
@@ -933,11 +933,7 @@ fn settings_account_banner(
         @html.div(class="settings-profile-actions", controls),
       ]),
       if model.error is Some(failure) {
-        @html.div(
-          class="form-row-description danger",
-          attrs=@html.Attrs::build().role("alert"),
-          failure.text(locale),
-        )
+        @ui.inline_error(failure.text(locale), announce=Alert)
       } else {
         @html.nothing
       },
@@ -968,8 +964,8 @@ fn settings_privacy_row(
   }
   if preferences.error is Some(error) {
     controls.push(
-      @html.span(
-        attrs=@html.Attrs::build().role("alert"),
+      @ui.inline_error(
+        announce=Alert,
         @settings.text(
           locale,
           if preferences.value is Some(_) {
@@ -1046,7 +1042,7 @@ fn settings_notifications_row(
       )
   }
   if error is Some(error) {
-    controls.push(@html.span(attrs=@html.Attrs::build().role("alert"), error))
+    controls.push(@ui.inline_error(error, announce=Alert))
   }
   Some(
     @ui.form_row(
@@ -1269,7 +1265,7 @@ fn api_settings_rows(
       @settings.text(model.locale, EndpointUrl),
       [
         @rui.input(
-          class="setting-input",
+          class="form-input",
           input_type=@html.InputType::Text,
           value=model.custom_url,
           placeholder="https://host/v1",
@@ -1310,7 +1306,7 @@ fn api_settings_rows(
           @settings.text(model.locale, label),
           [
             @rui.input(
-              class="setting-input",
+              class="form-input",
               input_type=@html.InputType::Password,
               value=model.setup_api_key,
               placeholder=if model.key_saved {
@@ -1447,7 +1443,7 @@ fn openai_oauth_account_row(
     controls.push(@html.div(class="api-key-buttons", action_buttons))
     controls.push(
       @rui.input(
-        class="setting-input",
+        class="form-input",
         input_type=@html.InputType::Text,
         value=model.openai_oauth_callback_input,
         placeholder=@settings.text(model.locale, OpenAIOAuthCallbackPlaceholder),
@@ -1565,12 +1561,12 @@ fn openai_oauth_account_row(
     )
   }
   if oauth.last_error is Some(err) && !err.is_blank() {
-    controls.push(@html.span(class="form-row-description danger", err))
+    controls.push(@ui.inline_error(err, announce=Inherit))
   }
   if oauth.models_error is Some(err) &&
     !err.is_blank() &&
     oauth.last_error != Some(err) {
-    controls.push(@html.span(class="form-row-description danger", err))
+    controls.push(@ui.inline_error(err, announce=Inherit))
   }
   @ui.form_row(
     @settings.text(model.locale, Account),
@@ -1614,7 +1610,7 @@ fn engine_preferences_section(
       @settings.text(locale, MaxSteps),
       [
         @rui.input(
-          class="setting-input",
+          class="form-input compact",
           input_type=@html.InputType::Number,
           value=max_steps,
           placeholder="1000",
@@ -1967,13 +1963,7 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         model.ssh_ui.hosts.any(host => host.id == id) {
         card.push(@html.p(ssh_connection_status(model, id)))
         if model.ssh_ui.host_errors.get(id) is Some(error) {
-          card.push(
-            @html.pre(
-              class="ssh-error",
-              attrs=@html.Attrs::build().role("alert"),
-              error,
-            ),
-          )
+          card.push(@ui.inline_error(error, announce=Alert, verbatim=true))
         }
       } else {
         card.push(@html.p(shell_text(model.locale, ConnectingDevice)))
@@ -2238,12 +2228,12 @@ fn view(
   right_panel_html : @html.Html,
   composer_html : @html.Html,
   sidebar_html : @html.Html,
-  shell_overlays : (@html.Html, @html.Html),
+  shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
   native_page? : NativePageLifecycle,
   native_editor~ : Bool = false,
 ) -> @html.Html {
-  let (quick_open_html, selection_actions_html) = shell_overlays
+  let (quick_open_html, selection_actions_html, github_import_html) = shell_overlays
   let column = model.chat_column()
   let notice = model.page_notice(column)
   // The host supplies the cover, welcome screen or unavailable-route actions.
@@ -2540,7 +2530,7 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
-    github_import_dialog(dispatch, model),
+    github_import_html,
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
@@ -2750,10 +2740,11 @@ fn notifications_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
   ]
   for toast in model.notifications {
     toasts.push(
-      @html.div(
-        class="notification",
-        title=shell_text(model.locale, DismissLabel),
-        on_click=dispatch(DismissNotification(toast.id)),
+      @ui.notification(
+        Toast(
+          shell_text(model.locale, DismissLabel),
+          dispatch(DismissNotification(toast.id)),
+        ),
         toast.message.text(model.locale),
       ),
     )

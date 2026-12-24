@@ -180,20 +180,18 @@ fn mode_control(
 ) -> @html.Html {
   @ui.segmented_control(variant=Tinted, class="search-mode", [
     @ui.segmented_option(
-      active=mode is Text,
+      selection=Pressed(mode is Text),
       class="search-mode-button",
       attrs=@html.Attrs::build()
         .aria_label(ui(locale, TextSearch))
-        .aria_pressed((mode is Text).to_string())
         .on_click(_ => emit(ModeChanged(Text))),
       ui(locale, TextLabel),
     ),
     @ui.segmented_option(
-      active=mode is Semantic,
+      selection=Pressed(mode is Semantic),
       class="search-mode-button",
       attrs=@html.Attrs::build()
         .aria_label(ui(locale, CodeSearch))
-        .aria_pressed((mode is Semantic).to_string())
         .on_click(_ => emit(ModeChanged(Semantic))),
       ui(locale, CodeLabel),
     ),
@@ -425,6 +423,59 @@ fn result_row(
 }
 
 ///|
+priv enum GroupHeading {
+  FileHeading(String)
+  PatternHeading(String)
+}
+
+///|
+fn result_group(
+  page : Page,
+  heading : GroupHeading,
+  key : String,
+  count : Int32,
+  emit : @cmd.Emit[Msg],
+  selection? : @html.Html,
+  rows : () -> Array[@html.Html],
+) -> @html.Html {
+  let expanded = !page.collapsed.get(key).unwrap_or(false)
+  let children = [
+    @ui.disclosure_indicator(expanded~, class="search-file-chevron"),
+  ]
+  let (prefix, title) = match heading {
+    FileHeading(path) => {
+      let (name, parent) = file_label(path)
+      children.push(@html.span(class="search-file-name", name))
+      children.push(
+        @html.span(class="search-file-parent ellipsis-label", parent),
+      )
+      ("search-file", path)
+    }
+    PatternHeading(pattern) => {
+      children.push(
+        @html.span(class="search-semantic-pattern ellipsis-label", pattern),
+      )
+      ("search-semantic-pattern", pattern)
+    }
+  }
+  children.push(@html.span(class="group-count", count.to_string()))
+  if selection is Some(action) {
+    children.push(action)
+  }
+  @html.div(class=prefix + "-group", [
+    @html.button(
+      class="search-group-header " + prefix + "-header",
+      title~,
+      attrs=@html.Attrs::build()
+        .aria_expanded(expanded.to_string())
+        .on_click(_ => emit(ToggleFile(key))),
+      children,
+    ),
+    @html.div(class=prefix + "-results", if expanded { rows() } else { [] }),
+  ])
+}
+
+///|
 fn file_group_view(
   locale~ : @i18n.Locale = English,
   page : Page,
@@ -432,48 +483,9 @@ fn file_group_view(
   emit : @cmd.Emit[Msg],
   open_match : (String, @common.Range) -> @cmd.Cmd,
 ) -> @html.Html {
-  let collapsed = page.collapsed.get(group.path).unwrap_or(false)
-  let (name, parent) = file_label(group.path)
-  let rows = if collapsed {
-    ([] : Array[@html.Html])
-  } else {
+  result_group(page, FileHeading(group.path), group.path, group.count, emit, () => {
     group.matches.map(result => result_row(locale~, result, open_match))
-  }
-  @html.div(class="search-file-group", [
-    @html.button(
-      class="search-group-header search-file-header",
-      title=group.path,
-      attrs=@html.Attrs::build()
-        .aria_expanded((!collapsed).to_string())
-        .on_click(_ => emit(ToggleFile(group.path))),
-      [
-        @html.span(
-          class="search-file-chevron",
-          attrs=@html.Attrs::build().aria_hidden("true"),
-          @svg.svg(
-            width=12,
-            height=12,
-            view_box="0 0 12 12",
-            attrs=@svg.Attrs::build()
-              .fill("none")
-              .stroke("currentColor")
-              .stroke_width("1.5")
-              .stroke_linecap("round")
-              .stroke_linejoin("round"),
-            [
-              @svg.path(
-                d=if collapsed { "M4 2 8 6 4 10" } else { "M2 4 6 8 10 4" },
-              ),
-            ],
-          ),
-        ),
-        @html.span(class="search-file-name", name),
-        @html.span(class="search-file-parent ellipsis-label", parent),
-        @html.span(class="group-count", "\{group.count}"),
-      ],
-    ),
-    @html.div(class="search-file-results", rows),
-  ])
+  })
 }
 
 ///|
@@ -750,47 +762,24 @@ fn semantic_file_group_view(
   open_match : (String, @common.Range) -> @cmd.Cmd,
 ) -> @html.Html {
   let path = group.key
-  let collapsed = page.collapsed
-    .get(semantic_file_key(pattern, path))
-    .unwrap_or(false)
-  let (name, parent) = file_label(path)
-  let rows = if collapsed {
-    ([] : Array[@html.Html])
-  } else {
-    group.hits.map(hit => {
-      semantic_hit_view(locale~, page, hit, emit, open_match)
-    })
-  }
-  @html.div(class="search-file-group", [
-    @html.button(
-      class="search-group-header search-file-header",
-      title=path,
-      attrs=@html.Attrs::build()
-        .aria_expanded((!collapsed).to_string())
-        .on_click(_ => emit(ToggleFile(semantic_file_key(pattern, path)))),
-      [
-        @html.span(
-          class="search-file-chevron",
-          attrs=@html.Attrs::build().aria_hidden("true"),
-          if collapsed {
-            "›"
-          } else {
-            "⌄"
-          },
-        ),
-        @html.span(class="search-file-name", name),
-        @html.span(class="search-file-parent ellipsis-label", parent),
-        @html.span(class="group-count", "\{group.count}"),
-        semantic_group_select_view(
-          page.semantic_group_selected(pattern~, path~),
-          "file",
-          ToggleSemanticGroup(pattern~, path=Some(path)),
-          emit,
-        ),
-      ],
+  result_group(
+    page,
+    FileHeading(path),
+    semantic_file_key(pattern, path),
+    group.count,
+    emit,
+    selection=semantic_group_select_view(
+      page.semantic_group_selected(pattern~, path~),
+      "file",
+      ToggleSemanticGroup(pattern~, path=Some(path)),
+      emit,
     ),
-    @html.div(class="search-file-results", rows),
-  ])
+    () => {
+      group.hits.map(hit => {
+        semantic_hit_view(locale~, page, hit, emit, open_match)
+      })
+    },
+  )
 }
 
 ///|
@@ -802,45 +791,24 @@ fn semantic_pattern_group_view(
   open_match : (String, @common.Range) -> @cmd.Cmd,
 ) -> @html.Html {
   let pattern = group.key
-  let collapsed = page.collapsed
-    .get(semantic_pattern_key(pattern))
-    .unwrap_or(false)
-  let files = if collapsed {
-    []
-  } else {
-    semantic_groups(group.hits, hit => hit.path).map(file => {
-      semantic_file_group_view(locale~, page, pattern, file, emit, open_match)
-    })
-  }
-  @html.div(class="search-semantic-pattern-group", [
-    @html.button(
-      class="search-group-header search-semantic-pattern-header",
-      title=pattern,
-      attrs=@html.Attrs::build()
-        .aria_expanded((!collapsed).to_string())
-        .on_click(_ => emit(ToggleFile(semantic_pattern_key(pattern)))),
-      [
-        @html.span(
-          class="search-file-chevron",
-          attrs=@html.Attrs::build().aria_hidden("true"),
-          if collapsed {
-            "›"
-          } else {
-            "⌄"
-          },
-        ),
-        @html.span(class="search-semantic-pattern ellipsis-label", pattern),
-        @html.span(class="group-count", "\{group.count}"),
-        semantic_group_select_view(
-          page.semantic_group_selected(pattern~),
-          "pattern",
-          ToggleSemanticGroup(pattern~, path=None),
-          emit,
-        ),
-      ],
+  result_group(
+    page,
+    PatternHeading(pattern),
+    semantic_pattern_key(pattern),
+    group.count,
+    emit,
+    selection=semantic_group_select_view(
+      page.semantic_group_selected(pattern~),
+      "pattern",
+      ToggleSemanticGroup(pattern~, path=None),
+      emit,
     ),
-    @html.div(class="search-semantic-pattern-results", files),
-  ])
+    () => {
+      semantic_groups(group.hits, hit => hit.path).map(file => {
+        semantic_file_group_view(locale~, page, pattern, file, emit, open_match)
+      })
+    },
+  )
 }
 
 ///|

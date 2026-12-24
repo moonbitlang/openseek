@@ -360,14 +360,7 @@ pub fn disclosure_label(
           }
           @cmd.none
         }),
-      [
-        lead,
-        @html.span(class="sidebar-label", label),
-        @html.span(
-          class="workspace-chevron",
-          @icons.icon(@icons.icon_chevron_down),
-        ),
-      ],
+      [lead, @html.span(class="sidebar-label", label)],
     ),
   )
 }
@@ -387,7 +380,7 @@ pub fn new_conversation_button(
     attrs=@html.Attrs::build()
       .aria_label(title)
       .data_set("testid", "new-project-conversation"),
-    @icons.icon(@icons.icon_new_chat),
+    @icons.icon(@icons.icon_add),
   )
 }
 
@@ -482,21 +475,13 @@ pub fn component(
       (next_preview_limit(limit, rows), @cmd.none)
     },
   )
-  let conversation_inputs = input.map3(locale, search, (input, locale, search) => {
-    @vector.from_array(input.conversations.map(row => (locale, row, search)))
-  })
-  let conversation_rows = conversation_inputs.assoc_by(
-    (_, conversation) => {
-      @conversation.component(
-        conversation.map(pair => pair.0),
-        conversation.map(pair => pair.1),
-        actions.conversation,
-        conversation.map(parts => parts.2),
-        scope?,
-        menu~,
-      )
-    },
-    by=conversation => conversation.1.id(),
+  let conversation_rows = @conversation.rows(
+    input.map(input => input.conversations),
+    actions.conversation,
+    locale,
+    search,
+    scope?,
+    menu~,
   )
   let expanded = input.map2(menu.target(), (project, target) => {
     target is Some(active) && active == project.id.key()
@@ -577,7 +562,8 @@ pub fn component(
         channel=input.id.channel(),
         leading_icon=match input.kind {
           Workspace if input.host is Some({ ssh: true, .. }) => @icons.icon_vm
-          Workspace => @icons.icon_folder
+          Workspace if collapsed => @icons.icon_folder
+          Workspace => @icons.icon_folder_opened
           CloudProject => @icons.icon_cloud
         },
       )

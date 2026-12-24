@@ -4,7 +4,6 @@ import {
   "moonbit-community/rabbita/html",
   "moonbit-community/rui",
   "openseek_desktop/frontend/i18n",
-  "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/sidebar/conversation",
 }

@@ -10,7 +10,14 @@ fn code_copy_button(
     English => "Copy code"
     Spanish => "Copiar código"
   }
-  copy_button(locale~, source, class="chat-code-copy", title=label, label~)
+  copy_button(
+    locale~,
+    source,
+    size=Inline,
+    class="chat-code-copy",
+    title=label,
+    label~,
+  )
 }
 
 ///|
@@ -19,58 +26,58 @@ pub fn copy_button(
   locale~ : @i18n.Locale = English,
   source : String,
   class~ : String,
+  size~ : @ui.IconButtonSize = Action,
   title~ : String,
   label~ : String,
 ) -> @html.Html {
-  @html.button(
+  @ui.icon_button(
+    label,
     class~,
-    type_="button",
+    size~,
     title~,
-    attrs=@html.Attrs::build()
-      .aria_label(label)
-      .on_click(event => {
-        // Capture currentTarget while the event is being dispatched: the
-        // clipboard command completes after the event has left the button.
-        guard event.current_target().to_option() is Some(button) else {
-          return @cmd.none
-        }
-        @clipboard.copy(
-          Text(source),
-          copied=@cmd.custom_cmd(_ => {
+    attrs=@html.Attrs::build().on_click(event => {
+      // Capture currentTarget while the event is being dispatched: the
+      // clipboard command completes after the event has left the button.
+      guard event.current_target().to_option() is Some(button) else {
+        return @cmd.none
+      }
+      @clipboard.copy(
+        Text(source),
+        copied=@cmd.custom_cmd(_ => {
+          copy_button_feedback(
+            button,
+            true,
+            title,
+            label,
+            match locale {
+              SimplifiedChinese => "已复制"
+              TraditionalChinese => "已複製"
+              Japanese => "コピーしました"
+              English => "Copied"
+              Spanish => "Copiado"
+            },
+          )
+        }),
+        failed=_ => {
+          @cmd.custom_cmd(_ => {
             copy_button_feedback(
               button,
-              true,
+              false,
               title,
               label,
               match locale {
-                SimplifiedChinese => "已复制"
-                TraditionalChinese => "已複製"
-                Japanese => "コピーしました"
-                English => "Copied"
-                Spanish => "Copiado"
+                SimplifiedChinese => "复制失败，请重试。"
+                TraditionalChinese => "複製失敗，請重試。"
+                Japanese =>
+                  "コピーに失敗しました。再試行してください。"
+                English => "Copy failed. Try again."
+                Spanish => "No se pudo copiar. Inténtalo de nuevo."
               },
             )
-          }),
-          failed=_ => {
-            @cmd.custom_cmd(_ => {
-              copy_button_feedback(
-                button,
-                false,
-                title,
-                label,
-                match locale {
-                  SimplifiedChinese => "复制失败，请重试。"
-                  TraditionalChinese => "複製失敗，請重試。"
-                  Japanese =>
-                    "コピーに失敗しました。再試行してください。"
-                  English => "Copy failed. Try again."
-                  Spanish => "No se pudo copiar. Inténtalo de nuevo."
-                },
-              )
-            })
-          },
-        )
-      }),
+          })
+        },
+      )
+    }),
     [
       @html.span(class="copy-button-symbol", @icons.icon(@icons.icon_copy)),
       @html.span(class="copy-button-check", @icons.icon(@icons.icon_check)),

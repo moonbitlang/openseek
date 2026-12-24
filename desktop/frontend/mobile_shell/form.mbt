@@ -189,14 +189,50 @@ pub fn[A] Form::picker(
   enabled~ : Bool = true,
   detail~ : String = "",
 ) -> Unit {
+  self.picker_options(
+    id,
+    title,
+    options
+    .iter()
+    .map(option => {
+      let (value, label) = option
+      { key: value, label, selected: selected == value, value, }
+    }),
+    change,
+    enabled~,
+    detail~,
+  )
+}
+
+///|
+pub(all) struct PickerOption[T] {
+  key : String
+  label : String
+  selected : Bool
+  value : T
+}
+
+///|
+pub fn[A, T] Form::picker_options(
+  self : Form[A],
+  id : String,
+  title : String,
+  options : Iter[PickerOption[T]],
+  change : (T) -> A,
+  enabled~ : Bool = true,
+  detail~ : String = "",
+) -> Unit {
   let choices : Array[Json] = []
   for option in options {
-    let (value, label) = option
-    let key = id + ":" + value
+    let key = id + ":" + option.key
     if enabled {
-      self.actions[key] = change(value)
+      self.actions[key] = change(option.value)
     }
-    choices.push({ "id": key, "label": label, "selected": selected == value })
+    choices.push({
+      "id": key,
+      "label": option.label,
+      "selected": option.selected,
+    })
   }
   self.items.push({
     "kind": "picker",
