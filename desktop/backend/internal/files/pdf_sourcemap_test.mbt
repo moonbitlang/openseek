@@ -431,3 +431,173 @@ async test "edit_pdf_text rejects embedded Typst source maps with fractional int
   }
   assert_eq(read_text_fixture(typ_path), typ_initial)
 }
+
+///|
+async test "edit_pdf_text syncs consecutive edits inside nested enclosing container spans" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-typst-container-")
+  defer @fs.remove(dir, recursive=true)
+  let ws_uri = @pathx.Path(@fs.realpath(dir)).resolve().resource_path()
+  let typ_initial =
+    #|#let slide(body) = block(body)
+    #|#slide[
+    #|  #rect[
+    #|    = Card Title
+    #|
+    #|    Card body copy
+    #|  ]
+    #|]
+    #|
+  let typ_path = "\{dir}/deck.typ"
+  write_text_fixture(typ_path, typ_initial)
+
+  let pdf_name = (s : String) => @pdfcore.pdf_name_of_bytes(@utf8.encode(s))
+  let doc = @pdf.pdf_document_empty()
+  let helv = @pdf.PdfFont::PdfFontStandard({
+    font: PdfHelvetica,
+    encoding: PdfWinAnsiEncoding,
+  })
+  let helv_num = doc.write_font(helv)
+  let ops : Array[@pdfcontent.PdfContentOp] = [
+    Op_BT,
+    Op_Tf(pdf_name("/F1"), 14.0),
+    Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 76.0, f: 750.0, }),
+    Op_Tj(b"Card Title"),
+    Op_Tf(pdf_name("/F1"), 11.0),
+    Op_Tm({ a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 76.0, f: 720.0, }),
+    Op_Tj(b"Card body copy"),
+    Op_ET,
+  ]
+  let stream_num = doc.add_object(@pdf.pdf_content_stream_of_ops(ops))
+  let blank = @pdfpage.pdf_page_blank(@pdfgeom.paper_a4)
+  let resources = @pdfsyntax.PdfObject::PdfDictionary([
+    (
+      pdf_name("/Font"),
+      PdfDictionary([(pdf_name("/F1"), PdfIndirect(helv_num))]),
+    ),
+  ])
+  let page = { ..blank, content: [PdfIndirect(stream_num)], resources, }
+  let pt_num = doc.add_pagetree([page])
+  ignore(doc.add_root(pt_num, []))
+  let parsed = @pdf.pdf_read_document_from_bytes(@pdf.pdf_write_document(doc))
+  let blocks = @textedit.inspect_page_text_blocks(parsed, 1)
+  assert_eq(blocks.length(), 2)
+
+  let slide_start = typ_content_offset(typ_initial, "#slide[") + 1
+  let slide_end = typ_initial.length() - 1
+  let rect_start = typ_content_offset(typ_initial, "#rect[") + 1
+  let rect_end = slide_end - 2
+  let title_start = typ_content_offset(typ_initial, "Card Title")
+  let title_end = title_start + "Card Title".length()
+  let body_start = typ_content_offset(typ_initial, "Card body copy")
+  let body_end = body_start + "Card body copy".length()
+
+  let page_h = 841.8897705078125
+  let page_w = 595.2755737304688
+  let leaf_region = (source_idx : Int32, blk : @textedit.EditableTextBlock) => {
+    let bx = blk.trimmed_bbox
+    (
+      {
+        "source": Json(source_idx),
+        "x": Json(bx.min_x),
+        "y": Json(page_h - bx.max_y),
+        "width": Json(bx.max_x - bx.min_x),
+        "height": Json(bx.max_y - bx.min_y),
+      } : Json)
+  }
+  let sm_json : Json = {
+    "version": 1,
+    "files": [
+      {
+        "path": "deck.typ",
+        "sha256": Json(test_sha256_hex(@utf8.encode(typ_initial))),
+      },
+    ],
+    "sources": [
+      { "file": 0, "start": Json(slide_start), "end": Json(slide_end) },
+      { "file": 0, "start": Json(rect_start), "end": Json(rect_end) },
+      { "file": 0, "start": Json(title_start), "end": Json(title_end) },
+      { "file": 0, "start": Json(body_start), "end": Json(body_end) },
+    ],
+    "pages": [
+      {
+        "width": Json(page_w),
+        "height": Json(page_h),
+        "regions": [
+          { "source": 0, "x": 68.0, "y": 70.0, "width": 260.0, "height": 70.0 },
+          { "source": 1, "x": 72.0, "y": 74.0, "width": 240.0, "height": 62.0 },
+          leaf_region(2, blocks[0]),
+          leaf_region(3, blocks[1]),
+        ],
+      },
+    ],
+  }
+  let attached = parsed.attach_file(
+    "typst.sourcemap.json",
+    @utf8.encode(sm_json.stringify()),
+    keep_version=true,
+  )
+  let pdf_uri = write_pdf_fixture(
+    "\{dir}/deck.pdf",
+    @pdf.pdf_write_document(attached),
+  )
+
+  guard @files.inspect_pdf_text({ path: pdf_uri, })
+    is PdfTextLines(sig=sig0, lines=lines0) else {
+    fail("inspect0")
+  }
+  // 1. Lengthen the title inside nested `slide[rect[...]]`.
+  let edit1 = plain_line_edit_payload(
+    pdf_uri,
+    sig0,
+    lines0[0],
+    "Expanded Container Title",
+  )
+  guard @files.edit_pdf_text(
+      ReplaceText(edit1, workspace=Some(ws_uri)),
+      allow_system_fonts=false,
+    )
+    is PdfTextSaved(sig=sig1, lines=lines1, typst_sync=TypstSynced(..), ..) else {
+    fail("expected TypstSynced inside nested containers (edit 1)")
+  }
+  assert_true(
+    read_text_fixture(typ_path).contains("= Expanded Container Title\n"),
+  )
+
+  // 2. Edit the sibling body block inside the same nested containers.
+  let edit2 = plain_line_edit_payload(
+    pdf_uri,
+    sig1,
+    lines1[1],
+    "Updated inner card body",
+  )
+  guard @files.edit_pdf_text(
+      ReplaceText(edit2, workspace=Some(ws_uri)),
+      allow_system_fonts=false,
+    )
+    is PdfTextSaved(sig=sig2, lines=lines2, typst_sync=TypstSynced(..), ..) else {
+    fail(
+      "expected TypstSynced on sibling block inside nested containers (edit 2)",
+    )
+  }
+  assert_true(read_text_fixture(typ_path).contains("Updated inner card body\n"))
+
+  // 3. Shrink the title inside nested containers to verify negative delta on enclosing spans.
+  let edit3 = plain_line_edit_payload(pdf_uri, sig2, lines2[0], "Brief")
+  guard @files.edit_pdf_text(
+      ReplaceText(edit3, workspace=Some(ws_uri)),
+      allow_system_fonts=false,
+    )
+    is PdfTextSaved(typst_sync=TypstSynced(..), ..) else {
+    fail(
+      "expected TypstSynced when shrinking text inside nested containers (edit 3)",
+    )
+  }
+  let final_typ = read_text_fixture(typ_path)
+  assert_true(final_typ.contains("= Brief\n"))
+  assert_true(final_typ.contains("Updated inner card body\n"))
+}
+
+///|
+fn typ_content_offset(content : String, needle : String) -> Int32 {
+  content.find(needle).unwrap()
+}

@@ -771,8 +771,14 @@ async fn prepare_typst_sync_for_replace(
         } else if span.start >= shifted_end {
           span.start += delta
           span.end += delta
+        } else if span.start <= shifted_start &&
+          span.end >= shifted_end &&
+          (span.start < shifted_start || span.end > shifted_end) {
+          // Enclosing container span (such as `rect[...]`, `block[...]`, or
+          // `slide[...]`): keep `start` anchored and adjust `end` by `delta`.
+          span.end += delta
         } else if span.end > shifted_start {
-          // Unexpected overlap with an unrelated source span; abort sync safely.
+          // Unexpected partial or inner overlap with an unrelated source span; abort sync safely.
           return FallbackOnly(fallback_sources)
         }
       }
