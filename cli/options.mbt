@@ -170,7 +170,7 @@ pub fn agent_shared_options(
       env="OPENSEEK_THINKING",
       default_values=["high"],
       global~,
-      about="Model thinking mode: no, high, or max; GLM maps no to low effort.",
+      about="Model thinking mode: no, low, high, or max; GLM maps no to low effort.",
     ),
     OptionArg(
       "reasoning-effort",

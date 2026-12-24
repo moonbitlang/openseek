@@ -43,7 +43,7 @@ Options:
   --retry-backoff-ms <retry-backoff-ms>                    Initial retry delay in milliseconds (default 500). The delay doubles up to 60s. [env: OPENSEEK_RETRY_BACKOFF_MS]
   --max-steps <max-steps>                                  Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next). [env: OPENSEEK_MAX_STEPS]
   --max-context-continuations <max-context-continuations>  Maximum automatic context-checkpoint continuations per turn (0 stops at the first context window; omit for the engine default of 20). [env: OPENSEEK_MAX_CONTEXT_CONTINUATIONS]
-  --thinking <thinking>                                    Model thinking mode: no, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
+  --thinking <thinking>                                    Model thinking mode: no, low, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
   --reasoning-effort <reasoning-effort>                    Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra). [env: OPENSEEK_REASONING_EFFORT] [default: ]
   --session <session>                                      Create or resume this durable session id.
   --session-root <session-root>                            Directory containing durable OpenSeek sessions. [default: .openseek]
@@ -155,7 +155,7 @@ Options:
   --retry-backoff-ms <retry-backoff-ms>                        Initial retry delay in milliseconds (default 500). The delay doubles up to 60s. [env: OPENSEEK_RETRY_BACKOFF_MS]
   --max-steps <max-steps>                                      Maximum agent steps per turn; omit to bound turns by the model's context window instead (a checkpoint summary carries each turn into the next). [env: OPENSEEK_MAX_STEPS]
   --max-context-continuations <max-context-continuations>      Maximum automatic context-checkpoint continuations per turn (0 stops at the first context window; omit for the engine default of 20). [env: OPENSEEK_MAX_CONTEXT_CONTINUATIONS]
-  --thinking <thinking>                                        Model thinking mode: no, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
+  --thinking <thinking>                                        Model thinking mode: no, low, high, or max; GLM maps no to low effort. [env: OPENSEEK_THINKING] [default: high]
   --reasoning-effort <reasoning-effort>                        Explicit model-native reasoning effort for OpenAI OAuth models (e.g. low, medium, high, xhigh, max, ultra). [env: OPENSEEK_REASONING_EFFORT] [default: ]
   --session <session>                                          Create or resume this durable session id.
   --session-root <session-root>                                Directory containing durable OpenSeek sessions. [default: .openseek]
