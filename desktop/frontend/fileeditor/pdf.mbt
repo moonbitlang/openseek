@@ -40,7 +40,7 @@ pub(all) struct PdfDraft {
 }
 
 ///|
-#derive(Debug, Eq)
+#derive(Debug)
 pub(all) struct PdfHistoryEntry {
   page : Int32
   bytes : Bytes
@@ -48,6 +48,30 @@ pub(all) struct PdfHistoryEntry {
   original_text : String
   edited_text : String
   fallback_sources : Array[String]
+}
+
+///|
+fn pdf_bytes_equal(left : Bytes, right : Bytes) -> Bool {
+  physical_equal(left, right) || left == right
+}
+
+///|
+pub impl Eq for PdfHistoryEntry with fn equal(self, other) {
+  if physical_equal(self, other) {
+    return true
+  }
+  self.page == other.page &&
+  self.original_text == other.original_text &&
+  self.edited_text == other.edited_text &&
+  pdf_bytes_equal(self.bytes, other.bytes) &&
+  (
+    physical_equal(self.typst_patches, other.typst_patches) ||
+    self.typst_patches == other.typst_patches
+  ) &&
+  (
+    physical_equal(self.fallback_sources, other.fallback_sources) ||
+    self.fallback_sources == other.fallback_sources
+  )
 }
 
 ///|
@@ -105,7 +129,6 @@ fn PdfWriteState::blocks(
 ///|
 /// A tab owns its bytes and reading position; one generation owns the mounted
 /// PDF.js session. Password input is cleared after submission and every load.
-#derive(Eq)
 pub(all) struct PdfDocument {
   bytes : Bytes
   generation : Int32
@@ -121,6 +144,39 @@ pub(all) struct PdfDocument {
   known_sigs : Array[String]
   undo_stack : Array[PdfHistoryEntry]
   redo_stack : Array[PdfHistoryEntry]
+}
+
+///|
+pub impl Eq for PdfDocument with fn equal(self, other) {
+  if physical_equal(self, other) {
+    return true
+  }
+  self.generation == other.generation &&
+  self.page == other.page &&
+  self.pages == other.pages &&
+  self.rotation == other.rotation &&
+  self.edit_mode == other.edit_mode &&
+  self.status == other.status &&
+  self.search == other.search &&
+  self.password == other.password &&
+  pdf_bytes_equal(self.bytes, other.bytes) &&
+  (physical_equal(self.outline, other.outline) || self.outline == other.outline) &&
+  (
+    physical_equal(self.text_lines, other.text_lines) ||
+    self.text_lines == other.text_lines
+  ) &&
+  (
+    physical_equal(self.known_sigs, other.known_sigs) ||
+    self.known_sigs == other.known_sigs
+  ) &&
+  (
+    physical_equal(self.undo_stack, other.undo_stack) ||
+    self.undo_stack == other.undo_stack
+  ) &&
+  (
+    physical_equal(self.redo_stack, other.redo_stack) ||
+    self.redo_stack == other.redo_stack
+  )
 }
 
 ///|
@@ -449,11 +505,14 @@ fn apply_pdf_event_json(
     }
     { "status": String("scale"), "zoom": zoom, .. } => {
       guard pdf_event_int(zoom) is Some(zoom) else { return (@cmd.none, state) }
-      let preferences = state.office_zoom_preferences.copy()
-      preferences[path] = {
-        ..office_zoom_preference(state, path, @office_viewer.Pdf),
-        zoom,
+      let current = office_zoom_preference(state, path, @office_viewer.Pdf)
+      if state.office_zoom == zoom &&
+        state.office_zoom_preferences.get(path) is Some(existing) &&
+        existing.zoom == zoom {
+        return (@cmd.none, state)
       }
+      let preferences = state.office_zoom_preferences.copy()
+      preferences[path] = { ..current, zoom, }
       return (
         @cmd.none,
         { ..state, office_zoom: zoom, office_zoom_preferences: preferences, },

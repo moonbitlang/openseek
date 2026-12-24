@@ -1278,3 +1278,80 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
   ])
   assert_eq(composed, [])
 }
+
+///|
+test "PdfDocument equality preserves value semantics while short-circuiting shared bytes" {
+  let shared = Bytes::from_array([b'%', b'P', b'D', b'F'])
+  let copy = Bytes::from_array([b'%', b'P', b'D', b'F'])
+  let other = Bytes::from_array([b'%', b'P', b'D', b'X'])
+  let entry_shared : PdfHistoryEntry = {
+    page: 1,
+    bytes: shared,
+    typst_patches: [],
+    original_text: "a",
+    edited_text: "b",
+    fallback_sources: [],
+  }
+  let entry_copy : PdfHistoryEntry = { ..entry_shared, bytes: copy, }
+  let entry_other : PdfHistoryEntry = { ..entry_shared, bytes: other, }
+  let base : PdfDocument = {
+    bytes: shared,
+    generation: 1,
+    status: PdfReady,
+    page: 1,
+    pages: Some(3),
+    rotation: 0,
+    search: None,
+    outline: [],
+    password: "",
+    edit_mode: false,
+    text_lines: PdfTextLinesIdle,
+    known_sigs: ["sig:1"],
+    undo_stack: [entry_shared],
+    redo_stack: [],
+  }
+  let same_ref = { ..base, }
+  let same_value = { ..base, bytes: copy, undo_stack: [entry_copy], }
+  let diff_bytes = { ..base, bytes: other, }
+  let diff_history = { ..base, undo_stack: [entry_other], }
+  let diff_page = { ..base, page: 2, }
+  assert_true(base == same_ref)
+  assert_true(base == same_value)
+  assert_false(base == diff_bytes)
+  assert_false(base == diff_history)
+  assert_false(base == diff_page)
+}
+
+///|
+test "redundant zoom updates short-circuit without reallocating state" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let state = state.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    pages: Some(2),
+  })
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (cmd1, zoomed) = update(emit, OfficeZoomChanged("125"), state, ctx)
+  assert_false(physical_equal(cmd1, @cmd.none))
+  assert_eq(zoomed.office_zoom, 125)
+  // Repeating the same manual zoom is a pure no-op returning the same State ref.
+  let (cmd2, same_zoom) = update(emit, OfficeZoomChanged("125"), zoomed, ctx)
+  assert_true(physical_equal(cmd2, @cmd.none))
+  assert_true(physical_equal(same_zoom, zoomed))
+  // Matching PDF scale event is also a no-op returning the same State ref.
+  let (cmd3, same_scale) = update_pdf(
+    dispatch=emit,
+    zoomed,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"scale\",\"zoom\":125}",
+    ),
+  )
+  assert_true(physical_equal(cmd3, @cmd.none))
+  assert_true(physical_equal(same_scale, zoomed))
+}

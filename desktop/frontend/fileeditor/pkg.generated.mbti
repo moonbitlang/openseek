@@ -175,13 +175,13 @@ pub(all) struct Ctx {
 pub fn Ctx::can_preview_html(Self, desktop~ : Bool) -> Bool
 pub fn Ctx::root(Self) -> @common.Uri?
 
-#derive(Eq)
 pub(all) struct Doc {
   name : String
   state : TabState
   review : ReviewState?
   stale : Bool
 }
+pub impl Eq for Doc
 
 #derive(Eq)
 pub struct ExcelCopyFeedback {
@@ -595,7 +595,6 @@ pub(all) struct PdfCapturePreview {
   capture : @pdf_capture.Capture
 }
 
-#derive(Eq)
 pub(all) struct PdfDocument {
   bytes : Bytes
   generation : Int32
@@ -612,6 +611,7 @@ pub(all) struct PdfDocument {
   undo_stack : Array[PdfHistoryEntry]
   redo_stack : Array[PdfHistoryEntry]
 }
+pub impl Eq for PdfDocument
 
 #derive(Eq)
 pub(all) struct PdfDraft {
@@ -627,7 +627,7 @@ pub(all) enum PdfEditHistoryKind {
   PdfHistoryRedo
 }
 
-#derive(Eq, @debug.Debug)
+#derive(@debug.Debug)
 pub(all) struct PdfHistoryEntry {
   page : Int32
   bytes : Bytes
@@ -636,6 +636,7 @@ pub(all) struct PdfHistoryEntry {
   edited_text : String
   fallback_sources : Array[String]
 }
+pub impl Eq for PdfHistoryEntry
 
 #derive(Eq)
 pub(all) struct PdfJob {

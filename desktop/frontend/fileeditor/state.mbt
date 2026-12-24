@@ -190,7 +190,6 @@ pub(all) struct ReviewState {
 /// `State.docs`. Workspace membership is derived only for project operations;
 /// opening a file never requires a workspace-relative name. Content and Diff
 /// are presentations of this same document, never separate document identities.
-#derive(Eq)
 pub(all) struct Doc {
   name : String
   state : TabState
@@ -202,6 +201,17 @@ pub(all) struct Doc {
   // The file changed on disk while its tab was in the background; reloaded
   // on activation rather than eagerly, so a build storm costs one read.
   stale : Bool
+}
+
+///|
+pub impl Eq for Doc with fn equal(self, other) {
+  if physical_equal(self, other) {
+    return true
+  }
+  self.stale == other.stale &&
+  self.name == other.name &&
+  self.review == other.review &&
+  self.state == other.state
 }
 
 ///|

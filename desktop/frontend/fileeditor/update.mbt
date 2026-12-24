@@ -2650,10 +2650,19 @@ pub fn update(
   } else {
     @cmd.none
   }
-  (
-    @cmd.batch([cmd, restore, restore_changes]),
-    { ..next, tree_focus: focus, change_tree_focus: change_focus, },
-  )
+  let next = if focus == next.tree_focus &&
+    change_focus == next.change_tree_focus {
+    next
+  } else {
+    { ..next, tree_focus: focus, change_tree_focus: change_focus, }
+  }
+  let combined = if physical_equal(restore, @cmd.none) &&
+    physical_equal(restore_changes, @cmd.none) {
+    cmd
+  } else {
+    @cmd.batch([cmd, restore, restore_changes])
+  }
+  (combined, next)
 }
 
 ///|
@@ -3035,13 +3044,21 @@ fn update_inner(
       let pdf = active_pdf_document(state, ctx) is Some(_)
       let (min, max) = office_zoom_bounds(pdf)
       let bounded = zoom.clamp(min~, max~)
+      let target : OfficeZoomPreference = {
+        fit_width: false,
+        fit_page: false,
+        zoom: bounded,
+      }
+      if state.office_zoom == bounded &&
+        (match ctx.active_file {
+          Some(path) => state.office_zoom_preferences.get(path) == Some(target)
+          None => true
+        }) {
+        return (@cmd.none, state)
+      }
       let preferences = state.office_zoom_preferences.copy()
       if ctx.active_file is Some(path) {
-        preferences[path] = {
-          fit_width: false,
-          fit_page: false,
-          zoom: bounded,
-        }
+        preferences[path] = target
       }
       let next = {
         ..state,
@@ -3107,7 +3124,7 @@ fn update_inner(
         ..state,
         office_prefer_system_fonts: !state.office_prefer_system_fonts,
       }
-      (refresh_office_visual(next, ctx, dispatch), next)
+      (refresh_office_visual(next, ctx, dispatch, refresh_pages=true), next)
     }
     PullRequestUpdated => {
       let (comments, state) = update_inner(
