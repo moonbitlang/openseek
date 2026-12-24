@@ -32,7 +32,6 @@ test "a browser gates an incompatible host without sending it requests" {
     model,
   )
   assert_true(incompatible.bridge_state() is HostIncompatible)
-  assert_true(incompatible.display_status() is Unavailable(_))
   // Every non-Cloud page shows the gate, not only a conversation header.
   assert_true(incompatible.host_incompatible())
   assert_true(incompatible.is_console_gated())

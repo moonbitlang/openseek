@@ -192,8 +192,7 @@
   .update-progress-fill.indeterminate,
   .msg,
   .msg.streaming .msg-content::after,
-  .activity-row,
-  .run-dot.pulse {
+  .activity-row {
     animation: none;
   }
 }

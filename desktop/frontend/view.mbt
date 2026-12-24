@@ -1770,26 +1770,6 @@ fn settings_updates_group(
 }
 
 ///|
-fn run_indicator(
-  status : Status,
-  running : Bool,
-  locale~ : @i18n.Locale,
-) -> @html.Html {
-  let label = status.label(locale~)
-  if running {
-    @html.div(class="run-status accent", [
-      @html.span(class="run-dot accent pulse", ""),
-      @html.span(class="run-text", label),
-    ])
-  } else {
-    @html.div(class="run-status", [
-      @html.span(class="run-dot \{status.kind().css()}", ""),
-      @html.span(class="run-text", label),
-    ])
-  }
-}
-
-///|
 /// What `conv` runs in the background, for the overview's card; `None` while
 /// nothing runs. The jobs listing counts only while it is `conv`'s own.
 fn Model::overview_tasks(
@@ -1901,19 +1881,12 @@ fn Model::conversation_display_title(self : Model) -> @html.Html {
 }
 
 ///|
-/// The conversation identity and live run state precede the header controls.
+/// The conversation identity and token usage precede the header controls.
 fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] {
   let items = model.conversation_heading(
     conv.device,
     session_tooltip(model, conv),
     conv.project(),
-  )
-  items.push(
-    run_indicator(
-      model.display_status(),
-      conv.is_running(),
-      locale=model.locale,
-    ),
   )
   if conv.turn.usage_tokens > 0 {
     items.push(
@@ -2113,17 +2086,6 @@ fn web_topbar(
           @html.text(shell_text(model.locale, NewChatLabel))
         },
       ),
-      if model.cloud_selected() &&
-        !model.session_tray_editable() &&
-        model.cloud_display_status() is Some(status) {
-        run_indicator(
-          status,
-          status is (Running | Step(_)),
-          locale=model.locale,
-        )
-      } else {
-        @html.nothing
-      },
     ]
   } else {
     match column {

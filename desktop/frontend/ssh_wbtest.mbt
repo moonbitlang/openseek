@@ -433,7 +433,6 @@ test "SSH rejects incompatible readiness and retires the attempt before resync" 
         base,
       )
       assert_true(rejected.host_incompatible())
-      assert_true(rejected.display_status() is Unavailable(_))
       assert_eq(@interop.current_ssh_epoch(channel), None)
       assert_false(rejected.ssh_ui.attempts.contains(id))
       assert_false(rejected.ssh_ui.connecting.contains(id))
@@ -443,9 +442,6 @@ test "SSH rejects incompatible readiness and retires the attempt before resync" 
       assert_true(error.contains(reported))
       assert_true(error.contains(action))
       assert_eq(rejected.ssh_ui.error, Some(error))
-      assert_true(
-        rejected.display_status() is Unavailable(message) && message == error,
-      )
       assert_eq(
         rejected.device_state(channel).unwrap().connection_generation,
         base.device_state(channel).unwrap().connection_generation,

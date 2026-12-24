@@ -352,20 +352,6 @@ html {
   }
 }
 
-@keyframes pulseDot {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-text-secondary) 45%, transparent);
-  }
-
-  70% {
-    box-shadow: 0 0 0 6px transparent;
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
 :root {
   --spinner-animation: spinner-turn 1s linear infinite;
 }
@@ -377,8 +363,7 @@ html {
 }
 
 .spinner,
-.jobs-status-running::before,
-.run-dot.running {
+.jobs-status-running::before {
   border: var(--spinner-stroke, 1.5px) solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;

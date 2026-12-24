@@ -4203,55 +4203,13 @@ fn plausible_endpoint_url(url : String) -> Bool {
 ///|
 /// The status implied by the settings alone: whether the configured endpoint
 /// is ready to accept a prompt, and what is missing when it is not.
-fn Model::settings_status(self : Model) -> Status {
+fn Model::settings_status(self : Model) -> SettingsStatus {
   if self.api_ready() {
     Ready
   } else if self.api_provider() is (Deepseek | Glm | OpenRouter) {
     ApiKeyRequired
   } else {
     SetupRequired
-  }
-}
-
-///|
-/// The status the top bar shows: bridge problems first, then the active
-/// conversation's own run state, and — only when that conversation is idle —
-/// the settings-derived readiness. Purely derived, so update handlers never
-/// have to keep a stored status in sync with settings changes.
-fn Model::display_status(self : Model) -> Status {
-  // A remote outage has one persistent composer notice; keep the topbar
-  // compact even after several retries instead of repeating a full error.
-  if !self.is_desktop &&
-    self.focused_device() is Some(device) &&
-    device.reconnect_failures > 0 {
-    return Reconnecting
-  }
-  match self.bridge_state() {
-    Connecting => WaitingBridge
-    BridgeLost(message) => Unavailable(message)
-    HostIncompatible => {
-      let message = match self.focused {
-        Remote(id) => self.ssh_ui.host_errors.get(id)
-        Local => None
-      }
-      Unavailable(
-        message.unwrap_or_else(() => {
-          shell_text(self.locale, HostIncompatibleNotice)
-        }),
-      )
-    }
-    // Onboarding has no conversation and therefore no run of its own; the
-    // settings-derived readiness is the whole of what can be reported.
-    Connected =>
-      match self.active_conversation().map(conv => conv.run) {
-        None | Some(NoRun(ended=None)) => self.settings_status()
-        Some(NoRun(ended=Some(RunFailed))) => Failed
-        Some(NoRun(ended=Some(RunErrored))) => Errored
-        Some(NoRun(ended=Some(RunFinished(outcome)))) => Finished(outcome)
-        Some(Starting(..)) | Some(Open(stage=Opened, ..)) => Running
-        Some(Open(stage=AtStep(step), ..)) => Step(step)
-        Some(Open(stage=Cancelling, ..)) => Cancelling
-      }
   }
 }
 
@@ -5630,25 +5588,6 @@ fn Conversation::adopt_snapshot(
 }
 
 ///|
-/// Severity of a status, used only to pick a CSS accent class.
-priv enum StatusKind {
-  Neutral
-  Ok
-  Warn
-  Danger
-}
-
-///|
-fn StatusKind::css(self : StatusKind) -> String {
-  match self {
-    Neutral => ""
-    Ok => "ok"
-    Warn => "warn"
-    Danger => "danger"
-  }
-}
-
-///|
 /// How a run ended, parsed from the engine's wire status. An unrecognized
 /// wire value survives as `Unknown` — a newer engine's statuses still get a
 /// label, they just fall on the cautious side of every typed split.
@@ -5730,56 +5669,9 @@ fn RunOutcome::label(
 }
 
 ///|
-/// What the top bar shows, purely a display projection: `display_status`
-/// derives it per render from the bridge state, the active conversation's
-/// run phase, and the settings — nothing stores a `Status`, so the label and
-/// its severity cannot drift from the state they describe.
-priv enum Status {
-  WaitingBridge
-  Reconnecting
+/// Readiness implied by the active provider's settings.
+priv enum SettingsStatus {
   Ready
-  Loading
-  ReadOnly
   SetupRequired
   ApiKeyRequired
-  Running
-  Cancelling
-  // The engine's 1-based step counter; `None` for an engine build that does
-  // not number its steps.
-  Step(Int32?)
-  Failed
-  Errored
-  Finished(RunOutcome)
-  Unavailable(String)
-}
-
-///|
-fn Status::label(self : Status, locale~ : @i18n.Locale = English) -> String {
-  match self {
-    WaitingBridge => shell_text(locale, StatusWaitingBridge)
-    Reconnecting => shell_text(locale, StatusReconnecting)
-    Ready => shell_text(locale, StatusReady)
-    Loading => shell_text(locale, LoadingConversation)
-    ReadOnly => shell_text(locale, ArchivedReadOnly)
-    SetupRequired => shell_text(locale, StatusSetupRequired)
-    ApiKeyRequired => shell_text(locale, StatusApiKeyRequired)
-    Running => shell_text(locale, StatusRunning)
-    Cancelling => shell_text(locale, StatusCancelling)
-    Step(step) => shell_text(locale, StatusStep(step))
-    Failed => shell_text(locale, StatusFailed)
-    Errored => shell_text(locale, StatusErrored)
-    Finished(outcome) => outcome.label(locale~)
-    Unavailable(message) => message
-  }
-}
-
-///|
-fn Status::kind(self : Status) -> StatusKind {
-  match self {
-    WaitingBridge | Reconnecting | Loading | ReadOnly => Neutral
-    Ready => Ok
-    SetupRequired | ApiKeyRequired | Running | Cancelling | Step(_) => Warn
-    Failed | Errored | Unavailable(_) => Danger
-    Finished(outcome) => if outcome is Completed { Ok } else { Warn }
-  }
 }
