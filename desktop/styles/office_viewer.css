@@ -132,9 +132,9 @@
 
 /* A host sets this only after mounting the native controls. Leave the
    document, PDF recovery UI and selection-specific actions mounted. */
-html[data-document-toolbar="compact"] .panel-open:has(.office-command-row)
+html[data-document-toolbar="compact"] .panel-open:has(> .editor.native-document)
   :is(.editor-tabsbar, .right-panel-toggle, .office-render-warning, .office-font-substitutions),
-html[data-document-toolbar="compact"] .viewer-breadcrumb:has(.office-command-row):not(:has(.pdf-unsaved-text, .excel-copy-controls)) {
+html[data-document-toolbar="compact"] .native-document .viewer-breadcrumb:not(:has(.pdf-unsaved-text, .excel-copy-controls)) {
   display: none !important;
 }
 

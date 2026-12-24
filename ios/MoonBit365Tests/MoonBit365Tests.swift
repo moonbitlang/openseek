@@ -1476,6 +1476,7 @@ private let pageFixtureHTML = """
 
     func testDrawerAndPanelActionsDecodeTheSharedFixture() throws {
         struct Fixture: Decodable {
+            let loadingDocumentToolbar: Snapshot<ConsoleDocument>
             let documentToolbar: Snapshot<ConsoleDocument>
             let sidebar: Snapshot<ConsoleCatalog>
             let skills: Snapshot<ConsoleSkillsBar.Page>
@@ -1485,9 +1486,14 @@ private let pageFixtureHTML = """
         }
         let fixture = try JSONDecoder().decode(Fixture.self, from: shellFixture())
         let catalog = fixture.sidebar.data
-        let toolbar = fixture.documentToolbar.data
+        let loading = fixture.loadingDocumentToolbar.data
+        XCTAssertNil(loading.tools)
+        XCTAssertTrue(loading.header.close.enabled)
+        let ready = fixture.documentToolbar.data
+        XCTAssertEqual(loading.header.file, ready.header.file)
+        let toolbar = try XCTUnwrap(ready.tools)
         XCTAssertTrue(try XCTUnwrap(toolbar.paging).previous.disabled)
-        let search = MobileCommand.edit(.documentToolbar, token: toolbar.token, id: toolbar.search.id, value: "Second").wire
+        let search = MobileCommand.edit(.documentToolbar, token: ready.header.token, id: toolbar.search.id, value: "Second").wire
         XCTAssertEqual(search.domain, "documentToolbar")
         XCTAssertEqual(search.action, "query")
         XCTAssertEqual(search.data["value"] as? String, "Second")
@@ -1633,7 +1639,8 @@ private let pageFixtureHTML = """
             <section id="messages" style="height:180px;overflow:auto"><p style="height:2000px">History</p></section>
             <dialog id="exportDialog">Export conversation</dialog>
             <script>
-            const f = \(fixture), id = f.conversation.documentId, names = ['page','chatHeader','transcript','presentation'];
+            const f = \(fixture), id = f.conversation.documentId;
+            const names = ['page','chatHeader','transcript','presentation','documentToolbar','composer'];
             const post = m => webkit.messageHandlers.consoleMobileShellV2.postMessage({version:2,documentId:id,...m});
             const state = (domain,data) => post({type:'state',domain,data});
             let jumps = 0;
@@ -1668,6 +1675,22 @@ private let pageFixtureHTML = """
             return window.hitTest(point, with: nil) === button
         }
         try await waitUntil(timeout: WebKitTimeout.launch) { reachable(menu) && reachable(jump) }
+        let originalMenu = menu.frame
+        let bar = controller.documentBar
+        _ = try await web.evaluateJavaScript("post(f.loadingDocumentToolbar); true")
+        try await waitUntil { !bar.isHidden && !reachable(menu) }
+        XCTAssertFalse(web.allowsBackForwardNavigationGestures)
+        _ = try await web.evaluateJavaScript("post(f.composer); true")
+        try await waitUntil { controller.composer.state != nil }
+        XCTAssertTrue(controller.composer.isHidden)
+        _ = try await web.evaluateJavaScript("post(f.documentToolbar); true")
+        try await waitForPageCondition("document.documentElement.dataset.documentToolbar === 'compact'", in: web)
+        controller.view.layoutIfNeeded()
+        _ = try await web.evaluateJavaScript("state('documentToolbar',null); true")
+        try await waitUntil { bar.isHidden && reachable(menu) && reachable(jump) }
+        XCTAssertFalse(controller.composer.isHidden)
+        XCTAssertEqual(menu.frame, originalMenu)
+        XCTAssertTrue(web.allowsBackForwardNavigationGestures)
         web.scrollView.setZoomScale(2, animated: false)
         XCTAssertGreaterThan(web.scrollView.zoomScale, 1)
         XCTAssertTrue(reachable(menu))

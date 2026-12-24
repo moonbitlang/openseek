@@ -180,6 +180,10 @@ pub fn editor_classes(state : State, ctx : Ctx) -> String {
   if active_office_surface(state, ctx) is Some(_) {
     classes += " office-reading"
   }
+  if @mobile_shell.owns(DocumentToolbar) &&
+    state.toolbar_document(ctx) is Some(_) {
+    classes += " native-document"
+  }
   if state.tree_open {
     classes += " tree-open"
   }

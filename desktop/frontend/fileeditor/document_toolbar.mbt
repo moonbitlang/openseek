@@ -56,30 +56,51 @@ fn State::office_matches(
 }
 
 ///|
-/// Only project controls for a rendered document. The existing viewer keeps
-/// ownership of the document bytes, selection, annotations and scroll state.
+/// Reserve the document header as soon as a supported file starts loading.
+/// Password prompts, errors and review tabs keep their shared controls.
+fn State::toolbar_document(self : State, ctx : Ctx) -> (@common.Uri, Doc)? {
+  guard ctx.narrow &&
+    !self.tree_open &&
+    !review_toolbar_visible(self, ctx) &&
+    ctx.active_file is Some(path) &&
+    self.docs.get(path) is Some(doc) else {
+    return None
+  }
+  match doc.state {
+    TabLoading if @office_viewer.document_kind(doc.name) is Some(_) =>
+      Some((path, doc))
+    TabOffice(..) => Some((path, doc))
+    TabPdf(document~, ..) if document.status is PdfLoading ||
+      (document.status is PdfReady && !doc.stale) => Some((path, doc))
+    _ => None
+  }
+}
+
+///|
+/// The shared viewer owns the bytes, selection, annotations and scroll state.
 pub fn State::document_toolbar(
   self : State,
   ctx : Ctx,
   locale : @i18n.Locale,
   form : @mobile_shell.Form[Msg],
 ) -> Map[String, Json]? {
-  guard ctx.narrow &&
-    !self.tree_open &&
-    !review_toolbar_visible(self, ctx) &&
-    ctx.active_file is Some(path) &&
-    active_office_surface(self, ctx) is Some(config) &&
+  guard self.toolbar_document(ctx) is Some((path, doc)) else { return None }
+  let (version, warning) = match doc.state {
+    TabLoading | TabPdf(document={ status: PdfLoading, .. }, ..) =>
+      return Some({
+        "file": Json::string(path.to_string()),
+        "title": Json::string(doc.name),
+        "loading": Json::boolean(true),
+      })
+    TabOffice(document~, sig~) => (sig, document.warning)
+    TabPdf(document~, sig~) => ("\{sig}:\{document.generation}", "")
+    _ => return None
+  }
+  guard active_office_surface(self, ctx) is Some(config) &&
     config.kind is Some(kind) else {
     return None
   }
-  let doc = self.docs[path]
   let pdf = active_pdf_document(self, ctx)
-  let (version, warning) = match doc.state {
-    TabOffice(document~, sig~) => (sig, document.warning)
-    TabPdf(document~, sig~) if document.status == PdfReady && !doc.stale =>
-      ("\{sig}:\{document.generation}", "")
-    _ => return None
-  }
   let is_pdf = pdf is Some(_)
   let (minimum, maximum) = office_zoom_bounds(is_pdf)
   let zoom = config.zoom

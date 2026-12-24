@@ -192,8 +192,7 @@ enum ComposerInput {
             readingAttachments = 0
         }
         state = next
-        isHidden = next == nil || next?.covered == true
-        if changedOwner || isHidden { applyControls(nil) }
+        if changedOwner || next?.covered != false { applyControls(nil) }
         if configureAttachments, let button = buttons["attach"] {
             if let next, next.attachments?.allowsImages == true {
                 let token = next.token

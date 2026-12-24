@@ -11,15 +11,29 @@ struct ConsoleDocument: Decodable {
         let id, label, value, count: String
         let previous, next: Control
     }
-    let token, file, version, title: String
-    let close, zoomOut, zoomIn, reset, fit: Control
-    let zoom: Int
-    let fitWidth, pagesOpen: Bool
-    let pages: Control?
-    let paging: Paging?
-    let search: Search
-    let extra: [Control]
-    let warning: String?
+    struct Header: Decodable {
+        let token, file, title: String
+        let close: Control
+        let loading: Bool?
+    }
+    struct Tools: Decodable {
+        let version: String
+        let zoomOut, zoomIn, reset, fit: Control
+        let zoom: Int
+        let fitWidth, pagesOpen: Bool
+        let pages: Control?
+        let paging: Paging?
+        let search: Search
+        let extra: [Control]
+        let warning: String?
+    }
+    let header: Header
+    let tools: Tools?
+
+    init(from decoder: Decoder) throws {
+        header = try Header(from: decoder)
+        tools = header.loading == true ? nil : try Tools(from: decoder)
+    }
 }
 
 /// Lives above the existing document surface. Changing tools never replaces
@@ -27,7 +41,7 @@ struct ConsoleDocument: Decodable {
 @MainActor final class ConsoleDocumentBar: UIView, UITextFieldDelegate {
     typealias Control = ConsoleDocument.Control
     var send: ((String, String, String?, @escaping (Bool) -> Void) -> Void)?
-    var setLayout: ((Bool, Bool) -> Void)?
+    var setLayout: ((CGFloat, Bool) -> Void)?
     weak var presenter: UIViewController?
     private weak var prompt: UIAlertController?
     private var document: ConsoleDocument?
@@ -67,15 +81,15 @@ struct ConsoleDocument: Decodable {
         }
         queue.submit = { [weak self] id, value, done in
             guard let self, let document, let send else { done(false); return }
-            send(document.token, id, value, done)
+            send(document.header.token, id, value, done)
         }
-        queue.onEditFailure = { [weak self] in self?.field.text = self?.document?.search.value }
+        queue.onEditFailure = { [weak self] in self?.field.text = self?.document?.tools?.search.value }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: isHidden ? 0 : rowHeight * (mode == .expanded ? 1 : 2))
+        CGSize(width: UIView.noIntrinsicMetric, height: isHidden ? 0 : rowHeight * (tools.isHidden ? 1 : 2))
     }
 
     override func layoutSubviews() {
@@ -85,33 +99,32 @@ struct ConsoleDocument: Decodable {
     }
 
     func apply(_ next: ConsoleDocument?) {
-        let changed = next?.file != document?.file || next?.version != document?.version
+        let changed = next?.header.file != document?.header.file || next?.tools?.version != document?.tools?.version
         if changed {
             queue.reset()
             prompt?.dismiss(animated: false)
             field.resignFirstResponder()
-            mode = next?.search.value.isEmpty == false ? .searching : .reading
+            mode = next?.tools?.search.value.isEmpty == false ? .searching : .reading
         }
         document = next
         isHidden = next == nil
         if changed { updateLayout() }
-        guard let next else { return }
-        if !queue.editing && !field.isFirstResponder { field.text = next.search.value }
+        if !queue.editing && !field.isFirstResponder { field.text = next?.tools?.search.value }
         refresh(next)
     }
 
     private func updateLayout() {
-        tools.isHidden = mode == .expanded
+        tools.isHidden = mode == .expanded || document?.tools == nil
         invalidateIntrinsicContentSize()
-        setLayout?(!isHidden, mode == .expanded)
+        setLayout?(intrinsicContentSize.height, mode == .expanded)
     }
 
     private func show(_ mode: Mode) {
-        guard let document else { return }
+        guard let document, let search = document.tools?.search else { return }
         if self.mode == .searching {
             field.resignFirstResponder()
             field.text = ""
-            queue.enqueue(document.search.id, value: "")
+            queue.enqueue(search.id, value: "")
         }
         self.mode = mode
         updateLayout()
@@ -167,39 +180,46 @@ struct ConsoleDocument: Decodable {
         presenter?.present(alert, animated: true)
     }
 
-    private func menu(_ doc: ConsoleDocument) -> UIMenu {
+    private func menu(_ doc: ConsoleDocument.Tools, token: String) -> UIMenu {
         var items = doc.extra.map { control in
             UIAction(title: control.label, attributes: control.disabled ? .disabled : []) { [weak self] _ in
-                guard self?.document?.token == doc.token else { return }
+                guard self?.document?.header.token == token else { return }
                 self?.queue.enqueue(control.id)
             }
         }
         if let warning = doc.warning {
             let label = String(localized: "Preview details")
             items.append(UIAction(title: label, image: UIImage(systemName: "info.circle")) { [weak self] _ in
-                guard let self, document?.token == doc.token else { return }
+                guard let self, document?.header.token == token else { return }
                 let alert = UIAlertController(title: label, message: warning, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: String(localized: "Done"), style: .default))
                 present(alert)
             })
         }
         items.append(UIAction(title: String(localized: "All tools"), image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in
-            guard self?.document?.token == doc.token else { return }
+            guard self?.document?.header.token == token else { return }
             self?.show(.expanded)
         })
         return UIMenu(children: items)
     }
 
-    private func refresh(_ doc: ConsoleDocument) {
+    private func refresh(_ state: ConsoleDocument?) {
         // Keep the same text field in the responder chain during token rotation.
         for row in [heading, tools] {
             for view in row.arrangedSubviews where view !== field || mode != .searching {
                 view.removeFromSuperview()
             }
         }
-        title.text = doc.title
-        heading.addArrangedSubview(action(doc.close, "chevron.backward"))
+        guard let state else { return }
+        title.text = state.header.title
+        heading.addArrangedSubview(action(state.header.close, "chevron.backward"))
         heading.addArrangedSubview(title)
+        guard let doc = state.tools else {
+            let progress = UIActivityIndicatorView(style: .medium)
+            progress.startAnimating()
+            heading.addArrangedSubview(progress)
+            return
+        }
         if mode != .reading {
             heading.addArrangedSubview(button("checkmark", String(localized: "Done")) { $0.show(.reading) })
         } else {
@@ -208,7 +228,7 @@ struct ConsoleDocument: Decodable {
             }
             heading.addArrangedSubview(button("magnifyingglass", doc.search.label) { $0.show(.searching) })
             let more = button("ellipsis.circle", String(localized: "More")) { _ in }
-            more.menu = menu(doc)
+            more.menu = menu(doc, token: state.header.token)
             more.showsMenuAsPrimaryAction = true
             heading.addArrangedSubview(more)
         }
@@ -243,13 +263,13 @@ struct ConsoleDocument: Decodable {
     }
 
     @objc private func searchChanged() {
-        guard let document, field.markedTextRange == nil else { return }
-        queue.enqueue(document.search.id, value: field.text ?? "")
+        guard let search = document?.tools?.search, field.markedTextRange == nil else { return }
+        queue.enqueue(search.id, value: field.text ?? "")
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         field.resignFirstResponder()
-        if let next = document?.search.next, next.enabled { queue.enqueue(next.id) }
+        if let next = document?.tools?.search.next, next.enabled { queue.enqueue(next.id) }
         return true
     }
 }
