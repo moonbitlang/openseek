@@ -1052,3 +1052,120 @@ async test "a worktree is not created or repaired while its conversation is movi
   ignore(@worktree.create(manager.worktree_host(), repo, owner, _ => ()))
   assert_true(@fsx.is_dir(repo.join(".worktrees/wt-1").to_path()))
 }
+
+///|
+#cfg(not(platform="windows"))
+async test "worktree checkout root resolves for its bound session and supports attachments" {
+  let root = worktree_test_root("openseek-worktree-attachments-")
+  defer @fs.remove(root.to_string(), recursive=true)
+  let workspaces = @workspaces.Registry(home=root.join("global").to_path())
+  let ws = root.join("ws")
+  @fsx.ensure_dir(ws.to_path())
+  ignore(workspaces.add(ws.to_string(), _ => ()))
+  stage_worktree_placements(ws, [("wt", "openseek/wt", Some("s-wt"))])
+  let wt = ws.join(".worktrees/wt")
+  @fsx.ensure_dir(wt.join("src").to_path())
+  @fsx.ensure_dir(ws.join(".worktrees/stray").to_path())
+  let wt_resource = wt.resource_path()
+  let wt_sub_resource = wt.join("src").resource_path()
+  let stray_resource = ws.join(".worktrees/stray").resource_path()
+  // The bound session can address its own worktree checkout directly (matching
+  // composer `checkout_root`), while other sessions, subdirectories, and
+  // unregistered `.worktrees` folders are refused.
+  assert_eq(
+    @work_dir.resolve_in_workspace(
+      "s-wt",
+      ".",
+      workspace=wt_resource,
+      workspaces~,
+    ),
+    Some(wt),
+  )
+  assert_true(
+    @work_dir.resolve_in_workspace(
+      "s-other",
+      ".",
+      workspace=wt_resource,
+      workspaces~,
+    )
+    is None,
+  )
+  assert_true(
+    @work_dir.resolve_in_workspace(
+      "s-wt",
+      ".",
+      workspace=wt_sub_resource,
+      workspaces~,
+    )
+    is None,
+  )
+  assert_true(
+    @work_dir.resolve_in_workspace(
+      "s-wt",
+      ".",
+      workspace=stray_resource,
+      workspaces~,
+    )
+    is None,
+  )
+  // Attachments imported with the worktree checkout as `workspace` land inside
+  // that checkout, and files already inside the worktree reference directly.
+  let in_tree = wt.join("slide.pdf")
+  @fs.write_binary(in_tree.to_string(), b"%PDF-1.7\n")
+  assert_eq(
+    @files.prepare_attachment(
+      {
+        session: "s-wt",
+        workspace: wt_resource,
+        source: AttachmentPath(in_tree.resource_path()),
+      },
+      workspaces~,
+    ),
+    WorkspaceAttachment(path="slide.pdf"),
+  )
+  let uploaded_bytes = b"\x89PNG\r\n\x1a\nworktree-image"
+  guard @files.import_attachment(
+      {
+        session: "s-wt",
+        workspace: wt_resource,
+        source: AttachmentBytes(
+          name="cover.png",
+          data_base64=@base64.encode(uploaded_bytes),
+        ),
+      },
+      workspaces~,
+    )
+    is ImportedAttachment(path=imported_path) else {
+    fail("expected worktree attachment upload to succeed")
+  }
+  assert_true(imported_path.has_prefix(".openseek/attachments/"))
+  assert_eq(
+    @fs.read_binary(wt.join((imported_path : @pathx.Relative)).to_string()),
+    uploaded_bytes,
+  )
+  assert_eq(
+    @files.import_attachment(
+      {
+        session: "s-other",
+        workspace: wt_resource,
+        source: AttachmentBytes(
+          name="cover.png",
+          data_base64=@base64.encode(uploaded_bytes),
+        ),
+      },
+      workspaces~,
+    ),
+    ImportAttachmentRefused(WorkspaceUnavailable),
+  )
+  // Deleting the bound checkout revokes access again.
+  @fs.remove(wt.to_string(), recursive=true)
+  assert_true(
+    @work_dir.resolve_in_workspace(
+      "s-wt",
+      ".",
+      workspace=wt_resource,
+      workspaces~,
+    )
+    is None,
+  )
+}

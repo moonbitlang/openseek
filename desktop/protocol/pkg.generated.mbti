@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 34
+pub const HostProtocolRevision : Int32 = 35
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -292,6 +292,21 @@ pub(all) struct ArchivedSessionPayload {
 pub fn ArchivedSessionPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ArchivedSessionPayload
 pub impl @json.ToJson for ArchivedSessionPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AttachmentRefusal {
+  WorkspaceUnavailable
+  NotAFile
+  NotFound
+  AccessDenied
+  EmptyFile
+  FileTooLarge
+  InvalidFileName
+  InvalidBytes
+  WorkspacePathEscapes
+  Other(String)
+}
+pub fn AttachmentRefusal::fallback_message(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum AttachmentSource {
@@ -1108,8 +1123,9 @@ pub impl @json.FromJson for GithubWorkspacePayload
 pub impl @json.ToJson for GithubWorkspacePayload
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ImportAttachmentReply {
-  path : String
+pub(all) enum ImportAttachmentReply {
+  ImportedAttachment(path~ : String)
+  ImportAttachmentRefused(AttachmentRefusal)
 }
 pub fn ImportAttachmentReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ImportAttachmentReply
@@ -1606,6 +1622,7 @@ pub(all) enum PrepareAttachmentReply {
   WorkspaceAttachment(path~ : String)
   AttachmentUploadRequired(name~ : String)
   AttachmentImage(name~ : String, url~ : String)
+  AttachmentRefused(AttachmentRefusal)
 }
 pub fn PrepareAttachmentReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PrepareAttachmentReply
