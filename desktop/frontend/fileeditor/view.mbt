@@ -2034,10 +2034,8 @@ fn crumb_link(
 }
 
 ///|
-/// Embedded Office controls stay beside the document breadcrumb so they do
-/// not cover the page or sheet. They operate on the shared surface config;
-/// the reducer applies the visual change after Rabbita has rendered the new
-/// input values.
+/// Keep the controls outside the document surface. The reducer applies visual
+/// changes after Rabbita has rendered the new input values.
 fn office_viewer_toolbar(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
@@ -2047,9 +2045,13 @@ fn office_viewer_toolbar(
   guard active_office_surface(state, ctx) is Some(config) else {
     return @html.nothing
   }
-  let pdf = active_pdf_document(state, ctx) is Some(_)
-  let minimum = if pdf { 25 } else { 10 }
-  let maximum = if pdf { 400 } else { 200 }
+  let pdf_document = active_pdf_document(state, ctx)
+  let pdf = pdf_document is Some(_)
+  let placeholder = if ctx.narrow { SearchLabel } else { OfficeFind }
+  let find = backward => {
+    dispatch(if pdf { PdfFind(backward) } else { OfficeFind(backward) })
+  }
+  let (minimum, maximum) = office_zoom_bounds(pdf)
   let zoom_out = if config.zoom <= minimum {
     @cmd.none
   } else {
@@ -2062,18 +2064,14 @@ fn office_viewer_toolbar(
   }
   let fit_active = ctx.active_file
     .map(path => {
-      office_zoom_preference(state, path, config.kind.unwrap_or(Word)).fit_width
+      office_zoom_preference(
+        state,
+        path,
+        config.kind.unwrap_or(Word),
+        narrow=ctx.narrow,
+      ).fit_width
     })
     .unwrap_or(false)
-  let slide_count = if config.kind == Some(PowerPoint) &&
-    ctx.active_file is Some(path) {
-    match state.docs.get(path) {
-      Some({ state: TabOffice(document~, ..), .. }) => document.item_count
-      _ => 0
-    }
-  } else {
-    0
-  }
   @html.div(
     class="office-viewer-toolbar",
     attrs=@html.Attrs::build()
@@ -2085,10 +2083,9 @@ fn office_viewer_toolbar(
           ui(locale, OfficePages),
           @icons.icon(@icons.icon_layout_sidebar_left),
           class="office-viewer-control",
-          disabled=pdf &&
-            active_pdf_document(state, ctx)
+          disabled=pdf_document
             .map(value => value.1.status != PdfReady)
-            .unwrap_or(true),
+            .unwrap_or(false),
           attrs=@html.Attrs::build().aria_pressed(
             state.office_pages_open.to_string(),
           ),
@@ -2097,11 +2094,9 @@ fn office_viewer_toolbar(
       } else {
         @html.nothing
       },
-      ..if config.kind == Some(PowerPoint) && slide_count > 1 {
-        let current_slide = ctx.active_file
-          .bind(path => state.office_slides.get(path))
-          .unwrap_or(1)
-          .clamp(min=1, max=slide_count)
+      ..if !pdf &&
+        ctx.active_file is Some(path) &&
+        state.office_paging(path) is Some((current_slide, slide_count)) {
         [
           @ui.icon_button(
             ui(locale, OfficePreviousSlide),
@@ -2160,7 +2155,7 @@ fn office_viewer_toolbar(
             class="field-surface",
             input_type=@html.InputType::Search,
             value=state.office_query,
-            placeholder=ui(locale, OfficeFind),
+            placeholder=ui(locale, placeholder),
             on_input=dispatch.map(value => OfficeSearchChanged(value)),
             attrs=@html.Attrs::build()
               .aria_label(ui(locale, OfficeFind))
@@ -2168,11 +2163,7 @@ fn office_viewer_toolbar(
               .on_keydown(event => {
                 if event.key() == "Enter" && !event.is_composing() {
                   event.prevent_default()
-                  if pdf {
-                    dispatch(PdfFind(event.shift_key()))
-                  } else {
-                    dispatch(OfficeFind(event.shift_key()))
-                  }
+                  find(event.shift_key())
                 } else {
                   @cmd.none
                 }
@@ -2180,24 +2171,26 @@ fn office_viewer_toolbar(
           ),
         ],
       ),
-      ..if !pdf && !state.office_query.is_blank() {
-        let (current, total) = state.office_search_match.unwrap_or((0, 0))
-        let no_matches = total <= 0
+      ..if !state.office_query.is_blank() {
+        let (count, matches) = state.office_matches(locale, pdf_document)
         [
-          @html.span(class="office-search-count", "\{current} / \{total}"),
+          @html.span(
+            class=if pdf { "pdf-search-count" } else { "office-search-count" },
+            count,
+          ),
           @ui.icon_button(
             ui(locale, PdfPreviousMatch),
             "‹",
-            class="office-viewer-control",
-            disabled=no_matches,
-            on_click=dispatch(OfficeFind(true)),
+            class="office-viewer-control office-find-step",
+            disabled=!matches,
+            on_click=find(true),
           ),
           @ui.icon_button(
             ui(locale, PdfNextMatch),
             "›",
-            class="office-viewer-control",
-            disabled=no_matches,
-            on_click=dispatch(OfficeFind(false)),
+            class="office-viewer-control office-find-step",
+            disabled=!matches,
+            on_click=find(false),
           ),
         ]
       } else {
@@ -2402,8 +2395,10 @@ pub fn breadcrumb_view(
     path_row.push(review_badge(locale~, dispatch, state, ctx))
   }
   path_row.push(review_progress(locale~, dispatch, state, ctx))
-  let pdf = active_pdf_document(state, ctx) is Some(_)
-  if !pdf && active_office_surface(state, ctx) is Some(_) {
+  let office = active_office_surface(state, ctx)
+  let pdf = office is Some({ kind: Some(Pdf), .. })
+  let separate_tools = pdf || (office is Some(_) && ctx.narrow && !review)
+  if office is Some(_) && !separate_tools {
     path_row.push(office_viewer_toolbar(locale~, dispatch, state, ctx))
   }
   if mbti_view_available(state, ctx) {
@@ -2466,13 +2461,15 @@ pub fn breadcrumb_view(
     ),
   )
   let recovery = ctx.active_file.bind(path => state.pdf_recovery.get(path))
-  if (pdf || recovery is Some(_)) && !review && ctx.active_history_diff is None {
+  if (separate_tools || recovery is Some(_)) &&
+    !review &&
+    ctx.active_history_diff is None {
     let children : Array[@html.Html] = [
       @html.div(class="viewer-breadcrumb-row", path_row),
     ]
-    if pdf {
+    if separate_tools {
       children.push(
-        @html.div(class="pdf-command-row", [
+        @html.div(class="office-command-row", [
           office_viewer_toolbar(locale~, dispatch, state, ctx),
           pdf_viewer_toolbar(locale~, dispatch, state, ctx),
         ]),

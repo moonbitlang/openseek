@@ -41,6 +41,20 @@ async function expectPdf(page) {
   await expect(page.locator('#pdf-password-dialog')).toBeHidden();
 }
 
+test('PDF search reaches a later page without native stream iteration', async ({ page }) => {
+  // WKWebView can paint the pages even when PDF.js cannot index their text.
+  await page.addInitScript(() => {
+    delete ReadableStream.prototype[Symbol.asyncIterator];
+    delete ReadableStream.prototype.values;
+  });
+  const app = await setup(page);
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  await page.locator('.office-viewer-toolbar').getByRole('searchbox').fill('Second');
+  await expect(page.locator('.pdf-viewer-toolbar').getByRole('spinbutton')).toHaveValue('2');
+  await expect(page.locator('.textLayer .highlight').first()).toHaveText('Second');
+});
+
 test('PDF controls and confirmed text selections retain structured context', async ({ page }) => {
   await page.clock.install();
   const app = await setup(page);

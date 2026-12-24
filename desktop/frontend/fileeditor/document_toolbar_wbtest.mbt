@@ -1,0 +1,42 @@
+///|
+test "native document controls follow the rendered PDF and dispatch the viewer's own commands" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let phone = { ..ctx, narrow: true, }
+  let loading = { ..state, tree_open: false, }
+  let form = @mobile_shell.Form::new()
+  assert_true(loading.document_toolbar(phone, English, form) is None)
+  let (_, ready) = apply_pdf_event(
+    loading, path, document, "{\"status\":\"ready\",\"pages\":4}",
+  )
+  assert_true(ready.document_toolbar(phone, English, form) is Some(_))
+  assert_true(form.resolve("previous", None) is None)
+  assert_true(form.resolve("next", None) is Some(PdfPageChanged("2")))
+  assert_true(
+    form.resolve("query", Some("Second")) is Some(OfficeSearchChanged("Second")),
+  )
+  assert_true(form.resolve("nextMatch", None) is None)
+  assert_true(form.resolve("fit", None) is Some(PdfFitWidth))
+  let other = { ..ready, tree_open: true, }
+  assert_true(
+    other.document_toolbar(phone, English, @mobile_shell.Form::new()) is None,
+  )
+}
+
+///|
+test "Excel keeps sheet navigation in the document and uses Office search and zoom" {
+  let (state, ctx, _) = excel_copy_state()
+  let state = {
+    ..state,
+    tree_open: false,
+    office_query: "Q1",
+    office_search_match: Some((1, 2)),
+  }
+  let form = @mobile_shell.Form::new()
+  let fields = state
+    .document_toolbar({ ..ctx, narrow: true, }, English, form)
+    .unwrap()
+  assert_true(fields["paging"] is Null)
+  assert_true(form.resolve("next", None) is None)
+  assert_true(form.resolve("nextMatch", None) is Some(OfficeFind(false)))
+  assert_true(form.resolve("fit", None) is Some(OfficeFitWidth))
+}

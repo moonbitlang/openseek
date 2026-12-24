@@ -32,6 +32,8 @@ pub fn current_document_id() -> String?
 
 pub let device_dialogs : Endpoint[Control]
 
+pub let document_toolbar : Endpoint[Control]
+
 pub fn event(Domain, @json.Json) -> EventDelivery
 
 pub let export_save : Endpoint[ExportSaveCommand]
@@ -171,6 +173,7 @@ pub(all) enum Domain {
   ChatBanner
   Overview
   WorkspacePanel
+  DocumentToolbar
   InlineSurfaces
   TranscriptOnly
 }

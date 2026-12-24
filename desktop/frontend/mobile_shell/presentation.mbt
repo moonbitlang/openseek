@@ -77,6 +77,13 @@ fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
     Schedules => self.kind == "schedules"
     Overview => self.kind == "overview"
     WorkspacePanel => self.kind == "workspacePanel"
+    DocumentToolbar =>
+      self.kind == "none" ||
+      (
+        self.kind == "workspacePanel" &&
+        self.page == Some("file") &&
+        !self.workspace_overlay
+      )
     InlineSurfaces => self.kind == "none" || self.kind == "inlineSurfaces"
     Transfers => self.kind == "transfers"
     ApiSetup => self.kind == "apiSetup"

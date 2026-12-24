@@ -242,7 +242,7 @@ fn show_tab_impl(
     TabOffice(document~, sig~) =>
       @cmd.batch([
         clear_document(),
-        show_office_document(dispatch, ctx.owner, state, path, document, sig),
+        show_office_document(dispatch, ctx, state, path, document, sig),
       ])
     TabPdf(document~, sig~) =>
       @cmd.batch([
@@ -2908,7 +2908,7 @@ fn update_inner(
         ctx.active_file == Some(path) &&
         ctx.active_history_diff is None &&
         state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
-        office_zoom_preference(state, path, document.kind).fit_width else {
+        office_zoom_preference(state, path, document.kind, narrow=ctx.narrow).fit_width else {
         return (@cmd.none, state)
       }
       let preferences = state.office_zoom_preferences.copy()
@@ -3032,10 +3032,8 @@ fn update_inner(
     OfficeZoomChanged(raw) => {
       let zoom = @string.parse_int(raw) catch { _ => return (@cmd.none, state) }
       let pdf = active_pdf_document(state, ctx) is Some(_)
-      let bounded = zoom.clamp(
-        min=if pdf { 25 } else { 10 },
-        max=if pdf { 400 } else { 200 },
-      )
+      let (min, max) = office_zoom_bounds(pdf)
+      let bounded = zoom.clamp(min~, max~)
       let preferences = state.office_zoom_preferences.copy()
       if ctx.active_file is Some(path) {
         preferences[path] = {
@@ -4677,14 +4675,7 @@ fn update_inner(
             TabOffice(document~, sig~) =>
               @cmd.batch([
                 clear_document(),
-                show_office_document(
-                  dispatch,
-                  ctx.owner,
-                  state,
-                  path,
-                  document,
-                  sig,
-                ),
+                show_office_document(dispatch, ctx, state, path, document, sig),
               ])
             TabPdf(document~, sig~) =>
               if reused_mounted_pdf {

@@ -54,11 +54,12 @@ fn office_pinch_command(
   config : @office_viewer.SurfaceConfig,
 ) -> @cmd.Cmd {
   let pdf = config.kind == Some(Pdf)
+  let (min_zoom, max_zoom) = office_zoom_bounds(pdf)
   let pinch = @office_viewer.pinch_zoom_command(
     config,
     zoom => dispatch(OfficeZoomChanged(zoom.to_string())),
-    min_zoom=if pdf { 25 } else { 10 },
-    max_zoom=if pdf { 400 } else { 200 },
+    min_zoom~,
+    max_zoom~,
   )
   if pdf {
     @cmd.batch([cancel_office_fit(), pinch])
@@ -74,12 +75,13 @@ fn office_pinch_command(
 /// conversation and decides how to attach it to a composer.
 fn show_office_document(
   dispatch : @cmd.Emit[Msg],
-  owner : @interop.ConversationIdentity,
+  ctx : Ctx,
   state : State,
   path : @common.Uri,
   document : @office_viewer.RenderedDocument,
   sig : String,
 ) -> @cmd.Cmd {
+  let owner = ctx.owner
   let config = office_surface_config(state, path, document)
   @cmd.batch([
     cancel_office_fit(),
@@ -96,7 +98,7 @@ fn show_office_document(
     }),
     @office_viewer.visual_command(config),
     office_pinch_command(dispatch, config),
-    office_fit_command(dispatch, owner, state, path, document),
+    office_fit_command(dispatch, ctx, state, path, document),
     office_pages_command(state, config),
     office_slide_observer_command(dispatch, owner, state, path, document),
     office_search_command(dispatch, owner, state, path, 0, scroll=false),
@@ -247,7 +249,7 @@ fn refresh_office_visual(
         @office_viewer.visual_command(
           office_surface_config(state, path, document),
         ),
-        office_fit_command(dispatch, ctx.owner, state, path, document),
+        office_fit_command(dispatch, ctx, state, path, document),
         refresh_office_pages(state, ctx),
       ])
     Some({ state: TabPdf(..), .. }) =>
@@ -284,24 +286,22 @@ fn office_zoom_preference(
   state : State,
   path : @common.Uri,
   kind : @office_viewer.DocumentKind,
+  narrow~ : Bool = false,
 ) -> OfficeZoomPreference {
   state.office_zoom_preferences
   .get(path)
-  .unwrap_or({
-    fit_width: kind == Word || kind == PowerPoint || kind == Pdf,
-    fit_page: false,
-    zoom: 100,
-  })
+  .unwrap_or({ fit_width: narrow || kind != Excel, fit_page: false, zoom: 100, })
 }
 
 ///|
 fn office_fit_command(
   dispatch : @cmd.Emit[Msg],
-  owner : @interop.ConversationIdentity,
+  ctx : Ctx,
   state : State,
   path : @common.Uri,
   document : @office_viewer.RenderedDocument,
 ) -> @cmd.Cmd {
+  let owner = ctx.owner
   let epoch = state.surface_epoch(owner)
   @office_viewer.fit_width_command(
     OfficeSurfaceId,
@@ -312,7 +312,12 @@ fn office_fit_command(
       Pdf => None
     },
     zoom => dispatch(OfficeWidthFitted(owner, epoch, path, zoom)),
-    enabled=office_zoom_preference(state, path, document.kind).fit_width,
+    enabled=office_zoom_preference(
+        state,
+        path,
+        document.kind,
+        narrow=ctx.narrow,
+      ).fit_width,
   )
 }
 

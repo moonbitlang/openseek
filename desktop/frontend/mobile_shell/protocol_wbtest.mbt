@@ -82,9 +82,37 @@ test "each Phase D surface requires only presentation and follows its foreground
 }
 
 ///|
-test "transcriptOnly requires the full native UI, not hosted surfaces or export save" {
+test "document toolbar is optional and scoped to the displayed file" {
+  assert_true(negotiate(["documentToolbar"]).is_empty())
+  with_shell(negotiate(["presentation"]), (_, _) => {
+    assert_false(owns(DocumentToolbar))
+  })
+  with_shell(negotiate(["documentToolbar", "presentation"]), (_, _) => {
+    assert_true(owns(DocumentToolbar))
+    for
+      (kind, page, visible) in [
+        ("none", None, true),
+        ("workspacePanel", Some("file"), true),
+        ("workspacePanel", Some("jobs"), false),
+        ("web", None, false),
+      ] {
+      present(kind, page, 1, transcript_visible=false)
+      assert_eq(foreground.val.unwrap().visible(DocumentToolbar), visible)
+    }
+  })
+  let fixtures = shell_fixtures()
+  let command : Command = @json.from_json(fixtures["findDocumentText"])
+  assert_true(command.domain == document_toolbar.domain)
+  assert_true(
+    (document_toolbar.decode)(command.action, command.data)
+    is Some({ token: "toolbar-1", id: "query", value: Some("Second"), }),
+  )
+}
+
+///|
+test "transcriptOnly requires the full native UI without optional effects or document controls" {
   let required = domains.filter(d => {
-    !(d is (HostedSurfaces | ExportSave | TranscriptOnly))
+    !(d is (HostedSurfaces | ExportSave | DocumentToolbar | TranscriptOnly))
   })
   fn accepted(offer : Array[Domain]) -> Array[Domain] {
     negotiate(FixedArray::makei(offer.length(), i => offer[i].name()))
