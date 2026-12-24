@@ -151,16 +151,28 @@ fn main {
           fail(catalog.stringify())
         }
         assert_false(projects.contains(Json(group)))
+        let session = if program.has_prefix("./") {
+          "independent-relative"
+        } else {
+          "independent-path"
+        }
         let draft = request(ws, 6, "conversation.workspace", {
-          "session": "independent",
+          "session": session,
         })
-        guard draft is { "workspace": String(workspace), "missing": false, .. } else {
+        guard draft
+          is {
+            "workspace": String(workspace),
+            "directory": Null,
+            "missing": false,
+            "shared": false,
+            ..
+          } else {
           fail(draft.stringify())
         }
         assert_eq(workspace, group)
         ignore(
           request(ws, 7, "agent.start", {
-            "session": "independent",
+            "session": session,
             "workspace": workspace,
             "task": "fixture",
             "images": [],
@@ -171,10 +183,22 @@ fn main {
         while !@fs.exists(root + "/engine-cwd") {
           @async.sleep(10)
         }
+        let expected_dir = root +
+          "/.openseek/conversation/workspaces/" +
+          session
         assert_eq(
           @fs.read_file(root + "/engine-cwd").text().trim(),
-          root + "/.openseek/conversation/workspaces/independent",
+          expected_dir,
         )
+        let allocated = request(ws, 8, "conversation.workspace", {
+          "session": session,
+        })
+        assert_eq(allocated, {
+          "workspace": workspace,
+          "directory": expected_dir,
+          "missing": false,
+          "shared": false,
+        })
         ws.close()
         assert_eq(child.wait(), 0)
         @fs.remove(root + "/engine-cwd")
