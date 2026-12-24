@@ -9,7 +9,7 @@ import {
   "moonbit-community/fuzzy_match@0.2.6",
   "moonbit-community/rabbita@0.19.0",
   "moonbit-community/rui@0.5.4",
-  "moonbit-community/office-viewer@0.3.4",
+  "moonbit-community/office-viewer@0.3.5",
   "moonbitlang/docx2html@0.8.2",
   "moonbitlang/mbtexcel@0.4.0",
   "moonbitlang/pptx@0.4.2",
