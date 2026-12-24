@@ -1,6 +1,6 @@
 name = "moonbitlang/openseek"
 
-version = "0.9.5"
+version = "0.9.6"
 
 import {
   "moonbitlang/async@0.22.11",
