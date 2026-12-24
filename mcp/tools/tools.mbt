@@ -101,10 +101,14 @@ struct Server {
   config : @config.McpServer
   group : @async.TaskGroup
   on_change : (() -> Unit)?
-  mut credential : Result[String?, Error]
+  client_name : String
+  client_version : String
+  workspace_root : String?
+  cache : CatalogCache?
+  mut credential : Result[@oauth.Credential?, Error]
   mut checking : @async.Task[Unit]?
   mut connecting : @async.Task[ServerEntry]?
-  connect : (Result[String?, Error]) -> @async.Task[ServerEntry]
+  connect : (Result[@oauth.Credential?, Error]) -> @async.Task[ServerEntry]
 }
 
 ///|
@@ -115,7 +119,8 @@ pub fn Server::config(self : Server) -> @config.McpServer {
 
 ///|
 /// `config`, to connect in a task of its own on `group` once a script
-/// first reaches it (see `settle` and `Server::call`); nothing connects here.
+/// first reaches it (see `settle`, `catalog`, and `Server::call`); nothing
+/// connects here.
 /// A server that never settles (a stuck headers helper, say) holds back only
 /// its own task, which ends with the group. A failure the task returns is also
 /// reported as the event it always was. The connection's reader/writer tasks
@@ -129,12 +134,17 @@ pub fn Server::Server(
   client_version~ : String,
   workspace_root? : String,
   discovery_timeout_ms~ : Int32 = DefaultDiscoveryTimeoutMs,
+  cache? : CatalogCache,
   on_change? : () -> Unit,
 ) -> Server {
   {
     config,
     group,
     on_change,
+    client_name,
+    client_version,
+    workspace_root,
+    cache,
     credential: Ok(None),
     checking: None,
     connecting: None,
@@ -148,6 +158,7 @@ pub fn Server::Server(
           client_version~,
           workspace_root?,
           discovery_timeout_ms~,
+          cache?,
         )
         if on_change is Some(on_change) {
           // The close handler goes on first, so a connection that closes
@@ -332,6 +343,68 @@ pub async fn ServerEntry::call(
 }
 
 ///|
+/// Resolve the catalog for a search targeting `server` (or every server when
+/// `None`). Eligible idle servers with a fresh, valid disk cache entry satisfy
+/// the search without connecting; misses, uncacheable servers, and already-
+/// started servers settle concurrently within `timeout_ms`.
+pub async fn catalog(
+  servers : Array[Server],
+  server? : String,
+  timeout_ms~ : Int32 = ConnectWaitMs,
+) -> Array[Json] {
+  let target_indices : Array[Int32] = []
+  for index, configured in servers {
+    match server {
+      Some(name) if name != configured.config.name() => ()
+      _ => target_indices.push(index)
+    }
+  }
+  let cached_hits : Map[Int32, CatalogSnapshot] = Map([])
+  ignore(
+    @async.with_timeout_opt(timeout_ms, () => {
+      // Concurrently probe disk cache for idle cache-eligible targets.
+      @async.with_task_group(group => {
+        for index in target_indices {
+          let configured = servers[index]
+          if !configured.started() && configured.cache is Some(cache) {
+            group.spawn_bg(() => {
+              let oauth_generation : String? = match configured.config {
+                Http(url~, oauth=Some(oauth), ..) =>
+                  @oauth.generation(url, oauth) catch {
+                    _ => None
+                  }
+                _ => None
+              }
+              if cache.read(
+                  configured.config,
+                  client_name=configured.client_name,
+                  client_version=configured.client_version,
+                  workspace_root?=configured.workspace_root,
+                  oauth_generation?,
+                )
+                is Some(snapshot) {
+                cached_hits[index] = snapshot
+              }
+            })
+          }
+        }
+      })
+      // Settle every target that did not hit cache (including already-started
+      // OAuth servers so credential changes are rechecked).
+      @async.with_task_group(group => {
+        for index in target_indices {
+          if !cached_hits.contains(index) {
+            let configured = servers[index]
+            group.spawn_bg(() => ignore(configured.ready()))
+          }
+        }
+      })
+    }),
+  )
+  catalog_items_with_cache(servers, cached_hits)
+}
+
+///|
 /// The catalog as scripts download it: each server, then its tools, in
 /// configuration order. A server is `{"server", "instructions"?, "error"?}`,
 /// with `error` when it failed to connect or its connection was lost; a tool
@@ -344,50 +417,43 @@ pub async fn ServerEntry::call(
 /// server still connecting is listed as unavailable, saying so, until it
 /// settles, and so is one that connects on demand and has not started.
 pub fn catalog_items(servers : Array[Server]) -> Array[Json] {
+  catalog_items_with_cache(servers, Map([]))
+}
+
+///|
+fn catalog_items_with_cache(
+  servers : Array[Server],
+  cached_hits : Map[Int32, CatalogSnapshot],
+) -> Array[Json] {
   let items : Array[Json] = []
-  for configured in servers {
+  for index, configured in servers {
     let server = configured.config.name()
-    let fields : Map[String, Json] = { "server": Json(server) }
     let settled = configured.try_wait()
-    let error = match settled {
-      None if !configured.started() =>
-        Some(
-          "not connected yet; search it by name, `@mcp.search(server=\{Json(server).stringify()})`, to connect it",
-        )
-      None => Some("still connecting; search again from a later script")
-      Some({ connection: Failed(error), .. }) => Some(error)
+    match settled {
+      Some({ connection: Failed(error), .. }) =>
+        push_catalog_error(items, server, error)
       Some({ connection: Live(client), .. }) if client.is_closed() =>
-        Some("the connection was lost")
-      Some(_) => None
-    }
-    match error {
-      Some(error) => fields["error"] = Json(cut(error, MaxServerTextChars))
+        push_catalog_error(items, server, "the connection was lost")
+      Some(entry) =>
+        push_catalog_snapshot(
+          items,
+          server,
+          project_snapshot(entry.instructions, entry.tools),
+        )
+      None if configured.started() =>
+        push_catalog_error(
+          items, server, "still connecting; search again from a later script",
+        )
       None =>
-        if settled is Some({ instructions: Some(instructions), .. }) &&
-          !instructions.is_blank() {
-          fields["instructions"] = Json(
-            cut(instructions.trim().to_owned(), MaxServerTextChars),
-          )
+        match cached_hits.get(index) {
+          Some(snapshot) => push_catalog_snapshot(items, server, snapshot)
+          None =>
+            push_catalog_error(
+              items,
+              server,
+              "not connected yet; search it by name, `@mcp.search(server=\{Json(server).stringify()})`, to connect it",
+            )
         }
-    }
-    items.push(Json::object(fields))
-    guard error is None && settled is Some(entry) else { continue }
-    for tool in entry.tools {
-      let record : Map[String, Json] = {
-        "name": Json(tool.name),
-        "description": Json(cut(tool.description, MaxDescriptionChars)),
-        "input_schema": if tool.input_schema is Object(_) &&
-          tool.input_schema.stringify().length() <= MaxSchemaChars {
-          tool.input_schema
-        } else {
-          { "type": "object" }
-        },
-      }
-      if tool.output_schema is Some(output) &&
-        output.stringify().length() <= MaxSchemaChars {
-        record["output_schema"] = output
-      }
-      items.push({ "server": Json(server), "tool": Json::object(record) })
     }
   }
   items
@@ -415,17 +481,22 @@ fn cut(text : String, limit : Int32) -> String {
 async fn connect_server(
   group : @async.TaskGroup,
   server : @config.McpServer,
-  credential : Result[String?, Error],
+  credential : Result[@oauth.Credential?, Error],
   client_name~ : String,
   client_version~ : String,
   workspace_root? : String,
   discovery_timeout_ms~ : Int32,
+  cache? : CatalogCache,
 ) -> ServerEntry {
   let name = server.name()
   fn unavailable(connection : Connection) -> ServerEntry {
     { server, connection, instructions: None, tools: [], }
   }
 
+  let oauth_generation : String? = match credential {
+    Ok(Some(cred)) => cred.generation
+    _ => None
+  }
   // A connected server, normalized across transports: the initialized client
   // and its initialization result; closing the client tears the transport
   // (and, for stdio, the process) down.
@@ -460,7 +531,7 @@ async fn connect_server(
         }
         if oauth is Some(_) {
           let token = match credential {
-            Ok(Some(token)) => token
+            Ok(Some(cred)) => cred.access_token
             Ok(None) =>
               fail("Connect this server in Settings > MCP before using it")
             Err(error) => raise error
@@ -484,15 +555,19 @@ async fn connect_server(
       return unavailable(Failed(error))
     }
   }
-  let discovered = try {
-    errdefer client.close()
-    @async.with_timeout(discovery_timeout_ms, () => discover(name, client))
-  } catch {
+  // Keep `client` closed on cancellation across both discovery and inline
+  // cache persistence.
+  errdefer client.close()
+  let discovered = @async.with_timeout(discovery_timeout_ms, () => {
+    discover(name, client)
+  }) catch {
     @async.TimeoutError => {
+      client.close()
       @emit.emit(McpListToolsTimeout(server=name))
       return unavailable(Failed("timed out listing its tools"))
     }
     error => {
+      client.close()
       let error = "\{error}"
       @emit.emit(McpListToolsFailed(server=name, error~))
       return unavailable(Failed("listing its tools failed: \{error}"))
@@ -503,7 +578,36 @@ async fn connect_server(
   if discovered.is_empty() {
     @emit.emit(McpNoTools(server=name))
     client.close()
+    if cache is Some(cache) {
+      cache.remove(
+        server,
+        client_name~,
+        client_version~,
+        workspace_root?,
+        oauth_generation?,
+      )
+    }
     return unavailable(NoTools)
+  }
+  if cache is Some(cache) {
+    let observed_at_ms = @async.now()
+    let snapshot = project_snapshot(init.instructions, discovered)
+    cache.write(
+      server,
+      snapshot,
+      observed_at_ms~,
+      client_name~,
+      client_version~,
+      workspace_root?,
+      oauth_generation?,
+    )
+    // `atomic_file` protects its final rename from cancellation, so a cancel
+    // arriving during rename resumes normally; surface it now so `errdefer`
+    // closes this superseded client.
+    if @async.is_being_cancelled() {
+      @async.pause()
+    }
+    cache.schedule_prune(group)
   }
   {
     server,
@@ -631,16 +735,17 @@ fn cap_chars(text : String, limit : Int32) -> (String, Bool) {
 /// A login/logout changes the credential without requiring an engine restart.
 async fn Server::check_credential(self : Server) -> Unit {
   guard self.config is Http(url~, oauth=Some(oauth), ..) else { return }
-  // The connection uses this snapshot. Compare usable credentials and pass
-  // each lookup failure through to the connection's error report.
-  let credential = try @oauth.token(url, oauth) catch {
+  // The connection uses this snapshot. Compare usable credentials (both token
+  // and generation) and pass each lookup failure through to the connection's
+  // error report.
+  let credential = try @oauth.credential(url, oauth) catch {
     error => Err(error)
   } noraise {
-    token => Ok(token)
+    cred => Ok(cred)
   }
-  if credential is Ok(token) &&
+  if credential is Ok(cred) &&
     self.credential is Ok(previous) &&
-    token == previous {
+    cred == previous {
     return
   }
   if self.try_wait() is Some({ connection: Live(client), .. }) {

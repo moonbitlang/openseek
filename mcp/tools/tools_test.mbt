@@ -243,7 +243,13 @@ async test "connect times out discovery on a wedged server" {
       #|printf '{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25"}}\n'
       #|sleep 30
     let servers = [
-      @config.Stdio(name="w", command="sh", args=["-c", script], env=Map([])),
+      @config.Stdio(
+        name="w",
+        command="sh",
+        args=["-c", script],
+        env=Map([]),
+        catalog_cache=Workspace,
+      ),
     ]
     let entries = connect_all(
       group,
@@ -265,6 +271,7 @@ async test "a server that cannot start is recorded as failed" {
         command="openseek-no-such-mcp-server-xyz",
         args=[],
         env=Map([]),
+        catalog_cache=Workspace,
       ),
     ]
     let entries = connect_all(
@@ -385,6 +392,7 @@ async test "connect reaches an HTTP server's tools directly and through the MCP 
         name="remote",
         url="http://127.0.0.1:\{server.local_addr().port}/mcp",
         headers=Map([]),
+        catalog_cache=Shared,
       ),
     ]
     let configured = servers.map(server => {
@@ -484,7 +492,13 @@ async test "connect keeps what each server came to, and a live one reports its l
       #|printf '{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25"}}\n'
       #|sleep 30
     fn sh(name : String, script : String) -> @config.McpServer {
-      Stdio(name~, command="sh", args=["-c", script], env=Map([]))
+      Stdio(
+        name~,
+        command="sh",
+        args=["-c", script],
+        env=Map([]),
+        catalog_cache=Workspace,
+      )
     }
 
     let entries = connect_all(
@@ -498,6 +512,7 @@ async test "connect keeps what each server came to, and a live one reports its l
           command="openseek-no-such-mcp-server-xyz",
           args=[],
           env=Map([]),
+          catalog_cache=Workspace,
         ),
       ],
       client_name="openseek",
@@ -570,6 +585,7 @@ async fn unavailable(group : @async.TaskGroup) -> Array[@tools.Server] {
       command="openseek-no-such-mcp-server-xyz",
       args=[],
       env=Map([]),
+      catalog_cache=Workspace,
     ),
   ]
   let servers = configs.map(server => {
@@ -649,6 +665,7 @@ async test "a call or search before a server settles gets the real result, and a
           headers=Map([]),
           headers_helper=None,
           oauth=None,
+          catalog_cache=Shared,
         ),
         Http(
           name="stuck",
@@ -656,6 +673,7 @@ async test "a call or search before a server settles gets the real result, and a
           headers=Map([]),
           headers_helper=None,
           oauth=None,
+          catalog_cache=Shared,
         ),
       ]
       let servers = configs.map(server => {
@@ -783,6 +801,7 @@ async test "a script that stops mid-call cancels the call on its server" {
           headers=Map([]),
           headers_helper=None,
           oauth=None,
+          catalog_cache=Shared,
         ),
       ]
       let servers = configs.map(server => {

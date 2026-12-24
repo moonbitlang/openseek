@@ -14,6 +14,15 @@ pub(all) struct HeadersHelperCommand {
 }
 
 ///|
+/// Persistence scope for a server's discovered catalog metadata.
+#derive(Eq, Debug)
+pub(all) enum CatalogCache {
+  Off
+  Workspace
+  Shared
+}
+
+///|
 /// A configured MCP server: launched as a subprocess (stdio) or reached at a
 /// Streamable HTTP endpoint.
 #derive(Eq, Debug)
@@ -23,6 +32,7 @@ pub(all) enum McpServer {
     command~ : String,
     args~ : Array[String],
     env~ : Map[String, String],
+    catalog_cache~ : CatalogCache,
   )
   Http(
     name~ : String,
@@ -30,6 +40,7 @@ pub(all) enum McpServer {
     headers~ : Map[String, String],
     headers_helper~ : HeadersHelperCommand?,
     oauth~ : OAuthConfig?,
+    catalog_cache~ : CatalogCache,
   )
 }
 
@@ -38,6 +49,14 @@ pub(all) enum McpServer {
 pub fn McpServer::name(self : McpServer) -> String {
   match self {
     Stdio(name~, ..) | Http(name~, ..) => name
+  }
+}
+
+///|
+/// The configured persistence scope for this server's discovered catalog.
+pub fn McpServer::catalog_cache(self : McpServer) -> CatalogCache {
+  match self {
+    Stdio(catalog_cache~, ..) | Http(catalog_cache~, ..) => catalog_cache
   }
 }
 
@@ -148,7 +167,8 @@ fn decode_server(
   let server_env = decode_string_map(name, entry, "env").map((_, value) => {
     expand_env(name, value, env)
   })
-  Stdio(name~, command~, args~, env=server_env)
+  let catalog_cache = decode_catalog_cache(name, entry, default=Workspace)
+  Stdio(name~, command~, args~, env=server_env, catalog_cache~)
 }
 
 ///|
@@ -210,7 +230,12 @@ fn decode_http_server(
   if oauth is Some(_) && !url.has_prefix("https://") {
     raise Invalid("OAuth MCP resources must use HTTPS")
   }
-  Http(name~, url~, headers~, headers_helper~, oauth~)
+  let catalog_cache = decode_catalog_cache(
+    name,
+    entry,
+    default=if headers_helper is Some(_) { Off } else { Shared },
+  )
+  Http(name~, url~, headers~, headers_helper~, oauth~, catalog_cache~)
 }
 
 ///|
@@ -237,6 +262,26 @@ fn expand_env(
   }
   out.write_stringview(rest)
   out.to_string()
+}
+
+///|
+fn decode_catalog_cache(
+  name : String,
+  entry : Json,
+  default~ : CatalogCache,
+) -> CatalogCache raise ConfigError {
+  guard entry is Object(fields) && fields.get("catalogCache") is Some(value) else {
+    return default
+  }
+  match value {
+    String("off") => Off
+    String("workspace") => Workspace
+    String("shared") => Shared
+    _ =>
+      raise Invalid(
+        "server `\{name}`: `catalogCache` must be \"off\", \"workspace\", or \"shared\"",
+      )
+  }
 }
 
 ///|

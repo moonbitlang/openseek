@@ -26,3 +26,7 @@ options(
 import {
   "moonbitlang/core/async/socket",
 } for "test"
+
+import {
+  "moonbitlang/core/async/socket",
+} for "wbtest"

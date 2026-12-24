@@ -69,6 +69,16 @@ async fn write_credential(
 }
 
 ///|
+/// A usable OAuth access token paired with the opaque generation minted when
+/// the grant was saved (preserved across token refreshes, absent for legacy
+/// grants saved without one).
+#derive(Eq, Debug)
+pub struct Credential {
+  access_token : String
+  generation : String?
+}
+
+///|
 /// A token returned by the provider, ready to use or save as a credential.
 struct Token {
   record : StoredToken
@@ -114,13 +124,20 @@ pub async fn CredentialCommit::save(
   token : Token,
 ) -> Unit {
   let path = credential_path(self.resource, self.config)
+  guard @env.rand(16) is Some(random) else {
+    fail("Cannot obtain randomness for credential generation")
+  }
+  let record = {
+    ..token.record,
+    generation: Some(@crypto.bytes_to_hex_string(random)),
+  }
   // A browser grant shares its file with refreshes from other engine processes.
   let refresh_lock = match self.config {
     DeviceCode(_) => None
     AuthorizationCode(_) => Some(lock_credential(path))
   }
   defer (if refresh_lock is Some(lock) { lock.close() })
-  write_credential(path, token.record.encode(browser?=token.browser), commit=(
+  write_credential(path, record.encode(browser?=token.browser), commit=(
     temp,
     path,
   ) => {
@@ -168,7 +185,7 @@ fn build_token_record(
   } else {
     None
   }
-  { access_token: token, expires_at, refresh_at, }
+  { access_token: token, expires_at, refresh_at, generation: None, }
 }
 
 ///|
@@ -176,6 +193,7 @@ priv struct StoredToken {
   access_token : String
   expires_at : Double?
   refresh_at : Double?
+  generation : String?
 }
 
 ///|
@@ -190,6 +208,9 @@ fn StoredToken::encode(self : StoredToken, browser? : BrowserGrant) -> Json {
   }
   if self.refresh_at is Some(at) {
     record["refresh_at"] = Json(at)
+  }
+  if self.generation is Some(generation) {
+    record["generation"] = Json(generation)
   }
   if browser is Some(grant) {
     record["client_id"] = Json(grant.client_id)
@@ -221,7 +242,11 @@ fn StoredToken::decode(json : Json) -> StoredToken raise {
     // Existing credentials have no issued lifetime. Refresh them at expiry.
     _ => expires_at
   }
-  { access_token, expires_at, refresh_at, }
+  let generation = match json {
+    { "generation": String(value), .. } if !value.is_empty() => Some(value)
+    _ => None
+  }
+  { access_token, expires_at, refresh_at, generation, }
 }
 
 ///|
@@ -248,7 +273,7 @@ pub async fn authorized(
   }
   let token = StoredToken::decode(json)
   if config is AuthorizationCode(config) {
-    let grant = browser_grant(json, config)
+    let grant = browser_grant(json, config.issuer)
     token.valid() || grant.refresh_token is Some(_)
   } else {
     token.valid()
@@ -256,26 +281,65 @@ pub async fn authorized(
 }
 
 ///|
-/// Read a usable token, refreshing browser grants before they expire.
-pub async fn token(resource : String, config : @config.OAuthConfig) -> String? {
+/// Return the locally authorized grant's opaque generation without making any
+/// network request, or `None` when no usable grant (or no generation) exists.
+pub async fn generation(
+  resource : String,
+  config : @config.OAuthConfig,
+) -> String? {
+  guard read_credential(credential_path(resource, config)) is Some(json) else {
+    return None
+  }
+  let token = StoredToken::decode(json)
+  let usable = if config is AuthorizationCode(config) {
+    let grant = browser_grant(json, config.issuer)
+    token.valid() || grant.refresh_token is Some(_)
+  } else {
+    token.valid()
+  }
+  if usable {
+    token.generation
+  } else {
+    None
+  }
+}
+
+///|
+/// Read a usable token and its generation from the same lookup, refreshing
+/// browser grants before they expire.
+pub async fn credential(
+  resource : String,
+  config : @config.OAuthConfig,
+) -> Credential? {
   let path = credential_path(resource, config)
   guard read_credential(path) is Some(json) else { return None }
   let token = StoredToken::decode(json)
   match config {
-    DeviceCode(_) => if token.valid() { Some(token.access_token) } else { None }
+    DeviceCode(_) =>
+      if token.valid() {
+        Some({ access_token: token.access_token, generation: token.generation, })
+      } else {
+        None
+      }
     AuthorizationCode(config) => {
-      let grant = browser_grant(json, config)
+      let grant = browser_grant(json, config.issuer)
       if !token.refresh_due() {
-        Some(token.access_token)
+        Some({ access_token: token.access_token, generation: token.generation, })
       } else if grant.refresh_token is Some(_) {
         refresh(path, resource, config)
       } else if token.valid() {
-        Some(token.access_token)
+        Some({ access_token: token.access_token, generation: token.generation, })
       } else {
         None
       }
     }
   }
+}
+
+///|
+/// Read a usable token, refreshing browser grants before they expire.
+pub async fn token(resource : String, config : @config.OAuthConfig) -> String? {
+  credential(resource, config).map(cred => cred.access_token)
 }
 
 ///|

@@ -12,7 +12,11 @@ import {
 // Values
 pub async fn call_tool(@mcp.McpClient, String, @json.Json, timeout_ms? : Int32) -> CallOutput
 
+pub async fn catalog(Array[Server], server? : String, timeout_ms? : Int32) -> Array[@json.Json]
+
 pub fn catalog_items(Array[Server]) -> Array[@json.Json]
+
+pub fn default_cache_dir() -> String?
 
 pub async fn discover(String, @mcp.McpClient) -> Array[@mcp.McpTool]
 
@@ -29,6 +33,10 @@ pub struct CallOutput {
 }
 pub fn CallOutput::CallOutput(String, images? : Array[@openseek_protocol.Image], is_error? : Bool, data? : @json.Json) -> Self
 
+type CatalogCache
+pub fn CatalogCache::CatalogCache(String) -> Self
+pub fn CatalogCache::default() -> Self?
+
 pub enum Connection {
   Live(@mcp.McpClient)
   NoTools
@@ -36,7 +44,7 @@ pub enum Connection {
 }
 
 type Server
-pub fn Server::Server(@async.TaskGroup, @config.McpServer, client_name~ : String, client_version~ : String, workspace_root? : String, discovery_timeout_ms? : Int32, on_change? : () -> Unit) -> Self
+pub fn Server::Server(@async.TaskGroup, @config.McpServer, client_name~ : String, client_version~ : String, workspace_root? : String, discovery_timeout_ms? : Int32, cache? : CatalogCache, on_change? : () -> Unit) -> Self
 pub async fn Server::call(Self, String, @json.Json, wait_ms? : Int32) -> CallOutput
 pub fn Server::config(Self) -> @config.McpServer
 pub async fn Server::settled(Self) -> ServerEntry

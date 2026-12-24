@@ -44,6 +44,7 @@ pub async fn run_mcp_command(matches : @argparse.Matches) -> Unit {
     return
   }
   println("\{shown_path}: \{servers.length()} server(s)")
+  let cache = @mcptools.CatalogCache::default()
   @async.with_task_group() <| group => {
     // Connect every configured server concurrently and wait for each to settle,
     // so what is printed is what a script's `@mcp.search` finds once they settle.
@@ -54,6 +55,7 @@ pub async fn run_mcp_command(matches : @argparse.Matches) -> Unit {
         client_name="openseek",
         client_version=@version.VERSION,
         workspace_root~,
+        cache?,
       )
       group.spawn(() => configured.settled())
     })

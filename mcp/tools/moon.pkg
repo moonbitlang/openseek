@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/openseek/atomic_file",
   "moonbitlang/openseek/mcp/oauth",
   "moonbitlang/openseek/mcp",
   "moonbitlang/openseek/mcp/stdio",
@@ -7,11 +8,15 @@ import {
   "moonbitlang/openseek_protocol" @protocol,
   "moonbitlang/openseek_protocol/emit",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/stdio" @async_stdio,
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/x/crypto",
 }
 
 import {
@@ -26,6 +31,11 @@ import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/json",
 } for "test"
+
+import {
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/socket",
+} for "wbtest"
 
 supported_targets = "+wasm+native"
 

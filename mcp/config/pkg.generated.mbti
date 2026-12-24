@@ -24,6 +24,13 @@ pub struct AuthorizationCodeConfig {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum CatalogCache {
+  Off
+  Workspace
+  Shared
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct DeviceOAuthConfig {
   client_id : String
   device_authorization_endpoint : String
@@ -39,9 +46,10 @@ pub(all) struct HeadersHelperCommand {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum McpServer {
-  Stdio(name~ : String, command~ : String, args~ : Array[String], env~ : Map[String, String])
-  Http(name~ : String, url~ : String, headers~ : Map[String, String], headers_helper~ : HeadersHelperCommand?, oauth~ : OAuthConfig?)
+  Stdio(name~ : String, command~ : String, args~ : Array[String], env~ : Map[String, String], catalog_cache~ : CatalogCache)
+  Http(name~ : String, url~ : String, headers~ : Map[String, String], headers_helper~ : HeadersHelperCommand?, oauth~ : OAuthConfig?, catalog_cache~ : CatalogCache)
 }
+pub fn McpServer::catalog_cache(Self) -> CatalogCache
 pub fn McpServer::name(Self) -> String
 pub fn McpServer::target(Self) -> String
 

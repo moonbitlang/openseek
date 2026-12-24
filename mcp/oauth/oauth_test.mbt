@@ -113,12 +113,35 @@ async test "device flow waits persists scoped credentials expires and disconnect
     task.wait()
     assert_eq(bodies.length(), 3)
     assert_eq(@oauth.token(resource, DeviceCode(c)), Some("test-token"))
+    guard @oauth.credential(resource, DeviceCode(c))
+      is Some({ access_token: "test-token", generation: Some(gen1), }) else {
+      fail("expected saved credential with generation")
+    }
+    assert_eq(@oauth.generation(resource, DeviceCode(c)), Some(gen1))
+    // Re-saving a fresh login mints a distinct generation.
+    let relogin = @oauth.CredentialCommit(DeviceCode(c), resource~)
+    let saved_legacy_path = "\{dir}/\{@oauth.key(resource, DeviceCode(c))}.json"
+    let saved_json = @json.parse(@fs.read_text(saved_legacy_path))
+    assert_true(saved_json is { "generation": String(g), .. } && g == gen1)
     // A completed commit wins over a late cancel; cancel is not disconnect.
     credential.cancel()
     assert_eq(@oauth.token(resource, DeviceCode(c)), Some("test-token"))
     assert_eq(@oauth.token("https://other.com/mcp", DeviceCode(c)), None)
     @async.sleep(1050)
     assert_eq(@oauth.token(resource, DeviceCode(c)), None)
+    assert_eq(@oauth.generation(resource, DeviceCode(c)), None)
+    // Legacy credential files without `generation` stay usable for auth but
+    // report no generation for caching.
+    @fs.write_text(
+      saved_legacy_path,
+      ({ "access_token": "legacy-tok", "expires_at": null } : Json).stringify(),
+    )
+    assert_true(
+      @oauth.credential(resource, DeviceCode(c))
+      is Some({ access_token: "legacy-tok", generation: None, }),
+    )
+    assert_eq(@oauth.generation(resource, DeviceCode(c)), None)
+    ignore(relogin)
     @oauth.disconnect(resource, DeviceCode(c))
     assert_eq(@oauth.token(resource, DeviceCode(c)), None)
     @oauth.disconnect(resource, DeviceCode(c))

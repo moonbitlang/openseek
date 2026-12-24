@@ -41,13 +41,21 @@ async test "a corrupt OAuth credential is isolated and a repaired credential ret
         headers={},
         headers_helper=None,
         oauth=Some(oauth),
+        catalog_cache=Shared,
       ),
       client_name="test",
       client_version="1",
     )
     let healthy = @tools.Server(
       group,
-      Http(name="healthy", url~, headers={}, headers_helper=None, oauth=None),
+      Http(
+        name="healthy",
+        url~,
+        headers={},
+        headers_helper=None,
+        oauth=None,
+        catalog_cache=Shared,
+      ),
       client_name="test",
       client_version="1",
     )

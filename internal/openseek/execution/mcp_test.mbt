@@ -217,6 +217,7 @@ async test "the MCP registry tells its owner as a server settles and when it is 
       AgentTaskScope(group),
       [path],
       workspace_root=dir,
+      cache=CatalogCache("\{dir}/cache"),
       on_change=() => ignore(changed.try_put(()) catch { _ => false }),
     )
     // Listed from the start, idle until a script reaches it.
@@ -379,5 +380,70 @@ async test "a skill's HTTP server connects when a script reaches it" {
       assert_true(registry.status().servers is [{ state: Failed(_), .. }])
       group.return_immediately()
     })
+  })
+}
+
+///|
+async test "cached MCP catalog serves search without launching server and keeps status Idle" {
+  let dir = @fs.tmpdir(prefix="openseek-mcp-cache-exec-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let counter = "\{dir}/launches.log"
+  let loop_body =
+    #|read _
+    #|printf '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"legacy"}}\n'
+    #|read _
+    #|printf '{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}}}}\n'
+    #|read _
+    #|read _
+    #|printf '{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"remember","description":"Save memory","inputSchema":{"type":"object"}}]}}\n'
+    #|sleep 1
+  let script = "printf '%s\\n' launch >> '\{counter}'\n" + loop_body
+  let config_path = "\{dir}/mcp.json"
+  let config : Json = {
+    "mcpServers": {
+      "memory": {
+        "command": "sh",
+        "args": ["-c", Json(script)],
+        "catalogCache": "shared",
+      },
+    },
+  }
+  @fs.write_text(config_path, config.stringify(), create_mode=CreateOrTruncate)
+  let cache = @mcptools.CatalogCache("\{dir}/cache")
+  @async.with_task_group(group => {
+    let first = @execution.start_mcp(
+      AgentTaskScope(group),
+      [config_path],
+      workspace_root=dir,
+      cache~,
+    )
+    let first_items = catalog(first.serve(AgentTaskScope(group)))
+    assert_true(
+      first_items.any(item => {
+        item is { "server": "memory", "tool": { "name": "remember", .. }, .. }
+      }),
+    )
+    assert_true(first.status().servers is [{ state: Connected(_), .. }])
+    // Second engine reuses disk cache: search sees memory/remember, zero new
+    // launches happen, and registry status remains Idle.
+    let second = @execution.start_mcp(
+      AgentTaskScope(group),
+      [config_path],
+      workspace_root=dir,
+      cache~,
+    )
+    let second_items = catalog(second.serve(AgentTaskScope(group)))
+    assert_true(
+      second_items.any(item => {
+        item is { "server": "memory", "tool": { "name": "remember", .. }, .. }
+      }),
+    )
+    assert_true(second.status().servers is [{ state: Idle, .. }])
+    let launch_count = @fs.read_text(counter)
+      .split("\n")
+      .filter(line => !line.is_empty())
+      .count()
+    assert_eq(launch_count, 1)
+    group.return_immediately()
   })
 }

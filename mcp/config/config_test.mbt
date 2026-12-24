@@ -10,7 +10,7 @@ test "decode parses a stdio server with args and env" {
     },
   })
   assert_eq(servers.length(), 1)
-  guard servers[0] is Stdio(name~, command~, args~, env~) else {
+  guard servers[0] is Stdio(name~, command~, args~, env~, ..) else {
     fail("expected a stdio server")
   }
   assert_eq(name, "fs")
@@ -172,6 +172,7 @@ test "a server's target identifies it without its secrets" {
     command="npx",
     args=["--token", "secret"],
     env={ "API_KEY": "secret" },
+    catalog_cache=Workspace,
   )
   assert_eq(stdio.target(), "npx")
   fn http(url : String) -> String {
@@ -181,6 +182,7 @@ test "a server's target identifies it without its secrets" {
       headers={},
       headers_helper=None,
       oauth=None,
+      catalog_cache=Shared,
     ).target()
   }
 
@@ -271,5 +273,60 @@ test "args preserve repeated values and reject errors before env validation" {
     error => raise error
   } noraise {
     _ => fail("expected invalid args")
+  }
+}
+
+///|
+test "decode sets catalogCache defaults and honors explicit overrides" {
+  let servers = @config.decode({
+    "mcpServers": {
+      "stdio_default": { "command": "run" },
+      "stdio_shared": { "command": "run", "catalogCache": "shared" },
+      "http_default": { "url": "https://example.com/mcp" },
+      "http_off": { "url": "https://example.com/mcp", "catalogCache": "off" },
+      "helper_default": {
+        "url": "https://example.com/mcp",
+        "headersHelper": ["helper"],
+      },
+      "helper_shared": {
+        "url": "https://example.com/mcp",
+        "headersHelper": ["helper"],
+        "catalogCache": "shared",
+      },
+      "helper_workspace": {
+        "url": "https://example.com/mcp",
+        "headersHelper": ["helper"],
+        "catalogCache": "workspace",
+      },
+      "oauth_default": {
+        "url": "https://example.com/mcp",
+        "oauth": {
+          "grantType": "authorization_code",
+          "issuer": "https://auth.example.com",
+        },
+      },
+    },
+  })
+  assert_eq(servers[0].catalog_cache(), Workspace)
+  assert_eq(servers[1].catalog_cache(), Shared)
+  assert_eq(servers[2].catalog_cache(), Shared)
+  assert_eq(servers[3].catalog_cache(), Off)
+  assert_eq(servers[4].catalog_cache(), Off)
+  assert_eq(servers[5].catalog_cache(), Shared)
+  assert_eq(servers[6].catalog_cache(), Workspace)
+  assert_eq(servers[7].catalog_cache(), Shared)
+}
+
+///|
+test "decode rejects invalid catalogCache values" {
+  for value in [Json(true), Json(1), Json("global"), Json::empty_object()] {
+    assert_invalid({
+      "mcpServers": { "x": { "command": "run", "catalogCache": value } },
+    })
+    assert_invalid({
+      "mcpServers": {
+        "x": { "url": "https://example.com/mcp", "catalogCache": value },
+      },
+    })
   }
 }

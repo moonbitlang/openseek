@@ -201,10 +201,7 @@ priv struct BrowserGrant {
 }
 
 ///|
-fn browser_grant(
-  json : Json,
-  config : @config.AuthorizationCodeConfig,
-) -> BrowserGrant raise {
+fn browser_grant(json : Json, issuer : String) -> BrowserGrant raise {
   guard json
     is {
       "client_id": String(client_id),
@@ -212,7 +209,7 @@ fn browser_grant(
       ..
     } &&
     !client_id.is_empty() &&
-    provider_endpoint(config.issuer, endpoint) else {
+    provider_endpoint(issuer, endpoint) else {
     fail("Invalid OAuth browser grant")
   }
   let refresh_token = match json {
@@ -275,19 +272,35 @@ async fn refresh(
   path : String,
   resource : String,
   config : @config.AuthorizationCodeConfig,
-) -> String? {
+) -> Credential? {
+  refresh_browser_token(path, resource, config.issuer)
+}
+
+///|
+async fn refresh_browser_token(
+  path : String,
+  resource : String,
+  issuer : String,
+) -> Credential? {
   let lock = lock_credential(path)
   defer lock.close()
   // Other engine processes use this file too. Read it after taking the lock:
   // the provider rotates the previous refresh token out when it is used.
   guard read_credential(path) is Some(json) else { return None }
   let token = StoredToken::decode(json)
-  let grant = browser_grant(json, config)
+  let grant = browser_grant(json, issuer)
   if !token.refresh_due() {
-    return Some(token.access_token)
+    return Some({
+      access_token: token.access_token,
+      generation: token.generation,
+    })
   }
   guard grant.refresh_token is Some(refresh_token) else {
-    return if token.valid() { Some(token.access_token) } else { None }
+    return if token.valid() {
+      Some({ access_token: token.access_token, generation: token.generation, })
+    } else {
+      None
+    }
   }
   // A turn cancellation must not drop the new token once refresh has started.
   @async.protect_from_cancel(() => {
@@ -304,7 +317,7 @@ async fn refresh(
       )
       match result {
         { "error": "invalid_client", .. } => {
-          forget_registration(config.issuer, grant.client_id)
+          forget_registration(issuer, grant.client_id)
           @fs.remove(path, allow_missing=true)
           None
         }
@@ -315,14 +328,18 @@ async fn refresh(
         { "error": String(_), .. } => fail("OAuth token refresh failed")
         _ => {
           let (next, browser) = build_browser_record(result, grant)
+          let next = { ..next, generation: token.generation, }
           write_credential(path, next.encode(browser~))
-          Some(next.access_token)
+          Some({ access_token: next.access_token, generation: next.generation, })
         }
       }
     } catch {
       error =>
         if token.valid() {
-          Some(token.access_token)
+          Some({
+            access_token: token.access_token,
+            generation: token.generation,
+          })
         } else {
           raise error
         }

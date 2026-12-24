@@ -29,6 +29,7 @@ pub async fn start_mcp(
   config_paths : Array[String],
   skills~ : Array[@agent_skill.Skill] = [],
   workspace_root~ : String,
+  cache? : @mcptools.CatalogCache,
   on_change? : () -> Unit,
 ) -> McpRegistry {
   let configs : Array[@protocol.McpConfigStatus] = []
@@ -93,6 +94,10 @@ pub async fn start_mcp(
       loaded.push(servers)
     }
   }
+  let cache = match cache {
+    Some(cache) => Some(cache)
+    None => @mcptools.CatalogCache::default()
+  }
   let servers = @mcpconfig.merge([skill_servers, ..loaded]).map(server => {
     @mcptools.Server(
       scope.group(),
@@ -100,6 +105,7 @@ pub async fn start_mcp(
       client_name="openseek",
       client_version=@version.VERSION,
       workspace_root~,
+      cache?,
       on_change?,
     )
   })
@@ -121,10 +127,10 @@ fn prepare_skill_servers(
 ) -> Array[@mcpconfig.McpServer] {
   servers.map(server => {
     match server {
-      Stdio(name~, command~, args~, env~) => {
+      Stdio(name~, command~, args~, env~, catalog_cache~) => {
         let program_env = env.copy()
         program_env[SkillDirEnv] = skill_dir
-        Stdio(name~, command~, args~, env=program_env)
+        Stdio(name~, command~, args~, env=program_env, catalog_cache~)
       }
       Http(..) => server
     }

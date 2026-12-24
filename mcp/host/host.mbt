@@ -252,8 +252,7 @@ async fn Service::list(self : Service, fields : Map[String, Json]) -> Json {
       Some(String(server)) => Some(server)
       _ => raise InvalidList("MCP host list requires a string server")
     }
-    @mcptools.settle(self.servers, server?)
-    let items = @mcptools.catalog_items(self.servers)
+    let items = @mcptools.catalog(self.servers, server?)
     if self.ask_user is Some(_) {
       if !items.any(item => item is { "server": "seekmoon", .. }) {
         items.push({ "server": "seekmoon" })
