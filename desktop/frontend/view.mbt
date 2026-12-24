@@ -461,7 +461,9 @@ fn Conversation::same_workspace_row(
     self.task == previous.task &&
     self.composer_draft_present == previous.composer_draft_present &&
     physical_equal(self.pending_prompt, previous.pending_prompt) &&
-    physical_equal(self.prompt_previews, previous.prompt_previews)
+    physical_equal(self.prompt_previews, previous.prompt_previews) &&
+    physical_equal(self.shell_commands, previous.shell_commands) &&
+    physical_equal(self.mentions, previous.mentions)
   )
 }
 
@@ -505,6 +507,103 @@ fn Model::same_workspace_overview(self : Model, previous : Model) -> Bool {
     }
   }
   true
+}
+
+///|
+/// The subset of a Cloud conversation's state that `cloud_chat_row` renders in
+/// the sidebar. Streaming text deltas (`live`, `events`, `last_seq`,
+/// `heartbeat`) do not change the row while a turn is running.
+fn same_cloud_sidebar_conversation(
+  current : @cloud.Conversation,
+  previous : @cloud.Conversation,
+) -> Bool {
+  if physical_equal(current, previous) {
+    return true
+  }
+  guard current.loading == previous.loading &&
+    current.history_required == previous.history_required &&
+    current.notice == previous.notice &&
+    current.sending == previous.sending &&
+    current.generating == previous.generating &&
+    current.awaits_approval() == previous.awaits_approval() &&
+    current.unseen_finish == previous.unseen_finish else {
+    return false
+  }
+  if current.unseen_finish {
+    physical_equal(current.records, previous.records) &&
+    physical_equal(current.events, previous.events)
+  } else {
+    true
+  }
+}
+
+///|
+fn same_cloud_sidebar_state(
+  current : @cloud.State,
+  previous : @cloud.State,
+) -> Bool {
+  if physical_equal(current, previous) {
+    return true
+  }
+  guard current.user_id == previous.user_id &&
+    current.list_status == previous.list_status &&
+    current.notice == previous.notice &&
+    current.creating_session() == previous.creating_session() &&
+    current.project_request == previous.project_request &&
+    physical_equal(current.projects, previous.projects) &&
+    physical_equal(current.sessions, previous.sessions) &&
+    physical_equal(current.cached_sessions, previous.cached_sessions) &&
+    physical_equal(current.deletions, previous.deletions) &&
+    physical_equal(current.metadata_saves, previous.metadata_saves) else {
+    return false
+  }
+  if physical_equal(current.conversations, previous.conversations) {
+    return true
+  }
+  guard current.conversations.length() == previous.conversations.length() else {
+    return false
+  }
+  for id, conv in current.conversations {
+    guard previous.conversations.get(id) is Some(prev) &&
+      same_cloud_sidebar_conversation(conv, prev) else {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Whether two `Model` snapshots produce the same `@sidebar.Input`. Isolates
+/// `sidebar_component_input` from streaming transcript deltas and unrelated
+/// pane updates so `duplix` skips rebuilding sidebar rows on every frame.
+fn Model::same_sidebar_input(self : Model, previous : Model) -> Bool {
+  if physical_equal(self, previous) {
+    return true
+  }
+  self.session_search == previous.session_search &&
+  self.display.work_sidebar_layout == previous.display.work_sidebar_layout &&
+  self.native_sidebar == previous.native_sidebar &&
+  self.domestic_site == previous.domestic_site &&
+  self.is_android_app == previous.is_android_app &&
+  self.is_guest == previous.is_guest &&
+  self.settings_open == previous.settings_open &&
+  physical_equal(self.account, previous.account) &&
+  physical_equal(self.account_controls, previous.account_controls) &&
+  physical_equal(self.console, previous.console) &&
+  physical_equal(self.self_update, previous.self_update) &&
+  same_cloud_sidebar_state(self.cloud, previous.cloud) &&
+  self.same_workspace_overview(previous)
+}
+
+///|
+/// Narrow reactive cutoff for `@sidebar.component`: `duplix` compares two
+/// snapshots with `same_sidebar_input` before invoking
+/// `Model::sidebar_component_input`.
+priv struct SidebarInputDeps(Model)
+
+///|
+impl Eq for SidebarInputDeps with fn equal(self, other) {
+  self.0.same_sidebar_input(other.0)
 }
 
 ///|

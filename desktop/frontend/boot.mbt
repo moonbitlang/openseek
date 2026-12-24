@@ -1473,12 +1473,13 @@ fn main {
       if native_sidebar {
         @rabbita.Val::constant(@html.nothing)
       } else {
+        let sidebar_input = state
+          .map(model => SidebarInputDeps(model))
+          .map(deps => {
+            deps.0.sidebar_component_input(overview=workspace_overview(deps.0))
+          })
         @sidebar.component(
-          state.map(model => {
-            model.sidebar_component_input(
-              overview?=native_workspaces.map(_ => workspace_overview(model)),
-            )
-          }),
+          sidebar_input,
           SidebarDispatcher::{ emit, }.actions(),
           auto_hide_scrollbar=desktop && @common.platform_is_win32(),
         )
