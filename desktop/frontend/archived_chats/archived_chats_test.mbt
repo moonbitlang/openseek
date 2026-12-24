@@ -18,7 +18,6 @@ fn row(id : String, label : String) -> @conversation.Input {
     openable: true,
     rename: None,
     origin: None,
-    worktree: None,
     run_mark: @conversation.NoRunMark,
     pull_request: None,
     trailing: [

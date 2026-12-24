@@ -46,6 +46,9 @@ priv enum UiMessage {
   WorktreeLabel
   LocalHint
   WorktreeHint
+  BoundWorktreeHint
+  MissingWorktreeHint
+  RebuildWorktreeHint
   RebuildLabel
   SendingLabel
   RefuseHint
@@ -350,6 +353,33 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "在當前工作區執行（點選切至新工作樹）"
     (Japanese, LocalHint) =>
       "ワークスペースで実行（クリックで新ワークツリーへ）"
+    (English, BoundWorktreeHint) => "This chat runs in a worktree"
+    (Spanish, BoundWorktreeHint) =>
+      "Esta conversación se ejecuta en un worktree"
+    (SimplifiedChinese, BoundWorktreeHint) => "此对话在工作树中运行"
+    (TraditionalChinese, BoundWorktreeHint) => "此對話在工作樹中執行"
+    (Japanese, BoundWorktreeHint) =>
+      "このチャットはワークツリーで実行されます"
+    (English, MissingWorktreeHint) =>
+      "The worktree is missing. Restore the last saved commit to continue."
+    (Spanish, MissingWorktreeHint) =>
+      "Falta el worktree. Restaura el último commit guardado para continuar."
+    (SimplifiedChinese, MissingWorktreeHint) =>
+      "工作树缺少检出目录，恢复上次保存的提交后可继续。"
+    (TraditionalChinese, MissingWorktreeHint) =>
+      "工作樹缺少檢出目錄，恢復上次儲存的提交後可繼續。"
+    (Japanese, MissingWorktreeHint) =>
+      "ワークツリーがありません。最後に保存したコミットを復元すると続行できます。"
+    (English, RebuildWorktreeHint) =>
+      "Restore the last saved commit in this worktree"
+    (Spanish, RebuildWorktreeHint) =>
+      "Restaurar el último commit guardado en este worktree"
+    (SimplifiedChinese, RebuildWorktreeHint) =>
+      "将上次保存的提交恢复到此工作树"
+    (TraditionalChinese, RebuildWorktreeHint) =>
+      "將上次儲存的提交恢復到此工作樹"
+    (Japanese, RebuildWorktreeHint) =>
+      "最後に保存したコミットをこのワークツリーに復元"
     (English, WorktreeHint) =>
       "Creates and runs in a git worktree — click for local"
     (Spanish, WorktreeHint) => "Crea y usa un worktree de Git; clic para local"

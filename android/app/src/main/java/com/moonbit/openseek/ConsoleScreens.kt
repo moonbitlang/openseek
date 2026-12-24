@@ -500,7 +500,7 @@ internal fun SidebarDrawerPanel(
         if (!showsSearch) recentChats.filter { it.independent }
         else if (!hasQuery) recentChats
         else recentChats.filter { chat ->
-            chat.displayTitle.contains(query, ignoreCase = true) ||
+            chat.title.contains(query, ignoreCase = true) ||
                 (chat.projectName?.contains(query, ignoreCase = true) == true)
         }
     }
@@ -1027,7 +1027,7 @@ private fun DrawerChatRow(
                     onDismissRequest = { popup = null },
                     title = { Text(if (deleting) labels.deleteTitle else labels.rename) },
                     text = {
-                        if (deleting) Text("${chat.displayTitle}\n\n${labels.deleteBody}")
+                        if (deleting) Text("${chat.title}\n\n${labels.deleteBody}")
                         else OutlinedTextField(title, { title = it }, singleLine = true)
                     },
                     confirmButton = {
@@ -1078,7 +1078,7 @@ private fun DrawerChatContent(chat: RecentChat, click: Modifier, indented: Boole
             Icon(painterResource(R.drawable.ic_pin), null, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         }
         ConversationTitle(
-            chat.title, chat.worktree, Modifier.weight(1f),
+            chat.title, Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (chat.current) FontWeight.Medium else FontWeight.Normal,
             ),
@@ -1089,23 +1089,16 @@ private fun DrawerChatContent(chat: RecentChat, click: Modifier, indented: Boole
 @Composable
 internal fun ConversationTitle(
     title: String,
-    worktree: String?,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     lines: Int = 1,
 ) {
-    val color = MaterialTheme.colorScheme.onSurface
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = title,
-            style = style,
-            color = color,
-            maxLines = lines,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (worktree != null) {
-            Text(" · $worktree", style = style, color = color, maxLines = 1)
-        }
-    }
+    Text(
+        text = title,
+        style = style,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }

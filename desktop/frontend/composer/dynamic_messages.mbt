@@ -5,13 +5,10 @@ priv enum DynamicMessage {
   DGoalBlocked(String)
   DGoalBlockedDetails(String, String)
   DGoal(String)
-  DWorktree(String)
-  DMissingWorktree(String)
-  DRebuildWorktree(String)
   DArchiveMissing(String)
   DArchiveLabel(String)
   DReconnecting(String)
-  DArchiveWarning(String, String)
+  DArchiveWarning(String)
   DArchiveQuestion(String)
   DFailedChecks(String)
   DPendingChecks(String)
@@ -54,35 +51,6 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (SimplifiedChinese, DGoal(p0)) => "目标：\{p0}"
     (TraditionalChinese, DGoal(p0)) => "目標：\{p0}"
     (Japanese, DGoal(p0)) => "目標：\{p0}"
-    (English, DWorktree(p0)) => "This chat runs in worktree \{p0}"
-    (Spanish, DWorktree(p0)) =>
-      "Esta conversación se ejecuta en el worktree \{p0}"
-    (SimplifiedChinese, DWorktree(p0)) =>
-      "此对话在工作树 \{p0} 中运行"
-    (TraditionalChinese, DWorktree(p0)) =>
-      "此對話在工作樹 \{p0} 中執行"
-    (Japanese, DWorktree(p0)) =>
-      "このチャットはワークツリー \{p0} で実行されます"
-    (English, DMissingWorktree(p0)) =>
-      "Worktree \{p0} missing. Restore last saved commit to continue."
-    (Spanish, DMissingWorktree(p0)) =>
-      "Falta la copia de \{p0}. Restaura el último commit guardado para continuar."
-    (SimplifiedChinese, DMissingWorktree(p0)) =>
-      "工作树 \{p0} 缺少检出目录，恢复上次保存的提交后可继续。"
-    (TraditionalChinese, DMissingWorktree(p0)) =>
-      "工作樹 \{p0} 缺少檢出目錄，恢復上次儲存的提交後可繼續。"
-    (Japanese, DMissingWorktree(p0)) =>
-      "ワークツリー \{p0} がありません。最後に保存したコミットを復元すると続行できます。"
-    (English, DRebuildWorktree(p0)) =>
-      "Restore the last saved commit at .worktrees/\{p0}"
-    (Spanish, DRebuildWorktree(p0)) =>
-      "Restaurar el último commit guardado en .worktrees/\{p0}"
-    (SimplifiedChinese, DRebuildWorktree(p0)) =>
-      "将上次保存的提交恢复到 .worktrees/\{p0}"
-    (TraditionalChinese, DRebuildWorktree(p0)) =>
-      "將上次儲存的提交恢復到 .worktrees/\{p0}"
-    (Japanese, DRebuildWorktree(p0)) =>
-      "最後に保存したコミットを .worktrees/\{p0} に復元"
     (English, DArchiveMissing(p0)) =>
       "Archive this \{p0} without rebuilding its worktree"
     (Spanish, DArchiveMissing(_)) =>
@@ -107,16 +75,16 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
       "無法連線 \{p0}，正在重新連線…"
     (Japanese, DReconnecting(p0)) =>
       "\{p0} に接続できません。再接続中…"
-    (English, DArchiveWarning(p0, p1)) =>
-      "Worktree \{p0} has uncommitted changes.\{p1} Archiving deletes it and discards uncommitted, untracked, and ignored files. Commits stay recoverable."
-    (Spanish, DArchiveWarning(p0, p1)) =>
-      "El worktree \{p0} tiene cambios sin confirmar.\{p1} Archivar lo elimina y descarta cambios y archivos sin seguimiento o ignorados. Los commits se conservan."
-    (SimplifiedChinese, DArchiveWarning(p0, p1)) =>
-      "工作树 \{p0} 有未提交更改。\{p1} 归档会删除此目录并丢弃未提交、未跟踪和忽略文件；已提交内容可恢复。"
-    (TraditionalChinese, DArchiveWarning(p0, p1)) =>
-      "工作樹 \{p0} 有未提交更改。\{p1} 歸檔會刪除此目錄並丟棄未提交、未追蹤和忽略檔案；已提交內容可恢復。"
-    (Japanese, DArchiveWarning(p0, p1)) =>
-      "ワークツリー \{p0} に未コミットの変更があります。\{p1} アーカイブすると削除され、未コミット・未追跡・無視ファイルは失われます（コミット済みは復元可）。"
+    (English, DArchiveWarning(p0)) =>
+      "This worktree has uncommitted changes.\{p0} Archiving deletes it and discards uncommitted, untracked, and ignored files. Commits stay recoverable."
+    (Spanish, DArchiveWarning(p0)) =>
+      "El worktree tiene cambios sin confirmar.\{p0} Archivar lo elimina y descarta cambios y archivos sin seguimiento o ignorados. Los commits se conservan."
+    (SimplifiedChinese, DArchiveWarning(p0)) =>
+      "工作树有未提交更改。\{p0} 归档会删除此目录并丢弃未提交、未跟踪和忽略文件；已提交内容可恢复。"
+    (TraditionalChinese, DArchiveWarning(p0)) =>
+      "工作樹有未提交更改。\{p0} 歸檔會刪除此目錄並丟棄未提交、未追蹤和忽略檔案；已提交內容可恢復。"
+    (Japanese, DArchiveWarning(p0)) =>
+      "ワークツリーに未コミットの変更があります。\{p0} アーカイブすると削除され、未コミット・未追跡・無視ファイルは失われます（コミット済みは復元可）。"
     (English, DArchiveQuestion(p0)) => "Archive this \{p0}?"
     (Spanish, DArchiveQuestion(_)) => "¿Archivar esta conversación?"
     (SimplifiedChinese, DArchiveQuestion(_)) => "归档此对话？"

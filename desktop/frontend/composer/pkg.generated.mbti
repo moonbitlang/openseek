@@ -273,7 +273,6 @@ pub fn Mention::editor_annotation(String, @common.Range, String, String, side? :
 
 #derive(Eq)
 pub(all) struct MissingWorktreeNotice {
-  name : String
   conversation_noun : String
 }
 
@@ -427,7 +426,7 @@ pub(all) enum WorktreeAvailability {
 pub(all) enum WorktreeChoice {
   LocalCheckout
   FreshWorktree
-  BoundWorktree(String)
+  BoundWorktree
 }
 pub fn WorktreeChoice::can_launch(Self, WorktreeAvailability) -> Bool
 pub fn WorktreeChoice::draft(Bool) -> Self

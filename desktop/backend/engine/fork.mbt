@@ -361,7 +361,7 @@ async test "fork validates its request before spawning and releases its reader l
   assert_eq(
     missing,
     Some(
-      "worktree example for this conversation is gone; rebuild it or archive the conversation",
+      "the worktree for this conversation is gone. Rebuild it or archive the conversation",
     ),
   )
   assert_eq(@fs.read_text(registry), unbound)

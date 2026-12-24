@@ -13,7 +13,6 @@ internal data class CatalogChat(
     val current: Boolean,
     val channel: String?,
     val canOpen: Boolean = true,
-    val worktree: String? = null,
 )
 
 internal data class RecentChatId(val account: String, val session: String) : java.io.Serializable
@@ -28,10 +27,7 @@ internal data class RecentChat(
     val pinned: Boolean = false,
     val editable: Boolean = false,
     val removable: Boolean = false,
-    val worktree: String? = null,
-) {
-    val displayTitle: String get() = worktree?.let { "$title · $it" } ?: title
-}
+)
 
 internal data class HistoryLabels(
     val pin: String, val unpin: String, val rename: String, val archive: String, val delete: String,

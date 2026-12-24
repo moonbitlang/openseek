@@ -175,7 +175,6 @@ pub(all) enum SessionLocation {
 }
 pub fn SessionLocation::destination(Self) -> Destination?
 pub fn SessionLocation::is_independent(Self) -> Bool
-pub fn SessionLocation::label(Self, String) -> String
 pub fn SessionLocation::project_id(Self) -> @types.ProjectId?
 pub fn SessionLocation::worktree_name(Self) -> String?
 

@@ -150,7 +150,7 @@ fn ReasoningSelect::picker(
 pub(all) enum WorktreeChoice {
   LocalCheckout
   FreshWorktree
-  BoundWorktree(String)
+  BoundWorktree
 }
 
 ///|
@@ -167,7 +167,7 @@ pub fn WorktreeChoice::toggled(self : WorktreeChoice) -> WorktreeChoice {
   match self {
     LocalCheckout => FreshWorktree
     FreshWorktree => LocalCheckout
-    BoundWorktree(_) => self
+    BoundWorktree => self
   }
 }
 
@@ -213,8 +213,7 @@ pub fn WorktreeControl::resolve(
 ) -> WorktreeControl? {
   guard empty else { return None }
   match location {
-    Known(Worktree(_, id)) =>
-      Some({ choice: BoundWorktree(id.0), enabled: false, })
+    Known(Worktree(_, _)) => Some({ choice: BoundWorktree, enabled: false, })
     Known(Project(_)) => draft.map(choice => { choice, enabled: !busy, })
     Known(Standalone) | Unresolved(_) => None
   }
@@ -227,7 +226,7 @@ pub fn WorktreeControl::draft_mode(
 ) -> Bool? {
   guard self.enabled else { return None }
   match self.choice {
-    BoundWorktree(_) => None
+    BoundWorktree => None
     FreshWorktree => Some(true)
     LocalCheckout => if availability is Available { Some(false) } else { None }
   }
@@ -241,8 +240,8 @@ fn WorktreeChoice::presentation(
   match self {
     LocalCheckout => (false, ui(locale, LocalLabel), ui(locale, LocalHint))
     FreshWorktree => (true, ui(locale, WorktreeLabel), ui(locale, WorktreeHint))
-    BoundWorktree(name) =>
-      (true, name, dynamic_text(locale, DWorktree(name.to_string())))
+    BoundWorktree =>
+      (true, ui(locale, WorktreeLabel), ui(locale, BoundWorktreeHint))
   }
 }
 
@@ -264,7 +263,7 @@ fn WorktreeControl::render(
     @icons.icon(@icons.icon_worktree)
   }
   let body = [glyph, @html.span(label)]
-  if self.enabled && !(self.choice is BoundWorktree(_)) {
+  if self.enabled && !(self.choice is BoundWorktree) {
     @ui.ghost_control(
       active~,
       class="composer-worktree",
@@ -359,7 +358,6 @@ fn ApprovalSelect::picker(
 /// commands; the composer keeps the wording and control geometry identical.
 #derive(Eq)
 pub(all) struct MissingWorktreeNotice {
-  name : String
   conversation_noun : String
 }
 
@@ -372,14 +370,11 @@ fn MissingWorktreeNotice::render(
 ) -> @html.Html {
   ignore(locale)
   @html.div(class="composer-context-row composer-notice error", [
-    @html.span(
-      class="composer-notice-text",
-      dynamic_text(locale, DMissingWorktree(self.name.to_string())),
-    ),
+    @html.span(class="composer-notice-text", ui(locale, MissingWorktreeHint)),
     @html.button(
       class="composer-notice-btn",
       type_="button",
-      title=dynamic_text(locale, DRebuildWorktree(self.name.to_string())),
+      title=ui(locale, RebuildWorktreeHint),
       on_click=action_emit(MissingWorktreeRebuildRequested(identity~)),
       ui(locale, RebuildLabel),
     ),

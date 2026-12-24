@@ -17192,7 +17192,8 @@ test "the delete confirmation states what the host reported" {
       checkout=Some({ worktree: "wt-1", dirty_paths: [], dirty_path_count: 0, }),
     ),
   )
-  assert_true(clean.contains("worktree wt-1"))
+  assert_true(clean.contains("worktree"))
+  assert_false(clean.contains("wt-1"))
   assert_true(clean.contains("ignored files"))
   assert_false(clean.contains("Uncommitted changes"))
   let dirty = body(
@@ -17207,6 +17208,7 @@ test "the delete confirmation states what the host reported" {
   assert_true(
     dirty.contains("Uncommitted, untracked, and ignored files will be lost."),
   )
+  assert_false(dirty.contains("wt-1"))
   assert_true(dirty.contains("Changed paths: notes.txt, todo.md, and 3 more."))
 }
 
