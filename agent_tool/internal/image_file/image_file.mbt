@@ -11,19 +11,19 @@ pub async fn read(path : String) -> @protocol.Image {
     fail("image path is not a regular file: \{path}")
   }
   let cap = @protocol.MaxImageBytes
-  if file.size() > cap.to_int64() {
+  let size = file.size()
+  if size > cap.to_int64() {
     raise @protocol.ImageError::TooLarge
   }
-  let bytes = FixedArray::make(cap + 1, b'\x00')
-  let mut filled = 0
-  while filled < bytes.length() {
-    let count = file.read_into(bytes.mut_view(start=filled))
-    if count == 0 {
-      break
+  let buf = @buffer.Buffer(capacity=size.to_int().max(0))
+  while file.peek() is Some(chunk) {
+    if chunk.length() > cap - buf.length() {
+      raise @protocol.ImageError::TooLarge
     }
-    filled += count
+    buf.write_bytesview(chunk)
+    file.drop_exactly(chunk.length())
   }
-  let image = @protocol.Image::from_bytes(Bytes::from_array(bytes[:filled]))
+  let image = @protocol.Image::from_bytes(buf.to_bytes())
   @image_validate.validate(image)
   image
 }

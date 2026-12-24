@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/buffer",
   "moonbitlang/openseek/internal/image_validate",
   "moonbitlang/openseek_protocol" @protocol,
 }
