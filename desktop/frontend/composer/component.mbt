@@ -883,6 +883,9 @@ fn Model::send_feedback(
   action_emit : @cmd.Emit[Action],
 ) -> (Model, @cmd.Cmd) {
   let request = (@uuid.mint() + @uuid.mint()).replace_all(old="-", new="")
+  let send = action_emit(
+    FeedbackSubmitted(identity=entry.identity(), request~, message~),
+  )
   self.commit_entry_change(
     entry,
     {
@@ -899,16 +902,11 @@ fn Model::send_feedback(
       },
       feedback: Some(Sending(request, command)),
     },
-    @cmd.batch([
-      if clear {
-        clear_submitted_feedback_draft(entry.identity(), command)
-      } else {
-        @cmd.none
-      },
-      action_emit(
-        FeedbackSubmitted(identity=entry.identity(), request~, message~),
-      ),
-    ]),
+    if clear {
+      entry.with_submit_cleanup(send)
+    } else {
+      send
+    },
     action_emit,
   )
 }
@@ -1489,10 +1487,12 @@ fn Model::update(
             ),
           ),
         }),
-        action_emit(
-          ShellCommandSubmitted(
-            identity=entry.identity(),
-            command=command.to_owned(),
+        entry.with_submit_cleanup(
+          action_emit(
+            ShellCommandSubmitted(
+              identity=entry.identity(),
+              command=command.to_owned(),
+            ),
           ),
         ),
       )
@@ -1525,11 +1525,12 @@ fn Model::update(
           (!entry.draft.is_blank() || !entry.attachment_requests.is_empty()) else {
           return (self.with_entry(entry), @cmd.none)
         }
-        // Expand the draft itself, not just the payload, so the pending
-        // submission records the text that was sent, as the root holds it.
+        // Compare the textarea with the original text, while tracking the
+        // expanded prompt for acknowledgement by the root.
+        let editor = entry
         let entry = { ..entry, draft: input.expanded(entry.draft), }
         let choice = entry.submission_choice(input)
-        if !entry.attachment_requests.is_empty() &&
+        let (model, send) = if !entry.attachment_requests.is_empty() &&
           entry.owner is @interop.Host(host) {
           guard entry.attachment_workspace is Some(workspace) else {
             return (self, @cmd.none)
@@ -1538,7 +1539,7 @@ fn Model::update(
             ..r,
             phase: AttachmentImporting,
           })
-          return (
+          (
             self.with_entry({
               ..entry,
               completion: None,
@@ -1556,15 +1557,17 @@ fn Model::update(
               emit,
             ),
           )
+        } else {
+          self.submit_draft(
+            entry,
+            entry.draft,
+            entry.attachment_requests,
+            choice,
+            input.submission_sequence,
+            action_emit,
+          )
         }
-        self.submit_draft(
-          entry,
-          entry.draft,
-          entry.attachment_requests,
-          choice,
-          input.submission_sequence,
-          action_emit,
-        )
+        (model, editor.with_submit_cleanup(send))
       }
     SymbolsLoaded(owner~, root~, query~, items~) => {
       // The declared subscription already muted replies whose (channel, root,
