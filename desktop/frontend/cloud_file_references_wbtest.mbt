@@ -623,7 +623,10 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
         cloud_epoch=Some(file_ctx(cloud).cloud_files.unwrap().epoch),
       ),
     ),
-    QuickOpen(@quick_open.Pick(0)),
+    QuickOpenAccepted(seq=1, root=None, target={
+      path: "scratch/artifact/demo.html",
+      range: None,
+    }),
   ]
   for msg in cloud_open_msgs {
     assert_true(msg.opens_file_before_panel_reconciliation(cloud))
@@ -850,7 +853,7 @@ test "Local worktree supports session artifact Share/Preview URIs and isolates O
     ..test_model()
     .replace_conversation({
       ..conv,
-      checkout_location: Worktree(project=project_uri, name="wt-art"),
+      checkout: worktree_checkout(project_uri, "wt-art"),
     })
     .with_dev(dev => {
       dev
@@ -1016,7 +1019,7 @@ test "Local reveal_file_target strips editor and office suffixes and isolates op
     ..test_model()
     .replace_conversation({
       ..conv,
-      checkout_location: Worktree(project=project_uri, name="wt-rev"),
+      checkout: worktree_checkout(project_uri, "wt-rev"),
     })
     .with_dev(dev => {
       dev

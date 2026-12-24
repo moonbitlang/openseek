@@ -687,11 +687,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Compile with the MoonBit Typst CLI
           #|      #|
-          #|      #|Read the `typst` skill for CLI options and Wasm runtime limits, and check `guide:slides/typst-syntax-cautions` before writing Typst markup. Compile `.typ` slide source directly to `.pptx` or `.pdf` with `moonx moonbitlang/typst/cmd`:
+          #|      #|Read the `typst` skill for CLI options and Wasm runtime limits, and check `guide:slides/typst-syntax-cautions` before writing Typst markup. Compile `.typ` slide source directly to `.pptx` or `.pdf` with `moonx moonbitlang/typst/cmd`, passing `--source-map embed` by default so the output embeds `typst.sourcemap.json` without creating sidecar files:
           #|      #|
           #|      #|```sh
-          #|      #|moonx moonbitlang/typst/cmd -- compile slide.typ slide.pptx
-          #|      #|moonx moonbitlang/typst/cmd -- compile slide.typ slide.pdf
+          #|      #|moonx moonbitlang/typst/cmd -- compile --source-map embed slide.typ slide.pptx
+          #|      #|moonx moonbitlang/typst/cmd -- compile --source-map embed slide.typ slide.pdf
           #|      #|```
           #|      #|
           #|      #|Run this from the directory containing `slide.typ`. `moonx` resolves and runs the CLI; there is no need to search SDK caches or create a MoonBit project.

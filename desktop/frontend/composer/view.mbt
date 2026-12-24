@@ -154,6 +154,15 @@ pub(all) enum WorktreeChoice {
 }
 
 ///|
+pub fn WorktreeChoice::draft(fresh : Bool) -> WorktreeChoice {
+  if fresh {
+    FreshWorktree
+  } else {
+    LocalCheckout
+  }
+}
+
+///|
 pub fn WorktreeChoice::toggled(self : WorktreeChoice) -> WorktreeChoice {
   match self {
     LocalCheckout => FreshWorktree
@@ -187,22 +196,41 @@ pub fn WorktreeChoice::can_launch(
 }
 
 ///|
-pub fn WorktreeChoice::draft_mode(
-  self : WorktreeChoice,
-  availability : WorktreeAvailability,
-) -> Bool? {
-  match self {
-    BoundWorktree(_) => None
-    FreshWorktree => Some(true)
-    LocalCheckout => if availability is Available { Some(false) } else { None }
-  }
-}
-
-///|
 #derive(Eq)
 pub(all) struct WorktreeControl {
   choice : WorktreeChoice
   enabled : Bool
+}
+
+///|
+/// Only an empty project draft has a choice. A confirmed binding wins
+/// over any stale draft preference and remains read-only.
+pub fn WorktreeControl::resolve(
+  location : @interop.SessionLocation,
+  empty~ : Bool,
+  draft? : WorktreeChoice,
+  busy~ : Bool = false,
+) -> WorktreeControl? {
+  guard empty else { return None }
+  match location {
+    Known(Worktree(_, id)) =>
+      Some({ choice: BoundWorktree(id.0), enabled: false, })
+    Known(Project(_)) => draft.map(choice => { choice, enabled: !busy, })
+    Known(Standalone) | Unresolved(_) => None
+  }
+}
+
+///|
+pub fn WorktreeControl::draft_mode(
+  self : WorktreeControl,
+  availability : WorktreeAvailability,
+) -> Bool? {
+  guard self.enabled else { return None }
+  match self.choice {
+    BoundWorktree(_) => None
+    FreshWorktree => Some(true)
+    LocalCheckout => if availability is Available { Some(false) } else { None }
+  }
 }
 
 ///|
@@ -854,43 +882,21 @@ pub fn worktree_archive_dialog(
   id~ : String,
   prompt : WorktreeArchiveDialog?,
 ) -> @html.Html {
-  @rui.dialog(
+  @ui.confirmation_dialog(
     id~,
-    class="dialog-size-small",
-    show_close=false,
+    cancel_label=ui(locale, KeepWorking),
+    confirm_label=ui(locale, DiscardAndArchive),
+    destructive=true,
     on_close=_ => prompt.map(prompt => prompt.cancel).unwrap_or(@cmd.none),
-    attrs=@html.Attrs::build().aria_labelledby(id + "-title"),
-    if prompt is Some(self) {
-      [
-        @rui.dialog_header(
-          @rui.dialog_title(
-            id=id + "-title",
-            dynamic_text(
-              locale,
-              DArchiveQuestion(self.conversation_noun.to_string()),
-            ),
-          ),
-        ),
-        @html.div(self.message(locale~)),
-        @html.form(
-          method_="dialog",
-          @rui.dialog_footer([
-            @rui.button(
-              variant=Outline,
-              type_="submit",
-              ui(locale, KeepWorking),
-            ),
-            @rui.button(
-              variant=Default,
-              on_click=self.confirm,
-              ui(locale, DiscardAndArchive),
-            ),
-          ]),
-        ),
-      ]
-    } else {
-      []
-    },
+    prompt.map(self => @ui.Confirmation::{
+      title: dynamic_text(
+        locale,
+        DArchiveQuestion(self.conversation_noun.to_string()),
+      ),
+      message: self.message(locale~),
+      cancel: SubmitDialog,
+      confirm: self.confirm,
+    }),
   )
 }
 

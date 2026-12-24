@@ -62,13 +62,13 @@ fn history_labels(locale : @i18n.Locale) -> Json {
 priv struct NativeCloudChat {
   id : @mobile_shell.CloudChatId
   title : String
+  location : @interop.SessionLocation
   current : Bool
   pinned : Bool
   editable : Bool
   removable : Bool
   project_id : String?
   project_name : String?
-  independent : Bool
 }
 
 ///|
@@ -82,7 +82,10 @@ impl ToJson for NativeCloudChat with fn to_json(self) {
     "removable": Json::boolean(self.removable),
     "projectId": self.project_id.map_or(Json::null(), Json::string),
     "projectName": self.project_name.map_or(Json::null(), Json::string),
-    "independent": Json(self.independent),
+    "independent": Json(self.location.is_independent()),
+  }
+  if self.location.worktree_name() is Some(name) {
+    fields["worktree"] = Json(name)
   }
   Json::object(fields)
 }
@@ -162,10 +165,15 @@ fn NativeCloudHistoryInput::chats(
   ordered_by_recency(
     [
       for session in self.cloud.sidebar_sessions() if !session.archived => {
-        let grouped = session.project_id is Some(_)
+        let project = session.location.project_id()
         let chat : NativeCloudChat = {
           id: { account, session: session.id, },
-          title: cloud_chat_title(session, self.locale, grouped~),
+          location: session.location,
+          title: cloud_chat_title(
+            session,
+            self.locale,
+            grouped=project is Some(_),
+          ),
           pinned: pins.contains(history_key(account, session.id)),
           editable: !self.cloud.sessions.is_empty() &&
           !self.cloud.metadata_saves.contains(session.id) &&
@@ -173,13 +181,8 @@ fn NativeCloudHistoryInput::chats(
           removable: !session.generating && !self.busy.contains(session.id),
           current: self.current ==
           Some(@interop.Cloud(account~, session=session.id)),
-          project_id: session.project_id.map(id => id.0),
-          project_name: session.project_id.bind(id => {
-            self.cloud.project_name(id)
-          }),
-          independent: !grouped &&
-          session.github_resource is None &&
-          !self.cloud.cached_unknown.contains(session.id),
+          project_id: project.map(id => id.0),
+          project_name: project.bind(id => self.cloud.project_name(id)),
         }
         (cloud_chat_stamp(session), chat)
       }

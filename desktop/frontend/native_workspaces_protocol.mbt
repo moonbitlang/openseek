@@ -42,6 +42,7 @@ impl ToJson for NativeWorkspaceDevice with fn to_json(self) {
 priv struct NativeWorkspaceChat {
   session : String
   title : String
+  worktree : String?
   current : Bool
   can_open : Bool
 }
@@ -53,12 +54,16 @@ impl ToJson for NativeWorkspaceChat with fn to_json(self) {
   } else {
     []
   }
-  {
+  let fields : Map[String, Json] = {
     "session": self.session,
     "title": self.title,
     "current": self.current,
     "actions": actions,
   }
+  if self.worktree is Some(name) {
+    fields["worktree"] = Json(name)
+  }
+  Json::object(fields)
 }
 
 ///|

@@ -17,9 +17,16 @@ Read the CLI help for commands, arguments and examples:
 ```sh
 moonx moonbitlang/typst/cmd -- --help
 moonx moonbitlang/typst/cmd -- <command> --help
-moonx moonbitlang/typst/cmd -- compile deck.typ deck.pptx
-moonx moonbitlang/typst/cmd -- compile deck.typ deck.pdf
+moonx moonbitlang/typst/cmd -- compile --source-map embed deck.typ deck.pptx
+moonx moonbitlang/typst/cmd -- compile --source-map embed deck.typ deck.pdf
 ```
+
+Pass `--source-map embed` by default when compiling PDF or PPTX outputs so the
+generated artifact embeds `typst.sourcemap.json` linking rendered text back to
+its `.typ` source without leaving extra sidecar files in the workspace. When
+compiling from a subdirectory or writing outputs outside the `.typ` directory,
+pass `--root <workspace-root>` so embedded source paths resolve from the
+workspace root.
 
 ## Limits not explained by the upstream help
 

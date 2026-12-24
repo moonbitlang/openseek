@@ -225,7 +225,7 @@ pub fn endpoints(
     }),
     Endpoint(@commands.fs_preview_pdf_text, payload => {
       @files.edit_pdf_text(
-        ReplaceText(payload),
+        ReplaceText(payload, workspace=None),
         bundled_fonts_dir?,
         preview=true,
       )

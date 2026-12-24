@@ -199,10 +199,6 @@ fn Input::editor_class(input : Input) -> String {
   let mode = match input.dock.active {
     None => "mode-launcher"
     Some(Browser(_)) => "mode-browser"
-    Some(FilePicker) if input.file_panel.explorer_mode is ExplorerChanges =>
-      "mode-picker mode-review"
-    Some(FilePicker) if input.file_panel.explorer_mode is ExplorerSearch =>
-      "mode-picker mode-search-picker"
     Some(FilePicker) => "mode-picker"
     Some(File(_)) => "mode-file"
     Some(GitDiff(_)) => "mode-history"

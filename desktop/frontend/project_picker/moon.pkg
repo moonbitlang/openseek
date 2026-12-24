@@ -11,7 +11,9 @@ import {
   "openseek_desktop/protocol",
   "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/keyboard_shortcuts",
   "openseek_desktop/frontend/mobile_shell",
+  "openseek_desktop/frontend/ui",
 }
 
 import {

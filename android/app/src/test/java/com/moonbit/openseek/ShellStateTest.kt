@@ -57,6 +57,8 @@ class ShellStateTest {
         assertEquals(listOf(true, false), shell.cloudHistory.map { it.independent })
         assertEquals("p", shell.cloudHistory.last().projectId)
         assertEquals("Core", shell.cloudHistory.last().projectName)
+        assertEquals("Review", shell.cloudHistory.last().title)
+        assertEquals("Review · wt-1", shell.cloudHistory.last().displayTitle)
         state("sidebar")
         event("sidebar", data("openSidebar").put("scope", "old"))
         assertFalse(shell.drawerOpen)

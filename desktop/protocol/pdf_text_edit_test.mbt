@@ -46,14 +46,45 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     edit_req.to_json(),
   )
   assert_eq(decoded_edit, edit_req)
+  let typst_patch : @protocol.PdfTypstFilePatch = {
+    path: "/workspace/docs/report.typ",
+    source_file: "docs/report.typ",
+    before_sha256: "aaaa",
+    after_sha256: "bbbb",
+    hunks: [
+      {
+        before_start: 12,
+        after_start: 12,
+        before: "OpenSeek PDF preview",
+        after: "OpenSeek PDF edited",
+      },
+    ],
+  }
   for
     request in (
       [
-        ReplaceText(edit_req),
+        ReplaceText(edit_req, workspace=None),
+        ReplaceText(edit_req, workspace=Some("/workspace")),
         RestoreSnapshot(
           path=edit_req.path,
+          workspace=None,
           expected_sig=edit_req.expected_sig,
           data_base64="JVBERi0xLjQK",
+          typst_restore=None,
+        ),
+        RestoreSnapshot(
+          path=edit_req.path,
+          workspace=Some("/workspace"),
+          expected_sig=edit_req.expected_sig,
+          data_base64="JVBERi0xLjQK",
+          typst_restore=Some({ direction: TypstUndo, patches: [typst_patch], }),
+        ),
+        RestoreSnapshot(
+          path=edit_req.path,
+          workspace=Some("/workspace"),
+          expected_sig=edit_req.expected_sig,
+          data_base64="JVBERi0xLjQK",
+          typst_restore=Some({ direction: TypstRedo, patches: [typst_patch], }),
         ),
       ] : Array[@protocol.PdfWriteRequest]) {
     let decoded : @protocol.PdfWriteRequest = @json.from_json(request.to_json())
@@ -92,9 +123,24 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
   for
     reply in (
       [
-        PdfTextSaved(data_base64="JVBERi0xLjQK", sig="101:0:101:0:2100", lines=[
-          line,
-        ]),
+        PdfTextSaved(
+          data_base64="JVBERi0xLjQK",
+          sig="101:0:101:0:2100",
+          lines=[line],
+          typst_sync=NoTypstSource,
+        ),
+        PdfTextSaved(
+          data_base64="JVBERi0xLjQK",
+          sig="101:0:101:0:2100",
+          lines=[line],
+          typst_sync=TypstSynced(patches=[typst_patch]),
+        ),
+        PdfTextSaved(
+          data_base64="JVBERi0xLjQK",
+          sig="101:0:101:0:2100",
+          lines=[line],
+          typst_sync=TypstFallback(source_files=["docs/report.typ"]),
+        ),
         PdfTextPreview(
           data_base64="JVBERi0xLjQK",
           block=Some(line),
@@ -112,4 +158,29 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     let decoded : @protocol.EditPdfTextReply = @json.from_json(reply.to_json())
     assert_eq(decoded, reply)
   }
+  for
+    dir in ([TypstUndo, TypstRedo] : Array[@protocol.PdfTypstRestoreDirection]) {
+    let decoded : @protocol.PdfTypstRestoreDirection = @json.from_json(
+      dir.to_json(),
+    )
+    assert_eq(decoded, dir)
+  }
+  let bad_dir : @protocol.PdfTypstRestoreDirection? = Some(
+    @json.from_json(("sideways" : Json)),
+  ) catch {
+    _ => None
+  }
+  assert_true(bad_dir is None)
+  let fractional_hunk : Json = {
+    "before_start": 12.5,
+    "after_start": 12,
+    "before": "a",
+    "after": "b",
+  }
+  let bad_hunk : @protocol.PdfTypstHunk? = Some(
+    @json.from_json(fractional_hunk),
+  ) catch {
+    _ => None
+  }
+  assert_true(bad_hunk is None)
 }

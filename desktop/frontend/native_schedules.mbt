@@ -3,7 +3,7 @@ fn SchedulePage::native_form(
   self : SchedulePage,
   locale : @i18n.Locale,
   projects : Array[@common.Uri],
-  selector : @source_selector.Input[ScheduleOwner],
+  selector : @select.Input[ScheduleOwner],
 ) -> @mobile_shell.Form[Msg] {
   let form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
   fn text(key : UiMessage) -> String {
@@ -31,24 +31,12 @@ fn SchedulePage::native_form(
       enabled~,
     )
     if self.owner is Some(Device(_)) {
-      let options = [("auto", text(AutomaticallyCreate))]
-      for project in projects {
-        options.push((project.path, project.path))
-      }
-      if draft.workspace is Some(path) &&
-        !options.any(option => option.0 == path) {
-        options.push((path, path))
-      }
-      form.picker(
+      draft
+      .workspace_input(locale, projects)
+      .picker(
+        form,
         "workspace",
-        text(WorkingDirectory),
-        draft.workspace.unwrap_or("auto"),
-        options,
-        path => {
-          SchedulePage(
-            Field(Workspace(if path == "auto" { None } else { Some(path) })),
-          )
-        },
+        path => SchedulePage(Field(Workspace(path))),
         enabled~,
       )
     }
@@ -61,16 +49,12 @@ fn SchedulePage::native_form(
       enabled~,
     )
     form.section(text(ExecutionSection))
-    form.picker(
+    draft
+    .timing_input(locale)
+    .picker(
+      form,
       "timing",
-      text(ScheduleLabel),
-      if draft.once {
-        "once"
-      } else {
-        "every"
-      },
-      [("every", text(EveryLabel)), ("once", text(OnceIn))],
-      id => SchedulePage(Field(OneTime(id == "once"))),
+      once => SchedulePage(Field(OneTime(once))),
       enabled~,
     )
     form.field(

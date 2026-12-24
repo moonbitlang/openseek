@@ -1062,6 +1062,8 @@ fn Model::update(
         Ok(@protocol.AttachmentUploadRequired(name~))
         | Ok(@protocol.AttachmentImage(name~, ..)) =>
           target.with_attachment_phase(id, AttachmentConfirming(name~))
+        Ok(@protocol.AttachmentRefused(refusal)) =>
+          target.attachment_failed(id, Refused(refusal))
         Err(message) => target.attachment_failed(id, message)
       }
       self.commit_entry_change(target, next, @cmd.none, action_emit)
@@ -1092,7 +1094,10 @@ fn Model::update(
       }
       self.commit_entry_change(
         target,
-        target.with_attachment_phase(id, AttachmentImporting),
+        {
+          ..target.with_attachment_phase(id, AttachmentImporting),
+          image_error: None,
+        },
         import_attachment(identity, request, emit),
         action_emit,
       )

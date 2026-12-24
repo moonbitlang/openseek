@@ -15,6 +15,7 @@ import {
   "moonbitlang/editor/viewer/html" @syntax_html,
   "moonbitlang/openseek/workspace_file_ref",
   "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/ui",
 }
 
 supported_targets = "js"

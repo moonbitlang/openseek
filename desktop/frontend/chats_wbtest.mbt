@@ -57,7 +57,7 @@ test "Chats exclude retired local history and user named workspaces remain proje
   })
   let model = model.replace_conversation({
     ..model.active(),
-    checkout_location: Project(root=managed),
+    checkout: project_checkout(managed),
   })
   assert_true(model.dev().is_chat_workspace(managed))
   assert_true(!model.dev().is_chat_workspace(named))

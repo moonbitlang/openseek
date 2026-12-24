@@ -540,13 +540,12 @@ fn update_host_composer_action(
     @composer.WorktreeModeToggled(..) if is_active =>
       // One predicate with the chip that offers this (`can_choose_launch_mode`).
       // Decides only THIS conversation; workspace default lives in settings.
-      if model.can_choose_launch_mode(conv) &&
-        conv.checkout_location is Project(..) {
+      if model.can_choose_launch_mode(conv) {
         (
           @cmd.none,
           model.replace_conversation({
             ..conv,
-            worktree_mode: !conv.worktree_mode,
+            worktree: conv.worktree.toggled(),
           }),
         )
       } else {
@@ -603,7 +602,7 @@ fn update_host_composer_action(
     @composer.MissingWorktreeRebuildRequested(..) if is_active => {
       guard model.conversation_placement(conv)
         is Some(@interop.MissingWorktree(..)) &&
-        conv.checkout_location is Worktree(project=workspace, ..) else {
+        conv.checkout is { store: workspace, location: Known(Worktree(_, _)), } else {
         return (@cmd.none, model)
       }
       (
@@ -664,11 +663,14 @@ fn update_host_composer_action(
         return (@cmd.none, model)
       }
       let item = conv.queued_inputs[index]
+      let (queued_pdf_edits, clean_content) = @mention_context.split_pdf_manual_edits(
+        item.content,
+      )
       let (task, mentions) : (String, Array[@composer.Mention]) = match
-        @mention_context.parse(item.content) {
+        @mention_context.parse(clean_content) {
         Some(parsed) =>
           (parsed.task, parsed.mentions.map(ref_ => { ref_, range: None, }))
-        None => (editable_text(item.content), [])
+        None => (editable_text(clean_content), [])
       }
       (
         @cmd.none,
@@ -677,6 +679,10 @@ fn update_host_composer_action(
           task,
           images: item.images,
           mentions,
+          pdf_manual_edits: @mention_context.compose_pdf_manual_edits(
+            queued_pdf_edits,
+            conv.pdf_manual_edits,
+          ),
           composer_draft_present: true,
           queue_edit: Some(Editing(id~)),
         }),
@@ -728,6 +734,14 @@ fn update_host_composer_action(
       if editing && conv.pending_semantic_submission is Some(_) {
         return (@cmd.none, model)
       }
+      let recovered_pdf_edits = if !editing &&
+        conv.queued_inputs.search_by(item => item.id == id) is Some(index) {
+        @mention_context.split_pdf_manual_edits(
+          conv.queued_inputs[index].content,
+        ).0
+      } else {
+        []
+      }
       (
         queue_openseek(
           locale=model.locale,
@@ -745,6 +759,14 @@ fn update_host_composer_action(
             mentions: [],
             composer_draft_present: false,
             queue_edit: None,
+          })
+        } else if !recovered_pdf_edits.is_empty() {
+          model.replace_conversation({
+            ..conv,
+            pdf_manual_edits: @mention_context.compose_pdf_manual_edits(
+              recovered_pdf_edits,
+              conv.pdf_manual_edits,
+            ),
           })
         } else {
           model
@@ -999,7 +1021,12 @@ fn send_conversation_message(
     Some(@composer.QueueNext) => FollowupQueue
     None => model.followup_behavior()
   }
-  let task = draft.prompt().trim().to_owned()
+  let base_task = draft.prompt().trim().to_owned()
+  let task = if clear_draft {
+    @mention_context.prepend_pdf_manual_edits(conv.pdf_manual_edits, base_task)
+  } else {
+    base_task
+  }
   let (restore_text, restore_mentions) = if restore_draft {
     (draft.task, draft.mentions)
   } else {
@@ -1102,6 +1129,7 @@ fn send_running_followup(
       ),
       model.replace_conversation({
         ..conv,
+        pdf_manual_edits: [],
         queue_edit: Some(Saving(id~, run_id~, mentions=conv.mentions.copy())),
       }),
       true,
@@ -1147,6 +1175,7 @@ fn send_running_followup(
       task: "",
       images: [],
       mentions: [],
+      pdf_manual_edits: [],
       composer_draft_present: false,
     }
   } else {
@@ -1168,13 +1197,17 @@ fn start_new_turn(
   clear_draft~ : Bool,
 ) -> (@cmd.Cmd, Model) {
   let (model, submission_id) = model.allocate_submission_id()
-  let fresh_worktree = conv.wants_fresh_worktree()
   let openai_effort = model.conversation_openai_reasoning(conv)
   let prompt : PendingPrompt = {
     submission_id,
     draft,
     mentions: draft_mentions.copy(),
     images,
+    pdf_manual_edits: if clear_draft {
+      conv.pdf_manual_edits
+    } else {
+      []
+    },
   }
   let next = {
     ..conv.with_provisional_prompt(prompt),
@@ -1193,6 +1226,11 @@ fn start_new_turn(
       []
     } else {
       conv.mentions
+    },
+    pdf_manual_edits: if clear_draft {
+      []
+    } else {
+      conv.pdf_manual_edits
     },
     composer_draft_present: if clear_draft {
       false
@@ -1220,15 +1258,8 @@ fn start_new_turn(
       model.supports_reasoning_for(conv.device, conv.engine_model),
     reasoning_effort?=openai_effort,
   )
-  let start_cmd = if fresh_worktree &&
-    conv.checkout_location is Project(root=workspace) {
-    start_in_new_worktree(
-      locale=model.locale,
-      dispatch,
-      model.focused,
-      payload,
-      workspace,
-    )
+  let start_cmd = if conv.wants_fresh_worktree() {
+    launch_in_worktree(model.locale, dispatch, conv, Prompt(payload))
   } else {
     start_openseek(dispatch, model.focused, payload, workspace=conv.store())
   }

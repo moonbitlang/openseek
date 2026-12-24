@@ -34,14 +34,14 @@ async fn process(
     Inspect => (Lines(source.editable_lines()), None)
     Preview(edit) | Save(edit) => {
       let outcome = source.edit(
-        ReplaceText(edit),
+        ReplaceText(edit, workspace=None),
         { bundled_fonts_dir: None, allow_system_fonts: false, },
         current_sig=edit.expected_sig,
         preview=request is Preview(_),
       )
       match outcome {
         Reply(reply) => (Edit(reply), None)
-        Write(bytes, updated) => {
+        Write(bytes, updated, ..) => {
           current.val = Some(Ok(updated))
           (Lines(updated.editable_lines()), Some(bytes))
         }

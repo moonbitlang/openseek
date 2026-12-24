@@ -6,9 +6,7 @@ fn matching_rows(
   group_matched~ : Bool = false,
 ) -> Array[@conversation.Input] {
   rows.filter_map(row => {
-    if group_matched ||
-      row.label.to_lower().contains(query) ||
-      body_matches.contains(row.id()) {
+    if group_matched || row.matches(query) || body_matches.contains(row.id()) {
       Some(row)
     } else {
       None
@@ -70,11 +68,7 @@ fn push_results(
     let id = row.id()
     if row.openable &&
       !seen.contains(id) &&
-      (
-        group_matched ||
-        row.label.to_lower().contains(query) ||
-        body_matches.contains(id)
-      ) {
+      (group_matched || row.matches(query) || body_matches.contains(id)) {
       seen.insert(id)
       results.push(id)
     }

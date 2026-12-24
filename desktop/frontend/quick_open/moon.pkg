@@ -1,6 +1,4 @@
 import {
-  "moonbit-community/rui",
-  "moonbit-community/rabbita/dialog",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/i18n",
   "moonbit-community/fuzzy_match",
@@ -9,23 +7,17 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/js",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "openseek_desktop/commands",
   "openseek_desktop/frontend/files",
-  "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/interop",
   "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/resource",
   "openseek_desktop/frontend/symbols",
+  "openseek_desktop/frontend/ui/modal",
 }
 
 supported_targets = "js"
-
-import {
-  "moonbit-community/rabbita/cmd",
-  "moonbitlang/editor/base/common",
-  "openseek_desktop/frontend/interop",
-  "moonbitlang/moonbit365_workspace/pathx",
-  "openseek_desktop/frontend/resource",
-} for "test"

@@ -52,23 +52,7 @@ fn breadcrumb_entry_id(index : Int32) -> String {
 }
 
 ///|
-fn focus_breadcrumb_entry_after_render(index : Int32) -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if @dom.document()
-        .get_element_by_id(breadcrumb_entry_id(index))
-        .to_option()
-        is Some(row) &&
-        row.to_html_element() is Some(element) {
-        element.focus()
-      }
-    },
-    kind=@cmd.after_render,
-  )
-}
-
-///|
-fn focus_explorer_tab_after_render(id : String) -> @cmd.Cmd {
+fn focus_after_render(id : String) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       if @dom.document().get_element_by_id(id).to_option() is Some(tab) &&
@@ -145,7 +129,7 @@ fn explorer_tab(
             event.prevent_default()
             @cmd.batch([
               dispatch(ExplorerModeSelected(target)),
-              focus_explorer_tab_after_render(explorer_tab_id(target)),
+              focus_after_render(explorer_tab_id(target)),
             ])
           }
           None => @cmd.none
@@ -179,6 +163,10 @@ pub fn editor_classes(state : State, ctx : Ctx) -> String {
   let mut classes = "editor"
   if active_office_surface(state, ctx) is Some(_) {
     classes += " office-reading"
+  }
+  if @mobile_shell.owns(DocumentToolbar) &&
+    state.toolbar_document(ctx) is Some(_) {
+    classes += " native-document"
   }
   if state.tree_open {
     classes += " tree-open"
@@ -512,10 +500,7 @@ fn active_office_surface(
 }
 
 ///|
-/// The notice covering the viewer while the active document has nothing to
-/// show — a deleted, unavailable, binary, or oversized file. Plain panel
-/// chrome laid over the (cleared) viewer, so a notice never renders as a
-/// highlighted source document. Always in the DOM; blank and hidden otherwise.
+/// Keep the viewer mounted beneath picker prompts and document notices.
 fn viewer_notice(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
@@ -592,7 +577,7 @@ fn viewer_notice(
           }
         None => ""
       }
-    None => ""
+    None => ui(locale, PickerPrompt(state.explorer_mode))
   }
   let content = [@html.span(text)]
   let preview = state.large_preview_file(ctx)
@@ -684,11 +669,11 @@ fn tree_pane(
     }
   }
   let inventory = if !ctx.checkout_ready() && ctx.placement is None {
-    [@html.div(class="file-panel-empty", ui(locale, WaitingPlacement))]
+    [@ui.list_message(ui(locale, WaitingPlacement))]
   } else if ctx.placement is Some(@interop.MissingWorktree(..)) {
-    [@html.div(class="file-panel-empty", ui(locale, MissingCheckout))]
+    [@ui.list_message(ui(locale, MissingCheckout))]
   } else if ctx.owner.session().is_empty() {
-    [@html.div(class="file-panel-empty", ui(locale, NoConversation))]
+    [@ui.list_message(ui(locale, NoConversation))]
   } else {
     match state.explorer_mode {
       ExplorerFiles => file_inventory(locale~, dispatch, state, ctx)
@@ -991,7 +976,7 @@ fn git_graph_inventory(
 ) -> Array[@html.Html] {
   match state.git_graph {
     GitGraphIdle | GitGraphLoading =>
-      [@html.div(class="file-panel-empty", ui(locale, LoadingHistory))]
+      [@ui.list_message(ui(locale, LoadingHistory))]
     GitGraphFailed(message) =>
       [
         @html.div(class="git-graph-message", [
@@ -1004,7 +989,7 @@ fn git_graph_inventory(
         ]),
       ]
     GitGraphReady(repository=false, ..) =>
-      [@html.div(class="file-panel-empty", ui(locale, GitUnavailable))]
+      [@ui.list_message(ui(locale, GitUnavailable))]
     GitGraphReady(
       snapshot~,
       commits~,
@@ -1014,7 +999,7 @@ fn git_graph_inventory(
       ..
     ) => {
       if commits.is_empty() {
-        return [@html.div(class="file-panel-empty", ui(locale, EmptyBranch))]
+        return [@ui.list_message(ui(locale, EmptyBranch))]
       }
       let layouts = graph_rows(commits, snapshot)
       let children : Array[@html.Html] = []
@@ -1585,9 +1570,9 @@ fn file_inventory(
   let entries = visible_entries(state)
   let focus = tree_focus_target(state)
   let children = if !state.children.contains("") {
-    [@html.div(class="file-panel-empty", ui(locale, LoadingLabel))]
+    [@ui.list_message(ui(locale, LoadingLabel))]
   } else if entries.is_empty() {
-    [@html.div(class="file-panel-empty", ui(locale, EmptyWorkspace))]
+    [@ui.list_message(ui(locale, EmptyWorkspace))]
   } else {
     entries.map(pair => tree_row(dispatch, state, ctx, pair.0, pair.1, focus))
   }
@@ -1612,19 +1597,19 @@ fn change_inventory_rows(
 ) -> Array[@html.Html] {
   match state.changes {
     ChangeListIdle | ChangeListLoading(_) =>
-      [@html.div(class="file-panel-empty", ui(locale, LoadingChanges))]
+      [@ui.list_message(ui(locale, LoadingChanges))]
     ChangeListFailed(message) =>
       [
-        @html.div(
-          class="file-panel-empty",
+        @ui.list_message(
           dynamic_text(locale, DChangesFailed(message.to_string())),
+          tone=Error,
         ),
       ]
     ChangeListReady(repository=false, ..) =>
-      [@html.div(class="file-panel-empty", ui(locale, GitUnavailable))]
+      [@ui.list_message(ui(locale, GitUnavailable))]
     ChangeListReady(files~, ..) =>
       if files.is_empty() {
-        [@html.div(class="file-panel-empty", ui(locale, NoChangedFiles))]
+        [@ui.list_message(ui(locale, NoChangedFiles))]
       } else {
         let reviewable = files.filter(change => change.selectable())
         let reviewed = reviewable.count_if(change => {
@@ -1645,9 +1630,7 @@ fn change_inventory_rows(
         ]
         let visible = filtered_changes(state)
         if visible.is_empty() {
-          rows.push(
-            @html.div(class="file-panel-empty", ui(locale, NoFilterMatches)),
-          )
+          rows.push(@ui.list_message(ui(locale, NoFilterMatches)))
         }
         let tree_rows = change_tree_rows(state)
         let focus = change_tree_focus_target(state, tree_rows)
@@ -1699,6 +1682,49 @@ fn ChangedFile::kind_class(self : ChangedFile) -> String {
 }
 
 ///|
+priv enum TreeRowSlot {
+  Directory(Bool)
+  File(@html.Html)
+}
+
+///|
+fn tree_row_parts(
+  class~ : String,
+  path~ : @pathx.Relative,
+  label~ : String,
+  depth~ : Int32,
+  position~ : Int32?,
+  siblings~ : Int32,
+  selected~ : Bool,
+  focused~ : Bool,
+  slot~ : TreeRowSlot,
+) -> (@html.Attrs, @html.Html) {
+  let highlight = selected && slot is File(_)
+  let attrs = @html.Attrs::build()
+    .class("tree-row " + class + (if highlight { " selected" } else { "" }))
+    .style("--tree-depth", depth.to_string())
+    .role("treeitem")
+    .aria_label(label)
+    .aria_level((depth + 1).to_string())
+    .aria_setsize(siblings.to_string())
+    .aria_selected(selected.to_string())
+    .data_set("path", path.0)
+    .tabindex(if focused { 0 } else { -1 })
+  let attrs = match position {
+    Some(index) => attrs.aria_posinset((index + 1).to_string())
+    None => attrs
+  }
+  match slot {
+    Directory(expanded) =>
+      (
+        attrs.aria_expanded(expanded.to_string()),
+        @ui.disclosure_indicator(expanded~, class="tree-twistie"),
+      )
+    File(icon) => (attrs, icon)
+  }
+}
+
+///|
 fn change_tree_row(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
@@ -1714,11 +1740,8 @@ fn change_tree_row(
   let reviewable = row.node.changes.any(change => change.selectable())
   let progress = change_tree_review_state(state, row.node.changes)
   let mut class = match item {
-    ChangeDirectory(_) => "tree-row change-directory"
-    ChangeFile(change) => "tree-row change-row \{change.kind_class()}"
-  }
-  if selected {
-    class += " selected"
+    ChangeDirectory(_) => "change-directory"
+    ChangeFile(change) => "change-row \{change.kind_class()}"
   }
   if progress is ReviewComplete {
     class += " reviewed"
@@ -1736,16 +1759,29 @@ fn change_tree_row(
       ui(locale, OpenDiffPrefix) + change.status_title()
     ChangeFile(change) => change.unselectable_title(locale~)
   }
-  let attrs = @html.Attrs::build()
-    .role("treeitem")
-    .aria_label(label)
-    .aria_level((row.depth + 1).to_string())
-    .aria_posinset((row.position + 1).to_string())
-    .aria_setsize(row.siblings.to_string())
-    .aria_selected(selected.to_string())
+  let (attrs, leading) = tree_row_parts(
+    class~,
+    path=item.path(),
+    label~,
+    depth=row.depth,
+    position=Some(row.position),
+    siblings=row.siblings,
+    selected~,
+    focused=focus == Some(item),
+    slot=match item {
+      ChangeDirectory(_) => Directory(row.expanded)
+      ChangeFile(_) =>
+        File(
+          @html.span(
+            class="tree-twistie",
+            attrs=@html.Attrs::build().aria_hidden("true"),
+            @html.nothing,
+          ),
+        )
+    },
+  )
+  let attrs = attrs
     .aria_current(if selected { "page" } else { "false" })
-    .data_set("path", item.path().0)
-    .tabindex(if focus == Some(item) { 0 } else { -1 })
     .on_focus(_ => dispatch(ChangeTreeFocused(item)))
     .on_keydown(event => {
       if event.alt_key() || event.ctrl_key() || event.meta_key() {
@@ -1767,13 +1803,11 @@ fn change_tree_row(
     None => attrs
   }
   let attrs = match item {
-    ChangeDirectory(_) => attrs.aria_expanded(row.expanded.to_string())
+    ChangeDirectory(_) => attrs
     ChangeFile(_) => attrs.aria_disabled((!reviewable).to_string())
   }
   @html.div(
-    class~,
     title~,
-    style=["--tree-depth: \{row.depth}"],
     attrs~,
     on_click=@cmd.batch([
       focus_change_tree_after_render(state, Some(item)),
@@ -1786,19 +1820,7 @@ fn change_tree_row(
       },
     ]),
     [
-      @html.span(
-        class=if row.expanded {
-          "tree-twistie expanded"
-        } else {
-          "tree-twistie"
-        },
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        if item is ChangeDirectory(_) {
-          @icons.icon_chevron_down()
-        } else {
-          @html.nothing
-        },
-      ),
+      leading,
       @html.button(
         class="change-review-checkbox",
         type_="button",
@@ -2034,10 +2056,8 @@ fn crumb_link(
 }
 
 ///|
-/// Embedded Office controls stay beside the document breadcrumb so they do
-/// not cover the page or sheet. They operate on the shared surface config;
-/// the reducer applies the visual change after Rabbita has rendered the new
-/// input values.
+/// Keep the controls outside the document surface. The reducer applies visual
+/// changes after Rabbita has rendered the new input values.
 fn office_viewer_toolbar(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],
@@ -2047,9 +2067,13 @@ fn office_viewer_toolbar(
   guard active_office_surface(state, ctx) is Some(config) else {
     return @html.nothing
   }
-  let pdf = active_pdf_document(state, ctx) is Some(_)
-  let minimum = if pdf { 25 } else { 10 }
-  let maximum = if pdf { 400 } else { 200 }
+  let pdf_document = active_pdf_document(state, ctx)
+  let pdf = pdf_document is Some(_)
+  let placeholder = if ctx.narrow { SearchLabel } else { OfficeFind }
+  let find = backward => {
+    dispatch(if pdf { PdfFind(backward) } else { OfficeFind(backward) })
+  }
+  let (minimum, maximum) = office_zoom_bounds(pdf)
   let zoom_out = if config.zoom <= minimum {
     @cmd.none
   } else {
@@ -2062,18 +2086,14 @@ fn office_viewer_toolbar(
   }
   let fit_active = ctx.active_file
     .map(path => {
-      office_zoom_preference(state, path, config.kind.unwrap_or(Word)).fit_width
+      office_zoom_preference(
+        state,
+        path,
+        config.kind.unwrap_or(Word),
+        narrow=ctx.narrow,
+      ).fit_width
     })
     .unwrap_or(false)
-  let slide_count = if config.kind == Some(PowerPoint) &&
-    ctx.active_file is Some(path) {
-    match state.docs.get(path) {
-      Some({ state: TabOffice(document~, ..), .. }) => document.item_count
-      _ => 0
-    }
-  } else {
-    0
-  }
   @html.div(
     class="office-viewer-toolbar",
     attrs=@html.Attrs::build()
@@ -2085,10 +2105,9 @@ fn office_viewer_toolbar(
           ui(locale, OfficePages),
           @icons.icon(@icons.icon_layout_sidebar_left),
           class="office-viewer-control",
-          disabled=pdf &&
-            active_pdf_document(state, ctx)
+          disabled=pdf_document
             .map(value => value.1.status != PdfReady)
-            .unwrap_or(true),
+            .unwrap_or(false),
           attrs=@html.Attrs::build().aria_pressed(
             state.office_pages_open.to_string(),
           ),
@@ -2097,11 +2116,9 @@ fn office_viewer_toolbar(
       } else {
         @html.nothing
       },
-      ..if config.kind == Some(PowerPoint) && slide_count > 1 {
-        let current_slide = ctx.active_file
-          .bind(path => state.office_slides.get(path))
-          .unwrap_or(1)
-          .clamp(min=1, max=slide_count)
+      ..if !pdf &&
+        ctx.active_file is Some(path) &&
+        state.office_paging(path) is Some((current_slide, slide_count)) {
         [
           @ui.icon_button(
             ui(locale, OfficePreviousSlide),
@@ -2160,7 +2177,7 @@ fn office_viewer_toolbar(
             class="field-surface",
             input_type=@html.InputType::Search,
             value=state.office_query,
-            placeholder=ui(locale, OfficeFind),
+            placeholder=ui(locale, placeholder),
             on_input=dispatch.map(value => OfficeSearchChanged(value)),
             attrs=@html.Attrs::build()
               .aria_label(ui(locale, OfficeFind))
@@ -2168,11 +2185,7 @@ fn office_viewer_toolbar(
               .on_keydown(event => {
                 if event.key() == "Enter" && !event.is_composing() {
                   event.prevent_default()
-                  if pdf {
-                    dispatch(PdfFind(event.shift_key()))
-                  } else {
-                    dispatch(OfficeFind(event.shift_key()))
-                  }
+                  find(event.shift_key())
                 } else {
                   @cmd.none
                 }
@@ -2180,24 +2193,26 @@ fn office_viewer_toolbar(
           ),
         ],
       ),
-      ..if !pdf && !state.office_query.is_blank() {
-        let (current, total) = state.office_search_match.unwrap_or((0, 0))
-        let no_matches = total <= 0
+      ..if !state.office_query.is_blank() {
+        let (count, matches) = state.office_matches(locale, pdf_document)
         [
-          @html.span(class="office-search-count", "\{current} / \{total}"),
+          @html.span(
+            class=if pdf { "pdf-search-count" } else { "office-search-count" },
+            count,
+          ),
           @ui.icon_button(
             ui(locale, PdfPreviousMatch),
             "‹",
-            class="office-viewer-control",
-            disabled=no_matches,
-            on_click=dispatch(OfficeFind(true)),
+            class="office-viewer-control office-find-step",
+            disabled=!matches,
+            on_click=find(true),
           ),
           @ui.icon_button(
             ui(locale, PdfNextMatch),
             "›",
-            class="office-viewer-control",
-            disabled=no_matches,
-            on_click=dispatch(OfficeFind(false)),
+            class="office-viewer-control office-find-step",
+            disabled=!matches,
+            on_click=find(false),
           ),
         ]
       } else {
@@ -2402,8 +2417,10 @@ pub fn breadcrumb_view(
     path_row.push(review_badge(locale~, dispatch, state, ctx))
   }
   path_row.push(review_progress(locale~, dispatch, state, ctx))
-  let pdf = active_pdf_document(state, ctx) is Some(_)
-  if !pdf && active_office_surface(state, ctx) is Some(_) {
+  let office = active_office_surface(state, ctx)
+  let pdf = office is Some({ kind: Some(Pdf), .. })
+  let separate_tools = pdf || (office is Some(_) && ctx.narrow && !review)
+  if office is Some(_) && !separate_tools {
     path_row.push(office_viewer_toolbar(locale~, dispatch, state, ctx))
   }
   if mbti_view_available(state, ctx) {
@@ -2466,13 +2483,15 @@ pub fn breadcrumb_view(
     ),
   )
   let recovery = ctx.active_file.bind(path => state.pdf_recovery.get(path))
-  if (pdf || recovery is Some(_)) && !review && ctx.active_history_diff is None {
+  if (separate_tools || recovery is Some(_)) &&
+    !review &&
+    ctx.active_history_diff is None {
     let children : Array[@html.Html] = [
       @html.div(class="viewer-breadcrumb-row", path_row),
     ]
-    if pdf {
+    if separate_tools {
       children.push(
-        @html.div(class="pdf-command-row", [
+        @html.div(class="office-command-row", [
           office_viewer_toolbar(locale~, dispatch, state, ctx),
           pdf_viewer_toolbar(locale~, dispatch, state, ctx),
         ]),
@@ -2576,14 +2595,13 @@ fn mbti_view_button(
 ) -> @html.Html {
   let active = selected == mode
   @ui.segmented_option(
-    active~,
+    selection=Pressed(active),
     class="review-mode-button",
     on_click=if active {
       @cmd.none
     } else {
       dispatch(MbtiViewModeSelected(mode))
     },
-    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
     label,
   )
 }
@@ -2669,14 +2687,13 @@ fn markdown_view_button(
 ) -> @html.Html {
   let active = selected == mode
   @ui.segmented_option(
-    active~,
+    selection=Pressed(active),
     class="review-mode-button",
     on_click=if active {
       @cmd.none
     } else {
       dispatch(MarkdownViewModeSelected(mode))
     },
-    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
     label,
   )
 }
@@ -2743,14 +2760,12 @@ fn moon_mod_view_button(
   mode : MoonModViewMode,
   label : String,
 ) -> @html.Html {
-  let active = selected == mode
   @ui.segmented_option(
-    active~,
+    selection=Pressed(selected == mode),
     class="review-mode-button",
     // An already-selected failed dependency view treats another click as an
     // explicit retry; the update loop leaves every other same-mode click inert.
     on_click=dispatch(MoonModViewModeSelected(mode)),
-    attrs=@html.Attrs::build().aria_pressed(active.to_string()),
     label,
   )
 }
@@ -2924,7 +2939,7 @@ fn review_diff_mode_button(
   enabled~ : Bool,
 ) -> @html.Html {
   @ui.segmented_option(
-    active~,
+    selection=Pressed(active),
     class="review-mode-button",
     title=match locale {
       SimplifiedChinese => "使用\{mode.label(locale~)}差异"
@@ -2945,8 +2960,7 @@ fn review_diff_mode_button(
           English => "\{mode.label(locale~)} diff"
           Spanish => "Diferencias de \{mode.label(locale~)}"
         },
-      )
-      .aria_pressed(active.to_string()),
+      ),
     mode.label(locale~),
   )
 }
@@ -2968,15 +2982,14 @@ fn review_mode_toolbar(
   let moon = supports_moon_diff(path.path)
   let children : Array[@html.Html] = [
     @ui.segmented_option(
-      active=!diff,
+      selection=Pressed(!diff),
       class="review-mode-button",
       title=ui(locale, ShowFile),
       disabled=!enabled,
       on_click=if diff { dispatch(ToggleReviewDiff) } else { @cmd.none },
       attrs=@html.Attrs::build()
         .data_set("review-mode", "file")
-        .aria_label(ui(locale, FileView))
-        .aria_pressed((!diff).to_string()),
+        .aria_label(ui(locale, FileView)),
       ui(locale, FileLabel),
     ),
     @html.span(
@@ -3368,7 +3381,7 @@ fn review_diff_layout_toggle(
     attrs=@html.Attrs::build().role("group").aria_label(ui(locale, DiffLayout)),
     [
       @ui.segmented_option(
-        active=shown_ready && !inline,
+        selection=Pressed(shown_ready && !inline),
         class="review-layout-button",
         title=ui(locale, SideBySideHint),
         disabled=!ready,
@@ -3379,12 +3392,11 @@ fn review_diff_layout_toggle(
         },
         attrs=@html.Attrs::build()
           .data_set("layout", "side-by-side")
-          .aria_label(ui(locale, SplitDiffLayout))
-          .aria_pressed((shown_ready && !inline).to_string()),
+          .aria_label(ui(locale, SplitDiffLayout)),
         ui(locale, SplitLabel),
       ),
       @ui.segmented_option(
-        active=shown_ready && inline,
+        selection=Pressed(shown_ready && inline),
         class="review-layout-button",
         title=ui(locale, UnifiedDiffHint),
         disabled=!ready,
@@ -3395,8 +3407,7 @@ fn review_diff_layout_toggle(
         },
         attrs=@html.Attrs::build()
           .data_set("layout", "inline")
-          .aria_label(ui(locale, UnifiedDiffLayout))
-          .aria_pressed((shown_ready && inline).to_string()),
+          .aria_label(ui(locale, UnifiedDiffLayout)),
         ui(locale, UnifiedLabel),
       ),
     ],
@@ -3422,7 +3433,7 @@ fn breadcrumb_picker(
   let listed = state.children.get(directory)
   let rows : Array[@html.Html] = match listed {
     Some(entries) if entries.is_empty() =>
-      [@html.div(class="breadcrumb-picker-empty", ui(locale, EmptyFolder))]
+      [@ui.list_message(ui(locale, EmptyFolder))]
     Some(entries) =>
       [
         for index, entry in entries => {
@@ -3437,11 +3448,11 @@ fn breadcrumb_picker(
         }
       ]
     None if state.loading.contains(directory) =>
-      [@html.div(class="breadcrumb-picker-empty", ui(locale, LoadingLabel))]
+      [@ui.list_message(ui(locale, LoadingLabel))]
     None =>
       [
-        @html.div(
-          class="breadcrumb-picker-empty breadcrumb-picker-failed",
+        @ui.list_message(
+          tone=Error,
           match state.directory_errors.get(directory) {
             Some(message) =>
               dynamic_text(locale, DFolderFailed(message.text(locale)))
@@ -3494,69 +3505,52 @@ fn breadcrumb_picker_row(
   let selected = !entry.is_dir &&
     ctx.active_file is Some(active) &&
     ctx.relative(active) == Some(entry.path)
-  @html.button(
-    type_="button",
-    class=if selected {
-      "breadcrumb-picker-row selected"
+  let on_click = if entry.is_dir {
+    dispatch(RevealDirectory(entry.path))
+  } else {
+    dispatch(FileSelected(path=entry.path, name=entry.name))
+  }
+  @ui.picker_row(
+    entry.name,
+    if entry.is_dir {
+      @icons.icon_folder()
     } else {
-      "breadcrumb-picker-row"
+      workspace_file_icon(entry.name, class="breadcrumb-picker-icon")
     },
-    title=entry.path.0,
-    on_click=if entry.is_dir {
-      dispatch(RevealDirectory(entry.path))
-    } else {
-      dispatch(FileSelected(path=entry.path, name=entry.name))
-    },
+    Compact(on_click, disabled=false),
+    selected~,
     attrs=@html.Attrs::build()
+      .title(entry.path.0)
       .id(breadcrumb_entry_id(index))
       .role("menuitem")
       .data_set("path", entry.path.0)
       .aria_current(if selected { "page" } else { "false" })
       .on_keydown(event => {
-        match event.key() {
-          "Escape" => {
+        match @menu.navigation(event) {
+          Some(Dismiss) => dispatch(HighlightCleared(directory))
+          Some(Move(target)) => {
+            guard target.index(Some(index), total, wrap=false) is Some(next) &&
+              next != index else {
+              return @cmd.none
+            }
             event.prevent_default()
-            dispatch(HighlightCleared(directory))
+            focus_after_render(breadcrumb_entry_id(next))
           }
-          "ArrowDown" if index + 1 < total => {
-            event.prevent_default()
-            focus_breadcrumb_entry_after_render(index + 1)
-          }
-          "ArrowUp" if index > 0 => {
-            event.prevent_default()
-            focus_breadcrumb_entry_after_render(index - 1)
-          }
-          "Home" if index > 0 => {
-            event.prevent_default()
-            focus_breadcrumb_entry_after_render(0)
-          }
-          "End" if index + 1 < total => {
-            event.prevent_default()
-            focus_breadcrumb_entry_after_render(total - 1)
-          }
-          "ArrowRight" if entry.is_dir => {
+          None if entry.is_dir && event.key() == "ArrowRight" => {
             event.prevent_default()
             dispatch(RevealDirectory(entry.path))
           }
           _ => @cmd.none
         }
       }),
-    [
-      if entry.is_dir {
-        @html.span(class="breadcrumb-picker-icon folder", @icons.icon_folder())
+    trailing=@html.span(
+      class=if entry.is_dir {
+        "breadcrumb-picker-chevron"
       } else {
-        workspace_file_icon(entry.name, class="breadcrumb-picker-icon")
+        "breadcrumb-picker-chevron hidden"
       },
-      @html.span(class="breadcrumb-picker-name", entry.name),
-      @html.span(
-        class=if entry.is_dir {
-          "breadcrumb-picker-chevron"
-        } else {
-          "breadcrumb-picker-chevron hidden"
-        },
-        "›",
-      ),
-    ],
+      "›",
+    ),
   )
 }
 
@@ -3764,42 +3758,30 @@ fn tree_row(
   depth : Int32,
   focus : @pathx.Relative?,
 ) -> @html.Html {
-  let indent_style = "--tree-depth: \{depth}"
-  let expanded = state.expanded.contains(entry.path)
-  let children = [
-    if entry.is_dir {
-      @html.span(
-        class="tree-twistie",
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        @icons.icon_chevron_down(),
-      )
-    } else {
-      workspace_file_icon(entry.name, class="tree-entry-icon")
-    },
-    @html.span(class="tree-name", entry.name),
-    // Decorative guides never intercept clicks or change the label's slot.
-    @html.span(
-      class="tree-indent-guides",
-      attrs=@html.Attrs::build().aria_hidden("true"),
-      @html.nothing,
-    ),
-  ]
   let siblings = state.children
     .get(FileChange::parent(entry.path))
     .unwrap_or([])
   let position = siblings.search_by(item => item.path == entry.path)
   let selected = ctx.active_file is Some(active) &&
     ctx.relative(active) == Some(entry.path)
-  let attrs = @html.Attrs::build()
+  let (attrs, leading) = tree_row_parts(
+    class=if entry.is_dir { "tree-dir" } else { "tree-file" },
+    path=entry.path,
+    label=entry.name,
+    depth~,
+    position~,
+    siblings=siblings.length(),
+    selected~,
+    focused=focus == Some(entry.path),
+    slot=if entry.is_dir {
+      Directory(state.expanded.contains(entry.path))
+    } else {
+      File(workspace_file_icon(entry.name, class="tree-entry-icon"))
+    },
+  )
+  let attrs = attrs
     .id("workspace-tree-\{entry.path.0}")
-    .role("treeitem")
-    .aria_label(entry.name)
-    .aria_level((depth + 1).to_string())
-    .aria_setsize(siblings.length().to_string())
-    .aria_selected(selected.to_string())
-    .data_set("path", entry.path.0)
     .data_set("context-file", entry.path.0)
-    .tabindex(if focus == Some(entry.path) { 0 } else { -1 })
     .on_focus(_ => dispatch(TreeFocused(entry.path)))
     .on_keydown(event => {
       if event.alt_key() || event.ctrl_key() || event.meta_key() {
@@ -3817,38 +3799,19 @@ fn tree_row(
         Some(TreeStay) | None => @cmd.none
       }
     })
-  let attrs = if position is Some(position) {
-    attrs.aria_posinset((position + 1).to_string())
-  } else {
-    attrs
-  }
-  let attrs = if entry.is_dir {
-    let attrs = attrs.aria_expanded(expanded.to_string())
-    match ctx.root() {
-      Some(root) =>
-        attrs.data_set(
-          "context-workspace-dir",
-          @resource.join_relative(root, entry.path).to_string(),
-        )
-      None => attrs
-    }
-  } else if ctx.root() is Some(root) {
+  let attrs = if ctx.root() is Some(root) {
     attrs.data_set(
-      "context-workspace-file",
+      if entry.is_dir {
+        "context-workspace-dir"
+      } else {
+        "context-workspace-file"
+      },
       @resource.join_relative(root, entry.path).to_string(),
     )
   } else {
     attrs
   }
   @html.div(
-    class=if entry.is_dir {
-      "tree-row tree-dir"
-    } else if selected {
-      "tree-row tree-file selected"
-    } else {
-      "tree-row tree-file"
-    },
-    style=[indent_style],
     attrs~,
     on_click=@cmd.batch([
       focus_tree_after_render(Some(entry.path)),
@@ -3858,7 +3821,16 @@ fn tree_row(
         dispatch(FileSelected(path=entry.path, name=entry.name))
       },
     ]),
-    children,
+    [
+      leading,
+      @html.span(class="tree-name", entry.name),
+      // Decorative guides never intercept clicks or change the label's slot.
+      @html.span(
+        class="tree-indent-guides",
+        attrs=@html.Attrs::build().aria_hidden("true"),
+        @html.nothing,
+      ),
+    ],
   )
 }
 

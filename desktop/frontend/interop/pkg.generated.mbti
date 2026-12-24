@@ -8,6 +8,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/editor/base/common",
+  "moonbitlang/moonbit365_workspace/types",
   "openseek_desktop/commands",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/protocol",
@@ -33,6 +34,10 @@ pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] bridge_request(Chan
 pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] bridge_request_in_order(ChannelId, @commands.Command[Payload, Reply], Payload, lane? : String) -> Reply
 
 pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] bridge_request_on_transport(ChannelId, HostTransport, @commands.Command[Payload, Reply], Payload) -> Reply
+
+pub fn browser_is_apple() -> Bool
+
+pub fn browser_platform() -> String
 
 pub fn current_host_transport(ChannelId) -> HostTransport?
 
@@ -135,6 +140,14 @@ pub(all) struct ConversationKey {
   session : String
 }
 
+#derive(Eq)
+pub(all) enum Destination {
+  Independent
+  ExistingProject(@types.ProjectId)
+  ImportGithub(String, String)
+}
+pub fn Destination::initial_location(Self, fresh? : Bool) -> SessionLocation
+
 #derive(Eq, Hash, @debug.Debug)
 pub(all) enum HostTransport {
   LocalBridge
@@ -154,6 +167,17 @@ pub fn RpcSession::authenticated(Self) -> Unit
 pub fn RpcSession::close(Self) -> Unit
 pub fn RpcSession::receive(Self, @js.Value, (@protocol.Notification) -> Unit) -> Unit
 pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] RpcSession::request(Self, @commands.Command[Payload, Reply], Payload) -> Reply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionLocation {
+  Known(@types.Location)
+  Unresolved(@types.ProjectId?)
+}
+pub fn SessionLocation::destination(Self) -> Destination?
+pub fn SessionLocation::is_independent(Self) -> Bool
+pub fn SessionLocation::label(Self, String) -> String
+pub fn SessionLocation::project_id(Self) -> @types.ProjectId?
+pub fn SessionLocation::worktree_name(Self) -> String?
 
 // Type aliases
 

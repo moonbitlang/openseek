@@ -81,7 +81,8 @@ pub fn State::upload_pdf(
   pdf_command(dispatch, () => {
     let result : Result[PdfSaved, Failure] = try {
       match @cloud_client.save_pdf(token, session, relative.0, job.sig, bytes) {
-        Some(sig) => Ok(PdfSaved::{ bytes, sig, lines, })
+        Some(sig) =>
+          Ok(PdfSaved::{ bytes, sig, lines, typst_sync: NoTypstSource, })
         None => Err(PdfEditConflict)
       }
     } catch {

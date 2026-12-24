@@ -587,13 +587,35 @@ priv enum SettlementFrontierMatch {
 }
 
 ///|
-/// Host-side conversation identity. Independent conversations have a store
-/// but no project. The host resolves the working directory separately.
+/// Host requests need a URI even for standalone conversations. Keep that
+/// transport address alongside the same location used for Cloud sessions.
 #derive(Eq, Debug)
-priv enum CheckoutLocation {
-  Independent(store~ : @common.Uri)
-  Project(root~ : @common.Uri)
-  Worktree(project~ : @common.Uri, name~ : String)
+priv struct HostCheckout {
+  store : @common.Uri
+  location : @interop.SessionLocation
+}
+
+///|
+fn project_checkout(store : @common.Uri) -> HostCheckout {
+  {
+    store,
+    location: @interop.Destination::ExistingProject(
+      @workspace_types.ProjectId(store.path),
+    ).initial_location(),
+  }
+}
+
+///|
+fn worktree_checkout(store : @common.Uri, name : String) -> HostCheckout {
+  {
+    store,
+    location: Known(
+      Worktree(
+        @workspace_types.ProjectId(store.path),
+        @workspace_types.WorktreeId(name),
+      ),
+    ),
+  }
 }
 
 ///|
@@ -607,34 +629,88 @@ priv enum ConversationRecord {
 }
 
 ///|
-fn DeviceState::initial_location(
+fn DeviceState::initial_checkout(
   self : DeviceState,
   store : @common.Uri,
-) -> CheckoutLocation {
+) -> HostCheckout {
   if self.is_independent_store(store) {
-    Independent(store~)
+    { store, location: @interop.Destination::Independent.initial_location(), }
   } else {
-    Project(root=store)
+    project_checkout(store)
   }
 }
 
 ///|
-/// Store identity for session requests, drafts and history.
-fn CheckoutLocation::store(self : CheckoutLocation) -> @common.Uri {
-  match self {
-    Independent(store~) => store
-    Project(root~) => root
-    Worktree(project~, ..) => project
+fn Model::host_location(
+  self : Model,
+  channel : @interop.ChannelId,
+  session : String,
+  store : @common.Uri,
+  open : Conversation?,
+) -> @interop.SessionLocation {
+  if open is Some(conv) &&
+    conv.store() == store &&
+    !(conv.checkout.location is Known(Project(_))) {
+    return conv.checkout.location
+  }
+  match self.device_state(channel) {
+    Some(dev) => dev.conversation_checkout(store, session).location
+    None => project_checkout(store).location
   }
 }
 
 ///|
-/// The worktree registry name, present only for a worktree checkout location.
-fn CheckoutLocation::worktree_name(self : CheckoutLocation) -> String? {
-  match self {
-    Worktree(name~, ..) => Some(name)
-    Independent(..) | Project(..) => None
+/// Resolve the selected or listed conversation on its own host. A host
+/// list can name a store before the transcript has been opened. A fresh
+/// binding can also arrive before the registry update that confirms it.
+fn Model::conversation_location(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+  store? : @common.Uri,
+) -> @interop.SessionLocation? {
+  match owner {
+    Host(key) => {
+      let open = self.find_conversation(key.channel, key.session)
+      guard (match store {
+          Some(_) => store
+          None => open.map(conv => conv.store())
+        })
+        is Some(root) else {
+        return None
+      }
+      Some(self.host_location(key.channel, key.session, root, open))
+    }
+    Cloud(account~, session~) =>
+      self.cloud_session(account, session).map(row => row.location)
   }
+}
+
+///|
+/// A selection can precede its transcript. Resolve it by account or device
+/// and store, including while loading history or showing a retry screen.
+fn Model::selected_location(self : Model) -> @interop.SessionLocation? {
+  if self.cloud_identity() is Some(owner) {
+    return self.conversation_location(owner)
+  }
+  self
+  .conversation_selection()
+  .bind(row => {
+    self.conversation_location(
+      Host({ channel: row.channel, session: row.session, }),
+      store=row.workspace,
+    )
+  })
+}
+
+///|
+fn Model::current_destination(
+  self : Model,
+  cloud~ : Bool,
+) -> @interop.Destination? {
+  if cloud && self.cloud_identity() is None {
+    return Some(self.cloud.draft_destination())
+  }
+  self.selected_location().bind(location => location.destination())
 }
 
 ///|
@@ -712,15 +788,14 @@ priv struct Conversation {
   // Live records accept engine mutations. An archived record is a read-only
   // snapshot source until an unarchive notification moves it back to live.
   record : ConversationRecord
-  // Stored checkout binding: registered project or project-owned worktree.
-  // One value keeps those mutually exclusive bindings from drifting apart and
-  // is the only stored source for filesystem and language-server routing.
-  checkout_location : CheckoutLocation
+  // The host store and the conversation's durable location travel together.
+  // The registry separately determines whether the checkout is available.
+  checkout : HostCheckout
   // The composer's launch mode for a conversation that has not begun: run
   // the first prompt in a fresh host-named worktree instead of the
   // workspace root. Consumed by the create-then-start chain, which binds
-  // `checkout_location` to `Worktree` and clears this.
-  worktree_mode : Bool
+  // `checkout` to `Worktree` and clears this.
+  worktree : @composer.WorktreeChoice
   // The model this conversation's next turn runs with, chosen on the
   // composer's chip. Per conversation, not per app: a long refactor can sit
   // on the high tier while a quick question beside it stays cheap. Born from
@@ -752,6 +827,9 @@ priv struct Conversation {
   // component until submission.
   mentions : Array[Mention]
   images : Array[@composer.Image]
+  // Unsent non-literal PDF edits accumulated in the preview panel for
+  // Typst-backed PDFs, prepended invisibly to the next submitted prompt.
+  pdf_manual_edits : Array[@mention_context.PdfManualEdit]
   // Whether the component-local composer currently holds unsent writing.
   // Only empty/non-empty transitions update this flag; the text itself stays
   // outside the root Model. It lets each workspace retain its single unsent
@@ -948,6 +1026,7 @@ priv struct PendingPrompt {
   draft : String
   mentions : Array[Mention]
   images : Array[@composer.Image]
+  pdf_manual_edits : Array[@mention_context.PdfManualEdit]
 }
 
 ///|
@@ -1542,6 +1621,18 @@ priv struct DisplayPreferences {
 }
 
 ///|
+/// Controlled open request for the self-contained Quick Open component.
+/// Captures the owning conversation and Cloud credential scope at open time so
+/// root reconciliation can retire the modal immediately on session switches
+/// without reading editor-tab projections or internal search state.
+#derive(Eq)
+priv struct QuickOpenSession {
+  owner : @interop.ConversationIdentity
+  cloud_access : @cloud_client.Access?
+  request : @quick_open.OpenRequest
+}
+
+///|
 #derive(Eq)
 priv struct Model {
   pending_previews : Map[
@@ -1819,10 +1910,11 @@ priv struct Model {
   // when later unarchived.
   composer_entry_changes : Array[@composer.EntryChange]
   // Cmd/Ctrl+P/T unified Quick Open in the native window and browser console.
-  // It is global UI for the focused conversation, not durable conversation
-  // state. Owned by the `quick_open` package: this shell only opens it, fences
-  // it against conversation changes, and opens the row it accepts.
-  quick_open : @quick_open.State
+  // The `quick_open` package owns its search state, monotonic generation, and
+  // Host file-search cache; the root shell owns only the controlled open
+  // request so overlay z-ordering and modal exclusions stay synchronous.
+  quick_open : QuickOpenSession?
+  quick_open_seq : Int32
   // Every git probe's request number, minted here rather than per conversation
   // because a conversation archived and reopened is a *new* record, so a
   // counter living on it restarts at zero and hands the old checkout's
@@ -2065,8 +2157,17 @@ priv enum Msg {
   // application chord; whether the palette may open at all is a shell question
   // too, since a competing modal or a lost bridge already owns the screen.
   QuickOpenOpen(@quick_open.Provider)
-  // Everything the open palette does to itself.
-  QuickOpen(@quick_open.Msg)
+  // Synchronous microtask coordination dispatched to `@quick_open.Controller`
+  // in `boot.mbt` whenever the controlled request or active scope changes.
+  QuickOpenSync
+  // Row accepted or modal dismissed by the self-contained Quick Open component,
+  // fenced by the `seq` (and originating checkout `root`) of the active run.
+  QuickOpenAccepted(
+    seq~ : Int32,
+    root~ : @common.Uri?,
+    target~ : @quick_open.Accepted,
+  )
+  QuickOpenDismissed(seq~ : Int32)
   // Every custom select shares one popup state. A toggle can switch directly
   // between controls; dismissal is separate and idempotent so a click can
   // close the menu and continue to its original target.
@@ -2996,8 +3097,8 @@ fn empty_conversation(
     session_id,
     schedule_check: Idle,
     record: LiveRecord,
-    checkout_location: Project(root=project),
-    worktree_mode: false,
+    checkout: project_checkout(project),
+    worktree: LocalCheckout,
     engine_model: model,
     reasoning,
     reasoning_effort,
@@ -3005,6 +3106,7 @@ fn empty_conversation(
     task: "",
     images: [],
     mentions: [],
+    pdf_manual_edits: [],
     composer_draft_present: false,
     workflows: [],
     run: NoRun(ended=None),
@@ -3248,7 +3350,8 @@ fn initial_model(
     composer_context_generation: 0,
     select_menu: None,
     composer_entry_changes: [],
-    quick_open: @quick_open.State::empty(),
+    quick_open: None,
+    quick_open_seq: 0,
     git_request_generation: 0,
     git_details_open: false,
     docks: Map([]),
@@ -4449,9 +4552,11 @@ fn Model::stored_conversation(
         .unwrap_or(self.default_model),
       reasoning?=recorded.map(recorded => recorded.reasoning),
     ),
-    checkout_location: self
+    checkout: self
     .device_state(channel)
-    .map_or(Project(root=project), dev => dev.initial_location(project)),
+    .map_or(project_checkout(project), dev => {
+      dev.conversation_checkout(project, session)
+    }),
     record,
   }
 }
@@ -4865,22 +4970,18 @@ fn Conversation::worth_keeping(self : Conversation) -> Bool {
 
 ///|
 fn Conversation::store(self : Conversation) -> @common.Uri {
-  self.checkout_location.store()
+  self.checkout.store
 }
 
 ///|
 fn Conversation::project(self : Conversation) -> @common.Uri? {
-  match self.checkout_location {
-    Independent(..) => None
-    Project(root~) => Some(root)
-    Worktree(project~, ..) => Some(project)
-  }
+  self.checkout.location.project_id().map(_ => self.store())
 }
 
 ///|
 /// This conversation's worktree registry name, when it is bound to one.
 fn Conversation::worktree_name(self : Conversation) -> String? {
-  self.checkout_location.worktree_name()
+  self.checkout.location.worktree_name()
 }
 
 ///|
@@ -5162,6 +5263,7 @@ fn Conversation::restore_submission(
   draft : String,
   submitted_mentions : Array[Mention],
   submitted_images : Array[@composer.Image],
+  submitted_pdf_edits~ : Array[@mention_context.PdfManualEdit] = [],
 ) -> Conversation {
   let task = if self.task.is_empty() {
     draft
@@ -5171,7 +5273,17 @@ fn Conversation::restore_submission(
     draft + "\n\n" + self.task
   }
   let mentions = [..submitted_mentions, ..self.mentions]
-  { ..self, task, mentions, images: [..submitted_images, ..self.images], }
+  let pdf_manual_edits = @mention_context.compose_pdf_manual_edits(
+    submitted_pdf_edits,
+    self.pdf_manual_edits,
+  )
+  {
+    ..self,
+    task,
+    mentions,
+    images: [..submitted_images, ..self.images],
+    pdf_manual_edits,
+  }
 }
 
 ///|
@@ -5188,11 +5300,15 @@ fn Conversation::reject_steer(
     if input.matches_receipt(submission_id, run_id) {
       let pending_steers = self.pending_steers.copy()
       let _ = pending_steers.remove(index)
+      let (submitted_pdf_edits, _) = @mention_context.split_pdf_manual_edits(
+        input.content,
+      )
       return (
         { ..self, pending_steers, }.restore_submission(
           input.draft,
           input.mentions,
           input.images,
+          submitted_pdf_edits~,
         ),
         true,
       )
@@ -5217,7 +5333,12 @@ fn Conversation::reject_pending_prompt(
     {
       ..self.without_provisional_prompt(pending.submission_id),
       pending_prompt: None,
-    }.restore_submission(pending.draft, pending.mentions, pending.images),
+    }.restore_submission(
+      pending.draft,
+      pending.mentions,
+      pending.images,
+      submitted_pdf_edits=pending.pdf_manual_edits,
+    ),
     true,
   )
 }

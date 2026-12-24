@@ -237,6 +237,7 @@ test "retiring a Cloud session forgets pending PDF writes and recovery drafts on
   }
   let job : PdfJob = {
     owner: ctx.owner,
+    workspace: ctx.root(),
     epoch: 1,
     sig: "etag",
     baseline: document,
@@ -288,7 +289,7 @@ test "Cloud saves during validation and keeps pending undo across conversations"
   let finish = saving.pdf_jobs[path].finished(
     path,
     1,
-    Ok({ bytes: b"%PDF-b", sig: "b", lines: [], }),
+    Ok({ bytes: b"%PDF-b", sig: "b", lines: [], typst_sync: NoTypstSource, }),
   )
   let (_, saved) = update_pdf(saving, ctx, finish)
   assert_false(pdf_in(saved, path).matches_sig("b", "a"))

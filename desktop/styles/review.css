@@ -1,7 +1,3 @@
-.editor.mode-picker.mode-review .viewer-stack::after {
-  content: "Select a changed file to review";
-}
-
 /* Review splits the tree inventory into two independently scrolling panes:
    current working changes above and immutable Git history below. */
 .file-tree.review-git-tree {
@@ -237,25 +233,40 @@ button.review-section-header:hover,
   min-width: 0;
 }
 
-.git-commit-row {
-  --git-graph-row-base: var(--color-bg-canvas);
-  --git-graph-node-background: var(--git-graph-row-base);
+.git-commit-row,
+.git-history-file,
+.git-graph-load-more {
   display: flex;
   align-items: center;
   width: 100%;
   min-width: 0;
   height: var(--git-graph-row-height);
-  min-height: var(--git-graph-row-height);
-  padding: 0 var(--space-2) 0 0;
-  overflow: hidden;
+  padding: 0;
   border: 0;
   background: transparent;
-  color: var(--color-text-primary);
   font: inherit;
-  line-height: calc(22 / var(--type-ref));
+  cursor: pointer;
+}
+
+.git-commit-row,
+.git-history-file {
+  min-height: var(--git-graph-row-height);
+  padding-right: var(--space-2);
+  overflow: hidden;
   text-align: left;
   white-space: nowrap;
-  cursor: pointer;
+}
+
+.git-history-file,
+.git-graph-load-more {
+  font-size: var(--font-size-sm);
+}
+
+.git-commit-row {
+  --git-graph-row-base: var(--color-bg-canvas);
+  --git-graph-node-background: var(--git-graph-row-base);
+  color: var(--color-text-primary);
+  line-height: calc(22 / var(--type-ref));
 }
 
 .git-commit-row:focus-visible {
@@ -471,24 +482,9 @@ button.review-section-header:hover,
 }
 
 .git-history-file {
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-  height: var(--git-graph-row-height);
-  min-height: var(--git-graph-row-height);
-  padding: 0 var(--space-2) 0 0;
-  overflow: hidden;
-  border: 0;
-  background: transparent;
   color: var(--color-text-muted);
-  font: inherit;
-  font-size: var(--font-size-sm);
   line-height: calc(22 / 13);
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 button.git-history-file:where(:enabled):hover {
@@ -590,18 +586,7 @@ button.git-history-file.selected {
 }
 
 .git-graph-load-more {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  height: var(--git-graph-row-height);
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--color-accent);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
 }
 
 .git-graph-load-more:enabled:hover {
@@ -626,7 +611,7 @@ button.git-history-file.selected {
   height: var(--git-graph-row-height);
 }
 
-.git-graph-body>.file-panel-empty {
+.git-graph-body>.list-message {
   min-height: var(--git-graph-row-height);
   padding: var(--space-2) var(--space-4);
 }
@@ -1369,24 +1354,6 @@ button.git-history-file.selected {
   right: 0;
   top: -6px;
   height: 0.5rem;
-}
-
-.review-hunk-context-menu button {
-  display: block;
-  width: 100%;
-  padding: var(--space-4);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--color-text-primary);
-  text-align: left;
-  cursor: pointer;
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-xs);
-}
-
-.review-hunk-context-menu button:enabled:hover {
-  background: var(--color-hover-subtle);
 }
 
 .review-hunk-context {

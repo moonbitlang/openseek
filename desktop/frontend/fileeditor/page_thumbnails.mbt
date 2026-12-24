@@ -62,20 +62,14 @@ fn office_pages_view(
           .aria_label(ui(locale, OfficeOutlineTabs)),
         [
           @ui.segmented_option(
-            active=!is_outline,
+            selection=Tab(!is_outline),
             class="office-pages-tab",
-            attrs=@html.Attrs::build()
-              .role("tab")
-              .aria_selected((!is_outline).to_string()),
             on_click=dispatch(OfficePagesTabSelected(PagesThumbnails)),
             ui(locale, OfficePagesTabThumbnails),
           ),
           @ui.segmented_option(
-            active=is_outline,
+            selection=Tab(is_outline),
             class="office-pages-tab",
-            attrs=@html.Attrs::build()
-              .role("tab")
-              .aria_selected(is_outline.to_string()),
             on_click=dispatch(OfficePagesTabSelected(PagesOutline)),
             ui(locale, OfficePagesTabOutline),
           ),

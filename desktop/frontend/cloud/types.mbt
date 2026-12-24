@@ -1,7 +1,7 @@
 ///|
 #derive(Eq)
 pub(all) struct Session {
-  project_id : @workspace.ProjectId?
+  location : @interop.SessionLocation
   github_resource : (String, String)?
   pull_requests : Array[String]
   id : String
@@ -260,19 +260,11 @@ fn Conversation::empty() -> Conversation {
 
 ///|
 #derive(Eq)
-pub(all) enum Destination {
-  Independent
-  ExistingProject(@workspace.ProjectId)
-  ImportGithub(String, String)
-}
-
-///|
-#derive(Eq)
 pub struct Creation {
   // A page-local composer entry, never sent as a Cloud session ID.
   id : String
   creation_id : String
-  destination : Destination
+  destination : @interop.Destination
   worktree : @composer.WorktreeChoice
   availability : @composer.WorktreeAvailability
   request : Int32
@@ -359,7 +351,6 @@ pub(all) struct State {
   sessions : Array[Session]
   unlisted_archives : Set[String]
   cached_sessions : Array[Session]
-  cached_unknown : Set[String]
   cached_catalog_pending : Bool
   conversations : Map[String, Conversation]
   sequence : Int32
@@ -389,7 +380,6 @@ pub fn State::empty() -> State {
     sessions: [],
     unlisted_archives: Set([]),
     cached_sessions: [],
-    cached_unknown: Set([]),
     cached_catalog_pending: false,
     conversations: Map([]),
     sequence: 0,
@@ -416,7 +406,7 @@ pub(all) enum Msg {
   Refresh
   ForegroundRefresh(now_ms~ : Double)
   Create
-  SetDestination(Destination)
+  SetDestination(@interop.Destination)
   WorktreeAvailability(Int32, Int32, Result[Bool, Failure])
   ChooseWorktree(Bool)
   ChangeProject(String, ProjectChange)
@@ -549,17 +539,34 @@ fn decode_project(item : Json) -> @workspace.Project raise RequestError {
 }
 
 ///|
+fn decode_location(item : Json) -> @interop.SessionLocation raise RequestError {
+  guard item is Object(fields) else {
+    raise @cloud_client.RequestError(Malformed)
+  }
+  match (fields.get("project_id"), fields.get("worktree_id")) {
+    (None, None) =>
+      // Older repository records have no project id. They must never be
+      // promoted to independent chats by a cache write or a view.
+      if fields.get("github_resource") is Some(Object(_)) {
+        Unresolved(None)
+      } else {
+        Known(Standalone)
+      }
+    (Some(String(id)), None) if !id.is_empty() =>
+      Known(Project(@workspace.ProjectId(id)))
+    (Some(String(id)), Some(String(name))) if !id.is_empty() && !name.is_empty() =>
+      Known(Worktree(@workspace.ProjectId(id), @workspace.WorktreeId(name)))
+    _ => raise @cloud_client.RequestError(Malformed)
+  }
+}
+
+///|
 fn decode_sessions(json : Json) -> Array[Session] raise RequestError {
   guard json is { "sessions": Array(items), .. } else {
     raise @cloud_client.RequestError(Malformed)
   }
   items.map(item => {
-    project_id: match item {
-      { "project_id": String(id), .. } if !id.is_empty() =>
-        Some(@workspace.ProjectId(id))
-      Object(fields) if !fields.contains("project_id") => None
-      _ => raise @cloud_client.RequestError(Malformed)
-    },
+    location: decode_location(item),
     github_resource: match item {
       {
         "github_resource": {
@@ -694,7 +701,7 @@ pub fn State::draft_identity(self : State) -> @interop.ConversationIdentity? {
 }
 
 ///|
-pub fn State::draft_destination(self : State) -> Destination {
+pub fn State::draft_destination(self : State) -> @interop.Destination {
   self.creation.map_or(Independent, creation => creation.destination)
 }
 

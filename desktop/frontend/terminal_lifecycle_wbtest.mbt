@@ -35,14 +35,14 @@ test "switching conversations in the same project keeps panel_op_seq while switc
   let first : Conversation = {
     ..test_conversation(),
     session_id: "s-proj-a-1",
-    checkout_location: Project(root=proj_a),
+    checkout: project_checkout(proj_a),
     task: "keep",
   }
   let sibling : Conversation = { ..first, session_id: "s-proj-a-2", }
   let other : Conversation = {
     ..first,
     session_id: "s-proj-b-1",
-    checkout_location: Project(root=proj_b),
+    checkout: project_checkout(proj_b),
   }
   let model = {
     ..test_model().with_dev(dev => {
@@ -150,7 +150,7 @@ test "reconcile_terminal_lifecycle emits discrete disconnect_host, disconnect_cl
   let wt_conv : Conversation = {
     ..test_conversation(),
     session_id: "desktop-wt",
-    checkout_location: Worktree(project=workspace, name="wt"),
+    checkout: worktree_checkout(workspace, "wt"),
   }
   let with_wt = {
     ..test_model().with_dev(dev => {

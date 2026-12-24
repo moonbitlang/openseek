@@ -1240,22 +1240,31 @@ fn ssh_status(model : Model, id : String) -> @html.Html {
 }
 
 ///|
+fn host_connection_dot(online : Bool, connecting~ : Bool = false) -> @html.Html {
+  @html.span(
+    class=if connecting {
+      "host-connection-dot pending"
+    } else if online {
+      "host-connection-dot online"
+    } else {
+      "host-connection-dot"
+    },
+    attrs=@html.Attrs::build().aria_hidden("true"),
+    "",
+  )
+}
+
+///|
 fn ssh_status_badge(
   online : Bool,
   connecting : Bool,
   label : String,
 ) -> @html.Html {
   @html.span(
-    class=if online { "ssh-status online" } else { "ssh-status" },
+    class="ssh-status",
     attrs=@html.Attrs::build().role("status").aria_label(label),
     title=label,
-    [
-      @html.span(
-        class=if connecting { "ssh-dot pending" } else { "ssh-dot" },
-        "",
-      ),
-      @html.span(label),
-    ],
+    [host_connection_dot(online, connecting~), @html.span(label)],
   )
 }
 
@@ -1368,13 +1377,7 @@ fn ssh_settings(
     ]),
   )
   if ssh.error is Some(error) {
-    rows.push(
-      @html.pre(
-        class="ssh-error ssh-settings-error",
-        attrs=@html.Attrs::build().role("alert"),
-        error,
-      ),
-    )
+    rows.push(@ui.inline_error(error, announce=Alert, verbatim=true))
   }
   @ui.form_section(@settings.text(locale, SshHosts), rows)
 }
@@ -1479,13 +1482,7 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
       content.push(ssh_status(model, id))
     }
     if ui.error is Some(error) {
-      content.push(
-        @html.pre(
-          class="ssh-error",
-          attrs=@html.Attrs::build().role("alert"),
-          error,
-        ),
-      )
+      content.push(@ui.inline_error(error, announce=Alert, verbatim=true))
     }
     if pending is Some(id) && ui.authentication.get(id) is Some(auth) {
       content.push(ssh_auth_region(locale, dispatch, ui, auth))
@@ -1552,13 +1549,7 @@ fn ssh_modal(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
       ]),
     )
     if ui.error is Some(error) {
-      content.push(
-        @html.pre(
-          class="ssh-error",
-          attrs=@html.Attrs::build().role("alert"),
-          error,
-        ),
-      )
+      content.push(@ui.inline_error(error, announce=Alert, verbatim=true))
     }
     if ui.remove_confirm == Some(id) {
       title = ssh_text(locale, RemoveHostQuestion)
@@ -1782,10 +1773,9 @@ fn ssh_auth_region(
       ),
       ..if request.retry {
         [
-          @html.pre(
-            class="ssh-error",
-            attrs=@html.Attrs::build().role("alert"),
+          @ui.inline_error(
             ssh_text(locale, AuthenticationFailed),
+            announce=Alert,
           ),
         ]
       } else {

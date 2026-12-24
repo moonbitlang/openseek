@@ -41,6 +41,20 @@ async function expectPdf(page) {
   await expect(page.locator('#pdf-password-dialog')).toBeHidden();
 }
 
+test('PDF search reaches a later page without native stream iteration', async ({ page }) => {
+  // WKWebView can paint the pages even when PDF.js cannot index their text.
+  await page.addInitScript(() => {
+    delete ReadableStream.prototype[Symbol.asyncIterator];
+    delete ReadableStream.prototype.values;
+  });
+  const app = await setup(page);
+  await openFile(app, 'report.pdf');
+  await expectPdf(page);
+  await page.locator('.office-viewer-toolbar').getByRole('searchbox').fill('Second');
+  await expect(page.locator('.pdf-viewer-toolbar').getByRole('spinbutton')).toHaveValue('2');
+  await expect(page.locator('.textLayer .highlight').first()).toHaveText('Second');
+});
+
 test('PDF controls and confirmed text selections retain structured context', async ({ page }) => {
   await page.clock.install();
   const app = await setup(page);
@@ -459,6 +473,32 @@ async function expectRecovery(page, ...drafts) {
   await page.locator('#pdf-recovery-toggle').click();
   for (const draft of drafts) await expect(recovery.getByText(draft)).toBeVisible();
 }
+
+test('PDF undo and redo return the saved Typst patch to the original workspace', async ({ page }) => {
+  const app = await setup(page);
+  const patches = [{
+    path: '/workspace/docs/report.typ', source_file: 'report.typ',
+    before_sha256: 'a'.repeat(64), after_sha256: 'b'.repeat(64),
+    hunks: [{ before_start: 0, after_start: 0, before: 'OpenSeek PDF preview', after: 'Updated title' }],
+  }];
+  app.onRpc('fs.edit_pdf_text', async ({ params }, next) => {
+    const reply = await next();
+    if (params.kind === 'replace') reply.typst_sync = { kind: 'synced', patches };
+    return reply;
+  });
+  const { heading, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.fill('Updated title');
+  await editor.press('Enter');
+  await page.getByTestId('pdf-undo').click();
+  await page.getByTestId('pdf-redo').click();
+  await expect(page.getByTitle('Updated title', { exact: true })).toBeVisible();
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text').map(r => r.params)).toMatchObject([
+    { workspace: '/workspace', kind: 'replace' },
+    { workspace: '/workspace', typst_restore: { direction: 'undo', patches } },
+    { workspace: '/workspace', typst_restore: { direction: 'redo', patches } },
+  ]);
+});
 
 test('End uses the current input while PDF layout is pending', async ({ page }) => {
   const app = await setup(page);

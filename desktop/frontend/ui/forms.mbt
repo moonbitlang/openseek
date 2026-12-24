@@ -29,6 +29,31 @@ pub fn switch_control(
 }
 
 ///|
+pub(all) enum ErrorAnnouncement {
+  Alert
+  Status
+  Inherit
+}
+
+///|
+pub fn inline_error(
+  message : String,
+  announce~ : ErrorAnnouncement,
+  verbatim~ : Bool = false,
+) -> @html.Html {
+  let attrs = @html.Attrs::build()
+  @html.span(
+    class=if verbatim { "inline-error verbatim" } else { "inline-error" },
+    attrs=match announce {
+      Alert => attrs.role("alert")
+      Status => attrs.role("status")
+      Inherit => attrs
+    },
+    message,
+  )
+}
+
+///|
 /// A form row: name and optional description on the left, the control
 /// on the right. `stack=true` drops the control below the text at full
 /// width instead, for free-form fields (URLs, keys) that a narrow right
@@ -41,20 +66,19 @@ pub fn form_row(
   name : String,
   controls : Array[@html.Html],
   desc? : String,
+  for_? : String,
   stack~ : Bool = false,
   hidden~ : Bool = false,
   desc_invalid~ : Bool = false,
 ) -> @html.Html {
-  let text : Array[@html.Html] = [@html.div(class="form-row-label", name)]
+  let label = match for_ {
+    Some(id) => @html.label(for_=id, class="form-row-label", name)
+    None => @html.div(class="form-row-label", name)
+  }
+  let text = [label]
   if desc is Some(desc) && !desc.is_empty() {
     if desc_invalid {
-      text.push(
-        @html.div(
-          class="form-row-description danger",
-          attrs=@html.Attrs::build().role("alert"),
-          desc,
-        ),
-      )
+      text.push(inline_error(desc, announce=Alert))
     } else {
       text.push(@html.div(class="form-row-description", desc))
     }

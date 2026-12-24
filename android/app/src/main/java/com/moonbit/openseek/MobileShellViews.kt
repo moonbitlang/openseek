@@ -59,7 +59,11 @@ internal object MobileShellViews {
             val channel = id.id("channel")
             val actions = row.actionIds()
             val chats = row.objects("chats") { chat ->
-                CatalogChat(chat.id("session"), chat.text("title"), chat.bool("current"), channel, "openConversation" in chat.actionIds())
+                CatalogChat(
+                    chat.id("session"), chat.text("title"), chat.bool("current"), channel,
+                    canOpen = "openConversation" in chat.actionIds(),
+                    worktree = chat.opt("worktree") as? String,
+                )
             }
             require(chats.distinctBy { it.id }.size == chats.size)
             CatalogProject(id.text("root"), row.text("title"), channel, row.bool("current"),

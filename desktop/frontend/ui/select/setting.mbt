@@ -1,5 +1,4 @@
 ///|
-/// One selectable option in a settings select backed by `@rui.select`.
 #derive(Eq)
 pub(all) struct SettingOption {
   value : String
@@ -7,38 +6,93 @@ pub(all) struct SettingOption {
 }
 
 ///|
-/// Render a full-width settings select backed by `@rui.select`.
-///
-/// `@rui.select` captures its options, initial selection, and disabled state at
-/// mount time. Callers whose selection, disabled state, or localized labels can
-/// change while mounted should wrap this in `Val::switch_by` keyed on those
-/// changing fields.
-pub fn setting(
-  id~ : String,
-  options~ : Array[SettingOption],
-  selected~ : String,
-  aria_label~ : String,
-  change~ : @cmd.Emit[String],
-  disabled~ : Bool = false,
-  class? : String,
-) -> @rabbita.Val[@html.Html] {
-  let root_class = match class {
-    Some(extra) if !extra.is_empty() => "setting-select \{extra}"
-    _ => "setting-select"
-  }
-  let rui_options = options.map(option => {
-    @rui.select_option(value=option.value, label=option.label)
-  })
-  let placeholder = options
+/// Only the key is exposed to the DOM. The value can include account access.
+#derive(Eq)
+pub(all) struct Choice[T] {
+  value : T
+  key : String
+  label : String
+  available : Bool
+}
+
+///|
+#derive(Eq)
+pub(all) struct Input[T] {
+  label : String
+  selected : T
+  choices : Array[Choice[T]]
+}
+
+///|
+pub fn[T : Eq, M] Input::picker(
+  self : Input[T],
+  form : @mobile_shell.Form[M],
+  id : String,
+  choose : (T) -> M,
+  enabled? : Bool,
+) -> Unit {
+  let options = self.choices.filter(c => c.available || c.value == self.selected)
+  form.picker_options(
+    id,
+    self.label,
+    options
     .iter()
-    .find_first(option => option.value == selected)
-    .map_or(aria_label, option => option.label)
+    .map(c => {
+      key: c.key,
+      label: c.label,
+      selected: c.value == self.selected,
+      value: c.value,
+    }),
+    choose,
+    enabled=enabled.unwrap_or(options.length() > 1),
+  )
+}
+
+///|
+pub fn Input::setting(
+  label : String,
+  selected : String,
+  options : Array[SettingOption],
+  disabled~ : Bool = false,
+) -> Input[String] {
+  {
+    label,
+    selected,
+    choices: options.map(o => {
+      value: o.value,
+      key: o.value,
+      label: o.label,
+      available: !disabled,
+    }),
+  }
+}
+
+///|
+fn[T : Eq] Input::render(
+  self : Input[T],
+  id~ : String,
+  class? : String,
+  change : @cmd.Emit[String],
+) -> @rabbita.Val[@html.Html] {
+  let selected = self.choices.iter().find_first(c => c.value == self.selected)
+  let disabled = self.choices.all(c => !c.available)
   @rui.select(
     id~,
-    class=root_class,
-    options=rui_options,
-    default_value=selected,
-    placeholder~,
+    class=match class {
+      Some(extra) => "setting-select \{extra}"
+      None => "setting-select"
+    },
+    options=self.choices.map(c => {
+      // RUI discards a disabled default option. Lock the whole control instead
+      // when no choice is available, preserving its selected value.
+      @rui.select_option(
+        value=c.key,
+        label=c.label,
+        disabled=!disabled && !c.available,
+      )
+    }),
+    default_value?=selected.map(c => c.key),
+    placeholder=selected.map_or(self.label, c => c.label),
     disabled~,
     on_value_change=change,
     render=scope => {
@@ -46,26 +100,71 @@ pub fn setting(
         @rui.select_trigger(
           scope~,
           id~,
-          aria_label~,
-          title=aria_label,
+          aria_label=self.label,
+          title=self.label,
           class="setting-select-button field-surface",
           attrs=@html.Attrs::build().data_set("focus-owner", ""),
         ),
         @rui.select_content(
           scope~,
           class="menu-surface",
-          attrs=@html.Attrs::build().aria_label(aria_label),
-          options.map(option => {
+          attrs=@html.Attrs::build().aria_label(self.label),
+          self.choices.map(c => {
             @rui.select_item(
               scope~,
-              value=option.value,
-              title=option.label,
+              value=c.key,
+              title=c.label,
               class="menu-option",
-              option.label,
+              c.label,
             )
           }),
         ),
       ])
+    },
+  )
+}
+
+///|
+/// RUI captures the options at mount. Remount only for visible changes and
+/// resolve each click against the live values, even if their labels are unchanged.
+pub fn[T : Eq] component(
+  input : @rabbita.Val[Input[T]?],
+  id~ : String,
+  class? : String,
+  select : @cmd.Emit[T],
+) -> @rabbita.Val[@html.Html] {
+  let (_, choose) = @rabbita.create_state_with_input(
+    input~,
+    init=(_, _) => ((), @cmd.none),
+    update=(_, input, key, _) => {
+      guard input is Some(input) &&
+        input.choices.iter().find_first(c => c.available && c.key == key)
+        is Some(choice) else {
+        return ((), @cmd.none)
+      }
+      ((), select(choice.value))
+    },
+  )
+  input.switch_by(
+    input => {
+      guard input is Some(input) else {
+        return @rabbita.Val::constant(@html.nothing)
+      }
+      input.render(id~, class?, choose)
+    },
+    by=input => {
+      guard input is Some(input) else { return "" }
+      let choices = input.choices.map(c => {
+        let option : Json = [
+          c.key,
+          c.label,
+          c.available,
+          c.value == input.selected,
+        ]
+        option
+      })
+      let key : Json = [input.label, Json::array(choices)]
+      key.stringify()
     },
   )
 }

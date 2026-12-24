@@ -181,3 +181,31 @@ fn pdf_preview_region(
   }
   region.unwrap_or(original.line.bounds)
 }
+
+///|
+pub fn Source::find_updated(
+  self : Source,
+  original : PdfBlock,
+  new_text : String,
+) -> PdfBlock? {
+  guard self.lines is Some(updated_lines) else { return None }
+  let target_compact = pdf_compact_text(new_text)
+  let mut best : (PdfBlock, Double)? = None
+  let base = original.raw.baseline_origin
+  for b in updated_lines {
+    if b.line.page != original.line.page {
+      continue
+    }
+    if pdf_compact_text(b.line.text) != target_compact {
+      continue
+    }
+    let dx = b.raw.baseline_origin.x - base.x
+    let dy = b.raw.baseline_origin.y - base.y
+    let dist = dx * dx + dy * dy
+    if best is Some((_, prev)) && dist >= prev {
+      continue
+    }
+    best = Some((b, dist))
+  }
+  best.map(pair => pair.0)
+}

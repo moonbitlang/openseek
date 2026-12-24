@@ -242,7 +242,7 @@ fn show_tab_impl(
     TabOffice(document~, sig~) =>
       @cmd.batch([
         clear_document(),
-        show_office_document(dispatch, ctx.owner, state, path, document, sig),
+        show_office_document(dispatch, ctx, state, path, document, sig),
       ])
     TabPdf(document~, sig~) =>
       @cmd.batch([
@@ -2243,6 +2243,7 @@ pub fn sync(
         pdf_generation: state.pdf_generation,
         pdf_jobs: state.pdf_jobs,
         pdf_recovery: state.pdf_recovery,
+        pdf_manual_edits_outbox: state.pdf_manual_edits_outbox,
         excel_copy_generation: state.excel_copy_generation,
         explorer_mode: state.explorer_mode,
         search: state.search.reset_checkout(),
@@ -2908,7 +2909,7 @@ fn update_inner(
         ctx.active_file == Some(path) &&
         ctx.active_history_diff is None &&
         state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
-        office_zoom_preference(state, path, document.kind).fit_width else {
+        office_zoom_preference(state, path, document.kind, narrow=ctx.narrow).fit_width else {
         return (@cmd.none, state)
       }
       let preferences = state.office_zoom_preferences.copy()
@@ -3032,10 +3033,8 @@ fn update_inner(
     OfficeZoomChanged(raw) => {
       let zoom = @string.parse_int(raw) catch { _ => return (@cmd.none, state) }
       let pdf = active_pdf_document(state, ctx) is Some(_)
-      let bounded = zoom.clamp(
-        min=if pdf { 25 } else { 10 },
-        max=if pdf { 400 } else { 200 },
-      )
+      let (min, max) = office_zoom_bounds(pdf)
+      let bounded = zoom.clamp(min~, max~)
       let preferences = state.office_zoom_preferences.copy()
       if ctx.active_file is Some(path) {
         preferences[path] = {
@@ -3675,7 +3674,7 @@ fn update_inner(
           removed_directory_reads[path] = RetryAfterReply
           (@cmd.none, { ..selected, removed_directory_reads, })
         } else if state.children.contains(path) {
-          (focus_breadcrumb_entry_after_render(0), selected)
+          (focus_after_render(breadcrumb_entry_id(0)), selected)
         } else if state.loading.contains(path) {
           (@cmd.none, selected)
         } else {
@@ -3836,7 +3835,7 @@ fn update_inner(
         }
         let breadcrumb_cmd = if state.highlighted is Some(highlighted) &&
           highlighted == path {
-          focus_breadcrumb_entry_after_render(0)
+          focus_after_render(breadcrumb_entry_id(0))
         } else {
           @cmd.none
         }
@@ -4677,14 +4676,7 @@ fn update_inner(
             TabOffice(document~, sig~) =>
               @cmd.batch([
                 clear_document(),
-                show_office_document(
-                  dispatch,
-                  ctx.owner,
-                  state,
-                  path,
-                  document,
-                  sig,
-                ),
+                show_office_document(dispatch, ctx, state, path, document, sig),
               ])
             TabPdf(document~, sig~) =>
               if reused_mounted_pdf {

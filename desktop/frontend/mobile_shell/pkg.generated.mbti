@@ -32,6 +32,8 @@ pub fn current_document_id() -> String?
 
 pub let device_dialogs : Endpoint[Control]
 
+pub let document_toolbar : Endpoint[Control]
+
 pub fn event(Domain, @json.Json) -> EventDelivery
 
 pub let export_save : Endpoint[ExportSaveCommand]
@@ -171,6 +173,7 @@ pub(all) enum Domain {
   ChatBanner
   Overview
   WorkspacePanel
+  DocumentToolbar
   InlineSurfaces
   TranscriptOnly
 }
@@ -223,6 +226,7 @@ pub fn[A, B] Form::map(Self[A], (A) -> B) -> Self[B]
 pub fn[A] Form::navigation(Self[A], String, String, A, enabled? : Bool) -> Unit
 pub fn[A] Form::new() -> Self[A]
 pub fn[A] Form::picker(Self[A], String, String, String, Array[(String, String)], (String) -> A, enabled? : Bool, detail? : String) -> Unit
+pub fn[A, T] Form::picker_options(Self[A], String, String, Iter[PickerOption[T]], (T) -> A, enabled? : Bool, detail? : String) -> Unit
 pub fn[A] Form::register_edit(Self[A], String, (String) -> A) -> Unit
 pub fn[A] Form::resolve(Self[A], String, String?) -> A?
 pub fn[A] Form::section(Self[A], String) -> Unit
@@ -252,6 +256,13 @@ pub(all) enum Outcome {
   Completed
   Rejected
   Failed(String)
+}
+
+pub(all) struct PickerOption[T] {
+  key : String
+  label : String
+  selected : Bool
+  value : T
 }
 
 pub(all) enum ProjectAction {

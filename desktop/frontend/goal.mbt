@@ -844,10 +844,13 @@ test "a kept goal draft is a conversation you can get back to" {
       active_session: started.session_id,
     }
     guard model.focused_device() is Some(dev) else { fail("no device") }
-    let rows : Array[(RowStamp, @conversation.Input)] = []
-    model.push_group_component_inputs(rows, dev, workspace, listed=_ => false, archived=_ => {
-      false
-    })
+    let groups = model.host_session_rows(dev, Local("Local"))
+    let rows = groups.projects
+      .get(@workspace_types.ProjectId(workspace.path))
+      .unwrap_or([])
+    assert_true(
+      rows.any(row => row.1.id().conversation() == started.session_id),
+    )
     assert_false(rows.any(row => row.1.id().conversation() == "desktop-fresh"))
     let (_, returned) = update(
       dispatch,
@@ -1381,21 +1384,18 @@ test "a goal on an unbound worktree conversation creates the worktree first" {
   // own durable card retires the mode before the first prompt runs.
   let unbound : Conversation = {
     ..test_conversation(),
-    checkout_location: Project(root=workspace),
-    worktree_mode: true,
+    checkout: project_checkout(workspace),
+    worktree: FreshWorktree,
   }
-  assert_true(unbound.goal_creates_worktree() is Some(_))
+  assert_true(unbound.wants_fresh_worktree())
   // Already bound: placement is settled, so the goal goes straight out.
-  assert_true(
-    { ..unbound, checkout_location: Worktree(project=workspace, name="wt-1"), }.goal_creates_worktree()
-    is None,
+  assert_false(
+    { ..unbound, checkout: worktree_checkout(workspace, "wt-1"), }.wants_fresh_worktree(),
   )
   // Local mode is a deliberate choice to run in the workspace itself.
-  assert_true(
-    { ..unbound, worktree_mode: false, }.goal_creates_worktree() is None,
-  )
+  assert_false({ ..unbound, worktree: LocalCheckout, }.wants_fresh_worktree())
   // A conversation that has begun cannot still be waiting for placement.
-  assert_true(
+  assert_false(
     {
       ..unbound,
       messages: [
@@ -1405,8 +1405,7 @@ test "a goal on an unbound worktree conversation creates the worktree first" {
           sequence: None,
         },
       ],
-    }.goal_creates_worktree()
-    is None,
+    }.wants_fresh_worktree(),
   )
 }
 

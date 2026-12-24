@@ -85,15 +85,18 @@ fn progress_view(
       "plan-progress-fill"
     }
     fills.push(
-      @html.div(class=fill_class, style=[fill_width(completed, total)], ""),
+      @ui.progress_fill(
+        class=fill_class,
+        percent_tenths=completed * 1000 / total,
+      ),
     )
   }
   if active_step(steps) is Some(_) {
+    // Whole percentages would hide a single active step in plans over 100 steps.
     fills.push(
-      @html.div(
+      @ui.progress_fill(
         class="plan-progress-fill active",
-        style=[fill_width(1, total)],
-        "",
+        percent_tenths=1000 / total,
       ),
     )
   }
@@ -101,26 +104,10 @@ fn progress_view(
     class=if mini { "plan-progress mini" } else { "plan-progress" },
     title=summary_line(locale~, steps),
     [
-      @html.div(class="plan-progress-track", fills),
+      @ui.progress_track(class="plan-progress-track", fills),
       @html.span(class="plan-progress-count", "\{completed}/\{total}"),
     ],
   )
-}
-
-///|
-/// `part` of `total` as the progress fill's local CSS variable, in tenths of a
-/// percent. The stylesheet owns the actual width property.
-///
-/// A whole percent truncated to nothing exactly where the bar had something
-/// to say: `decode` tolerates plans of up to `MAX_RENDERED_STEPS` steps so a
-/// newer engine's raised caps still render, and at 150 steps one step is
-/// `100 / 150 == 0` — an active plan drawn as an empty track, which is a
-/// state that is not true rather than a rounding error. Tenths keep the
-/// smallest share a plan can have (one step of `MAX_RENDERED_STEPS`) at 0.5%,
-/// and stay integer arithmetic, so no width is ever a float's idea of one.
-fn fill_width(part : Int32, total : Int32) -> String {
-  let tenths = part * 1000 / total
-  "--plan-progress-width: \{tenths / 10}.\{tenths % 10}%"
 }
 
 ///|

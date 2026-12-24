@@ -252,18 +252,6 @@ fn open_session_on(
         conversation.engine_model,
       ),
     }
-    let conversation = if model.device_state(channel) is Some(dev) {
-      {
-        ..conversation,
-        checkout_location: dev.conversation_checkout_location(
-          project,
-          session_id,
-          conversation.checkout_location,
-        ),
-      }
-    } else {
-      conversation
-    }
     let (model, generation) = model.begin_transcript_reload(conversation)
     let next = { ..model, screen: Chat, loading_conversation: Some(owner), }.with_active_store(
       Some(project),
@@ -309,22 +297,18 @@ fn Model::open_archived_session_on(
   let known = self.find_conversation(channel, session_id)
   let conversation = match known {
     Some(conv) if conv.is_archived_read_only() && conv.store() == workspace =>
-      conv
+      self
+      .device_state(channel)
+      .map_or(conv, dev => {
+        ..conv,
+        checkout: dev.conversation_checkout(
+          workspace,
+          session_id,
+          current=conv.checkout,
+        ),
+      })
     _ =>
       self.stored_conversation(channel, session_id, workspace, ArchivedRecord)
-  }
-  let conversation = if self.device_state(channel) is Some(dev) {
-    {
-      ..conversation,
-      record: ArchivedRecord,
-      checkout_location: dev.conversation_checkout_location(
-        workspace,
-        session_id,
-        conversation.checkout_location,
-      ),
-    }
-  } else {
-    { ..conversation, record: ArchivedRecord, }
   }
   let (model, generation) = self.begin_transcript_reload(conversation)
   let next = {
@@ -603,10 +587,10 @@ fn adopt_projects(
         Some(fallback_conv) =>
           activated.replace_conversation({
             ..fallback_conv,
-            checkout_location: dev.conversation_checkout_location(
+            checkout: dev.conversation_checkout(
               fallback.workspace,
               fallback.id,
-              fallback_conv.checkout_location,
+              current=fallback_conv.checkout,
             ),
           })
         // `activate` just placed this session, so it is on screen.
@@ -1233,6 +1217,7 @@ fn apply_engine_event(
               draft: steer.draft,
               mentions: steer.mentions,
               images: steer.images,
+              pdf_manual_edits: [],
             })
           (None, Some(queued)) =>
             next.with_provisional_prompt({
@@ -1240,6 +1225,7 @@ fn apply_engine_event(
               draft: queued.content,
               mentions: [],
               images: queued.images,
+              pdf_manual_edits: [],
             })
           (None, None) => next
         }
@@ -1563,7 +1549,9 @@ fn replace_removed_selection(
         Some(fresh) =>
           activated.replace_conversation({
             ..fresh,
-            worktree_mode: model.default_worktree_mode(channel, workspace),
+            worktree: @composer.WorktreeChoice::draft(
+              model.default_worktree_mode(channel, workspace),
+            ),
           })
         None => activated
       }
@@ -1976,8 +1964,11 @@ fn update_msg(
       !model.right_panel_open =>
       update_file_editor(dispatch, msg, { ..model, right_panel_open: true, })
     FileEditor(msg) => update_file_editor(dispatch, msg, model)
-    QuickOpenOpen(provider) => open_quick_open(dispatch, model, provider)
-    QuickOpen(msg) => update_quick_open(dispatch, model, msg)
+    QuickOpenOpen(provider) => open_quick_open(model, provider)
+    QuickOpenSync => (@cmd.none, model)
+    QuickOpenAccepted(seq~, root~, target~) =>
+      accept_quick_open(dispatch, model, seq~, root~, target~)
+    QuickOpenDismissed(seq~) => dismiss_quick_open(model, seq~)
     ToggleSelectMenu(menu) => (@cmd.none, model.toggle_select_menu(menu))
     CloseSelectMenu => (@cmd.none, { ..model, select_menu: None, })
     SessionTray(tray_msg) => update_session_tray(dispatch, model, tray_msg)
@@ -3069,16 +3060,9 @@ fn update_msg(
     NewChatRequested => {
       if model.cloud_selected() || !model.work_available() {
         if model.can_create_cloud_conversation() {
-          let destination : @cloud.Destination = match model.cloud_identity() {
-            Some(@interop.Cloud(session~, ..)) =>
-              model.cloud
-              .sidebar_sessions()
-              .iter()
-              .find_first(item => item.id == session)
-              .bind(item => item.project_id)
-              .map_or(Independent, id => ExistingProject(id))
-            _ => model.cloud.draft_destination()
-          }
+          let destination = model
+            .current_destination(cloud=true)
+            .unwrap_or(Independent)
           return switch_draft_to_cloud(dispatch, model, destination~)
         } else if model.work_available() {
           return update(dispatch, NewChat, model)
@@ -3384,11 +3368,13 @@ fn update_msg(
           !conv.is_running() {
           {
             ..conv,
-            checkout_location: dev.initial_location(project),
-            worktree_mode: if existing is Some(existing) {
-              existing.worktree_mode
+            checkout: dev.initial_checkout(project),
+            worktree: if existing is Some(existing) {
+              existing.worktree
             } else {
-              dev.default_worktree_mode(project)
+              @composer.WorktreeChoice::draft(
+                dev.default_worktree_mode(project),
+              )
             },
           }
         } else {
@@ -3420,18 +3406,17 @@ fn update_msg(
       // paint over the picker while every keystroke went to the picker behind
       // it. The palette holds nothing worth preserving — unlike the picker's
       // own browse position, which is why it refuses to reopen over itself.
-      let (quick_open_cmd, quick_open) = model.quick_open.close()
       let (browse_cmd, picker) = @project_picker.State::open(
         channel,
         dispatch.map(msg => ProjectPicker(msg)),
       )
       (
-        @cmd.batch([focus_cmd, quick_open_cmd, browse_cmd]),
+        @cmd.batch([focus_cmd, browse_cmd]),
         {
           ..model,
           // A newer project choice supersedes any outstanding chat allocation.
           // Its directory may still be created, but its reply must not adopt it.
-          quick_open,
+          quick_open: None,
           project_picker: Some(picker),
         },
       )
@@ -3779,6 +3764,13 @@ fn update_msg(
           )
         ) &&
         !(model.conversation_rename is Some({ saving: true, .. })) {
+        // Recent Cloud rows may also show the repository beside the title.
+        let title = if id.source() is @conversation.CloudLive &&
+          model.cloud_session(id.channel(), id.conversation()) is Some(item) {
+          item.title.unwrap_or(shell_text(model.locale, NewChatLabel))
+        } else {
+          label
+        }
         (
           focus_conversation_rename(),
           {
@@ -3786,8 +3778,8 @@ fn update_msg(
             conversation_rename: Some({
               id,
               scope,
-              original: label,
-              draft: label,
+              original: title,
+              draft: title,
               saving: false,
               focus_left: false,
             }),
@@ -6333,7 +6325,7 @@ fn update_device_msg(
       // The chain's checkout exists: bind the composing conversation, so
       // the chip shows and a retried submit reuses the same environment.
       guard model.find_conversation(channel, session) is Some(conv) &&
-        conv.checkout_location is Project(root=current) &&
+        conv.checkout is { store: current, location: Known(Project(_)), } &&
         current == workspace else {
         return (@cmd.none, model)
       }
@@ -6341,8 +6333,8 @@ fn update_device_msg(
         @cmd.none,
         model.replace_conversation({
           ..conv,
-          checkout_location: Worktree(project=workspace, name~),
-          worktree_mode: false,
+          checkout: worktree_checkout(workspace, name),
+          worktree: LocalCheckout,
         }),
       )
     }
@@ -7207,17 +7199,17 @@ fn update_device_msg(
               .recorded_model(channel, session, project, LiveRecord)
               .map(recorded => recorded.reasoning),
           )
-          { ..fresh, checkout_location: dev.initial_location(project), }
+          { ..fresh, checkout: dev.initial_checkout(project), }
         }
       }
       let existing = match started_project {
         Some(project) =>
           {
             ..existing,
-            checkout_location: dev.conversation_checkout_location(
+            checkout: dev.conversation_checkout(
               project,
               session,
-              existing.checkout_location,
+              current=existing.checkout,
             ),
           }
         // A rootless legacy event asserts nothing: the run's own store is
@@ -7239,6 +7231,7 @@ fn update_device_msg(
           draft: promoted.content,
           mentions: [],
           images: promoted.images,
+          pdf_manual_edits: [],
         })
         {
           ..with_preview,
@@ -8789,6 +8782,7 @@ fn with_pending_prompt(
     draft: text,
     mentions: [],
     images: [],
+    pdf_manual_edits: [],
   }
   { ..conv.with_provisional_prompt(prompt), pending_prompt: Some(prompt), }
 }
@@ -10015,8 +10009,8 @@ test "a same-ID list row cannot move a rooted commit to another store" {
   }
   // The commit names its own durable store before the list arrives.
   assert_eq(
-    provisional.checkout_location,
-    Project(root=@interop.ChannelId::Local.test_project()),
+    provisional.checkout,
+    project_checkout(@interop.ChannelId::Local.test_project()),
   )
   let (_, listed) = update(
     dispatch,
@@ -10076,7 +10070,7 @@ test "a rooted commit places its conversation without waiting for the list" {
     is Some(placed) else {
     fail("rooted commit did not materialize its conversation")
   }
-  assert_eq(placed.checkout_location, Project(root=workspace))
+  assert_eq(placed.checkout, project_checkout(workspace))
   // A registered project's own store is matched exactly rather than guessed
   // from a missing listing.
   let (_, registered) = update_dev(
@@ -10101,8 +10095,8 @@ test "a rooted commit places its conversation without waiting for the list" {
     fail("rooted commit for a registered store did not materialize")
   }
   assert_eq(
-    known.checkout_location,
-    Project(root=@interop.ChannelId::Local.test_project()),
+    known.checkout,
+    project_checkout(@interop.ChannelId::Local.test_project()),
   )
   // The projects registry reply may still be in flight on a fresh
   // connection: a store outside the mirrored registry is still a project
@@ -10128,8 +10122,8 @@ test "a rooted commit places its conversation without waiting for the list" {
     fail("unregistered-store commit did not materialize its conversation")
   }
   assert_eq(
-    pending.checkout_location,
-    Project(root=@interop.ChannelId::Local.test_resource("/work/unseen")),
+    pending.checkout,
+    project_checkout(@interop.ChannelId::Local.test_resource("/work/unseen")),
   )
 }
 
@@ -10273,13 +10267,13 @@ test "a background list cannot redirect a same-ID conversation on either host" {
       "shared",
       @interop.ChannelId::Local.test_project(),
     ),
-    checkout_location: Project(
-      root=@interop.ChannelId::Local.test_resource("/local"),
+    checkout: project_checkout(
+      @interop.ChannelId::Local.test_resource("/local"),
     ),
   }
   let remote_conv = {
     ..empty_conversation(remote, "shared", remote.test_project()),
-    checkout_location: Project(root=remote.test_resource("/remote-old")),
+    checkout: project_checkout(remote.test_resource("/remote-old")),
   }
   let model = {
     ..test_model(),
@@ -10321,11 +10315,11 @@ test "a background list cannot redirect a same-ID conversation on either host" {
     fail("same-id conversations disappeared")
   }
   assert_true(
-    local_conv.checkout_location is Project(root=workspace) &&
+    local_conv.checkout is { store: workspace, location: Known(Project(_)), } &&
     workspace.path == "/local",
   )
   assert_true(
-    remote_conv.checkout_location is Project(root=workspace) &&
+    remote_conv.checkout is { store: workspace, location: Known(Project(_)), } &&
     workspace.path == "/remote-old",
   )
 }
@@ -10354,8 +10348,8 @@ test "a same-ID list row cannot move a running conversation to another store" {
     fail("Started did not materialize its conversation")
   }
   assert_eq(
-    provisional.checkout_location,
-    Project(root=@interop.ChannelId::Local.test_project()),
+    provisional.checkout,
+    project_checkout(@interop.ChannelId::Local.test_project()),
   )
   let (_, listed) = update(
     dispatch,
@@ -10409,7 +10403,7 @@ test "Started places a foreign conversation from its host session root" {
     is Some(foreign) else {
     fail("Started did not materialize its conversation")
   }
-  assert_eq(foreign.checkout_location, Project(root=workspace))
+  assert_eq(foreign.checkout, project_checkout(workspace))
   inspect(started.active_session, content="desktop-test")
 }
 
@@ -10450,10 +10444,10 @@ fn apply_sessions_loaded(
     if conv.device == channel {
       {
         ..conv,
-        checkout_location: dev.conversation_checkout_location(
+        checkout: dev.conversation_checkout(
           conv.store(),
           conv.session_id,
-          conv.checkout_location,
+          current=conv.checkout,
         ),
       }
     } else {
@@ -11493,7 +11487,7 @@ test "a restored session keeps the placement its listing named" {
   assert_eq(restored.active_session, session)
   // Placement stays stable across transcript restoration: it follows the
   // project the listing named, not anything the transcript carries.
-  assert_true(restored.active().checkout_location is Project(..))
+  assert_true(restored.active().checkout.location is Known(Project(_)))
   assert_true(
     restored.conversation_root(restored.active()) is Some(root) &&
     root.path == "/work",
@@ -12145,8 +12139,8 @@ test "session loaded swaps the active conversation onto the stored session" {
   assert_eq(once.active().turn.live.response, None)
   inspect(once.active().turn.usage_tokens, content="0")
   assert_eq(
-    once.active().checkout_location,
-    Project(root=@interop.ChannelId::Local.test_project()),
+    once.active().checkout,
+    project_checkout(@interop.ChannelId::Local.test_project()),
   )
   assert_true(once.display_status() is Ready)
   inspect(twice.active().messages.length(), content="2")
@@ -12239,7 +12233,7 @@ test "started routes by session without restating its placement" {
   )
   // A rootless Started names no store, so it must not restate placement: the
   // conversation keeps the project it already had.
-  assert_true(next.active().checkout_location is Project(..))
+  assert_true(next.active().checkout.location is Known(Project(_)))
   assert_true(
     next.conversation_root(next.active()) is Some(root) && root.path == "/work",
   )
@@ -12387,7 +12381,7 @@ test "started places a conversation before the registry arrives" {
     is Some(placed) else {
     fail("expected the foreign run's conversation to materialize")
   }
-  assert_eq(placed.checkout_location, Project(root=workspace))
+  assert_eq(placed.checkout, project_checkout(workspace))
   // A registered project resolves the same way it always did.
   let registered = start(
     test_model().with_dev(dev => dev.with_workspaces([workspace])),
@@ -12401,7 +12395,7 @@ test "started places a conversation before the registry arrives" {
     is Some(known) else {
     fail("expected the registered run's conversation to materialize")
   }
-  assert_eq(known.checkout_location, Project(root=workspace))
+  assert_eq(known.checkout, project_checkout(workspace))
 }
 
 ///|
@@ -15498,7 +15492,7 @@ test "peer provider or endpoint change clears staged API key" {
       original: Some("peer-model"),
       id: "peer-model",
       label: "Editing",
-      window: "1000000",
+      window: CustomModelWindow::parse("1000000"),
     }),
   }
   let (_, peer_removed) = update_dev(
@@ -16731,7 +16725,7 @@ test "switching same-id archived stores fences the first transcript load" {
   guard loading_first.active().sync is Reloading(generation=1, ..) else {
     fail("the first archived store did not begin loading")
   }
-  assert_eq(loading_first.active().checkout_location, Project(root=first))
+  assert_eq(loading_first.active().checkout, project_checkout(first))
   let (_, loading_second) = update(
     dispatch,
     OpenArchivedSession(
@@ -16744,7 +16738,7 @@ test "switching same-id archived stores fences the first transcript load" {
   guard loading_second.active().sync is Reloading(generation=2, ..) else {
     fail("the second archived store reused the first request generation")
   }
-  assert_eq(loading_second.active().checkout_location, Project(root=second))
+  assert_eq(loading_second.active().checkout, project_checkout(second))
   let (_, stale_first) = update_dev(
     dispatch,
     SessionLoaded(
@@ -16773,7 +16767,7 @@ test "switching same-id archived stores fences the first transcript load" {
     loading_second,
   )
   inspect(stale_first.active().messages.length(), content="0")
-  assert_eq(stale_first.active().checkout_location, Project(root=second))
+  assert_eq(stale_first.active().checkout, project_checkout(second))
   let (_, loaded_second) = update_dev(
     dispatch,
     SessionLoaded(
@@ -17271,7 +17265,7 @@ test "archived deletion keeps same-id rows in other stores" {
         "shared",
         @interop.ChannelId::Local.test_project(),
       ),
-      checkout_location: Project(root=project),
+      checkout: project_checkout(project),
       record: ArchivedRecord,
       task: "project draft",
     })
@@ -17590,7 +17584,7 @@ test "deleted broadcast rotates the active conversation's exact store" {
         "shared",
         @interop.ChannelId::Local.test_project(),
       ),
-      checkout_location: Project(root=project),
+      checkout: project_checkout(project),
       record: ArchivedRecord,
       task: "project draft",
     })
@@ -17634,7 +17628,7 @@ test "archive facts rotate the open conversation's exact store" {
         "shared",
         @interop.ChannelId::Local.test_project(),
       ),
-      checkout_location: Project(root=project),
+      checkout: project_checkout(project),
       task: "project draft",
     })
     .with_dev(dev => { ..dev, sessions: [unplaced, project_item], }),
@@ -17674,7 +17668,7 @@ test "archive broadcast invalidates the active send target before list replies" 
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      checkout_location: Project(root=workspace),
+      checkout: project_checkout(workspace),
       task: "must not target archived session",
       mentions: [mention],
     })
@@ -17708,8 +17702,8 @@ test "archive broadcast invalidates the active send target before list replies" 
   )
   inspect(invalidated.active().session_id, content="desktop-fresh")
   assert_eq(invalidated.dev().active_store, Some(workspace))
-  assert_eq(invalidated.active().checkout_location, Project(root=workspace))
-  assert_true(invalidated.active().worktree_mode)
+  assert_eq(invalidated.active().checkout, project_checkout(workspace))
+  assert_true(invalidated.active().worktree.wants_fresh())
   inspect(invalidated.active().task, content="")
   assert_true(invalidated.active().mentions.is_empty())
   assert_true(invalidated.dev().archived.any(item => item.id == "desktop-test"))
@@ -17780,6 +17774,7 @@ test "archiving a pending start discards its composer without ownership" {
       submission_id: "pending-start",
       draft: "original draft",
       mentions: [sent_mention],
+      pdf_manual_edits: [],
     }),
   }
   let model = test_model()
@@ -18461,7 +18456,9 @@ test "only synchronous file-open messages suppress panel reactivation" {
     ),
   )
   assert_false(
-    QuickOpen(@quick_open.Pick(0)).opens_file_before_panel_reconciliation(host),
+    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
+      host,
+    ),
   )
   assert_true(
     OpenPathResolved(
@@ -18755,7 +18752,7 @@ test "update is pure: a resolved transcript position opens its owning file" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      checkout_location: Worktree(project=workspace, name="wt-4"),
+      checkout: worktree_checkout(workspace, "wt-4"),
     })
     .with_dev(dev => {
       dev
@@ -19308,7 +19305,7 @@ test "chip jumps relativize legacy absolute paths against the roots" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      checkout_location: Project(root=workspace),
+      checkout: project_checkout(workspace),
     })
     .with_dev(dev => {
       dev
@@ -19355,7 +19352,7 @@ test "chip jumps relativize legacy absolute paths against the roots" {
   let model = test_model()
     .replace_conversation({
       ..test_conversation(),
-      checkout_location: Project(root=workspace),
+      checkout: project_checkout(workspace),
     })
     .with_dev(dev => {
       dev
@@ -20360,7 +20357,7 @@ test "stale and lower-watermark snapshots cannot overwrite current state" {
   let current_root = @interop.ChannelId::Local.test_resource("/work/current")
   let model = test_model().replace_conversation({
     ..test_conversation(),
-    checkout_location: Project(root=current_root),
+    checkout: project_checkout(current_root),
     messages: [
       {
         kind: User(content=Content([Text("current")])),
@@ -20407,7 +20404,7 @@ test "stale and lower-watermark snapshots cannot overwrite current state" {
   )
   assert_eq(stale.active().messages[0].text(), Some("current"))
   inspect(stale.active().watermark, content="5")
-  assert_eq(stale.active().checkout_location, Project(root=current_root))
+  assert_eq(stale.active().checkout, project_checkout(current_root))
   guard stale.active().sync is Reloading(generation=2, attempt=1, ..) else {
     fail("stale generation changed the active reload")
   }
@@ -20433,7 +20430,7 @@ test "stale and lower-watermark snapshots cannot overwrite current state" {
   )
   assert_eq(lower.active().messages[0].text(), Some("current"))
   inspect(lower.active().watermark, content="5")
-  assert_eq(lower.active().checkout_location, Project(root=current_root))
+  assert_eq(lower.active().checkout, project_checkout(current_root))
   guard lower.active().sync is Reloading(generation=2, attempt=2, buffered~, ..) else {
     fail("lower watermark did not retry the current generation")
   }
@@ -21122,7 +21119,7 @@ test "file rows and location jumps cannot open while checkout placement is missi
   let model = desktop_model()
     .replace_conversation({
       ..test_conversation(),
-      checkout_location: Worktree(project=workspace, name="wt"),
+      checkout: worktree_checkout(workspace, "wt"),
     })
     .with_dev(dev => {
       dev
@@ -21937,7 +21934,7 @@ test "full-screen modals hide the native view and closing restores it" {
     QuickOpenOpen(@quick_open.Symbols),
     restored,
   )
-  assert_true(searching.quick_open.is_open())
+  assert_true(searching.quick_open_open())
   assert_true(searching.browser_chrome.shown() is None)
 }
 

@@ -450,6 +450,19 @@ fn delegate_file_editor_update(
     before,
     ctx,
   )
+  let (panel, pdf_edits) = panel.take_pdf_manual_edits()
+  let mut model = model
+  for (key, edit) in pdf_edits {
+    if model.find_conversation(key.channel, key.session) is Some(conv) {
+      model = model.replace_conversation({
+        ..conv,
+        pdf_manual_edits: @mention_context.compose_pdf_manual_edit(
+          conv.pdf_manual_edits,
+          edit,
+        ),
+      })
+    }
+  }
   if msg is @fileeditor.FileWatchFailed(message~, ..) {
     let next = { ..model, file_panel: panel, }
     if panel.watch_error is Some(err) &&

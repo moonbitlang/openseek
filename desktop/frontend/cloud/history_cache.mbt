@@ -122,6 +122,43 @@ fn State::cache_mutation(
 }
 
 ///|
+fn cached_location(
+  location : @protocol.CloudHistoryLocation?,
+  projects : Map[@workspace.ProjectId, @workspace.Project],
+) -> @interop.SessionLocation {
+  fn project(raw : String, name : String) -> @workspace.ProjectId {
+    let id = @workspace.ProjectId(raw)
+    projects[id] = { id, name, }
+    id
+  }
+  match location {
+    None => Unresolved(None)
+    Some(Independent) => Known(Standalone)
+    Some(Project(raw, name)) => Unresolved(Some(project(raw, name)))
+    Some(ProjectRoot(raw, name)) => Known(Project(project(raw, name)))
+    Some(Worktree(raw, name, tree)) =>
+      Known(Worktree(project(raw, name), @workspace.WorktreeId(tree)))
+  }
+}
+
+///|
+fn State::cache_location(
+  self : State,
+  session : Session,
+) -> @protocol.CloudHistoryLocation? {
+  match session.location {
+    Known(Standalone) => Some(Independent)
+    Known(Project(id)) =>
+      self.project_name(id).map(name => ProjectRoot(id.0, name))
+    Known(Worktree(id, tree)) =>
+      self.project_name(id).map(name => Worktree(id.0, name, tree.0))
+    Unresolved(Some(id)) =>
+      self.project_name(id).map(name => Project(id.0, name))
+    Unresolved(None) => None
+  }
+}
+
+///|
 fn State::cache_titles(
   self : State,
   token : String?,
@@ -130,15 +167,8 @@ fn State::cache_titles(
   let titles : Map[String, String] = Map([])
   let locations : Map[String, @protocol.CloudHistoryLocation] = Map([])
   for session in sessions {
-    match session.project_id {
-      Some(id) =>
-        if self.project_name(id) is Some(name) {
-          locations[session.id] = Project(id.0, name)
-        }
-      None =>
-        if session.github_resource is None {
-          locations[session.id] = Independent
-        }
+    if self.cache_location(session) is Some(location) {
+      locations[session.id] = location
     }
     if session.title is Some(title) {
       titles[session.id] = title

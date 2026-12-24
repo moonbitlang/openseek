@@ -23,7 +23,7 @@ fn Msg::is_navigation_visit(self : Msg) -> Bool {
     | OpenSessionHere(_)
     | OpenArchivedSession(_, ..)
     | NotificationClicked(..)
-    | QuickOpen(_)
+    | QuickOpenAccepted(..)
     | SchedulePage(_)
     | ProjectPicker(_) => true
     _ => false

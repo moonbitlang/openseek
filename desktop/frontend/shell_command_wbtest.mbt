@@ -383,8 +383,8 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   let base = test_model()
     .replace_conversation({
       ..test_model().active(),
-      checkout_location: Project(root=workspace),
-      worktree_mode: true,
+      checkout: project_checkout(workspace),
+      worktree: FreshWorktree,
     })
     .with_dev(dev => {
       dev
@@ -392,7 +392,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
       .with_workspace_settings(workspace, true, generation=1)
     })
   let conv = base.active()
-  assert_true(conv.goal_creates_worktree() == Some(workspace))
+  assert_true(conv.wants_fresh_worktree())
   let terminal_cmds : Array[@terminal.Command] = []
   let track_dispatch = @cmd.Emit(message => {
     if message is TerminalCommand(command) {
@@ -407,7 +407,7 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   }
   assert_eq(submitted.active().task, "")
   assert_true(terminal_cmds.is_empty())
-  assert_true(submitted.active().goal_creates_worktree() == Some(workspace))
+  assert_true(submitted.active().wants_fresh_worktree())
   // Worktree setup failure restores `!pwd` via `@composer.Restore`, surfaces
   // the error, and leaves worktree mode ready for retry without opening a
   // terminal.
@@ -434,8 +434,8 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
   assert_true(failed.active().composer_draft_present)
   assert_true(failed.active().worth_keeping())
   assert_eq(restored_drafts, ["!pwd"])
-  assert_true(failed.active().worktree_mode)
-  assert_true(failed.active().goal_creates_worktree() == Some(workspace))
+  assert_true(failed.active().worktree.wants_fresh())
+  assert_true(failed.active().wants_fresh_worktree())
   assert_false(failed.terminal_panel.open)
   assert_true(
     failed.notifications.any(toast => toast.message == Raw(failure_message)),
@@ -462,8 +462,8 @@ test "first ! command in a fresh worktree chat handles setup failure and creates
     retried,
   )
   assert_eq(bound.active().worktree_name(), Some("wt-1"))
-  assert_false(bound.active().worktree_mode)
-  assert_true(bound.active().goal_creates_worktree() is None)
+  assert_false(bound.active().worktree.wants_fresh())
+  assert_false(bound.active().wants_fresh_worktree())
   assert_true(bound.conversation_placement(bound.active()) is None)
   let (_, waiting) = update(
     track_dispatch,

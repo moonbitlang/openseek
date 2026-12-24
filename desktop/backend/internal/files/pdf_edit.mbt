@@ -90,7 +90,7 @@ pub async fn edit_pdf_text(
   allow_system_fonts~ : Bool = true,
 ) -> @protocol.EditPdfTextReply {
   let (path, expected_sig) = match request {
-    ReplaceText(edit) => (edit.path, edit.expected_sig)
+    ReplaceText(edit, ..) => (edit.path, edit.expected_sig)
     RestoreSnapshot(path~, expected_sig~, ..) => (path, expected_sig)
   }
   let file = @pathx.Absolute::parse_resource_path(path)
@@ -156,7 +156,7 @@ pub async fn edit_pdf_text(
       remember_pdf_source(target, current_sig, disk_sha256, parsed)
     }
   }
-  let (out_bytes, updated) = match
+  let (out_bytes, updated, original) = match
     source.pdf.edit(
       request,
       { bundled_fonts_dir, allow_system_fonts, },
@@ -164,13 +164,55 @@ pub async fn edit_pdf_text(
       preview~,
     ) {
     Reply(reply) => return reply
-    Write(bytes, updated) => (bytes, updated)
+    Write(bytes, updated, original~) => (bytes, updated, original)
+  }
+  let plan = match (request, original) {
+    (ReplaceText(payload, workspace~), Some(block)) =>
+      prepare_typst_sync_for_replace(
+        target,
+        workspace,
+        source.pdf.doc,
+        block,
+        payload,
+        updated,
+      )
+    _ => NoWorkspaceTypst
+  }
+  let (final_out_bytes, final_pdf, initial_typst_sync, committed_typst) = match
+    plan {
+    NoWorkspaceTypst => (out_bytes, updated, @protocol.NoTypstSource, [])
+    FallbackOnly(sources) =>
+      (out_bytes, updated, TypstFallback(source_files=sources), [])
+    ReadyToSync(writes~, sourcemap_bytes~, fallback_sources~) =>
+      // Commit source files only after the rewritten PDF passes the same
+      // checks as a normal edit. Keep the original edit for a safe fallback.
+      if replace_embedded_typst_sourcemap(updated.doc, sourcemap_bytes)
+        is Some(doc) &&
+        (Some(@pdf.pdf_write_document(doc)) catch { _ => None }) is Some(bytes) &&
+        (Some(source.pdf.doc.endpage()) catch { _ => None }) is Some(pages) &&
+        source.pdf.verify_write(bytes, pages, original) is Ok(synced) &&
+        commit_prepared_typst_writes(writes) is Some(patches) {
+        (bytes, synced, TypstSynced(patches~), writes)
+      } else {
+        (out_bytes, updated, TypstFallback(source_files=fallback_sources), [])
+      }
+  }
+  async fn rollback_committed_typst() -> Unit {
+    for item in committed_typst {
+      ignore(
+        write_typst_file_checked(
+          item.disk_path,
+          item.after_bytes,
+          item.before_bytes,
+        ),
+      )
+    }
   }
   let mut conflict : @protocol.EditPdfTextReply? = None
   @atomic_file.write_atomic(
     target,
     temp_file => {
-      temp_file.write(out_bytes)
+      temp_file.write(final_out_bytes)
       if !(@async.platform is Windows) {
         let source = @fs.open(target, mode=ReadOnly)
         defer source.close()
@@ -201,22 +243,44 @@ pub async fn edit_pdf_text(
       }
     },
   ) catch {
-    InvalidRequest(_) if conflict is Some(reply) => return reply
-    @os_error.OsError(NotFound | NotDirectory, ..) =>
+    InvalidRequest(_) if conflict is Some(reply) => {
+      rollback_committed_typst()
+      return reply
+    }
+    @os_error.OsError(NotFound | NotDirectory, ..) => {
+      rollback_committed_typst()
       return PdfTextConflict(current_sig=None)
-    err => return PdfTextRefused(message="\{err}")
+    }
+    err => {
+      rollback_committed_typst()
+      return PdfTextRefused(message="\{err}")
+    }
   }
-  let new_sig = match verified_pdf_signature(target, out_bytes) {
+  let new_sig = match verified_pdf_signature(target, final_out_bytes) {
     Ok(sig) => sig
-    Err(reply) => return reply
+    Err(reply) => {
+      rollback_committed_typst()
+      return reply
+    }
+  }
+  let final_typst_sync = match request {
+    RestoreSnapshot(workspace~, typst_restore=Some(restore), ..) =>
+      restore_workspace_typst_patches(workspace, restore)
+    _ => initial_typst_sync
   }
   ignore(
-    remember_pdf_source(target, new_sig, @crypto.sha256(out_bytes), updated),
+    remember_pdf_source(
+      target,
+      new_sig,
+      @crypto.sha256(final_out_bytes),
+      final_pdf,
+    ),
   )
   PdfTextSaved(
-    data_base64=@base64.encode(out_bytes),
+    data_base64=@base64.encode(final_out_bytes),
     sig=new_sig,
-    lines=updated.editable_lines(),
+    lines=final_pdf.editable_lines(),
+    typst_sync=final_typst_sync,
   )
 }
 

@@ -115,6 +115,13 @@ test "rechecking a failed worktree request never retries in the project root" {
   )
   let resent = metadata_update(valid, send)
   assert_true(resent.creating_session())
+  let created = metadata_update(
+    resent,
+    Created(1, resent.creation.unwrap().request, "created"),
+  )
+  let row = created.sessions[0]
+  assert_true(row.location.project_id() == Some(@workspace.ProjectId("proj")))
+  assert_true(row.location is Unresolved(_))
   assert_eq(
     ToJson::to_json(resent.creation.unwrap()),
     ToJson::to_json(fresh.creation.unwrap()),
@@ -150,7 +157,7 @@ test "project selection, GitHub import and independent creation send exclusive d
     pending,
     Created(1, pending.creation.unwrap().request, "new"),
   )
-  assert_true(sent.sessions[0].project_id == Some(id))
+  assert_true(sent.sessions[0].location.project_id() == Some(id))
   let importing = metadata_update(
     draft,
     SetDestination(ImportGithub("org/core", "dev")),
@@ -204,7 +211,7 @@ test "a project missing from a concurrent catalog read does not orphan its chats
       },
     ],
   })
-  assert_true(rows[0].project_id == Some(project))
+  assert_true(rows[0].location.project_id() == Some(project))
   let state = {
     ..State::empty(),
     user_id: Some("a"),
@@ -506,4 +513,65 @@ test "a first command waits for a new observer after a definitive observation fa
   })
   assert_true(ready.conversations["session"].outgoing is None)
   assert_true(ready.conversations["session"].watch_status is Watching)
+}
+
+///|
+test "a project conversation keeps its worktree when the catalog reloads" {
+  let root : Map[String, Json] = {
+    "id": "a",
+    "title": "A",
+    "project_id": "p",
+    "updated_at": 1,
+    "generating": false,
+  }
+  let tree = root.copy()
+  tree["worktree_id"] = "wt-1"
+  let rows = decode_sessions({
+    "sessions": [Json::object(root), Json::object(tree)],
+  })
+  let id = @workspace.ProjectId("p")
+  assert_true(rows[0].location == Known(Project(id)))
+  assert_true(
+    rows[1].location == Known(Worktree(id, @workspace.WorktreeId("wt-1"))),
+  )
+  let state = { ..State::empty(), projects: [{ id, name: "Website", }], }
+  let projects = Map([])
+  for row in rows {
+    let saved = state.cache_location(row).unwrap()
+    let restored = cached_location(Some(@json.from_json(Json(saved))), projects)
+    assert_true(restored == row.location)
+  }
+  assert_true(projects.get(id) is Some({ name: "Website", .. }))
+  assert_true(
+    cached_location(Some(Project("p", "Website")), projects) ==
+    Unresolved(Some(id)),
+  )
+  assert_true(cached_location(None, projects) == Unresolved(None))
+  // A legacy GitHub row without a project is not an independent chat.
+  assert_true(
+    decode_location({
+      "github_resource": { "repo": "org/repo", "branch": "main" },
+    }) ==
+    Unresolved(None),
+  )
+  assert_true(cached_location(Some(Independent), projects) == Known(Standalone))
+}
+
+///|
+test "an invalid Cloud worktree cannot become a standalone or project root" {
+  let invalid : Array[Json] = [
+    { "worktree_id": "wt-1" },
+    { "project_id": "p", "worktree_id": "" },
+    { "project_id": "p", "worktree_id": null },
+    { "project_id": "p", "worktree_id": 3 },
+  ]
+  for item in invalid {
+    try {
+      ignore(decode_location(item))
+      fail("invalid worktree accepted")
+    } catch {
+      @cloud_client.RequestError(Malformed) => ()
+      error => raise error
+    }
+  }
 }

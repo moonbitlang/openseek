@@ -37,7 +37,7 @@ test "cloud projects are identified by account and id, including empty and same-
   let empty = @workspace_types.ProjectId("empty")
   let sessions : Array[@cloud.Session] = [
     {
-      project_id: Some(first),
+      location: Known(Worktree(first, @workspace_types.WorktreeId("wt-1"))),
       github_resource: Some(("moonbitlang/core", "release-0.6")),
       scheduled: false,
       pull_requests: [],
@@ -51,7 +51,7 @@ test "cloud projects are identified by account and id, including empty and same-
       thinking: @protocol.ThinkingHigh,
     },
     {
-      project_id: None,
+      location: Known(Standalone),
       github_resource: None,
       scheduled: false,
       pull_requests: [],
@@ -68,13 +68,13 @@ test "cloud projects are identified by account and id, including empty and same-
   sessions.push({
     ..sessions[0],
     id: "gh-2",
-    project_id: Some(second),
+    location: Known(Project(second)),
     updated_at: Some(50.0),
   })
   sessions.push({
     ..sessions[1],
     id: "no-git",
-    project_id: Some(@workspace_types.ProjectId("notes")),
+    location: Known(Project(@workspace_types.ProjectId("notes"))),
   })
   let model = {
     ..base,
@@ -89,7 +89,9 @@ test "cloud projects are identified by account and id, including empty and same-
       ],
     },
   }
-  let (projects, loose) = model.cloud_sidebar_groups()
+  let recent = []
+  let (projects, loose) = model.cloud_sidebar_groups(recent~)
+  assert_true(recent == model.cloud_chat_rows())
   assert_eq(projects.length(), 4)
   assert_eq(projects[0].label, "Core")
   assert_eq(projects[0].conversations.length(), 1)
@@ -97,7 +99,27 @@ test "cloud projects are identified by account and id, including empty and same-
   assert_eq(projects[2].label, "Core")
   assert_true(projects[0].id.key() != projects[2].id.key())
   assert_true(projects[3].conversations.is_empty())
-  assert_eq(projects[0].conversations[0].label, "Add binary search")
+  let row = projects[0].conversations[0]
+  assert_eq(row.label, "Add binary search")
+  assert_eq(row.worktree, Some("wt-1"))
+  let (_, search, _) = model.session_search.update(Changed("wt-1"), [])
+  let matches = { ..model, session_search: search, }
+    .sidebar_component_input()
+    .search_results()
+  assert_true(matches == [row.id])
+  let recent_row = recent[0].1
+  let (_, editing) = update_msg(
+    test_dispatch(),
+    ConversationRenameRequested(
+      id=recent_row.id,
+      label=recent_row.label,
+      scope=None,
+    ),
+    model,
+  )
+  assert_true(
+    editing.conversation_rename is Some({ draft: "Add binary search", .. }),
+  )
   assert_eq(loose.length(), 1)
   assert_eq(loose[0].1.label, "Weather today")
   let active = {
@@ -162,7 +184,7 @@ test "independent sessions share one timeline across hosts and cloud, outside pr
     ],
   })
   let cloud_session : @cloud.Session = {
-    project_id: None,
+    location: Known(Standalone),
     github_resource: None,
     scheduled: false,
     pull_requests: [],

@@ -1,10 +1,10 @@
 ///|
 /// A saved PDF and the layout snapshot reused while editing its active block.
-struct Source {
+pub struct Source {
   doc : @pdf.PdfDocument
-  lines : Array[PdfBlock]?
-  mut draft : PdfDraft?
-  mut layout : (PdfBlock, @textedit.PreparedRichBlock)?
+  priv lines : Array[PdfBlock]?
+  priv mut draft : PdfDraft?
+  priv mut layout : (PdfBlock, @textedit.PreparedRichBlock)?
 }
 
 ///|
@@ -72,9 +72,9 @@ fn finite_rect_ok(b : @pdfgeom.PdfRectangle) -> Bool {
 }
 
 ///|
-priv struct PdfBlock {
+pub struct PdfBlock {
   raw : @textedit.EditableTextBlock
-  originals : Array[String]
+  priv originals : Array[String]
   line : @protocol.PdfEditableLine
 }
 
@@ -245,7 +245,7 @@ async fn[T] with_pdf_fonts(
 /// Writes are published only after the caller commits the bytes to its store.
 pub(all) enum Outcome {
   Reply(@protocol.EditPdfTextReply)
-  Write(Bytes, Source)
+  Write(Bytes, Source, original~ : PdfBlock?)
 }
 
 ///|
@@ -260,21 +260,22 @@ pub async fn Source::edit(
   let expected_pages = doc.endpage() catch {
     err => return Reply(PdfTextRefused(message=@pdfcore.pdf_error_summary(err)))
   }
-  let out_bytes = match request {
+  let (out_bytes, original) = match request {
     RestoreSnapshot(data_base64=restore_b64, ..) => {
       if preview {
         return Reply(
           PdfTextRefused(message="History restores cannot be previewed."),
         )
       }
-      @base64.decode(restore_b64) catch {
+      let bytes = @base64.decode(restore_b64) catch {
         _ =>
           return Reply(
             PdfTextRefused(message="Malformed PDF history snapshot."),
           )
       }
+      (bytes, None)
     }
-    ReplaceText(payload) => {
+    ReplaceText(payload, ..) => {
       if payload.page < 1 || payload.page > expected_pages {
         return Reply(
           PdfTextRefused(message="Page \{payload.page} is out of range."),
@@ -300,7 +301,7 @@ pub async fn Source::edit(
           ),
         )
       }
-      if source.draft is Some(draft) &&
+      let bytes = if source.draft is Some(draft) &&
         draft.payload == payload &&
         draft.fonts == config {
         draft.bytes
@@ -335,42 +336,46 @@ pub async fn Source::edit(
             )
         }
       }
+      (bytes, Some(original))
     }
   }
+  match source.verify_write(out_bytes, expected_pages, original) {
+    Ok(updated) => Write(out_bytes, updated, original~)
+    Err(message) => Reply(PdfTextRefused(message~))
+  }
+}
+
+///|
+/// Recheck the serialized document after a text edit or source-map update.
+pub fn Source::verify_write(
+  source : Source,
+  out_bytes : Bytes,
+  expected_pages : Int32,
+  original : PdfBlock?,
+) -> Result[Source, String] {
   if out_bytes.length() > MaxOfficeFileBytes {
-    return Reply(
-      PdfTextRefused(message="Edited PDF exceeds maximum supported size."),
-    )
+    return Err("Edited PDF exceeds maximum supported size.")
   }
   let reparsed = @pdf.pdf_read_document_from_bytes(out_bytes) catch {
-    err => return Reply(PdfTextRefused(message=@pdfcore.pdf_error_summary(err)))
+    err => return Err(@pdfcore.pdf_error_summary(err))
   }
   if reparsed.is_encrypted() {
-    return Reply(
-      PdfTextRefused(message="Encrypted PDFs cannot be edited in place."),
-    )
+    return Err("Encrypted PDFs cannot be edited in place.")
   }
   let reparsed_pages = reparsed.endpage() catch {
-    err => return Reply(PdfTextRefused(message=@pdfcore.pdf_error_summary(err)))
+    err => return Err(@pdfcore.pdf_error_summary(err))
   }
   guard reparsed_pages == expected_pages else {
-    return Reply(
-      PdfTextRefused(message="Edited PDF page count verification failed."),
-    )
+    return Err("Edited PDF page count verification failed.")
   }
-  let reuse = if request is ReplaceText(payload) {
-    source.lines.map(lines => (payload.page, lines))
+  let reuse = if original is Some(block) {
+    source.lines.map(lines => (block.line.page, lines))
   } else {
     None
   }
   let updated_lines = match pdf_blocks(reparsed, reuse?) {
     Ok(lines) => lines
-    Err(message) => return Reply(PdfTextRefused(message~))
+    Err(message) => return Err(message)
   }
-  Write(out_bytes, {
-    doc: reparsed,
-    lines: Some(updated_lines),
-    draft: None,
-    layout: None,
-  })
+  Ok({ doc: reparsed, lines: Some(updated_lines), draft: None, layout: None, })
 }

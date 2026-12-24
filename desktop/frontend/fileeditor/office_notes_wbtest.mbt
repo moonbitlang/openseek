@@ -55,6 +55,27 @@ test "PDF fit-page, invert, and speaker notes preferences update and survive own
 }
 
 ///|
+test "narrow Excel accepts width fitting until the reader chooses a zoom" {
+  let (state, ctx, _) = excel_copy_state()
+  let path = ctx.active_file.unwrap()
+  let fit = OfficeWidthFitted(
+    ctx.owner,
+    state.surface_epoch(ctx.owner),
+    path,
+    60,
+  )
+  let (_, wide) = update(test_emit(), fit, state, ctx)
+  assert_false(wide.office_zoom_preferences.contains(path))
+  let phone = { ..ctx, narrow: true, }
+  let (_, fitted) = update(test_emit(), fit, state, phone)
+  assert_eq(fitted.office_zoom_preferences[path].zoom, 60)
+  let (_, manual) = update(test_emit(), OfficeZoomChanged("100"), fitted, phone)
+  let (_, late) = update(test_emit(), fit, manual, phone)
+  assert_eq(late.office_zoom_preferences[path].zoom, 100)
+  assert_false(late.office_zoom_preferences[path].fit_width)
+}
+
+///|
 test "PowerPoint defaults to fit-width with slide thumbnails hidden until toggled" {
   let (state, ctx, path, _) = pdf_fixture()
   let pref = office_zoom_preference(state, path, @office_viewer.PowerPoint)

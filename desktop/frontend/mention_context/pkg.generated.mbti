@@ -11,6 +11,10 @@ import {
 // Values
 pub fn artifact_snapshot(String, String) -> ArtifactSnapshot?
 
+pub fn compose_pdf_manual_edit(Array[PdfManualEdit], PdfManualEdit) -> Array[PdfManualEdit]
+
+pub fn compose_pdf_manual_edits(Array[PdfManualEdit], Array[PdfManualEdit]) -> Array[PdfManualEdit]
+
 pub fn encode(Array[MentionRef], String) -> String
 
 pub fn glyph(MentionRef) -> String
@@ -25,7 +29,13 @@ pub fn office_selection_title(String) -> String
 
 pub fn parse(String) -> MentionMessage?
 
+pub fn prepend_pdf_manual_edits(Array[PdfManualEdit], String) -> String
+
 pub fn review_changes(Array[MentionRef]) -> Array[ReviewChanges]
+
+pub fn split_pdf_manual_edits(String) -> (Array[PdfManualEdit], String)
+
+pub fn strip_pdf_manual_edits(String) -> String
 
 pub fn target(MentionRef) -> Target?
 
@@ -96,6 +106,15 @@ pub(all) struct OfficeSelectionSummary {
   location : String?
 }
 pub fn OfficeSelectionSummary::heading(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfManualEdit {
+  pdf : String
+  typst_sources : Array[String]
+  page : Int32
+  original : String
+  updated : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ReviewChanges {

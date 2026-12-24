@@ -8,6 +8,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/viewer/diff_provider/moondiff",
   "moonbitlang/moonbit365_workspace/moon/types",
@@ -21,6 +22,7 @@ import {
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mention_context",
+  "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/frontend/office_capture",
   "openseek_desktop/frontend/office_location",
   "openseek_desktop/frontend/pdf_capture",
@@ -609,8 +611,8 @@ pub(all) struct PdfDocument {
   edit_mode : Bool
   text_lines : PdfTextLinesState
   known_sigs : Array[String]
-  undo_stack : Array[(Int32, Bytes)]
-  redo_stack : Array[(Int32, Bytes)]
+  undo_stack : Array[PdfHistoryEntry]
+  redo_stack : Array[PdfHistoryEntry]
 }
 
 #derive(Eq)
@@ -627,9 +629,20 @@ pub(all) enum PdfEditHistoryKind {
   PdfHistoryRedo
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfHistoryEntry {
+  page : Int32
+  bytes : Bytes
+  typst_patches : Array[@protocol.PdfTypstFilePatch]
+  original_text : String
+  edited_text : String
+  fallback_sources : Array[String]
+}
+
 #derive(Eq)
 pub(all) struct PdfJob {
   owner : @interop.ConversationIdentity
+  workspace : @common.Uri?
   epoch : Int32
   sig : String
   baseline : PdfDocument
@@ -655,6 +668,7 @@ pub(all) struct PdfSaved {
   bytes : Bytes
   sig : String
   lines : Array[@protocol.PdfEditableLine]
+  typst_sync : @protocol.PdfTypstSync
 }
 
 #derive(Eq)
@@ -830,6 +844,7 @@ pub(all) struct State {
   pdf_generation : Int32
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
+  pdf_manual_edits_outbox : Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)]
   explorer_mode : ExplorerMode
   search : @grep_search.State
   github_review : @github_review.State
@@ -905,6 +920,7 @@ pub fn State::accepts_pdf_callback(Self, Ctx, @interop.ConversationIdentity, Int
 pub fn State::accepts_review_context(Self, @mention_context.ReviewChanges) -> Bool
 pub fn State::accepts_watch(Self, Ctx, @common.Uri, String) -> Bool
 pub fn State::dismiss_office_selection(Self, Ctx, OfficeSelectionPreview) -> (@cmd.Cmd, Self)
+pub fn State::document_toolbar(Self, Ctx, @i18n.Locale, @mobile_shell.Form[Msg]) -> Map[String, @json.Json]?
 pub fn State::empty() -> Self
 pub fn State::has_pinned_office_selection(Self, Ctx) -> Bool
 pub fn State::is_pdf_text_editing(Self, Ctx) -> Bool
@@ -917,6 +933,7 @@ pub fn State::pending_region_feedback(Self, Ctx) -> RegionFeedbackDraft?
 pub fn State::prepare_owner(Self, @interop.ConversationIdentity, Array[@common.Uri], cloud_epoch? : Int32) -> Self
 pub fn State::retire_watcher(Self, @cmd.Emit[Msg], Ctx) -> (Self, @cmd.Cmd)
 pub fn State::start_office_region(Self, Ctx, @cmd.Emit[Msg]) -> (@cmd.Cmd, Self)
+pub fn State::take_pdf_manual_edits(Self) -> (Self, Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)])
 pub fn State::upload_pdf(Self, @cmd.Emit[Msg], Msg, String, String) -> @cmd.Cmd
 pub fn State::with_review_context_reveal(Self, @mention_context.ReviewChanges) -> Self
 pub fn State::with_review_navigation_destination(Self, Ctx, ChangedFile, Bool, cross_file? : Bool) -> Self
