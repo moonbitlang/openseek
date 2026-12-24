@@ -340,7 +340,7 @@ test "PDF text edit refusals and conflicts surface a visible error toast" {
         sig="pdf:1",
         generation=7,
         page=1,
-        result=Ok(PdfTextRefused(message="Missing glyph U+1F680")),
+        result=Err(Diagnostic("Missing glyph U+1F680")),
       ),
     ),
     saving,

@@ -2691,7 +2691,7 @@ fn update_inner(
     DownloadFile(desktop~, path~) =>
       start_download(dispatch, state, ctx, path, desktop~)
     // The application checks the current account before the browser handoff.
-    FileDownloadReady(..) => (@cmd.none, state)
+    FileDownloadReady(..) | PdfUploadReady(..) => (@cmd.none, state)
     FileDownloaded(owner~, auth_epoch~, generation~, path~, ..) => {
       guard accepts_download(state, ctx, owner, auth_epoch, generation, path) else {
         return (@cmd.none, state)
@@ -5504,6 +5504,7 @@ fn test_ctx() -> Ctx {
       session: "desktop-test",
     }),
     cloud_files: None,
+    cloud_scheduled: false,
     cloud_overview_open: false,
     feedback_enabled: true,
     request_epoch: 0,

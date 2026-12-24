@@ -165,21 +165,21 @@ test "unchanged Cloud PDF runtimes retain ready events while read epochs validat
 }
 
 ///|
-test "PDF editing is limited to the current Cloud workspace and authentication" {
-  let (_, _, _, original) = pdf_fixture()
+fn cloud_pdf_fixture() -> (State, Ctx, @common.Uri) raise {
+  let (_, _, _, pdf) = pdf_fixture()
   let ctx = cloud_ctx("account", "session", 4)
   let path = ctx.resource(Relative("report.pdf")).unwrap()
-  let artifact = @resource.join_relative(
-    ctx.cloud_artifact_root().unwrap(),
-    Relative("report.pdf"),
-  )
-  let other = cloud_ctx("account", "other", 4)
-    .resource(Relative("report.pdf"))
-    .unwrap()
-  let document = { ..original, status: PdfReady, }
+  let document = {
+    ..pdf,
+    status: PdfReady,
+    edit_mode: true,
+    text_lines: PdfTextLinesReady([
+      pdf_test_line(1, "a", "Alpha", 10, 20, 50, 35),
+    ]),
+  }
   let doc : Doc = {
     name: "report.pdf",
-    state: TabPdf(document~, sig="etag"),
+    state: TabPdf(document~, sig="a"),
     stale: false,
     review: None,
   }
@@ -187,10 +187,28 @@ test "PDF editing is limited to the current Cloud workspace and authentication" 
     ..State::empty(),
     owner: Some(ctx.owner),
     cloud_epoch: Some(4),
-    docs: Map([(path, doc), (artifact, doc), (other, doc)]),
+    docs: Map([(path, doc)]),
+    pdf_generation: pdf.generation,
   }
-  let ctx = { ..ctx, active_file: Some(path), open_files: [path], }
+  (state, { ..ctx, active_file: Some(path), open_files: [path], }, path)
+}
+
+///|
+test "PDF editing is limited to the current Cloud workspace and authentication" {
+  let (state, ctx, path) = cloud_pdf_fixture()
+  let artifact = @resource.join_relative(
+    ctx.cloud_artifact_root().unwrap(),
+    Relative("report.pdf"),
+  )
+  let other = cloud_ctx("account", "other", 4)
+    .resource(Relative("report.pdf"))
+    .unwrap()
+  state.docs[artifact] = state.docs[path]
+  state.docs[other] = state.docs[path]
   assert_true(pdf_supports_edit(state, ctx, path))
+  assert_false(
+    pdf_supports_edit(state, { ..ctx, cloud_scheduled: true, }, path),
+  )
   assert_false(pdf_supports_edit(state, ctx, artifact))
   assert_false(pdf_supports_edit(state, ctx, other))
   assert_false(pdf_supports_edit(state, { ..ctx, cloud_files: None, }, path))
@@ -205,9 +223,9 @@ test "PDF editing is limited to the current Cloud workspace and authentication" 
 
 ///|
 test "retiring a Cloud session forgets pending PDF writes and recovery drafts only for its files" {
-  let (_, _, host_path, document) = pdf_fixture()
-  let ctx = cloud_ctx("account", "session", 4)
-  let path = ctx.resource(Relative("report.pdf")).unwrap()
+  let (state, ctx, path) = cloud_pdf_fixture()
+  let host_path = test_file("report.pdf")
+  let document = pdf_in(state, path)
   let other = cloud_ctx("account", "other", 4)
     .resource(Relative("report.pdf"))
     .unwrap()
@@ -226,14 +244,57 @@ test "retiring a Cloud session forgets pending PDF writes and recovery drafts on
     recheck: false,
   }
   let state = {
-    ..State::empty(),
-    owner: Some(ctx.owner),
+    ..state,
     pdf_jobs: Map([(path, job)]),
     pdf_recovery: Map([(path, [draft]), (other, [draft]), (host_path, [draft])]),
   }
   let (retired, _) = forget_cloud_files(state, "account", session="session")
+  let ready = Msg::PdfUploadReady(path~, job~, page=1, bytes=document.bytes, lines=[])
+  let upload = (s : State) => {
+    s.upload_pdf(test_emit(), ready, "account", "live")
+  }
+  assert_false(physical_equal(upload(state), @cmd.none))
+  assert_true(physical_equal(upload(retired), @cmd.none))
+  let (signed_out, _) = forget_cloud_files(state, "account")
+  assert_true(physical_equal(upload(signed_out), @cmd.none))
   assert_false(retired.pdf_jobs.contains(path))
   assert_false(retired.pdf_recovery.contains(path))
   assert_true(retired.pdf_recovery.contains(other))
   assert_true(retired.pdf_recovery.contains(host_path))
+}
+
+///|
+test "Cloud saves during validation and keeps pending undo across conversations" {
+  let (state, ctx, path) = cloud_pdf_fixture()
+  let (_, refreshing) = update(
+    test_emit(),
+    RunSettled(owner=ctx.owner),
+    state,
+    ctx,
+  )
+  assert_true(refreshing.docs[path].stale)
+  let (_, saving) = update_pdf(
+    refreshing,
+    ctx,
+    PdfTextEditCommitted(owner=ctx.owner, epoch=0, path~, generation=7, edit={
+      path: path.path,
+      expected_sig: "a",
+      page: 1,
+      block_id: "a",
+      segments: ["Beta"],
+    }),
+  )
+  assert_eq(saving.pdf_write(path).queue().length(), 1)
+  let finish = saving.pdf_jobs[path].finished(
+    path,
+    1,
+    Ok({ bytes: b"%PDF-b", sig: "b", lines: [], }),
+  )
+  let (_, saved) = update_pdf(saving, ctx, finish)
+  assert_false(pdf_in(saved, path).matches_sig("b", "a"))
+  let (_, queued) = update_pdf(saving, ctx, PdfEditUndoRequested)
+  let other = cloud_ctx("account", "other", 4)
+  let (switched, _) = sync(test_emit(), queued, other)
+  let (_, background) = update_pdf(switched, other, finish)
+  assert_true(background.pdf_write(path) is Restoring(PdfHistoryUndo, ..))
 }

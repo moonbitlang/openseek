@@ -72,10 +72,6 @@ const source = page => page.locator('#viewer-host');
 
 async function openFiles(page, cloud) {
   await cloud.open();
-  await launchFiles(page);
-}
-
-async function launchFiles(page) {
   await page.locator('.right-panel-toggle').click();
   const launcher = page.locator('.dock-launcher');
   await launcher.getByRole('button', { name: /^Files / }).click();
@@ -249,7 +245,7 @@ test('Cloud PDF edits preview locally, save the rendered bytes and retain confli
   const writes = () => cloud.fileRequests.filter(r => r.method === 'POST');
   const updated = '云端修改';
   await editor.fill(updated);
-  await expect(editor.locator('..').locator('canvas:visible')).toBeVisible();
+  await expect(page.getByTestId('pdf-edit-preview')).toBeVisible();
   expect(writes()).toHaveLength(0);
   await editor.press('Enter');
   await expect(page.getByTitle(updated, { exact: true })).toBeVisible();
@@ -258,6 +254,7 @@ test('Cloud PDF edits preview locally, save the rendered bytes and retain confli
     authorization: 'Bearer ts_fixture-123',
     'content-type': 'application/pdf',
   });
+  await expect(page.locator('#openseek-office-surface')).toContainText(updated);
   expect(document.data_base64).not.toEqual(original);
   await page.getByTestId('pdf-undo').click();
   await expect(page.getByTitle(originalTitle, { exact: true })).toBeVisible();
@@ -265,13 +262,7 @@ test('Cloud PDF edits preview locally, save the rendered bytes and retain confli
   await page.getByTestId('pdf-redo').click();
   await expect(page.getByTitle(updated, { exact: true })).toBeVisible();
 
-  // Reload the bytes accepted by the server, independently of the edit overlay.
-  await page.locator('.editor-tab').filter({ hasText: name }).click({ button: 'right' });
-  await page.locator('#tab-actions-content').getByRole('menuitem', { name: 'Close', exact: true }).click();
-  await launchFiles(page);
-  await file(page, name).click();
-  await expect(page.locator('#openseek-office-surface')).toContainText(updated);
-  await page.getByTestId('pdf-edit-toggle').click();
+  // Keep the same tab open so the restored version is in its undo history.
   await page.getByTitle(updated, { exact: true }).click();
   // Another client replaces the file after the editor inspected its version.
   document.data_base64 = original;
@@ -280,6 +271,7 @@ test('Cloud PDF edits preview locally, save the rendered bytes and retain confli
   await page.locator('#pdf-recovery-toggle').click();
   await expect(page.getByTestId('pdf-recovery')).toContainText('Keep my changes');
   expect(document.data_base64).toEqual(original);
+  await expect(page.locator('#openseek-office-surface')).toContainText(originalTitle);
   expect(fileHostRequests(cloud)).toEqual([]);
 });
 

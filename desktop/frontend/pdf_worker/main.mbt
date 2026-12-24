@@ -1,72 +1,67 @@
 ///|
-// Requests are ordered so a later draft cannot evict its own source while a
-// fallback font is loading. The worker has no session credentials.
 extern "js" fn listen(
-  handle : (Bytes, String, String, Bool) -> @js_async.Promise[String],
+  handle : (@js.Nullable[Bytes], String) -> @js_async.Promise[Unit],
 ) -> Unit =
   #| handle => {
-  #|   let queue = Promise.resolve();
-  #|   self.onmessage = ({data: {id, bytes, sig, request, preview}}) => {
-  #|     queue = queue.then(() => handle(bytes, sig, request, preview))
-  #|       .then(reply => postMessage({id, reply}), () => postMessage({id}));
-  #|   };
+  #|   self.onmessage = ({data: {bytes, request}}) =>
+  #|     handle(bytes, request).catch(() => postMessage(null));
   #| }
 
 ///|
-let current : Ref[(String, @pdfedit.Source)?] = Ref(None)
+extern "js" fn respond(reply : String, bytes : @js.Nullable[Bytes]) -> Unit =
+  #| (reply, bytes) => postMessage({reply, bytes})
+
+///|
+let current : Ref[Result[@pdfedit.Source, @protocol.InspectPdfTextReply]?] = Ref(
+  None,
+)
 
 ///|
 async fn process(
-  bytes : Bytes,
-  sig : String,
-  request : String,
-  preview : Bool,
-) -> String {
-  let source = if bytes.is_empty() &&
-    current.val is Some((cached, source)) &&
-    cached == sig {
-    source
-  } else {
-    current.val = None
-    match @pdfedit.Source::open(bytes) {
-      Err(reply) if request.is_empty() => return reply.to_json().stringify()
-      Err(_) => fail("PDF cannot be edited")
-      Ok(source) => {
-        current.val = Some((sig, source))
-        source
+  bytes : Bytes?,
+  request : @protocol.PdfLayoutRequest,
+) -> (@protocol.PdfLayoutReply, Bytes?) {
+  if bytes is Some(data) {
+    current.val = Some(@pdfedit.Source::open(data))
+  }
+  let source = match current.val {
+    Some(Ok(source)) => source
+    Some(Err(PdfTextEncrypted)) => return (Encrypted, None)
+    Some(Err(PdfTextInspectFailed(message~))) => return (Failed(message), None)
+    _ => fail("Missing PDF source")
+  }
+  match request {
+    Inspect => (Lines(source.editable_lines()), None)
+    Preview(edit) | Save(edit) => {
+      let outcome = source.edit(
+        ReplaceText(edit),
+        { bundled_fonts_dir: None, allow_system_fonts: false, },
+        current_sig=edit.expected_sig,
+        preview=request is Preview(_),
+      )
+      match outcome {
+        Reply(reply) => (Edit(reply), None)
+        Write(bytes, updated) => {
+          current.val = Some(Ok(updated))
+          (Lines(updated.editable_lines()), Some(bytes))
+        }
       }
     }
   }
-  if request.is_empty() {
-    return @protocol.InspectPdfTextReply::PdfTextLines(
-        sig~,
-        lines=source.editable_lines(),
-      )
-      .to_json()
-      .stringify()
-  }
-  let edit : @protocol.PdfWriteRequest = @json.from_json(@json.parse(request))
-  let outcome = source.edit(
-    edit,
-    { bundled_fonts_dir: None, allow_system_fonts: false, },
-    current_sig=sig,
-    preview~,
-  )
-  let reply : @protocol.EditPdfTextReply = match outcome {
-    Reply(reply) => reply
-    Write(bytes, updated) =>
-      PdfTextSaved(
-        data_base64=@base64.encode(bytes),
-        sig~,
-        lines=updated.editable_lines(),
-      )
-  }
-  reply.to_json().stringify()
 }
 
 ///|
 fn main {
-  listen((bytes, sig, request, preview) => {
-    @js_async.Promise::from_async(() => process(bytes, sig, request, preview))
+  listen((bytes, request) => {
+    @js_async.Promise::from_async(() => {
+      let (reply, output) = process(
+        bytes.to_option(),
+        @json.from_json(@json.parse(request)),
+      )
+      respond(
+        ToJson::to_json(reply).stringify(),
+        @js.Nullable::from_option(output),
+      )
+    })
   })
 }

@@ -584,7 +584,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       sig="pdf:1",
       generation=7,
       page=2,
-      result=Ok(PdfTextConflict(current_sig=Some("pdf:external"))),
+      result=Err(PdfEditConflict),
     ),
   )
   assert_eq(conflicted.pdf_write(path), Idle)
@@ -613,7 +613,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       sig~,
       generation~,
       page=2,
-      result=Ok(
+      result=host_pdf_result(
         PdfTextSaved(data_base64=@base64.encode(bytes), sig=next, lines=[
           line, second_line,
         ]),
@@ -785,7 +785,7 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       sig="pdf:1",
       generation=7,
       page=1,
-      result=Ok(
+      result=host_pdf_result(
         PdfTextSaved(data_base64=@base64.encode(bytes_v2), sig="pdf:2", lines=[
           line1_v2,
         ]),
@@ -898,7 +898,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
       sig~,
       generation~,
       page=1,
-      result=Ok(reply),
+      result=host_pdf_result(reply),
     )
   }
   for

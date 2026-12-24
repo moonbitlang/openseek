@@ -385,6 +385,21 @@ fn delegate_file_editor_update(
   msg : @fileeditor.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  if msg is @fileeditor.PdfUploadReady(..) {
+    guard model.account is Some(auth) &&
+      model.cloud.user_id == Some(auth.user.user_id) else {
+      return (@cmd.none, model)
+    }
+    return (
+      model.file_panel.upload_pdf(
+        dispatch.map(next => FileEditor(next)),
+        msg,
+        auth.user.user_id,
+        auth.token,
+      ),
+      model,
+    )
+  }
   if msg
     is (@fileeditor.FileDownloadReady(owner~, auth_epoch~, ..)
     | @fileeditor.FileDownloaded(owner~, auth_epoch~, ..)) {

@@ -9,6 +9,7 @@ fn pdf_supports_edit(state : State, ctx : Ctx, path : @common.Uri) -> Bool {
   (match ctx.owner {
     Host(host) => @resource.belongs_to(path, host.channel)
     Cloud(..) =>
+      !ctx.cloud_scheduled &&
       state.owner == Some(ctx.owner) &&
       ctx.cloud_files is Some(files) &&
       state.cloud_epoch == Some(files.epoch) &&
@@ -39,55 +40,52 @@ fn sync_pdf_edit_mode_command(
     PdfTextLinesIdle => {
       let owner = ctx.owner
       let epoch = state.surface_epoch(owner)
-      pdf_request(
-        owner,
-        path,
-        @commands.fs_inspect_pdf_text,
-        { path: path.path, },
-        () => client_pdf_request(document.bytes, sig),
-        result => {
-          dispatch(
-            PdfTextLinesLoaded(
-              owner~,
-              epoch~,
-              path~,
-              sig~,
-              generation=document.generation,
-              result~,
-            ),
-          )
-        },
-      )
+      pdf_command(dispatch, () => {
+        let result : Result[@protocol.InspectPdfTextReply, Failure] = match
+          owner {
+          Host(host) =>
+            Ok(
+              @interop.bridge_request(
+                host.channel,
+                @commands.fs_inspect_pdf_text,
+                { path: path.path, },
+              ),
+            ) catch {
+              error => Err(Bridge(@interop.bridge_problem(error)))
+            }
+          Cloud(..) =>
+            try {
+              match client_pdf_request(document.bytes, Inspect) {
+                (Lines(lines), _) =>
+                  Ok(@protocol.InspectPdfTextReply::PdfTextLines(sig~, lines~))
+                (Encrypted, _) => Ok(PdfTextEncrypted)
+                (Failed(message), _) => Ok(PdfTextInspectFailed(message~))
+                _ => Err(PdfPreviewFailed)
+              }
+            } catch {
+              _ => Err(PdfPreviewFailed)
+            }
+        }
+        PdfTextLinesLoaded(
+          owner~,
+          epoch~,
+          path~,
+          sig~,
+          generation=document.generation,
+          result~,
+        )
+      })
     }
   }
 }
 
 ///|
-fn[Payload : ToJson, Reply : FromJson] pdf_request(
-  owner : @interop.ConversationIdentity,
-  path : @common.Uri,
-  command : @commands.Command[Payload, Reply],
-  payload : Payload,
-  cloud : async () -> Reply,
-  finish : (Result[Reply, Failure]) -> @cmd.Cmd,
+fn pdf_command(
+  dispatch : @cmd.Emit[Msg],
+  run : async () -> Msg noraise,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let result : Result[Reply, Failure] = match owner {
-        Host(host) if @resource.belongs_to(path, host.channel) =>
-          Ok(@interop.bridge_request(host.channel, command, payload)) catch {
-            error => Err(Bridge(@interop.bridge_problem(error)))
-          }
-        Host(_) => Err(HostFileOwnerChanged)
-        Cloud(..) =>
-          Ok(cloud()) catch {
-            SourceError(failure) => Err(failure)
-            _ => Err(PdfPreviewFailed)
-          }
-      }
-      scheduler.add(finish(result))
-    })
-    |> ignore
+    @js.Promise::from_async(() => scheduler.add(dispatch(run()))) |> ignore
   })
 }
 
@@ -130,7 +128,10 @@ fn update_pdf_edit_active(
     ) {
     return (@cmd.none, state)
   }
-  guard pdf_supports_edit(state, ctx, path) && !state.docs[path].stale else {
+  // An already open editor may commit during Cloud revalidation. The write
+  // itself is conditional on the revision the user actually edited.
+  guard pdf_supports_edit(state, ctx, path) &&
+    (!state.docs[path].stale || (ctx.owner is Cloud(..) && document.edit_mode)) else {
     return (@cmd.none, state)
   }
   let current = state.pdf_write(path)
@@ -192,7 +193,7 @@ fn update_pdf_edit_active(
       )
     }
     PdfTextEditCommitted(owner~, epoch~, path=commit_path, generation~, edit~) => {
-      guard state.accepts_pdf_callback(
+      guard state.accepts_pdf_runtime(
           ctx,
           owner,
           epoch,
@@ -246,7 +247,7 @@ fn update_pdf_edit_active(
   guard dispatch is Some(emit) else { return (@cmd.none, next) }
   let sync = sync_pdf_edit_mode_command(emit, next, ctx, path, sig, document)
   guard current is Idle else { return (sync, next) }
-  (@cmd.batch([sync, submit_pdf_write(emit, ctx, path, job)]), next)
+  (@cmd.batch([sync, submit_pdf_write(emit, path, job)]), next)
 }
 
 ///|

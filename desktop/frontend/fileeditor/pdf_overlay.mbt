@@ -127,12 +127,11 @@ fn mount_pdf_edit_overlay_cmd(
                 edit,
               )
             Cloud(..) =>
-              client_pdf_request(
-                document.bytes,
-                sig,
-                write=ReplaceText(edit),
-                preview=true,
-              )
+              match client_pdf_request(document.bytes, Preview(edit)) {
+                (Edit(reply), _) => reply
+                (Failed(message), _) => PdfTextRefused(message~)
+                _ => fail("Cannot preview PDF")
+              }
           }
         },
         path: path.path,

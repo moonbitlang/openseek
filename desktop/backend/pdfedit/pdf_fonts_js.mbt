@@ -16,7 +16,7 @@ async fn PdfFontConfig::find(
   _self : PdfFontConfig,
   style : @textedit.PdfFontStyleProfile,
   cp : Int32,
-) -> @textedit.FallbackFontData? {
+) -> Result[@textedit.FallbackFontData?, String] {
   let family = if style.is_monospace {
     "LiberationMono"
   } else if style.is_serif {
@@ -39,18 +39,30 @@ async fn PdfFontConfig::find(
   } else {
     [latin, cjk]
   }
+  let mut failed = None
   for name in names {
     let bytes = match faces.get(name) {
       Some(data) => data
       None => {
-        let data = load_face(name).wait() catch { _ => continue }
+        let data = load_face(name).wait() catch {
+          _ => {
+            failed = Some(name)
+            continue
+          }
+        }
         faces[name] = data
         data
       }
     }
     if @pdf.pdf_sfnt_has_glyph(bytes, cp, face_index=0) {
-      return Some({ basefont_name: name, bytes, face_index: 0, })
+      return Ok(Some({ basefont_name: name, bytes, face_index: 0, }))
     }
   }
-  None
+  match failed {
+    Some(name) =>
+      Err(
+        "Could not download PDF font \{name}. Check your connection and try again.",
+      )
+    None => Ok(None)
+  }
 }

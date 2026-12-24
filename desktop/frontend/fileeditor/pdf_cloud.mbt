@@ -1,108 +1,93 @@
 ///|
 #external
-priv type LayoutWorker
+priv type LayoutResult
 
 ///|
-// Keep one worker warm while editing. Send a saved revision only once, even
-// if several preview requests arrive before the first has finished.
-extern "js" fn layout_worker() -> LayoutWorker =
-  #| () => {
-  #|   let worker, source, version, timer, seq = 0;
-  #|   const pending = new Map();
+// Serialize requests against one worker. Its cached Source follows the last
+// successful response, including the updated document returned by a write.
+extern "js" fn run_layout(
+  url : String,
+  bytes : Bytes,
+  request : String,
+) -> @js.Promise[LayoutResult] =
+  #| (() => {
+  #|   let worker, source, timer, queue = Promise.resolve();
   #|   function stop() {
   #|     worker?.terminate();
   #|     worker = source = null;
-  #|     for (const {reject} of pending.values()) reject(new Error("PDF worker stopped"));
-  #|     pending.clear();
   #|   }
-  #|   return (url, bytes, sig, request, preview) => new Promise((resolve, reject) => {
-  #|     clearTimeout(timer);
-  #|     if (!worker) {
-  #|       worker = new Worker(url);
-  #|       worker.onerror = worker.onmessageerror = stop;
-  #|       worker.onmessage = ({data: {id, reply}}) => {
-  #|         const call = pending.get(id);
-  #|         pending.delete(id);
-  #|         if (reply) call.resolve(reply);
-  #|         else call.reject(new Error("PDF layout failed"));
-  #|         if (!pending.size) timer = setTimeout(stop, 60000);
+  #|   return (url, bytes, request) => {
+  #|     const result = queue.then(() => new Promise((resolve, reject) => {
+  #|       clearTimeout(timer);
+  #|       worker ??= new Worker(url);
+  #|       worker.onerror = worker.onmessageerror = reject;
+  #|       worker.onmessage = ({data}) => {
+  #|         if (!data) return reject(new Error("PDF layout failed"));
+  #|         source = data.bytes ?? bytes;
+  #|         worker.onmessage = null;
+  #|         timer = setTimeout(stop, 60000);
+  #|         resolve(data);
   #|       };
-  #|     }
-  #|     const id = ++seq;
-  #|     worker.postMessage({id, bytes: bytes === source && version === sig && request ? new Uint8Array() : bytes, sig, request, preview});
-  #|     source = bytes;
-  #|     version = sig;
-  #|     pending.set(id, {resolve, reject});
-  #|   });
-  #| }
+  #|       worker.postMessage({bytes: source === bytes ? null : bytes, request});
+  #|     }));
+  #|     queue = result.then(() => {}, stop);
+  #|     return result;
+  #|   };
+  #| })()
 
 ///|
-let pdf_layout_worker : LayoutWorker = layout_worker()
+extern "js" fn LayoutResult::reply(self : LayoutResult) -> String =
+  #| result => result.reply
 
 ///|
-extern "js" fn LayoutWorker::run(
-  self : LayoutWorker,
-  url : String,
+extern "js" fn LayoutResult::bytes(self : LayoutResult) -> @js.Nullable[Bytes] =
+  #| result => result.bytes
+
+///|
+async fn client_pdf_request(
   bytes : Bytes,
-  sig : String,
-  request : String,
-  preview : Bool,
-) -> @js.Promise[String] =
-  #| (run, ...args) => run(...args)
-
-///|
-async fn[T : FromJson] client_pdf_request(
-  bytes : Bytes,
-  sig : String,
-  write? : @protocol.PdfWriteRequest,
-  preview~ : Bool = false,
-) -> T {
-  let request = write.map_or("", w => w.to_json().stringify())
-  let raw = pdf_layout_worker
-    .run(
-      @interop.resolve_asset_url("/assets/pdf-worker.js"),
-      bytes,
-      sig,
-      request,
-      preview,
-    )
-    .wait()
-  @json.from_json(@json.parse(raw))
+  request : @protocol.PdfLayoutRequest,
+) -> (@protocol.PdfLayoutReply, Bytes?) {
+  let result = run_layout(
+    @interop.resolve_asset_url("/assets/pdf-worker.js"),
+    bytes,
+    ToJson::to_json(request).stringify(),
+  ).wait()
+  let reply : @protocol.PdfLayoutReply = @json.from_json(
+    @json.parse(result.reply()),
+  )
+  (reply, result.bytes().to_option())
 }
 
 ///|
-async fn save_cloud_pdf(
-  ctx : Ctx,
-  path : @common.Uri,
-  job : PdfJob,
-  payload : @protocol.PdfWriteRequest,
-) -> @protocol.EditPdfTextReply {
-  guard job.owner == ctx.owner &&
-    ctx.owner is @interop.Cloud(session~, ..) &&
-    ctx.cloud_files is Some(files) &&
-    ctx.cloud_file_target(path) is Some((Workspace, relative)) else {
-    raise SourceError(CloudFileOwnershipLost)
+/// Authorize the upload after layout. Switching viewers keeps the original
+/// job alive, while retiring a session or account removes it.
+pub fn State::upload_pdf(
+  self : State,
+  dispatch : @cmd.Emit[Msg],
+  msg : Msg,
+  account : String,
+  token : String,
+) -> @cmd.Cmd {
+  guard msg is PdfUploadReady(path~, job~, page~, bytes~, lines~) &&
+    job.owner is Cloud(account=user, session~) &&
+    user == account &&
+    self.pdf_jobs.get(path) is Some(current) &&
+    physical_equal(current.baseline, job.baseline) &&
+    @resource.cloud_root(@cloud.cloud_origin, account, session) is Some(root) &&
+    @resource.relative_to(path, root) is Some(relative) else {
+    return @cmd.none
   }
-  let reply : @protocol.EditPdfTextReply = client_pdf_request(
-    job.baseline.bytes,
-    job.sig,
-    write=payload,
-  )
-  guard reply is PdfTextSaved(data_base64~, lines~, ..) else { return reply }
-  let bytes = @base64.decode(data_base64)
-  let saved = @cloud_client.save_pdf(
-    files.token,
-    session,
-    relative.0,
-    job.sig,
-    bytes,
-  ) catch {
-    @cloud_client.RequestError::RequestError(failure) =>
-      raise SourceError(Cloud(failure))
-    error => raise error
-  }
-  match saved {
-    None => PdfTextConflict(current_sig=None)
-    Some(sig) => PdfTextSaved(data_base64~, sig~, lines~)
-  }
+  pdf_command(dispatch, () => {
+    let result : Result[PdfSaved, Failure] = try {
+      match @cloud_client.save_pdf(token, session, relative.0, job.sig, bytes) {
+        Some(sig) => Ok(PdfSaved::{ bytes, sig, lines, })
+        None => Err(PdfEditConflict)
+      }
+    } catch {
+      @cloud_client.RequestError::RequestError(failure) => Err(Cloud(failure))
+      _ => Err(Cloud(Unreachable))
+    }
+    job.finished(path, page, result)
+  })
 }

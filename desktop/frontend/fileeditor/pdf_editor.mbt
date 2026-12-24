@@ -400,6 +400,7 @@ async fn PdfEditor::render(self : PdfEditor, revision : Int32) -> Unit {
     return
   }
   canvas.set_attribute("class", "pdf-inplace-preview")
+  canvas.set_attribute("data-testid", "pdf-edit-preview")
   self.layer.replace_child(canvas.as_node(), self.canvas.as_node())
   self.canvas = canvas
   self.rendered = text

@@ -1547,6 +1547,21 @@ pub(all) struct PdfEditableSpan {
 pub impl @json.FromJson for PdfEditableSpan
 pub impl @json.ToJson for PdfEditableSpan
 
+#derive(@json.FromJson, @json.ToJson)
+pub(all) enum PdfLayoutReply {
+  Lines(Array[PdfEditableLine])
+  Encrypted
+  Failed(String)
+  Edit(EditPdfTextReply)
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) enum PdfLayoutRequest {
+  Inspect
+  Preview(EditPdfTextPayload)
+  Save(EditPdfTextPayload)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum PdfWriteRequest {
   ReplaceText(EditPdfTextPayload)

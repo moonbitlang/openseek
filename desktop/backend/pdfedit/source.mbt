@@ -224,12 +224,14 @@ async fn[T] with_pdf_fonts(
     missing = None
     try apply(fonts) catch {
       FallbackGlyphMissing(codepoint~, ..) as err => {
-        guard missing is Some((profile, cp)) &&
-          cp == codepoint &&
-          config.find(profile, cp) is Some(font) else {
+        guard missing is Some((profile, cp)) && cp == codepoint else {
           return Err(pdf_textedit_error_message(err))
         }
-        loaded.push((profile, font))
+        match config.find(profile, cp) {
+          Ok(Some(font)) => loaded.push((profile, font))
+          Ok(None) => return Err(pdf_textedit_error_message(err))
+          Err(message) => return Err(message)
+        }
         continue
       }
       err => return Err(pdf_textedit_error_message(err))

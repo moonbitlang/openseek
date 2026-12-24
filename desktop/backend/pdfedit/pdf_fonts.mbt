@@ -165,7 +165,7 @@ async fn PdfFontConfig::find(
   self : PdfFontConfig,
   profile : @textedit.PdfFontStyleProfile,
   codepoint : Int32,
-) -> @textedit.FallbackFontData? {
+) -> Result[@textedit.FallbackFontData?, String] {
   let exact = []
   let other : Map[String, Array[(String, String, Int32)]] = Map([])
   if self.allow_system_fonts {
@@ -184,7 +184,7 @@ async fn PdfFontConfig::find(
       }
     }
     if resolve_pdf_fonts(exact, profile, codepoint) is Some(font) {
-      return Some(font)
+      return Ok(Some(font))
     }
   }
   // The packaged directory is populated from OfficeFontFiles at build time.
@@ -197,13 +197,13 @@ async fn PdfFontConfig::find(
     ]
     if resolve_pdf_fonts(packaged, profile, codepoint, packaged=true)
       is Some(font) {
-      return Some(font)
+      return Ok(Some(font))
     }
   }
   for _, group in other {
     if resolve_pdf_fonts(group, profile, codepoint) is Some(font) {
-      return Some(font)
+      return Ok(Some(font))
     }
   }
-  None
+  Ok(None)
 }

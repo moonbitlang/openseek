@@ -1358,6 +1358,7 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // stable owner lets an interrupted changed-file review resume after Repair
     // without ever treating the project root as a fallback checkout.
     owner: model.dock_owner(),
+    cloud_scheduled: model.scheduled_cloud_run(),
     cloud_overview_open: device_overview ||
     (
       model.overview_open &&
