@@ -23,6 +23,7 @@ fn rebase_pdf_queue(
 ///|
 fn submit_pdf_write(
   dispatch : @cmd.Emit[Msg],
+  ctx : Ctx,
   path : @common.Uri,
   job : PdfJob,
 ) -> @cmd.Cmd {
@@ -45,19 +46,26 @@ fn submit_pdf_write(
     }
     _ => return @cmd.none
   }
-  pdf_request(owner, path, @commands.fs_edit_pdf_text, payload, result => {
-    dispatch(
-      PdfTextEditFinished(
-        owner~,
-        epoch~,
-        path~,
-        sig~,
-        generation~,
-        page~,
-        result~,
-      ),
-    )
-  })
+  pdf_request(
+    owner,
+    path,
+    @commands.fs_edit_pdf_text,
+    payload,
+    () => save_cloud_pdf(ctx, path, job, payload),
+    result => {
+      dispatch(
+        PdfTextEditFinished(
+          owner~,
+          epoch~,
+          path~,
+          sig~,
+          generation~,
+          page~,
+          result~,
+        ),
+      )
+    },
+  )
 }
 
 ///|
@@ -155,6 +163,10 @@ fn finish_pdf_write(
   }
   let saved = job.saved(page, state.pdf_generation + 1, result)
   let (next, failure) = match saved {
+    Ok((next, _)) if owner is @interop.Cloud(..) &&
+      !(next.write is Idle) &&
+      (owner != ctx.owner || !state.accepts_surface_epoch(ctx, owner, epoch)) =>
+      ({ ..next, write: Idle, }, Some(CloudFileOwnershipLost))
     Ok(outcome) => outcome
     Err(error) => ({ ..job, write: Idle, }, Some(error))
   }
@@ -175,7 +187,7 @@ fn finish_pdf_write(
   }
   let cmds = []
   if !(next.write is Idle) && dispatch is Some(emit) {
-    cmds.push(submit_pdf_write(emit, path, next))
+    cmds.push(submit_pdf_write(emit, ctx, path, next))
   }
   let queue = job.write.queue()
   if saved is Ok(_) &&
@@ -202,8 +214,7 @@ fn finish_pdf_write(
   guard state.docs.get(path)
     is Some({ state: TabPdf(document~, sig=current), review: None, .. } as doc) &&
     ctx.checkout_ready() &&
-    ctx.owner is @interop.Host(host) &&
-    @resource.belongs_to(path, host.channel) else {
+    pdf_supports_edit(state, ctx, path) else {
     return (@cmd.batch(cmds), state)
   }
   let active = ctx.active_history_diff is None && ctx.active_file == Some(path)
@@ -216,13 +227,27 @@ fn finish_pdf_write(
     dispatch is Some(emit) &&
     (job.recheck || !attached || failure is Some(PdfEditConflict)) {
     cmds.push(
-      stat_files(
-        emit,
-        host,
-        state.request_epoch,
-        [path],
-        recheck_diagnostics=false,
-      ),
+      match ctx.owner {
+        Host(host) =>
+          stat_files(
+            emit,
+            host,
+            state.request_epoch,
+            [path],
+            recheck_diagnostics=false,
+          )
+        Cloud(session~, ..) =>
+          cloud_stat_files(
+            emit,
+            ctx,
+            session,
+            state.request_epoch,
+            [path],
+            state.docs,
+            baseline=false,
+            recheck_diagnostics=false,
+          )
+      },
     )
   }
   guard attached else { return (@cmd.batch(cmds), state) }

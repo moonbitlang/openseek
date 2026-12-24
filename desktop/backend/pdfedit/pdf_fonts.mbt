@@ -161,13 +161,6 @@ async fn resolve_pdf_fonts(
 }
 
 ///|
-#derive(Eq)
-priv struct PdfFontConfig {
-  bundled_fonts_dir : String?
-  allow_system_fonts : Bool
-}
-
-///|
 async fn PdfFontConfig::find(
   self : PdfFontConfig,
   profile : @textedit.PdfFontStyleProfile,

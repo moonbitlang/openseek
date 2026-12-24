@@ -163,3 +163,77 @@ test "unchanged Cloud PDF runtimes retain ready events while read epochs validat
     ),
   )
 }
+
+///|
+test "PDF editing is limited to the current Cloud workspace and authentication" {
+  let (_, _, _, original) = pdf_fixture()
+  let ctx = cloud_ctx("account", "session", 4)
+  let path = ctx.resource(Relative("report.pdf")).unwrap()
+  let artifact = @resource.join_relative(
+    ctx.cloud_artifact_root().unwrap(),
+    Relative("report.pdf"),
+  )
+  let other = cloud_ctx("account", "other", 4)
+    .resource(Relative("report.pdf"))
+    .unwrap()
+  let document = { ..original, status: PdfReady, }
+  let doc : Doc = {
+    name: "report.pdf",
+    state: TabPdf(document~, sig="etag"),
+    stale: false,
+    review: None,
+  }
+  let state = {
+    ..State::empty(),
+    owner: Some(ctx.owner),
+    cloud_epoch: Some(4),
+    docs: Map([(path, doc), (artifact, doc), (other, doc)]),
+  }
+  let ctx = { ..ctx, active_file: Some(path), open_files: [path], }
+  assert_true(pdf_supports_edit(state, ctx, path))
+  assert_false(pdf_supports_edit(state, ctx, artifact))
+  assert_false(pdf_supports_edit(state, ctx, other))
+  assert_false(pdf_supports_edit(state, { ..ctx, cloud_files: None, }, path))
+  assert_false(
+    pdf_supports_edit(
+      state,
+      { ..ctx, cloud_files: Some({ token: "renewed", epoch: 5, }), },
+      path,
+    ),
+  )
+}
+
+///|
+test "retiring a Cloud session forgets pending PDF writes and recovery drafts only for its files" {
+  let (_, _, host_path, document) = pdf_fixture()
+  let ctx = cloud_ctx("account", "session", 4)
+  let path = ctx.resource(Relative("report.pdf")).unwrap()
+  let other = cloud_ctx("account", "other", 4)
+    .resource(Relative("report.pdf"))
+    .unwrap()
+  let draft : PdfDraft = {
+    page: 1,
+    line_id: "line",
+    original: "one",
+    text: "two",
+  }
+  let job : PdfJob = {
+    owner: ctx.owner,
+    epoch: 1,
+    sig: "etag",
+    baseline: document,
+    write: Restoring(PdfHistoryUndo, after=[]),
+    recheck: false,
+  }
+  let state = {
+    ..State::empty(),
+    owner: Some(ctx.owner),
+    pdf_jobs: Map([(path, job)]),
+    pdf_recovery: Map([(path, [draft]), (other, [draft]), (host_path, [draft])]),
+  }
+  let (retired, _) = forget_cloud_files(state, "account", session="session")
+  assert_false(retired.pdf_jobs.contains(path))
+  assert_false(retired.pdf_recovery.contains(path))
+  assert_true(retired.pdf_recovery.contains(other))
+  assert_true(retired.pdf_recovery.contains(host_path))
+}

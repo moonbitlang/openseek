@@ -6,7 +6,7 @@ priv struct PdfEditView {
   generation : Int32
   write : PdfWriteState
   lines : Array[@protocol.PdfEditableLine]
-  channel : @interop.ChannelId
+  preview : async (@protocol.EditPdfTextPayload) -> @protocol.EditPdfTextReply
   path : String
   sig : String
   edit_label : String
@@ -86,7 +86,7 @@ fn mount_pdf_edit_overlay_cmd(
   lines : Array[@protocol.PdfEditableLine],
 ) -> @cmd.Cmd {
   let owner = ctx.owner
-  guard owner is @interop.Host(host) else { return @cmd.none }
+  guard pdf_supports_edit(state, ctx, path) else { return @cmd.none }
   let epoch = state.surface_epoch(owner)
   let generation = document.generation
   @cmd.custom_cmd(
@@ -118,7 +118,23 @@ fn mount_pdf_edit_overlay_cmd(
       let send = (msg : Msg) => scheduler.add(dispatch(msg))
       let view : PdfEditView = {
         by_page,
-        channel: host.channel,
+        preview: edit => {
+          match owner {
+            Host(host) =>
+              @interop.bridge_request(
+                host.channel,
+                @commands.fs_preview_pdf_text,
+                edit,
+              )
+            Cloud(..) =>
+              client_pdf_request(
+                document.bytes,
+                sig,
+                write=ReplaceText(edit),
+                preview=true,
+              )
+          }
+        },
         path: path.path,
         sig,
         generation,

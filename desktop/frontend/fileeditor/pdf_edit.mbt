@@ -4,10 +4,16 @@ pub fn State::is_pdf_text_editing(self : State, ctx : Ctx) -> Bool {
 }
 
 ///|
-fn pdf_supports_host_edit(state : State, ctx : Ctx, path : @common.Uri) -> Bool {
-  ctx.owner is @interop.Host(host) &&
-  @resource.belongs_to(path, host.channel) &&
-  state.docs.get(path) is Some({ review: None, .. })
+fn pdf_supports_edit(state : State, ctx : Ctx, path : @common.Uri) -> Bool {
+  state.docs.get(path) is Some({ review: None, .. }) &&
+  (match ctx.owner {
+    Host(host) => @resource.belongs_to(path, host.channel)
+    Cloud(..) =>
+      state.owner == Some(ctx.owner) &&
+      ctx.cloud_files is Some(files) &&
+      state.cloud_epoch == Some(files.epoch) &&
+      ctx.cloud_file_target(path) is Some((Workspace, _))
+  })
 }
 
 ///|
@@ -38,6 +44,7 @@ fn sync_pdf_edit_mode_command(
         path,
         @commands.fs_inspect_pdf_text,
         { path: path.path, },
+        () => client_pdf_request(document.bytes, sig),
         result => {
           dispatch(
             PdfTextLinesLoaded(
@@ -61,15 +68,22 @@ fn[Payload : ToJson, Reply : FromJson] pdf_request(
   path : @common.Uri,
   command : @commands.Command[Payload, Reply],
   payload : Payload,
+  cloud : async () -> Reply,
   finish : (Result[Reply, Failure]) -> @cmd.Cmd,
 ) -> @cmd.Cmd {
-  guard owner is @interop.Host(host) && @resource.belongs_to(path, host.channel) else {
-    return @cmd.none
-  }
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let result = Ok(@interop.bridge_request(host.channel, command, payload)) catch {
-        error => Err(Bridge(@interop.bridge_problem(error)))
+      let result : Result[Reply, Failure] = match owner {
+        Host(host) if @resource.belongs_to(path, host.channel) =>
+          Ok(@interop.bridge_request(host.channel, command, payload)) catch {
+            error => Err(Bridge(@interop.bridge_problem(error)))
+          }
+        Host(_) => Err(HostFileOwnerChanged)
+        Cloud(..) =>
+          Ok(cloud()) catch {
+            SourceError(failure) => Err(failure)
+            _ => Err(PdfPreviewFailed)
+          }
       }
       scheduler.add(finish(result))
     })
@@ -116,12 +130,13 @@ fn update_pdf_edit_active(
     ) {
     return (@cmd.none, state)
   }
-  guard !state.docs[path].stale else { return (@cmd.none, state) }
+  guard pdf_supports_edit(state, ctx, path) && !state.docs[path].stale else {
+    return (@cmd.none, state)
+  }
   let current = state.pdf_write(path)
   let write : PdfWriteState = match msg {
     PdfEditModeToggled => {
-      guard pdf_supports_host_edit(state, ctx, path) &&
-        document.status is PdfReady &&
+      guard document.status is PdfReady &&
         current is Idle &&
         !(state.has_pinned_office_selection(ctx) ||
         state.pending_pdf_capture(ctx) is Some(_)) else {
@@ -164,9 +179,7 @@ fn update_pdf_edit_active(
       }
     }
     PdfEditUndoRequested | PdfEditRedoRequested => {
-      guard pdf_supports_host_edit(state, ctx, path) &&
-        document.edit_mode &&
-        document.status is PdfReady else {
+      guard document.edit_mode && document.status is PdfReady else {
         return (@cmd.none, state)
       }
       document.request_history(
@@ -233,7 +246,7 @@ fn update_pdf_edit_active(
   guard dispatch is Some(emit) else { return (@cmd.none, next) }
   let sync = sync_pdf_edit_mode_command(emit, next, ctx, path, sig, document)
   guard current is Idle else { return (sync, next) }
-  (@cmd.batch([sync, submit_pdf_write(emit, path, job)]), next)
+  (@cmd.batch([sync, submit_pdf_write(emit, ctx, path, job)]), next)
 }
 
 ///|

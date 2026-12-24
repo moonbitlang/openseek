@@ -1,6 +1,6 @@
 ///|
-fn PdfEditSource::lookup(
-  self : PdfEditSource,
+fn Source::lookup(
+  self : Source,
   edit : @protocol.EditPdfTextPayload,
 ) -> Result[PdfBlock?, String] {
   let matches = (b : PdfBlock) => {
@@ -23,8 +23,8 @@ fn PdfEditSource::lookup(
 
 ///|
 // Every draft starts from the same saved block, even after a reflow or deletion.
-async fn PdfEditSource::preview_layout(
-  self : PdfEditSource,
+async fn Source::preview_layout(
+  self : Source,
   original : PdfBlock,
   payload : @protocol.EditPdfTextPayload,
   segments : Array[@textedit.PdfRichSegment],

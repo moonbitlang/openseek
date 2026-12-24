@@ -1,0 +1,33 @@
+import {
+  "moonbitlang/pdflite" @pdf,
+  "moonbitlang/pdflite/core" @pdfcore,
+  "moonbitlang/pdflite/geometry" @pdfgeom,
+  "moonbitlang/pdflite/textedit",
+  "openseek_desktop/protocol",
+  "moonbitlang/core/encoding/base64",
+}
+
+#cfg(target="native")
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+}
+
+#cfg(target="js")
+import {
+  "moonbitlang/async/js_async",
+}
+
+supported_targets = "+native+js"
+
+options(
+  targets: {
+    "pdf_fonts.mbt": [ "native" ],
+    "pdf_fonts_js.mbt": [ "js" ],
+    "pdf_preview_wbtest.mbt": [ "native" ],
+  },
+  "allow-experimental-packages": [
+    "moonbitlang/core/async",
+    "moonbitlang/core/async/fs",
+  ],
+)

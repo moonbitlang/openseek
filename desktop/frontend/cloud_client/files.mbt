@@ -449,3 +449,31 @@ pub async fn download_file(
   check_status(response.code)
   data.binary()
 }
+
+///|
+/// Replace the exact workspace revision read by the editor. Missing files
+/// and stale revisions both require reloading rather than retrying the write.
+pub async fn save_pdf(
+  token : String,
+  session : String,
+  path : String,
+  expected_sig : String,
+  bytes : Bytes,
+) -> String? {
+  let url = cloud_origin +
+    "/v1/sessions/\{@uri.encode_component(session)}/files/pdf?path=\{@uri.encode_component(path)}&expected_sig=\{@uri.encode_component(expected_sig)}"
+  let (response, _) = @http.post(url, bytes, headers={
+    "Content-Type": "application/pdf",
+    "Authorization": "Bearer " + token,
+  }) catch {
+    _ => raise RequestError(Unreachable)
+  }
+  if response.code == 412 || response.code == 404 {
+    return None
+  }
+  check_status(response.code)
+  guard response.headers.get("ETag") is Some(sig) && !sig.is_empty() else {
+    raise RequestError(Malformed)
+  }
+  Some(sig)
+}

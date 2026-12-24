@@ -1,0 +1,32 @@
+// Generated file, DON'T EDIT IT
+package "openseek_desktop/backend/pdfedit"
+
+import {
+  "openseek_desktop/protocol",
+}
+
+// Values
+pub const MaxOfficeFileBytes : Int32 = 20971520
+
+// Errors
+
+// Types and methods
+pub(all) enum Outcome {
+  Reply(@protocol.EditPdfTextReply)
+  Write(Bytes, Source)
+}
+
+#derive(Eq)
+pub(all) struct PdfFontConfig {
+  bundled_fonts_dir : String?
+  allow_system_fonts : Bool
+}
+
+type Source
+pub async fn Source::edit(Self, @protocol.PdfWriteRequest, PdfFontConfig, current_sig~ : String, preview~ : Bool) -> Outcome
+pub fn Source::editable_lines(Self) -> Array[@protocol.PdfEditableLine]
+pub fn Source::open(Bytes, inspect? : Bool) -> Result[Self, @protocol.InspectPdfTextReply]
+
+// Type aliases
+
+// Traits
