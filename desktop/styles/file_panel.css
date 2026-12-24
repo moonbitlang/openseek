@@ -194,6 +194,9 @@
    while the active tab has no document (deleted / binary / oversized
    file) — panel chrome, not a synthesized source document. */
 .viewer-stack {
+  /* Stop inherited sidebar-resize layout tokens from invalidating viewer DOM. */
+  --sidebar-column-width: initial;
+  --main-titlebar-leading-inset: initial;
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -301,11 +304,28 @@
   display: none;
 }
 
-/* Animate the file tree drawer via its single `tree-open` state. */
+/* Animate the file tree drawer via its single `tree-open` state. Keep live
+   drag dimensions non-inheriting so resizing `.file-tree-pane` does not
+   invalidate styles inside the file tree or sibling viewer. */
 @property --tree-open-progress {
   syntax: "<number>";
   inherits: false;
   initial-value: 0;
+}
+
+@property --tree-width {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --tree-height {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --tree-size {
+  syntax: "*";
+  inherits: false;
 }
 
 .file-tree-pane {
