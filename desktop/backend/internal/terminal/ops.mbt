@@ -19,16 +19,29 @@ fn @protocol.TerminalInputPayload::bytes(
 pub async fn TerminalState::open(
   self : TerminalState,
   payload : @protocol.TerminalOpenPayload,
+  workspaces~ : @workspaces.Registry,
   engine~ : String,
   runtime_dir? : @pathx.Path,
   source~ : @moonbit.ToolchainSource,
 ) -> @protocol.TerminalOpenReply {
-  guard @work_dir.resolve_in_workspace(
+  if payload.command is Some(command) && command.is_blank() {
+    raise EmptyCommand
+  }
+  // A terminal can be the first use of a standalone draft. Only the
+  // explicit conversation scope may allocate a directory for it.
+  let root = if payload.workspace is Some(workspace) &&
+    @session_store.conversation_scope(workspaces) is Some(scope) &&
+    workspace == scope.workspace.resource_path() {
+    scope.ensure_conversation(payload.session)
+  } else if @work_dir.resolve_in_workspace(
       payload.session,
       "",
       workspace?=payload.workspace,
+      workspaces~,
     )
-    is Some(root) else {
+    is Some(root) {
+    root
+  } else {
     raise NoWorkspace
   }
   // Match the engine and language services: a packaged MoonBit seed wins when
@@ -47,7 +60,6 @@ pub async fn TerminalState::open(
   // A `!` command is the session's only process: no login shell starts, so
   // there is no prompt to activate and the path rides the command's own argv.
   if payload.command is Some(command) {
-    guard !command.is_blank() else { raise EmptyCommand }
     let id = self.spawn(
       cwd=root.to_string(),
       cols=payload.cols,
