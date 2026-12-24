@@ -51,7 +51,7 @@ pub(all) struct PdfHistoryEntry {
 }
 
 ///|
-// An accepted write outlives its originating tab. Only its original host
+// An accepted write outlives its originating tab. Only its original owner
 // can advance the queue, even when no viewer is mounted.
 #derive(Eq)
 pub(all) struct PdfJob {

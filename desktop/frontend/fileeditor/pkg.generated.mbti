@@ -155,6 +155,7 @@ pub(all) struct Ctx {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   cloud_files : CloudFiles?
+  cloud_scheduled : Bool
   cloud_overview_open : Bool
   feedback_enabled : Bool
   request_epoch : Int32
@@ -424,7 +425,8 @@ pub(all) enum Msg {
   PdfEditRedoRequested
   PdfTextLinesLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, result~ : Result[@protocol.InspectPdfTextReply, Failure])
   PdfTextEditCommitted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, edit~ : @protocol.EditPdfTextPayload)
-  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, result~ : Result[@protocol.EditPdfTextReply, Failure])
+  PdfUploadReady(path~ : @common.Uri, job~ : PdfJob, page~ : Int32, bytes~ : Bytes, lines~ : Array[@protocol.PdfEditableLine])
+  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, result~ : Result[PdfSaved, Failure])
   ChangeExtensionToggled(String?)
   ChangeFiltersCleared
   ChangePathFilterChanged(String)
@@ -660,6 +662,13 @@ pub(all) struct PdfPendingEdit {
   id : String
   original : @protocol.PdfEditableLine
   edit : @protocol.EditPdfTextPayload
+}
+
+pub(all) struct PdfSaved {
+  bytes : Bytes
+  sig : String
+  lines : Array[@protocol.PdfEditableLine]
+  typst_sync : @protocol.PdfTypstSync
 }
 
 #derive(Eq)
@@ -925,6 +934,7 @@ pub fn State::prepare_owner(Self, @interop.ConversationIdentity, Array[@common.U
 pub fn State::retire_watcher(Self, @cmd.Emit[Msg], Ctx) -> (Self, @cmd.Cmd)
 pub fn State::start_office_region(Self, Ctx, @cmd.Emit[Msg]) -> (@cmd.Cmd, Self)
 pub fn State::take_pdf_manual_edits(Self) -> (Self, Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)])
+pub fn State::upload_pdf(Self, @cmd.Emit[Msg], Msg, String, String) -> @cmd.Cmd
 pub fn State::with_review_context_reveal(Self, @mention_context.ReviewChanges) -> Self
 pub fn State::with_review_navigation_destination(Self, Ctx, ChangedFile, Bool, cross_file? : Bool) -> Self
 

@@ -474,6 +474,32 @@ async function expectRecovery(page, ...drafts) {
   for (const draft of drafts) await expect(recovery.getByText(draft)).toBeVisible();
 }
 
+test('PDF undo and redo return the saved Typst patch to the original workspace', async ({ page }) => {
+  const app = await setup(page);
+  const patches = [{
+    path: '/workspace/docs/report.typ', source_file: 'report.typ',
+    before_sha256: 'a'.repeat(64), after_sha256: 'b'.repeat(64),
+    hunks: [{ before_start: 0, after_start: 0, before: 'OpenSeek PDF preview', after: 'Updated title' }],
+  }];
+  app.onRpc('fs.edit_pdf_text', async ({ params }, next) => {
+    const reply = await next();
+    if (params.kind === 'replace') reply.typst_sync = { kind: 'synced', patches };
+    return reply;
+  });
+  const { heading, editor } = await openPdfEditor(app);
+  await heading.click();
+  await editor.fill('Updated title');
+  await editor.press('Enter');
+  await page.getByTestId('pdf-undo').click();
+  await page.getByTestId('pdf-redo').click();
+  await expect(page.getByTitle('Updated title', { exact: true })).toBeVisible();
+  expect(app.requests.filter(r => r.method === 'fs.edit_pdf_text').map(r => r.params)).toMatchObject([
+    { workspace: '/workspace', kind: 'replace' },
+    { workspace: '/workspace', typst_restore: { direction: 'undo', patches } },
+    { workspace: '/workspace', typst_restore: { direction: 'redo', patches } },
+  ]);
+});
+
 test('End uses the current input while PDF layout is pending', async ({ page }) => {
   const app = await setup(page);
   const gate = Promise.withResolvers();

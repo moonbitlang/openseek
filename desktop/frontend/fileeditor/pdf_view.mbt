@@ -83,7 +83,7 @@ fn pdf_viewer_toolbar(
       on_click=dispatch(PdfInvertToggled),
     ),
   ]
-  if pdf_supports_host_edit(state, ctx, path) {
+  if pdf_supports_edit(state, ctx, path) {
     controls.push(
       @ui.icon_button(
         ui(locale, PdfEditText),

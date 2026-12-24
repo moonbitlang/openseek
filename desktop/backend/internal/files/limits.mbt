@@ -13,7 +13,7 @@ pub const MaxEditorFileBytes = 1048576
 /// embedded media makes the package larger than one megabyte.
 // Keep the decoded package below the 128 MiB remote JSON frame limit after
 // base64 expansion and JSON overhead.
-pub const MaxOfficeFileBytes : Int32 = 20 * 1024 * 1024
+pub const MaxOfficeFileBytes : Int32 = @pdfedit.MaxOfficeFileBytes
 
 ///|
 /// Maximum raw file size local file sharing will capture into memory.

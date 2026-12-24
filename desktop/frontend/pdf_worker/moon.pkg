@@ -1,0 +1,11 @@
+import {
+  "openseek_desktop/backend/pdfedit",
+  "openseek_desktop/protocol",
+  "moonbit-community/rabbita/js",
+  "moonbitlang/core/json",
+  "moonbitlang/async/js_async",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "js"

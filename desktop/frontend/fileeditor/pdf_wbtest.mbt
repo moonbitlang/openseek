@@ -584,7 +584,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       sig="pdf:1",
       generation=7,
       page=2,
-      result=Ok(PdfTextConflict(current_sig=Some("pdf:external"))),
+      result=Err(PdfEditConflict),
     ),
   )
   assert_eq(conflicted.pdf_write(path), Idle)
@@ -613,7 +613,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       sig~,
       generation~,
       page=2,
-      result=Ok(
+      result=host_pdf_result(
         PdfTextSaved(
           data_base64=@base64.encode(bytes),
           sig=next,
@@ -798,7 +798,7 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       sig="pdf:1",
       generation=7,
       page=1,
-      result=Ok(
+      result=host_pdf_result(
         PdfTextSaved(
           data_base64=@base64.encode(bytes_v2),
           sig="pdf:2",
@@ -914,7 +914,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
       sig~,
       generation~,
       page=1,
-      result=Ok(reply),
+      result=host_pdf_result(reply),
     )
   }
   for
@@ -1230,7 +1230,7 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
       sig="pdf:1",
       generation=7,
       page=1,
-      result=Ok(
+      result=host_pdf_result(
         PdfTextSaved(
           data_base64=@base64.encode(new_pdf),
           sig="pdf:2",
@@ -1261,7 +1261,7 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
       sig="pdf:2",
       generation=8,
       page=1,
-      result=Ok(
+      result=host_pdf_result(
         PdfTextSaved(
           data_base64=@base64.encode(document.bytes),
           sig="pdf:3",

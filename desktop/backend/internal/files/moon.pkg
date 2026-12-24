@@ -1,9 +1,7 @@
 import {
   "moonbitlang/openseek/atomic_file",
+  "openseek_desktop/backend/pdfedit",
   "moonbitlang/pdflite" @pdf,
-  "moonbitlang/pdflite/core" @pdfcore,
-  "moonbitlang/pdflite/geometry" @pdfgeom,
-  "moonbitlang/pdflite/textedit",
   "moonbitlang/moonbit365_workspace/watch",
   "openseek_desktop/backend/internal/filekind",
   "openseek_desktop/backend/internal/fsx",
@@ -28,7 +26,7 @@ import {
 }
 
 import {
-  "moonbitlang/pdflite" @pdf,
+  "moonbitlang/pdflite/textedit",
   "moonbitlang/pdflite/content" @pdfcontent,
   "moonbitlang/pdflite/core" @pdfcore,
   "moonbitlang/pdflite/geometry" @pdfgeom,

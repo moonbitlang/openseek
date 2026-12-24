@@ -396,7 +396,7 @@ class Build {
     // Build first: this is what resolves the Mooncakes dependencies, and
     // webAssets() stages the Office viewer's PDF runtime from the resolved
     // package. A checkout that has not built yet has no `.mooncakes` tree.
-    await this.commandRun("moon", ["build", "frontend", "--target", "js", ...release], {
+    await this.commandRun("moon", ["build", "frontend", "frontend/pdf_worker", "--target", "js", ...release], {
       cwd: this.desktop,
     });
     await this.webAssets();
@@ -457,12 +457,17 @@ class Build {
     const assets = join(output, "assets");
     await mkdir(assets, { recursive: true });
     await cp(join(this.desktop, "index.html"), join(output, "index.html"));
+    const worker = join(dirname(this.frontendBundle(profile)), "pdf_worker/pdf_worker.js");
+    const workerOutput = join(assets, "pdf-worker.js");
     if (minify) {
       // Keep the compiler's IIFE scope; only minify, never bundle/tree-shake.
       await this.commandRun(this.esbuildBinary, [
         this.frontendBundle(profile), "--minify", "--format=iife", "--platform=browser",
         `--define:globalThis.__SEEKMOON_BROWSER_RELEASE__=${JSON.stringify(process.env.SEEKMOON_BROWSER_RELEASE || "unknown")}`,
         `--outfile=${join(assets, "frontend.js")}`,
+      ]);
+      await this.commandRun(this.esbuildBinary, [
+        worker, "--minify", "--platform=browser", `--outfile=${workerOutput}`,
       ]);
       const wasmOpt = this.requireWasmOpt();
       await this.commandRun(wasmOpt, [
@@ -473,6 +478,7 @@ class Build {
       ]);
     } else {
       await cp(this.frontendBundle(profile), join(assets, "frontend.js"));
+      await cp(worker, workerOutput);
       await cp(this.diagramsBundle(profile), join(assets, "diagrams.wasm"));
     }
     await this.sharedWeb(assets, profile);

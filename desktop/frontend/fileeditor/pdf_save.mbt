@@ -21,17 +21,57 @@ fn rebase_pdf_queue(
 }
 
 ///|
+pub(all) struct PdfSaved {
+  bytes : Bytes
+  sig : String
+  lines : Array[@protocol.PdfEditableLine]
+  typst_sync : @protocol.PdfTypstSync
+}
+
+///|
+fn PdfJob::finished(
+  self : PdfJob,
+  path : @common.Uri,
+  page : Int32,
+  result : Result[PdfSaved, Failure],
+) -> Msg {
+  PdfTextEditFinished(
+    owner=self.owner,
+    epoch=self.epoch,
+    path~,
+    sig=self.sig,
+    generation=self.baseline.generation,
+    page~,
+    result~,
+  )
+}
+
+///|
+fn host_pdf_result(
+  reply : @protocol.EditPdfTextReply,
+) -> Result[PdfSaved, Failure] {
+  match reply {
+    PdfTextSaved(data_base64~, sig~, lines~, typst_sync~) => {
+      let bytes = @base64.decode(data_base64) catch {
+        _ => return Err(PdfPreviewFailed)
+      }
+      Ok({ bytes, sig, lines, typst_sync, })
+    }
+    PdfTextConflict(..) => Err(PdfEditConflict)
+    PdfTextRefused(message~) => Err(Diagnostic(message))
+    PdfTextPreview(..) => Err(PdfPreviewFailed)
+  }
+}
+
+///|
 fn submit_pdf_write(
   dispatch : @cmd.Emit[Msg],
   path : @common.Uri,
   job : PdfJob,
 ) -> @cmd.Cmd {
-  let { owner, workspace, epoch, sig, .. } = job
-  let workspace_path = workspace.map(root => root.path)
-  let generation = job.baseline.generation
-  let (page, payload) : (Int32, @protocol.PdfWriteRequest) = match job.write {
+  let (page, edit, bytes, typst_restore) = match job.write {
     Saving([{ edit, .. }, ..], ..) =>
-      (edit.page, ReplaceText(edit, workspace=workspace_path))
+      (edit.page, Some(edit), job.baseline.bytes, None)
     Restoring(kind, ..) => {
       guard job.baseline.history_target(kind) is Some(target) else {
         return @cmd.none
@@ -47,31 +87,60 @@ fn submit_pdf_write(
           patches: target.typst_patches,
         })
       }
-      (
-        target.page,
-        RestoreSnapshot(
-          path=path.path,
-          workspace=workspace_path,
-          expected_sig=sig,
-          data_base64=@base64.encode(target.bytes),
-          typst_restore~,
-        ),
-      )
+      (target.page, None, target.bytes, typst_restore)
     }
     _ => return @cmd.none
   }
-  pdf_request(owner, path, @commands.fs_edit_pdf_text, payload, result => {
-    dispatch(
-      PdfTextEditFinished(
-        owner~,
-        epoch~,
-        path~,
-        sig~,
-        generation~,
-        page~,
-        result~,
-      ),
-    )
+  pdf_command(dispatch, () => {
+    match job.owner {
+      Host(host) => {
+        let workspace = job.workspace.map(root => root.path)
+        let payload : @protocol.PdfWriteRequest = match edit {
+          Some(edit) => ReplaceText(edit, workspace~)
+          None =>
+            RestoreSnapshot(
+              path=path.path,
+              workspace~,
+              typst_restore~,
+              expected_sig=job.sig,
+              data_base64=@base64.encode(bytes),
+            )
+        }
+        let result = host_pdf_result(
+          @interop.bridge_request(
+            host.channel,
+            @commands.fs_edit_pdf_text,
+            payload,
+          ),
+        ) catch {
+          error => Err(Bridge(@interop.bridge_problem(error)))
+        }
+        job.finished(path, page, result)
+      }
+      Cloud(..) => {
+        // History entries already contain the complete, validated PDF.
+        let request : @protocol.PdfLayoutRequest = match edit {
+          Some(edit) => Save(edit)
+          None => Inspect
+        }
+        let (reply, output) = client_pdf_request(bytes, request) catch {
+          _ => return job.finished(path, page, Err(PdfPreviewFailed))
+        }
+        match reply {
+          Lines(lines) =>
+            PdfUploadReady(
+              path~,
+              job~,
+              page~,
+              bytes=output.unwrap_or(bytes),
+              lines~,
+            )
+          Failed(message) => job.finished(path, page, Err(Diagnostic(message)))
+          Edit(reply) => job.finished(path, page, host_pdf_result(reply))
+          Encrypted => job.finished(path, page, Err(PdfPreviewFailed))
+        }
+      }
+    }
   })
 }
 
@@ -81,23 +150,15 @@ fn PdfJob::saved(
   path : @common.Uri,
   page : Int32,
   generation : Int32,
-  reply : Result[@protocol.EditPdfTextReply, Failure],
+  reply : Result[PdfSaved, Failure],
 ) -> Result[
   (PdfJob, Failure?, @mention_context.PdfManualEdit?, Array[String]),
   Failure,
 ] {
-  let result = match reply {
+  let { bytes, sig, lines, typst_sync, } = match reply {
     Ok(result) => result
     Err(error) => return Err(error)
   }
-  let (data, sig, lines, typst_sync) = match result {
-    PdfTextSaved(data_base64~, sig~, lines~, typst_sync~) =>
-      (data_base64, sig, lines, typst_sync)
-    PdfTextConflict(..) => return Err(PdfEditConflict)
-    PdfTextRefused(message~) => return Err(Diagnostic(message))
-    PdfTextPreview(..) => return Err(PdfPreviewFailed)
-  }
-  let bytes = @base64.decode(data) catch { _ => return Err(PdfPreviewFailed) }
   let doc = self.baseline
   let pdf_display_path = self.workspace
     .bind(root => @resource.relative_to(path, root))
@@ -120,10 +181,12 @@ fn PdfJob::saved(
     generation,
     undo_stack,
     redo_stack,
-    known_sigs: push_known_pdf_sig(
-      push_known_pdf_sig(doc.known_sigs, self.sig),
-      sig,
-    ),
+    // A Cloud content hash can become current again after an external undo.
+    known_sigs: match self.owner {
+      Host(_) =>
+        push_known_pdf_sig(push_known_pdf_sig(doc.known_sigs, self.sig), sig)
+      Cloud(..) => []
+    },
     text_lines: PdfTextLinesReady(lines),
   }
   let after = match self.write {
@@ -263,8 +326,7 @@ fn finish_pdf_write(
   guard state.docs.get(path)
     is Some({ state: TabPdf(document~, sig=current), review: None, .. } as doc) &&
     ctx.checkout_ready() &&
-    ctx.owner is @interop.Host(host) &&
-    @resource.belongs_to(path, host.channel) else {
+    pdf_supports_edit(state, ctx, path) else {
     return (@cmd.batch(cmds), state)
   }
   let active = ctx.active_history_diff is None && ctx.active_file == Some(path)
@@ -277,13 +339,27 @@ fn finish_pdf_write(
     dispatch is Some(emit) &&
     (job.recheck || !attached || failure is Some(PdfEditConflict)) {
     cmds.push(
-      stat_files(
-        emit,
-        host,
-        state.request_epoch,
-        [path],
-        recheck_diagnostics=false,
-      ),
+      match ctx.owner {
+        Host(host) =>
+          stat_files(
+            emit,
+            host,
+            state.request_epoch,
+            [path],
+            recheck_diagnostics=false,
+          )
+        Cloud(session~, ..) =>
+          cloud_stat_files(
+            emit,
+            ctx,
+            session,
+            state.request_epoch,
+            [path],
+            state.docs,
+            baseline=false,
+            recheck_diagnostics=false,
+          )
+      },
     )
   }
   guard attached else { return (@cmd.batch(cmds), state) }

@@ -577,34 +577,6 @@ fn match_typst_literal_range(
 }
 
 ///|
-fn find_updated_pdf_block(
-  original : PdfBlock,
-  updated_lines : Array[PdfBlock],
-  expected_page : Int32,
-  new_text : String,
-) -> PdfBlock? {
-  let target_compact = pdf_compact_text(new_text)
-  let mut best : (PdfBlock, Double)? = None
-  let base = original.raw.baseline_origin
-  for b in updated_lines {
-    if b.line.page != expected_page {
-      continue
-    }
-    if pdf_compact_text(b.line.text) != target_compact {
-      continue
-    }
-    let dx = b.raw.baseline_origin.x - base.x
-    let dy = b.raw.baseline_origin.y - base.y
-    let dist = dx * dx + dy * dy
-    if best is Some((_, prev)) && dist >= prev {
-      continue
-    }
-    best = Some((b, dist))
-  }
-  best.map(pair => pair.0)
-}
-
-///|
 /// Plan a direct `.typ` write and embedded source-map update for a saved PDF
 /// replacement. Any unmet safety invariant falls back cleanly without failing
 /// the PDF edit.
@@ -612,9 +584,9 @@ async fn prepare_typst_sync_for_replace(
   pdf_target : String,
   workspace : String?,
   source_doc : @pdf.PdfDocument,
-  original : PdfBlock,
+  original : @pdfedit.PdfBlock,
   payload : @protocol.EditPdfTextPayload,
-  updated_lines : Array[PdfBlock],
+  updated : @pdfedit.Source,
 ) -> PreparedTypstSync {
   guard read_embedded_typst_sourcemap(source_doc) is Some(sm) else {
     return NoWorkspaceTypst
@@ -645,12 +617,7 @@ async fn prepare_typst_sync_for_replace(
     return FallbackOnly(fallback_sources)
   }
   let ref_counts = typst_source_ref_counts(sm)
-  let updated_block = find_updated_pdf_block(
-    original,
-    updated_lines,
-    payload.page,
-    combined_after,
-  )
+  let updated_block = updated.find_updated(original, combined_after)
   // Strategy 1: per-span literal matching (preserves untouched sibling styled
   // runs such as `plain *bold* plain` when only one run changes).
   let span_edits : Array[MatchedTypstSpanEdit] = []

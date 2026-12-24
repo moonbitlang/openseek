@@ -971,6 +971,7 @@ pub(all) struct Ctx {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   cloud_files : CloudFiles?
+  cloud_scheduled : Bool
   cloud_overview_open : Bool
   feedback_enabled : Bool
   // The current placement incarnation for filesystem request/reply fencing.
@@ -1251,6 +1252,13 @@ pub(all) enum Msg {
     generation~ : Int32,
     edit~ : @protocol.EditPdfTextPayload,
   )
+  PdfUploadReady(
+    path~ : @common.Uri,
+    job~ : PdfJob,
+    page~ : Int32,
+    bytes~ : Bytes,
+    lines~ : Array[@protocol.PdfEditableLine],
+  )
   PdfTextEditFinished(
     owner~ : @interop.ConversationIdentity,
     epoch~ : Int32,
@@ -1258,7 +1266,7 @@ pub(all) enum Msg {
     sig~ : String,
     generation~ : Int32,
     page~ : Int32,
-    result~ : Result[@protocol.EditPdfTextReply, Failure],
+    result~ : Result[PdfSaved, Failure],
   )
   // Expand or collapse a directory row in the file tree; the first expansion
   // lazily lists the directory through the host.
