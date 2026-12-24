@@ -713,7 +713,12 @@ fn resolve_responses_reasoning_effort(
           } else if supported.contains("high") {
             Some("high")
           } else {
-            Some(supported[0])
+            Some(
+              supported
+              .iter()
+              .find_first(level => level != "none")
+              .unwrap_or(supported[0]),
+            )
           }
         High =>
           if supported.contains("high") {

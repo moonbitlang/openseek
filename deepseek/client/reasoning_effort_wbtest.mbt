@@ -41,6 +41,14 @@ test "resolve_responses_reasoning_effort keeps reasoning enabled for Low" {
     resolve_responses_reasoning_effort(
       Low,
       None,
+      Some(test_model_info(["none", "xhigh"])),
+    ),
+    Some("xhigh"),
+  )
+  assert_eq(
+    resolve_responses_reasoning_effort(
+      Low,
+      None,
       Some(test_model_info(["none"])),
     ),
     Some("none"),
