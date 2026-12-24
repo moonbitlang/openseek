@@ -630,24 +630,6 @@ pub fn endpoints(
 }
 
 ///|
-test "remote endpoint catalog has one entry per command name" {
-  let state = ApiState::ApiState(engine="unused")
-  let connection = @host.HostConnection()
-  let names : Array[String] = []
-  for endpoint in endpoints(state, connection) {
-    let name = endpoint.name()
-    if names.contains(name) {
-      fail("duplicate endpoint: " + name)
-    }
-    names.push(name)
-  }
-  assert_false(names.is_empty())
-  // Window-local commands stay out of the shared/remote endpoint catalog.
-  assert_false(names.contains("host.connect"))
-  assert_false(names.contains("shell.open_external"))
-}
-
-///|
 /// Tell every client a conversation moved between stores or was permanently
 /// deleted, so clients that did not ask re-read both lists and drop stale
 /// state for the named record.

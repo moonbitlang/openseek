@@ -6,7 +6,6 @@ import {
   "moonbitlang/pdflite/textedit",
   "moonbitlang/moonbit365_workspace/watch",
   "openseek_desktop/backend/internal/filekind",
-  "openseek_desktop/backend/internal/fsx",
   "openseek_desktop/backend/internal/home",
   "openseek_desktop/backend/internal/work_dir",
   "openseek_desktop/backend/internal/session_store",
@@ -20,21 +19,19 @@ import {
   "moonbitlang/core/async/types",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/base64",
-  "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/json",
   "moonbitlang/x/crypto",
   "tonyfettes/xlog",
 }
 
 import {
-  "moonbitlang/pdflite" @pdf,
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
   "moonbitlang/pdflite/content" @pdfcontent,
-  "moonbitlang/pdflite/core" @pdfcore,
-  "moonbitlang/pdflite/geometry" @pdfgeom,
   "moonbitlang/pdflite/page" @pdfpage,
   "moonbitlang/pdflite/syntax" @pdfsyntax,
+  "openseek_desktop/backend/internal/fsx",
   "openseek_desktop/backend/internal/processx",
-} for "test"
+} for "wbtest"
 
 warnings = "+test_unqualified_package+unnecessary_annotation+unnecessary_view_op+ambiguous_range_direction+unqualified_local_using"
 

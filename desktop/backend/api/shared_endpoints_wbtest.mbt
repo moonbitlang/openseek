@@ -17,12 +17,12 @@ async fn signed_in_store(dir : @pathx.Path) -> @auth.AuthStore {
 
 ///|
 async fn invoke_shared(
-  state : @api.ApiState,
+  state : ApiState,
   name : String,
   params : Json,
   local_share~ : Bool = false,
 ) -> Json {
-  let endpoints = @api.endpoints(state, HostConnection(), local_share~)
+  let endpoints = endpoints(state, HostConnection(), local_share~)
   let matching = endpoints.filter(endpoint => endpoint.name() == name)
   assert_eq(matching.length(), 1)
   matching[0].invoke(params)
@@ -32,7 +32,7 @@ async fn invoke_shared(
 async test "shared endpoints persist preferences and drafts without a window" {
   let dir = @fs.tmpdir(prefix="seekmoon-shared-endpoints-")
   defer @fs.remove(dir, recursive=true)
-  let state = @api.ApiState(engine="unused-test-engine", runtime_dir=Path(dir))
+  let state = ApiState(engine="unused-test-engine", runtime_dir=Path(dir))
   let language : @protocol.UiLanguagePreference = @json.from_json(
     invoke_shared(state, "app.language_get", {}),
   )
@@ -45,10 +45,7 @@ async test "shared endpoints persist preferences and drafts without a window" {
   }
   let drafts : @protocol.GithubDrafts = { url, drafts: [draft], }
   ignore(invoke_shared(state, "github.drafts_set", drafts.to_json()))
-  let reopened = @api.ApiState(
-    engine="unused-test-engine",
-    runtime_dir=Path(dir),
-  )
+  let reopened = ApiState(engine="unused-test-engine", runtime_dir=Path(dir))
   let saved_language : @protocol.UiLanguagePreference = @json.from_json(
     invoke_shared(reopened, "app.language_get", {}),
   )
@@ -71,7 +68,7 @@ async test "shared endpoints persist preferences and drafts without a window" {
 async test "shared endpoints report signed-out sharing" {
   let dir = @fs.tmpdir(prefix="seekmoon-shared-share-")
   defer @fs.remove(dir, recursive=true)
-  let state = @api.ApiState(engine="unused-test-engine")
+  let state = ApiState(engine="unused-test-engine")
   let share : @protocol.SessionShareReply = @json.from_json(
     invoke_shared(
       state,
@@ -95,8 +92,8 @@ async test "shared endpoints report signed-out sharing" {
 
 ///|
 test "window-local path previews are absent from the shared catalog" {
-  let state = @api.ApiState(engine="unused-test-engine")
-  let endpoints = @api.endpoints(state, HostConnection())
+  let state = ApiState(engine="unused-test-engine")
+  let endpoints = endpoints(state, HostConnection())
   assert_true(
     !endpoints.any(endpoint => endpoint.name() == "host.open_path_preview"),
   )
@@ -107,7 +104,7 @@ test "window-local path previews are absent from the shared catalog" {
 
 ///|
 async test "local account deletion endpoint rejects signed-out callers" {
-  let state = @api.ApiState(engine="unused-test-engine")
+  let state = ApiState(engine="unused-test-engine")
   let reply : @protocol.AccountDeleteReply = @json.from_json(
     invoke_shared(
       state,

@@ -619,3 +619,123 @@ async test "a side chat opened by another host mid-archive is never left behind"
     assert_eq(opened, Some("this conversation was archived or deleted"))
   })
 }
+
+///|
+test "a new worktree's notice lists what was left behind" {
+  inspect(
+    new_worktree_notice(uncommitted=[], omitted=0).contains("\n"),
+    content="false",
+  )
+  assert_true(
+    new_worktree_notice(uncommitted=["-dash.txt", "src/a.mbt"], omitted=3).has_suffix(
+      "\nThat worktree had uncommitted changes to:\n- -dash.txt\n- src/a.mbt\n- and 3 more",
+    ),
+  )
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "fork validates its request before spawning and releases its reader lease" {
+  let dir = @fs.realpath(@fs.tmpdir(prefix="openseek-desktop-fork-"))
+  defer @fs.remove(dir, recursive=true)
+  let workspace = "\{dir}/workspace"
+  let workspaces = @workspaces.Registry(home=Path("\{dir}/home"))
+  @fs.mkdir("\{dir}/home/.openseek", recursive=true)
+  @fs.mkdir("\{workspace}/.openseek", recursive=true)
+  @fs.write_text(
+    "\{dir}/home/.openseek/workspaces.json",
+    ({ "workspaces": [workspace] } : Json).stringify(),
+  )
+  // A successful /bin/echo spawn gets as far as the identity check. This
+  // distinguishes ordinary project placement from a rejected worktree.
+  let manager = new_engine_manager("/bin/echo", workspaces~)
+  let payload : @protocol.SessionForkPayload = {
+    session: "source",
+    workspace: @pathx.Path(workspace).resolve().resource_path(),
+    through: 3,
+    model: "deepseek-flash",
+    source_title: "Source conversation",
+    side_chat: None,
+  }
+  let ordinary = try {
+    ignore(
+      fork_session(manager, payload, on_created=_ => (), on_worktree_changed=(
+        _,
+        _,
+      ) => ()),
+    )
+    None
+  } catch {
+    EngineError(detail) => Some(detail)
+    error => raise error
+  }
+  assert_eq(ordinary, Some("engine reported a fork it did not write"))
+  assert_true(manager.record_guards.get("source") is None)
+  // A worktree conversation's fork starts from its checkout's HEAD, so one
+  // whose checkout is gone is refused before anything is spawned or made.
+  let registry = "\{workspace}/.openseek/worktrees.json"
+  @fs.write_text(
+    registry,
+    (
+      {
+        "worktrees": [
+          {
+            "name": "example",
+            "branch": "example",
+            "base": "base",
+            "session": "source",
+          },
+        ],
+      } : Json).stringify(),
+  )
+  let unbound = @fs.read_text(registry)
+  let missing = try {
+    ignore(
+      fork_session(manager, payload, on_created=_ => (), on_worktree_changed=(
+        _,
+        _,
+      ) => ()),
+    )
+    None
+  } catch {
+    @worktree.WorktreeError::WorktreeError(detail) => Some(detail)
+    error => raise error
+  }
+  assert_eq(
+    missing,
+    Some(
+      "worktree example for this conversation is gone; rebuild it or archive the conversation",
+    ),
+  )
+  assert_eq(@fs.read_text(registry), unbound)
+  assert_true(manager.record_guards.get("source") is None)
+  for session in ["source-sr-1", "source-sr-1-sr-2"] {
+    let child = try {
+      ignore(
+        fork_session(manager, { ..payload, session, }, on_created=_ => (), on_worktree_changed=(
+          _,
+          _,
+        ) => ()),
+      )
+      None
+    } catch {
+      EngineError(detail) => Some(detail)
+      error => raise error
+    }
+    assert_eq(child, Some("forking a subrun conversation is not supported"))
+    assert_true(manager.record_guards.get(session) is None)
+  }
+  let invalid = try {
+    ignore(
+      fork_session(manager, { ..payload, through: 0, }, on_created=_ => (), on_worktree_changed=(
+        _,
+        _,
+      ) => ()),
+    )
+    None
+  } catch {
+    EngineError(detail) => Some(detail)
+    error => raise error
+  }
+  assert_eq(invalid, Some("invalid session fork boundary"))
+}

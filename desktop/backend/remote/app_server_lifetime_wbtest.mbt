@@ -34,9 +34,7 @@ async fn with_lifetime_server(
   defer output.close()
   @async.with_timeout(10000, () => {
     @async.with_task_group(group => {
-      let server = group.spawn(() => {
-        @remote.serve_app_server(state, lifetime, output)
-      })
+      let server = group.spawn(() => serve_app_server(state, lifetime, output))
       guard @io.Utf8Reader(announcement).read_until("\n") is Some(line) &&
         @json.parse(line)
         is { "port": Number(port, ..), "instance": String(instance), .. } else {

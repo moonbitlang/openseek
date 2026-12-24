@@ -98,15 +98,6 @@ async fn build_api_connection_probe_client(
 }
 
 ///|
-async fn resolve_api_connection_probe(
-  manager : EngineManager,
-  payload : @protocol.ApiConnectionProbePayload,
-) -> @client.Client {
-  let target = read_api_connection_probe_target(manager, payload)
-  build_api_connection_probe_client(target, payload)
-}
-
-///|
 const GenericProbeErrorMessage : String = "Could not read a streamed reply. Check the endpoint, API key, and model."
 
 ///|
@@ -194,78 +185,4 @@ pub async fn test_api_connection(
       None
     },
   }
-}
-
-///|
-async test "per-model connection probe resolves saved custom models and refuses unknown ids" {
-  with_settings_dir((_dir, manager) => {
-    let _ = update_settings(
-      manager,
-      {
-        provider: Some("custom"),
-        providers: Some({
-          "custom": {
-            api_url: Some("https://gateway.example/v1"),
-            api_key: Some("sk-custom"),
-          },
-        }),
-      },
-      models=[
-        {
-          id: "gateway-chat",
-          label: None,
-          context_window: @protocol.DefaultCustomModelContextWindow,
-        },
-      ],
-    )
-    let payload : (String?) -> @protocol.ApiConnectionProbePayload = model => {
-      revision: manager.settings_revision,
-      model,
-    }
-    let probed = resolve_api_connection_probe(
-      manager,
-      payload(Some("gateway-chat")),
-    )
-    assert_eq(
-      probed.model,
-      Custom(
-        "gateway-chat",
-        context_window=@protocol.DefaultCustomModelContextWindow,
-      ),
-    )
-    assert_eq(probed.api_url, "https://gateway.example/v1/chat/completions")
-    let provider_default = resolve_api_connection_probe(manager, payload(None))
-    assert_eq(
-      provider_default.api_url,
-      "https://gateway.example/v1/chat/completions",
-    )
-    let refusal = try {
-      ignore(resolve_api_connection_probe(manager, payload(Some("gone"))))
-      ""
-    } catch {
-      EngineError(message) => message
-      _ => "unexpected error"
-    }
-    assert_eq(
-      refusal, "Model gone is no longer saved. Add it again to test the connection.",
-    )
-  })
-}
-
-///|
-test "format_http_probe_error formats OpenAI-style JSON errors and falls back for non-JSON" {
-  assert_eq(
-    format_http_probe_error(
-      403, "{\"error\":{\"message\":\"DeepSeek proxy access is not enabled for this account\",\"type\":\"permission_error\",\"code\":\"access_denied\"}}",
-    ),
-    "HTTP 403: DeepSeek proxy access is not enabled for this account",
-  )
-  assert_eq(
-    format_http_probe_error(503, "{\"error\":\"proxy_unavailable\"}"),
-    "HTTP 503: proxy_unavailable",
-  )
-  assert_eq(
-    format_http_probe_error(502, "<html>Bad Gateway</html>"),
-    "HTTP 502: Could not read a streamed reply. Check the endpoint, API key, and model.",
-  )
 }

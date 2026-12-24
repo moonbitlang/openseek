@@ -2,7 +2,7 @@
 async test "local console access does not require credentials" {
   let root = @fs.tmpdir(prefix="openseek-console-direct-")
   defer @fs.remove(root, recursive=true)
-  let console = @remote.LocalConsole::bind(port=0)
+  let console = LocalConsole::bind(port=0)
   let state = @api.ApiState(engine="unused-test-engine", runtime_dir=Path(root))
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {
@@ -65,7 +65,7 @@ async test "local console rejects unrelated web origins and hostnames" {
   let root = @fs.tmpdir(prefix="openseek-console-origin-")
   defer @fs.remove(root, recursive=true)
   @fs.write_text("\{root}/index.html", "<h1>Local console</h1>")
-  let console = @remote.LocalConsole::bind(port=0)
+  let console = LocalConsole::bind(port=0)
   let state = @api.ApiState(engine="unused-test-engine", runtime_dir=Path(root))
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {
@@ -110,7 +110,7 @@ async test "local console rejects unrelated web origins and hostnames" {
 async test "local login returns canonical shared routes for this device only" {
   let root = @fs.tmpdir(prefix="openseek-console-login-")
   defer @fs.remove(root, recursive=true)
-  let console = @remote.LocalConsole::bind(port=0)
+  let console = LocalConsole::bind(port=0)
   let state = @api.ApiState(engine="unused-test-engine", runtime_dir=Path(root))
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {
@@ -179,7 +179,7 @@ async test "local browser sign-in and logout are independent of Desktop and keep
   let state = @api.ApiState(engine="unused", runtime_dir=Path(root), auth=store)
   let issuer = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
   defer issuer.close()
-  let console = @remote.LocalConsole::bind(
+  let console = LocalConsole::bind(
     port=0,
     account_origin="http://127.0.0.1:\{issuer.local_addr().port}",
   )
@@ -311,7 +311,7 @@ async test "local console documents identify their server without exposing accou
   )
   let binary = b"\xff\x00\x80"
   @fs.write_binary(root + "/asset.bin", binary)
-  let console = @remote.LocalConsole::bind(port=0)
+  let console = LocalConsole::bind(port=0)
   let state = @api.ApiState(engine="unused-test-engine", runtime_dir=Path(root))
   @async.with_task_group(group => {
     group.spawn_bg(no_wait=true, () => {

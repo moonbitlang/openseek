@@ -3,7 +3,7 @@ async test "file share RPC checks account authority before capturing workspace f
   let root : @pathx.Path = Path(@fs.tmpdir(prefix="seekmoon-file-share-auth-"))
   defer @fs.remove(root.to_string(), recursive=true)
   let store = signed_in_store(root)
-  let state = @api.ApiState(engine="unused", auth=store)
+  let state = ApiState(engine="unused", auth=store)
   for (local_share, user_id) in [(false, "123"), (true, "other-account")] {
     let payload : @protocol.FileSharePayload = {
       source: { root: None, path: "not-a-file", max_bytes: None, },

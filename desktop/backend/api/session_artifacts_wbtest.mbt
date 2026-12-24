@@ -43,7 +43,7 @@ async fn host_tools_test_workspace(root : @pathx.Absolute) -> @pathx.Absolute {
 }
 
 ///|
-fn host_tools_test_state(host_mcp : @mcp.Server) -> @api.ApiState {
+fn host_tools_test_state(host_mcp : @mcp.Server) -> ApiState {
   ApiState(engine="unused", host_mcp~)
 }
 
@@ -159,7 +159,7 @@ async test "host MCP attaches only to its caller and preserves concurrent artifa
         result => assert_true(result.is_error)
       }
     }
-    let restarted = @api.ApiState(engine="unused")
+    let restarted = ApiState(engine="unused")
     assert_true(@session_store.list_artifacts("one", workspaces~) == snapshot)
     assert_false(
       client.call_tool(name="artifacts_attach", arguments=second).is_error,

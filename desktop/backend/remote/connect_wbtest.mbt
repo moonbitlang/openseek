@@ -37,7 +37,7 @@ async test "a registered connector tells the relay about a settled run" {
   )
   let frames : @async.Queue[String] = Queue(kind=Unbounded)
   let registered : @async.Queue[String] = Queue(kind=Unbounded)
-  let actor = @remote.RelayActor(state, announce=device => {
+  let actor = RelayActor(state, announce=device => {
     ignore(registered.try_put(device) catch { _ => false })
   })
   @async.with_task_group(group => {

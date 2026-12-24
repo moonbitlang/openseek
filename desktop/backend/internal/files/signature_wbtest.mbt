@@ -1,6 +1,6 @@
 ///|
 async fn read_text(path : String) -> (String, String) {
-  guard @files.read_file({ path, root: None, max_bytes: None, })
+  guard read_file({ path, root: None, max_bytes: None, })
     is Content(content~, sig~, ..) else {
     fail("expected text content for \{path}")
   }
@@ -9,8 +9,7 @@ async fn read_text(path : String) -> (String, String) {
 
 ///|
 async fn signature(path : String) -> @protocol.FileSignature {
-  guard @files.stat_files({ paths: [path], }).stats is [stat] &&
-    stat.path == path else {
+  guard stat_files({ paths: [path], }).stats is [stat] && stat.path == path else {
     fail("expected one stat result for \{path}")
   }
   stat.signature

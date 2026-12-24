@@ -10,7 +10,7 @@ async test "ordinary rooted file reads keep session files separate and follow ar
     @fs.mkdir(file.dirname().to_string(), recursive=true)
     @fs.write_text(file.to_string(), content)
     assert_true(
-      @files.read_file({ max_bytes: None, root: Some(root), path, })
+      read_file({ max_bytes: None, root: Some(root), path, })
       is Content(content=read, ..) &&
       read == content,
     )
@@ -21,7 +21,7 @@ async test "ordinary rooted file reads keep session files separate and follow ar
     dir + "/.openseek/archived/sessions/one",
   )
   assert_true(
-    @files.read_file({
+    read_file({
       max_bytes: None,
       root: Some(root),
       path: ".openseek/archived/sessions/one/scratch/artifact/page.html",
@@ -29,7 +29,7 @@ async test "ordinary rooted file reads keep session files separate and follow ar
     is Content(content="first", ..),
   )
   assert_true(
-    @files.read_file({ max_bytes: None, root: Some(root), path: second, })
+    read_file({ max_bytes: None, root: Some(root), path: second, })
     is Content(content="second", ..),
   )
 }
@@ -42,24 +42,21 @@ async test "interactive reads can exceed the editor default with an explicit byt
     .join("page.html")
     .resolve()
     .resource_path()
-  let content = "x".repeat(@files.MaxEditorFileBytes + 1)
+  let content = "x".repeat(MaxEditorFileBytes + 1)
   @fs.write_text(
     @pathx.Absolute::parse_resource_path(path).to_string(),
     content,
   )
-  assert_eq(@files.read_file({ path, root: None, max_bytes: None, }), Oversized)
+  assert_eq(read_file({ path, root: None, max_bytes: None, }), Oversized)
   assert_true(
-    @files.read_file({ path, root: None, max_bytes: Some(8 * 1024 * 1024), })
+    read_file({ path, root: None, max_bytes: Some(8 * 1024 * 1024), })
     is Content(content=actual, ..) &&
     actual == content,
   )
-  assert_eq(
-    @files.read_file({ path, root: None, max_bytes: Some(100), }),
-    Oversized,
-  )
-  for limit in [0, -1, @files.MaxOfficeFileBytes + 1] {
+  assert_eq(read_file({ path, root: None, max_bytes: Some(100), }), Oversized)
+  for limit in [0, -1, MaxOfficeFileBytes + 1] {
     let refused = try {
-      ignore(@files.read_file({ path, root: None, max_bytes: Some(limit), }))
+      ignore(read_file({ path, root: None, max_bytes: Some(limit), }))
       false
     } catch {
       _ => true
@@ -94,7 +91,7 @@ async test "capture rejects workspace-escaping symlinks and directories" {
   @fs.symlink(target="\{sibling}/secret.txt", "\{workspace}/sibling-prefix.txt")
   @fs.symlink(target="/dev/null", "\{workspace}/dev-null.txt")
   let root = @pathx.Path(@fs.realpath(workspace)).resolve().resource_path()
-  let (name, bytes) = @files.capture({
+  let (name, bytes) = capture({
     root: Some(root),
     path: "inside-link.pptx",
     max_bytes: None,
@@ -103,7 +100,7 @@ async test "capture rejects workspace-escaping symlinks and directories" {
   assert_eq(bytes, b"slide-bytes")
   for bad in ["escape.pptx", "sibling-prefix.txt", "dev-null.txt", "subdir"] {
     let capture_refused = try {
-      ignore(@files.capture({ root: Some(root), path: bad, max_bytes: None, }))
+      ignore(capture({ root: Some(root), path: bad, max_bytes: None, }))
       false
     } catch {
       _ => true
@@ -113,9 +110,7 @@ async test "capture rejects workspace-escaping symlinks and directories" {
   // Both read_file and capture reject non-regular targets (devices and directories).
   for bad in ["dev-null.txt", "subdir"] {
     let read_refused = try {
-      ignore(
-        @files.read_file({ root: Some(root), path: bad, max_bytes: None, }),
-      )
+      ignore(read_file({ root: Some(root), path: bad, max_bytes: None, }))
       false
     } catch {
       _ => true
@@ -123,9 +118,7 @@ async test "capture rejects workspace-escaping symlinks and directories" {
     assert_true(read_refused)
   }
   let unrooted_dev_refused = try {
-    ignore(
-      @files.read_file({ root: None, path: "/dev/null", max_bytes: None, }),
-    )
+    ignore(read_file({ root: None, path: "/dev/null", max_bytes: None, }))
     false
   } catch {
     _ => true
@@ -139,7 +132,7 @@ async test "capture rejects workspace-escaping symlinks and directories" {
   )
   let exact_len = "slide-bytes".length()
   assert_true(
-    @files.read_file({
+    read_file({
       root: Some(root),
       path: "notes.txt",
       max_bytes: Some(exact_len),
@@ -147,7 +140,7 @@ async test "capture rejects workspace-escaping symlinks and directories" {
     is Content(content="slide-bytes", ..),
   )
   assert_eq(
-    @files.read_file({
+    read_file({
       root: Some(root),
       path: "notes.txt",
       max_bytes: Some(exact_len - 1),

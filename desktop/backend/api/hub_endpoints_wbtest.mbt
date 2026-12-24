@@ -2,7 +2,7 @@
 /// A resolution names both a session and an id. The id half matters because a
 /// late one must not retire whatever has since taken that session's slot.
 test "a resolution for a superseded id leaves the standing question" {
-  let state = @api.ApiState(engine="unused")
+  let state = ApiState(engine="unused")
   state.publish(
     AgentEvent({
       session: "s1",
@@ -34,7 +34,7 @@ test "a resolution for a superseded id leaves the standing question" {
 /// from anywhere else. The transcript comes back from the durable record; an
 /// approval request was never in it.
 test "a standing question is replayed until it is answered" {
-  let state = @api.ApiState(engine="unused")
+  let state = ApiState(engine="unused")
   state.publish(
     AgentEvent({
       session: "s1",
@@ -76,7 +76,7 @@ test "a standing question is replayed until it is answered" {
 /// retires exactly one. The hub is host-wide while a question belongs to one
 /// session's engine, so this is the isolation the session key buys.
 test "questions from two engines are kept and retired independently" {
-  let state = @api.ApiState(engine="unused")
+  let state = ApiState(engine="unused")
   for session in ["s1", "s2"] {
     state.publish(
       AgentEvent({
@@ -114,7 +114,7 @@ test "questions from two engines are kept and retired independently" {
 
 ///|
 test "a resolution from an older run cannot retire a reused approval id" {
-  let state = @api.ApiState(engine="unused")
+  let state = ApiState(engine="unused")
   state.publish(
     AgentEvent({
       session: "s1",

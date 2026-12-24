@@ -30,7 +30,7 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   let fixture_bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
   let pdf_path = "\{dir}/report.pdf"
   let uri_path = write_pdf_fixture(pdf_path, fixture_bytes)
-  let inspected = @files.inspect_pdf_text({ path: uri_path, })
+  let inspected = inspect_pdf_text({ path: uri_path, })
   guard inspected is PdfTextLines(sig=initial_sig, lines~) else {
     fail("expected PdfTextLines from two-pages.pdf")
   }
@@ -44,7 +44,7 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
     lines[2],
     "Draft on page two",
   )
-  guard @files.edit_pdf_text(ReplaceText(draft), preview=true)
+  guard edit_pdf_text(ReplaceText(draft), preview=true)
     is PdfTextPreview(data_base64=preview, block=Some(preview_line), ..) else {
     fail("expected a one-page preview")
   }
@@ -56,22 +56,16 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   assert_eq(preview_line.block_id, draft.block_id)
   for preview in [true, false] {
     assert_true(
-      @files.edit_pdf_text(
-        ReplaceText({ ..draft, block_id: "unknown", }),
-        preview~,
-      )
+      edit_pdf_text(ReplaceText({ ..draft, block_id: "unknown", }), preview~)
       is PdfTextConflict(..),
     )
     assert_true(
-      @files.edit_pdf_text(
-        ReplaceText({ ..draft, segments: ["a", "b"], }),
-        preview~,
-      )
+      edit_pdf_text(ReplaceText({ ..draft, segments: ["a", "b"], }), preview~)
       is PdfTextRefused(..),
     )
   }
   assert_eq(@fs.read_binary(pdf_path), fixture_bytes)
-  let saved = @files.edit_pdf_text(
+  let saved = edit_pdf_text(
     ReplaceText(
       plain_line_edit_payload(
         uri_path,
@@ -91,7 +85,7 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   assert_eq(updated_lines[1].text, "Selectable first page text")
   assert_eq(updated_lines[2].text, "Second page selection")
   // Disk read via read_file must return identical bytes and the exact new_sig
-  match @files.read_file({ path: uri_path, root: None, max_bytes: None, }) {
+  match read_file({ path: uri_path, root: None, max_bytes: None, }) {
     BinaryContent(
       data_base64=disk_b64,
       media_type="application/pdf",
@@ -105,10 +99,10 @@ async test "inspect_pdf_text and edit_pdf_text atomically rewrite text and track
   // Stale expected_sig must refuse with PdfTextConflict without altering disk bytes
   let disk_before_conflict = @fs.read_binary(pdf_path)
   assert_eq(
-    @files.edit_pdf_text(ReplaceText(draft), preview=true),
+    edit_pdf_text(ReplaceText(draft), preview=true),
     PdfTextConflict(current_sig=Some(new_sig)),
   )
-  let conflict = @files.edit_pdf_text(
+  let conflict = edit_pdf_text(
     ReplaceText(
       plain_line_edit_payload(
         uri_path,
@@ -130,13 +124,12 @@ async test "inspect_pdf_text and edit_pdf_text cleanly refuse encrypted PDFs and
   let encrypted_bytes = @fs.read_binary("../e2e/fixtures/office/encrypted.pdf")
   let enc_path = "\{dir}/encrypted.pdf"
   let enc_uri = write_pdf_fixture(enc_path, encrypted_bytes)
-  assert_eq(@files.inspect_pdf_text({ path: enc_uri, }), PdfTextEncrypted)
+  assert_eq(inspect_pdf_text({ path: enc_uri, }), PdfTextEncrypted)
 
   let plain_bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
   let plain_path = "\{dir}/plain.pdf"
   let plain_uri = write_pdf_fixture(plain_path, plain_bytes)
-  guard @files.inspect_pdf_text({ path: plain_uri, })
-    is PdfTextLines(sig~, lines~) else {
+  guard inspect_pdf_text({ path: plain_uri, }) is PdfTextLines(sig~, lines~) else {
     fail("expected PdfTextLines")
   }
   // Standard-14 Helvetica lacks CJK glyphs; with allow_system_fonts=false it must refuse cleanly
@@ -148,11 +141,7 @@ async test "inspect_pdf_text and edit_pdf_text cleanly refuse encrypted PDFs and
   )
   for preview in [true, false] {
     assert_true(
-      @files.edit_pdf_text(
-        ReplaceText(missing),
-        preview~,
-        allow_system_fonts=false,
-      )
+      edit_pdf_text(ReplaceText(missing), preview~, allow_system_fonts=false)
       is PdfTextRefused(..),
     )
   }
@@ -181,7 +170,7 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
   let fixture_bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
   let pdf_path = "\{dir}/curry_howard.pdf"
   let uri_path = write_pdf_fixture(pdf_path, fixture_bytes)
-  guard @files.inspect_pdf_text({ path: uri_path, })
+  guard inspect_pdf_text({ path: uri_path, })
     is PdfTextLines(sig=sig0, lines=lines0) else {
     fail("expected initial PdfTextLines")
   }
@@ -196,11 +185,11 @@ async test "edit_pdf_text keeps mixed CJK-Latin edits as one visual line across 
       (1, "类型系统与构造证明"),
     ] {
     let edit = plain_line_edit_payload(uri_path, sig, lines[index], text)
-    guard @files.edit_pdf_text(ReplaceText(edit), preview=true)
+    guard edit_pdf_text(ReplaceText(edit), preview=true)
       is PdfTextPreview(block=Some(preview), ..) else {
       fail("failed to preview \{text}")
     }
-    guard @files.edit_pdf_text(ReplaceText(edit))
+    guard edit_pdf_text(ReplaceText(edit))
       is PdfTextSaved(sig=next, lines=updated, ..) else {
       fail("failed to save \{text}")
     }
@@ -221,25 +210,24 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
   let fixture_bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
   let pdf_path = "\{dir}/report.pdf"
   let uri_path = write_pdf_fixture(pdf_path, fixture_bytes)
-  guard @files.read_file({ path: uri_path, root: None, max_bytes: None, })
+  guard read_file({ path: uri_path, root: None, max_bytes: None, })
     is BinaryContent(media_type="application/pdf", sig=sig0, ..) else {
     fail("expected initial PDF read")
   }
-  guard @files.inspect_pdf_text({ path: uri_path, })
-    is PdfTextLines(lines=lines0, ..) else {
+  guard inspect_pdf_text({ path: uri_path, }) is PdfTextLines(lines=lines0, ..) else {
     fail("expected initial PdfTextLines")
   }
   // Simulate Spotlight / iCloud / Finder / touch updating inode timestamps
   // without altering a single byte of the PDF content on disk
   @async.sleep(15)
   @fs.write_binary(pdf_path, fixture_bytes, create_mode=CreateOrTruncate)
-  let drifted = @files.stat_files({ paths: [uri_path], })
+  let drifted = stat_files({ paths: [uri_path], })
   guard drifted.stats is [{ signature: Present(drifted_sig), .. }] &&
     drifted_sig != sig0 else {
     fail("expected filesystem metadata stamp to drift")
   }
   // Edit #1 with expected_sig=sig0 must succeed because PDF content SHA-256 matches
-  let saved1 = @files.edit_pdf_text(
+  let saved1 = edit_pdf_text(
     ReplaceText(
       plain_line_edit_payload(
         uri_path,
@@ -259,7 +247,7 @@ async test "edit_pdf_text ignores metadata-only ctime and mtime drift when disk 
   let edited1_bytes = @fs.read_binary(pdf_path)
   @async.sleep(15)
   @fs.write_binary(pdf_path, edited1_bytes, create_mode=CreateOrTruncate)
-  let saved2 = @files.edit_pdf_text(
+  let saved2 = edit_pdf_text(
     ReplaceText(
       plain_line_edit_payload(
         uri_path,
@@ -360,14 +348,13 @@ async test "editing preserves ICCBased ink and leaves unsupported text read-only
   let pdf_bytes = @pdf.pdf_write_document(doc)
   let pdf_path = "\{dir}/colourspace.pdf"
   let uri_path = write_pdf_fixture(pdf_path, pdf_bytes)
-  guard @files.inspect_pdf_text({ path: uri_path, })
-    is PdfTextLines(sig~, lines~) else {
+  guard inspect_pdf_text({ path: uri_path, }) is PdfTextLines(sig~, lines~) else {
     fail("expected PdfTextLines")
   }
   assert_eq(lines.length(), 5)
   assert_false(lines[4].editable)
   let edit = plain_line_edit_payload(uri_path, sig, lines[1], "Updated heading")
-  guard @files.edit_pdf_text(ReplaceText(edit)) is PdfTextSaved(..) else {
+  guard edit_pdf_text(ReplaceText(edit)) is PdfTextSaved(..) else {
     fail("heading edit")
   }
   let saved = @pdf.pdf_read_document_from_bytes(@fs.read_binary(pdf_path))
@@ -442,7 +429,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
     @fs.chmod(pdf_path, 0o600)
   }
 
-  guard @files.inspect_pdf_text({ path: uri_path, })
+  guard inspect_pdf_text({ path: uri_path, })
     is PdfTextLines(sig=sig0, lines=blocks0) else {
     fail("expected PdfTextLines")
   }
@@ -474,16 +461,12 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
       "it; kernel checks proof validity.",
     ],
   }
-  guard @files.edit_pdf_text(
-      ReplaceText(edit),
-      preview=true,
-      allow_system_fonts=false,
-    )
+  guard edit_pdf_text(ReplaceText(edit), preview=true, allow_system_fonts=false)
     is PdfTextPreview(block=Some(preview), ..) else {
     fail("expected rich preview")
   }
   assert_eq(@fs.read_binary(pdf_path), orig_bytes)
-  let edited = @files.edit_pdf_text(ReplaceText(edit), allow_system_fonts=false)
+  let edited = edit_pdf_text(ReplaceText(edit), allow_system_fonts=false)
   guard edited is PdfTextSaved(data_base64=edited_b64, sig=sig1, lines=blocks1) else {
     fail("expected PdfTextSaved for rich paragraph edit")
   }
@@ -522,7 +505,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   if !(@async.platform is Windows) {
     @fs.chmod(pdf_path, 0o640)
   }
-  let undone = @files.edit_pdf_text(
+  let undone = edit_pdf_text(
     RestoreSnapshot(
       path=uri_path,
       expected_sig=sig1,
@@ -539,7 +522,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
   assert_eq(blocks2[0], para)
 
   // Redo via `restore_data_base64` forward to `edited_b64`
-  let redone = @files.edit_pdf_text(
+  let redone = edit_pdf_text(
     RestoreSnapshot(path=uri_path, expected_sig=sig2, data_base64=edited_b64),
     allow_system_fonts=false,
   )
@@ -558,15 +541,15 @@ async test "preview drafts are isolated and cached pages match fresh inspection 
   let file = "\{dir}/draft.pdf"
   let original = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
   let path = write_pdf_fixture(file, original)
-  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+  guard inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
     fail("inspect")
   }
   // Evict the cached source. A block ID must resolve again from the matching file.
   let other = write_pdf_fixture(dir + "/other.pdf", original)
-  ignore(@files.inspect_pdf_text({ path: other, }))
+  ignore(inspect_pdf_text({ path: other, }))
   let edit = plain_line_edit_payload(path, sig, lines[2], "Final")
   for text in ["Discard", "Final"] {
-    guard @files.edit_pdf_text(
+    guard edit_pdf_text(
         ReplaceText({ ..edit, segments: [text], }),
         preview=true,
       )
@@ -575,29 +558,25 @@ async test "preview drafts are isolated and cached pages match fresh inspection 
     }
     assert_eq(page.text, text)
   }
-  guard @files.edit_pdf_text(ReplaceText(edit))
+  guard edit_pdf_text(ReplaceText(edit))
     is PdfTextSaved(sig=next, lines=saved, ..) else {
     fail("save")
   }
   assert_eq(saved[2].text, "Final")
   assert_eq(saved[0], lines[0])
-  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(lines=fresh, ..) else {
+  guard inspect_pdf_text({ path, }) is PdfTextLines(lines=fresh, ..) else {
     fail("reopen")
   }
   assert_eq(saved, fresh)
   let subsequent = plain_line_edit_payload(path, next, fresh[0], "Another")
   assert_true(
-    @files.edit_pdf_text(ReplaceText(subsequent), preview=true)
-    is PdfTextPreview(..),
+    edit_pdf_text(ReplaceText(subsequent), preview=true) is PdfTextPreview(..),
   )
   @fs.write_binary(file, original, create_mode=CreateOrTruncate)
   assert_true(
-    @files.edit_pdf_text(ReplaceText(subsequent), preview=true)
-    is PdfTextConflict(..),
+    edit_pdf_text(ReplaceText(subsequent), preview=true) is PdfTextConflict(..),
   )
-  assert_true(
-    @files.edit_pdf_text(ReplaceText(subsequent)) is PdfTextConflict(..),
-  )
+  assert_true(edit_pdf_text(ReplaceText(subsequent)) is PdfTextConflict(..))
   assert_eq(@fs.read_binary(file), original)
 }
 
@@ -608,14 +587,14 @@ async test "paragraph previews lay out just the edited block and preserve neighb
   let file = "\{dir}/paragraphs.pdf"
   let original = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
   let path = write_pdf_fixture(file, original)
-  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+  guard inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
     fail("inspect")
   }
   for index in [2, 3, 0, 1] {
     let line = lines[index]
     for text in ["Short", "A much longer draft", "", "Next"] {
       let edit = plain_line_edit_payload(path, sig, line, text)
-      guard @files.edit_pdf_text(
+      guard edit_pdf_text(
           ReplaceText(edit),
           preview=true,
           allow_system_fonts=false,
@@ -679,19 +658,19 @@ async test "PDF carets stay on their baseline and shared columns survive preview
     dir + "/columns.pdf",
     @pdf.pdf_write_document(doc),
   )
-  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+  guard inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
     fail("inspect columns")
   }
   let first = lines.iter().find_first(l => l.text == "11").unwrap()
   let second = lines.iter().find_first(l => l.text == "99").unwrap()
   assert_eq(first.spans[0].carets, [(0, 72.0), (1, 84.0), (2, 96.0)])
   let edit = plain_line_edit_payload(path, sig, first, "111")
-  guard @files.edit_pdf_text(ReplaceText(edit), preview=true)
+  guard edit_pdf_text(ReplaceText(edit), preview=true)
     is PdfTextPreview(block=Some(preview), ..) else {
     fail("preview first column")
   }
   assert_eq(preview.text, "111")
-  guard @files.edit_pdf_text(ReplaceText(edit)) is PdfTextSaved(lines=saved, ..) else {
+  guard edit_pdf_text(ReplaceText(edit)) is PdfTextSaved(lines=saved, ..) else {
     fail("save first column")
   }
   assert_true(saved.any(l => l.text == "111" && l.spans == preview.spans))
@@ -725,27 +704,23 @@ async test "a restore with an evicted digest rejects equal-size replacements pre
     path, other,
   ])
   assert_eq(result.exit_code, 0)
-  guard @files.inspect_pdf_text({ path: resource, }) is PdfTextLines(sig~, ..) else {
+  guard inspect_pdf_text({ path: resource, }) is PdfTextLines(sig~, ..) else {
     fail("initial")
   }
   for i in 0..<128 {
     let item = dir.join("\{i}.pdf")
     @fs.write_binary(item.to_string(), bytes, create_mode=CreateOrTruncate)
     ignore(
-      @files.read_file({
-        path: item.resource_path(),
-        root: None,
-        max_bytes: None,
-      }),
+      read_file({ path: item.resource_path(), root: None, max_bytes: None, }),
     )
   }
   @fs.rename(other, path, replace=true)
-  guard @files.stat_files({ paths: [resource], }).stats
+  guard stat_files({ paths: [resource], }).stats
     is [{ signature: Present(latest), .. }] else {
     fail("stat")
   }
   assert_true(latest != sig)
-  let res = @files.edit_pdf_text(
+  let res = edit_pdf_text(
     RestoreSnapshot(
       path=resource,
       expected_sig=sig,

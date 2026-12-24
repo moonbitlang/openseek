@@ -3,7 +3,7 @@ async test "share progress is scoped to the requesting endpoint catalog" {
   let dir : @pathx.Path = Path(@fs.tmpdir(prefix="openseek-share-progress-"))
   defer @fs.remove(dir.to_string(), recursive=true)
   let store = signed_in_store(dir)
-  let state = @api.ApiState(engine="unused-test-engine", auth=store)
+  let state = ApiState(engine="unused-test-engine", auth=store)
   let hub : @async.Queue[@protocol.Notification] = Queue(kind=Blocking(8))
   let subscription = state.subscribe(hub, map=value => Some(value), on_lag=sub => {
     sub.close()
@@ -12,13 +12,13 @@ async test "share progress is scoped to the requesting endpoint catalog" {
   let first : Array[@protocol.SessionShareProgress] = []
   let second : Array[@protocol.SessionShareProgress] = []
   let catalogs = [
-    @api.endpoints(state, HostConnection(), local_share=true, on_share_progress=payload => {
+    endpoints(state, HostConnection(), local_share=true, on_share_progress=payload => {
       first.push(payload)
     }),
-    @api.endpoints(state, HostConnection(), local_share=true, on_share_progress=payload => {
+    endpoints(state, HostConnection(), local_share=true, on_share_progress=payload => {
       second.push(payload)
     }),
-    @api.endpoints(state, HostConnection(), local_share=true, on_share_progress=_ => {
+    endpoints(state, HostConnection(), local_share=true, on_share_progress=_ => {
       raise @host.HostError("notification failed")
     }),
   ]
@@ -61,7 +61,7 @@ async test "remote share calls cannot select the host account" {
   let dir : @pathx.Path = Path(@fs.tmpdir(prefix="openseek-share-authority-"))
   defer @fs.remove(dir.to_string(), recursive=true)
   let store = signed_in_store(dir)
-  let state = @api.ApiState(engine="unused-test-engine", auth=store)
+  let state = ApiState(engine="unused-test-engine", auth=store)
   let original = store.account()
   for (local_share, user_id) in [(false, "123"), (true, "other-account")] {
     let request : @protocol.SessionSharePayload = {

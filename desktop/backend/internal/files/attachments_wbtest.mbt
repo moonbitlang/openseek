@@ -30,11 +30,8 @@ async test "workspace files of any format or size become references without crea
       workspace: root.resource_path(),
       source: AttachmentPath(source.resource_path()),
     }
-    assert_eq(
-      @files.prepare_attachment(payload),
-      WorkspaceAttachment(path=name),
-    )
-    assert_eq(@files.import_attachment(payload).path, name)
+    assert_eq(prepare_attachment(payload), WorkspaceAttachment(path=name))
+    assert_eq(import_attachment(payload).path, name)
     assert_eq(@fs.read_binary(source.to_string()), bytes)
   }
   assert_false(@fs.exists(root.join(".openseek").to_string()))
@@ -59,12 +56,12 @@ async test "external imports require preparation and preserve original bytes and
     source: AttachmentPath(original),
   }
   assert_eq(
-    @files.prepare_attachment(payload),
+    prepare_attachment(payload),
     AttachmentUploadRequired(name="下载-5-1.pdf"),
   )
   assert_false(@fs.exists(root.join(".openseek").to_string()))
-  let first = @files.import_attachment(payload)
-  let second = @files.import_attachment(payload)
+  let first = import_attachment(payload)
+  let second = import_attachment(payload)
   assert_true(first.path != second.path)
   assert_true(first.path.has_suffix("/下载-5-1.pdf"))
   for imported in [first, second] {
@@ -96,14 +93,11 @@ async test "browser attachment bytes of any format import one original file and 
       workspace: root.resource_path(),
       source: AttachmentBytes(name~, data_base64=@base64.encode(bytes)),
     }
-    assert_eq(
-      @files.prepare_attachment(payload),
-      AttachmentUploadRequired(name~),
-    )
+    assert_eq(prepare_attachment(payload), AttachmentUploadRequired(name~))
     assert_eq(
       @fs.read_binary(
         root
-        .join((@files.import_attachment(payload).path : @pathx.Relative))
+        .join((import_attachment(payload).path : @pathx.Relative))
         .to_string(),
       ),
       bytes,
@@ -111,7 +105,7 @@ async test "browser attachment bytes of any format import one original file and 
   }
   let rejected = try {
     ignore(
-      @files.import_attachment({
+      import_attachment({
         session,
         workspace: root.resource_path(),
         source: AttachmentBytes(
@@ -140,7 +134,7 @@ async test "attachment imports reject escaping directory links before writing" {
   @fs.symlink(target=outside, root.join(".openseek").to_string())
   let rejected = try {
     ignore(
-      @files.import_attachment({
+      import_attachment({
         session,
         workspace: root.resource_path(),
         source: AttachmentBytes(
@@ -167,7 +161,7 @@ async test "attachment preparation rejects unavailable workspace empty and overs
   })
   let unknown = try {
     ignore(
-      @files.prepare_attachment({
+      prepare_attachment({
         session: "attachment-unbound",
         workspace: root.resource_path(),
         source: AttachmentBytes(name="report.pdf", data_base64="JVBERg=="),
@@ -178,10 +172,10 @@ async test "attachment preparation rejects unavailable workspace empty and overs
     _ => true
   }
   assert_true(unknown)
-  for bytes in [b"", Bytes::make(@files.MaxOfficeFileBytes + 1, b'0')] {
+  for bytes in [b"", Bytes::make(MaxOfficeFileBytes + 1, b'0')] {
     let rejected = try {
       ignore(
-        @files.prepare_attachment({
+        prepare_attachment({
           session,
           workspace: root.resource_path(),
           source: AttachmentBytes(
@@ -212,7 +206,7 @@ async test "imported originals reach a newly bound worktree and remain available
     @work_dir.revoke_host_workspace(session)
   })
   let bytes = b"# Worktree markdown original\n"
-  let imported = @files.import_attachment({
+  let imported = import_attachment({
     session,
     workspace: source.resource_path(),
     source: AttachmentBytes(name="notes.md", data_base64=@base64.encode(bytes)),
@@ -224,7 +218,7 @@ async test "imported originals reach a newly bound worktree and remain available
     source_root: source.resource_path(),
     paths: [imported.path],
   }
-  ignore(@files.stage_attachments(payload))
+  ignore(stage_attachments(payload))
   let target = checkout.join((imported.path : @pathx.Relative))
   assert_eq(@fs.read_binary(target.to_string()), bytes)
   assert_eq(@fs.readdir(target.to_path().dirname().to_string()), ["notes.md"])
@@ -234,7 +228,7 @@ async test "imported originals reach a newly bound worktree and remain available
   )
   // A user's later edit is retained when the same pending message is retried.
   @fs.write_binary(target.to_string(), b"# User edit\n")
-  ignore(@files.stage_attachments(payload))
+  ignore(stage_attachments(payload))
   assert_eq(@fs.read_binary(target.to_string()), b"# User edit\n")
 }
 
@@ -264,7 +258,7 @@ async test "attachment staging rejects non-imported paths and escaping source li
     ] {
     let rejected = try {
       ignore(
-        @files.stage_attachments({
+        stage_attachments({
           session,
           workspace: root.resource_path(),
           source_root: source.resource_path(),
@@ -300,7 +294,7 @@ async test "prepare_attachment forwards explicit workspaces registry authorizati
     source: AttachmentPath(source.resource_path()),
   }
   assert_eq(
-    @files.prepare_attachment(payload, workspaces~),
+    prepare_attachment(payload, workspaces~),
     WorkspaceAttachment(path="deck.pptx"),
   )
 }

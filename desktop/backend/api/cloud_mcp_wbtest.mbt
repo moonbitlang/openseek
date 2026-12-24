@@ -4,7 +4,7 @@ async test "Cloud MCP discovers only client tools without loading Local history"
   defer @fs.remove(dir.to_string(), recursive=true)
   let store = signed_in_store(dir)
   let opened : Array[String] = []
-  let state = @api.ApiState(engine="must-not-launch", auth=store, cloud_browser=_ => {
+  let state = ApiState(engine="must-not-launch", auth=store, cloud_browser=_ => {
     name: "browser_open",
     description: "Test browser",
     input_schema: Json::empty_object(),
@@ -13,7 +13,7 @@ async test "Cloud MCP discovers only client tools without loading Local history"
       [Text("opened")]
     },
   })
-  let catalog = @api.endpoints(state, HostConnection())
+  let catalog = endpoints(state, HostConnection())
   guard catalog.iter().find_first(endpoint => endpoint.name() == "cloud.mcp")
     is Some(endpoint) else {
     fail("missing Cloud MCP endpoint")
