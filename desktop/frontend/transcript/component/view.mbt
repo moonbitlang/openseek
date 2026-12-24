@@ -1448,6 +1448,7 @@ fn transcript_view(
       // Text selected here gets the shell's floating reply.
       .data_set("context-quote", "")
       .data_set("transcript-session", input.active_session)
+      .data_set("image-owner", input.image_owner().key())
       .data_set(
         "transcript-theme",
         if input.dark_mode {
