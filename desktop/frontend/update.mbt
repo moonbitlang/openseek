@@ -1315,6 +1315,11 @@ fn Model::active_checkout(self : Model) -> ActiveCheckout? {
 }
 
 ///|
+fn Model::file_body_active(self : Model) -> Bool {
+  self.dock_state().active is Some(File(_) | GitDiff(_) | FilePicker)
+}
+
+///|
 /// The selected file source. Cloud never inherits a previous Host checkout;
 /// the existing empty-session shell identity has no source on Cloud home.
 fn file_ctx(model : Model) -> @fileeditor.Ctx {
@@ -1347,11 +1352,6 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     active.placement is Some(p) &&
     p.is_ready() &&
     !model.right_panel_open
-  let file_body_visible = match model.dock_state().active {
-    Some(File(_)) | Some(GitDiff(_)) | Some(FilePicker) => true
-    None | Some(Browser(_)) | Some(Workflows) | Some(Jobs) | Some(Github) =>
-      false
-  }
   {
     // Keep the real identity even while placement is unresolved or missing.
     // Both panel packages use the typed checkout state to park host work; the
@@ -1395,7 +1395,8 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // dock can instead show its browser or empty-strip launcher. CSS hides the
     // file body in all three cases. Report actual visibility so the file
     // subsystem parks its workspace watches and Changes refreshes off-screen.
-    panel_open: device_overview || (model.right_panel_open && file_body_visible),
+    panel_open: device_overview ||
+    (model.right_panel_open && model.file_body_active()),
     open_files: @dock.file_paths(model.dock_state()),
     preview_files: model.preview.local_files(),
     preview_rechecks: model.preview.files_to_check(),

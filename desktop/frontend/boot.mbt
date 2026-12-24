@@ -981,7 +981,7 @@ fn main {
         subs.push(
           @sub.on_url_request(emit.map(request => Navigation(Link(request)))),
         )
-        if !workspace && model.file_panel.highlighted is Some(directory) {
+        if model.file_panel.highlighted is Some(directory) {
           subs.push(
             @dismiss.on_outside_click(
               "breadcrumb-picker-dismiss",
@@ -1003,6 +1003,7 @@ fn main {
             model.file_panel,
             file_ctx(model),
             emit.map(msg => FileEditor(msg)),
+            viewer_visible=!workspace || model.file_panel_visible(),
           ),
         )
         if @mobile_shell.owns(Presentation) && !inline {
@@ -1113,50 +1114,46 @@ fn main {
         @sub.batch(subs)
       },
     )
-    let right_panel_html = if workspace {
-      @rabbita.Val::constant(@html.nothing)
-    } else {
-      let right_panel_input = state.map(model => model.right_panel_input())
-      @right_panel.component(
-        state.map(model => model.locale),
-        right_panel_input,
-        {
-          dock: emit.map(msg => Dock(msg)),
-          file_editor: emit.map(msg => FileEditor(msg)),
-          browser_tab: emit(BrowserTabRequested),
-          search: emit(ExplorerRequested(ExplorerSearch)),
-          files: emit(ExplorerRequested(ExplorerFiles)),
-          review: emit(ExplorerRequested(ExplorerChanges)),
-          workflows: emit(WorkflowsRequested),
-          jobs: emit(JobsRequested),
-          github: emit(GithubRequested),
-          github_events: emit.map(msg => Github(msg)),
-          open_link: url => emit(ExternalLinkClicked(url)),
-          job_events: emit.map(msg => Jobs(msg)),
-          open_child: (owner, child) => {
-            match owner {
-              Cloud(..) => emit(OpenCloudTranscriptChild(owner, child))
-              Host(_) => emit(OpenSessionHere(child))
-            }
-          },
-          browser_annotation: emit.map(msg => Browser(Annotation(msg))),
-          browser_input: emit.map(value => Browser(AddressEdited(value))),
-          browser_submit: emit(Browser(NavigateSubmitted)),
-          browser_back: emit(Browser(Back)),
-          browser_forward: emit(Browser(Forward)),
-          browser_reload: emit(Browser(Reload)),
-          browser_open_external: emit(Browser(OpenExternal)),
-          reveal_file: path => emit(RevealFile(path)),
-          share_file: path => emit(ShareFile(path)),
-          preview_file: path => emit(PreviewFile(path)),
-          toggle_menu: emit(ToggleRightPanelMenu),
-          toggle_expanded: emit(ToggleRightPanelExpanded),
-          close_tabs: emit.map(selection => CloseDockTabs(selection)),
-          tab_menu_changed: emit.map(open => DockTabMenuChanged(open)),
-          close_menu: emit(CloseRightPanelMenu),
+    let right_panel_html = @right_panel.component(
+      state.map(model => model.locale),
+      state.map(model => model.right_panel_input()),
+      native_tabs=workspace,
+      {
+        dock: emit.map(msg => Dock(msg)),
+        file_editor: emit.map(msg => FileEditor(msg)),
+        browser_tab: emit(BrowserTabRequested),
+        search: emit(ExplorerRequested(ExplorerSearch)),
+        files: emit(ExplorerRequested(ExplorerFiles)),
+        review: emit(ExplorerRequested(ExplorerChanges)),
+        workflows: emit(WorkflowsRequested),
+        jobs: emit(JobsRequested),
+        github: emit(GithubRequested),
+        github_events: emit.map(msg => Github(msg)),
+        open_link: url => emit(ExternalLinkClicked(url)),
+        job_events: emit.map(msg => Jobs(msg)),
+        open_child: (owner, child) => {
+          match owner {
+            Cloud(..) => emit(OpenCloudTranscriptChild(owner, child))
+            Host(_) => emit(OpenSessionHere(child))
+          }
         },
-      )
-    }
+        browser_annotation: emit.map(msg => Browser(Annotation(msg))),
+        browser_input: emit.map(value => Browser(AddressEdited(value))),
+        browser_submit: emit(Browser(NavigateSubmitted)),
+        browser_back: emit(Browser(Back)),
+        browser_forward: emit(Browser(Forward)),
+        browser_reload: emit(Browser(Reload)),
+        browser_open_external: emit(Browser(OpenExternal)),
+        reveal_file: path => emit(RevealFile(path)),
+        share_file: path => emit(ShareFile(path)),
+        preview_file: path => emit(PreviewFile(path)),
+        toggle_menu: emit(ToggleRightPanelMenu),
+        toggle_expanded: emit(ToggleRightPanelExpanded),
+        close_tabs: emit.map(selection => CloseDockTabs(selection)),
+        tab_menu_changed: emit.map(open => DockTabMenuChanged(open)),
+        close_menu: emit(CloseRightPanelMenu),
+      },
+    )
     let subagents = if inline {
       @rabbita.Val::constant(@html.nothing)
     } else {
@@ -1284,53 +1281,6 @@ fn main {
         download_file: path => emit(DownloadFile(path)),
         preview_file: path => emit(PreviewFile(path)),
       },
-    )
-    if @mobile_shell.owns(TranscriptOnly) {
-      // These two headless views keep the composer store and long-press
-      // subscriptions mounted even when the current page has no transcript.
-      return state.view4(transcript_html, composer_html, context_menu, (
-        model,
-        transcript,
-        composer,
-        menu,
-      ) => {
-        @rui.theme(
-          style=["display:contents"],
-          @html.fragment([
-            model.transcript_only_view(transcript, native_page),
-            composer,
-            menu,
-          ]),
-        )
-      })
-    }
-    let terminal_html = if mobile || native_mobile_shell() {
-      @rabbita.Val::constant(@html.nothing)
-    } else {
-      terminal_panel_view(
-        controller=terminal_ctrl,
-        state.map(model => model.locale),
-        state,
-        emit,
-      )
-    }
-    let sidebar_html = if native_sidebar {
-      @rabbita.Val::constant(@html.nothing)
-    } else {
-      @sidebar.component(
-        state.map(model => {
-          model.sidebar_component_input(
-            overview?=native_workspaces.map(_ => workspace_overview(model)),
-          )
-        }),
-        SidebarDispatcher::{ emit, }.actions(),
-        auto_hide_scrollbar=desktop && @common.platform_is_win32(),
-      )
-    }
-    let quick_open_html = @quick_open.component(
-      state.map(model => model.quick_open),
-      emit.map(msg => QuickOpen(msg)),
-      state.map(model => model.locale),
     )
     // The floating reply for selected text is a shell overlay like the
     // context menu; they share one slot. It is bound to the composer under
@@ -1480,6 +1430,54 @@ fn main {
     let file_feedback = pdf_feedback.map2(cloud_office_feedback, (_, _) => {
       @html.nothing
     })
+    if @mobile_shell.owns(TranscriptOnly) {
+      return state.view6(
+        transcript_html,
+        right_panel_html,
+        composer_html,
+        context_menu,
+        file_feedback,
+        (model, transcript, files, composer, menu, feedback) => {
+          @rui.theme(
+            style=["display:contents"],
+            @html.fragment([
+              model.mobile_content_view(transcript, files, native_page),
+              composer,
+              menu,
+              feedback,
+            ]),
+          )
+        },
+      )
+    }
+    let terminal_html = if mobile || native_mobile_shell() {
+      @rabbita.Val::constant(@html.nothing)
+    } else {
+      terminal_panel_view(
+        controller=terminal_ctrl,
+        state.map(model => model.locale),
+        state,
+        emit,
+      )
+    }
+    let sidebar_html = if native_sidebar {
+      @rabbita.Val::constant(@html.nothing)
+    } else {
+      @sidebar.component(
+        state.map(model => {
+          model.sidebar_component_input(
+            overview?=native_workspaces.map(_ => workspace_overview(model)),
+          )
+        }),
+        SidebarDispatcher::{ emit, }.actions(),
+        auto_hide_scrollbar=desktop && @common.platform_is_win32(),
+      )
+    }
+    let quick_open_html = @quick_open.component(
+      state.map(model => model.quick_open),
+      emit.map(msg => QuickOpen(msg)),
+      state.map(model => model.locale),
+    )
     let selection_actions_html = file_feedback.map2(
       @action_menu.selection_component(
         state.map(model => model.locale),

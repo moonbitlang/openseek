@@ -88,7 +88,7 @@ pub fn short_commit(String) -> String
 
 pub fn show_office_feedback(@cmd.Emit[Msg], OfficeSelectionPreview) -> @cmd.Cmd
 
-pub fn subscriptions(State, Ctx, @cmd.Emit[Msg]) -> @sub.Sub
+pub fn subscriptions(State, Ctx, @cmd.Emit[Msg], viewer_visible~ : Bool) -> @sub.Sub
 
 pub fn sync(@cmd.Emit[Msg], State, Ctx, review_context? : Array[@mention_context.ReviewChanges]) -> (State, @cmd.Cmd)
 

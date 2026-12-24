@@ -2173,11 +2173,12 @@ fn Model::page_notice(self : Model, column : ChatColumn) -> NavigationNotice? {
 }
 
 ///|
-/// The native shell supplies every non-transcript surface. Keep the same page
-/// lifecycle and layout hooks as the full shell, including the loading paint.
-fn Model::transcript_only_view(
+/// Keep both sets of imperative hosts mounted when the native toolbar switches
+/// between the conversation and the file workspace.
+fn Model::mobile_content_view(
   self : Model,
   transcript : @html.Html,
+  files : @html.Html,
   native_page : NativePageLifecycle?,
 ) -> @html.Html {
   let column = self.chat_column()
@@ -2193,8 +2194,9 @@ fn Model::transcript_only_view(
     }
   }
   let editing = page is Chat && self.native_editor_presentation() is Editing(..)
+  let show_files = self.file_panel_visible() && self.file_body_active()
   let layout = native_page.bind(lifecycle => {
-    lifecycle.present(page, chat_visible=true, editor=editing)
+    lifecycle.present(page, chat_visible=!show_files, editor=editing)
   })
   @html.div(
     class=app_shell_class(false),
@@ -2202,19 +2204,27 @@ fn Model::transcript_only_view(
       @html.Attrs::build().data_set("native-page", value)
     }),
     @html.div(
-      class="content",
-      @html.main_(
-        class=if editing {
-          "mobile-chat-content native-composer"
-        } else {
-          "mobile-chat-content"
-        },
-        if page is Chat {
-          transcript
-        } else {
-          @html.nothing
-        },
-      ),
+      class=if show_files {
+        "content mobile-workspace panel-open"
+      } else {
+        "content mobile-workspace"
+      },
+      [
+        @html.main_(
+          class=if editing {
+            "mobile-chat-content native-composer"
+          } else {
+            "mobile-chat-content"
+          },
+          attrs=@html.Attrs::build().inert(show_files),
+          if page is Chat {
+            transcript
+          } else {
+            @html.nothing
+          },
+        ),
+        files,
+      ],
     ),
   )
 }
@@ -2262,7 +2272,7 @@ fn view(
     None
   }
   let file_panel_visible = model.file_panel_visible() &&
-    !@mobile_shell.owns(WorkspacePanel)
+    (!@mobile_shell.owns(WorkspacePanel) || model.file_body_active())
   let terminal_panel_visible = model.terminal_panel_visible()
   // Loading and recovery have no native menu. Keep their Web actions in the
   // page body without bringing back the desktop conversation controls.
@@ -2517,11 +2527,7 @@ fn view(
         } else {
           @html.main_(page_content)
         },
-        if @mobile_shell.owns(WorkspacePanel) {
-          @html.nothing
-        } else {
-          right_panel_html
-        },
+        right_panel_html,
         terminal_html,
       ],
     ),

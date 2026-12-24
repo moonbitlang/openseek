@@ -102,6 +102,7 @@ pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
   input : @rabbita.Val[Input],
   actions : Actions,
+  native_tabs~ : Bool = false,
 ) -> @rabbita.Val[@html.Html] {
   let semantic_review = input.map2(locale, (input, locale) => {
     @fileeditor.semantic_review_view(
@@ -116,6 +117,20 @@ pub fn component(
     input.map(input => input.file_panel),
     input.map(input => input.file_ctx),
   )
+  if native_tabs {
+    return localized_input.view3(semantic_review, resize_handles, (
+      localized,
+      review,
+      handles,
+    ) => {
+      let (input, locale) = localized
+      @html.div(
+        class=input.editor_class(),
+        attrs=@html.Attrs::build().tabindex(-1),
+        input.file_views(locale, actions, review, handles),
+      )
+    })
+  }
   @menu.root(
     id="tab-actions",
     close_on_resize=true,

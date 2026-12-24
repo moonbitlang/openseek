@@ -4713,7 +4713,12 @@ fn Model::transcript_is_visible(self : Model) -> Bool {
   self.window_focused &&
   !self.sidebar_tool_dialog_open() &&
   !(self.terminal_panel_visible() && self.terminal_panel.maximized) &&
-  !(self.file_panel_visible() && (self.right_panel_expanded || self.narrow))
+  !(self.file_panel_visible() &&
+  (
+    self.right_panel_expanded ||
+    self.narrow ||
+    @mobile_shell.owns(WorkspacePanel)
+  ))
 }
 
 ///|

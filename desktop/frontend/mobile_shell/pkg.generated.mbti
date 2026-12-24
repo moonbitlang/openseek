@@ -38,6 +38,8 @@ pub let export_save : Endpoint[ExportSaveCommand]
 
 pub let inline_surfaces : Endpoint[InlineSurfaceCommand]
 
+pub fn is_file_workspace(String, String?) -> Bool
+
 pub let notifications : Endpoint[Control]
 
 pub fn notify_signed_out() -> Unit
@@ -48,7 +50,7 @@ pub let overview : Endpoint[Control]
 
 pub fn owns(Domain) -> Bool
 
-pub fn present(String, String?, Int32, transcript_visible~ : Bool) -> Unit
+pub fn present(String, String?, Int32, transcript_visible~ : Bool, workspace_overlay? : Bool) -> Unit
 
 pub fn presentation_id() -> String?
 

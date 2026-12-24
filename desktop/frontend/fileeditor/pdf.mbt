@@ -461,18 +461,12 @@ fn apply_pdf_event_json(
     }
     { "status": String("outline"), "items": Array(raw_items), .. } =>
       { ..document, outline: parse_pdf_outline(raw_items), }
-    { "status": String("password"), "incorrect": True, .. } => {
-      command = @dialog.show("pdf-password-dialog")
-      { ..document, status: PdfPasswordRequired(incorrect=true), password: "", }
-    }
-    { "status": String("password"), "incorrect": False, .. } => {
-      command = @dialog.show("pdf-password-dialog")
+    { "status": String("password"), "incorrect": True | False as incorrect, .. } =>
       {
         ..document,
-        status: PdfPasswordRequired(incorrect=false),
+        status: PdfPasswordRequired(incorrect=incorrect is True),
         password: "",
       }
-    }
     { "status": String("error"), "message": String(_), .. } => {
       command = clear_office_surface()
       {
@@ -617,13 +611,7 @@ fn update_pdf(
     PdfPasswordSubmitted if document.status is PdfPasswordRequired(_) &&
       !document.password.is_empty() =>
       (
-        @cmd.batch([
-          @dialog.close("pdf-password-dialog"),
-          @office_viewer.pdf_password_command(
-            OfficeSurfaceId,
-            document.password,
-          ),
-        ]),
+        @office_viewer.pdf_password_command(OfficeSurfaceId, document.password),
         state.with_pdf_document(path, {
           ..document,
           status: PdfLoading,
@@ -632,7 +620,7 @@ fn update_pdf(
       )
     PdfPasswordCancelled if document.status is PdfPasswordRequired(_) =>
       (
-        @cmd.batch([@dialog.close("pdf-password-dialog"), clear_document()]),
+        clear_document(),
         state.with_pdf_document(path, {
           ..document,
           status: PdfFailed(ui(ctx.locale, PdfPreviewCancelled)),
