@@ -8,6 +8,7 @@ import {
   "moonbitlang/openseek/agent_runtime",
   "moonbitlang/openseek/agent_session",
   "moonbitlang/openseek/agent_subrun",
+  "moonbitlang/openseek/agent_tool/ask_user",
   "moonbitlang/core/argparse",
   "moonbitlang/async",
   "moonbitlang/core/async" @core_async,

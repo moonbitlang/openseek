@@ -128,6 +128,15 @@ priv enum PendingWork {
 }
 
 ///|
+/// Active turn bookkeeping for session-owned `ask_user` calls: pairs the
+/// turn's starting journal sequence with the submission IDs expected back from
+/// its posted question cards.
+priv struct ActiveQuestionTurn {
+  start_sequence : Int32
+  expected_inputs : Set[String]
+}
+
+///|
 /// The one operation currently occupying the serve loop. Compaction is a
 /// non-steerable active operation, but it is still cancellable like a turn.
 priv enum ActiveWork {

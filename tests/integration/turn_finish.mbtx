@@ -550,6 +550,213 @@ fn main {
   }
   println("PASS: independent CLI processes allocate distinct compact UUID job IDs")
   ignore(run_case(executable, root, Read))
+  run_ask_user_case(executable)
+}
+
+///|
+/// Verify that `OPENSEEK_SESSION_QUESTIONS=1` registers `ask_user` as a direct
+/// built-in tool with no MCP servers, emits `question_snapshot`, holds the turn
+/// on a plain-text reply, and resumes once `question_answer` + `steer` arrives.
+async fn run_ask_user_case(executable : String) -> Unit {
+  let directory = @fs.tmpdir(prefix="openseek-ask-user-")
+  defer @fs.rmdir(directory, recursive=true)
+  let store_root = directory + "/store"
+  let session_id = "ask-user-session"
+  let mut requests = 0
+  let mut question_id : String? = None
+  let mut answered = false
+  let mut finished_answer : String? = None
+  let mut prediction_finished = false
+  let environment = {
+    "DEEPSEEK": "test",
+    "OPENSEEK_RETRY_ATTEMPTS": "1",
+    "OPENSEEK_SESSION_QUESTIONS": "1",
+    "OPENSEEK_GLOBAL_SKILLS_DIR": directory + "/no-skills",
+  }
+  @async.with_timeout(60000, () => {
+    @async.with_task_group(group => {
+      let (child_stdin, writer) = @process.write_to_process()
+      defer writer.close()
+      let (reader, child_stdout) = @process.read_from_process()
+      defer reader.close()
+      let (errors, child_stderr) = @process.read_from_process()
+      defer errors.close()
+      let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+      group.spawn_bg(no_wait=true) <| () => {
+        server.run_forever(
+          (request, body, conn) => {
+            assert_eq(request.path, "/chat/completions")
+            let request = @json.parse(body.read_all().text())
+            if !(request is { "stream": True, .. }) {
+              conn.send_response(200, "OK", extra_headers={
+                "Content-Type": "application/json",
+              })
+              let response : Json = {
+                "choices": [{ "message": { "content": "{\"text\":null}" } }],
+              }
+              conn.write(response.stringify())
+              conn.end_response()
+              conn.close()
+              return
+            }
+            requests += 1
+            let step = requests
+            let names = array_field(request, "tools").filter_map(tool => {
+              match tool {
+                {
+                  "type": "function",
+                  "function": { "name": String(name), .. },
+                  ..
+                } => Some(name)
+                _ => None
+              }
+            })
+            assert_true(names.contains("ask_user"))
+            let messages = field(request, "messages").stringify()
+            let delta = match step {
+              1 =>
+                tool_delta(step, "ask_user", {
+                  "questions": [
+                    {
+                      "id": "branch",
+                      "title": "Which branch?",
+                      "options": ["main", "dev"],
+                    },
+                  ],
+                })
+              2 => {
+                let outputs = array_field(request, "messages").filter_map(message => {
+                  match message {
+                    { "role": "tool", "content": String(content), .. } =>
+                      Some(content)
+                    _ => None
+                  }
+                })
+                assert_eq(outputs.length(), 1)
+                assert_true(
+                  @json.parse(outputs[0])
+                  is {
+                    "id": String(_),
+                    "status": "pending",
+                    "answers": Null,
+                    ..
+                  },
+                )
+                { "content": "Waiting on your branch choice." }
+              }
+              3 => {
+                assert_true(messages.contains("<user_question_response"))
+                assert_true(messages.contains("<answer>main</answer>"))
+                tool_delta(step, "finish", { "answer": "using main" })
+              }
+              _ => fail("Unexpected ask_user model request \{step}")
+            }
+            conn.send_response(200, "OK", extra_headers={
+              "Content-Type": "text/event-stream",
+            })
+            let payload : Json = { "choices": [{ "delta": delta }] }
+            conn.write("data: \{payload.stringify()}\n\ndata: [DONE]\n\n")
+            conn.end_response()
+            conn.close()
+          },
+          max_connections=8,
+          allow_failure=false,
+        )
+      }
+      let process = @process.spawn(
+        group,
+        executable,
+        [
+          "serve",
+          "--dir",
+          directory,
+          "--api-key",
+          "test",
+          "--model",
+          "deepseek-flash",
+          "--api-url",
+          "http://127.0.0.1:\{server.addr.port()}/chat/completions",
+          "--max-steps",
+          "8",
+          "--mcp-config",
+          "",
+          "--session",
+          session_id,
+          "--session-root",
+          store_root,
+        ],
+        extra_env=environment,
+        stdin=child_stdin,
+        stdout=child_stdout,
+        stderr=child_stderr,
+        cancel_handler=@process.hard_cancel(),
+      )
+      let stderr = group.spawn(() => errors.read_all().text())
+      send(writer, { "command": "prompt", "text": "Ask me which branch." })
+      while reader.read_until("\n") is Some(line) {
+        if !line.has_prefix("{") {
+          continue
+        }
+        let event = @json.parse(line)
+        match event {
+          {
+            "event": "question_snapshot",
+            "snapshot": { "requests": [{ "id": String(id), .. }], .. },
+            ..
+          } => question_id = Some(id)
+          {
+            "event": "assistant_message",
+            "content": "Waiting on your branch choice.",
+            ..
+          } if !answered => {
+            guard question_id is Some(id) else {
+              fail("Missing question_snapshot before assistant_message")
+            }
+            answered = true
+            send(writer, {
+              "command": "question_answer",
+              "answer": {
+                "id": id,
+                "session": session_id,
+                "answers": { "branch": "main" },
+              },
+            })
+          }
+          {
+            "event": "question_resolved",
+            "input": {
+              "submission_id": String(sub_id),
+              "text": String(text),
+              ..
+            },
+            ..
+          } =>
+            send(writer, {
+              "command": "steer",
+              "text": text,
+              "submission_id": sub_id,
+            })
+          { "event": "agent_finished", "answer": String(answer), .. } =>
+            finished_answer = Some(answer)
+          { "event": "prediction_result", .. } => prediction_finished = true
+          _ => ()
+        }
+        // EOF cancels prediction, potentially halfway through uploading its
+        // request. Let the strict mock server finish before shutting serve down.
+        if finished_answer is Some(_) && prediction_finished {
+          writer.close()
+        }
+      }
+      let exit_code = process.wait()
+      let stderr_text = stderr.wait()
+      assert_eq(exit_code, 0, msg="ask_user serve failed: \{stderr_text}")
+    })
+  })
+  assert_eq(requests, 3)
+  assert_eq(finished_answer, Some("using main"))
+  println(
+    "PASS: serve with OPENSEEK_SESSION_QUESTIONS=1 exposes built-in ask_user, waits for answer, and finishes",
+  )
 }
 
 ///|

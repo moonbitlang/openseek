@@ -57,6 +57,7 @@ fn tool_caption_icon(name : String) -> @html.Html? {
     "job_output" => Some(@icons.icon_arrow_down())
     "job_wait" => Some(@icons.icon_watch())
     "job_stop" => Some(@icons.icon_debug_stop())
+    "ask_user" => Some(@icons.icon_question())
     "runtime notice" => Some(@icons.icon_bell())
     _ => None
   }
@@ -75,6 +76,7 @@ fn tool_caption_text(name : String, label : String) -> String {
     | "multi_edit"
     | "job_wait"
     | "job_stop"
+    | "ask_user"
     | "runtime notice" => [name]
     _ => return label
   }

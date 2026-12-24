@@ -179,11 +179,11 @@ durable session record.
 ## Session questions
 
 A controller that supports question cards may start a durable `serve` session
-with `OPENSEEK_SESSION_QUESTIONS=1`. Scripts can then call
-`@mcp.call("seekmoon", "ask_user", {"questions":[{"id":"branch","title":"Which branch?"}]})`.
+with `OPENSEEK_SESSION_QUESTIONS=1`. The engine then registers the built-in
+`ask_user` tool directly (taking `{"questions":[{"id":"branch","title":"Which branch?"}]}`).
 The engine appends a `question_requested` journal item, publishes
 `{"event":"question_snapshot","snapshot":{"generation":1,"requests":[...]}}`, and immediately returns
-`{"id":"…","status":"pending","answers":null}` to the script. If progress requires the answer, a plain text response leaves the turn waiting for user input. Explicit `finish` ends the turn.
+`{"id":"…","status":"pending","answers":null}` to the model. If progress requires the answer, a plain text response leaves the turn waiting for user input. Explicit `finish` ends the turn.
 
 The controller forwards a user's selection to the owning session with
 `{"command":"question_answer","answer":{"session":"…","id":"…","answers":{"branch":"main"}}}`.

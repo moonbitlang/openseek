@@ -178,7 +178,10 @@ async fn run_serve(
     let records = @async.Mutex()
     let enabled_questions = writer is Some(_) &&
       @env.get_env_var("OPENSEEK_SESSION_QUESTIONS") == Some("1")
-    let mut question_turn : Int32? = None
+    let mut question_turn : ActiveQuestionTurn? = None
+    fn question_turn_start() -> Int32? {
+      question_turn.map(turn => turn.start_sequence)
+    }
     fn close_questions() -> Unit {
       if question_turn is Some(_) {
         question_turn = None
@@ -218,10 +221,10 @@ async fn run_serve(
       next
     }
     async fn ask(payload : @protocol.AskUserPayload) -> String {
-      let owner = question_turn
+      let owner = question_turn_start()
       records.acquire()
       defer records.release()
-      guard owner is Some(_) && question_turn == owner else {
+      guard question_turn is Some(turn) && Some(turn.start_sequence) == owner else {
         fail("question requires an active turn")
       }
       guard @env.rand(16) is Some(bytes) else {
@@ -233,10 +236,16 @@ async fn run_serve(
         questions: payload.questions,
       }
       let recorded = append_locked(QuestionRequested(request))
-      @emit.emit(QuestionSnapshot(recorded.questions(question_turn).snapshot()))
+      // Record the expected receipt before publishing the snapshot so a fast
+      // answer can never beat the turn loop's awaiting_answer check.
+      turn.expected_inputs.insert(request.id + "-result")
+      @emit.emit(
+        QuestionSnapshot(
+          recorded.questions(Some(turn.start_sequence)).snapshot(),
+        ),
+      )
       request.id
     }
-    let ask_user = if enabled_questions { Some(ask) } else { None }
     let runtime = @agent_runtime.AgentRuntime(workspace_root~, approval?)
     let mcp = @execution.start_mcp(
       scope,
@@ -252,6 +261,9 @@ async fn run_serve(
       api_url?,
       web_search_url?=@options.web_search_url,
     )
+    if enabled_questions {
+      extra_tools.push(@ask_user.definition(ask~))
+    }
     // What this engine holds of its MCP servers goes out unasked: once now,
     // with configured servers idle until first use, and again on every `McpChanged`.
     // Only the loop reports, so nothing is sent once it has stopped and the
@@ -312,7 +324,6 @@ async fn run_serve(
     }
     let mcp_service = mcp.serve(
       scope,
-      ask_user?,
       image_directory?=session_scratch_dir.map(dir => "\{dir}/mcp-images"),
     )
     let tools = @agent.build_tools(
@@ -570,8 +581,17 @@ async fn run_serve(
       content : @agent_session.Content,
       submission_id : String?,
     ) -> @core_async.Task[Unit] {
-      if enabled_questions {
-        question_turn = Some(session.last_sequence())
+      let question_inputs = if enabled_questions {
+        let expected_inputs : Set[String] = Set([])
+        question_turn = Some({
+          start_sequence: session.last_sequence(),
+          expected_inputs,
+        })
+        Some(expected_inputs)
+      } else {
+        // Temporary fallback while Desktop local serves seekmoon/ask_user over
+        // MCP instead of OPENSEEK_SESSION_QUESTIONS=1.
+        mcp_service.map(service => service.begin_turn())
       }
       group.spawn() <| () => {
         defer close_questions()
@@ -589,7 +609,7 @@ async fn run_serve(
           content~,
           submission_id?,
           on_goal_met?,
-          question_inputs?=mcp_service.map(service => service.begin_turn()),
+          question_inputs?,
           append_item=(_, item) => append_session_item(item),
           max_steps?,
           max_context_continuations?,
@@ -822,7 +842,7 @@ async fn run_serve(
           }
           records.acquire()
           defer records.release()
-          let questions = session.questions(question_turn)
+          let questions = session.questions(question_turn_start())
           match questions.needs_resolution(answer) {
             Err(error) => {
               if error == "question_closed" {
@@ -844,7 +864,7 @@ async fn run_serve(
                   }
                 }
               }
-              let state = session.questions(question_turn)
+              let state = session.questions(question_turn_start())
               @emit.emit(QuestionSnapshot(state.snapshot()))
               @emit.emit(QuestionResolved(answer, input=state.input(answer.id)))
             }

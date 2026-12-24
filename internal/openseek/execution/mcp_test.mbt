@@ -381,3 +381,17 @@ async test "a skill's HTTP server connects when a script reaches it" {
     })
   })
 }
+
+///|
+async test "McpRegistry::serve starts no host when no servers are configured" {
+  let dir = @fs.tmpdir(prefix="openseek-mcp-empty-")
+  defer @fs.remove(dir, recursive=true)
+  @async.with_task_group(group => {
+    let empty = @execution.start_mcp(
+      AgentTaskScope(group),
+      [],
+      workspace_root=dir,
+    )
+    assert_true(empty.serve(AgentTaskScope(group)) is None)
+  })
+}
