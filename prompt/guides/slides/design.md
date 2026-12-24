@@ -2,7 +2,7 @@ Visual design for presentation slides.
 
 # Presentation Design Guidelines
 
-**General principle**: Skip any step below if the model does not support it. Any specification from the user—template, brand guidelines, color scheme, fonts, reference styles, attachments, and so on—takes precedence over this guide and any design system document. Default to Typst (read the `typst` skill, `guide:slides/typst-layout`, and `guide:slides/typst-syntax-cautions`) when creating new presentations or `.pptx`/PDF slide decks, or when revising a deck whose `.typ` source is available.
+**General principle**: Skip any step below if the model does not support it. Any specification from the user—template, brand guidelines, color scheme, fonts, reference styles, attachments, and so on—takes precedence over this guide and any design system document. Default to Typst (read the `typst` skill, `guide:slides/typst-layout`, and `guide:slides/typst-syntax-cautions`) when creating new presentations or `.pptx`/PDF slide decks, or when revising a deck whose `.typ` source is available. Unless the user explicitly asks for Typst or source files, keep Typst internal: do not mention Typst or `.typ` in user-facing text, and deliver only the finished `.pptx`/`.pdf` files.
 
 ## 1. Understanding the Requirements
 
