@@ -48,6 +48,20 @@ for (const remote of [false, true]) {
   });
 }
 
+test('the first shell command identifies its standalone workspace before a directory exists', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  host(app);
+  await app.goto();
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('#session-tray-no-project').click();
+  const task = page.locator('#task');
+  await task.pressSequentially('!pwd');
+  await task.press('Enter');
+  await expect.poll(() => app.requests.find(r => r.method === 'terminal.open')?.params)
+    .toMatchObject({ workspace: group, command: 'pwd' });
+});
+
 test('a new independent conversation stays hidden until the user opens the sidebar', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.workspaces = Array.from({ length: 32 }, (_, i) => '/project-' + i);

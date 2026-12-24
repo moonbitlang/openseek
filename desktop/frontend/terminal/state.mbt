@@ -245,7 +245,7 @@ pub fn Target::cloud(
     channel: Cloud(account~, session~, epoch~),
     session,
     placement: if ready {
-      Some(@interop.Scratch(root=None))
+      Some(@interop.Scratch(store=None, root=None))
     } else {
       None
     },
