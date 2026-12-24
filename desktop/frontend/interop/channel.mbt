@@ -60,6 +60,17 @@ pub fn CheckoutPlacement::checkout_root(
 }
 
 ///|
+/// The workspace token sent to host operations, including before first use.
+/// Only checkout_root can be used as a filesystem path.
+pub fn CheckoutPlacement::workspace(self : CheckoutPlacement) -> @common.Uri? {
+  match self {
+    Scratch(store~, ..) => store
+    MissingWorktree(..) => None
+    WorkspaceRoot(root~) | Worktree(project=root, ..) => Some(root)
+  }
+}
+
+///|
 /// The registered project that owns this placement. Scratch conversations
 /// are intentionally outside the project/worktree registry.
 pub fn CheckoutPlacement::project_root(

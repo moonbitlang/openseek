@@ -8,7 +8,6 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env" @sys,
   "openseek_desktop/backend/internal/env",
-  "openseek_desktop/backend/internal/session_store",
   "openseek_desktop/backend/internal/work_dir",
   "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/backend/moonbit",
@@ -21,6 +20,7 @@ import {
 
 import {
   "moonbitlang/core/async/fs",
+  "openseek_desktop/backend/internal/session_store",
 } for "wbtest"
 
 warnings = "+test_unqualified_package+unnecessary_annotation+unnecessary_view_op+ambiguous_range_direction+unqualified_local_using"

@@ -12,7 +12,7 @@ priv enum AttachmentPhase {
 priv struct AttachmentRequest {
   id : Int32
   source : @protocol.AttachmentSource
-  root : @common.Uri?
+  workspace : @common.Uri?
   cloud_access : @cloud_client.Access?
   phase : AttachmentPhase
 }
@@ -26,7 +26,7 @@ fn pick_attachments(
   // hides it, so browser/remote selections must upload their actual bytes.
   let host = match input.identity.owner.host() {
     Some(host) if host.channel == @interop.Local &&
-      input.root is Some(_) &&
+      input.workspace is Some(_) &&
       @interop.openseek_api() is Some(_) => host
     _ => return @image_input.pick(emit)
   }
@@ -79,24 +79,31 @@ fn prepare_attachment(
           other => other
         }
         scheduler.add(
-          emit(AttachmentPrepared(identity, request.root, request.id, result)),
+          emit(
+            AttachmentPrepared(identity, request.workspace, request.id, result),
+          ),
         )
         return
       }
-      guard identity.owner.host() is Some(host) && request.root is Some(root) else {
+      guard identity.owner.host() is Some(host) &&
+        request.workspace is Some(workspace) else {
         return
       }
       let reply : @protocol.PrepareAttachmentReply = @interop.bridge_request(
         host.channel,
         @commands.fs_prepare_attachment,
-        { session: host.session, workspace: root.path, source: request.source, },
+        {
+          session: host.session,
+          workspace: workspace.path,
+          source: request.source,
+        },
       ) catch {
         error => {
           scheduler.add(
             emit(
               AttachmentPrepared(
                 identity,
-                request.root,
+                request.workspace,
                 request.id,
                 Err(Bridge(@interop.bridge_problem(error))),
               ),
@@ -110,7 +117,9 @@ fn prepare_attachment(
         other => Ok(other)
       }
       scheduler.add(
-        emit(AttachmentPrepared(identity, request.root, request.id, result)),
+        emit(
+          AttachmentPrepared(identity, request.workspace, request.id, result),
+        ),
       )
     })
     |> ignore
@@ -144,24 +153,31 @@ fn import_attachment(
           Err(error) => Err(error)
         }
         scheduler.add(
-          emit(AttachmentImported(identity, request.root, request.id, result)),
+          emit(
+            AttachmentImported(identity, request.workspace, request.id, result),
+          ),
         )
         return
       }
-      guard identity.owner.host() is Some(host) && request.root is Some(root) else {
+      guard identity.owner.host() is Some(host) &&
+        request.workspace is Some(workspace) else {
         return
       }
       let reply : @protocol.ImportAttachmentReply = @interop.bridge_request(
         host.channel,
         @commands.fs_import_attachment,
-        { session: host.session, workspace: root.path, source: request.source, },
+        {
+          session: host.session,
+          workspace: workspace.path,
+          source: request.source,
+        },
       ) catch {
         error => {
           scheduler.add(
             emit(
               AttachmentImported(
                 identity,
-                request.root,
+                request.workspace,
                 request.id,
                 Err(Bridge(@interop.bridge_problem(error))),
               ),
@@ -175,7 +191,9 @@ fn import_attachment(
         @protocol.ImportAttachmentRefused(refusal) => Err(Refused(refusal))
       }
       scheduler.add(
-        emit(AttachmentImported(identity, request.root, request.id, result)),
+        emit(
+          AttachmentImported(identity, request.workspace, request.id, result),
+        ),
       )
     })
     |> ignore
@@ -191,7 +209,7 @@ fn Entry::prepare_attachments(
   if sources.is_empty() {
     return (self, @cmd.none)
   }
-  guard self.root is Some(_) || self.owner is @interop.Cloud(..) else {
+  guard self.workspace is Some(_) || self.owner is @interop.Cloud(..) else {
     return ({ ..self, image_error: Some(WorkspaceRequired), }, @cmd.none)
   }
   let requests = self.attachment_requests.copy()
@@ -202,7 +220,7 @@ fn Entry::prepare_attachments(
     let request = AttachmentRequest::{
       id: sequence,
       source,
-      root: self.root,
+      workspace: self.workspace,
       cloud_access: self.cloud_access,
       // Browser and remote files have no host-local path to resolve. Keep
       // their bytes in this draft until the user confirms the upload.
@@ -306,7 +324,11 @@ fn Entry::attachment_confirmations(
                 type_="button",
                 class="composer-goal-action",
                 on_click=emit(
-                  AttachmentConfirmed(self.identity(), request.root, request.id),
+                  AttachmentConfirmed(
+                    self.identity(),
+                    request.workspace,
+                    request.id,
+                  ),
                 ),
                 ui(locale, UploadAttachment),
               ),
@@ -314,7 +336,11 @@ fn Entry::attachment_confirmations(
                 type_="button",
                 class="composer-goal-action",
                 on_click=emit(
-                  AttachmentCancelled(self.identity(), request.root, request.id),
+                  AttachmentCancelled(
+                    self.identity(),
+                    request.workspace,
+                    request.id,
+                  ),
                 ),
                 ui(locale, CancelAttachment),
               ),

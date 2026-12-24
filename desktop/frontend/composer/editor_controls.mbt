@@ -112,7 +112,7 @@ fn Entry::editor_controls(
   let prediction = self.prediction_text(input)
   let shell_command = input.shell_command(self.draft)
   let can_attach = (
-      input.identity.owner is @interop.Cloud(..) || input.root is Some(_)
+      input.identity.owner is @interop.Cloud(..) || input.workspace is Some(_)
     ) &&
     !input.presentation.disabled &&
     !goal_mode &&

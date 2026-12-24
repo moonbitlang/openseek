@@ -4692,6 +4692,7 @@ fn update_msg(
           (@cmd.none, model)
         }
       }
+    WorkspacePrepared(key) => workspace_prepared(dispatch, model, key)
     TerminalPanelAction(action) =>
       match action {
         @terminal.ToggleMaximized =>
@@ -5042,7 +5043,7 @@ fn update_device_msg(
   match msg {
     ConversationDirectoryLoaded(session~, generation~, status) => {
       guard dev.directory_generation == generation &&
-        dev.directory_for(session) is Some(Checking) else {
+        dev.directory_for(session) is Some(Checking | Available(None)) else {
         return (@cmd.none, model)
       }
       (

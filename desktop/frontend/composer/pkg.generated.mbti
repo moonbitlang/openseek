@@ -43,6 +43,7 @@ pub(all) enum Action {
   DraftSubmitted(identity~ : Identity, draft~ : Draft)
   DraftAttachmentsSubmitted(identity~ : Identity, draft~ : Draft, attachments~ : Array[@protocol.AttachmentSource])
   FollowupSubmitted(identity~ : Identity, draft~ : Draft, choice~ : FollowupChoice, attachments~ : Array[@protocol.AttachmentSource])
+  WorkspacePrepared(identity~ : Identity)
   DraftPresenceChanged(identity~ : Identity, present~ : Bool, cleared_source~ : Draft?)
   ReviewContextChanged(identity~ : Identity, selections~ : Array[@mention_context.ReviewChanges])
   ReviewChangesRemoved(identity~ : Identity, selections~ : Array[@mention_context.ReviewChanges])
@@ -248,6 +249,7 @@ pub(all) struct Input {
   toolbar_commands : Bool
   shell : ShellAvailability
   history : Array[String]
+  workspace : @common.Uri?
   root : @common.Uri?
   cloud_access : @cloud_client.Access?
   staged_attachments : Array[@protocol.AttachmentSource]

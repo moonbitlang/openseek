@@ -89,6 +89,7 @@ priv struct Entry {
   completion : Completion?
   symbol_cache : SymbolCache
   file_completion : FileCompletion
+  workspace : @common.Uri?
   root : @common.Uri?
   cloud_access : @cloud_client.Access?
   source_attachments : Array[@protocol.AttachmentSource]
@@ -126,6 +127,7 @@ fn Entry::Entry(input : Input) -> Entry {
     completion: None,
     symbol_cache: SymbolCache(),
     file_completion: Local(files~, loading~, epoch=input.file_index.epoch()),
+    workspace: input.workspace,
     root: input.root,
     cloud_access: input.cloud_access,
     source_attachments: input.staged_attachments,
@@ -142,7 +144,7 @@ fn Entry::Entry(input : Input) -> Entry {
     attachment_requests: input.staged_attachments.mapi((index, source) => {
       id: index + 1,
       source,
-      root: input.root,
+      workspace: input.workspace,
       cloud_access: input.cloud_access,
       phase: AttachmentStaged(name=attachment_name(source)),
     }),
@@ -196,13 +198,13 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
       ..self,
       attachment_requests: self.attachment_requests.map(request => {
         ..request,
-        root: input.root,
+        workspace: input.workspace,
       }),
       detached_submission: self.detached_submission.map(detached => {
         ..detached,
         attachments: detached.attachments.map(request => {
           ..request,
-          root: input.root,
+          workspace: input.workspace,
         }),
       }),
     }
@@ -273,7 +275,12 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
   let incoming = input.draft
   let incoming_goal = input.goal.draft
   let root_changed = input.root != self.root
-  let discard_inputs = root_changed && !self.moved
+  // Allocating the first directory must not discard other uploads in flight.
+  let discard_inputs = !self.moved &&
+    (
+      input.workspace != self.workspace ||
+      (root_changed && self.root is Some(_))
+    )
   let context_changed = self.context_generation != input.context_generation
   let skills_changed = self.installed_skills != input.installed_skills
   let acknowledged : Draft? = match self.pending_submission {
@@ -325,6 +332,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
         self.symbol_cache
       },
       file_completion: self.file_completion_for(input, draft.task, input.root),
+      workspace: input.workspace,
       root: input.root,
       cloud_access: input.cloud_access,
       image_reads: if discard_inputs {
@@ -490,6 +498,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     completion,
     symbol_cache,
     file_completion,
+    workspace: input.workspace,
     root: input.root,
     cloud_access: input.cloud_access,
     image_reads: if discard_inputs {
@@ -579,18 +588,33 @@ fn Input::resolve_identity(self : Input, original : Identity) -> Identity? {
 }
 
 ///|
+priv enum AttachmentOrigin {
+  Picker(@common.Uri?)
+  Upload(@common.Uri?)
+}
+
+///|
 fn Model::callback_entry(
   self : Model,
   input : Input,
   original : Identity,
-  root : @common.Uri?,
+  origin : AttachmentOrigin,
 ) -> Entry? {
   guard input.resolve_identity(original) is Some(identity) else { return None }
   self.entries
   .iter()
   .find_first(entry => {
-    entry.identity() == identity &&
-    (entry.root == root || identity.owner != original.owner)
+    guard entry.identity() == identity else { return false }
+    if identity.owner != original.owner {
+      return true
+    }
+    match origin {
+      // A first allocation preserves in-flight reads. Changing an existing
+      // root or workspace resets the read count in reconciled().
+      Picker(root) =>
+        entry.root == root || (root is None && entry.image_reads > 0)
+      Upload(workspace) => entry.workspace == workspace
+    }
   })
 }
 
@@ -984,7 +1008,7 @@ fn Model::update(
     ImageRead(identity, root, event) => {
       // A read belongs to the draft that selected it. Navigation may retain
       // that draft in the cache, but cannot redirect its bytes into another.
-      guard self.callback_entry(input, identity, root) is Some(target) else {
+      guard self.callback_entry(input, identity, Picker(root)) is Some(target) else {
         return (self, @cmd.none)
       }
       match event {
@@ -1046,8 +1070,9 @@ fn Model::update(
         }
       }
     }
-    AttachmentPrepared(identity, root, id, result) => {
-      guard self.callback_entry(input, identity, root) is Some(target) &&
+    AttachmentPrepared(identity, workspace, id, result) => {
+      guard self.callback_entry(input, identity, Upload(workspace))
+        is Some(target) &&
         target.attachment_requests
         .iter()
         .find_first(request => {
@@ -1068,11 +1093,12 @@ fn Model::update(
       }
       self.commit_entry_change(target, next, @cmd.none, action_emit)
     }
-    AttachmentConfirmed(identity, root, id) => {
-      guard input.identity == identity && input.root == root else {
+    AttachmentConfirmed(identity, workspace, id) => {
+      guard input.identity == identity && input.workspace == workspace else {
         return (self, @cmd.none)
       }
-      guard self.callback_entry(input, identity, root) is Some(target) &&
+      guard self.callback_entry(input, identity, Upload(workspace))
+        is Some(target) &&
         target.attachment_requests
         .iter()
         .find_first(request => {
@@ -1081,7 +1107,7 @@ fn Model::update(
         is Some(request) else {
         return (self, @cmd.none)
       }
-      if root is None && identity.owner is @interop.Cloud(..) {
+      if workspace is None && identity.owner is @interop.Cloud(..) {
         return self.commit_entry_change(
           target,
           target.with_attachment_phase(
@@ -1102,11 +1128,12 @@ fn Model::update(
         action_emit,
       )
     }
-    AttachmentCancelled(identity, root, id) => {
-      guard input.identity == identity && input.root == root else {
+    AttachmentCancelled(identity, workspace, id) => {
+      guard input.identity == identity && input.workspace == workspace else {
         return (self, @cmd.none)
       }
-      guard self.callback_entry(input, identity, root) is Some(target) &&
+      guard self.callback_entry(input, identity, Upload(workspace))
+        is Some(target) &&
         target.attachment_requests.any(request => {
           request.id == id &&
           request.phase is (AttachmentConfirming(_) | AttachmentStaged(_))
@@ -1120,8 +1147,9 @@ fn Model::update(
         action_emit,
       )
     }
-    AttachmentImported(identity, root, id, result) => {
-      guard self.callback_entry(input, identity, root) is Some(target) &&
+    AttachmentImported(identity, workspace, id, result) => {
+      guard self.callback_entry(input, identity, Upload(workspace))
+        is Some(target) &&
         target.attachment_requests.any(request => {
           request.id == id && request.phase is AttachmentImporting
         }) else {
@@ -1131,7 +1159,14 @@ fn Model::update(
         Ok(path) => target.without_attachment(id).attachment_reference(path)
         Err(message) => target.attachment_failed(id, message)
       }
-      self.commit_entry_change(target, next, @cmd.none, action_emit)
+      let refresh = if result is Ok(_) &&
+        target.root is None &&
+        target.owner is @interop.Host(_) {
+        action_emit(WorkspacePrepared(identity=target.identity()))
+      } else {
+        @cmd.none
+      }
+      self.commit_entry_change(target, next, refresh, action_emit)
     }
     ImageRemoved(_) | MentionRemoved(_) | ChangesRemoved(_) if input.presentation.disabled =>
       (self, @cmd.none)

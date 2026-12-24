@@ -66,7 +66,7 @@ fn Entry::native_controls(
     images: self.draft.images,
     reading: self.image_reads > 0,
     image_error: self.image_error.map(error => error.text(locale)),
-    attachments: self.attachment_requests.map(r => (r.id, r.root, r.phase)),
+    attachments: self.attachment_requests.map(r => (r.id, r.workspace, r.phase)),
   }
 }
 

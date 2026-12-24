@@ -95,7 +95,11 @@ fn Entry::mention_chips(
           remove: Some(
             (
               emit(
-                AttachmentCancelled(self.identity(), request.root, request.id),
+                AttachmentCancelled(
+                  self.identity(),
+                  request.workspace,
+                  request.id,
+                ),
               ),
               @icons.icon(@icons.icon_close),
             ),

@@ -62,6 +62,48 @@ test('the first shell command identifies its standalone workspace before a direc
     .toMatchObject({ workspace: group, command: 'pwd' });
 });
 
+test('attachments can be confirmed before the first standalone message', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  const imports = () => app.requests.filter(r => r.method === 'fs.import_attachment');
+  app.onRpc('workspace.list', (_, next) => ({ ...next(), conversation_workspace: group }));
+  app.onRpc('conversation.workspace', ({ params: { session } }) => ({
+    workspace: group, directory: imports().length ? group + '/' + session : null,
+    missing: false, shared: false,
+  }));
+  await app.goto();
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('#session-tray-no-project').click();
+  const choose = async (...names) => {
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#composer-attach').click();
+    await (await chooser).setFiles(names.map(name => ({
+      name, mimeType: 'text/plain', buffer: Buffer.from(name),
+    })));
+  };
+  const confirmations = page.locator('.composer-attachment-confirm');
+  await choose('cancel.txt');
+  await confirmations.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirmations).toHaveCount(0);
+  expect(imports()).toHaveLength(0);
+  await choose('one.txt', 'two.txt');
+  await expect(confirmations).toHaveCount(2);
+  for (const name of ['one.txt', 'two.txt']) {
+    await confirmations.filter({ hasText: name })
+      .getByRole('button', { name: 'Upload to workspace', exact: true }).click();
+    await expect(page.locator('.mention-chip').filter({ hasText: name })).toBeVisible();
+  }
+  await page.locator('#task').fill('Compare both documents');
+  await page.locator('#task').press('Enter');
+  const start = () => app.requests.find(r => r.method === 'agent.start')?.params;
+  await expect.poll(start).toMatchObject({ workspace: group });
+  expect(imports().map(r => r.params.session)).toEqual([start().session, start().session]);
+  for (const request of imports()) {
+    expect(request.params.workspace).toBe(group);
+    expect(start().task).toContain(request.params.source.name);
+  }
+});
+
 test('a new independent conversation stays hidden until the user opens the sidebar', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.workspaces = Array.from({ length: 32 }, (_, i) => '/project-' + i);

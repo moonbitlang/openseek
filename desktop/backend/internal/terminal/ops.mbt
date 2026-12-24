@@ -27,23 +27,15 @@ pub async fn TerminalState::open(
   if payload.command is Some(command) && command.is_blank() {
     raise EmptyCommand
   }
-  // A terminal can be the first use of a standalone draft. Only the
-  // explicit conversation scope may allocate a directory for it.
-  let root = if payload.workspace is Some(workspace) &&
-    @session_store.conversation_scope(workspaces) is Some(scope) &&
-    workspace == scope.workspace.resource_path() {
-    scope.ensure_conversation(payload.session)
-  } else if @work_dir.resolve_in_workspace(
+  guard @work_dir.Workspace::resolve(
       payload.session,
-      "",
       workspace?=payload.workspace,
       workspaces~,
     )
-    is Some(root) {
-    root
-  } else {
+    is Some(workspace) else {
     raise NoWorkspace
   }
+  let root = workspace.prepare()
   // Match the engine and language services: a packaged MoonBit seed wins when
   // present. Queue one combined path update after shell startup so rc/profile
   // files cannot overwrite the selection. Its entries leave the final order as

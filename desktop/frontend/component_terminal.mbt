@@ -231,6 +231,7 @@ fn terminal_panel_view(
     locale~,
     props=state.map(Model::terminal_props),
     on_panel_action=action => emit(TerminalPanelAction(action)),
+    on_workspace_prepared=key => emit(WorkspacePrepared(key)),
     on_command_not_started=(shell, message) => {
       emit(TerminalCommandNotStarted(shell~, message~))
     },

@@ -9,7 +9,6 @@ import {
   "openseek_desktop/backend/internal/fsx",
   "openseek_desktop/backend/internal/home",
   "openseek_desktop/backend/internal/work_dir",
-  "openseek_desktop/backend/internal/session_store",
   "openseek_desktop/backend/internal/workspaces",
   "moonbitlang/moonbit365_workspace/json_object",
   "moonbitlang/moonbit365_workspace/pathx",

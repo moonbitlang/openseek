@@ -2623,6 +2623,7 @@ priv enum Msg {
   // Terminal UI, host notifications, and xterm callbacks share one root-owned
   // state machine.
   ToggleTerminal
+  WorkspacePrepared(@interop.ConversationKey)
   TerminalPanelAction(@terminal.PanelAction)
   TerminalCommand(@terminal.Command)
   TerminalCommandFinished(

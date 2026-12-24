@@ -83,12 +83,7 @@ fn open_new_tab(
     workspace: group,
     workspace_label: workspace_label(target),
     session: target.session,
-    workspace_path: target.placement.bind(placement => {
-      match placement {
-        Scratch(store~, ..) => store
-        _ => placement.project_root()
-      }
-    }),
+    workspace_path: target.placement.bind(placement => placement.workspace()),
     phase: Waiting,
     size: None,
     command,

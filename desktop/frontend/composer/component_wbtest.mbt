@@ -13,6 +13,7 @@ fn Input::fixture(task : String) -> Input {
     slash_commands: [],
     shell: ShellOff,
     history: [],
+    workspace: Some(@common.Uri::file("/workspace")),
     root: Some(@common.Uri::file("/workspace")),
     cloud_access: None,
     staged_attachments: [],
@@ -1316,7 +1317,7 @@ test "editor ownership moves preserve drafts and settle the original prompt once
       {
         id: 1,
         source: @protocol.AttachmentBytes(name="notes.txt", data_base64="eA=="),
-        root: input.root,
+        workspace: input.workspace,
         cloud_access: None,
         phase: AttachmentStaged(name="notes.txt"),
       },
@@ -1364,6 +1365,7 @@ test "editor ownership moves preserve drafts and settle the original prompt once
 test "image reads follow an editor move but cannot outlive its retirement" {
   let input = {
     ..Input::fixture(""),
+    workspace: None,
     root: None,
     identity: {
       owner: @interop.Cloud(account="a", session="draft:1"),
@@ -1381,6 +1383,7 @@ test "image reads follow an editor move but cannot outlive its retirement" {
   let moved = {
     ..input,
     identity: { owner, archive_generation: 1, },
+    workspace: Some(@common.Uri::file("/cloud-session")),
     root: Some(@common.Uri::file("/cloud-session")),
     entry_changes: [Move(from=input.identity.owner, to=owner)],
   }

@@ -52,6 +52,7 @@ fn request_conversation_directory(
   model : Model,
   conv : Conversation,
   recreate~ : Bool = false,
+  refresh~ : Bool = false,
 ) -> (@cmd.Cmd, Model) {
   let channel = conv.device
   let session = conv.session_id
@@ -87,9 +88,32 @@ fn request_conversation_directory(
     model.replace_device({
       ..dev,
       directory_generation: generation,
-      conversation_directory: Some((session, Checking)),
+      conversation_directory: if refresh {
+        dev.conversation_directory
+      } else {
+        Some((session, Checking))
+      },
     }),
   )
+}
+
+///|
+/// A terminal or upload can be the first writer. Keep the existing draft
+/// usable while reading back its directory, including other pending uploads.
+fn workspace_prepared(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  key : @interop.ConversationKey,
+) -> (@cmd.Cmd, Model) {
+  guard !model.cloud_selected() &&
+    model.active_conversation() is Some(conv) &&
+    conv.device == key.channel &&
+    conv.session_id == key.session &&
+    model.device_state(key.channel) is Some(dev) &&
+    dev.directory_for(key.session) is Some(Available(None)) else {
+    return (@cmd.none, model)
+  }
+  request_conversation_directory(dispatch, model, conv, refresh=true)
 }
 
 ///|

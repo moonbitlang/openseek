@@ -63,6 +63,37 @@ test "native picker results preserve concurrent browser reads and remain pure" {
 }
 
 ///|
+test "allocating a directory while reading another file keeps the draft upload" {
+  let input = { ..Input::fixture("compare"), root: None, }
+  let reading = attachment_step(
+    Model(input),
+    input,
+    ImageRead(input.identity, None, @image_input.Reading),
+  )
+  let allocated = {
+    ..input,
+    root: Some(@common.Uri::file("/workspace/draft")),
+  }
+  let done = attachment_step(
+    reading,
+    allocated,
+    ImageRead(
+      input.identity,
+      None,
+      @image_input.DocumentsReady([
+        { name: "next.txt", data_base64: "YQ==", native_path: None, },
+      ]),
+    ),
+  ).active(allocated)
+  assert_eq(done.image_reads, 0)
+  assert_true(
+    done.attachment_requests
+    is [{ workspace, phase: AttachmentConfirming(_), .. }] &&
+    workspace == input.workspace,
+  )
+}
+
+///|
 test "native selection belongs to its original draft and ignores retired drafts" {
   let input = Input::fixture("keep this text")
   let other = {
@@ -104,7 +135,7 @@ test "document attachment confirmation blocks send and cancel preserves the draf
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.workspace,
       request.id,
       Ok(@protocol.AttachmentUploadRequired(name="report.pdf")),
     ),
@@ -115,7 +146,7 @@ test "document attachment confirmation blocks send and cancel preserves the draf
   let cancelled = attachment_step(
     waiting,
     input,
-    AttachmentCancelled(input.identity, request.root, request.id),
+    AttachmentCancelled(input.identity, request.workspace, request.id),
   )
   assert_eq(cancelled.active(input).draft, input.draft)
   assert_true(cancelled.active(input).can_send(input))
@@ -149,7 +180,7 @@ test "pending document attachments disable steering while Stop remains available
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.workspace,
       request.id,
       Ok(@protocol.AttachmentUploadRequired(name="report.pdf")),
     ),
@@ -157,7 +188,7 @@ test "pending document attachments disable steering while Stop remains available
   let cancelled = attachment_step(
     waiting,
     input,
-    AttachmentCancelled(input.identity, request.root, request.id),
+    AttachmentCancelled(input.identity, request.workspace, request.id),
   )
   assert_false(cancelled.active(input).action_buttons(input)[1].disabled)
 }
@@ -178,7 +209,7 @@ test "workspace documents reuse clickable file mentions and retain existing imag
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.workspace,
       request.id,
       Ok(@protocol.WorkspaceAttachment(path="docs/report.pdf")),
     ),
@@ -203,18 +234,22 @@ test "document upload starts only once after confirmation and rejects late cance
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.workspace,
       request.id,
       Ok(@protocol.AttachmentUploadRequired(name="report.pdf")),
     ),
   )
-  let confirm = AttachmentConfirmed(input.identity, request.root, request.id)
+  let confirm = AttachmentConfirmed(
+    input.identity,
+    request.workspace,
+    request.id,
+  )
   let uploading = attachment_step(waiting, input, confirm)
   assert_true(attachment_step(uploading, input, confirm) == uploading)
   assert_false(uploading.active(input).can_send(input))
   let done = AttachmentImported(
     input.identity,
-    request.root,
+    request.workspace,
     request.id,
     Ok(".openseek/attachments/id/report.pdf"),
   )
@@ -223,7 +258,7 @@ test "document upload starts only once after confirmation and rejects late cance
   let cancelled = attachment_step(
     waiting,
     input,
-    AttachmentCancelled(input.identity, request.root, request.id),
+    AttachmentCancelled(input.identity, request.workspace, request.id),
   )
   assert_true(attachment_step(cancelled, input, done) == cancelled)
   let failure = attachment_step(
@@ -231,7 +266,7 @@ test "document upload starts only once after confirmation and rejects late cance
     input,
     AttachmentImported(
       input.identity,
-      request.root,
+      request.workspace,
       request.id,
       Err(Bridge(@interop.External("disk full"))),
     ),
@@ -254,7 +289,7 @@ test "document imports stay scoped to their original conversation and workspace"
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.workspace,
       request.id,
       Ok(@protocol.AttachmentUploadRequired(name="report.pdf")),
     ),
@@ -273,7 +308,7 @@ test "document imports stay scoped to their original conversation and workspace"
     attachment_step(
       waiting,
       other,
-      AttachmentConfirmed(input.identity, request.root, request.id),
+      AttachmentConfirmed(input.identity, request.workspace, request.id),
     ).active(input).attachment_requests[0].phase
     is AttachmentConfirming(_),
   )
@@ -282,7 +317,7 @@ test "document imports stay scoped to their original conversation and workspace"
   let stale = attachment_step(
     waiting,
     changed,
-    AttachmentConfirmed(input.identity, request.root, request.id),
+    AttachmentConfirmed(input.identity, request.workspace, request.id),
   )
   assert_true(stale.active(changed).attachment_requests.is_empty())
   assert_true(stale.active(changed).draft.mentions.is_empty())
@@ -339,6 +374,7 @@ test "blank Cloud confirms bytes locally and submits them without a workspace or
       owner: @interop.Cloud(account="user", session="draft:1"),
       archive_generation: 0,
     },
+    workspace: None,
     root: None,
     cloud_access: Some({ token: "fixture", epoch: 1, }),
   }
@@ -747,7 +783,7 @@ test "attachment refusals and raw local bridge errors render localized copy" {
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.workspace,
       request.id,
       Ok(@protocol.AttachmentRefused(FileTooLarge)),
     ),
