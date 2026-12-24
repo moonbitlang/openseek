@@ -10,9 +10,9 @@ fn project_model() -> Model {
       ..base.cloud,
       projects: [{ id, name: "Core", }, { id: other, name: "Core", }],
       sessions: [
-        { ..row, project_id: Some(id), generating: true, },
-        { ..row, id: "old", project_id: Some(id), archived: true, },
-        { ..row, id: "other", project_id: Some(other), },
+        { ..row, location: Known(Project(id)), generating: true, },
+        { ..row, id: "old", location: Known(Project(id)), archived: true, },
+        { ..row, id: "other", location: Known(Project(other)), },
       ],
     },
   }
@@ -265,4 +265,67 @@ test "deleting the target of an unsent draft invalidates that draft" {
   )
   assert_true(deleted.cloud_draft_identity() != draft.cloud_draft_identity())
   assert_true(deleted.cloud.draft_destination() is Independent)
+}
+
+///|
+test "one session ID resolves independently on this device, an SSH host and each Cloud account" {
+  let base = project_model()
+  let session = "cloud-a"
+  let machine = @interop.ChannelId::Local
+  let ssh = @interop.ChannelId::Remote("devbox")
+  let store = ssh.test_resource("/Website")
+  let id = @workspace_types.ProjectId("one")
+  let tree = @workspace_types.WorktreeId("wt-1")
+  let row = { ..base.cloud.sessions[0], location: Known(Worktree(id, tree)), }
+  let model = {
+    ..base,
+    conversations: [
+      empty_conversation(machine, session, machine.test_resource("/Website")),
+      {
+        ..empty_conversation(ssh, session, store),
+        checkout: worktree_checkout(store, "wt-2"),
+      },
+    ],
+    cloud: {
+      ..base.cloud,
+      sessions: [row, { ..row, id: "main", location: Known(Project(id)), }],
+    },
+  }
+  assert_true(
+    model.conversation_location(Host({ channel: machine, session, })) ==
+    Some(Known(Project(@workspace_types.ProjectId("/Website")))),
+  )
+  assert_true(
+    model.conversation_location(Host({ channel: ssh, session, })) ==
+    Some(
+      Known(
+        Worktree(
+          @workspace_types.ProjectId("/Website"),
+          @workspace_types.WorktreeId("wt-2"),
+        ),
+      ),
+    ),
+  )
+  assert_true(
+    model.conversation_location(Cloud(account="fixture-user", session~)) ==
+    Some(Known(Worktree(id, tree))),
+  )
+  assert_true(
+    model.conversation_location(Cloud(account="other", session~)) is None,
+  )
+  let (groups, loose) = model.cloud_sidebar_groups()
+  assert_true(loose.is_empty())
+  let rows = groups[0].conversations
+  assert_eq(rows.length(), 2)
+  assert_eq(rows[0].label, rows[1].label)
+  for row in rows {
+    assert_eq(
+      row.worktree,
+      if row.id.conversation() == session {
+        Some("wt-1")
+      } else {
+        None
+      },
+    )
+  }
 }

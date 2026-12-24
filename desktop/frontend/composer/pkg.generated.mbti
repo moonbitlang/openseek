@@ -429,7 +429,7 @@ pub(all) enum WorktreeChoice {
   BoundWorktree(String)
 }
 pub fn WorktreeChoice::can_launch(Self, WorktreeAvailability) -> Bool
-pub fn WorktreeChoice::draft_mode(Self, WorktreeAvailability) -> Bool?
+pub fn WorktreeChoice::draft(Bool) -> Self
 pub fn WorktreeChoice::toggled(Self) -> Self
 pub fn WorktreeChoice::wants_fresh(Self) -> Bool
 
@@ -438,6 +438,8 @@ pub(all) struct WorktreeControl {
   choice : WorktreeChoice
   enabled : Bool
 }
+pub fn WorktreeControl::draft_mode(Self, WorktreeAvailability) -> Bool?
+pub fn WorktreeControl::resolve(@interop.SessionLocation, empty~ : Bool, draft? : WorktreeChoice, busy? : Bool) -> Self?
 
 // Type aliases
 

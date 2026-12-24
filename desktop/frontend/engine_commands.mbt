@@ -53,15 +53,8 @@ fn send_session_command(
     },
   }
   if command is (@wire.GoalSet(..) | @wire.GoalClear) &&
-    conv.goal_creates_worktree() is Some(workspace) {
-    return send_command_in_new_worktree(
-      model.locale,
-      dispatch,
-      conv.device,
-      workspace,
-      payload,
-      id,
-    )
+    conv.wants_fresh_worktree() {
+    return launch_in_worktree(model.locale, dispatch, conv, Goal(payload, id))
   }
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {

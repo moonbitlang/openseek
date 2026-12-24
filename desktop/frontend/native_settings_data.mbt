@@ -149,6 +149,7 @@ fn NativeData::form(
       rows.push({
         "id": key,
         "title": row.label,
+        "worktree": row.worktree.map_or(Json::null(), Json::string),
         "badge": badge,
         "open": open,
         "actions": actions,

@@ -216,3 +216,25 @@ for (const full of [false, true]) {
     await expectOnlyBListed(other);
   });
 }
+
+test('offline search and reopen distinguish a worktree from the main folder in one project', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  cloud.projects = [{ id: 'website', name: 'Website' }];
+  cloud.sessionSettings.set(sessionA, { project_id: 'website' });
+  cloud.sessionSettings.set(sessionB, { project_id: 'website', worktree_id: 'wt-1' });
+  for (const id of [sessionA, sessionB]) cloud.titles.set(id, 'Update layout');
+  await cloud.install();
+  await cloud.goto();
+  await cloud.open(sessionA);
+  await cloud.open(sessionB);
+  await expect.poll(async () => (await historyCacheRows(page)).length).toBe(2);
+
+  cloud.listOffline = true;
+  await cloud.goto();
+  await page.locator('#session-search-input').fill('layout');
+  await expect(cloud.row(sessionA)).toBeVisible();
+  await expect(cloud.row(sessionA)).not.toContainText('wt-1');
+  await expect(cloud.row(sessionB)).toContainText('wt-1');
+  await cloud.open(sessionB);
+  await expect(page.getByRole('heading').filter({ hasText: 'wt-1' })).toBeVisible();
+});

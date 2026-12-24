@@ -281,6 +281,7 @@ private let pageFixtureHTML = """
             XCTAssertEqual(model.cloudChats.map(\.independent), [true, false])
             XCTAssertEqual(model.cloudChats.last?.projectId, "p")
             XCTAssertEqual(model.cloudChats.last?.projectName, "Core")
+            XCTAssertEqual(model.cloudChats.map(\.label), ["Review", "Review · wt-1"])
             let id = try XCTUnwrap(model.cloudChats.indices.contains(index) ? model.cloudChats[index].id : nil)
             ids.append(id.session)
             model.openCloudChat(id)

@@ -414,13 +414,7 @@ private fun WorkspaceProjectSection(
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        Text(
-                            text = chat.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        ConversationTitle(chat.title, chat.worktree, lines = 2)
                     }
                 }
                 if (project.hasMore) {

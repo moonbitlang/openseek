@@ -18,6 +18,7 @@ fn live_row(
     openable: true,
     rename: None,
     origin: None,
+    worktree: None,
     run_mark: NoRunMark,
     pull_request: None,
     trailing,

@@ -28,7 +28,13 @@ test "Workspaces encodes project identity, actions and nullable fields" {
         can_create: false,
         has_more: true,
         chats: [
-          { session: "s1", title: "Notes", current: true, can_open: true, },
+          {
+            session: "s1",
+            title: "Notes",
+            worktree: Some("wt-1"),
+            current: true,
+            can_open: true,
+          },
         ],
       },
     ],
@@ -65,6 +71,7 @@ test "Workspaces encodes project identity, actions and nullable fields" {
           {
             "session": "s1",
             "title": "Notes",
+            "worktree": "wt-1",
             "current": true,
             "actions": ["openConversation"],
           },

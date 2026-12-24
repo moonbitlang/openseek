@@ -127,6 +127,22 @@ main {
   gap: var(--titlebar-control-gap);
 }
 
+.worktree-heading {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.worktree-heading > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worktree-heading > :last-child {
+  flex: none;
+}
+
 .topbar-title {
   margin: 0;
   margin-inline-end: auto;

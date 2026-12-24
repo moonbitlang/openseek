@@ -719,7 +719,7 @@ test "failed, errored, worktree-bound, and previously run conversations are not 
   let rejected = {
     ..empty_conversation(Local, "rejected", workspace),
     run: NoRun(ended=Some(RunFailed)),
-    checkout_location: Worktree(project=workspace, name="wt-rejected"),
+    checkout: worktree_checkout(workspace, "wt-rejected"),
   }
   let errored = {
     ..empty_conversation(Local, "errored", workspace),

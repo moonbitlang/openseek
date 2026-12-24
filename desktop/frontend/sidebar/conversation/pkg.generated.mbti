@@ -18,6 +18,8 @@ pub const RenameFieldId : String = "conversation-rename-input"
 
 pub fn component(menu~ : @menu.Menu[String], @rabbita.Val[@i18n.Locale], @rabbita.Val[Input], Actions, @rabbita.Val[Search], scope? : String) -> @rabbita.Val[(String, @html.Html)]
 
+pub fn heading(String, String?, query? : String) -> @html.Html
+
 pub fn menu_labels(@i18n.Locale) -> Map[String, @json.Json]
 
 pub fn open_id(Id, scope? : String) -> String
@@ -71,6 +73,7 @@ pub(all) struct Input {
   id : Id
   title : String
   label : String
+  worktree : String?
   origin : Origin?
   nested : Bool
   active : Bool
@@ -85,6 +88,7 @@ pub(all) struct Input {
   trailing : Array[TrailingAction]
 }
 pub fn Input::id(Self) -> Id
+pub fn Input::matches(Self, String) -> Bool
 pub fn Input::menu_entries(locale? : @i18n.Locale, Self, Actions, scope? : String) -> Array[@action_menu.Entry]?
 
 #derive(Eq, @debug.Debug)

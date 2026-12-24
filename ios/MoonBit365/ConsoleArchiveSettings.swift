@@ -8,6 +8,7 @@ extension ConsoleSettings {
         struct Group: Decodable, Identifiable {
             struct Chat: Decodable, Identifiable {
                 let id, title: String
+                let worktree: String?
                 let badge: String?
                 let open: Control?
                 let actions: [Control]
@@ -94,7 +95,7 @@ struct ConsoleArchiveSettings: View {
 
     private func chatRow(_ chat: ConsoleSettings.Archive.Group.Chat) -> some View {
         let title = VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: chat.title).font(.body).lineLimit(2)
+            ConversationTitle(title: chat.title, worktree: chat.worktree, lines: 2).font(.body)
             if let badge = chat.badge {
                 Text(verbatim: badge).font(.caption).foregroundStyle(.secondary)
             }

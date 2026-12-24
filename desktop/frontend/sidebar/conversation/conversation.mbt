@@ -179,6 +179,7 @@ pub(all) struct Input {
   id : Id
   title : String
   label : String
+  worktree : String?
   origin : Origin?
   nested : Bool
   active : Bool
@@ -196,6 +197,12 @@ pub(all) struct Input {
 ///|
 pub fn Input::id(self : Input) -> Id {
   self.id
+}
+
+///|
+pub fn Input::matches(self : Input, query : String) -> Bool {
+  self.label.to_lower().contains(query) ||
+  self.worktree.map_or(false, name => name.to_lower().contains(query))
 }
 
 ///|
@@ -282,6 +289,24 @@ fn highlighted(value : String, query : String) -> @html.Html {
   }
   children.push(@html.span(rest))
   @html.span(children)
+}
+
+///|
+pub fn heading(
+  label : String,
+  worktree : String?,
+  query~ : String = "",
+) -> @html.Html {
+  let title = if query.is_empty() {
+    @html.span(label)
+  } else {
+    highlighted(label, query)
+  }
+  guard worktree is Some(name) else { return title }
+  @html.span(class="worktree-heading", [
+    title,
+    @html.span([@html.text(" · "), highlighted(name, query)]),
+  ])
 }
 
 ///|
@@ -683,6 +708,7 @@ pub fn component(
     if input.running {
       class += " running"
     }
+    let heading = heading(input.label, input.worktree, query=search.query)
     let rename = input.rename.filter(rename => rename.scope == scope)
     let renaming = rename is Some(_)
     if renaming {
@@ -737,19 +763,16 @@ pub fn component(
               @cmd.none
             }),
           match excerpt {
-            None => highlighted(input.label, search.query)
+            None => heading
             Some(excerpt) =>
               @html.span(class="conversation-open-body", [
-                @html.span(
-                  class="conversation-open-title",
-                  highlighted(input.label, search.query),
-                ),
+                @html.span(class="conversation-open-title", heading),
                 highlighted_excerpt(locale, excerpt),
               ])
           },
         )
       } else {
-        @html.span(class="sidebar-label", input.label)
+        @html.span(class="sidebar-label", heading)
       },
     )
     let status : Array[@html.Html] = []

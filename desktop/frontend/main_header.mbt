@@ -42,7 +42,6 @@ fn Model::selected_conversation_title(self : Model) -> String {
 fn Model::conversation_heading(
   self : Model,
   channel : @interop.ChannelId,
-  title : String,
   tooltip : String,
   workspace : @common.Uri?,
 ) -> Array[@html.Html] {
@@ -65,7 +64,13 @@ fn Model::conversation_heading(
       ]),
     )
   }
-  items.push(@html.h1(class="topbar-title", title=tooltip, title))
+  items.push(
+    @html.h1(
+      class="topbar-title",
+      title=tooltip,
+      self.conversation_display_title(),
+    ),
+  )
   items
 }
 
