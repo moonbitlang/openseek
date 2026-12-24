@@ -401,6 +401,34 @@ fn DeviceState::worktree_row(
 }
 
 ///|
+/// Pre-index `(project_uri, session_id) -> worktree_name` once per device so
+/// bulk sidebar row construction resolves worktree bindings in O(1) per row
+/// instead of scanning `workspaces` and `worktrees.rows` for every session.
+fn DeviceState::worktree_name_index(
+  self : DeviceState,
+) -> Map[(@common.Uri, String), String] {
+  let index : Map[(@common.Uri, String), String] = Map([])
+  let seen_workspaces : Set[@common.Uri] = Set([])
+  for ws in self.workspaces {
+    if seen_workspaces.contains(ws.uri) {
+      continue
+    }
+    seen_workspaces.insert(ws.uri)
+    if ws.worktrees is Some(group) {
+      for row in group.rows {
+        for session in row.sessions {
+          let key = (ws.uri, session)
+          if !index.contains(key) {
+            index[key] = row.name
+          }
+        }
+      }
+    }
+  }
+  index
+}
+
+///|
 /// Reconcile one durable session's stored checkout location with this device's
 /// current project/worktree registry. Before a project's rows load, retain an
 /// already-known local Worktree binding; once rows are present, their session

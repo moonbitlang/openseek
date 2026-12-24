@@ -277,3 +277,119 @@ test "Cloud sidebar PR summaries stay scoped to their owning session and command
   )
   assert_eq(cloud_badge(summarized_b, "cloud-b"), Some((@conversation.Open, 1)))
 }
+
+///|
+test "host_session_rows resolves PR badges from items and overrides without fallback scans" {
+  let dispatch = test_dispatch()
+  let pr_item = "https://github.com/moonbitlang/openseek/pull/501"
+  let pr_override = "https://github.com/moonbitlang/openseek/pull/502"
+  let items = [
+    sidebar_pr_item("s-from-item", [pr_item]),
+    sidebar_pr_item("s-overridden", [pr_item]),
+    sidebar_pr_item("s-cleared", [pr_item]),
+    sidebar_pr_item("s-empty", []),
+  ]
+  let (_, loaded) = update_dev(
+    dispatch,
+    SessionsLoaded(items, connection_generation=0, request_generation=0),
+    test_model(),
+  )
+  let overridden = loaded.with_dev(dev => {
+    ..dev,
+    session_pull_requests: Map([
+      ("s-overridden", [pr_override]),
+      ("s-cleared", []),
+    ]),
+  })
+  let (_, summarized) = update(
+    dispatch,
+    Changes(
+      BatchSummarized(
+        None,
+        Ok({
+          pull_requests: Map([
+            (pr_item, sidebar_pr_fixture(501, "merged")),
+            (pr_override, sidebar_pr_fixture(502, "open")),
+          ]),
+        }),
+      ),
+    ),
+    overridden,
+  )
+  let project = sidebar_project_for_test(summarized)
+  fn badge_for(id : String) -> (@conversation.PullRequestTone, Int32)? {
+    for row in project.conversations {
+      if row.id.conversation() == id {
+        return row.pull_request.map(b => (b.tone, b.count))
+      }
+    }
+    None
+  }
+  assert_eq(badge_for("s-from-item"), Some((@conversation.Merged, 1)))
+  assert_eq(badge_for("s-overridden"), Some((@conversation.Open, 1)))
+  assert_eq(badge_for("s-cleared"), None)
+  assert_eq(badge_for("s-empty"), None)
+}
+
+///|
+test "host_location_indexed matches host_location across worktree, project, and independent stores" {
+  let project = @interop.ChannelId::Local.test_project()
+  let independent = @common.Uri::file("/chats")
+  let wt_rows : Array[WorktreeRow] = [
+    {
+      name: "wt-first",
+      sessions: ["s-wt", "s-dup"],
+      path: None,
+      present: true,
+    },
+    { name: "wt-second", sessions: ["s-dup"], path: None, present: true, },
+  ]
+  let base = test_model().with_dev(dev => {
+    let dev = dev.with_worktrees(project, wt_rows, generation=1)
+    { ..dev, conversation_workspace: Some(independent), }
+  })
+  let dev = base.dev()
+  let worktree_names = dev.worktree_name_index()
+  for session in ["s-wt", "s-dup", "s-plain"] {
+    assert_eq(
+      host_location_indexed(dev, worktree_names, session, project, None),
+      base.host_location(Local, session, project, None),
+    )
+  }
+  assert_eq(
+    host_location_indexed(dev, worktree_names, "s-wt", project, None).worktree_name(),
+    Some("wt-first"),
+  )
+  assert_eq(
+    host_location_indexed(dev, worktree_names, "s-dup", project, None).worktree_name(),
+    Some("wt-first"),
+  )
+  assert_eq(
+    host_location_indexed(dev, worktree_names, "s-plain", project, None).worktree_name(),
+    None,
+  )
+  assert_eq(
+    host_location_indexed(dev, worktree_names, "s-ind", independent, None),
+    base.host_location(Local, "s-ind", independent, None),
+  )
+  assert_true(
+    host_location_indexed(dev, worktree_names, "s-ind", independent, None).is_independent(),
+  )
+  // An open conversation with a local worktree binding preserves it even when
+  // the registry has no entry for that session.
+  let open_wt : Conversation = {
+    ..base.active(),
+    session_id: "s-local-wt",
+    checkout: worktree_checkout(project, "wt-pending"),
+  }
+  assert_eq(
+    host_location_indexed(
+      dev,
+      worktree_names,
+      "s-local-wt",
+      project,
+      Some(open_wt),
+    ),
+    base.host_location(Local, "s-local-wt", project, Some(open_wt)),
+  )
+}

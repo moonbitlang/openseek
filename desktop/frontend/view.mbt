@@ -75,6 +75,7 @@ fn session_component_input(
   conv~ : Conversation? = model.find_conversation(channel, session_id),
   origin? : @conversation.Origin,
   pinned_keys? : Set[String],
+  pull_requests? : Array[String],
   store? : @common.Uri,
 ) -> @conversation.Input {
   let active = model.screen is Chat &&
@@ -143,7 +144,10 @@ fn session_component_input(
     // presents Archive disabled, while the browser fallback hides it.
     origin,
     run_mark,
-    pull_request: model.sidebar_pull_request_badge(channel, session_id),
+    pull_request: match pull_requests {
+      Some(urls) => pull_request_badge(model.changes, model.locale, urls)
+      None => model.sidebar_pull_request_badge(channel, session_id)
+    },
     trailing: if archivable {
       [
         @conversation.Archive(title=shell_text(model.locale, ArchiveHint)),
@@ -216,15 +220,28 @@ fn Model::host_session_rows(
   let listed = Set::from_iter(dev.sessions.iter().map(item => item.id))
   let archived = Set::from_iter(dev.archived.iter().map(item => item.id))
   let pinned_keys = Set::from_array(self.pinned_conversations)
+  let worktree_names = dev.worktree_name_index()
+  let open_conversations : Map[String, Conversation] = Map([])
+  for conv in self.conversations {
+    if conv.device == dev.channel &&
+      !open_conversations.contains(conv.session_id) {
+      open_conversations[conv.session_id] = conv
+    }
+  }
   let composing : Set[(@common.Uri, String)] = Set([])
-  fn add(store : @common.Uri, id : String, title : String, stamp : RowStamp) {
+  fn add(
+    store : @common.Uri,
+    id : String,
+    title : String,
+    stamp : RowStamp,
+    pull_requests : Array[String],
+  ) {
     if archived.contains(id) || @transcript.subrun_parent(id) is Some(_) {
       return
     }
-    let conv = self
-      .find_conversation(dev.channel, id)
-      .filter(c => c.store() == store)
-    let location = self.host_location(dev.channel, id, store, conv)
+    let conv = open_conversations.get(id).filter(c => c.store() == store)
+    let location = host_location_indexed(dev, worktree_names, id, store, conv)
+    let pr_urls = dev.session_pull_requests.get(id).unwrap_or(pull_requests)
     rows.add(
       location,
       (
@@ -239,6 +256,7 @@ fn Model::host_session_rows(
           conv~,
           origin~,
           pinned_keys~,
+          pull_requests=pr_urls,
           store~,
         ),
       ),
@@ -254,6 +272,7 @@ fn Model::host_session_rows(
         conv.session_id,
         unlisted_conversation_label(locale=self.locale, conv),
         ComposingNow,
+        [],
       )
     }
   }
@@ -263,6 +282,7 @@ fn Model::host_session_rows(
       item.id,
       session_item_label(item),
       item.updated_at_ms.map_or(Unstamped, ms => ActiveAt(ms)),
+      item.pull_requests,
     )
   }
   dev.sessions.each(durable)
