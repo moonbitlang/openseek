@@ -632,3 +632,167 @@ test "a fork needs something that precedes the unfinished turn" {
     [1],
   )
 }
+
+///|
+test "poisoned session normalizes malformed tool call arguments on projection while preserving durable log" {
+  let valid_raw = " { \"b\" : 1 , \"a\" : \"你好\\n\\\"ok\\\"\" , \"n\" : 1e2 } "
+  let malformed_raw = "{\"kind\":\"review\",\"input\":"
+  let non_object_raw = "[]"
+  let dangling_raw = "not json{"
+  let compacted_raw = "{broken"
+  let session = @agent_session.Session(
+      SessionId("poisoned"),
+      system_prompt="system",
+    )
+    .append(User(UserMessage(Content([Text("early")]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="call_old", name="subagent", arguments=compacted_raw),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(
+          tool_call_id="call_old",
+          tool_name="subagent",
+          content=[Text("error: old decode error")],
+          is_error=true,
+        ),
+      ),
+    )
+    .append(Terminal(Finished("early done")))
+    .compact(content="early summary", from_sequence=1, to_sequence=4)
+    .append(User(UserMessage(Content([Text("review")]))))
+    .append(
+      Assistant(
+        AssistantMessage(
+          "starting review",
+          tool_calls=[
+            ToolCall(id="call_valid", name="probe", arguments=valid_raw),
+            ToolCall(id="call_bad", name="subagent", arguments=malformed_raw),
+            ToolCall(id="call_arr", name="probe", arguments=non_object_raw),
+          ],
+          reasoning_content="plan review",
+        ),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(tool_call_id="call_valid", tool_name="probe", content=[
+          Text("ok"),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(
+          tool_call_id="call_bad",
+          tool_name="subagent",
+          content=[Text("error: subagent arguments are not valid JSON")],
+          is_error=true,
+        ),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(
+          tool_call_id="call_arr",
+          tool_name="probe",
+          content=[Text("error: expected object")],
+          is_error=true,
+        ),
+      ),
+    )
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="call_dangling", name="subagent", arguments=dangling_raw),
+        ]),
+      ),
+    )
+
+  let encoded_before = Json(session).stringify()
+  let restored : @agent_session.Session = @json.from_json(Json(session))
+  let first = restored.chat_messages()
+  let second = restored.chat_messages()
+
+  // Projection is pure and leaves the durable session untouched.
+  assert_eq(Json(restored).stringify(), encoded_before)
+  assert_eq(
+    @deepseek.encode_chat_request(first),
+    @deepseek.encode_chat_request(second),
+  )
+
+  // Raw accessors preserve original malformed strings.
+  guard restored.events()[6].item() is Assistant(batch_assistant) else {
+    fail("expected batch assistant event")
+  }
+  assert_eq(batch_assistant.tool_calls().map(call => call.arguments), [
+    valid_raw, malformed_raw, non_object_raw,
+  ])
+  let projected_batch = batch_assistant.to_chat_message()
+  assert_eq(projected_batch.content.text(), "starting review")
+  assert_eq(projected_batch.reasoning_content, Some("plan review"))
+  assert_eq(
+    projected_batch.tool_calls.map(call => (call.id, call.name, call.arguments)),
+    [
+      ("call_valid", "probe", valid_raw),
+      ("call_bad", "subagent", "{}"),
+      ("call_arr", "probe", "{}"),
+    ],
+  )
+
+  // Compacted-away malformed call stays absent; dangling malformed call gets one synthetic error.
+  let chat_req = @deepseek.encode_chat_request(first)
+  assert_false(chat_req.stringify().contains("call_old"))
+  assert_false(chat_req.stringify().contains(malformed_raw))
+  assert_false(chat_req.stringify().contains(dangling_raw))
+  let last = first[first.length() - 1]
+  assert_true(last.role is Tool("call_dangling"))
+  assert_true(last.content.text().contains("exited before recording a result"))
+  let dangling_assistant = first[first.length() - 2]
+  assert_eq(dangling_assistant.tool_calls.length(), 1)
+  assert_eq(dangling_assistant.tool_calls[0].arguments, "{}")
+
+  // Multi-protocol encoders emit normalized "{}" and keep ids aligned.
+  let openrouter_req = @deepseek.openrouter_encode_chat_request(
+    model=V4Flash,
+    thinking=High,
+    first,
+  )
+  assert_false(openrouter_req.stringify().contains(malformed_raw))
+  assert_true(openrouter_req.stringify().contains("\"call_bad\""))
+  let responses_req = @deepseek.encode_responses_request(
+    model=Deepseek(V4Flash),
+    first,
+  )
+  assert_false(responses_req.stringify().contains(malformed_raw))
+  assert_true(responses_req.stringify().contains("\"call_dangling\""))
+}
+
+///|
+test "assistant history normalization matrix handles invalid, non-object, and valid objects" {
+  let invalid_or_non_object = [
+    "", "   ", "{", "{\"a\":", "{}{}", "{} trailing", "{\"a\":NaN}", "{\"a\":1,}",
+    "null", "[]", "123", "true", "\"text\"",
+  ]
+  for raw in invalid_or_non_object {
+    let assistant = @agent_session.AssistantMessage("", tool_calls=[
+      ToolCall(id="c1", name="subagent", arguments=raw),
+    ])
+    assert_eq(assistant.tool_calls()[0].arguments, raw)
+    assert_eq(assistant.to_chat_message().tool_calls[0].arguments, "{}")
+  }
+  let valid_objects = [
+    "{}", "  { \"z\" : 1 , \"a\" : 2 }  ", "{\"text\":\"中文\\n\\\"quote\\\"\\\\slash\"}",
+    "{\"exp\":1.5e+10,\"neg\":-0.25}", "{\"unknown_field\":true}",
+  ]
+  for raw in valid_objects {
+    let assistant = @agent_session.AssistantMessage("", tool_calls=[
+      ToolCall(id="c1", name="subagent", arguments=raw),
+    ])
+    assert_eq(assistant.to_chat_message().tool_calls[0].arguments, raw)
+  }
+}
