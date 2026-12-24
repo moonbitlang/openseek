@@ -1604,6 +1604,9 @@ pub(all) enum PdfTypstRestoreDirection {
   TypstUndo
   TypstRedo
 }
+pub fn PdfTypstRestoreDirection::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfTypstRestoreDirection
+pub impl @json.ToJson for PdfTypstRestoreDirection
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PdfTypstSync {

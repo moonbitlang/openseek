@@ -146,6 +146,9 @@ pub extend PdfTypstHunk with ToJson::{to_json}
 pub extend PdfTypstFilePatch with ToJson::{to_json}
 
 ///|
+pub extend PdfTypstRestoreDirection with ToJson::{to_json}
+
+///|
 pub extend PdfTypstRestore with ToJson::{to_json}
 
 ///|
@@ -193,10 +196,26 @@ fn JsonObject::pdf_rect(
 }
 
 ///|
+fn JsonObject::exact_int(
+  self : JsonObject,
+  key : String,
+) -> Int32 raise @json.JsonDecodeError {
+  let raw = self.required_json(key)
+  let path = self.path.add_key(key)
+  let decoded : Int32 = @json.from_json(raw, path~)
+  guard raw is Number(number, ..) &&
+    number.is_finite() &&
+    number == decoded.to_double() else {
+    raise JsonDecodeError((path, "expected an integer"))
+  }
+  decoded
+}
+
+///|
 fn JsonObject::pdf_target(
   self : JsonObject,
 ) -> (Int32, String) raise @json.JsonDecodeError {
-  let page = self.required_int("page")
+  let page = self.exact_int("page")
   let id = self.required_string("block_id")
   guard page >= 1 && !id.is_empty() else {
     raise JsonDecodeError((self.path, "expected a PDF page and block ID"))
@@ -227,7 +246,7 @@ pub impl FromJson for PdfEditableSpan with fn from_json(json, path) {
   }
   {
     text: o.required_string("text"),
-    line_index: o.required_int("line_index"),
+    line_index: o.exact_int("line_index"),
     carets: o.required_array_of("carets"),
     min_y,
     max_y,
@@ -335,8 +354,8 @@ pub impl ToJson for PdfTypstHunk with fn to_json(self) {
 ///|
 pub impl FromJson for PdfTypstHunk with fn from_json(json, path) {
   let o = JsonObject::decode(json, path, "PdfTypstHunk")
-  let before_start = o.required_int("before_start")
-  let after_start = o.required_int("after_start")
+  let before_start = o.exact_int("before_start")
+  let after_start = o.exact_int("after_start")
   guard before_start >= 0 && after_start >= 0 else {
     raise JsonDecodeError((path, "invalid Typst byte offset"))
   }
@@ -378,27 +397,37 @@ pub impl FromJson for PdfTypstFilePatch with fn from_json(json, path) {
 }
 
 ///|
-pub impl ToJson for PdfTypstRestore with fn to_json(self) {
-  {
-    "direction": match self.direction {
-      TypstUndo => "undo"
-      TypstRedo => "redo"
-    },
-    "patches": Json(self.patches),
+pub impl ToJson for PdfTypstRestoreDirection with fn to_json(self) {
+  match self {
+    TypstUndo => "undo"
+    TypstRedo => "redo"
   }
+}
+
+///|
+pub impl FromJson for PdfTypstRestoreDirection with fn from_json(json, path) {
+  match json {
+    String("undo") => TypstUndo
+    String("redo") => TypstRedo
+    _ =>
+      raise JsonDecodeError(
+        (path, "expected Typst restore direction \"undo\" or \"redo\""),
+      )
+  }
+}
+
+///|
+pub impl ToJson for PdfTypstRestore with fn to_json(self) {
+  { "direction": Json(self.direction), "patches": Json(self.patches) }
 }
 
 ///|
 pub impl FromJson for PdfTypstRestore with fn from_json(json, path) {
   let o = JsonObject::decode(json, path, "PdfTypstRestore")
-  let direction = match o.required_string("direction") {
-    "undo" => TypstUndo
-    "redo" => TypstRedo
-    _ =>
-      raise JsonDecodeError(
-        (path.add_key("direction"), "unknown Typst restore direction"),
-      )
-  }
+  let direction : PdfTypstRestoreDirection = @json.from_json(
+    o.required_json("direction"),
+    path=path.add_key("direction"),
+  )
   let patches : Array[PdfTypstFilePatch] = o.required_array_of("patches")
   guard !patches.is_empty() else {
     raise JsonDecodeError((path, "expected Typst restore patches"))

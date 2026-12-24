@@ -98,127 +98,182 @@ fn pdf_sha256_hex(bytes : Bytes) -> String {
 }
 
 ///|
+fn sourcemap_exact_int(
+  object : @json_object.JsonObject,
+  key : String,
+) -> Int32 raise @json.JsonDecodeError {
+  let raw = object.required_json(key)
+  let path = object.path.add_key(key)
+  let decoded : Int32 = @json.from_json(raw, path~)
+  guard raw is Number(number, ..) &&
+    number.is_finite() &&
+    number == decoded.to_double() else {
+    raise JsonDecodeError((path, "expected an exact integer"))
+  }
+  decoded
+}
+
+///|
+fn sourcemap_finite_double(
+  object : @json_object.JsonObject,
+  key : String,
+) -> Double raise @json.JsonDecodeError {
+  let raw = object.required_json(key)
+  let path = object.path.add_key(key)
+  guard raw is Number(value, ..) && value.is_finite() else {
+    raise JsonDecodeError((path, "expected a finite number"))
+  }
+  value
+}
+
+///|
+impl ToJson for TypstSourceFile with fn to_json(self) {
+  { "path": Json(self.path), "sha256": Json(self.sha256) }
+}
+
+///|
+impl FromJson for TypstSourceFile with fn from_json(json, path) {
+  let o = @json_object.JsonObject::decode(json, path, "TypstSourceFile")
+  let file_path = o.required_string("path")
+  let sha256 = o.required_string("sha256")
+  guard !file_path.is_empty() && !sha256.is_empty() else {
+    raise JsonDecodeError((path, "expected non-empty Typst path and sha256"))
+  }
+  { path: file_path, sha256: sha256.to_lower(), }
+}
+
+///|
+impl ToJson for TypstSourceSpan with fn to_json(self) {
+  { "file": Json(self.file), "start": Json(self.start), "end": Json(self.end) }
+}
+
+///|
+impl FromJson for TypstSourceSpan with fn from_json(json, path) {
+  let o = @json_object.JsonObject::decode(json, path, "TypstSourceSpan")
+  let file = sourcemap_exact_int(o, "file")
+  let start = sourcemap_exact_int(o, "start")
+  let end = sourcemap_exact_int(o, "end")
+  guard file >= 0 && start >= 0 && end >= start else {
+    raise JsonDecodeError((path, "invalid Typst source span"))
+  }
+  { file, start, end, }
+}
+
+///|
+impl ToJson for TypstSourceRegion with fn to_json(self) {
+  {
+    "source": Json(self.source),
+    "x": Json(self.x),
+    "y": Json(self.y),
+    "width": Json(self.width),
+    "height": Json(self.height),
+  }
+}
+
+///|
+impl FromJson for TypstSourceRegion with fn from_json(json, path) {
+  let o = @json_object.JsonObject::decode(json, path, "TypstSourceRegion")
+  let source = sourcemap_exact_int(o, "source")
+  let x = sourcemap_finite_double(o, "x")
+  let y = sourcemap_finite_double(o, "y")
+  let width = sourcemap_finite_double(o, "width")
+  let height = sourcemap_finite_double(o, "height")
+  guard source >= 0 && width >= 0.0 && height >= 0.0 else {
+    raise JsonDecodeError((path, "invalid Typst source region"))
+  }
+  { source, x, y, width, height, }
+}
+
+///|
+impl ToJson for TypstSourcePage with fn to_json(self) {
+  {
+    "width": Json(self.width),
+    "height": Json(self.height),
+    "regions": Json(self.regions),
+  }
+}
+
+///|
+impl FromJson for TypstSourcePage with fn from_json(json, path) {
+  let o = @json_object.JsonObject::decode(json, path, "TypstSourcePage")
+  let width = sourcemap_finite_double(o, "width")
+  let height = sourcemap_finite_double(o, "height")
+  let regions : Array[TypstSourceRegion] = o.required_array_of("regions")
+  guard width > 0.0 && height > 0.0 else {
+    raise JsonDecodeError((path, "invalid Typst source page dimensions"))
+  }
+  { width, height, regions, }
+}
+
+///|
+impl ToJson for TypstSourceMap with fn to_json(self) {
+  {
+    "version": Json(self.version),
+    "files": Json(self.files),
+    "sources": Json(self.sources),
+    "pages": Json(self.pages),
+  }
+}
+
+///|
+impl FromJson for TypstSourceMap with fn from_json(json, path) {
+  let o = @json_object.JsonObject::decode(json, path, "TypstSourceMap")
+  let version = sourcemap_exact_int(o, "version")
+  guard version == 1 else {
+    raise JsonDecodeError(
+      (path.add_key("version"), "unsupported Typst source map version"),
+    )
+  }
+  let files : Array[TypstSourceFile] = o.required_array_of("files")
+  guard !files.is_empty() else {
+    raise JsonDecodeError(
+      (path.add_key("files"), "expected Typst source files"),
+    )
+  }
+  let sources : Array[TypstSourceSpan] = o.required_array_of("sources")
+  for i, span in sources {
+    guard span.file < files.length() else {
+      raise JsonDecodeError(
+        (
+          path.add_key("sources").add_index(i).add_key("file"),
+          "Typst source file index out of bounds",
+        ),
+      )
+    }
+  }
+  let pages : Array[TypstSourcePage] = o.required_array_of("pages")
+  for p_idx, page in pages {
+    for r_idx, reg in page.regions {
+      guard reg.source < sources.length() else {
+        raise JsonDecodeError(
+          (
+            path
+            .add_key("pages")
+            .add_index(p_idx)
+            .add_key("regions")
+            .add_index(r_idx)
+            .add_key("source"),
+            "Typst source span index out of bounds",
+          ),
+        )
+      }
+    }
+  }
+  { version, files, sources, pages, }
+}
+
+///|
 fn parse_typst_sourcemap(bytes : Bytes) -> TypstSourceMap? {
   let text = @utf8.decode(bytes) catch { _ => return None }
   let root = @json.parse(text) catch { _ => return None }
-  guard root is Object(obj) &&
-    obj.get("version") is Some(Number(1.0, ..)) &&
-    obj.get("files") is Some(Array(raw_files)) &&
-    obj.get("sources") is Some(Array(raw_sources)) &&
-    obj.get("pages") is Some(Array(raw_pages)) else {
-    return None
+  Some(@json.from_json(root)) catch {
+    _ => None
   }
-  let files : Array[TypstSourceFile] = []
-  for item in raw_files {
-    guard item is { "path": String(path), "sha256": String(sha256), .. } &&
-      !path.is_empty() &&
-      !sha256.is_empty() else {
-      return None
-    }
-    files.push({ path, sha256: sha256.to_lower(), })
-  }
-  if files.is_empty() {
-    return None
-  }
-  let sources : Array[TypstSourceSpan] = []
-  for item in raw_sources {
-    guard item
-      is {
-        "file": Number(file_num, ..),
-        "start": Number(start_num, ..),
-        "end": Number(end_num, ..),
-        ..
-      } else {
-      return None
-    }
-    let file = file_num.to_int()
-    let start = start_num.to_int()
-    let end = end_num.to_int()
-    guard file >= 0 && file < files.length() && start >= 0 && end >= start else {
-      return None
-    }
-    sources.push({ file, start, end, })
-  }
-  let pages : Array[TypstSourcePage] = []
-  for item in raw_pages {
-    guard item
-      is {
-        "width": Number(width, ..),
-        "height": Number(height, ..),
-        "regions": Array(raw_regions),
-        ..
-      } &&
-      width.is_finite() &&
-      height.is_finite() &&
-      width > 0.0 &&
-      height > 0.0 else {
-      return None
-    }
-    let regions : Array[TypstSourceRegion] = []
-    for reg in raw_regions {
-      guard reg
-        is {
-          "source": Number(source_num, ..),
-          "x": Number(x, ..),
-          "y": Number(y, ..),
-          "width": Number(w, ..),
-          "height": Number(h, ..),
-          ..
-        } &&
-        x.is_finite() &&
-        y.is_finite() &&
-        w.is_finite() &&
-        h.is_finite() &&
-        w >= 0.0 &&
-        h >= 0.0 else {
-        return None
-      }
-      let source = source_num.to_int()
-      guard source >= 0 && source < sources.length() else { return None }
-      regions.push({ source, x, y, width: w, height: h, })
-    }
-    pages.push({ width, height, regions, })
-  }
-  Some({ version: 1, files, sources, pages, })
 }
 
 ///|
 fn TypstSourceMap::encode_bytes(self : TypstSourceMap) -> Bytes {
-  let files_json : Array[Json] = [
-    for f in self.files => { "path": Json(f.path), "sha256": Json(f.sha256) }
-  ]
-  let sources_json : Array[Json] = [
-    for s in self.sources => {
-      { "file": Json(s.file), "start": Json(s.start), "end": Json(s.end) }
-    }
-  ]
-  let pages_json : Array[Json] = [
-    for p in self.pages => {
-      let regions_json : Array[Json] = [
-        for r in p.regions => {
-          {
-            "source": Json(r.source),
-            "x": Json(r.x),
-            "y": Json(r.y),
-            "width": Json(r.width),
-            "height": Json(r.height),
-          }
-        }
-      ]
-      {
-        "width": Json(p.width),
-        "height": Json(p.height),
-        "regions": Json(regions_json),
-      }
-    }
-  ]
-  let payload : Json = {
-    "version": Json(self.version),
-    "files": Json(files_json),
-    "sources": Json(sources_json),
-    "pages": Json(pages_json),
-  }
-  @utf8.encode(payload.stringify())
+  @utf8.encode(ToJson::to_json(self).stringify())
 }
 
 ///|

@@ -158,4 +158,29 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     let decoded : @protocol.EditPdfTextReply = @json.from_json(reply.to_json())
     assert_eq(decoded, reply)
   }
+  for
+    dir in ([TypstUndo, TypstRedo] : Array[@protocol.PdfTypstRestoreDirection]) {
+    let decoded : @protocol.PdfTypstRestoreDirection = @json.from_json(
+      dir.to_json(),
+    )
+    assert_eq(decoded, dir)
+  }
+  let bad_dir : @protocol.PdfTypstRestoreDirection? = Some(
+    @json.from_json(("sideways" : Json)),
+  ) catch {
+    _ => None
+  }
+  assert_true(bad_dir is None)
+  let fractional_hunk : Json = {
+    "before_start": 12.5,
+    "after_start": 12,
+    "before": "a",
+    "after": "b",
+  }
+  let bad_hunk : @protocol.PdfTypstHunk? = Some(
+    @json.from_json(fractional_hunk),
+  ) catch {
+    _ => None
+  }
+  assert_true(bad_hunk is None)
 }

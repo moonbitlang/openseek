@@ -375,3 +375,59 @@ async test "edit_pdf_text ignores Typst source files outside the workspace witho
   }
   assert_eq(read_text_fixture(nested_typ), typ_initial)
 }
+
+///|
+async test "edit_pdf_text rejects embedded Typst source maps with fractional integer fields" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-typst-frac-")
+  defer @fs.remove(dir, recursive=true)
+  let ws_uri = @pathx.Path(@fs.realpath(dir)).resolve().resource_path()
+  let typ_initial = "= Heading Title\n"
+  let typ_path = "\{dir}/deck.typ"
+  write_text_fixture(typ_path, typ_initial)
+  let base_pdf = build_typst_mapped_pdf_fixture(
+    "#let dyn = \"Dynamic variable text\"\n= Heading Title\n\nBody literal paragraph\n\n#dyn\n\nRepeated loop item\n",
+  )
+  let parsed = @pdf.pdf_read_document_from_bytes(base_pdf)
+  let cleaned = parsed.remove_attached_files()
+  let malformed_sm : Json = {
+    "version": 1,
+    "files": [
+      {
+        "path": "deck.typ",
+        "sha256": Json(test_sha256_hex(@utf8.encode(typ_initial))),
+      },
+    ],
+    "sources": [{ "file": 0, "start": 2.5, "end": 15 }],
+    "pages": [
+      {
+        "width": 595.28,
+        "height": 841.89,
+        "regions": [
+          { "source": 0, "x": 72.0, "y": 60.0, "width": 120.0, "height": 20.0 },
+        ],
+      },
+    ],
+  }
+  let attached = cleaned.attach_file(
+    "typst.sourcemap.json",
+    @utf8.encode(malformed_sm.stringify()),
+    keep_version=true,
+  )
+  let pdf_uri = write_pdf_fixture(
+    "\{dir}/deck.pdf",
+    @pdf.pdf_write_document(attached),
+  )
+  guard @files.inspect_pdf_text({ path: pdf_uri, })
+    is PdfTextLines(sig~, lines~) else {
+    fail("inspect")
+  }
+  let edit = plain_line_edit_payload(pdf_uri, sig, lines[0], "Safe Fallback")
+  guard @files.edit_pdf_text(
+      ReplaceText(edit, workspace=Some(ws_uri)),
+      allow_system_fonts=false,
+    )
+    is PdfTextSaved(typst_sync=NoTypstSource, ..) else {
+    fail("expected fractional source-map offsets to be rejected")
+  }
+  assert_eq(read_text_fixture(typ_path), typ_initial)
+}
