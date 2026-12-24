@@ -207,6 +207,8 @@ priv enum Msg {
   ContentRendered
   ImageRequested(String)
   ImageResolved(ImageOwner, String, ImageReadResult)
+  ImageRetryDue(ImageOwner, String, Int32)
+  ImagesRetryRequested
   ArtifactRequested(String)
   ArtifactRetryRequested(String)
   ArtifactResolved(ArtifactOwner, Int32, String, ArtifactReadResult)
@@ -255,6 +257,7 @@ fn Model::update(
   }),
   artifact_fetches? : ArtifactFetchScope,
   excerpt_fetches? : ArtifactFetchScope,
+  image_fetches? : ArtifactFetchScope,
   excerpt_specs? : Map[String, @workspace_file_ref.FileExcerptRef],
   artifact_context? : Ref[ArtifactHostContext?],
 ) -> (Model, @cmd.Cmd) {
@@ -312,6 +315,9 @@ fn Model::update(
   let self = if self.image_owner == image_owner {
     self
   } else {
+    if image_fetches is Some(scope) {
+      scope.abort_all()
+    }
     { ..self, image_owner, images: ImageCache::empty(), }
   }
   let (next, msg_cmd) = self.apply_msg(
@@ -325,6 +331,7 @@ fn Model::update(
     cloud_unauthorized~,
     artifact_fetches?,
     excerpt_fetches?,
+    image_fetches?,
     excerpt_specs?,
   )
   (next, @cmd.batch([invalidation_cmd, msg_cmd]))
@@ -343,6 +350,7 @@ fn Model::apply_msg(
   cloud_unauthorized~ : @cmd.Emit[@cloud_client.Access],
   artifact_fetches? : ArtifactFetchScope,
   excerpt_fetches? : ArtifactFetchScope,
+  image_fetches? : ArtifactFetchScope,
   excerpt_specs? : Map[String, @workspace_file_ref.FileExcerptRef],
 ) -> (Model, @cmd.Cmd) {
   match msg {
@@ -388,7 +396,7 @@ fn Model::apply_msg(
           unpinned=!self.pinned,
         ),
       )
-      commands.push(self.images.apply_after_render())
+      commands.push(self.images.apply_after_render(image_owner))
       commands.push(discover_artifact_files(emit))
       commands.push(
         self.artifact_files.apply_after_render(
@@ -399,13 +407,52 @@ fn Model::apply_msg(
       (self, @cmd.batch(commands))
     }
     ImageRequested(path) => {
-      let (images, command) = self.images.begin_read(image_owner, path, emit)
-      ({ ..self, images, }, @cmd.batch([command, images.apply_after_render()]))
+      let (images, command) = self.images.begin_read(
+        image_owner,
+        input.cloud_access,
+        path,
+        emit,
+        fetches?=image_fetches,
+      )
+      (
+        { ..self, images, },
+        @cmd.batch([command, images.apply_after_render(image_owner)]),
+      )
     }
     ImageResolved(owner, path, result) => {
       guard owner == image_owner else { return (self, @cmd.none) }
-      let images = self.images.settle(path, result)
-      ({ ..self, images, }, images.apply_after_render())
+      let (images, retry_cmd, unauthorized) = self.images.settle(
+        image_owner, path, result, emit,
+      )
+      let commands : Array[@cmd.Cmd] = [
+        images.apply_after_render(image_owner),
+        retry_cmd,
+      ]
+      if unauthorized is Some(access) {
+        commands.push(cloud_unauthorized(access))
+      }
+      ({ ..self, images, }, @cmd.batch(commands))
+    }
+    ImageRetryDue(owner, path, attempt) => {
+      guard owner == image_owner else { return (self, @cmd.none) }
+      let (images, command) = self.images.retry_due(
+        image_owner,
+        input.cloud_access,
+        path,
+        attempt,
+        emit,
+        fetches?=image_fetches,
+      )
+      ({ ..self, images, }, command)
+    }
+    ImagesRetryRequested => {
+      let (images, command) = self.images.retry_all_retryable(
+        image_owner,
+        input.cloud_access,
+        emit,
+        fetches?=image_fetches,
+      )
+      ({ ..self, images, }, command)
     }
     ArtifactRequested(reference) => {
       let request_id = self.next_artifact_request_id
@@ -607,6 +654,7 @@ pub fn component(
   let localization = @localization.Localization()
   let artifact_fetches = ArtifactFetchScope::new()
   let excerpt_fetches = ArtifactFetchScope::new()
+  let image_fetches = ArtifactFetchScope::new()
   let excerpt_specs : Map[String, @workspace_file_ref.FileExcerptRef] = Map([])
   let synced_artifact_context : Ref[ArtifactHostContext?] = Ref(None)
   let jump = native_jump.map(publish => {
@@ -649,6 +697,7 @@ pub fn component(
         cloud_unauthorized=actions.cloud_unauthorized,
         artifact_fetches~,
         excerpt_fetches~,
+        image_fetches~,
         excerpt_specs~,
         artifact_context=synced_artifact_context,
       )
@@ -667,6 +716,7 @@ pub fn component(
         localization,
         artifact_fetches,
         excerpt_fetches,
+        image_fetches,
       )
       match jump {
         Some(binding) => @sub.batch([scroll, binding.subscription(emit)])
@@ -1050,11 +1100,13 @@ priv suberror TranscriptSubscription {
     emit~ : @cmd.Emit[Msg],
     departed~ : @cmd.Emit[ScrollPosition],
     artifact_owner~ : String,
+    image_owner~ : ImageOwner,
     artifact_context~ : @cmd.Emit[ArtifactInteraction],
     load_older~ : @cmd.Cmd?,
     localization~ : @localization.Localization,
     artifact_fetches~ : ArtifactFetchScope,
     excerpt_fetches~ : ArtifactFetchScope,
+    image_fetches~ : ArtifactFetchScope,
     // The Model's current reading, refreshed after every message. The scroll
     // listener reports only readings that differ from it, so the Model is the
     // single source of truth and no cache can drift from it.
@@ -1076,6 +1128,7 @@ fn transcript_subscription(
   localization : @localization.Localization,
   artifact_fetches : ArtifactFetchScope,
   excerpt_fetches : ArtifactFetchScope,
+  image_fetches : ArtifactFetchScope,
 ) -> @sub.Sub {
   @sub.custom_sub(
     "transcript-dom",
@@ -1084,11 +1137,13 @@ fn transcript_subscription(
       emit~,
       departed~,
       artifact_owner=model.artifact_owner.key(),
+      image_owner=model.image_owner,
       artifact_context~,
       load_older~,
       localization~,
       artifact_fetches~,
       excerpt_fetches~,
+      image_fetches~,
       pinned=model.pinned,
       active=model.overview.active,
     ),
@@ -1106,17 +1161,20 @@ fn transcript_sub_loader(
       emit~,
       departed~,
       artifact_owner~,
+      image_owner~,
       artifact_context~,
       load_older~,
       localization~,
       artifact_fetches~,
       excerpt_fetches~,
+      image_fetches~,
       pinned~,
       active~,
     ) => {
       let mut emit = emit
       let mut departed = departed
       let mut artifact_owner = artifact_owner
+      let mut image_owner = image_owner
       let mut artifact_context = artifact_context
       let mut load_older = load_older
       let mut pinned = pinned
@@ -1258,6 +1316,10 @@ fn transcript_sub_loader(
           last_top = transcript.get_scroll_top()
         }
       }
+      let online_listener : @dom.Listener = _ => {
+        scheduler.add(emit(ImagesRetryRequested))
+      }
+      @dom.window().add_event_listener("online", online_listener)
       let remove_artifact_listener = artifact_frame_listener(
         on_artifact_resize,
         (owner, interaction) => {
@@ -1275,6 +1337,8 @@ fn transcript_sub_loader(
         unload: scheduler => {
           artifact_fetches.abort_all()
           excerpt_fetches.abort_all()
+          image_fetches.abort_all()
+          @dom.window().remove_event_listener("online", online_listener)
           remove_artifact_listener()
           target.remove_event_listener_with_options(
             "scroll",
@@ -1313,11 +1377,13 @@ fn transcript_sub_loader(
               emit=next,
               departed=left,
               artifact_owner=next_artifact_owner,
+              image_owner=next_image_owner,
               artifact_context=next_artifact_context,
               load_older=next_load_older,
               localization=_,
               artifact_fetches=_,
               excerpt_fetches=_,
+              image_fetches=_,
               pinned=next_pinned,
               active=next_active,
             ) else {
@@ -1330,6 +1396,10 @@ fn transcript_sub_loader(
           load_older = next_load_older
           pinned = next_pinned
           active = next_active
+          if next_image_owner != image_owner {
+            image_owner = next_image_owner
+            observers.mount.observe_images()
+          }
         },
       })
     }
@@ -1463,6 +1533,13 @@ fn TranscriptDomMount::refresh_content(self : Self) -> Unit {
   if self.element is Some(element) {
     observe_transcript_images(self.images, element)
     observe_transcript_excerpts(self.excerpts, element)
+  }
+}
+
+///|
+fn TranscriptDomMount::observe_images(self : Self) -> Unit {
+  if self.element is Some(element) {
+    observe_transcript_images(self.images, element)
   }
 }
 
