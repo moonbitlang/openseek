@@ -44,7 +44,7 @@ pub fn filtered(
   groups : Array[Group],
   query : String,
 ) -> Array[Group] {
-  let query = query.trim().to_lower()
+  let query = query.trim().to_lower().to_owned()
   if query.is_empty() {
     return groups
   }
@@ -52,7 +52,7 @@ pub fn filtered(
     let rows = if group_label(locale, group.kind).to_lower().contains(query) {
       group.rows
     } else {
-      group.rows.filter(row => row.label.to_lower().contains(query))
+      group.rows.filter(row => row.matches(query))
     }
     if rows.is_empty() {
       None
@@ -87,7 +87,10 @@ fn row_view(
     _ => None
   }
   let name : Array[@html.Html] = [
-    @html.span(class="archived-chat-title", row.label),
+    @html.span(
+      class="archived-chat-title",
+      @conversation.heading(row.label, row.worktree),
+    ),
   ]
   if badge is Some(badge) {
     name.push(@rui.badge(variant=Ghost, badge))

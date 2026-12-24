@@ -99,7 +99,27 @@ test "cloud projects are identified by account and id, including empty and same-
   assert_eq(projects[2].label, "Core")
   assert_true(projects[0].id.key() != projects[2].id.key())
   assert_true(projects[3].conversations.is_empty())
-  assert_eq(projects[0].conversations[0].label, "Add binary search · wt-1")
+  let row = projects[0].conversations[0]
+  assert_eq(row.label, "Add binary search")
+  assert_eq(row.worktree, Some("wt-1"))
+  let (_, search, _) = model.session_search.update(Changed("wt-1"), [])
+  let matches = { ..model, session_search: search, }
+    .sidebar_component_input()
+    .search_results()
+  assert_true(matches == [row.id])
+  let recent_row = recent[0].1
+  let (_, editing) = update_msg(
+    test_dispatch(),
+    ConversationRenameRequested(
+      id=recent_row.id,
+      label=recent_row.label,
+      scope=None,
+    ),
+    model,
+  )
+  assert_true(
+    editing.conversation_rename is Some({ draft: "Add binary search", .. }),
+  )
   assert_eq(loose.length(), 1)
   assert_eq(loose[0].1.label, "Weather today")
   let active = {

@@ -317,6 +317,15 @@ test "one session ID resolves independently on this device, an SSH host and each
   assert_true(loose.is_empty())
   let rows = groups[0].conversations
   assert_eq(rows.length(), 2)
-  assert_true(rows[0].label != rows[1].label)
-  assert_true(rows.any(input => input.label.contains("wt-1")))
+  assert_eq(rows[0].label, rows[1].label)
+  for row in rows {
+    assert_eq(
+      row.worktree,
+      if row.id.conversation() == session {
+        Some("wt-1")
+      } else {
+        None
+      },
+    )
+  }
 }

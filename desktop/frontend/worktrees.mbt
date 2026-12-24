@@ -900,6 +900,14 @@ test "local and SSH search rows and reopened conversations keep a missing worktr
         [{ name: "wt-1", sessions: ["layout"], path: None, present: false, }],
         generation=1,
       )
+    let dev = {
+      ..dev,
+      sessions: ["layout", "typo"].map(session => {
+        ..archived_item(session, channel~),
+        workspace: store,
+        title: Some("Review"),
+      }),
+    }
     let id = @workspace_types.ProjectId(store.path)
     let tree = @workspace_types.Location::Worktree(
       id,
@@ -909,15 +917,25 @@ test "local and SSH search rows and reopened conversations keep a missing worktr
       dev.conversation_checkout(store, "typo").location,
       Known(Project(id)),
     )
-    let conv = {
-      ..empty_conversation(channel, "layout", store),
-      checkout: dev.conversation_checkout(store, "layout"),
-    }
     let model = {
       ..test_model(),
       devices: [Device::active(dev)],
-      conversations: [conv],
+      conversations: [],
     }
+    let (projects, _) = model.host_sidebar_rows(dev)
+    let row = projects[0].conversations
+      .iter()
+      .find_first(pair => pair.1.id.conversation() == "layout")
+      .unwrap().1
+    assert_eq(row.label, "Review")
+    assert_eq(row.worktree, Some("wt-1"))
+    let (_, search, _) = model.session_search.update(Changed("wt-1"), [])
+    let matches = { ..model, session_search: search, }
+      .sidebar_component_input()
+      .search_results()
+    assert_true(matches == [row.id])
+    let model = model.activate(channel, matches[0].conversation(), store)
+    let conv = model.active()
     assert_eq(
       model.conversation_location(Host({ channel, session: "layout", })),
       Some(Known(tree)),

@@ -3758,6 +3758,13 @@ fn update_msg(
           )
         ) &&
         !(model.conversation_rename is Some({ saving: true, .. })) {
+        // Recent Cloud rows may also show the repository beside the title.
+        let title = if id.source() is @conversation.CloudLive &&
+          model.cloud_session(id.channel(), id.conversation()) is Some(item) {
+          item.title.unwrap_or(shell_text(model.locale, NewChatLabel))
+        } else {
+          label
+        }
         (
           focus_conversation_rename(),
           {
@@ -3765,8 +3772,8 @@ fn update_msg(
             conversation_rename: Some({
               id,
               scope,
-              original: label,
-              draft: label,
+              original: title,
+              draft: title,
               saving: false,
               focus_left: false,
             }),

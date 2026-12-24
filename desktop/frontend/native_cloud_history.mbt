@@ -84,8 +84,8 @@ impl ToJson for NativeCloudChat with fn to_json(self) {
     "projectName": self.project_name.map_or(Json::null(), Json::string),
     "independent": Json(self.location.is_independent()),
   }
-  if self.location.worktree_name() is Some(_) {
-    fields["displayTitle"] = Json(self.location.label(self.title))
+  if self.location.worktree_name() is Some(name) {
+    fields["worktree"] = Json(name)
   }
   Json::object(fields)
 }

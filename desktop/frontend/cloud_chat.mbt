@@ -1255,6 +1255,7 @@ fn Model::each_cloud_row(
 fn Model::cloud_sidebar_groups(
   self : Model,
   recent? : Array[(RowStamp, @conversation.Input)],
+  searching~ : Bool = false,
 ) -> (Array[@project.Input], Array[(RowStamp, @conversation.Input)]) {
   guard self.cloud.user_id is Some(account) else { return ([], []) }
   let rows = SidebarRows::new()
@@ -1266,14 +1267,12 @@ fn Model::cloud_sidebar_groups(
     let (stamp, row) = entry
     let row = if item.github_resource is Some(_) &&
       item.location.project_id() is Some(_) {
-      let label = item.location.label(
-        cloud_chat_title(item, self.locale, grouped=true),
-      )
-      { ..row, label, title: label, }
+      let label = cloud_chat_title(item, self.locale, grouped=true)
+      { ..row, label, title: item.location.label(label), }
     } else {
       row
     }
-    rows.add(item.location, (stamp, row))
+    rows.add(item.location, (stamp, row), searching~)
   })
   let can_start = self.can_create_cloud_conversation() &&
     self.cloud.project_request is None
@@ -1373,7 +1372,8 @@ fn cloud_chat_row(
           item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0)
         }),
       ),
-      label: item.location.label(cloud_chat_title(item, locale)),
+      label: cloud_chat_title(item, locale),
+      worktree: item.location.worktree_name(),
       nested: false,
       active,
       pinned: !archived && pinned,

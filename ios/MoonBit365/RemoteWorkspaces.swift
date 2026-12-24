@@ -155,7 +155,8 @@ struct RemoteWorkspaces: View {
 
     private func chatRow(_ chat: ConsoleWorkspaces.Project.Chat, in project: ConsoleWorkspaces.Project.ID) -> some View {
         Button { model.workspaceAction(.openConversation(project, session: chat.session)) } label: {
-            Text(verbatim: chat.title).lineLimit(2).multilineTextAlignment(.leading)
+            ConversationTitle(title: chat.title, worktree: chat.worktree, lines: 2)
+                .multilineTextAlignment(.leading)
                 .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .background(chat.current ? Color(uiColor: .secondarySystemFill) : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())

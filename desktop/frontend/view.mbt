@@ -129,7 +129,8 @@ fn session_component_input(
     // key in the sidebar's keyed container.
     id,
     title,
-    label: location.label(label),
+    label,
+    worktree: location.worktree_name(),
     nested: false,
     active,
     pinned: is_pinned,
@@ -187,9 +188,11 @@ fn SidebarRows::add(
   self : SidebarRows,
   location : @interop.SessionLocation,
   entry : (RowStamp, @conversation.Input),
+  searching~ : Bool = false,
 ) -> Unit {
   match location.project_id() {
-    None => self.loose.push(entry)
+    None if searching || location.is_independent() => self.loose.push(entry)
+    None => ()
     Some(id) => {
       let (stamp, row) = entry
       let nested = (stamp, { ..row, nested: true, origin: None, })
@@ -645,7 +648,8 @@ fn Model::unified_sidebar_sections(
   let hosts = overview.unwrap_or_else(() => self.sidebar_host_overview())
   let projects = hosts.groups.map(group => @section.Project(group))
   let conversations = hosts.independent.copy()
-  let (cloud_projects, loose) = self.cloud_sidebar_groups()
+  let searching = !self.session_search.query().is_blank()
+  let (cloud_projects, loose) = self.cloud_sidebar_groups(searching~)
   for project in cloud_projects {
     projects.push(@section.Project(project))
   }
@@ -1872,11 +1876,11 @@ fn Model::minimal_transcript_effective(self : Model) -> Bool {
 
 ///|
 /// Keep checkout names out of titles used for renames, forks and exports.
-fn Model::conversation_display_title(self : Model) -> String {
-  self
-  .selected_location()
-  .unwrap_or(Unresolved(None))
-  .label(self.selected_conversation_title())
+fn Model::conversation_display_title(self : Model) -> @html.Html {
+  @conversation.heading(
+    self.selected_conversation_title(),
+    self.selected_location().bind(location => location.worktree_name()),
+  )
 }
 
 ///|
@@ -1884,7 +1888,6 @@ fn Model::conversation_display_title(self : Model) -> String {
 fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] {
   let items = model.conversation_heading(
     conv.device,
-    model.conversation_display_title(),
     session_tooltip(model, conv),
     conv.project(),
   )
@@ -2092,11 +2095,11 @@ fn web_topbar(
       @html.h1(
         class="topbar-title",
         if column is Access(Device(_)) {
-          "MoonBit 365"
+          @html.text("MoonBit 365")
         } else if model.cloud_selected() {
           model.conversation_display_title()
         } else {
-          shell_text(model.locale, NewChatLabel)
+          @html.text(shell_text(model.locale, NewChatLabel))
         },
       ),
       if model.cloud_selected() &&
@@ -2116,11 +2119,9 @@ fn web_topbar(
       Transcript(conversation=conv, ..) => conversation_header(model, conv)
       _ => {
         let selected = model.conversation_selection()
-        let title = model.conversation_display_title()
         model.conversation_heading(
           selected.map_or(model.focused, selected => selected.channel),
-          title,
-          title,
+          model.selected_conversation_title(),
           selected.map(selected => selected.workspace),
         )
       }
