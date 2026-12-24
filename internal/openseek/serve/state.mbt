@@ -188,8 +188,18 @@ fn decode_serve_command(json : Json) -> Result[ServeCommand, String] {
     Err(message) => return Err(message)
   }
   match command {
-    Prompt(content~, submission_id~) => Ok(Prompt(content, submission_id~))
-    Steer(content~, submission_id~) => Ok(Steer(content, submission_id~))
+    Prompt(content~, submission_id~) => {
+      @image_validate.validate_content(content) catch {
+        error => return Err("\{error}")
+      }
+      Ok(Prompt(content, submission_id~))
+    }
+    Steer(content~, submission_id~) => {
+      @image_validate.validate_content(content) catch {
+        error => return Err("\{error}")
+      }
+      Ok(Steer(content, submission_id~))
+    }
     JobsSnapshot(request_id~) => Ok(JobsSnapshot(request_id~))
     JobStop(request_id~, generation~, job_id~) =>
       Ok(JobStop(request_id~, generation~, job_id~))

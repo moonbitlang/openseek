@@ -23,5 +23,7 @@ pub async fn read(path : String) -> @protocol.Image {
     }
     filled += count
   }
-  @protocol.Image::from_bytes(Bytes::from_array(bytes[:filled]))
+  let image = @protocol.Image::from_bytes(Bytes::from_array(bytes[:filled]))
+  @image_validate.validate(image)
+  image
 }

@@ -1,0 +1,30 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/openseek/internal/image_validate"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/openseek_protocol",
+}
+
+// Values
+pub const MaxImageDimension : Int32 = 8192
+
+pub const MaxImagePixels : Int32 = 67108864
+
+pub fn validate(@openseek_protocol.Image) -> Unit raise ImageValidationError
+
+pub fn validate_content(@openseek_protocol.Content) -> Unit raise ImageValidationError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ImageValidationError {
+  CorruptImage(media_type~ : String, detail~ : String)
+  DimensionOutOfRange(media_type~ : String, width~ : Int32, height~ : Int32)
+}
+pub impl Show for ImageValidationError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -181,12 +181,12 @@ pub fn CallToolResult::render(self : CallToolResult) -> RenderedResult {
     match block {
       Text(text) => parts.push(text)
       Image(mime_type~, data~) =>
-        try @protocol.Image::from_base64(media_type=mime_type, data) catch {
-          error => {
-            // `ImageError` shows its reason only through `Error`.
-            let error : Error = error
-            parts.push("[image \{mime_type} not attached: \{error}]")
-          }
+        try {
+          let image = @protocol.Image::from_base64(media_type=mime_type, data)
+          @image_validate.validate(image)
+          image
+        } catch {
+          error => parts.push("[image \{mime_type} not attached: \{error}]")
         } noraise {
           image => images.push(image)
         }

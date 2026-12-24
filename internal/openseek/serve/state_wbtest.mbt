@@ -284,7 +284,7 @@ test "auto-continue requires a finished idle serving turn with budget" {
 test "serve forwards ordered prompt and steer content without splitting images" {
   let image = @agent_session.Image::from_base64(
     media_type="image/png",
-    "iVBORw0KGgo=",
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
   )
   let content : @agent_session.Content = Content([
     Text("before"),
@@ -305,5 +305,28 @@ test "serve forwards ordered prompt and steer content without splitting images" 
     decode_serve_command(steer.to_json())
     is Ok(Steer(actual, submission_id=Some("mixed-steer"))) &&
     actual == content,
+  )
+}
+
+///|
+test "serve rejects prompt and steer commands carrying truncated PNGs" {
+  let truncated = @agent_session.Image::from_base64(
+    media_type="image/png",
+    "iVBORw0KGgo=",
+  )
+  let content : @agent_session.Content = Content([Image(truncated)])
+  assert_true(
+    decode_serve_command(
+      @protocol.Command::Prompt(content~, submission_id=None).to_json(),
+    )
+    is Err(message) &&
+    message.contains("corrupt or truncated image/png image"),
+  )
+  assert_true(
+    decode_serve_command(
+      @protocol.Command::Steer(content~, submission_id=None).to_json(),
+    )
+    is Err(message) &&
+    message.contains("corrupt or truncated image/png image"),
   )
 }

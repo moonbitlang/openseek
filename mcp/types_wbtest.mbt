@@ -148,8 +148,10 @@ test "render_text joins text and placeholders" {
 
 ///|
 test "render attaches readable images and notes rejected ones in place" {
-  // Canonical base64 of the eight-byte PNG signature and of `<svg/>`.
-  let png = "iVBORw0KGgo="
+  // Valid 1x1 PNG, valid 1x1 GIF, header-only truncated PNG, and `<svg/>`.
+  let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+  let gif = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAkQBADs="
+  let truncated_png = "iVBORw0KGgo="
   let svg = "PHN2Zy8+"
   let result : CallToolResult = {
     content: [
@@ -157,7 +159,8 @@ test "render attaches readable images and notes rejected ones in place" {
       Text("between"),
       Image(mime_type="image/svg+xml", data=svg),
       Image(mime_type="image/jpeg", data=png),
-      Image(mime_type="image/gif", data="R0lGODlh"),
+      Image(mime_type="image/png", data=truncated_png),
+      Image(mime_type="image/gif", data=gif),
     ],
     structured_content: None,
     is_error: false,
@@ -165,7 +168,7 @@ test "render attaches readable images and notes rejected ones in place" {
   let rendered = result.render()
   assert_eq(rendered.images, [
     @protocol.Image::from_base64(media_type="image/png", png),
-    @protocol.Image::from_bytes(b"GIF89a"),
+    @protocol.Image::from_base64(media_type="image/gif", gif),
   ])
   assert_eq(
     rendered.text,
@@ -173,6 +176,7 @@ test "render attaches readable images and notes rejected ones in place" {
       #|between
       #|[image image/svg+xml not attached: expected PNG, JPEG, GIF, or WebP image bytes]
       #|[image image/jpeg not attached: image declares image/jpeg but bytes identify image/png]
+      #|[image image/png not attached: corrupt or truncated image/png image: png: invalid format: unexpected EOF]
     ),
   )
 }
