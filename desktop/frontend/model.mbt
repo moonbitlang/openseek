@@ -660,6 +660,31 @@ fn Model::host_location(
 }
 
 ///|
+/// Indexed equivalent of `Model::host_location` for bulk sidebar row building.
+/// Uses a prebuilt `(store, session) -> worktree_name` map instead of scanning
+/// `dev.workspaces` and `group.rows` for every session.
+fn host_location_indexed(
+  dev : DeviceState,
+  worktree_names : Map[(@common.Uri, String), String],
+  session : String,
+  store : @common.Uri,
+  open : Conversation?,
+) -> @interop.SessionLocation {
+  if open is Some(conv) &&
+    conv.store() == store &&
+    !(conv.checkout.location is Known(Project(_))) {
+    return conv.checkout.location
+  }
+  if dev.is_independent_store(store) {
+    @interop.Destination::Independent.initial_location()
+  } else if worktree_names.get((store, session)) is Some(name) {
+    worktree_checkout(store, name).location
+  } else {
+    project_checkout(store).location
+  }
+}
+
+///|
 /// Resolve the selected or listed conversation on its own host. A host
 /// list can name a store before the transcript has been opened. A fresh
 /// binding can also arrive before the registry update that confirms it.
