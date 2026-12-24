@@ -65,7 +65,7 @@ pub async fn start_run(
   // global placement critical section and continue concurrently.
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  ensure_run_cwd(manager, config)
+  config.ensure_run_cwd()
   let need_spawn = if slot.live() is Some(live) {
     live.spec_key != engine_fingerprint(config)
   } else {
@@ -158,15 +158,9 @@ pub fn cancel_run(
 }
 
 ///|
-/// Standalone folders are created at first use. Only the explicit recovery
-/// operation may replace a missing one.
-async fn ensure_run_cwd(manager : EngineManager, config : RunConfig) -> Unit {
-  if @session_store.conversation_scope(manager.workspaces) is Some(scope) &&
-    config.session_root == Some(scope.root) {
-    return
-  }
-  if config.cwd is Some(cwd) {
-    @fsx.ensure_dir(cwd) catch {
+async fn RunConfig::ensure_run_cwd(self : RunConfig) -> Unit {
+  if self.cwd is Some(cwd) {
+    @work_dir.ensure_project_root(cwd, self.session_root) catch {
       error =>
         raise EngineError("failed to create working directory \{cwd}: \{error}")
     }
@@ -257,7 +251,7 @@ async fn submit_compaction(
       }
   }
   if replacement is Some(config) {
-    ensure_run_cwd(manager, config)
+    config.ensure_run_cwd()
     request_spawn(manager, claim, config)
     claim.require_current(manager)
   }
@@ -449,7 +443,7 @@ async fn submit_session_command(
       }
   }
   if replacement is Some(config) {
-    ensure_run_cwd(manager, config)
+    config.ensure_run_cwd()
     request_spawn(manager, claim, config)
     claim.require_current(manager)
   }

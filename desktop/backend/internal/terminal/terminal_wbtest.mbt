@@ -75,7 +75,7 @@ async test "the first shell command runs in the new standalone conversation dire
     })
     ignore(state.open(payload, engine="unused", source=External, workspaces~))
     @async.with_timeout(5000, () => wait_for_exit(pushes))
-    guard scope.conversation_directory(payload.session) is Some(dir) else {
+    guard scope.conversation_directory(payload.session) is Ready(dir) else {
       fail("expected the command to bind a conversation directory")
     }
     assert_eq(

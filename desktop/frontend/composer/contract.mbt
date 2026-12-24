@@ -285,6 +285,8 @@ pub(all) struct Input {
   // The prompts this conversation has already sent, oldest first, as the
   // composer recalls them with the arrow keys.
   history : Array[String]
+  // Stable attachment address, even before a draft has a file root.
+  workspace : @common.Uri?
   root : @common.Uri?
   cloud_access : @cloud_client.Access?
   // New Cloud sessions restore confirmed in-memory uploads with the draft.
@@ -319,6 +321,7 @@ pub(all) enum Action {
     choice~ : FollowupChoice,
     attachments~ : Array[@protocol.AttachmentSource],
   )
+  WorkspacePrepared(identity~ : Identity)
   DraftPresenceChanged(
     identity~ : Identity,
     present~ : Bool,
@@ -395,6 +398,7 @@ pub fn Action::identity(self : Action) -> Identity {
     DraftSubmitted(identity~, ..)
     | DraftAttachmentsSubmitted(identity~, ..)
     | FollowupSubmitted(identity~, ..)
+    | WorkspacePrepared(identity~)
     | DraftPresenceChanged(identity~, ..)
     | ReviewContextChanged(identity~, ..)
     | ReviewChangesRemoved(identity~, ..)

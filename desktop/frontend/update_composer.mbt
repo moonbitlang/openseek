@@ -162,6 +162,11 @@ fn update_composer_action(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   match action {
+    @composer.WorkspacePrepared(identity~) =>
+      match identity.owner {
+        @interop.Host(key) => workspace_prepared(dispatch, model, key)
+        _ => (@cmd.none, model)
+      }
     @composer.FeedbackSignIn(identity~, draft~, held~) =>
       handle_composer_feedback_sign_in(dispatch, model, identity, draft, held)
     @composer.FeedbackSubmitted(identity~, request~, message~) =>

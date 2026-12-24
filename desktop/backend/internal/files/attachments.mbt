@@ -40,12 +40,12 @@ async fn attachment_workspace(
   session : String,
   workspace : String,
   workspaces~ : @workspaces.Registry = Registry(),
-) -> @pathx.Absolute {
-  guard @work_dir.resolve_in_workspace(session, ".", workspace~, workspaces~)
-    is Some(root) else {
+) -> @work_dir.Workspace {
+  guard @work_dir.Workspace::resolve(session, workspace~, workspaces~)
+    is Some(target) else {
     raise Refused(WorkspaceUnavailable)
   }
-  @pathx.Path(@fs.realpath(root.to_string())).resolve()
+  target
 }
 
 ///|
@@ -112,18 +112,17 @@ async fn prepare_attachment_inner(
   payload : @protocol.PrepareAttachmentPayload,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.PrepareAttachmentReply {
-  if @session_store.conversation_scope(workspaces) is Some(scope) &&
-    payload.workspace == scope.workspace.resource_path() &&
-    scope.conversation_directory(payload.session) is None {
-    let file = load_attachment(payload.source)
-    return AttachmentUploadRequired(name=file.name)
-  }
-  let root = attachment_workspace(
+  let workspace = attachment_workspace(
     payload.session,
     payload.workspace,
     workspaces~,
   )
-  if payload.source is AttachmentPath(raw_path) {
+  let root = match workspace.lookup() {
+    Missing => raise Refused(WorkspaceUnavailable)
+    Pending => None
+    Ready(dir) => Some(@pathx.Path(@fs.realpath(dir.to_string())).resolve())
+  }
+  if root is Some(root) && payload.source is AttachmentPath(raw_path) {
     let path = resolve_attachment_file(raw_path)
     if path.relative_to(root~) is Some(relative) {
       return WorkspaceAttachment(path=relative.to_string())
@@ -176,15 +175,12 @@ async fn import_attachment_inner(
   payload : @protocol.PrepareAttachmentPayload,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.ImportAttachmentReply {
-  if @session_store.conversation_scope(workspaces) is Some(scope) &&
-    payload.workspace == scope.workspace.resource_path() {
-    ignore(scope.ensure_conversation(payload.session))
-  }
-  let root = attachment_workspace(
+  let workspace = attachment_workspace(
     payload.session,
     payload.workspace,
     workspaces~,
   )
+  let root = @pathx.Path(@fs.realpath(workspace.prepare().to_string())).resolve()
   if payload.source is AttachmentPath(raw_path) {
     let path = resolve_attachment_file(raw_path)
     if path.relative_to(root~) is Some(relative) {
@@ -218,15 +214,17 @@ pub async fn stage_attachments(
   payload : @protocol.StageAttachmentsPayload,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.EmptyReply {
-  let root = attachment_workspace(
+  let workspace = attachment_workspace(
     payload.session,
     payload.workspace,
     workspaces~,
   )
-  let source_root = if payload.source_root == payload.workspace &&
-    @session_store.conversation_scope(workspaces) is Some(scope) &&
-    payload.workspace == scope.workspace.resource_path() {
-    root
+  guard workspace.lookup() is Ready(dir) else {
+    raise Refused(WorkspaceUnavailable)
+  }
+  let root = @pathx.Path(@fs.realpath(dir.to_string())).resolve()
+  let source_root = if payload.source_root == payload.workspace {
+    workspace.original_root(root)
   } else {
     @pathx.Absolute::parse_resource_path(payload.source_root)
   }

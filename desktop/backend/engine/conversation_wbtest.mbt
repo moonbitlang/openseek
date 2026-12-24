@@ -174,8 +174,8 @@ async test "a standalone fork shares files across restart and archive until its 
       ) => ()).session
     }
     let side = fork({ ..request, side_chat: Some(true), })
-    assert_eq(scope.conversation_directory(side), Some(cwd))
-    assert_eq(scope.conversation_directory(side + "-sr-1"), Some(cwd))
+    assert_eq(scope.conversation_directory(side), Ready(cwd))
+    assert_eq(scope.conversation_directory(side + "-sr-1"), Ready(cwd))
     let copy = fork(request)
     let restarted = new_engine_manager("unused", workspaces~)
     restarted.pump = Serving(sessions=Map([]))
@@ -267,7 +267,7 @@ async test "editing the first message transfers standalone files to the replacem
     on_worktree_changed=(_, _) => (),
   )
   assert_false(store.exists(SessionId("original")))
-  assert_eq(scope.conversation_directory(reply.session), Some(cwd))
+  assert_eq(scope.conversation_directory(reply.session), Ready(cwd))
   assert_eq(@fs.read_text(file), "saved")
   assert_true(
     delete_session(manager, reply.session, workspace, (_, _) => ()) is Deleted,

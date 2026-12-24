@@ -1,5 +1,4 @@
-// Where a conversation works: the registered workspace directory the engine
-// runs in.
+// Resolve a session's working directory for read-only access or first use.
 
 ///|
 /// Exact session-to-directory bindings learned from a host-owned source.
@@ -57,7 +56,7 @@ async fn HostWorkspaceAuthorizations::resolve(
   self : HostWorkspaceAuthorizations,
   session : String,
   hint : @pathx.Absolute,
-) -> @pathx.Path? {
+) -> @pathx.Absolute? {
   let normalized = hint.normalize()
   self.lock.acquire()
   defer self.lock.release()
@@ -66,7 +65,7 @@ async fn HostWorkspaceAuthorizations::resolve(
   if self.paths.get(session) is Some(stored) &&
     normalized.relative_to(root=stored) is Some(relative) &&
     relative.is_root() {
-    Some(stored.to_path())
+    Some(stored)
   } else {
     None
   }
@@ -103,27 +102,78 @@ pub async fn resolve_host_workspace_authorization(
   let requested = @pathx.Absolute::parse_resource_path(workspace) catch {
     InvalidResourcePath => return None
   }
-  guard host_workspace_authorizations.resolve(session, requested)
-    is Some(authorized) else {
-    return None
-  }
-  authorized.to_absolute()
+  host_workspace_authorizations.resolve(session, requested)
 }
 
 ///|
-/// Resolve the actual working directory from the saved conversation.
-/// Missing standalone folders and worktrees require explicit recovery.
-pub async fn of_session(
+/// A host-authorized workspace. Only an explicit standalone store can allocate
+/// a directory. A concrete path or a session id alone never grants that right.
+pub enum Workspace {
+  Standalone(@session_store.Scope, String)
+  Project(@pathx.Absolute, String)
+  Bound(@pathx.Absolute)
+}
+
+///|
+pub fn Workspace::from_scope(
+  scope : @session_store.Scope,
   session : String,
-  workspaces~ : @workspaces.Registry = Registry(),
-) -> @pathx.Path? {
-  guard @session_store.live_scope_of(session, workspaces~) is Some(scope) else {
-    return None
-  }
+) -> Workspace {
   if scope.standalone {
-    scope.conversation_directory(session).map(dir => dir.to_path())
+    Standalone(scope, session)
   } else {
-    @worktree.tree_dir(scope.workspace, session).map(dir => dir.to_path())
+    Project(scope.workspace, session)
+  }
+}
+
+///|
+/// Read-only, including for drafts and missing checkouts.
+pub async fn Workspace::lookup(self : Workspace) -> @session_store.Directory {
+  match self {
+    Standalone(scope, session) => scope.conversation_directory(session)
+    Project(project, session) =>
+      match @worktree.tree_dir(project, session) {
+        Some(dir) => Ready(dir)
+        None => Missing
+      }
+    Bound(dir) => Ready(dir)
+  }
+}
+
+///|
+/// Files staged before binding a worktree live under its project. A standalone
+/// store is only a token, so its originals live in the resolved directory.
+pub fn Workspace::original_root(
+  self : Workspace,
+  directory : @pathx.Absolute,
+) -> @pathx.Absolute {
+  match self {
+    Project(project, _) => project
+    _ => directory
+  }
+}
+
+///|
+/// First use may allocate a standalone directory. Lost bindings require
+/// explicit recovery, including when a worktree has disappeared.
+pub async fn Workspace::prepare(self : Workspace) -> @pathx.Absolute {
+  match self {
+    Standalone(scope, session) => scope.ensure_conversation(session)
+    Project(project, session) => @worktree.run_dir(project, session)
+    Bound(dir) => dir
+  }
+}
+
+///|
+/// Engine admission historically creates a registered project root when it
+/// is absent. Never mkdir a checkout or standalone folder from a cached path.
+pub async fn ensure_project_root(
+  cwd : @pathx.Path,
+  store : @pathx.Absolute?,
+) -> Unit {
+  if cwd.to_absolute() is Some(dir) &&
+    store == Some(@workspaces.store_root(dir)) {
+    @fsx.ensure_dir(cwd)
   }
 }
 
@@ -137,8 +187,13 @@ pub async fn session_cwd(
   session : String,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @pathx.Absolute? {
-  guard of_session(session, workspaces~) is Some(dir) else { return None }
-  dir.to_absolute()
+  guard @session_store.live_scope_of(session, workspaces~) is Some(scope) else {
+    return None
+  }
+  guard Workspace::from_scope(scope, session).lookup() is Ready(dir) else {
+    return None
+  }
+  Some(dir)
 }
 
 ///|
@@ -181,7 +236,7 @@ async fn bound_worktree_dir(
   session : String,
   workspace : @pathx.Absolute,
   workspaces~ : @workspaces.Registry,
-) -> @pathx.Path? {
+) -> @pathx.Absolute? {
   let canonical = canonical_dir(workspace)
   let mut best : @pathx.Absolute? = None
   for registered in workspaces.registered() {
@@ -196,46 +251,53 @@ async fn bound_worktree_dir(
   guard best is Some(project) else { return None }
   guard @worktree.tree_dir(project, session) is Some(bound) else { return None }
   guard same_directory(bound, canonical) else { return None }
-  Some(bound.to_path())
+  Some(bound)
 }
 
 ///|
-/// Resolve a workspace-relative `relative` against the session's workspace
-/// directory, returning the absolute path or `None` when the session id is
-/// unsafe or `relative` would escape the workspace. Before a session record
-/// exists, the host resolves an explicit project or a standalone binding.
-/// The standalone group path itself never becomes the root for file access.
+/// Accept a registered store or an exact, already-authorized directory.
+/// Without a store, only a saved session with an existing directory qualifies.
+pub async fn Workspace::resolve(
+  session : String,
+  workspace? : String,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> Workspace? {
+  guard workspace is Some(resource) else {
+    return session_cwd(session, workspaces~).map(dir => Bound(dir))
+  }
+  let path = @pathx.Absolute::parse_resource_path(resource) catch {
+    InvalidResourcePath => return None
+  }
+  if @session_store.conversation_scope(workspaces) is Some(scope) &&
+    scope.workspace.contains(path) {
+    let target = Workspace::from_scope(scope, session)
+    if resource == scope.workspace.resource_path() {
+      return Some(target)
+    }
+    guard target.lookup() is Ready(dir) && path == dir else { return None }
+    return Some(Bound(dir))
+  }
+  if workspaces.registered_dir(path) is Some(project) {
+    return Some(Project(project, session))
+  }
+  if bound_worktree_dir(session, path, workspaces~) is Some(dir) {
+    return Some(Bound(dir))
+  }
+  host_workspace_authorizations.resolve(session, path).map(dir => Bound(dir))
+}
+
+///|
+/// Read-only relative path resolution for file, Git and language requests.
 pub async fn resolve_in_workspace(
   session : String,
   relative : String,
   workspace? : String,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @pathx.Absolute? {
-  let root = if workspace is Some(workspace) {
-    let workspace = @pathx.Absolute::parse_resource_path(workspace) catch {
-      InvalidResourcePath => return None
-    }
-    if @session_store.conversation_scope(workspaces) is Some(scope) &&
-      scope.workspace.contains(workspace) {
-      guard scope.conversation_directory(session) is Some(dir) &&
-        (workspace == scope.workspace || workspace == dir) else {
-        return None
-      }
-      Some(dir.to_path())
-    } else if workspaces.registered_dir(workspace) is Some(dir) {
-      // A session bound to a worktree still roots in that checkout.
-      @worktree.tree_dir(dir, session).map(root => root.to_path())
-    } else if bound_worktree_dir(session, workspace, workspaces~) is Some(dir) {
-      Some(dir)
-    } else {
-      // Process-local cwd authorized by a host-owned subsystem.
-      host_workspace_authorizations.resolve(session, workspace)
-    }
-  } else {
-    of_session(session, workspaces~)
+  guard Workspace::resolve(session, workspace?, workspaces~) is Some(target) &&
+    target.lookup() is Ready(root) else {
+    return None
   }
-  guard root is Some(root) else { return None }
-  guard root.to_absolute() is Some(root) else { return None }
   // The protocol supplies text. Reject a complete absolute spelling before
   // classifying the remainder as workspace-relative host state.
   guard @pathx.Path(relative).to_relative() is Some(relative) else {
@@ -322,9 +384,6 @@ fn contained_path(
   guard root.contains(resolved) else { return None }
   Some(resolved)
 }
-
-// Tests for the pure open-target rule. The full `of_session` chain depends on
-// the registry and on what is on disk, and is covered by the live app.
 
 ///|
 /// The containment rule the FS bridge ops rely on: in-tree relatives resolve

@@ -14,7 +14,7 @@ import {
 // Values
 pub fn toggle_title(@i18n.Locale, open~ : Bool) -> String
 
-pub fn view(controller~ : Controller, locale~ : @rabbita.Val[@i18n.Locale], props~ : @rabbita.Val[Props], on_panel_action~ : (PanelAction) -> @cmd.Cmd, on_command_not_started~ : (String, String) -> @cmd.Cmd, on_command_finished~ : (String, Int32?, String, Bool) -> @cmd.Cmd, on_link~ : (String) -> @cmd.Cmd, on_input_failed~ : (String) -> @cmd.Cmd) -> @rabbita.Val[@html.Html]
+pub fn view(controller~ : Controller, locale~ : @rabbita.Val[@i18n.Locale], props~ : @rabbita.Val[Props], on_panel_action~ : (PanelAction) -> @cmd.Cmd, on_workspace_prepared~ : (@interop.ConversationKey) -> @cmd.Cmd, on_command_not_started~ : (String, String) -> @cmd.Cmd, on_command_finished~ : (String, Int32?, String, Bool) -> @cmd.Cmd, on_link~ : (String) -> @cmd.Cmd, on_input_failed~ : (String) -> @cmd.Cmd) -> @rabbita.Val[@html.Html]
 
 // Errors
 
