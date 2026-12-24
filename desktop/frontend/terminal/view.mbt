@@ -153,6 +153,7 @@ fn tab_view(
       ),
       @ui.close_button(
         ui(locale, CloseTerminal),
+        attrs=@html.Attrs::build().data_set("testid", "terminal-tab-close"),
         on_click=dispatch(TabClosed(key=tab.key)),
       ),
     ],

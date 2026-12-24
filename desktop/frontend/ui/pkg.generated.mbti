@@ -11,7 +11,7 @@ pub fn[C : @html.IsChildren] button(variant? : ButtonVariant, compact? : Bool, c
 
 pub fn[C : @html.IsChildren] button_link(variant? : ButtonVariant, compact? : Bool, class? : String, id? : String, title? : String, href~ : String, target? : @html.Target, rel? : String, escape? : Bool, attrs? : @html.Attrs, C) -> @html.Html
 
-pub fn close_button(String, on_click~ : @cmd.Cmd, disabled? : Bool) -> @html.Html
+pub fn close_button(String, on_click~ : @cmd.Cmd, disabled? : Bool, attrs? : @html.Attrs) -> @html.Html
 
 pub fn confirmation_dialog(id~ : String, cancel_label~ : String, confirm_label~ : String, destructive~ : Bool, confirm_id? : String, confirm_disabled? : Bool, cancel_disabled? : Bool, on_cancel? : @cmd.Cmd, on_close? : @cmd.Emit[String], message_class? : String, subject? : @html.Html, error? : @html.Html, Confirmation?) -> @html.Html
 
