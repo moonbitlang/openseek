@@ -83,7 +83,7 @@ Write one complete self-contained HTML document and publish it in a single call 
 5. **Wire the bridge**: call `window.openseekArtifact?.setState(title, state)` on meaningful control changes (and initial state when useful), and `sendFollowUpMessage({ prompt, title })` on explicit action buttons when a guided next step helps. Use `type="button"` inside forms because the preview blocks native form submission.
 6. **Do not open artifact HTML in `browser_*` tabs**: neither to present them nor as a routine screenshot loop. Embed the published `artifact/<name>` directly with an `openseek-file artifact` fence.
 
-If a user explicitly requests a compiled MoonBit/Rabbita widget, keep the working project in `scratch/`, build a self-contained HTML file there, and publish only the final `.html` via `artifact(action="publish", from_path=...)` — do not publish or sync source trees.
+For an inline 3D game or scene (`moonbit-community/three`, see the `three` skill) or when a user explicitly requests a compiled MoonBit/Rabbita widget, keep the working project in `scratch/`, build a self-contained HTML file there (≤ 8 MiB for inline preview), and publish only the final `.html` via `artifact(action="publish", from_path=...)` — do not publish or sync source trees.
 
 ### Continuing with selected state
 
