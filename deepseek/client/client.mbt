@@ -708,8 +708,10 @@ fn resolve_responses_reasoning_effort(
             Some("low")
           } else if supported.contains("minimal") {
             Some("minimal")
-          } else if supported.contains("none") {
-            Some("none")
+          } else if supported.contains("medium") {
+            Some("medium")
+          } else if supported.contains("high") {
+            Some("high")
           } else {
             Some(supported[0])
           }
