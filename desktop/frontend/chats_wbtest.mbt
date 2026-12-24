@@ -313,7 +313,8 @@ test "independent conversations address their host group but only open their own
   )
   assert_true(
     ready.conversation_placement(ready.active())
-    is Some(@interop.Scratch(root=None)),
+    is Some(@interop.Scratch(store=Some(store), root=None)) &&
+    store == group,
   )
   // Setting a goal can allocate the first folder without starting a turn.
   let (_, accepted) = update_dev(

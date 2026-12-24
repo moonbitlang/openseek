@@ -446,7 +446,8 @@ fn Model::conversation_placement(
         self
         .device_state(conv.device)
         .bind(dev => dev.directory_for(conv.session_id)) {
-        Some(Available(root)) => Some(@interop.Scratch(root~))
+        Some(Available(root)) =>
+          Some(@interop.Scratch(store=Some(conv.store()), root~))
         _ => None
       }
     Known(Project(_)) => {
