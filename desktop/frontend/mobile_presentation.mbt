@@ -46,7 +46,10 @@ fn Model::mobile_presentation(
   } else if self.select_menu is Some(_) {
     ("web", None)
   } else if workspace {
-    ("workspacePanel", Some(self.workspace_tab_kind(self.dock_state().active)))
+    (
+      "workspacePanel",
+      self.dock_state().active.map(tab => self.workspace_tab_kind(Some(tab))),
+    )
   } else if @mobile_shell.owns(Overview) &&
     self.overview_open &&
     self.transcript_slot() is Some(_) &&
@@ -149,12 +152,8 @@ fn Model::surface_subscription(
       update_tagger: payload => {
         if payload is NativeSurfaceUpdate(next) {
           let replace = !next.same_surface_owner(current)
-          let reuse = !replace &&
-            domain == WorkspacePanel &&
-            active is Some(_) &&
-            next.same_native_viewer(current)
           current = next
-          if visible && !reuse {
+          if visible {
             refresh(replace)
           }
         }
@@ -188,7 +187,10 @@ fn Model::mobile_presentation_subscription(
       let mut current = initial
       let mut covered = false
       fn publish() {
-        let (kind, page) = if covered {
+        // File dialogs block commands via allows() without replacing the viewer.
+        let workspace_overlay = covered &&
+          @mobile_shell.is_file_workspace(current.kind, current.page)
+        let (kind, page) = if covered && !workspace_overlay {
           ("web", None)
         } else {
           (current.kind, current.page)
@@ -198,6 +200,7 @@ fn Model::mobile_presentation_subscription(
           page,
           current.account_epoch,
           transcript_visible=current.transcript_visible,
+          workspace_overlay~,
         )
       }
       let stop = @mobile_shell.observe_web_overlay(next => {

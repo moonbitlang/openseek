@@ -175,6 +175,26 @@ fn pdf_viewer_toolbar(
 }
 
 ///|
+priv suberror PdfPasswordPrompt
+
+///|
+/// A password request belongs to the document, but its modal only lives
+/// while that document is visible. Reopening the panel resumes the request.
+fn pdf_password_subscription(state : State, ctx : Ctx) -> @sub.Sub {
+  guard active_pdf_document(state, ctx)
+    is Some((_, { status: PdfPasswordRequired(..), .. }, _)) else {
+    return @sub.none
+  }
+  @sub.custom_sub("pdf-password", Local, PdfPasswordPrompt, (_, scheduler) => {
+    scheduler.add(@dialog.show("pdf-password-dialog"))
+    Some({
+      unload: scheduler => scheduler.add(@dialog.close("pdf-password-dialog")),
+      update_tagger: _ => (),
+    })
+  })
+}
+
+///|
 fn pdf_password_dialog(
   locale~ : @i18n.Locale = English,
   dispatch : @cmd.Emit[Msg],

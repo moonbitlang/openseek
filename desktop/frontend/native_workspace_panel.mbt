@@ -50,123 +50,6 @@ fn Model::workspace_tab_kind(self : Model, tab : @dock.DockTab?) -> String {
 }
 
 ///|
-fn native_search(
-  search : @grep_search.State,
-  form : @mobile_shell.Form[Msg],
-  locale : @i18n.Locale,
-) -> Unit {
-  let results = search.text_results(locale)
-  form.field(
-    "query",
-    workspace_label(locale, "search"),
-    results.query,
-    value => FileEditor(Search(QueryChanged(value))),
-    input="search",
-  )
-  if results.error is Some(error) {
-    form.text(error, error=true)
-  }
-  for index, hit in results.hits {
-    guard hit.ranges is [first, ..] else { continue }
-    let line = hit.line_number
-    let range = @common.Range(line, first.start_column, line, first.end_column)
-    form.button(
-      "hit:\{index}",
-      "\{hit.path}:\{line}",
-      FileEditor(SearchMatchSelected(path=hit.path, range~)),
-      detail=hit.preview,
-    )
-  }
-  if results.more {
-    form.button("more", "…", FileEditor(Search(ShowMore)))
-  }
-}
-
-///|
-fn native_directory(
-  form : @mobile_shell.Form[Msg],
-  panel : @fileeditor.State,
-  locale : @i18n.Locale,
-) -> Unit {
-  let directory = panel.highlighted.unwrap_or(@pathx.Relative::root())
-  let crumbs = [("", "/")]
-  let mut path = ""
-  for part in directory.0.split("/") {
-    if part.is_empty() {
-      continue
-    }
-    path = if path.is_empty() { part.to_owned() } else { "\{path}/\{part}" }
-    crumbs.push((path, path))
-  }
-  if !directory.is_root() {
-    let parent = crumbs[crumbs.length() - 2].0
-    form.button("up", "..", FileEditor(RevealDirectory(Relative(parent))))
-  }
-  form.picker(
-    "directory",
-    workspace_label(locale, "files"),
-    directory.0,
-    crumbs,
-    path => FileEditor(RevealDirectory(Relative(path))),
-  )
-  if panel.directory_errors.get(directory) is Some(error) {
-    form.text(error.text(locale), error=true)
-  }
-  if panel.children.get(directory) is Some(entries) {
-    for entry in entries {
-      if entry.is_dir {
-        form.button(
-          "dir:" + entry.path.0,
-          entry.name + "/",
-          FileEditor(RevealDirectory(entry.path)),
-        )
-      } else {
-        form.button(
-          "file:" + entry.path.0,
-          entry.name,
-          FileEditor(FileSelected(path=entry.path, name=entry.name)),
-        )
-      }
-    }
-  }
-}
-
-///|
-fn native_history(
-  form : @mobile_shell.Form[Msg],
-  panel : @fileeditor.State,
-) -> Unit {
-  guard panel.git_graph is GitGraphReady(commits~, ..) else { return }
-  for commit in commits {
-    form.button(
-      "commit:" + commit.id,
-      commit.subject,
-      FileEditor(GitCommitSelected(commit.id)),
-      detail=@fileeditor.short_commit(commit.id) + " · " + commit.author,
-    )
-    if panel.git_commit_files is GitCommitFilesReady(commit=id, parent~, files~) &&
-      id == commit.id {
-      for file in files {
-        let diff : @dock.GitHistoryDiff = {
-          commit: id,
-          parent,
-          path: Relative(file.path),
-          original_path: file.original_path.map(path => @pathx.Relative(path)),
-          status: file.status,
-          kind: file.kind,
-        }
-        form.button(
-          "history:" + file.path,
-          file.path,
-          FileEditor(HistoricalFileSelected(diff)),
-          detail=file.status,
-        )
-      }
-    }
-  }
-}
-
-///|
 fn native_github(
   form : @mobile_shell.Form[Msg],
   state : @github.State,
@@ -310,7 +193,7 @@ fn Model::native_workflows(
 }
 
 ///|
-/// Count bytes only up to the bridge limit, without encoding the entire file
+/// Count bytes only up to the bridge limit, without encoding the entire output
 /// or cutting a UTF-16 surrogate pair in half.
 fn native_capped(text : String) -> (String, Bool) {
   let limit = 256 * 1024
@@ -339,244 +222,10 @@ fn native_capped(text : String) -> (String, Bool) {
 }
 
 ///|
-test "native file snapshots cap UTF-8 bytes without splitting supplementary characters" {
+test "native job output caps UTF-8 bytes without splitting supplementary characters" {
   let prefix = "🌙".repeat(65535)
   assert_eq(native_capped(prefix + "🌙"), (prefix + "🌙", false))
   assert_eq(native_capped(prefix + "abc🌙"), (prefix + "abc", true))
-  let (patch, clipped) = native_diff("old", "a".repeat(300000))
-  assert_true(clipped && patch.length() == 262144)
-}
-
-///|
-/// A single unified hunk. Trim the unchanged prefix and suffix before
-/// materializing the patch. Both input sides are bounded independently.
-fn native_diff(original : String, modified : String) -> (String, Bool) {
-  let (left, clipped_left) = native_capped(original)
-  let (right, clipped_right) = native_capped(modified)
-  let a = left.split("\n").to_array()
-  let b = right.split("\n").to_array()
-  let mut start = 0
-  while start < a.length() && start < b.length() && a[start] == b[start] {
-    start += 1
-  }
-  let mut end_a = a.length()
-  let mut end_b = b.length()
-  while end_a > start && end_b > start && a[end_a - 1] == b[end_b - 1] {
-    end_a -= 1
-    end_b -= 1
-  }
-  let patch = StringBuilder()
-  if end_a != start || end_b != start {
-    let old_start = if end_a == start { start } else { start + 1 }
-    let new_start = if end_b == start { start } else { start + 1 }
-    patch.write_string(
-      "@@ -\{old_start},\{end_a-start} +\{new_start},\{end_b-start} @@\n",
-    )
-    for i in start..<end_a {
-      patch.write_string("-\{a[i]}\n")
-    }
-    for i in start..<end_b {
-      patch.write_string("+\{b[i]}\n")
-    }
-  }
-  let (content, clipped) = native_capped(patch.to_string())
-  (content, clipped || clipped_left || clipped_right)
-}
-
-///|
-priv enum NativeDocument {
-  Text(String)
-  Image(String)
-  Diff(String, String)
-  Binary(truncated~ : Bool)
-}
-
-///|
-fn Model::native_viewer(
-  self : Model,
-  form : @mobile_shell.Form[Msg],
-  tab : @dock.DockTab,
-) -> Json {
-  let locale = self.locale
-  let panel = self.file_panel
-  let (path, target, document) : (String, String?, NativeDocument) = match tab {
-    File(path=file) => {
-      guard panel.docs.get(file) is Some(doc) else { return Json::null() }
-      let path = match self.workspace_relative(file) {
-        Some(relative) => relative.0
-        None =>
-          match self.cloud_identity() {
-            Some(Cloud(account~, session~)) =>
-              match
-                @resource.cloud_artifact_root(
-                  @cloud.cloud_origin, account, session,
-                ).bind(root => @resource.relative_to(file, root)) {
-                Some(relative) if !relative.is_root() =>
-                  @workspace_file_ref.artifact_display_path(relative.0)
-                _ => file.path
-              }
-            _ => file.path
-          }
-      }
-      let target = if self.workspace_file(file.to_string()) == Some(file) &&
-        !(doc.state is TabDeleted) {
-        Some(file.to_string())
-      } else {
-        None
-      }
-      let content : NativeDocument = match doc.state {
-        TabLoading => return Json::null()
-        TabReadFailed(error) => {
-          form.text(error.text(locale), error=true)
-          return Json::null()
-        }
-        TabUnavailable(error) => {
-          form.text(error, error=true)
-          return Json::null()
-        }
-        TabLoaded(content~, ..) => Text(content)
-        TabDeleted => Text("")
-        TabImage(url~, ..) => Image(url)
-        TabOversized => Binary(truncated=true)
-        _ => Binary(truncated=false)
-      }
-      let content = if doc.review
-        is Some({ view_mode: ReviewDiff, baseline, .. }) &&
-        content is Text(modified) {
-        match baseline {
-          ReviewContent(original) => NativeDocument::Diff(original, modified)
-          ReviewMissing => Diff("", modified)
-          ReviewLoading => return Json::null()
-          ReviewFailed(message) => {
-            form.text(message, error=true)
-            return Json::null()
-          }
-          ReviewBinary => Binary(truncated=false)
-          ReviewOversized => Binary(truncated=true)
-        }
-      } else {
-        content
-      }
-      (path, target, content)
-    }
-    GitDiff(diff~) => {
-      guard panel.history_docs.values().find_first(doc => doc.diff == diff)
-        is Some(doc) else {
-        return Json::null()
-      }
-      let content : NativeDocument = match (doc.original, doc.modified) {
-        (HistoryBlobContent(a), HistoryBlobContent(b)) => Diff(a, b)
-        (HistoryBlobMissing, HistoryBlobContent(b)) => Diff("", b)
-        (HistoryBlobContent(a), HistoryBlobMissing) => Diff(a, "")
-        (HistoryBlobLoading, _) | (_, HistoryBlobLoading) => return Json::null()
-        (HistoryBlobError(error), _) | (_, HistoryBlobError(error)) => {
-          form.text(error, error=true)
-          return Json::null()
-        }
-        (HistoryBlobOversized, _) | (_, HistoryBlobOversized) =>
-          Binary(truncated=true)
-        _ => Binary(truncated=false)
-      }
-      (diff.path.0, None, content)
-    }
-    _ => return Json::null()
-  }
-  let ext = @common.Posix::extname(path).to_lower()
-  let (kind, content, truncated) = match document {
-    Text(text) => {
-      let (value, clipped) = native_capped(text)
-      (
-        if ext == ".md" || ext == ".markdown" {
-          "markdown"
-        } else {
-          "code"
-        },
-        Some(value),
-        clipped,
-      )
-    }
-    Diff(a, b) => {
-      let (patch, clipped) = native_diff(a, b)
-      ("diff", Some(patch), clipped)
-    }
-    Image(url) =>
-      if url.length() > 256 * 1024 {
-        ("image", None, true)
-      } else {
-        ("image", Some(url), false)
-      }
-    Binary(truncated~) => ("binary", None, truncated)
-  }
-  let language = if kind == "diff" {
-    Some("diff")
-  } else if document is Text(_) && !ext.is_empty() {
-    Some(ext[1:].to_owned())
-  } else {
-    None
-  }
-  // Both file sources currently expose read-only viewer documents. Never
-  // acknowledge an edit as a save when the owner has no write operation.
-  {
-    "path": path,
-    "kind": kind,
-    "language": language.map_or(Json::null(), Json::string),
-    "content": content.map_or(Json::null(), Json::string),
-    "truncated": truncated,
-    "editable": false,
-    "dirty": false,
-    "conflict": null,
-    "saveAction": null,
-    "previewAction": if target is Some(file) &&
-      self.cloud_identity() is Some(_) &&
-      !file.has_prefix("openseek-cloud-artifact:") &&
-      @fileeditor.is_html_file(path) {
-      form.control(
-        "preview",
-        tray_text(
-          locale, "Preview", "预览", "預覽", "プレビュー", "Vista previa",
-        ),
-        PreviewFile(file),
-      )
-    } else {
-      Json::null()
-    },
-    "shareAction": if target is Some(file) && !self.is_domestic_web() {
-      form.control(
-        "share",
-        tray_text(locale, "Share", "分享", "分享", "共有", "Compartir"),
-        ShareFile(file),
-      )
-    } else {
-      Json::null()
-    },
-    "downloadAction": if target is Some(file) {
-      form.control(
-        "download",
-        tray_text(
-          locale, "Download", "下载", "下載", "ダウンロード", "Descargar",
-        ),
-        DownloadFile(file),
-        enabled=panel.download is None,
-      )
-    } else {
-      Json::null()
-    },
-  }
-}
-
-///|
-/// Reuse the capped document across chat deltas until its source or controls change.
-fn Model::same_native_viewer(self : Model, previous : Model) -> Bool {
-  let dock = self.dock_state()
-  dock.active is Some(File(..) | GitDiff(..)) &&
-  dock == previous.dock_state() &&
-  self.locale == previous.locale &&
-  self.github.checkout == previous.github.checkout &&
-  self.jobs.owner == previous.jobs.owner &&
-  self.file_panel.download == previous.file_panel.download &&
-  self.file_panel.placement == previous.file_panel.placement &&
-  physical_equal(self.file_panel.docs, previous.file_panel.docs) &&
-  physical_equal(self.file_panel.history_docs, previous.file_panel.history_docs)
 }
 
 ///|
@@ -631,23 +280,10 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
     }
     launcher.push(form.control(kind, workspace_label(locale, kind), action))
   }
-  let panel = self.file_panel
-  let mut viewer = Json::null()
   match dock.active {
-    Some(FilePicker) =>
-      match panel.explorer_mode {
-        ExplorerFiles => native_directory(form, panel, locale)
-        ExplorerChanges => {
-          native_changes(form, panel)
-          native_history(form, panel)
-        }
-        ExplorerSearch => native_search(panel.search, form, locale)
-      }
     Some(Github) => native_github(form, self.github, locale)
     Some(Jobs) => native_jobs(form, self.jobs, locale)
     Some(Workflows) => self.native_workflows(form)
-    Some(File(..) | GitDiff(..) as tab) =>
-      viewer = self.native_viewer(form, tab)
     _ => ()
   }
   let close = form.control("close", native_close(locale), CloseRightPanel)
@@ -671,7 +307,6 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
       "tabs": Json::array(tabs),
       "launcher": Json::array(launcher),
       "content": Json::array(form.items),
-      "viewer": viewer,
       "confirmation": confirmation,
     },
   })

@@ -1779,8 +1779,14 @@ pub fn subscriptions(
   state : State,
   ctx : Ctx,
   dispatch : @cmd.Emit[Msg],
+  viewer_visible~ : Bool,
 ) -> @sub.Sub {
   @sub.batch([
+    if viewer_visible {
+      pdf_password_subscription(state, ctx)
+    } else {
+      @sub.none
+    },
     if !state.polled_files(ctx).is_empty() {
       @sub.every(2000, dispatch(RefreshExternalFiles))
     } else {

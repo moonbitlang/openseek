@@ -81,6 +81,22 @@
   transition-delay: var(--drawer-duration);
 }
 
+/* Native tabs switch full-screen content without shrinking the transcript's
+   scroll container or reflowing it to a zero-width column on tablets. */
+.content.mobile-workspace {
+  grid-template-columns: minmax(0, 1fr) 0;
+}
+
+.content.mobile-workspace > .editor {
+  grid-column: 1;
+  border-left: 0;
+  transition: none;
+}
+
+.content.mobile-workspace.panel-open > main {
+  visibility: hidden;
+}
+
 /* panel_view keeps the tab bar mounted so toggling modes cannot re-key the
    imperative viewer host. Reserve the shell's fixed panel-toggle slot. */
 .editor-tabsbar {

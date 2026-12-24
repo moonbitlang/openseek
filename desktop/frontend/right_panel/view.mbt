@@ -104,22 +104,6 @@ fn panel_view(
       None
     },
   }
-  // Every body remains mounted and CSS selects the active kind. This preserves
-  // the imperative Viewer and native browser attachment points.
-  let mode = match input.dock.active {
-    None => "mode-launcher"
-    Some(Browser(_)) => "mode-browser"
-    Some(FilePicker) if input.file_panel.explorer_mode is ExplorerChanges =>
-      "mode-picker mode-review"
-    Some(FilePicker) if input.file_panel.explorer_mode is ExplorerSearch =>
-      "mode-picker mode-search-picker"
-    Some(FilePicker) => "mode-picker"
-    Some(File(_)) => "mode-file"
-    Some(GitDiff(_)) => "mode-history"
-    Some(Jobs) => "mode-jobs"
-    Some(Github) => "mode-github"
-    Some(Workflows) => "mode-workflows"
-  }
   let active_page : @preview.PageState = match
     @dock.active_browser(input.dock) {
     Some(id) => @preview.page(input.preview, id).unwrap_or(blank_browser_page)
@@ -139,9 +123,7 @@ fn panel_view(
     ),
   }
   @html.div(
-    class=@fileeditor.editor_classes(input.file_panel, input.file_ctx) +
-      " " +
-      mode,
+    class=input.editor_class(),
     attrs=@html.Attrs::build().tabindex(-1),
     [
       resize_handles.editor,
@@ -162,40 +144,7 @@ fn panel_view(
         close_tabs=actions.close_tabs,
         toggle_expanded=actions.toggle_expanded,
       ),
-      @fileeditor.breadcrumb_view(
-        desktop=input.is_desktop,
-        locale~,
-        actions.file_editor,
-        input.file_panel,
-        input.file_ctx,
-        preview=if input.file_ctx.can_preview_html(desktop=input.is_desktop) {
-          input.file_ctx.active_file.map(path => {
-            (actions.preview_file)(path.to_string())
-          })
-        } else {
-          None
-        },
-        share=if input.share_files {
-          input.file_ctx.active_file.map(path => {
-            (actions.share_file)(path.to_string())
-          })
-        } else {
-          None
-        },
-        reveal=match (input.reveal_label, input.file_ctx.active_file) {
-          (Some(label), Some(path)) =>
-            Some((label, (actions.reveal_file)(path.path)))
-          _ => None
-        },
-      ),
-      @fileeditor.body_view(
-        locale~,
-        actions.file_editor,
-        input.file_panel,
-        input.file_ctx,
-        semantic_review~,
-        resize_handles~,
-      ),
+      ..input.file_views(locale, actions, semantic_review, resize_handles),
       @html.div(
         attrs=@html.Attrs::build()
           .class("browser-chrome")
@@ -243,6 +192,71 @@ fn panel_view(
       tab_menu,
     ],
   )
+}
+
+///|
+fn Input::editor_class(input : Input) -> String {
+  let mode = match input.dock.active {
+    None => "mode-launcher"
+    Some(Browser(_)) => "mode-browser"
+    Some(FilePicker) if input.file_panel.explorer_mode is ExplorerChanges =>
+      "mode-picker mode-review"
+    Some(FilePicker) if input.file_panel.explorer_mode is ExplorerSearch =>
+      "mode-picker mode-search-picker"
+    Some(FilePicker) => "mode-picker"
+    Some(File(_)) => "mode-file"
+    Some(GitDiff(_)) => "mode-history"
+    Some(Jobs) => "mode-jobs"
+    Some(Github) => "mode-github"
+    Some(Workflows) => "mode-workflows"
+  }
+  @fileeditor.editor_classes(input.file_panel, input.file_ctx) + " " + mode
+}
+
+///|
+fn Input::file_views(
+  input : Input,
+  locale : @i18n.Locale,
+  actions : Actions,
+  semantic_review : @html.Html,
+  resize_handles : @fileeditor.ResizeHandles,
+) -> Array[@html.Html] {
+  [
+    @fileeditor.breadcrumb_view(
+      desktop=input.is_desktop,
+      locale~,
+      actions.file_editor,
+      input.file_panel,
+      input.file_ctx,
+      preview=if input.file_ctx.can_preview_html(desktop=input.is_desktop) {
+        input.file_ctx.active_file.map(path => {
+          (actions.preview_file)(path.to_string())
+        })
+      } else {
+        None
+      },
+      share=if input.share_files {
+        input.file_ctx.active_file.map(path => {
+          (actions.share_file)(path.to_string())
+        })
+      } else {
+        None
+      },
+      reveal=match (input.reveal_label, input.file_ctx.active_file) {
+        (Some(label), Some(path)) =>
+          Some((label, (actions.reveal_file)(path.path)))
+        _ => None
+      },
+    ),
+    @fileeditor.body_view(
+      locale~,
+      actions.file_editor,
+      input.file_panel,
+      input.file_ctx,
+      semantic_review~,
+      resize_handles~,
+    ),
+  ]
 }
 
 ///|
