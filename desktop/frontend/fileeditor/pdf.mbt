@@ -40,11 +40,23 @@ pub(all) struct PdfDraft {
 }
 
 ///|
+#derive(Debug, Eq)
+pub(all) struct PdfHistoryEntry {
+  page : Int32
+  bytes : Bytes
+  typst_patches : Array[@protocol.PdfTypstFilePatch]
+  original_text : String
+  edited_text : String
+  fallback_sources : Array[String]
+}
+
+///|
 // An accepted write outlives its originating tab. Only its original host
 // can advance the queue, even when no viewer is mounted.
 #derive(Eq)
 pub(all) struct PdfJob {
   owner : @interop.ConversationIdentity
+  workspace : @common.Uri?
   epoch : Int32
   sig : String
   baseline : PdfDocument
@@ -107,8 +119,8 @@ pub(all) struct PdfDocument {
   edit_mode : Bool
   text_lines : PdfTextLinesState
   known_sigs : Array[String]
-  undo_stack : Array[(Int32, Bytes)]
-  redo_stack : Array[(Int32, Bytes)]
+  undo_stack : Array[PdfHistoryEntry]
+  redo_stack : Array[PdfHistoryEntry]
 }
 
 ///|

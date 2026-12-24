@@ -851,6 +851,7 @@ fn user_text_nodes(
   if @command_context.parse(content) is Some(shell) {
     return ([shell_command_view(locale~, shell)], false)
   }
+  let content = @mention_context.strip_pdf_manual_edits(content)
   let body : Array[@html.Html] = []
   let task = match @mention_context.parse(content) {
     Some(parsed) => {

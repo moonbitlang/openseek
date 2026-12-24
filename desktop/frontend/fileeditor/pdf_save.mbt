@@ -26,20 +26,35 @@ fn submit_pdf_write(
   path : @common.Uri,
   job : PdfJob,
 ) -> @cmd.Cmd {
-  let { owner, epoch, sig, .. } = job
+  let { owner, workspace, epoch, sig, .. } = job
+  let workspace_path = workspace.map(root => root.path)
   let generation = job.baseline.generation
   let (page, payload) : (Int32, @protocol.PdfWriteRequest) = match job.write {
-    Saving([{ edit, .. }, ..], ..) => (edit.page, ReplaceText(edit))
+    Saving([{ edit, .. }, ..], ..) =>
+      (edit.page, ReplaceText(edit, workspace=workspace_path))
     Restoring(kind, ..) => {
-      guard job.baseline.history_target(kind) is Some((page, target)) else {
+      guard job.baseline.history_target(kind) is Some(target) else {
         return @cmd.none
       }
+      let typst_restore : @protocol.PdfTypstRestore? = if target.typst_patches.is_empty() {
+        None
+      } else {
+        Some({
+          direction: match kind {
+            PdfHistoryUndo => TypstUndo
+            PdfHistoryRedo => TypstRedo
+          },
+          patches: target.typst_patches,
+        })
+      }
       (
-        page,
+        target.page,
         RestoreSnapshot(
           path=path.path,
+          workspace=workspace_path,
           expected_sig=sig,
-          data_base64=@base64.encode(target),
+          data_base64=@base64.encode(target.bytes),
+          typst_restore~,
         ),
       )
     }
@@ -63,27 +78,42 @@ fn submit_pdf_write(
 ///|
 fn PdfJob::saved(
   self : PdfJob,
+  path : @common.Uri,
   page : Int32,
   generation : Int32,
   reply : Result[@protocol.EditPdfTextReply, Failure],
-) -> Result[(PdfJob, Failure?), Failure] {
+) -> Result[
+  (PdfJob, Failure?, @mention_context.PdfManualEdit?, Array[String]),
+  Failure,
+] {
   let result = match reply {
     Ok(result) => result
     Err(error) => return Err(error)
   }
-  let (data, sig, lines) = match result {
-    PdfTextSaved(data_base64~, sig~, lines~) => (data_base64, sig, lines)
+  let (data, sig, lines, typst_sync) = match result {
+    PdfTextSaved(data_base64~, sig~, lines~, typst_sync~) =>
+      (data_base64, sig, lines, typst_sync)
     PdfTextConflict(..) => return Err(PdfEditConflict)
     PdfTextRefused(message~) => return Err(Diagnostic(message))
     PdfTextPreview(..) => return Err(PdfPreviewFailed)
   }
   let bytes = @base64.decode(data) catch { _ => return Err(PdfPreviewFailed) }
   let doc = self.baseline
-  let (undo_stack, redo_stack) = doc.history_after_write(
+  let pdf_display_path = self.workspace
+    .bind(root => @resource.relative_to(path, root))
+    .map(rel => rel.to_string())
+    .unwrap_or(path.path)
+  let (undo_stack, redo_stack, manual_edit) = doc.history_after_write(
     self.write,
     page,
     bytes,
+    typst_sync,
+    pdf_display_path,
   )
+  let synced_typst_paths = match typst_sync {
+    TypstSynced(patches~) => patches.map(p => p.path)
+    _ => []
+  }
   let baseline = {
     ..doc,
     bytes,
@@ -114,6 +144,8 @@ fn PdfJob::saved(
       } else {
         None
       },
+      manual_edit,
+      synced_typst_paths,
     ),
   )
 }
@@ -153,10 +185,10 @@ fn finish_pdf_write(
     job.baseline.generation == generation else {
     return (@cmd.none, state)
   }
-  let saved = job.saved(page, state.pdf_generation + 1, result)
-  let (next, failure) = match saved {
+  let saved = job.saved(path, page, state.pdf_generation + 1, result)
+  let (next, failure, manual_edit, synced_typst_paths) = match saved {
     Ok(outcome) => outcome
-    Err(error) => ({ ..job, write: Idle, }, Some(error))
+    Err(error) => ({ ..job, write: Idle, }, Some(error), None, [])
   }
   let pdf_jobs = state.pdf_jobs.copy()
   if next.write is Idle {
@@ -164,9 +196,15 @@ fn finish_pdf_write(
   } else {
     pdf_jobs[path] = next
   }
+  let pdf_manual_edits_outbox = match (owner, manual_edit) {
+    (@interop.Host(key), Some(edit)) =>
+      [..state.pdf_manual_edits_outbox, (key, edit)]
+    _ => state.pdf_manual_edits_outbox
+  }
   let mut state = {
     ..state,
     pdf_jobs,
+    pdf_manual_edits_outbox,
     pdf_generation: if saved is Ok(_) {
       next.baseline.generation
     } else {
@@ -174,6 +212,29 @@ fn finish_pdf_write(
     },
   }
   let cmds = []
+  if !synced_typst_paths.is_empty() &&
+    dispatch is Some(emit) &&
+    owner is @interop.Host(host) {
+    let open_typst_uris : Array[@common.Uri] = []
+    for typ_path in synced_typst_paths {
+      if @resource.of_path(host.channel, typ_path) is Some(uri) &&
+        state.docs.contains(uri) &&
+        !open_typst_uris.contains(uri) {
+        open_typst_uris.push(uri)
+      }
+    }
+    if !open_typst_uris.is_empty() {
+      cmds.push(
+        stat_files(
+          emit,
+          host,
+          state.request_epoch,
+          open_typst_uris,
+          recheck_diagnostics=false,
+        ),
+      )
+    }
+  }
   if !(next.write is Idle) && dispatch is Some(emit) {
     cmds.push(submit_pdf_write(emit, path, next))
   }
