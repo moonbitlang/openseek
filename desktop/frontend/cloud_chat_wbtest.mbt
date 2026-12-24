@@ -844,10 +844,12 @@ test "a Cloud Quick Open pick opens its file before panel reconciliation" {
   let cloud = integrated_cloud_model()
   assert_true(cloud.cloud_selected())
   assert_true(
-    QuickOpen(@quick_open.Pick(0)).opens_file_before_panel_reconciliation(cloud),
+    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
+      cloud,
+    ),
   )
   assert_false(
-    QuickOpen(@quick_open.Move(1)).opens_file_before_panel_reconciliation(cloud),
+    QuickOpenDismissed(seq=1).opens_file_before_panel_reconciliation(cloud),
   )
 }
 

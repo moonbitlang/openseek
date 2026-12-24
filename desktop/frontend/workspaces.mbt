@@ -723,14 +723,14 @@ test "the two full-screen pickers never share the screen" {
     QuickOpenOpen(@quick_open.Symbols),
     base,
   )
-  assert_true(searching.quick_open.is_open())
+  assert_true(searching.quick_open_open())
   let (_, browsing) = update(
     dispatch,
     PickProject(@interop.ChannelId::Local),
     searching,
   )
   assert_true(browsing.project_picker is Some(_))
-  assert_false(browsing.quick_open.is_open())
+  assert_false(browsing.quick_open_open())
   // The exclusion runs the other way as a refusal instead: the browse position
   // is worth more than a query the user can retype.
   let (_, still_browsing) = update(
@@ -738,7 +738,7 @@ test "the two full-screen pickers never share the screen" {
     QuickOpenOpen(@quick_open.Files),
     browsing,
   )
-  assert_false(still_browsing.quick_open.is_open())
+  assert_false(still_browsing.quick_open_open())
   assert_true(still_browsing.project_picker is Some(_))
 }
 

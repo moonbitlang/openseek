@@ -1299,6 +1299,11 @@ fn Model::active_checkout(self : Model) -> ActiveCheckout? {
 }
 
 ///|
+fn Model::file_body_active(self : Model) -> Bool {
+  self.dock_state().active is Some(File(_) | GitDiff(_) | FilePicker)
+}
+
+///|
 /// The selected file source. Cloud never inherits a previous Host checkout;
 /// the existing empty-session shell identity has no source on Cloud home.
 fn file_ctx(model : Model) -> @fileeditor.Ctx {
@@ -1331,11 +1336,6 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     active.placement is Some(p) &&
     p.is_ready() &&
     !model.right_panel_open
-  let file_body_visible = match model.dock_state().active {
-    Some(File(_)) | Some(GitDiff(_)) | Some(FilePicker) => true
-    None | Some(Browser(_)) | Some(Workflows) | Some(Jobs) | Some(Github) =>
-      false
-  }
   {
     // Keep the real identity even while placement is unresolved or missing.
     // Both panel packages use the typed checkout state to park host work; the
@@ -1379,7 +1379,8 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // dock can instead show its browser or empty-strip launcher. CSS hides the
     // file body in all three cases. Report actual visibility so the file
     // subsystem parks its workspace watches and Changes refreshes off-screen.
-    panel_open: device_overview || (model.right_panel_open && file_body_visible),
+    panel_open: device_overview ||
+    (model.right_panel_open && model.file_body_active()),
     open_files: @dock.file_paths(model.dock_state()),
     preview_files: model.preview.local_files(),
     preview_rechecks: model.preview.files_to_check(),
@@ -1960,8 +1961,11 @@ fn update_msg(
       !model.right_panel_open =>
       update_file_editor(dispatch, msg, { ..model, right_panel_open: true, })
     FileEditor(msg) => update_file_editor(dispatch, msg, model)
-    QuickOpenOpen(provider) => open_quick_open(dispatch, model, provider)
-    QuickOpen(msg) => update_quick_open(dispatch, model, msg)
+    QuickOpenOpen(provider) => open_quick_open(model, provider)
+    QuickOpenSync => (@cmd.none, model)
+    QuickOpenAccepted(seq~, root~, target~) =>
+      accept_quick_open(dispatch, model, seq~, root~, target~)
+    QuickOpenDismissed(seq~) => dismiss_quick_open(model, seq~)
     ToggleSelectMenu(menu) => (@cmd.none, model.toggle_select_menu(menu))
     CloseSelectMenu => (@cmd.none, { ..model, select_menu: None, })
     SessionTray(tray_msg) => update_session_tray(dispatch, model, tray_msg)
@@ -3399,18 +3403,17 @@ fn update_msg(
       // paint over the picker while every keystroke went to the picker behind
       // it. The palette holds nothing worth preserving — unlike the picker's
       // own browse position, which is why it refuses to reopen over itself.
-      let (quick_open_cmd, quick_open) = model.quick_open.close()
       let (browse_cmd, picker) = @project_picker.State::open(
         channel,
         dispatch.map(msg => ProjectPicker(msg)),
       )
       (
-        @cmd.batch([focus_cmd, quick_open_cmd, browse_cmd]),
+        @cmd.batch([focus_cmd, browse_cmd]),
         {
           ..model,
           // A newer project choice supersedes any outstanding chat allocation.
           // Its directory may still be created, but its reply must not adopt it.
-          quick_open,
+          quick_open: None,
           project_picker: Some(picker),
         },
       )
@@ -15484,7 +15487,7 @@ test "peer provider or endpoint change clears staged API key" {
       original: Some("peer-model"),
       id: "peer-model",
       label: "Editing",
-      window: "1000000",
+      window: CustomModelWindow::parse("1000000"),
     }),
   }
   let (_, peer_removed) = update_dev(
@@ -18447,7 +18450,9 @@ test "only synchronous file-open messages suppress panel reactivation" {
     ),
   )
   assert_false(
-    QuickOpen(@quick_open.Pick(0)).opens_file_before_panel_reconciliation(host),
+    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
+      host,
+    ),
   )
   assert_true(
     OpenPathResolved(
@@ -21923,7 +21928,7 @@ test "full-screen modals hide the native view and closing restores it" {
     QuickOpenOpen(@quick_open.Symbols),
     restored,
   )
-  assert_true(searching.quick_open.is_open())
+  assert_true(searching.quick_open_open())
   assert_true(searching.browser_chrome.shown() is None)
 }
 

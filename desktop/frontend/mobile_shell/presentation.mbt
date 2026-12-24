@@ -5,6 +5,7 @@ priv struct Foreground {
   id : String
   account_epoch : Int32
   transcript_visible : Bool
+  workspace_overlay : Bool
 }
 
 ///|
@@ -64,12 +65,25 @@ extern "js" fn observe_overlay(
   #|}
 
 ///|
+pub fn is_file_workspace(kind : String, page : String?) -> Bool {
+  kind == "workspacePanel" &&
+  page is Some("files" | "search" | "changes" | "file" | "diff")
+}
+
+///|
 fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
   match domain {
     Skills | SkillsContent => self.kind == "skills"
     Schedules => self.kind == "schedules"
     Overview => self.kind == "overview"
     WorkspacePanel => self.kind == "workspacePanel"
+    DocumentToolbar =>
+      self.kind == "none" ||
+      (
+        self.kind == "workspacePanel" &&
+        self.page == Some("file") &&
+        !self.workspace_overlay
+      )
     InlineSurfaces => self.kind == "none" || self.kind == "inlineSurfaces"
     Transfers => self.kind == "transfers"
     ApiSetup => self.kind == "apiSetup"
@@ -83,9 +97,10 @@ fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
     | SettingsDevices
     | SettingsMCP => self.kind == "settings"
     Transcript | Questions => self.kind == "none" && self.transcript_visible
+    ContextMenu =>
+      self.kind == "none" || is_file_workspace(self.kind, self.page)
     Recovery
     | Composer
-    | ContextMenu
     | ComposerControls
     | ChatHeader
     | ChatBanner
@@ -124,11 +139,13 @@ pub fn present(
   page : String?,
   account_epoch : Int32,
   transcript_visible~ : Bool,
+  workspace_overlay~ : Bool = false,
 ) -> Unit {
   let previous = foreground.val
   let (id, new_presentation) = match previous {
     Some(layer) if layer.kind == kind &&
       layer.page == page &&
+      layer.workspace_overlay == workspace_overlay &&
       layer.account_epoch == account_epoch => (layer.id, false)
     _ => (@uuid.mint(), true)
   }
@@ -138,6 +155,7 @@ pub fn present(
     id,
     account_epoch,
     transcript_visible,
+    workspace_overlay,
   }
   foreground.val = Some(layer)
   if new_presentation {
@@ -172,6 +190,9 @@ pub fn present(
     }
     if page is Some(value) {
       snapshot["page"] = Json::string(value)
+    }
+    if workspace_overlay {
+      snapshot["webOverlay"] = Json::boolean(true)
     }
     state(Presentation, Json::object(snapshot))
   }

@@ -180,8 +180,7 @@ fn ChatHeaderAction::title(
 ) -> String {
   match self {
     HostExport(_) | CloudExport => shell_text(locale, ExportConversation)
-    Terminal(open~) =>
-      shell_text(locale, if open { HideTerminal } else { ShowTerminal })
+    Terminal(open~) => @terminal.toggle_title(locale, open~)
     Overview(open~) => @conversation_overview.toggle_label(locale, open)
     Panel(open~, ..) =>
       shell_text(locale, if open { HidePanel } else { ShowPanel })

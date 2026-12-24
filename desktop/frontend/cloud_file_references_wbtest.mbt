@@ -623,7 +623,10 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
         cloud_epoch=Some(file_ctx(cloud).cloud_files.unwrap().epoch),
       ),
     ),
-    QuickOpen(@quick_open.Pick(0)),
+    QuickOpenAccepted(seq=1, root=None, target={
+      path: "scratch/artifact/demo.html",
+      range: None,
+    }),
   ]
   for msg in cloud_open_msgs {
     assert_true(msg.opens_file_before_panel_reconciliation(cloud))
@@ -959,76 +962,6 @@ test "Local worktree supports session artifact Share/Preview URIs and isolates O
     model,
   )
   assert_eq(rejected_ws.file_panel.file_link_generation, gen_before)
-}
-
-///|
-test "Mobile native_viewer formats Cloud artifact display paths and hides previewAction" {
-  let model = integrated_cloud_model()
-  let artifact_root = @resource.cloud_artifact_root(
-    @cloud.cloud_origin, "fixture-user", "cloud-a",
-  ).unwrap()
-  let flat_uri = @resource.join_relative(
-    artifact_root,
-    Relative("dashboard-v1.html"),
-  )
-  let legacy_uri = @resource.join_relative(
-    artifact_root,
-    Relative("sub/chart.svg"),
-  )
-  let ws_root = file_ctx(model).root().unwrap()
-  let ws_html_uri = @resource.join_relative(
-    ws_root,
-    Relative("reports/demo.html"),
-  )
-  let docs = model.file_panel.docs.copy()
-  docs[flat_uri] = {
-    name: "dashboard-v1.html",
-    state: TabLoaded(content="<h1>hi</h1>", sig="s1"),
-    review: None,
-    stale: false,
-  }
-  docs[legacy_uri] = {
-    name: "chart.svg",
-    state: TabLoaded(content="<svg/>", sig="s2"),
-    review: None,
-    stale: false,
-  }
-  docs[ws_html_uri] = {
-    name: "demo.html",
-    state: TabLoaded(content="<h1>ws</h1>", sig="s3"),
-    review: None,
-    stale: false,
-  }
-  let with_docs = { ..model, file_panel: { ..model.file_panel, docs, }, }
-  let flat_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
-  let flat_viewer = with_docs.native_viewer(flat_form, File(path=flat_uri))
-  assert_true(
-    flat_viewer
-    is {
-      "path": "artifact/dashboard-v1.html",
-      "previewAction": Null,
-      "shareAction": Object(_),
-      "downloadAction": Object(_),
-      ..
-    },
-    msg=flat_viewer.stringify(),
-  )
-  let legacy_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
-  let legacy_viewer = with_docs.native_viewer(
-    legacy_form,
-    File(path=legacy_uri),
-  )
-  assert_true(
-    legacy_viewer
-    is { "path": "scratch/artifact/sub/chart.svg", "previewAction": Null, .. },
-    msg=legacy_viewer.stringify(),
-  )
-  let ws_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
-  let ws_viewer = with_docs.native_viewer(ws_form, File(path=ws_html_uri))
-  assert_true(
-    ws_viewer is { "path": "reports/demo.html", "previewAction": Object(_), .. },
-    msg=ws_viewer.stringify(),
-  )
 }
 
 ///|

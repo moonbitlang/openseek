@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbitlang/core/debug",
+  "moonbitlang/core/immut/vector",
   "moonbitlang/core/json",
   "openseek_desktop/frontend/action_menu",
   "openseek_desktop/frontend/i18n",
@@ -22,6 +23,8 @@ pub fn heading(String, String?, query? : String) -> @html.Html
 pub fn menu_labels(@i18n.Locale) -> Map[String, @json.Json]
 
 pub fn open_id(Id, scope? : String) -> String
+
+pub fn rows(@rabbita.Val[Array[Input]], Actions, @rabbita.Val[@i18n.Locale], @rabbita.Val[Search], menu~ : @menu.Menu[String], scope? : String) -> @rabbita.Val[@vector.Vector[(String, @html.Html)]]
 
 // Errors
 

@@ -169,22 +169,15 @@ fn view(
     return @ui.dialog_page(class="archived-chats-page", content)
   }
   content.push(
-    @rui.input_group(attrs=@html.Attrs::build().data_set("focus-owner", ""), [
-      @rui.input_group_addon(
-        for_="archived-chats-filter",
-        @icons.icon(@icons.icon_search),
-      ),
-      @rui.input_group_input(
-        id="archived-chats-filter",
-        input_type=@html.InputType::Search,
-        value=query,
-        placeholder=text(locale, Filter),
-        on_input=on_query_change,
-        attrs=@html.Attrs::build()
-          .aria_label(text(locale, Filter))
-          .data_set("focus-target", ""),
-      ),
-    ]),
+    @ui.search_field(
+      id="archived-chats-filter",
+      input_type=Search,
+      value=query,
+      placeholder=text(locale, Filter),
+      on_input=on_query_change,
+      attrs=@html.Attrs::build().data_set("focus-owner", ""),
+      input_attrs=@html.Attrs::build().data_set("focus-target", ""),
+    ),
   )
   let shown = filtered(locale, groups, query)
   if shown.is_empty() {

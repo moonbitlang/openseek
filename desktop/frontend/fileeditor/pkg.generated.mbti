@@ -8,6 +8,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/viewer/diff_provider/moondiff",
   "moonbitlang/moonbit365_workspace/moon/types",
@@ -21,6 +22,7 @@ import {
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mention_context",
+  "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/frontend/office_capture",
   "openseek_desktop/frontend/office_location",
   "openseek_desktop/frontend/pdf_capture",
@@ -88,7 +90,7 @@ pub fn short_commit(String) -> String
 
 pub fn show_office_feedback(@cmd.Emit[Msg], OfficeSelectionPreview) -> @cmd.Cmd
 
-pub fn subscriptions(State, Ctx, @cmd.Emit[Msg]) -> @sub.Sub
+pub fn subscriptions(State, Ctx, @cmd.Emit[Msg], viewer_visible~ : Bool) -> @sub.Sub
 
 pub fn sync(@cmd.Emit[Msg], State, Ctx, review_context? : Array[@mention_context.ReviewChanges]) -> (State, @cmd.Cmd)
 
@@ -897,6 +899,7 @@ pub fn State::accepts_pdf_callback(Self, Ctx, @interop.ConversationIdentity, Int
 pub fn State::accepts_review_context(Self, @mention_context.ReviewChanges) -> Bool
 pub fn State::accepts_watch(Self, Ctx, @common.Uri, String) -> Bool
 pub fn State::dismiss_office_selection(Self, Ctx, OfficeSelectionPreview) -> (@cmd.Cmd, Self)
+pub fn State::document_toolbar(Self, Ctx, @i18n.Locale, @mobile_shell.Form[Msg]) -> Map[String, @json.Json]?
 pub fn State::empty() -> Self
 pub fn State::has_pinned_office_selection(Self, Ctx) -> Bool
 pub fn State::is_pdf_text_editing(Self, Ctx) -> Bool

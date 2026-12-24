@@ -1617,7 +1617,7 @@ test "a worktree commit broadcast supersedes lists and unbinds removed names" {
   // the broadcast a running search to fence.
   let (_, model) = update(dispatch, QuickOpenOpen(@quick_open.Files), placed)
   assert_eq(model.conversation_root(model.active()), None)
-  assert_true(model.quick_open.is_open())
+  assert_true(model.quick_open_open())
   let changed_msg = WorktreesChanged([], workspace~)
   let (_, repeated) = update_dev(dispatch, changed_msg, model)
   let (_, changed) = update_dev(dispatch, changed_msg, model)
@@ -1631,11 +1631,15 @@ test "a worktree commit broadcast supersedes lists and unbinds removed names" {
   assert_true(changed.active().checkout.location is Known(Project(_)))
   assert_true(changed.active().branch is None)
   assert_eq(changed.conversation_root(changed.active()), Some(workspace))
-  // A root arrived under the open palette, so the post-message reconciliation
-  // restarts its run against the project it can actually search. The package
-  // owns what that restart does; the shell owns only that it happens at all.
-  assert_true(changed.quick_open.is_open())
-  assert_true(changed.quick_open != model.quick_open)
+  // A root arrived under the open palette, so the controlled request stays
+  // open and its projected Scope now carries the concrete root, triggering the
+  // independent quick_open component to restart against the new workspace.
+  assert_true(changed.quick_open_open())
+  assert_eq(
+    changed.quick_open_scope().bind(scope => scope.root),
+    Some(workspace),
+  )
+  assert_eq(model.quick_open_scope().bind(scope => scope.root), None)
   let (_, stale) = update_dev(
     dispatch,
     WorktreesLoaded(

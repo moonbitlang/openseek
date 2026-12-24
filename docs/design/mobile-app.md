@@ -5,7 +5,6 @@ Protocol wire details live in [Mobile Shell V2](../../desktop/frontend/mobile_sh
 
 ## 1. Ownership & Architecture Boundaries
 
-- **Transcript-only WebView rule**: Content belonging to the message stream and scrolling with messages (messages, streaming deltas, Markdown, code blocks, math, inline media, tool output, inline fold/expand, scroll anchor, text selection) lives in the single persistent WebView Transcript. Every control that changes app navigation, covers the stream, or operates independently of a message belongs to native UI (Jetpack Compose / SwiftUI & UIKit).
 - **Platform-native UI & idiomatic style**: Each platform builds its shell with its own native UI toolkit and canonical design language — **Jetpack Compose + Material 3** on Android, **UIKit / SwiftUI + Apple Human Interface Guidelines** on iOS. Share semantic colors, product boundaries, and functional invariants, not pixel-identical layouts. **Where platform conventions diverge or cannot be unified cleanly, respect each platform's own idiomatic design and explicitly allow differences** (e.g., navigation transitions, sheet vs. full-screen presentation, typography/touch metrics, elevation vs. translucent materials, system pickers, and OAuth handoff); never force Android to imitate iOS chrome or vice versa.
 - **Single source of business truth**: Shared MoonBit code owns session data, accounts, routing, action availability, validation, networking, reconnection, and persisted preferences. Native shells keep only local UI state (focus, scroll position, expansion, IME composition, in-flight edit queues, and system pickers). Never duplicate business state machines or infer action semantics from localized titles.
 - **Bundled frontend only**: Mobile apps always serve the frontend bundled from the same checkout on the trusted `https://moonbit365.com` origin. Never add independent frontend hot-updaters, secondary WebViews, cleartext/mixed content, or `file://` URL access.
@@ -39,7 +38,7 @@ Match each interaction to each platform's own canonical controls and visual conv
 ## 3. Layout, Input, Accessibility & Navigation
 
 - **Touch targets & accessibility**: Every interactive control must have at least a `48dp` (Android) / `44pt` (iOS) touch target and explicit accessibility labels. Support light/dark themes, dynamic font scaling, RTL, hardware keyboard focus, and TalkBack/VoiceOver.
-- **Single foreground modality**: Only one foreground modal/sheet/dialog may be active at a time. When a full-screen surface, drawer, or modal covers the transcript, disable WebView touch, focus, and accessibility traversal without destroying the document.
+- **Single foreground modality**: Only one foreground modal/sheet/dialog may be active at a time.
 - **Insets, IME & scroll stability**:
   - Use edge-to-edge system bar insets cleanly without duplicating padding in HTML.
   - Keep the transcript viewport stable during IME open/close (Android: `windowSoftInputMode="adjustNothing"` + `interactive-widget=overlays-content`).

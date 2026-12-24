@@ -517,11 +517,11 @@ fn excerpt_file_view(
           on_click=open(open_target),
           meta,
         ),
-        @html.button(
-          type_="button",
+        @ui.icon_button(
+          open_title,
+          size=Inline,
           class="chat-excerpt-open",
-          title=open_title,
-          attrs=ctx_attrs.aria_label(open_title),
+          attrs=ctx_attrs,
           on_click=open(open_target),
           @icons.icon(@icons.icon_link_external),
         ),

@@ -16,7 +16,7 @@ import {
 }
 
 // Values
-pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], Actions) -> @rabbita.Val[@html.Html]
+pub fn component(@rabbita.Val[@i18n.Locale], @rabbita.Val[Input], Actions, native_tabs? : Bool) -> @rabbita.Val[@html.Html]
 
 // Errors
 

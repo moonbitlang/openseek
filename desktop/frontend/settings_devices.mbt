@@ -204,13 +204,7 @@ fn SettingsDevices::view(
     rows.push(@ui.form_row(label, []))
   }
   for alert in self.alerts {
-    rows.push(
-      @html.pre(
-        class="ssh-error ssh-settings-error",
-        attrs=@html.Attrs::build().role("alert"),
-        alert,
-      ),
-    )
+    rows.push(@ui.inline_error(alert, announce=Alert))
   }
   @ui.form_section(self.title, rows, actions=[
     self.add.map_or(@html.nothing, button => button.view(dispatch)),

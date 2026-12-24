@@ -136,42 +136,31 @@ fn pdf_viewer_toolbar(
       on_click=dispatch(PdfCaptureRequested),
     ),
   )
-  if !state.office_query.is_empty() {
-    controls.push(
-      @html.span(
-        class="pdf-search-count",
-        match document.search {
-          Some((current, total)) => "\{current} / \{total}"
-          None => ui(locale, PdfSearching)
-        },
-      ),
-    )
-    let no_matches = !ready ||
-      document.search.map(pair => pair.1 == 0).unwrap_or(true)
-    controls.push(
-      @ui.icon_button(
-        ui(locale, PdfPreviousMatch),
-        "‹",
-        class="office-viewer-control",
-        disabled=no_matches,
-        on_click=dispatch(PdfFind(true)),
-      ),
-    )
-    controls.push(
-      @ui.icon_button(
-        ui(locale, PdfNextMatch),
-        "›",
-        class="office-viewer-control",
-        disabled=no_matches,
-        on_click=dispatch(PdfFind(false)),
-      ),
-    )
-  }
   @html.div(
     class="office-viewer-toolbar pdf-viewer-toolbar",
     attrs=@html.Attrs::build().role("group").aria_label(ui(locale, PdfControls)),
     controls,
   )
+}
+
+///|
+priv suberror PdfPasswordPrompt
+
+///|
+/// A password request belongs to the document, but its modal only lives
+/// while that document is visible. Reopening the panel resumes the request.
+fn pdf_password_subscription(state : State, ctx : Ctx) -> @sub.Sub {
+  guard active_pdf_document(state, ctx)
+    is Some((_, { status: PdfPasswordRequired(..), .. }, _)) else {
+    return @sub.none
+  }
+  @sub.custom_sub("pdf-password", Local, PdfPasswordPrompt, (_, scheduler) => {
+    scheduler.add(@dialog.show("pdf-password-dialog"))
+    Some({
+      unload: scheduler => scheduler.add(@dialog.close("pdf-password-dialog")),
+      update_tagger: _ => (),
+    })
+  })
 }
 
 ///|

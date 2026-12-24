@@ -810,11 +810,10 @@ fn UserMarkdown::button(
   } else {
     (preview, "codicon codicon-markdown")
   }
-  @html.button(
+  @ui.icon_button(
+    label,
     class="message-copy",
-    type_="button",
-    title=label,
-    attrs=@html.Attrs::build().aria_label(label),
+    size=Action,
     on_click=self.toggle,
     @icons.icon(() => @html.span(class=glyph, "")),
   )

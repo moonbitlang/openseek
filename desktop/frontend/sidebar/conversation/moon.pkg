@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/immut/vector",
   "openseek_desktop/frontend/ui/menu",
   "moonbit-community/rui",
   "openseek_desktop/frontend/i18n",

@@ -52,48 +52,43 @@ pub fn checkout_notification(
     return @html.nothing
   }
   let failed = notice.dismiss is Some(_)
-  @html.div(
-    class="github-checkout-notification" +
-      (if failed { " failed" } else { " pending" }),
-    attrs=@html.Attrs::build().role(if failed { "alert" } else { "status" }),
-    [
-      @html.div(class="github-checkout-message", [
-        @icons.icon(if failed { @icons.icon_error } else { @icons.icon_sync }),
-        @html.span(notice.message),
-        if notice.dismiss is Some(dismiss) {
-          @ui.icon_button(
-            dismiss,
-            @icons.icon(@icons.icon_close),
-            class="tab-action",
-            on_click=emit(DismissCheckout),
-          )
-        } else {
-          @html.nothing
-        },
-      ]),
-      if notice.toggle is Some(toggle) {
-        @html.div([
-          @ui.button(
-            variant=Secondary,
-            compact=true,
-            class="github-more",
-            attrs=@html.Attrs::build().aria_expanded(
-              checkout.show_details.to_string(),
-            ),
-            on_click=emit(ToggleCheckoutDetails),
-            toggle,
-          ),
-          if notice.details is Some(details) {
-            @html.pre(class="github-checkout-details", details)
-          } else {
-            @html.nothing
-          },
-        ])
+  @ui.notification(if failed { Failure } else { Progress }, [
+    @html.div(class="github-checkout-message", [
+      @icons.icon(if failed { @icons.icon_error } else { @icons.icon_sync }),
+      @html.span(notice.message),
+      if notice.dismiss is Some(dismiss) {
+        @ui.icon_button(
+          dismiss,
+          @icons.icon(@icons.icon_close),
+          class="tab-action",
+          on_click=emit(DismissCheckout),
+        )
       } else {
         @html.nothing
       },
-    ],
-  )
+    ]),
+    if notice.toggle is Some(toggle) {
+      @html.div([
+        @ui.button(
+          variant=Secondary,
+          compact=true,
+          class="github-more",
+          attrs=@html.Attrs::build().aria_expanded(
+            checkout.show_details.to_string(),
+          ),
+          on_click=emit(ToggleCheckoutDetails),
+          toggle,
+        ),
+        if notice.details is Some(details) {
+          @html.pre(class="github-checkout-details", details)
+        } else {
+          @html.nothing
+        },
+      ])
+    } else {
+      @html.nothing
+    },
+  ])
 }
 
 ///|

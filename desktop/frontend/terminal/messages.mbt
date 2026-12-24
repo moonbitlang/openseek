@@ -8,6 +8,7 @@ priv enum UiMessage {
   WaitingPlacement
   MissingWorktree
   HideTerminal
+  ShowTerminal
   MaximizeTerminal
   RestoreTerminal
   ConnectionClosed
@@ -89,10 +90,24 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, MissingWorktree) => "工作樹檢出目錄缺失"
     (Japanese, MissingWorktree) =>
       "ワークツリーのチェックアウトがありません"
-    (English, HideTerminal) => "Hide terminal (Ctrl+`)"
-    (Spanish, HideTerminal) => "Ocultar terminal (Ctrl+`)"
-    (SimplifiedChinese, HideTerminal) => "隐藏终端（Ctrl+`）"
-    (TraditionalChinese, HideTerminal) => "隱藏終端（Ctrl+`）"
-    (Japanese, HideTerminal) => "ターミナルを非表示（Ctrl+`）"
+    (English, HideTerminal) => "Hide terminal"
+    (Spanish, HideTerminal) => "Ocultar terminal"
+    (SimplifiedChinese, HideTerminal) => "隐藏终端"
+    (TraditionalChinese, HideTerminal) => "隱藏終端"
+    (Japanese, HideTerminal) => "ターミナルを非表示"
+    (English, ShowTerminal) => "Show terminal"
+    (Spanish, ShowTerminal) => "Mostrar terminal"
+    (SimplifiedChinese, ShowTerminal) => "显示终端"
+    (TraditionalChinese, ShowTerminal) => "顯示終端"
+    (Japanese, ShowTerminal) => "ターミナルを表示"
   }
+}
+
+///|
+pub fn toggle_title(locale : @i18n.Locale, open~ : Bool) -> String {
+  @keyboard_shortcuts.terminal_hint(
+    locale,
+    ui(locale, if open { HideTerminal } else { ShowTerminal }),
+    is_apple=@interop.browser_is_apple(),
+  )
 }

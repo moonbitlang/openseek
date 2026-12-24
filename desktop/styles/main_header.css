@@ -219,10 +219,10 @@ main {
   background: var(--color-text-secondary);
 }
 .run-dot.running {
-  border: 2px solid var(--color-text-secondary);
-  border-right-color: transparent;
+  --spinner-stroke: 2px;
+  color: var(--color-text-secondary);
   background: transparent;
-  animation: spinRunDot 0.9s linear infinite;
+  animation-duration: 0.9s;
 }
 .run-dot.pulse {
   animation: pulseDot 1.6s ease-out infinite;

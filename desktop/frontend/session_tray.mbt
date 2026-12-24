@@ -933,18 +933,6 @@ fn tray_icon(glyph : () -> @html.Html) -> @html.Html {
 }
 
 ///|
-fn tray_dot(online : Bool) -> @html.Html {
-  @html.span(
-    class=if online {
-      "session-tray-status-dot online"
-    } else {
-      "session-tray-status-dot offline"
-    },
-    "",
-  )
-}
-
-///|
 fn tray_divider() -> @html.Html {
   @html.div(class="session-tray-divider", @html.nothing)
 }
@@ -979,7 +967,7 @@ fn tray_pill(
       @html.span(class="session-tray-pill-icon", @icons.icon(icon)),
       @html.span(class="session-tray-pill-label ellipsis-label", label),
       match status_dot {
-        Some(online) => tray_dot(online)
+        Some(online) => host_connection_dot(online)
         None => @html.nothing
       },
       @html.span(
@@ -1062,43 +1050,6 @@ fn tray_subpane_back_button(
     on_click=emit(CloseInnerSubmenu),
     @icons.icon(@icons.icon_arrow_left),
   )
-}
-
-///|
-fn tray_search_box(
-  value~ : String,
-  placeholder~ : String,
-  autofocus~ : Bool = false,
-  disabled~ : Bool = false,
-  on_enter? : () -> @cmd.Cmd,
-  on_input~ : @cmd.Emit[String],
-) -> @html.Html {
-  let box_attrs = match on_enter {
-    Some(handler) => @html.Attrs::build().on_mouseenter(_ => handler())
-    None => @html.Attrs::build()
-  }
-  let input_attrs = @html.Attrs::build()
-    .aria_label(placeholder)
-    .autofocus(autofocus)
-    .disabled(disabled)
-  let input_attrs = match on_enter {
-    Some(handler) => input_attrs.on_focus(_ => handler())
-    None => input_attrs
-  }
-  @html.div(class="session-tray-search-box", attrs=box_attrs, [
-    @html.span(
-      class="session-tray-search-icon",
-      @icons.icon(@icons.icon_search),
-    ),
-    @html.input(
-      input_type=@html.InputType::Text,
-      class="session-tray-search-input",
-      value~,
-      placeholder~,
-      on_input~,
-      attrs=input_attrs,
-    ),
-  ])
 }
 
 ///|
@@ -1229,9 +1180,7 @@ fn render_tray_environment_popover(
       ]),
     ]
     if model.ssh_ui.hosts.is_empty() {
-      ssh_rows.push(
-        @html.div(class="session-tray-empty", ssh_text(locale, NoHosts)),
-      )
+      ssh_rows.push(@ui.list_message(ssh_text(locale, NoHosts)))
     } else {
       for host in model.ssh_ui.hosts {
         let online = model.ssh_online(host.id)
@@ -1244,7 +1193,7 @@ fn render_tray_environment_popover(
           tray_option(
             title=host.display_label(),
             desc=host.connection_label() + " · " + status_label,
-            leading=tray_dot(online),
+            leading=host_connection_dot(online),
             selected=!is_cloud && model.focused == Remote(host.id),
             on_click=emit(ChooseSshEnvironment(host.id)),
           ),
@@ -1305,8 +1254,7 @@ fn render_tray_github_subpane(
           ),
         ]),
       ]),
-      @html.div(
-        class="session-tray-empty",
+      @ui.list_message(
         tray_text(
           locale, "Sign in to MoonBit Cloud to browse and run GitHub repositories.",
           "登录 MoonBit 云端账号后即可选择并运行 GitHub 仓库。",
@@ -1338,7 +1286,7 @@ fn render_tray_github_subpane(
   )
   guard model.github_import is Some(p) else {
     return @html.div(class=pane_cls, attrs=keep_open, [
-      @html.div(class="session-tray-empty", loading_msg),
+      @ui.list_message(loading_msg),
     ])
   }
 
@@ -1423,7 +1371,9 @@ fn render_tray_github_subpane(
     rows.push(
       @html.div(class="session-tray-filter-row", [
         @html.div(class="session-tray-owner-dropdown", owner_children),
-        tray_search_box(
+        @ui.search_field(
+          id="session-tray-repo-search",
+          compact=true,
           value=p.query,
           placeholder=filter_placeholder,
           disabled=busy,
@@ -1444,8 +1394,7 @@ fn render_tray_github_subpane(
       })
     if repo_buttons.is_empty() {
       repo_buttons.push(
-        @html.div(
-          class="session-tray-empty",
+        @ui.list_message(
           if p.loading_repos {
             loading_msg
           } else {
@@ -1472,7 +1421,7 @@ fn render_tray_github_subpane(
       ),
     )
   } else if p.loading_repos {
-    rows.push(@html.div(class="session-tray-empty", loading_msg))
+    rows.push(@ui.list_message(loading_msg))
   }
 
   fn external_auth_link(url : String, label : String) -> @html.Html {
@@ -1568,7 +1517,10 @@ fn render_tray_project_popover(
 
   if !is_cloud || !model.cloud.projects.is_empty() {
     primary.push(
-      tray_search_box(
+      @ui.search_field(
+        id="session-tray-project-search",
+        class="session-tray-search-box",
+        compact=true,
         value=query,
         placeholder=tray_text(
           locale, "Search projects…", "搜索项目…", "搜尋專案…", "プロジェクトを検索…",
@@ -1706,8 +1658,7 @@ fn render_tray_project_popover(
     }
     if rows.is_empty() {
       rows.push(
-        @html.div(
-          class="session-tray-empty",
+        @ui.list_message(
           tray_text(
             locale, "No projects found", "未找到项目", "未找到專案", "プロジェクトが見つかりません",
             "No se encontraron proyectos",

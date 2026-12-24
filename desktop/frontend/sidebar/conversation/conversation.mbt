@@ -636,6 +636,34 @@ fn Input::pull_request_badge(
 }
 
 ///|
+pub fn rows(
+  input : @rabbita.Val[Array[Input]],
+  actions : Actions,
+  locale : @rabbita.Val[@i18n.Locale],
+  search : @rabbita.Val[Search],
+  menu~ : @menu.Menu[String],
+  scope? : String,
+) -> @rabbita.Val[@vector.Vector[(String, @html.Html)]] {
+  input
+  .map3(locale, search, (rows, locale, search) => {
+    @vector.from_array(rows.map(row => (locale, row, search)))
+  })
+  .assoc_by(
+    (_, row) => {
+      component(
+        row.map(parts => parts.0),
+        row.map(parts => parts.1),
+        actions,
+        row.map(parts => parts.2),
+        scope?,
+        menu~,
+      )
+    },
+    by=row => row.1.id(),
+  )
+}
+
+///|
 /// A real Rabbita component: it is constructed once for an `assoc_by` key,
 /// consumes incremental input, and returns an incremental DOM value.
 pub fn component(

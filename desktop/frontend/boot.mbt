@@ -84,7 +84,7 @@ fn app_shortcut_sub_loader(
       let mut files = files
       let mut symbols = symbols
       let target = @dom.document().as_event_target()
-      let is_apple = app_shortcut_platform_is_apple()
+      let is_apple = @interop.browser_is_apple()
       let listener : @dom.Listener = event => {
         guard event.to_keyboard_event() is Some(keyboard) &&
           app_shortcut_message(keyboard, is_apple) is Some(message) else {
@@ -182,43 +182,10 @@ fn app_shortcut_subscription(emit : @cmd.Emit[Msg], model : Model) -> @sub.Sub {
 }
 
 ///|
-/// Browser platform label used to select Cmd on Apple systems and Ctrl
-/// elsewhere, leaving Ctrl chords available to terminal programs on Apple.
-fn app_shortcut_browser_platform() -> String {
-  let navigator = @js.Value::cast_from(@dom.window().navigator())
-  if @interop.js_prop(navigator, "userAgentData") is Some(user_agent_data) &&
-    @interop.js_prop(user_agent_data, "platform") is Some(value) &&
-    (@js.Cast::into(value) : String?) is Some(platform) &&
-    !platform.is_empty() {
-    return platform
-  }
-  if @interop.js_prop(navigator, "platform") is Some(value) &&
-    (@js.Cast::into(value) : String?) is Some(platform) {
-    platform
-  } else {
-    ""
-  }
-}
-
-///|
-fn browser_platform_is_apple(platform : String) -> Bool {
-  let platform = platform.to_lower()
-  platform.contains("mac") ||
-  platform.contains("iphone") ||
-  platform.contains("ipad") ||
-  platform.contains("ipod")
-}
-
-///|
-fn app_shortcut_platform_is_apple() -> Bool {
-  browser_platform_is_apple(app_shortcut_browser_platform())
-}
-
-///|
 fn Model::context_menu_input(self : Model) -> @action_menu.ContextInput {
   let platform = if !self.is_desktop {
     @action_menu.Web
-  } else if browser_platform_is_apple(app_shortcut_browser_platform()) {
+  } else if @interop.browser_is_apple() {
     @action_menu.MacOS
   } else if @common.platform_is_win32() {
     @action_menu.Windows
@@ -720,6 +687,7 @@ fn main {
       @cmd.Emit(_ => @cmd.none),
     )
     let terminal_ctrl = @terminal.Controller()
+    let quick_open_ctrl = @quick_open.Controller()
     let workspace = @mobile_shell.owns(WorkspacePanel)
     let inline = @mobile_shell.owns(InlineSurfaces)
     let (state, emit, inline_emit) = create_shell_state(
@@ -733,7 +701,7 @@ fn main {
             android~,
             mobile~,
             native_sidebar~,
-            is_apple=app_shortcut_platform_is_apple(),
+            is_apple=@interop.browser_is_apple(),
           ),
           emit(Init),
         )
@@ -764,6 +732,7 @@ fn main {
               ) => emit(TerminalCommandNotStarted(shell~, message~))),
               model,
             )
+          QuickOpenSync => (quick_open_ctrl.sync(), model)
           ComposerCommandResult(result) => {
             let result = match result {
               @composer.Ready(input, id, text) =>
@@ -981,7 +950,7 @@ fn main {
         subs.push(
           @sub.on_url_request(emit.map(request => Navigation(Link(request)))),
         )
-        if !workspace && model.file_panel.highlighted is Some(directory) {
+        if model.file_panel.highlighted is Some(directory) {
           subs.push(
             @dismiss.on_outside_click(
               "breadcrumb-picker-dismiss",
@@ -1003,6 +972,7 @@ fn main {
             model.file_panel,
             file_ctx(model),
             emit.map(msg => FileEditor(msg)),
+            viewer_visible=!workspace || model.file_panel_visible(),
           ),
         )
         if @mobile_shell.owns(Presentation) && !inline {
@@ -1025,6 +995,16 @@ fn main {
               "native-overview",
               @mobile_shell.overview,
               Model::native_overview,
+            ),
+          )
+        }
+        if @mobile_shell.owns(DocumentToolbar) && model.file_panel_visible() {
+          subs.push(
+            model.surface_subscription(
+              emit,
+              "native-document-toolbar",
+              @mobile_shell.document_toolbar,
+              Model::native_document_toolbar,
             ),
           )
         }
@@ -1113,50 +1093,46 @@ fn main {
         @sub.batch(subs)
       },
     )
-    let right_panel_html = if workspace {
-      @rabbita.Val::constant(@html.nothing)
-    } else {
-      let right_panel_input = state.map(model => model.right_panel_input())
-      @right_panel.component(
-        state.map(model => model.locale),
-        right_panel_input,
-        {
-          dock: emit.map(msg => Dock(msg)),
-          file_editor: emit.map(msg => FileEditor(msg)),
-          browser_tab: emit(BrowserTabRequested),
-          search: emit(ExplorerRequested(ExplorerSearch)),
-          files: emit(ExplorerRequested(ExplorerFiles)),
-          review: emit(ExplorerRequested(ExplorerChanges)),
-          workflows: emit(WorkflowsRequested),
-          jobs: emit(JobsRequested),
-          github: emit(GithubRequested),
-          github_events: emit.map(msg => Github(msg)),
-          open_link: url => emit(ExternalLinkClicked(url)),
-          job_events: emit.map(msg => Jobs(msg)),
-          open_child: (owner, child) => {
-            match owner {
-              Cloud(..) => emit(OpenCloudTranscriptChild(owner, child))
-              Host(_) => emit(OpenSessionHere(child))
-            }
-          },
-          browser_annotation: emit.map(msg => Browser(Annotation(msg))),
-          browser_input: emit.map(value => Browser(AddressEdited(value))),
-          browser_submit: emit(Browser(NavigateSubmitted)),
-          browser_back: emit(Browser(Back)),
-          browser_forward: emit(Browser(Forward)),
-          browser_reload: emit(Browser(Reload)),
-          browser_open_external: emit(Browser(OpenExternal)),
-          reveal_file: path => emit(RevealFile(path)),
-          share_file: path => emit(ShareFile(path)),
-          preview_file: path => emit(PreviewFile(path)),
-          toggle_menu: emit(ToggleRightPanelMenu),
-          toggle_expanded: emit(ToggleRightPanelExpanded),
-          close_tabs: emit.map(selection => CloseDockTabs(selection)),
-          tab_menu_changed: emit.map(open => DockTabMenuChanged(open)),
-          close_menu: emit(CloseRightPanelMenu),
+    let right_panel_html = @right_panel.component(
+      state.map(model => model.locale),
+      state.map(model => model.right_panel_input()),
+      native_tabs=workspace,
+      {
+        dock: emit.map(msg => Dock(msg)),
+        file_editor: emit.map(msg => FileEditor(msg)),
+        browser_tab: emit(BrowserTabRequested),
+        search: emit(ExplorerRequested(ExplorerSearch)),
+        files: emit(ExplorerRequested(ExplorerFiles)),
+        review: emit(ExplorerRequested(ExplorerChanges)),
+        workflows: emit(WorkflowsRequested),
+        jobs: emit(JobsRequested),
+        github: emit(GithubRequested),
+        github_events: emit.map(msg => Github(msg)),
+        open_link: url => emit(ExternalLinkClicked(url)),
+        job_events: emit.map(msg => Jobs(msg)),
+        open_child: (owner, child) => {
+          match owner {
+            Cloud(..) => emit(OpenCloudTranscriptChild(owner, child))
+            Host(_) => emit(OpenSessionHere(child))
+          }
         },
-      )
-    }
+        browser_annotation: emit.map(msg => Browser(Annotation(msg))),
+        browser_input: emit.map(value => Browser(AddressEdited(value))),
+        browser_submit: emit(Browser(NavigateSubmitted)),
+        browser_back: emit(Browser(Back)),
+        browser_forward: emit(Browser(Forward)),
+        browser_reload: emit(Browser(Reload)),
+        browser_open_external: emit(Browser(OpenExternal)),
+        reveal_file: path => emit(RevealFile(path)),
+        share_file: path => emit(ShareFile(path)),
+        preview_file: path => emit(PreviewFile(path)),
+        toggle_menu: emit(ToggleRightPanelMenu),
+        toggle_expanded: emit(ToggleRightPanelExpanded),
+        close_tabs: emit.map(selection => CloseDockTabs(selection)),
+        tab_menu_changed: emit.map(open => DockTabMenuChanged(open)),
+        close_menu: emit(CloseRightPanelMenu),
+      },
+    )
     let subagents = if inline {
       @rabbita.Val::constant(@html.nothing)
     } else {
@@ -1284,53 +1260,6 @@ fn main {
         download_file: path => emit(DownloadFile(path)),
         preview_file: path => emit(PreviewFile(path)),
       },
-    )
-    if @mobile_shell.owns(TranscriptOnly) {
-      // These two headless views keep the composer store and long-press
-      // subscriptions mounted even when the current page has no transcript.
-      return state.view4(transcript_html, composer_html, context_menu, (
-        model,
-        transcript,
-        composer,
-        menu,
-      ) => {
-        @rui.theme(
-          style=["display:contents"],
-          @html.fragment([
-            model.transcript_only_view(transcript, native_page),
-            composer,
-            menu,
-          ]),
-        )
-      })
-    }
-    let terminal_html = if mobile || native_mobile_shell() {
-      @rabbita.Val::constant(@html.nothing)
-    } else {
-      terminal_panel_view(
-        controller=terminal_ctrl,
-        state.map(model => model.locale),
-        state,
-        emit,
-      )
-    }
-    let sidebar_html = if native_sidebar {
-      @rabbita.Val::constant(@html.nothing)
-    } else {
-      @sidebar.component(
-        state.map(model => {
-          model.sidebar_component_input(
-            overview?=native_workspaces.map(_ => workspace_overview(model)),
-          )
-        }),
-        SidebarDispatcher::{ emit, }.actions(),
-        auto_hide_scrollbar=desktop && @common.platform_is_win32(),
-      )
-    }
-    let quick_open_html = @quick_open.component(
-      state.map(model => model.quick_open),
-      emit.map(msg => QuickOpen(msg)),
-      state.map(model => model.locale),
     )
     // The floating reply for selected text is a shell overlay like the
     // context menu; they share one slot. It is bound to the composer under
@@ -1480,6 +1409,66 @@ fn main {
     let file_feedback = pdf_feedback.map2(cloud_office_feedback, (_, _) => {
       @html.nothing
     })
+    if @mobile_shell.owns(TranscriptOnly) {
+      return state.view6(
+        transcript_html,
+        right_panel_html,
+        composer_html,
+        context_menu,
+        file_feedback,
+        (model, transcript, files, composer, menu, feedback) => {
+          @rui.theme(
+            style=["display:contents"],
+            @html.fragment([
+              model.mobile_content_view(transcript, files, native_page),
+              composer,
+              menu,
+              feedback,
+            ]),
+          )
+        },
+      )
+    }
+    let terminal_html = if mobile || native_mobile_shell() {
+      @rabbita.Val::constant(@html.nothing)
+    } else {
+      terminal_panel_view(
+        controller=terminal_ctrl,
+        state.map(model => model.locale),
+        state,
+        emit,
+      )
+    }
+    let sidebar_html = if native_sidebar {
+      @rabbita.Val::constant(@html.nothing)
+    } else {
+      @sidebar.component(
+        state.map(model => {
+          model.sidebar_component_input(
+            overview?=native_workspaces.map(_ => workspace_overview(model)),
+          )
+        }),
+        SidebarDispatcher::{ emit, }.actions(),
+        auto_hide_scrollbar=desktop && @common.platform_is_win32(),
+      )
+    }
+    let quick_open_html = @quick_open.component(
+      controller=quick_open_ctrl,
+      request=state.map(model => {
+        model.quick_open.map(session => session.request)
+      }),
+      scope=state.map(Model::quick_open_scope),
+      open_files=state.map(Model::live_editor_files),
+      active_file=state.map(Model::active_workspace_file),
+      locale=state.map(model => model.locale),
+      on_accept=(seq, root, target) => {
+        emit(QuickOpenAccepted(seq~, root~, target~))
+      },
+      on_dismiss=seq => emit(QuickOpenDismissed(seq~)),
+      on_open_sub=close => {
+        @dismiss.on_back("quick-open-back", level=TopLayer, _ => close)
+      },
+    )
     let selection_actions_html = file_feedback.map2(
       @action_menu.selection_component(
         state.map(model => model.locale),
@@ -1520,10 +1509,12 @@ fn main {
         },
       },
     )
-    let shell_overlays = @rabbita.Val::map2(
-      quick_open_html,
+    let shell_overlays = quick_open_html.map3(
       selection_actions_html,
-      (quick_open, selection_actions) => (quick_open, selection_actions),
+      github_import_dialog(emit, state),
+      (quick_open, selection_actions, github) => {
+        (quick_open, selection_actions, github)
+      },
     )
     let shell = state.view8(
       terminal_html,
@@ -1576,7 +1567,7 @@ fn main {
     let shortcuts = @keyboard_shortcuts.component(
       open=state.map(model => model.keyboard_shortcuts_open),
       locale~,
-      is_apple=app_shortcut_platform_is_apple(),
+      is_apple=@interop.browser_is_apple(),
       is_desktop=desktop,
       on_close=emit(CloseKeyboardShortcuts),
       on_open_sub=close => {

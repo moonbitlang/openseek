@@ -1617,6 +1617,18 @@ priv struct DisplayPreferences {
 }
 
 ///|
+/// Controlled open request for the self-contained Quick Open component.
+/// Captures the owning conversation and Cloud credential scope at open time so
+/// root reconciliation can retire the modal immediately on session switches
+/// without reading editor-tab projections or internal search state.
+#derive(Eq)
+priv struct QuickOpenSession {
+  owner : @interop.ConversationIdentity
+  cloud_access : @cloud_client.Access?
+  request : @quick_open.OpenRequest
+}
+
+///|
 #derive(Eq)
 priv struct Model {
   pending_previews : Map[
@@ -1894,10 +1906,11 @@ priv struct Model {
   // when later unarchived.
   composer_entry_changes : Array[@composer.EntryChange]
   // Cmd/Ctrl+P/T unified Quick Open in the native window and browser console.
-  // It is global UI for the focused conversation, not durable conversation
-  // state. Owned by the `quick_open` package: this shell only opens it, fences
-  // it against conversation changes, and opens the row it accepts.
-  quick_open : @quick_open.State
+  // The `quick_open` package owns its search state, monotonic generation, and
+  // Host file-search cache; the root shell owns only the controlled open
+  // request so overlay z-ordering and modal exclusions stay synchronous.
+  quick_open : QuickOpenSession?
+  quick_open_seq : Int32
   // Every git probe's request number, minted here rather than per conversation
   // because a conversation archived and reopened is a *new* record, so a
   // counter living on it restarts at zero and hands the old checkout's
@@ -2140,8 +2153,17 @@ priv enum Msg {
   // application chord; whether the palette may open at all is a shell question
   // too, since a competing modal or a lost bridge already owns the screen.
   QuickOpenOpen(@quick_open.Provider)
-  // Everything the open palette does to itself.
-  QuickOpen(@quick_open.Msg)
+  // Synchronous microtask coordination dispatched to `@quick_open.Controller`
+  // in `boot.mbt` whenever the controlled request or active scope changes.
+  QuickOpenSync
+  // Row accepted or modal dismissed by the self-contained Quick Open component,
+  // fenced by the `seq` (and originating checkout `root`) of the active run.
+  QuickOpenAccepted(
+    seq~ : Int32,
+    root~ : @common.Uri?,
+    target~ : @quick_open.Accepted,
+  )
+  QuickOpenDismissed(seq~ : Int32)
   // Every custom select shares one popup state. A toggle can switch directly
   // between controls; dismissal is separate and idempotent so a click can
   // close the menu and continue to its original target.
@@ -3323,7 +3345,8 @@ fn initial_model(
     composer_context_generation: 0,
     select_menu: None,
     composer_entry_changes: [],
-    quick_open: @quick_open.State::empty(),
+    quick_open: None,
+    quick_open_seq: 0,
     git_request_generation: 0,
     git_details_open: false,
     docks: Map([]),
@@ -4790,7 +4813,12 @@ fn Model::transcript_is_visible(self : Model) -> Bool {
   self.window_focused &&
   !self.sidebar_tool_dialog_open() &&
   !(self.terminal_panel_visible() && self.terminal_panel.maximized) &&
-  !(self.file_panel_visible() && (self.right_panel_expanded || self.narrow))
+  !(self.file_panel_visible() &&
+  (
+    self.right_panel_expanded ||
+    self.narrow ||
+    @mobile_shell.owns(WorkspacePanel)
+  ))
 }
 
 ///|

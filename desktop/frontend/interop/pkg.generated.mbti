@@ -35,6 +35,10 @@ pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] bridge_request_in_o
 
 pub async fn[Payload : @json.ToJson, Reply : @json.FromJson] bridge_request_on_transport(ChannelId, HostTransport, @commands.Command[Payload, Reply], Payload) -> Reply
 
+pub fn browser_is_apple() -> Bool
+
+pub fn browser_platform() -> String
+
 pub fn current_host_transport(ChannelId) -> HostTransport?
 
 pub fn current_ssh_epoch(ChannelId) -> Int32?

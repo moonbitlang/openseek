@@ -425,12 +425,18 @@ test "compute_element_position flips vertically and horizontally on overflow" {
 }
 
 ///|
-fn next_enabled_index(current : Int32?, count : Int32, step : Int32) -> Int32? {
+fn next_enabled_index(
+  current : Int32?,
+  count : Int32,
+  step : Int32,
+  wrap~ : Bool = true,
+) -> Int32? {
   if count <= 0 {
     return None
   }
   match current {
     None => Some(if step >= 0 { 0 } else { count - 1 })
+    Some(idx) if !wrap && (idx + step < 0 || idx + step >= count) => None
     Some(idx) => {
       let shifted = (idx + step) % count
       Some(if shifted < 0 { shifted + count } else { shifted })

@@ -26,12 +26,15 @@
   .quick-open-list {
     max-height: calc(100vh - 116px);
   }
-  .quick-open-row-text {
-    align-items: stretch;
-    flex-direction: column;
-    gap: var(--space-1);
+  .picker-row-detail {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--space-1);
   }
-  .quick-open-name {
+  .picker-row-detail .picker-row-icon {
+    grid-row: span 2;
+  }
+  .picker-row-detail .picker-row-name {
     max-width: 100%;
   }
 
@@ -139,7 +142,7 @@
     padding: var(--space-7);
     align-items: stretch;
   }
-  .portal-button-link {
+  .portal-card a.button {
     text-align: center;
     padding: 1rem var(--space-6);
   }
@@ -190,11 +193,7 @@
   .msg,
   .msg.streaming .msg-content::after,
   .activity-row,
-  .browser-nav-button.loading .icon svg,
-  .conversation-load-spinner,
-  .run-dot.pulse,
-  .run-dot.running,
-  .sidebar-run-status.running .icon {
+  .run-dot.pulse {
     animation: none;
   }
 }

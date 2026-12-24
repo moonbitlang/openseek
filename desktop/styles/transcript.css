@@ -709,28 +709,9 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   margin-top: 4px;
 }
 
-.message-copy {
-  --icon-size: var(--icon-md);
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
 .assistant-message-time {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
-}
-
-.message-copy:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 
 .codicon-markdown::before {
@@ -912,24 +893,7 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
 }
 
 .chat-code-copy {
-  --icon-size: var(--icon-md);
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  line-height: 1;
-  cursor: pointer;
   transition: color 120ms ease, opacity 120ms ease;
-}
-
-.chat-code-copy:hover:not(:disabled) {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 
 /* Flatten interactive diagram actions into the same slim header strip as code
@@ -1496,21 +1460,6 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
 .msg-content.markdown .chat-excerpt-open {
   --icon-size: var(--icon-sm);
   flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-.msg-content.markdown .chat-excerpt-open:hover {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
 }
 
 .msg-content.markdown .chat-excerpt-body {
@@ -1787,7 +1736,7 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   .msg-content.markdown .chat-excerpt-loc { max-width: 48%; }
   .msg-content.markdown .chat-excerpt-body { max-height: min(360px, 50dvh); padding: 12px 14px; }
   .msg-content.markdown .chat-excerpt-card.presentation .chat-excerpt-body { padding: 14px; }
-  .msg-content.markdown .chat-excerpt-open { width: 36px; height: 36px; }
+  .msg-content.markdown .chat-excerpt-open { --icon-button-size: 36px; }
   .msg-content.markdown .excerpt-code-line { gap: 10px; padding: 0 12px 0 8px; }
   .msg-content.markdown .excerpt-line-no { flex: 0 0 var(--excerpt-line-no-width, 2.6em); }
   .msg-content.markdown .excerpt-table { font-size: 12.5px; }
@@ -2102,28 +2051,6 @@ details[open]>.transcript-summary-row>.transcript-disclosure,
 
 .tool-status.failed {
   color: var(--color-danger);
-}
-
-.tool-status-spinner {
-  box-sizing: border-box;
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: tool-status-spin 0.8s linear infinite;
-}
-
-@keyframes tool-status-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tool-status-spinner {
-    animation: none;
-  }
 }
 
 /* One line per expandable call, whatever the brief's length: a long brief
@@ -2530,21 +2457,13 @@ pre.tool-panel,
 }
 
 .plan-progress-track {
-  display: flex;
   flex: 0 1 200px;
-  height: 5px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
   background: var(--color-bg-subtle);
-  overflow: hidden;
 }
 
 .plan-progress-fill {
-  flex: none;
-  width: var(--plan-progress-width, 0%);
-  height: 100%;
   background: var(--color-text-secondary);
-  transition: width 0.2s ease;
 }
 
 .plan-progress-fill.active {
@@ -3042,23 +2961,6 @@ pre.tool-panel,
 .message-fork:disabled {
   cursor: default;
   opacity: 0.5;
-}
-
-.message-fork-spinner {
-  display: inline-flex;
-  animation: message-fork-spin 1s linear infinite;
-}
-
-@keyframes message-fork-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .message-fork-spinner {
-    animation: none;
-  }
 }
 
 /* Inline editing shares the composer surface, input, attachments, and action

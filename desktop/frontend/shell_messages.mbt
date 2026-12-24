@@ -21,8 +21,6 @@ priv enum ShellMessage {
   ExportConversation
   SubagentTranscripts
   EmptySubagentTranscript
-  HideTerminal
-  ShowTerminal
   ShowPanel
   HidePanel
   OpenProject
@@ -237,16 +235,6 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, ExportConversation) => "导出"
     (TraditionalChinese, ExportConversation) => "匯出"
     (Japanese, ExportConversation) => "エクスポート"
-    (English, HideTerminal) => "Hide terminal (Ctrl+`)"
-    (Spanish, HideTerminal) => "Ocultar terminal (Ctrl+`)"
-    (SimplifiedChinese, HideTerminal) => "隐藏终端（Ctrl+`）"
-    (TraditionalChinese, HideTerminal) => "隱藏終端（Ctrl+`）"
-    (Japanese, HideTerminal) => "ターミナルを非表示（Ctrl+`）"
-    (English, ShowTerminal) => "Show terminal (Ctrl+`)"
-    (Spanish, ShowTerminal) => "Mostrar terminal (Ctrl+`)"
-    (SimplifiedChinese, ShowTerminal) => "显示终端（Ctrl+`）"
-    (TraditionalChinese, ShowTerminal) => "顯示終端（Ctrl+`）"
-    (Japanese, ShowTerminal) => "ターミナルを表示（Ctrl+`）"
     (English, ShowPanel) => "Show panel"
     (Spanish, ShowPanel) => "Mostrar panel"
     (SimplifiedChinese, ShowPanel) => "显示面板"

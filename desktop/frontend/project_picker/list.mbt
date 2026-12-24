@@ -17,25 +17,13 @@ pub fn picker_list(
 }
 
 ///|
-pub fn picker_row(
-  name : String,
-  icon : @html.Html,
-  selected~ : Bool,
-  disabled~ : Bool,
-  on_click~ : @cmd.Cmd,
-  attrs~ : @html.Attrs,
-  trailing~ : @html.Html = @html.nothing,
-) -> @html.Html {
-  @html.button(
-    class=if selected { "picker-row selected" } else { "picker-row" },
-    type_="button",
-    disabled~,
-    on_click~,
-    attrs~,
-    [
-      @html.span(class="picker-row-icon", icon),
-      @html.span(class="picker-row-name", name),
-      trailing,
-    ],
-  )
+pub fn picker_empty(title : String, detail? : String) -> @html.Html {
+  @html.div(class="picker-empty", attrs=@html.Attrs::build().role("status"), [
+    @html.div(class="picker-empty-title", title),
+    if detail is Some(text) {
+      @html.div(class="picker-empty-detail", text)
+    } else {
+      @html.nothing
+    },
+  ])
 }

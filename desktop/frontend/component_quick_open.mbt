@@ -1,48 +1,50 @@
-// Shell half of unified Quick Open. The palette owns its query, rows, and
-// Host search cache; this file owns the three things that are the shell's:
-// which conversation and editor tabs it searches, whether it may open at all,
-// and where an accepted row lands.
+// Shell half of unified Quick Open. The `quick_open` package owns its query,
+// rows, modal lifecycle, and Host search cache; this file owns only the
+// controlled open request, which conversation scope may open it, the reactive
+// `Props` projection in the view graph, and where an accepted row lands.
 
 ///|
-/// Project the focused conversation and its open editor tabs into the palette.
-/// The projection is read-only. A Cloud session supplies its authenticated
-/// file source; a Host conversation supplies its directory placement. Home
-/// and other surfaces without either source have no palette input.
-fn Model::quick_open_input(self : Model) -> @quick_open.Input? {
+fn Model::quick_open_open(self : Model) -> Bool {
+  self.quick_open is Some(_)
+}
+
+///|
+/// Conversation and checkout scope searched by Quick Open. Derived solely from
+/// route, account, and checkout placement without reading editor tabs or the
+/// file-editor state.
+fn Model::quick_open_scope(self : Model) -> @quick_open.Scope? {
   if self.cloud_selected() {
-    let ctx = file_ctx(self)
-    guard self.cloud_identity() is Some(owner) &&
-      ctx.root() is Some(root) &&
-      ctx.cloud_files is Some(access) else {
+    guard self.cloud_identity()
+      is Some(@interop.Cloud(account~, session~) as owner) &&
+      self.cloud.user_id == Some(account) &&
+      self.account is Some(credentials) &&
+      credentials.user.user_id == account &&
+      @resource.cloud_root(@cloud_client.cloud_origin, account, session)
+      is Some(root) else {
       return None
     }
     return Some(
-      @quick_open.Input::cloud(
-        owner~,
-        root~,
-        access={ token: access.token, epoch: access.epoch, },
-        open_files=self.live_editor_files(),
-        active_file=self.active_workspace_file(),
-      ),
+      @quick_open.Scope::cloud(owner~, root~, access={
+        token: credentials.token,
+        epoch: self.cloud.epoch,
+      }),
     )
   }
   guard self.active_checkout() is Some(active) else { return None }
   Some(
-    @quick_open.Input(
+    @quick_open.Scope::host(
       owner=active.owner,
-      root=active.placement.bind(placement => placement.checkout_root()),
-      open_files=self.live_editor_files(),
-      active_file=self.active_workspace_file(),
+      root?=active.placement.bind(placement => placement.checkout_root()),
     ),
   )
 }
 
 ///|
-/// The palette input when the shortcut may open it. Another modal or a lost
+/// The palette scope when the shortcut may open it. Another modal or a lost
 /// bridge already owns the screen, and the palette would render over it with
 /// no way back; a device-less Cloud session has no bridge to lose. Callers
-/// still ask the input whether it `supports` the requested provider.
-fn Model::quick_open_target(self : Model) -> @quick_open.Input? {
+/// still ask the scope whether it `supports` the requested provider.
+fn Model::quick_open_target(self : Model) -> @quick_open.Scope? {
   guard self.project_picker is None &&
     self.cloud_project_editor is None &&
     self.archive_confirm is None &&
@@ -52,67 +54,153 @@ fn Model::quick_open_target(self : Model) -> @quick_open.Input? {
     (self.cloud_selected() || !(self.bridge_state() is BridgeLost(_))) else {
     return None
   }
-  self.quick_open_input()
+  self.quick_open_scope()
 }
 
 ///|
-/// Answer the shortcut.
+/// Answer the shortcut by updating the controlled open request.
 fn open_quick_open(
-  dispatch : @cmd.Emit[Msg],
   model : Model,
   provider : @quick_open.Provider,
 ) -> (@cmd.Cmd, Model) {
-  guard model.quick_open_target() is Some(input) && input.supports(provider) else {
+  guard model.quick_open_target() is Some(scope) && scope.supports(provider) else {
     return (@cmd.none, model)
   }
-  let (cmd, quick_open) = model.quick_open.open(
-    dispatch.map(msg => QuickOpen(msg)),
-    input,
-    provider,
+  let seq = model.quick_open_seq + 1
+  (
+    @cmd.none,
+    {
+      ..model,
+      quick_open: Some({
+        owner: scope.owner,
+        cloud_access: scope.cloud_access,
+        request: { provider, seq, },
+      }),
+      quick_open_seq: seq,
+    },
   )
-  (cmd, { ..model, quick_open, })
 }
 
 ///|
-/// Route one palette message and ask the host to classify an accepted row.
-/// The palette closes now; the resolved reply opens the appropriate viewer.
-fn update_quick_open(
+/// Close the controlled open request when the user dismisses the active run.
+/// Stale dismissals from an earlier `seq` are ignored.
+fn dismiss_quick_open(model : Model, seq~ : Int32) -> (@cmd.Cmd, Model) {
+  guard model.quick_open is Some(session) && session.request.seq == seq else {
+    return (@cmd.none, model)
+  }
+  (@cmd.none, { ..model, quick_open: None, })
+}
+
+///|
+/// Coordinate the independent `@quick_open.component` in the same microtask
+/// drain whenever the controlled open request or its active scope changes
+/// (zero animation-frame lag, close-before-show ordering for competing
+/// dialogs like `ProjectPicker`).
+fn reconcile_quick_open_lifecycle(
+  dispatch : @cmd.Emit[Msg],
+  previous : Model,
+  model : Model,
+) -> @cmd.Cmd {
+  let was_open = previous.quick_open is Some(_)
+  let is_open = model.quick_open is Some(_)
+  if previous.quick_open != model.quick_open ||
+    (
+      (was_open || is_open) &&
+      previous.quick_open_scope() != model.quick_open_scope()
+    ) {
+    dispatch(QuickOpenSync)
+  } else {
+    @cmd.none
+  }
+}
+
+///|
+/// Open an accepted Quick Open target in the same root transition that retires
+/// the controlled modal request. Stale accepts from a superseded `seq`,
+/// conversation, or checkout `root` are ignored.
+fn accept_quick_open(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-  msg : @quick_open.Msg,
+  seq~ : Int32,
+  root~ : @common.Uri?,
+  target~ : @quick_open.Accepted,
 ) -> (@cmd.Cmd, Model) {
-  // The palette searches one checkout. With none on screen it has no owner to
-  // answer for, so it closes rather than resolving the message against a
-  // conversation or task that is gone.
-  guard model.quick_open_input() is Some(input) else {
-    let (cmd, quick_open) = model.quick_open.close()
-    return (cmd, { ..model, quick_open, })
+  guard model.quick_open is Some(session) && session.request.seq == seq else {
+    return (@cmd.none, model)
   }
-  let (cmd, quick_open, accepted) = model.quick_open.handle(
-    dispatch.map(msg => QuickOpen(msg)),
-    msg,
-    input,
-  )
-  let model = { ..model, quick_open, }
-  guard accepted is Some(target) else { return (cmd, model) }
+  let model = { ..model, quick_open: None, }
+  guard model.quick_open_scope() is Some(scope) &&
+    scope.owner == session.owner &&
+    scope.cloud_access == session.cloud_access &&
+    scope.root == root else {
+    return (@cmd.none, model)
+  }
   if model.cloud_selected() {
     // An accepted row names an exact indexed path. Open it literally, as the
     // Cloud file tree does, rather than parsing it as a Markdown file link.
-    guard file_ctx(model).root() is Some(root) else { return (cmd, model) }
-    let (open, next) = open_cloud_relative(
+    guard scope.root is Some(root) else { return (@cmd.none, model) }
+    return open_cloud_relative(
       dispatch,
       model,
       root,
       Relative(target.path),
       target.range,
     )
-    return (@cmd.batch([cmd, open]), next)
   }
-  let (open_cmd, model) = request_open_workspace_path(
+  request_open_workspace_path(
     dispatch,
     { ..model, screen: Chat, },
     target.path,
     target.range,
   )
-  (@cmd.batch([cmd, open_cmd]), model)
+}
+
+///|
+test "controlled Quick Open sequences and checkout root fence stale dismissals and accepts" {
+  let dispatch = test_dispatch()
+  let base = test_model()
+  let (_, first) = update(dispatch, QuickOpenOpen(@quick_open.Files), base)
+  assert_true(first.quick_open_open())
+  guard first.quick_open is Some(first_session) else {
+    fail("expected open Quick Open session")
+  }
+  assert_eq(first_session.request.seq, 1)
+  // Switching provider bumps seq while keeping the modal open.
+  let (_, second) = update(dispatch, QuickOpenOpen(@quick_open.Symbols), first)
+  guard second.quick_open is Some(second_session) else {
+    fail("expected open Quick Open session after provider switch")
+  }
+  assert_eq(second_session.request.seq, 2)
+  assert_true(second_session.request.provider is @quick_open.Symbols)
+  // Stale dismiss or accept from seq 1 must not close or navigate seq 2.
+  let (_, after_stale_dismiss) = update(
+    dispatch,
+    QuickOpenDismissed(seq=1),
+    second,
+  )
+  assert_true(after_stale_dismiss.quick_open_open())
+  let current_root = second.quick_open_scope().bind(scope => scope.root)
+  let (_, after_stale_accept) = update(
+    dispatch,
+    QuickOpenAccepted(seq=1, root=current_root, target={
+      path: "src/main.mbt",
+      range: None,
+    }),
+    second,
+  )
+  assert_true(after_stale_accept.quick_open_open())
+  // Accept carrying a superseded checkout root closes the modal without opening.
+  let (_, after_wrong_root) = update(
+    dispatch,
+    QuickOpenAccepted(seq=2, root=None, target={
+      path: "src/main.mbt",
+      range: None,
+    }),
+    second,
+  )
+  assert_false(after_wrong_root.quick_open_open())
+  assert_true(after_wrong_root.active_workspace_file() is None)
+  // Current seq dismiss closes the modal cleanly.
+  let (_, dismissed) = update(dispatch, QuickOpenDismissed(seq=2), second)
+  assert_false(dismissed.quick_open_open())
 }

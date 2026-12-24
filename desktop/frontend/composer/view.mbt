@@ -882,43 +882,21 @@ pub fn worktree_archive_dialog(
   id~ : String,
   prompt : WorktreeArchiveDialog?,
 ) -> @html.Html {
-  @rui.dialog(
+  @ui.confirmation_dialog(
     id~,
-    class="dialog-size-small",
-    show_close=false,
+    cancel_label=ui(locale, KeepWorking),
+    confirm_label=ui(locale, DiscardAndArchive),
+    destructive=true,
     on_close=_ => prompt.map(prompt => prompt.cancel).unwrap_or(@cmd.none),
-    attrs=@html.Attrs::build().aria_labelledby(id + "-title"),
-    if prompt is Some(self) {
-      [
-        @rui.dialog_header(
-          @rui.dialog_title(
-            id=id + "-title",
-            dynamic_text(
-              locale,
-              DArchiveQuestion(self.conversation_noun.to_string()),
-            ),
-          ),
-        ),
-        @html.div(self.message(locale~)),
-        @html.form(
-          method_="dialog",
-          @rui.dialog_footer([
-            @rui.button(
-              variant=Outline,
-              type_="submit",
-              ui(locale, KeepWorking),
-            ),
-            @rui.button(
-              variant=Default,
-              on_click=self.confirm,
-              ui(locale, DiscardAndArchive),
-            ),
-          ]),
-        ),
-      ]
-    } else {
-      []
-    },
+    prompt.map(self => @ui.Confirmation::{
+      title: dynamic_text(
+        locale,
+        DArchiveQuestion(self.conversation_noun.to_string()),
+      ),
+      message: self.message(locale~),
+      cancel: SubmitDialog,
+      confirm: self.confirm,
+    }),
   )
 }
 
