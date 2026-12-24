@@ -8,7 +8,7 @@ import {
 // Values
 pub async fn authorized(String, @config.OAuthConfig) -> Bool
 
-pub async fn device_access_token(@config.DeviceOAuthConfig, DeviceAuthResponse) -> Token
+pub async fn device_access_token(@config.DeviceOAuthConfig, DeviceAuthResponse, request_timeout_ms? : Int32) -> Token
 
 pub async fn device_auth(@config.DeviceOAuthConfig) -> DeviceAuthResponse
 
