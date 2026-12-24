@@ -17,15 +17,10 @@
   --sidebar-toggle-reserved-width: initial;
   --sidebar-min-width: initial;
   --sidebar-column-width: initial;
-  --sidebar-width: initial;
   --main-titlebar-leading-inset: initial;
   --main-titlebar-trailing-inset: initial;
   --panel-toggle-inline-inset: initial;
   --panel-toggle-reserved-width: initial;
-  --editor-column-width: initial;
-  --editor-restored-width: initial;
-  --editor-width: initial;
-  --terminal-height: initial;
   /* Keep clipped accessibility controls in this scroller's coordinate
      space. Proton's CEF otherwise positions a focused tool-tab radio
      against the document and scrolls the entire app out of the viewport. */

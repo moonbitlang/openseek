@@ -39,7 +39,11 @@ pub fn ResizeHandles::empty() -> ResizeHandles {
 
 ///|
 fn layout_editor_surface_cmd() -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => layout_active_editor_surface())
+  @cmd.custom_cmd(_ => {
+    ignore(
+      @dom.window().request_animation_frame(_ => layout_active_editor_surface()),
+    )
+  })
 }
 
 ///|
@@ -71,6 +75,7 @@ fn tree_resize_handle(
         @resize_handle.Spec(
           axis=Col,
           container=".editor-body",
+          target=".file-tree-pane",
           edge=End,
           property="--tree-width",
           min_px=180.0,
@@ -80,6 +85,7 @@ fn tree_resize_handle(
         @resize_handle.Spec(
           axis=Row,
           container=".editor-body",
+          target=".file-tree-pane",
           edge=End,
           property="--tree-height",
           min_px=96.0,
@@ -109,6 +115,7 @@ fn git_graph_resize_handle(
     @resize_handle.Spec(
       axis=Row,
       container="#\{GitGraphLayoutId}",
+      target="#\{GitGraphChangesSectionId}",
       edge=Start,
       property="--review-changes-height",
       min_px=96.0,

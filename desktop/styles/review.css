@@ -20,6 +20,11 @@
   overflow: hidden;
 }
 
+@property --review-changes-height {
+  syntax: "*";
+  inherits: false;
+}
+
 .review-changes-section {
   flex: 0 0 clamp(96px, var(--review-changes-height, 40%), calc(100% - 96px));
 }

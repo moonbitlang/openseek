@@ -216,6 +216,7 @@
   --z-modal: 60;
   --z-quick-open: 70;
   --z-connection-lost: 80;
+  --z-resize-overlay: 90;
 }
 
 .transcript,

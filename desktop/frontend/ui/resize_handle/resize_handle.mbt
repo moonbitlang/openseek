@@ -56,11 +56,13 @@ pub(all) enum LengthUnit {
 ///|
 /// Declarative resize rule: measure pointer distance from `edge` of
 /// `container`, clamp against `[min_px, max_px]` while reserving `reserve_px`
-/// for the opposing pane, and write `property` on `document.documentElement`.
+/// for the opposing pane, and write `property` on `target` (or `container`
+/// when omitted) so drag updates do not invalidate unrelated document subtrees.
 #derive(Eq, Debug)
 pub(all) struct Spec {
   axis : Axis
   container : String
+  target : String?
   edge : Edge
   property : String
   min_px : Double
@@ -74,6 +76,7 @@ pub(all) struct Spec {
 pub fn Spec::Spec(
   axis~ : Axis,
   container~ : String,
+  target? : String,
   edge~ : Edge,
   property~ : String,
   min_px~ : Double,
@@ -85,6 +88,7 @@ pub fn Spec::Spec(
   {
     axis,
     container,
+    target,
     edge,
     property,
     min_px,
@@ -128,12 +132,24 @@ fn Spec::format_extent(
 }
 
 ///|
-fn set_root_property(name : String, value : String) -> Unit {
-  guard @dom.document().get_document_element() is Some(root) &&
-    root.to_html_element() is Some(html) else {
-    return
-  }
+fn set_element_property(
+  element : @dom.Element,
+  name : String,
+  value : String,
+) -> Unit {
+  guard element.to_html_element() is Some(html) else { return }
   html.get_style().set_property(name, value)
+}
+
+///|
+fn Spec::property_target(
+  self : Spec,
+  container : @dom.Element,
+) -> @dom.Element? {
+  match self.target {
+    Some(selector) => @dom.document().query_selector(selector).to_option()
+    None => Some(container)
+  }
 }
 
 ///|
@@ -163,7 +179,8 @@ fn Spec::root_font_px(self : Spec) -> Double {
 ///|
 fn Spec::apply_pointer(self : Spec, mouse : @dom.MouseEvent) -> Unit {
   guard @dom.document().query_selector(self.container).to_option()
-    is Some(container) else {
+    is Some(container) &&
+    self.property_target(container) is Some(target) else {
     return
   }
   let rect = container.get_bounding_client_rect()
@@ -173,7 +190,8 @@ fn Spec::apply_pointer(self : Spec, mouse : @dom.MouseEvent) -> Unit {
     (Row, Start) => (mouse.get_client_y() - rect.get_top(), rect.get_height())
     (Row, End) => (rect.get_bottom() - mouse.get_client_y(), rect.get_height())
   }
-  set_root_property(
+  set_element_property(
+    target,
     self.property,
     self.format_extent(raw_px~, container_px~, root_font_px=self.root_font_px()),
   )
@@ -196,7 +214,8 @@ fn Spec::apply_key_step(self : Spec, delta : Int32) -> Unit {
   guard self.keyboard_target is Some(target_selector) &&
     @dom.document().query_selector(self.container).to_option()
     is Some(container) &&
-    @dom.document().query_selector(target_selector).to_option() is Some(target) else {
+    @dom.document().query_selector(target_selector).to_option() is Some(target) &&
+    self.property_target(container) is Some(property_target) else {
     return
   }
   let container_rect = container.get_bounding_client_rect()
@@ -205,7 +224,8 @@ fn Spec::apply_key_step(self : Spec, delta : Int32) -> Unit {
     Col => (target_rect.get_width(), container_rect.get_width())
     Row => (target_rect.get_height(), container_rect.get_height())
   }
-  set_root_property(
+  set_element_property(
+    property_target,
     self.property,
     self.format_extent(
       raw_px=current_px + delta.to_double(),
