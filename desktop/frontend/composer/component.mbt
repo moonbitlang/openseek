@@ -897,6 +897,7 @@ fn Model::send_feedback(
   action_emit : @cmd.Emit[Action],
 ) -> (Model, @cmd.Cmd) {
   let request = (@uuid.mint() + @uuid.mint()).replace_all(old="-", new="")
+  let action = FeedbackSubmitted(identity=entry.identity(), request~, message~)
   self.commit_entry_change(
     entry,
     {
@@ -913,16 +914,11 @@ fn Model::send_feedback(
       },
       feedback: Some(Sending(request, command)),
     },
-    @cmd.batch([
-      if clear {
-        clear_submitted_feedback_draft(entry.identity(), command)
-      } else {
-        @cmd.none
-      },
-      action_emit(
-        FeedbackSubmitted(identity=entry.identity(), request~, message~),
-      ),
-    ]),
+    if clear {
+      entry.submit_message(action_emit, action)
+    } else {
+      action_emit(action)
+    },
     action_emit,
   )
 }
@@ -1394,7 +1390,8 @@ fn Model::update(
             ),
           ),
         }),
-        action_emit(
+        entry.submit_message(
+          action_emit,
           ShellCommandSubmitted(
             identity=entry.identity(),
             command=command.to_owned(),
@@ -1434,8 +1431,9 @@ fn Model::update(
           }) else {
           return (self.with_entry(entry), @cmd.none)
         }
-        // Expand the draft itself, not just the payload, so the pending
-        // submission records the text that was sent, as the root holds it.
+        // Compare the DOM with the original text but track the expanded
+        // draft for acknowledgement by the root.
+        let editor = entry
         let entry = { ..entry, draft: input.expanded(entry.draft), }
         let attachments = entry.attachment_requests.map(request => {
           request.source
@@ -1452,7 +1450,8 @@ fn Model::update(
               ),
             ),
           }),
-          action_emit(
+          editor.submit_message(
+            action_emit,
             match entry.submission_choice(input) {
               Some(choice) =>
                 FollowupSubmitted(
