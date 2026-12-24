@@ -9,122 +9,80 @@ fn Model::with_status_conversation(
 }
 
 ///|
-test "Cloud status readiness ignores Local bridge and provider settings" {
-  let cloud = integrated_cloud_model().with_dev(dev => {
-    ..dev,
-    bridge: BridgeLost("offline"),
-  })
-  assert_true(cloud.cloud_display_status() is Some(Ready))
-  assert_true(cloud.display_status() is Unavailable("offline"))
-  assert_true({ ..cloud, account: None, }.cloud_display_status() is None)
-  assert_true(
-    { ..cloud, cloud: { ..cloud.cloud, user_id: Some("another-account"), }, }.cloud_display_status()
-    is None,
+test "Cloud context yield ignores Local bridge and requires matching active account" {
+  let yielded = integrated_cloud_model()
+    .with_dev(dev => { ..dev, bridge: BridgeLost("offline"), })
+    .with_status_conversation(conv => {
+      ..conv,
+      records: [
+        {
+          task_id: "task-1",
+          kind: "task_finished",
+          data: {
+            "status": "incomplete",
+            "result": { "status": "context_yield" },
+          },
+          engine_sequence: None,
+          created_at: 100,
+        },
+      ],
+    })
+  assert_true(yielded.cloud_context_yielded())
+  assert_false({ ..yielded, account: None, }.cloud_context_yielded())
+  assert_false(
+    {
+      ..yielded,
+      cloud: { ..yielded.cloud, user_id: Some("another-account"), },
+    }.cloud_context_yielded(),
   )
-  let host_model = test_model()
-  assert_true(host_model.display_status() is Ready)
-  assert_true(
-    host_model.with_host_endpoint(deepseek_key_saved=false).display_status()
-    is ApiKeyRequired,
+  assert_false(
+    yielded
+    .with_status_conversation(conv => { ..conv, loading: true, })
+    .cloud_context_yielded(),
   )
-}
-
-///|
-test "Cloud status covers draft creation, loading, failure and archived read-only" {
-  let model = integrated_cloud_model()
-  let (_, draft) = update(test_dispatch(), CloudAction(@cloud.Create), model)
-  assert_true(draft.cloud_display_status() is Some(Ready))
-  assert_true(submit_blank_cloud(draft).cloud_display_status() is Some(Running))
-  let loading = model.with_status_conversation(conv => {
-    ..conv,
-    loading: true,
-  })
-  assert_true(loading.cloud_display_status() is Some(Loading))
-  let failed = loading.with_status_conversation(conv => {
-    ..conv,
-    loading: false,
-    history_required: true,
-    notice: Some(Failure(Unreachable)),
-  })
-  assert_true(failed.cloud_display_status() is Some(Errored))
+  assert_false(
+    yielded
+    .with_status_conversation(conv => {
+      ..conv,
+      notice: Some(Failure(Unreachable)),
+    })
+    .cloud_context_yielded(),
+  )
+  assert_false(
+    yielded
+    .with_status_conversation(conv => { ..conv, generating: true, })
+    .cloud_context_yielded(),
+  )
   let archived = {
-    ..model,
+    ..yielded,
     cloud: {
-      ..model.cloud,
-      sessions: model.cloud.sessions.map(session => {
+      ..yielded.cloud,
+      sessions: yielded.cloud.sessions.map(session => {
         ..session,
         archived: true,
       }),
     },
   }
-  let status = archived.cloud_display_status().unwrap()
-  assert_true(status is ReadOnly)
-  assert_eq(status.label(), "Archived conversation · Read only")
-  assert_true(status.kind() is Neutral)
-  assert_eq(
-    Status::Loading.label(locale=SimplifiedChinese),
-    "正在加载对话…",
+  assert_false(archived.cloud_context_yielded())
+  let host_model = test_model()
+  assert_true(host_model.settings_status() is Ready)
+  assert_true(
+    host_model.with_host_endpoint(deepseek_key_saved=false).settings_status()
+    is ApiKeyRequired,
   )
 }
 
 ///|
-test "Cloud status reports admission and the existing engine step" {
-  let model = integrated_cloud_model()
-  let (_, sending) = update(
-    test_dispatch(),
-    ComposerAction(
-      @composer.DraftSubmitted(identity=model.composer_input().identity, draft={
-        task: "hello",
-        images: [],
-        mentions: [],
-      }),
-    ),
-    model,
-  )
-  assert_true(sending.cloud_display_status() is Some(Running))
-  let running = sending.with_status_conversation(conv => {
-    ..conv,
-    generating: true,
-    pending: None,
-    heartbeat: Some({
-      stage: @transcript.Working,
-      step: None,
-      started_ms: None,
-      tokens: 0,
-    }),
-  })
-  assert_true(running.cloud_display_status() is Some(Running))
-  let step = running.with_status_conversation(conv => {
-    ..conv,
-    heartbeat: Some({
-      stage: @transcript.Working,
-      step: Some(3),
-      started_ms: None,
-      tokens: 0,
-    }),
-    retrying: Some(
-      @transcript.Retrying(attempt=1, max_attempts=3, reason="network"),
-    ),
-  })
-  assert_true(step.cloud_display_status() is Some(Step(Some(3))))
-  let polled = running.with_status_conversation(conv => {
-    ..conv,
-    heartbeat: None,
-  })
-  assert_true(polled.cloud_display_status() is Some(Running))
-}
-
-///|
-test "Cloud status uses the authoritative result and clears it for the next task" {
+test "Cloud outcome uses the authoritative result and clears it for the next task" {
   let model = integrated_cloud_model()
   for
-    (outer, wire, label, css) in [
-      ("completed", "completed", "Finished", "ok"),
-      ("completed", "ok", "Finished", "ok"),
-      ("incomplete", "context_yield", "Context limit reached", "warn"),
-      ("failed", "max_steps_exhausted", "Max steps exhausted", "warn"),
-      ("failed", "aborted", "Aborted", "warn"),
-      ("failed", "failed", "Failed", "danger"),
+    (outer, wire, expected) in [
+      ("completed", "completed", RunOutcome::Completed),
+      ("completed", "ok", RunOutcome::Completed),
+      ("incomplete", "context_yield", RunOutcome::ContextYield),
+      ("failed", "max_steps_exhausted", RunOutcome::MaxStepsExhausted),
+      ("failed", "aborted", RunOutcome::Aborted),
+      ("failed", "failed", RunOutcome::RunFailed),
     ] {
     let finished = model.with_status_conversation(conv => {
       ..conv,
@@ -138,9 +96,11 @@ test "Cloud status uses the authoritative result and clears it for the next task
         },
       ],
     })
-    let status = finished.cloud_display_status().unwrap()
-    assert_eq(status.label(), label)
-    assert_eq(status.kind().css(), css)
+    assert_true(
+      cloud_recorded_outcome(finished.cloud.conversations["cloud-a"]) ==
+      Some(expected),
+    )
+    assert_eq(finished.cloud_context_yielded(), expected is ContextYield)
     for kind in ["user", "task_started"] {
       let next = finished.with_status_conversation(conv => {
         ..conv,
@@ -154,7 +114,10 @@ test "Cloud status uses the authoritative result and clears it for the next task
           },
         ],
       })
-      assert_true(next.cloud_display_status() is Some(Ready))
+      assert_true(
+        cloud_recorded_outcome(next.cloud.conversations["cloud-a"]) is None,
+      )
+      assert_false(next.cloud_context_yielded())
     }
     let streamed = model.with_status_conversation(conv => {
       ..conv,
@@ -168,7 +131,11 @@ test "Cloud status uses the authoritative result and clears it for the next task
         },
       ],
     })
-    assert_eq(streamed.cloud_display_status().unwrap().label(), label)
+    assert_true(
+      cloud_recorded_outcome(streamed.cloud.conversations["cloud-a"]) ==
+      Some(expected),
+    )
+    assert_eq(streamed.cloud_context_yielded(), expected is ContextYield)
   }
   let failed = model.with_status_conversation(conv => {
     ..conv,
@@ -182,14 +149,17 @@ test "Cloud status uses the authoritative result and clears it for the next task
       },
     ],
   })
-  assert_true(failed.cloud_display_status() is Some(Failed))
   assert_true(
-    cloud_record_status(Ready, "task_finished", {
+    cloud_recorded_outcome(failed.cloud.conversations["cloud-a"])
+    is Some(RunFailed),
+  )
+  assert_true(
+    cloud_record_outcome(None, "task_finished", {
       "status": "failed",
       "result": { "status": "completed" },
       "reason": "persistence failure",
     })
-    is Failed,
+    is Some(RunFailed),
   )
 }
 
@@ -228,7 +198,6 @@ test "Cloud submission renders user prompt immediately across creation, admissio
   )
   let created_conv = created.cloud.conversations["new-cloud"]
   assert_true(created.chat_column() is CloudTranscript(..))
-  assert_true(created.cloud_display_status() is Some(Running))
   assert_true(created.composer_input().detach_pending_submission)
   assert_true(
     cloud_transcript_run(created_conv) is Some({ stage: Working, .. }),

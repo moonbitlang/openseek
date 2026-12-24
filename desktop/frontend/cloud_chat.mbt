@@ -1148,7 +1148,7 @@ fn Model::cloud_composer_input_for(
           )
         }
         if self.cloud_identity() == Some(owner) &&
-          self.cloud_display_status() is Some(Finished(ContextYield)) &&
+          self.cloud_context_yielded() &&
           !conversation.controls.is_compacting() &&
           !conversation.controls.is_compact_queued() {
           context.push(
@@ -1422,10 +1422,10 @@ fn cloud_chat_row(
         unseen_outcome=if !archived &&
           conversation is Some({ unseen_finish: true, .. } as conversation) {
           Some(
-            match cloud_recorded_status(conversation) {
-              Finished(Completed) => @conversation.Completed
-              Failed | Errored => @conversation.Failed
-              Finished(Aborted) => @conversation.Stopped
+            match cloud_recorded_outcome(conversation) {
+              Some(Completed) => @conversation.Completed
+              Some(RunFailed) => @conversation.Failed
+              Some(Aborted) => @conversation.Stopped
               _ => @conversation.Ended
             },
           )

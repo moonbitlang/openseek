@@ -234,11 +234,11 @@ fn cloud_finished_notification(
     before.last_finished_task != Some(event.task_id) else {
     return None
   }
-  let status = match cloud_record_status(Ready, event.kind, event.data) {
-    Finished(Completed) => "finished"
-    Finished(Aborted) => "cancelled"
-    Finished(MaxStepsExhausted) => "max_steps_exhausted"
-    Finished(ContextYield) => "context_yield"
+  let status = match cloud_record_outcome(None, event.kind, event.data) {
+    Some(Completed) => "finished"
+    Some(Aborted) => "cancelled"
+    Some(MaxStepsExhausted) => "max_steps_exhausted"
+    Some(ContextYield) => "context_yield"
     _ => "failed"
   }
   let mut answer = None

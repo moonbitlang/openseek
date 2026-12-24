@@ -180,24 +180,6 @@ main {
   flex-shrink: 0;
 }
 
-.run-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  white-space: nowrap;
-}
-.run-status.accent .run-text {
-  color: var(--color-text-secondary);
-}
-
-.run-text {
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .run-dot {
   width: 7px;
   height: 7px;
@@ -206,26 +188,8 @@ main {
   background: var(--color-text-muted);
   flex: 0 0 auto;
 }
-.run-dot.ok {
-  background: var(--color-success);
-}
-.run-dot.warn {
-  background: var(--color-warning);
-}
 .run-dot.danger {
   background: var(--color-danger);
-}
-.run-dot.accent {
-  background: var(--color-text-secondary);
-}
-.run-dot.running {
-  --spinner-stroke: 2px;
-  color: var(--color-text-secondary);
-  background: transparent;
-  animation-duration: 0.9s;
-}
-.run-dot.pulse {
-  animation: pulseDot 1.6s ease-out infinite;
 }
 
 /* The shell owns one panel control across both headers. Reserve its space
@@ -254,8 +218,7 @@ main > .conversation-load-state {
    Keep SSH recovery controls reachable before secondary header metadata. */
 @container main-pane (max-width: 700px) {
   .topbar:has(.ssh-context) .topbar-workspace,
-  .topbar:has(.ssh-context) .pill,
-  .topbar:has(.ssh-context) .run-status {
+  .topbar:has(.ssh-context) .pill {
     display: none;
   }
   .ssh-context .ssh-status > span:last-child {

@@ -264,7 +264,8 @@ test('Cloud InteractiveAnswer submission and sendFollowUpMessage work on idle an
   });
   await expect(page.locator('#transcript .msg.user .mention-chip').last()).toContainText('50% sequential');
   await expect(page.locator('#transcript')).not.toContainText('<interactive_answer>');
-  await expect(page.locator('main .run-status')).toHaveText('Finished');
+  await expect(page.locator('#transcript')).toContainText('calculation complete.');
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
 
   // 2. Idle sendFollowUpMessage succeeds while keeping the unsent draft intact.
   await draft.fill('Keep my unsent Cloud draft');

@@ -9908,7 +9908,8 @@ test "session rotation activates a fresh conversation, keeping the old one" {
   inspect(next.active_session, content="desktop-fresh")
   inspect(next.active().messages.length(), content="0")
   inspect(next.active().turn.usage_tokens, content="0")
-  assert_true(next.display_status() is Ready)
+  assert_false(next.active().is_running())
+  assert_true(next.settings_status() is Ready)
   // The previous conversation keeps running in the background.
   guard next.find_conversation(@interop.ChannelId::Local, "desktop-test")
     is Some(old) else {
@@ -11125,7 +11126,7 @@ test "socket losses mark the bridge lost at the third consecutive drop" {
     three,
   )
   assert_true(four.bridge_state() is BridgeLost(_))
-  assert_true(four.display_status() is Reconnecting)
+  assert_true(four.focused_device().unwrap().reconnect_failures > 0)
 }
 
 ///|
@@ -11910,7 +11911,8 @@ test "a foreground load preserves state through retries and reports exhaustion" 
   )
   // The conversation on screen keeps its transcript and status untouched.
   inspect(next.active().messages.length(), content="0")
-  assert_true(next.display_status() is Ready)
+  assert_false(next.active().is_running())
+  assert_true(next.settings_status() is Ready)
 }
 
 ///|
@@ -12141,7 +12143,8 @@ test "session loaded swaps the active conversation onto the stored session" {
     once.active().checkout,
     project_checkout(@interop.ChannelId::Local.test_project()),
   )
-  assert_true(once.display_status() is Ready)
+  assert_false(once.active().is_running())
+  assert_true(once.settings_status() is Ready)
   inspect(twice.active().messages.length(), content="2")
 }
 
@@ -13410,7 +13413,6 @@ test "a background run finishes without disturbing the conversation on screen" {
   assert_true(bg.run is NoRun(ended=Some(RunFinished(_))))
   // The conversation on screen is still running its own turn.
   inspect(next.active().is_running(), content="true")
-  assert_true(next.display_status() is Running)
 }
 
 ///|
@@ -14075,7 +14077,7 @@ test "the official endpoint requires a key, a custom endpoint a URL" {
     provider=Deepseek,
   )
   assert_false(official.api_ready())
-  assert_true(official.display_status() is ApiKeyRequired)
+  assert_true(official.settings_status() is ApiKeyRequired)
   assert_true(official.with_host_endpoint(deepseek_key_saved=true).api_ready())
   // The GLM provider is gated on its own key, never DeepSeek's.
   let glm = test_model().with_host_endpoint(
@@ -14084,14 +14086,14 @@ test "the official endpoint requires a key, a custom endpoint a URL" {
     provider=Glm,
   )
   assert_false(glm.api_ready())
-  assert_true(glm.display_status() is ApiKeyRequired)
+  assert_true(glm.settings_status() is ApiKeyRequired)
   assert_true(glm.with_host_endpoint(glm_key_saved=true).api_ready())
   let custom = test_model().with_host_endpoint(
     custom_api_url="",
     provider=Custom,
   )
   assert_false(custom.api_ready())
-  assert_true(custom.display_status() is SetupRequired)
+  assert_true(custom.settings_status() is SetupRequired)
   let configured = custom.with_host_endpoint(
     custom_api_url="https://proxy.example/chat/completions",
   )
@@ -14518,7 +14520,7 @@ test "an unusable first settings snapshot opens the setup modal" {
   assert_true(zero_config.screen is Chat)
   assert_true(zero_config.api_setup.is_open())
   assert_true(zero_config.api_provider() is Deepseek)
-  assert_true(zero_config.display_status() is ApiKeyRequired)
+  assert_true(zero_config.settings_status() is ApiKeyRequired)
   let (_, keyless) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -14529,7 +14531,7 @@ test "an unusable first settings snapshot opens the setup modal" {
   )
   assert_true(keyless.screen is Chat)
   assert_true(keyless.api_setup.is_open())
-  assert_true(keyless.display_status() is ApiKeyRequired)
+  assert_true(keyless.settings_status() is ApiKeyRequired)
   let (_, restored) = update_dev(
     dispatch,
     HostSettingsLoaded(
@@ -14709,7 +14711,7 @@ test "the GLM provider aligns only a fresh chat to its model family" {
   assert_true(running.api_provider() is Glm)
   assert_true(running.default_model is Glm(G53))
   assert_true(running.active().engine_model is Deepseek(V4Pro))
-  assert_true(running.display_status() is Running)
+  assert_true(running.active().is_running())
 }
 
 ///|
@@ -15905,8 +15907,8 @@ test "update is pure: a provider change is idempotent" {
   inspect(twice.setup_api_key, content="")
   inspect(once.host_settings_mirror().pending.length(), content="1")
   inspect(twice.host_settings_mirror().pending.length(), content="1")
-  assert_true(once.display_status() is ApiKeyRequired)
-  assert_true(twice.display_status() is ApiKeyRequired)
+  assert_true(once.settings_status() is ApiKeyRequired)
+  assert_true(twice.settings_status() is ApiKeyRequired)
 }
 
 ///|
@@ -19692,12 +19694,11 @@ test "context yield settles after its automatic checkpoint" {
   )
   assert_true(settled.active().controls.compaction is NotCompacting)
   assert_false(settled.active().is_running())
-  guard settled.display_status() is Finished(outcome) else {
+  guard settled.active().run is NoRun(ended=Some(RunFinished(outcome))) else {
     fail("expected a finished status")
   }
   assert_true(outcome is ContextYield)
   inspect(outcome.label(), content="Context limit reached")
-  assert_true(settled.display_status().kind() is Warn)
 }
 
 ///|
