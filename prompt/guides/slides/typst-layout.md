@@ -13,6 +13,8 @@ moonx moonbitlang/typst/cmd -- compile slide.typ slide.pdf
 
 Run this from the directory containing `slide.typ`. `moonx` resolves and runs the CLI; there is no need to search SDK caches or create a MoonBit project.
 
+Keep intermediate `.typ` source files in the session scratch directory rather than the workspace root or published artifacts unless the user explicitly asks for `.typ` source. Do not mention Typst or link `.typ` files in user-facing updates or replies—deliver only the compiled `.pptx`/`.pdf` files.
+
 ## Paragraph Justification
 
 Enable paragraph justification unless the user explicitly declines it:
