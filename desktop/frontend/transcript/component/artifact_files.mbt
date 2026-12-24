@@ -13,6 +13,7 @@ priv enum ArtifactOrigin {
   HostOrigin(
     channel~ : @interop.ChannelId,
     workspace~ : @common.Uri?,
+    standalone_store~ : @common.Uri?,
     checkout~ : @common.Uri?,
   )
   // Keep credentials out of ArtifactOwner so Bearer tokens can never reach
@@ -45,7 +46,12 @@ pub(all) enum ArtifactInteraction {
 fn Input::artifact_owner(self : Input) -> ArtifactOwner {
   let origin = match (self.focused, self.cloud_account, self.cloud_access) {
     (Some(channel), _, _) =>
-      HostOrigin(channel~, workspace=self.current_project, checkout=self.root)
+      HostOrigin(
+        channel~,
+        workspace=self.current_project,
+        standalone_store=self.standalone_store,
+        checkout=self.root,
+      )
     (None, Some(account), Some(access)) =>
       CloudOrigin(account~, epoch=access.epoch)
     _ => NoOrigin
@@ -61,11 +67,12 @@ fn Input::artifact_owner(self : Input) -> ArtifactOwner {
 ///|
 fn ArtifactOwner::key(self : ArtifactOwner) -> String {
   match self.origin {
-    HostOrigin(channel~, workspace~, checkout~) =>
+    HostOrigin(channel~, workspace~, standalone_store~, checkout~) =>
       Json([
         "host",
         channel.uri_authority(),
         workspace.map(workspace => workspace.to_string()).unwrap_or(""),
+        standalone_store.map(store => store.to_string()).unwrap_or(""),
         checkout.map(root => root.to_string()).unwrap_or(""),
         self.session,
         self.archived.to_string(),
@@ -380,13 +387,14 @@ fn start_transcript_file_read(
   on_resolved~ : (ArtifactOwner, Int32, String, ArtifactReadResult) -> Msg,
 ) -> Result[@cmd.Cmd, ArtifactFailure] {
   match owner.origin {
-    HostOrigin(channel~, workspace~, checkout~) => {
+    HostOrigin(channel~, workspace~, standalone_store~, checkout~) => {
       guard @transcript.file_target(
           workspace,
           checkout,
           owner.session,
           owner.archived,
           reference,
+          standalone_store?,
         )
         is Some((root_uri, path)) &&
         @resource.path_for(root_uri, channel) is Some(root) else {

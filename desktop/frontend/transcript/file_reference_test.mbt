@@ -70,4 +70,63 @@ test "session file paths follow their workspace, archive and fork while workspac
     ),
     Some((checkout, "artifact/nested/page.html")),
   )
+  // Standalone (No Project) conversations store live and archived session
+  // artifacts directly under their global conversation store root.
+  guard @resource.of_path(@interop.Local, "/home/user/.openseek/conversation")
+    is Some(standalone_store) else {
+    fail("expected an absolute standalone store root")
+  }
+  guard @resource.of_path(
+      @interop.Local,
+      "/home/user/.openseek/conversation/workspaces/chat-1",
+    )
+    is Some(standalone_checkout) else {
+    fail("expected an absolute standalone checkout root")
+  }
+  assert_eq(
+    @transcript.file_target(
+      None,
+      Some(standalone_checkout),
+      "chat-1",
+      false,
+      canonical,
+      standalone_store~,
+    ),
+    Some((standalone_store, "sessions/chat-1/artifacts/dashboard-v1.html")),
+  )
+  assert_eq(
+    @transcript.file_target(
+      None,
+      Some(standalone_checkout),
+      "chat-1",
+      true,
+      canonical,
+      standalone_store~,
+    ),
+    Some(
+      (standalone_store, "archived/sessions/chat-1/artifacts/dashboard-v1.html"),
+    ),
+  )
+  assert_eq(
+    @transcript.file_target(
+      None,
+      Some(standalone_checkout),
+      "chat-1",
+      false,
+      path,
+      standalone_store~,
+    ),
+    Some((standalone_store, "sessions/chat-1/scratch/artifact/page.html")),
+  )
+  assert_eq(
+    @transcript.file_target(
+      None,
+      Some(standalone_checkout),
+      "chat-1",
+      false,
+      "artifact/nested/page.html",
+      standalone_store~,
+    ),
+    Some((standalone_checkout, "artifact/nested/page.html")),
+  )
 }

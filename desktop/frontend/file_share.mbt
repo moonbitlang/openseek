@@ -1,9 +1,8 @@
 ///|
-/// Return the Local Host conversation's project root when `file` lies under
-/// that conversation's durable session `artifacts/` or legacy
-/// `scratch/artifact/` directory. This keeps Share and Preview working when a
-/// conversation runs inside a git worktree whose checkout root differs from
-/// `conversation.project()`.
+/// Return the Local Host conversation's owning store root when `file` lies
+/// under that conversation's durable session `artifacts/` or legacy
+/// `scratch/artifact/` directory. This keeps Share and Preview working both in
+/// git worktrees and in standalone ("No Project") conversations.
 fn Model::host_session_artifact_root(
   self : Model,
   file : @common.Uri,
@@ -20,27 +19,41 @@ fn Model::host_session_artifact_root(
     !session.contains("\\") else {
     return None
   }
-  guard conversation.project() is Some(project) else { return None }
-  let store = if conversation.is_archived_read_only() {
-    ".openseek/archived"
-  } else {
-    ".openseek"
+  let (root, prefix) = match conversation.project() {
+    Some(project) =>
+      (
+        project,
+        if conversation.is_archived_read_only() {
+          ".openseek/archived/"
+        } else {
+          ".openseek/"
+        },
+      )
+    None =>
+      (
+        @common.ext_uri.dirname(conversation.store()),
+        if conversation.is_archived_read_only() {
+          "archived/"
+        } else {
+          ""
+        },
+      )
   }
   let artifacts_dir = @resource.join_relative(
-    project,
-    Relative("\{store}/sessions/\{session}/artifacts"),
+    root,
+    Relative("\{prefix}sessions/\{session}/artifacts"),
   )
   if @resource.relative_to(file, artifacts_dir) is Some(relative) &&
     !relative.is_root() {
-    return Some(project)
+    return Some(root)
   }
   let legacy_dir = @resource.join_relative(
-    project,
-    Relative("\{store}/sessions/\{session}/scratch/artifact"),
+    root,
+    Relative("\{prefix}sessions/\{session}/scratch/artifact"),
   )
   if @resource.relative_to(file, legacy_dir) is Some(relative) &&
     !relative.is_root() {
-    return Some(project)
+    return Some(root)
   }
   None
 }
