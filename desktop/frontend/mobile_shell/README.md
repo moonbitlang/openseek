@@ -15,7 +15,7 @@ Source of truth for wire names, dependencies, and schemas:
 - Negotiation is capability-based, never platform-name-based. A domain is granted only when both the domain and every transitive dependency in [protocol.mbt](protocol.mbt) are offered. Unknown or duplicate offers are ignored.
 - Each document mints a unique `documentId` and replies with `hello`. Hosts must verify the committed document's `window.consoleMobileShellV2.documentId` before applying snapshots or sending commands.
 - Unclaimed capabilities retain their existing Web path; Web, Desktop, and iOS remain unaffected when newer domains are unoffered.
-- **`transcriptOnly`**: Negotiated only when the host offers the complete required native UI set in [protocol.mbt](protocol.mbt). When active, the frontend mounts only the transcript and headless V2 publishers (skipping desktop chrome, sidebars, web dialogs, and overlays). `exportSave` is negotiated independently.
+- **`transcriptOnly`**: Negotiated only when the host offers the complete required native UI set in [protocol.mbt](protocol.mbt). `exportSave` is negotiated independently.
 - **No `terminal` domain**: Mobile hosts do not support Terminal.
 
 ## 2. Scoping & Lifetime Invariants
