@@ -400,6 +400,13 @@ pub fn State::handle(
 ) -> (@cmd.Cmd, State, Event?) {
   let event : Event? = match msg {
     Notify(event) => Some(event)
+    LinkClicked(key~, url~) =>
+      if self.open &&
+        self.active_tab(input.ctx).map(tab => tab.key) == Some(key) {
+        Some(LinkActivated(url~))
+      } else {
+        None
+      }
     _ => None
   }
   // Tab keys and terminal ids are UUIDs, so a delayed reply from a retired
@@ -659,7 +666,7 @@ fn update(
         Some(tab) => (@cmd.none, retire_command_tab(state, ctx, tab.key))
         None => (@cmd.none, state)
       }
-    Notify(_) => (@cmd.none, state)
+    Notify(_) | LinkClicked(..) => (@cmd.none, state)
     RevealCommand(shell~) =>
       match
         state.tabs

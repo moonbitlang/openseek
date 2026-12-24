@@ -405,3 +405,144 @@ test "Handle::focus consumes a sequence once across remounts" {
   second.focus(seq=4)
   assert_eq((state.get_with_string("focusCalls") : Int32), 2)
 }
+
+///|
+fn make_mock_mouse_event(
+  button~ : Int32 = 0,
+  meta_key~ : Bool = false,
+  ctrl_key~ : Bool = false,
+  alt_key~ : Bool = false,
+  shift_key~ : Bool = false,
+) -> @js.Value {
+  let ev = @js.Object::new()
+  ev["button"] = button
+  ev["metaKey"] = meta_key
+  ev["ctrlKey"] = ctrl_key
+  ev["altKey"] = alt_key
+  ev["shiftKey"] = shift_key
+  ev.to_value()
+}
+
+///|
+fn make_mock_link_term(
+  mouse_tracking_mode~ : String = "none",
+  selected~ : Bool = false,
+) -> @js.Value {
+  let modes = @js.Object::new()
+  modes["mouseTrackingMode"] = mouse_tracking_mode
+  let term = @js.Object::new()
+  term["modes"] = modes.to_value()
+  term["options"] = @js.Object::new().to_value()
+  term["hasSelection"] = () => selected
+  term.to_value()
+}
+
+///|
+test "is_supported_link_url accepts http, https, and file and rejects unsafe schemes" {
+  assert_true(is_supported_link_url("https://example.com/docs"))
+  assert_true(is_supported_link_url("HTTP://127.0.0.1:8080/"))
+  assert_true(is_supported_link_url("file:///Users/alice/src/main.mbt:228"))
+  assert_true(is_supported_link_url("FILE://localhost/workspace/a.mbt"))
+  assert_false(is_supported_link_url(""))
+  assert_false(is_supported_link_url("   "))
+  assert_false(is_supported_link_url("javascript:alert(1)"))
+  assert_false(
+    is_supported_link_url("data:text/html,<script>alert(1)</script>"),
+  )
+  assert_false(is_supported_link_url("mailto:user@example.com"))
+  assert_false(is_supported_link_url("vscode://file/tmp/a.mbt"))
+  assert_false(is_supported_link_url("https://example.com/\nfoo"))
+}
+
+///|
+test "should_activate_link enforces Cmd/Ctrl in TUI mouse mode and preserves normal clicks" {
+  let normal_term = make_mock_link_term(mouse_tracking_mode="none")
+  let mouse_term = make_mock_link_term(mouse_tracking_mode="vt200")
+  let selected_term = make_mock_link_term(
+    mouse_tracking_mode="none",
+    selected=true,
+  )
+  let plain_click = make_mock_mouse_event()
+  let right_click = make_mock_mouse_event(button=2)
+  let cmd_click = make_mock_mouse_event(meta_key=true)
+  let ctrl_click = make_mock_mouse_event(ctrl_key=true)
+  let alt_click = make_mock_mouse_event(alt_key=true)
+
+  // Normal shell mode: plain click and Cmd/Ctrl+click work; right-click,
+  // active text selection, and macOS Option-click do not activate links.
+  assert_true(should_activate_link(normal_term, plain_click, is_apple=true))
+  assert_true(should_activate_link(normal_term, plain_click, is_apple=false))
+  assert_true(should_activate_link(normal_term, cmd_click, is_apple=true))
+  assert_true(should_activate_link(normal_term, ctrl_click, is_apple=false))
+  assert_false(should_activate_link(normal_term, right_click, is_apple=true))
+  assert_false(should_activate_link(normal_term, alt_click, is_apple=true))
+  assert_true(should_activate_link(normal_term, alt_click, is_apple=false))
+  assert_false(should_activate_link(selected_term, plain_click, is_apple=true))
+  assert_false(should_activate_link(selected_term, cmd_click, is_apple=true))
+
+  // TUI mouse-reporting mode: plain clicks go to the TUI; only Cmd+click
+  // (macOS) or Ctrl+click (non-macOS) activates links.
+  assert_false(should_activate_link(mouse_term, plain_click, is_apple=true))
+  assert_false(should_activate_link(mouse_term, plain_click, is_apple=false))
+  assert_true(should_activate_link(mouse_term, cmd_click, is_apple=true))
+  assert_false(should_activate_link(mouse_term, ctrl_click, is_apple=true))
+  assert_true(should_activate_link(mouse_term, ctrl_click, is_apple=false))
+  assert_false(should_activate_link(mouse_term, cmd_click, is_apple=false))
+  assert_false(should_activate_link(mouse_term, alt_click, is_apple=true))
+}
+
+///|
+test "install_link_handlers configures OSC 8 linkHandler with allowNonHttpProtocols and filters activation" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+  let modes = @js.Object::new()
+  modes["mouseTrackingMode"] = "none"
+  handle.mounted.term.set_with_string("modes", modes.to_value())
+  let activated : Array[String] = []
+  let empty_module = @js.Object::new().to_value()
+  handle.mounted.install_link_handlers(
+    empty_module,
+    _ => (),
+    url => {
+      activated.push(url)
+      @cmd.none
+    },
+    is_apple=true,
+  )
+  let options : @js.Value = handle.mounted.term.get_with_string("options")
+  guard js_prop(options, "linkHandler") is Some(handler) else {
+    fail("expected linkHandler to be installed on term.options")
+  }
+  assert_true(js_bool(handler, "allowNonHttpProtocols"))
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    make_mock_mouse_event(),
+    @js.Value::cast_from("file:///workspace/src/cc/ast.mbt:228"),
+    @js.Object::new().to_value(),
+  ])
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    make_mock_mouse_event(),
+    @js.Value::cast_from("javascript:alert(1)"),
+    @js.Object::new().to_value(),
+  ])
+  assert_eq(activated, ["file:///workspace/src/cc/ast.mbt:228"])
+
+  // Switch to mouse reporting mode: plain click is ignored, Cmd+click opens.
+  modes["mouseTrackingMode"] = "vt200"
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    make_mock_mouse_event(),
+    @js.Value::cast_from("https://example.com/ignored"),
+    @js.Object::new().to_value(),
+  ])
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    make_mock_mouse_event(meta_key=true),
+    @js.Value::cast_from("https://example.com/opened"),
+    @js.Object::new().to_value(),
+  ])
+  assert_eq(activated, [
+    "file:///workspace/src/cc/ast.mbt:228", "https://example.com/opened",
+  ])
+  handle.mounted.detach_listeners()
+}

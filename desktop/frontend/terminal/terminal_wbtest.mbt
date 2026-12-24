@@ -1059,3 +1059,46 @@ test "State::handle surfaces narrowed boundary Events and Msg::requests_open cla
     ),
   )
 }
+
+///|
+test "LinkClicked is fenced to the visible active tab of the current workspace" {
+  let (ctx, input, _, emit) = command_fixture("link-fence")
+  let (_, state) = update(emit, ToggleTerminal, State::empty(), ctx)
+  let first_key = state.tabs[0].key
+  let click_first = LinkClicked(
+    key=first_key,
+    url="file:///work/project/src/main.mbt:10",
+  )
+  assert_true(click_first.is_link_activation())
+  assert_false(ToggleTerminal.is_link_activation())
+
+  // Active visible tab emits LinkActivated.
+  let (_, _, active_event) = state.handle(emit, click_first, input)
+  assert_true(
+    active_event
+    is Some(LinkActivated(url="file:///work/project/src/main.mbt:10")),
+  )
+
+  // Opening a second tab makes the first tab inactive; stale clicks on it drop.
+  let (_, two_tabs) = update(emit, NewTerminal, state, ctx)
+  let (_, _, stale_tab_event) = two_tabs.handle(emit, click_first, input)
+  assert_true(stale_tab_event is None)
+
+  // Hiding the terminal panel also suppresses stale link clicks.
+  let (_, hidden) = update(emit, ToggleTerminal, state, ctx)
+  let (_, _, hidden_event) = hidden.handle(emit, click_first, input)
+  assert_true(hidden_event is None)
+
+  // Switching to another workspace suppresses clicks from the previous workspace.
+  guard @resource.of_path(@interop.ChannelId::Local, "/work/other")
+    is Some(other_workspace) else {
+    fail("other workspace fixture was invalid")
+  }
+  let other_input = Input(
+    ctx=local_ctx("other-session", @interop.WorkspaceRoot(root=other_workspace)),
+    live_channels=[@interop.ChannelId::Local],
+    has_devices=true,
+  )
+  let (_, _, other_ws_event) = state.handle(emit, click_first, other_input)
+  assert_true(other_ws_event is None)
+}

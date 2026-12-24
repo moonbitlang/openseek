@@ -4701,11 +4701,7 @@ fn update_msg(
       match event {
         None => (cmd, model)
         Some(@terminal.LinkActivated(url~)) => {
-          let (open_cmd, model) = update_msg(
-            dispatch,
-            ExternalLinkClicked(url),
-            model,
-          )
+          let (open_cmd, model) = open_terminal_link(dispatch, model, url)
           (@cmd.batch([cmd, open_cmd]), model)
         }
         Some(@terminal.InputFailed(message~)) => {

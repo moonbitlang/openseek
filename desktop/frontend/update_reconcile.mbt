@@ -144,19 +144,22 @@ fn Msg::opens_file_before_panel_reconciliation(
   self is OpenPathResolved(_, Editor(_)) ||
   (
     model.cloud_selected() &&
-    self
-    is (OpenFile(_)
-    | OpenWorkspaceFile(_)
-    | CloudSubagentLink(_)
-    | TranscriptLinkOpened(..)
-    | TranscriptLocationOpened(_, ..)
-    | ComposerAction(@composer.MentionOpened(..))
-    | FileEditor(
-      @fileeditor.SearchMatchSelected(..)
-      | @fileeditor.FileSelected(..)
-      | @fileeditor.OpenNavigationLocation(..),
+    (
+      self
+      is (OpenFile(_)
+      | OpenWorkspaceFile(_)
+      | CloudSubagentLink(_)
+      | TranscriptLinkOpened(..)
+      | TranscriptLocationOpened(_, ..)
+      | ComposerAction(@composer.MentionOpened(..))
+      | FileEditor(
+        @fileeditor.SearchMatchSelected(..)
+        | @fileeditor.FileSelected(..)
+        | @fileeditor.OpenNavigationLocation(..),
+      )
+      | QuickOpen(@quick_open.Pick(_))) ||
+      (self is Terminal(msg) && msg.is_link_activation())
     )
-    | QuickOpen(@quick_open.Pick(_)))
   )
 }
 

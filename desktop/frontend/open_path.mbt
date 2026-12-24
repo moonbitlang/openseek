@@ -188,18 +188,42 @@ fn parse_editor_position_suffix(
     }
   }
 
-  if path.rev_split_once("#L") is Some((base, line_text)) &&
-    !base.is_empty() &&
-    parse_positive_digits(line_text) is Some(line) {
-    return (
-      base.to_owned(),
-      "#L" + line_text.to_owned(),
-      Some(@common.Range(line, 1, line, 1)),
-    )
+  if path.rev_split_once("#L") is Some((base, line_text)) && !base.is_empty() {
+    if parse_positive_digits(line_text) is Some(line) {
+      return (
+        base.to_owned(),
+        "#L" + line_text.to_owned(),
+        Some(@common.Range(line, 1, line, 1)),
+      )
+    }
+    if line_text.split_once("-") is Some((start_text, end_text)) &&
+      parse_positive_digits(start_text) is Some(start_line) {
+      let end_digits = end_text.strip_prefix("L").unwrap_or(end_text)
+      if parse_positive_digits(end_digits) is Some(end_line) &&
+        end_line >= start_line {
+        return (
+          base.to_owned(),
+          "#L" + line_text.to_owned(),
+          Some(@common.Range(start_line, 1, end_line, 1)),
+        )
+      }
+    }
   }
   guard path.rev_split_once(":") is Some((before_last, last_text)) &&
-    !before_last.is_empty() &&
-    parse_positive_digits(last_text) is Some(last) else {
+    !before_last.is_empty() else {
+    return (path, "", None)
+  }
+  if last_text.split_once("-") is Some((start_text, end_text)) &&
+    parse_positive_digits(start_text) is Some(start_line) &&
+    parse_positive_digits(end_text) is Some(end_line) &&
+    end_line >= start_line {
+    return (
+      before_last.to_owned(),
+      ":\{last_text}",
+      Some(@common.Range(start_line, 1, end_line, 1)),
+    )
+  }
+  guard parse_positive_digits(last_text) is Some(last) else {
     return (path, "", None)
   }
   if before_last.rev_split_once(":") is Some((base, line_text)) &&
@@ -216,6 +240,118 @@ fn parse_editor_position_suffix(
     ":\{last_text}",
     Some(@common.Range(last, 1, last, 1)),
   )
+}
+
+///|
+/// Decode a terminal `file://` URL into `(slash_rooted_path, range)` by
+/// reusing `@uri.local_file_path` and `parse_editor_position_suffix`. Accepts
+/// empty/`localhost` authority as well as an OSC 8 host authority when it
+/// matches the owning device's hostname (or when no hostname is recorded).
+fn parse_terminal_file_url(
+  url : String,
+  device_hostname : String?,
+) -> (String, @common.Range?)? {
+  guard @uri.is_file_url(url) && !url.contains("?") else { return None }
+  let (base_url, fragment) = match url.split_once("#") {
+    Some((head, tail)) => (head.to_owned(), tail.to_owned())
+    None => (url, "")
+  }
+  let decoded_path = match @uri.local_file_path(base_url) {
+    Some(path) => path
+    None => {
+      guard base_url =~ (
+        re"^(?i:file://)" +
+        (re"[^/?#@:]+" as host) +
+        (re"/.*" as rest)
+      ) else {
+        return None
+      }
+      if device_hostname is Some(known) {
+        let known = known.trim()
+        if !known.is_empty() && !host.equal_ignore_ascii_case(known) {
+          return None
+        }
+      }
+      guard @uri.local_file_path("file://" + rest.to_owned()) is Some(path) else {
+        return None
+      }
+      path
+    }
+  }
+  guard !decoded_path.has_suffix("/") && !decoded_path.contains("\\") else {
+    return None
+  }
+  if !fragment.is_empty() {
+    let (base, _, range) = parse_editor_position_suffix(
+      "\{decoded_path}#\{fragment}",
+    )
+    guard range is Some(_) else { return None }
+    return Some((base, range))
+  }
+  let (base, _, range) = parse_editor_position_suffix(decoded_path)
+  Some((base, range))
+}
+
+///|
+/// Resolve a normalized Cloud container `file://` path strictly under the
+/// active session's workspace (`.../sessions/<session>/workspace/<rel>` or
+/// `/workspace/<rel>`).
+fn cloud_terminal_file_path(session : String, path : String) -> String? {
+  let uri = @common.Uri::from(scheme="file", path~) catch { _ => return None }
+  let normalized = @common.ext_uri.normalize_path(uri).path
+  let marker = "/sessions/\{session}/workspace/"
+  let relative = if normalized.split_once(marker) is Some((_, rest)) {
+    Some(rest.to_owned())
+  } else {
+    normalized.strip_prefix("/workspace/").map(rest => rest.to_owned())
+  }
+  match relative {
+    Some(rel) if !rel.is_empty() && !rel.has_prefix("/") && !rel.has_suffix("/") =>
+      Some(rel)
+    _ => None
+  }
+}
+
+///|
+/// Route an activated terminal hyperlink: `http(s)://` opens via
+/// `ExternalLinkClicked`; workspace `file://` opens in the owning Host/Cloud
+/// editor panel and never falls back to external/system openers.
+fn open_terminal_link(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  url : String,
+) -> (@cmd.Cmd, Model) {
+  let trimmed = url.trim().to_owned()
+  guard !trimmed.is_empty() && !trimmed.contains_any(chars="\t\r\n") else {
+    return (@cmd.none, model)
+  }
+  if @preview.is_web_url(trimmed) {
+    return update_msg(dispatch, ExternalLinkClicked(trimmed), model)
+  }
+  if model.cloud_selected() {
+    guard model.cloud_identity() is Some(@interop.Cloud(session~, ..) as owner) &&
+      parse_terminal_file_url(trimmed, None) is Some((path, range)) &&
+      cloud_terminal_file_path(session, path) is Some(relative) else {
+      return (@cmd.none, model)
+    }
+    return open_cloud_workspace_file(dispatch, model, owner, relative, range)
+  }
+  guard model.active_checkout() is Some(active) &&
+    active.placement is Some(placement) &&
+    placement.is_ready() &&
+    placement.checkout_root() is Some(workspace_root) else {
+    return (@cmd.none, model)
+  }
+  let device_hostname = model
+    .device(active.owner.channel)
+    .bind(device => device.hostname)
+  guard parse_terminal_file_url(trimmed, device_hostname) is Some((path, range)) &&
+    @resource.of_path(active.owner.channel, path) is Some(candidate) &&
+    @resource.relative_to(candidate, workspace_root) is Some(relative) &&
+    !relative.is_root() else {
+    return (@cmd.none, model)
+  }
+  request_open_workspace_path(dispatch, model, relative.0, range)
 }
 
 ///|

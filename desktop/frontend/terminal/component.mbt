@@ -160,7 +160,7 @@ pub fn component(
         on_resize=size => {
           dispatch(ViewportResized(key~, cols=size.cols, rows=size.rows))
         },
-        on_link=url => dispatch(Notify(LinkActivated(url~))),
+        on_link=url => dispatch(LinkClicked(key~, url~)),
       ).map(html => (key, html))
     },
     by=key => key,

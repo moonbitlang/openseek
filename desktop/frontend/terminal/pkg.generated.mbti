@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "openseek_desktop/frontend/terminal"
 
 import {
@@ -48,6 +48,7 @@ pub fn Input::Input(ctx~ : Ctx, live_channels~ : Array[@interop.ChannelId], has_
 
 type Msg
 pub fn Msg::close_active() -> Self
+pub fn Msg::is_link_activation(Self) -> Bool
 pub fn Msg::is_toggle(Self) -> Bool
 pub fn Msg::requests_open(Self, currently_open~ : Bool) -> Bool
 pub fn Msg::reveal_command(shell~ : String) -> Self

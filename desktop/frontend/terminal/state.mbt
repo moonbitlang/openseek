@@ -409,6 +409,9 @@ enum Msg {
   ViewportResized(key~ : String, cols~ : Int32, rows~ : Int32)
   /// Outbound boundary event surfaced to the root shell via `State::handle`.
   Notify(Event)
+  /// A link inside tab `key` was activated; fenced to the active tab in
+  /// `State::handle` before emitting `LinkActivated`.
+  LinkClicked(key~ : String, url~ : String)
   /// Open the panel on the tab running `!` command `shell`.
   RevealCommand(shell~ : String)
 }
@@ -445,6 +448,13 @@ pub fn Msg::session_exited(
 ///|
 pub fn Msg::is_toggle(self : Msg) -> Bool {
   self is ToggleTerminal
+}
+
+///|
+/// Whether `self` can activate a terminal hyperlink (which may synchronously
+/// open a Cloud workspace file in the editor panel).
+pub fn Msg::is_link_activation(self : Msg) -> Bool {
+  self is (LinkClicked(..) | Notify(LinkActivated(..)))
 }
 
 ///|
