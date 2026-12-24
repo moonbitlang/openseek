@@ -305,16 +305,22 @@ html[data-ios-file-glass] :is(body, #app, .app, .content, main) {
 html[data-ios-file-glass] .content.panel-open > .editor {
     background: linear-gradient(to bottom, transparent var(--ios-file-bar-height), var(--color-bg-canvas) var(--ios-file-bar-height));
 }
-html[data-document-toolbar] .content.panel-open > .editor {
-    background: var(--color-bg-canvas);
-}
 html[data-ios-file-glass] .editor-tabsbar,
 html[data-ios-transfer-glass="shown"] dialog[data-seekmoon-transfer]:modal {
     background: transparent !important; border-color: transparent !important; box-shadow: none;
     -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 @media (max-width: 760px) {
-    html[data-ios-file-glass] .content.panel-open > main > .topbar { visibility: hidden; }
+    /* The full-screen file panel owns the glass. Don't paint chat underneath it. */
+    html[data-ios-file-glass] .content.panel-open > main { visibility: hidden; }
+    .content > .editor.native-document { transition: none; }
+    html[data-document-toolbar] .content.panel-open > .editor.native-document {
+        top: var(--document-toolbar-height);
+        background: var(--color-bg-canvas);
+    }
+    html[data-document-toolbar="expanded"] .content.panel-open > .right-panel-toggle {
+        margin-top: var(--document-toolbar-height);
+    }
 }
 
 /* The top-layer dialog keeps its original interactive DOM. Reveal the native

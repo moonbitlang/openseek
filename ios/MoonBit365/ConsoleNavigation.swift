@@ -69,8 +69,8 @@ import WebKit
             guard let self else { done(false); return }
             sendControl(.documentToolbar, token: token, id: id, value: value, completion: done)
         }
-        parent.documentBar.setLayout = { [weak self] active, expanded in
-            self?.setDocumentLayout(active: active, expanded: expanded)
+        parent.documentBar.setLayout = { [weak self] height, expanded in
+            self?.setDocumentLayout(height: height, expanded: expanded)
         }
         if let container = web.superview {
             let button = ConsoleMenuButton(action: UIAction { [weak self] _ in self?.openNavigation() })
@@ -434,15 +434,29 @@ extension ConsoleNavigation {
         menuButton?.frame = web.convert(frame, to: menuButton?.superview)
     }
 
-    // Only retire the shared toolbar after the native view decoded its state.
-    private func setDocumentLayout(active: Bool, expanded: Bool) {
+    // Keep the chat viewport stable. Only the document surface needs room
+    // for the native bar, and horizontal drags belong to that surface.
+    private func setDocumentLayout(height: CGFloat, expanded: Bool) {
+        parent?.updateComposerLayout()
+        web?.allowsBackForwardNavigationGestures = height == 0
         layoutControls()
         guard let web, let id = shell.documentID, Console.isPage(web.url) else { return }
         web.callAsyncJavaScript("""
             if (window.consoleMobileShellV2?.documentId !== id) return;
-            if (active) document.documentElement.dataset.documentToolbar = expanded ? 'expanded' : 'compact';
-            else delete document.documentElement.dataset.documentToolbar;
-            """, arguments: ["id": id, "active": active, "expanded": expanded], in: nil, in: .page)
+            const root = document.documentElement;
+            cancelAnimationFrame(root.clearDocumentToolbar);
+            if (height > 0) {
+                root.style.setProperty('--document-toolbar-height', height + 'px');
+                root.dataset.documentToolbar = expanded ? 'expanded' : 'compact';
+            } else {
+                // The null snapshot precedes the panel's DOM update. Let it
+                // render before restoring the shared controls.
+                root.clearDocumentToolbar = requestAnimationFrame(() => {
+                    root.style.removeProperty('--document-toolbar-height');
+                    delete root.dataset.documentToolbar;
+                });
+            }
+            """, arguments: ["id": id, "height": height, "expanded": expanded], in: nil, in: .page)
     }
 
     // A web presentation can be a popover or a modal. Only the latter dims

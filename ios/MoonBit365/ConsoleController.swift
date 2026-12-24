@@ -129,7 +129,7 @@ import WebKit
             documentBar.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             documentBar.leadingAnchor.constraint(equalTo: web.leadingAnchor),
             documentBar.trailingAnchor.constraint(equalTo: web.trailingAnchor),
-            web.topAnchor.constraint(equalTo: documentBar.bottomAnchor),
+            web.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             web.leadingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.trailingAnchor),
             inputViewport.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
@@ -204,12 +204,19 @@ import WebKit
 
     func setComposer(_ state: ConsoleComposer.State?) {
         composer.apply(state)
-        let visible = !composer.isHidden
+        updateComposerLayout()
+    }
+
+    // These two snapshots can arrive in either order during a file transition.
+    func updateComposerLayout() {
+        let visible = documentBar.isHidden && composer.state?.covered == false
         guard webAboveComposer.isActive != visible else { return }
+        composer.isHidden = !visible
         if visible {
             resizeWebForKeyboard.isActive = false
             webAboveComposer.isActive = true
         } else {
+            composer.editor.resignFirstResponder()
             webAboveComposer.isActive = false
             resizeWebForKeyboard.isActive = true
         }
