@@ -388,7 +388,7 @@ pub fn new_conversation_button(
     attrs=@html.Attrs::build()
       .aria_label(title)
       .data_set("testid", "new-project-conversation"),
-    @icons.icon(@icons.icon_new_chat),
+    @icons.icon(@icons.icon_add),
   )
 }
 
