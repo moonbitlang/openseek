@@ -2,17 +2,11 @@
 package "openseek_desktop/frontend/source_selector"
 
 import {
-  "moonbit-community/rabbita",
-  "moonbit-community/rabbita/cmd",
-  "moonbit-community/rabbita/html",
   "openseek_desktop/frontend/i18n",
-  "openseek_desktop/frontend/mobile_shell",
 }
 
 // Values
 pub fn cloud_label(@i18n.Locale) -> String
-
-pub fn[T : Eq] component(@rabbita.Val[Input[T]?], id~ : String, class~ : String, @cmd.Emit[T]) -> @rabbita.Val[@html.Html]
 
 pub fn device_label(@i18n.Locale, String, Bool) -> String
 
@@ -21,21 +15,6 @@ pub fn local_label(@i18n.Locale) -> String
 // Errors
 
 // Types and methods
-#derive(Eq)
-pub(all) struct Choice[T] {
-  value : T
-  key : String
-  label : String
-  available : Bool
-}
-
-#derive(Eq)
-pub(all) struct Input[T] {
-  label : String
-  selected : T
-  choices : Array[Choice[T]]
-}
-pub fn[T : Eq, M] Input::picker(Self[T], @mobile_shell.Form[M], String, (T) -> M) -> Unit
 
 // Type aliases
 

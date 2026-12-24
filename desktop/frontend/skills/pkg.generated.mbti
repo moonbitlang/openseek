@@ -12,7 +12,7 @@ import {
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mobile_shell",
-  "openseek_desktop/frontend/source_selector",
+  "openseek_desktop/frontend/ui/select",
   "openseek_desktop/protocol",
 }
 
@@ -41,7 +41,7 @@ pub enum BrowseSection {
 pub(all) struct Input {
   library : Library
   installed : Array[InstalledItem]
-  choices : Array[@source_selector.Choice[Library]]
+  choices : Array[@select.Choice[Library]]
   locale : @i18n.Locale
 }
 pub fn Input::available(Self) -> Bool

@@ -92,22 +92,28 @@ fn market_card(
 }
 
 ///|
-fn StatusFilter::wire(self : StatusFilter) -> String {
-  match self {
-    AllSkills => "all"
-    EnabledSkills => "enabled"
-    DisabledSkills => "disabled"
-    WithUpdates => "updates"
+fn StatusFilter::selector(
+  self : StatusFilter,
+  locale : @i18n.Locale,
+) -> @select.Input[StatusFilter] {
+  fn choice(
+    value : StatusFilter,
+    key : String,
+    label : UiMessage,
+  ) -> @select.Choice[StatusFilter] {
+    { value, key, label: ui(locale, label), available: true, }
+  }
+  {
+    label: ui(locale, Status),
+    selected: self,
+    choices: [
+      choice(AllSkills, "all", AllStatuses),
+      choice(EnabledSkills, "enabled", Enabled),
+      choice(DisabledSkills, "disabled", Disabled),
+      choice(WithUpdates, "updates", UpdateAvailable),
+    ],
   }
 }
-
-///|
-let status_choices : Array[(StatusFilter, String, UiMessage)] = [
-  (AllSkills, "all", AllStatuses),
-  (EnabledSkills, "enabled", Enabled),
-  (DisabledSkills, "disabled", Disabled),
-  (WithUpdates, "updates", UpdateAvailable),
-]
 
 ///|
 fn filter_select(
@@ -115,48 +121,13 @@ fn filter_select(
   state : @rabbita.Val[State],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  state
-  .map(state => {
-    if state.section is InstalledSkills {
-      Some(state.filter)
-    } else {
-      None
-    }
-  })
-  .map2(locale, (filter, locale) => (filter, locale))
-  .switch_by(
-    pair => {
-      let (filter, locale) = pair
-      guard filter is Some(filter) else {
-        return @rabbita.Val::constant(@html.nothing)
-      }
-      let choices = status_choices
-      let options : Array[@select.SettingOption] = choices.map(choice => {
-        value: choice.1,
-        label: ui(locale, choice.2),
-      })
-      @select.setting(
-        id="skills-status-filter",
-        options~,
-        selected=filter.wire(),
-        aria_label=ui(locale, Status),
-        change=@cmd.Emit(value => {
-          for choice in choices {
-            if choice.1 == value {
-              return emit(FilterBy(choice.0))
-            }
-          }
-          @cmd.none
-        }),
-      )
-    },
-    by=pair => {
-      let (filter, locale) = pair
-      match filter {
-        None => ""
-        Some(filter) => "\{locale.tag()}:\{filter.wire()}"
-      }
-    },
+  @select.component(
+    state.map2(locale, (state, locale) => {
+      guard state.section is InstalledSkills else { return None }
+      Some(state.filter.selector(locale))
+    }),
+    id="skills-status-filter",
+    emit.map(value => FilterBy(value)),
   )
 }
 

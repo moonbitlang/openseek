@@ -1485,10 +1485,12 @@ fn main {
         },
       },
     )
-    let shell_overlays = @rabbita.Val::map2(
-      quick_open_html,
+    let shell_overlays = quick_open_html.map3(
       selection_actions_html,
-      (quick_open, selection_actions) => (quick_open, selection_actions),
+      github_import_dialog(emit, state),
+      (quick_open, selection_actions, github) => {
+        (quick_open, selection_actions, github)
+      },
     )
     let shell = state.view8(
       terminal_html,

@@ -1399,16 +1399,13 @@ dialog.schedules-dialog {
   gap: var(--space-6);
 }
 
-.schedule-form .form-row:not(.stack) .schedule-select {
-  width: 16rem !important;
+.schedule-form .setting-select {
+  --setting-select-font-size: var(--font-size-sm);
+  --setting-select-width: 16rem;
 }
 
-.schedule-form .form-row:not(.stack) .schedule-select-compact {
-  width: 11rem !important;
-}
-
-.schedule-form [data-slot="native-select"] {
-  font-size: var(--font-size-sm) !important;
+.schedule-form .schedule-select-compact {
+  --setting-select-width: 11rem;
 }
 
 .schedule-form .schedule-textarea {
@@ -1466,10 +1463,8 @@ dialog.schedules-dialog {
     justify-content: flex-start;
   }
 
-  .schedule-form .form-row:not(.stack) .schedule-select,
-  .schedule-form .form-row:not(.stack) .schedule-select-compact {
-    width: 100% !important;
-    text-align: start;
+  .schedule-form .setting-select {
+    --setting-select-width: 100%;
   }
 }
 

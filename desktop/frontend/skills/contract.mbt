@@ -41,7 +41,7 @@ fn Library::key(self : Library) -> String {
 pub(all) struct Input {
   library : Library
   installed : Array[InstalledItem]
-  choices : Array[@source_selector.Choice[Library]]
+  choices : Array[@select.Choice[Library]]
   locale : @i18n.Locale
 }
 
@@ -51,7 +51,7 @@ pub fn Input::available(self : Input) -> Bool {
 }
 
 ///|
-fn Input::selector(self : Input) -> @source_selector.Input[Library] {
+fn Input::selector(self : Input) -> @select.Input[Library] {
   {
     label: ui(self.locale, Library),
     selected: self.library,

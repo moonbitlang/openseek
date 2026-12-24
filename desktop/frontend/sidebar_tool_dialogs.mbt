@@ -232,8 +232,8 @@ fn[T] Model::source_choices(
   cloud : T?,
   device : (@interop.ChannelId) -> T,
   locked~ : Bool = false,
-) -> Array[@source_selector.Choice[T]] {
-  let choices : Array[@source_selector.Choice[T]] = []
+) -> Array[@select.Choice[T]] {
+  let choices : Array[@select.Choice[T]] = []
   if cloud is Some(value) {
     choices.push({
       value,
@@ -277,19 +277,12 @@ fn schedules_dialog_view(
       } else if @mobile_shell.owns(Schedules) {
         @rabbita.Val::constant(@html.nothing)
       } else {
-        let projects = state.map(model => {
-          model.schedule_device().map_or([], dev => dev.workspace_uris())
-        })
-        state
-        .map(model => model.schedules)
-        .view3(locale, projects, (page, locale, projects) => {
-          schedules_page(emit, locale, page, projects)
-        })
+        schedules_page(emit, state, locale)
       }
     },
     by=incompatible => incompatible.to_string(),
   )
-  let selector = @source_selector.component(
+  let selector = @select.component(
     state.map(model => {
       if model.schedules_dialog_open && !model.native_schedules() {
         Some(model.schedule_selector())
@@ -297,7 +290,7 @@ fn schedules_dialog_view(
         None
       }
     }),
-    id="schedules-source",
+    id="schedules-source-trigger",
     class="schedules-source-select",
     emit.map(source => SchedulePage(SelectSource(source))),
   )

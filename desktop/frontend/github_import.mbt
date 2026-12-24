@@ -404,13 +404,87 @@ fn github_failure(
 /// Fallback Web dialog used only by mobile shells that own `Sidebar` without
 /// native `Transfers` (e.g. Android's drawer `From GitHub repository` action).
 /// Desktop/Web leaves `native_open` false and uses the New Session tray menu.
-fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  if model.is_domestic_web() || @mobile_shell.owns(Transfers) {
-    return @html.nothing
-  }
-  guard model.github_import is Some(p) && p.native_open else {
-    return @html.nothing
-  }
+fn github_import_dialog(
+  dispatch : @cmd.Emit[Msg],
+  state : @rabbita.Val[Model],
+) -> @rabbita.Val[@html.Html] {
+  let input = state.map(model => {
+    guard !model.is_domestic_web() &&
+      !@mobile_shell.owns(Transfers) &&
+      model.github_import is Some(p) &&
+      p.native_open else {
+      return None
+    }
+    Some((model, p))
+  })
+  let emit = dispatch.map(m => GithubImport(m))
+  let owner = @select.component(
+    input.map(active => {
+      guard active is Some((model, p)) && p.connected else { return None }
+      Some(@select.Input::{
+        label: github_text(
+          model.locale,
+          "Owner",
+          "所有者",
+          "擁有者",
+          "所有者",
+          "Propietario",
+        ),
+        selected: p.owner,
+        choices: p
+        .owners(model.locale)
+        .map(pair => {
+          let (value, label) = pair
+          @select.Choice::{
+            value,
+            key: value,
+            label,
+            available: p.busy is None,
+          }
+        }),
+      })
+    }),
+    id="github-import-owner",
+    emit.map(value => Owner(value)),
+  )
+  let branch = @select.component(
+    input.map(active => {
+      guard active is Some((model, p)) && p.selected is Some(_) else {
+        return None
+      }
+      Some(@select.Input::{
+        label: github_branch_label(model.locale),
+        selected: p.branch,
+        choices: p.branches.map(value => @select.Choice::{
+          value,
+          key: value,
+          label: value,
+          available: p.busy is None,
+        }),
+      })
+    }),
+    id="github-import-branch",
+    emit.map(value => Branch(value)),
+  )
+  input.view3(owner, branch, (active, owner, branch) => {
+    guard active is Some((model, p)) else { return @html.nothing }
+    github_import_view(dispatch, model, p, owner, branch)
+  })
+}
+
+///|
+fn github_branch_label(locale : @i18n.Locale) -> String {
+  github_text(locale, "Branch", "分支", "分支", "ブランチ", "Rama")
+}
+
+///|
+fn github_import_view(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  p : GithubPicker,
+  owner : @html.Html,
+  branch : @html.Html,
+) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => GithubImport(m))
   let busy = p.busy is Some(_)
@@ -422,20 +496,6 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     es : String,
   ) -> String {
     github_text(locale, en, zh, tw, ja, es)
-  }
-  fn pick(
-    label : String,
-    current : String,
-    options : Array[(String, String)],
-    change : (String) -> GithubPickerMsg,
-  ) -> @html.Html {
-    @rui.native_select(
-      aria_label=label,
-      value=current,
-      disabled=busy,
-      on_change=emit.map(change),
-      options.map(o => @rui.native_select_option(value=o.0, o.1)),
-    )
   }
   let repo_label = text(
     "Repository", "仓库", "儲存庫", "リポジトリ", "Repositorio",
@@ -455,19 +515,13 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
   )
   let body : Array[@html.Html] = []
   if p.connected {
-    let owners = p.owners(locale)
     let search = text(
       "Filter repositories", "筛选仓库", "篩選儲存庫", "リポジトリを絞り込む",
       "Filtrar repositorios",
     )
     body.push(
       @html.div(class="picker-location-bar", [
-        pick(
-          text("Owner", "所有者", "擁有者", "所有者", "Propietario"),
-          p.owner,
-          owners,
-          owner => Owner(owner),
-        ),
+        owner,
         @rui.input(
           class="toolbar-filter",
           placeholder=search,
@@ -529,13 +583,7 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     body.push(@project_picker.picker_empty(loading))
   }
   if p.selected is Some(_) {
-    let branch_label = text(
-      "Branch", "分支", "分支", "ブランチ", "Rama",
-    )
-    let branch_controls = [
-      @html.span(branch_label),
-      pick(branch_label, p.branch, p.branches.map(b => (b, b)), b => Branch(b)),
-    ]
+    let branch_controls = [@html.span(github_branch_label(locale)), branch]
     if p.next_branch_page is Some(_) {
       branch_controls.push(
         @rui.button(

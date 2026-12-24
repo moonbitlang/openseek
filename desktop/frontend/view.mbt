@@ -2228,12 +2228,12 @@ fn view(
   right_panel_html : @html.Html,
   composer_html : @html.Html,
   sidebar_html : @html.Html,
-  shell_overlays : (@html.Html, @html.Html),
+  shell_overlays : (@html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
   native_page? : NativePageLifecycle,
   native_editor~ : Bool = false,
 ) -> @html.Html {
-  let (quick_open_html, selection_actions_html) = shell_overlays
+  let (quick_open_html, selection_actions_html, github_import_html) = shell_overlays
   let column = model.chat_column()
   let notice = model.page_notice(column)
   // The host supplies the cover, welcome screen or unavailable-route actions.
@@ -2530,7 +2530,7 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
-    github_import_dialog(dispatch, model),
+    github_import_html,
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
