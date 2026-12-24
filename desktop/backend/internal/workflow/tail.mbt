@@ -298,6 +298,7 @@ pub async fn follow_run(
   session~ : String,
   journal~ : String,
   events~ : String,
+  poll_interval_ms~ : Int32 = WorkflowTailIntervalMs,
   on_child_started~ : async (ChildStarted) -> Unit,
   on_child_finished~ : async (ChildFinished) -> Unit,
   on_entry~ : async (@protocol.WorkflowEntryPayload) -> Unit,
@@ -305,7 +306,7 @@ pub async fn follow_run(
   let sidecar : FileTail = { path: events, offset: 0, carry: b"", }
   let ledger : FileTail = { path: journal, offset: 0, carry: b"", }
   for ;; {
-    @async.sleep(WorkflowTailIntervalMs)
+    @async.sleep(poll_interval_ms)
     for line in sidecar.poll() {
       match parse_sidecar(line) {
         Some(Ok(started)) => on_child_started(started)

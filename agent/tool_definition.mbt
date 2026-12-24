@@ -71,11 +71,15 @@ fn background_notice_text(snapshot : @bgjobs.BgJobSnapshot) -> String {
 /// `mcp_service`, when supplied, is the session's MCP host, whose handoff
 /// `mbtx` gives every sandboxed script. The caller starts it over the servers
 /// it connected, keeping this package free of MCP clients.
+///
+/// `mbtx_auto_background_after_ms`, when supplied, overrides how long a
+/// runtime-backed `mbtx` run stays inline before detaching to a background job.
 pub async fn build_tools(
   runtime : @agent_runtime.AgentRuntime,
   scope : @agent_runtime.AgentTaskScope,
   on_background_wake? : () -> Unit,
   mbtx_approval_guidance? : String,
+  mbtx_auto_background_after_ms? : Int32,
   job_log_dir? : String,
   session_scratch_dir? : String,
   session_artifacts_dir? : String,
@@ -284,6 +288,7 @@ pub async fn build_tools(
         bg_runtime~,
         job_dir=scratch,
         scratch_dir?=session_scratch_dir,
+        auto_background_after_ms?=mbtx_auto_background_after_ms,
         approval?=runtime.approval_channel(),
         approval_guidance?=mbtx_approval_guidance,
         subagents=launcher is Some(_),
@@ -346,11 +351,14 @@ async test "a finished background job queues a notice and wakes the controller" 
     // Exercise the production registry wiring itself. Reproducing its
     // queue-steer + wake callback here would let that wiring regress while the
     // test continued to pass against its copy.
-    let tools = build_tools(runtime, AgentTaskScope(group), on_background_wake=() => {
-      woke = true
-    })
+    let tools = build_tools(
+      runtime,
+      AgentTaskScope(group),
+      mbtx_auto_background_after_ms=100,
+      on_background_wake=() => woke = true,
+    )
     guard tools.find("mbtx") is Some(mbtx) else { fail("mbtx tool missing") }
-    // Outlast the production 10-second foreground wait to exercise the handoff.
+    // Outlast the injected 100ms foreground wait to exercise the handoff.
     // language = mbtx
     let source =
       #|---
@@ -358,7 +366,7 @@ async test "a finished background job queues a notice and wakes the controller" 
       #|---
       #|
       #|fn main {
-      #|  @async.sleep(10_500)
+      #|  @async.sleep(600)
       #|  println(1)
       #|}
     let action = run_async_tool(mbtx, { "source": source })

@@ -191,9 +191,9 @@ async test "a timed out token request preserves authorization and retries after 
     }
     let c = config("http://127.0.0.1:\{server.local_addr().port}/oauth")
     let device = @oauth.device_auth(c)
-    let token = @oauth.device_access_token(c, device)
+    let token = @oauth.device_access_token(c, device, request_timeout_ms=150)
     assert_eq(token.access_token(), "recovered")
     assert_eq(requests.length(), 3)
-    assert_true(requests[2] - requests[1] >= 31500)
+    assert_true(requests[2] - requests[1] >= 2000)
   }
 }

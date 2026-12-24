@@ -110,16 +110,25 @@ pub fn key(resource : String, config : @config.OAuthConfig) -> String {
 }
 
 ///|
+/// Default wall-clock timeout for a single RFC 8628 device token poll request.
+const DeviceTokenRequestTimeoutMs : Int32 = 30_000
+
+///|
 /// Poll at the provider's interval until a token is issued or the flow ends.
+///
+/// `request_timeout_ms` bounds each individual token poll request before
+/// triggering RFC 8628 timeout backoff (defaults to 30 seconds).
 pub async fn device_access_token(
   config : @config.DeviceOAuthConfig,
   device : DeviceAuthResponse,
+  request_timeout_ms~ : Int32 = DeviceTokenRequestTimeoutMs,
 ) -> Token {
   let fields = [
     ("client_id", config.client_id),
     ("device_code", device.device_code),
     ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
   ]
+  let timeout_limit = request_timeout_ms.to_int64()
   let mut interval_ms = device.interval_ms
   let mut next_poll = device.first_poll_at
   for ;; {
@@ -135,7 +144,7 @@ pub async fn device_access_token(
     let json = post(
       config.token_endpoint,
       fields,
-      timeout_ms=remaining.min(30000).to_int(),
+      timeout_ms=remaining.min(timeout_limit).to_int(),
     ) catch {
       @async.TimeoutError => {
         // RFC 8628: back off after a connection timeout.

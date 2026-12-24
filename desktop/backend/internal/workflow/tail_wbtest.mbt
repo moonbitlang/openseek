@@ -130,6 +130,7 @@ async test "follow_run reports launches, finishes and ledger rows in file order"
         session="run7",
         journal~,
         events~,
+        poll_interval_ms=20,
         on_child_started=started => seen.push("started \{started.child}"),
         on_child_finished=finished => {
           seen.push("finished \{finished.child} \{finished.status}")
@@ -140,12 +141,22 @@ async test "follow_run reports launches, finishes and ledger rows in file order"
     let started : String =
       #|{"event":"agent_started","child":"run7-sr-6","kind":"explore","label":"scout:y"}
     @fs.write_text(events, started + "\n", create_mode=CreateOrTruncate)
-    @async.sleep(2200)
+    for _ in 0..<200 {
+      if seen.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
     let ended : String =
       #|{"event":"agent_finished","child":"run7-sr-6","status":"captured","steps":7,"tokens":16}
     @fs.write_text(events, ended + "\n", append=true, create_mode=OpenOrCreate)
     @fs.write_text(journal, finished_line + "\n", create_mode=CreateOrTruncate)
-    @async.sleep(2200)
+    for _ in 0..<200 {
+      if seen.length() >= 3 {
+        break
+      }
+      @async.sleep(10)
+    }
     tail.cancel()
   }
   assert_eq(seen, [
