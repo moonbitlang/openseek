@@ -663,11 +663,14 @@ fn update_host_composer_action(
         return (@cmd.none, model)
       }
       let item = conv.queued_inputs[index]
+      let (queued_pdf_edits, clean_content) = @mention_context.split_pdf_manual_edits(
+        item.content,
+      )
       let (task, mentions) : (String, Array[@composer.Mention]) = match
-        @mention_context.parse(item.content) {
+        @mention_context.parse(clean_content) {
         Some(parsed) =>
           (parsed.task, parsed.mentions.map(ref_ => { ref_, range: None, }))
-        None => (editable_text(item.content), [])
+        None => (editable_text(clean_content), [])
       }
       (
         @cmd.none,
@@ -676,6 +679,10 @@ fn update_host_composer_action(
           task,
           images: item.images,
           mentions,
+          pdf_manual_edits: @mention_context.compose_pdf_manual_edits(
+            queued_pdf_edits,
+            conv.pdf_manual_edits,
+          ),
           composer_draft_present: true,
           queue_edit: Some(Editing(id~)),
         }),
@@ -727,6 +734,14 @@ fn update_host_composer_action(
       if editing && conv.pending_semantic_submission is Some(_) {
         return (@cmd.none, model)
       }
+      let recovered_pdf_edits = if !editing &&
+        conv.queued_inputs.search_by(item => item.id == id) is Some(index) {
+        @mention_context.split_pdf_manual_edits(
+          conv.queued_inputs[index].content,
+        ).0
+      } else {
+        []
+      }
       (
         queue_openseek(
           locale=model.locale,
@@ -744,6 +759,14 @@ fn update_host_composer_action(
             mentions: [],
             composer_draft_present: false,
             queue_edit: None,
+          })
+        } else if !recovered_pdf_edits.is_empty() {
+          model.replace_conversation({
+            ..conv,
+            pdf_manual_edits: @mention_context.compose_pdf_manual_edits(
+              recovered_pdf_edits,
+              conv.pdf_manual_edits,
+            ),
           })
         } else {
           model
@@ -998,7 +1021,12 @@ fn send_conversation_message(
     Some(@composer.QueueNext) => FollowupQueue
     None => model.followup_behavior()
   }
-  let task = draft.prompt().trim().to_owned()
+  let base_task = draft.prompt().trim().to_owned()
+  let task = if clear_draft {
+    @mention_context.prepend_pdf_manual_edits(conv.pdf_manual_edits, base_task)
+  } else {
+    base_task
+  }
   let (restore_text, restore_mentions) = if restore_draft {
     (draft.task, draft.mentions)
   } else {
@@ -1101,6 +1129,7 @@ fn send_running_followup(
       ),
       model.replace_conversation({
         ..conv,
+        pdf_manual_edits: [],
         queue_edit: Some(Saving(id~, run_id~, mentions=conv.mentions.copy())),
       }),
       true,
@@ -1146,6 +1175,7 @@ fn send_running_followup(
       task: "",
       images: [],
       mentions: [],
+      pdf_manual_edits: [],
       composer_draft_present: false,
     }
   } else {
@@ -1173,6 +1203,11 @@ fn start_new_turn(
     draft,
     mentions: draft_mentions.copy(),
     images,
+    pdf_manual_edits: if clear_draft {
+      conv.pdf_manual_edits
+    } else {
+      []
+    },
   }
   let next = {
     ..conv.with_provisional_prompt(prompt),
@@ -1191,6 +1226,11 @@ fn start_new_turn(
       []
     } else {
       conv.mentions
+    },
+    pdf_manual_edits: if clear_draft {
+      []
+    } else {
+      conv.pdf_manual_edits
     },
     composer_draft_present: if clear_draft {
       false

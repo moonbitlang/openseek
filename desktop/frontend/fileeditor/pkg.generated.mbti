@@ -609,8 +609,8 @@ pub(all) struct PdfDocument {
   edit_mode : Bool
   text_lines : PdfTextLinesState
   known_sigs : Array[String]
-  undo_stack : Array[(Int32, Bytes)]
-  redo_stack : Array[(Int32, Bytes)]
+  undo_stack : Array[PdfHistoryEntry]
+  redo_stack : Array[PdfHistoryEntry]
 }
 
 #derive(Eq)
@@ -627,9 +627,20 @@ pub(all) enum PdfEditHistoryKind {
   PdfHistoryRedo
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfHistoryEntry {
+  page : Int32
+  bytes : Bytes
+  typst_patches : Array[@protocol.PdfTypstFilePatch]
+  original_text : String
+  edited_text : String
+  fallback_sources : Array[String]
+}
+
 #derive(Eq)
 pub(all) struct PdfJob {
   owner : @interop.ConversationIdentity
+  workspace : @common.Uri?
   epoch : Int32
   sig : String
   baseline : PdfDocument
@@ -824,6 +835,7 @@ pub(all) struct State {
   pdf_generation : Int32
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
+  pdf_manual_edits_outbox : Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)]
   explorer_mode : ExplorerMode
   search : @grep_search.State
   github_review : @github_review.State
@@ -912,6 +924,7 @@ pub fn State::pending_region_feedback(Self, Ctx) -> RegionFeedbackDraft?
 pub fn State::prepare_owner(Self, @interop.ConversationIdentity, Array[@common.Uri], cloud_epoch? : Int32) -> Self
 pub fn State::retire_watcher(Self, @cmd.Emit[Msg], Ctx) -> (Self, @cmd.Cmd)
 pub fn State::start_office_region(Self, Ctx, @cmd.Emit[Msg]) -> (@cmd.Cmd, Self)
+pub fn State::take_pdf_manual_edits(Self) -> (Self, Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)])
 pub fn State::with_review_context_reveal(Self, @mention_context.ReviewChanges) -> Self
 pub fn State::with_review_navigation_destination(Self, Ctx, ChangedFile, Bool, cross_file? : Bool) -> Self
 

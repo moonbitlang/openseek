@@ -614,9 +614,12 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       generation~,
       page=2,
       result=Ok(
-        PdfTextSaved(data_base64=@base64.encode(bytes), sig=next, lines=[
-          line, second_line,
-        ]),
+        PdfTextSaved(
+          data_base64=@base64.encode(bytes),
+          sig=next,
+          lines=[line, second_line],
+          typst_sync=NoTypstSource,
+        ),
       ),
     )
   }
@@ -632,7 +635,15 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   }
   assert_eq(sig, "pdf:2")
   assert_eq(after.bytes, new_pdf)
-  assert_eq(after.undo_stack, [(2, orig_bytes)])
+  let expected_entry : PdfHistoryEntry = {
+    page: 2,
+    bytes: orig_bytes,
+    typst_patches: [],
+    original_text: "Second page selection",
+    edited_text: "Second page edited",
+    fallback_sources: [],
+  }
+  assert_eq(after.undo_stack, [expected_entry])
   assert_eq(after.redo_stack, [])
   assert_true(after.status is PdfReady)
   assert_eq(after.generation, 8)
@@ -650,7 +661,9 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   )
   assert_eq(pdf_in(undone, path).bytes, orig_bytes)
   assert_eq(pdf_in(undone, path).undo_stack, [])
-  assert_eq(pdf_in(undone, path).redo_stack, [(2, new_pdf)])
+  assert_eq(pdf_in(undone, path).redo_stack, [
+    { ..expected_entry, bytes: new_pdf, },
+  ])
   let (_, redoing) = update_pdf(undone, ctx, PdfEditRedoRequested)
   assert_eq(redoing.pdf_write(path), Restoring(PdfHistoryRedo, after=[]))
   // A second redo has no target here. The following undo must still run.
@@ -668,7 +681,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     saved_reply("pdf:3", 9, new_pdf, "pdf:2", updated_line),
   )
   assert_eq(pdf_in(redone, path).bytes, new_pdf)
-  assert_eq(pdf_in(redone, path).undo_stack, [(2, orig_bytes)])
+  assert_eq(pdf_in(redone, path).undo_stack, [expected_entry])
   assert_eq(pdf_in(redone, path).redo_stack, [])
   // An in-flight watcher FileLoaded returning the same sig ("pdf:2") must be
   // deduplicated without resetting edit_mode, text_lines, or generation
@@ -786,9 +799,12 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       generation=7,
       page=1,
       result=Ok(
-        PdfTextSaved(data_base64=@base64.encode(bytes_v2), sig="pdf:2", lines=[
-          line1_v2,
-        ]),
+        PdfTextSaved(
+          data_base64=@base64.encode(bytes_v2),
+          sig="pdf:2",
+          lines=[line1_v2],
+          typst_sync=NoTypstSource,
+        ),
       ),
     ),
   )
@@ -933,7 +949,12 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     finish(
       "pdf:1",
       7,
-      PdfTextSaved(data_base64=@base64.encode(b"%PDF-2"), sig="pdf:2", lines~),
+      PdfTextSaved(
+        data_base64=@base64.encode(b"%PDF-2"),
+        sig="pdf:2",
+        lines~,
+        typst_sync=NoTypstSource,
+      ),
     )
   }
   let (_, retry) = update_pdf(conflict, ctx, commit(a))
@@ -980,15 +1001,20 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     finish(
       "pdf:2",
       8,
-      PdfTextSaved(data_base64=@base64.encode(b"%PDF-3"), sig="pdf:3", lines=[
-        a, b,
-      ]),
+      PdfTextSaved(
+        data_base64=@base64.encode(b"%PDF-3"),
+        sig="pdf:3",
+        lines=[a, b],
+        typst_sync=NoTypstSource,
+      ),
     ),
   )
   // Closing the tab must not drop the undo or resolve it against the first save.
   assert_true(restoring.pdf_write(path) is Restoring(PdfHistoryUndo, ..))
   assert_eq(
-    restoring.pdf_jobs[path].baseline.undo_stack.last(),
+    restoring.pdf_jobs[path].baseline.undo_stack
+    .last()
+    .map(e => (e.page, e.bytes)),
     Some((1, b"%PDF-2")),
   )
   let (_, again) = update_pdf(
@@ -997,9 +1023,12 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     finish(
       "pdf:3",
       9,
-      PdfTextSaved(data_base64=@base64.encode(b"%PDF-2"), sig="pdf:4", lines=[
-        a, b,
-      ]),
+      PdfTextSaved(
+        data_base64=@base64.encode(b"%PDF-2"),
+        sig="pdf:4",
+        lines=[a, b],
+        typst_sync=NoTypstSource,
+      ),
     ),
   )
   assert_true(again.pdf_write(path) is Restoring(PdfHistoryUndo, ..))
@@ -1009,9 +1038,12 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     finish(
       "pdf:4",
       10,
-      PdfTextSaved(data_base64=@base64.encode(document.bytes), sig="pdf:5", lines=[
-        a, b,
-      ]),
+      PdfTextSaved(
+        data_base64=@base64.encode(document.bytes),
+        sig="pdf:5",
+        lines=[a, b],
+        typst_sync=NoTypstSource,
+      ),
     ),
   )
   assert_false(done.docs.contains(path))
@@ -1151,4 +1183,98 @@ test "pdf stylesheet-ready mounts only the still-current loading generation" {
     ),
   )
   assert_true(pdf_in(failed, path).status is PdfFailed(_))
+}
+
+///|
+test "TypstFallback PDF edits queue implicit manual edits and emit inverse transitions on undo" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let (_, ready) = apply_pdf_event(
+    state, path, document, "{\"status\":\"ready\",\"pages\":1}",
+  )
+  let (_, editing) = update_pdf(ready, ctx, PdfEditModeToggled)
+  let line = pdf_test_line(
+    1, "p1:s0:o1-1:l0", "Dynamic title", 72.0, 705.5, 220.0, 728.0,
+  )
+  let (_, loaded) = update_pdf(
+    editing,
+    ctx,
+    PdfTextLinesLoaded(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      result=Ok(PdfTextLines(sig="pdf:1", lines=[line])),
+    ),
+  )
+  let (_, saving) = update_pdf(
+    loaded,
+    ctx,
+    PdfTextEditCommitted(owner=ctx.owner, epoch=0, path~, generation=7, edit={
+      path: path.path,
+      expected_sig: "pdf:1",
+      page: 1,
+      block_id: line.block_id,
+      segments: ["Manual PDF title"],
+    }),
+  )
+  let updated_line = { ..line, text: "Manual PDF title", }
+  let new_pdf = b"%PDF-1.7 fallback-edited"
+  let (_, saved) = update_pdf(
+    saving,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      page=1,
+      result=Ok(
+        PdfTextSaved(
+          data_base64=@base64.encode(new_pdf),
+          sig="pdf:2",
+          lines=[updated_line],
+          typst_sync=TypstFallback(source_files=["report.typ"]),
+        ),
+      ),
+    ),
+  )
+  let (drained, outbox1) = saved.take_pdf_manual_edits()
+  assert_eq(outbox1.length(), 1)
+  assert_eq(outbox1[0].1, {
+    pdf: "report.pdf",
+    typst_sources: ["report.typ"],
+    page: 1,
+    original: "Dynamic title",
+    updated: "Manual PDF title",
+  })
+  // Undo emits the inverse transition so unsent edits cancel out cleanly.
+  let (_, undoing) = update_pdf(drained, ctx, PdfEditUndoRequested)
+  let (_, undone) = update_pdf(
+    undoing,
+    ctx,
+    PdfTextEditFinished(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:2",
+      generation=8,
+      page=1,
+      result=Ok(
+        PdfTextSaved(
+          data_base64=@base64.encode(document.bytes),
+          sig="pdf:3",
+          lines=[line],
+          typst_sync=NoTypstSource,
+        ),
+      ),
+    ),
+  )
+  let (_, outbox2) = undone.take_pdf_manual_edits()
+  assert_eq(outbox2.length(), 1)
+  let composed = @mention_context.compose_pdf_manual_edits([outbox1[0].1], [
+    outbox2[0].1,
+  ])
+  assert_eq(composed, [])
 }

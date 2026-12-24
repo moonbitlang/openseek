@@ -739,3 +739,72 @@ test "queued message Edit waits while semantic preparation is pending" {
   assert_true(editing.active().queue_edit is Some(Editing(id="queued-1")))
   assert_eq(editing.active().task, "queued text")
 }
+
+///|
+test "fallback PDF manual edits attach invisibly to the next prompt and recover on rejection or queue withdrawal" {
+  let edit : @mention_context.PdfManualEdit = {
+    pdf: "slides/deck.pdf",
+    typst_sources: ["slides/deck.typ"],
+    page: 1,
+    original: "Old subtitle",
+    updated: "New subtitle",
+  }
+  let base = test_model()
+  let conv = { ..base.active(), pdf_manual_edits: [edit], }
+  let seeded = base.replace_conversation(conv)
+  let (_, submitted) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.DraftSubmitted(identity=seeded.composer_input().identity, draft={
+        task: "Add a summary slide",
+        images: [],
+        mentions: [],
+      }),
+    ),
+    seeded,
+  )
+  assert_eq(submitted.active().pdf_manual_edits, [])
+  guard submitted.active().pending_prompt is Some(pending) else {
+    fail("expected pending prompt")
+  }
+  assert_eq(pending.draft, "Add a summary slide")
+  assert_eq(pending.pdf_manual_edits, [edit])
+  let wire_prompt = @mention_context.prepend_pdf_manual_edits(
+    pending.pdf_manual_edits,
+    pending.draft,
+  )
+  assert_true(wire_prompt.has_prefix("<pdf_manual_edits>\n"))
+  assert_eq(user_display_text(wire_prompt), "Add a summary slide")
+  assert_eq(editable_text(wire_prompt), "Add a summary slide")
+
+  // Rejection restores both the typed draft and the unsent PDF manual edits.
+  let (_, rejected) = update_dev(
+    test_dispatch(),
+    StartRejected(
+      session=submitted.active().session_id,
+      submission_id=pending.submission_id,
+      message="temporary refusal",
+    ),
+    submitted,
+  )
+  assert_eq(rejected.active().task, "Add a summary slide")
+  assert_eq(rejected.active().pdf_manual_edits, [edit])
+
+  // Deleting a queued follow-up carrying `<pdf_manual_edits>` also recovers them.
+  let running_base = running_model()
+  let with_queued = running_base.replace_conversation({
+    ..running_base.active(),
+    queued_inputs: [{ id: "q-1", content: wire_prompt, images: [], }],
+  })
+  let (_, deleted) = update(
+    test_dispatch(),
+    ComposerAction(
+      @composer.QueuedInputDeleteRequested(
+        identity=with_queued.composer_input().identity,
+        id="q-1",
+      ),
+    ),
+    with_queued,
+  )
+  assert_eq(deleted.active().pdf_manual_edits, [edit])
+}

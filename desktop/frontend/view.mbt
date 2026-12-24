@@ -737,6 +737,7 @@ fn user_display_text(text : String) -> String {
   if @command_context.parse(text) is Some(shell) {
     return "$ \{shell.command}"
   }
+  let text = @mention_context.strip_pdf_manual_edits(text)
   guard @mention_context.parse(text) is Some(parsed) else { return text }
   parsed.display_text()
 }

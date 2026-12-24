@@ -277,6 +277,12 @@ fn json_escape_aware_rg_pattern(query : String) -> String {
 /// Strip internal `<user_mentions>` XML envelopes while preserving the user's
 /// typed prompt and any explicit `<user_comment>` bodies inside annotations.
 fn strip_user_mentions_envelope(text : String) -> String {
+  let text = if text.has_prefix("<pdf_manual_edits>\n") &&
+    text.split_once("\n</pdf_manual_edits>") is Some((_, after)) {
+    after.trim_start(chars="\r\n").to_owned()
+  } else {
+    text
+  }
   let trimmed = text.trim_end()
   guard trimmed.has_suffix("</user_mentions>") else { return text }
   let (before, block) : (StringView, StringView) = if trimmed.strip_prefix(

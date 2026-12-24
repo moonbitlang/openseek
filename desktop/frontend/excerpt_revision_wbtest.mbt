@@ -122,6 +122,7 @@ test "BridgeReady reconnect bumps Host excerpt_revision only for idle sessions o
       draft: "run",
       mentions: [],
       images: [],
+      pdf_manual_edits: [],
     }),
   }
   let starting_owner = @interop.Host({

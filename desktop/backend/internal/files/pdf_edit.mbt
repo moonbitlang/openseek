@@ -304,7 +304,7 @@ pub async fn edit_pdf_text(
   allow_system_fonts~ : Bool = true,
 ) -> @protocol.EditPdfTextReply {
   let (path, expected_sig) = match request {
-    ReplaceText(edit) => (edit.path, edit.expected_sig)
+    ReplaceText(edit, ..) => (edit.path, edit.expected_sig)
     RestoreSnapshot(path~, expected_sig~, ..) => (path, expected_sig)
   }
   let file = @pathx.Absolute::parse_resource_path(path)
@@ -374,16 +374,17 @@ pub async fn edit_pdf_text(
   let expected_pages = doc.endpage() catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
-  let out_bytes = match request {
+  let (out_bytes, replace_context) = match request {
     RestoreSnapshot(data_base64=restore_b64, ..) => {
       if preview {
         return PdfTextRefused(message="History restores cannot be previewed.")
       }
-      @base64.decode(restore_b64) catch {
+      let restored = @base64.decode(restore_b64) catch {
         _ => return PdfTextRefused(message="Malformed PDF history snapshot.")
       }
+      (restored, None)
     }
-    ReplaceText(payload) => {
+    ReplaceText(payload, workspace~) => {
       if payload.page < 1 || payload.page > expected_pages {
         return PdfTextRefused(message="Page \{payload.page} is out of range.")
       }
@@ -406,7 +407,7 @@ pub async fn edit_pdf_text(
           original, payload, segments, config, expected_pages,
         )
       }
-      if source.draft is Some(draft) &&
+      let written = if source.draft is Some(draft) &&
         draft.payload == payload &&
         draft.fonts == config {
         draft.bytes
@@ -438,6 +439,7 @@ pub async fn edit_pdf_text(
           err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
         }
       }
+      (written, Some((original, payload, workspace)))
     }
   }
   if out_bytes.length() > MaxOfficeFileBytes {
@@ -455,7 +457,7 @@ pub async fn edit_pdf_text(
   guard reparsed_pages == expected_pages else {
     return PdfTextRefused(message="Edited PDF page count verification failed.")
   }
-  let reuse = if request is ReplaceText(payload) {
+  let reuse = if request is ReplaceText(payload, ..) {
     source.lines.map(lines => (payload.page, lines))
   } else {
     None
@@ -464,11 +466,107 @@ pub async fn edit_pdf_text(
     Ok(lines) => lines
     Err(message) => return PdfTextRefused(message~)
   }
+  let (
+    final_out_bytes,
+    final_reparsed,
+    final_lines,
+    initial_typst_sync,
+    committed_typst,
+  ) = match replace_context {
+    None =>
+      (
+        out_bytes,
+        reparsed,
+        updated_lines,
+        @protocol.NoTypstSource,
+        ([] : Array[PreparedTypstFileWrite]),
+      )
+    Some((original, payload, workspace)) =>
+      match
+        prepare_typst_sync_for_replace(
+          target, workspace, doc, original, payload, updated_lines,
+        ) {
+        NoWorkspaceTypst =>
+          (out_bytes, reparsed, updated_lines, NoTypstSource, [])
+        FallbackOnly(sources) =>
+          (
+            out_bytes,
+            reparsed,
+            updated_lines,
+            TypstFallback(source_files=sources),
+            [],
+          )
+        ReadyToSync(writes~, sourcemap_bytes~, fallback_sources~) => {
+          let synced_candidate = match
+            replace_embedded_typst_sourcemap(reparsed, sourcemap_bytes) {
+            None => None
+            Some(with_sm) => {
+              let synced_bytes : Bytes? = Some(@pdf.pdf_write_document(with_sm)) catch {
+                _ => None
+              }
+              match synced_bytes {
+                Some(bytes) if bytes.length() <= MaxOfficeFileBytes => {
+                  let synced_doc : @pdf.PdfDocument? = Some(
+                    @pdf.pdf_read_document_from_bytes(bytes),
+                  ) catch {
+                    _ => None
+                  }
+                  match synced_doc {
+                    Some(parsed_doc) if !parsed_doc.is_encrypted() &&
+                      (parsed_doc.endpage() catch { _ => -1 }) == expected_pages =>
+                      match pdf_blocks(parsed_doc, reuse?) {
+                        Ok(lines) => Some((bytes, parsed_doc, lines))
+                        Err(_) => None
+                      }
+                    _ => None
+                  }
+                }
+                _ => None
+              }
+            }
+          }
+          match synced_candidate {
+            Some((s_bytes, s_doc, s_lines)) =>
+              match commit_prepared_typst_writes(writes) {
+                Some(patches) =>
+                  (s_bytes, s_doc, s_lines, TypstSynced(patches~), writes)
+                None =>
+                  (
+                    out_bytes,
+                    reparsed,
+                    updated_lines,
+                    TypstFallback(source_files=fallback_sources),
+                    [],
+                  )
+              }
+            None =>
+              (
+                out_bytes,
+                reparsed,
+                updated_lines,
+                TypstFallback(source_files=fallback_sources),
+                [],
+              )
+          }
+        }
+      }
+  }
+  async fn rollback_committed_typst() -> Unit {
+    for item in committed_typst {
+      ignore(
+        write_typst_file_checked(
+          item.disk_path,
+          item.after_bytes,
+          item.before_bytes,
+        ),
+      )
+    }
+  }
   let mut conflict : @protocol.EditPdfTextReply? = None
   @atomic_file.write_atomic(
     target,
     temp_file => {
-      temp_file.write(out_bytes)
+      temp_file.write(final_out_bytes)
       if !(@async.platform is Windows) {
         let source = @fs.open(target, mode=ReadOnly)
         defer source.close()
@@ -499,28 +597,45 @@ pub async fn edit_pdf_text(
       }
     },
   ) catch {
-    InvalidRequest(_) if conflict is Some(reply) => return reply
-    @os_error.OsError(NotFound | NotDirectory, ..) =>
+    InvalidRequest(_) if conflict is Some(reply) => {
+      rollback_committed_typst()
+      return reply
+    }
+    @os_error.OsError(NotFound | NotDirectory, ..) => {
+      rollback_committed_typst()
       return PdfTextConflict(current_sig=None)
-    err => return PdfTextRefused(message="\{err}")
+    }
+    err => {
+      rollback_committed_typst()
+      return PdfTextRefused(message="\{err}")
+    }
   }
-  let new_sig = match verified_pdf_signature(target, out_bytes) {
+  let new_sig = match verified_pdf_signature(target, final_out_bytes) {
     Ok(sig) => sig
-    Err(reply) => return reply
+    Err(reply) => {
+      rollback_committed_typst()
+      return reply
+    }
+  }
+  let final_typst_sync = match request {
+    RestoreSnapshot(workspace~, typst_restore=Some(restore), ..) =>
+      restore_workspace_typst_patches(workspace, restore)
+    _ => initial_typst_sync
   }
   ignore(
     remember_pdf_source(
       target,
       new_sig,
-      @crypto.sha256(out_bytes),
-      reparsed,
-      Some(updated_lines),
+      @crypto.sha256(final_out_bytes),
+      final_reparsed,
+      Some(final_lines),
     ),
   )
   PdfTextSaved(
-    data_base64=@base64.encode(out_bytes),
+    data_base64=@base64.encode(final_out_bytes),
     sig=new_sig,
-    lines=updated_lines.map(b => b.line),
+    lines=final_lines.map(b => b.line),
+    typst_sync=final_typst_sync,
   )
 }
 
