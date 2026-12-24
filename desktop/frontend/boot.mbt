@@ -610,6 +610,21 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
 }
 
 ///|
+/// Wrap a `Val[Html]` in a monotonically versioned `@html.memo_by` thunk so
+/// Rabbita's VDOM diff skips unchanged component subtrees in O(1) when an
+/// ancestor view re-renders.
+fn memo_html(
+  next_version : Ref[Int32],
+  view : @rabbita.Val[@html.Html],
+) -> @rabbita.Val[@html.Html] {
+  view.view(html => {
+    next_version.val += 1
+    let version = next_version.val
+    @html.memo_by(html, html => html, by=_ => version)
+  })
+}
+
+///|
 #warnings("-alert_unstable")
 fn main {
   @mobile_shell.start()
@@ -1093,53 +1108,61 @@ fn main {
         @sub.batch(subs)
       },
     )
-    let right_panel_html = @right_panel.component(
-      state.map(model => model.locale),
-      state.map(model => model.right_panel_input()),
-      native_tabs=workspace,
-      {
-        dock: emit.map(msg => Dock(msg)),
-        file_editor: emit.map(msg => FileEditor(msg)),
-        browser_tab: emit(BrowserTabRequested),
-        search: emit(ExplorerRequested(ExplorerSearch)),
-        files: emit(ExplorerRequested(ExplorerFiles)),
-        review: emit(ExplorerRequested(ExplorerChanges)),
-        workflows: emit(WorkflowsRequested),
-        jobs: emit(JobsRequested),
-        github: emit(GithubRequested),
-        github_events: emit.map(msg => Github(msg)),
-        open_link: url => emit(ExternalLinkClicked(url)),
-        job_events: emit.map(msg => Jobs(msg)),
-        open_child: (owner, child) => {
-          match owner {
-            Cloud(..) => emit(OpenCloudTranscriptChild(owner, child))
-            Host(_) => emit(OpenSessionHere(child))
-          }
+    let next_memo_version : Ref[Int32] = Ref(0)
+    let memo = (view : @rabbita.Val[@html.Html]) => {
+      memo_html(next_memo_version, view)
+    }
+    let right_panel_html = memo(
+      @right_panel.component(
+        state.map(model => model.locale),
+        state.map(model => model.right_panel_input()),
+        native_tabs=workspace,
+        {
+          dock: emit.map(msg => Dock(msg)),
+          file_editor: emit.map(msg => FileEditor(msg)),
+          browser_tab: emit(BrowserTabRequested),
+          search: emit(ExplorerRequested(ExplorerSearch)),
+          files: emit(ExplorerRequested(ExplorerFiles)),
+          review: emit(ExplorerRequested(ExplorerChanges)),
+          workflows: emit(WorkflowsRequested),
+          jobs: emit(JobsRequested),
+          github: emit(GithubRequested),
+          github_events: emit.map(msg => Github(msg)),
+          open_link: url => emit(ExternalLinkClicked(url)),
+          job_events: emit.map(msg => Jobs(msg)),
+          open_child: (owner, child) => {
+            match owner {
+              Cloud(..) => emit(OpenCloudTranscriptChild(owner, child))
+              Host(_) => emit(OpenSessionHere(child))
+            }
+          },
+          browser_annotation: emit.map(msg => Browser(Annotation(msg))),
+          browser_input: emit.map(value => Browser(AddressEdited(value))),
+          browser_submit: emit(Browser(NavigateSubmitted)),
+          browser_back: emit(Browser(Back)),
+          browser_forward: emit(Browser(Forward)),
+          browser_reload: emit(Browser(Reload)),
+          browser_open_external: emit(Browser(OpenExternal)),
+          reveal_file: path => emit(RevealFile(path)),
+          share_file: path => emit(ShareFile(path)),
+          preview_file: path => emit(PreviewFile(path)),
+          toggle_menu: emit(ToggleRightPanelMenu),
+          toggle_expanded: emit(ToggleRightPanelExpanded),
+          close_tabs: emit.map(selection => CloseDockTabs(selection)),
+          tab_menu_changed: emit.map(open => DockTabMenuChanged(open)),
+          close_menu: emit(CloseRightPanelMenu),
         },
-        browser_annotation: emit.map(msg => Browser(Annotation(msg))),
-        browser_input: emit.map(value => Browser(AddressEdited(value))),
-        browser_submit: emit(Browser(NavigateSubmitted)),
-        browser_back: emit(Browser(Back)),
-        browser_forward: emit(Browser(Forward)),
-        browser_reload: emit(Browser(Reload)),
-        browser_open_external: emit(Browser(OpenExternal)),
-        reveal_file: path => emit(RevealFile(path)),
-        share_file: path => emit(ShareFile(path)),
-        preview_file: path => emit(PreviewFile(path)),
-        toggle_menu: emit(ToggleRightPanelMenu),
-        toggle_expanded: emit(ToggleRightPanelExpanded),
-        close_tabs: emit.map(selection => CloseDockTabs(selection)),
-        tab_menu_changed: emit.map(open => DockTabMenuChanged(open)),
-        close_menu: emit(CloseRightPanelMenu),
+      ),
+    )
+    let subagents = memo(
+      if inline {
+        @rabbita.Val::constant(@html.nothing)
+      } else {
+        state
+        .map(model => (model.locale, model.cloud_subagents))
+        .map(input => cloud_subagents_dialog(emit, input.0, input.1))
       },
     )
-    let subagents = if inline {
-      @rabbita.Val::constant(@html.nothing)
-    } else {
-      state
-      .map(model => (model.locale, model.cloud_subagents))
-      .map(input => cloud_subagents_dialog(emit, input.0, input.1))
-    }
     let transcript_actions = (source : TranscriptSlot) => {
       let slot = source.key()
       (
@@ -1186,7 +1209,8 @@ fn main {
     // conversations or leaving the Chat/Codex page disposes the component
     // with its scroll and overview state; returning creates a fresh one, so
     // the component never has to detect a switch from its own DOM.
-    let transcript_html = state
+    let transcript_html = memo(
+      state
       .map(model => model.transcript_slot())
       .switch_by(
         slot => {
@@ -1208,7 +1232,8 @@ fn main {
             Some(slot) => slot.key()
           }
         },
-      )
+      ),
+    )
     let desktop_pickers = !mobile && !native_sidebar
     let composer_input = state.map(model => {
       let input = model.composer_input()
@@ -1245,21 +1270,24 @@ fn main {
       },
       header=session_tray_html,
     )
+    let composer_html = memo(composer_html)
     composer_reply.val = composer_quote
     composer_result.val = command_result
-    let context_menu = @action_menu.context_component(
-      state.map(model => model.locale),
-      state.map(model => model.context_menu_input()),
-      {
-        open_link: url => emit(ExternalLinkClicked(url)),
-        open_external_link: url => open_external_link(emit, url),
-        open_file: path => emit(OpenFile(path)),
-        open_workspace_file: uri => emit(OpenWorkspaceFile(uri)),
-        reveal_file: path => emit(RevealFile(path)),
-        share_file: path => emit(ShareFile(path)),
-        download_file: path => emit(DownloadFile(path)),
-        preview_file: path => emit(PreviewFile(path)),
-      },
+    let context_menu = memo(
+      @action_menu.context_component(
+        state.map(model => model.locale),
+        state.map(model => model.context_menu_input()),
+        {
+          open_link: url => emit(ExternalLinkClicked(url)),
+          open_external_link: url => open_external_link(emit, url),
+          open_file: path => emit(OpenFile(path)),
+          open_workspace_file: uri => emit(OpenWorkspaceFile(uri)),
+          reveal_file: path => emit(RevealFile(path)),
+          share_file: path => emit(ShareFile(path)),
+          download_file: path => emit(DownloadFile(path)),
+          preview_file: path => emit(PreviewFile(path)),
+        },
+      ),
     )
     // The floating reply for selected text is a shell overlay like the
     // context menu; they share one slot. It is bound to the composer under
@@ -1429,103 +1457,105 @@ fn main {
         },
       )
     }
-    let terminal_html = if mobile || native_mobile_shell() {
-      @rabbita.Val::constant(@html.nothing)
-    } else {
-      terminal_panel_view(
-        controller=terminal_ctrl,
-        state.map(model => model.locale),
-        state,
-        emit,
-      )
-    }
-    let sidebar_html = if native_sidebar {
-      @rabbita.Val::constant(@html.nothing)
-    } else {
-      @sidebar.component(
-        state.map(model => {
-          model.sidebar_component_input(
-            overview?=native_workspaces.map(_ => workspace_overview(model)),
-          )
-        }),
-        SidebarDispatcher::{ emit, }.actions(),
-        auto_hide_scrollbar=desktop && @common.platform_is_win32(),
-      )
-    }
-    let quick_open_html = @quick_open.component(
-      controller=quick_open_ctrl,
-      request=state.map(model => {
-        model.quick_open.map(session => session.request)
-      }),
-      scope=state.map(Model::quick_open_scope),
-      open_files=state.map(Model::live_editor_files),
-      active_file=state.map(Model::active_workspace_file),
-      locale=state.map(model => model.locale),
-      on_accept=(seq, root, target) => {
-        emit(QuickOpenAccepted(seq~, root~, target~))
-      },
-      on_dismiss=seq => emit(QuickOpenDismissed(seq~)),
-      on_open_sub=close => {
-        @dismiss.on_back("quick-open-back", level=TopLayer, _ => close)
+    let terminal_html = memo(
+      if mobile || native_mobile_shell() {
+        @rabbita.Val::constant(@html.nothing)
+      } else {
+        terminal_panel_view(
+          controller=terminal_ctrl,
+          state.map(model => model.locale),
+          state,
+          emit,
+        )
       },
     )
-    let selection_actions_html = file_feedback.map2(
-      @action_menu.selection_component(
-        state.map(model => model.locale),
-        quote_target,
-        reply => {
-          let ChatComposer(identity) = reply.target
-          composer_quote({
-            identity,
-            content: @composer.Text(
-              quote=Some(reply.quote),
-              comment=reply.comment,
-            ),
-            images: [],
-            send: reply.send,
-            accepted: reply.accepted,
-            declined: reply.declined,
-          })
+    let sidebar_html = memo(
+      if native_sidebar {
+        @rabbita.Val::constant(@html.nothing)
+      } else {
+        @sidebar.component(
+          state.map(model => {
+            model.sidebar_component_input(
+              overview?=native_workspaces.map(_ => workspace_overview(model)),
+            )
+          }),
+          SidebarDispatcher::{ emit, }.actions(),
+          auto_hide_scrollbar=desktop && @common.platform_is_win32(),
+        )
+      },
+    )
+    let quick_open_html = memo(
+      @quick_open.component(
+        controller=quick_open_ctrl,
+        request=state.map(model => {
+          model.quick_open.map(session => session.request)
+        }),
+        scope=state.map(Model::quick_open_scope),
+        open_files=state.map(Model::live_editor_files),
+        active_file=state.map(Model::active_workspace_file),
+        locale=state.map(model => model.locale),
+        on_accept=(seq, root, target) => {
+          emit(QuickOpenAccepted(seq~, root~, target~))
+        },
+        on_dismiss=seq => emit(QuickOpenDismissed(seq~)),
+        on_open_sub=close => {
+          @dismiss.on_back("quick-open-back", level=TopLayer, _ => close)
         },
       ),
-      (_, selection_actions) => selection_actions,
+    )
+    let selection_actions_html = memo(
+      file_feedback.map2(
+        @action_menu.selection_component(
+          state.map(model => model.locale),
+          quote_target,
+          reply => {
+            let ChatComposer(identity) = reply.target
+            composer_quote({
+              identity,
+              content: @composer.Text(
+                quote=Some(reply.quote),
+                comment=reply.comment,
+              ),
+              images: [],
+              send: reply.send,
+              accepted: reply.accepted,
+              declined: reply.declined,
+            })
+          },
+        ),
+        (_, selection_actions) => selection_actions,
+      ),
     )
     let workspace_settings_input = state.map(model => {
       model.workspace_settings_input()
     })
-    let workspace_settings_html = @workspace_settings.component(
-      state.map(model => model.locale),
-      workspace_settings_input,
-      {
-        dismiss: emit(CloseWorkspaceSettings),
-        choose_default_mode: (channel, workspace, value) => {
-          emit(WorkspaceDefaultModeChosen(channel, workspace, value))
+    let workspace_settings_html = memo(
+      @workspace_settings.component(
+        state.map(model => model.locale),
+        workspace_settings_input,
+        {
+          dismiss: emit(CloseWorkspaceSettings),
+          choose_default_mode: (channel, workspace, value) => {
+            emit(WorkspaceDefaultModeChosen(channel, workspace, value))
+          },
+          choose_submodules: (channel, workspace, value) => {
+            emit(WorkspaceSubmodulesChosen(channel, workspace, value))
+          },
+          choose_submodule_timeout: (channel, workspace, value) => {
+            emit(WorkspaceSubmoduleTimeoutChosen(channel, workspace, value))
+          },
         },
-        choose_submodules: (channel, workspace, value) => {
-          emit(WorkspaceSubmodulesChosen(channel, workspace, value))
-        },
-        choose_submodule_timeout: (channel, workspace, value) => {
-          emit(WorkspaceSubmoduleTimeoutChosen(channel, workspace, value))
-        },
-      },
+      ),
     )
     let shell_overlays = quick_open_html.map3(
       selection_actions_html,
-      github_import_dialog(emit, state),
+      memo(github_import_dialog(emit, state)),
       (quick_open, selection_actions, github) => {
         (quick_open, selection_actions, github)
       },
     )
-    let shell = state.view8(
-      terminal_html,
-      transcript_html,
-      right_panel_html,
-      composer_html,
-      sidebar_html,
-      shell_overlays,
-      workspace_settings_html,
-      (
-        model,
+    let shell = memo(
+      state.view8(
         terminal_html,
         transcript_html,
         right_panel_html,
@@ -1533,9 +1563,7 @@ fn main {
         sidebar_html,
         shell_overlays,
         workspace_settings_html,
-      ) => {
-        view(
-          emit,
+        (
           model,
           terminal_html,
           transcript_html,
@@ -1544,15 +1572,27 @@ fn main {
           sidebar_html,
           shell_overlays,
           workspace_settings_html,
-          native_page?,
-          native_editor=native_composer,
-        )
-      },
+        ) => {
+          view(
+            emit,
+            model,
+            terminal_html,
+            transcript_html,
+            right_panel_html,
+            composer_html,
+            sidebar_html,
+            shell_overlays,
+            workspace_settings_html,
+            native_page?,
+            native_editor=native_composer,
+          )
+        },
+      ),
     )
     let device = focused_device_value(state)
     let api = api_settings_value(state, device)
     let locale = state.map(model => model.locale)
-    let settings = settings_dialog_view(state, device, api, locale, emit)
+    let settings = memo(settings_dialog_view(state, device, api, locale, emit))
     let skills = skills_dialog_views(
       state,
       locale,
@@ -1563,18 +1603,26 @@ fn main {
         @rabbita.Val::constant(false)
       },
     )
-    let schedules = schedules_dialog_view(state, locale, emit)
-    let shortcuts = @keyboard_shortcuts.component(
-      open=state.map(model => model.keyboard_shortcuts_open),
-      locale~,
-      is_apple=@interop.browser_is_apple(),
-      is_desktop=desktop,
-      on_close=emit(CloseKeyboardShortcuts),
-      on_open_sub=close => {
-        @dismiss.on_back("keyboard-shortcuts-back", level=TopLayer, _ => close)
-      },
+    let skills = @rabbita.Val::map2(
+      memo(skills.map(pair => pair.0)),
+      memo(skills.map(pair => pair.1)),
+      (list, detail) => (list, detail),
     )
-    let api_setup = state
+    let schedules = memo(schedules_dialog_view(state, locale, emit))
+    let shortcuts = memo(
+      @keyboard_shortcuts.component(
+        open=state.map(model => model.keyboard_shortcuts_open),
+        locale~,
+        is_apple=@interop.browser_is_apple(),
+        is_desktop=desktop,
+        on_close=emit(CloseKeyboardShortcuts),
+        on_open_sub=close => {
+          @dismiss.on_back("keyboard-shortcuts-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
+    let api_setup = memo(
+      state
       .map(model => model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup))
       .switch_by(
         open => {
@@ -1592,7 +1640,8 @@ fn main {
           }
         },
         by=open => open.to_string(),
-      )
+      ),
+    )
     shell.view8(
       context_menu,
       subagents,
