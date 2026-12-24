@@ -1268,7 +1268,7 @@ fn Model::cloud_sidebar_groups(
     let row = if item.github_resource is Some(_) &&
       item.location.project_id() is Some(_) {
       let label = cloud_chat_title(item, self.locale, grouped=true)
-      { ..row, label, title: item.location.label(label), }
+      { ..row, label, title: label, }
     } else {
       row
     }
@@ -1367,13 +1367,10 @@ fn cloud_chat_row(
     cloud_chat_stamp(item),
     {
       id,
-      title: item.location.label(
-        item.title.unwrap_or_else(() => {
-          item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0)
-        }),
-      ),
+      title: item.title.unwrap_or_else(() => {
+        item.github_resource.map_or(shell_text(locale, NewChatLabel), r => r.0)
+      }),
       label: cloud_chat_title(item, locale),
-      worktree: item.location.worktree_name(),
       nested: false,
       active,
       pinned: !archived && pinned,

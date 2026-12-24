@@ -389,12 +389,9 @@ fn Model::host_composer_input_for(
         _ => ()
       }
     None => context.push(@composer.WorktreePlacementNotice)
-    Some(@interop.MissingWorktree(name~, ..)) =>
+    Some(@interop.MissingWorktree(..)) =>
       context.push(
-        @composer.MissingWorktreeNoticeComponent({
-          name,
-          conversation_noun: "chat",
-        }),
+        @composer.MissingWorktreeNoticeComponent({ conversation_noun: "chat", }),
       )
     Some(_) => ()
   }

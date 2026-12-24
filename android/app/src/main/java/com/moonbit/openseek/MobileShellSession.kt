@@ -51,7 +51,6 @@ internal data class AccountHistory(
                     chatId(row.getJSONObject("id")),
                     title,
                     row.get("current") as Boolean,
-                    worktree = row.opt("worktree") as? String,
                     projectId = row.opt("projectId") as? String,
                     projectName = row.opt("projectName") as? String,
                     independent = row.opt("independent") == true,

@@ -650,7 +650,7 @@ fn worktree_details(
   [
     @html.div(
       class="jobs-detail-meta",
-      dynamic_text(locale, DWorktree(worktree.name, worktree.branch)),
+      dynamic_text(locale, DWorktree(worktree.branch)),
     ),
     @html.div(class="jobs-detail-meta jobs-worktree-state", state),
     ..reasons.map(reason => {

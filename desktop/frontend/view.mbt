@@ -102,14 +102,8 @@ fn session_component_input(
       conv.pending_approval is Some({ answered: false, .. }),
     unseen_outcome~,
   )
-  // The row's own tooltip carries the worktree name, joined from the
-  // registry (or the local binding while the first turn is still on its way
-  // to the store).
-  let title = if location.worktree_name() is Some(name) {
-    dynamic_text(
-      model.locale,
-      DWorktreeArchiveHint(session_id.to_string(), name.to_string()),
-    )
+  let title = if location is Known(Worktree(_, _)) {
+    dynamic_text(model.locale, DWorktreeArchiveHint(session_id))
   } else {
     session_id
   }
@@ -131,7 +125,6 @@ fn session_component_input(
     id,
     title,
     label,
-    worktree: location.worktree_name(),
     nested: false,
     active,
     pinned: is_pinned,
@@ -1953,7 +1946,7 @@ fn overview_view(
 /// The workspace line appears once the host has reported it via `started`;
 /// before the conversation's first run only the session id is known.
 fn session_tooltip(model : Model, conv : Conversation) -> String {
-  if model.conversation_root(conv) is Some(cwd) {
+  if conv.worktree_name() is None && model.conversation_root(conv) is Some(cwd) {
     dynamic_text(
       model.locale,
       DSessionWorkspace(conv.session_id.to_string(), cwd.path.to_string()),
@@ -1968,15 +1961,6 @@ fn session_tooltip(model : Model, conv : Conversation) -> String {
 /// preference is preserved for the wide layout.
 fn Model::minimal_transcript_effective(self : Model) -> Bool {
   self.narrow || self.display.minimal_transcript
-}
-
-///|
-/// Keep checkout names out of titles used for renames, forks and exports.
-fn Model::conversation_display_title(self : Model) -> @html.Html {
-  @conversation.heading(
-    self.selected_conversation_title(),
-    self.selected_location().bind(location => location.worktree_name()),
-  )
 }
 
 ///|
@@ -2180,7 +2164,7 @@ fn web_topbar(
         if column is Access(Device(_)) {
           @html.text("MoonBit 365")
         } else if model.cloud_selected() {
-          model.conversation_display_title()
+          @html.text(model.selected_conversation_title())
         } else {
           @html.text(shell_text(model.locale, NewChatLabel))
         },

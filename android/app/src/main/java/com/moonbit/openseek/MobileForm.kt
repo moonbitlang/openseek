@@ -9,7 +9,6 @@ internal enum class FormFieldInput { TEXT, SEARCH, NUMBER, URL, MULTILINE, PASSW
 internal data class ArchiveFilter(val id: String, val label: String, val value: String)
 internal data class ArchiveRow(
     val id: String, val title: String, val badge: String?, val open: FormControl?, val actions: List<FormControl>,
-    val worktree: String? = null,
 )
 internal data class ArchiveGroup(val id: String, val title: String, val rows: List<ArchiveRow>)
 internal data class ArchiveConfirmation(
@@ -122,7 +121,6 @@ private fun decodeArchive(obj: JSONObject): ArchiveSection = with(obj) {
                 ArchiveRow(
                     row.id(), row.text("title"), row.nullableText("badge"),
                     row.optionalObject("open")?.let(::decodeControl), row.objects("actions", ::decodeControl),
-                    worktree = row.opt("worktree") as? String,
                 )
             })
         },

@@ -467,15 +467,13 @@ fn DeleteConfirm::message(
   dynamic_text(
     locale,
     match self.target {
-      LiveChat(checkout=Some({ worktree, dirty_paths, dirty_path_count, })) if dirty_path_count >
+      LiveChat(checkout=Some({ dirty_paths, dirty_path_count, .. })) if dirty_path_count >
         0 =>
         DDeleteDirtyWorktreeConversation(
           title,
-          worktree,
           @composer.dirty_paths_preview(dirty_paths, dirty_path_count),
         )
-      LiveChat(checkout=Some({ worktree, .. })) =>
-        DDeleteWorktreeConversation(title, worktree)
+      LiveChat(checkout=Some(_)) => DDeleteWorktreeConversation(title)
       // Older hosts list independent records without advertising their
       // store. Only registered projects guarantee that files survive.
       LiveChat(checkout=None) | ArchivedChat(..) =>

@@ -1,16 +1,9 @@
-// The worktree launch mode: a fresh conversation in a workspace can run in
-// a host-named git worktree instead of the workspace root — its own
-// execution environment, bound 1:1 to the conversation. The composer
-// carries the mode toggle; the first submit
-// creates the worktree and starts the run in one command. Sidebar rows of
-// worktree conversations wear a branch glyph, tooltipped with the name
-// joined from the registry.
+// A new project conversation can request a worktree before its first action.
+// The host assigns the name and keeps the binding even if the checkout disappears.
 
 ///|
 /// One registry row of `worktree.list` / `worktree.changed`, reduced to
-/// what the sidebar and file root projection read: the name (the glyph's
-/// tooltip), the OpenSeek conversations bound to it, its concrete checkout
-/// path, and whether that checkout still exists on disk.
+/// the binding, checkout path and availability used by the frontend.
 #derive(Eq)
 priv struct WorktreeRow {
   name : String
@@ -863,7 +856,7 @@ test "a worktree the registry says is bound closes the choice" {
     )
   assert_true(
     bound.worktree_control(composing)
-    is Some({ choice: BoundWorktree("wt-1"), enabled: false, }),
+    is Some({ choice: BoundWorktree, enabled: false, }),
   )
   assert_false(bound.can_choose_launch_mode(composing))
   let (_, kept) = update(
@@ -956,13 +949,13 @@ test "local and SSH search rows and reopened conversations keep a missing worktr
       .find_first(pair => pair.1.id.conversation() == "layout")
       .unwrap().1
     assert_eq(row.label, "Review")
-    assert_eq(row.worktree, Some("wt-1"))
-    let (_, search, _) = model.session_search.update(Changed("wt-1"), [])
+    assert_false(row.matches("wt-1"))
+    let (_, search, _) = model.session_search.update(Changed("review"), [])
     let matches = { ..model, session_search: search, }
       .sidebar_component_input()
       .search_results()
-    assert_true(matches == [row.id])
-    let model = model.activate(channel, matches[0].conversation(), store)
+    assert_true(matches.contains(row.id))
+    let model = model.activate(channel, row.id.conversation(), store)
     let conv = model.active()
     assert_eq(
       model.conversation_location(Host({ channel, session: "layout", })),
@@ -1960,6 +1953,7 @@ test "a dirty archive stages the discard dialog and confirm retries forced" {
     cancel: @cmd.none,
     confirm: @cmd.none,
   }.message()
+  assert_false(warning.contains("wt-1"))
   assert_true(warning.contains("desktop/lepus"))
   assert_true(warning.contains("and 2 more"))
   // Cancel stands down without any request.

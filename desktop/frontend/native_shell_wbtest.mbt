@@ -120,9 +120,10 @@ test "legacy history stays searchable and only known independent chats appear ou
     .search_results()
   assert_eq(results.map(id => id.conversation()), ["legacy"])
   let tree = rows.iter().find_first(row => row.id.session == "tree").unwrap()
-  assert_true(
-    ToJson::to_json(tree) is { "title": "Layout", "worktree": "wt-1", .. },
-  )
+  let chat = ToJson::to_json(tree)
+  assert_true(chat is { "title": "Layout", .. })
+  assert_false(chat is { "worktree": _, .. })
+  assert_eq(tree.location.worktree_name(), Some("wt-1"))
   assert_eq(
     rows.filter(row => row.location.is_independent()).map(row => row.id.session),
     ["chat"],

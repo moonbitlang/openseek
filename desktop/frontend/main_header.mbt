@@ -68,7 +68,7 @@ fn Model::conversation_heading(
     @html.h1(
       class="topbar-title",
       title=tooltip,
-      self.conversation_display_title(),
+      self.selected_conversation_title(),
     ),
   )
   items

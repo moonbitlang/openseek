@@ -101,12 +101,15 @@ test "cloud projects are identified by account and id, including empty and same-
   assert_true(projects[3].conversations.is_empty())
   let row = projects[0].conversations[0]
   assert_eq(row.label, "Add binary search")
-  assert_eq(row.worktree, Some("wt-1"))
-  let (_, search, _) = model.session_search.update(Changed("wt-1"), [])
+  assert_false(row.matches("wt-1"))
+  assert_true({ ..row, label: "Notes on wt-1", }.matches("wt-1"))
+  let (_, search, _) = model.session_search.update(Changed("binary search"), [])
   let matches = { ..model, session_search: search, }
     .sidebar_component_input()
     .search_results()
-  assert_true(matches == [row.id])
+  assert_eq(matches.length(), 2)
+  assert_true(matches.contains(row.id))
+  assert_true(matches.contains(projects[2].conversations[0].id))
   let recent_row = recent[0].1
   let (_, editing) = update_msg(
     test_dispatch(),
