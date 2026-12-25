@@ -87,7 +87,6 @@ priv struct MountedTerm {
   active_writes : Array[PendingWrite]
   mut deferred_fit : Bool
   mut fit_scheduled : Bool
-  mut needs_initial_fit : Bool
 }
 
 ///|
@@ -155,28 +154,9 @@ fn xterm_module() -> @js.Value? {
 }
 
 ///|
-/// Best-effort preload of registered web fonts in `font_family` via the helper
-/// bundled in `xterm-entry.js` before the first `term.open()`.
-async fn preload_web_fonts(module_ : @js.Value, font_family : String) -> Unit {
-  guard js_prop(module_, "preloadWebFonts") is Some(_) else { return }
-  let promise : @js.Promise[Unit] = @js.Error_::wrap(() => {
-    module_.apply_with_string("preloadWebFonts", [
-      @js.Value::cast_from(font_family),
-    ])
-  }) catch {
-    _ => return
-  }
-  promise.wait() catch {
-    _ => ()
-  }
-}
-
-///|
 /// Load `/assets/xterm.css` and `/assets/xterm.js` in parallel via `LazyModule`
 /// before mounting the first terminal so `FitAddon.fit()` measures the styled
-/// layout. Preloads any registered web fonts in `--font-family-code` before
-/// returning so initial cell measurements and WebGL atlases use the loaded
-/// webfont. Any CSS/JS failure propagates so `LazyModule` retries on a
+/// layout. Any failure (CSS or JS) propagates so `LazyModule` retries on a
 /// subsequent mount instead of caching a broken state.
 let xterm_loader : @base_browser.LazyModule[@js.Value] = @base_browser.LazyModule(() => {
     @async.with_task_group(group => {
@@ -192,7 +172,6 @@ let xterm_loader : @base_browser.LazyModule[@js.Value] = @base_browser.LazyModul
     guard xterm_module() is Some(module_) else {
       fail("xterm script did not register __openseek_xterm")
     }
-    preload_web_fonts(module_, terminal_style().font_family)
     module_
   },
 )
@@ -385,7 +364,6 @@ fn MountedTerm::request_fit(self : MountedTerm) -> Bool {
   }
   guard can_propose_dimensions(self.fit) else { return false }
   self.deferred_fit = false
-  self.needs_initial_fit = false
   let _ : @js.Value = self.fit.apply_with_string("fit", no_args())
   true
 }
@@ -730,37 +708,28 @@ priv suberror XtermInitError {
 }
 
 ///|
-/// Attach `@xterm/addon-web-fonts` via `xterm-entry.js`'s `attachWebFonts`
-/// helper and refit if a deferred relayout completes while still mounted.
+/// Attach `@xterm/addon-web-fonts` so xterm reloads and relayouts any web
+/// fonts referenced in `options.fontFamily` once they finish downloading.
 fn MountedTerm::install_web_fonts(
   self : MountedTerm,
   module_ : @js.Value,
-  font_family : String,
 ) -> Unit {
   guard !self.unmounted && !self.disposed else { return }
-  guard js_prop(module_, "attachWebFonts") is Some(_) else { return }
-  let on_relayout = () => {
-    guard !self.unmounted && !self.disposed else { return }
-    ignore(self.request_fit())
-  }
+  guard js_prop(module_, "WebFontsAddon") is Some(ctor) else { return }
   let addon : @js.Value = @js.Error_::wrap(() => {
-    module_.apply_with_string("attachWebFonts", [
-      self.term,
-      @js.Value::cast_from(font_family),
-      @js.Value::cast_from(on_relayout),
-    ])
+    let instance : @js.Value = ctor.new(no_args())
+    let _ : @js.Value = self.term.apply_with_string("loadAddon", [instance])
+    instance
   }) catch {
     _ => return
   }
-  if !addon.is_undefined() && !addon.is_null() {
-    self.disposables.push(addon)
-  }
+  self.disposables.push(addon)
 }
 
 ///|
 fn create_terminal_and_fit(
   module_ : @js.Value,
-) -> (@js.Value, @js.Value, String) raise XtermInitError {
+) -> (@js.Value, @js.Value) raise XtermInitError {
   let options = @js.Object::new()
   options["cursorBlink"] = true
   options["scrollback"] = DefaultScrollback
@@ -768,8 +737,7 @@ fn create_terminal_and_fit(
   // 4.5 while adjusting ANSI and command-supplied colors in both themes.
   options["minimumContrastRatio"] = 9.0
   let options_val = options.to_value()
-  let style = terminal_style()
-  style.apply_to(options_val)
+  terminal_style().apply_to(options_val)
   let term : @js.Value = @js.Error_::wrap(() => {
     let ctor : @js.Value = module_.get_with_string("Terminal")
     ctor.new([options_val])
@@ -787,7 +755,7 @@ fn create_terminal_and_fit(
       raise XtermInitError("failed to initialize xterm fit addon: \{err}")
     }
   }
-  (term, fit, style.font_family)
+  (term, fit)
 }
 
 ///|
@@ -823,13 +791,15 @@ fn MountedTerm::install_listeners(
   self.disposables.push(
     self.term.apply_with_string("onResize", [@js.Value::cast_from(on_resize_cb)]),
   )
-  // Background tabs opened while hidden may acquire valid cell metrics
-  // only when revealed; retry the initial fit when xterm reports new
-  // dimensions until `proposeDimensions()` succeeds.
+  // Refit when xterm reports new cell/canvas dimensions (e.g. a background tab
+  // acquiring metrics on reveal, or `WebFontsAddon` completing a font relayout).
+  // Coalesce onto a microtask so `WebFontsAddon`'s synchronous fallback -> final
+  // `fontFamily` toggle fits once against the loaded font metrics.
   if js_prop(self.term, "onDimensionsChange") is Some(_) {
     let on_dims_cb = (_dims : @js.Value) => {
-      guard !self.unmounted && self.needs_initial_fit else { return }
-      ignore(self.request_fit())
+      guard !self.unmounted && !self.disposed else { return }
+      self.deferred_fit = true
+      self.schedule_deferred_fit()
     }
     self.disposables.push(
       self.term.apply_with_string("onDimensionsChange", [
@@ -869,7 +839,7 @@ fn mount_xterm_into(
   on_link : ((String) -> @cmd.Cmd)?,
   dispatch : (@cmd.Cmd) -> Unit,
 ) -> WidgetState {
-  let (term, fit, font_family) = create_terminal_and_fit(module_) catch {
+  let (term, fit) = create_terminal_and_fit(module_) catch {
     XtermInitError(message) => {
       dispatch(on_load_error(message))
       return Failed
@@ -890,7 +860,6 @@ fn mount_xterm_into(
     active_writes: [],
     deferred_fit: false,
     fit_scheduled: false,
-    needs_initial_fit: true,
   }
   try {
     let _ : @js.Value = @js.Error_::wrap(() => {
@@ -912,11 +881,10 @@ fn mount_xterm_into(
       let _ : @js.Value = term.apply_with_string("open", [
         @js.Value::cast_from(el),
       ])
-      mounted.install_web_fonts(module_, font_family)
+      mounted.install_web_fonts(module_)
       // Perform the initial fit before registering `onResize` so an
       // initial mount fit cannot emit a `ViewportResized` ahead of
-      // `on_ready`. Only clear `needs_initial_fit` once cell metrics are
-      // actually measurable.
+      // `on_ready`.
       if initial.visible {
         mounted.ensure_webgl()
         ignore(mounted.request_fit())

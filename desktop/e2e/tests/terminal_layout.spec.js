@@ -19,16 +19,13 @@ for (const deviceScaleFactor of [1, 2]) {
       }));
       await page.goto('/terminal-layout-fixture');
       await page.evaluate(async () => {
-        const { Terminal, FitAddon, loadFonts } = globalThis.__openseek_xterm;
+        const { Terminal, FitAddon } = globalThis.__openseek_xterm;
         const rootStyle = getComputedStyle(document.documentElement);
         const fontFamily = rootStyle.getPropertyValue('--font-family-code').trim() ||
           rootStyle.getPropertyValue('--font-family-mono').trim();
         // This isolated page has not used the terminal font yet. Request it
         // before xterm caches canvas glyph widths; fonts.ready alone does not
         // load an unused family, and a first-paint fallback can stay cached.
-        if (typeof loadFonts === 'function') {
-          await loadFonts(['Google Sans Code Variable']).catch(() => {});
-        }
         await document.fonts.load(`13px ${fontFamily}`, 'MWOK0123456789');
         const terminal = new Terminal({
           fontFamily,

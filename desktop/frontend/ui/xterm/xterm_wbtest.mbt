@@ -183,7 +183,6 @@ fn make_test_handle(
     active_writes: [],
     deferred_fit: false,
     fit_scheduled: false,
-    needs_initial_fit: true,
   }
   { mounted, }
 }
@@ -357,7 +356,7 @@ test "write_base64 defers fit outside write callbacks, preserves ack order on th
 }
 
 ///|
-test "request_fit keeps needs_initial_fit until proposeDimensions returns a valid grid" {
+test "request_fit skips fitting until proposeDimensions returns a valid grid" {
   let mock = make_mock_runtime()
   defer {
     let _ : @js.Value = mock.apply_with_string("restore", no_args())
@@ -367,14 +366,12 @@ test "request_fit keeps needs_initial_fit until proposeDimensions returns a vali
   let undef : @js.Value = mock.get_with_string("nonexistent")
   state.set_with_string("proposedDimensions", undef)
   assert_false(handle.mounted.request_fit())
-  assert_true(handle.mounted.needs_initial_fit)
   assert_eq((state.get_with_string("fitCalls") : Int32), 0)
   let dims = @js.Object::new()
   dims["cols"] = 80
   dims["rows"] = 24
   state.set_with_string("proposedDimensions", dims.to_value())
   assert_true(handle.mounted.request_fit())
-  assert_false(handle.mounted.needs_initial_fit)
   assert_eq((state.get_with_string("fitCalls") : Int32), 1)
 }
 
@@ -697,60 +694,23 @@ test "detach_listeners disposes WebGL context-loss listener without forcing DOM 
 
 ///|
 // language = javascript
-extern "js" fn make_mock_web_fonts_mod(reject_preload : Bool) -> @js.Value =
-  #|(rejectPreload) => {
-  #|  const calls = {
-  #|    preloadArgs: [],
-  #|    attachArgs: [],
-  #|    pendingRelayouts: [],
-  #|    disposed: 0,
-  #|  };
-  #|  const mod = {
-  #|    preloadWebFonts(fontFamily) {
-  #|      calls.preloadArgs.push(fontFamily);
-  #|      if (rejectPreload) return Promise.reject(new Error("font load failed"));
-  #|      return Promise.resolve();
-  #|    },
-  #|    attachWebFonts(term, fontFamily, onRelayout) {
-  #|      calls.attachArgs.push({ term, fontFamily });
-  #|      calls.pendingRelayouts.push(onRelayout);
-  #|      return {
-  #|        dispose() {
-  #|          calls.disposed += 1;
-  #|        },
-  #|      };
-  #|    },
-  #|  };
-  #|  return {
-  #|    mod,
-  #|    calls,
-  #|    triggerRelayout() {
-  #|      while (calls.pendingRelayouts.length > 0) {
-  #|        calls.pendingRelayouts.shift()();
-  #|      }
-  #|    },
-  #|  };
+extern "js" fn make_mock_web_fonts_mod(throw_on_construct : Bool) -> @js.Value =
+  #|(throwOnConstruct) => {
+  #|  const calls = { constructCalls: 0, disposed: 0 };
+  #|  class MockWebFontsAddon {
+  #|    constructor() {
+  #|      calls.constructCalls += 1;
+  #|      if (throwOnConstruct) throw new Error("web fonts init failed");
+  #|    }
+  #|    dispose() {
+  #|      calls.disposed += 1;
+  #|    }
+  #|  }
+  #|  return { mod: { WebFontsAddon: MockWebFontsAddon }, calls };
   #|}
 
 ///|
-async test "preload_web_fonts forwards font stack and ignores rejections or absent helpers" {
-  let stack = "\"Google Sans Code Variable\", ui-monospace, monospace"
-  let ok = make_mock_web_fonts_mod(false)
-  preload_web_fonts(ok.get_with_string("mod"), stack)
-  let ok_calls : @js.Value = ok.get_with_string("calls")
-  let args : @js.Value = ok_calls.get_with_string("preloadArgs")
-  assert_eq((args.get_with_string("length") : Int32), 1)
-  assert_eq((args.get_with_index(0) : String), stack)
-
-  // Rejecting preload or missing helper never blocks terminal startup.
-  let failing = make_mock_web_fonts_mod(true)
-  preload_web_fonts(failing.get_with_string("mod"), stack)
-  preload_web_fonts(@js.Object::new().to_value(), stack)
-}
-
-///|
-test "install_web_fonts tracks disposable and refits only while mounted" {
-  let stack = "\"Google Sans Code Variable\", ui-monospace, monospace"
+test "install_web_fonts loads WebFontsAddon, tracks disposable, and ignores failures" {
   let mock = make_mock_runtime()
   defer {
     let _ : @js.Value = mock.apply_with_string("restore", no_args())
@@ -758,22 +718,75 @@ test "install_web_fonts tracks disposable and refits only while mounted" {
   let wf = make_mock_web_fonts_mod(false)
   let h = make_test_handle(mock)
   let state : @js.Value = mock.get_with_string("state")
-  h.mounted.install_web_fonts(wf.get_with_string("mod"), stack)
+  let calls : @js.Value = wf.get_with_string("calls")
+  h.mounted.install_web_fonts(wf.get_with_string("mod"))
+  assert_eq((calls.get_with_string("constructCalls") : Int32), 1)
+  assert_eq((state.get_with_string("loadAddonCalls") : Int32), 1)
   assert_eq(h.mounted.disposables.length(), 1)
-  assert_eq((state.get_with_string("fitCalls") : Int32), 0)
+  h.mounted.detach_listeners()
+  assert_eq((calls.get_with_string("disposed") : Int32), 1)
 
-  // Deferred relayout while mounted triggers request_fit().
-  let _ : @js.Value = wf.apply_with_string("triggerRelayout", no_args())
-  assert_eq((state.get_with_string("fitCalls") : Int32), 1)
-
-  // Late relayout after unmount is ignored and addon is disposed on detach.
-  let wf2 = make_mock_web_fonts_mod(false)
+  // Absent addon or constructor failure degrades cleanly.
   let h2 = make_test_handle(mock)
-  h2.mounted.install_web_fonts(wf2.get_with_string("mod"), stack)
-  h2.mounted.unmounted = true
-  h2.mounted.detach_listeners()
-  let _ : @js.Value = wf2.apply_with_string("triggerRelayout", no_args())
+  h2.mounted.install_web_fonts(@js.Object::new().to_value())
+  h2.mounted.install_web_fonts(
+    make_mock_web_fonts_mod(true).get_with_string("mod"),
+  )
+  assert_eq(h2.mounted.disposables.length(), 0)
+}
+
+///|
+async test "onDimensionsChange coalesces back-to-back font relayouts into one fit" {
+  let (state, fire_dims) : (@js.Value, @js.Value) = {
+    let mock = make_mock_runtime()
+    defer {
+      let _ : @js.Value = mock.apply_with_string("restore", no_args())
+    }
+    let term : @js.Value = mock.get_with_string("term")
+    let listeners : Array[@js.Value] = []
+    let noop_sub = @js.Object::new()
+    noop_sub["dispose"] = @js.Value::cast_from(() => ())
+    term.set_with_string(
+      "onData",
+      @js.Value::cast_from((_ : @js.Value) => noop_sub.to_value()),
+    )
+    term.set_with_string(
+      "onBinary",
+      @js.Value::cast_from((_ : @js.Value) => noop_sub.to_value()),
+    )
+    term.set_with_string(
+      "onResize",
+      @js.Value::cast_from((_ : @js.Value) => noop_sub.to_value()),
+    )
+    term.set_with_string(
+      "onDimensionsChange",
+      @js.Value::cast_from((cb : @js.Value) => {
+        listeners.push(cb)
+        noop_sub.to_value()
+      }),
+    )
+    let h = make_test_handle(mock)
+    h.mounted.install_listeners(_ => (), (_, _) => (), (_, _) => (), _ => {
+      @cmd.none
+    })
+    let fire = () => {
+      for cb in listeners {
+        let _ : @js.Value = cb.apply_with_string("call", [
+          @js.Object::new().to_value(),
+          @js.Object::new().to_value(),
+        ])
+      }
+    }
+    (mock.get_with_string("state"), @js.Value::cast_from(fire))
+  }
+  // Simulate WebFontsAddon toggling fontFamily fallback -> final synchronously.
+  let _ : @js.Value = fire_dims.apply_with_string("call", [
+    @js.Object::new().to_value(),
+  ])
+  let _ : @js.Value = fire_dims.apply_with_string("call", [
+    @js.Object::new().to_value(),
+  ])
+  assert_eq((state.get_with_string("fitCalls") : Int32), 0)
+  @async.sleep(0)
   assert_eq((state.get_with_string("fitCalls") : Int32), 1)
-  let wf2_calls : @js.Value = wf2.get_with_string("calls")
-  assert_eq((wf2_calls.get_with_string("disposed") : Int32), 1)
 }
