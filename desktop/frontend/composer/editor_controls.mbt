@@ -26,7 +26,7 @@ priv struct ActionButton {
 #derive(Eq)
 priv struct EditorControls {
   identity : Identity
-  root : @common.Uri?
+  attachment_workspace : @common.Uri?
   value : String
   goal_mode : Bool
   shell : Bool
@@ -95,7 +95,7 @@ fn EditorControls::image_events(
   self : EditorControls,
   emit : @cmd.Emit[Msg],
 ) -> @cmd.Emit[@image_input.Event] {
-  emit.map(event => ImageRead(self.identity, self.root, event))
+  emit.map(event => ImageRead(self.identity, self.attachment_workspace, event))
 }
 
 ///|
@@ -112,7 +112,8 @@ fn Entry::editor_controls(
   let prediction = self.prediction_text(input)
   let shell_command = input.shell_command(self.draft)
   let can_attach = (
-      input.identity.owner is @interop.Cloud(..) || input.root is Some(_)
+      input.identity.owner is @interop.Cloud(..) ||
+      input.attachment_workspace() is Some(_)
     ) &&
     !input.presentation.disabled &&
     !goal_mode &&
@@ -124,7 +125,7 @@ fn Entry::editor_controls(
       self.draft.task
     },
     identity: self.identity(),
-    root: self.root,
+    attachment_workspace: self.attachment_workspace,
     goal_mode,
     shell: shell_command is Some(_),
     placeholder: if prediction is Some(text) {

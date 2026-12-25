@@ -357,7 +357,7 @@ fn Input::completion_files(
   }
   (
     @files.Search(self.file_candidates, [], None).rank(trigger.query()),
-    self.file_index.loading(self.root is Some(_)),
+    self.file_index.loading(self.root() is Some(_)),
   )
 }
 
@@ -407,7 +407,8 @@ fn Entry::completion_for(
       }
     }
     Symbols => {
-      guard input.root is Some(_) &&
+      let root = input.root()
+      guard root is Some(_) &&
         (self.owner is Host(_) || input.cloud_access is Some(_)) else {
         return None
       }
@@ -420,14 +421,14 @@ fn Entry::completion_for(
         menu: Menu(
           items,
           loading=symbols.owner != Some(self.owner) ||
-            symbols.root != input.root ||
+            symbols.root != root ||
             symbols.query != trigger.query(),
           draft_without_token=trigger.draft_without_token(),
         ),
       })
     }
     Files => {
-      guard input.root is Some(_) else { return None }
+      guard input.root() is Some(_) else { return None }
       let items = files.map(file => CompletionItem::{
         label: file.name,
         choice: AddMention(

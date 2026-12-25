@@ -467,7 +467,8 @@ fn Model::conversation_placement(
         self
         .device_state(conv.device)
         .bind(dev => dev.directory_for(conv.session_id)) {
-        Some(Available(root)) => Some(@interop.Scratch(root~))
+        Some(Available(root) | Refreshing(root)) =>
+          Some(@interop.Scratch(root~))
         _ => None
       }
     Known(Project(_)) => {
@@ -507,6 +508,33 @@ fn Model::conversation_placement(
 /// another root; it only keeps path-only call sites from unpacking the enum.
 fn Model::conversation_root(self : Model, conv : Conversation) -> @common.Uri? {
   self.conversation_placement(conv).bind(placement => placement.checkout_root())
+}
+
+///|
+/// The composer workspace projection for a Host conversation. Independent
+/// drafts authorize their standalone `store` for attachments before the host
+/// allocates a concrete folder, while keeping `directory` `None` until it exists.
+fn Model::conversation_composer_workspace(
+  self : Model,
+  conv : Conversation,
+) -> @composer.Workspace? {
+  match conv.checkout.location {
+    Unresolved(_) => None
+    Known(Standalone) => {
+      guard self.device_state(conv.device) is Some(dev) &&
+        dev.independent_attachments_available(conv.session_id) else {
+        return None
+      }
+      Some(
+        @composer.Independent(
+          store=conv.store(),
+          directory=self.conversation_root(conv),
+        ),
+      )
+    }
+    Known(Project(_) | Worktree(_, _)) =>
+      self.conversation_root(conv).map(root => @composer.Directory(root))
+  }
 }
 
 ///|

@@ -340,9 +340,9 @@ fn NativeControls::tray(
   if self.image_error is Some(message) {
     notice(form, "imageError", message)
   }
-  for (id, root, phase) in self.attachments {
+  for (id, attachment_workspace, phase) in self.attachments {
     let key = "attachment:\{id}"
-    let cancel = AttachmentCancelled(identity, root, id)
+    let cancel = AttachmentCancelled(identity, attachment_workspace, id)
     match phase {
       AttachmentStaged(name~) => self.chip(form, key, name, cancel)
       AttachmentConfirming(name~) =>
@@ -350,7 +350,7 @@ fn NativeControls::tray(
           form.control(
             key + ":upload",
             ui(locale, UploadAttachment),
-            AttachmentConfirmed(identity, root, id),
+            AttachmentConfirmed(identity, attachment_workspace, id),
           ),
           form.control(key + ":cancel", ui(locale, CancelAttachment), cancel),
         ])

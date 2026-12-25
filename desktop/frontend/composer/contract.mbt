@@ -265,6 +265,40 @@ pub(all) enum ShellAvailability {
 }
 
 ///|
+/// The filesystem placement a conversation exposes to the composer.
+///
+/// Project, worktree, and live Cloud conversations share one concrete
+/// directory for file/symbol indexing and attachment uploads. Independent Host
+/// conversations authorize their standalone `store` for attachments immediately
+/// while exposing `directory` only once the host has allocated that session's
+/// folder on disk.
+#derive(Debug, Eq)
+pub(all) enum Workspace {
+  Directory(@common.Uri)
+  Independent(store~ : @common.Uri, directory~ : @common.Uri?)
+}
+
+///|
+/// The concrete checkout directory for `@` file completion and `#` symbols.
+pub fn Input::root(self : Input) -> @common.Uri? {
+  match self.workspace {
+    Some(Directory(root)) => Some(root)
+    Some(Independent(directory~, ..)) => directory
+    None => None
+  }
+}
+
+///|
+/// The workspace URI authorized for preparing and importing attachments.
+pub fn Input::attachment_workspace(self : Input) -> @common.Uri? {
+  match self.workspace {
+    Some(Directory(root)) => Some(root)
+    Some(Independent(store~, ..)) => Some(store)
+    None => None
+  }
+}
+
+///|
 /// The complete root-to-composer boundary. It contains canonical external
 /// facts and view-only presentation, never the root application Model or Msg.
 #derive(Eq)
@@ -285,7 +319,7 @@ pub(all) struct Input {
   // The prompts this conversation has already sent, oldest first, as the
   // composer recalls them with the arrow keys.
   history : Array[String]
-  root : @common.Uri?
+  workspace : Workspace?
   cloud_access : @cloud_client.Access?
   // New Cloud sessions restore confirmed in-memory uploads with the draft.
   staged_attachments : Array[@protocol.AttachmentSource]

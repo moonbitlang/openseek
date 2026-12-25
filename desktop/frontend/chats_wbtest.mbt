@@ -458,3 +458,123 @@ test "removing a project keeps independent history, archives and their deletion 
   }
   assert_eq(warning.message(), confirm.message())
 }
+
+///|
+test "independent drafts expose attachment workspace before folder creation and refresh directory on upload" {
+  let channel = @interop.ChannelId::Local
+  let dispatch = test_dispatch()
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let folder = channel.test_resource("/host/conversation/workspaces/one")
+  let model = test_model()
+    .with_host_endpoint(deepseek_key_saved=true)
+    .with_dev(dev => { ..dev, conversation_workspace: Some(group), })
+  let (_, selected) = update(dispatch, SessionTray(ChooseNoProject), model)
+  let (_, draft) = update(
+    dispatch,
+    SessionRotated({ channel, session: "one", }),
+    selected,
+  )
+  assert_true(draft.composer_input().root() is None)
+  assert_eq(draft.composer_input().attachment_workspace(), Some(group))
+  let (_, ready) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="one",
+      generation=draft.dev().directory_generation,
+      Available(None),
+    ),
+    draft,
+  )
+  assert_true(ready.composer_input().root() is None)
+  assert_eq(ready.composer_input().attachment_workspace(), Some(group))
+  assert_true(
+    ready.composer_input().presentation.primary_action
+    is @composer.Send(available=true),
+  )
+  let (_, refreshing) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ConversationDirectoryRequested(
+        identity=ready.composer_input().identity,
+        recreate=false,
+      ),
+    ),
+    ready,
+  )
+  assert_true(refreshing.dev().directory_for("one") is Some(Refreshing(None)))
+  assert_eq(refreshing.composer_input().attachment_workspace(), Some(group))
+  assert_true(
+    refreshing.composer_input().presentation.primary_action
+    is @composer.Send(available=true),
+  )
+  let (_, materialized) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="one",
+      generation=refreshing.dev().directory_generation,
+      Available(Some(folder)),
+    ),
+    refreshing,
+  )
+  assert_eq(materialized.composer_input().root(), Some(folder))
+  assert_eq(materialized.composer_input().attachment_workspace(), Some(group))
+  // Background upload finishing while Cloud is selected fences an in-flight
+  // initial `Checking` reply so returning to the Host draft refreshes `root`.
+  let (_, bg_draft) = update(
+    dispatch,
+    SessionRotated({ channel, session: "bg", }),
+    materialized,
+  )
+  let pre_upload_generation = bg_draft.dev().directory_generation
+  assert_true(bg_draft.dev().directory_for("bg") is Some(Checking))
+  let bg_identity = bg_draft.composer_input().identity
+  let (_, on_cloud) = update(
+    dispatch,
+    SessionTray(ChooseCloudEnvironment),
+    bg_draft,
+  )
+  let (_, invalidated) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ConversationDirectoryRequested(
+        identity=bg_identity,
+        recreate=false,
+      ),
+    ),
+    on_cloud,
+  )
+  assert_true(invalidated.dev().directory_for("bg") is None)
+  let (_, after_stale) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="bg",
+      generation=pre_upload_generation,
+      Available(None),
+    ),
+    invalidated,
+  )
+  assert_true(after_stale.dev().directory_for("bg") is None)
+  let (_, returned_host) = update(
+    dispatch,
+    OpenSession(channel, "bg"),
+    after_stale,
+  )
+  assert_true(returned_host.dev().directory_for("bg") is Some(Checking))
+  for bad in ([Missing, Unavailable("offline")] : Array[ConversationDirectory]) {
+    let (_, checking_bad) = update(
+      dispatch,
+      SessionRotated({ channel, session: "broken", }),
+      materialized,
+    )
+    let (_, broken) = update_dev(
+      dispatch,
+      ConversationDirectoryLoaded(
+        session="broken",
+        generation=checking_bad.dev().directory_generation,
+        bad,
+      ),
+      checking_bad,
+    )
+    assert_true(broken.composer_input().attachment_workspace() is None)
+  }
+}

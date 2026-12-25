@@ -551,14 +551,14 @@ fn update_host_composer_action(
       } else {
         (@cmd.none, model)
       }
-    @composer.ConversationDirectoryRequested(recreate~, ..) if is_active => {
-      guard model.device_state(conv.device) is Some(dev) &&
-        (dev.directory_for(conv.session_id), recreate)
-        is ((Some(Missing), true) | (Some(Unavailable(_)), false)) else {
-        return (@cmd.none, model)
-      }
-      request_conversation_directory(dispatch, model, conv, recreate~)
-    }
+    @composer.ConversationDirectoryRequested(recreate~, ..) =>
+      handle_conversation_directory_request(
+        dispatch,
+        model,
+        conv,
+        recreate~,
+        is_active~,
+      )
     @composer.WorktreePlacementRetried(..) if is_active => {
       guard model.conversation_placement(conv) is None &&
         conv.project() is Some(project) &&
