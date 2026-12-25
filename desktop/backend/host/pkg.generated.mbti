@@ -57,10 +57,8 @@ pub fn HostResources::from_path() -> Self
 
 type HostState
 pub fn HostState::set_windows_updater(Self, WindowsUpdater) -> Unit
-pub fn HostState::start_bundled_share_sync(Self, @async.TaskGroup, on_synced? : () -> Unit) -> Unit
 pub async fn HostState::sync_bundled_share(Self) -> Unit
 pub async fn HostState::viz_assets(Self) -> VizAssets
-pub async fn HostState::wait_bundled_share(Self) -> Unit
 
 pub struct VizAssets {
   shell : String

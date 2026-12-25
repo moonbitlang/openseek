@@ -236,7 +236,6 @@ pub fn endpoints(
       )
     }),
     Endpoint(@commands.agent_start, payload => {
-      state.host.wait_bundled_share()
       @engine.start_run(state.sink(), state.manager, payload)
     }),
     @endpoint.Endpoint::sync(@commands.agent_cancel, payload => {
@@ -246,11 +245,9 @@ pub fn endpoints(
       @engine.steer_run(state.manager, payload)
     }),
     Endpoint(@commands.agent_queue, payload => {
-      state.host.wait_bundled_share()
       @engine.queue_run(state.manager, payload)
     }),
     Endpoint(@commands.agent_command, payload => {
-      state.host.wait_bundled_share()
       @engine.session_command(state.sink(), state.manager, payload)
     }),
     Endpoint(@commands.jobs_list, payload => {
@@ -682,7 +679,6 @@ fn publish_worktree_changed(
 
 ///|
 async fn ApiState::run_schedules(self : ApiState) -> Unit {
-  self.host.wait_bundled_share()
   let chat_root = Some(@host.chat_workspace_root())
   self.schedules.run(
     sink=self.sink(),

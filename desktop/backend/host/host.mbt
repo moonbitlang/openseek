@@ -48,7 +48,6 @@ struct HostState {
   updates : SelfUpdate
   resources : HostResources
   bundled_resources : @bundled_resources.Resources
-  mut share_sync : ShareSyncState
 }
 
 ///|
@@ -117,7 +116,6 @@ pub fn new_host_state(
     updates: SelfUpdate(runtime_dir, executable, app_version~),
     resources,
     bundled_resources,
-    share_sync: Idle,
   }
 }
 
@@ -128,7 +126,6 @@ fn HostState::skills_library_dir(self : HostState) -> String? {
 
 ///|
 async fn HostState::builtin_skills_dir(self : HostState) -> String? {
-  self.wait_bundled_share()
   self.bundled_resources.skills_dir()
 }
 
