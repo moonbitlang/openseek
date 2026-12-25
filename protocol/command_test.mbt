@@ -46,6 +46,7 @@ fn all_commands() -> Array[@openseek_protocol.Command] {
 test "an approval command requires both an id and a decision" {
   debug_inspect(
     cmd(
+      // language = json
       (
         #|{"command":"approval","id":"ap-1"}
       ),
@@ -56,6 +57,7 @@ test "an approval command requires both an id and a decision" {
   )
   debug_inspect(
     cmd(
+      // language = json
       (
         #|{"command":"approval","allow":true}
       ),
@@ -84,6 +86,7 @@ test "a steer reads with or without its kind, and refuses the retired one" {
   )
   @debug.assert_eq(
     cmd(
+      // language = json
       (
         #|{"command":"steer","text":"go left"}
       ),
@@ -92,6 +95,7 @@ test "a steer reads with or without its kind, and refuses the retired one" {
   )
   @debug.assert_eq(
     cmd(
+      // language = json
       (
         #|{"command":"steer","kind":"prompt","text":"go left"}
       ),
@@ -100,6 +104,7 @@ test "a steer reads with or without its kind, and refuses the retired one" {
   )
   debug_inspect(
     cmd(
+      // language = json
       (
         #|{"command":"steer","kind":"command","text":"<user_shell_command>"}
       ),
@@ -120,6 +125,7 @@ test "prompt omits submission_id unless the controller tagged it" {
     .to_json()
     .stringify(),
     content=(
+      // language = json
       #|{"command":"prompt","content":"do it"}
     ),
   )
@@ -132,6 +138,7 @@ test "prompt omits submission_id unless the controller tagged it" {
     .to_json()
     .stringify(),
     content=(
+      // language = json
       #|{"command":"prompt","content":"do it","submission_id":"page-1-submission-2"}
     ),
   )
@@ -146,6 +153,7 @@ test "goal set omits auto unless it is armed" {
     .to_json()
     .stringify(),
     content=(
+      // language = json
       #|{"command":"goal","action":"set","text":"ship it"}
     ),
   )
@@ -154,6 +162,7 @@ test "goal set omits auto unless it is armed" {
     .to_json()
     .stringify(),
     content=(
+      // language = json
       #|{"command":"goal","action":"set","text":"grind it out","auto":true}
     ),
   )
@@ -166,6 +175,7 @@ test "goal set omits auto unless it is armed" {
 test "a rejected command explains itself in the engine's own words" {
   debug_inspect(
     cmd(
+      // language = json
       (
         #|{"command":"prompt","text":7}
       ),
@@ -176,6 +186,7 @@ test "a rejected command explains itself in the engine's own words" {
   )
   debug_inspect(
     cmd(
+      // language = json
       (
         #|{"command":"prompt","text":"x","submission_id":7}
       ),
@@ -186,6 +197,7 @@ test "a rejected command explains itself in the engine's own words" {
   )
   debug_inspect(
     cmd(
+      // language = json
       (
         #|{"command":"steer","kind":"runtime","text":"x"}
       ),
@@ -196,6 +208,7 @@ test "a rejected command explains itself in the engine's own words" {
   )
   debug_inspect(
     cmd(
+      // language = json
       (
         #|{"command":"steer","kind":7,"text":"x"}
       ),
@@ -206,6 +219,7 @@ test "a rejected command explains itself in the engine's own words" {
   )
   debug_inspect(
     cmd(
+      // language = json
       (
         #|{"command":"goal","action":"toggle"}
       ),
@@ -216,6 +230,7 @@ test "a rejected command explains itself in the engine's own words" {
   )
   debug_inspect(
     cmd(
+      // language = json
       (
         #|{"command":"inject","text":"x"}
       ),
@@ -226,6 +241,7 @@ test "a rejected command explains itself in the engine's own words" {
   )
   debug_inspect(
     cmd(
+      // language = json
       (
         #|["not an object"]
       ),
@@ -245,6 +261,7 @@ test "steer preserves an optional submission id and refuses malformed ids" {
   assert_eq(@openseek_protocol.Command::parse(command.to_json()), Ok(command))
   assert_true(
     cmd(
+      // language = json
       (
         #|{"command":"steer","text":"same text","submission_id":"steer-2"}
       ),

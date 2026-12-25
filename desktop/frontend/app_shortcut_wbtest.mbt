@@ -1,5 +1,6 @@
 ///|
 // Only event properties are needed to test shortcut selection without a DOM.
+// language = javascript
 extern "js" fn settings_shortcut_event(
   key : String,
   code : String,

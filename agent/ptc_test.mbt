@@ -9,6 +9,7 @@ async test "agent PTC stores nested calls while only selected output reaches the
   @async.with_task_group(group => {
     let bodies : Array[String] = []
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/openseek_tools@0.2.0" @tools, "moonbitlang/async" }
       #|---

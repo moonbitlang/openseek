@@ -146,6 +146,7 @@ async test "a finish tool call mid-batch closes the batch before the check" {
   @async.with_task_group() <| group => {
     let bodies : Array[String] = []
     let finish_then_probe =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_finish","function":{"name":"finish_test","arguments":"{}"}},{"index":1,"id":"call_probe","function":{"name":"probe","arguments":"{}"}}]}}]}
     guard goal_check_test_server(group, bodies, [
         finish_then_probe,
@@ -229,6 +230,7 @@ async test "checkpoint replay provenance distinguishes a same-text follow-up" {
     let bodies : Array[String] = []
     let checkpoint_bodies : Array[String] = []
     let pressured_finish =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_finish","function":{"name":"finish_test","arguments":"{}"}}]}}],"usage":{"prompt_tokens":749000,"completion_tokens":1000,"total_tokens":750000}}
     guard goal_ceiling_test_server(group, bodies, checkpoint_bodies, [
         pressured_finish,
@@ -290,6 +292,7 @@ async test "a check on the reminder boundary is not buried by a reminder" {
     // post-check request carries the check as the tail instruction with no
     // fresh reminder after it.
     let probe_round =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_probe","function":{"name":"probe","arguments":"{}"}}]}}]}
     let responses = Array::make(29, probe_round) +
       [
@@ -437,6 +440,7 @@ async test "a pressured goal-met-then-finish batch salvages both" {
     let bodies : Array[String] = []
     let checkpoint_bodies : Array[String] = []
     guard goal_ceiling_test_server(group, bodies, checkpoint_bodies, [
+        // language = json
         (
           #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"goal","arguments":"{\"status\":\"met\"}"}},{"index":1,"id":"c2","function":{"name":"finish","arguments":"{\"answer\":\"all done\"}"}}]}}],"usage":{"prompt_tokens":899000,"completion_tokens":1000,"total_tokens":900000}}
         ),

@@ -97,6 +97,7 @@ fn parent_turn(messages : String, repos : Array[String]) -> Json {
 ///|
 /// The script a worker puts a committed file back with: plain git.
 let restore : String =
+  // language = mbtx
   #|---
   #|import {
   #|  "moonbitlang/async",

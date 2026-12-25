@@ -279,6 +279,7 @@ test "RangeUtil endpoint branches preserve empty span and prior-span repairs" {
 }
 
 ///|
+// language = javascript
 extern "js" fn new_range_fixture(kind : String) -> RangeFixture =
   #| (kind) => {
   #|   const fixture = {
@@ -382,6 +383,7 @@ extern "js" fn range_fixture_last_end_offset(fixture : RangeFixture) -> Int32 = 
 extern "js" fn range_fixture_was_parked(fixture : RangeFixture) -> Bool = "(fixture) => fixture.parked"
 
 ///|
+// language = javascript
 extern "js" fn range_rects_at_tolerance() -> ClientRectList =
   #| () => [
   #|   { left: 120, width: 2 },
@@ -390,6 +392,7 @@ extern "js" fn range_rects_at_tolerance() -> ClientRectList =
   #| ]
 
 ///|
+// language = javascript
 extern "js" fn range_rects_above_tolerance() -> ClientRectList =
   #| () => [
   #|   { left: 100, width: 2 },

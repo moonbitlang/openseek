@@ -61,6 +61,7 @@ test "parse_view parses Option B fields, clamps context, and rejects invalid fen
 ///|
 test "markdown_parts preserves closed view fence as Excerpt with clean location_summary" {
   let md =
+    // language = markdown
     #|Intro
     #|
     #|```openseek-file view

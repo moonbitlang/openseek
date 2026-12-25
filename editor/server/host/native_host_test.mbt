@@ -177,6 +177,7 @@ async fn wait_for_events(
 ///|
 test "parses moon ide hover json output" {
   let raw =
+    // language = json
     #|{"range":"20:15-20:33","contents":["```moonbit\nenum DiagnosticSeverity {}\n```","\n Doc text."]}
   match @host.parse_moon_hover_output(raw, Position(3, 7)) {
     Some(hover) => {
@@ -195,6 +196,7 @@ test "parses moon ide hover json output" {
   // A payload without a range degrades to a one-column range at the request
   // position.
   let rangeless =
+    // language = json
     #|{"contents":["plain"]}
   match @host.parse_moon_hover_output(rangeless, Position(3, 7)) {
     Some(hover) => assert_true(hover.range == Range(3, 7, 3, 8))
@@ -215,6 +217,7 @@ test "parses moon ide hover json output" {
 ///|
 test "parses ordered moon definition results and rejects unsafe entries" {
   let raw =
+    // language = json
     #|[
     #|  {"path":"/workspace/demo/src/first.mbt","range":"2:3-2:9"},
     #|  {"path":"src/second.mbt","range":"8:1-9:4","is_test":true},

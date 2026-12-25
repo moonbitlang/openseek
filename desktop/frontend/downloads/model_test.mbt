@@ -1,6 +1,7 @@
 ///|
 test "a manifest lists installers in platform order and keeps its release page" {
   let body =
+    // language = json
     #|{"version":"0.3.1","url":"https://example.com/r/0.3.1","platforms":{
     #|  "linux-x64":{"url":"https://example.com/linux.tar.gz"},
     #|  "freebsd-x64":{"url":"https://example.com/bsd.tar.gz"},
@@ -35,6 +36,7 @@ test "a missing or malformed manifest falls back to the GitHub releases" {
 ///|
 test "the dialog reuses a loaded list and retries an unreadable one" {
   let body =
+    // language = json
     #|{"version":"0.3.1","url":"https://example.com/r","platforms":{}}
   let ready = @downloads.Model::update(Fetched(status=200, body~))
   let (_, reopened) = ready.open(@cmd.none)
@@ -46,6 +48,7 @@ test "the dialog reuses a loaded list and retries an unreadable one" {
 ///|
 test "visible_targets can exclude the Android APK entry" {
   let body =
+    // language = json
     #|{"version":"0.3.1","url":"https://example.com/r/0.3.1","platforms":{
     #|  "macos-arm64-dmg":{"url":"https://example.com/mac.dmg"},
     #|  "windows-x64":{"url":"https://example.com/win.exe"},

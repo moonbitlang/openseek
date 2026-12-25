@@ -152,6 +152,7 @@ test "marker hover keeps its copy affordance without an HTML string path" {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_hover_row_test_document() -> Unit =
   #| () => {
   #|   globalThis.__hoverRowPreviousDocument = globalThis.document;
@@ -196,6 +197,7 @@ extern "js" fn install_hover_row_test_document() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn restore_hover_row_test_document() -> Unit =
   #| () => {
   #|   const previous = globalThis.__hoverRowPreviousDocument;
@@ -205,6 +207,7 @@ extern "js" fn restore_hover_row_test_document() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn hover_test_class_count(
   root : @rdom.Element,
   class_name : String,
@@ -223,6 +226,7 @@ extern "js" fn hover_test_class_count(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn hover_test_text_content(root : @rdom.Element) -> String =
   #| (root) => {
   #|   const text = (node) => node?.nodeType === 3
@@ -232,6 +236,7 @@ extern "js" fn hover_test_text_content(root : @rdom.Element) -> String =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn hover_test_attribute(
   root : @rdom.Element,
   class_name : String,

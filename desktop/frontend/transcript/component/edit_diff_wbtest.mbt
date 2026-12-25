@@ -29,6 +29,7 @@ test "recorded edits retain their anchors and requested diff" {
 ///|
 test "an edit decodes to its anchors and the change it describes" {
   let arguments =
+    // language = json
     #|{"path":"lib/parser.mbt","start_line":12,"old_string":"args.length()","new_string":"args.len()"}
   guard card_fields(arguments) is Some(fields) else {
     fail("expected an object payload")
@@ -46,10 +47,13 @@ test "an edit decodes to its anchors and the change it describes" {
 /// generic rendering rather than showing an empty diff.
 test "a payload with no readable change decodes to nothing" {
   let missing_new =
+    // language = json
     #|{"path":"a.mbt","old_string":"x"}
   let unchanged =
+    // language = json
     #|{"path":"a.mbt","old_string":"x","new_string":"x"}
   let not_a_string =
+    // language = json
     #|{"path":"a.mbt","old_string":"x","new_string":3}
   for arguments in [missing_new, unchanged, not_a_string] {
     guard card_fields(arguments) is Some(fields) else {

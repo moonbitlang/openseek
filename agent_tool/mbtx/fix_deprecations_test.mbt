@@ -8,6 +8,7 @@ async test "fix-deprecations fixes deprecation sites through guarded edits" {
   @vfs.with_tmpdir(ws => {
     @async.with_task_group(group => {
       let lib =
+        // language = moonbit
         #|///|
         #|#deprecated("use `len` instead")
         #|pub fn length(xs : Array[Int]) -> Int {
@@ -131,6 +132,7 @@ async test "fix-deprecations handles qualified calls and methods across packages
   @vfs.with_tmpdir(ws => {
     @async.with_task_group(group => {
       let a =
+        // language = moonbit
         #|///|
         #|#deprecated("use `len` instead")
         #|pub fn length(xs : Array[Int]) -> Int {
@@ -176,6 +178,7 @@ async test "fix-deprecations handles qualified calls and methods across packages
         #|}
         #|
       let b =
+        // language = moonbit
         #|///|
         #|pub fn use_all(p : @a.Pile) -> Int {
         #|  @a.length([1, 2]) + p.size() + @a.length([]) + @a.sum([3]) + @a.add_all([4])

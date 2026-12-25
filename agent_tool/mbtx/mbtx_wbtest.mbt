@@ -127,6 +127,7 @@ test "the mbtx description carries the rendered spawn list" {
   inspect(
     text,
     content=(
+      // language = markdown
       #|Compile and run a self-contained MoonBit program and return its merged
       #|stdout/stderr and exit status.
       #|
@@ -244,6 +245,7 @@ test "the mbtx description for the main agent" {
       workspace_writes=Allowed,
     ),
     content=(
+      // language = markdown
       #|Compile and run a self-contained MoonBit program and return its merged
       #|stdout/stderr and exit status.
       #|
@@ -397,6 +399,7 @@ test "the mbtx description for a read-only child" {
       workspace_writes=Denied,
     ),
     content=(
+      // language = markdown
       #|Compile and run a self-contained MoonBit program and return its merged
       #|stdout/stderr and exit status.
       #|

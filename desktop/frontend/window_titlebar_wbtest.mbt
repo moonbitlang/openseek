@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn titlebar_test_element(
   in_titlebar : Bool,
   excluded : Bool,

@@ -10,6 +10,7 @@ test "workbench opts MoonBit Markdown comments into documentation folding" {
     "moonbit",
     1,
     "moonbit-revision",
+    // language = moonbit
     (
       #|///|
       #|/// Registered docs

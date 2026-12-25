@@ -6,6 +6,7 @@ fn decode_chat_response(text : String) -> @deepseek.ChatResponse raise {
 ///|
 test "chat response decode keeps first choice and usage" {
   let response = decode_chat_response(
+    // language = json
     (
       #|{"id":"resp_1","choices":[{"index":0,"message":{"role":"assistant","content":"first","reasoning_content":null,"tool_calls":null}},{"index":1,"message":{"content":"second"}}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5},"ignored":true}
     ),
@@ -33,6 +34,7 @@ test "chat response decode keeps first choice and usage" {
 ///|
 test "chat response decode allows tool call without content or usage" {
   let response = decode_chat_response(
+    // language = json
     (
       #|{"choices":[{"message":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"moon.mod\"}"}}]}}]}
     ),
@@ -61,6 +63,7 @@ test "chat response decode allows tool call without content or usage" {
 test "chat response decode rejects present null usage" {
   try
     decode_chat_response(
+      // language = json
       (
         #|{"choices":[{"message":{"content":"ok"}}],"usage":null}
       ),
@@ -86,6 +89,7 @@ test "chat response decode rejects present null usage" {
 ///|
 test "chat response decode keeps multiple tool calls in order" {
   let response = decode_chat_response(
+    // language = json
     (
       #|{"choices":[{"message":{"content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"moon.mod\"}"}},{"id":"call_2","type":"function","function":{"name":"shell","arguments":"{\"cmd\":\"moon test deepseek\"}"}}]}}]}
     ),
@@ -121,6 +125,7 @@ test "chat response decode keeps multiple tool calls in order" {
 test "chat response decode rejects missing content without tool calls" {
   try
     decode_chat_response(
+      // language = json
       (
         #|{"choices":[{"message":{"role":"assistant"}}]}
       ),
@@ -147,6 +152,7 @@ test "chat response decode rejects missing content without tool calls" {
 test "chat response decode rejects malformed content" {
   try
     decode_chat_response(
+      // language = json
       (
         #|{"choices":[{"message":{"content":1}}]}
       ),
@@ -173,6 +179,7 @@ test "chat response decode rejects malformed content" {
 test "chat response decode rejects malformed reasoning_content" {
   try
     decode_chat_response(
+      // language = json
       (
         #|{"choices":[{"message":{"content":"ok","reasoning_content":1}}]}
       ),
@@ -199,6 +206,7 @@ test "chat response decode rejects malformed reasoning_content" {
 test "chat response accepts OpenRouter reasoning alias" {
   let response : @deepseek.ChatResponse = @json.from_json(
     @json.parse(
+      // language = json
       (
         #|{"choices":[{"message":{"role":"assistant","content":"done","reasoning":"checked the workspace"}}]}
       ),
@@ -212,6 +220,7 @@ test "chat response accepts OpenRouter reasoning alias" {
 test "chat response decode rejects malformed tool_calls" {
   try
     decode_chat_response(
+      // language = json
       (
         #|{"choices":[{"message":{"content":"ok","tool_calls":{}}}]}
       ),
@@ -238,6 +247,7 @@ test "chat response decode rejects malformed tool_calls" {
 test "chat response decode rejects malformed nested tool call" {
   try
     decode_chat_response(
+      // language = json
       (
         #|{"choices":[{"message":{"content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":{}}}]}}]}
       ),
@@ -264,6 +274,7 @@ test "chat response decode rejects malformed nested tool call" {
 test "chat response decode rejects malformed choices" {
   try
     decode_chat_response(
+      // language = json
       (
         #|{"choices":[]}
       ),

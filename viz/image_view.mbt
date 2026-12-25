@@ -58,6 +58,7 @@ fn data_url_image_facts(url : String) -> ImageFacts? {
 ///|
 /// The data URL for `bytes`, computed by `encode` the first time and reused
 /// while the same decoded image stays loaded.
+// language = javascript
 extern "js" fn cached_image_src(bytes : Bytes, encode : () -> String) -> String =
   #|(bytes, encode) => {
   #|  if (typeof bytes !== "object" || bytes === null) return encode();

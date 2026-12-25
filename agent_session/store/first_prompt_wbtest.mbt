@@ -33,6 +33,7 @@ async test "listing extracts text without decoding image payloads" {
     store,
     id.value(),
     (
+      // language = json
       #|{"sequence":1,"ts":0,"item":{"kind":"user","payload":{"content":[{"type":"text","text":"Before "},{"type":"image","media_type":"image/png","data":"not-base64"},{"type":"text","text":"after"}]}}}
     ) +
     "\n",
@@ -43,6 +44,7 @@ async test "listing extracts text without decoding image payloads" {
     store,
     id.value(),
     (
+      // language = json
       #|{"item":{"kind":"user","payload":{"content":[{"type":"image","media_type":"image/png","data":"not-base64"}]}}}
     ) +
     "\n",
@@ -102,6 +104,7 @@ async test "listing distinguishes absent empty and unreadable prompts" {
     store,
     id.value(),
     (
+      // language = json
       #|{"item":{"kind":"user","payload":{"content":42}}}
     ) +
     "\n",

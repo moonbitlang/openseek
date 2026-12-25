@@ -19,6 +19,7 @@ async test "PTC real script edits and receives reply without deadlock" {
         dispatch(tool, {
           "ptc": true,
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
@@ -85,6 +86,7 @@ async test "PTC real script preserves imports and structured results" {
       let output = dispatch(tool, {
         "ptc": true,
         "source": (
+          // language = mbtx
           #|---
           #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async", "moonbitlang/core/async/fs" @files, }
           #|---
@@ -116,6 +118,7 @@ async test "PTC without a job runtime stays foreground and saves reusable origin
         program_service=service,
       )
       let source =
+        // language = mbtx
         #|---
         #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" @a, "moonbitlang/core/async/http" @h, "moonbitlang/core/json" @j, "moonbitlang/core/env" @e }
         #|---
@@ -196,6 +199,7 @@ async test "PTC leaves the script namespace and source unchanged" {
   @vfs.with_tmpdir(ws => {
     @async.with_task_group(group => {
       let source =
+        // language = moonbit
         #|let tools = "user-owned name"
         #|fn main { println(tools) }
       let service = @ptc.Service::start(group, Tools([]))
@@ -264,6 +268,7 @@ async test "PTC write preserves existing permissions and scope restrictions" {
         let out = @async.with_timeout(30000, () => {
           dispatch(tool, {
             "source": (
+              // language = mbtx
               #|---
               #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async", "moonbitlang/core/async/fs" }
               #|---
@@ -328,6 +333,7 @@ async test "PTC scripts reach artifact via @tools.call while direct writes to ar
       let out = @async.with_timeout(30000, () => {
         dispatch(tool, {
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async", "moonbitlang/core/async/fs" }
             #|---

@@ -63,6 +63,7 @@ async test "environment section reports empty directory layout" {
     inspect(
       replaced,
       content=(
+        // language = markdown
         #|## Environment
         #|
         #|Working directory: {resolved_root}
@@ -153,6 +154,7 @@ async test "configured system prompt advertises global skills" {
     @fs.mkdir("\{dir}/skills/release", recursive=true)
     @fs.write_text(
       "\{dir}/skills/release/SKILL.md",
+      // language = markdown
       (
         #|---
         #|name: release
@@ -197,6 +199,7 @@ async test "configured system prompt uses the selected workspace root" {
     @fs.mkdir("\{workspace}/.openseek/skills/release", recursive=true)
     @fs.write_text(
       "\{workspace}/.openseek/skills/release/SKILL.md",
+      // language = markdown
       (
         #|---
         #|name: release
@@ -355,6 +358,7 @@ async test "configured system prompt includes bundled resources when overridden"
     inspect(
       normalized,
       content=(
+        // language = markdown
         #|## Environment
         #|
         #|Working directory: {workspace}

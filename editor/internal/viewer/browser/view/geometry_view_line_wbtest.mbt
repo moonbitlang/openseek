@@ -401,6 +401,7 @@ test "panic ViewLine setDomNode rejects absent rendered strategy" {
 }
 
 ///|
+// language = javascript
 extern "js" fn new_view_line_fixture(
   width : Double,
   advance : Double,
@@ -473,6 +474,7 @@ extern "js" fn view_line_fixture_set_first_span_width(
 ) -> Unit = "(fixture, width) => { fixture.firstSpanWidth = width; }"
 
 ///|
+// language = javascript
 extern "js" fn view_line_fixture_set_content_first_child(
   fixture : ViewLineFixture,
   present : Bool,

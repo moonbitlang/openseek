@@ -46,6 +46,7 @@ async test "registered mbtx receives the session scratch write permission" {
         @agent_tool.AgentToolCall::from_arguments("mbtx", {
           "description": "Write a session scratch file",
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/async", "moonbitlang/async/fs", "moonbitlang/core/env" }
             #|---

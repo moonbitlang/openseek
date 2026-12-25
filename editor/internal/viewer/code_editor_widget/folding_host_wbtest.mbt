@@ -92,6 +92,7 @@ test "folding: MoonBit outline keeps the complete signature and opening brace" {
   let moonbit = register_moonbit_tokenizer()
   defer moonbit.dispose()
   let text =
+    // language = moonbit
     #|fn f(
     #|  display_param : X,
     #|) -> ReturnType {
@@ -184,6 +185,7 @@ test "folding: a bracket holding a comment run keeps both folds" {
   let moonbit = register_moonbit_tokenizer()
   defer moonbit.dispose()
   let text =
+    // language = moonbit
     #|let xs = [
     #|  // indent a
     #|  // indent b
@@ -221,6 +223,7 @@ test "folding: MoonBit outline collapses a copyright header to its first line" {
   let moonbit = register_moonbit_tokenizer()
   defer moonbit.dispose()
   let text =
+    // language = moonbit
     #|// Copyright 2026 Example Authors.
     #|// Licensed under Apache-2.0.
     #|// See LICENSE for details.
@@ -315,6 +318,7 @@ test "folding: formatted modifiers and impl headers remain visible" {
   let moonbit = register_moonbit_tokenizer()
   defer moonbit.dispose()
   let text =
+    // language = moonbit
     #|pub
     #|  fn first() -> Int {
     #|    1
@@ -351,6 +355,7 @@ test "folding: repeated MoonBit outline fold is idempotent" {
   viewer.set_model(
     Some(
       test_model(
+        // language = moonbit
         (
           #|fn f() -> Int {
           #|  1
@@ -378,6 +383,7 @@ test "folding: MoonBit outline survives folding decoration option updates" {
   viewer.set_model(
     Some(
       test_model(
+        // language = moonbit
         (
           #|fn f() -> Int {
           #|  1
@@ -430,6 +436,7 @@ test "folding: MoonBit outline respects the configured folding limit" {
   viewer.set_model(
     Some(
       test_model(
+        // language = moonbit
         (
           #|fn f() -> Int {
           #|  1
@@ -461,6 +468,7 @@ test "folding: MoonBit outline preserves signatures with same-line bodies" {
   let moonbit = register_moonbit_tokenizer()
   defer moonbit.dispose()
   let text =
+    // language = moonbit
     #|fn f(
     #|  display_param : X,
     #|) -> ReturnType { display_param }
@@ -700,6 +708,7 @@ test "folding: folded MoonBit types render on one line like functions" {
   let moonbit = register_moonbit_tokenizer()
   defer moonbit.dispose()
   let text =
+    // language = moonbit
     #|priv struct Content {
     #|  size : Int
     #|  lines : Array[String]
@@ -732,6 +741,7 @@ test "folding: keep supertraits and declarations sharing a closing line visible"
   let moonbit = register_moonbit_tokenizer()
   defer moonbit.dispose()
   let text =
+    // language = moonbit
     #|pub trait Named:
     #|  Eq +
     #|  // The second supertrait.
@@ -798,6 +808,7 @@ test "folding: shared closing lines preserve signatures and leading operators" {
   let moonbit = register_moonbit_tokenizer()
   defer moonbit.dispose()
   let text =
+    // language = moonbit
     #|fn one(
     #|  x : Int,
     #|) -> Int { x }; let next = 2
@@ -840,6 +851,7 @@ test "folding: a top-level multi-line string folds onto its binding" {
   let moonbit = register_moonbit_tokenizer()
   defer moonbit.dispose()
   let text =
+    // language = moonbit
     #|// language = javascript
     #|let prompt : String =
     #|  #|first line

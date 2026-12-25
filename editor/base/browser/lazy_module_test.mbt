@@ -2,10 +2,12 @@
 suberror LoadFailed
 
 ///|
+// language = javascript
 extern "js" fn js_defer_int(value : Int32) -> @js.Promise[Int32] =
   #| (value) => new Promise((resolve) => setTimeout(() => resolve(value), 0))
 
 ///|
+// language = javascript
 extern "js" fn js_defer_fail() -> @js.Promise[Int32] =
   #| () => new Promise((_, reject) => setTimeout(() => reject(new Error("boom")), 0))
 

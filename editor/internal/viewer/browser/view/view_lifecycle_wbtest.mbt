@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn install_view_lifecycle_test_browser() -> Unit =
   #| () => {
   #|   class TestElement extends EventTarget {
@@ -66,6 +67,7 @@ extern "js" fn install_view_lifecycle_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn restore_view_lifecycle_test_browser() -> Unit =
   #| () => {
   #|   globalThis.setTimeout = globalThis.__viewLifecycleOriginalSetTimeout;
@@ -73,10 +75,12 @@ extern "js" fn restore_view_lifecycle_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn view_lifecycle_test_clear_count() -> Int32 =
   #| () => globalThis.__viewLifecycleClearCount
 
 ///|
+// language = javascript
 extern "js" fn view_lifecycle_test_has_parent(
   child : @rdom.Element,
   parent : @rdom.Element,
@@ -84,6 +88,7 @@ extern "js" fn view_lifecycle_test_has_parent(
   #| (child, parent) => child.parentNode === parent
 
 ///|
+// language = javascript
 extern "js" fn view_lifecycle_test_child_index(
   parent : @rdom.Element,
   child : @rdom.Element,

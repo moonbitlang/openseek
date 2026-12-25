@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn install_editor_pointer_monitor_test_browser() -> Unit =
   #| () => {
   #|   class TrackingTarget extends EventTarget {
@@ -49,16 +50,19 @@ extern "js" fn install_editor_pointer_monitor_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_element() -> @rdom.Element =
   #| () => new globalThis.__EditorPointerMonitorTestElement()
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_document_listener_count(
   event_type : String,
 ) -> Int32 =
   #| (type) => document.listenerCount(type)
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_element_listener_count(
   element : @rdom.Element,
   event_type : String,
@@ -66,18 +70,21 @@ extern "js" fn editor_pointer_monitor_test_element_listener_count(
   #| (element, type) => element.listenerCount(type)
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_capture_calls(
   element : @rdom.Element,
 ) -> Int32 =
   #| (element) => element.captureCalls
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_release_calls(
   element : @rdom.Element,
 ) -> Int32 =
   #| (element) => element.releaseCalls
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_dispatch_key(key : String) -> Unit =
   #| (key) => {
   #|   const event = new Event("keydown", { cancelable: true });

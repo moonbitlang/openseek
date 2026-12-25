@@ -30,8 +30,10 @@ error.
 ///|
 test "hover output maps onto the requested position" {
   let with_range =
+    // language = json
     #|{"range":"20:15-20:33","contents":["```moonbit\nenum DiagnosticSeverity {}\n```","\n Doc text."]}
   let rangeless =
+    // language = json
     #|{"contents":["plain"]}
   debug_inspect(
     (

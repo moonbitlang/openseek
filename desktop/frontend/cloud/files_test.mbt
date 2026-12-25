@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn mock_file_http(
   status : Int32,
   respond : (String, String, String) -> String,

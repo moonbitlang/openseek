@@ -159,6 +159,7 @@ async test "cache: a build stopped mid-way retires its generation" {
     // does within tens of milliseconds of a cold build of a script importing
     // `moonbitlang/core/async` that takes several hundred.
     let slow =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/core/async" }
       #|---
@@ -265,6 +266,7 @@ async test "cache: a detached job's cleanup keeps the cache and its own run" {
         auto_background_after_ms=1,
       )
       let source =
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async" }
         #|---

@@ -5,6 +5,7 @@
 ///|
 test "Markdown comments mark only exact mermaid fences and keep safe fallback source" {
   let exact = @markdown_core.render_markdown(
+    // language = markdown
     (
       #|```mermaid
       #|flowchart LR
@@ -24,6 +25,7 @@ test "Markdown comments mark only exact mermaid fences and keep safe fallback so
   assert_false(exact.html.contains("<script>"))
 
   let differently_cased = @markdown_core.render_markdown(
+    // language = markdown
     (
       #|```Mermaid
       #|flowchart LR
@@ -37,6 +39,7 @@ test "Markdown comments mark only exact mermaid fences and keep safe fallback so
   assert_true(differently_cased.html.contains("monaco-tokenized-source"))
 
   let unlabelled = @markdown_core.render_markdown(
+    // language = markdown
     (
       #|```
       #|flowchart LR

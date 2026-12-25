@@ -212,6 +212,7 @@ test "tool definitions omit strict when unset and keep their key order" {
   inspect(
     ToJson::to_json(plain).stringify(),
     content=(
+      // language = json
       #|{"type":"function","function":{"name":"noop","description":"Does nothing.","parameters":{"type":"object"}}}
     ),
   )
@@ -224,6 +225,7 @@ test "tool definitions omit strict when unset and keep their key order" {
   inspect(
     ToJson::to_json(strict).stringify(),
     content=(
+      // language = json
       #|{"type":"function","function":{"name":"noop","description":"Does nothing.","parameters":{"type":"object"},"strict":true}}
     ),
   )

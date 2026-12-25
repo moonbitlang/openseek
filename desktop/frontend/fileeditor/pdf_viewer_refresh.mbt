@@ -3,10 +3,12 @@
 priv type PdfSession
 
 ///|
+// language = javascript
 extern "js" fn pdf_session(el : @dom.Element) -> @js.Nullable[PdfSession] =
   #|el => el.__officeViewerPdf ?? null
 
 ///|
+// language = javascript
 extern "js" fn PdfSession::viewport(
   self : PdfSession,
   page : Int32,
@@ -14,6 +16,7 @@ extern "js" fn PdfSession::viewport(
   #|(session,n) => session.viewer?.getPageView(n-1)?.viewport ?? null
 
 ///|
+// language = javascript
 extern "js" fn PdfSession::pending_pages(
   self : PdfSession,
 ) -> @js.Nullable[FixedArray[Int32]] =
@@ -21,6 +24,7 @@ extern "js" fn PdfSession::pending_pages(
 
 ///|
 // PDF.js owns page nodes and may replace a canvas wrapper while scrolling.
+// language = javascript
 extern "js" fn PdfSession::observe(
   self : PdfSession,
   host : @dom.Element,
@@ -107,6 +111,7 @@ fn refresh_pdf_page(
 }
 
 ///|
+// language = javascript
 extern "js" fn PdfSession::begin_refresh(
   self : PdfSession,
   pages : FixedArray[Int32],
@@ -119,6 +124,7 @@ extern "js" fn PdfSession::begin_refresh(
   #|}
 
 ///|
+// language = javascript
 extern "js" fn PdfSession::finish_refresh(self : PdfSession) -> Unit =
   #|session => {
   #|  delete session.editSwap;
@@ -129,6 +135,7 @@ extern "js" fn PdfSession::finish_refresh(self : PdfSession) -> Unit =
 ///|
 // PDFViewer.setDocument tears down the viewport and the focused input.
 // Acquire the loaded page proxies before rebinding views to the new document.
+// language = javascript
 extern "js" fn PdfSession::replace_document(
   self : PdfSession,
   runtime : PdfRuntime,
@@ -173,6 +180,7 @@ extern "js" fn PdfSession::replace_document(
 
 ///|
 // draw() enters RUNNING synchronously. Give it priority over prefetched pages.
+// language = javascript
 extern "js" fn PdfSession::redraw(
   self : PdfSession,
   page : Int32,

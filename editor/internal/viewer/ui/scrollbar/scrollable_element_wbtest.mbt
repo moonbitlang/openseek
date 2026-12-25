@@ -66,6 +66,7 @@ test "numberAsPixels adds px to numbers and preserves strings" {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_scrollable_timeout_test_browser() -> Unit =
   #| () => {
   #|   class TestElement extends EventTarget {
@@ -130,6 +131,7 @@ extern "js" fn install_scrollable_timeout_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn restore_scrollable_timeout_test_browser() -> Unit =
   #| () => {
   #|   globalThis.setTimeout = globalThis.__scrollableOriginalSetTimeout;
@@ -137,24 +139,29 @@ extern "js" fn restore_scrollable_timeout_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn scrollable_timeout_test_active_count() -> Int32 =
   #| () => globalThis.__scrollableTimerActive.size
 
 ///|
+// language = javascript
 extern "js" fn scrollable_timeout_test_schedule_count() -> Int32 =
   #| () => globalThis.__scrollableTimerHistory.length
 
 ///|
+// language = javascript
 extern "js" fn scrollable_timeout_test_clear_count() -> Int32 =
   #| () => globalThis.__scrollableTimerClears
 
 ///|
+// language = javascript
 extern "js" fn scrollable_timeout_test_run_history() -> Unit =
   #| () => {
   #|   for (const callback of globalThis.__scrollableTimerHistory) callback();
   #| }
 
 ///|
+// language = javascript
 extern "js" fn scrollable_timeout_test_run_pending() -> Unit =
   #| () => {
   #|   const pending = Array.from(globalThis.__scrollableTimerActive.entries());

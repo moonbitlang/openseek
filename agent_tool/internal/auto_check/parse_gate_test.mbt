@@ -1,6 +1,7 @@
 ///|
 test "format_parse_gate_errors synthesizes numbered excerpts from content" {
   let content =
+    // language = moonbit
     #|///|
     #|pub fn f() -> Int {
     #|  let x =
@@ -101,6 +102,7 @@ async test "content_parse_errors gates real content through moonc" {
 /// extraction. `moon.mod` / `moon.pkg` gate the textual config grammar.
 async test "content_parse_errors gates .mbt.md, moon.mod and moon.pkg" {
   let checked_bad =
+    // language = markdown
     #|# Title
     #|
     #|```mbt check

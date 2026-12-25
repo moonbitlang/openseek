@@ -28,6 +28,7 @@ test "emits are dropped unless the sink is open" {
   inspect(
     line,
     content=(
+      // language = json
       #|{"event":"agent_step","step":2}
     ),
   )
@@ -229,6 +230,7 @@ test "optional payload fields are written as null, never omitted" {
       ),
     ),
     content=(
+      // language = json
       #|{"event":"tool_result","tool_call_id":"call_2","tool_name":"shell","is_error":true,"content":"exit 1","brief":null}
     ),
   )
@@ -245,12 +247,14 @@ test "optional payload fields are written as null, never omitted" {
       ),
     ),
     content=(
+      // language = json
       #|{"event":"tool_result","tool_call_id":"call_1","tool_name":"read","is_error":false,"content":"file body","brief":"read moon.mod"}
     ),
   )
   inspect(
     wire(GoalUpdated(goal=None)),
     content=(
+      // language = json
       #|{"event":"goal_updated","goal":null}
     ),
   )
@@ -265,6 +269,7 @@ test "usage carries the protocol struct verbatim" {
   inspect(
     wire(Usage(usage=usage_sample())),
     content=(
+      // language = json
       #|{"event":"usage","usage":{"prompt_tokens":11,"completion_tokens":22,"total_tokens":33,"prompt_cache_hit_tokens":4,"prompt_cache_miss_tokens":7}}
     ),
   )
@@ -286,6 +291,7 @@ test "session_started still writes workspace_root as a bare string" {
       ),
     ),
     content=(
+      // language = json
       #|{"event":"session_started","session":"cli-1","session_root":".openseek","workspace_root":"/w"}
     ),
   )

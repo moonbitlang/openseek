@@ -2,6 +2,7 @@
 test "MoonBit Markdown comments include separators and marker-line text" {
   let blocks = moonbit_markdown_comments_in_snapshot(
     @model.TextSnapshot(
+      // language = moonbit
       (
         #|///| File summary
         #|/// More detail.
@@ -23,6 +24,7 @@ test "MoonBit Markdown comments include separators and marker-line text" {
 test "MoonBit Markdown comments fold a bare marker into the next item" {
   let blocks = moonbit_markdown_comments_in_snapshot(
     @model.TextSnapshot(
+      // language = moonbit
       (
         #|///|
         #|///| Next
@@ -42,6 +44,7 @@ test "MoonBit Markdown comments fold a bare marker into the next item" {
 test "MoonBit Markdown comments cover the blank lines above their marker" {
   let blocks = moonbit_markdown_comments_in_snapshot(
     @model.TextSnapshot(
+      // language = moonbit
       (
         #|fn first() -> Unit {}
         #|

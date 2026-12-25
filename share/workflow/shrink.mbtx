@@ -205,6 +205,7 @@ const NameChars : Int = 40
 /// Guidance for workers and reviewers on shrinking a package's API and
 /// avoiding the traps past sweeps hit.
 const Guidance : String =
+  // language = markdown
   #|# Shrinking a MoonBit package's public API
   #|
   #|`moon ide analyze` lists each exported item with `// usage: N (M in test)`.

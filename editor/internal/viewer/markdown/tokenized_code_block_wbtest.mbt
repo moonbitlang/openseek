@@ -1,6 +1,7 @@
 ///|
 test "shared tokenized code override emits editor classes and threads active language" {
   let fenced = render_markdown(
+    // language = markdown
     (
       #|```mbt
       #|let answer = 42
@@ -16,6 +17,7 @@ test "shared tokenized code override emits editor classes and threads active lan
   assert_true(fenced.html.contains("class=\"mtk3\""))
 
   let active = render_markdown(
+    // language = markdown
     (
       #|```
       #|fn active() -> Unit {}
@@ -33,6 +35,7 @@ test "shared tokenized code override emits editor classes and threads active lan
 ///|
 test "mbtx fences share the moonbit tokenizer with mbt fences" {
   let mbt = render_markdown(
+    // language = markdown
     (
       #|```mbt
       #|let answer = 42
@@ -43,6 +46,7 @@ test "mbtx fences share the moonbit tokenizer with mbt fences" {
     },
   )
   let mbtx = render_markdown(
+    // language = markdown
     (
       #|```mbtx
       #|let answer = 42
@@ -64,6 +68,7 @@ test "mbtx fences share the moonbit tokenizer with mbt fences" {
 ///|
 test "shared tokenized code override keeps unknown-language source as safe default tokens" {
   let rendered = render_markdown(
+    // language = markdown
     (
       #|```unknown
       #|not really code
@@ -88,6 +93,7 @@ test "fences past the language-id limit keep plain styling" {
     @services.language_id_codec.register("overflow-fence-\{index}") |> ignore
   }
   let rendered = render_markdown(
+    // language = markdown
     (
       #|```overflow-fence-late
       #|plain text after overflow
@@ -111,6 +117,7 @@ test "code blocks read ahead only within their own lines" {
   // A setext underline inside the block makes the line above a heading; the
   // last line has nothing after it inside the block.
   let rendered = render_markdown(
+    // language = markdown
     (
       #|```md
       #|Title
@@ -134,6 +141,7 @@ test "code blocks read ahead only within their own lines" {
 ///|
 test "a host-registered tokenizer highlights its fences" {
   let fence =
+    // language = markdown
     #|```markdown-fence-host-language
     #|let answer = 42
     #|```

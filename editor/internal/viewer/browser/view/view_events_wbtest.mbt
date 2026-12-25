@@ -401,6 +401,7 @@ test "dynamic overlay subsets preserve registration order and line slicing" {
 }
 
 ///|
+// language = javascript
 extern "js" fn view_event_test_attribute(
   element : @rdom.Element,
   name : String,
@@ -408,6 +409,7 @@ extern "js" fn view_event_test_attribute(
   #| (element, name) => element.getAttribute(name) || ""
 
 ///|
+// language = javascript
 extern "js" fn view_event_test_attribute_write_count(
   element : @rdom.Element,
   name : String,
@@ -415,14 +417,17 @@ extern "js" fn view_event_test_attribute_write_count(
   #| (element, name) => element.attributeWriteCount?.get(name) ?? 0
 
 ///|
+// language = javascript
 extern "js" fn view_event_test_style_width(element : @rdom.Element) -> String =
   #| (element) => String(element.style.width || "")
 
 ///|
+// language = javascript
 extern "js" fn view_event_test_style_top(element : @rdom.Element) -> String =
   #| (element) => String(element.style.top || "")
 
 ///|
+// language = javascript
 extern "js" fn view_event_test_has_parent(
   child : @rdom.Element,
   parent : @rdom.Element,

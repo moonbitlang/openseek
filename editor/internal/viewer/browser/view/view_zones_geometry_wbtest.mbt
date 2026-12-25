@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn install_view_zones_geometry_test_dom() -> Unit =
   #| () => {
   #|   class TestElement extends EventTarget {
@@ -46,18 +47,22 @@ extern "js" fn install_view_zones_geometry_test_dom() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn clear_view_zones_geometry_events() -> Unit =
   #| () => { globalThis.__viewZonesGeometryEvents.length = 0; }
 
 ///|
+// language = javascript
 extern "js" fn record_view_zones_geometry_event(value : String) -> Unit =
   #| value => { globalThis.__viewZonesGeometryEvents.push(value); }
 
 ///|
+// language = javascript
 extern "js" fn view_zones_geometry_events() -> FixedArray[String] =
   #| () => [...globalThis.__viewZonesGeometryEvents]
 
 ///|
+// language = javascript
 extern "js" fn view_zones_geometry_style(
   element : @rdom.Element,
   name : String,

@@ -20,6 +20,7 @@ test "without comments keeps ordinary markdown unchanged" {
 test "top-level block comments are removed" {
   inspect(
     strip(
+      // language = markdown
       (
         #|# Title
         #|
@@ -31,6 +32,7 @@ test "top-level block comments are removed" {
       ),
     ),
     content=(
+      // language = markdown
       #|# Title
       #|
       #|
@@ -82,6 +84,7 @@ test "comments in headings and emphasis are removed" {
 test "comments in blockquotes and lists are removed" {
   inspect(
     strip(
+      // language = markdown
       (
         #|> Quoted <!-- hidden --> text.
         #|
@@ -91,6 +94,7 @@ test "comments in blockquotes and lists are removed" {
       ),
     ),
     content=(
+      // language = markdown
       #|> Quoted  text.
       #|
       #|- First  item
@@ -104,6 +108,7 @@ test "comments in blockquotes and lists are removed" {
 test "comments in table cells are removed" {
   inspect(
     strip(
+      // language = markdown
       (
         #|| Left | Right |
         #|| --- | --- |
@@ -112,6 +117,7 @@ test "comments in table cells are removed" {
       ),
     ),
     content=(
+      // language = markdown
       #|| Left | Right |
       #|| --- | --- |
       #|| a  cell |  b |
@@ -124,6 +130,7 @@ test "comments in table cells are removed" {
 test "fenced and indented code keep comment text" {
   inspect(
     strip(
+      // language = markdown
       (
         #|```markdown
         #|<!-- kept in fenced code -->
@@ -134,6 +141,7 @@ test "fenced and indented code keep comment text" {
       ),
     ),
     content=(
+      // language = markdown
       #|```markdown
       #|<!-- kept in fenced code -->
       #|```
@@ -153,6 +161,7 @@ test "plain html blocks are preserved" {
 test "comments inside multiline html blocks are removed" {
   inspect(
     strip(
+      // language = markdown
       (
         #|<div>
         #|<!-- hidden inside html block -->
@@ -162,6 +171,7 @@ test "comments inside multiline html blocks are removed" {
       ),
     ),
     content=(
+      // language = markdown
       #|<div>
       #|
       #|kept html block

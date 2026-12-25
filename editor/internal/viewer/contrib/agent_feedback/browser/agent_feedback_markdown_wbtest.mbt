@@ -2,6 +2,7 @@
 /// Installs the minimum DOM needed by the feedback widget and the shared
 /// browser Markdown renderer. Template contents retain the safe HTML string;
 /// renderer policy details have their own focused package tests.
+// language = javascript
 extern "js" fn install_agent_feedback_markdown_test_browser() -> Unit =
   #| () => {
   #|   globalThis.__agentFeedbackMarkdownOriginals = {
@@ -142,6 +143,7 @@ extern "js" fn install_agent_feedback_markdown_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn restore_agent_feedback_markdown_test_browser() -> Unit =
   #| () => {
   #|   const originals = globalThis.__agentFeedbackMarkdownOriginals;
@@ -153,6 +155,7 @@ extern "js" fn restore_agent_feedback_markdown_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn agent_feedback_test_find_class(
   root : @rdom.Element,
   class_name : String,
@@ -178,6 +181,7 @@ extern "js" fn agent_feedback_test_inner_html(
 ) -> String = "(element) => element.innerHTML"
 
 ///|
+// language = javascript
 extern "js" fn agent_feedback_test_first_child(
   element : @rdom.Element,
 ) -> @rdom.Element =
@@ -187,12 +191,14 @@ extern "js" fn agent_feedback_test_first_child(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn agent_feedback_test_dispatch_escape(
   element : @rdom.Element,
 ) -> Unit =
   #| element => element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
 
 ///|
+// language = javascript
 extern "js" fn agent_feedback_test_dispatch_blur(
   element : @rdom.Element,
 ) -> Unit =
@@ -261,6 +267,7 @@ test "feedback comments and replies use the shared safe Markdown output" {
     1,
     "<img src=x onerror=alert(1)> [unsafe](javascript:alert(1)) **safe**",
     [
+      // language = markdown
       (
         #|**reply**
         #|

@@ -115,6 +115,7 @@ async test "subagent bounds every child's step budget by its kind's ceiling" {
         let (launcher, runtime) = launcher_and_runtime(
           group,
           script=(
+            // language = javascript
             #|require('node:readline').createInterface({input: process.stdin}).once('line', line => {
             #|  require('node:fs').writeFileSync(1, line);
             #|  process.exit(0);

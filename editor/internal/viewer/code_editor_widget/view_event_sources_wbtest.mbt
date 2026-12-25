@@ -74,6 +74,7 @@ extern "js" fn test_view_scroll_width(
 ) -> Double = "(event) => event.scroll_width"
 
 ///|
+// language = javascript
 extern "js" fn test_view_scroll_flags(
   event : @view.ViewScrollChangedEvent,
 ) -> FixedArray[Bool] =
