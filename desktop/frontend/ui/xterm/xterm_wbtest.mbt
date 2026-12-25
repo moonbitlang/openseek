@@ -176,6 +176,7 @@ fn make_test_handle(
     webgl: NotLoaded,
     disposables: [],
     focus_tracker,
+    visible: true,
     unmounted: false,
     disposed: false,
     output_corrupted: false,
@@ -693,4 +694,233 @@ test "detach_listeners disposes WebGL context-loss listener without forcing DOM 
   handle.mounted.dispose_now()
   assert_true(handle.mounted.webgl is Disabled)
   assert_eq((state.get_with_string("disposeCalls") : Int32), 1)
+}
+
+///|
+// language = javascript
+extern "js" fn make_mock_clipboard_env(reject_write : Bool) -> @js.Value =
+  #|(rejectWrite) => {
+  #|  const hadNav = Object.prototype.hasOwnProperty.call(globalThis, "navigator");
+  #|  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  #|  const state = {
+  #|    writes: [],
+  #|    reads: 0,
+  #|    addonBase64Arg: "unset",
+  #|    addonProviderArg: null,
+  #|    oscHandlers: [],
+  #|    addonHandlerCalls: 0,
+  #|    disposedCount: 0,
+  #|  };
+  #|  Object.defineProperty(globalThis, "navigator", {
+  #|    configurable: true,
+  #|    writable: true,
+  #|    value: {
+  #|      clipboard: {
+  #|        readText() {
+  #|          state.reads += 1;
+  #|          return Promise.resolve("secret-token");
+  #|        },
+  #|        writeText(text) {
+  #|          state.writes.push(text);
+  #|          if (rejectWrite) return Promise.reject(new Error("denied"));
+  #|          return Promise.resolve();
+  #|        },
+  #|      },
+  #|    },
+  #|  });
+  #|  const parser = {
+  #|    registerOscHandler(id, cb) {
+  #|      const entry = { id, cb };
+  #|      state.oscHandlers.push(entry);
+  #|      return {
+  #|        dispose() {
+  #|          state.disposedCount += 1;
+  #|          const idx = state.oscHandlers.indexOf(entry);
+  #|          if (idx >= 0) state.oscHandlers.splice(idx, 1);
+  #|        },
+  #|      };
+  #|    },
+  #|  };
+  #|  class MockClipboardAddon {
+  #|    constructor(base64, provider) {
+  #|      state.addonBase64Arg = base64;
+  #|      state.addonProviderArg = provider;
+  #|    }
+  #|    activate(term) {
+  #|      this._sub = term.parser.registerOscHandler(52, (data) => {
+  #|        state.addonHandlerCalls += 1;
+  #|        const sep = data.indexOf(";");
+  #|        if (sep < 0) return true;
+  #|        const sel = data.slice(0, sep);
+  #|        const payload = data.slice(sep + 1);
+  #|        if (payload === "?") {
+  #|          state.addonProviderArg.readText(sel);
+  #|          return true;
+  #|        }
+  #|        state.addonProviderArg.writeText(sel, atob(payload));
+  #|        return true;
+  #|      });
+  #|    }
+  #|    dispose() {
+  #|      state.disposedCount += 1;
+  #|      this._sub?.dispose();
+  #|    }
+  #|  }
+  #|  return {
+  #|    state,
+  #|    parser,
+  #|    mod: { ClipboardAddon: MockClipboardAddon },
+  #|    dispatchOsc52(data) {
+  #|      // Match xterm OscParser: try the most recently registered handler first.
+  #|      for (let i = state.oscHandlers.length - 1; i >= 0; i--) {
+  #|        if (state.oscHandlers[i].id !== 52) continue;
+  #|        if (state.oscHandlers[i].cb(data) === true) return true;
+  #|      }
+  #|      return false;
+  #|    },
+  #|    restore() {
+  #|      if (hadNav && prevNavDesc) Object.defineProperty(globalThis, "navigator", prevNavDesc);
+  #|      else delete globalThis.navigator;
+  #|    },
+  #|  };
+  #|}
+
+///|
+test "install_clipboard allows visible OSC 52 writes and blocks reads and hidden tabs" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let env = make_mock_clipboard_env(false)
+  defer {
+    let _ : @js.Value = env.apply_with_string("restore", no_args())
+  }
+  let term : @js.Value = mock.get_with_string("term")
+  let parser : @js.Value = env.get_with_string("parser")
+  term.set_with_string("parser", parser)
+  // Ensure mock loadAddon invokes addon.activate(term).
+  let prev_load : @js.Value = term.get_with_string("loadAddon")
+  let activate_load = (addon : @js.Value) => {
+    let _ : @js.Value = prev_load.apply_with_string("call", [term, addon])
+    if js_prop(addon, "activate") is Some(_) {
+      let _ : @js.Value = addon.apply_with_string("activate", [term])
+    }
+  }
+  term.set_with_string("loadAddon", @js.Value::cast_from(activate_load))
+
+  let handle = make_test_handle(mock)
+  let state : @js.Value = env.get_with_string("state")
+  handle.mounted.install_clipboard(env.get_with_string("mod"))
+
+  // First arg (base64) must be undefined so ClipboardAddon keeps its UTF-8 decoder.
+  assert_true(
+    (state.get_with_string("addonBase64Arg") : @js.Value).is_undefined(),
+  )
+
+  // OSC 52 read query (`?`) is intercepted by the guard before ClipboardAddon.
+  let read_handled : Bool = env.apply_with_string("dispatchOsc52", [
+    @js.Value::cast_from("c;?"),
+  ])
+  assert_true(read_handled)
+  assert_eq((state.get_with_string("addonHandlerCalls") : Int32), 0)
+  assert_eq((state.get_with_string("reads") : Int32), 0)
+
+  // Defense in depth: calling provider.readText directly never reads system clipboard.
+  let provider : @js.Value = state.get_with_string("addonProviderArg")
+  let read_text : String = provider.apply_with_string("readText", [
+    @js.Value::cast_from("c"),
+  ])
+  assert_eq(read_text, "")
+  assert_eq((state.get_with_string("reads") : Int32), 0)
+
+  // Visible terminal OSC 52 write ("hello") reaches navigator.clipboard.writeText.
+  let write_handled : Bool = env.apply_with_string("dispatchOsc52", [
+    @js.Value::cast_from("c;aGVsbG8="),
+  ])
+  assert_true(write_handled)
+  assert_eq((state.get_with_string("addonHandlerCalls") : Int32), 1)
+  let writes : @js.Value = state.get_with_string("writes")
+  assert_eq((writes.get_with_string("length") : Int32), 1)
+  assert_eq((writes.get_with_index(0) : String), "hello")
+
+  // Non-clipboard selection ("p") is ignored.
+  let _ : @js.Value = env.apply_with_string("dispatchOsc52", [
+    @js.Value::cast_from("p;aGVsbG8="),
+  ])
+  assert_eq((writes.get_with_string("length") : Int32), 1)
+
+  // Hidden tab cannot overwrite the system clipboard.
+  handle.mounted.visible = false
+  let _ : @js.Value = env.apply_with_string("dispatchOsc52", [
+    @js.Value::cast_from("c;aGlkZGVu"),
+  ])
+  assert_eq((writes.get_with_string("length") : Int32), 1)
+}
+
+///|
+
+///|
+// language = javascript
+extern "js" fn make_mock_web_links_mod() -> @js.Value =
+  #|() => {
+  #|  const state = { activated: null, constructCalls: 0 };
+  #|  class MockWebLinksAddon {
+  #|    constructor(handler) {
+  #|      state.constructCalls += 1;
+  #|      state.activated = handler;
+  #|    }
+  #|    dispose() {}
+  #|  }
+  #|  return { state, mod: { WebLinksAddon: MockWebLinksAddon } };
+  #|}
+
+///|
+test "install_link_handlers routes OSC 8 linkHandler and WebLinksAddon through on_link" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let web_links = make_mock_web_links_mod()
+  let wl_state : @js.Value = web_links.get_with_string("state")
+  let handle = make_test_handle(mock)
+  let received : Array[String] = []
+  handle.mounted.install_link_handlers(
+    web_links.get_with_string("mod"),
+    url => {
+      received.push(url)
+      @cmd.none
+    },
+    _ => (),
+  )
+  assert_eq((wl_state.get_with_string("constructCalls") : Int32), 1)
+  let options : @js.Value = handle.mounted.term.get_with_string("options")
+  let handler : @js.Value = options.get_with_string("linkHandler")
+  assert_false(handler.is_undefined())
+  // Leave allowNonHttpProtocols unset so xterm core restricts OSC 8 to http(s).
+  assert_true(
+    (handler.get_with_string("allowNonHttpProtocols") : @js.Value).is_undefined(),
+  )
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    @js.Object::new().to_value(),
+    @js.Value::cast_from("https://moonbitlang.com/docs"),
+  ])
+  let wl_activate : @js.Value = wl_state.get_with_string("activated")
+  let _ : @js.Value = wl_activate.apply_with_string("call", [
+    @js.Object::new().to_value(),
+    @js.Object::new().to_value(),
+    @js.Value::cast_from("https://example.com/plain"),
+  ])
+  assert_eq(received, [
+    "https://moonbitlang.com/docs", "https://example.com/plain",
+  ])
+
+  // After unmount, late link activation is ignored.
+  handle.mounted.unmounted = true
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    @js.Object::new().to_value(),
+    @js.Value::cast_from("https://example.com/ignored"),
+  ])
+  assert_eq(received, [
+    "https://moonbitlang.com/docs", "https://example.com/plain",
+  ])
 }
