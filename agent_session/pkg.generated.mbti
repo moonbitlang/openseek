@@ -49,6 +49,7 @@ pub fn AssistantMessage::AssistantMessage(String, tool_calls? : Array[@deepseek.
 pub fn AssistantMessage::content(Self) -> String
 pub fn AssistantMessage::is_replay(Self) -> Bool
 pub fn AssistantMessage::reasoning_content(Self) -> String?
+pub fn AssistantMessage::to_chat_message(Self) -> @deepseek.ChatMessage
 pub fn AssistantMessage::tool_calls(Self) -> Array[@deepseek.ToolCall]
 pub fn AssistantMessage::usage(Self) -> TokenUsage?
 pub fn AssistantMessage::with_usage(Self, @deepseek.Usage) -> Self

@@ -404,20 +404,13 @@ async fn AgentLoop::record_assistant(
   tool_calls? : Array[@deepseek.ToolCall],
 ) -> @agent_session.Session {
   let reasoning_content = response.optional_reasoning_content()
-  let session = self.append(
-    session,
-    Assistant(
-      AssistantMessage(response.content, tool_calls?, reasoning_content?),
-    ),
+  let assistant = @agent_session.AssistantMessage(
+    response.content,
+    tool_calls?,
+    reasoning_content?,
   )
-  self.messages.push(
-    ChatMessage(
-      Assistant,
-      content=[Text(response.content)],
-      tool_calls?,
-      reasoning_content?,
-    ),
-  )
+  let session = self.append(session, Assistant(assistant))
+  self.messages.push(assistant.to_chat_message())
   session
 }
 
@@ -652,7 +645,8 @@ async fn AgentLoop::handle_tool_calls(
     }
     let tool_call = @agent_tool.AgentToolCall(native_call) catch {
       error => {
-        let content = "error: \{error}"
+        let error_text = "\{error}"
+        let content = "error: \{error_text}. The tool did not run. The original malformed arguments are shown as {} in model history. Retry with a complete JSON object."
         let session = self.record_tool_result(
           session,
           tool_call_id=native_call.id,
@@ -664,7 +658,7 @@ async fn AgentLoop::handle_tool_calls(
           ToolCallDecodeError(
             tool_call_id=native_call.id,
             tool_name=native_call.name,
-            error="\{error}",
+            error=error_text,
           ),
         )
         continue session

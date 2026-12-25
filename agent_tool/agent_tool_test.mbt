@@ -27,7 +27,10 @@ test "reject invalid native tool call arguments" {
     ToolCall(id="call_123", name="shell", arguments="{"),
   ) catch {
     error => {
-      assert_true("\{error}".contains("shell arguments are not valid JSON"))
+      let text = "\{error}"
+      assert_true(text.contains("shell arguments are not valid JSON"))
+      assert_true(text.contains("Unexpected end of file"))
+      assert_false(text.contains("Failure("))
       return
     }
   }

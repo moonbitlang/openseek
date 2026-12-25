@@ -1266,3 +1266,40 @@ async test "set_title with expected performs CAS and refuses to overwrite rename
   assert_true(store.set_title(empty, "Generated for empty", expected="unused"))
   assert_eq(store.title(empty), Some("Generated for empty"))
 }
+
+///|
+async test "store-reloaded poisoned session preserves raw log and projects valid tool arguments" {
+  let store = new_store()
+  defer @fs.remove(store.root(), recursive=true)
+  let id : @agent_session.SessionId = SessionId("poisoned-store")
+  let bad_args = "{\"kind\":\"review\",\"input\":"
+  let session = @agent_session.Session(id, system_prompt="system")
+    .append(User(UserMessage(Content([Text("review the diff")]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="call_bad", name="subagent", arguments=bad_args),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(
+          tool_call_id="call_bad",
+          tool_name="subagent",
+          content=[Text("error: subagent arguments are not valid JSON")],
+          is_error=true,
+        ),
+      ),
+    )
+  store.create(session)
+  let reloaded = store.load(id)
+  guard reloaded.events()[1].item() is Assistant(message) else {
+    fail("expected reloaded assistant message")
+  }
+  assert_eq(message.tool_calls()[0].arguments, bad_args)
+  let messages = reloaded.chat_messages()
+  assert_eq(messages[2].tool_calls.length(), 1)
+  assert_eq(messages[2].tool_calls[0].id, "call_bad")
+  assert_eq(messages[2].tool_calls[0].arguments, "{}")
+}

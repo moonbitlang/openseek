@@ -179,3 +179,82 @@ async test "uncertain predictions are absent and malformed model output stays an
   })
   assert_eq(index, responses.length())
 }
+
+///|
+async test "prediction sends normalized tool call arguments for poisoned sessions" {
+  let bad_args = "{\"kind\":\"review\":"
+  let session = @agent_session.Session(
+      SessionId("poisoned-prediction"),
+      system_prompt="system",
+    )
+    .append(User(UserMessage(Content([Text("review")]))))
+    .append(
+      Assistant(
+        AssistantMessage("", tool_calls=[
+          ToolCall(id="call_bad", name="subagent", arguments=bad_args),
+        ]),
+      ),
+    )
+    .append(
+      Tool(
+        ToolResult(
+          tool_call_id="call_bad",
+          tool_name="subagent",
+          content=[Text("error: subagent arguments are not valid JSON")],
+          is_error=true,
+        ),
+      ),
+    )
+    .append(Terminal(Finished("Done")))
+  @async.with_task_group(group => {
+    let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+    group.spawn_bg(no_wait=true, () => {
+      server.run_forever(
+        (_request, conn) => {
+          let request = @json.parse(conn.text.read_all())
+          // Assert directly against the wire payload rather than comparing with
+          // `session.chat_messages()`, so a shared projection defect is caught.
+          guard request is { "messages": Array(messages), .. } else {
+            fail("missing messages")
+          }
+          assert_true(
+            messages[2]
+            is {
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "id": "call_bad",
+                  "function": { "name": "subagent", "arguments": "{}", .. },
+                  ..
+                },
+              ],
+              ..
+            },
+          )
+          let reply : Json = {
+            "choices": [{ "message": { "content": "{\"text\":\"Continue\"}" } }],
+            "usage": {
+              "prompt_tokens": 10,
+              "completion_tokens": 4,
+              "total_tokens": 14,
+            },
+          }
+          conn.send_response(200, "OK")
+          conn.text.write(reply.stringify())
+          conn.end_response()
+        },
+        max_connections=1,
+      )
+    })
+    let client = @client.Client(
+      api_key="fixture",
+      thinking=No,
+      retry_attempts=1,
+      api_url="http://127.0.0.1:\{server.local_addr().port}/chat/completions",
+    )
+    guard @prediction.generate(client, session, tools=[])
+      is Completed(text=Some("Continue"), ..) else {
+      fail("expected completed prediction")
+    }
+  })
+}
