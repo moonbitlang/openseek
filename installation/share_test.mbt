@@ -110,3 +110,48 @@ async test "sync_share replaces a dangling share symlink" {
   assert_true(@installation.sync_share(source=seed, target~))
   assert_eq(@fs.read_text("\{target}/doc/moonbit/index.md"), "seed doc")
 }
+
+///|
+async test "install_share stamps deterministic .hash matching stageDesktopShare so sync_share skips redundant copy" {
+  let root = @fs.tmpdir(prefix="openseek-install-share-hash-")
+  defer @fs.remove(root, recursive=true)
+  let cli_share = "\{root}/cli-dist/share"
+  let desktop_seed = "\{root}/desktop-seed/share"
+  let target = "\{root}/home/.openseek/share"
+
+  for dir in [cli_share, desktop_seed] {
+    @fs.mkdir("\{dir}/doc/moonbit", recursive=true, allow_existing=true)
+    @fs.mkdir("\{dir}/licenses", recursive=true, allow_existing=true)
+    @fs.mkdir("\{dir}/_build/leftover", recursive=true, allow_existing=true)
+    @fs.write_text(
+      "\{dir}/doc/moonbit/index.md",
+      "# MoonBit Docs\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      "\{dir}/licenses/OpenSeek-LICENSE",
+      "Apache-2.0\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      "\{dir}/_build/leftover/junk.txt",
+      "ignored",
+      create_mode=CreateOrTruncate,
+    )
+  }
+
+  // CLI distribution carries no `.hash`; install_share computes and stamps it.
+  @installation.install_share(source=cli_share, target~)
+  assert_false(@fs.exists("\{target}/_build"))
+  let stamped_hash = @fs.read_text("\{target}/.hash").trim().to_owned()
+  assert_eq(stamped_hash.length(), 64)
+
+  // Desktop seed built from the same content carries the identical `.hash`, so
+  // sync_share immediately hits the fast path without rewriting `target`.
+  @fs.write_text(
+    "\{desktop_seed}/.hash",
+    "\{stamped_hash}\n",
+    create_mode=CreateOrTruncate,
+  )
+  assert_false(@installation.sync_share(source=desktop_seed, target~))
+}

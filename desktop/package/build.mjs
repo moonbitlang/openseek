@@ -181,7 +181,7 @@ const UiFontArchives = [
   uiFontArchive("@fontsource-variable/google-sans-code", "5.3.3", "0ab4fad60df5202880711c15e9a043c25060a514109b104ab700edcb184c33a4"),
 ];
 
-class Build {
+export class Build {
   constructor(command, argv) {
     this.command = command;
     this.argv = argv;
@@ -222,12 +222,15 @@ class Build {
       options.sign = { type: "string" };
       options.notarize = { type: "string" };
     }
+    if (this.command === "windows") {
+      options.sign = { type: "boolean" };
+    }
     const { values } = parseArgs({ args: this.argv, options, strict: true });
     if (values.help) {
       const suffix = this.command === "macos"
         ? "[--release] [--dev-identity] [--target app|dmg|zip] [--sign IDENTITY] [--notarize PROFILE] [--no-open]"
         : this.command === "windows"
-          ? "[--release] [--dev-identity] [--target app|zip|installer]"
+          ? "[--release] [--dev-identity] [--target app|zip|installer] [--sign]"
           : this.command === "browser" ? "[--release] [--dev-identity] [--staging-dir DIR]"
           : this.command === "linux" ? "[--release] [--dev-identity]" : "";
       console.log(`Usage: moon run ./desktop/package/${this.command} -- ${suffix}`.trim());
@@ -249,8 +252,11 @@ class Build {
     }
     if (values.notarize && !values.sign) throw new Error("--notarize requires --sign");
     if (values.notarize && !targets.includes("dmg")) throw new Error("--notarize requires --target dmg");
-    if (values.sign && !targets.some(target => target === "dmg" || target === "zip")) {
+    if (this.command === "macos" && values.sign && !targets.some(target => target === "dmg" || target === "zip")) {
       throw new Error("--sign requires a distribution target (--target dmg or --target zip)");
+    }
+    if (this.command === "windows" && values.sign && !targets.some(target => target === "zip" || target === "installer" || target === "app")) {
+      throw new Error("--sign requires a Windows package target (--target app, --target zip, or --target installer)");
     }
     return { release: values.release ?? false, devIdentity: values["dev-identity"] ?? false,
       targets, sign: values.sign, notarize: values.notarize, open: !values["no-open"] };
@@ -436,7 +442,7 @@ class Build {
     const result = spawnSync("wasm-opt", ["--version"], { encoding: "utf8", shell: false });
     if (result.error) {
       throw new Error(
-        `wasm-opt >= ${MinWasmOptVersion} (Binaryen) is required for release browser builds ` +
+        `wasm-opt >= ${MinWasmOptVersion} (Binaryen) is required for release builds ` +
         `(install via \`brew install binaryen\` or from https://github.com/WebAssembly/binaryen/releases): ${result.error.message}`,
       );
     }
@@ -445,7 +451,7 @@ class Build {
     const version = match ? Number.parseInt(match[1], 10) : NaN;
     if (result.status !== 0 || !Number.isFinite(version) || version < MinWasmOptVersion) {
       throw new Error(
-        `wasm-opt >= ${MinWasmOptVersion} is required for release browser builds; got "${output || `exit ${result.status}`}"`,
+        `wasm-opt >= ${MinWasmOptVersion} is required for release builds; got "${output || `exit ${result.status}`}"`,
       );
     }
     return "wasm-opt";
@@ -560,7 +566,7 @@ class Build {
     await mkdir(join(root, "web/viz"), { recursive: true });
     await mkdir(join(root, "bin"), { recursive: true });
     await cp(join(this.desktop, "skills"), join(root, "skills"), { recursive: true });
-    await this.stageFrontend(join(root, "web"), profile);
+    await this.stageFrontend(join(root, "web"), profile, profile === "release");
     await cp(join(this.repo, "web/index.html"), join(root, "web/viz/index.html"));
     await cp(join(this.repo, `_build/js/${profile}/build/moonbitlang/openseek-viz-app/openseek-viz-app.js`), join(root, "web/viz/viz_app.js"));
     const suffix = this.command === "windows" ? ".exe" : "";
@@ -698,7 +704,7 @@ class Build {
       env.PROTON_MACOS_ENTITLEMENTS = join(this.desktop, "package/macos",
         devIdentity ? "MoonBit365Dev.entitlements" : "MoonBit365.entitlements");
     }
-    if (options.sign) env.PROTON_MACOS_SIGNING_IDENTITY = options.sign;
+    if (this.command === "macos" && options.sign) env.PROTON_MACOS_SIGNING_IDENTITY = options.sign;
     if (options.notarize) env.PROTON_NOTARY_PROFILE = options.notarize;
     if (this.command === "macos") env.MACOSX_DEPLOYMENT_TARGET = "12.0";
     if (this.command === "linux") {
@@ -763,9 +769,11 @@ class Build {
   }
 }
 
-try {
-  await new Build(process.argv[2], process.argv.slice(3)).run();
-} catch (error) {
-  console.error(`error: ${error.message}`);
-  process.exitCode = 1;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await new Build(process.argv[2], process.argv.slice(3)).run();
+  } catch (error) {
+    console.error(`error: ${error.message}`);
+    process.exitCode = 1;
+  }
 }

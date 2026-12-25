@@ -197,6 +197,9 @@ jobs:
       - name: Set up MoonBit
         uses: ./.github/actions/setup-moonbit
 
+      - name: Set up Binaryen
+        uses: ./.github/actions/setup-binaryen
+
       # Stamp only this runner's checkout. The three Desktop module manifests
       # and Proton's package.version must agree before packaging.
       - name: Stamp release version
@@ -407,6 +410,9 @@ jobs:
         with:
           cache-moonbit-seed: "true"
 
+      - name: Set up Binaryen
+        uses: ./.github/actions/setup-binaryen
+
       - name: Stamp release version
         shell: bash
         run: node desktop/scripts/release.mjs stamp "$RELEASE_VERSION"
@@ -416,9 +422,30 @@ jobs:
           # Generated desktop C can exceed MSVC's default object section limit.
           CL: /bigobj
           OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY }}
+          PROTON_WINDOWS_SIGN_COMMAND: ${{ vars.PROTON_WINDOWS_SIGN_COMMAND }}
+          WINDOWS_CERTIFICATE_P12: ${{ secrets.WINDOWS_CERTIFICATE_P12 }}
+          PROTON_WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          PROTON_WINDOWS_TIMESTAMP_URL: ${{ vars.PROTON_WINDOWS_TIMESTAMP_URL }}
         run: |
           if (-not $env:OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY) { throw "Configure OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY before releasing" }
-          moon run ./desktop/package/windows --target native -- --release --target installer
+          $packageArgs = @("--release", "--target", "installer")
+          $certPath = $null
+          try {
+            if ($env:PROTON_WINDOWS_SIGN_COMMAND -and $env:PROTON_WINDOWS_SIGN_COMMAND.Trim() -ne "") {
+              $packageArgs += "--sign"
+            } elseif ($env:WINDOWS_CERTIFICATE_P12 -and $env:WINDOWS_CERTIFICATE_P12.Trim() -ne "") {
+              $certPath = Join-Path $env:RUNNER_TEMP "openseek-windows-release.pfx"
+              [System.IO.File]::WriteAllBytes($certPath, [System.Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_P12.Trim()))
+              $env:PROTON_WINDOWS_CERTIFICATE = $certPath
+              $packageArgs += "--sign"
+            }
+            moon run ./desktop/package/windows --target native -- @packageArgs
+            if ($LASTEXITCODE -ne 0) { throw "Windows desktop packaging failed: $LASTEXITCODE" }
+          } finally {
+            if ($certPath -and (Test-Path -LiteralPath $certPath)) {
+              Remove-Item -LiteralPath $certPath -Force -ErrorAction SilentlyContinue
+            }
+          }
 
       # Proton names the installer after the executable. The release keeps
       # the platform in the filename, matching the other download names.

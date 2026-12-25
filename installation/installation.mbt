@@ -49,7 +49,7 @@ async fn[T] retry_text_file_busy(
 async fn copy_file(
   source : String,
   destination : String,
-  executable~ : Bool = false,
+  executable~ : Bool,
 ) -> Unit {
   let bytes = @fs.read_binary(source)
   let permission = if executable { 0o755 } else { 0o644 }
@@ -123,14 +123,30 @@ async fn moonbit_available(
 }
 
 ///|
-async fn copy_tree(source : String, destination : String) -> Unit {
+async fn copy_file_staged(source : String, destination : String) -> Unit {
+  let bytes = @fs.read_binary(source)
+  let file = @fs.open(
+    destination,
+    mode=WriteOnly,
+    create_mode=CreateOrTruncate,
+    permission=0o644,
+  )
+  defer file.close()
+  file.write(bytes)
+}
+
+///|
+async fn copy_tree_staged(source : String, destination : String) -> Unit {
   if @fs.kind(source) is Directory {
     @fs.mkdir(destination, recursive=true, allow_existing=true)
     for name in @fs.readdir(source, include_hidden=true) {
-      copy_tree(source + "/" + name, destination + "/" + name)
+      if name == "_build" {
+        continue
+      }
+      copy_tree_staged(source + "/" + name, destination + "/" + name)
     }
   } else {
-    copy_file(source, destination)
+    copy_file_staged(source, destination)
   }
 }
 

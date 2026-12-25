@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { ShareHashFile, stageDesktopShare, stageResources, stageWebAssetTree } from "./resources.mjs";
+import { Build } from "./build.mjs";
 
 test("release web assets omit nested source maps and keep runtime files and PDF CMaps", async t => {
   const temp = await mkdtemp(join(tmpdir(), "openseek-web-assets-"));
@@ -104,4 +105,68 @@ test("stageDesktopShare stamps hash and bundles OpenSeek-LICENSE", async () => {
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
+});
+
+test("Windows build parser accepts --sign and desktop stage enables frontend minification for release", async t => {
+  const winParsed = new Build("windows", ["--release", "--target", "installer", "--sign"]).parse();
+  assert.equal(winParsed.release, true);
+  assert.equal(winParsed.sign, true);
+  assert.deepEqual(winParsed.targets, ["installer"]);
+
+  const macParsed = new Build("macos", ["--release", "--target", "dmg", "--sign", "Developer ID Application: Example"]).parse();
+  assert.equal(macParsed.sign, "Developer ID Application: Example");
+
+  const temp = await mkdtemp(join(tmpdir(), "openseek-build-stage-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const desktopDir = join(temp, "desktop");
+  const repoDir = temp;
+  await mkdir(join(desktopDir, "skills"), { recursive: true });
+  await mkdir(join(repoDir, "web"), { recursive: true });
+  await writeFile(join(repoDir, "web/index.html"), "<!doctype html>");
+  await writeFile(join(repoDir, "LICENSE"), "Apache-2.0\n");
+  for (const profile of ["debug", "release"]) {
+    const vizDir = join(repoDir, `_build/js/${profile}/build/moonbitlang/openseek-viz-app`);
+    await mkdir(vizDir, { recursive: true });
+    await writeFile(join(vizDir, "openseek-viz-app.js"), "// viz");
+  }
+  const enginePath = join(temp, "engine-fixture.bin");
+  // Minimal valid PE header stub so Windows GUI subsystem patching succeeds on win32 too.
+  const peStub = Buffer.alloc(256, 0);
+  peStub[0] = 0x4d;
+  peStub[1] = 0x5a;
+  peStub.writeUInt32LE(0x80, 0x3c);
+  peStub.write("PE\0\0", 0x80, "ascii");
+  peStub.writeUInt16LE(0xe0, 0x80 + 20);
+  peStub.writeUInt16LE(3, 0x80 + 24 + 68);
+  await writeFile(enginePath, peStub);
+  const seedDir = join(temp, "seed");
+  await mkdir(seedDir, { recursive: true });
+
+  const realShare = fileURLToPath(new URL("../../share/", import.meta.url));
+  // Link or copy real share into temp repoDir so stageDesktopShare runs cleanly.
+  const { cp } = await import("node:fs/promises");
+  await cp(realShare, join(repoDir, "share"), {
+    recursive: true,
+    filter: p => !p.split(/[\\/]/).includes("_build"),
+  });
+
+  const stageCalls = [];
+  for (const profile of ["debug", "release"]) {
+    const builder = new Build("linux", []);
+    builder.desktop = desktopDir;
+    builder.repo = repoDir;
+    builder.command = "windows";
+    builder.host = { command: "windows", platform: "windows-x64", moonbit: "windows-x86_64" };
+    builder.stageFrontend = async (output, prof, minify = false) => {
+      stageCalls.push({ profile: prof, minify });
+      await mkdir(output, { recursive: true });
+    };
+    await builder.stage(profile, enginePath, { seed: seedDir });
+  }
+  assert.deepEqual(stageCalls, [
+    { profile: "debug", minify: false },
+    { profile: "release", minify: true },
+  ]);
+  const patched = await readFile(join(desktopDir, "seekmoon/bin/openseek.exe"));
+  assert.equal(patched.readUInt16LE(0x80 + 24 + 68), 2);
 });
