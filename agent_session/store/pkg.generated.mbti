@@ -17,6 +17,12 @@ pub suberror TitleBackfillError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionAgent {
+  agent : String
+  agent_session : String
+}
+
 pub(all) enum SessionClaim {
   Claimed(token~ : String)
   Taken
@@ -41,6 +47,7 @@ pub impl @json.ToJson for SessionModel
 type SessionStore
 pub fn SessionStore::SessionStore(String) -> Self
 pub async fn SessionStore::accept_claim(Self, @agent_session.SessionId, String) -> Unit
+pub async fn SessionStore::agent(Self, @agent_session.SessionId) -> SessionAgent?
 pub async fn SessionStore::append(Self, @agent_session.Session, @agent_session.SessionItem) -> @agent_session.Session
 pub async fn SessionStore::artifact_dir(Self, @agent_session.SessionId) -> String
 pub async fn SessionStore::artifacts_dir(Self, @agent_session.SessionId) -> String
@@ -61,7 +68,9 @@ pub async fn SessionStore::model(Self, @agent_session.SessionId) -> SessionModel
 pub async fn SessionStore::prediction(Self, @agent_session.SessionId) -> @openseek_protocol.PredictionRecord?
 pub async fn SessionStore::read_base_prompt(Self, @agent_session.SessionId) -> String?
 pub fn SessionStore::report_file(Self, @agent_session.SessionId) -> String raise
+pub async fn SessionStore::require_native(Self, @agent_session.SessionId) -> Unit
 pub fn SessionStore::root(Self) -> String
+pub async fn SessionStore::save_agent(Self, @agent_session.SessionId, SessionAgent) -> Unit
 pub async fn SessionStore::save_model(Self, @agent_session.SessionId, SessionModel) -> Unit
 pub async fn SessionStore::save_prediction(Self, @agent_session.Session, @openseek_protocol.PredictionRecord) -> Unit
 pub async fn SessionStore::save_report(Self, @agent_session.SessionId, @json.Json) -> Unit

@@ -574,6 +574,8 @@ pub async fn SessionStore::fork(
   base_prompt? : String,
   notice? : String,
 ) -> @agent_session.Session {
+  // The agent's own context would not come along with the copied transcript.
+  self.require_native(source)
   let copy = self.load(source).fork(fork, system_prompt~, through?)
   let copy = match notice {
     Some(notice) =>
@@ -976,6 +978,7 @@ pub async fn SessionStore::compact(
   from_sequence~ : Int32,
   to_sequence~ : Int32,
 ) -> @agent_session.Session {
+  self.require_native(session.id())
   ensure_session_dir(self, session.id())
   with_session_lock(self, session.id(), Exclusive, () => {
     let repair_tail = ensure_session_is_current(self, session)

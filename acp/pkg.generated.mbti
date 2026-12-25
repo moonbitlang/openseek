@@ -1,0 +1,123 @@
+// Generated file, DON'T EDIT IT
+package "moonbitlang/openseek/acp"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub async fn connect(@async.TaskGroup, command~ : String, args~ : Array[String], cwd~ : String, env~ : Map[String, String], client_version~ : String, on_update~ : async (String, Update) -> Unit, on_permission~ : async (String, PermissionAsk) -> PermissionAnswer) -> Connection
+
+// Errors
+pub(all) suberror AgentError {
+  AuthRequired(String)
+  Refused(String)
+  NotInstalled(String)
+  Gone(String)
+}
+pub impl Show for AgentError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct AgentSession {
+  id : String
+  modes : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Capabilities {
+  can_resume : Bool
+  can_load : Bool
+  images : Bool
+}
+
+type Connection
+pub fn Connection::abandon(Self) -> Unit
+pub async fn Connection::cancel(Self, AgentSession) -> Unit
+pub fn Connection::capabilities(Self) -> Capabilities
+pub fn Connection::is_closed(Self) -> Bool
+pub async fn Connection::new_session(Self, cwd~ : String) -> AgentSession
+pub async fn Connection::prompt(Self, AgentSession, Array[PromptBlock]) -> StopReason
+pub async fn Connection::reopen_session(Self, String, cwd~ : String) -> AgentSession
+pub async fn Connection::set_mode(Self, AgentSession, String) -> Unit
+pub async fn Connection::shutdown(Self) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PermissionAnswer {
+  AllowOnce
+  RejectOnce
+  Withdrawn
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PermissionAsk {
+  tool : ToolCall
+  allow_once : PermissionOption?
+  reject_once : PermissionOption?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PermissionOption {
+  id : String
+  name : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PromptBlock {
+  Text(String)
+  Image(media_type~ : String, base64~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StopReason {
+  EndTurn
+  MaxTokens
+  MaxTurnRequests
+  Refusal
+  Cancelled
+  Other(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ToolCall {
+  id : String
+  name : String?
+  title : String?
+  kind : String?
+  status : ToolStatus?
+  content : Array[ToolContent]?
+  raw_input : @json.Json?
+  raw_output : @json.Json?
+  locations : Array[String]
+  terminal_output : (String, Bool)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ToolContent {
+  Text(String)
+  Diff(path~ : String, old_text~ : String?, new_text~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ToolStatus {
+  Pending
+  InProgress
+  Completed
+  Failed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Update {
+  MessageChunk(String)
+  ThoughtChunk(String)
+  ToolCall(ToolCall)
+  SessionTitle(String)
+  Ignored
+}
+pub fn Update::parse(@json.Json) -> Self
+
+// Type aliases
+
+// Traits
