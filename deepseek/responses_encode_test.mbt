@@ -126,4 +126,11 @@ test "encode_responses_request provides fallback instructions and rejects File p
     low_effort
     is { "reasoning": { "effort": "low", "summary": "auto", .. }, .. },
   )
+  let low_thinking = @deepseek.encode_responses_request(model~, thinking=Low, [
+    ChatMessage(User, content=[Text("hi")]),
+  ])
+  assert_true(
+    low_thinking
+    is { "reasoning": { "effort": "low", "summary": "auto", .. }, .. },
+  )
 }

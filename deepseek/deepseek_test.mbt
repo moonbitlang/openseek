@@ -74,9 +74,11 @@ test "context windows per model" {
 ///|
 test "thinking controls stringify" {
   let no : @deepseek.ThinkingMode = No
+  let low : @deepseek.ThinkingMode = Low
   let high : @deepseek.ThinkingMode = High
   let max : @deepseek.ThinkingMode = Max
   assert_eq(no.to_string(), "no")
+  assert_eq(low.to_string(), "low")
   assert_eq(high.to_string(), "high")
   assert_eq(max.to_string(), "max")
 }
@@ -84,6 +86,7 @@ test "thinking controls stringify" {
 ///|
 test "thinking controls parse their wire names and reject others" {
   assert_true(@deepseek.ThinkingMode::parse("no") is No)
+  assert_true(@deepseek.ThinkingMode::parse("low") is Low)
   assert_true(@deepseek.ThinkingMode::parse("high") is High)
   assert_true(@deepseek.ThinkingMode::parse("max") is Max)
   assert_true(@deepseek.ThinkingMode::parse("disabled") is No)
