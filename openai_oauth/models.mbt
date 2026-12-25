@@ -22,7 +22,7 @@ fn models_cache_path(store_path : String) -> String {
 ///|
 fn build_models_url(config : Config) -> String {
   let sep = if config.models_url.contains("?") { "&" } else { "?" }
-  "\{config.models_url}\{sep}client_version=\{form_encode_component(config.client_version)}"
+  "\{config.models_url}\{sep}client_version=\{@percent.encode(config.client_version)}"
 }
 
 ///|
@@ -94,7 +94,7 @@ fn extract_supports_images(fields : Map[String, Json]) -> Bool {
   }
   if fields.get("input_modalities") is Some(Array(modalities)) {
     return modalities.any(item => {
-      item is String(modality) && modality.to_lower() == "image"
+      item is String(modality) && modality.equal_ignore_ascii_case("image")
     })
   }
   false
