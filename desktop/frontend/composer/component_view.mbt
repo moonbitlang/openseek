@@ -343,12 +343,7 @@ fn Entry::view(
   let trailing : Array[@html.Html] = []
   for component in input.presentation.status {
     let component = self.effective_status(component)
-    let rendered = component.render(
-      locale~,
-      self.identity(),
-      self.draft,
-      action_emit,
-    )
+    let rendered = component.render(locale~, self.identity(), emit, action_emit)
     match component {
       ModelStatus(_) | ReasoningStatus(_) => trailing.push(rendered)
       _ => leading.push(rendered)
@@ -368,12 +363,14 @@ fn Entry::view(
         content.push(
           @rui.button(
             variant=Outline,
-            on_click=action_emit(
-              FeedbackSignIn(
-                identity=self.identity(),
-                draft=self.draft.task,
-                held~,
-              ),
+            on_click=emit(
+              NativeAction(draft => {
+                FeedbackSignIn(
+                  identity=self.identity(),
+                  draft=draft.task,
+                  held~,
+                )
+              }),
             ),
             ui(locale, FeedbackLoginLabel),
           ),
