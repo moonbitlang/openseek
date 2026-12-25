@@ -19,7 +19,9 @@ import {
 /// query. The parent waits, reads both reports with job_output, and finishes.
 /// Afterwards each child's session has its transcript and report, and no
 /// claim is left behind. The parent's key is given only as --api-key while
-/// the environment holds another: every child must use the parent's.
+/// the environment holds another: every child must use the parent's. Likewise,
+/// the parent gets --thinking max while the environment holds another: scout A
+/// omits thinking and must inherit max, while scout B overrides thinking to low.
 fn tool_call(index : Int, id : String, name : String, args : Json) -> Json {
   {
     "index": index,
@@ -83,12 +85,16 @@ let fan_out : String =
   #|}
   #|---
   #|
-  #|async fn start(query : String, label : String) -> String {
-  #|  let started = @tools.call("subagent", {
+  #|async fn start(query : String, label : String, thinking? : String) -> String {
+  #|  let args : Map[String, Json] = {
   #|    "kind": "explore",
   #|    "input": { "query": query },
   #|    "label": label,
-  #|  })
+  #|  }
+  #|  if thinking is Some(mode) {
+  #|    args["thinking"] = Json::string(mode)
+  #|  }
+  #|  let started = @tools.call("subagent", Json::object(args))
   #|  guard started.data is Some({ "job_id": String(id), .. }) else {
   #|    fail(started.content)
   #|  }
@@ -117,7 +123,7 @@ let fan_out : String =
   #|fn main {
   #|  let ids = [
   #|    start("MARK-A where is the answer defined?", "script A"),
-  #|    start("MARK-B what is the answer's value?", "script B"),
+  #|    start("MARK-B what is the answer's value?", "script B", thinking="low"),
   #|  ]
   #|  let mut pending = ids
   #|  while pending.length() > 0 {
@@ -187,6 +193,7 @@ fn model_turn(messages : String) -> Json {
           "kind": "explore",
           "input": { "query": "MARK-B what is the answer's value?" },
           "label": "scout B",
+          "thinking": "low",
         }),
       ])
     (Some(a), Some(b)) => {
@@ -220,6 +227,7 @@ async fn run_case(executable : String, script~ : Bool) -> Unit {
   @fs.mkdir(directory + "/ws", recursive=true)
   @fs.write_file(directory + "/ws/answer.mbt", "let answer = 42\n")
   let child_requests : Map[String, Int] = Map([])
+  let child_efforts : Map[String, String] = Map([])
   let expected = if script { "the script's scouts reported" } else { "both scouts reported" }
   @async.with_timeout(240000, () => {
     @async.with_task_group(group => {
@@ -247,6 +255,11 @@ async fn run_case(executable : String, script~ : Bool) -> Unit {
               // A child: answer at once, by the marker in its query.
               let mark = if messages.contains("MARK-A") { "A" } else { "B" }
               child_requests[mark] = child_requests.get(mark).unwrap_or(0) + 1
+              match request {
+                { "reasoning_effort": String(effort), .. } =>
+                  child_efforts[mark] = effort
+                _ => ()
+              }
               calls([
                 tool_call(0, "child-\{mark}", "submit_answer", {
                   "schema_version": 1,
@@ -279,11 +292,16 @@ async fn run_case(executable : String, script~ : Bool) -> Unit {
         executable,
         [
           "run", "--dir", directory + "/ws", "--api-key", "key-from-flag", "--model", "deepseek-flash",
+          "--thinking", "max",
           "--api-url", "http://127.0.0.1:\{server.addr.port()}/chat/completions",
           "--max-steps", "12", "--mcp-config", "", "--session", "parent", "--session-root",
           store_root, "Ask two scouts and report.",
         ],
-        extra_env={ "DEEPSEEK": "key-from-env", "OPENSEEK_RETRY_ATTEMPTS": "1" },
+        extra_env={
+          "DEEPSEEK": "key-from-env",
+          "OPENSEEK_THINKING": "no",
+          "OPENSEEK_RETRY_ATTEMPTS": "1",
+        },
         stdout=child_stdout,
         stderr=child_stderr,
         cancel_handler=@process.hard_cancel(),
@@ -300,6 +318,8 @@ async fn run_case(executable : String, script~ : Bool) -> Unit {
   })
   assert_eq(child_requests.get("A"), Some(1))
   assert_eq(child_requests.get("B"), Some(1))
+  assert_eq(child_efforts.get("A"), Some("max"))
+  assert_eq(child_efforts.get("B"), Some("low"))
   let sessions = @fs.readdir(store_root + "/sessions", sort=true)
   assert_eq(sessions, ["parent", "parent-sr-1", "parent-sr-2"])
   for child in ["parent-sr-1", "parent-sr-2"] {

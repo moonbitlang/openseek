@@ -115,10 +115,14 @@ pub fn subagents(
 }
 
 ///|
-/// Carry the resolved window across the process boundary alongside the model
-/// ID in argv. The window may have come from the parent's session record.
+/// Carry the resolved window, thinking mode, reasoning effort, and credentials
+/// across the process boundary alongside the model ID in argv. Values may have
+/// come from CLI flags or the parent's session record rather than the ambient
+/// environment.
 fn child_model_env(chat : @setup.ResolvedChatRuntime) -> Map[String, String] {
   let env = Map([])
+  env["OPENSEEK_THINKING"] = chat.thinking.to_string()
+  env["OPENSEEK_REASONING_EFFORT"] = chat.reasoning_effort.unwrap_or("")
   if chat.model is Custom(_, context_window~) {
     env["OPENSEEK_CONTEXT_WINDOW"] = context_window.to_string()
   }

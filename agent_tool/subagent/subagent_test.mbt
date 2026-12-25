@@ -202,3 +202,47 @@ async test "subagent_send refuses a kind that takes no instructions" {
     assert_true(runtime.stop(job_id))
   })
 }
+
+///|
+async test "subagent refuses an invalid thinking mode" {
+  @async.with_task_group(group => {
+    let (launcher, runtime) = launcher_and_runtime(group)
+    let tool = @subagent.definition(launcher, kinds())
+    for bad in [Json::string("medium"), Json::string(""), Json::number(1.0)] {
+      let output = call(tool, {
+        "kind": "explore",
+        "input": { "query": "q" },
+        "thinking": bad,
+      })
+      assert_true(output.is_error)
+      assert_true(output.content.contains("no, low, high, or max"))
+    }
+    assert_true(runtime.list() is [])
+  })
+}
+
+///|
+async test "subagent and script tools expose thinking in schema" {
+  @async.with_task_group(group => {
+    let (launcher, runtime) = launcher_and_runtime(group)
+    let direct = @subagent.definition(launcher, kinds())
+    let binding = @subagent.program_binding(launcher, runtime, kinds(), () => {
+      Json::null()
+    })("program-1")
+    guard binding.tools.find("subagent") is Some(script) else {
+      fail("expected program subagent tool")
+    }
+    for tool in [direct, script] {
+      assert_true(
+        tool.schema.0
+        is {
+          "properties": {
+            "thinking": { "enum": ["no", "low", "high", "max"], .. },
+            ..
+          },
+          ..
+        },
+      )
+    }
+  })
+}

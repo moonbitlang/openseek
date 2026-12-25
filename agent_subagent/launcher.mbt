@@ -203,6 +203,9 @@ pub fn Launcher::report(self : Launcher, session : String) -> Json? {
 /// result for this request whose output it accepts, and what it returns is
 /// the report kept.
 ///
+/// With a `thinking` mode, the child receives `--thinking <mode>` to override
+/// the parent session's thinking mode for this run.
+///
 /// With a `workplace`, the child is a worker. In a `Worktree` it runs in a
 /// worktree forked at `worktree_base` (default HEAD), whose geometry is
 /// added to its `input` (an object), and what it changed there is captured
@@ -215,6 +218,7 @@ pub async fn Launcher::start(
   input~ : Json,
   label~ : String,
   max_steps? : Int32,
+  thinking? : @deepseek.ThinkingMode,
   launch~ : @protocol.SubagentLaunch,
   validate~ : (Json) -> Result[Json, String],
   workplace? : Workplace,
@@ -378,12 +382,20 @@ pub async fn Launcher::start(
     self.children.root(),
     "--claim",
     claimed.token,
+    ..match thinking {
+      Some(mode) => ["--thinking", "\{mode}"]
+      None => []
+    },
   ]
   let job_id = self.runtime.start(
     program=self.program,
     args~,
     // The token is the child's alone: the job's recorded command omits it.
-    command="openseek run --kind \{kind} --session \{session}",
+    command=match thinking {
+      Some(mode) =>
+        "openseek run --kind \{kind} --session \{session} --thinking \{mode}"
+      None => "openseek run --kind \{kind} --session \{session}"
+    },
     description=label,
     cwd?=match workspace {
       Worktree(worktree) => Some(worktree.path)
