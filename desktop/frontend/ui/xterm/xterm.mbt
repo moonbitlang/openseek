@@ -10,6 +10,11 @@
 const DefaultScrollback : Int32 = 10000
 
 ///|
+/// Cap OSC 52 clipboard writes so runaway terminal output cannot stall the
+/// browser clipboard API.
+const MaxOsc52ClipboardChars : Int32 = 1_048_576
+
+///|
 /// Terminal grid dimensions reported by xterm.
 #derive(Eq, @debug.Debug)
 pub(all) struct Size {
@@ -80,6 +85,7 @@ priv struct MountedTerm {
   mut webgl : WebglState
   disposables : Array[@js.Value]
   focus_tracker : FocusTracker
+  mut visible : Bool
   mut unmounted : Bool
   mut disposed : Bool
   mut output_corrupted : Bool
@@ -728,6 +734,121 @@ fn create_terminal_and_fit(
 }
 
 ///|
+/// Construct a write-only `IClipboardProvider` for `@xterm/addon-clipboard`.
+/// System clipboard reads are disabled; writes are permitted only while the
+/// terminal is visible and mounted, target the system clipboard selection
+/// (`""` or containing `"c"`), and stay within `max_chars`. Browser clipboard
+/// rejections are swallowed so they never stall xterm's parser.
+// language = javascript
+extern "js" fn make_write_only_clipboard_provider(
+  can_write : () -> Bool,
+  max_chars : Int32,
+) -> @js.Value =
+  #|(canWrite, maxChars) => ({
+  #|  readText(_selection) {
+  #|    return "";
+  #|  },
+  #|  writeText(selection, text) {
+  #|    if (!canWrite()) return;
+  #|    const sel = String(selection || "");
+  #|    if (sel !== "" && !sel.includes("c")) return;
+  #|    if (typeof text !== "string" || text.length > maxChars) return;
+  #|    const clipboard = globalThis.navigator?.clipboard;
+  #|    if (!clipboard || typeof clipboard.writeText !== "function") return;
+  #|    try {
+  #|      const result = clipboard.writeText(text);
+  #|      if (result && typeof result.catch === "function") {
+  #|        result.catch(() => {});
+  #|      }
+  #|    } catch (_err) {
+  #|      // Ignore browser clipboard permission denials.
+  #|    }
+  #|  },
+  #|})
+
+///|
+/// Instantiate `new ClipboardAddon(undefined, provider)` so the addon keeps
+/// its built-in UTF-8 Base64 decoder while using our write-only provider.
+// language = javascript
+extern "js" fn new_clipboard_addon(
+  ctor : @js.Value,
+  provider : @js.Value,
+) -> @js.Value =
+  #|(Ctor, provider) => new Ctor(undefined, provider)
+
+///|
+/// Register a high-priority OSC 52 guard after `ClipboardAddon` loads so read
+/// queries (`?`) are dropped silently without reading the clipboard or sending
+/// an unsolicited reply back to the PTY.
+// language = javascript
+extern "js" fn register_osc52_read_guard(term : @js.Value) -> @js.Value =
+  #|(term) => {
+  #|  if (typeof term?.parser?.registerOscHandler !== "function") return undefined;
+  #|  return term.parser.registerOscHandler(52, (data) => {
+  #|    const text = String(data);
+  #|    const sep = text.indexOf(";");
+  #|    return sep >= 0 && text.slice(sep + 1) === "?";
+  #|  });
+  #|}
+
+///|
+/// Attach write-only OSC 52 clipboard support via `@xterm/addon-clipboard`
+/// alongside an OSC 52 read-query guard. Best-effort: absent or failing addons
+/// leave the terminal working without OSC 52.
+fn MountedTerm::install_clipboard(
+  self : MountedTerm,
+  module_ : @js.Value,
+) -> Unit {
+  guard !self.unmounted && !self.disposed else { return }
+  guard js_prop(module_, "ClipboardAddon") is Some(ctor) else { return }
+  let provider = make_write_only_clipboard_provider(
+    () => self.visible && !self.unmounted && !self.disposed,
+    MaxOsc52ClipboardChars,
+  )
+  let addon : @js.Value = @js.Error_::wrap(() => {
+    let instance = new_clipboard_addon(ctor, provider)
+    let _ : @js.Value = self.term.apply_with_string("loadAddon", [instance])
+    instance
+  }) catch {
+    _ => return
+  }
+  self.disposables.push(addon)
+  let guard_sub = register_osc52_read_guard(self.term)
+  if !guard_sub.is_undefined() && !guard_sub.is_null() {
+    self.disposables.push(guard_sub)
+  }
+}
+
+///|
+/// Route both plain-text URLs (`@xterm/addon-web-links`) and OSC 8 hyperlinks
+/// (`term.options.linkHandler`, restricted to `http:` / `https:` by leaving
+/// `allowNonHttpProtocols` unset) through `on_link`.
+fn MountedTerm::install_link_handlers(
+  self : MountedTerm,
+  module_ : @js.Value,
+  link_cb : (String) -> @cmd.Cmd,
+  dispatch : (@cmd.Cmd) -> Unit,
+) -> Unit {
+  let on_activate = (_event : @js.Value, url : @js.Value) => {
+    guard !self.unmounted else { return }
+    let url : String = url.cast()
+    dispatch(link_cb(url))
+  }
+  if js_prop(self.term, "options") is Some(options) {
+    let handler = @js.Object::new()
+    handler["activate"] = @js.Value::cast_from(on_activate)
+    options.set_with_string("linkHandler", handler.to_value())
+  }
+  if js_prop(module_, "WebLinksAddon") is Some(web_links_ctor) {
+    let web_links : @js.Value = web_links_ctor.new([
+      @js.Value::cast_from(on_activate),
+    ])
+    let _ : @js.Value = self.term.apply_with_string("loadAddon", [web_links])
+    self.disposables.push(web_links)
+  }
+}
+
+///|
 fn MountedTerm::install_listeners(
   self : MountedTerm,
   dispatch : (@cmd.Cmd) -> Unit,
@@ -820,6 +941,7 @@ fn mount_xterm_into(
     webgl: NotLoaded,
     disposables: [],
     focus_tracker,
+    visible: initial.visible,
     unmounted: false,
     disposed: false,
     output_corrupted: false,
@@ -832,20 +954,9 @@ fn mount_xterm_into(
   try {
     let _ : @js.Value = @js.Error_::wrap(() => {
       if on_link is Some(link_cb) {
-        let on_activate = (_event : @js.Value, url : @js.Value) => {
-          guard !mounted.unmounted else { return }
-          let url : String = url.cast()
-          dispatch(link_cb(url))
-        }
-        let web_links_ctor : @js.Value = module_.get_with_string(
-          "WebLinksAddon",
-        )
-        let web_links : @js.Value = web_links_ctor.new([
-          @js.Value::cast_from(on_activate),
-        ])
-        let _ : @js.Value = term.apply_with_string("loadAddon", [web_links])
-        mounted.disposables.push(web_links)
+        mounted.install_link_handlers(module_, link_cb, dispatch)
       }
+      mounted.install_clipboard(module_)
       let _ : @js.Value = term.apply_with_string("open", [
         @js.Value::cast_from(el),
       ])
@@ -962,6 +1073,7 @@ fn update_widget_slot(slot : WidgetSlot, next : Props) -> Unit {
     Active(handle) => {
       let mounted = handle.mounted
       guard !mounted.unmounted && !mounted.disposed else { return }
+      mounted.visible = next.visible
       let mut refit = false
       if next.dark_mode != prev.dark_mode || next.font_scale != prev.font_scale {
         let font_changed = next.font_scale != prev.font_scale
