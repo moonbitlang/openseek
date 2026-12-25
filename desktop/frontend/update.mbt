@@ -5042,7 +5042,7 @@ fn update_device_msg(
   match msg {
     ConversationDirectoryLoaded(session~, generation~, status) => {
       guard dev.directory_generation == generation &&
-        dev.directory_for(session) is Some(Checking) else {
+        dev.directory_for(session) is Some(Checking | Refreshing(_)) else {
         return (@cmd.none, model)
       }
       (

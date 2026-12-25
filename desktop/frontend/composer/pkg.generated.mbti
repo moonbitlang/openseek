@@ -248,7 +248,7 @@ pub(all) struct Input {
   toolbar_commands : Bool
   shell : ShellAvailability
   history : Array[String]
-  root : @common.Uri?
+  workspace : Workspace?
   cloud_access : @cloud_client.Access?
   staged_attachments : Array[@protocol.AttachmentSource]
   installed_skills : Array[@skills.InstalledItem]
@@ -262,7 +262,9 @@ pub(all) struct Input {
   file_index : FileIndex
   presentation : Presentation
 }
+pub fn Input::attachment_workspace(Self) -> @common.Uri?
 pub fn Input::quote_target(Self) -> Identity?
+pub fn Input::root(Self) -> @common.Uri?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Mention {
@@ -403,6 +405,12 @@ pub(all) enum StatusComponent {
   GitStatus(GitControl)
   WorktreeStatus(WorktreeControl)
   ApprovalStatus(ApprovalSelect)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Workspace {
+  Directory(@common.Uri)
+  Independent(store~ : @common.Uri, directory~ : @common.Uri?)
 }
 
 pub(all) struct WorktreeArchiveDialog {

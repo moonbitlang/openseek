@@ -90,6 +90,7 @@ priv struct Entry {
   symbol_cache : SymbolCache
   file_completion : FileCompletion
   root : @common.Uri?
+  attachment_workspace : @common.Uri?
   cloud_access : @cloud_client.Access?
   source_attachments : Array[@protocol.AttachmentSource]
   installed_skills : Array[@skills.InstalledItem]
@@ -115,6 +116,8 @@ priv struct Entry {
 ///|
 fn Entry::Entry(input : Input) -> Entry {
   let (files, loading) = input.completion_files(input.draft.task)
+  let root = input.root()
+  let attachment_workspace = input.attachment_workspace()
   {
     owner: input.identity.owner,
     action_generation: input.identity.archive_generation,
@@ -126,7 +129,8 @@ fn Entry::Entry(input : Input) -> Entry {
     completion: None,
     symbol_cache: SymbolCache(),
     file_completion: Local(files~, loading~, epoch=input.file_index.epoch()),
-    root: input.root,
+    root,
+    attachment_workspace,
     cloud_access: input.cloud_access,
     source_attachments: input.staged_attachments,
     installed_skills: input.installed_skills,
@@ -142,7 +146,7 @@ fn Entry::Entry(input : Input) -> Entry {
     attachment_requests: input.staged_attachments.mapi((index, source) => {
       id: index + 1,
       source,
-      root: input.root,
+      attachment_workspace,
       cloud_access: input.cloud_access,
       phase: AttachmentStaged(name=attachment_name(source)),
     }),
@@ -191,18 +195,20 @@ fn Entry::file_completion_for(
 fn Entry::reconciled(self : Entry, input : Input) -> Entry {
   let empty_draft : Draft = { images: [], task: "", mentions: [], }
   let previous_draft = self.draft
+  let root = input.root()
+  let attachment_workspace = input.attachment_workspace()
   let self = if self.moved {
     {
       ..self,
       attachment_requests: self.attachment_requests.map(request => {
         ..request,
-        root: input.root,
+        attachment_workspace,
       }),
       detached_submission: self.detached_submission.map(detached => {
         ..detached,
         attachments: detached.attachments.map(request => {
           ..request,
-          root: input.root,
+          attachment_workspace,
         }),
       }),
     }
@@ -272,8 +278,9 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
   }
   let incoming = input.draft
   let incoming_goal = input.goal.draft
-  let root_changed = input.root != self.root
-  let discard_inputs = root_changed && !self.moved
+  let root_changed = root != self.root
+  let discard_inputs = attachment_workspace != self.attachment_workspace &&
+    !self.moved
   let context_changed = self.context_generation != input.context_generation
   let skills_changed = self.installed_skills != input.installed_skills
   let acknowledged : Draft? = match self.pending_submission {
@@ -324,8 +331,9 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
       } else {
         self.symbol_cache
       },
-      file_completion: self.file_completion_for(input, draft.task, input.root),
-      root: input.root,
+      file_completion: self.file_completion_for(input, draft.task, root),
+      root,
+      attachment_workspace,
       cloud_access: input.cloud_access,
       image_reads: if discard_inputs {
         0
@@ -438,7 +446,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
   } else {
     self.symbol_cache
   }
-  let file_completion = self.file_completion_for(input, draft.task, input.root)
+  let file_completion = self.file_completion_for(input, draft.task, root)
   let visible_files_changed = file_completion != self.file_completion &&
     self.completion is Some(current) &&
     current.kind is Files
@@ -490,7 +498,8 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     completion,
     symbol_cache,
     file_completion,
-    root: input.root,
+    root,
+    attachment_workspace,
     cloud_access: input.cloud_access,
     image_reads: if discard_inputs {
       0
@@ -583,14 +592,17 @@ fn Model::callback_entry(
   self : Model,
   input : Input,
   original : Identity,
-  root : @common.Uri?,
+  attachment_workspace : @common.Uri?,
 ) -> Entry? {
   guard input.resolve_identity(original) is Some(identity) else { return None }
   self.entries
   .iter()
   .find_first(entry => {
     entry.identity() == identity &&
-    (entry.root == root || identity.owner != original.owner)
+    (
+      entry.attachment_workspace == attachment_workspace ||
+      identity.owner != original.owner
+    )
   })
 }
 
@@ -981,10 +993,11 @@ fn Model::update(
       let (next, command) = entry.edited(input, text, action_emit)
       self.commit_entry_change(entry, next, command, action_emit)
     }
-    ImageRead(identity, root, event) => {
+    ImageRead(identity, attachment_workspace, event) => {
       // A read belongs to the draft that selected it. Navigation may retain
       // that draft in the cache, but cannot redirect its bytes into another.
-      guard self.callback_entry(input, identity, root) is Some(target) else {
+      guard self.callback_entry(input, identity, attachment_workspace)
+        is Some(target) else {
         return (self, @cmd.none)
       }
       match event {
@@ -1046,8 +1059,9 @@ fn Model::update(
         }
       }
     }
-    AttachmentPrepared(identity, root, id, result) => {
-      guard self.callback_entry(input, identity, root) is Some(target) &&
+    AttachmentPrepared(identity, attachment_workspace, id, result) => {
+      guard self.callback_entry(input, identity, attachment_workspace)
+        is Some(target) &&
         target.attachment_requests
         .iter()
         .find_first(request => {
@@ -1068,11 +1082,13 @@ fn Model::update(
       }
       self.commit_entry_change(target, next, @cmd.none, action_emit)
     }
-    AttachmentConfirmed(identity, root, id) => {
-      guard input.identity == identity && input.root == root else {
+    AttachmentConfirmed(identity, attachment_workspace, id) => {
+      guard input.identity == identity &&
+        input.attachment_workspace() == attachment_workspace else {
         return (self, @cmd.none)
       }
-      guard self.callback_entry(input, identity, root) is Some(target) &&
+      guard self.callback_entry(input, identity, attachment_workspace)
+        is Some(target) &&
         target.attachment_requests
         .iter()
         .find_first(request => {
@@ -1081,7 +1097,7 @@ fn Model::update(
         is Some(request) else {
         return (self, @cmd.none)
       }
-      if root is None && identity.owner is @interop.Cloud(..) {
+      if attachment_workspace is None && identity.owner is @interop.Cloud(..) {
         return self.commit_entry_change(
           target,
           target.with_attachment_phase(
@@ -1102,11 +1118,13 @@ fn Model::update(
         action_emit,
       )
     }
-    AttachmentCancelled(identity, root, id) => {
-      guard input.identity == identity && input.root == root else {
+    AttachmentCancelled(identity, attachment_workspace, id) => {
+      guard input.identity == identity &&
+        input.attachment_workspace() == attachment_workspace else {
         return (self, @cmd.none)
       }
-      guard self.callback_entry(input, identity, root) is Some(target) &&
+      guard self.callback_entry(input, identity, attachment_workspace)
+        is Some(target) &&
         target.attachment_requests.any(request => {
           request.id == id &&
           request.phase is (AttachmentConfirming(_) | AttachmentStaged(_))
@@ -1120,18 +1138,32 @@ fn Model::update(
         action_emit,
       )
     }
-    AttachmentImported(identity, root, id, result) => {
-      guard self.callback_entry(input, identity, root) is Some(target) &&
+    AttachmentImported(identity, attachment_workspace, id, result) => {
+      guard self.callback_entry(input, identity, attachment_workspace)
+        is Some(target) &&
         target.attachment_requests.any(request => {
           request.id == id && request.phase is AttachmentImporting
         }) else {
         return (self, @cmd.none)
       }
-      let next = match result {
-        Ok(path) => target.without_attachment(id).attachment_reference(path)
-        Err(message) => target.attachment_failed(id, message)
+      let (next, command) = match result {
+        Ok(path) =>
+          (
+            target.without_attachment(id).attachment_reference(path),
+            if target.owner is @interop.Host(_) && target.root is None {
+              action_emit(
+                ConversationDirectoryRequested(
+                  identity=target.identity(),
+                  recreate=false,
+                ),
+              )
+            } else {
+              @cmd.none
+            },
+          )
+        Err(message) => (target.attachment_failed(id, message), @cmd.none)
       }
-      self.commit_entry_change(target, next, @cmd.none, action_emit)
+      self.commit_entry_change(target, next, command, action_emit)
     }
     ImageRemoved(_) | MentionRemoved(_) | ChangesRemoved(_) if input.presentation.disabled =>
       (self, @cmd.none)

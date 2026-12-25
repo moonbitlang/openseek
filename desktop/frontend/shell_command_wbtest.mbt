@@ -709,7 +709,7 @@ test "explicit composer projections preserve domestic guest drafts and backgroun
     fail("expected background Cloud command_result_input")
   }
   assert_eq(
-    bg_input.root,
+    bg_input.root(),
     @resource.cloud_root(@cloud.cloud_origin, "fixture-user", "cloud-a"),
   )
   // Background Host command delivery while viewing Cloud starts the Host

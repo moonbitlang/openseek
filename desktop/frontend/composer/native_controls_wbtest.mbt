@@ -96,7 +96,7 @@ test "native file confirmation stages the original document and the tray can rem
       owner: @interop.Cloud(account="user", session="draft:1"),
       archive_generation: 0,
     },
-    root: None,
+    workspace: None,
     cloud_access: Some({ token: "fixture", epoch: 1, }),
   }
   let source = @protocol.AttachmentBytes(
