@@ -118,3 +118,37 @@ async test "host skills endpoints isolate bundled_resources and surface non-dire
   let bad_list = bad_ep.filter(ep => ep.name() == "skills.installed")[0]
   assert_true(bad_list.invoke({}) is { "error": String(_), .. })
 }
+
+///|
+async test "builtin_skills_dir waits for in-flight share sync gate before reading skills" {
+  let root = @fs.tmpdir(prefix="host-skills-sync-gate-")
+  defer @fs.remove(root, recursive=true)
+  let user_dir = @pathx.Path("\{root}/user-skills")
+  let share = "\{root}/share"
+  let manager = @engine.new_engine_actor("unused").manager()
+  let state = new_host_state(
+    "unused",
+    global_skills_dir=user_dir,
+    bundled_resources=Bundled(share),
+  )
+  state.begin_share_sync()
+  let ep = endpoints(state, HostConnection(), manager, () => ())
+  let list_ep = ep.filter(item => item.name() == "skills.installed")[0]
+  let reply : @async.Queue[Json] = Queue(kind=Unbounded)
+  @async.with_task_group(group => {
+    group.spawn_bg(() => reply.put(list_ep.invoke({})))
+    @async.pause()
+    // Populate `share/skills` while the caller is suspended on `wait_bundled_share`.
+    @fs.mkdir("\{share}/skills/moonbitlang-typst", recursive=true)
+    @fs.write_text(
+      "\{share}/skills/moonbitlang-typst/SKILL.md",
+      "---\nname: typst\ndescription: Bundled.\n---\nBody\n",
+      create_mode=CreateOrTruncate,
+    )
+    state.finish_share_sync()
+    guard reply.get() is { "skills": [skill], "builtin_errors": [], .. } else {
+      fail("expected skills.installed to observe synced bundled skill")
+    }
+    assert_true(skill is { "id": "moonbitlang-typst", "builtin": true, .. })
+  })
+}

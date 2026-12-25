@@ -17,7 +17,6 @@ pub fn excludes_directory(path : String) -> Bool {
       | ".proton"
       | ".proton-home"
       | ".cef-cache"
-      | "seekmoon"
       | "target"
       | "_build"
       | "node_modules"

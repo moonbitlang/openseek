@@ -2,8 +2,6 @@
 package "moonbitlang/openseek/installation"
 
 // Values
-pub async fn install_share(source~ : String, target~ : String) -> Unit
-
 pub async fn setup() -> Unit
 
 pub async fn sync_share(source~ : String, target~ : String) -> Bool

@@ -153,7 +153,7 @@ async fn[T] with_share_lock(target : String, action : async () -> T) -> T {
 /// on the same filesystem before swapping. Writes a deterministic `.hash`
 /// stamp when `source` does not already include one so subsequent Desktop
 /// launches recognize the identical tree without re-copying.
-pub async fn install_share(source~ : String, target~ : String) -> Unit {
+async fn install_share(source~ : String, target~ : String) -> Unit {
   with_share_lock(target, () => {
     replace_share_locked(source~, target~, stamp_missing_hash=true)
   })

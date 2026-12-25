@@ -137,16 +137,19 @@ async fn copy_file_staged(source : String, destination : String) -> Unit {
 
 ///|
 async fn copy_tree_staged(source : String, destination : String) -> Unit {
-  if @fs.kind(source) is Directory {
-    @fs.mkdir(destination, recursive=true, allow_existing=true)
-    for name in @fs.readdir(source, include_hidden=true) {
-      if name == "_build" {
-        continue
+  match @fs.kind(source, follow_symlink=false) {
+    Directory => {
+      @fs.mkdir(destination, recursive=true, allow_existing=true)
+      for name in @fs.readdir(source, include_hidden=true) {
+        if name == "_build" {
+          continue
+        }
+        copy_tree_staged(source + "/" + name, destination + "/" + name)
       }
-      copy_tree_staged(source + "/" + name, destination + "/" + name)
     }
-  } else {
-    copy_file_staged(source, destination)
+    Regular => copy_file_staged(source, destination)
+    _ =>
+      fail("Bundled resources must be regular files or directories: \{source}")
   }
 }
 

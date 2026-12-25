@@ -404,3 +404,64 @@ async test "re-running setup from installed CLI fails when ~/.openseek/share is 
   }
   assert_true(error.contains(home + "/.openseek/share"))
 }
+
+///|
+async test "install_share stamps exact stageDesktopShare SHA-256 vector and rejects symlinks" {
+  let root = @fs.tmpdir(prefix="openseek-install-share-hash-")
+  defer @fs.remove(root, recursive=true)
+  let cli_share = "\{root}/cli-dist/share"
+  let desktop_seed = "\{root}/desktop-seed/share"
+  let target = "\{root}/home/.openseek/share"
+  // Exact SHA-256 produced by `stageDesktopShare` in `desktop/package/resources.mjs`
+  // for `doc/moonbit/index.md` ("# MoonBit Docs\n") + `licenses/OpenSeek-LICENSE` ("Apache-2.0\n").
+  let expected_stage_hash = "456447c1635cc66e4183c10c86ada052bd3159b3b990acc90bb807a1cb38d0e3"
+
+  for dir in [cli_share, desktop_seed] {
+    @fs.mkdir("\{dir}/doc/moonbit", recursive=true, allow_existing=true)
+    @fs.mkdir("\{dir}/licenses", recursive=true, allow_existing=true)
+    @fs.mkdir("\{dir}/_build/leftover", recursive=true, allow_existing=true)
+    @fs.write_text(
+      "\{dir}/doc/moonbit/index.md",
+      "# MoonBit Docs\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      "\{dir}/licenses/OpenSeek-LICENSE",
+      "Apache-2.0\n",
+      create_mode=CreateOrTruncate,
+    )
+    @fs.write_text(
+      "\{dir}/_build/leftover/junk.txt",
+      "ignored",
+      create_mode=CreateOrTruncate,
+    )
+  }
+
+  install_share(source=cli_share, target~)
+  assert_false(@fs.exists("\{target}/_build"))
+  let stamped_hash = @fs.read_text("\{target}/.hash").trim().to_owned()
+  assert_eq(stamped_hash, expected_stage_hash)
+
+  @fs.write_text(
+    "\{desktop_seed}/.hash",
+    "\{expected_stage_hash}\n",
+    create_mode=CreateOrTruncate,
+  )
+  assert_false(sync_share(source=desktop_seed, target~))
+
+  if !(@async.platform is Windows) {
+    let bad_share = "\{root}/bad-share"
+    @fs.mkdir(bad_share, recursive=true, allow_existing=true)
+    @fs.symlink(
+      target="\{cli_share}/doc/moonbit/index.md",
+      "\{bad_share}/link.md",
+    )
+    let rejected = try {
+      install_share(source=bad_share, target="\{root}/home/.openseek/share-bad")
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(rejected)
+  }
+}

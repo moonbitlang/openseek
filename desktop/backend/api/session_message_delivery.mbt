@@ -25,6 +25,7 @@ async fn ApiState::deliver_session_input(
   id : String,
   retry_dropped~ : Bool = false,
 ) -> Unit {
+  self.host.wait_bundled_share()
   if self.try_deliver_session_input(session, text, id) {
     return
   }
