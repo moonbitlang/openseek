@@ -202,3 +202,142 @@ async test "subagent_send refuses a kind that takes no instructions" {
     assert_true(runtime.stop(job_id))
   })
 }
+
+///|
+/// A subagent inherits the parent session's thinking mode when `thinking` is
+/// omitted (or null), and overrides it via `--thinking <mode>` when given.
+async test "subagent forwards thinking override on argv and omits it when absent" {
+  @async.with_timeout(10000, () => {
+    let cases : Array[(Json?, String?)] = [
+      (None, None),
+      (Some(Json::null()), None),
+      (Some(Json::string("no")), Some("no")),
+      (Some(Json::string("low")), Some("low")),
+      (Some(Json::string("high")), Some("high")),
+      (Some(Json::string("max")), Some("max")),
+    ]
+    for case in cases {
+      let (requested, expected) = case
+      @async.with_task_group(group => {
+        let (launcher, runtime) = launcher_and_runtime(
+          group,
+          script=(
+            // language = javascript
+            #|require('node:readline').createInterface({input: process.stdin}).once('line', () => {
+            #|  require('node:fs').writeFileSync(1, JSON.stringify(process.argv.slice(1)));
+            #|  process.exit(0);
+            #|});
+          ),
+        )
+        let tool = @subagent.definition(launcher, kinds())
+        let arguments : Map[String, Json] = {
+          "kind": "explore",
+          "input": { "query": "q" },
+        }
+        if requested is Some(value) {
+          arguments["thinking"] = value
+        }
+        let output = call(tool, Json::object(arguments))
+        assert_false(output.is_error, msg=output.content)
+        guard output.data is Some({ "job_id": String(job_id), .. }) else {
+          fail("expected the child to start")
+        }
+        runtime.wait_any([job_id])
+        guard runtime.read_output(job_id) is Some(raw) else {
+          fail("expected the child's argv")
+        }
+        let argv : Array[String] = @json.from_json(@json.parse(raw))
+        let flag_index = argv.search("--thinking")
+        match expected {
+          None => {
+            assert_eq(flag_index, None)
+            guard runtime.snapshot(job_id) is Some(snapshot) else {
+              fail("expected job snapshot")
+            }
+            assert_false(snapshot.command.contains("--thinking"))
+          }
+          Some(mode) => {
+            guard flag_index is Some(index) else {
+              fail("expected --thinking in argv: \{raw}")
+            }
+            assert_eq(argv.get(index + 1), Some(mode))
+            guard runtime.snapshot(job_id) is Some(snapshot) else {
+              fail("expected job snapshot")
+            }
+            assert_true(snapshot.command.contains("--thinking \{mode}"))
+          }
+        }
+      })
+    }
+  })
+}
+
+///|
+async test "subagent refuses an invalid thinking mode" {
+  @async.with_task_group(group => {
+    let (launcher, runtime) = launcher_and_runtime(group)
+    let tool = @subagent.definition(launcher, kinds())
+    for bad in [Json::string("medium"), Json::string(""), Json::number(1.0)] {
+      let output = call(tool, {
+        "kind": "explore",
+        "input": { "query": "q" },
+        "thinking": bad,
+      })
+      assert_true(output.is_error)
+      assert_true(output.content.contains("no, low, high, or max"))
+    }
+    assert_true(runtime.list() is [])
+  })
+}
+
+///|
+async test "script subagent tool exposes thinking in schema and forwards it" {
+  @async.with_timeout(5000, () => {
+    @async.with_task_group(group => {
+      let (launcher, runtime) = launcher_and_runtime(
+        group,
+        script=(
+          // language = javascript
+          #|require('node:readline').createInterface({input: process.stdin}).once('line', () => {
+          #|  require('node:fs').writeFileSync(1, JSON.stringify(process.argv.slice(1)));
+          #|  process.exit(0);
+          #|});
+        ),
+      )
+      let binding = @subagent.program_binding(launcher, runtime, kinds(), () => {
+        Json::null()
+      })("program-1")
+      guard binding.tools.find("subagent") is Some(tool) else {
+        fail("expected program subagent tool")
+      }
+      assert_true(
+        tool.schema.0
+        is {
+          "properties": {
+            "thinking": { "enum": ["no", "low", "high", "max"], .. },
+            ..
+          },
+          ..
+        },
+      )
+      let output = call(tool, {
+        "kind": "explore",
+        "input": { "query": "q" },
+        "thinking": "low",
+      })
+      assert_false(output.is_error, msg=output.content)
+      guard output.data is Some({ "job_id": String(job_id), .. }) else {
+        fail("expected the script child to start")
+      }
+      runtime.wait_any([job_id])
+      guard runtime.read_output(job_id) is Some(raw) else {
+        fail("expected the script child's argv")
+      }
+      let argv : Array[String] = @json.from_json(@json.parse(raw))
+      guard argv.search("--thinking") is Some(index) else {
+        fail("expected --thinking in script child argv: \{raw}")
+      }
+      assert_eq(argv.get(index + 1), Some("low"))
+    })
+  })
+}

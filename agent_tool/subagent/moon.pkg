@@ -3,6 +3,7 @@ import {
   "moonbitlang/openseek/agent_tool/bgjobs",
   "moonbitlang/openseek/agent_subagent",
   "moonbitlang/openseek/agent_tool/ptc",
+  "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol" @protocol,
   "moonbitlang/core/async",
 }

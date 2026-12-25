@@ -49,6 +49,7 @@ pub fn definition(
           "type": "integer",
           "description": "Optional step budget, capped at the kind's own.",
         },
+        "thinking": thinking_schema,
         "worktree": worktree_schema,
         "directory": directory_schema,
       },
@@ -160,6 +161,19 @@ async fn start(
       steps < kind.ceiling.to_double() => steps.to_int()
     _ => kind.ceiling
   }
+  let thinking : @deepseek.ThinkingMode? = match arguments {
+    { "thinking": Null, .. } => None
+    { "thinking": String("no"), .. } => Some(No)
+    { "thinking": String("low"), .. } => Some(Low)
+    { "thinking": String("high"), .. } => Some(High)
+    { "thinking": String("max"), .. } => Some(Max)
+    { "thinking": _, .. } =>
+      return @agent_tool.respond(
+        "error: thinking must be one of no, low, high, or max",
+        is_error=true,
+      )
+    _ => None
+  }
   // What an earlier engine of this session left goes first, so it holds no
   // paths this worker may need, and its result reaches the caller: its job
   // is not this engine's to read.
@@ -181,6 +195,7 @@ async fn start(
     input~,
     label~,
     max_steps~,
+    thinking?,
     launch~,
     validate=kind.validate,
     workplace?,
@@ -307,6 +322,15 @@ async fn send(
       )
     Invalid(reason) => @agent_tool.respond("error: \{reason}", is_error=true)
   }
+}
+
+///|
+/// The `thinking` argument of a start: overrides the parent session's thinking
+/// mode for this child when given.
+let thinking_schema : Json = {
+  "type": "string",
+  "enum": ["no", "low", "high", "max"],
+  "description": "Optional thinking effort override for this child (no, low, high, or max). Use lower effort for simple lookups and higher effort for deep reasoning; omit to inherit the parent session's setting.",
 }
 
 ///|
