@@ -28,7 +28,7 @@ pub struct ScreenSnapshot {
 ///|
 /// Reactive inputs for one mounted xterm widget.
 /// `dark_mode` and `font_scale` act as invalidation keys for re-reading the
-/// document's registered CSSOM tokens (`--font-size-sm`, `--font-family-mono`,
+/// document's registered CSSOM tokens (`--font-size-sm`, `--font-family-code`,
 /// and surface/text/selection colors) during the post-render update.
 #derive(Eq, @debug.Debug)
 pub struct Props {
@@ -155,9 +155,128 @@ fn xterm_module() -> @js.Value? {
 }
 
 ///|
+/// Inspect `document.fonts` for web font families referenced by `font_family`.
+/// Returns `{ families, hasUnloaded }` where `families` lists only the
+/// requested families registered in `document.fonts` (ignoring system fallback
+/// fonts) and `hasUnloaded` is `true` if any matching `FontFace` is not yet
+/// `"loaded"`.
+// language = javascript
+extern "js" fn inspect_web_fonts(font_family : String) -> @js.Value =
+  #|(fontFamily) => {
+  #|  const doc = globalThis.document;
+  #|  if (!doc || !doc.fonts) return { families: [], hasUnloaded: false };
+  #|  const unquote = (s) =>
+  #|    s.length >= 2 &&
+  #|    ((s[0] === '"' && s[s.length - 1] === '"') ||
+  #|      (s[0] === "'" && s[s.length - 1] === "'"))
+  #|      ? s.slice(1, -1)
+  #|      : s;
+  #|  const requested = fontFamily
+  #|    .split(",")
+  #|    .map((part) => unquote(part.trim()))
+  #|    .filter(Boolean);
+  #|  if (requested.length === 0) return { families: [], hasUnloaded: false };
+  #|  const byFamily = new Map();
+  #|  for (const face of doc.fonts) {
+  #|    const name = unquote(String(face.family || "").trim());
+  #|    if (!name) continue;
+  #|    const list = byFamily.get(name);
+  #|    if (list) list.push(face);
+  #|    else byFamily.set(name, [face]);
+  #|  }
+  #|  const families = [];
+  #|  const seen = new Set();
+  #|  let hasUnloaded = false;
+  #|  for (const name of requested) {
+  #|    if (seen.has(name)) continue;
+  #|    seen.add(name);
+  #|    const faces = byFamily.get(name);
+  #|    if (!faces) continue;
+  #|    families.push(name);
+  #|    if (faces.some((face) => face.status !== "loaded")) {
+  #|      hasUnloaded = true;
+  #|    }
+  #|  }
+  #|  return { families, hasUnloaded };
+  #|}
+
+///|
+/// Best-effort preload of registered web fonts referenced by `font_family` via
+/// `@xterm/addon-web-fonts`'s `loadFonts` before the first `term.open()` so
+/// initial cell measurements and WebGL glyph atlases use the real font metrics.
+// language = javascript
+extern "js" fn preload_web_fonts(
+  module_ : @js.Value,
+  font_family : String,
+) -> @js.Promise[Unit] =
+  #|async (mod, fontFamily) => {
+  #|  try {
+  #|    const doc = globalThis.document;
+  #|    if (!doc || !doc.fonts || typeof mod?.loadFonts !== "function") return;
+  #|    if (doc.fonts.ready) await doc.fonts.ready;
+  #|    const unquote = (s) =>
+  #|      s.length >= 2 &&
+  #|      ((s[0] === '"' && s[s.length - 1] === '"') ||
+  #|        (s[0] === "'" && s[s.length - 1] === "'"))
+  #|        ? s.slice(1, -1)
+  #|        : s;
+  #|    const requested = fontFamily
+  #|      .split(",")
+  #|      .map((part) => unquote(part.trim()))
+  #|      .filter(Boolean);
+  #|    if (requested.length === 0) return;
+  #|    const registered = new Set();
+  #|    for (const face of doc.fonts) {
+  #|      const name = unquote(String(face.family || "").trim());
+  #|      if (name) registered.add(name);
+  #|    }
+  #|    const matched = [];
+  #|    const seen = new Set();
+  #|    for (const name of requested) {
+  #|      if (!seen.has(name) && registered.has(name)) {
+  #|        seen.add(name);
+  #|        matched.push(name);
+  #|      }
+  #|    }
+  #|    if (matched.length > 0) {
+  #|      await mod.loadFonts(matched);
+  #|    }
+  #|  } catch (_err) {
+  #|    // Best-effort: never block terminal mounting if a web font fails to load.
+  #|  }
+  #|}
+
+///|
+/// Trigger `WebFontsAddon.relayout()` and run `on_done` once settled, swallowing
+/// any rejection so a failed webfont download cannot produce an unhandled
+/// rejection or stall mounting.
+// language = javascript
+extern "js" fn trigger_web_fonts_relayout(
+  addon : @js.Value,
+  on_done : () -> Unit,
+) -> Unit =
+  #|(addon, onDone) => {
+  #|  try {
+  #|    const result = addon.relayout();
+  #|    if (result && typeof result.then === "function") {
+  #|      result.then(
+  #|        () => onDone(),
+  #|        () => {},
+  #|      );
+  #|    } else {
+  #|      onDone();
+  #|    }
+  #|  } catch (_err) {
+  #|    // Ignore relayout failures; fallback font metrics remain active.
+  #|  }
+  #|}
+
+///|
 /// Load `/assets/xterm.css` and `/assets/xterm.js` in parallel via `LazyModule`
 /// before mounting the first terminal so `FitAddon.fit()` measures the styled
-/// layout. Any failure (CSS or JS) propagates so `LazyModule` retries on a
+/// layout. Preloads any registered web fonts in `--font-family-code` before
+/// returning so initial cell measurements and WebGL atlases use the loaded
+/// webfont. Any CSS/JS failure propagates so `LazyModule` retries on a
 /// subsequent mount instead of caching a broken state.
 let xterm_loader : @base_browser.LazyModule[@js.Value] = @base_browser.LazyModule(() => {
     @async.with_task_group(group => {
@@ -172,6 +291,9 @@ let xterm_loader : @base_browser.LazyModule[@js.Value] = @base_browser.LazyModul
     })
     guard xterm_module() is Some(module_) else {
       fail("xterm script did not register __openseek_xterm")
+    }
+    preload_web_fonts(module_, terminal_style().font_family).wait() catch {
+      _ => ()
     }
     module_
   },
@@ -235,11 +357,25 @@ fn terminal_style() -> TerminalStyle {
         Some(value) => @string.parse_double(value) catch { _ => 13.0 }
         None => 13.0
       }
-      {
-        font_family: style
-        .get_property_value("--font-family-mono")
+      let code_font = style
+        .get_property_value("--font-family-code")
         .trim()
-        .to_owned(),
+        .to_owned()
+      let font_family = if !code_font.is_empty() {
+        code_font
+      } else {
+        let mono_font = style
+          .get_property_value("--font-family-mono")
+          .trim()
+          .to_owned()
+        if !mono_font.is_empty() {
+          mono_font
+        } else {
+          "monospace"
+        }
+      }
+      {
+        font_family,
         font_size,
         background: style
         .get_property_value("--color-bg-surface")
@@ -696,9 +832,39 @@ priv suberror XtermInitError {
 }
 
 ///|
+/// Attach `@xterm/addon-web-fonts` with `initialRelayout = false` so preloaded
+/// fonts do not force a redundant WebGL atlas clear on every tab mount. When
+/// any registered web font in `font_family` is still loading, trigger a single
+/// `relayout()` and refit once ready.
+fn MountedTerm::install_web_fonts(
+  self : MountedTerm,
+  module_ : @js.Value,
+  font_family : String,
+) -> Unit {
+  guard !self.unmounted && !self.disposed else { return }
+  guard js_prop(module_, "WebFontsAddon") is Some(ctor) else { return }
+  let addon : @js.Value = @js.Error_::wrap(() => {
+    let instance : @js.Value = ctor.new([@js.Value::cast_from(false)])
+    let _ : @js.Value = self.term.apply_with_string("loadAddon", [instance])
+    instance
+  }) catch {
+    _ => return
+  }
+  self.disposables.push(addon)
+  let info = inspect_web_fonts(font_family)
+  let has_unloaded : Bool = info.get_with_string("hasUnloaded")
+  if has_unloaded && js_prop(addon, "relayout") is Some(_) {
+    trigger_web_fonts_relayout(addon, () => {
+      guard !self.unmounted && !self.disposed else { return }
+      ignore(self.request_fit())
+    })
+  }
+}
+
+///|
 fn create_terminal_and_fit(
   module_ : @js.Value,
-) -> (@js.Value, @js.Value) raise XtermInitError {
+) -> (@js.Value, @js.Value, String) raise XtermInitError {
   let options = @js.Object::new()
   options["cursorBlink"] = true
   options["scrollback"] = DefaultScrollback
@@ -706,7 +872,8 @@ fn create_terminal_and_fit(
   // 4.5 while adjusting ANSI and command-supplied colors in both themes.
   options["minimumContrastRatio"] = 9.0
   let options_val = options.to_value()
-  terminal_style().apply_to(options_val)
+  let style = terminal_style()
+  style.apply_to(options_val)
   let term : @js.Value = @js.Error_::wrap(() => {
     let ctor : @js.Value = module_.get_with_string("Terminal")
     ctor.new([options_val])
@@ -724,7 +891,7 @@ fn create_terminal_and_fit(
       raise XtermInitError("failed to initialize xterm fit addon: \{err}")
     }
   }
-  (term, fit)
+  (term, fit, style.font_family)
 }
 
 ///|
@@ -806,7 +973,7 @@ fn mount_xterm_into(
   on_link : ((String) -> @cmd.Cmd)?,
   dispatch : (@cmd.Cmd) -> Unit,
 ) -> WidgetState {
-  let (term, fit) = create_terminal_and_fit(module_) catch {
+  let (term, fit, font_family) = create_terminal_and_fit(module_) catch {
     XtermInitError(message) => {
       dispatch(on_load_error(message))
       return Failed
@@ -849,6 +1016,7 @@ fn mount_xterm_into(
       let _ : @js.Value = term.apply_with_string("open", [
         @js.Value::cast_from(el),
       ])
+      mounted.install_web_fonts(module_, font_family)
       // Perform the initial fit before registering `onResize` so an
       // initial mount fit cannot emit a `ViewportResized` ahead of
       // `on_ready`. Only clear `needs_initial_fit` once cell metrics are
