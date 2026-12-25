@@ -11,6 +11,10 @@ pub async fn run_serve_command(matches : @argparse.Matches) -> Unit {
       matches,
       log_created=true,
     )
-    run_serve(matches, workspace_root~)
+    match matches.values.get("agent") {
+      Some([agent, ..]) =>
+        @serve_acp.run(matches, agent=agent.trim().to_owned(), workspace_root~)
+      _ => run_serve(matches, workspace_root~)
+    }
   })
 }

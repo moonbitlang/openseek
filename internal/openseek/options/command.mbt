@@ -183,6 +183,13 @@ pub fn root_command() -> @argparse.Command {
           artifacts_dir_option(),
           review_deadline_option(),
           approval_option(),
+          // No env binding: an exported name would hand every session this
+          // shell serves to another agent.
+          OptionArg(
+            "agent",
+            long="agent",
+            about="Let another program's agent run this session over the Agent Client Protocol: agy (Antigravity) or codex (through codex-acp). It uses its own model, tools and sign-in. Needs --session, which only that agent can continue afterwards.",
+          ),
         ],
         flags=[
           FlagArg(

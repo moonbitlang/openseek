@@ -126,6 +126,7 @@ pub fn artifacts_dir_override(
 
 ///|
 /// Load a durable session or prepare a fresh one without writing until its first append.
+/// A session an external agent owns is refused: only that agent can continue it.
 pub async fn load_or_new_session(
   store : @store.SessionStore,
   id : @agent_session.SessionId,
@@ -149,6 +150,7 @@ pub async fn load_or_new_session(
     )
   }
 
+  store.require_native(id)
   if store.exists(id) {
     store.load(id) catch {
       @os_error.OsError(NotFound, ..) => fresh()

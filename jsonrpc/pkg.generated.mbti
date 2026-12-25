@@ -18,6 +18,7 @@ pub impl Show for ResponseError
 type Client
 pub fn[T : Transport] Client::Client(T, inbound_capacity? : Int32) -> Self
 pub fn Client::close(Self) -> Unit
+pub fn Client::inbound_count(Self) -> Int64
 pub fn Client::is_closed(Self) -> Bool
 pub async fn Client::notify(Self, method_~ : String, params~ : @json.Json) -> Unit
 pub async fn Client::recv(Self) -> Message?
