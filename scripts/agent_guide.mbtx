@@ -12,6 +12,7 @@ fn main {
   }
   let script = StringBuilder()
   script.write_string(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/env" }

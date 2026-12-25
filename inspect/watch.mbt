@@ -46,6 +46,7 @@ test "shell_with_watch injects the interval ahead of </head>" {
       "<html><head><title>x</title></head><body></body></html>", 1000,
     ),
     content=(
+      // language = htmlmixed
       #|<html><head><title>x</title><script>window.__OPENSEEK_WATCH_MS__ = 1000;</script>
       #|</head><body></body></html>
     ),
@@ -54,6 +55,7 @@ test "shell_with_watch injects the interval ahead of </head>" {
   inspect(
     shell_with_watch("<div></div>", 250),
     content=(
+      // language = htmlmixed
       #|<script>window.__OPENSEEK_WATCH_MS__ = 250;</script>
       #|<div></div>
     ),

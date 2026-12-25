@@ -11,6 +11,7 @@ fn view_zones_branch_model(path : String, text : String) -> @model.TextModel {
 }
 
 ///|
+// language = javascript
 extern "js" fn view_zones_branch_style(
   element : @rdom.Element,
   name : String,

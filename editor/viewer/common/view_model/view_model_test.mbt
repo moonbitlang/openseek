@@ -1,6 +1,7 @@
 ///|
 test "no-wrap converter preserves model and view positions through identity projections" {
   let model = plain_text_model(
+    // language = moonbit
     (
       #|fn main {
       #|  let x = 1
@@ -34,6 +35,7 @@ test "view model constructs the closed projected coordinates converter" {
 ///|
 test "no-wrap view lines match view line rendering data" {
   let model = plain_text_model(
+    // language = moonbit
     (
       #|fn main {
       #|  let x = 1

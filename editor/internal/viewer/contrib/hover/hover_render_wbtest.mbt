@@ -34,6 +34,7 @@ test "hover markdown delegates safe conversion to the shared core" {
 test "hover fenced code renders through viewer token classes and reports the fact" {
   register_hover_test_tokenizer()
   let moonbit = render_hover_markdown_for_test(
+    // language = markdown
     (
       #|```moonbit
       #|fn rendered() -> Unit {}
@@ -46,6 +47,7 @@ test "hover fenced code renders through viewer token classes and reports the fac
   assert_true(moonbit.html.contains("fn"))
 
   let mbt_alias = render_hover_markdown_for_test(
+    // language = markdown
     (
       #|```mbt
       #|let answer = 42
@@ -61,6 +63,7 @@ test "hover fenced code renders through viewer token classes and reports the fac
 test "unlabelled hover code uses the active model language" {
   register_hover_test_tokenizer()
   let rendered = render_hover_markdown_for_test(
+    // language = markdown
     (
       #|```
       #|fn active_language() -> Unit {}
@@ -76,6 +79,7 @@ test "unlabelled hover code uses the active model language" {
 test "hover unknown fenced code keeps content as default plain text" {
   register_hover_test_tokenizer()
   let rendered = render_hover_markdown_for_test(
+    // language = markdown
     (
       #|```unknown
       #|not really code

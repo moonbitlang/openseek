@@ -9,6 +9,7 @@ test "AbstractScrollbar Windows orthogonal reset uses strict greater than 140" {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_scrollbar_input_test_browser() -> Unit =
   #| () => {
   #|   class TrackingTarget extends EventTarget {
@@ -136,10 +137,12 @@ extern "js" fn install_scrollbar_input_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn scrollbar_input_test_element() -> @rdom.Element =
   #| () => new globalThis.__ScrollbarInputTestElement()
 
 ///|
+// language = javascript
 extern "js" fn scrollbar_input_test_non_element_mouse(
   button : Int32,
   buttons : Int32,
@@ -154,6 +157,7 @@ extern "js" fn scrollbar_input_test_non_element_mouse(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn scrollbar_input_test_listener_count(
   element : @rdom.Element,
   event_type : String,
@@ -161,10 +165,12 @@ extern "js" fn scrollbar_input_test_listener_count(
   #| (element, type) => element.listenerCount(type)
 
 ///|
+// language = javascript
 extern "js" fn scrollbar_input_test_raf_cancel_count() -> Int32 =
   #| () => window.__rafCancelCount
 
 ///|
+// language = javascript
 extern "js" fn scrollbar_input_test_run_raf_history() -> Unit =
   #| () => {
   #|   for (const callback of window.__rafHistory) callback(0);

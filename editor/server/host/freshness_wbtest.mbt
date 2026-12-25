@@ -56,6 +56,7 @@ async fn freshness_test_document(
 ///|
 fn hover_test_output() -> String {
   let raw =
+    // language = json
     #|{"range":"1:1-1:4","contents":["hover"]}
   raw
 }

@@ -227,6 +227,7 @@ const DryRun : String =
 ///|
 /// A package of a module beside the checkout, with candidates.
 const UnmappedAnalysis : String =
+  // language = moonbit
   #|package "fx/elsewhere/z"
   #|
   #|// Values
@@ -237,6 +238,7 @@ const UnmappedAnalysis : String =
 /// `//` inside a value, a blessed export, a member row, a trait
 /// implementation, a nested module, and a package with no directory.
 const FirstAnalysis : String =
+  // language = moonbit
   #|package "fx/app/alpha"
   #|
   #|// Values
@@ -287,6 +289,7 @@ const FirstAnalysis : String =
 ///|
 /// Round 1 deleted `dead`, which was the only user of `cascade`.
 const SecondAnalysis : String =
+  // language = moonbit
   #|package "fx/app/alpha"
   #|
   #|pub fn cascade() -> Int                          // usage: 0 (0 in test)
@@ -307,6 +310,7 @@ const SecondAnalysis : String =
 /// What the run gave up on is left, and so is the item alpha's second
 /// change was given and did not resolve.
 const ThirdAnalysis : String =
+  // language = moonbit
   #|package "fx/app/alpha"
   #|
   #|pub fn cascade() -> Int                          // usage: 0 (0 in test)
@@ -326,6 +330,7 @@ const ThirdAnalysis : String =
 ///|
 /// A parent package skipped by name, with an eligible package nested in it.
 const NestedAnalysis : String =
+  // language = moonbit
   #|package "fx/app/alpha"
   #|
   #|pub fn dead() -> Int                             // usage: 0 (0 in test)

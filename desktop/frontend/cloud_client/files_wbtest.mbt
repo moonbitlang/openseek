@@ -130,6 +130,7 @@ test "decode_read_file_reply rejects invalid UTF-8, non-object roots, and bad fi
 /// MoonBit runs `async test` blocks concurrently within the same JS process, so
 /// tests that patch `globalThis.fetch` must serialize access to avoid clobbering
 /// each other's mock handlers.
+// language = javascript
 extern "js" fn acquire_fetch_mock_lock() -> @js_async.Promise[() -> Unit] =
   #| () => {
   #|   const tail = globalThis.__cloudClientFetchMockLock || Promise.resolve();
@@ -140,6 +141,7 @@ extern "js" fn acquire_fetch_mock_lock() -> @js_async.Promise[() -> Unit] =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn mock_streaming_fetch(
   mode : String,
   on_cancel : () -> Unit,
@@ -365,6 +367,7 @@ test "file_content_path includes scope=artifact only for session artifact reads"
 }
 
 ///|
+// language = javascript
 extern "js" fn mock_head_fetch(
   status : Int32,
   etag_header_name : String,

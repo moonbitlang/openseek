@@ -35,6 +35,7 @@ fn projected_document_code_block(
 ///|
 test "document code wrapper keeps stable block identity and semantic opt-in" {
   let first = projected_document_code_block(
+    // language = markdown
     (
       #|```mbt check trailing
       #|fn first() -> Int { 1 }
@@ -64,6 +65,7 @@ test "document code wrapper keeps stable block identity and semantic opt-in" {
   assert_false(semantic.contains("data-markdown-code-line=\"1\""))
 
   let second = @markdown_core.render_markdown(
+      // language = markdown
       (
         #|```mbt check
         #|fn same() {}
@@ -85,6 +87,7 @@ test "document code wrapper keeps stable block identity and semantic opt-in" {
 ///|
 test "semantic tokenized HTML has one source-bearing element per projected line" {
   let block = projected_document_code_block(
+    // language = markdown
     (
       #|```moonbit check
       #|let first = 1
@@ -124,6 +127,7 @@ test "semantic tokenized HTML has one source-bearing element per projected line"
 ///|
 test "semantic line wrapping preserves escaped delimiter text and every blank line" {
   let block = projected_document_code_block(
+    // language = markdown
     (
       #|```mbt check
       #|
@@ -157,6 +161,7 @@ test "semantic line wrapping preserves escaped delimiter text and every blank li
 ///|
 test "exact MoonBit phrase markers gain divider presentation only in semantic fences" {
   let block = projected_document_code_block(
+    // language = markdown
     (
       #|```mbt check
       #|///|
@@ -200,6 +205,7 @@ test "exact MoonBit phrase markers gain divider presentation only in semantic fe
 ///|
 test "semantic wrapping keeps astral UTF-16 text and fails closed on isolated surrogate cleanup" {
   let astral = projected_document_code_block(
+    // language = markdown
     (
       #|```mbt check
       #|let planet = "🪐"
@@ -240,6 +246,7 @@ test "semantic line rendering preserves tokenization state across lines" {
   // The injected JavaScript block comment opens on one `#|` line and closes
   // on the next, so the second line is a comment only if state carries over.
   let block = projected_document_code_block(
+    // language = markdown
     (
       #|```mbt check
       #|let before =
@@ -262,6 +269,7 @@ test "semantic line rendering preserves tokenization state across lines" {
 ///|
 test "empty semantic fences do not create a synthetic source line" {
   let block = projected_document_code_block(
+    // language = markdown
     (
       #|```mbt check
       #|```

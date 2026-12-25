@@ -31,6 +31,7 @@ async test "goal met defers the tombstone to a batch-safe boundary" {
     // One batch: goal(met) followed by probe — the tombstone must not split
     // the batch on replay.
     let met_and_probe =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_goal","function":{"name":"goal","arguments":"{\"status\":\"met\"}"}},{"index":1,"id":"call_probe","function":{"name":"probe","arguments":"{}"}}]}}]}
     guard goal_check_test_server(group, bodies, [
         met_and_probe,

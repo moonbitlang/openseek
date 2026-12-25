@@ -83,6 +83,7 @@ async test "plan tool acknowledges progress through the registry" {
       id="call_plan",
       name="plan",
       arguments=(
+        // language = json
         #|{
         #|  "steps": [
         #|    { "title": "outline the fix", "status": "completed" },

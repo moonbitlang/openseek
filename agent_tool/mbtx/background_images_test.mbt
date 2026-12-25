@@ -26,6 +26,7 @@ async test "background PTC images survive source removal job completion repeat r
         )
         let output = dispatch(definition, {
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---

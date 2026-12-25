@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn rejection_reasons() -> FixedArray[@js.Value] =
   #|() => {
   #|  const circular = {};

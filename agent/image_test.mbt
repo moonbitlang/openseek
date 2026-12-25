@@ -10,6 +10,7 @@ async test "direct and unprinted PTC image results reach the next request and re
       let bodies : Array[String] = []
       let first = if ptc {
         ptc_payload(
+          // language = mbtx
           (
             #|---
             #|import { "moonbitlang/openseek_tools@0.2.0" @tools, "moonbitlang/async" }

@@ -9,8 +9,10 @@ priv struct RecordedMoonCommand {
 async test "moon location providers route exact commands through the configured runner" {
   let calls : Array[RecordedMoonCommand] = []
   let definition_output =
+    // language = json
     #|[{"path":"src/target.mbt","range":"3:2-3:8"}]
   let references_output =
+    // language = json
     #|[{"path":"src/target.mbt","range":"3:2-3:8"},{"path":"src/main.mbt","range":"2:5-2:11"}]
   let provider = new_moon_workspace_language_provider_with_runner(
     Ref("/workspace/demo"),

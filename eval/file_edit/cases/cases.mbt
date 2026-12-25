@@ -70,6 +70,7 @@ fn ambiguous_replace_case() -> EvalCase {
     ),
     initial: FileSystem({
       "src/status.txt": (
+        // language = toml
         #|[user]
         #|name = "Ada"
         #|status = "todo"
@@ -83,6 +84,7 @@ fn ambiguous_replace_case() -> EvalCase {
     }),
     expected: FileSystem({
       "src/status.txt": (
+        // language = toml
         #|[user]
         #|name = "Ada"
         #|status = "done"

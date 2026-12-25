@@ -8,6 +8,7 @@ fn semantic_test_block(info_string : String?) -> MarkdownCodeBlock {
         $|```
       )
     None =>
+      // language = markdown
       (
         #|```
         #|x

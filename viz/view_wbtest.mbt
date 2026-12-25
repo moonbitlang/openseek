@@ -37,6 +37,7 @@ test "terminal_projects_files projects Finished answers only and workspace_file_
   assert_false(terminal_projects_files(MaxStepsExhausted))
   assert_false(terminal_projects_files(Failed("err")))
   let answer =
+    // language = markdown
     #|Summary:
     #|
     #|```openseek-file view

@@ -172,6 +172,7 @@ async test "a rejected schema upgrade preserves the callback error and can be re
 priv type BlockingConnection
 
 ///|
+// language = javascript
 extern "js" fn blocking_connection(
   name : String,
 ) -> @js_async.Promise[BlockingConnection] =
@@ -182,6 +183,7 @@ extern "js" fn blocking_connection(
   #| })
 
 ///|
+// language = javascript
 extern "js" fn BlockingConnection::close(self : BlockingConnection) -> Unit =
   #| db => db.close()
 

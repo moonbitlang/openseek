@@ -16,6 +16,7 @@ fn describe_sections(source : String) -> Array[String] {
 test "a heading owns every following block until a same-or-shallower heading" {
   debug_inspect(
     describe_sections(
+      // language = markdown
       (
         #|# One
         #|
@@ -40,6 +41,7 @@ test "a heading owns every following block until a same-or-shallower heading" {
 test "a deeper heading nests inside the section above it" {
   debug_inspect(
     describe_sections(
+      // language = markdown
       (
         #|# Outer
         #|
@@ -67,6 +69,7 @@ test "a deeper heading nests inside the section above it" {
 test "a heading with no body is not foldable" {
   debug_inspect(
     describe_sections(
+      // language = markdown
       (
         #|# Empty
         #|# Also empty
@@ -90,6 +93,7 @@ test "a heading with no body is not foldable" {
 test "a level jump does not create an intermediate section" {
   debug_inspect(
     describe_sections(
+      // language = markdown
       (
         #|# One
         #|
@@ -118,6 +122,7 @@ test "setext headings behave exactly like their ATX levels" {
   debug_inspect(
     (
       describe_sections(
+        // language = markdown
         (
           #|Title
           #|=====
@@ -132,6 +137,7 @@ test "setext headings behave exactly like their ATX levels" {
         ),
       ),
       describe_sections(
+        // language = markdown
         (
           #|# Title
           #|
@@ -180,6 +186,7 @@ test "a document with no heading has no sections" {
 test "a preamble before the first heading belongs to no section" {
   debug_inspect(
     describe_sections(
+      // language = markdown
       (
         #|preamble prose
         #|
@@ -198,6 +205,7 @@ test "a preamble before the first heading belongs to no section" {
 ///|
 test "the body source range covers the body and excludes the heading" {
   let source =
+    // language = markdown
     #|# Title
     #|
     #|body line
@@ -228,6 +236,7 @@ test "the body source range covers the body and excludes the heading" {
 ///|
 test "the hidden run contains body source ranges and excludes its heading" {
   let source =
+    // language = markdown
     #|# Title
     #|
     #|first paragraph
@@ -252,6 +261,7 @@ test "the hidden run contains body source ranges and excludes its heading" {
 ///|
 test "a code fence inside a section is part of that section's body" {
   let source =
+    // language = markdown
     #|# Example
     #|
     #|```mbt check
@@ -282,6 +292,7 @@ test "a code fence inside a section is part of that section's body" {
 ///|
 test "section lookup by source offset returns the innermost match" {
   let source =
+    // language = markdown
     #|# Outer
     #|
     #|outer body
@@ -325,6 +336,7 @@ fn describe_keys(source : String) -> Array[String] {
 test "the key is level, normalized heading text, and occurrence" {
   debug_inspect(
     describe_keys(
+      // language = markdown
       (
         #|# Title
         #|
@@ -346,6 +358,7 @@ test "the key is level, normalized heading text, and occurrence" {
 test "repeated headings differ only by occurrence" {
   debug_inspect(
     describe_keys(
+      // language = markdown
       (
         #|## Example
         #|
@@ -372,6 +385,7 @@ test "a setext heading keys identically to its ATX equivalent" {
   debug_inspect(
     (
       describe_keys(
+        // language = markdown
         (
           #|Title
           #|=====
@@ -381,6 +395,7 @@ test "a setext heading keys identically to its ATX equivalent" {
         ),
       ),
       describe_keys(
+        // language = markdown
         (
           #|# Title
           #|
@@ -398,6 +413,7 @@ test "a setext heading keys identically to its ATX equivalent" {
 ///|
 test "editing a later section does not change an earlier section's key" {
   let before = describe_keys(
+    // language = markdown
     (
       #|# Stable
       #|
@@ -410,6 +426,7 @@ test "editing a later section does not change an earlier section's key" {
     ),
   )
   let after = describe_keys(
+    // language = markdown
     (
       #|# Stable
       #|
@@ -435,6 +452,7 @@ test "editing a later section does not change an earlier section's key" {
 test "a heading inside a blockquote does not end the enclosing section" {
   debug_inspect(
     describe_sections(
+      // language = markdown
       (
         #|# A
         #|
@@ -461,6 +479,7 @@ test "a closing hash sequence is stripped only when whitespace-delimited" {
   debug_inspect(
     (
       describe_keys(
+        // language = markdown
         (
           #|# C
           #|
@@ -469,6 +488,7 @@ test "a closing hash sequence is stripped only when whitespace-delimited" {
         ),
       ),
       describe_keys(
+        // language = markdown
         (
           #|# C#
           #|
@@ -477,6 +497,7 @@ test "a closing hash sequence is stripped only when whitespace-delimited" {
         ),
       ),
       describe_keys(
+        // language = markdown
         (
           #|# C ###
           #|
@@ -494,6 +515,7 @@ test "a closing hash sequence is stripped only when whitespace-delimited" {
 ///|
 test "a body of only non-rendering anchors is not foldable" {
   let source =
+    // language = markdown
     #|# Only a link definition
     #|
     #|[ref]: https://example.com
@@ -521,6 +543,7 @@ test "inline markup and setext line breaks do not change a heading's identity" {
     (
       // emphasis, code spans, and links reduce to the words a reader sees
       describe_keys(
+        // language = markdown
         (
           #|# *Title*
           #|
@@ -529,6 +552,7 @@ test "inline markup and setext line breaks do not change a heading's identity" {
         ),
       ),
       describe_keys(
+        // language = markdown
         (
           #|# Title
           #|
@@ -537,6 +561,7 @@ test "inline markup and setext line breaks do not change a heading's identity" {
         ),
       ),
       describe_keys(
+        // language = markdown
         (
           #|# `Title`
           #|
@@ -546,6 +571,7 @@ test "inline markup and setext line breaks do not change a heading's identity" {
       ),
       // a multi-line setext heading keeps all of its words
       describe_keys(
+        // language = markdown
         (
           #|Foo
           #|bar
@@ -556,6 +582,7 @@ test "inline markup and setext line breaks do not change a heading's identity" {
         ),
       ),
       describe_keys(
+        // language = markdown
         (
           #|## Foo bar
           #|
@@ -565,6 +592,7 @@ test "inline markup and setext line breaks do not change a heading's identity" {
       ),
       // a literal trailing hash is content, not decoration
       describe_keys(
+        // language = markdown
         (
           #|# C#
           #|
@@ -598,6 +626,7 @@ fn describe_toc(source : String) -> Array[String] {
 test "the toc indents by structural depth, not literal heading level" {
   debug_inspect(
     describe_toc(
+      // language = markdown
       (
         #|# Top
         #|
@@ -632,6 +661,7 @@ test "the toc indents by structural depth, not literal heading level" {
 test "a document starting at h3 still indents from depth one" {
   debug_inspect(
     describe_toc(
+      // language = markdown
       (
         #|### Deep but first
         #|
@@ -653,6 +683,7 @@ test "a document starting at h3 still indents from depth one" {
 test "toc text is markup-independent and skips headings inside containers" {
   debug_inspect(
     describe_toc(
+      // language = markdown
       (
         #|# A `code` and *emphasis* heading
         #|
@@ -674,6 +705,7 @@ test "toc text is markup-independent and skips headings inside containers" {
 ///|
 test "toc rows carry the reveal offset and agree with foldability" {
   let source =
+    // language = markdown
     #|# Has a body
     #|
     #|body
@@ -694,6 +726,7 @@ test "toc rows carry the reveal offset and agree with foldability" {
 ///|
 test "auto-fold collapses only bulky sections at depth three or deeper" {
   let source =
+    // language = markdown
     #|# Doc
     #|
     #|intro
@@ -781,6 +814,7 @@ test "auto-fold collapses only bulky sections at depth three or deeper" {
 ///|
 test "the thresholds are tunable and depth gating wins over bulk" {
   let source =
+    // language = markdown
     #|# Doc
     #|
     #|### Deep

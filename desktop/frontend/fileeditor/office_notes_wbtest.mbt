@@ -1,6 +1,7 @@
 ///|
 test "PPTX speaker notes parser extracts slide notes and skips blank entries" {
   let html =
+    // language = htmlmixed
     #|<div class="pptx-slides"></div><script type="application/json" class="office-pptx-notes">{"slides":[{"page":1,"text":"Introduce Q4 roadmap.\nCall out retention."},{"page":2,"text":"   "},{"page":3,"text":"Q&A prompts."}]}</script>
   let notes = parse_pptx_notes_from_surface(html)
   assert_eq(notes.get(1), Some("Introduce Q4 roadmap.\nCall out retention."))

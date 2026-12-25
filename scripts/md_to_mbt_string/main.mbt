@@ -204,6 +204,7 @@ test "generated source matches dev_build output shape" {
   inspect(
     source,
     content=(
+      // language = moonbit
       #|// Generated from base_prompt.md by moon dev_build. DO NOT EDIT.
       #|
       #|///|
@@ -231,6 +232,7 @@ test "generated source preserves missing final newline" {
   inspect(
     source,
     content=(
+      // language = moonbit
       #|// Generated from default_prompt.md by moon dev_build. DO NOT EDIT.
       #|
       #|///|
@@ -248,8 +250,8 @@ test "generated source preserves missing final newline" {
 
 ///|
 test "generated source filters markdown comments" {
-  // language = markdown
   let markdown =
+    // language = markdown
     #|# Title
     #|
     #|<!-- hidden block
@@ -282,6 +284,7 @@ test "generated source filters markdown comments" {
   inspect(
     source,
     content=(
+      // language = moonbit
       #|// Generated from default_prompt.md by moon dev_build. DO NOT EDIT.
       #|
       #|///|
@@ -328,6 +331,7 @@ test "generated source filters multiline inline comments" {
   inspect(
     source,
     content=(
+      // language = moonbit
       #|// Generated from default_prompt.md by moon dev_build. DO NOT EDIT.
       #|
       #|///|

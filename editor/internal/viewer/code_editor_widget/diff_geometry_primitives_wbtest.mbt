@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn managed_view_zone_test_element() -> @rdom.Element =
   #| () => ({
   #|   attributes: new Map(),

@@ -189,10 +189,12 @@ test "touch inertia exclusions and cancellation close every gesture lifetime" {
 }
 
 ///|
+// language = javascript
 extern "js" fn enable_scrollbar_input_touch_support() -> Unit =
   #| () => { window.ontouchstart = null; }
 
 ///|
+// language = javascript
 extern "js" fn dispatch_scrollbar_input_touch(
   element : @rdom.Element,
   event_type : String,

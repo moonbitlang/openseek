@@ -116,6 +116,7 @@ async test "a foreground run past its deadline becomes a job instead of dying" {
       auto_background_after_ms=1500,
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/async" }
       #|---
@@ -148,6 +149,7 @@ async test "a handed-off job cleans builds but keeps result files until teardown
       auto_background_after_ms=1,
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/async", "moonbitlang/async/fs" }
       #|---
@@ -198,6 +200,7 @@ async test "a handoff carries build warnings and the build-ok label" {
       auto_background_after_ms=1500,
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/async" }
       #|---
@@ -236,6 +239,7 @@ async test "a successful wasm handed-off job does not invent a policy refusal" {
       auto_background_after_ms=1,
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/async" }
       #|---
@@ -281,6 +285,7 @@ async test "an automatically handed-off snippet reads EOF on stdin" {
       auto_background_after_ms=1500,
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/async", "moonbitlang/async/stdio" }
       #|---
@@ -330,6 +335,7 @@ async test "an escalated handed-off job does not invent a policy refusal" {
       approval=ApprovalChannel(_ => AllowedOnce),
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/async" }
       #|---
@@ -359,6 +365,7 @@ async test "binary output does not escape the deadline" {
       auto_background_after_ms=1500,
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/async", "moonbitlang/async/stdio" }
       #|---
@@ -391,6 +398,7 @@ async test "binary output waits for the real exit instead of abandoning it" {
     )
     // Emit an invalid UTF-8 byte, then keep working briefly before exiting 3.
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/async", "moonbitlang/async/stdio", "moonbitlang/x/sys" }
       #|---

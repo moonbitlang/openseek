@@ -6,8 +6,8 @@
 
 ///|
 fn markdown_comments_initial_source() -> String {
-  // language = moonbit
   let source =
+    // language = moonbit
     #|/// # Start comment
     #|/// Start prose with [fixture link](https://example.test/docs).
     #|alpha_code_truth
@@ -41,8 +41,8 @@ fn markdown_comments_initial_source() -> String {
 
 ///|
 fn markdown_comments_mermaid_source() -> String {
-  // language = moonbit
   let source =
+    // language = moonbit
     #|/// # Mermaid fixture
     #|/// Two valid diagrams render independently while the invalid diagram keeps its tokenized source fallback.
     #|///

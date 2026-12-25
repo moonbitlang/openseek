@@ -39,6 +39,7 @@ test "event timestamps round trip through JSON" {
   let line = ToJson::to_json(stamped.events()[0]).stringify()
   assert_eq(
     line,
+    // language = json
     (
       #|{"sequence":1,"ts":1781144351123,"item":{"kind":"user","payload":{"content":"hello"}}}
     ),

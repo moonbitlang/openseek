@@ -140,6 +140,7 @@ test "overview ruler pointer selection chooses the nearest narrow band" {
 }
 
 ///|
+// language = javascript
 extern "js" fn overview_ruler_test_element() -> @rdom.Element =
   #| () => ({
   #|   attributes: new Map(),
@@ -176,6 +177,7 @@ test "overview ruler rejects stale generations and accepts refreshes" {
 }
 
 ///|
+// language = javascript
 extern "js" fn overview_ruler_disposal_test_canvas() -> @rdom.Element =
   #| () => ({
   #|   width: 12,

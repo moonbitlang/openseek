@@ -2,6 +2,7 @@
 /// A batch payload holding two calls to the same tool, then a plain finish.
 fn two_probe_calls_payload() -> String {
   (
+    // language = json
     #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"probe","arguments":"{\"tag\": \"a\"}"}},{"index":1,"id":"c2","function":{"name":"probe","arguments":"{\"tag\": \"b\"}"}}]}}],"usage":{"prompt_tokens":9000,"completion_tokens":1000,"total_tokens":10000}}
   )
 }
@@ -9,6 +10,7 @@ fn two_probe_calls_payload() -> String {
 ///|
 fn probe_final_payload() -> String {
   (
+    // language = json
     #|{"choices":[{"delta":{"content":"done"}}],"usage":{"prompt_tokens":9000,"completion_tokens":1000,"total_tokens":10000}}
   )
 }
@@ -125,6 +127,7 @@ async test "no prefetch behind a batch-sealing control call" {
   @async.with_task_group() <| group => {
     let bodies : Array[String] = []
     let finish_then_probes =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c0","function":{"name":"finish","arguments":"{\"answer\":\"done early\"}"}},{"index":1,"id":"c1","function":{"name":"probe","arguments":"{\"tag\": \"a\"}"}},{"index":2,"id":"c2","function":{"name":"probe","arguments":"{\"tag\": \"b\"}"}}]}}],"usage":{"prompt_tokens":9000,"completion_tokens":1000,"total_tokens":10000}}
     guard goal_check_test_server(group, bodies, [finish_then_probes])
       is Some(url) else {

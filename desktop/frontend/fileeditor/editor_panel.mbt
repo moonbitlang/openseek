@@ -1257,8 +1257,8 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
 
 ///|
 fn show_mbti_diagram_error(host : @dom.Element) -> Unit {
-  // language = htmlmixed
   let message =
+    // language = htmlmixed
     #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
   host.set_inner_html(
     match viewer_locale() {

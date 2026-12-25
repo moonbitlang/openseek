@@ -2,6 +2,7 @@
 test "a request is exactly what to_json writes, and reads back" {
   let fixtures : Array[(String, @openseek_protocol.RunRequest)] = [
     (
+      // language = json
       (
         #|{"version":1,"input":{"task":"Fix the parser"},"request_id":"parser-fix-1","limits":{"max_steps":100}}
       ),
@@ -13,6 +14,7 @@ test "a request is exactly what to_json writes, and reads back" {
       },
     ),
     (
+      // language = json
       (
         #|{"version":1,"input":{"query":"Explain the parser","hints":"Focus on recovery"},"kind":"explore"}
       ),
@@ -45,48 +47,56 @@ fn run_request_error(
 test "requests that cannot be run are refused, naming why" {
   let cases : Array[(String, @openseek_protocol.RunRequestError)] = [
     (
+      // language = json
       (
         #|{"version":2,"input":{}}
       ),
       UnsupportedVersion(2),
     ),
     (
+      // language = json
       (
         #|{"input":{}}
       ),
       Malformed("version"),
     ),
     (
+      // language = json
       (
         #|{"version":1}
       ),
       Malformed("input"),
     ),
     (
+      // language = json
       (
         #|{"version":1,"input":{},"kind":""}
       ),
       Malformed("kind"),
     ),
     (
+      // language = json
       (
         #|{"version":1,"input":{},"request_id":7}
       ),
       Malformed("request_id"),
     ),
     (
+      // language = json
       (
         #|{"version":1,"input":{},"limits":{"max_steps":0}}
       ),
       Malformed("limits.max_steps"),
     ),
     (
+      // language = json
       (
         #|{"version":1,"input":{},"limits":{"max_steps":1.5}}
       ),
       Malformed("limits.max_steps"),
     ),
     (
+      // language = json
       (
         #|{"version":1,"input":{},"limits":5}
       ),
@@ -94,6 +104,7 @@ test "requests that cannot be run are refused, naming why" {
     ),
     // A schema this engine would silently ignore is refused instead.
     (
+      // language = json
       (
         #|{"version":1,"input":{},"schema":{"type":"object"}}
       ),
@@ -110,6 +121,7 @@ test "unknown request fields are ignored" {
   assert_eq(
     @openseek_protocol.parse_run_request(
       @json.parse(
+        // language = json
         (
           #|{"version":1,"input":{"task":"t"},"priority":"high","limits":{"deadline_ms":5}}
         ),

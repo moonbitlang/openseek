@@ -2,6 +2,7 @@
 /// Installs a small standards-shaped DOM used by the JS package tests. The
 /// parser only implements the safe cmark output surface exercised here; DOM
 /// policy remains product code in `install_markdown_dom`.
+// language = javascript
 extern "js" fn install_markdown_test_dom() -> Unit =
   #| () => {
   #|   // rabbita reads DOM collections through `item(index)`, so the fake ones
@@ -161,6 +162,7 @@ extern "js" fn markdown_test_count(
 ) -> Int32 = "(target, tag) => target.querySelectorAll(tag).length"
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_find_text(
   target : @rdom.Element,
   tag : String,
@@ -203,6 +205,7 @@ extern "js" fn markdown_test_same_element(
 ) -> Bool = "(left, right) => left === right"
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_dispatch_mouse(
   element : @rdom.Element,
   event_type : String,
@@ -216,6 +219,7 @@ extern "js" fn markdown_test_dispatch_mouse(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_dispatch_key(
   element : @rdom.Element,
   key : String,
@@ -231,6 +235,7 @@ extern "js" fn markdown_test_dispatch_key(
 extern "js" fn markdown_test_dispatch_load(element : @rdom.Element) -> Unit = "(element) => element.dispatchEvent(new Event('load'))"
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_dispatch_vertical_wheel(
   element : @rdom.Element,
   delta_y : Int32,
@@ -284,6 +289,7 @@ fn markdown_test_render_code_block(
 ///|
 /// Each installation creates a new loader identity so the product's
 /// loader-keyed module cache cannot leak between tests.
+// language = javascript
 extern "js" fn markdown_test_mermaid_loader(
   load_mode : String,
   render_mode : String,
@@ -352,12 +358,14 @@ extern "js" fn markdown_test_mermaid_loader(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_set_mermaid_load_mode(mode : String) -> Unit =
   #| mode => {
   #|   globalThis.__moonbitMarkdownMermaidTestState.loadMode = mode;
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_set_mermaid_render_mode(mode : String) -> Unit =
   #| mode => {
   #|   globalThis.__moonbitMarkdownMermaidTestState.renderMode = mode;
@@ -368,6 +376,7 @@ extern "js" fn markdown_test_set_mermaid_render_mode(mode : String) -> Unit =
 /// uses real Promise chains. Node exposes this microtask checkpoint to its own
 /// runtime; repeated checkpoints make every currently runnable continuation
 /// observable without replacing the product queue with a synchronous fake.
+// language = javascript
 extern "js" fn markdown_test_flush_mermaid_microtasks() -> Unit =
   #| () => {
   #|   for (let index = 0; index < 20; index += 1) {
@@ -385,6 +394,7 @@ extern "js" fn markdown_test_mermaid_url(index : Int32) -> String = "(index) => 
 extern "js" fn markdown_test_mermaid_initialize_count() -> Int32 = "() => globalThis.__moonbitMarkdownMermaidTestState.initializations.length"
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_mermaid_config_string(
   index : Int32,
   field : String,
@@ -395,6 +405,7 @@ extern "js" fn markdown_test_mermaid_config_string(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_mermaid_config_bool(
   index : Int32,
   field : String,
@@ -403,6 +414,7 @@ extern "js" fn markdown_test_mermaid_config_bool(
   #|   globalThis.__moonbitMarkdownMermaidTestState.initializations[index]?.[field] === true
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_mermaid_config_has_secure(
   index : Int32,
   field : String,
@@ -431,6 +443,7 @@ extern "js" fn markdown_test_mermaid_bind_count() -> Int32 = "() => globalThis._
 extern "js" fn markdown_test_mermaid_pending_render_count() -> Int32 = "() => globalThis.__moonbitMarkdownMermaidTestState.pendingRenders.length"
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_install_mermaid_id_collisions() -> Unit =
   #| () => {
   #|   for (const id of [
@@ -455,6 +468,7 @@ fn markdown_test_seed_mermaid_id_collisions() -> Unit {
 extern "js" fn markdown_test_document_has_id(id : String) -> Bool = "(id) => document.getElementById(id) !== null"
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_resolve_next_mermaid_render() -> Unit =
   #| () => {
   #|   const state = globalThis.__moonbitMarkdownMermaidTestState;
@@ -464,6 +478,7 @@ extern "js" fn markdown_test_resolve_next_mermaid_render() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_count_mermaid_wrappers(
   target : @rdom.Element,
 ) -> Int32 =
@@ -474,6 +489,7 @@ extern "js" fn markdown_test_count_mermaid_wrappers(
   #| }).length
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_mermaid_wrapper_at(
   target : @rdom.Element,
   index : Int32,
@@ -485,6 +501,7 @@ extern "js" fn markdown_test_mermaid_wrapper_at(
   #| })[index]
 
 ///|
+// language = javascript
 extern "js" fn markdown_test_count_tokenized_fallbacks(
   target : @rdom.Element,
 ) -> Int32 =
@@ -504,6 +521,7 @@ test "safe DOM and native-link URI policy resolve only allowed schemes" {
   )
   ignore(
     render_markdown(
+      // language = markdown
       (
         #|<a href="https://raw.example">raw</a>
         #|
@@ -620,6 +638,7 @@ test "diagram wheel ownership follows the dynamic viewport marker and listener l
   install_markdown_test_dom()
   let target = markdown_test_target()
   let rendered = render_markdown(
+    // language = markdown
     (
       #|```graph
       #|source
@@ -710,6 +729,7 @@ test "postprocess removes non-checkbox inputs and disables task checkboxes" {
   let target = markdown_test_target()
   ignore(
     render_markdown(
+      // language = markdown
       (
         #|```
         #|ignored
@@ -799,6 +819,7 @@ test "successful Mermaid commits use the local module config unique ids and size
   let target = markdown_test_target()
   let size_changes = Ref(0)
   let rendered = render_markdown_with_mermaid_loader(
+    // language = markdown
     (
       #|```mermaid
       #|graph TD
@@ -871,6 +892,7 @@ test "Mermaid ids avoid host and temporary-element collisions" {
   markdown_test_seed_mermaid_id_collisions()
   let target = markdown_test_target()
   let rendered = render_markdown_with_mermaid_loader(
+    // language = markdown
     (
       #|```mermaid
       #|graph TD
@@ -908,6 +930,7 @@ test "Mermaid load and syntax failures keep fallback and retry cleanly" {
   let load_target = markdown_test_target()
   let mut load_size_changes = 0
   let load_failure = render_markdown_with_mermaid_loader(
+    // language = markdown
     (
       #|```mermaid
       #|graph TD
@@ -945,6 +968,7 @@ test "Mermaid load and syntax failures keep fallback and retry cleanly" {
   let syntax_target = markdown_test_target()
   let mut syntax_size_changes = 0
   let syntax_failure = render_markdown_with_mermaid_loader(
+    // language = markdown
     (
       #|```mermaid
       #|this is invalid Mermaid
@@ -986,6 +1010,7 @@ test "target reuse and dispose reject late Mermaid render commits" {
   let target = markdown_test_target()
   let mut first_size_changes = 0
   let first = render_markdown_with_mermaid_loader(
+    // language = markdown
     (
       #|```mermaid
       #|graph TD
@@ -1006,6 +1031,7 @@ test "target reuse and dispose reject late Mermaid render commits" {
 
   let mut second_size_changes = 0
   let second = render_markdown_with_mermaid_loader(
+    // language = markdown
     (
       #|```mermaid
       #|graph TD
@@ -1047,6 +1073,7 @@ test "target reuse and dispose reject late Mermaid render commits" {
 
   let mut third_size_changes = 0
   let third = render_markdown_with_mermaid_loader(
+    // language = markdown
     (
       #|```mermaid
       #|graph TD
@@ -1085,6 +1112,7 @@ test "theme rerender keeps the last SVG until the newest epoch succeeds" {
   let target = markdown_test_target()
   let size_changes = Ref(0)
   let rendered = render_markdown_with_mermaid_loader(
+    // language = markdown
     (
       #|```mermaid
       #|graph TD
@@ -1385,6 +1413,7 @@ async test "lazy diagram configuration defers only the configured kind and swaps
   let override_languages : Array[String] = []
   let size_changes = Ref(0)
   let rendered = render_markdown(
+    // language = markdown
     (
       #|```d2
       #|a -> <b/>

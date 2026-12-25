@@ -228,6 +228,7 @@ structure can never describe a different parse than the document.
 ///|
 test "a deeper heading nests, a same-level heading ends the section" {
   let projection = @markdown.render_markdown(
+      // language = markdown
       (
         #|# Outer
         #|
@@ -263,6 +264,7 @@ one-line API blocks stay expanded without a toggle.
 ///|
 test "an empty section is not foldable" {
   let projection = @markdown.render_markdown(
+      // language = markdown
       (
         #|# Empty
         #|# Has a body
@@ -312,6 +314,7 @@ among identical headings.
 ///|
 test "repeated headings differ only by occurrence" {
   let source =
+    // language = markdown
     #|## Example
     #|
     #|first
@@ -353,6 +356,7 @@ sensibly instead of leaving a gap.
 ///|
 test "the outline indents by structural depth, not literal level" {
   let projection = @markdown.render_markdown(
+      // language = markdown
       (
         #|# Top
         #|
@@ -393,6 +397,7 @@ outline structure, so they do not appear.
 ///|
 test "outline rows are revealable and exclude container headings" {
   let projection = @markdown.render_markdown(
+      // language = markdown
       (
         #|# A `code` and *emphasis* heading
         #|

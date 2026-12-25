@@ -74,6 +74,7 @@ fn job_of(messages : String, label : String) -> String? {
 /// `@tools.call`, waited for with the bounded job_wait, their reports read
 /// in chunks with job_output.
 let fan_out : String =
+  // language = mbtx
   #|---
   #|import {
   #|  "moonbitlang/openseek_tools@0.2.0" @tools,

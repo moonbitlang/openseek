@@ -197,6 +197,7 @@ fn session_reply(
 ///|
 test "session load derives an old host's missing watermark from event sequences" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"user","payload":{"content":"question"}}},
     #|{"sequence":4,"item":{"kind":"terminal","payload":{"kind":"finished","message":"answer"}}}
   let reply = session_reply(events)
@@ -208,6 +209,7 @@ test "session load derives an old host's missing watermark from event sequences"
 ///|
 test "projected rows carry their event's stamp, tool rows the call's own" {
   let events =
+    // language = json
     #|{"sequence":1,"ts":1781144351123,"item":{"kind":"user","payload":{"content":"question"}}},
     #|{"sequence":2,"ts":1781144352000,"item":{"kind":"assistant","payload":{"content":"answer","tool_calls":[{"id":"c1","name":"read","arguments":"{}"}]}}},
     #|{"sequence":3,"ts":1781144399000,"item":{"kind":"tool_result","payload":{"tool_call_id":"c1","tool_name":"read","content":"out","is_error":false}}}
@@ -231,6 +233,7 @@ test "projected rows carry their event's stamp, tool rows the call's own" {
 ///|
 test "rows from a store written without stamps stay undated" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"user","payload":{"content":"question"}}}
   let items = @transcript.session_from_reply(session_reply(events)).items
   assert_true(items[0].ts is None)
@@ -241,6 +244,7 @@ test "rows from a store written without stamps stay undated" {
 ///|
 test "an explicit session watermark remains authoritative" {
   let event =
+    // language = json
     #|{"sequence":9,"item":{"kind":"user","payload":{"content":"question"}}}
   let reply = session_reply(event)
   let view = @transcript.session_from_reply({ ..reply, watermark: Some(7), })
@@ -250,6 +254,7 @@ test "an explicit session watermark remains authoritative" {
 ///|
 test "session load keeps unknown items without hiding known transcript" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"user","payload":{"content":"question"}}},
     #|{"sequence":2,"item":{"kind":"future_item","payload":{"value":42},"future_field":true}},
     #|{"sequence":3,"item":{"kind":"assistant","payload":{"content":"answer","tool_calls":[]}}}
@@ -264,6 +269,7 @@ test "session load keeps unknown items without hiding known transcript" {
 ///|
 test "a terminal payload this build cannot read projects no row" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"user","payload":{"content":"question"}}},
     #|{"sequence":2,"item":{"kind":"terminal","payload":{"kind":"future_terminal","message":"later"}}}
   let view = @transcript.session_from_reply(session_reply(events))
@@ -276,6 +282,7 @@ test "a terminal payload this build cannot read projects no row" {
 ///|
 test "transcript mapping replays a finished conversation" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"user","payload":{"content":"  question  "}}},
     #|{"sequence":2,"item":{"kind":"tool_result","payload":{"tool_call_id":"c1","tool_name":"shell","content":"output","is_error":true,"brief":"ran ls → exit 1"}}},
     #|{"sequence":3,"ts":1000,"item":{"kind":"assistant","payload":{"content":"answer","tool_calls":[],"reasoning_content":"thought"}}},
@@ -308,6 +315,7 @@ test "transcript mapping replays a finished conversation" {
 ///|
 test "a finished turn marks only its last assistant message as final" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"user","payload":{"content":"question"}}},
     #|{"sequence":2,"ts":1000,"item":{"kind":"assistant","payload":{"content":"I will inspect it.","tool_calls":[{"id":"c1","name":"read","arguments":"{}"}]}}},
     #|{"sequence":3,"item":{"kind":"tool_result","payload":{"tool_call_id":"c1","tool_name":"read","content":"result","is_error":false}}},
@@ -330,6 +338,7 @@ test "a finished turn marks only its last assistant message as final" {
 ///|
 test "checkpoint assistant provenance projects without duplicate reasoning" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"assistant","payload":{"content":"kept answer","tool_calls":[],"reasoning_content":"old thought","is_replay":true}}}
   let items = transcript_from_session(session_reply(events))
   inspect(items.length(), content="1")
@@ -342,6 +351,7 @@ test "checkpoint assistant provenance projects without duplicate reasoning" {
 ///|
 test "tool results fill calls by id without changing call order" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"assistant","payload":{"content":"","tool_calls":[{"id":"c1","name":"read","arguments":"{\"path\":\"moon.mod\"}"},{"id":"c2","name":"shell","arguments":"{\"cmd\":\"moon test\"}"}]}}},
     #|{"sequence":2,"item":{"kind":"tool_result","payload":{"tool_call_id":"c2","tool_name":"shell","content":"tests passed","is_error":false,"brief":"ran moon test"}}},
     #|{"sequence":3,"item":{"kind":"tool_result","payload":{"tool_call_id":"c1","tool_name":"","content":"module contents","is_error":false,"brief":"read moon.mod"}}}
@@ -378,6 +388,7 @@ test "tool results fill calls by id without changing call order" {
 ///|
 test "a result no recorded call is waiting for changes nothing" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"assistant","payload":{"content":"","tool_calls":[{"id":"d","name":"read","arguments":"{\"path\":\"x\"}"}]}}},
     #|{"sequence":2,"item":{"kind":"tool_result","payload":{"tool_call_id":"d","tool_name":"read","content":"one","is_error":false}}},
     #|{"sequence":3,"item":{"kind":"tool_result","payload":{"tool_call_id":"d","tool_name":"read","content":"two","is_error":false}}}
@@ -397,6 +408,7 @@ test "a result no recorded call is waiting for changes nothing" {
 ///|
 test "transcript mapping deduplicates the finished answer" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"assistant","payload":{"content":"answer","tool_calls":[]}}},
     #|{"sequence":2,"item":{"kind":"terminal","payload":{"kind":"finished","message":"answer"}}}
   let items = transcript_from_session(session_reply(events))
@@ -406,6 +418,7 @@ test "transcript mapping deduplicates the finished answer" {
 ///|
 test "transcript mapping distinguishes user interruptions from failures" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"terminal","payload":{"kind":"interrupted","message":""}}},
     #|{"sequence":2,"item":{"kind":"terminal","payload":{"kind":"aborted","message":"the agent gave up"}}},
     #|{"sequence":3,"item":{"kind":"terminal","payload":{"kind":"failed","message":"engine error"}}}
@@ -422,6 +435,7 @@ test "transcript mapping distinguishes user interruptions from failures" {
 ///|
 test "reopened interrupted question does not retain a pending tool" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"assistant","payload":{"content":"Let me ask a question.","tool_calls":[{"id":"question","name":"mcp__seekmoon__ask_user","arguments":"{}"}]}}},
     #|{"sequence":2,"item":{"kind":"terminal","payload":{"kind":"interrupted","message":"cancelled"}}}
   let items = transcript_from_session(session_reply(events))
@@ -443,6 +457,7 @@ test "reopened interrupted question does not retain a pending tool" {
 ///|
 test "abnormal terminals settle only unfinished calls and preserve recorded results" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"assistant","payload":{"content":"","tool_calls":[{"id":"done","name":"read","arguments":"{}"},{"id":"pending","name":"mcp__seekmoon__ask_user","arguments":"{}"}]}}},
     #|{"sequence":2,"item":{"kind":"tool_result","payload":{"tool_call_id":"done","tool_name":"read","content":"kept output","is_error":false,"brief":"Read file"}}}
   let terminals : Array[@desktop_protocol.SessionTerminal] = [
@@ -478,6 +493,7 @@ test "abnormal terminals settle only unfinished calls and preserve recorded resu
 ///|
 test "transcript mapping keeps summaries and background notices" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"summary","payload":{"content":"earlier turns compacted","from_sequence":1,"to_sequence":8}}},
     #|{"sequence":2,"item":{"kind":"runtime_notice","payload":{"content":"[context checkpoint]\nContinue from the checkpoint summary."}}},
     #|{"sequence":3,"item":{"kind":"runtime_notice","payload":{"content":"background job bg-1 finished (exit=0)"}}},
@@ -502,6 +518,7 @@ test "transcript mapping keeps summaries and background notices" {
 ///|
 test "transcript mapping renders goal markers as cards and reduces the standing goal" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"runtime_notice","payload":{"content":"[goal baseline] sha=abc dirty=false"}}},
     #|{"sequence":2,"item":{"kind":"runtime_notice","payload":{"content":"[goal]\nship the feature"}}},
     #|{"sequence":3,"item":{"kind":"runtime_notice","payload":{"content":"[goal reminder]\nThe standing goal for this session:"}}},
@@ -555,6 +572,7 @@ test "transcript mapping drops the plan reminder instead of carding it" {
   // exclusion it would surface as a notice card. The live path drops the
   // matching `plan_reminder` event.
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"runtime_notice","payload":{"content":"[plan reminder]\nUpdate the plan before continuing."}}},
     #|{"sequence":2,"item":{"kind":"runtime_notice","payload":{"content":"background job bg-2 finished (exit=1)"}}}
   let items = transcript_from_session(session_reply(events))
@@ -574,6 +592,7 @@ test "transcript mapping drops the plan reminder instead of carding it" {
 ///|
 test "transcript mapping marks where a fork's own conversation begins" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"runtime_notice","payload":{"content":"[session forked]\nThis conversation continues from a copy of another conversation's history."}}}
   let items = transcript_from_session(session_reply(events))
   inspect(items.length(), content="1")
@@ -591,6 +610,7 @@ test "transcript mapping marks where a fork's own conversation begins" {
 ///|
 test "a cleared goal leaves cards but no standing goal" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"runtime_notice","payload":{"content":"[goal]\nline one\nline two"}}},
     #|{"sequence":2,"item":{"kind":"runtime_notice","payload":{"content":"[goal cleared]"}}}
   let view = @transcript.session_from_reply(session_reply(events))
@@ -622,6 +642,7 @@ test "a cleared goal leaves cards but no standing goal" {
 ///|
 test "transcript mapping replays a context checkpoint and yield guidance" {
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"summary","payload":{"content":"checkpoint recap","from_sequence":1,"to_sequence":8}}},
     #|{"sequence":2,"item":{"kind":"terminal","payload":{"kind":"finished","message":"[context ceiling] continue in a new turn"}}}
   let items = transcript_from_session(session_reply(events))
@@ -641,6 +662,7 @@ test "transcript mapping renders the dedicated terminal kinds like their older f
   // Newer engines save a yield and step exhaustion as their own kinds; the
   // transcript reads the same as for the `finished`/`failed` forms above.
   let events =
+    // language = json
     #|{"sequence":1,"item":{"kind":"terminal","payload":{"kind":"context_yield","message":"[context ceiling] continue in a new turn"}}},
     #|{"sequence":2,"item":{"kind":"terminal","payload":{"kind":"max_steps_exhausted"}}}
   let items = transcript_from_session(session_reply(events))

@@ -5212,8 +5212,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// Guidance for workers and reviewers on shrinking a package's API and
           #|/// avoiding the traps past sweeps hit.
-          #|// language = markdown
           #|const Guidance : String =
+          #|  // language = markdown
           #|  #|# Shrinking a MoonBit package's public API
           #|  #|
           #|  #|`moon ide analyze` lists each exported item with `// usage: N (M in test)`.
@@ -7238,8 +7238,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|/// MoonBit guidance shared by scouts, workers and reviewers.
-          #|// language = markdown
           #|const Guidance : String =
+          #|  // language = markdown
           #|  #|# Simplifying MoonBit safely
           #|  #|
           #|  #|Bar: a rewrite must be strictly simpler with identical behavior and
@@ -7307,8 +7307,8 @@ fn bundled_workflow(name : StringView) -> String? {
           #|  #|  files.
           #|
           #|///|
-          #|// language = markdown
           #|const VerifyChange : String =
+          #|  // language = markdown
           #|  #|## Verify
           #|  #|`moon check` and `moon test` for the package, then `moon fmt` with the
           #|  #|package path, and confirm pkg.generated.mbti is unchanged. `moon ide hover`

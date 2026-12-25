@@ -60,6 +60,7 @@ async test "a record this build does not know is not delivered" {
   let path = "\{dir}/inbox.jsonl"
   @fs.write_text(
     path,
+    // language = jsonl
     (
       #|{"v":2,"id":"a","from":"p","kind":"instruction","text":"newer format"}
       #|{"v":1,"id":"b","from":"p-sr-2","kind":"note","text":"a kind from later"}

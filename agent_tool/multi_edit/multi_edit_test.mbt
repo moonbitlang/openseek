@@ -25,6 +25,7 @@ async test "multi_edit applies multiple line-anchored replacements" {
     let path = "\{dir}/fixes.mbt"
     @vfs.FileSystem({
       "fixes.mbt": (
+        // language = moonbit
         #|let a = old_a
         #|let b = keep
         #|let c = old_c
@@ -55,6 +56,7 @@ async test "multi_edit applies multiple line-anchored replacements" {
     assert_false(output.is_error)
     assert_eq(
       @fs.read_text(path),
+      // language = moonbit
       (
         #|let a = new_a
         #|let b = keep
@@ -73,6 +75,7 @@ async test "multi_edit applies a batch spanning several files" {
     @vfs.FileSystem({
       "first.mbt": "let a = old_a\n",
       "second.mbt": (
+        // language = moonbit
         #|let b = old_b
         #|let c = old_c
         #|
@@ -195,6 +198,7 @@ async test "multi_edit inserts when old_string is empty, alongside a replacement
     let path = "\{dir}/insert.mbt"
     @vfs.FileSystem({
       "insert.mbt": (
+        // language = moonbit
         #|let a = old_a
         #|let b = keep
         #|let c = old_c
@@ -220,6 +224,7 @@ async test "multi_edit inserts when old_string is empty, alongside a replacement
     assert_false(output.is_error)
     assert_eq(
       @fs.read_text(path),
+      // language = moonbit
       (
         #|let a = new_a
         #|let x = new
@@ -277,6 +282,7 @@ async test "multi_edit applies edits against original offsets despite length cha
     assert_false(output.is_error)
     assert_eq(
       @fs.read_text(path),
+      // language = moonbit
       (
         #|let a = 1000
         #|let bb = 2

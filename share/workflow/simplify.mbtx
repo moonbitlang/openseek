@@ -87,8 +87,8 @@ const NameChars : Int32 = 40
 
 ///|
 /// MoonBit guidance shared by scouts, workers and reviewers.
-// language = markdown
 const Guidance : String =
+  // language = markdown
   #|# Simplifying MoonBit safely
   #|
   #|Bar: a rewrite must be strictly simpler with identical behavior and
@@ -156,8 +156,8 @@ const Guidance : String =
   #|  files.
 
 ///|
-// language = markdown
 const VerifyChange : String =
+  // language = markdown
   #|## Verify
   #|`moon check` and `moon test` for the package, then `moon fmt` with the
   #|package path, and confirm pkg.generated.mbti is unchanged. `moon ide hover`

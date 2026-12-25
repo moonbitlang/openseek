@@ -123,9 +123,11 @@ test "semantic statuses preserve empty structural outcomes" {
 ///|
 test "comment-only matched declarations stay visible inside local DiffEditors" {
   let old_source =
+    // language = moonbit
     #|/// old documentation
     #|fn value() -> Int { 1 }
   let new_source =
+    // language = moonbit
     #|/// new documentation
     #|fn value() -> Int { 1 }
 

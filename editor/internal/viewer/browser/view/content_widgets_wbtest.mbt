@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn install_content_widgets_test_browser() -> Unit =
   #| () => {
   #|   class TestElement extends EventTarget {
@@ -68,6 +69,7 @@ extern "js" fn install_content_widgets_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_make_document(
   has_default_view : Bool,
   inner_width : Double,
@@ -93,6 +95,7 @@ extern "js" fn content_widgets_test_make_document(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_set_rect(
   element : @rdom.Element,
   left : Double,
@@ -103,6 +106,7 @@ extern "js" fn content_widgets_test_set_rect(
   #| (element, left, top, width, height) => { element._rect = { left, top, width, height }; }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_set_active_element(
   document : @rdom.Document,
   element : @rdom.Element,
@@ -110,12 +114,14 @@ extern "js" fn content_widgets_test_set_active_element(
   #| (document, element) => { document.activeElement = element; }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_clear_active_element(
   document : @rdom.Document,
 ) -> Unit =
   #| (document) => { document.activeElement = null; }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_set_main_scroll(
   scroll_x : Double,
   scroll_y : Double,
@@ -123,6 +129,7 @@ extern "js" fn content_widgets_test_set_main_scroll(
   #| (scrollX, scrollY) => { globalThis.window.scrollX = scrollX; globalThis.window.scrollY = scrollY; }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_with_ios_visual_viewport(
   document : @rdom.Document,
   width : Double,
@@ -169,26 +176,32 @@ extern "js" fn content_widgets_test_with_ios_visual_viewport(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_clear_events() -> Unit =
   #| () => { globalThis.__contentWidgetEvents = []; }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_log_event(event : String) -> Unit =
   #| (event) => { globalThis.__contentWidgetEvents.push(String(event)); }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_events() -> FixedArray[String] =
   #| () => globalThis.__contentWidgetEvents.slice()
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_clear_rect_reads() -> Unit =
   #| () => { globalThis.__contentWidgetRectReads = 0; }
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_rect_reads() -> Int32 =
   #| () => globalThis.__contentWidgetRectReads
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_style_property(
   element : @rdom.Element,
   name : String,
@@ -196,6 +209,7 @@ extern "js" fn content_widgets_test_style_property(
   #| (element, name) => String(element.style[name] || "")
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_attribute(
   element : @rdom.Element,
   name : String,
@@ -203,6 +217,7 @@ extern "js" fn content_widgets_test_attribute(
   #| (element, name) => String(element.getAttribute(name) || "")
 
 ///|
+// language = javascript
 extern "js" fn content_widgets_test_parent_is(
   element : @rdom.Element,
   parent : @rdom.Element,

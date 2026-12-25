@@ -19,8 +19,8 @@ const ARTIFACT_FRAME_THEME_STYLE : String = "<style>:root{color-scheme:light dar
 /// natural flow height (growing and shrinking with dynamic content), and
 /// surface uncaught boot-time and runtime script errors instead of failing
 /// silently.
-// language = javascript
 let artifact_frame_resize : String =
+  // language = javascript
   #|const MAX_HEIGHT = 16000;
   #|const postHeight = parent.postMessage.bind(parent);
   #|const measure = () => {

@@ -1125,6 +1125,7 @@ async test "legacy JSONL can append and replay embedded images and text" {
   defer @fs.remove(store.root(), recursive=true)
   store.create(Session(SessionId("mixed"), system_prompt="system"))
   let legacy = (
+      // language = jsonl
       #|{"version":1,"id":"mixed","system_prompt":"system"}
       #|{"sequence":1,"ts":0,"item":{"kind":"user","payload":{"content":"old prompt","submission_id":"old-submission"}}}
       #|{"sequence":2,"ts":0,"item":{"kind":"assistant","payload":{"content":"old answer","tool_calls":[],"reasoning_content":"old reasoning"}}}
@@ -1207,6 +1208,7 @@ async test "store refuses malformed content parts instead of silently dropping i
     store,
     "invalid-content",
     (
+      // language = json
       #|{"sequence":1,"ts":0,"item":{"kind":"user","payload":{"content":[{"type":"text","text":"inspect"},{"type":"image","media_type":"image/png","data":123}]}}}
     ) +
     "\n",

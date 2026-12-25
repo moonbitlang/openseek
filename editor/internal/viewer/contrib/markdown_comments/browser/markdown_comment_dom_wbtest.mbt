@@ -3,6 +3,7 @@
 type MarkdownCommentBrowserTestHarness
 
 ///|
+// language = javascript
 extern "js" fn install_markdown_comment_browser_test_dom() -> MarkdownCommentBrowserTestHarness =
   #| () => {
   #|   const harness = {
@@ -141,6 +142,7 @@ extern "js" fn install_markdown_comment_browser_test_dom() -> MarkdownCommentBro
   #| }
 
 ///|
+// language = javascript
 extern "js" fn MarkdownCommentBrowserTestHarness::dispose(
   self : MarkdownCommentBrowserTestHarness,
 ) -> Unit =
@@ -199,6 +201,7 @@ extern "js" fn markdown_comment_test_dispatch(
 ) -> Unit = "(element, type) => element.dispatchEvent(new Event(type, { cancelable: true }))"
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_set_measurement(
   element : @rdom.Element,
   connected : Bool,
@@ -210,6 +213,7 @@ extern "js" fn markdown_comment_test_set_measurement(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_trigger_resize(
   harness : MarkdownCommentBrowserTestHarness,
 ) -> Unit =
@@ -220,6 +224,7 @@ extern "js" fn markdown_comment_test_trigger_resize(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_trigger_resize_for(
   harness : MarkdownCommentBrowserTestHarness,
   element : @rdom.Element,
@@ -232,6 +237,7 @@ extern "js" fn markdown_comment_test_trigger_resize_for(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_observes(
   harness : MarkdownCommentBrowserTestHarness,
   element : @rdom.Element,
@@ -245,6 +251,7 @@ extern "js" fn markdown_comment_test_observer_count(
 ) -> Int32 = "harness => harness.observers.length"
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_observer_target_count(
   harness : MarkdownCommentBrowserTestHarness,
   index : Int32,
@@ -252,6 +259,7 @@ extern "js" fn markdown_comment_test_observer_target_count(
   #| (harness, index) => harness.observers[index]?.targets.length ?? 0
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_mount_offscreen(
   outer : @rdom.Element,
   content : @rdom.Element,
@@ -283,6 +291,7 @@ extern "js" fn markdown_comment_test_mount_offscreen(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_set_viewport_width(
   viewport : @rdom.Element,
   width : Int32,
@@ -312,6 +321,7 @@ extern "js" fn markdown_comment_test_clear_style_writes(
 ) -> Unit = "element => { element.style.writes.length = 0; }"
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_style_write_count(
   element : @rdom.Element,
   name : String,
@@ -327,6 +337,7 @@ extern "js" fn markdown_comment_test_set_style(
 ) -> Unit = "(element, name, value) => element.style.setProperty(name, value)"
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_outer_style(
   element : @rdom.Element,
 ) -> String =
@@ -340,6 +351,7 @@ extern "js" fn markdown_comment_test_hidden_measure_count(
 ) -> Int32 = "harness => harness.hiddenMeasureCount"
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_disconnect_count(
   harness : MarkdownCommentBrowserTestHarness,
 ) -> Int32 =
@@ -352,6 +364,7 @@ extern "js" fn markdown_comment_test_pending_frame_count(
 ) -> Int32 = "harness => harness.frames.length"
 
 ///|
+// language = javascript
 extern "js" fn markdown_comment_test_flush_frame(
   harness : MarkdownCommentBrowserTestHarness,
 ) -> Unit =

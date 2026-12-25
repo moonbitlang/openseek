@@ -1,5 +1,6 @@
 ///|
 /// An empty object fails if command construction accidentally reads File APIs.
+// language = javascript
 extern "js" fn BrowserFile::dummy() -> BrowserFile =
   #| () => ({})
 
@@ -12,6 +13,7 @@ test "file handles are read only when the command executes" {
 }
 
 ///|
+// language = javascript
 extern "js" fn BrowserFile::fixture(
   name : String,
   bytes : Bytes,

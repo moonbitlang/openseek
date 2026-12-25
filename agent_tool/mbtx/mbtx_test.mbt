@@ -82,6 +82,7 @@ async test "script arguments reach inline and reused scripts verbatim" {
       "--policy", "two words", "", "你好", "$(echo nope)", "--",
     ]
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/core/env" }
       #|---
@@ -197,6 +198,7 @@ async test "filename resolves from workspace independently of cwd and is reread"
     let path = "\{ws}/saved script.mbtx"
     @fs.write_text(
       path,
+      // language = mbtx
       (
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
@@ -243,6 +245,7 @@ async test "saved scripts retain compiler filenames" {
   @vfs.with_tmpdir(ws => {
     @fs.write_text(
       "\{ws}/broken.mbtx",
+      // language = mbtx
       (
         #|---
         #|import { "moonbitlang/core/builtin" }
@@ -327,6 +330,7 @@ async test "a run timeout carries build warnings and blames only the program" {
       foreground_timeout_ms=500,
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/core/async" }
       #|---
@@ -349,6 +353,7 @@ async test "reads a workspace file by a RELATIVE path (default cwd = workspace)"
     @fs.write_text("\{ws}/note.txt", "one\ntwo\n", create_mode=CreateOrTruncate)
     let out = run_in(ws, {
       "source": (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/stdio" }
         #|---
@@ -376,6 +381,7 @@ async test "cwd argument overrides the working directory" {
       // workspace_root is `elsewhere` (no marker), but cwd points at `target`.
       let out = run_in(elsewhere, {
         "source": (
+          // language = mbtx
           #|---
           #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/stdio" }
           #|---
@@ -429,6 +435,7 @@ async fn sandbox_enforcement_available() -> Bool {
 /// succeed without the host's temp directory ever being granted.
 async test "a snippet's temp directory lands somewhere it may write" {
   let out = run(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/stdio" }
@@ -454,6 +461,7 @@ async test "a snippet's temp directory lands somewhere it may write" {
 #cfg(not(platform="windows"))
 async test "a refused spawn gets guidance that fits a refused spawn" {
   let out = run(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async" }
@@ -481,6 +489,7 @@ async test "a snippet writes inside the workspace and is refused outside" {
         @fs.write_text("\{ws}/\{file}", "keep me\n", create_mode=CreateNew)
       }
       let source = (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
         #|---
@@ -525,6 +534,7 @@ async test "a scratch inside the workspace stays writable while outside paths st
       let scratch = "\{ws}/.openseek/sessions/s1/scratch"
       @fs.mkdir(scratch, recursive=true)
       let source = (
+          // language = mbtx
           #|---
           #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
           #|---
@@ -580,6 +590,7 @@ async test "a snippet may read outside the workspace, though it may not write" {
         create_mode=CreateOrTruncate,
       )
       let source = (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/stdio" }
         #|---
@@ -606,6 +617,7 @@ async test "a snippet may read outside the workspace, though it may not write" {
 #cfg(not(platform="windows"))
 async test "a command outside the spawn allowlist is denied by the policy" {
   let out = run(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async" }
@@ -633,6 +645,7 @@ async test "a command outside the spawn allowlist is denied by the policy" {
 #cfg(not(platform="windows"))
 async test "the spawn allowlist discriminates between subcommands" {
   let out = run(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async", "moonbitlang/core/async/fs" }
@@ -716,6 +729,7 @@ async test "the spawn allowlist discriminates between subcommands" {
 /// the snippet so both sides of the boundary are visible in one run.
 async test "network allows outbound use and localhost-only binds" {
   let out = run(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/socket" }
@@ -762,6 +776,7 @@ async test "read_only denies source writes with no scratch lab wired" {
     let definition = @mbtx.definition(workspace_root=ws, read_only=true)
     let output = dispatch(definition, {
       "source": (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/stdio" }
         #|---
@@ -790,6 +805,7 @@ async test "read-only snippets can print and read workspace source" {
     )
     let output = dispatch(@mbtx.definition(workspace_root=ws, read_only=true), {
       "source": (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
         #|---
@@ -826,6 +842,7 @@ async test "a scratch lab is writable while workspace source stays denied" {
       // The lab path is substituted rather than interpolated: the snippet has
       // `\{...}` of its own, which an interpolated outer string would consume.
       let source = (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/stdio" }
         #|---
@@ -891,6 +908,7 @@ async test "a worker's snippet writes its own tree but not a sibling's" {
       },
     )
     let source = (
+      // language = mbtx
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/stdio" }
       #|---
@@ -923,6 +941,7 @@ async test "a worker's snippet writes its own tree but not a sibling's" {
     inspect(
       @fs.read_text("\{worker}/mine.mbt"),
       content=(
+        // language = moonbit
         #|fn mine() -> Int { 11 }
         #|
       ),
@@ -931,6 +950,7 @@ async test "a worker's snippet writes its own tree but not a sibling's" {
     inspect(
       @fs.read_text("\{sibling}/theirs.mbt"),
       content=(
+        // language = moonbit
         #|fn theirs() -> Int { 2 }
         #|
       ),
@@ -945,6 +965,7 @@ async test "read-only snippets write no workspace file at all" {
     let ws = "\{repo}/wt-1"
     @fs.mkdir(ws)
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
       #|---
@@ -1067,6 +1088,7 @@ async test "an uncaught sandbox denial is explained, not left as a bare EPERM" {
       // the run dies with the raw OS error — the case where the model previously
       // saw only `Operation not permitted` with no idea the sandbox caused it.
       let source = (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
         #|---
@@ -1123,6 +1145,7 @@ async test "a denial past the display cap is still detected and explained" {
       // beyond the 48KB display cap (and beyond one 64KB scan chunk), so only
       // the full-log scan can see it.
       let source = (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/stdio" }
         #|---
@@ -1220,6 +1243,7 @@ async test "moonbitlang/core/async/shell glob lists workspace paths" {
     @fs.write_text("\{ws}/main.mbt", "fn main {}", create_mode=CreateOrTruncate)
     let out = run_in(ws, {
       "source": (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/shell", "moonbitlang/core/env" }
         #|---
@@ -1251,6 +1275,7 @@ async test "moonbitlang/core/async/shell glob lists workspace paths" {
 #cfg(not(platform="windows"))
 async test "reads a captured command through Output accessors" {
   let out = run(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/shell" }
@@ -1291,6 +1316,7 @@ async test "streams structured moon check diagnostics with async shell" {
     @fs.write_text("\{ws}/moon.pkg", "", create_mode=CreateOrTruncate)
     let out = run_in(ws, {
       "source": (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/shell", "moonbitlang/core/json" }
         #|---
@@ -1327,6 +1353,7 @@ async test "streams structured moon check diagnostics with async shell" {
 ///|
 async test "native FFI returns a tool error" {
   let out = run(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/builtin" }
@@ -1366,6 +1393,7 @@ async test "snippet stdin is an empty file (EOF), not the engine's inherited fd 
   // A snippet that reads stdin must get immediate EOF, not block on (or steal
   // from) the parent's fd 0 — which under serve/TUI is the control channel.
   let out = run(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/stdio" }
@@ -1402,6 +1430,7 @@ async test "a runtime-less run uses its foreground timeout, not the handoff grac
       foreground_timeout_ms=300_000,
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/core/async" }
       #|---
@@ -1458,6 +1487,7 @@ async test "an escalation asks with the program's working directory and argument
   @vfs.with_tmpdir(prefix="mbtx-escalate-", ws => {
     let asked : Array[@agent_runtime.ApprovalAsk] = []
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs" }
       #|---
@@ -1513,6 +1543,7 @@ test "the escalated argument is offered only with an approval channel" {
 async test "an approved escalation runs outside the spawn allowlist" {
   let asked : Array[@agent_runtime.ApprovalAsk] = []
   let out = run_escalating(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async" }
@@ -1592,6 +1623,7 @@ async test "an ordinary call never asks for approval" {
 #cfg(not(platform="windows"))
 async test "a refusal names escalation when a channel is wired" {
   let source =
+    // language = mbtx
     #|---
     #|import { "moonbitlang/core/async/shell", "moonbitlang/core/async" }
     #|---
@@ -1648,6 +1680,7 @@ async test "an unhosted snippet sees no handoff, even one its host inherited" {
   // there is not. A snippet with no durable session must never find a
   // grandparent's handoff and mint child ids from a block that is not its own.
   let out = run(
+    // language = mbtx
     (
       #|---
       #|import { "moonbitlang/core/env" }
@@ -1674,6 +1707,7 @@ async test "a sandboxed snippet gets the MCP host's handoff" {
       let definition = @mbtx.definition(workspace_root=ws, mcp_service=host)
       let out = dispatch(definition, {
         "source": (
+          // language = mbtx
           #|---
           #|import { "moonbitlang/core/env" }
           #|---
