@@ -278,6 +278,60 @@ pub let questions : Endpoint[Control] = controls(Questions, editable=true)
 pub let notifications : Endpoint[Control] = controls(Notifications)
 
 ///|
+#derive(Eq)
+pub(all) enum PushDevice {
+  Off
+  Registering
+  Blocked
+  Failed
+  Ready(environment~ : String, token~ : String)
+}
+
+///|
+pub(all) enum PushAction {
+  Device(PushDevice)
+  Open(String)
+}
+
+///|
+pub struct PushCommand {
+  account : String
+  scope : String
+  action : PushAction
+}
+
+///|
+pub let native_push : Endpoint[PushCommand] = {
+  domain: NativePush,
+  decode: (name, data) => {
+    guard data is { "account": String(account), "scope": String(scope), .. } &&
+      !account.is_blank() &&
+      !scope.is_blank() else {
+      return None
+    }
+    let action : PushAction = match (name, data) {
+      ("open", { "path": String(path), .. }) => Open(path)
+      ("device", { "status": "off", .. }) => Device(Off)
+      ("device", { "status": "registering", .. }) => Device(Registering)
+      ("device", { "status": "blocked", .. }) => Device(Blocked)
+      ("device", { "status": "failed", .. }) => Device(Failed)
+      (
+        "device",
+        {
+          "status": "ready",
+          "environment": String(environment),
+          "deviceToken": String(token),
+          ..
+        },
+      ) if environment is ("sandbox" | "production") && !token.is_empty() =>
+        Device(Ready(environment~, token~))
+      _ => return None
+    }
+    Some({ account, scope, action, })
+  },
+}
+
+///|
 pub let context_menu : Endpoint[Control] = controls(ContextMenu)
 
 ///|

@@ -131,6 +131,10 @@ fn NativeGeneral::form(
     value => NotificationCornerChanged(value),
     detail=text(NotificationDescription),
   )
+  if @mobile_shell.owns(NativePush) {
+    self.controls.native_push.settings(form, locale)
+    return form
+  }
   match self.controls.web_push {
     Checking | Unavailable | Unsupported => ()
     Blocked =>
@@ -193,4 +197,67 @@ fn NativeGeneral::form(
     }
   }
   form
+}
+
+///|
+fn NativePushState::settings(
+  self : NativePushState,
+  form : @mobile_shell.Form[Msg],
+  locale : @i18n.Locale,
+) -> Unit {
+  fn text(key : @settings.Message) -> String {
+    @settings.text(locale, key)
+  }
+  form.section(text(SystemNotifications))
+  let busy = self.device is Registering || self.phase is Sending(_, _, _)
+  let ready = self.device is Ready(..)
+  let registered = self.phase
+    is (Registered(..)
+    | Sending(Test, _, _)
+    | Sending(Remove, _, _)
+    | PushFailed(Remove, _)) ||
+    (self.phase is PushFailed(Test, status) && !(status is Some(404 | 410)))
+  let detail = match (self.device, self.phase) {
+    (Blocked, _) => text(SystemNotificationsBlocked)
+    (_, Registered(tested=true)) => text(PushAccepted)
+    _ => text(TaskNotificationsDescription)
+  }
+  form.toggle(
+    "push",
+    text(TaskNotifications),
+    ready,
+    if ready {
+      NativePush(Request(Remove))
+    } else {
+      NativePush(Enable)
+    },
+    enabled=!busy && !(self.device is Blocked),
+    detail~,
+  )
+  if self.device is Blocked {
+    form.button(
+      "notificationSettings",
+      text(NotificationSettings),
+      NativePush(Settings),
+    )
+  } else if self.device is Failed || self.phase is PushFailed(_, _) {
+    let message = match self.phase {
+      PushFailed(Register, Some(404)) => text(PushUnavailable)
+      PushFailed(Register, Some(409)) => text(PushLimit)
+      PushFailed(_, Some(429)) => text(PushRateLimited)
+      _ => text(PushFailure)
+    }
+    form.text(message, error=true)
+    if !registered {
+      form.button("retryPush", shell_text(locale, TryAgain), NativePush(Enable))
+    }
+  }
+  if ready && registered {
+    form.button(
+      "test",
+      text(SendTestNotification),
+      NativePush(Request(Test)),
+      enabled=!busy,
+    )
+  }
 }

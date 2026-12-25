@@ -112,7 +112,12 @@ test "document toolbar is optional and scoped to the displayed file" {
 ///|
 test "transcriptOnly requires the full native UI without optional effects or document controls" {
   let required = domains.filter(d => {
-    !(d is (HostedSurfaces | ExportSave | DocumentToolbar | TranscriptOnly))
+    !(d
+    is (HostedSurfaces
+    | ExportSave
+    | NativePush
+    | DocumentToolbar
+    | TranscriptOnly))
   })
   fn accepted(offer : Array[Domain]) -> Array[Domain] {
     negotiate(FixedArray::makei(offer.length(), i => offer[i].name()))

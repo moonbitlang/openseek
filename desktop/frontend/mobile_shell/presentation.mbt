@@ -128,6 +128,7 @@ pub fn allows(domain : Domain) -> Bool {
   domain == ExportSave ||
   domain == HostedSurfaces ||
   domain == Notifications ||
+  domain == NativePush ||
   !owns(domain) ||
   !owns(Presentation) ||
   (foreground.val is Some(layer) && layer.visible(domain) && !has_web_overlay())

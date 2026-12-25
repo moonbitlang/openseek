@@ -76,6 +76,9 @@ private let pageFixtureHTML = """
             let data = try JSONSerialization.data(withJSONObject: XCTUnwrap(samples[key]?["data"]))
             return try JSONDecoder().decode(type, from: data)
         }
+        let push = try state("nativePush", PushOwner.self)
+        try check("pushDevice", .pushDevice(push, .ready(environment: "sandbox", token: "01ab")))
+        try check("openPush", .openPush(push, "/cloud/session/c1"))
         let workspaces = try state("workspaces", ConsoleWorkspaces.self)
         let scope = try XCTUnwrap(workspaces.scope)
         let project = try XCTUnwrap(workspaces.projects.first)
@@ -1133,6 +1136,33 @@ private let pageFixtureHTML = """
 
     func testPackagedConsoleRestoresAndReloadsCloudRoutes() async throws {
         try await assertRouteRestored("/cloud/session/a%2Fb")
+    }
+
+    func testColdNotificationOpensItsConversationAfterThePackagedConsoleRestoresSignIn() async throws {
+        let id = "00000000-0000-4000-8000-000000000001"
+        let path = "/cloud/session/" + id
+        let target = try XCTUnwrap(PushTarget(["kind": "cloud_finished", "url": path]))
+        var previous = PushSession(defaults: pageDefaults)
+        _ = previous.bind(PushOwner(account: "123", scope: "old-document"))
+        previous["123"] = true
+        pageDefaults.set(Console.origin.appending(path: "device/settings-mac/chat"), forKey: "console.lastPage")
+        var launch = PushSession(defaults: pageDefaults)
+        launch.enqueue(target, deliveredAt: Date())
+        let controller = ConsoleController(websiteDataStore: .nonPersistent(), pageDefaults: pageDefaults,
+                                           push: PushNotifications(session: launch))
+        let web = try SettingsCloudFixture.install(in: controller)
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            const network = window.fetch;
+            window.fetch = async (input, options) => {
+                const path = new URL(new Request(input, options).url).pathname;
+                if (path === '/v1/sessions/\(id)/messages') {
+                    return Response.json({messages: [], generating: false, outcome: null, session: {events: []}});
+                }
+                return network(input, options);
+            };
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        try await waitForFrontend(web, at: XCTUnwrap(URL(string: path, relativeTo: Console.origin)?.absoluteURL))
+        withExtendedLifetime(controller) {}
     }
 
     func testRetryLoadsSlowConversationSelectedInPage() async throws {

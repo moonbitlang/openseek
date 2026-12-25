@@ -13,6 +13,8 @@ enum MobileCommand {
     case sidebar(ConsoleCatalog.Action, account: String, scope: String)
     case workspace(ConsoleWorkspaces.Action, scope: String)
     case refreshDevices(account: String, scope: String)
+    case pushDevice(PushOwner, PushDevice)
+    case openPush(PushOwner, String)
     case control(Control, token: String, id: String)
     case edit(Control, token: String, id: String, value: String)
     case jumpToLatest(token: String)
@@ -22,6 +24,13 @@ enum MobileCommand {
 
     var wire: (domain: String, action: String, data: [String: Any]) {
         switch self {
+        case let .pushDevice(owner, device):
+            var data = device.data
+            data["account"] = owner.account
+            data["scope"] = owner.scope
+            return ("nativePush", "device", data)
+        case let .openPush(owner, path):
+            return ("nativePush", "open", ["account": owner.account, "scope": owner.scope, "path": path])
         case let .history(id, action):
             var data = ["account": id.account, "session": id.session]
             if case let .rename(title) = action { data["title"] = title }

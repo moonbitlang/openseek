@@ -71,3 +71,7 @@
 "Take Photo" = "拍照";
 "Choose Files" = "选取文件";
 "Couldn’t attach files" = "无法添加附件";
+"Get task notifications?" = "开启任务通知？";
+"Get notified when a task finishes, fails, or needs your approval, even when you leave MoonBit 365." = "即使离开 MoonBit 365，任务完成、失败或需要你授权时，也能收到提醒。";
+"Enable notifications" = "开启通知";
+"Not now" = "暂不开启";

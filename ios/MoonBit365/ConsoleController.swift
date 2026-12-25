@@ -4,7 +4,7 @@ import UIKit
 import WebKit
 
 @MainActor final class ConsoleController: UIViewController, WKNavigationDelegate, WKUIDelegate {
-    private let navigation = ConsoleNavigation()
+    private let navigation: ConsoleNavigation
     private let locationBridge: ConsoleLocation
     private let web: WKWebView
     let conversationView = UIView()
@@ -55,10 +55,12 @@ import WebKit
     init(
         websiteDataStore: WKWebsiteDataStore,
         pageDefaults: UserDefaults,
+        push: PushNotifications? = nil,
         locationProvider: ConsoleLocationProviding? = nil,
         openExternalURL: @escaping (URL) -> Void = { UIApplication.shared.open($0) }
     ) {
         self.pageDefaults = pageDefaults
+        navigation = ConsoleNavigation(push: push)
         self.locationBridge = ConsoleLocation(provider: locationProvider)
         self.openExternalURL = openExternalURL
         let config = WKWebViewConfiguration()

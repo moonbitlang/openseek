@@ -1036,6 +1036,9 @@ fn main {
         if @mobile_shell.owns(CloudHistory) || @mobile_shell.owns(Account) {
           subs.push(native_cloud_history_subscription(model, emit))
         }
+        if @mobile_shell.owns(NativePush) {
+          subs.push(native_push_subscription(model, emit))
+        }
         if native_sidebar {
           subs.push(native_sidebar_subscription(model, emit))
         }

@@ -172,6 +172,52 @@ test('a phone can answer a question and tap the editor with a hosted header', { 
   await expect(editor).toBeFocused();
 });
 
+test('native push binds the device to the signed-in session and opens the notified conversation', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  await installShell(page, [...drawerDomains, 'nativePush', 'settingsNavigation', 'settingsGeneral']);
+  const calls = [];
+  await page.route(authOrigin + '/v2/push/**', async route => {
+    const request = route.request();
+    calls.push({ path: new URL(request.url()).pathname, method: request.method(),
+      authorization: (await request.allHeaders()).authorization, body: request.postDataJSON() });
+    await route.fulfill({ status: request.method() === 'POST' ? 202 : 204 });
+  });
+  await page.goto(authOrigin + '/cloud/session/' + sessionA);
+  await expect.poll(() => snapshot(page, 'nativePush')).toMatchObject({ account: cloud.userId });
+  const owner = await snapshot(page, 'nativePush');
+  const send = (domain, action, data) => page.evaluate(({ domain, action, data }) => {
+    const shell = window.consoleMobileShellV2;
+    return shell.dispatch({ version: 2, type: 'command', documentId: shell.documentId,
+      requestId: crypto.randomUUID(), domain, action, data });
+  }, { domain, action, data });
+  const device = { environment: 'sandbox', device_token: '01ab' };
+  expect(await send('nativePush', 'device', { ...owner, status: 'ready', environment: device.environment,
+    deviceToken: device.device_token })).toBe(true);
+  await expect.poll(() => calls[0]).toEqual({ method: 'PUT', path: '/v2/push/apns/device',
+    authorization: 'Bearer ' + cloud.account().token, body: { ...device, locale: 'en' } });
+  const general = async () => {
+    await expect.poll(() => snapshot(page, 'sidebar')).toMatchObject({ account: owner.account });
+    expect(await send('sidebar', 'settings', owner)).toBe(true);
+    await expect.poll(() => snapshot(page, 'settingsNavigation')).toMatchObject({ page: 'overview' });
+    expect(await send('settingsNavigation', 'general', { token: (await snapshot(page, 'settingsNavigation')).token })).toBe(true);
+  };
+  const enabled = async id => (await snapshot(page, 'settingsGeneral'))?.items.some(item => item.id === id && item.enabled);
+  await general();
+  await expect.poll(() => enabled('test')).toBe(true);
+  expect(await send('settingsGeneral', 'test', { token: (await snapshot(page, 'settingsGeneral')).token })).toBe(true);
+  await expect.poll(() => calls[1]).toMatchObject({ method: 'POST', path: '/v2/push/apns/test', body: device });
+  const path = '/cloud/session/' + sessionB;
+  expect(await send('nativePush', 'open', { ...owner, path })).toBe(true);
+  await expect(page).toHaveURL(authOrigin + path);
+  await expect.poll(() => snapshot(page, 'presentation')).toMatchObject({ kind: 'none' });
+  await general();
+  await expect.poll(() => enabled('push')).toBe(true);
+  expect(await send('settingsGeneral', 'push', { token: (await snapshot(page, 'settingsGeneral')).token })).toBe(true);
+  await expect.poll(() => calls[2]).toMatchObject({ method: 'DELETE', path: '/v2/push/apns/device', body: device });
+  await expect.poll(() => enabled('test')).toBe(false);
+});
+
 test('native Cloud schedules omit the device workspace picker', { tag: '@webkit-layout' }, async ({ page }) => {
   const cloud = new CloudHarness(page);
   await cloud.install();
