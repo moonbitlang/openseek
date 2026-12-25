@@ -25,6 +25,7 @@ internal enum class ControlDomain(val wire: String) {
     SCHEDULES("schedules"), API_SETUP("apiSetup"), DEVICE_DIALOGS("deviceDialogs"), PROJECT_PICKER("projectPicker"),
     QUESTIONS("questions"), NOTIFICATIONS("notifications"), CONTEXT_MENU("contextMenu"), RECOVERY("recovery"),
     CHAT_BANNER("chatBanner"), OVERVIEW("overview"), WORKSPACE_PANEL("workspacePanel"), INLINE_SURFACES("inlineSurfaces"),
+    DOCUMENT_TOOLBAR("documentToolbar"),
 }
 
 internal class MobileCommand private constructor(

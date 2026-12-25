@@ -254,7 +254,7 @@ async function run() {
     'settingsNavigation', 'settingsGeneral', 'settingsData', 'settingsEngine', 'settingsAppearance',
     'settingsDevices', 'settingsMCP', 'chatHeader', 'transcript', 'composer', 'composerControls',
     'questions', 'notifications', 'contextMenu', 'recovery', 'chatBanner', 'overview',
-    'workspacePanel', 'inlineSurfaces', 'transcriptOnly',
+    'workspacePanel', 'inlineSurfaces', 'documentToolbar', 'transcriptOnly',
   ]) {
     assert.ok(capabilities.includes(domain), domain);
   }

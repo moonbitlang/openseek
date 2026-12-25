@@ -8,6 +8,148 @@ fn office_zoom_bounds(pdf : Bool) -> (Int32, Int32) {
 }
 
 ///|
+fn text_zoom_bounds(image : Bool) -> (Int32, Int32) {
+  if image {
+    (50, 300)
+  } else {
+    (50, 200)
+  }
+}
+
+///|
+fn State::effective_diff_layout(self : State, ctx : Ctx) -> ReviewDiffLayout {
+  if ctx.narrow {
+    self.mobile_diff_layout.unwrap_or(ReviewInline)
+  } else {
+    self.review_diff_layout
+  }
+}
+
+///|
+fn markdown_headings(content : String) -> Array[(Int32, String, Int32)] {
+  let out : Array[(Int32, String, Int32)] = []
+  let mut in_fence = false
+  let mut fence_marker : UInt16 = 0
+  let mut line_number = 0
+  for raw in content.split("\n") {
+    line_number += 1
+    let trimmed = raw.trim_start()
+    if trimmed.has_prefix("```") || trimmed.has_prefix("~~~") {
+      let marker = trimmed[0]
+      if !in_fence {
+        in_fence = true
+        fence_marker = marker
+      } else if marker == fence_marker {
+        in_fence = false
+      }
+      continue
+    }
+    if in_fence || !trimmed.has_prefix("#") {
+      continue
+    }
+    let mut level = 0
+    while level < trimmed.length() && trimmed[level] == '#' {
+      level += 1
+    }
+    if level >= 1 &&
+      level <= 6 &&
+      level < trimmed.length() &&
+      (trimmed[level] == ' ' || trimmed[level] == '\t') {
+      let text = trimmed[level:].trim().to_owned()
+      if !text.is_empty() {
+        out.push((level, text, line_number))
+      }
+    }
+  }
+  out
+}
+
+///|
+fn text_search_matches(
+  content : String,
+  query : String,
+) -> Array[@common.Range] {
+  let needle = query.to_lower()
+  let matches : Array[@common.Range] = []
+  guard !needle.is_empty() else { return matches }
+  let needle_len = needle.length()
+  let mut line_number = 0
+  for raw_line in content.split("\n") {
+    line_number += 1
+    if raw_line.length() < needle_len {
+      continue
+    }
+    let hay = raw_line.to_lower()
+    let mut offset = 0
+    while offset + needle_len <= hay.length() {
+      match hay[offset:].find(needle) {
+        Some(rel) => {
+          let start = offset + rel
+          let finish = start + needle_len
+          matches.push(
+            @common.Range(line_number, start + 1, line_number, finish + 1),
+          )
+          if matches.length() >= 1000 {
+            return matches
+          }
+          offset = finish
+        }
+        None => break
+      }
+    }
+  }
+  matches
+}
+
+///|
+fn State::active_searchable_text(self : State, ctx : Ctx) -> String? {
+  if ctx.active_history_diff is Some(diff) {
+    guard self.history_docs.get(history_diff_key(diff)) is Some(history) else {
+      return None
+    }
+    match (history.original.text(), history.modified.text()) {
+      (_, Some(modified)) if !modified.is_empty() => Some(modified)
+      (Some(original), Some(_)) => Some(original)
+      _ => None
+    }
+  } else {
+    guard ctx.active_file is Some(path) && self.docs.get(path) is Some(doc) else {
+      return None
+    }
+    if doc.review is Some({ view_mode: ReviewDiff, .. }) {
+      return match doc.diff_content() {
+        Some((original, modified)) =>
+          Some(if !modified.is_empty() { modified } else { original })
+        None => None
+      }
+    }
+    match doc.state {
+      TabLoaded(content~, ..) if !uses_mbti_diagram_surface(self, ctx) &&
+        !uses_package_diagram_surface(self, ctx) => Some(content)
+      _ => None
+    }
+  }
+}
+
+///|
+fn State::text_matches_display(
+  self : State,
+  content : String,
+) -> (String, Bool) {
+  if self.text_query.is_blank() {
+    return ("", false)
+  }
+  let matches = text_search_matches(content, self.text_query)
+  let total = matches.length()
+  if total == 0 {
+    ("0 / 0", false)
+  } else {
+    let current = (self.text_search_index % total + total) % total + 1
+    ("\{current} / \{total}", true)
+  }
+}
+
+///|
 fn State::office_paging(self : State, path : @common.Uri) -> (Int32, Int32)? {
   match self.docs.get(path) {
     Some({ state: TabOffice(document~, ..), .. }) if document.kind == PowerPoint &&
@@ -56,24 +198,233 @@ fn State::office_matches(
 }
 
 ///|
-/// Reserve the document header as soon as a supported file starts loading.
-/// Password prompts, errors and review tabs keep their shared controls.
-fn State::toolbar_document(self : State, ctx : Ctx) -> (@common.Uri, Doc)? {
-  guard ctx.narrow &&
-    !self.tree_open &&
-    !review_toolbar_visible(self, ctx) &&
-    ctx.active_file is Some(path) &&
-    self.docs.get(path) is Some(doc) else {
-    return None
+/// Whether the active preview owns a native document toolbar slot.
+/// Password prompts, binary/oversized notices, and read failures keep their
+/// shared controls unobstructed.
+fn State::toolbar_document_active(self : State, ctx : Ctx) -> Bool {
+  guard ctx.narrow && !self.tree_open else { return false }
+  if ctx.active_history_diff is Some(diff) {
+    return match self.history_docs.get(history_diff_key(diff)) {
+      None => true
+      Some(doc) =>
+        match (doc.original, doc.modified) {
+          (HistoryBlobLoading, _) | (_, HistoryBlobLoading) => true
+          (HistoryBlobContent(_), HistoryBlobContent(_))
+          | (HistoryBlobMissing, HistoryBlobContent(_))
+          | (HistoryBlobContent(_), HistoryBlobMissing) => true
+          _ => false
+        }
+    }
+  }
+  guard ctx.active_file is Some(path) && self.docs.get(path) is Some(doc) else {
+    return false
+  }
+  if doc.review is Some(review) {
+    if doc.diff_is_pending() {
+      return true
+    }
+    if review.view_mode is ReviewDiff {
+      return doc.diff_content() is Some(_)
+    }
   }
   match doc.state {
-    TabLoading if @office_viewer.document_kind(doc.name) is Some(_) =>
-      Some((path, doc))
-    TabOffice(..) => Some((path, doc))
+    TabLoading => true
+    TabOffice(..) | TabLoaded(..) | TabImage(..) => true
     TabPdf(document~, ..) if document.status is PdfLoading ||
-      (document.status is PdfReady && !doc.stale) => Some((path, doc))
-    _ => None
+      (document.status is PdfReady && !doc.stale) => true
+    _ => false
   }
+}
+
+///|
+fn loading_toolbar_fields(file : String, title : String) -> Map[String, Json] {
+  {
+    "file": Json::string(file),
+    "title": Json::string(title),
+    "loading": Json::boolean(true),
+  }
+}
+
+///|
+fn State::text_zoom_toolbar_fields(
+  self : State,
+  locale : @i18n.Locale,
+  form : @mobile_shell.Form[Msg],
+  fields : Map[String, Json],
+  image~ : Bool,
+  fit_action~ : Msg,
+  fit_active~ : Bool,
+) -> Unit {
+  let (minimum, maximum) = text_zoom_bounds(image)
+  let step = if image { 25 } else { 10 }
+  let zoom = self.text_zoom.clamp(min=minimum, max=maximum)
+  fields["zoom"] = Json::number(zoom.to_double())
+  fields["zoomOut"] = form.control(
+    "zoomOut",
+    ui(locale, OfficeZoomOut),
+    TextZoomChanged((zoom - step).to_string()),
+    enabled=zoom > minimum,
+  )
+  fields["zoomIn"] = form.control(
+    "zoomIn",
+    ui(locale, OfficeZoomIn),
+    TextZoomChanged((zoom + step).to_string()),
+    enabled=zoom < maximum,
+  )
+  fields["reset"] = form.control(
+    "reset",
+    ui(locale, OfficeZoomReset),
+    TextZoomChanged("100"),
+  )
+  fields["fit"] = form.control("fit", ui(locale, PdfFitWidth), fit_action)
+  fields["fitWidth"] = Json::boolean(fit_active)
+}
+
+///|
+fn State::text_search_toolbar_json(
+  self : State,
+  locale : @i18n.Locale,
+  form : @mobile_shell.Form[Msg],
+  content : String,
+) -> Json {
+  let (count, matches) = self.text_matches_display(content)
+  form.register_edit("query", value => TextSearchChanged(value))
+  {
+    "id": "query",
+    "label": ui(locale, OfficeFind),
+    "value": self.text_query,
+    "count": count,
+    "previous": form.control(
+      "previousMatch",
+      ui(locale, PdfPreviousMatch),
+      TextSearchStepped(true),
+      enabled=matches,
+    ),
+    "next": form.control(
+      "nextMatch",
+      ui(locale, PdfNextMatch),
+      TextSearchStepped(false),
+      enabled=matches,
+    ),
+  }
+}
+
+///|
+fn State::diff_document_toolbar(
+  self : State,
+  ctx : Ctx,
+  locale : @i18n.Locale,
+  form : @mobile_shell.Form[Msg],
+  file_id~ : String,
+  title~ : String,
+  version~ : String,
+  original~ : String,
+  modified~ : String,
+  is_history~ : Bool,
+  supports_moon~ : Bool,
+) -> Map[String, Json] {
+  let display = current_review_navigation_display(self, ctx)
+  let paging : Json = if display.position is Some(position) &&
+    position.total > 0 {
+    form.register_edit("page", value => ReviewHunkJumped(value))
+    {
+      "id": "page",
+      "label": ui(locale, ChangeNumber),
+      "current": position.current,
+      "total": position.total,
+      "previous": form.control(
+        "previous",
+        ui(locale, PreviousChange),
+        RevealPreviousReviewDiffChange,
+        enabled=display.enabled,
+      ),
+      "next": form.control(
+        "next",
+        ui(locale, NextChange),
+        RevealNextReviewDiffChange,
+        enabled=display.enabled,
+      ),
+    }
+  } else if display.file_position is Some((index, total)) && total > 1 {
+    {
+      "id": "page",
+      "label": ui(locale, ChangedFiles),
+      "current": index + 1,
+      "total": total,
+      "previous": form.control(
+        "previous",
+        ui(locale, PreviousChange),
+        RevealPreviousReviewDiffChange,
+        enabled=display.enabled,
+      ),
+      "next": form.control(
+        "next",
+        ui(locale, NextChange),
+        RevealNextReviewDiffChange,
+        enabled=display.enabled,
+      ),
+    }
+  } else {
+    Json::null()
+  }
+  let extra : Array[Json] = []
+  if !is_history {
+    extra.push(form.control("viewFile", ui(locale, ShowFile), ToggleReviewDiff))
+  }
+  let layout_label = match self.effective_diff_layout(ctx) {
+    ReviewInline => ui(locale, SplitDiffLayout)
+    ReviewSideBySide => ui(locale, UnifiedDiffLayout)
+  }
+  extra.push(form.control("diffLayout", layout_label, ToggleReviewDiffLayout))
+  if supports_moon {
+    for
+      (id, mode) in [
+        ("modeLine", ReviewDiffLine),
+        ("modeToken", ReviewDiffToken),
+        ("modeTree", ReviewDiffTree),
+      ] {
+      if self.review_diff_mode != mode {
+        extra.push(
+          form.control(id, mode.label(locale~), ReviewDiffModeSelected(mode)),
+        )
+      }
+    }
+  }
+  if !is_history &&
+    display.hunk_toggle is Some((hunk_state, disabled)) &&
+    !disabled {
+    let label = if hunk_state is ReviewHunkViewed {
+      ui(locale, UnmarkHunkViewed)
+    } else {
+      ui(locale, MarkViewed)
+    }
+    extra.push(form.control("markHunk", label, ToggleActiveReviewHunk))
+  }
+  extra.push(form.control("wrap", ui(locale, WordWrap), MobileSoftWrapToggled))
+  if ctx.root() is Some(_) {
+    extra.push(form.control("tree", ui(locale, ShowFileTree), ToggleTree))
+  }
+  let searchable = if !modified.is_empty() { modified } else { original }
+  let fields : Map[String, Json] = {
+    "file": Json::string(file_id),
+    "version": Json::string(version),
+    "title": Json::string(title),
+    "warning": Json::null(),
+    "paging": paging,
+    "pages": Json::null(),
+    "pagesOpen": Json::boolean(false),
+    "search": self.text_search_toolbar_json(locale, form, searchable),
+    "extra": Json::array(extra),
+  }
+  self.text_zoom_toolbar_fields(
+    locale,
+    form,
+    fields,
+    image=false,
+    fit_action=MobileSoftWrapToggled,
+    fit_active=self.mobile_soft_wrap,
+  )
+  fields
 }
 
 ///|
@@ -84,18 +435,285 @@ pub fn State::document_toolbar(
   locale : @i18n.Locale,
   form : @mobile_shell.Form[Msg],
 ) -> Map[String, Json]? {
-  guard self.toolbar_document(ctx) is Some((path, doc)) else { return None }
-  let (version, warning) = match doc.state {
-    TabLoading | TabPdf(document={ status: PdfLoading, .. }, ..) =>
-      return Some({
-        "file": Json::string(path.to_string()),
-        "title": Json::string(doc.name),
-        "loading": Json::boolean(true),
-      })
-    TabOffice(document~, sig~) => (sig, document.warning)
-    TabPdf(document~, sig~) => ("\{sig}:\{document.generation}", "")
-    _ => return None
+  guard self.toolbar_document_active(ctx) else { return None }
+  if ctx.active_history_diff is Some(diff) {
+    let key = history_diff_key(diff)
+    let file_id = "git-history:\{key}"
+    let title = "\{basename(diff.path)} (\{short_commit(diff.commit)})"
+    guard self.history_docs.get(key) is Some(history) else {
+      return Some(loading_toolbar_fields(file_id, title))
+    }
+    return match (history.original, history.modified) {
+      (HistoryBlobLoading, _) | (_, HistoryBlobLoading) =>
+        Some(loading_toolbar_fields(file_id, title))
+      (HistoryBlobContent(a), HistoryBlobContent(b)) =>
+        Some(
+          self.diff_document_toolbar(
+            ctx,
+            locale,
+            form,
+            file_id~,
+            title~,
+            version="history:\{key}:\{history.generation}:\{self.effective_diff_layout(ctx) == ReviewInline}:\{self.review_diff_mode.attribute()}",
+            original=a,
+            modified=b,
+            is_history=true,
+            supports_moon=supports_moon_diff(diff.path.0),
+          ),
+        )
+      (HistoryBlobMissing, HistoryBlobContent(b)) =>
+        Some(
+          self.diff_document_toolbar(
+            ctx,
+            locale,
+            form,
+            file_id~,
+            title~,
+            version="history:\{key}:\{history.generation}:\{self.effective_diff_layout(ctx) == ReviewInline}:\{self.review_diff_mode.attribute()}",
+            original="",
+            modified=b,
+            is_history=true,
+            supports_moon=supports_moon_diff(diff.path.0),
+          ),
+        )
+      (HistoryBlobContent(a), HistoryBlobMissing) =>
+        Some(
+          self.diff_document_toolbar(
+            ctx,
+            locale,
+            form,
+            file_id~,
+            title~,
+            version="history:\{key}:\{history.generation}:\{self.effective_diff_layout(ctx) == ReviewInline}:\{self.review_diff_mode.attribute()}",
+            original=a,
+            modified="",
+            is_history=true,
+            supports_moon=supports_moon_diff(diff.path.0),
+          ),
+        )
+      _ => None
+    }
   }
+  guard ctx.active_file is Some(path) && self.docs.get(path) is Some(doc) else {
+    return None
+  }
+  if doc.review is Some(review) {
+    if doc.diff_is_pending() {
+      return Some(loading_toolbar_fields(path.to_string(), doc.name))
+    }
+    if review.view_mode is ReviewDiff {
+      guard doc.diff_content() is Some((original, modified)) else {
+        return None
+      }
+      return Some(
+        self.diff_document_toolbar(
+          ctx,
+          locale,
+          form,
+          file_id=path.to_string(),
+          title=doc.name,
+          version="review:\{review.generation}:\{review.working_generation}:\{self.effective_diff_layout(ctx) == ReviewInline}:\{self.review_diff_mode.attribute()}",
+          original~,
+          modified~,
+          is_history=false,
+          supports_moon=supports_moon_diff(path.path),
+        ),
+      )
+    }
+  }
+  match doc.state {
+    TabLoading | TabPdf(document={ status: PdfLoading, .. }, ..) =>
+      Some(loading_toolbar_fields(path.to_string(), doc.name))
+    TabLoaded(content~, sig~) => {
+      let is_markdown_rendered = uses_markdown_presentation(doc.name) &&
+        !markdown_source_selected(self, path, doc)
+      let is_diagram = uses_mbti_diagram_surface(self, ctx) ||
+        uses_package_diagram_surface(self, ctx)
+      let paging : Json = if is_markdown_rendered {
+        let headings = markdown_headings(content)
+        let total = headings.length()
+        if total > 1 {
+          let current = self.markdown_section.clamp(min=1, max=total)
+          form.register_edit("page", value => MarkdownSectionChanged(value))
+          {
+            "id": "page",
+            "label": ui(locale, MarkdownSectionNumber),
+            "current": current,
+            "total": total,
+            "previous": form.control(
+              "previous",
+              ui(locale, PreviousSection),
+              MarkdownSectionChanged((current - 1).to_string()),
+              enabled=current > 1,
+            ),
+            "next": form.control(
+              "next",
+              ui(locale, NextSection),
+              MarkdownSectionChanged((current + 1).to_string()),
+              enabled=current < total,
+            ),
+          }
+        } else {
+          Json::null()
+        }
+      } else {
+        Json::null()
+      }
+      let extra : Array[Json] = []
+      if markdown_view_available(self, ctx) {
+        let source = markdown_source_selected(self, path, doc)
+        extra.push(
+          form.control(
+            "viewMode",
+            ui(locale, if source { RenderedLabel } else { SourceLabel }),
+            MarkdownViewModeSelected(
+              if source {
+                MarkdownRendered
+              } else {
+                MarkdownSource
+              },
+            ),
+          ),
+        )
+      }
+      if mbti_view_available(self, ctx) {
+        let diagram = self.mbti_view_mode(path) == MbtiDiagram
+        extra.push(
+          form.control(
+            "viewMode",
+            ui(locale, if diagram { SourceLabel } else { DiagramLabel }),
+            MbtiViewModeSelected(if diagram { MbtiSource } else { MbtiDiagram }),
+          ),
+        )
+      }
+      if moon_mod_view_available(self, ctx) {
+        let graph = self.moon_mod_view_mode(path) == MoonModDependencies
+        extra.push(
+          form.control(
+            "viewMode",
+            ui(locale, if graph { SourceLabel } else { DependencyGraph }),
+            MoonModViewModeSelected(
+              if graph {
+                MoonModSource
+              } else {
+                MoonModDependencies
+              },
+            ),
+          ),
+        )
+      }
+      if !is_markdown_rendered && !is_diagram {
+        extra.push(
+          form.control("wrap", ui(locale, WordWrap), MobileSoftWrapToggled),
+        )
+      }
+      if doc.review is Some(_) && doc.diff_content() is Some(_) {
+        extra.push(
+          form.control("viewDiff", ui(locale, ViewFullDiff), ToggleReviewDiff),
+        )
+      }
+      if ctx.root() is Some(_) {
+        extra.push(form.control("tree", ui(locale, ShowFileTree), ToggleTree))
+      }
+      let fields : Map[String, Json] = {
+        "file": Json::string(path.to_string()),
+        "version": Json::string(
+          "text:\{sig}:\{is_markdown_rendered}:\{is_diagram}",
+        ),
+        "title": Json::string(doc.name),
+        "warning": Json::null(),
+        "paging": paging,
+        "pages": Json::null(),
+        "pagesOpen": Json::boolean(false),
+        "search": if is_diagram {
+          Json::null()
+        } else {
+          self.text_search_toolbar_json(locale, form, content)
+        },
+        "extra": Json::array(extra),
+      }
+      if is_markdown_rendered || is_diagram {
+        self.text_zoom_toolbar_fields(
+          locale,
+          form,
+          fields,
+          image=false,
+          fit_action=TextZoomChanged("100"),
+          fit_active=self.text_zoom == 100,
+        )
+      } else {
+        self.text_zoom_toolbar_fields(
+          locale,
+          form,
+          fields,
+          image=false,
+          fit_action=MobileSoftWrapToggled,
+          fit_active=self.mobile_soft_wrap,
+        )
+      }
+      Some(fields)
+    }
+    TabImage(sig~, ..) => {
+      let extra : Array[Json] = []
+      if ctx.root() is Some(_) {
+        extra.push(form.control("tree", ui(locale, ShowFileTree), ToggleTree))
+      }
+      let fields : Map[String, Json] = {
+        "file": Json::string(path.to_string()),
+        "version": Json::string("image:\{sig}"),
+        "title": Json::string(doc.name),
+        "warning": Json::null(),
+        "paging": Json::null(),
+        "pages": Json::null(),
+        "pagesOpen": Json::boolean(false),
+        "search": Json::null(),
+        "extra": Json::array(extra),
+      }
+      self.text_zoom_toolbar_fields(
+        locale,
+        form,
+        fields,
+        image=true,
+        fit_action=TextZoomChanged("100"),
+        fit_active=self.text_zoom == 100,
+      )
+      Some(fields)
+    }
+    TabOffice(document~, sig~) =>
+      self.office_or_pdf_document_toolbar(
+        ctx,
+        locale,
+        form,
+        path,
+        doc,
+        version=sig,
+        warning=document.warning,
+      )
+    TabPdf(document~, sig~) if document.status is PdfReady && !doc.stale =>
+      self.office_or_pdf_document_toolbar(
+        ctx,
+        locale,
+        form,
+        path,
+        doc,
+        version="\{sig}:\{document.generation}",
+        warning="",
+      )
+    _ => None
+  }
+}
+
+///|
+fn State::office_or_pdf_document_toolbar(
+  self : State,
+  ctx : Ctx,
+  locale : @i18n.Locale,
+  form : @mobile_shell.Form[Msg],
+  path : @common.Uri,
+  doc : Doc,
+  version~ : String,
+  warning~ : String,
+) -> Map[String, Json]? {
   guard active_office_surface(self, ctx) is Some(config) &&
     config.kind is Some(kind) else {
     return None
@@ -165,6 +783,9 @@ pub fn State::document_toolbar(
         OfficeSystemFontsToggled,
       ),
     )
+  }
+  if ctx.root() is Some(_) {
+    extra.push(form.control("tree", ui(locale, ShowFileTree), ToggleTree))
   }
   Some({
     "file": Json::string(path.to_string()),

@@ -23,7 +23,7 @@ struct ConsoleDocument: Decodable {
         let fitWidth, pagesOpen: Bool
         let pages: Control?
         let paging: Paging?
-        let search: Search
+        let search: Search?
         let extra: [Control]
         let warning: String?
     }
@@ -83,7 +83,7 @@ struct ConsoleDocument: Decodable {
             guard let self, let document, let send else { done(false); return }
             send(document.header.token, id, value, done)
         }
-        queue.onEditFailure = { [weak self] in self?.field.text = self?.document?.tools?.search.value }
+        queue.onEditFailure = { [weak self] in self?.field.text = self?.document?.tools?.search?.value }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -104,12 +104,12 @@ struct ConsoleDocument: Decodable {
             queue.reset()
             prompt?.dismiss(animated: false)
             field.resignFirstResponder()
-            mode = next?.tools?.search.value.isEmpty == false ? .searching : .reading
+            mode = next?.tools?.search?.value.isEmpty == false ? .searching : .reading
         }
         document = next
         isHidden = next == nil
         if changed { updateLayout() }
-        if !queue.editing && !field.isFirstResponder { field.text = next?.tools?.search.value }
+        if !queue.editing && !field.isFirstResponder { field.text = next?.tools?.search?.value }
         refresh(next)
     }
 
@@ -120,8 +120,9 @@ struct ConsoleDocument: Decodable {
     }
 
     private func show(_ mode: Mode) {
-        guard let document, let search = document.tools?.search else { return }
-        if self.mode == .searching {
+        guard let document, document.tools != nil else { return }
+        if mode == .searching, document.tools?.search == nil { return }
+        if self.mode == .searching, let search = document.tools?.search {
             field.resignFirstResponder()
             field.text = ""
             queue.enqueue(search.id, value: "")
@@ -226,20 +227,22 @@ struct ConsoleDocument: Decodable {
             if let pages = doc.pages, doc.paging != nil {
                 heading.addArrangedSubview(action(pages, "sidebar.left", selected: doc.pagesOpen))
             }
-            heading.addArrangedSubview(button("magnifyingglass", doc.search.label) { $0.show(.searching) })
+            if let search = doc.search {
+                heading.addArrangedSubview(button("magnifyingglass", search.label) { $0.show(.searching) })
+            }
             let more = button("ellipsis.circle", String(localized: "More")) { _ in }
             more.menu = menu(doc, token: state.header.token)
             more.showsMenuAsPrimaryAction = true
             heading.addArrangedSubview(more)
         }
-        if mode == .searching {
-            field.placeholder = doc.search.label
+        if mode == .searching, let search = doc.search {
+            field.placeholder = search.label
             if field.superview == nil { tools.addArrangedSubview(field) }
-            count.text = doc.search.count
+            count.text = search.count
             tools.setCustomSpacing(8, after: field)
             tools.addArrangedSubview(count)
-            tools.addArrangedSubview(action(doc.search.previous, "chevron.up"))
-            tools.addArrangedSubview(action(doc.search.next, "chevron.down"))
+            tools.addArrangedSubview(action(search.previous, "chevron.up"))
+            tools.addArrangedSubview(action(search.next, "chevron.down"))
         } else if mode == .reading {
             if let page = doc.paging {
                 tools.addArrangedSubview(action(page.previous, "chevron.left"))
@@ -269,7 +272,7 @@ struct ConsoleDocument: Decodable {
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         field.resignFirstResponder()
-        if let next = document?.tools?.search.next, next.enabled { queue.enqueue(next.id) }
+        if let next = document?.tools?.search?.next, next.enabled { queue.enqueue(next.id) }
         return true
     }
 }

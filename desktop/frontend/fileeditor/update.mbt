@@ -2557,6 +2557,7 @@ pub fn sync(
     github_review_cmd,
     sync_semantic_review_editors(dispatch, state, ctx),
     sync_github_review_widgets(dispatch, state, ctx),
+    sync_mobile_viewer_options(state, ctx),
     navigation_cmd,
     office_navigation_cmd,
   ])
@@ -3398,14 +3399,106 @@ fn update_inner(
     }
     ToggleReviewDiffLayout => {
       guard full_diff_ready(state, ctx) else { return (@cmd.none, state) }
-      let review_diff_layout = match state.review_diff_layout {
-        ReviewSideBySide => ReviewInline
-        ReviewInline => ReviewSideBySide
+      if ctx.narrow {
+        let next_layout = match state.effective_diff_layout(ctx) {
+          ReviewSideBySide => ReviewInline
+          ReviewInline => ReviewSideBySide
+        }
+        (
+          apply_review_diff_layout(next_layout),
+          { ..state, mobile_diff_layout: Some(next_layout), },
+        )
+      } else {
+        let review_diff_layout = match state.review_diff_layout {
+          ReviewSideBySide => ReviewInline
+          ReviewInline => ReviewSideBySide
+        }
+        (
+          apply_review_diff_layout(review_diff_layout),
+          { ..state, review_diff_layout, },
+        )
       }
+    }
+    TextZoomChanged(raw) => {
+      let zoom = @string.parse_int(raw) catch { _ => return (@cmd.none, state) }
+      let image = ctx.active_file
+        .bind(path => state.docs.get(path))
+        .map_or(false, doc => doc.state is TabImage(..))
+      let (min, max) = text_zoom_bounds(image)
+      let bounded = zoom.clamp(min~, max~)
+      if bounded == state.text_zoom {
+        return (@cmd.none, state)
+      }
+      let next = { ..state, text_zoom: bounded, }
+      (sync_mobile_viewer_options(next, ctx), next)
+    }
+    MobileSoftWrapToggled => {
+      let next = { ..state, mobile_soft_wrap: !state.mobile_soft_wrap, }
+      (sync_mobile_viewer_options(next, ctx), next)
+    }
+    TextSearchChanged(query) => {
+      if query == state.text_query {
+        return (@cmd.none, state)
+      }
+      let next = { ..state, text_query: query, text_search_index: 0, }
+      let cmd = match next.active_searchable_text(ctx) {
+        Some(content) if !query.is_blank() => {
+          let matches = text_search_matches(content, query)
+          apply_text_find_matches(
+            matches,
+            if matches.is_empty() {
+              None
+            } else {
+              Some(0)
+            },
+            reveal=!matches.is_empty(),
+          )
+        }
+        _ => apply_text_find_matches([], None, reveal=false)
+      }
+      (cmd, next)
+    }
+    TextSearchStepped(previous) => {
+      guard state.active_searchable_text(ctx) is Some(content) &&
+        !state.text_query.is_blank() else {
+        return (@cmd.none, state)
+      }
+      let matches = text_search_matches(content, state.text_query)
+      let total = matches.length()
+      guard total > 0 else { return (@cmd.none, state) }
+      let delta = if previous { -1 } else { 1 }
+      let next_index = ((state.text_search_index + delta) % total + total) %
+        total
       (
-        apply_review_diff_layout(review_diff_layout),
-        { ..state, review_diff_layout, },
+        apply_text_find_matches(matches, Some(next_index), reveal=true),
+        { ..state, text_search_index: next_index, },
       )
+    }
+    MarkdownSectionChanged(raw) => {
+      let requested = @string.parse_int(raw) catch {
+        _ => return (@cmd.none, state)
+      }
+      guard ctx.active_file is Some(path) &&
+        state.docs.get(path) is Some({ state: TabLoaded(content~, ..), .. }) else {
+        return (@cmd.none, state)
+      }
+      let headings = markdown_headings(content)
+      guard !headings.is_empty() else { return (@cmd.none, state) }
+      let bounded = requested.clamp(min=1, max=headings.length())
+      let (_, _, line) = headings[bounded - 1]
+      (
+        reveal_markdown_section_line(line),
+        { ..state, markdown_section: bounded, },
+      )
+    }
+    ReviewHunkJumped(raw) => {
+      let requested = @string.parse_int(raw) catch {
+        _ => return (@cmd.none, state)
+      }
+      guard full_diff_ready(state, ctx) && line_diff_ready(state, ctx) else {
+        return (@cmd.none, state)
+      }
+      (jump_to_review_diff_hunk(requested), state)
     }
     ReviewDiffModeSelected(mode) => {
       guard moon_diff_available(state, ctx) else { return (@cmd.none, state) }

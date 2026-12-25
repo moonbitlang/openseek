@@ -112,4 +112,6 @@
     <string name="image_viewer">图片预览</string>
     <string name="no_items">暂无内容。</string>
     <string name="more_options">更多选项</string>
+    <string name="preview_details">预览详情</string>
+    <string name="all_tools">全部工具</string>
 </resources>
