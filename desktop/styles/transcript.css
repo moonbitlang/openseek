@@ -2858,29 +2858,25 @@ pre.tool-panel,
   transform: rotate(0deg);
 }
 
-/* The browser owns each disclosure's state; only its content box animates. */
-:where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources) {
-  interpolate-size: allow-keywords;
-}
-
-:where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources)::details-content {
-  display: flow-root;
-  block-size: 0;
-  overflow: clip;
-  opacity: 0;
-  transition: block-size var(--disclosure-duration) ease,
-    opacity var(--disclosure-duration) ease,
-    content-visibility var(--disclosure-duration) allow-discrete;
-}
-
+/* The browser owns each disclosure's state; keep the reveal on compositor-only
+   properties so opening a disclosure never drives per-frame transcript layout. */
 :where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources)[open]::details-content {
-  block-size: auto;
+  display: flow-root;
   opacity: 1;
+  transform: none;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+@starting-style {
+  :where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources)[open]::details-content {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
 
-  :where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources)::details-content,
+  :where(.activity, .tool-call, .tool-result, .minimal-tools, .minimal-image-call, .citation-sources)[open]::details-content,
   .transcript-disclosure,
   .minimal-chevron,
   .citation-sources-chevron {
