@@ -27,7 +27,6 @@ import {
   "moonbit-community/diago@0.6.5",
   "moonbitlang/async@0.22.11",
   "moonbit-community/rabbita@0.19.0",
-  "moonbitlang/x@0.5.10",
   "moonbit-community/uml@0.4.4",
   "bobzhang/codemirror-lang@0.3.2",
   "moonbit-community/graphviz@0.1.11",

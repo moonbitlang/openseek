@@ -13,26 +13,6 @@ priv type MarkdownTargetRegistry
 priv type MarkdownTargetToken
 
 ///|
-#external
-priv type MermaidModuleLoader
-
-///|
-#external
-priv type MermaidApi
-
-///|
-#external
-priv type MermaidRenderResult
-
-///|
-// language = javascript
-extern "js" fn new_local_mermaid_module_loader() -> MermaidModuleLoader =
-  #| () => (path) => import(new URL(path, document.baseURI).href)
-
-///|
-let local_mermaid_module_loader : MermaidModuleLoader = new_local_mermaid_module_loader()
-
-///|
 // language = javascript
 extern "js" fn new_markdown_target_registry() -> MarkdownTargetRegistry =
   #| () => {
@@ -113,6 +93,14 @@ extern "js" fn replace_target_with_markdown_content(
 ) -> Unit = "(target, content) => target.replaceChildren(content)"
 
 ///|
+extern "js" fn markdown_attribute_names(
+  element : @rdom.Element,
+) -> FixedArray[String] = "(element) => Array.from(element.getAttributeNames())"
+
+///|
+extern "js" fn markdown_element_tag(element : @rdom.Element) -> String = "(element) => String(element.localName || element.tagName || '').toLowerCase()"
+
+///|
 extern "js" fn remove_markdown_element(element : @rdom.Element) -> Unit = "(element) => element.remove()"
 
 ///|
@@ -150,53 +138,6 @@ extern "js" fn markdown_target_contains_if_supported(
 ) -> Bool = "(target, child) => typeof target.contains !== 'function' || target.contains(child)"
 
 ///|
-extern "js" fn same_mermaid_loader(
-  left : MermaidModuleLoader,
-  right : MermaidModuleLoader,
-) -> Bool = "(left, right) => left === right"
-
-///|
-/// Only the registry is JS-owned. The value stored in it is the MoonBit
-/// runtime struct, preserving realm-wide serialization across bundle copies.
-// language = javascript
-extern "js" fn get_or_create_shared_mermaid_runtime(
-  create : () -> MermaidRuntime,
-) -> MermaidRuntime =
-  #| (create) => {
-  #|   const slot = Symbol.for(
-  #|     "moonbitlang/editor/internal/viewer/browser/markdown/moonbit-mermaid-runtime",
-  #|   );
-  #|   return globalThis[slot] || (globalThis[slot] = create());
-  #| }
-
-///|
-// language = javascript
-extern "js" fn with_mermaid_render_svg(
-  result : MermaidRenderResult,
-  commit : (String) -> Unit,
-) -> Bool =
-  #| (result, commit) => {
-  #|   if (!result || typeof result.svg !== "string") return false;
-  #|   commit(result.svg);
-  #|   return true;
-  #| }
-
-///|
-// language = javascript
-extern "js" fn try_bind_mermaid_result(
-  result : MermaidRenderResult,
-  wrapper : @rdom.Element,
-) -> Unit =
-  #| (result, wrapper) => {
-  #|   if (typeof result?.bindFunctions !== "function") return;
-  #|   try {
-  #|     result.bindFunctions(wrapper);
-  #|   } catch (_error) {
-  #|     // The accepted SVG remains usable without optional bindings.
-  #|   }
-  #| }
-
-///|
 extern "js" fn is_js_function(value : @js.Value) -> Bool = "value => typeof value === 'function'"
 
 ///|
@@ -206,4 +147,5 @@ extern "js" fn document_id_is_available(
 ) -> Bool = "(doc, id) => typeof doc?.getElementById !== 'function' || !doc.getElementById(id)"
 
 ///|
-extern "js" fn same_document(a : @rdom.Document, b : @rdom.Document) -> Bool = "(a, b) => a === b"
+/// Runs `task` after the current synchronous work and before the next paint.
+extern "js" fn queue_markdown_microtask(task : () -> Unit) -> Unit = "(task) => queueMicrotask(task)"

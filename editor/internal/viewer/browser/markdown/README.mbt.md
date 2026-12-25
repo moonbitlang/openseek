@@ -1,8 +1,8 @@
 # internal/viewer/browser/markdown
 
 MoonBit-owned DOM policy and lifetime management for shared browser Markdown
-rendering, with narrow JS bindings for browser parsing, URL resolution, target
-registries, dynamic import, and Mermaid API calls.
+rendering, with narrow JS bindings for browser parsing, URL resolution, and
+target registries.
 
 > The code blocks on this page are `mbt nocheck`. This package is js-only and
 > its values need a live DOM, which `moon test` (Node, no DOM) cannot provide.
@@ -16,7 +16,7 @@ flowchart LR
   B --> R2["URI / media policy"]
   B --> R3["activation listeners + size notification"]
   B --> R4["per-target disposal"]
-  B -.->|"opt-in, local ESM"| ME["Mermaid lifetime"]
+  B -.->|"opt-in, lazy WasmGC"| ME["Mermaid lifetime"]
 ```
 
 The full Markdown document presentation and root Markdown-comment contribution
@@ -63,25 +63,26 @@ handoff, so hover and agent-feedback diagrams keep their existing behavior.
 Mermaid rendering is an explicit browser-only opt-in. Pass
 `mermaid_theme=Light` or `mermaid_theme=Dark` and emit a
 `div.moonbit-viewer-markdown-diagram[data-diagram-language="mermaid"]` whose
-text content is the safe source fallback. The adapter lazily imports Mermaid's
-official ESM build from `mermaid/mermaid.esm.min.mjs`, resolved against the
-document resource base; no marked wrapper means no import. The editor web build
-downloads the pinned `mermaid@11.16.0` npm archive, verifies SHA-256, and
-stages that entry with all of its relative ESM chunks. `Light` selects
+text content is the safe source fallback. The adapter draws with the renderer
+the host registered through `@diagrams.use_mermaid_module(url)`, which fetches
+the WasmGC module built from `editor/diagrams/mermaid` on first use; no marked
+wrapper means no fetch, and no registered renderer means the source stays. `Light` selects
 Mermaid's `default` theme and
 `Dark` selects `dark`. Call `RenderedMarkdown::rerender_mermaid` when the
 retained target's theme changes. Source extraction preserves the tokenized
 fallback's line structure by translating its `<br>` elements back to newline
 characters before invoking Mermaid.
 
-One realm-wide MoonBit runtime caches the loaded Mermaid API, retries after a
-failed load, and serializes `initialize` plus `render`. It applies strict
-security, suppresses source-side error rendering, and protects theme
-configuration from diagram frontmatter. MoonBit-owned per-diagram epochs,
-target ownership, and containment checks reject stale commits. A successful
-SVG replacement invokes the existing size callback. Loading, CSP, syntax,
-stale-result, target-reuse, and disposal failures retain the source fallback or
-last successful SVG.
+The renderer is loaded once per page, and a failed load is retried by the next
+request. It applies strict security and protects the theme configuration from
+diagram frontmatter. Its labels can still carry HTML from the diagram's author,
+so every SVG is parsed inert and sanitized before insertion: active elements,
+event handlers, label stylesheets, and off-document references are removed, and
+the image and link policies above apply. Drawing starts after `render_markdown`
+returns. A per-target request epoch, target ownership, and containment checks
+reject stale commits. A request that replaced any SVG invokes the existing size
+callback once. Loading, CSP, syntax, stale-result, target-reuse, and disposal
+failures retain the source fallback or last successful SVG.
 
 The full-document and whole-line Markdown-comment consumers also use that size
 callback to refresh their shared diagram-viewport owner. Successful Mermaid SVGs
@@ -89,11 +90,9 @@ therefore receive the same pan, zoom, fit, and resize controls as synchronous
 Diago and UML SVGs; a theme rerender disposes the controller for the replaced
 SVG and mounts a fresh one.
 
-Hosts using Mermaid must ship the generated `mermaid/` tree at the document
-resource base, allow same-origin module scripts in the applicable CSP
-directive, and allow Mermaid's inline SVG styling. The pinned archive URL plus
-its checked SHA-256 digest is the reproducibility boundary. A missing or blocked
-local asset remains usable through the visible source fallback.
+Hosts using Mermaid must serve the module, allow `'wasm-unsafe-eval'` where a
+CSP restricts scripts, and allow Mermaid's inline SVG styling. A missing or
+blocked module remains usable through the visible source fallback.
 
 The returned `RenderedMarkdown.dispose` releases the MoonBit-owned listener
 disposables and makes late load and Mermaid callbacks inert. A realm-wide

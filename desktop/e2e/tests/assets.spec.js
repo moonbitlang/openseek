@@ -35,7 +35,7 @@ test('packaged assets stay under /assets/ across navigation and reload: host bas
   await expect(page.locator('[data-diagram-language="diago"] svg:not(svg svg)')).toBeVisible();
   expect(assets.some(asset => asset.url.endsWith('/assets/frontend.js'))).toBe(true);
   expect(assets.some(asset => asset.url.endsWith('/assets/diagrams.wasm'))).toBe(true);
-  expect(assets.some(asset => asset.url.endsWith('/assets/mermaid/mermaid.esm.min.mjs'))).toBe(true);
+  expect(assets.some(asset => asset.url.endsWith('/assets/mermaid.wasm'))).toBe(true);
   for (const asset of assets) {
     expect(new URL(asset.url).pathname).toMatch(/^\/assets\//);
     expect(asset.status).toBe(200);
@@ -57,6 +57,5 @@ test('plain conversation without diagrams does not fetch Mermaid or diagram asse
   await page.goto('/index.html?device=device-a');
   await app.openSession();
   await expect(page.locator('#transcript')).toContainText('Plain text reply without diagrams.');
-  expect(requests.some(url => url.includes('/mermaid/'))).toBe(false);
-  expect(requests.some(url => url.endsWith('/assets/diagrams.wasm'))).toBe(false);
+  expect(requests.filter(url => url.endsWith('.wasm'))).toEqual([]);
 });

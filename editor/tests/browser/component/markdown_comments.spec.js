@@ -17,69 +17,6 @@ const diagramControls = '.moonbit-viewer-markdown-diagram-controls';
 const diagramResizeHandle =
   '.moonbit-viewer-markdown-diagram-resize-handle';
 const imageUrl = 'https://images.example.test/markdown-comment.svg';
-const mermaidModulePath = '/mermaid/mermaid.esm.min.mjs';
-
-const fakeMermaidModule = `
-  let currentTheme = '';
-
-  export function initialize(options) {
-    currentTheme = options.theme;
-  }
-
-  export async function render(_id, source) {
-    if (source.includes('INVALID')) {
-      throw new Error('deterministic invalid Mermaid fixture');
-    }
-    const theme = currentTheme;
-    const responsive = source.includes('RESPONSIVE_OFFSCREEN');
-    const tall = source.includes('VALID_SECOND');
-    const width = responsive ? 720 : 360;
-    const height = responsive
-      ? 240
-      : tall
-        ? 960
-        : theme === 'default'
-          ? 132
-          : 76;
-    const label = responsive
-      ? 'RESPONSIVE_OFFSCREEN'
-      : source.includes('DELAYED_OLD')
-        ? 'DELAYED_OLD'
-        : source.includes('CURRENT_NEW')
-          ? 'CURRENT_NEW'
-          : source.includes('VALID_SECOND')
-            ? 'VALID_SECOND'
-            : 'VALID_ONE';
-    return {
-      svg:
-        '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-        width +
-        '" height="' +
-        height +
-        '" viewBox="0 0 ' +
-        width +
-        ' ' +
-        height +
-        '">' +
-        '<rect width="' +
-        width +
-        '" height="' +
-        height +
-        '" fill="' +
-        (theme === 'default' ? '#f4f7fb' : '#1f2937') +
-        '"/>' +
-        '<text x="16" y="36" fill="' +
-        (theme === 'default' ? '#172033' : '#f8fafc') +
-        '">' +
-        label +
-        '</text></svg>',
-      bindFunctions() {},
-    };
-  }
-
-  export default { initialize, render };
-`;
-
 const fixtureSvg = `
   <svg xmlns="http://www.w3.org/2000/svg" width="180" height="48" viewBox="0 0 180 48">
     <rect width="180" height="48" rx="4" fill="#315f8c"/>
@@ -107,17 +44,6 @@ async function mountMarkdownComments(
       status: 200,
       contentType: 'image/svg+xml',
       body: fixtureSvg,
-    }),
-  );
-  await page.route(`**${mermaidModulePath}`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'text/javascript',
-      headers: {
-        'access-control-allow-origin': '*',
-        'cache-control': 'no-store',
-      },
-      body: fakeMermaidModule,
     }),
   );
   const reporter = await installMoonBitReporter(page);
@@ -1067,19 +993,24 @@ test('renders exact Mermaid fences and rerenders them in place for Viewer themes
 
     const retainedZone = await page.locator(zone).elementHandle();
     const retainedWrappers = await mermaidDiagrams.elementHandles();
-    const darkHeight = await page
-      .locator(zone)
-      .evaluate((node) => node.getBoundingClientRect().height);
+    // mermaid.mbt draws both themes at the same size; a theme change shows
+    // in the SVG's own stylesheet and id.
+    const svgMarkup = () =>
+      renderedSvgs.evaluateAll((svgs) =>
+        svgs.map((svg) => svg.querySelector('style')?.textContent ?? ''),
+      );
+    const darkMarkup = await svgMarkup();
     expect(retainedZone).not.toBeNull();
     expect(retainedWrappers).toHaveLength(3);
 
     await control(page, 'theme_light');
     await expect(page.locator(editor)).toHaveAttribute('data-theme', 'light');
     await expect
-      .poll(() =>
-        page.locator(zone).evaluate((node) => node.getBoundingClientRect().height),
-      )
-      .toBeGreaterThan(darkHeight);
+      .poll(async () => {
+        const light = await svgMarkup();
+        return light.length === 2 && light.every((css, i) => css !== darkMarkup[i]);
+      })
+      .toBe(true);
     await expect
       .poll(() =>
         page.locator(zone).evaluate((node) => {
@@ -1112,7 +1043,7 @@ test('renders exact Mermaid fences and rerenders them in place for Viewer themes
     expect(Math.abs(lightGeometry.style - lightGeometry.inner)).toBeLessThanOrEqual(
       1,
     );
-    expect(lightGeometry.outer).toBeGreaterThan(darkHeight);
+    const lightMarkup = await svgMarkup();
     expect(
       await retainedZone.evaluate(
         (node) =>
@@ -1141,12 +1072,11 @@ test('renders exact Mermaid fences and rerenders them in place for Viewer themes
       renderedMermaid.locator(`:scope > ${diagramControls} > button`),
     ).toHaveCount(8);
     await expect
-      .poll(() =>
-        page
-          .locator(zone)
-          .evaluate((node) => node.getBoundingClientRect().height),
-      )
-      .toBeLessThan(lightGeometry.outer);
+      .poll(async () => {
+        const dark = await svgMarkup();
+        return dark.length === 2 && dark.every((css, i) => css !== lightMarkup[i]);
+      })
+      .toBe(true);
 
   } finally {
     reporter.dispose();
@@ -1175,16 +1105,12 @@ test('keeps an offscreen Mermaid SVG and its ViewZone height synchronized across
     expect(retainedWrapper).not.toBeNull();
     expect(retainedSvg).not.toBeNull();
 
-    const svgContract = await svg.evaluate((node) => ({
-      width: node.getAttribute('width'),
-      height: node.getAttribute('height'),
-      viewBox: node.getAttribute('viewBox'),
-    }));
-    expect(svgContract).toEqual({
-      width: '720',
-      height: '240',
-      viewBox: '0 0 720 240',
+    const viewBox = await svg.evaluate((node) => {
+      const box = node.viewBox.baseVal;
+      return { width: box.width, height: box.height };
     });
+    expect(viewBox.width).toBeGreaterThan(0);
+    expect(viewBox.height).toBeGreaterThan(0);
     const wideScrollHeight = (await state(page)).scrollHeight;
 
     await control(page, 'resize', 240);
@@ -1250,8 +1176,12 @@ test('keeps an offscreen Mermaid SVG and its ViewZone height synchronized across
     });
     expect(revealed.svgWidth).toBeGreaterThan(0);
     expect(revealed.svgHeight).toBeGreaterThan(0);
-    expect(revealed.svgWidth).toBeLessThan(720);
-    expect(Math.abs(revealed.svgAspectRatio - 3)).toBeLessThan(0.001);
+    expect(revealed.svgWidth).toBeLessThanOrEqual(viewBox.width + 1);
+    // Real viewBox sizes are fractional; layout rounds to device pixels.
+    const viewBoxRatio = viewBox.width / viewBox.height;
+    expect(
+      Math.abs(revealed.svgAspectRatio - viewBoxRatio) / viewBoxRatio,
+    ).toBeLessThan(0.01);
     expect(Math.abs(revealed.outer - revealed.inner)).toBeLessThanOrEqual(1);
     expect(Math.abs(revealed.style - revealed.inner)).toBeLessThanOrEqual(1);
   } finally {

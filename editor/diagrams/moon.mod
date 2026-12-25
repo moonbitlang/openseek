@@ -15,5 +15,6 @@ warnings = "+prefer_readonly_array+implicit_impl_as_method+test_unqualified_pack
 import {
   "moonbit-community/diago@0.6.5",
   "moonbit-community/graphviz@0.1.11",
+  "moonbit-community/mermaid@0.2.2",
   "moonbit-community/uml@0.4.4",
 }

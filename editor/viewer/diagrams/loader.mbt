@@ -1,8 +1,11 @@
 ///|
+/// An instantiated WasmGC module from `editor/diagrams`.
 #external
 priv type DiagramsModule
 
 ///|
+/// Fetches and instantiates one renderer module. Modules import only what they
+/// use, so every host import they may need is offered to each of them.
 // language = javascript
 extern "js" fn js_import_diagrams(
   url : String,
@@ -73,6 +76,9 @@ extern "js" fn js_import_diagrams(
   #|       finish_read_string: () => {},
   #|       get_env_var_exists: () => 0,
   #|       get_env_var: () => "",
+  #|     },
+  #|     __moonbit_time_unstable: {
+  #|       now: () => BigInt(Date.now()),
   #|     },
   #|     js_number_array: {
   #|       get: (array, index) => array[index],
@@ -165,4 +171,34 @@ fn DiagramsModule::renderer(
 ) -> Renderer {
   let export_name = kind.export_name()
   Renderer(source => self.js_call_export(export_name, source).to_option())
+}
+
+///|
+const MermaidExportName = "render_mermaid"
+
+///|
+// language = javascript
+extern "js" fn DiagramsModule::js_render_mermaid(
+  self : DiagramsModule,
+  export_name : String,
+  source : String,
+  theme : String,
+  id : String,
+) -> @js.Nullable[String] =
+  #| (mod, name, source, theme, id) => {
+  #|   try {
+  #|     const svg = mod[name](source, theme, id);
+  #|     return typeof svg === "string" ? svg : null;
+  #|   } catch {
+  #|     return null;
+  #|   }
+  #| }
+
+///|
+fn DiagramsModule::mermaid_renderer(self : DiagramsModule) -> MermaidRenderer {
+  MermaidRenderer((source, theme, id) => {
+    self
+    .js_render_mermaid(MermaidExportName, source, theme.name(), id)
+    .to_option()
+  })
 }

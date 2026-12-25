@@ -1008,6 +1008,7 @@ fn main {
   // supported root/common signature checked by the real embedding package.
   let _ = compile_external_viewer_api_contract
   @diagrams_svg.register_bundled()
+  @diagrams.use_mermaid_module("/mermaid.wasm")
   @languages.languages.register_markdown_comment_provider(
     LanguageId("moonbit"),
     EmbeddedAlignmentMarkdownProvider::{ },

@@ -41,8 +41,8 @@ test "resolve_asset_url_with_base applies safe same-origin release prefixes only
   )
   assert_eq(
     resolve_asset_url_with_base(
-      "/assets/mermaid/mermaid.esm.min.mjs", "/console/releases/2026.01.01",
+      "/assets/mermaid.wasm", "/console/releases/2026.01.01",
     ),
-    "/console/releases/2026.01.01/assets/mermaid/mermaid.esm.min.mjs",
+    "/console/releases/2026.01.01/assets/mermaid.wasm",
   )
 }

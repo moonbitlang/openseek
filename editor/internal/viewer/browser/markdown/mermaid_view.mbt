@@ -22,14 +22,13 @@ pub fn MermaidView::MermaidView(
         mermaid_theme=if dark_mode { Dark } else { Light },
         on_size_changed~,
       ),
-      local_mermaid_module_loader,
     ),
   }
 }
 
 ///|
 pub fn MermaidView::set_dark_mode(self : Self, dark_mode : Bool) -> Unit {
-  self.lifetime.rerender_mermaid(if dark_mode { "dark" } else { "light" })
+  self.lifetime.rerender_mermaid(if dark_mode { Dark } else { Light })
 }
 
 ///|

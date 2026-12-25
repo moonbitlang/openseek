@@ -18,30 +18,6 @@ const secondaryHover =
   `${secondaryRoot} .moonbit-viewer-markdown-hover-widget`;
 const diagramViewport = '.moonbit-viewer-markdown-diagram-viewport';
 const diagramContent = '.moonbit-viewer-markdown-diagram-content';
-const mermaidModulePath = '/mermaid/mermaid.esm.min.mjs';
-
-const fakeMarkdownDocumentMermaidModule = `
-  let currentTheme = '';
-
-  export function initialize(options) {
-    currentTheme = options.theme;
-  }
-
-  export async function render(id, source) {
-    return {
-      svg:
-        '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="180" ' +
-        'viewBox="0 0 480 180" data-mermaid-id="' + id + '" ' +
-        'data-mermaid-theme="' + currentTheme + '">' +
-        '<rect width="480" height="180" fill="#1f2937"/>' +
-        '<text x="16" y="36" fill="#f8fafc">' + source + '</text></svg>',
-      bindFunctions() {},
-    };
-  }
-
-  export default { initialize, render };
-`;
-
 async function diagramTransform(locator) {
   return locator.locator(diagramContent).evaluate((content) => {
     const matrix = new DOMMatrix(getComputedStyle(content).transform);
@@ -179,17 +155,6 @@ test('preserves safe external links', async ({
 test('mounts zoom and drag controls for D2, UML, and Mermaid in Markdown documents', async ({
   page,
 }, testInfo) => {
-  await page.route(`**${mermaidModulePath}`, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'text/javascript',
-      headers: {
-        'access-control-allow-origin': '*',
-        'cache-control': 'no-store',
-      },
-      body: fakeMarkdownDocumentMermaidModule,
-    }),
-  );
   const reporter = await installMoonBitReporter(page);
   try {
     await gotoBrowserScenario(page, 'markdown-document');

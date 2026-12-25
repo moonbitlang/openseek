@@ -119,9 +119,38 @@ async fn test_use_module_validation_and_shared_load() -> Unit {
 }
 
 ///|
+/// Minimal Wasm module whose `render_mermaid(source, theme, id)` returns its
+/// theme argument:
+/// ```wat
+/// (module
+///   (func (export "render_mermaid")
+///     (param externref externref externref) (result externref)
+///     (local.get 1)))
+/// ```
+let stub_mermaid_wasm : Bytes = b"\x00asm\x01\x00\x00\x00\x01\x08\x01`\x03ooo\x01o\x03\x02\x01\x00\x07\x12\x01\x0erender_mermaid\x00\x00\x0a\x06\x01\x04\x00 \x01\x0b"
+
+///|
+async fn test_use_mermaid_module() -> Unit {
+  assert_true(@diagrams.load_mermaid() is None)
+  defer @diagrams.unregister_mermaid()
+
+  // A module without `render_mermaid` is rejected.
+  @diagrams.use_mermaid_module(wasm_data_url(stub_diagrams_wasm))
+  ignore(@test.expect_error_async(() => @diagrams.load_mermaid()))
+
+  @diagrams.use_mermaid_module(wasm_data_url(stub_mermaid_wasm))
+  guard @diagrams.load_mermaid() is Some(renderer) else {
+    fail("expected Mermaid renderer from Wasm module")
+  }
+  assert_eq(renderer.render("graph", theme=Light, id="a"), Some("default"))
+  assert_eq(renderer.render("graph", theme=Dark, id="a"), Some("dark"))
+}
+
+///|
 async test "diagram registry lifecycle" {
   test_register_and_unregister()
   test_register_lazy_caches_result()
   test_load_distinguishes_unregistered_from_errors()
   test_use_module_validation_and_shared_load()
+  test_use_mermaid_module()
 }

@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "moonbitlang/editor-diagrams/mermaid"
+
+import {
+  "moonbitlang/editor-diagrams/js/nullable_string",
+}
+
+// Values
+pub fn render_mermaid(String, String, String) -> @nullable_string.NullableString
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

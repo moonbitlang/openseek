@@ -1,150 +1,32 @@
 ///|
+/// A Mermaid fence in rendered Markdown: its wrapper, which shows the source
+/// fallback until an SVG replaces it, and the source itself.
 priv struct MermaidDiagram {
   wrapper : @rdom.Element
   source : String
-  mut epoch : Int32
 }
 
 ///|
-priv struct MermaidRenderRequest {
-  lifetime : MarkdownDomLifetime
-  diagram : MermaidDiagram
-  epoch : Int32
-  theme : String
-  loader : MermaidModuleLoader
+/// Mermaid scopes each diagram's styles under `#id`, so every SVG in a
+/// document needs an id no other element has. The nonce keeps ids distinct
+/// across renderer copies in one page; the counter, within this one.
+priv struct MermaidIds {
+  nonce : String
+  mut last : Int32
 }
 
 ///|
-/// One serialized Mermaid runtime protects Mermaid's global initialize/render
-/// pair while leaving per-target freshness and DOM ownership in MoonBit.
-priv struct MermaidRuntime {
-  requests : Array[MermaidRenderRequest]
-  mut module_loader : MermaidModuleLoader?
-  mut module_api : MermaidApi?
-  mut running : Bool
-  mut id_nonce : String
-  mut next_diagram_id : Int32
-}
+let mermaid_ids : MermaidIds = { nonce: new_mermaid_id_nonce(), last: 0, }
 
 ///|
-let mermaid_runtime : MermaidRuntime = get_or_create_shared_mermaid_runtime(() => {
-  requests: [],
-  module_loader: None,
-  module_api: None,
-  running: false,
-  id_nonce: new_mermaid_id_nonce(),
-  next_diagram_id: 0,
-})
-
-///|
-/// Resolved against the document base unless the host sets a root-absolute or
-/// absolute URL, for pages whose route is not their resource directory.
-let mermaid_module_url : Ref[String] = Ref("mermaid/mermaid.esm.min.mjs")
-
-///|
-/// Where the realm's Mermaid module is loaded from. Set it before the first
-/// diagram renders; a module that already loaded is kept.
-pub fn set_mermaid_module_url(url : String) -> Unit {
-  mermaid_module_url.val = url
-}
-
-///|
-fn MermaidRuntime::enqueue(
-  self : MermaidRuntime,
-  request : MermaidRenderRequest,
-) -> Unit {
-  self.requests.push(request)
-  self.pump()
-}
-
-///|
-/// Advances the one realm-wide Mermaid queue. Mermaid configuration is global,
-/// so module loading, `initialize`, and `render` remain serialized even when
-/// different Viewer targets enqueue concurrently. Per-diagram epochs decide
-/// whether the eventual result may commit.
-///
-/// ```mermaid
-/// flowchart LR
-///   A[Pump] --> B{Running or<br>queue empty?}
-///   B -->|yes| C[Return]
-///   B -->|no| D[Dequeue oldest<br>request]
-///   D --> E[Load module or<br>reuse cached API]
-///   E --> F{Rendered and consumer<br>still current?}
-///   F -->|yes| G[Replace fallback<br>with SVG]
-///   F -->|no| H[Discard stale or<br>failed result]
-///   G --> I[Finish request,<br>pump again]
-///   H --> I
-/// ```
-fn MermaidRuntime::pump(self : MermaidRuntime) -> Unit {
-  if self.running || self.requests.is_empty() {
-    return
-  }
-  self.running = true
-  let request = self.requests.remove(0)
-  match (self.module_loader, self.module_api) {
-    (Some(loader), Some(api)) if same_mermaid_loader(loader, request.loader) =>
-      self.start_render(request, api)
-    _ => {
-      self.module_loader = Some(request.loader)
-      self.module_api = None
-      start_mermaid_module_load(
-        request.loader,
-        mermaid_module_url.val,
-        api => {
-          if self.module_loader is Some(loader) &&
-            same_mermaid_loader(loader, request.loader) {
-            self.module_api = Some(api)
-          }
-          self.start_render(request, api)
-        },
-        () => {
-          if self.module_loader is Some(loader) &&
-            same_mermaid_loader(loader, request.loader) {
-            self.module_api = None
-          }
-          self.finish_request()
-        },
-      )
-    }
-  }
-}
-
-///|
-fn MermaidRuntime::start_render(
-  self : MermaidRuntime,
-  request : MermaidRenderRequest,
-  api : MermaidApi,
-) -> Unit {
-  start_mermaid_api_render(
-    api,
-    if request.theme == "light" {
-      "default"
-    } else {
-      "dark"
-    },
-    self.next_id(request.lifetime.owner_document),
-    request.diagram.source,
-    result => request.commit(result),
-    () => (),
-    () => self.finish_request(),
-  )
-}
-
-///|
-fn MermaidRuntime::finish_request(self : MermaidRuntime) -> Unit {
-  self.running = false
-  self.pump()
-}
-
-///|
-fn MermaidRuntime::next_id(
-  self : MermaidRuntime,
+fn MermaidIds::next(
+  self : MermaidIds,
   owner_document : @rdom.Document,
 ) -> String {
   while true {
-    self.next_diagram_id += 1
-    let id = "moonbit-markdown-mermaid-\{self.id_nonce}-\{self.next_diagram_id.to_string()}"
-    if mermaid_id_is_available(owner_document, id) {
+    self.last += 1
+    let id = "moonbit-markdown-mermaid-\{self.nonce}-\{self.last.to_string()}"
+    if document_id_is_available(owner_document, id) {
       return id
     }
   }
@@ -152,34 +34,139 @@ fn MermaidRuntime::next_id(
 }
 
 ///|
-fn MermaidRenderRequest::is_current(self : MermaidRenderRequest) -> Bool {
-  self.lifetime.is_current() &&
-  self.diagram.epoch == self.epoch &&
-  markdown_target_contains_if_supported(
-    self.lifetime.target,
-    self.diagram.wrapper,
-  )
+/// Elements that run code, load documents, take input, or animate attributes;
+/// a Mermaid SVG needs none of them.
+const MermaidForbiddenElements : String = "script, iframe, frame, frameset, object, embed, applet, base, link, meta, form, input, button, textarea, select, animate, animateMotion, animateTransform, set, discard, handler, listener"
+
+///|
+/// Attributes that name a resource. In a Mermaid SVG only same-document
+/// references (`#id`) may stay; `img` sources and `a` targets go through the
+/// Markdown image and link policies instead.
+fn is_mermaid_url_attribute(name : String) -> Bool {
+  name
+  is ("href"
+  | "xlink:href"
+  | "src"
+  | "srcset"
+  | "srcdoc"
+  | "action"
+  | "formaction"
+  | "background"
+  | "poster"
+  | "data")
 }
 
 ///|
-fn MermaidRenderRequest::commit(
-  self : MermaidRenderRequest,
-  result : MermaidRenderResult,
-) -> Unit {
-  guard self.is_current() else { return }
-  let mut committed = false
-  with_mermaid_render_svg(result, svg => {
-    if self.is_current() {
-      self.diagram.wrapper.set_inner_html(svg)
-      self.diagram.wrapper.set_attribute("data-mermaid-state", "rendered")
-      committed = true
+/// Parses a Mermaid SVG inert and applies the policy that makes it safe to
+/// insert. Its labels can carry HTML from the diagram's author, and
+/// mermaid.mbt does not run mermaid.js's DOMPurify pass, so
+/// `<img onerror=...>` in a label would otherwise execute: this drops active
+/// elements and every event handler, keeps only `#` references, and applies
+/// the remote-image and link policies to `img` and `a`.
+fn MarkdownDomLifetime::sanitized_mermaid_svg(
+  self : MarkdownDomLifetime,
+  svg : String,
+) -> MarkdownParsedContent {
+  let content = parse_markdown_content(self.owner_document, svg)
+  for element in markdown_content_query_all(content, MermaidForbiddenElements) {
+    remove_markdown_element(element)
+  }
+  // The SVG's own stylesheet is scoped under its id; one inside an HTML label
+  // is the author's and would restyle the page.
+  for style in markdown_content_query_all(content, "foreignObject style") {
+    remove_markdown_element(style)
+  }
+  for element in markdown_content_query_all(content, "*") {
+    let tag = markdown_element_tag(element)
+    // Mermaid writes node links as `xlink:href`; the link policy reads `href`.
+    if tag == "a" &&
+      element.get_attribute("href") is None &&
+      element.get_attribute("xlink:href") is Some(target) {
+      element.set_attribute("href", target)
     }
+    for name in markdown_attribute_names(element) {
+      let lower = name.to_lower()
+      if lower.has_prefix("on") ||
+        (
+          is_mermaid_url_attribute(lower) &&
+          !(tag == "img" && lower == "src") &&
+          !(tag == "a" && lower == "href") &&
+          !markdown_attribute_or_empty(element, name).trim().has_prefix("#")
+        ) {
+        element.remove_attribute(name)
+      }
+    }
+  }
+  self.postprocess_images(
+    content,
+    self.options.base_uri,
+    self.options.allow_remote_images,
+  )
+  self.postprocess_anchors(
+    content,
+    self.options.base_uri,
+    self.options.action_handler,
+  )
+  content
+}
+
+///|
+/// Requests every Mermaid wrapper of this lifetime in `theme`. Drawing starts
+/// after the caller returns, even once the renderer is loaded, so the size
+/// callback never runs inside `render_markdown`. Only the newest request of a
+/// live lifetime commits.
+fn MarkdownDomLifetime::rerender_mermaid(
+  self : MarkdownDomLifetime,
+  theme : @diagrams.MermaidTheme,
+) -> Unit {
+  guard self.active && !self.mermaid_diagrams.is_empty() else { return }
+  self.mermaid_epoch += 1
+  let epoch = self.mermaid_epoch
+  queue_markdown_microtask(() => {
+    @js.Promise::from_async(() => self.draw_mermaid(theme, epoch)) |> ignore
   })
-  |> ignore
-  guard committed else { return }
-  try_bind_mermaid_result(result, self.diagram.wrapper)
-  if self.is_current() &&
-    self.lifetime.options.on_size_changed is Some(on_size_changed) {
+}
+
+///|
+fn MarkdownDomLifetime::is_current_mermaid_request(
+  self : MarkdownDomLifetime,
+  epoch : Int32,
+) -> Bool {
+  self.is_current() && self.mermaid_epoch == epoch
+}
+
+///|
+/// Loads the renderer on first use and replaces each fallback or previous SVG.
+/// A diagram Mermaid rejects, or a renderer that fails to load, leaves what is
+/// shown; a later request retries. The size callback runs once if anything
+/// changed.
+async fn MarkdownDomLifetime::draw_mermaid(
+  self : MarkdownDomLifetime,
+  theme : @diagrams.MermaidTheme,
+  epoch : Int32,
+) -> Unit {
+  guard self.is_current_mermaid_request(epoch) else { return }
+  guard (@diagrams.load_mermaid() catch { _ => None }) is Some(renderer) else {
+    return
+  }
+  let mut rendered_any = false
+  for diagram in self.mermaid_diagrams {
+    guard self.is_current_mermaid_request(epoch) else { return }
+    guard markdown_target_contains_if_supported(self.target, diagram.wrapper) else {
+      continue
+    }
+    let id = mermaid_ids.next(self.owner_document)
+    guard renderer.render(diagram.source, theme~, id~) is Some(svg) else {
+      continue
+    }
+    replace_target_with_markdown_content(
+      diagram.wrapper,
+      self.sanitized_mermaid_svg(svg),
+    )
+    diagram.wrapper.set_attribute("data-mermaid-state", "rendered")
+    rendered_any = true
+  }
+  if rendered_any && self.options.on_size_changed is Some(on_size_changed) {
     on_size_changed()
   }
 }
