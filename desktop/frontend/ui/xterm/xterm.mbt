@@ -155,121 +155,21 @@ fn xterm_module() -> @js.Value? {
 }
 
 ///|
-/// Inspect `document.fonts` for web font families referenced by `font_family`.
-/// Returns `{ families, hasUnloaded }` where `families` lists only the
-/// requested families registered in `document.fonts` (ignoring system fallback
-/// fonts) and `hasUnloaded` is `true` if any matching `FontFace` is not yet
-/// `"loaded"`.
-// language = javascript
-extern "js" fn inspect_web_fonts(font_family : String) -> @js.Value =
-  #|(fontFamily) => {
-  #|  const doc = globalThis.document;
-  #|  if (!doc || !doc.fonts) return { families: [], hasUnloaded: false };
-  #|  const unquote = (s) =>
-  #|    s.length >= 2 &&
-  #|    ((s[0] === '"' && s[s.length - 1] === '"') ||
-  #|      (s[0] === "'" && s[s.length - 1] === "'"))
-  #|      ? s.slice(1, -1)
-  #|      : s;
-  #|  const requested = fontFamily
-  #|    .split(",")
-  #|    .map((part) => unquote(part.trim()))
-  #|    .filter(Boolean);
-  #|  if (requested.length === 0) return { families: [], hasUnloaded: false };
-  #|  const byFamily = new Map();
-  #|  for (const face of doc.fonts) {
-  #|    const name = unquote(String(face.family || "").trim());
-  #|    if (!name) continue;
-  #|    const list = byFamily.get(name);
-  #|    if (list) list.push(face);
-  #|    else byFamily.set(name, [face]);
-  #|  }
-  #|  const families = [];
-  #|  const seen = new Set();
-  #|  let hasUnloaded = false;
-  #|  for (const name of requested) {
-  #|    if (seen.has(name)) continue;
-  #|    seen.add(name);
-  #|    const faces = byFamily.get(name);
-  #|    if (!faces) continue;
-  #|    families.push(name);
-  #|    if (faces.some((face) => face.status !== "loaded")) {
-  #|      hasUnloaded = true;
-  #|    }
-  #|  }
-  #|  return { families, hasUnloaded };
-  #|}
-
-///|
-/// Best-effort preload of registered web fonts referenced by `font_family` via
-/// `@xterm/addon-web-fonts`'s `loadFonts` before the first `term.open()` so
-/// initial cell measurements and WebGL glyph atlases use the real font metrics.
-// language = javascript
-extern "js" fn preload_web_fonts(
-  module_ : @js.Value,
-  font_family : String,
-) -> @js.Promise[Unit] =
-  #|async (mod, fontFamily) => {
-  #|  try {
-  #|    const doc = globalThis.document;
-  #|    if (!doc || !doc.fonts || typeof mod?.loadFonts !== "function") return;
-  #|    if (doc.fonts.ready) await doc.fonts.ready;
-  #|    const unquote = (s) =>
-  #|      s.length >= 2 &&
-  #|      ((s[0] === '"' && s[s.length - 1] === '"') ||
-  #|        (s[0] === "'" && s[s.length - 1] === "'"))
-  #|        ? s.slice(1, -1)
-  #|        : s;
-  #|    const requested = fontFamily
-  #|      .split(",")
-  #|      .map((part) => unquote(part.trim()))
-  #|      .filter(Boolean);
-  #|    if (requested.length === 0) return;
-  #|    const registered = new Set();
-  #|    for (const face of doc.fonts) {
-  #|      const name = unquote(String(face.family || "").trim());
-  #|      if (name) registered.add(name);
-  #|    }
-  #|    const matched = [];
-  #|    const seen = new Set();
-  #|    for (const name of requested) {
-  #|      if (!seen.has(name) && registered.has(name)) {
-  #|        seen.add(name);
-  #|        matched.push(name);
-  #|      }
-  #|    }
-  #|    if (matched.length > 0) {
-  #|      await mod.loadFonts(matched);
-  #|    }
-  #|  } catch (_err) {
-  #|    // Best-effort: never block terminal mounting if a web font fails to load.
-  #|  }
-  #|}
-
-///|
-/// Trigger `WebFontsAddon.relayout()` and run `on_done` once settled, swallowing
-/// any rejection so a failed webfont download cannot produce an unhandled
-/// rejection or stall mounting.
-// language = javascript
-extern "js" fn trigger_web_fonts_relayout(
-  addon : @js.Value,
-  on_done : () -> Unit,
-) -> Unit =
-  #|(addon, onDone) => {
-  #|  try {
-  #|    const result = addon.relayout();
-  #|    if (result && typeof result.then === "function") {
-  #|      result.then(
-  #|        () => onDone(),
-  #|        () => {},
-  #|      );
-  #|    } else {
-  #|      onDone();
-  #|    }
-  #|  } catch (_err) {
-  #|    // Ignore relayout failures; fallback font metrics remain active.
-  #|  }
-  #|}
+/// Best-effort preload of registered web fonts in `font_family` via the helper
+/// bundled in `xterm-entry.js` before the first `term.open()`.
+async fn preload_web_fonts(module_ : @js.Value, font_family : String) -> Unit {
+  guard js_prop(module_, "preloadWebFonts") is Some(_) else { return }
+  let promise : @js.Promise[Unit] = @js.Error_::wrap(() => {
+    module_.apply_with_string("preloadWebFonts", [
+      @js.Value::cast_from(font_family),
+    ])
+  }) catch {
+    _ => return
+  }
+  promise.wait() catch {
+    _ => ()
+  }
+}
 
 ///|
 /// Load `/assets/xterm.css` and `/assets/xterm.js` in parallel via `LazyModule`
@@ -292,9 +192,7 @@ let xterm_loader : @base_browser.LazyModule[@js.Value] = @base_browser.LazyModul
     guard xterm_module() is Some(module_) else {
       fail("xterm script did not register __openseek_xterm")
     }
-    preload_web_fonts(module_, terminal_style().font_family).wait() catch {
-      _ => ()
-    }
+    preload_web_fonts(module_, terminal_style().font_family)
     module_
   },
 )
@@ -832,32 +730,30 @@ priv suberror XtermInitError {
 }
 
 ///|
-/// Attach `@xterm/addon-web-fonts` with `initialRelayout = false` so preloaded
-/// fonts do not force a redundant WebGL atlas clear on every tab mount. When
-/// any registered web font in `font_family` is still loading, trigger a single
-/// `relayout()` and refit once ready.
+/// Attach `@xterm/addon-web-fonts` via `xterm-entry.js`'s `attachWebFonts`
+/// helper and refit if a deferred relayout completes while still mounted.
 fn MountedTerm::install_web_fonts(
   self : MountedTerm,
   module_ : @js.Value,
   font_family : String,
 ) -> Unit {
   guard !self.unmounted && !self.disposed else { return }
-  guard js_prop(module_, "WebFontsAddon") is Some(ctor) else { return }
+  guard js_prop(module_, "attachWebFonts") is Some(_) else { return }
+  let on_relayout = () => {
+    guard !self.unmounted && !self.disposed else { return }
+    ignore(self.request_fit())
+  }
   let addon : @js.Value = @js.Error_::wrap(() => {
-    let instance : @js.Value = ctor.new([@js.Value::cast_from(false)])
-    let _ : @js.Value = self.term.apply_with_string("loadAddon", [instance])
-    instance
+    module_.apply_with_string("attachWebFonts", [
+      self.term,
+      @js.Value::cast_from(font_family),
+      @js.Value::cast_from(on_relayout),
+    ])
   }) catch {
     _ => return
   }
-  self.disposables.push(addon)
-  let info = inspect_web_fonts(font_family)
-  let has_unloaded : Bool = info.get_with_string("hasUnloaded")
-  if has_unloaded && js_prop(addon, "relayout") is Some(_) {
-    trigger_web_fonts_relayout(addon, () => {
-      guard !self.unmounted && !self.disposed else { return }
-      ignore(self.request_fit())
-    })
+  if !addon.is_undefined() && !addon.is_null() {
+    self.disposables.push(addon)
   }
 }
 
