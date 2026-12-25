@@ -112,9 +112,6 @@ jobs:
         with:
           cache-moonbit-seed: "true"
 
-      - name: Set up Binaryen
-        uses: ./.github/actions/setup-binaryen
-
       - name: Build Windows app
         env:
           CL: /bigobj

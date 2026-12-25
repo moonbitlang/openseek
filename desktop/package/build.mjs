@@ -442,7 +442,7 @@ export class Build {
     const result = spawnSync("wasm-opt", ["--version"], { encoding: "utf8", shell: false });
     if (result.error) {
       throw new Error(
-        `wasm-opt >= ${MinWasmOptVersion} (Binaryen) is required for release builds ` +
+        `wasm-opt >= ${MinWasmOptVersion} (Binaryen) is required for release browser builds ` +
         `(install via \`brew install binaryen\` or from https://github.com/WebAssembly/binaryen/releases): ${result.error.message}`,
       );
     }
@@ -451,7 +451,7 @@ export class Build {
     const version = match ? Number.parseInt(match[1], 10) : NaN;
     if (result.status !== 0 || !Number.isFinite(version) || version < MinWasmOptVersion) {
       throw new Error(
-        `wasm-opt >= ${MinWasmOptVersion} is required for release builds; got "${output || `exit ${result.status}`}"`,
+        `wasm-opt >= ${MinWasmOptVersion} is required for release browser builds; got "${output || `exit ${result.status}`}"`,
       );
     }
     return "wasm-opt";
@@ -566,7 +566,7 @@ export class Build {
     await mkdir(join(root, "web/viz"), { recursive: true });
     await mkdir(join(root, "bin"), { recursive: true });
     await cp(join(this.desktop, "skills"), join(root, "skills"), { recursive: true });
-    await this.stageFrontend(join(root, "web"), profile, profile === "release");
+    await this.stageFrontend(join(root, "web"), profile);
     await cp(join(this.repo, "web/index.html"), join(root, "web/viz/index.html"));
     await cp(join(this.repo, `_build/js/${profile}/build/moonbitlang/openseek-viz-app/openseek-viz-app.js`), join(root, "web/viz/viz_app.js"));
     const suffix = this.command === "windows" ? ".exe" : "";

@@ -197,9 +197,6 @@ jobs:
       - name: Set up MoonBit
         uses: ./.github/actions/setup-moonbit
 
-      - name: Set up Binaryen
-        uses: ./.github/actions/setup-binaryen
-
       # Stamp only this runner's checkout. The three Desktop module manifests
       # and Proton's package.version must agree before packaging.
       - name: Stamp release version
@@ -409,9 +406,6 @@ jobs:
         uses: ./.github/actions/setup-proton
         with:
           cache-moonbit-seed: "true"
-
-      - name: Set up Binaryen
-        uses: ./.github/actions/setup-binaryen
 
       - name: Stamp release version
         shell: bash
