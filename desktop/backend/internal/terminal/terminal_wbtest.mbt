@@ -52,6 +52,50 @@ async fn wait_for_exit(pushes : @async.Queue[TerminalPush]) -> Unit {
 
 ///|
 #cfg(not(platform="windows"))
+async test "the first shell command runs in the new standalone conversation directory" {
+  let home = @pathx.Path(@fs.realpath(@fs.tmpdir(prefix="terminal-"))).resolve()
+  defer @fs.remove(home.to_string(), recursive=true)
+  let workspaces = @workspaces.Registry(home=home.to_path())
+  guard @session_store.conversation_scope(workspaces) is Some(scope) else {
+    fail("expected a conversation scope")
+  }
+  let payload : @protocol.TerminalOpenPayload = {
+    session: "first",
+    workspace: Some(scope.workspace.resource_path()),
+    cols: 80,
+    rows: 24,
+    command: Some("pwd > cwd.txt"),
+  }
+  @async.with_task_group(group => {
+    let state = TerminalState()
+    defer state.shutdown()
+    let pushes = new_push_queue()
+    group.spawn_bg(allow_failure=true, () => {
+      state.run_pump(push => pushes.put(push))
+    })
+    ignore(state.open(payload, engine="unused", source=External, workspaces~))
+    @async.with_timeout(5000, () => wait_for_exit(pushes))
+    guard scope.conversation_directory(payload.session) is Ready(dir) else {
+      fail("expected the command to bind a conversation directory")
+    }
+    assert_eq(
+      @fs.read_text(dir.join("cwd.txt").to_string()).trim().to_owned(),
+      dir.to_string(),
+    )
+    @fs.remove(dir.to_string(), recursive=true)
+    try {
+      ignore(state.open(payload, engine="unused", source=External, workspaces~))
+      fail("opening a terminal must not restore a missing directory")
+    } catch {
+      @session_store.StoreError(_) => ()
+      error => raise error
+    }
+    assert_false(@fs.exists(dir.to_string()))
+  })
+}
+
+///|
+#cfg(not(platform="windows"))
 async test "terminal session round-trips output and reports exit" {
   @async.with_task_group(group => {
     let state = TerminalState()

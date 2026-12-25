@@ -1118,6 +1118,7 @@ fn Model::cloud_composer_input_for(
       editing_queue=conversation.queue_edit is Some(_),
     ),
     history,
+    workspace: root,
     root,
     cloud_access: self.account.map(account => {
       token: account.token,

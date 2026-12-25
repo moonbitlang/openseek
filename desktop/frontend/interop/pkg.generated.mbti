@@ -114,7 +114,7 @@ pub fn ChannelId::uri_authority(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CheckoutPlacement {
-  Scratch(root~ : @common.Uri?)
+  Scratch(store~ : @common.Uri?, root~ : @common.Uri?)
   WorkspaceRoot(root~ : @common.Uri)
   Worktree(project~ : @common.Uri, name~ : String, root~ : @common.Uri)
   MissingWorktree(project~ : @common.Uri, name~ : String)
@@ -123,6 +123,7 @@ pub fn CheckoutPlacement::checkout_root(Self) -> @common.Uri?
 pub fn CheckoutPlacement::is_ready(Self) -> Bool
 pub fn CheckoutPlacement::project_root(Self) -> @common.Uri?
 pub fn CheckoutPlacement::same_identity(Self, Self) -> Bool
+pub fn CheckoutPlacement::workspace(Self) -> @common.Uri?
 pub fn CheckoutPlacement::worktree_name(Self) -> String?
 
 #derive(Eq, Hash, @debug.Debug)

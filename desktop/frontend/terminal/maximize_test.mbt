@@ -3,7 +3,7 @@ test "Target::readiness classifies ready, unresolved, and unavailable targets" {
   let target = @terminal.Target(
     channel=@interop.Local,
     session="maximize-test",
-    placement=Some(@interop.Scratch(root=None)),
+    placement=Some(@interop.Scratch(store=None, root=None)),
     connected=true,
   )
   assert_eq(target.readiness(), @terminal.Ready)
@@ -20,7 +20,7 @@ test "Target::readiness classifies ready, unresolved, and unavailable targets" {
     @terminal.Target(
       channel=@interop.Local,
       session="maximize-test",
-      placement=Some(@interop.Scratch(root=None)),
+      placement=Some(@interop.Scratch(store=None, root=None)),
       connected=false,
     ).readiness(),
     @terminal.Unavailable,

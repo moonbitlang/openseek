@@ -75,11 +75,11 @@ async test "session workspace dir follows the worktree mapping while it exists" 
   stage_worktree_placements(ws, [("wt", "openseek/wt", Some("s-wt"))])
   @fsx.ensure_dir(ws.join(".worktrees/wt").to_path())
   assert_eq(
-    @work_dir.of_session("s-wt", workspaces~).map(dir => dir.to_string()),
+    @work_dir.session_cwd("s-wt", workspaces~).map(dir => dir.to_string()),
     Some(ws.join(".worktrees/wt").to_string()),
   )
   assert_eq(
-    @work_dir.of_session("s-plain", workspaces~).map(dir => dir.to_string()),
+    @work_dir.session_cwd("s-plain", workspaces~).map(dir => dir.to_string()),
     Some(ws.to_string()),
   )
   // The workspace hint refines to the worktree too — the FS bridge sends the
@@ -107,8 +107,20 @@ async test "session workspace dir follows the worktree mapping while it exists" 
   )
   // Deleting the checkout retains the binding but removes the usable root:
   // every session-scoped operation refuses until Repair recreates it.
+  guard @work_dir.Workspace::resolve("s-wt", workspace=ws_resource, workspaces~)
+    is Some(target) else {
+    fail("expected a registered workspace")
+  }
+  assert_eq(target.prepare(), ws.join(".worktrees/wt"))
   @fs.remove(ws.join(".worktrees/wt").to_string(), recursive=true)
-  assert_true(@work_dir.of_session("s-wt", workspaces~) is None)
+  assert_true(target.lookup() is Missing)
+  try target.prepare() catch {
+    @worktree.WorktreeError::WorktreeError(_) => ()
+    error => raise error
+  } noraise {
+    _ => fail("a missing worktree must not fall back to the project")
+  }
+  assert_true(@work_dir.session_cwd("s-wt", workspaces~) is None)
   assert_true(
     @work_dir.resolve_in_workspace(
       "s-wt",
@@ -382,7 +394,6 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
   // main checkout: file/terminal resolution returns no root, and a run reports
   // the missing checkout without exposing the registry name.
   assert_true(@worktree.tree_dir(repo, "s-vanish") is None)
-  assert_true(@work_dir.of_session("s-vanish", workspaces~) is None)
   assert_true(@work_dir.session_cwd("s-vanish", workspaces~) is None)
   assert_true(
     @work_dir.resolve_in_workspace(

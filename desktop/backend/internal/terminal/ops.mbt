@@ -19,18 +19,23 @@ fn @protocol.TerminalInputPayload::bytes(
 pub async fn TerminalState::open(
   self : TerminalState,
   payload : @protocol.TerminalOpenPayload,
+  workspaces~ : @workspaces.Registry,
   engine~ : String,
   runtime_dir? : @pathx.Path,
   source~ : @moonbit.ToolchainSource,
 ) -> @protocol.TerminalOpenReply {
-  guard @work_dir.resolve_in_workspace(
+  if payload.command is Some(command) && command.is_blank() {
+    raise EmptyCommand
+  }
+  guard @work_dir.Workspace::resolve(
       payload.session,
-      "",
       workspace?=payload.workspace,
+      workspaces~,
     )
-    is Some(root) else {
+    is Some(workspace) else {
     raise NoWorkspace
   }
+  let root = workspace.prepare()
   // Match the engine and language services: a packaged MoonBit seed wins when
   // present. Queue one combined path update after shell startup so rc/profile
   // files cannot overwrite the selection. Its entries leave the final order as
@@ -47,7 +52,6 @@ pub async fn TerminalState::open(
   // A `!` command is the session's only process: no login shell starts, so
   // there is no prompt to activate and the path rides the command's own argv.
   if payload.command is Some(command) {
-    guard !command.is_blank() else { raise EmptyCommand }
     let id = self.spawn(
       cwd=root.to_string(),
       cols=payload.cols,

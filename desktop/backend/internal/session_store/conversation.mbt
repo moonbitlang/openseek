@@ -50,17 +50,32 @@ async fn present(dir : @pathx.Absolute) -> Bool {
 }
 
 ///|
+/// A draft and a removed checkout both lack a path, but only the draft
+/// permits automatic allocation.
+#derive(Eq, Debug)
+pub(all) enum Directory {
+  Ready(@pathx.Absolute)
+  Pending
+  Missing
+}
+
+///|
 pub async fn Scope::conversation_directory(
   self : Scope,
   session : String,
-) -> @pathx.Absolute? {
+) -> Directory {
   let id = conversation_id(session)
-  guard self.bindings().get(id) is Some(owner) else { return None }
+  self.directory_for_owner(self.bindings().get(id))
+}
+
+///|
+async fn Scope::directory_for_owner(self : Scope, owner : String?) -> Directory {
+  guard owner is Some(owner) else { return Pending }
   let dir = @conversation.directory(self.workspace, owner)
   if present(dir) {
-    Some(dir)
+    Ready(dir)
   } else {
-    None
+    Missing
   }
 }
 
@@ -79,28 +94,28 @@ pub async fn Scope::inspect_conversation(
   }
   defer (if lock is Some(lock) { lock.release() })
   let bindings = self.bindings()
-  guard bindings.get(id) is Some(owner) else {
-    guard !recreate else {
-      raise StoreError("no conversation directory to recreate")
+  let owner = bindings.get(id)
+  let directory = match self.directory_for_owner(owner) {
+    Pending => {
+      guard !recreate else {
+        raise StoreError("no conversation directory to recreate")
+      }
+      ignore(@conversation.directory(self.workspace, id))
+      Pending
     }
-    ignore(@conversation.directory(self.workspace, id))
-    return { workspace, directory: None, missing: false, shared: false, }
+    Missing if recreate && owner is Some(name) =>
+      Ready(@conversation.ensure_directory(self.workspace, name))
+    status => status
   }
-  let dir = @conversation.directory(self.workspace, owner)
-  let exists = present(dir)
-  if !exists && recreate {
-    ignore(@conversation.ensure_directory(self.workspace, owner))
-  }
-  let missing = !exists && !recreate
   {
     workspace,
-    directory: if missing {
-      None
-    } else {
-      Some(dir.resource_path())
+    directory: match directory {
+      Ready(dir) => Some(dir.resource_path())
+      _ => None
     },
-    missing,
-    shared: bindings.iter().any(pair => pair.0 != id && pair.1 == owner),
+    missing: directory is Missing,
+    shared: owner is Some(name) &&
+    bindings.iter().any(pair => pair.0 != id && pair.1 == name),
   }
 }
 
@@ -119,14 +134,13 @@ pub async fn Scope::ensure_conversation(
     raise StoreError("conversation is archived or being deleted")
   }
   let bindings = self.bindings()
-  if bindings.get(id) is Some(owner) {
-    let dir = @conversation.directory(self.workspace, owner)
-    guard present(dir) else {
+  match self.directory_for_owner(bindings.get(id)) {
+    Ready(dir) => return dir
+    Missing =>
       raise StoreError(
         "conversation directory is missing; confirm recreation before continuing",
       )
-    }
-    return dir
+    Pending => ()
   }
   guard id == session else {
     raise StoreError("parent conversation has no directory")

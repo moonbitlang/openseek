@@ -93,6 +93,7 @@ pub fn view(
   locale~ : @rabbita.Val[@i18n.Locale],
   props~ : @rabbita.Val[Props],
   on_panel_action~ : (PanelAction) -> @cmd.Cmd,
+  on_workspace_prepared~ : (@interop.ConversationKey) -> @cmd.Cmd,
   on_command_not_started~ : (String, String) -> @cmd.Cmd,
   on_command_finished~ : (String, Int32?, String, Bool) -> @cmd.Cmd,
   on_link~ : (String) -> @cmd.Cmd,
@@ -113,7 +114,20 @@ pub fn view(
       (next, @cmd.batch([cmd, next.sync_host_routes(emit, initial.target)]))
     },
     update=(current, input, msg, emit) => {
-      step(emit, callbacks, current, input, msg)
+      let (next, command) = step(emit, callbacks, current, input, msg)
+      if msg is Opened(key~, ..) &&
+        current.tab_by_key(key) is Some(tab) &&
+        tab.workspace.channel() is Host(channel) {
+        (
+          next,
+          @cmd.batch([
+            command,
+            on_workspace_prepared({ channel, session: tab.session, }),
+          ]),
+        )
+      } else {
+        (next, command)
+      }
     },
     subscriptions=(_, _, emit) => {
       @sub.custom_sub(

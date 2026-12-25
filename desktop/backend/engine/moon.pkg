@@ -36,6 +36,7 @@ import {
   "openseek_desktop/backend/internal/workflow",
   "openseek_desktop/backend/uuid",
   "openseek_desktop/backend/internal/worktree",
+  "openseek_desktop/backend/internal/work_dir",
   "openseek_desktop/backend/internal/workspaces",
   "openseek_desktop/backend/resources",
   "moonbitlang/core/async",
@@ -52,7 +53,6 @@ import {
 import {
   "moonbitlang/core/async/socket",
   "moonbitlang/moonbit365_workspace/git" @gitx,
-  "openseek_desktop/backend/internal/work_dir",
 } for "wbtest"
 
 import {
