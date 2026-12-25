@@ -27,7 +27,7 @@
     "windows": {
       "package": {
         "sign": {
-          "binaries": ["seekmoon/bin/openseek.exe"]
+          "binaries": ["seekmoon/**"]
         }
       }
     }
