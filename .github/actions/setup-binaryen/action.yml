@@ -37,6 +37,14 @@ runs:
             asset="binaryen-${tag}-x86_64-macos.tar.gz"
             sha="d79456af91d338282f04bce729445c84da569442b91fb1f0eab2c94175ed99ac"
             ;;
+          Windows-X64)
+            asset="binaryen-${tag}-x86_64-windows.tar.gz"
+            sha="ef0abc38c2ff255e767709ee8796597bfb728f3eb5715eed9041b6398ac7ed16"
+            ;;
+          Windows-ARM64)
+            asset="binaryen-${tag}-arm64-windows.tar.gz"
+            sha="f623aa770cf721a94c1894ba1f856585551a3187425151ffbefd4faea9e0d5f1"
+            ;;
           *)
             echo "::error::Unsupported runner for setup-binaryen: ${RUNNER_OS}-${RUNNER_ARCH}"
             exit 1
@@ -57,10 +65,20 @@ runs:
         tar -xzf "$archive" -C "$dest" --strip-components=1
         rm -f "$archive"
 
-    - name: Add Binaryen to PATH
+    - name: Add Binaryen to PATH (Unix)
+      if: runner.os != 'Windows'
       shell: bash
       run: |
         set -euo pipefail
         bin_dir="$HOME/.local/binaryen-version_134.a/bin"
         echo "$bin_dir" >> "$GITHUB_PATH"
         "$bin_dir/wasm-opt" --version
+
+    - name: Add Binaryen to PATH (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $binDir = "$env:USERPROFILE\.local\binaryen-version_134.a\bin"
+        $binDir >> $env:GITHUB_PATH
+        & "$binDir\wasm-opt.exe" --version
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
