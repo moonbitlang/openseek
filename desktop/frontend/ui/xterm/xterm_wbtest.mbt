@@ -694,3 +694,72 @@ test "detach_listeners disposes WebGL context-loss listener without forcing DOM 
   assert_true(handle.mounted.webgl is Disabled)
   assert_eq((state.get_with_string("disposeCalls") : Int32), 1)
 }
+
+///|
+// language = javascript
+extern "js" fn make_mock_unicode_term(throw_on_activate : Bool) -> @js.Value =
+  #|(throwOnActivate) => {
+  #|  const state = {
+  #|    constructCalls: 0,
+  #|    loadAddonCalls: 0,
+  #|    registeredVersions: [],
+  #|  };
+  #|  const unicode = {
+  #|    activeVersion: "6",
+  #|    register(provider) {
+  #|      state.registeredVersions.push(provider.version);
+  #|    },
+  #|  };
+  #|  const term = {
+  #|    unicode,
+  #|    loadAddon(addon) {
+  #|      state.loadAddonCalls += 1;
+  #|      if (throwOnActivate) throw new Error("allowProposedApi disabled");
+  #|      if (typeof addon.activate === "function") addon.activate(term);
+  #|    },
+  #|  };
+  #|  class MockUnicode11Addon {
+  #|    constructor() {
+  #|      state.constructCalls += 1;
+  #|    }
+  #|    activate(t) {
+  #|      t.unicode.register({ version: "11" });
+  #|    }
+  #|    dispose() {}
+  #|  }
+  #|  return {
+  #|    state,
+  #|    term,
+  #|    mod: { Unicode11Addon: MockUnicode11Addon },
+  #|  };
+  #|}
+
+///|
+test "install_unicode11 registers Unicode11Addon and activates version 11" {
+  let fixture = make_mock_unicode_term(false)
+  let term : @js.Value = fixture.get_with_string("term")
+  let mod : @js.Value = fixture.get_with_string("mod")
+  let state : @js.Value = fixture.get_with_string("state")
+  install_unicode11(term, mod)
+  assert_eq((state.get_with_string("constructCalls") : Int32), 1)
+  assert_eq((state.get_with_string("loadAddonCalls") : Int32), 1)
+  let unicode : @js.Value = term.get_with_string("unicode")
+  assert_eq((unicode.get_with_string("activeVersion") : String), "11")
+}
+
+///|
+test "install_unicode11 falls back cleanly when addon is absent or throws" {
+  // Missing Unicode11Addon on module leaves default Unicode 6 untouched.
+  let fixture1 = make_mock_unicode_term(false)
+  let term1 : @js.Value = fixture1.get_with_string("term")
+  install_unicode11(term1, @js.Object::new().to_value())
+  let unicode1 : @js.Value = term1.get_with_string("unicode")
+  assert_eq((unicode1.get_with_string("activeVersion") : String), "6")
+
+  // Throw during loadAddon leaves default Unicode 6 untouched without throwing.
+  let fixture2 = make_mock_unicode_term(true)
+  let term2 : @js.Value = fixture2.get_with_string("term")
+  install_unicode11(term2, fixture2.get_with_string("mod"))
+  let unicode2 : @js.Value = term2.get_with_string("unicode")
+  assert_eq((unicode2.get_with_string("activeVersion") : String), "6")
+}

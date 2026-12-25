@@ -696,10 +696,32 @@ priv suberror XtermInitError {
 }
 
 ///|
+/// Register `@xterm/addon-unicode11` and switch xterm from its legacy Unicode 6
+/// width tables to Unicode 11. Best-effort: if the addon or `term.unicode` is
+/// unavailable or throws, xterm keeps its built-in Unicode 6 provider.
+fn install_unicode11(term : @js.Value, module_ : @js.Value) -> Unit {
+  guard js_prop(module_, "Unicode11Addon") is Some(ctor) else { return }
+  guard js_prop(term, "unicode") is Some(unicode) else { return }
+  ignore(
+    try {
+      let _ : @js.Value = @js.Error_::wrap(() => {
+        let addon : @js.Value = ctor.new(no_args())
+        let _ : @js.Value = term.apply_with_string("loadAddon", [addon])
+        unicode.set_with_string("activeVersion", "11")
+        @js.Value::cast_from(0)
+      })
+    } catch {
+      _ => ()
+    },
+  )
+}
+
+///|
 fn create_terminal_and_fit(
   module_ : @js.Value,
 ) -> (@js.Value, @js.Value) raise XtermInitError {
   let options = @js.Object::new()
+  options["allowProposedApi"] = true
   options["cursorBlink"] = true
   options["scrollback"] = DefaultScrollback
   // xterm halves this target for dim cells, so 9 keeps their target at
@@ -724,6 +746,7 @@ fn create_terminal_and_fit(
       raise XtermInitError("failed to initialize xterm fit addon: \{err}")
     }
   }
+  install_unicode11(term, module_)
   (term, fit)
 }
 
