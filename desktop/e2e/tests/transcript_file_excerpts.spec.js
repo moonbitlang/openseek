@@ -52,6 +52,20 @@ async function capture(page, name) {
   }
 }
 
+test('PDF excerpts load before opening the viewer without native stream iteration', async ({ page }) => {
+  await page.addInitScript(() => {
+    delete ReadableStream.prototype[Symbol.asyncIterator];
+    delete ReadableStream.prototype.values;
+  });
+  const app = new DesktopBrowserHarness(page);
+  app.sessionEvents = history(viewFence(['path: docs/report.pdf', 'start: page[2]']));
+  await app.install();
+  await app.goto();
+  await app.openSession();
+
+  await expect(page.getByRole('region', { name: 'report.pdf' })).toContainText('Second page selection');
+});
+
 test('inline file excerpts render DOCX, XLSX, PPTX, PDF, Markdown, Code, and Image with Option B focus and fallback', async ({ page }) => {
   await page.addInitScript(() => {
     if (window === window.top) {
