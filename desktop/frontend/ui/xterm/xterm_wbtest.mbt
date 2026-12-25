@@ -68,6 +68,7 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    webglThrowOnConstruct: false,
   #|    webglThrowOnLoad: false,
   #|    webglLossCallback: null,
+  #|    dimensionsCallbacks: [],
   #|    pendingWriteCallbacks: [],
   #|    pendingFenceCallbacks: [],
   #|    throwOnWrite: false,
@@ -89,6 +90,13 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    write(data, cb) {
   #|      if (state.throwOnWrite) throw new Error("write overflow");
   #|      state.pendingFenceCallbacks.push({ data, cb });
+  #|    },
+  #|    onData() { return { dispose() {} }; },
+  #|    onBinary() { return { dispose() {} }; },
+  #|    onResize() { return { dispose() {} }; },
+  #|    onDimensionsChange(cb) {
+  #|      state.dimensionsCallbacks.push(cb);
+  #|      return { dispose() {} };
   #|    },
   #|    buffer: {
   #|      normal: {
@@ -154,6 +162,9 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    },
   #|    triggerWebglContextLoss() {
   #|      if (state.webglLossCallback) state.webglLossCallback();
+  #|    },
+  #|    triggerDimensionsChange() {
+  #|      for (const cb of state.dimensionsCallbacks) cb({});
   #|    },
   #|    removeWebglAddon() {
   #|      delete globalThis.__openseek_xterm.WebglAddon;
@@ -737,55 +748,23 @@ test "install_web_fonts loads WebFontsAddon, tracks disposable, and ignores fail
 
 ///|
 async test "onDimensionsChange coalesces back-to-back font relayouts into one fit" {
-  let (state, fire_dims) : (@js.Value, @js.Value) = {
-    let mock = make_mock_runtime()
-    defer {
-      let _ : @js.Value = mock.apply_with_string("restore", no_args())
-    }
-    let term : @js.Value = mock.get_with_string("term")
-    let listeners : Array[@js.Value] = []
-    let noop_sub = @js.Object::new()
-    noop_sub["dispose"] = @js.Value::cast_from(() => ())
-    term.set_with_string(
-      "onData",
-      @js.Value::cast_from((_ : @js.Value) => noop_sub.to_value()),
-    )
-    term.set_with_string(
-      "onBinary",
-      @js.Value::cast_from((_ : @js.Value) => noop_sub.to_value()),
-    )
-    term.set_with_string(
-      "onResize",
-      @js.Value::cast_from((_ : @js.Value) => noop_sub.to_value()),
-    )
-    term.set_with_string(
-      "onDimensionsChange",
-      @js.Value::cast_from((cb : @js.Value) => {
-        listeners.push(cb)
-        noop_sub.to_value()
-      }),
-    )
-    let h = make_test_handle(mock)
-    h.mounted.install_listeners(_ => (), (_, _) => (), (_, _) => (), _ => {
-      @cmd.none
-    })
-    let fire = () => {
-      for cb in listeners {
-        let _ : @js.Value = cb.apply_with_string("call", [
-          @js.Object::new().to_value(),
-          @js.Object::new().to_value(),
-        ])
-      }
-    }
-    (mock.get_with_string("state"), @js.Value::cast_from(fire))
-  }
+  let mock = make_mock_runtime()
+  let state : @js.Value = mock.get_with_string("state")
+  let h = make_test_handle(mock)
+  h.mounted.install_listeners(_ => (), (_, _) => (), (_, _) => (), _ => {
+    @cmd.none
+  })
+  // Restore globalThis.__openseek_xterm before yielding to other async tests.
+  let _ : @js.Value = mock.apply_with_string("restore", no_args())
   // Simulate WebFontsAddon toggling fontFamily fallback -> final synchronously.
-  let _ : @js.Value = fire_dims.apply_with_string("call", [
-    @js.Object::new().to_value(),
-  ])
-  let _ : @js.Value = fire_dims.apply_with_string("call", [
-    @js.Object::new().to_value(),
-  ])
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerDimensionsChange",
+    no_args(),
+  )
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerDimensionsChange",
+    no_args(),
+  )
   assert_eq((state.get_with_string("fitCalls") : Int32), 0)
   @async.sleep(0)
   assert_eq((state.get_with_string("fitCalls") : Int32), 1)
