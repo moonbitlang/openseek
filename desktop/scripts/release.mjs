@@ -2,6 +2,8 @@
 //
 //   node scripts/release.mjs stamp X.Y.Z       stamp the version every packager builds from
 //   node scripts/release.mjs upload [vX.Y.Z]   attach the checkout's artifacts to a draft GitHub release
+//   node scripts/release.mjs restore vX.Y.Z    download and verify public assets for the mirror
+//   node scripts/release.mjs publish-cn vX.Y.Z select the restored release on the Shenzhen API only
 //   node scripts/release.mjs publish [vX.Y.Z]  make the uploaded version live
 //   node scripts/release.mjs verify [vX.Y.Z]   check the live release through its public URLs
 //   node scripts/release.mjs rollback vX.Y.Z   republish an existing version
@@ -76,6 +78,8 @@ const StampedModules = [
 const Usage = `usage:
   node scripts/release.mjs stamp X.Y.Z
   node scripts/release.mjs upload [vX.Y.Z]
+  node scripts/release.mjs restore vX.Y.Z
+  node scripts/release.mjs publish-cn vX.Y.Z
   node scripts/release.mjs publish [vX.Y.Z]
   node scripts/release.mjs verify [vX.Y.Z]
   node scripts/release.mjs rollback vX.Y.Z
@@ -246,6 +250,15 @@ export class Release {
     throw new Error(`could not determine whether ${version} is published: HTTP ${sealed.status}`);
   }
 
+  async restore(version, release = this.githubRelease(version)) {
+    if (!release || release.draft) throw new Error(`${version} is not a public GitHub release`);
+    this.gh(["release", "download", version, "--repo", this.repository(), "--dir", this.dist, "--clobber",
+      ...GithubArtifacts.flatMap(artifact => ["--pattern", artifact.file])]);
+    for (const artifact of GithubArtifacts) this.githubAsset(release, artifact, await this.localArtifact(artifact));
+    await this.verifyLocalWindowsUpdate(version);
+    await this.unpackBrowser();
+  }
+
   async upload(version) {
     await this.checkoutVersion(version);
     const repository = this.repository();
@@ -264,9 +277,7 @@ export class Release {
       // already cache. A retry after that point adopts those bytes instead of
       // replacing them with a nondeterministic rebuild.
       console.log(`${version} is already public on GitHub; reusing its assets`);
-      this.gh(["release", "download", version, "--repo", repository, "--dir", this.dist, "--clobber",
-        ...GithubArtifacts.flatMap(artifact => ["--pattern", artifact.file])]);
-      for (const artifact of GithubArtifacts) this.githubAsset(release, artifact, await this.localArtifact(artifact));
+      await this.restore(version, release);
     } else {
       // Until the release is public, a retry replaces the provisional assets
       // of an earlier attempt, and the tag it will create follows them to
@@ -287,9 +298,9 @@ export class Release {
         this.githubAsset(release, artifact, await this.localArtifact(artifact));
         console.log(`${artifact.file} verified on GitHub`);
       }
+      await this.verifyLocalWindowsUpdate(version);
+      await this.unpackBrowser();
     }
-    await this.verifyLocalWindowsUpdate(version);
-    await this.unpackBrowser();
     if (await this.isPublished(version)) {
       console.log(`${version} is ready to publish again`);
       return;
@@ -473,11 +484,12 @@ export class Release {
   // Publish and rollback share the same API contract. The runner supplies the
   // filenames, SHA-256 digests and sizes GitHub reports; the API knows only
   // the public release base URL and owns latest.json generation.
-  async publish(version, { fromCheckout }) {
+  async publish(version, { fromCheckout, mirror = false }) {
     if (fromCheckout) await this.checkoutVersion(version);
     else if (!/^v[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(version)) throw new Error(`invalid rollback version: ${version}`);
     const release = this.githubRelease(version);
     if (!release) throw new Error(`${version} has no GitHub release`);
+    if (mirror && release.draft) throw new Error(`${version} is not a public GitHub release`);
     if (!fromCheckout && release.draft) {
       throw new Error(`GitHub release ${version} is a draft and cannot be rolled back to`);
     }
@@ -505,10 +517,12 @@ export class Release {
       await this.verifyPublicWindowsUpdate(version, `download/${version}`, platforms[Windows.platform]);
     }
 
-    // The manifest sends clients to these assets, which anonymous clients can
-    // only download once the release is public. Marking it latest keeps the
-    // repository's latest release in step with latest.json, rollbacks included.
-    this.gh(["release", "edit", version, "--repo", this.repository(), "--draft=false", "--latest"]);
+    if (mirror) {
+      if (!await this.isPublished(version)) await this.stageBrowser(version);
+    } else {
+      // GitHub must serve the assets before the API advertises them.
+      this.gh(["release", "edit", version, "--repo", this.repository(), "--draft=false", "--latest"]);
+    }
     const response = await this.fetchJson(`/desktop/releases/${version}/publish`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ platforms }),
     });
@@ -658,6 +672,8 @@ export class Release {
     switch (command) {
       case "stamp": return await this.stamp(argument ?? "");
       case "upload": return await this.upload(await version());
+      case "restore": return await this.restore(await version());
+      case "publish-cn": return await this.publish(await version(), { fromCheckout: true, mirror: true });
       case "publish": return await this.publish(await version(), { fromCheckout: true });
       case "verify": return await this.verify(await version());
       case "rollback": return await this.publish(argument ?? "", { fromCheckout: false });

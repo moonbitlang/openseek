@@ -1,0 +1,178 @@
+name: Desktop release CN
+
+on:
+  workflow_run:
+    workflows: ["Desktop release"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - name: Resolve the public overseas release
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          tag=$(jq -er '.tag_name' <<< "$release")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(jq -er '.target_commitish' <<< "$release")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ -n "$SOURCE_SHA" && "$SOURCE_SHA" != "$sha" ]]; then
+            echo "This run did not publish the current release." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          version=${tag#v}
+          curl -fsS https://moonbit365.com/desktop/releases/latest.json | jq -e --arg version "$version" '.version == $version'
+          current=$(curl -fsS https://moonbit365.cn/desktop/releases/latest.json | jq -er .version)
+          if [[ "$current" == "$version" && "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            echo "Shenzhen already serves $tag." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish in Shenzhen
+    needs: resolve
+    if: needs.resolve.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    concurrency:
+      group: browser-console-publish-cn
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      OPENSEEK_API_ORIGIN: https://moonbit365.cn
+      OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.OPENSEEK_WINDOWS_UPDATE_PUBLIC_KEY }}
+      RELEASE_VERSION: ${{ needs.resolve.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.resolve.outputs.commit }}
+    steps:
+      - name: Checkout release tooling
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore and verify the public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/desktop/release-policy.json?ref=$RELEASE_COMMIT" \
+            -H 'Accept: application/vnd.github.raw+json' > desktop/release-policy.json
+          node desktop/scripts/release.mjs stamp "$RELEASE_VERSION"
+          node desktop/scripts/release.mjs restore "v$RELEASE_VERSION"
+
+      - name: Set up Alibaba Cloud CLI
+        uses: aliyun/setup-aliyun-cli-action@09a5f86915bb556e27bf050e9a5e339aeb073df5 # v1
+        with:
+          version: "3.5.4"
+
+      - name: Obtain installer publishing credentials
+        uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6 # v1.1.0
+        with:
+          oidc-provider-arn: ${{ vars.ALIYUN_OIDC_PROVIDER_ARN }}
+          role-to-assume: ${{ vars.DESKTOP_DOWNLOAD_ROLE_ARN }}
+
+      - name: Stage versioned desktop updates in Shenzhen OSS
+        id: mirror
+        working-directory: desktop/dist
+        timeout-minutes: 24
+        env:
+          ALIBABA_CLOUD_REGION_ID: cn-shenzhen
+          BUCKET: ${{ vars.DESKTOP_OSS_BUCKET }}
+        run: bash ../scripts/upload-updates.sh
+
+      - name: Warm the versioned installers and update files
+        timeout-minutes: 3
+        continue-on-error: true
+        env:
+          SITE_ID: ${{ vars.ESA_SITE_ID }}
+          URLS: ${{ steps.mirror.outputs.urls }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          esa=(--region cn-hangzhou --SiteId "$SITE_ID")
+          task=$(aliyun esa PreloadCaches "${esa[@]}" --Content "$URLS" | jq -er '.TaskId')
+          echo "Submitted ESA task $task for $URLS" >> "$GITHUB_STEP_SUMMARY"
+          # A successful submission can still result in failed origin fetches.
+          for _ in {1..8}; do
+            sleep 10
+            results=$(aliyun esa DescribePreloadTasks "${esa[@]}" --PageSize 50 |
+              jq -c --arg id "$task" '[.Tasks[] | select((.TaskId | tostring) == $id)]')
+            if jq -e --argjson urls "$URLS" '([.[].Content] | sort) == ($urls | sort) and all(.Status == "Complete")' <<< "$results" >/dev/null; then
+              echo "ESA task $task completed" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if jq -e 'any(.Status == "Failed")' <<< "$results" >/dev/null; then break; fi
+          done
+          echo "::warning::ESA task $task did not fully warm the mirror: $results"
+
+      - name: Publish in Shenzhen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENSEEK_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_CN_DEPLOY_TOKEN }}
+        shell: bash
+        run: |
+          # A slow upload or a manual rerun must not roll back a later release.
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" != "v$RELEASE_VERSION" ]]; then
+            echo "::error::GitHub Latest changed to $latest during the mirror upload."
+            exit 1
+          fi
+          for path in desktop/releases/latest.json browser/releases/current.json; do
+            current=$(curl -fsS "https://moonbit365.com/$path" | jq -er .version)
+            if [[ "$current" != "$RELEASE_VERSION" ]]; then
+              echo "::error::Overseas $path now serves $current. Refusing to promote $RELEASE_VERSION."
+              exit 1
+            fi
+          done
+          node desktop/scripts/release.mjs publish-cn "v$RELEASE_VERSION"
+
+      - name: Verify release
+        run: node desktop/scripts/release.mjs verify "v$RELEASE_VERSION"
+
+      - name: Verify the Shenzhen update channel
+        working-directory: desktop/dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel="$OPENSEEK_API_ORIGIN/desktop/releases"
+          get() { curl -fsSL --proto '=https' --proto-redir '=https' --max-time 30 "$1"; }
+          get "$channel/latest.json" | jq -e --arg version "$RELEASE_VERSION" '.version == $version'
+          for file in windows-update.json windows-update.json.sig; do
+            get "$channel/latest/$file" | cmp - "$file"
+          done
+
+      - name: Verify public SSH downloads
+        shell: bash
+        working-directory: desktop/dist
+        run: |
+          sha256sum --check SHA256SUMS
+          for file in SHA256SUMS moonbit365-server-*.tar.gz; do
+            curl -fsSL --proto '=https' --proto-redir '=https' \
+              "$OPENSEEK_API_ORIGIN/desktop/releases/v$RELEASE_VERSION/$file" | cmp - "$file"
+          done
