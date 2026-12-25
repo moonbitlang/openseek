@@ -157,7 +157,9 @@ fn session_model_settings(
     model: model.model.to_string(),
     thinking: match model.thinking {
       No => ThinkingOff
-      High => ThinkingHigh
+      // `@protocol.Thinking` has no `Low` variant yet; keep thinking enabled
+      // rather than reporting a low-effort session as disabled.
+      Low | High => ThinkingHigh
       Max => ThinkingMax
     },
   }

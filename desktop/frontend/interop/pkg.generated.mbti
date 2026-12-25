@@ -43,6 +43,8 @@ pub fn current_host_transport(ChannelId) -> HostTransport?
 
 pub fn current_ssh_epoch(ChannelId) -> Int32?
 
+pub fn ensure_pdf_stream_iteration() -> Unit
+
 pub async fn[T] in_ordered_lane(String, async () -> T) -> T
 
 pub fn is_native_ssh(ChannelId) -> Bool

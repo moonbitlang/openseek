@@ -2377,7 +2377,12 @@ pub fn sync(
       _ => state
     }
   } else {
-    { ..state, placement: state.placement.reconcile(ctx.placement), }
+    let placement = state.placement.reconcile(ctx.placement)
+    if placement == state.placement {
+      state
+    } else {
+      { ..state, placement, }
+    }
   }
   // `clear_viewer` ran when the checkout disappeared. Once the same owner is
   // repaired, put its active tab back on screen and revalidate every cached
@@ -2427,10 +2432,13 @@ pub fn sync(
       restore_cmd,
     )
   } else if checkout_ready {
-    (
-      { ..state, placement: state.placement.reconcile(ctx.placement), },
-      @cmd.none,
-    )
+    let placement = state.placement.reconcile(ctx.placement)
+    let state = if placement == state.placement {
+      state
+    } else {
+      { ..state, placement, }
+    }
+    (state, @cmd.none)
   } else {
     (state, @cmd.none)
   }
@@ -2457,7 +2465,11 @@ pub fn sync(
         )
       None => ctx.owner.host() is Some(_) || explorer_reopened
     })
-  let state = { ..state, explorer_was_visible: explorer_is_visible, }
+  let state = if state.explorer_was_visible == explorer_is_visible {
+    state
+  } else {
+    { ..state, explorer_was_visible: explorer_is_visible, }
+  }
   // The mode selection survives re-rooting, but its inventory does not. Load
   // it when Changes is visible, and refresh a ready snapshot when reopening
   // after its root watch was parked. Failed requests only retry on an explicit
@@ -2509,9 +2521,16 @@ pub fn sync(
     state.docs.get(file)
     is Some({ review: Some({ view_mode: ReviewDiff, .. }), .. })
   })
-  let state = { ..state, review_context, review_context_reveal, }.sync_semantic_review(
-    ctx,
-  )
+  let state = if (
+      physical_equal(state.review_context, review_context) ||
+      state.review_context == review_context
+    ) &&
+    state.review_context_reveal == review_context_reveal {
+    state
+  } else {
+    { ..state, review_context, review_context_reveal, }
+  }
+  let state = state.sync_semantic_review(ctx)
   let (github_review_cmd, state) = sync_github_review(dispatch, state, ctx)
   let (state, package_graph_cmd) = sync_package_graph(dispatch, state, ctx)
   let (navigation_cmd, state) = sync_review_navigation_destination(
@@ -2650,10 +2669,19 @@ pub fn update(
   } else {
     @cmd.none
   }
-  (
-    @cmd.batch([cmd, restore, restore_changes]),
-    { ..next, tree_focus: focus, change_tree_focus: change_focus, },
-  )
+  let next = if focus == next.tree_focus &&
+    change_focus == next.change_tree_focus {
+    next
+  } else {
+    { ..next, tree_focus: focus, change_tree_focus: change_focus, }
+  }
+  let combined = if physical_equal(restore, @cmd.none) &&
+    physical_equal(restore_changes, @cmd.none) {
+    cmd
+  } else {
+    @cmd.batch([cmd, restore, restore_changes])
+  }
+  (combined, next)
 }
 
 ///|
@@ -2912,8 +2940,16 @@ fn update_inner(
         office_zoom_preference(state, path, document.kind, narrow=ctx.narrow).fit_width else {
         return (@cmd.none, state)
       }
+      let target : OfficeZoomPreference = {
+        fit_width: true,
+        fit_page: false,
+        zoom,
+      }
+      if state.office_zoom_preferences.get(path) == Some(target) {
+        return (@cmd.none, state)
+      }
       let preferences = state.office_zoom_preferences.copy()
-      preferences[path] = { fit_width: true, fit_page: false, zoom, }
+      preferences[path] = target
       (@cmd.none, { ..state, office_zoom_preferences: preferences, })
     }
     OfficeNotesToggled =>
@@ -3035,13 +3071,21 @@ fn update_inner(
       let pdf = active_pdf_document(state, ctx) is Some(_)
       let (min, max) = office_zoom_bounds(pdf)
       let bounded = zoom.clamp(min~, max~)
+      let target : OfficeZoomPreference = {
+        fit_width: false,
+        fit_page: false,
+        zoom: bounded,
+      }
+      if state.office_zoom == bounded &&
+        (match ctx.active_file {
+          Some(path) => state.office_zoom_preferences.get(path) == Some(target)
+          None => true
+        }) {
+        return (@cmd.none, state)
+      }
       let preferences = state.office_zoom_preferences.copy()
       if ctx.active_file is Some(path) {
-        preferences[path] = {
-          fit_width: false,
-          fit_page: false,
-          zoom: bounded,
-        }
+        preferences[path] = target
       }
       let next = {
         ..state,
@@ -3107,7 +3151,7 @@ fn update_inner(
         ..state,
         office_prefer_system_fonts: !state.office_prefer_system_fonts,
       }
-      (refresh_office_visual(next, ctx, dispatch), next)
+      (refresh_office_visual(next, ctx, dispatch, refresh_pages=true), next)
     }
     PullRequestUpdated => {
       let (comments, state) = update_inner(

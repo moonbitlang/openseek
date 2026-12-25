@@ -18,7 +18,7 @@ fn thinking_json_fields(
     (Kimi(_), _) | (Deepseek(_) | Glm(_), None) => []
     (Glm(_), Some(mode)) => {
       let effort = match mode {
-        No => "low"
+        No | Low => "low"
         High => "high"
         Max => "max"
       }
@@ -28,6 +28,8 @@ fn thinking_json_fields(
       ]
     }
     (Deepseek(_), Some(No)) => [("thinking", { "type": "disabled" })]
+    (Deepseek(_), Some(Low)) =>
+      [("thinking", { "type": "enabled" }), ("reasoning_effort", "low")]
     (Deepseek(_), Some(High)) =>
       [("thinking", { "type": "enabled" }), ("reasoning_effort", "high")]
     (Deepseek(_), Some(Max)) =>

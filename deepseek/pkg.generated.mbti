@@ -106,6 +106,7 @@ pub(all) enum Role {
 #derive(Eq, @debug.Debug)
 pub(all) enum ThinkingMode {
   No
+  Low
   High
   Max
 }

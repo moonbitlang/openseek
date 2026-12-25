@@ -16,7 +16,7 @@ The HTTP client lives in `moonbitlang/openseek/deepseek/client`.
 - `Model::api_key_env()`: names the environment variable for this model's
   credential. CLI commands use `@cli.resolve_api_key(model, matches)` to
   select a key from parsed arguments and environment variables.
-- `ThinkingMode`: typed thinking control (`No`, `High`, or `Max`), translated
+- `ThinkingMode`: typed thinking control (`No`, `Low`, `High`, or `Max`), translated
   to each provider's supported request policy.
 - `Role`: `System`, `User`, `Assistant`, and `Tool(tool_call_id)`, with `Show`
   for wire strings and `Debug` for inspection.
@@ -103,6 +103,7 @@ classDiagram
   class ThinkingMode {
     <<enumeration>>
     No
+    Low
     High
     Max
     +parse(String) ThinkingMode

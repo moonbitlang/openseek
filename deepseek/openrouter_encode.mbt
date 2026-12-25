@@ -17,6 +17,7 @@ pub fn openrouter_encode_chat_request(
   }
   let effort = match thinking {
     No => "none"
+    Low => "low"
     High => "high"
     Max => "max"
   }

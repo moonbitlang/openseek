@@ -470,22 +470,52 @@ html {
   background: linear-gradient(var(--color-accent), var(--color-accent)) center / var(--resize-handle-line-size, 2px 100%) no-repeat;
 }
 
-/* Resize handlers prevent selection at mousedown. Toggling global user-select
-   during drags makes long transcripts expensive to resize even with offscreen
-   rows skipped. */
-html[data-resizing="col"] {
+/* Keep live drag-resize dimensions non-inheriting so writing them on `.app` or
+   `.content` never invalidates descendant styles across the transcript,
+   sidebar, or PDF/code viewers. */
+@property --sidebar-width {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --editor-width {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --editor-restored-width {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --editor-column-width {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --terminal-height {
+  syntax: "*";
+  inherits: false;
+}
+
+/* Cover the viewport with an invisible overlay during divider drags so the
+   resize cursor stays uniform and viewer/iframe hit-testing is bypassed
+   without inheriting `cursor` or invalidating `.viewer-stack *` across the
+   document. */
+html[data-resizing="col"]::after,
+html[data-resizing="row"]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-resize-overlay);
+}
+
+html[data-resizing="col"]::after {
   cursor: col-resize;
 }
 
-html[data-resizing="row"] {
+html[data-resizing="row"]::after {
   cursor: row-resize;
-}
-
-/* Suppress viewer mouse hit testing during divider drags to avoid geometry
-   reads after size writes. Include descendants that re-enable pointer events,
-   but leave Desktop's divider handles interactive. */
-html[data-resizing] :is(.viewer-stack, .viewer-stack *) {
-  pointer-events: none !important;
 }
 
 /* Share the CSS row size with Proton. The length registration exposes the

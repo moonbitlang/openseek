@@ -427,7 +427,11 @@ fn delegate_file_editor_update(
     model.preview
   }
   let before = model.file_panel
-  let model = { ..model, preview, }
+  let model = if physical_equal(preview, model.preview) {
+    model
+  } else {
+    { ..model, preview, }
+  }
   let ctx = file_ctx(model)
   let (cmd, panel) = @fileeditor.update(
     dispatch.map(msg => FileEditor(msg)),
@@ -483,7 +487,12 @@ fn delegate_file_editor_update(
   } else {
     model.github
   }
-  let next = { ..model, file_panel: panel, github, }
+  let next = if physical_equal(panel, model.file_panel) &&
+    physical_equal(github, model.github) {
+    model
+  } else {
+    { ..model, file_panel: panel, github, }
+  }
   let next = match msg {
     @fileeditor.WorkspaceInvalidated(
       owner=@interop.Cloud(account~, ..) as owner,
@@ -529,6 +538,13 @@ fn delegate_file_editor_update(
     }
     (@cmd.batch([cmd, reveal_cmd]), next)
   } else {
-    (@cmd.batch([cmd, reveal_cmd]), next)
+    let combined = if physical_equal(reveal_cmd, @cmd.none) {
+      cmd
+    } else if physical_equal(cmd, @cmd.none) {
+      reveal_cmd
+    } else {
+      @cmd.batch([cmd, reveal_cmd])
+    }
+    (combined, next)
   }
 }

@@ -99,6 +99,20 @@ test "stream=true requests usage-bearing streaming" {
 }
 
 ///|
+test "thinking=Low enables reasoning at low effort" {
+  let body = @deepseek.encode_chat_request(model=Deepseek(V4Pro), thinking=Low) <| [
+    ChatMessage(User, content=[Text("solve")]),
+  ]
+  json_inspect(body, content={
+    "model": "deepseek-v4-pro",
+    "messages": [{ "role": "user", "content": "solve" }],
+    "stream": false,
+    "thinking": { "type": "enabled" },
+    "reasoning_effort": "low",
+  })
+}
+
+///|
 test "thinking=High enables reasoning at high effort" {
   let body = @deepseek.encode_chat_request(model=Deepseek(V4Pro), thinking=High) <| [
     ChatMessage(User, content=[Text("solve")]),
