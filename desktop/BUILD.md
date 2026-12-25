@@ -129,11 +129,29 @@ signed assets at that tag. Check a full ZIP and EXE against their SHA-256
 digests. Existing Windows installations still check GitHub until they take
 an update. The signed installer URL in a new release already uses the mirror.
 
-### Recovery
+### Publishing and recovery
 
-The publish job stages all five files from the verified draft before making
-it current. A failed transfer resumes within the job. On failure, rerun the
-publish job for the same commit. A new runner starts with fresh checkpoints.
-A failed ESA preload is reported separately and leaves OSS available on a
-cache miss. For a rollback, select the same target on both release origins.
-Keep the original signatures, including older manifests with GitHub URLs.
+[Desktop release](../.github/workflows/desktop-release.yml) builds the packages,
+publishes GitHub Latest and updates the overseas API and console. Its schedule
+and version counter are independent of Shenzhen.
+
+[Desktop release CN](../.github/workflows/desktop-release-cn.yml) runs separately
+after a successful Desktop release on `main`. It restores the public GitHub
+assets, verifies their digests and Windows signatures, and uploads the five
+update files to OSS before switching the Shenzhen API and console. A failed
+upload leaves the previous regional version live. ESA preload failures are
+warnings because an uncached download can still reach OSS.
+
+If the upload fails, rerun the failed CN job or sync the current public release
+from `main` even after build artifacts expire:
+
+```sh
+gh workflow run desktop-release-cn.yml -R moonbitlang/openseek --ref main
+```
+
+The CN workflow has read-only GitHub access. It checks that GitHub Latest and
+the overseas Desktop and Browser versions still agree before switching. If a
+newer release has superseded the run, use the newer release. A separate Browser
+release also changes the console version. Do not roll it back by replaying an
+older Desktop release. For an intentional rollback select the same target on
+both origins and keep the original signatures.

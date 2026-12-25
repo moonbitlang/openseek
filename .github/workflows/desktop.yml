@@ -25,6 +25,7 @@ on:
       - ".github/actions/setup-proton/**"
       - ".github/workflows/desktop.yml"
       - ".github/workflows/desktop-release.yml"
+      - ".github/workflows/desktop-release-cn.yml"
   pull_request:
     paths:
       - "desktop/**"
@@ -42,6 +43,7 @@ on:
       - ".github/actions/setup-proton/**"
       - ".github/workflows/desktop.yml"
       - ".github/workflows/desktop-release.yml"
+      - ".github/workflows/desktop-release-cn.yml"
   workflow_dispatch:
 
 # Validate before merging; a newer head supersedes its older run.
