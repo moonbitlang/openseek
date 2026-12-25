@@ -42,6 +42,8 @@ pub let inline_surfaces : Endpoint[InlineSurfaceCommand]
 
 pub fn is_file_workspace(String, String?) -> Bool
 
+pub let native_push : Endpoint[PushCommand]
+
 pub let notifications : Endpoint[Control]
 
 pub fn notify_signed_out() -> Unit
@@ -167,6 +169,7 @@ pub(all) enum Domain {
   ComposerControls
   Questions
   Notifications
+  NativePush
   ContextMenu
   HostedSurfaces
   ExportSave
@@ -269,6 +272,26 @@ pub(all) enum ProjectAction {
   NewConversation
   OpenConversation(session~ : String)
   ShowMore
+}
+
+pub(all) enum PushAction {
+  Device(PushDevice)
+  Open(String)
+}
+
+pub struct PushCommand {
+  account : String
+  scope : String
+  action : PushAction
+}
+
+#derive(Eq)
+pub(all) enum PushDevice {
+  Off
+  Registering
+  Blocked
+  Failed
+  Ready(environment~ : String, token~ : String)
 }
 
 pub struct SidebarCommand {

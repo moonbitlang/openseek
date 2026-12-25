@@ -68,6 +68,7 @@ extension ConsoleNavigation {
         case hosted(ConsoleHostedGlass.Placement?), page(RenderedPage?), account(String?, String?, cleared: Bool)
         case history(History?), sidebar(ConsoleCatalog?), workspaces(ConsoleWorkspaces?)
         case presentation(Presentation?), panel
+        case pushOwner(PushOwner?), pushEvent(PushOwner, PushEvent)
     }
 
     static func route(_ type: String, domain: String, payload: Any?) -> Route? {
@@ -77,6 +78,9 @@ extension ConsoleNavigation {
             let token = body["token"] as? String
             switch (domain, event) {
             case ("account", "signedOut"): return .signedOut
+            case ("nativePush", _):
+                guard let owner = decode(PushOwner.self, payload), let action = PushEvent(rawValue: event) else { return nil }
+                return .pushEvent(owner, action)
             case ("composer", "focus"): return token.map(Route.focus)
             case ("hostedSurfaces", "backdrop"): return .backdrop(token)
             case ("sidebar", "open"):
@@ -95,6 +99,7 @@ extension ConsoleNavigation {
         case "composerControls": return .controls(decode(ComposerControls.self, payload))
         case "hostedSurfaces": return .hosted(decode(ConsoleHostedGlass.Placement.self, payload))
         case "page": return .page(RenderedPage(body))
+        case "nativePush": return .pushOwner(decode(PushOwner.self, payload))
         case "account":
             let id = body?["id"] as? String
             return .account(id.flatMap { $0.isEmpty ? nil : $0 }, body?["scope"] as? String, cleared: payload is NSNull)

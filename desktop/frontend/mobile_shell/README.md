@@ -26,6 +26,7 @@ Source of truth for wire names, dependencies, and schemas:
 - **Presentation scope (`presentationId`)**: All `Conversation`, `Overlay`, `Preferences`, `Tool`, and `RecoveryPanel` snapshots carry `presentationId`. A new `presentationId` retires prior controls and queued edits. Replacing a `token` within the same `presentationId` updates content in place without dismissing the sheet.
 - **Independent lifetimes**:
   - `notifications` remain visible and actionable even over dialogs/tools; expiration is owned by MoonBit.
+  - `nativePush` is optional and document-scoped. Its state is `null` until a signed-in relay account can receive commands. The host echoes the current `account` and `scope` on every command. Retire pending notification taps on sign-out or account change.
   - `questions` are keyed by `request` UUID: token rotation for the same `request` preserves open sheet state and local answers; a new `request` resets them.
   - `composer` and `composerControls` are scoped by `editorToken` (not `presentationId`). When `composerControls.images` is `null` for the same `editorToken`, the host retains the previously delivered image array; a new array replaces it and a `null` snapshot or editor change clears it.
 
@@ -40,6 +41,7 @@ Source of truth for wire names, dependencies, and schemas:
   - `contextMenu`: executes at most one action; write to clipboard only after the `copy` command completes; send `cancel` on dismissal.
   - `exportSave`: `saveResult` settles a pending export `requestId` exactly once (`saved` with optional `displayName`, `cancelled`, or `failed` with nonblank `reason`) on the originating document.
   - `inlineSurfaces`: `openMedia` is a one-shot event (`{ src, alt }`); `quote` is a tokenless command carrying nonblank `data.text`.
+- **Native push**: MoonBit emits `offer` after a local submission succeeds, `enable` and `settings` on explicit user actions, and `disabled` after the relay confirms removal. The host owns permission and the per-account choice. Its `device` command reports `off`, `registering`, `blocked`, `failed` or `ready` with `environment` and the hex `deviceToken`. MoonBit owns relay requests. The host sends `open` once for a validated notification path, including over a settings panel.
 
 ## 4. Adding a Capability
 

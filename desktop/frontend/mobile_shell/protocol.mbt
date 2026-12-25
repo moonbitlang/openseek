@@ -29,6 +29,7 @@ pub(all) enum Domain {
   ComposerControls
   Questions
   Notifications
+  NativePush
   ContextMenu
   HostedSurfaces
   ExportSave
@@ -140,6 +141,7 @@ let registry : Array[Capability] = [
   ]),
   capability(Questions, "questions", Overlay, [Presentation]),
   capability(Notifications, "notifications", Overlay, [Presentation]),
+  capability(NativePush, "nativePush", Document, [Account, Page]),
   capability(ContextMenu, "contextMenu", Overlay, [Presentation]),
   capability(HostedSurfaces, "hostedSurfaces", Effects, [
     Presentation,

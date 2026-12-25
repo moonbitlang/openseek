@@ -21,6 +21,18 @@ The app decompresses it in memory off the main thread when WebKit needs a new do
 - Run **iOS TestFlight** on the release commit to build the versioned browser bundle, archive the Release app, and verify its metadata and resources before signing and uploading.
 - Uncheck **Upload to App Store Connect / TestFlight** to stop after verifying the unsigned archive.
 
+## Task notifications
+
+Enable Push Notifications for `com.moonbit.moonbit365` and use a matching provisioning profile. The app and its entitlement both use `APS_ENVIRONMENT`. Debug uses `development` (sandbox) and TestFlight uses `production`. Override the build setting for a development-signed Release build. Verify the signed app's `aps-environment` against `APSEnvironment` in its Info.plist.
+
+The [relay](https://github.com/moonbitlang/openseek-api/blob/main/docs/apns.md) needs the migration and signing key for the corresponding environment. Keep signing keys on the relay. The app sends the current APNs token using the signed-in session. It remembers the notification choice per account on this installation.
+
+Check both environments on an iPhone.
+
+1. Submit a task. Dismiss the first invitation and confirm later submissions leave the choice in **Settings → General → Task notifications**. Enable there, deny permission and follow the link to iOS Settings. Allow alerts and return to the app.
+2. Send a test notification. Check delivery separately from Apple's acceptance. Finish a Cloud or desktop task and trigger a desktop approval request. Only the foreground conversation already on screen should suppress its banner.
+3. Tap an alert with the app in the background and again after a cold launch. Verify the correct conversation opens. Change language, disable notifications and check sign-out and account switching on the same phone.
+
 ## Validation
 
 Unit tests (macOS SwiftPM — keep host-independent logic in `ios/MoonBit365/Core/`):
@@ -33,7 +45,7 @@ Lint (run from `ios/` with SwiftLint 0.65.1):
 
 ```sh
 swiftlint lint --strict
-plutil -lint Info.plist ExportOptions.plist MoonBit365/PrivacyInfo.xcprivacy MoonBit365/*.lproj/*.strings
+plutil -lint Info.plist ExportOptions.plist MoonBit365.entitlements MoonBit365/PrivacyInfo.xcprivacy MoonBit365/*.lproj/*.strings
 ```
 
 Run the full UIKit/WKWebView suite locally. CI does not run simulator tests. Pick an available simulator from `xcrun simctl list devices available`.

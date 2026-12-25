@@ -57,6 +57,16 @@ pub(all) enum Message {
   PushNotifications
   PushNotificationsDescription
   PushNotificationsBlocked
+  SystemNotifications
+  TaskNotifications
+  TaskNotificationsDescription
+  SystemNotificationsBlocked
+  NotificationSettings
+  PushAccepted
+  PushFailure
+  PushUnavailable
+  PushLimit
+  PushRateLimited
   SendTestNotification
   TestNotificationSent
   PreferencesReadFailed(String)

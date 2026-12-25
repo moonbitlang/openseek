@@ -2372,6 +2372,7 @@ fn update_msg(
       } else {
         (@cmd.none, model)
       }
+    NativePush(msg) => update_native_push(dispatch, model, msg)
     WebPush(msg) => {
       // Relay calls are the account's; a reply after sign-out has none.
       guard model.relay_account() is Some(account) else {

@@ -443,7 +443,9 @@ fn account_loaded(
   // sign-in probes again, and the probe re-registers an existing
   // subscription for it.
   let push_changed = changed && !model.is_desktop
-  let push_command = if push_changed && relay_account is Some(_) {
+  let push_command = if push_changed &&
+    relay_account is Some(_) &&
+    !@mobile_shell.owns(NativePush) {
     @web_push.probe(dispatch.map(msg => WebPush(msg)))
   } else {
     @cmd.none

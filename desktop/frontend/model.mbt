@@ -2006,6 +2006,7 @@ priv struct AccountControls {
   deletion : AccountDeletion
   preferences : AccountPreferences
   web_push : @web_push.State
+  native_push : NativePushState
 }
 
 ///|
@@ -2018,6 +2019,7 @@ fn AccountControls::initial() -> AccountControls {
     deletion: Idle,
     preferences: AccountPreferences::empty(),
     web_push: @web_push.State(),
+    native_push: NativePushState::initial(),
   }
 }
 
@@ -2251,6 +2253,7 @@ priv enum Msg {
   CloudSkillsExpired(@cloud_client.Access)
   CloudArtifactExpired(@cloud_client.Access)
   WebPush(@web_push.Msg)
+  NativePush(NativePushMsg)
   DeviceAccountExpired(@interop.ChannelId, Int32, String)
   RemoteAccessSet(Bool)
   RemoteStatusLoaded(RemoteAccess)
