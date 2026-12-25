@@ -156,6 +156,7 @@ async fn extract_pdf_async(
     None if !has_explicit_bounds(excerpt) => 1
     _ => return Err("Unsupported PDF location")
   }
+  @interop.ensure_pdf_stream_iteration()
   let resolved_url = @interop.resolve_asset_url(pdfjs_url)
   let raw_json = @js_async.Promise::wait(
     js_extract_pdf_page_blocks(bytes, page_number, resolved_url),

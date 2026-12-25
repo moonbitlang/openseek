@@ -375,7 +375,7 @@ fn mount_pdf_runtime(
     runtime_url=@interop.resolve_asset_url("/assets/pdf-runtime.js"),
   )
   let reload = @cmd.batch([
-    after_render_effect(ensure_pdf_stream_iteration),
+    after_render_effect(@interop.ensure_pdf_stream_iteration),
     load,
     office_pinch_command(dispatch, config),
   ])
