@@ -163,10 +163,16 @@ async fn start(
   }
   let thinking : @deepseek.ThinkingMode? = match arguments {
     { "thinking": Null, .. } => None
-    { "thinking": String("no"), .. } => Some(No)
-    { "thinking": String("low"), .. } => Some(Low)
-    { "thinking": String("high"), .. } => Some(High)
-    { "thinking": String("max"), .. } => Some(Max)
+    { "thinking": String(mode), .. } =>
+      Some(
+        @deepseek.ThinkingMode::parse(mode) catch {
+          _ =>
+            return @agent_tool.respond(
+              "error: thinking must be one of no, low, high, or max",
+              is_error=true,
+            )
+        },
+      )
     { "thinking": _, .. } =>
       return @agent_tool.respond(
         "error: thinking must be one of no, low, high, or max",
