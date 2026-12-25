@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { ShareHashFile, stageDesktopShare, stageResources, stageWebAssetTree } from "./resources.mjs";
+import { Build } from "./build.mjs";
 
 test("release web assets omit nested source maps and keep runtime files and PDF CMaps", async t => {
   const temp = await mkdtemp(join(tmpdir(), "openseek-web-assets-"));
@@ -104,4 +105,17 @@ test("stageDesktopShare stamps hash and bundles OpenSeek-LICENSE", async () => {
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
+});
+
+test("Windows build parser accepts --sign for Windows package targets", () => {
+  const winParsed = new Build("windows", ["--release", "--target", "installer", "--sign"]).parse();
+  assert.equal(winParsed.release, true);
+  assert.equal(winParsed.sign, true);
+  assert.deepEqual(winParsed.targets, ["installer"]);
+
+  const winAppParsed = new Build("windows", ["--release", "--target", "app", "--sign"]).parse();
+  assert.equal(winAppParsed.sign, true);
+
+  const macParsed = new Build("macos", ["--release", "--target", "dmg", "--sign", "Developer ID Application: Example"]).parse();
+  assert.equal(macParsed.sign, "Developer ID Application: Example");
 });

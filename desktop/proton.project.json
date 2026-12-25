@@ -23,6 +23,13 @@
           "binaries": ["seekmoon/**"]
         }
       }
+    },
+    "windows": {
+      "package": {
+        "sign": {
+          "binaries": ["seekmoon/**"]
+        }
+      }
     }
   }
 }

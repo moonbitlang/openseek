@@ -187,7 +187,7 @@ const UiFontArchives = [
   uiFontArchive("@fontsource-variable/google-sans-code", "5.3.3", "0ab4fad60df5202880711c15e9a043c25060a514109b104ab700edcb184c33a4"),
 ];
 
-class Build {
+export class Build {
   constructor(command, argv) {
     this.command = command;
     this.argv = argv;
@@ -228,12 +228,15 @@ class Build {
       options.sign = { type: "string" };
       options.notarize = { type: "string" };
     }
+    if (this.command === "windows") {
+      options.sign = { type: "boolean" };
+    }
     const { values } = parseArgs({ args: this.argv, options, strict: true });
     if (values.help) {
       const suffix = this.command === "macos"
         ? "[--release] [--dev-identity] [--target app|dmg|zip] [--sign IDENTITY] [--notarize PROFILE] [--no-open]"
         : this.command === "windows"
-          ? "[--release] [--dev-identity] [--target app|zip|installer]"
+          ? "[--release] [--dev-identity] [--target app|zip|installer] [--sign]"
           : this.command === "browser" ? "[--release] [--dev-identity] [--staging-dir DIR]"
           : this.command === "linux" ? "[--release] [--dev-identity]" : "";
       console.log(`Usage: moon run ./desktop/package/${this.command} -- ${suffix}`.trim());
@@ -255,8 +258,11 @@ class Build {
     }
     if (values.notarize && !values.sign) throw new Error("--notarize requires --sign");
     if (values.notarize && !targets.includes("dmg")) throw new Error("--notarize requires --target dmg");
-    if (values.sign && !targets.some(target => target === "dmg" || target === "zip")) {
+    if (this.command === "macos" && values.sign && !targets.some(target => target === "dmg" || target === "zip")) {
       throw new Error("--sign requires a distribution target (--target dmg or --target zip)");
+    }
+    if (this.command === "windows" && values.sign && !targets.some(target => target === "zip" || target === "installer" || target === "app")) {
+      throw new Error("--sign requires a Windows package target (--target app, --target zip, or --target installer)");
     }
     return { release: values.release ?? false, devIdentity: values["dev-identity"] ?? false,
       targets, sign: values.sign, notarize: values.notarize, open: !values["no-open"] };
@@ -704,7 +710,7 @@ class Build {
       env.PROTON_MACOS_ENTITLEMENTS = join(this.desktop, "package/macos",
         devIdentity ? "MoonBit365Dev.entitlements" : "MoonBit365.entitlements");
     }
-    if (options.sign) env.PROTON_MACOS_SIGNING_IDENTITY = options.sign;
+    if (this.command === "macos" && options.sign) env.PROTON_MACOS_SIGNING_IDENTITY = options.sign;
     if (options.notarize) env.PROTON_NOTARY_PROFILE = options.notarize;
     if (this.command === "macos") env.MACOSX_DEPLOYMENT_TARGET = "12.0";
     if (this.command === "linux") {
@@ -769,9 +775,11 @@ class Build {
   }
 }
 
-try {
-  await new Build(process.argv[2], process.argv.slice(3)).run();
-} catch (error) {
-  console.error(`error: ${error.message}`);
-  process.exitCode = 1;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await new Build(process.argv[2], process.argv.slice(3)).run();
+  } catch (error) {
+    console.error(`error: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
