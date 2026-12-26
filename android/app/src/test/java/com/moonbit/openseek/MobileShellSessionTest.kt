@@ -103,9 +103,9 @@ class MobileShellSessionTest {
             "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
             "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
             "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
-            "workspacePanel", "inlineSurfaces", "transcriptOnly",
+            "workspacePanel", "inlineSurfaces", "documentToolbar", "transcriptOnly",
         )
-        assertEquals(35, expected.size)
+        assertEquals(36, expected.size)
         assertEquals(expected, MobileShellSession.CAPABILITIES)
         for (supported in listOf(true, false)) {
             val offered = MobileShellSession.capabilities(supported)

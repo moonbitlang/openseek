@@ -416,6 +416,12 @@ pub(all) enum Msg {
   PdfRotatedCounterClockwise
   PdfInvertToggled
   PdfFind(Bool)
+  TextZoomChanged(String)
+  MobileSoftWrapToggled
+  TextSearchChanged(String)
+  TextSearchStepped(Bool)
+  MarkdownSectionChanged(String)
+  ReviewHunkJumped(String)
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
   PdfPasswordCancelled
@@ -841,6 +847,12 @@ pub(all) struct State {
   search : @grep_search.State
   github_review : @github_review.State
   review_diff_layout : ReviewDiffLayout
+  mobile_diff_layout : ReviewDiffLayout?
+  text_zoom : Int32
+  mobile_soft_wrap : Bool
+  text_query : String
+  text_search_index : Int32
+  markdown_section : Int32
   review_diff_mode : ReviewDiffMode
   review_diff_ignore_comments : Bool
   review_diff_ignore_tests : Bool

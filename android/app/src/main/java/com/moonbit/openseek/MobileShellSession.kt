@@ -236,7 +236,7 @@ internal class MobileShellSession(
             "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
             "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
             "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
-            "workspacePanel", "inlineSurfaces", "transcriptOnly",
+            "workspacePanel", "inlineSurfaces", "documentToolbar", "transcriptOnly",
         )
 
         fun capabilities(downloadsSupported: Boolean): Set<String> =

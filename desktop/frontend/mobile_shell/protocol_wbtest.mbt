@@ -94,6 +94,7 @@ test "document toolbar is optional and scoped to the displayed file" {
       (kind, page, visible) in [
         ("none", None, true),
         ("workspacePanel", Some("file"), true),
+        ("workspacePanel", Some("diff"), true),
         ("workspacePanel", Some("jobs"), false),
         ("web", None, false),
       ] {

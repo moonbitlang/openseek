@@ -1260,3 +1260,69 @@
   color: inherit;
   cursor: pointer;
 }
+
+/* Native mobile document preview polish (aligning text, Markdown, images, and
+   diffs with the shared Office/PDF native toolbar experience). */
+html[data-document-toolbar="compact"] .editor.native-document .moonbit-viewer-markdown-toc {
+  display: none !important;
+}
+
+.editor.native-document #markdown-viewer-host .moonbit-viewer-markdown-document-article {
+  zoom: var(--mobile-text-zoom, 1);
+  padding: 14px 16px 36px;
+}
+
+.editor.native-document #markdown-viewer-host .moonbit-viewer-markdown-document-article table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.editor.native-document .file-image-preview img {
+  zoom: var(--mobile-text-zoom, 1);
+}
+
+.editor.native-document .monaco-scrollable-element > .scrollbar {
+  background: transparent !important;
+}
+
+.editor.native-document .monaco-scrollable-element > .scrollbar.vertical {
+  width: 6px !important;
+}
+
+.editor.native-document .monaco-scrollable-element > .scrollbar.vertical > .slider {
+  width: 3px !important;
+  left: auto !important;
+  right: 2px !important;
+  border-radius: 999px;
+}
+
+.editor.native-document .monaco-scrollable-element > .scrollbar.horizontal {
+  height: 6px !important;
+}
+
+.editor.native-document .monaco-scrollable-element > .scrollbar.horizontal > .slider {
+  height: 3px !important;
+  top: auto !important;
+  bottom: 2px !important;
+  border-radius: 999px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .editor.native-document .margin-view-overlays .agent-feedback-glyph.line-hover::before {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .agent-feedback-input-widget {
+    max-width: calc(100vw - 24px);
+    border-radius: 12px;
+  }
+
+  .agent-feedback-input-widget textarea,
+  .selection-actions .selection-reply-input {
+    font-size: max(16px, 1em);
+  }
+}
