@@ -595,16 +595,11 @@ export class Build {
     // this clean state, so what the bundle carries is exactly that output.
     await pruneBuildDirs(join(root, "share"));
     await pruneBuildDirs(join(root, "toolchains"));
+    // Keep `bin/openseek.exe` on Windows' default console subsystem: the GUI
+    // host launches it with `CREATE_NO_WINDOW`, giving it a headless console
+    // that all descendant tools inherit without opening console windows.
     if (this.command !== "windows") {
       await chmod(join(root, "bin/openseek"), 0o755);
-    } else {
-      const path = join(root, "bin/openseek.exe");
-      const bytes = Buffer.from(await readFile(path));
-      if (bytes[0] !== 0x4d || bytes[1] !== 0x5a) throw new Error(`${engine} is not a PE executable`);
-      const pe = bytes.readUInt32LE(0x3c);
-      if (bytes.toString("ascii", pe, pe + 4) !== "PE\0\0" || bytes.readUInt16LE(pe + 20) < 70) throw new Error(`${engine} has an invalid PE header`);
-      bytes.writeUInt16LE(2, pe + 24 + 68);
-      await writeFile(path, bytes);
     }
   }
 

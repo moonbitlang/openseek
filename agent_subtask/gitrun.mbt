@@ -34,6 +34,7 @@ async fn git_run(
       args,
       extra_env=env,
       inherit_env=false,
+      stdin=Empty,
       stdout=Collect,
       stderr=DuplicateStdout,
       cwd=cwd.clamped_view(),

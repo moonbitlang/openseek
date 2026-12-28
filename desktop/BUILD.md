@@ -59,8 +59,10 @@ node desktop/package/build.mjs windows --release --target installer
 node desktop/package/build.mjs windows --release --target zip
 ```
 
-Only the staged engine copy switches to the GUI subsystem. Test the installed
-app and portable ZIP independently, including child processes without a console.
+The window host uses the Windows GUI subsystem while the staged engine remains
+a console executable launched with `CREATE_NO_WINDOW`, so its descendant
+processes inherit a headless console without opening visible console windows.
+Test the installed app and portable ZIP independently.
 
 ## Linux distribution
 
