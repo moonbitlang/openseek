@@ -5,3 +5,5 @@ import {
   "moonbitlang/editor/viewer/common/languages",
   "moonbitlang/editor/viewer/common/model",
 }
+
+supported_targets = "+js+native+wasm"

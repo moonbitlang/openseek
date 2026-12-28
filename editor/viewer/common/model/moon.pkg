@@ -11,6 +11,8 @@ import {
   "moonbitlang/editor/syntax/examples/plain_tokenizer",
 } for "wbtest"
 
+supported_targets = "+js+native+wasm"
+
 options(
   targets: {
     "text_model_browser_diagnostic_js.mbt": [ "js" ],
