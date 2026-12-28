@@ -1593,7 +1593,7 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
 .msg-content.markdown .chat-excerpt-card .chat-excerpt-body:has(> .excerpt-code) { padding: 8px 0; }
 
 .msg-content.markdown .excerpt-code {
-  font-family: var(--font-family-code, var(--font-family-mono));
+  font-family: var(--font-family-mono);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-relaxed);
   overflow-x: auto;
