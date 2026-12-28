@@ -919,7 +919,7 @@ fn start_payload(
     Some(_) => None
     None =>
       match supports_reasoning {
-        Some(true) => Some(reasoning)
+        Some(true) => Some(reasoning.for_model(selected_model))
         Some(false) => None
         None => selected_model.thinking(reasoning)
       }

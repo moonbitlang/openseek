@@ -416,6 +416,22 @@ fn update_cloud_composer_action(
           guard @protocol.Thinking::parse(value) is Some(thinking) else {
             return (@cmd.none, model)
           }
+          let cloud_model = match model.cloud.creation {
+            Some(creation) if creation.id == session => creation.model
+            _ =>
+              match
+                model.cloud.sessions
+                .iter()
+                .find_first(item => item.id == session) {
+                Some(item) => item.model
+                None => return (@cmd.none, model)
+              }
+          }
+          guard @deepseek.Deepseek(cloud_model)
+            .supported_thinking_levels()
+            .contains(thinking) else {
+            return (@cmd.none, model)
+          }
           @cloud.SetThinking(thinking)
         }
         _ => return (@cmd.none, model)
@@ -488,7 +504,8 @@ fn update_host_composer_action(
           { ..model, openai_oauth_reasoning: Some(effort), select_menu: None, },
         )
       }
-      guard @protocol.Thinking::parse(value) is Some(reasoning) else {
+      guard @protocol.Thinking::parse(value) is Some(reasoning) &&
+        conv.engine_model.supported_thinking_levels().contains(reasoning) else {
         return (@cmd.none, model)
       }
       // Like the model pick: a new chat's choice is the page preference new

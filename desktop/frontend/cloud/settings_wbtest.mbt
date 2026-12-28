@@ -18,6 +18,7 @@ test "session inference codecs cover all choices and reject malformed values" {
     for
       (wire, thinking) in [
         ("no", @protocol.ThinkingOff),
+        ("low", @protocol.ThinkingLow),
         ("high", @protocol.ThinkingHigh),
         ("max", @protocol.ThinkingMax),
       ] {

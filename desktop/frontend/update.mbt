@@ -1872,6 +1872,7 @@ fn update_msg(
         .unwrap_or(model.openseek_reasoning)
       let glm_reasoning = glm_effort
         .bind(@protocol.Thinking::parse)
+        .map(thinking => thinking.for_model(Glm(G53)))
         .unwrap_or(model.glm_reasoning)
       let openai_oauth_reasoning = match openai_oauth_effort {
         Some(value) if !value.is_blank() =>
@@ -14173,8 +14174,30 @@ test "loaded UI preferences parse their wire names" {
   assert_true(unknown.display.theme is System)
   assert_true(unknown.default_model is Deepseek(V4Flash))
   assert_true(unknown.openseek_reasoning is ThinkingHigh)
-  assert_true(unknown.glm_reasoning is ThinkingOff)
+  assert_true(unknown.glm_reasoning is ThinkingLow)
   assert_true(unknown.default_agent is OpenSeekAgent)
+  // Legacy GLM "no" preference migrates to `ThinkingLow`, and DeepSeek "low"
+  // restores cleanly.
+  let (_, migrated) = update(
+    dispatch,
+    SettingsLoaded(
+      notification_corner=None,
+      tree_layout=None,
+      theme=None,
+      font_size=None,
+      fps_overlay_enabled=false,
+      minimal_transcript=false,
+      model=None,
+      conversation_approvals=None,
+      agent=None,
+      openseek_effort=Some("low"),
+      glm_effort=Some("no"),
+      openai_oauth_effort=None,
+    ),
+    test_model(),
+  )
+  assert_true(migrated.openseek_reasoning is ThinkingLow)
+  assert_true(migrated.glm_reasoning is ThinkingLow)
 }
 
 ///|
@@ -14666,9 +14689,9 @@ test "the GLM provider aligns only a fresh chat to its model family" {
   assert_true(glm.api_provider() is Glm)
   assert_true(glm.default_model is Glm(G53))
   assert_true(glm.active().engine_model is Glm(G53))
-  // GLM's forced-thinking default is the shared low wire value, independent
-  // from the High preference DeepSeek keeps.
-  assert_true(glm.reasoning_for(glm.active().engine_model) is ThinkingOff)
+  // GLM's forced-thinking default is `ThinkingLow`, independent from the High
+  // preference DeepSeek keeps.
+  assert_true(glm.reasoning_for(glm.active().engine_model) is ThinkingLow)
   assert_true(glm.openseek_reasoning is ThinkingHigh)
   // A host snapshot on a later launch performs the same alignment even
   // though the page-local model preference loads before host settings do.
@@ -16495,9 +16518,22 @@ test "GLM and DeepSeek remember independent reasoning choices" {
   guard glm.openseek_reasoning_chip(glm.active()) is Some(control) else {
     fail("GLM reasoning control was hidden")
   }
-  assert_eq(control.selected, "no")
+  assert_eq(control.options.map(option => option.value), ["low", "high", "max"])
+  assert_eq(control.selected, "low")
   assert_eq(control.options[0].label, "Low")
   assert_eq(control.title, "Reasoning effort: Low")
+  // GLM cannot disable thinking, so selecting "no" is ignored.
+  let (_, glm_no) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=glm.composer_input().identity,
+        value="no",
+      ),
+    ),
+    glm,
+  )
+  assert_true(glm_no.glm_reasoning is ThinkingLow)
   // Max is not DeepSeek's default, so the two sides stay distinguishable.
   let (_, glm_max) = update(
     dispatch,
@@ -16527,6 +16563,96 @@ test "GLM and DeepSeek remember independent reasoning choices" {
   )
   assert_true(deepseek_off.openseek_reasoning is ThinkingOff)
   assert_true(deepseek_off.glm_reasoning is ThinkingMax)
+}
+
+///|
+test "DeepSeek Flash exposes Low effort while DeepSeek Pro omits it and normalizes Low to High" {
+  let dispatch = test_dispatch()
+  let flash = test_model().replace_conversation({
+    ..test_conversation(),
+    engine_model: Deepseek(V4Flash),
+  })
+  guard flash.openseek_reasoning_chip(flash.active()) is Some(flash_chip) else {
+    fail("DeepSeek Flash reasoning control was hidden")
+  }
+  assert_eq(flash_chip.options.map(option => option.value), [
+    "no", "low", "high", "max",
+  ])
+  assert_eq(flash_chip.options[1].label, "Low")
+  let (_, flash_low) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=flash.composer_input().identity,
+        value="low",
+      ),
+    ),
+    flash,
+  )
+  assert_true(flash_low.openseek_reasoning is ThinkingLow)
+  assert_true(
+    flash_low.conversation_reasoning(flash_low.active()) is ThinkingLow,
+  )
+  let flash_start = start_payload(
+    "hi",
+    flash_low.active().engine_model,
+    flash_low.conversation_reasoning(flash_low.active()),
+    flash_low.max_steps,
+    flash_low.active().session_id,
+    "sub-1",
+    workspace=@interop.ChannelId::Local.test_project(),
+    approval=ApprovalAsk,
+  )
+  assert_eq(flash_start.thinking, Some(ThinkingLow))
+  // Switching to DeepSeek Pro hides Low and normalizes effective reasoning to
+  // High without discarding the saved Flash Low preference.
+  let (_, pro) = update(
+    dispatch,
+    ModelPicked("openseek:deepseek-v4-pro"),
+    flash_low,
+  )
+  assert_true(pro.openseek_reasoning is ThinkingLow)
+  assert_true(pro.conversation_reasoning(pro.active()) is ThinkingHigh)
+  guard pro.openseek_reasoning_chip(pro.active()) is Some(pro_chip) else {
+    fail("DeepSeek Pro reasoning control was hidden")
+  }
+  assert_eq(pro_chip.options.map(option => option.value), ["no", "high", "max"])
+  assert_eq(pro_chip.selected, "high")
+  let pro_start = start_payload(
+    "hi",
+    pro.active().engine_model,
+    pro.conversation_reasoning(pro.active()),
+    pro.max_steps,
+    pro.active().session_id,
+    "sub-2",
+    workspace=@interop.ChannelId::Local.test_project(),
+    approval=ApprovalAsk,
+  )
+  assert_eq(pro_start.thinking, Some(ThinkingHigh))
+  // Explicitly trying to select Low on DeepSeek Pro is ignored.
+  let (_, pro_low_attempt) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=pro.composer_input().identity,
+        value="low",
+      ),
+    ),
+    pro,
+  )
+  assert_true(
+    pro_low_attempt.conversation_reasoning(pro_low_attempt.active())
+    is ThinkingHigh,
+  )
+  // Switching back to Flash restores the saved Low preference.
+  let (_, back_to_flash) = update(
+    dispatch,
+    ModelPicked("openseek:deepseek-flash"),
+    pro_low_attempt,
+  )
+  assert_true(
+    back_to_flash.conversation_reasoning(back_to_flash.active()) is ThinkingLow,
+  )
 }
 
 ///|
@@ -22285,7 +22411,7 @@ test "file context inherits the conversation model and its reasoning family" {
     ..test_model(),
     default_model: Deepseek(V4Pro),
     openseek_reasoning: ThinkingMax,
-    glm_reasoning: ThinkingOff,
+    glm_reasoning: ThinkingLow,
   }
   let conv = test_conversation()
   for engine_model in [@deepseek.Model::Deepseek(V4Flash), Glm(G53)] {
@@ -22294,7 +22420,7 @@ test "file context inherits the conversation model and its reasoning family" {
     assert_eq(
       ctx.thinking,
       if engine_model is Glm(G53) {
-        Some(@protocol.ThinkingOff)
+        Some(@protocol.ThinkingLow)
       } else {
         Some(@protocol.ThinkingMax)
       },

@@ -23,14 +23,26 @@ fn @deepseek.Model::label(self : @deepseek.Model) -> String {
 }
 
 ///|
-/// Whether this Desktop model exposes the no/high/max reasoning selector.
-fn @deepseek.Model::supports_reasoning(self : @deepseek.Model) -> Bool {
+/// The OpenSeek reasoning tiers a model exposes in the composer selector.
+/// DeepSeek Flash supports all four tiers; DeepSeek Pro omits `Low`; GLM
+/// cannot disable thinking so its lowest supported tier is `Low`.
+fn @deepseek.Model::supported_thinking_levels(
+  self : @deepseek.Model,
+) -> Array[@protocol.Thinking] {
   match self {
-    Deepseek(_) | Glm(_) => true
+    Deepseek(V4Flash) => [ThinkingOff, ThinkingLow, ThinkingHigh, ThinkingMax]
+    Deepseek(V4Pro) => [ThinkingOff, ThinkingHigh, ThinkingMax]
+    Glm(_) => [ThinkingLow, ThinkingHigh, ThinkingMax]
     // A user entry's own flag decides whether its reasoning control shows;
     // the model alone cannot answer for an endpoint this build never saw.
-    Kimi(_) | Custom(_, ..) => false
+    Kimi(_) | Custom(_, ..) => []
   }
+}
+
+///|
+/// Whether this Desktop model exposes the OpenSeek reasoning selector.
+fn @deepseek.Model::supports_reasoning(self : @deepseek.Model) -> Bool {
+  !self.supported_thinking_levels().is_empty()
 }
 
 ///|
@@ -42,6 +54,9 @@ fn @protocol.Thinking::label(
     (SimplifiedChinese, ThinkingOff) => "关闭"
     (TraditionalChinese, ThinkingOff) => "關閉"
     (Japanese, ThinkingOff) => "オフ"
+    (SimplifiedChinese, ThinkingLow) => "低"
+    (TraditionalChinese, ThinkingLow) => "低"
+    (Japanese, ThinkingLow) => "低"
     (SimplifiedChinese, ThinkingHigh) => "高"
     (TraditionalChinese, ThinkingHigh) => "高"
     (Japanese, ThinkingHigh) => "高"
@@ -50,6 +65,8 @@ fn @protocol.Thinking::label(
     (Japanese, ThinkingMax) => "最大"
     (English, ThinkingOff) => "Off"
     (Spanish, ThinkingOff) => "Desactivado"
+    (English, ThinkingLow) => "Low"
+    (Spanish, ThinkingLow) => "Bajo"
     (English, ThinkingHigh) => "High"
     (Spanish, ThinkingHigh) => "Alto"
     (English, ThinkingMax) => "Max"
@@ -58,23 +75,18 @@ fn @protocol.Thinking::label(
 }
 
 ///|
-/// GLM cannot turn thinking off: the shared lowest wire choice becomes its
-/// `low` effort, so the chip must not promise an unavailable Off state.
-fn @protocol.Thinking::label_for_model(
+/// Normalize a reasoning choice to a tier `model` actually supports:
+/// - GLM cannot disable thinking, so legacy `ThinkingOff` maps to `ThinkingLow`.
+/// - DeepSeek Pro does not expose `ThinkingLow`, so `ThinkingLow` keeps
+///   thinking enabled at `ThinkingHigh`.
+fn @protocol.Thinking::for_model(
   self : @protocol.Thinking,
   model : @deepseek.Model,
-  locale~ : @i18n.Locale = English,
-) -> String {
-  if model is Glm(_) && self is ThinkingOff {
-    match locale {
-      SimplifiedChinese => "低"
-      TraditionalChinese => "低"
-      Japanese => "低"
-      English => "Low"
-      Spanish => "Bajo"
-    }
-  } else {
-    self.label(locale~)
+) -> @protocol.Thinking {
+  match (model, self) {
+    (Glm(_), ThinkingOff) => ThinkingLow
+    (Deepseek(V4Pro), ThinkingLow) => ThinkingHigh
+    (_, thinking) => thinking
   }
 }
 
@@ -86,7 +98,7 @@ fn @deepseek.Model::thinking(
   reasoning : @protocol.Thinking,
 ) -> @protocol.Thinking? {
   if self.supports_reasoning() {
-    Some(reasoning)
+    Some(reasoning.for_model(self))
   } else {
     None
   }
@@ -3267,7 +3279,7 @@ fn initial_model(
     conversation_approval_modes: [],
     pinned_conversations: [],
     openseek_reasoning: ThinkingHigh,
-    glm_reasoning: ThinkingOff,
+    glm_reasoning: ThinkingLow,
     openai_oauth_reasoning: None,
     max_steps: DefaultMaxSteps,
     cloud_followup_behavior: FollowupSteer,
@@ -3979,24 +3991,28 @@ fn Model::align_new_chats_with_provider(
 
 ///|
 /// The reasoning `conv`'s next operation runs with: its own when it has one,
-/// otherwise the page's preference for its model's family.
+/// otherwise the page's preference for its model's family, normalized to a tier
+/// supported by `conv.engine_model`.
 fn Model::conversation_reasoning(
   self : Model,
   conv : Conversation,
 ) -> @protocol.Thinking {
-  conv.reasoning.unwrap_or_else(() => self.reasoning_for(conv.engine_model))
+  conv.reasoning
+  .unwrap_or_else(() => self.reasoning_for(conv.engine_model))
+  .for_model(conv.engine_model)
 }
 
 ///|
-/// The reasoning preference for one model family. GLM's `ThinkingOff` wire
-/// value is translated by the engine to its lowest supported effort (`low`).
+/// The reasoning preference for one model family, normalized to a tier
+/// supported by `engine_model`.
 fn Model::reasoning_for(
   self : Model,
   engine_model : @deepseek.Model,
 ) -> @protocol.Thinking {
   match engine_model {
-    Glm(_) => self.glm_reasoning
-    Deepseek(_) | Kimi(_) | Custom(_, ..) => self.openseek_reasoning
+    Glm(_) => self.glm_reasoning.for_model(engine_model)
+    Deepseek(_) | Kimi(_) | Custom(_, ..) =>
+      self.openseek_reasoning.for_model(engine_model)
   }
 }
 

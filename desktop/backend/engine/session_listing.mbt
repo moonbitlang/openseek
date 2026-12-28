@@ -157,10 +157,29 @@ fn session_model_settings(
     model: model.model.to_string(),
     thinking: match model.thinking {
       No => ThinkingOff
-      // `@protocol.Thinking` has no `Low` variant yet; keep thinking enabled
-      // rather than reporting a low-effort session as disabled.
-      Low | High => ThinkingHigh
+      Low => ThinkingLow
+      High => ThinkingHigh
       Max => ThinkingMax
     },
+  }
+}
+
+///|
+test "session_model_settings preserves all four thinking modes" {
+  let cases : Array[(@deepseek.ThinkingMode, @protocol.Thinking)] = [
+    (No, ThinkingOff),
+    (Low, ThinkingLow),
+    (High, ThinkingHigh),
+    (Max, ThinkingMax),
+  ]
+  for item in cases {
+    let (mode, expected) = item
+    let settings = session_model_settings({
+      model: Deepseek(V4Flash),
+      thinking: mode,
+      provider: None,
+    })
+    assert_eq(settings.model, "deepseek-flash")
+    assert_eq(settings.thinking, expected)
   }
 }

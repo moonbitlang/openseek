@@ -173,10 +173,10 @@ pub impl ToJson for SessionCommandSettings with fn to_json(self) {
 ///|
 pub impl FromJson for Thinking with fn from_json(json, path) {
   guard json is String(value) else {
-    raise JsonDecodeError((path, "expected no, high, or max"))
+    raise JsonDecodeError((path, "expected no, low, high, or max"))
   }
   guard Thinking::parse(value) is Some(thinking) else {
-    raise JsonDecodeError((path, "expected no, high, or max"))
+    raise JsonDecodeError((path, "expected no, low, high, or max"))
   }
   thinking
 }

@@ -226,12 +226,12 @@ fn Model::thinking_for(
   reasoning : @protocol.Thinking,
 ) -> @protocol.Thinking? {
   // OpenAI OAuth carries its model-native `reasoning_effort` string instead of
-  // DeepSeek's 3-tier `Thinking` enum.
+  // OpenSeek's typed `Thinking` enum.
   if self.provider_for(channel) is OpenAIOAuth {
     return None
   }
   if self.supports_reasoning_for(channel, engine_model) {
-    Some(reasoning)
+    Some(reasoning.for_model(engine_model))
   } else {
     None
   }
@@ -288,13 +288,13 @@ fn openai_reasoning_effort_label(
 }
 
 ///|
-/// OpenSeek's reasoning chip offers only the values its request format defines.
+/// OpenSeek's reasoning chip offers only the values the selected model defines.
 /// For OpenAI OAuth, the chip renders the selected live model's own advertised
 /// `supported_reasoning_levels` and defaults to its `default_reasoning_level`.
 /// An unknown model may be a provider such as Kimi, so hiding the chip there is
-/// safer than sending a setting that provider deliberately ignores. GLM 5.3
-/// cannot disable thinking — the engine maps `no` to GLM's lowest supported
-/// effort — so its first option says "Low" rather than promising "Off".
+/// safer than sending a setting that provider deliberately ignores. DeepSeek
+/// Flash offers Off/Low/High/Max, DeepSeek Pro offers Off/High/Max, and GLM 5.3
+/// cannot disable thinking so its picker offers Low/High/Max.
 fn Model::openseek_reasoning_chip(
   self : Model,
   conv : Conversation,
@@ -342,28 +342,17 @@ fn openseek_reasoning_control(
   open~ : Bool,
   disabled~ : Bool,
 ) -> @composer.ReasoningSelect {
-  let options : Array[@composer.ModelOption] = [
-    {
-      value: @protocol.ThinkingOff.wire(),
-      label: @protocol.ThinkingOff.label_for_model(locale~, model),
-    },
-    {
-      value: @protocol.ThinkingHigh.wire(),
-      label: @protocol.ThinkingHigh.label(locale~),
-    },
-    {
-      value: @protocol.ThinkingMax.wire(),
-      label: @protocol.ThinkingMax.label(locale~),
-    },
-  ]
+  let effective = reasoning.for_model(model)
+  let options : Array[@composer.ModelOption] = model
+    .supported_thinking_levels()
+    .map(level => { value: level.wire(), label: level.label(locale~), })
   {
     id: "openseek-reasoning-picker",
     options,
-    selected: reasoning.wire(),
+    selected: effective.wire(),
     disabled,
     open,
-    title: reasoning_effort_title_prefix(locale) +
-    reasoning.label_for_model(locale~, model),
+    title: reasoning_effort_title_prefix(locale) + effective.label(locale~),
   }
 }
 
