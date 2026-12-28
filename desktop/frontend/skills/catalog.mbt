@@ -31,6 +31,13 @@ pub(all) struct MarketItem {
 ///|
 /// One entry of the local skills library.
 #derive(Debug, Eq)
+pub(all) struct InstalledRegistry {
+  module_name : String
+  version : String?
+}
+
+///|
+#derive(Debug, Eq)
 pub(all) struct InstalledItem {
   // The library entry — the key `skill_uninstall` takes.
   id : String
@@ -39,7 +46,7 @@ pub(all) struct InstalledItem {
   description : String
   // `owner/name@version` from the standalone installation record, or "".
   source : String
-  registry : @protocol.RegistrySkillIdentity?
+  registry : InstalledRegistry?
   // Whether the library advertises this entry to new sessions. Disabled
   // entries stay listed and previewable, and new installs default to enabled.
   enabled : Bool
@@ -105,12 +112,28 @@ pub fn installed_from_reply(
       },
       description: entry.description,
       source: entry.source,
-      registry: entry.registry,
+      registry: entry.registry.map(identity => {
+        let module_name = identity.module_name
+        let version = match entry.source.strip_prefix("\{module_name}@") {
+          Some(value) if !value.is_empty() => Some(value.to_owned())
+          _ => None
+        }
+        { module_name, version, }
+      }),
       enabled: entry.enabled,
       builtin: entry.builtin,
     })
   }
   items
+}
+
+///|
+fn MarketItem::author_or_module(self : MarketItem) -> String {
+  if self.author.is_blank() {
+    self.module_name
+  } else {
+    self.author
+  }
 }
 
 ///|

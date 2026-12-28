@@ -154,13 +154,7 @@ pub fn State::native_content(
       form.text(text(if items.is_empty() { EmptyRegistry } else { NoMatch }))
     }
     for item in visible {
-      form.section(
-        if item.author.is_blank() {
-          item.module_name
-        } else {
-          item.author
-        },
-      )
+      form.section("\{item.author_or_module()} · \{item.version}")
       form.button(
         "preview:" + source_label(item),
         item.name,

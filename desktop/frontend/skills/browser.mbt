@@ -19,6 +19,7 @@ fn skill_card(
   name : String,
   description : String,
   source : String,
+  version : String?,
   open : @cmd.Cmd,
   action : @html.Html,
   badge~ : @html.Html = @html.nothing,
@@ -46,7 +47,13 @@ fn skill_card(
     ]),
     @html.div(class="skill-desc", description),
     @html.div(class="skill-footer", [
-      @html.span(class="skill-meta", title=source, source),
+      @html.span(class="skill-meta", [
+        @html.span(class="skill-source", title=source, source),
+        match version {
+          Some(value) => @html.span(class="skill-version", "· \{value}")
+          None => @html.nothing
+        },
+      ]),
       action,
     ]),
   ])
@@ -81,11 +88,8 @@ fn market_card(
   skill_card(
     item.name,
     item.description,
-    if item.author.is_blank() {
-      item.module_name
-    } else {
-      item.author
-    },
+    item.author_or_module(),
+    Some(item.version),
     emit(PreviewMarket(item)),
     action,
   )
@@ -313,9 +317,9 @@ fn list_page(
     }
   } else if state.installed_count(input) is Some(total) {
     for (item, menu) in menus {
-      let source = match item.registry {
-        Some(registry) => registry.module_name
-        None => preview_meta(locale~, Installed(item))
+      let (source, version) = match item.registry {
+        Some(registry) => (registry.module_name, registry.version)
+        None => (preview_meta(locale~, Installed(item)), None)
       }
       let controls = installed_controls(
         locale,
@@ -330,6 +334,7 @@ fn list_page(
         item.name,
         item.description,
         source,
+        version,
         emit(PreviewInstalled(item)),
         @html.div(class="skill-actions", [controls.status, controls.toggle]),
         badge=builtin_badge(locale, item),

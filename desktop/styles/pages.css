@@ -605,7 +605,15 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .skill-footer>.skill-meta {
-  flex: 1 1 3rem;
+  display: flex;
+  gap: var(--space-3);
+  flex: 1 1 7rem;
+  min-width: 0;
+}
+
+.skill-version {
+  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .skill-header {
@@ -655,7 +663,7 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .skill-name,
-.skill-footer .skill-meta {
+.skill-source {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
