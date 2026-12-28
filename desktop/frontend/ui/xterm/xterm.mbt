@@ -10,6 +10,11 @@
 const DefaultScrollback : Int32 = 10000
 
 ///|
+/// Cap OSC 52 clipboard writes so runaway terminal output cannot stall the
+/// browser clipboard API.
+const MaxOsc52ClipboardChars : Int32 = 1_048_576
+
+///|
 /// Terminal grid dimensions reported by xterm.
 #derive(Eq, @debug.Debug)
 pub(all) struct Size {
@@ -80,6 +85,7 @@ priv struct MountedTerm {
   mut webgl : WebglState
   disposables : Array[@js.Value]
   focus_tracker : FocusTracker
+  mut visible : Bool
   mut unmounted : Bool
   mut disposed : Bool
   mut output_corrupted : Bool
@@ -759,6 +765,119 @@ fn create_terminal_and_fit(
 }
 
 ///|
+/// Whether an OSC 52 payload (`<selection>;<data>[;...]`) is a clipboard read
+/// query (`?`). Matches `@xterm/addon-clipboard`'s `data.split(';')[1] === '?'`
+/// parsing so read queries are dropped before reaching the addon, preventing
+/// system clipboard reads and unsolicited PTY replies.
+fn is_osc52_read_query(data : String) -> Bool {
+  data.split(";").collect() is [_, "?", ..]
+}
+
+///|
+/// Whether this mounted terminal may write an OSC 52 payload to the browser's
+/// system clipboard.
+///
+/// Browsers expose only a single system clipboard (`navigator.clipboard`),
+/// whereas X11/TUI programs (e.g. Vim, tmux) also emit OSC 52 for the primary
+/// selection (`"p"`) or cut buffers (`"0"`..`"7"`). Requiring an active visible
+/// terminal and restricting writes to `"c"` (including combined targets like
+/// `"pc"` / `"cp"`) or the empty-selection shorthand (`""`, i.e. `OSC 52;;<b64>`)
+/// prevents hidden tabs or non-clipboard selections from silently overwriting
+/// the user's system clipboard.
+fn MountedTerm::can_write_osc52_clipboard(
+  self : MountedTerm,
+  selection : String,
+  text : String,
+  max_chars~ : Int32 = MaxOsc52ClipboardChars,
+) -> Bool {
+  self.visible &&
+  !self.unmounted &&
+  !self.disposed &&
+  (selection.is_empty() || selection.contains("c")) &&
+  text.length() <= max_chars
+}
+
+///|
+/// Best-effort write to `navigator.clipboard.writeText`, swallowing synchronous
+/// throws and rejected Promises so permission denials never stall xterm's parser.
+// language = javascript
+extern "js" fn write_browser_clipboard_text(text : String) -> Unit =
+  #|(text) => {
+  #|  const clipboard = globalThis.navigator?.clipboard;
+  #|  if (!clipboard || typeof clipboard.writeText !== "function") return;
+  #|  try {
+  #|    const result = clipboard.writeText(text);
+  #|    if (result && typeof result.catch === "function") {
+  #|      result.catch(() => {});
+  #|    }
+  #|  } catch (_err) {
+  #|    // Ignore browser clipboard permission denials.
+  #|  }
+  #|}
+
+///|
+/// Instantiate `new ClipboardAddon(undefined, provider)` with a write-only
+/// `IClipboardProvider` so the addon keeps its built-in UTF-8 Base64 decoder
+/// while never reading `navigator.clipboard.readText()`.
+// language = javascript
+extern "js" fn new_write_only_clipboard_addon(
+  ctor : @js.Value,
+  on_write : (String, String) -> Unit,
+) -> @js.Value =
+  #|(Ctor, onWrite) => new Ctor(undefined, {
+  #|  readText(_selection) {
+  #|    return "";
+  #|  },
+  #|  writeText(selection, text) {
+  #|    if (typeof text !== "string") return;
+  #|    onWrite(String(selection || ""), text);
+  #|  },
+  #|})
+
+///|
+/// Register a high-priority OSC 52 guard after `ClipboardAddon` loads so read
+/// queries (`?`) are dropped silently without reading the clipboard or sending
+/// an unsolicited reply back to the PTY.
+// language = javascript
+extern "js" fn register_osc52_read_guard(
+  term : @js.Value,
+  is_read_query : (String) -> Bool,
+) -> @js.Value =
+  #|(term, isReadQuery) => {
+  #|  if (typeof term?.parser?.registerOscHandler !== "function") return undefined;
+  #|  return term.parser.registerOscHandler(52, (data) => isReadQuery(String(data)));
+  #|}
+
+///|
+/// Attach write-only OSC 52 clipboard support via `@xterm/addon-clipboard`
+/// alongside an OSC 52 read-query guard. Best-effort: absent or failing addons
+/// leave the terminal working without OSC 52.
+fn MountedTerm::install_clipboard(
+  self : MountedTerm,
+  module_ : @js.Value,
+) -> Unit {
+  guard !self.unmounted && !self.disposed else { return }
+  guard js_prop(module_, "ClipboardAddon") is Some(ctor) else { return }
+  let on_write = (selection : String, text : String) => {
+    if self.can_write_osc52_clipboard(selection, text) {
+      write_browser_clipboard_text(text)
+    }
+  }
+  let addon : @js.Value = @js.Error_::wrap(() => {
+    let instance = new_write_only_clipboard_addon(ctor, on_write)
+    let _ : @js.Value = self.term.apply_with_string("loadAddon", [instance])
+    instance
+  }) catch {
+    _ => return
+  }
+  self.disposables.push(addon)
+  let guard_sub = register_osc52_read_guard(self.term, is_osc52_read_query)
+  if !guard_sub.is_undefined() && !guard_sub.is_null() {
+    self.disposables.push(guard_sub)
+  }
+}
+
+///|
 fn MountedTerm::install_listeners(
   self : MountedTerm,
   dispatch : (@cmd.Cmd) -> Unit,
@@ -853,6 +972,7 @@ fn mount_xterm_into(
     webgl: NotLoaded,
     disposables: [],
     focus_tracker,
+    visible: initial.visible,
     unmounted: false,
     disposed: false,
     output_corrupted: false,
@@ -882,6 +1002,7 @@ fn mount_xterm_into(
         @js.Value::cast_from(el),
       ])
       mounted.install_web_fonts(module_)
+      mounted.install_clipboard(module_)
       // Perform the initial fit before registering `onResize` so an
       // initial mount fit cannot emit a `ViewportResized` ahead of
       // `on_ready`.
@@ -994,6 +1115,7 @@ fn update_widget_slot(slot : WidgetSlot, next : Props) -> Unit {
     Active(handle) => {
       let mounted = handle.mounted
       guard !mounted.unmounted && !mounted.disposed else { return }
+      mounted.visible = next.visible
       let mut refit = false
       if next.dark_mode != prev.dark_mode || next.font_scale != prev.font_scale {
         let font_changed = next.font_scale != prev.font_scale

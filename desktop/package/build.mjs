@@ -161,6 +161,12 @@ const WebArchives = {
     sha: "78c2ac202e7f5a7ac515240e29150f153a7b508c6afa6b4394e6b225ba8c0129",
     path: "node_modules/@xterm/addon-web-fonts",
   },
+  clipboard: {
+    filename: "addon-clipboard-0.3.0-beta.303.tgz",
+    url: "https://registry.npmjs.org/@xterm/addon-clipboard/-/addon-clipboard-0.3.0-beta.303.tgz",
+    sha: "5b04b97ef62c7b061449c06f13cef47668a3284f821dae80acc2abe94d906f1e",
+    path: "node_modules/@xterm/addon-clipboard",
+  },
   mermaid: {
     filename: "mermaid-11.16.0.tgz",
     url: "https://registry.npmjs.org/mermaid/-/mermaid-11.16.0.tgz",
