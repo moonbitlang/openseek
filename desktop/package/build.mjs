@@ -247,8 +247,8 @@ export class Build {
       this.webTarget = join(staging, "target");
       this.browserOutput = join(staging, "browser");
     }
-    const targets = values.target ?? (this.command === "macos"
-      ? ["app"] : this.command === "windows" ? ["zip", "installer"] : []);
+    const targets = values.target ?? (this.command === "macos" || this.command === "windows"
+      ? ["app"] : []);
     const allowed = this.command === "macos"
       ? ["app", "dmg", "zip"] : ["app", "zip", "installer"];
     for (const target of targets) {
