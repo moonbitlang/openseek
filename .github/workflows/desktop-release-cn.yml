@@ -57,7 +57,7 @@ jobs:
       - name: Stage versioned desktop updates in Shenzhen OSS
         id: mirror
         working-directory: desktop/dist
-        timeout-minutes: 24
+        timeout-minutes: 40
         env:
           ALIBABA_CLOUD_REGION_ID: cn-shenzhen
           BUCKET: ${{ vars.DESKTOP_OSS_BUCKET }}
