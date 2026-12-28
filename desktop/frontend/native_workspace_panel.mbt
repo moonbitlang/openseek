@@ -263,6 +263,7 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
       "closeAction": close,
     })
   }
+  let ctx = file_ctx(self)
   let launcher : Array[Json] = []
   for
     (kind, action) in [
@@ -273,6 +274,17 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
       ("jobs", JobsRequested),
       ("workflows", WorkflowsRequested),
     ] {
+    if kind == "changes" && ctx.root() is None {
+      continue
+    }
+    if kind == "search" &&
+      !(ctx.owner is Host(_)) &&
+      !(ctx.root() is Some(_) && ctx.cloud_files is Some(_)) {
+      continue
+    }
+    if kind == "github" && self.is_domestic_web() {
+      continue
+    }
     if kind == "jobs" &&
       self.cloud_selected() &&
       !(self.jobs.owner is Some(Cloud(_, _))) {

@@ -1261,6 +1261,49 @@
   cursor: pointer;
 }
 
+/* Native mobile workspace panel polish: hide the duplicate Web explorer icon
+   strip and size file/change rows for comfortable mobile touch navigation. */
+.editor.native-workspace .explorer-tabs {
+  display: none !important;
+}
+
+.editor.native-workspace .file-tree.workspace-file-list {
+  --tree-step: 20px;
+  padding: 8px 12px 28px;
+}
+
+.editor.native-workspace :is(.workspace-file-list, .review-changes-section) .tree-row {
+  --tree-indent: calc(10px + var(--tree-depth) * var(--tree-step));
+  min-height: 44px;
+  padding-inline-end: 12px;
+  gap: 10px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+
+.editor.native-workspace :is(.workspace-file-list, .review-changes-section) .tree-entry-icon {
+  flex: 0 0 20px;
+  height: 20px;
+}
+
+.editor.native-workspace .workspace-file-list .tree-twistie {
+  flex: 0 0 20px;
+  height: 20px;
+}
+
+.editor.native-workspace .workspace-file-list .tree-twistie svg {
+  width: 14px;
+  height: 14px;
+}
+
+.editor.native-workspace .workspace-file-list .tree-indent-guides {
+  left: 20px;
+}
+
+.editor.native-workspace .search-query-row textarea {
+  font-size: max(var(--font-size-md), 16px);
+}
+
 /* Native mobile document preview polish (aligning text, Markdown, images, and
    diffs with the shared Office/PDF native toolbar experience). Never render a
    file-tree or TOC sidebar while viewing a document on mobile. */

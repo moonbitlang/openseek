@@ -39,10 +39,16 @@ class WorkspacePanelDecoderTest {
         assertEquals(WorkspaceTab("tab:github", "github", WorkspaceTabKind.GITHUB, true, false, null), state.tabs[3])
         assertEquals(WorkspaceTab("tab:file", "file", WorkspaceTabKind.FILE, false, true, "close:file"), state.tabs[6])
         assertEquals(kinds.take(6).map { FormControl(it, it, it != "jobs", false) }, state.launcher)
+        assertEquals(WorkspaceTabKind.GITHUB, state.activeKind)
+        assertEquals(FormControl("search", "search", true, false), state.searchControl)
+        assertEquals(listOf("files", "changes", "github", "jobs", "workflows"), state.overflowControls.map { it.id })
         assertEquals(FormPage("w1", listOf(
             FormItem.Section("GitHub"), FormItem.Button("refresh", "Refresh", "", true, false),
         )), state.contentForm)
         assertNull(state.confirmation)
+
+        val searchActive = requireNotNull(WorkspacePanelState.decode(panel(tab("search", active = true), launcher)))
+        assertNull(searchActive.searchControl)
     }
 
     @Test fun checkoutConfirmationPreservesDestructiveChoiceAndCancel() {

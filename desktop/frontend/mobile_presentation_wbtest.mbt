@@ -251,4 +251,18 @@ test "native document toolbar retains notice header and routes Browse files to f
     is Some(ExplorerRequested(ExplorerFiles)),
   )
   assert_true(toolbar.form.resolve("close", None) is Some(CloseRightPanel))
+
+  let domestic_panel = {
+      ..ready,
+      is_desktop: false,
+      domestic_site: true,
+      right_panel_open: true,
+    }
+    .native_workspace_panel()
+    .unwrap()
+  assert_true(domestic_panel.form.resolve("github", None) is None)
+  assert_true(
+    domestic_panel.form.resolve("search", None)
+    is Some(ExplorerRequested(ExplorerSearch)),
+  )
 }

@@ -34,6 +34,19 @@ struct ConsoleWorkspacePanel: Decodable {
     let content: [ConsoleToolPage.Item]
     let confirmation: Confirmation?
 
+    var activeKind: TabKind? {
+        tabs.first(where: \.active)?.kind
+    }
+
+    var searchControl: Control? {
+        guard activeKind != .search else { return nil }
+        return launcher.first { $0.id == "search" }
+    }
+
+    var overflowControls: [Control] {
+        launcher.filter { $0.id != "search" }
+    }
+
     static func launcherSymbol(_ id: String) -> String {
         switch id {
         case "files": "folder"
@@ -47,7 +60,8 @@ struct ConsoleWorkspacePanel: Decodable {
     }
 }
 
-/// Single-row native header over Web-backed workspace views (Files, Changes, Search).
+/// Single-row native header over Web-backed workspace views (Files, Changes, Search),
+/// matching ConsoleDocumentBar's [‹] Title [🔍] [⋯] grammar.
 @MainActor final class ConsoleWorkspaceBar: UIView {
     static let barHeight: CGFloat = 46
 
@@ -65,7 +79,6 @@ struct ConsoleWorkspacePanel: Decodable {
         isHidden = true
         backgroundColor = .systemBackground
         row.alignment = .center
-        row.spacing = 2
         addSubview(row)
         separator.backgroundColor = .separator
         addSubview(separator)
@@ -110,37 +123,15 @@ struct ConsoleWorkspacePanel: Decodable {
         return button
     }
 
-    private func tabMenu(for panel: ConsoleWorkspacePanel) -> UIMenu {
+    private func overflowMenu(for panel: ConsoleWorkspacePanel) -> UIMenu {
         let token = panel.token
-        let switchActions = panel.tabs.map { tab in
-            UIAction(
-                title: tab.label,
-                state: tab.active ? .on : .off
-            ) { [weak self] _ in
-                self?.perform?(token, tab.id)
-            }
-        }
-        var sections: [UIMenuElement] = [UIMenu(options: .displayInline, children: switchActions)]
-        if let active = panel.tabs.first(where: \.active), active.closeable, let closeID = active.closeAction {
-            let closeCurrent = UIAction(
-                title: String(localized: "Close") + " “\(active.label)”",
-                image: UIImage(systemName: "xmark"),
-                attributes: .destructive
-            ) { [weak self] _ in
-                self?.perform?(token, closeID)
-            }
-            sections.append(UIMenu(options: .displayInline, children: [closeCurrent]))
-        }
-        return UIMenu(children: sections)
-    }
-
-    private func launcherMenu(for panel: ConsoleWorkspacePanel) -> UIMenu {
-        let token = panel.token
-        let items = panel.launcher.map { control in
+        let activeID = panel.activeKind?.rawValue
+        let items = panel.overflowControls.map { control in
             UIAction(
                 title: control.label,
                 image: UIImage(systemName: ConsoleWorkspacePanel.launcherSymbol(control.id)),
-                attributes: control.disabled ? .disabled : []
+                attributes: control.disabled ? .disabled : [],
+                state: control.id == activeID ? .on : .off
             ) { [weak self] _ in
                 self?.perform?(token, control.id)
             }
@@ -161,40 +152,21 @@ struct ConsoleWorkspacePanel: Decodable {
         }
         row.addArrangedSubview(back)
 
-        let displayTitle = panel.title.isEmpty ? String(localized: "Workspaces") : panel.title
-        if panel.tabs.count > 1 {
-            var config = UIButton.Configuration.plain()
-            config.baseForegroundColor = .label
-            config.image = UIImage(
-                systemName: "chevron.up.chevron.down",
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-            )
-            config.imagePlacement = .trailing
-            config.imagePadding = 5
-            config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
-            var attributed = AttributedString(displayTitle)
-            attributed.font = .preferredFont(forTextStyle: .headline)
-            config.attributedTitle = attributed
-            let switcher = UIButton(configuration: config)
-            switcher.titleLabel?.lineBreakMode = .byTruncatingMiddle
-            switcher.contentHorizontalAlignment = .leading
-            switcher.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            switcher.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            switcher.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-            switcher.isEnabled = isInteractive
-            switcher.menu = tabMenu(for: panel)
-            switcher.showsMenuAsPrimaryAction = true
-            row.addArrangedSubview(switcher)
-        } else {
-            titleLabel.text = displayTitle
-            row.addArrangedSubview(titleLabel)
+        titleLabel.text = panel.title.isEmpty ? String(localized: "Workspaces") : panel.title
+        row.addArrangedSubview(titleLabel)
+
+        if let search = panel.searchControl {
+            let find = iconButton("magnifyingglass", label: search.label, enabled: search.enabled) { [weak self] in
+                self?.perform?(token, search.id)
+            }
+            row.addArrangedSubview(find)
         }
 
-        if !panel.launcher.isEmpty {
-            let add = iconButton("plus", label: String(localized: "More"))
-            add.menu = launcherMenu(for: panel)
-            add.showsMenuAsPrimaryAction = true
-            row.addArrangedSubview(add)
+        if !panel.overflowControls.isEmpty {
+            let more = iconButton("ellipsis.circle", label: String(localized: "More"))
+            more.menu = overflowMenu(for: panel)
+            more.showsMenuAsPrimaryAction = true
+            row.addArrangedSubview(more)
         }
     }
 }
@@ -226,7 +198,7 @@ struct ConsoleWorkspaceScreen: View {
             }
         }
         .consoleBar(edge: .top) {
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 Button { perform(state.close.id) } label: {
                     Image(systemName: "chevron.backward")
                         .font(.body.weight(.semibold))
@@ -237,64 +209,43 @@ struct ConsoleWorkspaceScreen: View {
                 .disabled(!state.close.enabled)
                 .accessibilityLabel(Text(verbatim: state.close.label))
 
-                let displayTitle = state.title.isEmpty ? String(localized: "Workspaces") : state.title
-                if state.tabs.count > 1 {
-                    Menu {
-                        ForEach(state.tabs) { tab in
-                            Button {
-                                perform(tab.id)
-                            } label: {
-                                if tab.active {
-                                    Label(tab.label, systemImage: "checkmark")
-                                } else {
-                                    Text(verbatim: tab.label)
-                                }
-                            }
-                        }
-                        if let active = state.tabs.first(where: \.active), active.closeable, let closeID = active.closeAction {
-                            Divider()
-                            Button(role: .destructive) {
-                                perform(closeID)
-                            } label: {
-                                Label(String(localized: "Close") + " “\(active.label)”", systemImage: "xmark")
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(verbatim: displayTitle)
-                                .font(.headline)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                Text(verbatim: state.title.isEmpty ? String(localized: "Workspaces") : state.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+
+                if let search = state.searchControl {
+                    Button { perform(search.id) } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.body)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                } else {
-                    Text(verbatim: displayTitle)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityAddTraits(.isHeader)
+                    .disabled(!search.enabled)
+                    .accessibilityLabel(Text(verbatim: search.label))
                 }
 
-                if !state.launcher.isEmpty {
+                let activeID = state.activeKind?.rawValue
+                if !state.overflowControls.isEmpty {
                     Menu {
-                        ForEach(state.launcher, id: \.id) { control in
+                        ForEach(state.overflowControls, id: \.id) { control in
                             Button {
                                 perform(control.id)
                             } label: {
-                                Label(control.label, systemImage: ConsoleWorkspacePanel.launcherSymbol(control.id))
+                                if control.id == activeID {
+                                    Label(control.label, systemImage: "checkmark")
+                                } else {
+                                    Label(control.label, systemImage: ConsoleWorkspacePanel.launcherSymbol(control.id))
+                                }
                             }
                             .disabled(control.disabled)
                         }
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.body.weight(.medium))
+                        Image(systemName: "ellipsis.circle")
+                            .font(.body)
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }

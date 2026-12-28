@@ -1,21 +1,15 @@
 package com.moonbit.openseek
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.json.JSONException
 import org.json.JSONObject
@@ -40,6 +34,15 @@ internal data class WorkspacePanelState(
     val tabs: List<WorkspaceTab>, val launcher: List<FormControl>, val contentForm: FormPage?,
     val confirmation: WorkspaceConfirmation?,
 ) {
+    val activeKind: WorkspaceTabKind?
+        get() = tabs.firstOrNull { it.active }?.kind
+
+    val searchControl: FormControl?
+        get() = if (activeKind == WorkspaceTabKind.SEARCH) null else launcher.firstOrNull { it.id == "search" }
+
+    val overflowControls: List<FormControl>
+        get() = launcher.filter { it.id != "search" }
+
     companion object {
         fun decode(data: JSONObject?): WorkspacePanelState? = decodeSurfaceSnapshot(data) {
             val token = id("token")
@@ -90,15 +93,16 @@ internal fun ConsoleWorkspacePanelOverlay(
     webBarModifier: Modifier?,
     webOverlay: Boolean,
 ) {
+    val topInset = webBarModifier
+        ?: Modifier.windowInsetsPadding(
+            WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top),
+        )
     val toolbar: @Composable () -> Unit = {
-        ConsoleTopBar(
-            title = state.title.ifEmpty { stringResource(R.string.workspace_panel) },
-            leading = {
-                ConsoleBarButton(R.drawable.ic_close, state.close.label, { onAction(state.close.id) }, !webOverlay && state.close.enabled)
-            },
-            trailing = { if (state.launcher.isNotEmpty()) WorkspaceLauncher(state.launcher, !webOverlay, onAction) },
-            belowTitle = { if (state.tabs.size > 1) WorkspaceTabs(state.tabs, !webOverlay, onAction) },
-            contentModifier = webBarModifier ?: Modifier,
+        WorkspaceTopBar(
+            state = state,
+            controlsEnabled = !webOverlay,
+            onAction = onAction,
+            contentModifier = topInset,
         )
     }
     if (webBarModifier != null) {
@@ -117,50 +121,109 @@ internal fun ConsoleWorkspacePanelOverlay(
 }
 
 @Composable
-private fun WorkspaceLauncher(controls: List<FormControl>, enabled: Boolean, onAction: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        ConsoleBarButton(R.drawable.ic_add, stringResource(R.string.more_options), { expanded = true }, enabled)
-        ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            for (control in controls) ConsoleMenuItem(
-                text = { Text(control.label) }, enabled = control.enabled,
-                icon = when (control.id) {
-                    "files" -> R.drawable.ic_folder_outline
-                    "changes" -> R.drawable.ic_edit_square
-                    "search" -> R.drawable.ic_search
-                    "github" -> R.drawable.ic_git_branch
-                    "jobs" -> R.drawable.ic_schedule
-                    "workflows" -> R.drawable.ic_grid
-                    else -> null
-                },
-                onClick = {
-                    expanded = false
-                    onAction(control.id)
-                },
-            )
+private fun WorkspaceTopBar(
+    state: WorkspacePanelState,
+    controlsEnabled: Boolean,
+    onAction: (String) -> Unit,
+    contentModifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = ConsoleTheme.colors.groupedBackground,
+        contentColor = colors.onSurface,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .then(contentModifier),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ConsoleBarButton(
+                    icon = R.drawable.ic_arrow_back,
+                    description = state.close.label.ifEmpty { stringResource(R.string.back) },
+                    onClick = { onAction(state.close.id) },
+                    enabled = controlsEnabled && state.close.enabled,
+                )
+
+                Text(
+                    text = state.title.ifEmpty { stringResource(R.string.workspace_panel) },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                )
+
+                val search = state.searchControl
+                if (search != null) {
+                    ConsoleBarButton(
+                        icon = R.drawable.ic_search,
+                        description = search.label,
+                        onClick = { onAction(search.id) },
+                        enabled = controlsEnabled && search.enabled,
+                    )
+                }
+
+                if (state.overflowControls.isNotEmpty()) {
+                    WorkspaceOverflowMenu(
+                        controls = state.overflowControls,
+                        activeKind = state.activeKind,
+                        enabled = controlsEnabled,
+                        onAction = onAction,
+                    )
+                }
+            }
+            HorizontalDivider(color = colors.outlineVariant)
         }
     }
 }
 
 @Composable
-private fun WorkspaceTabs(tabs: List<WorkspaceTab>, enabled: Boolean, onAction: (String) -> Unit) {
-    Row(Modifier.selectableGroup().horizontalScroll(rememberScrollState(), enabled = enabled).padding(horizontal = 4.dp)) {
-        for (tab in tabs) {
-            val background = if (tab.active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
-            Row(Modifier.background(background, MaterialTheme.shapes.small), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.selectable(tab.active, enabled = enabled, role = Role.Tab) { onAction(tab.id) }
-                        .heightIn(min = 48.dp).padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(tab.label, style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (tab.active) FontWeight.Bold else FontWeight.Normal)
-                }
-                if (tab.closeable && tab.closeAction != null) {
-                    IconButton(enabled = enabled, onClick = { onAction(tab.closeAction) }) {
-                        Icon(painterResource(R.drawable.ic_close), "${stringResource(R.string.close)} ${tab.label}", Modifier.size(16.dp))
-                    }
-                }
+private fun WorkspaceOverflowMenu(
+    controls: List<FormControl>,
+    activeKind: WorkspaceTabKind?,
+    enabled: Boolean,
+    onAction: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val activeId = activeKind?.name?.lowercase()
+    Box {
+        ConsoleBarButton(R.drawable.ic_more_vertical, stringResource(R.string.more_options), { expanded = true }, enabled)
+        ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            for (control in controls) {
+                val isSelected = control.id == activeId
+                ConsoleMenuItem(
+                    text = {
+                        Text(
+                            text = control.label,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    enabled = enabled && control.enabled,
+                    icon = if (isSelected) {
+                        R.drawable.ic_check
+                    } else {
+                        when (control.id) {
+                            "files" -> R.drawable.ic_folder_outline
+                            "changes" -> R.drawable.ic_edit_square
+                            "github" -> R.drawable.ic_git_branch
+                            "jobs" -> R.drawable.ic_schedule
+                            "workflows" -> R.drawable.ic_grid
+                            else -> null
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onAction(control.id)
+                    },
+                )
             }
         }
     }
