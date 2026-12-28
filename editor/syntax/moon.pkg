@@ -6,3 +6,5 @@ import {
 import {
   "bobzhang/codemirror-lang/syntax" @highlight,
 } for "test"
+
+supported_targets = "+js+native+wasm"

@@ -20,3 +20,5 @@ import {
   "moonbitlang/editor/syntax",
   "moonbitlang/editor/syntax/examples/plain_tokenizer",
 } for "wbtest"
+
+supported_targets = "+js+native+wasm"

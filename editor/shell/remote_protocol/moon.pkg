@@ -4,3 +4,5 @@ import {
   "moonbitlang/editor/shell/workspace",
   "moonbitlang/core/json",
 }
+
+supported_targets = "+js+native+wasm"

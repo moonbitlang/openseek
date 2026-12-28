@@ -6,3 +6,5 @@ import {
 
 import {
 } for "wbtest"
+
+supported_targets = "+js+native+wasm"
