@@ -1,5 +1,7 @@
 import { test, expect } from './support/test.js';
-import { CloudHarness, importedSession } from './support/cloud_harness.js';
+import { CloudHarness, importedSession, sessionC } from './support/cloud_harness.js';
+import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
+import { SshBrowserHarness } from './support/ssh_browser_harness.js';
 
 const shareUrl = 'https://moonbit365.com/v1/shares/sh_fixture';
 const exportJson = JSON.stringify({ '/api/sessions': '[]' });
@@ -78,26 +80,14 @@ test('New Session keeps GitHub navigation and local project search usable after 
   await page.locator('#session-tray-project-trigger').click();
   const primary = page.locator('.session-tray-popover > .session-tray-pane:not(.session-tray-subpane)');
   await expect(primary).toBeVisible();
-  const github = primary.getByRole('button', { name: /GitHub/ });
-  const subpane = page.locator('.session-tray-github-pane');
-  try {
-    await github.hover();
-    await expect(subpane).toBeVisible();
-  } finally {
-    releaseRepos();
-  }
-  const repo = subpane.getByRole('button', { name: 'moonbit-community/repo-14' });
-  await expect(repo).toBeVisible();
+  await page.locator('#session-tray-import-github').click();
+  releaseRepos();
+  const picker = page.locator('#github-import-dialog');
   await page.setViewportSize({ width: 560, height: 600 });
-  await repo.click({ trial: true });
-  await subpane.locator('.session-tray-subpane-back').click();
-  await expect(subpane).toHaveCount(0);
-  await expect(primary).toBeVisible();
+  await picker.getByText('moonbit-community/repo-14', { exact: true }).click({ trial: true });
   await page.keyboard.press('Escape');
-  await expect(primary).toHaveCount(0);
+  await expect(picker).toBeHidden();
 
-  // Under This computer environment, From GitHub is NOT offered in the project menu;
-  // tall multiline drafts in a short viewport keep the top project search box reachable.
   await page.setViewportSize({ width: 720, height: 500 });
   await page.locator('#session-tray-env-trigger').click();
   await page.locator('.session-tray-popover').getByRole('button', { name: /^This computer/i }).click();
@@ -105,7 +95,116 @@ test('New Session keeps GitHub navigation and local project search usable after 
   await page.locator('#session-tray-project-trigger').click();
   const searchInput = primary.getByRole('textbox');
   await expect(searchInput).toBeInViewport();
-  await expect(github).toHaveCount(0);
+  await expect(page.locator('#session-tray-import-github')).toBeVisible();
   await searchInput.fill('workspace');
   await expect(searchInput).toHaveValue('workspace');
 });
+
+test('GitHub import opens a project before Send and reuses the checkout on a second selection', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  await cloud.install();
+  const repo = 'example/core';
+  const project = { id: 'core', name: repo };
+  const imports = [];
+  await page.route('**/v1/me/github/repos*', route => route.fulfill({ json: {
+    connected: true, authorize_url: 'https://github.com/', has_more: false,
+    repos: [{ full_name: repo, owner: 'example', owner_type: 'Organization', default_branch: 'main' }],
+  }}));
+  await page.route('**/v1/me/github/repos/example/core/branches*', route =>
+    route.fulfill({ json: { branches: ['main', 'dev'], has_more: false } }));
+  await page.route('**/v1/projects/github*', async route => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      expect(new URL(request.url()).searchParams.get('repo')).toBe(repo);
+      return route.fulfill({ json: cloud.projects[0] ?? null });
+    }
+    imports.push(request.postDataJSON());
+    cloud.projects = [project];
+    cloud.worktreeProjects.add(project.id);
+    return route.fulfill({ json: project });
+  });
+  await cloud.goto();
+  const target = page.locator('#session-tray-project-trigger');
+  const dialog = page.locator('#github-import-dialog');
+  const select = async () => {
+    await target.click();
+    await page.locator('#session-tray-import-github').click();
+    await dialog.getByText(repo, { exact: true }).first().click();
+  };
+  await select();
+  await dialog.locator('#github-import-branch').click();
+  await page.getByText('dev', { exact: true }).click();
+  await dialog.locator('#github-import-confirm').click();
+  await expect(dialog).toBeHidden();
+  await expect(target).toContainText(repo);
+  await expect(page.locator('#session-tray-branch-trigger')).toBeVisible();
+  const created = () => cloud.requests.filter(r => r.method === 'POST' && r.path === '/v1/sessions');
+  await select();
+  await expect(dialog).toBeHidden();
+  expect(imports).toEqual([{ repo, branch: 'dev' }]);
+  expect(created()).toHaveLength(0);
+  await page.locator('#task').fill('Inspect the project');
+  await page.locator('#task').press('Enter');
+  await expect(cloud.row(sessionC)).toBeVisible();
+  expect(created().map(r => JSON.parse(r.body))).toEqual([{ approval: 'review', project_id: 'core' }]);
+});
+
+for (const remote of [false, true]) {
+  test(`GitHub imports and starts the first turn on ${remote ? 'SSH' : 'the local host'}`, async ({ page }) => {
+    const app = remote ? new SshBrowserHarness(page) : new DesktopBrowserHarness(page);
+    await app.install();
+    const repo = 'example/core';
+    const path = '/home/test/.openseek/github-projects/checkout/core';
+    const imports = [];
+    app.onRpc('workspace.list', (_, next) => ({
+      ...next(), project_names: app.workspaces.includes(path) ? { [path]: repo } : {},
+    }));
+    app.onRpc('github.import', async ({ params }) => {
+      if (params.op === 'repositories') return { status: 200, data: {
+        connected: true, authorize_url: '', has_more: false,
+        repos: [{ full_name: repo, owner: 'example', owner_type: 'Organization', default_branch: 'main' }],
+      }};
+      if (params.op === 'branches') return { status: 200, data: { branches: ['main', 'dev'], has_more: false } };
+      imports.push(params);
+      if (imports.length === 1) return { status: 502, data: null };
+      // Cover both orderings of the registry event and import reply.
+      app.workspaces.push(path);
+      if (!remote) await app.emitNative('openseek.workspace.changed', {
+        workspaces: [...app.workspaces], project_names: { [path]: repo },
+      });
+      return { status: 200, data: { id: path, name: repo } };
+    });
+    if (remote) {
+      await app.goto();
+      await app.openRemoteProject();
+      await expect.poll(() => app.attempt).toBe(1);
+      await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
+    } else {
+      await app.installNative();
+      await page.goto('/index.html');
+    }
+    const calls = () => remote
+      ? app.requests.filter(r => r.method === 'ssh.request').map(r => r.params)
+      : app.requests;
+    const target = page.locator('#session-tray-project-trigger');
+    await expect(page.locator('#task')).toBeEnabled();
+    await target.click();
+    await page.locator('#session-tray-import-github').click();
+    const dialog = page.locator('#github-import-dialog');
+    await dialog.getByText(repo, { exact: true }).first().click();
+    await dialog.locator('#github-import-branch').click();
+    await page.getByText('dev', { exact: true }).click();
+    const confirm = dialog.locator('#github-import-confirm');
+    await confirm.click();
+    await expect.poll(() => imports.length).toBe(1);
+    await confirm.click();
+    await expect(dialog).toBeHidden();
+    await expect(target).toContainText(repo);
+    expect(imports).toEqual(Array(2).fill({ op: 'import', repo, branch: 'dev' }));
+    expect(calls().some(r => r.method === 'agent.start')).toBe(false);
+    await page.locator('#task').fill('Inspect the project');
+    await page.locator('#task').press('Enter');
+    await expect.poll(() => calls().find(r => r.method === 'agent.start')?.params.workspace).toBe(path);
+    if (remote) expect(app.requests.some(r => r.method === 'github.import' || r.method === 'agent.start')).toBe(false);
+  });
+}

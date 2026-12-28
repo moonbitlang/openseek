@@ -1426,7 +1426,7 @@ test "detaching a workspace drops its worktrees and rejects stragglers" {
   )
   let (_, detached) = update_dev(
     dispatch,
-    ProjectsChanged([], chat_root=None),
+    ProjectsChanged(names={}, [], chat_root=None),
     seen,
   )
   assert_true(detached.dev().workspaces.is_empty())
@@ -1550,6 +1550,7 @@ test "worktree events wait for workspace adoption and retry reloads projects" {
   let (_, adopted) = update_dev(
     dispatch,
     ProjectsLoaded(
+      names={},
       [workspace],
       missing=[],
       conversation_workspace=None,
@@ -1621,7 +1622,7 @@ test "adopting a reordered catalog preserves retained workspace mirrors" {
   })
   let (_, adopted) = update_dev(
     dispatch,
-    ProjectsChanged([added, kept], chat_root=None),
+    ProjectsChanged(names={}, [added, kept], chat_root=None),
     model,
   )
   assert_eq(adopted.dev().workspace_uris(), [added, kept])

@@ -212,7 +212,7 @@ fn device_msg(
         Some(Failed(message)) => Some(Err(message))
         None => None
       }
-      Some(ProjectsChanged(paths, chat_root~))
+      Some(ProjectsChanged(paths, chat_root~, names=payload.names))
     }
     WorkspaceSettingsChanged(payload) =>
       workspace_settings_changed_msg(channel, payload)

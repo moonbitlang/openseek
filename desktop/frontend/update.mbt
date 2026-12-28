@@ -2574,7 +2574,8 @@ fn update_msg(
           }
         },
       )
-      let reload = if model.github_import is Some({ connected: false, .. }) &&
+      let reload = if model.github_import
+        is Some({ host: None, connected: false, .. }) &&
         msg
         is Received(
           _,
@@ -5936,6 +5937,7 @@ fn update_device_msg(
       (@cmd.batch([loaded_cmd, notice_cmd]), notified)
     }
     ProjectsLoaded(
+      names~,
       paths,
       missing~,
       connection_generation~,
@@ -5946,6 +5948,11 @@ fn update_device_msg(
       guard connection_generation == dev.connection_generation &&
         request_generation == dev.projects_request_generation else {
         return (@cmd.none, model)
+      }
+      if dev.projects_before_list is Some(_) {
+        for key, value in dev.project_names {
+          names[key] = value
+        }
       }
       let (paths, chat_root) = dev.projects_before_list.unwrap_or(
         (paths, chat_root),
@@ -5961,6 +5968,7 @@ fn update_device_msg(
           ..dev,
           chat_root,
           conversation_workspace,
+          project_names: names,
           retry_runs_after_catalog: false,
           projects_before_list: None,
         }),
@@ -5996,7 +6004,12 @@ fn update_device_msg(
       })
       .notify_notice(dispatch, WorkspaceFailure(message))
     }
-    ProjectsChanged(paths, chat_root~) => {
+    ProjectsChanged(names~, paths, chat_root~) => {
+      let project_names = dev.project_names.copy()
+      for key, value in names {
+        project_names[key] = value
+      }
+      let dev = { ..dev, project_names, }
       // Only workspace.list identifies the independent store. Keep the latest
       // registry and wait for that reply before restoring any session.
       if dev.project_catalog is None {
@@ -18122,6 +18135,7 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
   let (_, adopted) = update_dev(
     dispatch,
     ProjectsLoaded(
+      names={},
       [@interop.ChannelId::Local.test_project()],
       missing=[],
       conversation_workspace=None,

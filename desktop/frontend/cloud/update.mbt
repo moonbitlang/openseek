@@ -768,12 +768,7 @@ pub fn update(
         Err(error) =>
           ({ ..next, needs_sign_in: error is Unauthorized, }, @cmd.none, None)
         Ok(Saved(project)) => {
-          let projects = next.projects.copy()
-          match projects.search_by(p => p.id == project.id) {
-            Some(index) => projects[index] = project
-            None => projects.push(project)
-          }
-          let saved = { ..next, projects, }
+          let saved = next.with_project(project)
           let (refreshing, cmd) = saved.list(token, emit)
           let cache = if saved.sessions.any(row => {
               row.location.project_id() == Some(project.id)
@@ -907,7 +902,7 @@ pub fn update(
           location: creation.destination.initial_location(
             fresh=creation.worktree.wants_fresh(),
           ),
-          github_resource: state.draft_github_resource(),
+          github_resource: None,
           pull_requests: [],
           generating: false,
           archived: false,

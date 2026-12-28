@@ -463,6 +463,16 @@ pub fn endpoints(
         status
       })
     }),
+    Endpoint(@commands.github_import, request => {
+      let chat_root = Some(@host.chat_workspace_root())
+      state.manager
+      .workspaces()
+      .github_import(request, (workspaces, id, repo) => {
+        let names = Map([])
+        names[id] = repo
+        state.hub.publish(WorkspaceChanged({ workspaces, chat_root, names, }))
+      })
+    }),
     Endpoint(@commands.workspace_list, _ => {
       let chat_root = Some(@host.chat_workspace_root())
       // An unreadable registry travels inside the reply, like an attach
@@ -474,8 +484,14 @@ pub fn endpoints(
         error => raise error
       }
       match reply {
-        Workspaces(paths, missing~, conversation_workspace~, ..) =>
-          Workspaces(paths, missing~, chat_root~, conversation_workspace~)
+        Workspaces(paths, missing~, names~, conversation_workspace~, ..) =>
+          Workspaces(
+            paths,
+            missing~,
+            names~,
+            chat_root~,
+            conversation_workspace~,
+          )
         WorkspaceError(message) => WorkspaceError(message)
       }
     }),
@@ -484,7 +500,9 @@ pub fn endpoints(
       // a raised error to "op ext:openseek/workspace.add failed".
       let chat_root = Some(@host.chat_workspace_root())
       @engine.attach_workspace(state.manager, payload.path, workspaces => {
-        state.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
+        state.hub.publish(
+          WorkspaceChanged({ workspaces, chat_root, names: {}, }),
+        )
       }) catch {
         @engine.EngineError(message) => WorkspaceError(message)
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
@@ -495,7 +513,9 @@ pub fn endpoints(
     Endpoint(@commands.workspace_remove, payload => {
       let chat_root = Some(@host.chat_workspace_root())
       @engine.detach_workspace(state.manager, payload.path, workspaces => {
-        state.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
+        state.hub.publish(
+          WorkspaceChanged({ workspaces, chat_root, names: {}, }),
+        )
       }) catch {
         @engine.EngineError(message) => WorkspaceError(message)
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
@@ -506,7 +526,9 @@ pub fn endpoints(
     Endpoint(@commands.workspace_reorder, payload => {
       let chat_root = Some(@host.chat_workspace_root())
       @engine.reorder_workspaces(state.manager, payload.paths, workspaces => {
-        state.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
+        state.hub.publish(
+          WorkspaceChanged({ workspaces, chat_root, names: {}, }),
+        )
       }) catch {
         @engine.EngineError(message) => WorkspaceError(message)
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
@@ -683,7 +705,7 @@ async fn ApiState::run_schedules(self : ApiState) -> Unit {
   self.schedules.run(
     sink=self.sink(),
     on_workspaces=workspaces => {
-      self.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
+      self.hub.publish(WorkspaceChanged({ workspaces, chat_root, names: {}, }))
     },
     on_run_changed=run => {
       publish_session_changed(self, "created", run.session, run.workspace)

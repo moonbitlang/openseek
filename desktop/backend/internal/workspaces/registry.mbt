@@ -88,6 +88,7 @@ async fn canonical_path(dir : @pathx.Absolute) -> @pathx.Absolute {
 /// never be resurrected by the next launch.
 priv struct RegistryData {
   workspaces : Array[@pathx.Absolute]
+  github : Map[String, String]
   initialized : Bool
 }
 
@@ -103,7 +104,11 @@ priv struct RegistryData {
 /// edited by hand) collapses aliases of one physical directory into its
 /// first spelling.
 async fn Registry::read_registry_unlocked(self : Registry) -> RegistryData {
-  let uninitialized : RegistryData = { workspaces: [], initialized: false, }
+  let uninitialized : RegistryData = {
+    workspaces: [],
+    github: {},
+    initialized: false,
+  }
   guard self.workspaces_file() is Some(file) else { return uninitialized }
   let text = @fsx.read_text(file.to_path()) catch {
     @os_error.OsError(NotFound | NotDirectory, ..) => return uninitialized
@@ -143,7 +148,17 @@ async fn Registry::read_registry_unlocked(self : Registry) -> RegistryData {
       paths.push(canonical)
     }
   }
-  { workspaces: paths, initialized, }
+  let github : Map[String, String] = match fields.get("github") {
+    None => {}
+    Some(value) =>
+      @json.from_json(value) catch {
+        _ =>
+          raise WorkspaceError(
+            "invalid GitHub projects in the workspace registry",
+          )
+      }
+  }
+  { workspaces: paths, initialized, github, }
 }
 
 ///|
@@ -167,10 +182,14 @@ async fn Registry::write_registry(
   @fsx.ensure_dir(root.to_path()) catch {
     error => raise WorkspaceError("could not create \{root}: \{error}")
   }
-  let json : Json = {
+  let fields : Map[String, Json] = {
     "workspaces": Json(registry.workspaces.map(path => path.0)),
     "initialized": Json(registry.initialized),
   }
+  if !registry.github.is_empty() {
+    fields["github"] = ToJson::to_json(registry.github)
+  }
+  let json = Json::object(fields)
   @openseek/atomic_file.write_text_atomic(
     root.join(WorkspacesFile).to_string(),
     json.stringify(indent=2),
@@ -268,7 +287,7 @@ pub async fn Registry::initialize(self : Registry) -> @pathx.Absolute? {
   // leaves the registry uninitialized, so the next launch simply repeats the
   // whole idempotent step.
   @async.protect_from_cancel(() => {
-    self.write_registry({ workspaces: paths, initialized: true, })
+    self.write_registry({ ..registry, workspaces: paths, initialized: true, })
   })
   Some(canonical)
 }
@@ -283,6 +302,7 @@ pub async fn Registry::add(
   self : Registry,
   path : String,
   on_committed : (Array[@pathx.Absolute]) -> Unit raise,
+  github? : String,
 ) -> Array[@pathx.Absolute] {
   // A real directory pick never contains control characters. A NUL-padded
   // dialog buffer once slipped through the is_dir check below — C-level
@@ -321,6 +341,9 @@ pub async fn Registry::add(
   @async.protect_from_cancel(() => {
     if !paths.contains(canonical) {
       paths.push(canonical)
+      if github is Some(repo) {
+        registry.github[canonical.0] = repo
+      }
       self.write_registry({ ..registry, workspaces: paths, })
     }
     on_committed(paths)

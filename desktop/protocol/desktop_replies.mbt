@@ -930,6 +930,7 @@ pub(all) enum WorkspacesReply {
     Array[String],
     // workspace.list reports registered roots that no longer name directories.
     missing~ : Array[String],
+    names~ : Map[String, String],
     chat_root~ : ChatWorkspaceRoot?,
     conversation_workspace~ : String?,
   )
@@ -1020,10 +1021,19 @@ pub impl FromJson for AuthActionReply with fn from_json(json, path) {
 ///|
 pub impl ToJson for WorkspacesReply with fn to_json(self) {
   match self {
-    Workspaces(workspaces, missing~, chat_root~, conversation_workspace~) => {
+    Workspaces(
+      workspaces,
+      missing~,
+      names~,
+      chat_root~,
+      conversation_workspace~,
+    ) => {
       let fields : Map[String, Json] = { "workspaces": Json(workspaces) }
       if !missing.is_empty() {
         fields["missing"] = Json(missing)
+      }
+      if !names.is_empty() {
+        fields["project_names"] = ToJson::to_json(names)
       }
       if chat_root is Some(root) {
         fields["chat_root"] = root.to_json()
@@ -1058,6 +1068,7 @@ pub impl FromJson for WorkspacesReply with fn from_json(json, path) {
           None => []
           Some(value) => @json.from_json(value, path=path.add_key("missing"))
         },
+        names=decode_project_names(fields),
         chat_root=decode_chat_workspace_root(JsonObject::of(fields, path)),
         conversation_workspace=JsonObject::of(fields, path).optional_string(
           "conversation_workspace",

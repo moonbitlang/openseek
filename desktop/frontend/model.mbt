@@ -1373,6 +1373,7 @@ priv struct DeviceState {
   // worktree registry and settings mirrors. The sidebar shows one section per
   // entry.
   workspaces : Array[Workspace]
+  project_names : Map[String, String]
   project_catalog : Result[Unit, String]?
   // A live run named a store before workspace.list could identify it.
   retry_runs_after_catalog : Bool
@@ -1475,6 +1476,7 @@ fn empty_device_state(
     archive_overrides: [],
     session_pull_requests: {},
     workspaces: [],
+    project_names: {},
     project_catalog: None,
     retry_runs_after_catalog: false,
     projects_before_list: None,
@@ -1505,12 +1507,7 @@ priv enum SelectMenu {
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
   TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
-  TrayProjectMenu(
-    query~ : String,
-    github_open~ : Bool,
-    owner_open~ : Bool,
-    hover_seq~ : Int32,
-  )
+  TrayProjectMenu(query~ : String)
   TrayBranchMenu
 }
 
@@ -2860,6 +2857,7 @@ priv enum DeviceMsg {
   // generations are required: reconnect rejects a dead socket, while request
   // generation rejects an older reply from the current connection.
   ProjectsLoaded(
+    names~ : Map[String, String],
     Array[@common.Uri],
     missing~ : Array[@common.Uri],
     conversation_workspace~ : @common.Uri?,
@@ -2879,7 +2877,11 @@ priv enum DeviceMsg {
   )
   // The host's canonical post-commit registry broadcast. Every client adopts
   // the same list in durable write order and invalidates older list replies.
-  ProjectsChanged(Array[@common.Uri], chat_root~ : Result[@common.Uri, String]?)
+  ProjectsChanged(
+    names~ : Map[String, String],
+    Array[@common.Uri],
+    chat_root~ : Result[@common.Uri, String]?,
+  )
   // Our own `workspace.add`'s reply: the canonical list right after the
   // commit, produced under the registry lock. `added` echoes the request's
   // directory, pairing the reply with the confirm that sent it — a reply

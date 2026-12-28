@@ -138,7 +138,7 @@ test "rechecking a failed worktree request never retries in the project root" {
 }
 
 ///|
-test "project selection, GitHub import and independent creation send exclusive destinations" {
+test "project selection and independent creation send exclusive destinations" {
   let id = @workspace.ProjectId("proj")
   let draft = metadata_update(
     command_draft(),
@@ -158,19 +158,7 @@ test "project selection, GitHub import and independent creation send exclusive d
     Created(1, pending.creation.unwrap().request, "new"),
   )
   assert_true(sent.sessions[0].location.project_id() == Some(id))
-  let importing = metadata_update(
-    draft,
-    SetDestination(ImportGithub("org/core", "dev")),
-  )
-  assert_true(
-    ToJson::to_json(importing.creation.unwrap())
-    is {
-      "github_resource": { "repo": "org/core", "branch": "dev", .. },
-      "creation_id": String(_),
-      ..
-    },
-  )
-  let independent = metadata_update(importing, SetDestination(Independent))
+  let independent = metadata_update(draft, SetDestination(Independent))
   assert_eq(ToJson::to_json(independent.creation.unwrap()), {
     "approval": "review",
   })

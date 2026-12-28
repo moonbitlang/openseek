@@ -34,7 +34,18 @@ async fn GithubRequest::fetch_cloud(
         Get,
         token~,
       )
-    Branches(repo, page) =>
+    Branches(repo, page) => {
+      if page == 1 {
+        let existing = @cloud_client.request(
+          origin,
+          "/v1/projects/github?repo=" + @uri.encode_component(repo.full_name),
+          Get,
+          token~,
+        )
+        if !(existing is Null) {
+          return existing
+        }
+      }
       github_branches(
         "/v1/me/github/repos/" +
         repo.full_name +
@@ -42,11 +53,11 @@ async fn GithubRequest::fetch_cloud(
         page.to_string(),
         token,
       )
-    Create(key, repo, branch) =>
-      @cloud_client.request(origin, "/v1/sessions", Post, token~, body={
-        "creation_id": Json(key),
-        "approval": "review",
-        "github_resource": { "repo": Json(repo), "branch": Json(branch) },
+    }
+    Create(repo, branch) =>
+      @cloud_client.request(origin, "/v1/projects/github", Post, token~, body={
+        "repo": Json(repo),
+        "branch": Json(branch),
       })
   }
 }

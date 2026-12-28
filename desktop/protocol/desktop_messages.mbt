@@ -1232,6 +1232,7 @@ pub(all) struct SessionChangedPayload {
 ///|
 #derive(Debug, Eq)
 pub(all) struct WorkspacesChangedPayload {
+  names : Map[String, String]
   workspaces : Array[String]
   chat_root : ChatWorkspaceRoot?
 }
@@ -1239,6 +1240,9 @@ pub(all) struct WorkspacesChangedPayload {
 ///|
 pub impl ToJson for WorkspacesChangedPayload with fn to_json(self) {
   let fields : Map[String, Json] = { "workspaces": Json(self.workspaces) }
+  if !self.names.is_empty() {
+    fields["project_names"] = ToJson::to_json(self.names)
+  }
   if self.chat_root is Some(root) {
     fields["chat_root"] = root.to_json()
   }
@@ -1258,6 +1262,7 @@ pub impl FromJson for WorkspacesChangedPayload with fn from_json(json, path) {
   }
   {
     workspaces: @json.from_json(listed),
+    names: decode_project_names(fields),
     chat_root: decode_chat_workspace_root(object),
   }
 }
@@ -3236,3 +3241,13 @@ pub extend ProviderPatch with ToJson::{to_json}
 
 ///|
 pub extend ProviderStatus with ToJson::{to_json}
+
+///|
+fn decode_project_names(
+  fields : Map[String, Json],
+) -> Map[String, String] raise @json.JsonDecodeError {
+  match fields.get("project_names") {
+    None => {}
+    Some(value) => @json.from_json(value)
+  }
+}

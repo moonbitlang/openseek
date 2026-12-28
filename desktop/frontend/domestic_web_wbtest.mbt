@@ -245,34 +245,9 @@ test "domestic web hides GitHub import and GitHub right panel" {
     ..hostless_test_model(),
     domestic_site: true,
     account: Some(account),
-    select_menu: Some(
-      TrayProjectMenu(
-        query="",
-        github_open=false,
-        owner_open=false,
-        hover_seq=0,
-      ),
-    ),
+    select_menu: Some(TrayProjectMenu(query="")),
   }
   let global_web = { ..domestic_web, domestic_site: false, }
-
-  // Project tray cannot open the GitHub import subpane on domestic web.
-  let (_, tray_cn) = update(
-    dispatch,
-    SessionTray(SetProjectGithubOpen(true)),
-    domestic_web,
-  )
-  let (_, tray_cn_again) = update(
-    dispatch,
-    SessionTray(SetProjectGithubOpen(true)),
-    domestic_web,
-  )
-  assert_true(
-    tray_cn.select_menu
-    is Some(TrayProjectMenu(query="", github_open=false, ..)),
-  )
-  assert_true(tray_cn.github_import is None)
-  assert_true(tray_cn == tray_cn_again)
 
   // Direct GithubImport(Show) is blocked on domestic web.
   let (_, import_cn) = update(dispatch, GithubImport(Show), domestic_web)

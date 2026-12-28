@@ -28,10 +28,15 @@ fn fetch_projects(
         }
       }
       // Decode the wire workspace paths into validated channel-scoped URIs.
-      let (listed, missing_paths, chat_root, conversation_workspace) = match
+      let (listed, missing_paths, chat_root, conversation_workspace, names) = match
         reply {
-        Workspaces(listed, missing~, chat_root~, conversation_workspace~) =>
-          (listed, missing, chat_root, conversation_workspace)
+        Workspaces(
+          listed,
+          missing~,
+          chat_root~,
+          conversation_workspace~,
+          names~,
+        ) => (listed, missing, chat_root, conversation_workspace, names)
         WorkspaceError(message) => {
           scheduler.add(
             dispatch(
@@ -70,6 +75,7 @@ fn fetch_projects(
       scheduler.add(
         dispatch(
           ProjectsLoaded(
+            names~,
             projects,
             missing~,
             conversation_workspace=conversation_workspace.bind(path => {
@@ -285,6 +291,7 @@ test "missing local projects keep their row but cannot start drafts until restor
   fn listed(missing) {
     ProjectsLoaded(
       [gone, healthy],
+      names=Map([(gone.path, "org/core")]),
       missing~,
       conversation_workspace=None,
       connection_generation=0,
@@ -294,6 +301,7 @@ test "missing local projects keep their row but cannot start drafts until restor
   }
   let (_, model) = update_dev(dispatch, listed([gone]), test_model())
   let rows = model.work_project_inputs(model.dev())
+  assert_eq(model.dev().project_label(gone), "org/core")
   assert_true(rows[0].kind is MissingWorkspace && !rows[0].can_start)
   assert_true(rows[1].kind is Workspace && rows[1].can_start)
   assert_eq(model.dev().draft_store(), Some(healthy))
@@ -313,13 +321,14 @@ test "missing local projects keep their row but cannot start drafts until restor
   )
   let (_, reordered) = update_dev(
     dispatch,
-    ProjectsChanged([healthy, gone], chat_root=None),
+    ProjectsChanged([healthy, gone], chat_root=None, names={}),
     model,
   )
   assert_true(reordered.dev().project_missing(gone))
+  assert_eq(reordered.dev().project_label(gone), "org/core")
   let (_, detached) = update_dev(
     dispatch,
-    ProjectsChanged([healthy], chat_root=None),
+    ProjectsChanged([healthy], chat_root=None, names={}),
     reordered,
   )
   assert_eq(detached.dev().workspace_uris(), [healthy])
@@ -405,6 +414,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   let (_, next) = update_dev(
     dispatch,
     ProjectsLoaded(
+      names={},
       [kept_workspace],
       missing=[],
       conversation_workspace=None,
@@ -427,6 +437,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   let (_, replayed) = update_dev(
     dispatch,
     ProjectsLoaded(
+      names={},
       [kept_workspace],
       missing=[],
       conversation_workspace=None,
@@ -448,6 +459,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   let (_, kept) = update_dev(
     dispatch,
     ProjectsLoaded(
+      names={},
       [kept_workspace],
       missing=[],
       conversation_workspace=None,
@@ -507,7 +519,7 @@ test "detaching the active workspace preserves a fallback worktree" {
     })
   let (_, next) = update_dev(
     dispatch,
-    ProjectsChanged([kept_project], chat_root=None),
+    ProjectsChanged(names={}, [kept_project], chat_root=None),
     model,
   )
   assert_eq(next.active_session, fallback.session_id)
@@ -541,7 +553,7 @@ test "detaching the last workspace leaves the app on onboarding" {
     })
   let (_, detached) = update_dev(
     dispatch,
-    ProjectsChanged([], chat_root=None),
+    ProjectsChanged(names={}, [], chat_root=None),
     model,
   )
   inspect(detached.active_session, content="")
@@ -581,7 +593,7 @@ test "detaching the last workspace leaves the app on onboarding" {
   let project = @interop.ChannelId::Local.test_resource("/attached")
   let (_, attached) = update_dev(
     dispatch,
-    ProjectsChanged([project], chat_root=None),
+    ProjectsChanged(names={}, [project], chat_root=None),
     rotated,
   )
   assert_true(attached.active_conversation() is None)
@@ -606,6 +618,7 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
   let (_, newest) = update_dev(
     dispatch,
     ProjectsLoaded(
+      names={},
       [current],
       missing=[],
       conversation_workspace=None,
@@ -621,6 +634,7 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
   let (_, stale) = update_dev(
     dispatch,
     ProjectsLoaded(
+      names={},
       [old],
       missing=[],
       conversation_workspace=None,
@@ -646,7 +660,7 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
   })
   let (_, changed) = update_dev(
     dispatch,
-    ProjectsChanged([new_], chat_root=None),
+    ProjectsChanged(names={}, [new_], chat_root=None),
     model,
   )
   inspect(changed.dev().projects_request_generation, content="3")
@@ -657,6 +671,7 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
   let (_, stale) = update_dev(
     dispatch,
     ProjectsLoaded(
+      names={},
       [current],
       missing=[],
       conversation_workspace=None,
@@ -690,7 +705,7 @@ test "detaching a workspace prunes its archived rows" {
   })
   let (_, changed) = update_dev(
     dispatch,
-    ProjectsChanged([kept], chat_root=None),
+    ProjectsChanged(names={}, [kept], chat_root=None),
     model,
   )
   assert_eq(changed.dev().archived.map(item => item.id), ["kept-archived"])
@@ -701,11 +716,12 @@ test "workspace commit decoder carries the canonical registry list" {
   guard notification_msg(
       @interop.ChannelId::Local,
       @protocol.Notification::WorkspaceChanged({
+        names: {},
         workspaces: ["/one", "/two"],
         chat_root: None,
       }),
     )
-    is Some(FromDevice(_, ProjectsChanged(paths, chat_root=None))) else {
+    is Some(FromDevice(_, ProjectsChanged(paths, chat_root=None, ..))) else {
     fail("expected a workspace change")
   }
   inspect(paths.length(), content="2")
@@ -1067,7 +1083,7 @@ test "a confirmed add keeps the raw host path for reply correlation" {
   )
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged(names={}, [picked], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1090,7 +1106,7 @@ test "a confirmed add focuses the new project when its commit lands" {
   // own ＋ activates it.
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged(names={}, [picked], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1099,7 +1115,7 @@ test "a confirmed add focuses the new project when its commit lands" {
   let other = @interop.ChannelId::Local.test_resource("/elsewhere")
   let (_, later) = update_dev(
     dispatch,
-    ProjectsChanged([picked, other], chat_root=None),
+    ProjectsChanged(names={}, [picked, other], chat_root=None),
     focused,
   )
   assert_eq(later.dev().active_store, Some(picked))
@@ -1114,7 +1130,7 @@ test "a commit broadcast that beats the add reply still focuses" {
   // is ours, so the pending stays and focus waits.
   let (_, arrived) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged(names={}, [picked], chat_root=None),
     confirmed,
   )
   assert_true(arrived.dev().active_store is None)
@@ -1141,7 +1157,7 @@ test "a confirmed add adopts the registry's canonical spelling" {
   )
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([canonical], chat_root=None),
+    ProjectsChanged(names={}, [canonical], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(canonical))
@@ -1157,7 +1173,7 @@ test "another client's commit cannot steal a pending focus" {
   // focus nor consume the pending.
   let (_, theirs) = update_dev(
     dispatch,
-    ProjectsChanged([other], chat_root=None),
+    ProjectsChanged(names={}, [other], chat_root=None),
     confirmed,
   )
   assert_true(theirs.dev().active_store is None)
@@ -1171,7 +1187,7 @@ test "another client's commit cannot steal a pending focus" {
   assert_true(resolved.dev().active_store is None)
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([other, picked], chat_root=None),
+    ProjectsChanged(names={}, [other, picked], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1193,7 +1209,7 @@ test "an unattributable add reply stands the focus down" {
   )
   let (_, after) = update_dev(
     dispatch,
-    ProjectsChanged([one, two], chat_root=None),
+    ProjectsChanged(names={}, [one, two], chat_root=None),
     stood_down,
   )
   assert_true(after.dev().active_store is None)
@@ -1214,6 +1230,7 @@ test "a stale list read cannot eat a resolved focus" {
   let (_, raced) = update_dev(
     dispatch,
     ProjectsLoaded(
+      names={},
       [],
       missing=[],
       conversation_workspace=None,
@@ -1226,7 +1243,7 @@ test "a stale list read cannot eat a resolved focus" {
   assert_true(raced.dev().active_store is None)
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged(names={}, [picked], chat_root=None),
     raced,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1271,7 +1288,7 @@ test "a superseded confirm's reply cannot resolve the newer pending" {
   )
   let (_, first_row) = update_dev(
     dispatch,
-    ProjectsChanged([first], chat_root=None),
+    ProjectsChanged(names={}, [first], chat_root=None),
     ignored,
   )
   assert_true(first_row.dev().active_store is None)
@@ -1283,7 +1300,7 @@ test "a superseded confirm's reply cannot resolve the newer pending" {
   )
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([first, second], chat_root=None),
+    ProjectsChanged(names={}, [first, second], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(second))
@@ -1299,7 +1316,7 @@ test "a failed add leaves later project commits unfocused" {
   // arriving later (added by another client) must not steal the selection.
   let (_, after) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged(names={}, [picked], chat_root=None),
     failed,
   )
   assert_true(after.dev().active_store is None)
@@ -1351,7 +1368,7 @@ test "a resolved add wins over the detach fallback in one snapshot" {
   // dead conversation leaves with its store.
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged(names={}, [picked], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1477,7 +1494,7 @@ test "reordering projects updates device order optimistically and guards invalid
   // re-fetching sessions or worktrees.
   let (_, echoed) = update_dev(
     dispatch,
-    ProjectsChanged([c, a, b], chat_root=None),
+    ProjectsChanged(names={}, [c, a, b], chat_root=None),
     moved,
   )
   assert_eq(echoed.dev().workspace_uris(), [c, a, b])
@@ -1620,8 +1637,20 @@ test "folded project preferences parse safely, stay bounded, and clear on detach
   assert_eq(detach_requested.folded_projects, [key_b])
   let (_, committed_detach) = update(
     dispatch,
-    FromDevice(Local, ProjectsChanged([a], chat_root=None)),
+    FromDevice(Local, ProjectsChanged(names={}, [a], chat_root=None)),
     detach_requested,
   )
   assert_eq(committed_detach.folded_projects, [])
+}
+
+///|
+fn DeviceState::project_label(self : DeviceState, root : @common.Uri) -> String {
+  self.project_names.get(root.path).unwrap_or_else(() => @resource.label(root))
+}
+
+///|
+fn Model::host_project_label(self : Model, root : @common.Uri) -> String {
+  self
+  .focused_device()
+  .map_or(@resource.label(root), dev => dev.project_label(root))
 }

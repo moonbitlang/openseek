@@ -519,7 +519,7 @@ fn reconcile_transient_overlays(
   let model = if model.cloud.epoch != previous.cloud.epoch {
     {
       ..model,
-      github_import: None,
+      github_import: model.github_import.filter(p => p.host is Some(_)),
       cloud_project_editor: None,
       cloud_connectors: @connectors.State::empty(),
     }

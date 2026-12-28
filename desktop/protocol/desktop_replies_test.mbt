@@ -794,6 +794,7 @@ test "text search payload rejects missing and invalid required fields" {
 ///|
 test "workspace replies keep success compatible and carry refusals" {
   let success : @protocol.WorkspacesReply = Workspaces(
+    names={},
     ["/home/u/proj"],
     missing=[],
     conversation_workspace=None,
@@ -1912,6 +1913,7 @@ test "file stats keep missing, present, and failed distinct on the wire" {
 test "workspace snapshots preserve managed chat roots and reject malformed metadata" {
   let root = "/app-data/workspaces"
   let reply : @protocol.WorkspacesReply = Workspaces(
+    names=Map([(root + "/one", "org/one")]),
     [root + "/one"],
     missing=[root + "/one"],
     conversation_workspace=Some("/home/user/.openseek/conversation/workspaces"),
@@ -1921,6 +1923,7 @@ test "workspace snapshots preserve managed chat roots and reject malformed metad
   assert_eq(decoded, reply)
   let changed : @protocol.WorkspacesChangedPayload = {
     workspaces: [root + "/one"],
+    names: Map([(root + "/one", "org/one")]),
     chat_root: Some(Ready(root)),
   }
   let decoded_change : @protocol.WorkspacesChangedPayload = @json.from_json(
@@ -1957,6 +1960,7 @@ test "workspace snapshots preserve managed chat roots and reject malformed metad
 ///|
 test "chat metadata failure remains distinct from a failed workspace snapshot" {
   let reply : @protocol.WorkspacesReply = Workspaces(
+    names={},
     ["/user/project"],
     missing=[],
     conversation_workspace=None,
@@ -1966,6 +1970,7 @@ test "chat metadata failure remains distinct from a failed workspace snapshot" {
   assert_eq(decoded, reply)
   let changed : @protocol.WorkspacesChangedPayload = {
     workspaces: ["/user/project"],
+    names: {},
     chat_root: Some(Failed("permission denied")),
   }
   let decoded : @protocol.WorkspacesChangedPayload = @json.from_json(

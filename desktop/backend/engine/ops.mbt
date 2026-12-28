@@ -864,7 +864,7 @@ async fn follower_snapshot(
 pub async fn list_workspaces(
   manager : EngineManager,
 ) -> @protocol.WorkspacesReply {
-  let paths = manager.workspaces.registered()
+  let (paths, names) = manager.workspaces.catalog()
   let missing = []
   for path in paths {
     let directory = @fsx.is_dir(path.to_path()) catch {
@@ -879,6 +879,7 @@ pub async fn list_workspaces(
   Workspaces(
     paths.map(path => path.resource_path()),
     missing~,
+    names~,
     chat_root=None,
     conversation_workspace=@session_store.conversation_scope(manager.workspaces).map(scope => {
         scope.workspace.resource_path()
@@ -923,6 +924,7 @@ pub async fn attach_workspace(
   Workspaces(
     paths.map(path => path.resource_path()),
     missing=[],
+    names={},
     chat_root=None,
     conversation_workspace=None,
   )
@@ -945,6 +947,7 @@ pub async fn detach_workspace(
   Workspaces(
     paths.map(path => path.resource_path()),
     missing=[],
+    names={},
     chat_root=None,
     conversation_workspace=None,
   )
@@ -966,6 +969,7 @@ pub async fn reorder_workspaces(
   Workspaces(
     updated.map(path => path.resource_path()),
     missing=[],
+    names={},
     chat_root=None,
     conversation_workspace=None,
   )

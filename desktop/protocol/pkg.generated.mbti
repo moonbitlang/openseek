@@ -1086,6 +1086,22 @@ pub fn GithubDraftsKey::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubDraftsKey
 pub impl @json.ToJson for GithubDraftsKey
 
+pub(all) struct GithubImportReply {
+  status : Int32
+  data : @json.Json
+}
+pub impl @json.FromJson for GithubImportReply
+pub impl @json.ToJson for GithubImportReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubImportRequest {
+  Repositories(Int32)
+  Branches(String, Int32)
+  Import(String, String)
+}
+pub impl @json.FromJson for GithubImportRequest
+pub impl @json.ToJson for GithubImportRequest
+
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummariesPayload {
   urls : Array[String]
@@ -3067,6 +3083,7 @@ pub impl @json.ToJson for WorkspaceSettingsSetPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkspacesChangedPayload {
+  names : Map[String, String]
   workspaces : Array[String]
   chat_root : ChatWorkspaceRoot?
 }
@@ -3076,7 +3093,7 @@ pub impl @json.ToJson for WorkspacesChangedPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WorkspacesReply {
-  Workspaces(Array[String], missing~ : Array[String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
+  Workspaces(Array[String], missing~ : Array[String], names~ : Map[String, String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
   WorkspaceError(String)
 }
 pub fn WorkspacesReply::to_json(Self) -> @json.Json

@@ -593,6 +593,12 @@ pub let git_pull_request : Command[
 ] = Command("git.pull_request")
 
 ///|
+pub let github_import : Command[
+  @protocol.GithubImportRequest,
+  @protocol.GithubImportReply,
+] = Command("github.import")
+
+///|
 pub let github_list : Command[
   @protocol.GithubListPayload,
   @protocol.GithubListReply,

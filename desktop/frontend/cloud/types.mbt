@@ -708,14 +708,6 @@ pub fn State::draft_destination(self : State) -> @interop.Destination {
 }
 
 ///|
-pub fn State::draft_github_resource(self : State) -> (String, String)? {
-  match self.draft_destination() {
-    ImportGithub(repo, branch) => Some((repo, branch))
-    _ => None
-  }
-}
-
-///|
 pub fn State::project_name(self : State, id : @workspace.ProjectId) -> String? {
   self.projects
   .iter()
