@@ -110,12 +110,15 @@ test "queue payloads expose only valid operation-specific data" {
 ///|
 test "OpenSeek thinking values round-trip through their closed codec" {
   let off : @protocol.Thinking = @json.from_json(Json("no"))
+  let low : @protocol.Thinking = @json.from_json(Json("low"))
   let high : @protocol.Thinking = @json.from_json(Json("high"))
   let max : @protocol.Thinking = @json.from_json(Json("max"))
   assert_eq(off, ThinkingOff)
+  assert_eq(low, ThinkingLow)
   assert_eq(high, ThinkingHigh)
   assert_eq(max, ThinkingMax)
   @debug.assert_eq(off.to_json(), Json("no"))
+  @debug.assert_eq(low.to_json(), Json("low"))
   @debug.assert_eq(high.to_json(), Json("high"))
   @debug.assert_eq(max.to_json(), Json("max"))
 }

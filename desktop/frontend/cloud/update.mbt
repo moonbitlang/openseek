@@ -983,7 +983,16 @@ pub fn update(
         }
         let creation = match edit {
           SetApproval(approval) => { ..creation, approval, }
-          SetModel(model) => { ..creation, model, }
+          SetModel(model) =>
+            {
+              ..creation,
+              model,
+              thinking: if model is V4Pro && creation.thinking is ThinkingLow {
+                ThinkingHigh
+              } else {
+                creation.thinking
+              },
+            }
           SetThinking(thinking) => { ..creation, thinking, }
           _ => return (state, @cmd.none, None)
         }

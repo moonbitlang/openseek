@@ -15,6 +15,7 @@
 #derive(Debug, Eq)
 pub(all) enum Thinking {
   ThinkingOff
+  ThinkingLow
   ThinkingHigh
   ThinkingMax
 }
@@ -23,6 +24,7 @@ pub(all) enum Thinking {
 pub fn Thinking::wire(self : Thinking) -> String {
   match self {
     ThinkingOff => "no"
+    ThinkingLow => "low"
     ThinkingHigh => "high"
     ThinkingMax => "max"
   }
@@ -34,6 +36,7 @@ pub fn Thinking::wire(self : Thinking) -> String {
 pub fn Thinking::parse(value : String) -> Thinking? {
   match value {
     "no" => Some(ThinkingOff)
+    "low" => Some(ThinkingLow)
     "high" => Some(ThinkingHigh)
     "max" => Some(ThinkingMax)
     _ => None
@@ -1482,7 +1485,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 36
+pub const HostProtocolRevision : Int32 = 37
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads

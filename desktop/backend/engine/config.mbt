@@ -69,7 +69,9 @@ fn RunConfig::configured_thinking(
   }
   if @env.get("OPENSEEK_THINKING") is Some(value) {
     guard @protocol.Thinking::parse(value) is Some(thinking) else {
-      raise EngineError("OPENSEEK_THINKING must be one of no, high, or max")
+      raise EngineError(
+        "OPENSEEK_THINKING must be one of no, low, high, or max",
+      )
     }
     return thinking
   }
