@@ -53,7 +53,7 @@ pub(all) enum ArtifactInteraction {
 
 #derive(Eq)
 type Input
-pub fn Input::Input(locale? : @i18n.Locale, dark_mode? : Bool, font_size? : Int32, minimal? : Bool, source~ : Source, focused? : @interop.ChannelId, cloud_account? : String, cloud_access? : @cloud_client.Access, identity? : String, active_session~ : String, archived? : Bool, can_fork? : Bool, fork_busy? : Bool, edit_busy? : Bool, forking? : Int32, editable_users? : Array[Int32], scroll? : ScrollPosition, older_history? : Bool, loading_older_history? : Bool, current_project? : @common.Uri, root~ : @common.Uri?, items~ : Array[VisibleRow], run? : @transcript.RunHeartbeat, streaming_response~ : String?, streaming_reasoning? : String, reasoning_complete? : Bool, streaming_identity~ : String, excerpt_revision? : Int32) -> Self
+pub fn Input::Input(locale? : @i18n.Locale, dark_mode? : Bool, font_size? : Int32, minimal? : Bool, source~ : Source, focused? : @interop.ChannelId, cloud_account? : String, cloud_access? : @cloud_client.Access, identity? : String, active_session~ : String, archived? : Bool, can_fork? : Bool, fork_busy? : Bool, edit_busy? : Bool, forking? : Int32, editable_users? : Array[Int32], scroll? : ScrollPosition, older_history? : Bool, loading_older_history? : Bool, current_project? : @common.Uri, standalone_store? : @common.Uri, root~ : @common.Uri?, items~ : Array[VisibleRow], run? : @transcript.RunHeartbeat, streaming_response~ : String?, streaming_reasoning? : String, reasoning_complete? : Bool, streaming_identity~ : String, excerpt_revision? : Int32) -> Self
 
 #derive(Eq)
 type ScrollAnchor

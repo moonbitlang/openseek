@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "openseek_desktop/frontend/transcript",
+  "openseek_desktop/frontend/ui",
 }
 
 supported_targets = "js"

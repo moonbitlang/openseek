@@ -5,10 +5,10 @@ version = "0.1.5"
 import {
   "moonbitlang/moonbit365_workspace@0.1.0",
   "moonbitlang/async@0.22.11",
-  "moonbit-community/proton@0.12.0",
-  "moonbit-community/proton_ext@0.12.0",
+  "moonbit-community/proton@0.12.1",
+  "moonbit-community/proton_ext@0.12.1",
   "tonyfettes/xlog@0.5.1",
-  "moonbit-community/proton_contract@0.12.0",
+  "moonbit-community/proton_contract@0.12.1",
   "openseek_desktop@0.1.5",
   "openseek_desktop/backend@0.1.5",
 }

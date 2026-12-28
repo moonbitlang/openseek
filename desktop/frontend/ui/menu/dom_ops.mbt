@@ -251,33 +251,81 @@ fn open_and_position_menu_cmd(
 }
 
 ///|
-priv enum FocusTarget {
+pub enum FocusTarget {
   First
   Last
   Step(Int32)
 }
 
 ///|
-fn move_menu_focus_cmd(content_id~ : String, target~ : FocusTarget) -> @cmd.Cmd {
+pub enum Navigation {
+  Dismiss
+  Move(FocusTarget)
+}
+
+///|
+pub fn navigation(
+  event : @dom.KeyboardEvent,
+  edges~ : Bool = true,
+) -> Navigation? {
+  match event.key() {
+    "Escape" => {
+      event.prevent_default()
+      Some(Dismiss)
+    }
+    "ArrowDown" => Some(Move(Step(1)))
+    "ArrowUp" => Some(Move(Step(-1)))
+    "Home" if edges => Some(Move(First))
+    "End" if edges => Some(Move(Last))
+    _ => None
+  }
+}
+
+///|
+pub fn FocusTarget::index(
+  self : FocusTarget,
+  current : Int32?,
+  count : Int32,
+  wrap~ : Bool = true,
+) -> Int32? {
+  guard count > 0 else { return None }
+  match self {
+    First => Some(0)
+    Last => Some(count - 1)
+    Step(delta) => next_enabled_index(current, count, delta, wrap~)
+  }
+}
+
+///|
+pub fn focus_item(
+  content : @dom.Element,
+  target~ : FocusTarget = First,
+  prevent_scroll~ : Bool = false,
+  roving~ : Bool = false,
+) -> Unit {
+  let items = enabled_menu_items(content)
+  if target.index(active_item_index(items), items.length()) is Some(idx) {
+    if roving {
+      sync_roving_focus(items, idx)
+    } else {
+      items[idx].focus_with_options(prevent_scroll~)
+    }
+  }
+}
+
+///|
+pub fn move_menu_focus_cmd(
+  content_id~ : String,
+  target~ : FocusTarget,
+  roving~ : Bool = false,
+) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
       guard @dom.document().get_element_by_id(content_id).to_option()
         is Some(el) else {
         return
       }
-      let items = enabled_menu_items(el)
-      if items.is_empty() {
-        return
-      }
-      let next_idx = match target {
-        First => Some(0)
-        Last => Some(items.length() - 1)
-        Step(delta) =>
-          next_enabled_index(active_item_index(items), items.length(), delta)
-      }
-      if next_idx is Some(idx) {
-        sync_roving_focus(items, idx)
-      }
+      focus_item(el, target~, roving~)
     },
     kind=@cmd.immediately,
   )

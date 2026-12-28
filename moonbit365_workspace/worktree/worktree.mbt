@@ -276,7 +276,7 @@ priv enum SessionTree {
   /// Bound, and the checkout is there.
   BoundTree(@pathx.Absolute)
   /// Bound, but the checkout is gone.
-  MissingTree(String)
+  MissingTree
 }
 
 ///|
@@ -295,17 +295,17 @@ async fn Registry::tree_of(
     ) {
     guard entry.sessions.contains(session) else { continue }
     if expected is Some(id) && id != entry.name {
-      return MissingTree(id)
+      return MissingTree
     }
     if entry.provisioning {
-      return MissingTree(entry.name)
+      return MissingTree
     }
     let dir = worktree_dir(workspace, entry.name)
     let present = @fsx.is_dir(dir.to_path()) catch { _ => false }
-    return if present { BoundTree(dir) } else { MissingTree(entry.name) }
+    return if present { BoundTree(dir) } else { MissingTree }
   }
-  if expected is Some(id) {
-    MissingTree(id)
+  if expected is Some(_) {
+    MissingTree
   } else {
     WorkspaceRoot
   }
@@ -345,7 +345,7 @@ pub async fn Registry::tree_dir(
   match registry.tree_of(workspace, session) {
     BoundTree(dir) => Some(dir)
     WorkspaceRoot => Some(workspace)
-    MissingTree(_) => None
+    MissingTree => None
   }
 }
 
@@ -364,14 +364,14 @@ pub async fn Registry::run_dir(
   match registry.tree_of(workspace, session, expected?) {
     BoundTree(dir) => dir
     WorkspaceRoot => workspace
-    MissingTree(name) => raise WorktreeError(missing_checkout_refusal(name))
+    MissingTree => raise WorktreeError(missing_checkout_refusal())
   }
 }
 
 ///|
 /// What a conversation is told when its worktree's checkout is gone.
-fn missing_checkout_refusal(name : String) -> String {
-  "worktree \{name} for this conversation is gone; rebuild it or archive the conversation"
+fn missing_checkout_refusal() -> String {
+  "the worktree for this conversation is gone. Rebuild it or archive the conversation"
 }
 
 ///|
@@ -652,7 +652,7 @@ pub async fn Registry::add_session_to_worktree(
   let row = entries[index]
   let checkout = worktree_dir(workspace, row.name)
   let present = @fsx.is_dir(checkout.to_path())
-  guard present else { raise WorktreeError(missing_checkout_refusal(row.name)) }
+  guard present else { raise WorktreeError(missing_checkout_refusal()) }
   entries[index] = { ..row, sessions: [..row.sessions, session], }
   registry.write_worktrees(workspace, entries)
   {
@@ -742,9 +742,7 @@ pub async fn Registry::add_session_to_new_worktree(
   }
   let source_checkout = worktree_dir(workspace, source.name)
   let present = @fsx.is_dir(source_checkout.to_path())
-  guard present else {
-    raise WorktreeError(missing_checkout_refusal(source.name))
-  }
+  guard present else { raise WorktreeError(missing_checkout_refusal()) }
   let head = @gitx.run(source_checkout, [
     "rev-parse", "--verify", "HEAD^{commit}",
   ])
@@ -1021,7 +1019,9 @@ async fn fresh_worktree_name(
     }
     return name
   }
-  raise WorktreeError("no free worktree name below wt-1000; remove some first")
+  raise WorktreeError(
+    "no available worktree names. Remove unused worktrees first",
+  )
 }
 
 ///|
@@ -1194,7 +1194,7 @@ async fn Host::create_inner(
     for entry in host.registry.read_worktrees_unlocked(path) {
       if entry.sessions.contains(session) {
         raise WorktreeError(
-          "this conversation already runs in worktree \{entry.name} of \{path.0}",
+          "this conversation already runs in a worktree of \{path.0}",
         )
       }
     }
@@ -1207,7 +1207,7 @@ async fn Host::create_inner(
   // slice can own `.worktrees/<name>` without any registry entry). The recovery
   // reference is freshly salted, so nothing can hold it ahead of us.
   if entries.any(entry => entry.name == name) {
-    raise WorktreeError("worktree \{name} already exists in this workspace")
+    raise WorktreeError("this worktree already exists in this workspace")
   }
   let target = worktree_dir(dir, name)
   let occupied = @fsx.exists(target.to_path()) catch { _ => false }
@@ -1435,7 +1435,9 @@ pub async fn Host::remove(
     .find_first(entry => entry.name == name)
   }
   guard entry is Some(entry) else {
-    raise WorktreeError("no worktree named \{name} in this workspace")
+    raise WorktreeError(
+      "this workspace does not contain the requested worktree",
+    )
   }
   (host.drain_sessions)(entry.sessions)
   // Serialize saving and removal with archive and repair.
@@ -1452,7 +1454,7 @@ pub async fn Host::remove(
   let entries = host.registry.read_worktrees_unlocked(dir)
   guard entries.contains(entry) else {
     raise WorktreeError(
-      "worktree \{name} changed during removal; refresh the worktree list and retry",
+      "the worktree changed during removal. Refresh the worktree list and retry",
     )
   }
   let target = worktree_dir(dir, name)
@@ -1462,7 +1464,7 @@ pub async fn Host::remove(
       let status = @gitx.run(target, ["status", "--porcelain"])
       guard status.is_empty() else {
         raise WorktreeError(
-          "worktree \{name} has uncommitted changes; force removal discards them",
+          "the worktree has uncommitted changes. Force removal discards them",
         )
       }
     }

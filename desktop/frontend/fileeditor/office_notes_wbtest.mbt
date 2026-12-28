@@ -1,6 +1,7 @@
 ///|
 test "PPTX speaker notes parser extracts slide notes and skips blank entries" {
   let html =
+    // language = htmlmixed
     #|<div class="pptx-slides"></div><script type="application/json" class="office-pptx-notes">{"slides":[{"page":1,"text":"Introduce Q4 roadmap.\nCall out retention."},{"page":2,"text":"   "},{"page":3,"text":"Q&A prompts."}]}</script>
   let notes = parse_pptx_notes_from_surface(html)
   assert_eq(notes.get(1), Some("Introduce Q4 roadmap.\nCall out retention."))
@@ -52,6 +53,27 @@ test "PDF fit-page, invert, and speaker notes preferences update and survive own
   let switched = notes_open.prepare_owner(other_owner, [])
   assert_true(switched.pdf_invert_dark)
   assert_true(switched.office_notes_open)
+}
+
+///|
+test "narrow Excel accepts width fitting until the reader chooses a zoom" {
+  let (state, ctx, _) = excel_copy_state()
+  let path = ctx.active_file.unwrap()
+  let fit = OfficeWidthFitted(
+    ctx.owner,
+    state.surface_epoch(ctx.owner),
+    path,
+    60,
+  )
+  let (_, wide) = update(test_emit(), fit, state, ctx)
+  assert_false(wide.office_zoom_preferences.contains(path))
+  let phone = { ..ctx, narrow: true, }
+  let (_, fitted) = update(test_emit(), fit, state, phone)
+  assert_eq(fitted.office_zoom_preferences[path].zoom, 60)
+  let (_, manual) = update(test_emit(), OfficeZoomChanged("100"), fitted, phone)
+  let (_, late) = update(test_emit(), fit, manual, phone)
+  assert_eq(late.office_zoom_preferences[path].zoom, 100)
+  assert_false(late.office_zoom_preferences[path].fit_width)
 }
 
 ///|

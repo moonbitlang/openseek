@@ -683,6 +683,7 @@ fn resolve_responses_reasoning_effort(
     None =>
       match thinking {
         No => None
+        Low => Some("low")
         High => Some("high")
         Max => Some("max")
       }
@@ -701,6 +702,23 @@ fn resolve_responses_reasoning_effort(
             Some("low")
           } else {
             None
+          }
+        Low =>
+          if supported.contains("low") {
+            Some("low")
+          } else if supported.contains("minimal") {
+            Some("minimal")
+          } else if supported.contains("medium") {
+            Some("medium")
+          } else if supported.contains("high") {
+            Some("high")
+          } else {
+            Some(
+              supported
+              .iter()
+              .find_first(level => level != "none")
+              .unwrap_or(supported[0]),
+            )
           }
         High =>
           if supported.contains("high") {

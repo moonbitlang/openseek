@@ -86,81 +86,69 @@ fn custom_model_editor_rows(
 ) -> Array[@html.Html] {
   let locale = model.locale
   guard model.custom_model is Some(draft) else { return [] }
-  let existing = model.models
+  let submission = draft.submission(model.models)
   let field = (
     value : String,
     placeholder : String,
     label : @settings.Message,
     on_input : @cmd.Emit[String],
-    invalid : Bool,
+    hint : @settings.Message,
+    error : @settings.Message?,
+    compact : Bool,
   ) => {
-    @rui.input(
-      class="setting-input",
+    let invalid = error is Some(_)
+    let title = @settings.text(locale, label)
+    let input = @rui.input(
+      class=if compact { "form-input compact" } else { "form-input" },
       invalid~,
       input_type=@html.InputType::Text,
       value~,
       placeholder~,
       on_input~,
       attrs=@html.Attrs::build()
-        .aria_label(@settings.text(locale, label))
+        .aria_label(title)
         .aria_invalid(if invalid { "true" } else { "false" })
         .data_set("focus-owner", ""),
     )
+    @ui.form_row(
+      title,
+      [input],
+      desc=@settings.text(locale, error.unwrap_or(hint)),
+      desc_invalid=invalid,
+    )
   }
-  let id_error = draft.id_error(existing)
   [
-    @ui.form_row(
-      @settings.text(locale, ModelId),
-      [
-        field(
-          draft.id,
-          "gemini-4-hydrogen",
-          ModelId,
-          dispatch.map(value => CustomModel(IdChanged(value))),
-          id_error is Some(_),
-        ),
-      ],
-      desc=match id_error {
-        Some(err) => @settings.text(locale, err)
-        None => @settings.text(locale, ModelIdHint)
-      },
-      desc_invalid=id_error is Some(_),
+    field(
+      draft.id,
+      "gemini-4-hydrogen",
+      ModelId,
+      dispatch.map(value => CustomModel(IdChanged(value))),
+      ModelIdHint,
+      submission.id_error,
+      false,
     ),
-    @ui.form_row(
-      @settings.text(locale, ModelName),
-      [
-        field(
-          draft.label,
-          "Gemini 4 Hydrogen",
-          ModelName,
-          dispatch.map(value => CustomModel(LabelChanged(value))),
-          false,
-        ),
-      ],
-      desc=@settings.text(locale, ModelNameHint),
+    field(
+      draft.label,
+      "Gemini 4 Hydrogen",
+      ModelName,
+      dispatch.map(value => CustomModel(LabelChanged(value))),
+      ModelNameHint,
+      None,
+      false,
     ),
-    @ui.form_row(
-      @settings.text(locale, ModelContextWindow),
-      [
-        field(
-          draft.window,
-          "1000000",
-          ModelContextWindow,
-          dispatch.map(value => CustomModel(WindowChanged(value))),
-          !draft.window_ok(),
-        ),
-      ],
-      desc=if draft.window_ok() {
-        @settings.text(locale, ModelContextWindowHint)
-      } else {
-        @settings.text(locale, ModelContextWindowInvalid)
-      },
-      desc_invalid=!draft.window_ok(),
+    field(
+      draft.window.text(),
+      "1000000",
+      ModelContextWindow,
+      dispatch.map(value => CustomModel(WindowChanged(value))),
+      ModelContextWindowHint,
+      draft.window.error(),
+      true,
     ),
     @html.div(class="form-row custom-model-save-row", [
       @rui.button(
         variant=Default,
-        disabled=model.saving || !draft.can_submit(existing),
+        disabled=model.saving || submission.model is None,
         on_click=dispatch(CustomModel(Submit)),
         @settings.text(locale, SaveModel),
       ),

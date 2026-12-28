@@ -150,7 +150,16 @@ fn ReasoningSelect::picker(
 pub(all) enum WorktreeChoice {
   LocalCheckout
   FreshWorktree
-  BoundWorktree(String)
+  BoundWorktree
+}
+
+///|
+pub fn WorktreeChoice::draft(fresh : Bool) -> WorktreeChoice {
+  if fresh {
+    FreshWorktree
+  } else {
+    LocalCheckout
+  }
 }
 
 ///|
@@ -158,7 +167,7 @@ pub fn WorktreeChoice::toggled(self : WorktreeChoice) -> WorktreeChoice {
   match self {
     LocalCheckout => FreshWorktree
     FreshWorktree => LocalCheckout
-    BoundWorktree(_) => self
+    BoundWorktree => self
   }
 }
 
@@ -187,22 +196,40 @@ pub fn WorktreeChoice::can_launch(
 }
 
 ///|
-pub fn WorktreeChoice::draft_mode(
-  self : WorktreeChoice,
-  availability : WorktreeAvailability,
-) -> Bool? {
-  match self {
-    BoundWorktree(_) => None
-    FreshWorktree => Some(true)
-    LocalCheckout => if availability is Available { Some(false) } else { None }
-  }
-}
-
-///|
 #derive(Eq)
 pub(all) struct WorktreeControl {
   choice : WorktreeChoice
   enabled : Bool
+}
+
+///|
+/// Only an empty project draft has a choice. A confirmed binding wins
+/// over any stale draft preference and remains read-only.
+pub fn WorktreeControl::resolve(
+  location : @interop.SessionLocation,
+  empty~ : Bool,
+  draft? : WorktreeChoice,
+  busy~ : Bool = false,
+) -> WorktreeControl? {
+  guard empty else { return None }
+  match location {
+    Known(Worktree(_, _)) => Some({ choice: BoundWorktree, enabled: false, })
+    Known(Project(_)) => draft.map(choice => { choice, enabled: !busy, })
+    Known(Standalone) | Unresolved(_) => None
+  }
+}
+
+///|
+pub fn WorktreeControl::draft_mode(
+  self : WorktreeControl,
+  availability : WorktreeAvailability,
+) -> Bool? {
+  guard self.enabled else { return None }
+  match self.choice {
+    BoundWorktree => None
+    FreshWorktree => Some(true)
+    LocalCheckout => if availability is Available { Some(false) } else { None }
+  }
 }
 
 ///|
@@ -213,8 +240,8 @@ fn WorktreeChoice::presentation(
   match self {
     LocalCheckout => (false, ui(locale, LocalLabel), ui(locale, LocalHint))
     FreshWorktree => (true, ui(locale, WorktreeLabel), ui(locale, WorktreeHint))
-    BoundWorktree(name) =>
-      (true, name, dynamic_text(locale, DWorktree(name.to_string())))
+    BoundWorktree =>
+      (true, ui(locale, WorktreeLabel), ui(locale, BoundWorktreeHint))
   }
 }
 
@@ -236,7 +263,7 @@ fn WorktreeControl::render(
     @icons.icon(@icons.icon_worktree)
   }
   let body = [glyph, @html.span(label)]
-  if self.enabled && !(self.choice is BoundWorktree(_)) {
+  if self.enabled && !(self.choice is BoundWorktree) {
     @ui.ghost_control(
       active~,
       class="composer-worktree",
@@ -331,7 +358,6 @@ fn ApprovalSelect::picker(
 /// commands; the composer keeps the wording and control geometry identical.
 #derive(Eq)
 pub(all) struct MissingWorktreeNotice {
-  name : String
   conversation_noun : String
 }
 
@@ -344,14 +370,11 @@ fn MissingWorktreeNotice::render(
 ) -> @html.Html {
   ignore(locale)
   @html.div(class="composer-context-row composer-notice error", [
-    @html.span(
-      class="composer-notice-text",
-      dynamic_text(locale, DMissingWorktree(self.name.to_string())),
-    ),
+    @html.span(class="composer-notice-text", ui(locale, MissingWorktreeHint)),
     @html.button(
       class="composer-notice-btn",
       type_="button",
-      title=dynamic_text(locale, DRebuildWorktree(self.name.to_string())),
+      title=ui(locale, RebuildWorktreeHint),
       on_click=action_emit(MissingWorktreeRebuildRequested(identity~)),
       ui(locale, RebuildLabel),
     ),
@@ -854,43 +877,21 @@ pub fn worktree_archive_dialog(
   id~ : String,
   prompt : WorktreeArchiveDialog?,
 ) -> @html.Html {
-  @rui.dialog(
+  @ui.confirmation_dialog(
     id~,
-    class="dialog-size-small",
-    show_close=false,
+    cancel_label=ui(locale, KeepWorking),
+    confirm_label=ui(locale, DiscardAndArchive),
+    destructive=true,
     on_close=_ => prompt.map(prompt => prompt.cancel).unwrap_or(@cmd.none),
-    attrs=@html.Attrs::build().aria_labelledby(id + "-title"),
-    if prompt is Some(self) {
-      [
-        @rui.dialog_header(
-          @rui.dialog_title(
-            id=id + "-title",
-            dynamic_text(
-              locale,
-              DArchiveQuestion(self.conversation_noun.to_string()),
-            ),
-          ),
-        ),
-        @html.div(self.message(locale~)),
-        @html.form(
-          method_="dialog",
-          @rui.dialog_footer([
-            @rui.button(
-              variant=Outline,
-              type_="submit",
-              ui(locale, KeepWorking),
-            ),
-            @rui.button(
-              variant=Default,
-              on_click=self.confirm,
-              ui(locale, DiscardAndArchive),
-            ),
-          ]),
-        ),
-      ]
-    } else {
-      []
-    },
+    prompt.map(self => @ui.Confirmation::{
+      title: dynamic_text(
+        locale,
+        DArchiveQuestion(self.conversation_noun.to_string()),
+      ),
+      message: self.message(locale~),
+      cancel: SubmitDialog,
+      confirm: self.confirm,
+    }),
   )
 }
 

@@ -8,6 +8,7 @@ import WebKit
     private let locationBridge: ConsoleLocation
     private let web: WKWebView
     let conversationView = UIView()
+    let documentBar = ConsoleDocumentBar()
     private var canvasObservation: NSKeyValueObservation?
     let composer = ConsoleComposer()
     let questionBar = UIHostingController(rootView: ConsoleQuestionBar())
@@ -95,6 +96,8 @@ import WebKit
         view.addSubview(conversationView)
         web.translatesAutoresizingMaskIntoConstraints = false
         conversationView.addSubview(web)
+        documentBar.translatesAutoresizingMaskIntoConstraints = false
+        conversationView.addSubview(documentBar)
         inputViewport.translatesAutoresizingMaskIntoConstraints = false
         inputViewport.isUserInteractionEnabled = false
         conversationView.insertSubview(inputViewport, belowSubview: web)
@@ -123,6 +126,9 @@ import WebKit
             conversationView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             conversationView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             conversationView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            documentBar.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
+            documentBar.leadingAnchor.constraint(equalTo: web.leadingAnchor),
+            documentBar.trailingAnchor.constraint(equalTo: web.trailingAnchor),
             web.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             web.leadingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.trailingAnchor),
@@ -198,12 +204,19 @@ import WebKit
 
     func setComposer(_ state: ConsoleComposer.State?) {
         composer.apply(state)
-        let visible = !composer.isHidden
+        updateComposerLayout()
+    }
+
+    // These two snapshots can arrive in either order during a file transition.
+    func updateComposerLayout() {
+        let visible = documentBar.isHidden && composer.state?.covered == false
         guard webAboveComposer.isActive != visible else { return }
+        composer.isHidden = !visible
         if visible {
             resizeWebForKeyboard.isActive = false
             webAboveComposer.isActive = true
         } else {
+            composer.editor.resignFirstResponder()
             webAboveComposer.isActive = false
             resizeWebForKeyboard.isActive = true
         }

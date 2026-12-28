@@ -113,17 +113,9 @@ pub fn State::native_content(
   }
   input.selector().picker(form, "library", library => SelectLibrary(library))
   if self.section is InstalledSkills {
-    form.picker(
-      "status",
-      text(Status),
-      self.filter.wire(),
-      status_choices.map(choice => (choice.1, text(choice.2))),
-      value => {
-        FilterBy(
-          status_choices.iter().find_first(choice => choice.1 == value).unwrap().0,
-        )
-      },
-    )
+    self.filter
+    .selector(locale)
+    .picker(form, "status", value => FilterBy(value))
   }
   form.field(
     "query",

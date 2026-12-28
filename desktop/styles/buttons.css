@@ -1,4 +1,4 @@
-/* Legacy button links, PDF actions and code-copy controls retain this recipe.
+/* Legacy button links and PDF actions retain this recipe.
    RUI buttons do not carry .button, keeping their state and size recipes isolated. */
 .button {
   --button-color: var(--color-text-primary);
@@ -159,6 +159,21 @@ a.button:not(.compact) {
   &.icon-button-compact {
     --icon-button-size: calc(var(--font-size-base) * 24 / var(--type-ref));
   }
+
+  &:where(.icon-button-action, .icon-button-inline) {
+    --icon-size: var(--icon-md);
+    --icon-button-size: 28px;
+    border: 0;
+    color: var(--color-text-muted);
+
+    &:enabled:hover {
+      color: var(--color-text-primary);
+    }
+  }
+
+  &.icon-button-inline {
+    --icon-button-size: 26px;
+  }
 }
 
 /* Compact dismiss button (`@ui.close_button`). */
@@ -180,6 +195,10 @@ a.button:not(.compact) {
     background-image: var(--hover-layer);
     color: var(--color-text-primary);
   }
+}
+
+:is(.icon-button, .tab-close):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
 /* Compact segmented toggle group (`@ui.segmented_control` + `@ui.segmented_option`).
@@ -224,7 +243,7 @@ a.button:not(.compact) {
     cursor: default;
   }
 
-  &:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
+  &:where(.active) {
     background: var(--color-bg-surface);
     color: var(--color-text-primary);
     box-shadow: 0 0 0 1px var(--color-seam);
@@ -236,7 +255,7 @@ a.button:not(.compact) {
     background-image: var(--hover-layer);
   }
 
-  &:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
+  &:where(.active) {
     background-color: var(--color-accent-soft);
     color: var(--color-accent);
     font-weight: var(--font-weight-control);
@@ -259,7 +278,7 @@ a.button:not(.compact) {
   white-space: nowrap;
 }
 
-.settings-segmented .segmented-option:where(.active, [aria-pressed="true"], [aria-selected="true"]) {
+.settings-segmented .segmented-option:where(.active) {
   background: var(--color-bg-elevated);
   color: var(--color-text-primary);
   font-weight: var(--font-weight-control);

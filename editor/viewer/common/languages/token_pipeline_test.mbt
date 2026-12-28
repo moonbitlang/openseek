@@ -112,6 +112,7 @@ test "JSON tokens flow from engine tokens to rendered HTML" {
       true,
     ),
     content=(
+      // language = htmlmixed
       #|<div><span style="color: var(--vscode-token-punctuation);">{</span><span style="color: var(--vscode-editor-foreground);"> </span><span style="color: var(--vscode-token-variable);">"answer"</span><span style="color: var(--vscode-token-punctuation);">:</span><span style="color: var(--vscode-editor-foreground);"> </span><span style="color: var(--vscode-token-number);">42</span><span style="color: var(--vscode-editor-foreground);"> </span><span style="color: var(--vscode-token-punctuation);">}</span></div>
     ),
   )
@@ -148,6 +149,7 @@ test "tokenize_line_to_html keeps astral characters from the JSON pipeline" {
   inspect(
     json_line_to_html(source),
     content=(
+      // language = htmlmixed
       #|<div><span style="color: var(--vscode-token-punctuation);">{</span><span style="color: var(--vscode-token-variable);">"x"</span><span style="color: var(--vscode-token-punctuation);">:</span><span style="color: var(--vscode-token-string);">"😀"</span><span style="color: var(--vscode-token-punctuation);">}</span></div>
     ),
   )
@@ -159,6 +161,7 @@ test "tokenize_line_to_html counts a surrogate pair as two tab columns" {
   inspect(
     json_line_to_html("\"😀\tx\""),
     content=(
+      // language = htmlmixed
       #|<div><span style="color: var(--vscode-token-string);">"😀</span><span style="color: var(--vscode-token-invalid);"> </span><span style="color: var(--vscode-token-string);">x"</span></div>
     ),
   )

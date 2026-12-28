@@ -182,11 +182,18 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, ThisPc) => "此电脑"
     (TraditionalChinese, ThisPc) => "此電腦"
     (Japanese, ThisPc) => "このコンピューター"
-    (English, EditPath) => "Edit path (⌘L)"
-    (Spanish, EditPath) => "Editar ruta (⌘L)"
-    (SimplifiedChinese, EditPath) => "编辑路径（⌘L）"
-    (TraditionalChinese, EditPath) => "編輯路徑（⌘L）"
-    (Japanese, EditPath) => "パスを編集（⌘L）"
+    (_, EditPath) =>
+      @keyboard_shortcuts.edit_path_hint(
+        locale,
+        match locale {
+          English => "Edit path"
+          Spanish => "Editar ruta"
+          SimplifiedChinese => "编辑路径"
+          TraditionalChinese => "編輯路徑"
+          Japanese => "パスを編集"
+        },
+        is_apple=@interop.browser_is_apple(),
+      )
     (English, EditCurrentPath) => "Edit current path"
     (Spanish, EditCurrentPath) => "Editar ruta actual"
     (SimplifiedChinese, EditCurrentPath) => "编辑当前路径"

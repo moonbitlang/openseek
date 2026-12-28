@@ -190,7 +190,7 @@ async test "a source whose checkout is gone is refused before anything is made" 
     assert_eq(
       refused,
       Some(
-        "worktree \{created.name} for this conversation is gone; rebuild it or archive the conversation",
+        "the worktree for this conversation is gone. Rebuild it or archive the conversation",
       ),
     )
     assert_false(asked)

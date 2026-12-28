@@ -64,15 +64,19 @@ fn prepare_attachment(
     @js.Promise::from_async(() => {
       if identity.owner is @interop.Cloud(session~, ..) &&
         request.cloud_access is Some(access) {
-        let result = Ok(
-          @cloud_client.prepare_attachment(
-            access.token,
-            session,
-            request.source,
-          ),
-        ) catch {
-          @cloud_client.RequestError(failure) => Err(Cloud(failure))
-          _ => Err(Cloud(@cloud_client.Failure::Unreachable))
+        let result = match
+          (Ok(
+            @cloud_client.prepare_attachment(
+              access.token,
+              session,
+              request.source,
+            ),
+          ) catch {
+            @cloud_client.RequestError(failure) => Err(Cloud(failure))
+            _ => Err(Cloud(@cloud_client.Failure::Unreachable))
+          }) {
+          Ok(@protocol.AttachmentRefused(refusal)) => Err(Refused(refusal))
+          other => other
         }
         scheduler.add(
           emit(AttachmentPrepared(identity, request.root, request.id, result)),
@@ -101,8 +105,12 @@ fn prepare_attachment(
           return
         }
       }
+      let result = match reply {
+        @protocol.AttachmentRefused(refusal) => Err(Refused(refusal))
+        other => Ok(other)
+      }
       scheduler.add(
-        emit(AttachmentPrepared(identity, request.root, request.id, Ok(reply))),
+        emit(AttachmentPrepared(identity, request.root, request.id, result)),
       )
     })
     |> ignore
@@ -119,11 +127,21 @@ fn import_attachment(
     @js.Promise::from_async(() => {
       if identity.owner is @interop.Cloud(session~, ..) &&
         request.cloud_access is Some(access) {
-        let result = Ok(
-          @cloud_client.import_attachment(access.token, session, request.source).path,
-        ) catch {
-          @cloud_client.RequestError(failure) => Err(Cloud(failure))
-          _ => Err(Cloud(@cloud_client.Failure::Unreachable))
+        let result = match
+          (Ok(
+            @cloud_client.import_attachment(
+              access.token,
+              session,
+              request.source,
+            ),
+          ) catch {
+            @cloud_client.RequestError(failure) => Err(Cloud(failure))
+            _ => Err(Cloud(@cloud_client.Failure::Unreachable))
+          }) {
+          Ok(@protocol.ImportedAttachment(path~)) => Ok(path)
+          Ok(@protocol.ImportAttachmentRefused(refusal)) =>
+            Err(Refused(refusal))
+          Err(error) => Err(error)
         }
         scheduler.add(
           emit(AttachmentImported(identity, request.root, request.id, result)),
@@ -152,10 +170,12 @@ fn import_attachment(
           return
         }
       }
+      let result = match reply {
+        @protocol.ImportedAttachment(path~) => Ok(path)
+        @protocol.ImportAttachmentRefused(refusal) => Err(Refused(refusal))
+      }
       scheduler.add(
-        emit(
-          AttachmentImported(identity, request.root, request.id, Ok(reply.path)),
-        ),
+        emit(AttachmentImported(identity, request.root, request.id, result)),
       )
     })
     |> ignore

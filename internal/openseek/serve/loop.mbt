@@ -569,20 +569,25 @@ async fn run_serve(
           @emit.emit(AgentAborted(reason="interrupted"))
           ignore(steps.try_put(TurnDone(finished=false)) catch { _ => false })
         }
-        let _ = @agent.run_turn_in_scope(
-          runtime~,
-          scope~,
-          client~,
-          session~,
-          content~,
-          submission_id?,
-          on_goal_met?,
-          question_inputs?=mcp_service.map(service => service.begin_turn()),
-          append_item=(_, item) => append_session_item(item),
-          max_steps?,
-          max_context_continuations?,
-          tools~,
-        ) catch {
+        try {
+          @image_validate.validate_content(content)
+          ignore(
+            @agent.run_turn_in_scope(
+              runtime~,
+              scope~,
+              client~,
+              session~,
+              content~,
+              submission_id?,
+              on_goal_met?,
+              question_inputs?=mcp_service.map(service => service.begin_turn()),
+              append_item=(_, item) => append_session_item(item),
+              max_steps?,
+              max_context_continuations?,
+              tools~,
+            ),
+          )
+        } catch {
           error => {
             // The turn died but the session server must not: the failure is
             // reported as a terminal wire event so the controller can close
@@ -733,17 +738,25 @@ async fn run_serve(
               active_work = Some(ActiveTurn(start_turn(content, submission_id)))
           }
         Wire(Steer(content, submission_id~)) =>
-          // A turn is running, or a prompt is queued ahead of this steer: the
-          // lossless steering queue delivers it at that turn's next step
-          // boundary (or its first, if it has not started yet).
-          if active_work is Some(ActiveTurn(_)) || has_pending_prompt(pending) {
-            runtime.queue_steer(Prompt(content, submission_id~))
-          } else {
-            // An idle (or merely compacting) engine never converts steering
-            // into a prompt: the only way it arrives here is racing a turn's
-            // terminal event through the pipes. Reject it so the controller
-            // can ask for a resubmit.
-            @emit.emit(SteerDropped(content~, submission_id~))
+          match invalid_steer_events(content, submission_id) {
+            Some(events) =>
+              for event in events {
+                @emit.emit(event)
+              }
+            None =>
+              // A turn is running, or a prompt is queued ahead of this steer: the
+              // lossless steering queue delivers it at that turn's next step
+              // boundary (or its first, if it has not started yet).
+              if active_work is Some(ActiveTurn(_)) ||
+                has_pending_prompt(pending) {
+                runtime.queue_steer(Prompt(content, submission_id~))
+              } else {
+                // An idle (or merely compacting) engine never converts steering
+                // into a prompt: the only way it arrives here is racing a turn's
+                // terminal event through the pipes. Reject it so the controller
+                // can ask for a resubmit.
+                @emit.emit(SteerDropped(content~, submission_id~))
+              }
           }
         Wire(JobsSnapshot(request_id~)) => {
           let jobs = match tools.background_job_runtime() {

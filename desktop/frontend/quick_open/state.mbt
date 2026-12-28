@@ -12,11 +12,41 @@ const FileDebounceMs : Int32 = 100
 const MaxFileResults : Int32 = 512
 
 ///|
+fn Input::supports(self : Input, provider : Provider) -> Bool {
+  provider is Files || self.owner is Host(_) || self.cloud_access is Some(_)
+}
+
+///|
+/// Reconcile internal state against reactive shell `Props`:
+/// - `request = None` or `input = None` retires any open run (keeping the warm
+///   Host cache and monotonic generation intact).
+/// - A new `request.seq` opens a fresh run, switches providers while retaining
+///   the query suffix, or refocuses the input if already open on the same mode.
+/// - The same `request.seq` with a changed owner/access/root reconciles the
+///   open run in place.
+fn State::sync(
+  self : State,
+  emit : @cmd.Emit[Msg],
+  props : Props,
+) -> (@cmd.Cmd, State) {
+  match (props.request, props.input) {
+    (Some(req), Some(input)) =>
+      if Some(req.seq) != self.last_seq {
+        let (cmd, next) = self.open(emit, input, req.provider)
+        (cmd, { ..next, last_seq: Some(req.seq), })
+      } else {
+        self.reconcile(emit, input)
+      }
+    _ => self.retire()
+  }
+}
+
+///|
 /// Open a fresh palette for the shell's focused conversation, or switch an
 /// existing palette's provider while retaining its query suffix. Invoking the
 /// same provider again only restores focus. The shell decides whether opening
 /// is allowed at all — a competing modal or a lost bridge owns the screen.
-pub fn State::open(
+fn State::open(
   self : State,
   emit : @cmd.Emit[Msg],
   input : Input,
@@ -29,9 +59,10 @@ pub fn State::open(
     current.root == input.root {
     let value = value_for_provider(current.value, provider)
     if value == current.value {
-      return (focus_after_render(), self)
+      return (focus_input_after_render(), self)
     }
-    return self.change_value(emit, input, value)
+    let (cmd, next) = self.change_value(emit, input, value)
+    return (@cmd.batch([cmd, focus_input_after_render()]), next)
   }
   let generation = self.generation + 1
   let open : Open = {
@@ -59,7 +90,7 @@ pub fn State::open(
         @cmd.batch([
           cache_cmd,
           cloud_file_request(emit, input, generation),
-          focus_after_render(),
+          focus_input_after_render(),
         ]),
         next,
       )
@@ -68,7 +99,7 @@ pub fn State::open(
       (
         @cmd.batch([
           symbol_request(emit, input, "", generation),
-          focus_after_render(),
+          focus_input_after_render(),
         ]),
         started,
       )
@@ -78,15 +109,15 @@ pub fn State::open(
 ///|
 /// Fold one palette message into the state. A `Some` third result is a row the
 /// user accepted: the palette has already closed itself, and opening the target
-/// is the shell's half of the same transition. `Pick` is the only message that
-/// ever produces one.
-pub fn State::handle(
+/// is emitted to the shell. `Pick` is the only message that ever produces one.
+fn State::handle(
   self : State,
   emit : @cmd.Emit[Msg],
   msg : Msg,
   input : Input,
 ) -> (@cmd.Cmd, State, Accepted?) {
   match msg {
+    SyncInput => (@cmd.none, self, None)
     CloudFilesLoaded(owner~, generation~, files~) =>
       (
         @cmd.none,
@@ -107,7 +138,11 @@ pub fn State::handle(
     }
     FileCacheLoaded(owner~, cache_key~, generation~) => {
       let (cmd, next) = self.apply_cache_loaded(
-        emit, input, owner, cache_key, generation,
+        emit,
+        Some(input),
+        owner,
+        cache_key,
+        generation,
       )
       (cmd, next, None)
     }
@@ -115,17 +150,7 @@ pub fn State::handle(
       let (cmd, next) = self.fail_cache_load(owner, cache_key, generation)
       (cmd, next, None)
     }
-    // `from_cache` and `limit_hit` describe how the Host answered, not which
-    // rows to show; the palette renders the same list either way.
-    FilesLoaded(
-      owner~,
-      cache_key~,
-      query~,
-      generation~,
-      files~,
-      from_cache=_,
-      limit_hit=_,
-    ) =>
+    FilesLoaded(owner~, cache_key~, query~, generation~, files~) =>
       (
         @cmd.none,
         self.apply_file_result(
@@ -171,9 +196,8 @@ pub fn State::handle(
 /// Fence the open palette against shell changes that produce no palette
 /// message: a device/session switch, and a conversation whose concrete root
 /// arrives or changes through connection metadata, restored session data, or a
-/// worktree registry broadcast. The shell calls this once after every root
-/// message so no handler has to remember either rule.
-pub fn State::reconcile(
+/// worktree registry broadcast.
+fn State::reconcile(
   self : State,
   emit : @cmd.Emit[Msg],
   input : Input,
@@ -182,7 +206,7 @@ pub fn State::reconcile(
   // The run belongs to the conversation focused when it opened. A switch
   // retires it rather than repointing it at data the user did not ask for.
   guard open.owner == input.owner && open.cloud_access == input.cloud_access else {
-    return self.close()
+    return self.retire()
   }
   guard open.root != input.root else { return (@cmd.none, self) }
   // Advancing the generation also fences replies already in flight against the
@@ -347,7 +371,7 @@ fn State::begin_file_request(
 fn State::apply_cache_loaded(
   self : State,
   emit : @cmd.Emit[Msg],
-  input : Input,
+  input : Input?,
   owner : @interop.ConversationKey,
   cache_key : String,
   _generation : Int32,
@@ -371,6 +395,7 @@ fn State::apply_cache_loaded(
   // issue the current query. During a debounce, let the already-scheduled due
   // message retain VS Code's typing delay.
   if next.open is Some(open) &&
+    input is Some(input) &&
     open.owner == @interop.Host(owner) &&
     open.provider() is Files &&
     !(open.phase is Debouncing) {
@@ -547,18 +572,8 @@ fn State::pick_row(self : State, index : Int32) -> (@cmd.Cmd, State, Accepted?) 
   guard self.open is Some(open) && open.items.get(index) is Some(item) else {
     return (@cmd.none, self, None)
   }
-  let (cmd, next) = self.close()
-  (cmd, next, Some(item.accepted()))
-}
-
-///|
-/// Retire the run, abandoning whatever it has in flight. The shell calls this
-/// when it takes the screen for something else; the warm cache session is kept
-/// so the next run does not pay for it again.
-pub fn State::close(self : State) -> (@cmd.Cmd, State) {
-  guard self.open is Some(_) else { return (@cmd.none, self) }
   let (cmd, next) = self.retire()
-  (@cmd.batch([cmd, @dialog.close(DialogId)]), next)
+  (cmd, next, Some(item.accepted()))
 }
 
 ///|

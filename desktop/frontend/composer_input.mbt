@@ -346,7 +346,7 @@ fn Model::host_composer_input_for(
     )
   }
   match checkout {
-    None if conv.checkout_location is Independent(..) &&
+    None if conv.checkout.location.is_independent() &&
       self.device_state(conv.device) is Some(dev) =>
       match dev.directory_for(conv.session_id) {
         Some(Missing) =>
@@ -389,12 +389,9 @@ fn Model::host_composer_input_for(
         _ => ()
       }
     None => context.push(@composer.WorktreePlacementNotice)
-    Some(@interop.MissingWorktree(name~, ..)) =>
+    Some(@interop.MissingWorktree(..)) =>
       context.push(
-        @composer.MissingWorktreeNoticeComponent({
-          name,
-          conversation_noun: "chat",
-        }),
+        @composer.MissingWorktreeNoticeComponent({ conversation_noun: "chat", }),
       )
     Some(_) => ()
   }
@@ -620,8 +617,8 @@ fn Conversation::sent_prompts(
 ///|
 /// What `/ultrareview [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
-// language = markdown
 const UltrareviewPrompt : String =
+  // language = markdown
   #|Review the changes on this branch with the bundled review swarm.
   #|
   #|1. Use git to find the merge base of HEAD with the default branch.
@@ -633,8 +630,8 @@ const UltrareviewPrompt : String =
 ///|
 /// What `/simplify [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
-// language = markdown
 const SimplifyPrompt : String =
+  // language = markdown
   #|Sweep this repository for safe simplifications with the bundled simplify workflow.
   #|
   #|1. Call `mbtx` with `filename: "@builtin/simplify.mbtx"` and `ptc: true`. For `/simplify --help`, pass `["--help"]` and show the returned usage. A bare `/simplify` takes no args.
@@ -648,8 +645,8 @@ const SimplifyPrompt : String =
 ///|
 /// What `/shrink [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
-// language = markdown
 const ShrinkPrompt : String =
+  // language = markdown
   #|Shrink this repository's public API to a fixed point with the bundled shrink workflow.
   #|
   #|1. Call the `mbtx` tool with `filename: "@builtin/shrink.mbtx"` and `args: ["--", <focus>]`, where the focus is the Focus text below; when it is empty, pass no args. If the repository's AGENTS.md names the targets its checks build (such as native and js), put `--check-target <target>` for each before `--`, and `--check-in <dir>` for each separate workspace it names that imports this one (a directory with its own moon.work).
@@ -661,8 +658,8 @@ const ShrinkPrompt : String =
 ///|
 /// What `/dream [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
-// language = markdown
 const DreamPrompt : String =
+  // language = markdown
   #|Consolidate recent OpenSeek sessions into durable project memory and reusable skills with the bundled dream workflow.
   #|
   #|1. Call the `mbtx` tool with `filename: "@builtin/dream.mbtx"` and `args: ["--", <focus>]`, where the focus is the Focus text below; when it is empty, pass no args.

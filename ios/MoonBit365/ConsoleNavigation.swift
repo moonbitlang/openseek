@@ -6,7 +6,7 @@ import WebKit
     private weak var web: WKWebView?
     private lazy var shell: ConsoleMobileShell = {
         var domains: Set<String> = ["page", "account", "cloudHistory", "sidebar", "workspaces", "appearance",
-            "chatHeader", "transcript", "skills", "settingsNavigation", "settingsAppearance", "settingsDevices",
+            "chatHeader", "transcript", "documentToolbar", "skills", "settingsNavigation", "settingsAppearance", "settingsDevices",
             "settingsMCP", "presentation", "settingsGeneral", "settingsEngine", "settingsData", "skillsContent", "schedules",
             "recovery", "transfers", "apiSetup", "deviceDialogs", "projectPicker", "questions", "notifications", "contextMenu"]
         if hostedGlass != nil { domains.insert("hostedSurfaces") }
@@ -64,6 +64,14 @@ import WebKit
     func attach(to parent: ConsoleController, web: WKWebView) {
         self.parent = parent
         self.web = web
+        parent.documentBar.presenter = parent
+        parent.documentBar.send = { [weak self] token, id, value, done in
+            guard let self else { done(false); return }
+            sendControl(.documentToolbar, token: token, id: id, value: value, completion: done)
+        }
+        parent.documentBar.setLayout = { [weak self] height, expanded in
+            self?.setDocumentLayout(height: height, expanded: expanded)
+        }
         if let container = web.superview {
             let button = ConsoleMenuButton(action: UIAction { [weak self] _ in self?.openNavigation() })
             container.addSubview(button)
@@ -127,6 +135,7 @@ import WebKit
         web?.overrideUserInterfaceStyle = style
         parent?.composer.setAppearance(style)
         parent?.questionBar.overrideUserInterfaceStyle = style
+        parent?.documentBar.overrideUserInterfaceStyle = style
         notifications?.overrideUserInterfaceStyle = style
         contextMenu?.overrideUserInterfaceStyle = style
         menuButton?.overrideUserInterfaceStyle = style
@@ -206,6 +215,7 @@ import WebKit
 // All controls below are retired together on a presentation change or reset.
 private extension ConsoleNavigation {
     func clearPresentationControls() {
+        parent?.documentBar.apply(nil)
         hideRecovery()
         jump?.action = nil
         setChatHeader(nil)
@@ -221,6 +231,8 @@ private extension ConsoleNavigation {
 
     func receivePresentationState(_ domain: String, _ payload: Any?) {
         switch domain {
+        case "documentToolbar" where conversationExposed:
+            parent?.documentBar.apply(Self.decode(ConsoleDocument.self, payload))
         case "questions" where conversationExposed:
             setQuestion(Self.decode(ConsoleQuestions.self, payload))
         case "notifications":
@@ -396,8 +408,9 @@ extension ConsoleNavigation {
 
     func layoutControls() {
         guard let web else { return }
+        let showChat = conversationExposed && parent?.documentBar.isHidden == true
         hostedGlass?.layout()
-        jump?.covered = !conversationExposed || welcome != nil || drawer != nil || parent?.awaitingDocumentCommit != false
+        jump?.covered = !showChat || welcome != nil || drawer != nil || parent?.awaitingDocumentCommit != false
         jump?.layout()
         if let skillsBar, let parent {
             let frame = parent.view.safeAreaLayoutGuide.layoutFrame
@@ -412,13 +425,38 @@ extension ConsoleNavigation {
             settingsViewport.frame = visible
             host.view.frame = view.bounds
         }
-        edge.isEnabled = conversationExposed && model != nil && welcome == nil
+        edge.isEnabled = showChat && model != nil && welcome == nil
         let actionsOnly = model == nil && chatHeader?.actions.isEmpty == false
         menuButton?.showsMenuAsPrimaryAction = actionsOnly
-        menuButton?.isHidden = (model == nil && !actionsOnly) || welcome != nil || !conversationExposed
+        menuButton?.isHidden = (model == nil && !actionsOnly) || welcome != nil || !showChat
         let size = ConsoleNavigator.headerButtonSize
         let frame = CGRect(x: 12, y: ConsoleNavigator.headerTopInset, width: size, height: size)
         menuButton?.frame = web.convert(frame, to: menuButton?.superview)
+    }
+
+    // Keep the chat viewport stable. Only the document surface needs room
+    // for the native bar, and horizontal drags belong to that surface.
+    private func setDocumentLayout(height: CGFloat, expanded: Bool) {
+        parent?.updateComposerLayout()
+        web?.allowsBackForwardNavigationGestures = height == 0
+        layoutControls()
+        guard let web, let id = shell.documentID, Console.isPage(web.url) else { return }
+        web.callAsyncJavaScript("""
+            if (window.consoleMobileShellV2?.documentId !== id) return;
+            const root = document.documentElement;
+            cancelAnimationFrame(root.clearDocumentToolbar);
+            if (height > 0) {
+                root.style.setProperty('--document-toolbar-height', height + 'px');
+                root.dataset.documentToolbar = expanded ? 'expanded' : 'compact';
+            } else {
+                // The null snapshot precedes the panel's DOM update. Let it
+                // render before restoring the shared controls.
+                root.clearDocumentToolbar = requestAnimationFrame(() => {
+                    root.style.removeProperty('--document-toolbar-height');
+                    delete root.dataset.documentToolbar;
+                });
+            }
+            """, arguments: ["id": id, "height": height, "expanded": expanded], in: nil, in: .page)
     }
 
     // A web presentation can be a popover or a modal. Only the latter dims

@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn mock_file_http(
   status : Int32,
   respond : (String, String, String) -> String,
@@ -241,8 +242,8 @@ async fn check_attachment_requests() -> Unit {
       is @protocol.AttachmentUploadRequired(name="report.pdf"),
     )
     assert_eq(
-      @cloud_client.import_attachment("test-token", "session/?", source).path,
-      ".openseek/attachments/test/report.pdf",
+      @cloud_client.import_attachment("test-token", "session/?", source),
+      @protocol.ImportedAttachment(path=".openseek/attachments/test/report.pdf"),
     )
   }
   assert_eq(requests, [

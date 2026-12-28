@@ -117,6 +117,7 @@ async test "goal fallback validates registry calls" {
       id="call_goal_met",
       name="goal",
       arguments=(
+        // language = json
         #|{ "status": "met" }
       ),
     ),
@@ -126,6 +127,7 @@ async test "goal fallback validates registry calls" {
       id="call_goal_continuing",
       name="goal",
       arguments=(
+        // language = json
         #|{ "status": "continuing" }
       ),
     ),

@@ -412,11 +412,7 @@ fn merged_fold(
   let remove_label = text(locale, RemoveMerged)
   @html.div(class="conv-changes-row", [
     @html.button(
-      class=if open {
-        "conv-changes-link conv-changes-fold open"
-      } else {
-        "conv-changes-link conv-changes-fold"
-      },
+      class="conv-changes-link conv-changes-fold",
       type_="button",
       title=label,
       attrs=@html.Attrs::build().aria_expanded(open.to_string()),
@@ -429,7 +425,7 @@ fn merged_fold(
         @html.span(class="conv-changes-text", [
           @html.span(class="conv-overview-row-sub", label),
         ]),
-        @icons.icon(@icons.icon_chevron_down),
+        @ui.disclosure_indicator(expanded=open),
       ],
     ),
     @html.button(

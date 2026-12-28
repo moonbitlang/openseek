@@ -20,6 +20,7 @@
 type DiagramViewportTestHarness
 
 ///|
+// language = javascript
 extern "js" fn install_diagram_viewport_test_dom() -> DiagramViewportTestHarness =
   #| () => {
   #|   // rabbita reads DOM collections through `item(index)`, so the fake ones
@@ -296,6 +297,7 @@ extern "js" fn install_diagram_viewport_test_dom() -> DiagramViewportTestHarness
   #| }
 
 ///|
+// language = javascript
 extern "js" fn DiagramViewportTestHarness::dispose(
   harness : DiagramViewportTestHarness,
 ) -> Unit =
@@ -313,6 +315,7 @@ extern "js" fn DiagramViewportTestHarness::dispose(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_target(
   harness : DiagramViewportTestHarness,
   mode : String,
@@ -393,6 +396,7 @@ extern "js" fn diagram_viewport_test_target(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_commit_mermaid_svg(
   harness : DiagramViewportTestHarness,
   width : Double,
@@ -412,6 +416,7 @@ extern "js" fn diagram_viewport_test_commit_mermaid_svg(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_flush_frame(
   harness : DiagramViewportTestHarness,
 ) -> Unit =
@@ -447,6 +452,7 @@ extern "js" fn diagram_viewport_test_fail_next_observe(
 ) -> Unit = "harness => { harness.throwOnObserve = true; }"
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_target_wrapper_state(
   target : @rdom.Element,
 ) -> String =
@@ -466,6 +472,7 @@ extern "js" fn diagram_viewport_test_target_wrapper_state(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_all_svg_measurements_untransformed(
   harness : DiagramViewportTestHarness,
 ) -> Bool =
@@ -475,6 +482,7 @@ extern "js" fn diagram_viewport_test_all_svg_measurements_untransformed(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_trigger_observer(
   harness : DiagramViewportTestHarness,
   index : Int32,
@@ -486,6 +494,7 @@ extern "js" fn diagram_viewport_test_trigger_observer(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_disconnect_count(
   harness : DiagramViewportTestHarness,
   index : Int32,
@@ -636,6 +645,7 @@ fn diagram_viewport_test_icon_class(
 }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_child_classes_raw(
   wrapper : @rdom.Element,
 ) -> String =
@@ -682,6 +692,7 @@ fn diagram_viewport_test_svg_height_attribute(
 }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_set_geometry_raw(
   wrapper : @rdom.Element,
   svg : @rdom.Element,
@@ -718,6 +729,7 @@ fn diagram_viewport_test_set_geometry(
 }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_set_invalid_geometry_raw(
   wrapper : @rdom.Element,
   svg : @rdom.Element,
@@ -744,6 +756,7 @@ fn diagram_viewport_test_set_invalid_geometry(
 }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_dispatch_event(
   target : @rdom.EventTarget,
   event_type : String,
@@ -783,12 +796,14 @@ extern "js" fn diagram_viewport_test_dispatch_event(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_body_cursor(
   harness : DiagramViewportTestHarness,
 ) -> String =
   #| harness => harness.document.body.style.getPropertyValue('cursor')
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_body_cursor_priority(
   harness : DiagramViewportTestHarness,
 ) -> String =
@@ -815,6 +830,7 @@ fn diagram_viewport_test_set_original_wrapper_style(
 }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_retained_wrapper_state(
   harness : DiagramViewportTestHarness,
 ) -> String =
@@ -2197,6 +2213,7 @@ test "dispose cancels pending layout restores retained DOM and cursor and is ide
 }
 
 ///|
+// language = javascript
 extern "js" fn diagram_viewport_test_create_slot(
   harness : DiagramViewportTestHarness,
 ) -> @rdom.Element =

@@ -167,6 +167,7 @@ extern "js" fn browser_idle_deadline_is_frozen_js(
 ) -> Bool = "(deadline) => Object.isFrozen(deadline)"
 
 ///|
+// language = javascript
 extern "js" fn new_idle_target(
   has_request_idle : Bool,
   has_cancel_idle : Bool,
@@ -243,6 +244,7 @@ extern "js" fn idle_target_request_timeout(
 ) -> Double = "(target, index) => target.__idleState.requests[index].options.timeout"
 
 ///|
+// language = javascript
 extern "js" fn idle_target_run_request(
   target : TokenizationIdleTarget,
   handle : Int32,

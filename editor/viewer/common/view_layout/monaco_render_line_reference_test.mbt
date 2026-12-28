@@ -131,6 +131,7 @@ test "replaces spaces" {
   let o0 = mr(" ", [p(1, 0)], tab_size=4)
   assert_html(
     o0,
+    // language = htmlmixed
     (
       #|<span class="mtk0"> </span>
     ),
@@ -144,6 +145,7 @@ test "replaces spaces" {
   let o1 = mr("  ", [p(2, 0)], tab_size=4)
   assert_html(
     o1,
+    // language = htmlmixed
     (
       #|<span class="mtk0">  </span>
     ),
@@ -157,6 +159,7 @@ test "replaces spaces" {
   let o2 = mr("a  b", [p(4, 0)], tab_size=4)
   assert_html(
     o2,
+    // language = htmlmixed
     (
       #|<span class="mtk0">a  b</span>
     ),
@@ -174,6 +177,7 @@ test "escapes HTML markup" {
   let o0 = mr("a<b", [p(3, 0)], tab_size=4)
   assert_html(
     o0,
+    // language = htmlmixed
     (
       #|<span class="mtk0">a&lt;b</span>
     ),
@@ -187,6 +191,7 @@ test "escapes HTML markup" {
   let o1 = mr("a>b", [p(3, 0)], tab_size=4)
   assert_html(
     o1,
+    // language = htmlmixed
     (
       #|<span class="mtk0">a&gt;b</span>
     ),
@@ -200,6 +205,7 @@ test "escapes HTML markup" {
   let o2 = mr("a&b", [p(3, 0)], tab_size=4)
   assert_html(
     o2,
+    // language = htmlmixed
     (
       #|<span class="mtk0">a&amp;b</span>
     ),
@@ -217,6 +223,7 @@ test "replaces some bad characters" {
   let o0 = mr("a\u{0000}b", [p(3, 0)], tab_size=4)
   assert_html(
     o0,
+    // language = htmlmixed
     (
       #|<span class="mtk0">a&#00;b</span>
     ),
@@ -230,6 +237,7 @@ test "replaces some bad characters" {
   let o1 = mr("a\u{FEFF}b", [p(3, 0)], tab_size=4)
   assert_html(
     o1,
+    // language = htmlmixed
     (
       #|<span class="mtk0">a�b</span>
     ),
@@ -243,6 +251,7 @@ test "replaces some bad characters" {
   let o2 = mr("a\u{2028}b", [p(3, 0)], tab_size=4)
   assert_html(
     o2,
+    // language = htmlmixed
     (
       #|<span class="mtk0">a�b</span>
     ),
@@ -260,6 +269,7 @@ test "handles tabs" {
   let o0 = mr("\t", [p(1, 0)], tab_size=4)
   assert_html(
     o0,
+    // language = htmlmixed
     (
       #|<span class="mtk0">    </span>
     ),
@@ -273,6 +283,7 @@ test "handles tabs" {
   let o1 = mr("x\t", [p(2, 0)], tab_size=4)
   assert_html(
     o1,
+    // language = htmlmixed
     (
       #|<span class="mtk0">x   </span>
     ),
@@ -286,6 +297,7 @@ test "handles tabs" {
   let o2 = mr("xx\t", [p(3, 0)], tab_size=4)
   assert_html(
     o2,
+    // language = htmlmixed
     (
       #|<span class="mtk0">xx  </span>
     ),
@@ -299,6 +311,7 @@ test "handles tabs" {
   let o3 = mr("xxx\t", [p(4, 0)], tab_size=4)
   assert_html(
     o3,
+    // language = htmlmixed
     (
       #|<span class="mtk0">xxx </span>
     ),
@@ -312,6 +325,7 @@ test "handles tabs" {
   let o4 = mr("xxxx\t", [p(5, 0)], tab_size=4)
   assert_html(
     o4,
+    // language = htmlmixed
     (
       #|<span class="mtk0">xxxx    </span>
     ),
@@ -329,6 +343,7 @@ test "empty line" {
   let out = mr("", [])
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span></span>
     ),
@@ -346,6 +361,7 @@ test "uses part type" {
   let o0 = mr("x", [p(1, 10)])
   assert_html(
     o0,
+    // language = htmlmixed
     (
       #|<span class="mtk10">x</span>
     ),
@@ -359,6 +375,7 @@ test "uses part type" {
   let o1 = mr("x", [p(1, 20)])
   assert_html(
     o1,
+    // language = htmlmixed
     (
       #|<span class="mtk20">x</span>
     ),
@@ -372,6 +389,7 @@ test "uses part type" {
   let o2 = mr("x", [p(1, 30)])
   assert_html(
     o2,
+    // language = htmlmixed
     (
       #|<span class="mtk30">x</span>
     ),
@@ -389,6 +407,7 @@ test "two parts" {
   let o0 = mr("xy", [p(1, 1), p(2, 2)])
   assert_html(
     o0,
+    // language = htmlmixed
     (
       #|<span class="mtk1">x</span><span class="mtk2">y</span>
     ),
@@ -402,6 +421,7 @@ test "two parts" {
   let o1 = mr("xyz", [p(1, 1), p(3, 2)])
   assert_html(
     o1,
+    // language = htmlmixed
     (
       #|<span class="mtk1">x</span><span class="mtk2">yz</span>
     ),
@@ -415,6 +435,7 @@ test "two parts" {
   let o2 = mr("xyz", [p(2, 1), p(3, 2)])
   assert_html(
     o2,
+    // language = htmlmixed
     (
       #|<span class="mtk1">xy</span><span class="mtk2">z</span>
     ),
@@ -450,6 +471,7 @@ test "overflow" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk0">H</span><span class="mtk1">e</span><span class="mtk2">l</span><span class="mtk3">l</span><span class="mtk4">o</span><span class="mtk5"> </span><span class="mtkoverflow">Show more (6 chars)</span>
     ),
@@ -484,6 +506,7 @@ test "typical" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:40px">→   </span><span class="mtkz" style="width:40px">·‌·‌·‌·‌</span><span class="mtk2">export</span><span class="mtk3"> </span><span class="mtk4">class</span><span class="mtk5"> </span><span class="mtk6">Game</span><span class="mtk7"> </span><span class="mtk8">{</span><span class="mtk9"> </span><span class="mtk10">// </span><span class="mtk11">http://test.com</span><span class="mtkz" style="width:20px">·‌·‌</span><span class="mtkz" style="width:30px">·‌·‌·‌</span>
     ),
@@ -515,6 +538,7 @@ test "issue-2255-1" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">            </span><span class="mtk2">cursorStyle:</span><span class="mtk3">                        </span><span class="mtk4">(</span><span class="mtk5">prevOpts.cursorStyle </span><span class="mtk6">!=</span><span class="mtk7">=</span><span class="mtk8"> newOpts.cursorStyle</span><span class="mtk9">)</span><span class="mtk10">,</span>
     ),
@@ -546,6 +570,7 @@ test "issue-2255-2" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">            </span><span class="mtk2">cursorStyle:</span><span class="mtk3">                        </span><span class="mtk4">(</span><span class="mtk5">prevOpts.cursorStyle </span><span class="mtk6">!=</span><span class="mtk7">=</span><span class="mtk8"> newOpts.cursorStyle</span><span class="mtk9">)</span><span class="mtk10">,</span>
     ),
@@ -569,6 +594,7 @@ test "issue-91178" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">//just a com</span><span class="mtk1 dec2"></span><span class="mtk1 dec1"></span><span class="mtk1">ment</span>
     ),
@@ -591,6 +617,7 @@ test "monaco-280" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk6">var</span><span style="unicode-bidi:isolate" class="mtk1"> קודמות = </span><span style="unicode-bidi:isolate" class="mtk20">"מיותר קודמות צ'ט של, אם לשון העברית שינויים ויש, אם"</span><span class="mtk1">;</span>
     ),
@@ -625,6 +652,7 @@ test "issue-137036" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk2">&lt;</span><span class="mtk3">option</span><span class="mtk4"> </span><span class="mtk5">value</span><span class="mtk4">=</span><span style="unicode-bidi:isolate" class="mtk6">"العربية"</span><span class="mtk2">&gt;</span><span style="unicode-bidi:isolate" class="mtk4">العربية</span><span class="mtk2">&lt;/</span><span class="mtk3">option</span><span class="mtk2">&gt;</span>
     ),
@@ -649,6 +677,7 @@ test "issue-99589" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkw">·‌·‌·‌·‌</span><span class="mtk2">[</span><span style="unicode-bidi:isolate" class="mtk3">"🖨️ چاپ فاکتور"</span><span class="mtk2">,</span><span style="unicode-bidi:isolate" class="mtk3">"🎨 تنظیمات"</span><span class="mtk2">]</span>
     ),
@@ -692,6 +721,7 @@ test "issue-260239" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">&lt;</span><span class="mtk2">p</span><span class="mtk3"> </span><span class="mtk4">class</span><span class="mtk5">=</span><span class="mtk6">"</span><span class="mtk7">myclass</span><span class="mtk6">"</span><span class="mtk3"> </span><span class="mtk4">title</span><span class="mtk5">=</span><span class="mtk6">"</span><span style="unicode-bidi:isolate" class="mtk8">العربي</span><span class="mtk6">"</span><span class="mtk1">&gt;</span><span style="unicode-bidi:isolate" class="mtk9">نشاط التدويل!</span><span class="mtk1">&lt;</span><span class="mtk2">/</span><span class="mtk2">p</span><span class="mtk1">&gt;</span>
     ),
@@ -714,6 +744,7 @@ test "issue-274604" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span style="unicode-bidi:isolate" class="mtk1">test.com##a:-abp-contains(إ)</span>
     ),
@@ -736,6 +767,7 @@ test "issue-277693" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span style="unicode-bidi:isolate" class="mtk1">نام کاربر</span><span class="mtk1">: </span><span class="mtk2">${</span><span class="mtk3">user</span><span class="mtk4">.</span><span class="mtk3">firstName</span><span class="mtk2">}</span>
     ),
@@ -763,6 +795,7 @@ test "issue-6885-rtl" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span style="unicode-bidi:isolate" class="mtk1">את גרמנית בהתייחסות שמו, שנתי המשפט אל חפש, אם כתב אחרים ולחבר. של התוכן אודות בויקיפדיה כלל, של עזרה כימיה היא. על עמוד יוצרים מיתולוגיה סדר, אם שכל שתפו לעברית שינויים, אם שאלות אנגלית עזה. שמות בקלות מה סדר.</span>
     ),
@@ -778,6 +811,7 @@ test "issue-95685" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">var ftext = [�"Und", "dann", "eines"];</span>
     ),
@@ -809,6 +843,7 @@ test "issue-19673" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="">    </span><span class="mtk1">MongoCallback</span><span class="mtk2">&lt;</span><span class="mtk3">string</span><span class="mtk4">&gt;)</span><span class="mtk5">:</span><span class="mtk6"> </span><span class="mtk7">void</span><span class="mtk8"> {</span>
     ),
@@ -828,6 +863,7 @@ test "issue-18616" {
   ])
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3 link">https://microsoft.com</span>
     ),
@@ -850,6 +886,7 @@ test "issue-19207" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk6">'let url = `</span><span class="mtk6 detected-link">http://***/_api/web/lists/GetByTitle(</span><span class="mtk4 detected-link">\</span><span class="mtk4">'</span><span class="mtk6">Teambuildingaanvragen</span><span class="mtk4">\'</span><span class="mtk6">)/items`;'</span>
     ),
@@ -867,6 +904,7 @@ test "simple" {
   let out = mr("Hello world!", [p(12, 1)])
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">Hello world!</span>
     ),
@@ -884,6 +922,7 @@ test "two-tokens" {
   let out = mr("Hello world!", [p(6, 1), p(12, 2)])
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">Hello </span><span class="mtk2">world!</span>
     ),
@@ -905,6 +944,7 @@ test "ws-4-leading" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:40px">·‌·‌·‌·‌</span><span class="mtk2">He</span><span class="mtk3">llo world!</span><span class="mtkz" style="width:40px">·‌·‌·‌·‌</span>
     ),
@@ -926,6 +966,7 @@ test "ws-8-leading" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:40px">·‌·‌·‌·‌</span><span class="mtkz" style="width:40px">·‌·‌·‌·‌</span><span class="mtk2">He</span><span class="mtk3">llo world!</span><span class="mtkz" style="width:40px">·‌·‌·‌·‌</span><span class="mtkz" style="width:40px">·‌·‌·‌·‌</span>
     ),
@@ -947,6 +988,7 @@ test "ws-2-tabs" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:40px">→   </span><span class="mtkz" style="width:40px">→   </span><span class="mtk2">He</span><span class="mtk3">llo world!</span><span class="mtkz" style="width:40px">→   </span>
     ),
@@ -968,6 +1010,7 @@ test "ws-mixed" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:40px">·‌·‌→ </span><span class="mtkz" style="width:40px">→   </span><span class="mtkz" style="width:20px">·‌·‌</span><span class="mtk2">He</span><span class="mtk3">llo world!</span><span class="mtkz" style="width:20px">·‌￫</span><span class="mtkz" style="width:40px">·‌·‌→ </span><span class="mtkz" style="width:40px">·‌·‌·‌￫</span><span class="mtkz" style="width:40px">·‌·‌·‌·‌</span>
     ),
@@ -990,6 +1033,7 @@ test "ws-faux-indent" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="">        </span><span class="mtkz" style="width:20px">·‌·‌</span><span class="mtk2">He</span><span class="mtk3">llo world!</span><span class="mtkz" style="width:20px">·‌￫</span><span class="mtkz" style="width:40px">·‌·‌→ </span><span class="mtkz" style="width:40px">·‌·‌·‌￫</span><span class="mtkz" style="width:40px">·‌·‌·‌·‌</span>
     ),
@@ -1013,6 +1057,7 @@ test "ws-monospace" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="">        </span><span class="mtkw">·‌·‌</span><span class="mtk2">He</span><span class="mtk3">llo world!</span><span class="mtkw">·‌￫·‌·‌→ ·‌·‌·‌￫·‌·‌·‌·‌</span>
     ),
@@ -1034,6 +1079,7 @@ test "ws-middle" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">it</span><span class="mtkz" style="width:20px">·‌·‌</span><span class="mtk1">it</span><span class="mtk2"> </span><span class="mtk3">it</span><span class="mtkz" style="width:20px">·‌·‌</span><span class="mtk3">it</span>
     ),
@@ -1055,6 +1101,7 @@ test "ws-all-middle" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:10px">·‌</span><span class="mtk0">Hel</span><span class="mtk1">lo</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk2">world!</span><span class="mtkz" style="width:30px">→  </span>
     ),
@@ -1076,6 +1123,7 @@ test "ws-trail-no-trail" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk0"> Hel</span><span class="mtk1">lo</span><span class="mtk2"> world!</span>
     ),
@@ -1097,6 +1145,7 @@ test "ws-trail-with-trail" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk0"> Hel</span><span class="mtk1">lo</span><span class="mtk2"> world!</span><span class="mtkz" style="width:30px">·‌→ </span>
     ),
@@ -1118,6 +1167,7 @@ test "ws-trail-8-8" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">        </span><span class="mtk2">He</span><span class="mtk3">llo world!</span><span class="mtkz" style="width:40px">·‌·‌·‌·‌</span><span class="mtkz" style="width:40px">·‌·‌·‌·‌</span>
     ),
@@ -1135,6 +1185,7 @@ test "ws-trail-only" {
   let out = mr(" \t ", [p(2, 0), p(3, 1)], render_whitespace=Trailing)
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:40px">·‌→  </span><span class="mtkz" style="width:10px">·‌</span>
     ),
@@ -1156,6 +1207,7 @@ test "ws-sel-none" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk0"> Hel</span><span class="mtk1">lo</span><span class="mtk2"> world!   </span>
     ),
@@ -1178,6 +1230,7 @@ test "ws-sel-whole" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:10px">·‌</span><span class="mtk0">Hel</span><span class="mtk1">lo</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk2">world!</span><span class="mtkz" style="width:30px">→  </span>
     ),
@@ -1200,6 +1253,7 @@ test "ws-sel-partial" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:10px">·‌</span><span class="mtk0">Hel</span><span class="mtk1">lo</span><span class="mtk2"> world!   </span>
     ),
@@ -1222,6 +1276,7 @@ test "ws-sel-multiple" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:10px">·‌</span><span class="mtk0">Hel</span><span class="mtk1">lo</span><span class="mtk2"> world!</span><span class="mtkz" style="width:30px">→  </span>
     ),
@@ -1244,6 +1299,7 @@ test "ws-sel-unsorted" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:10px">·‌</span><span class="mtk0">Hel</span><span class="mtk1">lo</span><span class="mtk2"> world!</span><span class="mtkz" style="width:30px">→  </span>
     ),
@@ -1265,6 +1321,7 @@ test "ws-sel-adjacent" {
   ])
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:10px">·‌</span><span class="mtk0">*</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk0">S</span>
     ),
@@ -1286,6 +1343,7 @@ test "unsorted-deco" {
   ])
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk0 b">H</span><span class="mtk0 b c">e</span><span class="mtk0 c">ll</span><span class="mtk0 a c">o </span><span class="mtk0 c">w</span><span class="mtk0">orld</span>
     ),
@@ -1309,6 +1367,7 @@ test "issue-11485" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkw before">→   </span><span class="mtk3">bla</span>
     ),
@@ -1332,6 +1391,7 @@ test "issue-32436" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:40px">→   </span><span class="mtk3 before">b</span><span class="mtk3">la</span>
     ),
@@ -1355,6 +1415,7 @@ test "issue-30133" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="before"></span>
     ),
@@ -1387,6 +1448,7 @@ test "issue-37208" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">  1. </span><span class="mtk3 inline-folded">🙏</span>
     ),
@@ -1411,6 +1473,7 @@ test "issue-37401" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="before"></span><span class="after"></span>
     ),
@@ -1440,6 +1503,7 @@ test "issue-118759" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="before1"></span><span class="before2"></span><span class="after1"></span><span class="after2"></span>
     ),
@@ -1476,6 +1540,7 @@ test "issue-38935" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">    }</span><span class="ced-TextEditorDecorationType2-5e9b9b3f-3 ced-TextEditorDecorationType2-3"></span><span class="ced-TextEditorDecorationType2-5e9b9b3f-4 ced-TextEditorDecorationType2-4"></span>
     ),
@@ -1504,6 +1569,7 @@ test "issue-136622" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">some</span><span class="mtk3 inlineDec1"></span><span class="mtk3"> </span><span class="mtk3 inlineDec2"></span><span class="mtk3">text £</span>
     ),
@@ -1527,6 +1593,7 @@ test "issue-22832-1" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">asd = "擦"      #asd</span>
     ),
@@ -1551,6 +1618,7 @@ test "issue-22832-2" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">asd</span><span class="mtkw">·‌</span><span class="mtk3">=</span><span class="mtkw">·‌</span><span class="mtk3">"擦"</span><span class="mtkw">→ →   </span><span class="mtk3">#asd</span>
     ),
@@ -1574,6 +1642,7 @@ test "issue-22352-2" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3"> JoyShareல் பின்தொடர்ந்து, விடீயோ, ஜோக்குகள், </span><span class="mtk3">அனிமேசன், நகைச்சுவை படங்கள் மற்றும் செய்திகளை </span><span class="mtk3">பெறுவீர்</span>
     ),
@@ -1597,6 +1666,7 @@ test "issue-42700" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3"> वो ऐसा क्या है जो हमारे अंदर भी है और बाहर भी है। </span><span class="mtk3">जिसकी वजह से हम सब हैं। जिसने इस सृष्टि की रचना की </span><span class="mtk3">है।</span>
     ),
@@ -1621,6 +1691,7 @@ test "issue-38123" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">This is a long line which never uses more than two</span><span class="mtk3"> spaces.</span><span class="mtk3"> </span>
     ),
@@ -1644,6 +1715,7 @@ test "issue-33525-1" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">append data to append data to append data to </span><span class="mtk3">append data to append data to append data to </span><span class="mtk3">append data to append data to append data to </span><span class="mtk3">append data to append data to append data to </span><span class="mtk3">append data to</span>
     ),
@@ -1667,6 +1739,7 @@ test "issue-33525-2" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">appenddatatoappenddatatoappenddatatoappenddatatoappenddatatoappenddatatoappenddatatoappenddatatoappenddatatoappenddatatoappenddatatoappenddatatoappenddatato</span>
     ),
@@ -1709,6 +1782,7 @@ test "issue-91936" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk15">else</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk15">if</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk1">(</span><span class="mtk16">$s</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk1">=</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk6">08</span><span class="mtk1">)</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk15">then</span><span class="mtkz" style="width:10px">·‌</span><span class="mtk11">'\b'</span>
     ),
@@ -1733,6 +1807,7 @@ test "issue-119416" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">[␡] [␀]</span>
     ),
@@ -1757,6 +1832,7 @@ test "issue-116939" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">transferBalance(5678,</span><span class="mtkcontrol">[U+202E]</span><span class="mtk3">6776,4321</span><span class="mtkcontrol">[U+202C]</span><span class="mtk3">,"USD");</span>
     ),
@@ -1796,6 +1872,7 @@ test "issue-124038" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtkw">·‌·‌·‌·‌</span><span class="mtk2">if</span><span class="ced-1-TextEditorDecorationType2-17c14d98-3 ced-1-TextEditorDecorationType2-3"></span><span class="ced-1-TextEditorDecorationType2-17c14d98-4 ced-1-TextEditorDecorationType2-4"></span><span class="ced-ghost-text-1-4"></span>
     ),
@@ -1817,6 +1894,7 @@ test "issue-20624" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk1">a𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷𠮷</span>
     ),
@@ -1834,6 +1912,7 @@ test "issue-22352-1" {
   )
   assert_html(
     out,
+    // language = htmlmixed
     (
       #|<span class="mtk3">12345689012345678901234568901234567890123456890abába</span>
     ),
@@ -1850,18 +1929,21 @@ test "issue-22352-1" {
 test "issue-6885" {
   assert_html(
     mr("This is just a long line that contains very inter", [p(49, 1)]),
+    // language = htmlmixed
     (
       #|<span class="mtk1">This is just a long line that contains very inter</span>
     ),
   )
   assert_html(
     mr("This is just a long line that contains very intere", [p(50, 1)]),
+    // language = htmlmixed
     (
       #|<span class="mtk1">This is just a long line that contains very intere</span>
     ),
   )
   assert_html(
     mr("This is just a long line that contains very interes", [p(51, 1)]),
+    // language = htmlmixed
     (
       #|<span class="mtk1">This is just a long line that contains very intere</span><span class="mtk1">s</span>
     ),
@@ -1871,6 +1953,7 @@ test "issue-6885" {
       "This is just a long line that contains very interesting text. This is just a long line that contain",
       [p(99, 1)],
     ),
+    // language = htmlmixed
     (
       #|<span class="mtk1">This is just a long line that contains very intere</span><span class="mtk1">sting text. This is just a long line that contain</span>
     ),
@@ -1880,6 +1963,7 @@ test "issue-6885" {
       "This is just a long line that contains very interesting text. This is just a long line that contains",
       [p(100, 1)],
     ),
+    // language = htmlmixed
     (
       #|<span class="mtk1">This is just a long line that contains very intere</span><span class="mtk1">sting text. This is just a long line that contains</span>
     ),
@@ -1889,6 +1973,7 @@ test "issue-6885" {
       "This is just a long line that contains very interesting text. This is just a long line that contains ",
       [p(101, 1)],
     ),
+    // language = htmlmixed
     (
       #|<span class="mtk1">This is just a long line that contains very intere</span><span class="mtk1">sting text. This is just a long line that contains</span><span class="mtk1"> </span>
     ),
@@ -1903,6 +1988,7 @@ test "issue-21476" {
       [p(101, 1)],
       font_ligatures=true,
     ),
+    // language = htmlmixed
     (
       #|<span class="mtk1">This is just a long line that contains very </span><span class="mtk1">interesting text. This is just a long line that </span><span class="mtk1">contains </span>
     ),

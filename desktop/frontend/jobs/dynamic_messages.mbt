@@ -12,7 +12,7 @@ priv enum DynamicMessage {
   DSpent(String)
   DSpentSteps(String, String)
   DSession(String)
-  DWorktree(String, String)
+  DWorktree(String)
   DWorkerDirectory(String)
   DWorktreeCommitted(String)
 }
@@ -91,12 +91,11 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
       "直接在 \{p0} 中執行；變更將保留且不提交"
     (Japanese, DWorkerDirectory(p0)) =>
       "\{p0} でその場で作業し、変更は未コミットのまま残ります"
-    (English, DWorktree(p0, p1)) => "Worktree \{p0} · branch \{p1}"
-    (Spanish, DWorktree(p0, p1)) => "Worktree \{p0} · rama \{p1}"
-    (SimplifiedChinese, DWorktree(p0, p1)) => "工作树 \{p0} · 分支 \{p1}"
-    (TraditionalChinese, DWorktree(p0, p1)) => "工作樹 \{p0} · 分支 \{p1}"
-    (Japanese, DWorktree(p0, p1)) =>
-      "ワークツリー \{p0} · ブランチ \{p1}"
+    (English, DWorktree(p0)) => "Worktree · branch \{p0}"
+    (Spanish, DWorktree(p0)) => "Worktree · rama \{p0}"
+    (SimplifiedChinese, DWorktree(p0)) => "工作树 · 分支 \{p0}"
+    (TraditionalChinese, DWorktree(p0)) => "工作樹 · 分支 \{p0}"
+    (Japanese, DWorktree(p0)) => "ワークツリー · ブランチ \{p0}"
     (English, DWorktreeCommitted(p0)) =>
       "Worktree: committed \{p0} on its branch, ready to take"
     (Spanish, DWorktreeCommitted(p0)) =>

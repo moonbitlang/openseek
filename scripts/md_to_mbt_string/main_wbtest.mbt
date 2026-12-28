@@ -17,6 +17,7 @@ async test "CRLF markdown still expands example links" {
     inspect(
       expand_example_links("a\r\n[x](ex.mbtx)\r\nb\r\n", dir),
       content=(
+        // language = markdown
         #|a
         #|```mbtx
         #|fn main {
@@ -46,6 +47,7 @@ async test "an expanded example survives comment stripping and a missing final n
     inspect(
       source,
       content=(
+        // language = moonbit
         #|// Generated from p.md by moon dev_build. DO NOT EDIT.
         #|
         #|///|
@@ -87,6 +89,7 @@ async test "whole-line example links expand into fenced blocks" {
     inspect(
       expand_example_links(markdown, dir),
       content=(
+        // language = markdown
         #|a
         #|```mbtx
         #|fn main {

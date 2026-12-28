@@ -9,6 +9,7 @@ async test "discovery reads SKILL.md directories only, sorted" {
     @fs.mkdir("\{dir}/zeta", recursive=true)
     write_skill(
       "\{dir}/zeta/SKILL.md",
+      // language = markdown
       (
         #|---
         #|name: zeta-protocol
@@ -20,6 +21,7 @@ async test "discovery reads SKILL.md directories only, sorted" {
     @fs.mkdir("\{dir}/alpha", recursive=true)
     write_skill(
       "\{dir}/alpha/SKILL.md",
+      // language = markdown
       (
         #|---
         #|description: Alpha steps.
@@ -68,6 +70,7 @@ async test "a malformed frontmatter never hides the skill" {
     @fs.mkdir("\{dir}/open", recursive=true)
     write_skill(
       "\{dir}/open/SKILL.md",
+      // language = markdown
       (
         #|---
         #|name: not-a-header
@@ -77,6 +80,7 @@ async test "a malformed frontmatter never hides the skill" {
     @fs.mkdir("\{dir}/broken", recursive=true)
     write_skill(
       "\{dir}/broken/SKILL.md",
+      // language = markdown
       (
         #|---
         #|name: [unclosed
@@ -95,6 +99,7 @@ test "frontmatter reads YAML as the registry publishes it" {
   // a nested `name` belongs to its own mapping.
   assert_eq(
     @agent_skill.parse_frontmatter(
+      // language = markdown
       (
         #|---
         #|name: "alpha" # the registry name
@@ -112,6 +117,7 @@ test "frontmatter reads YAML as the registry publishes it" {
   )
   assert_eq(
     @agent_skill.parse_frontmatter(
+      // language = markdown
       (
         #|---
         #|name: 'beta'
@@ -127,6 +133,7 @@ test "frontmatter reads YAML as the registry publishes it" {
   // Non-string values and blank names fall back.
   assert_eq(
     @agent_skill.parse_frontmatter(
+      // language = markdown
       (
         #|---
         #|name: ""
@@ -150,6 +157,7 @@ async test "workspace skills shadow same-named global skills on merge" {
       @fs.mkdir("\{global_dir}/deploy", recursive=true)
       write_skill(
         "\{global_dir}/deploy/SKILL.md",
+        // language = markdown
         (
           #|---
           #|description: Generic deploy steps.
@@ -161,6 +169,7 @@ async test "workspace skills shadow same-named global skills on merge" {
       @fs.mkdir("\{workspace_dir}/deploy", recursive=true)
       write_skill(
         "\{workspace_dir}/deploy/SKILL.md",
+        // language = markdown
         (
           #|---
           #|description: This project's deploy steps.

@@ -247,18 +247,30 @@ fn editor_surface_host_visible(host_id : String) -> Bool {
   guard @dom.document().get_element_by_id(host_id).to_option() is Some(host) else {
     return false
   }
+  if host.class_list().contains("moonbit-viewer-surface-hidden") {
+    return false
+  }
   let rect = host.get_bounding_client_rect()
   rect.get_width() > 0.0 && rect.get_height() > 0.0
 }
 
 ///|
 fn active_editor_surface() -> ActiveEditorSurface? {
-  active_editor_surface_from_visibility(
-    editor_surface_host_visible(ViewerHostId),
-    editor_surface_host_visible(MarkdownViewerHostId),
-    editor_surface_host_visible(DiffEditorHostId),
-    editor_surface_host_visible(SemanticReviewHostId),
-  )
+  let semantic = !semantic_review_editors.is_empty() &&
+    editor_surface_host_visible(SemanticReviewHostId)
+  let diff = !semantic &&
+    mounted_diff_editor() is Some(_) &&
+    editor_surface_host_visible(DiffEditorHostId)
+  let markdown = !semantic &&
+    !diff &&
+    mounted_markdown_viewer() is Some(_) &&
+    editor_surface_host_visible(MarkdownViewerHostId)
+  let code = !semantic &&
+    !diff &&
+    !markdown &&
+    mounted_viewer() is Some(_) &&
+    editor_surface_host_visible(ViewerHostId)
+  active_editor_surface_from_visibility(code, markdown, diff, semantic)
 }
 
 ///|
@@ -1245,8 +1257,8 @@ fn show_mbti_diagram(resource : @common.Uri, source : String) -> Unit {
 
 ///|
 fn show_mbti_diagram_error(host : @dom.Element) -> Unit {
-  // language = htmlmixed
   let message =
+    // language = htmlmixed
     #|<div class="mbti-diagram-error" role="status">Cannot render UML diagram. View source for details.</div>
   host.set_inner_html(
     match viewer_locale() {

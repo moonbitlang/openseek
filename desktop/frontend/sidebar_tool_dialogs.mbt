@@ -115,9 +115,11 @@ fn settings_dialog_view(
           @html.nothing
         }
       }
-      @rui.dialog(
+      @ui.management_dialog(
         id="settings-dialog",
-        class="dialog-surface dialog-size-large dialog-scroll-layout",
+        title=Some(@settings.text(locale, Settings)),
+        size=Large,
+        scroll=if incompatible { ScrollableBody } else { IndependentPanes },
         close_label=shell_text(locale, DismissLabel),
         // A model-driven dismissal removes this handler before closing the
         // dialog. If the event arrives after a reopen, the dialog is open again.
@@ -139,20 +141,18 @@ fn settings_dialog_view(
         } else {
           None
         },
-        attrs=@html.Attrs::build()
-          .aria_labelledby("settings-dialog-title")
-          .on_submit(event => {
-            // Route the web close button through the same transition as
-            // native Close, before the browser can hide the dialog itself.
-            if !event.get_default_prevented() &&
-              event.target().to_element() is Some(form) &&
-              form.get_attribute("method") == Some("dialog") {
-              event.prevent_default()
-              emit(CloseSettings)
-            } else {
-              @cmd.none
-            }
-          }),
+        attrs=@html.Attrs::build().on_submit(event => {
+          // Route the web close button through the same transition as
+          // native Close, before the browser can hide the dialog itself.
+          if !event.get_default_prevented() &&
+            event.target().to_element() is Some(form) &&
+            form.get_attribute("method") == Some("dialog") {
+            event.prevent_default()
+            emit(CloseSettings)
+          } else {
+            @cmd.none
+          }
+        }),
         on_cancel=emit(
           if deleting {
             CancelDeleteSession
@@ -160,22 +160,7 @@ fn settings_dialog_view(
             CloseSettings
           },
         ),
-        [
-          @rui.dialog_header([
-            @rui.dialog_title(
-              id="settings-dialog-title",
-              @settings.text(locale, Settings),
-            ),
-          ]),
-          @html.div(
-            class=if incompatible {
-              "dialog-scroll-body dialog-content"
-            } else {
-              "dialog-scroll-body dialog-pane-container"
-            },
-            content,
-          ),
-        ],
+        content,
       )
     },
   )
@@ -227,22 +212,15 @@ fn skills_dialog_views(
   }
   pages.map2(locale, (pages, locale) => {
     let (list, detail) = pages
-    let dialog = @rui.dialog(
+    let dialog = @ui.management_dialog(
       id="skills-dialog",
-      class="dialog-surface dialog-size-large dialog-scroll-layout",
+      title=Some(@sidebar_messages.text(locale, Skills)),
+      size=Large,
+      scroll=IndependentPanes,
       close_label=shell_text(locale, DismissLabel),
       on_close=@cmd.Emit(_ => emit(CloseSkills)),
       on_cancel=emit(CloseSkills),
-      attrs=@html.Attrs::build().aria_labelledby("skills-dialog-title"),
-      [
-        @rui.dialog_header([
-          @rui.dialog_title(
-            id="skills-dialog-title",
-            @sidebar_messages.text(locale, Skills),
-          ),
-        ]),
-        @html.div(class="dialog-scroll-body dialog-pane-container", list),
-      ],
+      list,
     )
     (dialog, skills_detail_dialog_view(emit, locale, detail))
   })
@@ -254,8 +232,8 @@ fn[T] Model::source_choices(
   cloud : T?,
   device : (@interop.ChannelId) -> T,
   locked~ : Bool = false,
-) -> Array[@source_selector.Choice[T]] {
-  let choices : Array[@source_selector.Choice[T]] = []
+) -> Array[@select.Choice[T]] {
+  let choices : Array[@select.Choice[T]] = []
   if cloud is Some(value) {
     choices.push({
       value,
@@ -299,19 +277,12 @@ fn schedules_dialog_view(
       } else if @mobile_shell.owns(Schedules) {
         @rabbita.Val::constant(@html.nothing)
       } else {
-        let projects = state.map(model => {
-          model.schedule_device().map_or([], dev => dev.workspace_uris())
-        })
-        state
-        .map(model => model.schedules)
-        .view3(locale, projects, (page, locale, projects) => {
-          schedules_page(emit, locale, page, projects)
-        })
+        schedules_page(emit, state, locale)
       }
     },
     by=incompatible => incompatible.to_string(),
   )
-  let selector = @source_selector.component(
+  let selector = @select.component(
     state.map(model => {
       if model.schedules_dialog_open && !model.native_schedules() {
         Some(model.schedule_selector())
@@ -319,7 +290,7 @@ fn schedules_dialog_view(
         None
       }
     }),
-    id="schedules-source",
+    id="schedules-source-trigger",
     class="schedules-source-select",
     emit.map(source => SchedulePage(SelectSource(source))),
   )
@@ -332,32 +303,17 @@ fn schedules_dialog_view(
     if incompatible && @mobile_shell.owns(Recovery) {
       return @html.nothing
     }
-    @rui.dialog(
+    @ui.management_dialog(
       id="schedules-dialog",
-      class="dialog-surface dialog-size-medium dialog-scroll-layout schedules-dialog",
+      title=Some(ui(locale, ScheduledTasks)),
+      size=Medium,
+      class="dialog-surface schedules-dialog",
+      scroll=if incompatible { ScrollableBody } else { IndependentPanes },
+      heading=title => @html.div(class="schedules-heading", [title, selector]),
       close_label=shell_text(locale, DismissLabel),
       on_close=_ => emit(CloseSchedules),
       on_cancel=emit(CloseSchedules),
-      attrs=@html.Attrs::build().aria_labelledby("schedules-dialog-title"),
-      [
-        @rui.dialog_header([
-          @html.div(class="schedules-heading", [
-            @rui.dialog_title(
-              id="schedules-dialog-title",
-              ui(locale, ScheduledTasks),
-            ),
-            selector,
-          ]),
-        ]),
-        @html.div(
-          class=if incompatible {
-            "dialog-scroll-body dialog-content"
-          } else {
-            "dialog-scroll-body dialog-pane-container"
-          },
-          content,
-        ),
-      ],
+      content,
     )
   })
 }

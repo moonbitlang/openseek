@@ -1,7 +1,3 @@
-.editor.mode-picker.mode-search-picker .viewer-stack::after {
-  content: "Select a search result to open";
-}
-
 /* ---------- workspace Search ---------- */
 .file-tree.search-inventory {
   display: flex;
@@ -293,11 +289,7 @@
 }
 
 .search-file-chevron {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 12px;
-  height: 16px;
+  --icon-size: var(--icon-sm);
   color: var(--color-text-muted);
 }
 

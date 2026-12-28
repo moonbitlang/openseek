@@ -10,6 +10,7 @@ async test "ptc_guarded_edit example applies a clean fix and reports a reverted 
   @vfs.with_tmpdir(ws => {
     @async.with_task_group(group => {
       let lib =
+        // language = moonbit
         #|///|
         #|#deprecated("use `len` instead")
         #|pub fn length(xs : Array[Int]) -> Int {

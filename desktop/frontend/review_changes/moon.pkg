@@ -9,6 +9,7 @@ import {
   "moonbitlang/editor/viewer/html" @syntax_html,
   "openseek_desktop/frontend/dismiss",
   "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/ui",
   "openseek_desktop/frontend/mention_context",
 }
 

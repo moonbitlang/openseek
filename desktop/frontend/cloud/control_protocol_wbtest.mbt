@@ -239,6 +239,7 @@ test "Cloud control snapshots carry the active task's permission question" {
 }
 
 ///|
+// language = javascript
 extern "js" fn mock_control_http(
   status : Int32,
   response : String,

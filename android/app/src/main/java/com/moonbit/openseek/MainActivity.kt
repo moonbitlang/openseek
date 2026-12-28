@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
     private var backRequestId = 0L
     private var pendingBack: Long? = null
     private var imeOnScreen: () -> Boolean = { false }
+    private var workspaceBarHeight by mutableIntStateOf(0)
     private val rendererGone get() = shell.hostRecovery?.reason == HostRecoveryReason.RENDER_PROCESS_GONE
 
     private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -315,6 +316,7 @@ class MainActivity : ComponentActivity() {
             val target = if (!wideLayout && shell.drawerOpen) 0 else 1
             val inWorkspaces = shell.workspacesOpen
             val covered = shell.covered
+            val webWorkspace = shell.webWorkspace
             val interactive = shell.webInteractive
             val canQuote = shell.canQuote
             val quote = remember(shell.documentId, shell.presentation, shell.composer.editor?.token) { shell::quote }
@@ -330,9 +332,10 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightNavigationBars = !dark
                 pager.importantForAccessibility = if (covered) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                sidebar.visibility = if (webWorkspace) View.INVISIBLE else View.VISIBLE
                 pager.isUserInputEnabled = swipe
                 if (!inWorkspaces && pager.currentItem != target) {
-                    pager.setCurrentItem(target, !wideLayout && !wasInWorkspaces && !covered)
+                    pager.setCurrentItem(target, !wideLayout && !wasInWorkspaces && !covered && !webWorkspace)
                 }
                 wasInWorkspaces = inWorkspaces
                 if (!rendererGone) {
@@ -417,13 +420,21 @@ class MainActivity : ComponentActivity() {
         val actions = header?.actions.orEmpty()
         val showHeader = shell.target == PresentationTarget.None && (currentCatalog != null || actions.isNotEmpty())
         var headerHeight by remember { mutableIntStateOf(0) }
-        val top = if (showHeader) headerHeight else 0
+        val webWorkspace = shell.webWorkspace
+        val top = when {
+            webWorkspace -> workspaceBarHeight
+            showHeader -> headerHeight
+            else -> 0
+        }
+        val imeInset = if (webWorkspace) keyboard.getBottom(density) else 0
         SideEffect {
             if (!rendererGone) {
                 webView.sidebarInsetPx = with(density) { sidebarWidth.roundToPx() }
                 webView.barHeight = top
+                webView.imeInsetPx = imeInset
             }
         }
+        if (webWorkspace) return
         Box(Modifier.fillMaxSize()) {
             if (shell.showSidebar) SidebarContent(Modifier.width(sidebarWidth).align(Alignment.TopStart))
             Box(
@@ -524,7 +535,13 @@ class MainActivity : ComponentActivity() {
                         if (wideLayout) Modifier.align(Alignment.TopEnd).width(360.dp).fillMaxHeight() else Modifier.fillMaxSize())
                 }
                 is PresentationTarget.WorkspacePanel -> shell.workspacePanel?.let {
-                    ConsoleWorkspacePanelOverlay(it, instance, edit, action, shell::openLink, wideLayout = wideLayout)
+                    val webBar = if (shell.webWorkspace) {
+                        val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Top))
+                            .onSizeChanged { size -> workspaceBarHeight = size.height }
+                    } else null
+                    ConsoleWorkspacePanelOverlay(it, instance, edit, action, shell::openLink, webBar, target.webOverlay)
+                    shell.workspaceConfirmation?.let { dialog -> WorkspaceConfirmationDialog(dialog, action) }
                 }
                 is PresentationTarget.InlineSurfaces -> shell.inlineSurface?.let {
                     ConsoleInlineSurfaceOverlay(it, instance, action)
@@ -639,16 +656,19 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (shell.handleNativeBack() || pendingBack != null) return
-        if (!rendererGone && !bridge.shell.owns("transcriptOnly") && ConsoleOrigin.contains(webView.url)) {
+        val webWorkspace = shell.webWorkspace
+        val fallback = if (webWorkspace) shell::closeWorkspacePanel else ::navigateBack
+        if (!rendererGone && (webWorkspace || !bridge.shell.owns("transcriptOnly")) && ConsoleOrigin.contains(webView.url)) {
             val generation = shell.navigationGeneration
             val request = ++backRequestId
             pendingBack = request
             bridge.dispatchWebBack { handled ->
                 if (pendingBack != request) return@dispatchWebBack
                 pendingBack = null
-                if (!handled && generation == shell.navigationGeneration && !isFinishing && !isDestroyed) navigateBack()
+                if (handled || generation != shell.navigationGeneration || isFinishing || isDestroyed) return@dispatchWebBack
+                fallback()
             }
-        } else navigateBack()
+        } else fallback()
     }
 
     private fun navigateBack() {

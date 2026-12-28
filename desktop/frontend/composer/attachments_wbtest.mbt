@@ -736,3 +736,38 @@ test "idle queue editing reuses draft submission without Stop or follow-up contr
   }
   assert_eq(edited.active(acknowledged).draft.task, "Next draft")
 }
+
+///|
+test "attachment refusals and raw local bridge errors render localized copy" {
+  let input = Input::fixture("keep this text")
+  let model = attachment_reading(input)
+  let request = model.active(input).attachment_requests[0]
+  let refused = attachment_step(
+    model,
+    input,
+    AttachmentPrepared(
+      input.identity,
+      request.root,
+      request.id,
+      Ok(@protocol.AttachmentRefused(FileTooLarge)),
+    ),
+  )
+  assert_true(refused.active(input).attachment_requests.is_empty())
+  guard refused.active(input).image_error is Some(failure) else {
+    fail("expected attachment failure")
+  }
+  assert_true(failure is Refused(FileTooLarge))
+  assert_eq(failure.text(English), "Attachments must be 20 MiB or smaller")
+  assert_eq(failure.text(SimplifiedChinese), "附件大小不能超过 20 MiB")
+  let bridge_fallback = AttachmentFailure::Bridge(
+    @interop.External("op ext:openseek/fs.import_attachment failed"),
+  )
+  assert_eq(
+    bridge_fallback.text(English),
+    "Could not attach file. Please try again",
+  )
+  assert_eq(
+    bridge_fallback.text(SimplifiedChinese),
+    "添加附件失败，请重试",
+  )
+}

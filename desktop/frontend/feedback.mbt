@@ -31,7 +31,7 @@ fn Model::submit_feedback(
           "browser"
         },
       ),
-      "platform": Json(app_shortcut_browser_platform()),
+      "platform": Json(@interop.browser_platform()),
       "locale": Json(self.locale.tag()),
     },
   }

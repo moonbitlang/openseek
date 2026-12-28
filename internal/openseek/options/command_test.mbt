@@ -98,7 +98,7 @@ test "root command reports its version for --version and -V" {
       is Version(text) else {
       fail("expected Version outcome for \{flag}")
     }
-    assert_eq(text, "openseek 0.9.5")
+    assert_eq(text, "openseek 0.9.6")
   }
 }
 

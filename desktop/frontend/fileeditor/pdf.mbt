@@ -40,11 +40,63 @@ pub(all) struct PdfDraft {
 }
 
 ///|
+#derive(Debug)
+pub(all) struct PdfHistoryEntry {
+  page : Int32
+  bytes : Bytes
+  typst_patches : Array[@protocol.PdfTypstFilePatch]
+  original_text : String
+  edited_text : String
+  fallback_sources : Array[String]
+}
+
+///|
+fn pdf_bytes_equal(left : Bytes, right : Bytes) -> Bool {
+  physical_equal(left, right) || left == right
+}
+
+///|
+pub impl Eq for PdfHistoryEntry with fn equal(self, other) {
+  if physical_equal(self, other) {
+    return true
+  }
+  let {
+    page,
+    bytes,
+    typst_patches,
+    original_text,
+    edited_text,
+    fallback_sources,
+  } = self
+  let {
+    page: other_page,
+    bytes: other_bytes,
+    typst_patches: other_typst_patches,
+    original_text: other_original_text,
+    edited_text: other_edited_text,
+    fallback_sources: other_fallback_sources,
+  } = other
+  page == other_page &&
+  original_text == other_original_text &&
+  edited_text == other_edited_text &&
+  pdf_bytes_equal(bytes, other_bytes) &&
+  (
+    physical_equal(typst_patches, other_typst_patches) ||
+    typst_patches == other_typst_patches
+  ) &&
+  (
+    physical_equal(fallback_sources, other_fallback_sources) ||
+    fallback_sources == other_fallback_sources
+  )
+}
+
+///|
 // An accepted write outlives its originating tab. Only its original host
 // can advance the queue, even when no viewer is mounted.
 #derive(Eq)
 pub(all) struct PdfJob {
   owner : @interop.ConversationIdentity
+  workspace : @common.Uri?
   epoch : Int32
   sig : String
   baseline : PdfDocument
@@ -93,7 +145,6 @@ fn PdfWriteState::blocks(
 ///|
 /// A tab owns its bytes and reading position; one generation owns the mounted
 /// PDF.js session. Password input is cleared after submission and every load.
-#derive(Eq)
 pub(all) struct PdfDocument {
   bytes : Bytes
   generation : Int32
@@ -107,8 +158,73 @@ pub(all) struct PdfDocument {
   edit_mode : Bool
   text_lines : PdfTextLinesState
   known_sigs : Array[String]
-  undo_stack : Array[(Int32, Bytes)]
-  redo_stack : Array[(Int32, Bytes)]
+  undo_stack : Array[PdfHistoryEntry]
+  redo_stack : Array[PdfHistoryEntry]
+}
+
+///|
+pub impl Eq for PdfDocument with fn equal(self, other) {
+  if physical_equal(self, other) {
+    return true
+  }
+  let {
+    bytes,
+    generation,
+    status,
+    page,
+    pages,
+    rotation,
+    search,
+    outline,
+    password,
+    edit_mode,
+    text_lines,
+    known_sigs,
+    undo_stack,
+    redo_stack,
+  } = self
+  let {
+    bytes: other_bytes,
+    generation: other_generation,
+    status: other_status,
+    page: other_page,
+    pages: other_pages,
+    rotation: other_rotation,
+    search: other_search,
+    outline: other_outline,
+    password: other_password,
+    edit_mode: other_edit_mode,
+    text_lines: other_text_lines,
+    known_sigs: other_known_sigs,
+    undo_stack: other_undo_stack,
+    redo_stack: other_redo_stack,
+  } = other
+  generation == other_generation &&
+  page == other_page &&
+  pages == other_pages &&
+  rotation == other_rotation &&
+  edit_mode == other_edit_mode &&
+  status == other_status &&
+  search == other_search &&
+  password == other_password &&
+  pdf_bytes_equal(bytes, other_bytes) &&
+  (physical_equal(outline, other_outline) || outline == other_outline) &&
+  (
+    physical_equal(text_lines, other_text_lines) ||
+    text_lines == other_text_lines
+  ) &&
+  (
+    physical_equal(known_sigs, other_known_sigs) ||
+    known_sigs == other_known_sigs
+  ) &&
+  (
+    physical_equal(undo_stack, other_undo_stack) ||
+    undo_stack == other_undo_stack
+  ) &&
+  (
+    physical_equal(redo_stack, other_redo_stack) ||
+    redo_stack == other_redo_stack
+  )
 }
 
 ///|
@@ -258,7 +374,11 @@ fn mount_pdf_runtime(
     event,
     runtime_url=@interop.resolve_asset_url("/assets/pdf-runtime.js"),
   )
-  let reload = @cmd.batch([load, office_pinch_command(dispatch, config)])
+  let reload = @cmd.batch([
+    after_render_effect(@interop.ensure_pdf_stream_iteration),
+    load,
+    office_pinch_command(dispatch, config),
+  ])
   guard edited_page is Some(page) &&
     document.text_lines is PdfTextLinesReady(lines) else {
     return reload
@@ -433,11 +553,14 @@ fn apply_pdf_event_json(
     }
     { "status": String("scale"), "zoom": zoom, .. } => {
       guard pdf_event_int(zoom) is Some(zoom) else { return (@cmd.none, state) }
-      let preferences = state.office_zoom_preferences.copy()
-      preferences[path] = {
-        ..office_zoom_preference(state, path, @office_viewer.Pdf),
-        zoom,
+      let current = office_zoom_preference(state, path, @office_viewer.Pdf)
+      if state.office_zoom == zoom &&
+        state.office_zoom_preferences.get(path) is Some(existing) &&
+        existing.zoom == zoom {
+        return (@cmd.none, state)
       }
+      let preferences = state.office_zoom_preferences.copy()
+      preferences[path] = { ..current, zoom, }
       return (
         @cmd.none,
         { ..state, office_zoom: zoom, office_zoom_preferences: preferences, },
@@ -461,18 +584,12 @@ fn apply_pdf_event_json(
     }
     { "status": String("outline"), "items": Array(raw_items), .. } =>
       { ..document, outline: parse_pdf_outline(raw_items), }
-    { "status": String("password"), "incorrect": True, .. } => {
-      command = @dialog.show("pdf-password-dialog")
-      { ..document, status: PdfPasswordRequired(incorrect=true), password: "", }
-    }
-    { "status": String("password"), "incorrect": False, .. } => {
-      command = @dialog.show("pdf-password-dialog")
+    { "status": String("password"), "incorrect": True | False as incorrect, .. } =>
       {
         ..document,
-        status: PdfPasswordRequired(incorrect=false),
+        status: PdfPasswordRequired(incorrect=incorrect is True),
         password: "",
       }
-    }
     { "status": String("error"), "message": String(_), .. } => {
       command = clear_office_surface()
       {
@@ -617,13 +734,7 @@ fn update_pdf(
     PdfPasswordSubmitted if document.status is PdfPasswordRequired(_) &&
       !document.password.is_empty() =>
       (
-        @cmd.batch([
-          @dialog.close("pdf-password-dialog"),
-          @office_viewer.pdf_password_command(
-            OfficeSurfaceId,
-            document.password,
-          ),
-        ]),
+        @office_viewer.pdf_password_command(OfficeSurfaceId, document.password),
         state.with_pdf_document(path, {
           ..document,
           status: PdfLoading,
@@ -632,7 +743,7 @@ fn update_pdf(
       )
     PdfPasswordCancelled if document.status is PdfPasswordRequired(_) =>
       (
-        @cmd.batch([@dialog.close("pdf-password-dialog"), clear_document()]),
+        clear_document(),
         state.with_pdf_document(path, {
           ..document,
           status: PdfFailed(ui(ctx.locale, PdfPreviewCancelled)),

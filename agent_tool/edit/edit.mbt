@@ -1617,8 +1617,8 @@ test "inserted_line_span counts the lines the insert occupies" {
 
 ///|
 test "edit_reject_report excerpts the would-be content and asks for a re-issue" {
-  // language = moonbit
   let would_be =
+    // language = moonbit
     #|///|
     #|pub fn f() -> Int {
     #|  match 42 {

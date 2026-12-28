@@ -36,18 +36,23 @@ async fn prepare_submission(
   let mut draft = draft
   for source in attachments {
     let prepared = @cloud_client.prepare_attachment(token, session, source)
-    let path = if prepared is @protocol.WorkspaceAttachment(path~) {
-      path
-    } else {
-      match cached.iter().find_first(upload => upload.source == source) {
-        Some(upload) => upload.path
-        None => {
-          let reply = @cloud_client.import_attachment(token, session, source)
-          cached.push({ source, path: reply.path, })
-          stored(source, reply.path)
-          reply.path
+    let path = match prepared {
+      @protocol.WorkspaceAttachment(path~) => path
+      @protocol.AttachmentRefused(_) =>
+        raise @cloud_client.RequestError(Malformed)
+      @protocol.AttachmentUploadRequired(..) | @protocol.AttachmentImage(..) =>
+        match cached.iter().find_first(upload => upload.source == source) {
+          Some(upload) => upload.path
+          None => {
+            guard @cloud_client.import_attachment(token, session, source)
+              is @protocol.ImportedAttachment(path~) else {
+              raise @cloud_client.RequestError(Malformed)
+            }
+            cached.push({ source, path, })
+            stored(source, path)
+            path
+          }
         }
-      }
     }
     draft = draft.with_mention({ ref_: File(path~), range: None, })
   }
@@ -62,9 +67,12 @@ async fn prepare_submission(
     if cached.any(upload => upload.source == source) {
       continue
     }
-    let reply = @cloud_client.import_attachment(token, session, source)
-    cached.push({ source, path: reply.path, })
-    stored(source, reply.path)
+    guard @cloud_client.import_attachment(token, session, source)
+      is @protocol.ImportedAttachment(path~) else {
+      raise @cloud_client.RequestError(Malformed)
+    }
+    cached.push({ source, path, })
+    stored(source, path)
   }
   // Reuse the same inline limits and immutable artifact envelope as Local.
   // Materialization belongs to this submitted snapshot, not the live selection.

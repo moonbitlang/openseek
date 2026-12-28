@@ -56,7 +56,65 @@ async fn read_trimmed_if_exists(path : String) -> String? {
 }
 
 ///|
-async fn replace_share_locked(source~ : String, target~ : String) -> Unit {
+const ShareLicenseRelPath : String = "licenses/OpenSeek-LICENSE"
+
+///|
+/// Compute the deterministic content hash of a staged `share/` directory using
+/// the same layout contract as `stageDesktopShare` in `desktop/package/resources.mjs`,
+/// so CLI `openseek setup` and Desktop `sync_share` agree on `.hash` stamps.
+async fn compute_share_hash(root : String) -> String {
+  let base = @crypto.SHA256::new()
+  let mut license_bytes : Bytes? = None
+  async fn visit(directory : String, prefix : String) -> Unit {
+    let entries = @fs.readdir(directory, include_hidden=true)
+    entries.sort_by(String::lexical_compare)
+    for name in entries {
+      if prefix.is_empty() && name == ShareSeedHashFile {
+        continue
+      }
+      if name == "_build" {
+        continue
+      }
+      let rel = "\{prefix}\{name}"
+      let path = join_path(directory, name)
+      match @fs.kind(path, follow_symlink=false) {
+        Directory => visit(path, "\{rel}/")
+        Regular => {
+          let bytes = @fs.read_binary(path)
+          if rel == ShareLicenseRelPath {
+            license_bytes = Some(bytes)
+          } else {
+            base.update(@utf8.encode(rel))
+            base.update(b"\x00")
+            base.update(bytes)
+            base.update(b"\x00")
+          }
+        }
+        _ =>
+          fail("Bundled resources must be regular files or directories: \{rel}")
+      }
+    }
+  }
+  visit(root, "")
+  let base_hex = @crypto.bytes_to_hex_string(base.finalize())
+  match license_bytes {
+    Some(license) => {
+      let combined = @crypto.SHA256::new()
+      combined.update(@utf8.encode(base_hex))
+      combined.update(b"\x00licenses/OpenSeek-LICENSE\x00")
+      combined.update(license)
+      @crypto.bytes_to_hex_string(combined.finalize())
+    }
+    None => base_hex
+  }
+}
+
+///|
+async fn replace_share_locked(
+  source~ : String,
+  target~ : String,
+  stamp_missing_hash~ : Bool = false,
+) -> Unit {
   let parent = @path.Path(target).dirname().to_string()
   let staging = join_path(parent, ".share.staging")
   remove_if_exists(staging)
@@ -65,7 +123,12 @@ async fn replace_share_locked(source~ : String, target~ : String) -> Unit {
       _ => ()
     }
   })
-  copy_tree(source, staging)
+  copy_tree_staged(source, staging)
+  let staged_hash = join_path(staging, ShareSeedHashFile)
+  if stamp_missing_hash && read_trimmed_if_exists(staged_hash) is None {
+    let computed = compute_share_hash(staging)
+    @fs.write_text(staged_hash, "\{computed}\n", create_mode=CreateOrTruncate)
+  }
   @async.protect_from_cancel(() => {
     remove_if_exists(target)
     @fs.rename(staging, target, replace=false)
@@ -87,9 +150,13 @@ async fn[T] with_share_lock(target : String, action : async () -> T) -> T {
 ///|
 /// Unconditionally replace `target` (typically `~/.openseek/share`) with
 /// `source`, serialized across processes via `<parent>/share.lock` and staged
-/// on the same filesystem before swapping.
+/// on the same filesystem before swapping. Writes a deterministic `.hash`
+/// stamp when `source` does not already include one so subsequent Desktop
+/// launches recognize the identical tree without re-copying.
 async fn install_share(source~ : String, target~ : String) -> Unit {
-  with_share_lock(target, () => replace_share_locked(source~, target~))
+  with_share_lock(target, () => {
+    replace_share_locked(source~, target~, stamp_missing_hash=true)
+  })
 }
 
 ///|

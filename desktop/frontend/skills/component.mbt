@@ -12,9 +12,9 @@ pub fn component(
   let localized = state.map3(input, locale, (state, input, locale) => {
     (state, input, locale)
   })
-  let selector = @source_selector.component(
+  let selector = @select.component(
     input.map(input => Some(input.selector())),
-    id="skills-library",
+    id="skills-library-trigger",
     class="skills-library-select",
     emit.map(library => SelectLibrary(library)),
   )

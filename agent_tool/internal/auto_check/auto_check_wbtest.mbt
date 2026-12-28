@@ -120,6 +120,7 @@ test "tally caps surfaced errors at the display limit but keeps the full count" 
 test "tally counts errors and warnings from a check document" {
   // Real `moon check --json` diagnostic shapes.
   let text =
+    // language = jsonl
     #|{"$message_type":"diagnostic","level":"warning","error_code":20,"path":"argparse/help.mbt","loc":"128:44-128:50","message":"Warning (deprecated): `length` is deprecated, use `len` instead"}
     #|{"$message_type":"diagnostic","level":"error","error_code":1,"path":"argparse/arg.mbt","loc":"3:1-3:9","message":"Type mismatch: expected Int, got String"}
     #|{"$message_type":"diagnostic","level":"warning","error_code":20,"path":"argparse/help.mbt","loc":"152:42-152:48","message":"Warning (deprecated): `length` is deprecated, use `len` instead"}
@@ -150,6 +151,7 @@ test "tally counts errors and warnings from a check document" {
 ///|
 test "tally keeps a diagnostic without a path as an unlocated site" {
   let text =
+    // language = json
     #|{"$message_type":"diagnostic","level":"error","loc":"2:1-2:2","message":"nowhere"}
   let tally = tally_of(text)
   assert_eq(tally.errors, [
@@ -161,6 +163,7 @@ test "tally keeps a diagnostic without a path as an unlocated site" {
 ///|
 test "tally renders a diagnostic without a location using just the path" {
   let text =
+    // language = json
     #|{"$message_type":"diagnostic","level":"error","path":"a.mbt","message":"module-level boom"}
   let tally = tally_of(text)
   assert_eq(tally.first_errors(), ["a.mbt: module-level boom"])
@@ -169,6 +172,7 @@ test "tally renders a diagnostic without a location using just the path" {
 ///|
 test "to_json carries both severities, caps each list, and marks the cut" {
   let tally = tally_of(
+    // language = jsonl
     (
       #|{"$message_type":"diagnostic","level":"warning","error_code":20,"path":"a.mbt","loc":"1:1-1:2","message":"old"}
       #|{"$message_type":"diagnostic","level":"error","path":"a.mbt","message":"module-level boom"}

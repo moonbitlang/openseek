@@ -25,19 +25,22 @@ async test "standalone drafts, recovery, and history work without registered pro
     is AttachmentUploadRequired(..),
   )
   assert_false(@fs.exists(root.to_string()))
-  let file = @files.import_attachment(attachment, workspaces~)
+  guard @files.import_attachment(attachment, workspaces~)
+    is ImportedAttachment(path=imported_path) else {
+    fail("expected standalone attachment import to succeed")
+  }
   ignore(
     @files.stage_attachments(
       {
         session: "first",
         workspace,
         source_root: workspace,
-        paths: [file.path],
+        paths: [imported_path],
       },
       workspaces~,
     ),
   )
-  assert_eq(@fs.read_text(cwd.join(Relative(file.path)).to_string()), "abc")
+  assert_eq(@fs.read_text(cwd.join(Relative(imported_path)).to_string()), "abc")
   assert_true(list_sessions(manager).groups.is_empty())
   let store = @store.SessionStore(root.to_string())
   store.create(
@@ -83,13 +86,10 @@ async test "standalone drafts, recovery, and history work without registered pro
     workspace: Some(workspace),
   })
   assert_eq(loaded.session.id, Some("first"))
-  let failed = try {
-    ignore(@files.import_attachment(attachment, workspaces~))
-    false
-  } catch {
-    _ => true
-  }
-  assert_true(failed)
+  assert_true(
+    @files.import_attachment(attachment, workspaces~)
+    is ImportAttachmentRefused(_),
+  )
   assert_false(@fs.exists(cwd.to_string()))
   let recovered = conversation_workspace(restarted, { ..query, recreate: true, })
   assert_eq(recovered.directory, Some(cwd.resource_path()))

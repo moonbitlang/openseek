@@ -11,6 +11,7 @@ for (const deviceScaleFactor of [1, 2]) {
       await page.route('**/terminal-layout-fixture', route => route.fulfill({
         contentType: 'text/html',
         body: `<!doctype html>
+          <link rel="stylesheet" href="${assetBase}ui-fonts.css">
           <link rel="stylesheet" href="${assetBase}app.css">
           <link rel="stylesheet" href="${assetBase}xterm.css">
           <div class="terminal-instance" style="display:block;width:428px;height:360px"></div>
@@ -20,7 +21,8 @@ for (const deviceScaleFactor of [1, 2]) {
       await page.evaluate(async () => {
         const { Terminal, FitAddon } = globalThis.__openseek_xterm;
         const rootStyle = getComputedStyle(document.documentElement);
-        const fontFamily = rootStyle.getPropertyValue('--font-family-mono').trim();
+        const fontFamily = rootStyle.getPropertyValue('--font-family-code').trim() ||
+          rootStyle.getPropertyValue('--font-family-mono').trim();
         // This isolated page has not used the terminal font yet. Request it
         // before xterm caches canvas glyph widths; fonts.ready alone does not
         // load an unused family, and a first-paint fallback can stay cached.
@@ -34,9 +36,14 @@ for (const deviceScaleFactor of [1, 2]) {
         terminal.open(document.querySelector('.terminal-instance'));
         window.terminalFixture = { terminal, fit };
       });
-      const systemFont = await page.evaluate(() =>
-        getComputedStyle(document.documentElement).getPropertyValue('--font-family-mono').trim());
-      for (const fontFamily of [systemFont, 'Menlo, monospace']) {
+      const { codeFont, systemFont } = await page.evaluate(() => {
+        const rootStyle = getComputedStyle(document.documentElement);
+        return {
+          codeFont: rootStyle.getPropertyValue('--font-family-code').trim(),
+          systemFont: rootStyle.getPropertyValue('--font-family-mono').trim(),
+        };
+      });
+      for (const fontFamily of [codeFont, systemFont, 'Menlo, monospace']) {
         for (const fontSize of [13, 15]) {
           for (const width of [428, 700, 360]) {
             await page.evaluate(async ({ fontFamily, fontSize, width }) => {

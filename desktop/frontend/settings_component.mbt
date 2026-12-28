@@ -116,27 +116,21 @@ fn settings_section_component(
             )
           },
         )
-      let language_select = state
+      let language_select = @select.component(
+        state
         .map(m => m.display.language)
-        .map2(locale, (language, locale) => (language, locale))
-        .switch_by(
-          input => {
-            let (language, locale) = input
-            @select.setting(
-              id="language-select",
-              options=language_options(locale),
-              selected=language.wire(),
-              aria_label=@settings.text(locale, Language),
-              change=@cmd.Emit(value => {
-                dispatch(LanguageChanged(value, browser_languages()))
-              }),
-            )
-          },
-          by=input => {
-            let (language, locale) = input
-            "\{locale.tag()}:\{language.wire()}"
-          },
-        )
+        .map2(locale, (language, locale) => {
+          Some(
+            @select.Input::setting(
+              @settings.text(locale, Language),
+              language.wire(),
+              language_options(locale),
+            ),
+          )
+        }),
+        id="language-select",
+        dispatch.map(value => LanguageChanged(value, browser_languages())),
+      )
       let language = language_select.view3(
         locale,
         state.map(m => {
@@ -150,25 +144,21 @@ fn settings_section_component(
           settings_language_rows(dispatch, language_select, locale, followup)
         },
       )
-      let notifications_select = state
+      let notifications_select = @select.component(
+        state
         .map(m => m.display.notification_corner)
-        .map2(locale, (corner, locale) => (corner, locale))
-        .switch_by(
-          input => {
-            let (corner, locale) = input
-            @select.setting(
-              id="notification-corner-select",
-              options=notification_options(locale),
-              selected=corner.wire(),
-              aria_label=@settings.text(locale, NotificationCorner),
-              change=dispatch.map(value => NotificationCornerChanged(value)),
-            )
-          },
-          by=input => {
-            let (corner, locale) = input
-            "\{locale.tag()}:\{corner.wire()}"
-          },
-        )
+        .map2(locale, (corner, locale) => {
+          Some(
+            @select.Input::setting(
+              @settings.text(locale, NotificationCorner),
+              corner.wire(),
+              notification_options(locale),
+            ),
+          )
+        }),
+        id="notification-corner-select",
+        dispatch.map(value => NotificationCornerChanged(value)),
+      )
       let notifications = notifications_select.view3(
         locale,
         state.map(m => {
@@ -226,26 +216,16 @@ fn settings_section_component(
       })
     }
     Appearance => {
-      let font_size_select = state
+      let font_size_select = @select.component(
+        state
         .map(m => m.display.app_font_size.unwrap_or_else(AppFontSize::current))
-        .map2(locale, (selected, locale) => (selected, locale))
-        .switch_by(
-          input => {
-            let (selected, locale) = input
-            let row = font_size_row(locale, selected)
-            @select.setting(
-              id="font-size-select",
-              options=row.options,
-              selected=row.selected,
-              aria_label=row.label,
-              change=dispatch.map(row.change),
-            )
-          },
-          by=input => {
-            let (selected, locale) = input
-            "\{locale.tag()}:\{selected.wire()}"
-          },
-        )
+        .map2(locale, (selected, locale) => {
+          let row = font_size_row(locale, selected)
+          Some(@select.Input::setting(row.label, row.selected, row.options))
+        }),
+        id="font-size-select",
+        dispatch.map(value => FontSizeChanged(value)),
+      )
       state
       .map(m => (m.display, !m.native_sidebar))
       .view3(locale, font_size_select, (display, locale, font_size_select) => {

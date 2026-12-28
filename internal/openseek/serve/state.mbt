@@ -218,3 +218,23 @@ fn remove_next_pending_prompt(pending : Array[PendingWork]) -> Unit {
 fn has_pending_prompt(pending : Array[PendingWork]) -> Bool {
   pending.any(work => work is PendingPrompt(_, ..))
 }
+
+///|
+/// Validate images on an incoming steer before enqueueing it. When validation
+/// fails, emit both the diagnostic `CommandError` and a correlated
+/// `SteerDropped` carrying the original content and `submission_id` so the
+/// controller can restore the rejected draft instead of losing it silently.
+fn invalid_steer_events(
+  content : @agent_session.Content,
+  submission_id : String?,
+) -> Array[@protocol.Event]? {
+  try @image_validate.validate_content(content) catch {
+    error =>
+      Some([
+        CommandError(error="\{error}"),
+        SteerDropped(content~, submission_id~),
+      ])
+  } noraise {
+    _ => None
+  }
+}

@@ -47,6 +47,7 @@ async test "a vanished candidate does not prevent finding the next target" {
                 @async.sleep(1)
               }
               ws.send_text(
+                // language = json
                 (
                   #|{"id":1,"result":{"result":{"type":"boolean","value":true}}}
                 ),
@@ -213,15 +214,19 @@ async test "candidate connections close on rejection and transfer on a match" {
   @async.with_timeout(5000, () => {
     for
       reply in [
+        // language = json
         (
           #|{"id":1,"result":{"result":{"type":"boolean","value":false}}}
         ),
+        // language = json
         (
           #|{"id":1,"result":{"result":{"type":"string","value":"bad"}}}
         ),
+        // language = json
         (
           #|{"id":1,"error":{"code":-32000,"message":"Context is gone"}}
         ),
+        // language = json
         (
           #|{"id":1,"result":{"result":{"type":"boolean","value":true}}}
         ),

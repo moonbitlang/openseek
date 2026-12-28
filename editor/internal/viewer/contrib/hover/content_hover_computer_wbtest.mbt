@@ -10,6 +10,7 @@ fn computer_test_model() -> @model.TextModel {
     "moonbit",
     7,
     "rev-7",
+    // language = moonbit
     (
       #|fn main {
       #|  value

@@ -4,13 +4,14 @@ pub fn close_button(
   label : String,
   on_click~ : @cmd.Cmd,
   disabled~ : Bool = false,
+  attrs~ : @html.Attrs = @html.Attrs::build(),
 ) -> @html.Html {
   @html.button(
     class="tab-close",
     type_="button",
     title=label,
     disabled~,
-    attrs=@html.Attrs::build()
+    attrs=attrs
       .aria_label(label)
       .on_click(event => {
         event.stop_propagation()

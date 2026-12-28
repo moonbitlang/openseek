@@ -33,14 +33,24 @@ async test "image retains bytes independently of the source and detects extensio
 async test "image reports missing paths directories invalid bytes and oversize files" {
   let root = @fs.tmpdir(prefix="openseek-image-errors-")
   defer @fs.remove(root, recursive=true)
+  let valid_png = @fs.read_binary("deepseek/client/testdata/two-colors.png")
   @fs.write_text("\{root}/invalid.png", "not an image")
+  @fs.write_binary("\{root}/header-only.png", b"\x89PNG\r\n\x1a\n")
+  @fs.write_binary(
+    "\{root}/truncated.png",
+    valid_png[:valid_png.length() - 12].to_owned(),
+  )
   @fs.write_binary(
     "\{root}/large.png",
     Bytes::make(20 * 1024 * 1024 + 1, b'\x00'),
   )
   let tools = @agent_tool.Tools([@image.definition(workspace_root=root)])
   tools.set_image_input_supported(true)
-  for path in ["missing.png", ".", "invalid.png", "large.png", " "] {
+  for
+    path in [
+      "missing.png", ".", "invalid.png", "header-only.png", "truncated.png", "large.png",
+      " ",
+    ] {
     let action = @agent_tool.execute_tool_call(
       @agent_tool.AgentToolCall::from_arguments("image", { "path": path }),
       tools,

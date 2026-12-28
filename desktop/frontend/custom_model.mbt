@@ -65,12 +65,36 @@ priv struct CustomModelDraft {
   original : String?
   id : String
   label : String
-  window : String
+  window : CustomModelWindow
+}
+
+///|
+#derive(Eq)
+priv enum CustomModelWindow {
+  Default(String)
+  Parsed(String, Int32)
+  Invalid(String)
+}
+
+///|
+fn CustomModelWindow::text(self : CustomModelWindow) -> String {
+  match self {
+    Default(text) | Parsed(text, _) | Invalid(text) => text
+  }
+}
+
+///|
+fn CustomModelWindow::error(self : CustomModelWindow) -> @settings.Message? {
+  if self is Invalid(_) {
+    Some(ModelContextWindowInvalid)
+  } else {
+    None
+  }
 }
 
 ///|
 fn CustomModelDraft::empty() -> CustomModelDraft {
-  { original: None, id: "", label: "", window: "", }
+  { original: None, id: "", label: "", window: Default(""), }
 }
 
 ///|
@@ -79,39 +103,40 @@ fn CustomModelDraft::of(entry : @protocol.CustomModel) -> CustomModelDraft {
     original: Some(entry.id),
     id: entry.id,
     label: entry.label.unwrap_or(""),
-    window: entry.context_window.to_string(),
+    window: CustomModelWindow::parse(entry.context_window.to_string()),
   }
 }
 
 ///|
-/// Parsed context window in range, or `None` when blank or invalid.
-fn CustomModelDraft::window_value(self : CustomModelDraft) -> Int32? {
-  let text = self.window.trim().to_owned().replace_all(old=",", new="")
-  if text.is_empty() {
-    return None
+fn CustomModelWindow::parse(raw : String) -> CustomModelWindow {
+  if raw.is_blank() {
+    return Default(raw)
   }
-  let value : Int32 = @string.from_str(text) catch { _ => return None }
+  let text = raw.trim().to_owned().replace_all(old=",", new="")
+  let value : Int32 = @string.from_str(text) catch { _ => return Invalid(raw) }
   if value >= @protocol.MinCustomModelContextWindow &&
     value <= @protocol.MaxCustomModelContextWindow {
-    Some(value)
+    Parsed(raw, value)
   } else {
-    None
+    Invalid(raw)
   }
 }
 
 ///|
-fn CustomModelDraft::window_ok(self : CustomModelDraft) -> Bool {
-  self.window.is_blank() || self.window_value() is Some(_)
+priv struct CustomModelSubmission {
+  id_error : @settings.Message?
+  model : @protocol.CustomModel?
 }
 
 ///|
-fn CustomModelDraft::id_error(
+fn CustomModelDraft::submission(
   self : CustomModelDraft,
   existing : Array[@protocol.CustomModel],
-) -> @settings.Message? {
+) -> CustomModelSubmission {
+  let blocked : CustomModelSubmission = { id_error: None, model: None, }
   let id = self.id.trim().to_owned()
   if id.is_empty() {
-    return None
+    return blocked
   }
   let parsed = parse_engine_model(id)
   if existing.any(entry => {
@@ -121,35 +146,28 @@ fn CustomModelDraft::id_error(
         (parsed is Some(model) && custom_model_matches(entry, model))
       )
     }) {
-    return Some(ModelIdDuplicate)
+    return { id_error: Some(ModelIdDuplicate), model: None, }
   }
-  None
-}
-
-///|
-fn CustomModelDraft::can_submit(
-  self : CustomModelDraft,
-  existing : Array[@protocol.CustomModel],
-) -> Bool {
-  (self.original is Some(_) || existing.length() < @protocol.MaxCustomModels) &&
-  !self.id.is_blank() &&
-  self.id_error(existing) is None &&
-  self.window_ok()
-}
-
-///|
-fn CustomModelDraft::to_model(self : CustomModelDraft) -> @protocol.CustomModel {
+  if self.original is None && existing.length() >= @protocol.MaxCustomModels {
+    return blocked
+  }
+  let context_window = match self.window {
+    Default(_) => @protocol.DefaultCustomModelContextWindow
+    Parsed(_, value) => value
+    Invalid(_) => return blocked
+  }
   let label = self.label.trim().to_owned()
   {
-    id: self.id.trim().to_owned(),
-    label: if label.is_empty() {
-      None
-    } else {
-      Some(label)
-    },
-    context_window: self
-    .window_value()
-    .unwrap_or(@protocol.DefaultCustomModelContextWindow),
+    id_error: None,
+    model: Some({
+      id,
+      label: if label.is_empty() {
+        None
+      } else {
+        Some(label)
+      },
+      context_window,
+    }),
   }
 }
 
@@ -159,8 +177,8 @@ fn CustomModelDraft::to_model(self : CustomModelDraft) -> @protocol.CustomModel 
 fn CustomModelDraft::apply(
   self : CustomModelDraft,
   existing : Array[@protocol.CustomModel],
+  updated : @protocol.CustomModel,
 ) -> Array[@protocol.CustomModel] {
-  let updated = self.to_model()
   match self.original {
     Some(original) => {
       let next : Array[@protocol.CustomModel] = []
@@ -255,7 +273,16 @@ fn Model::update_custom_model(
     (LabelChanged(value), Some(draft)) =>
       (@cmd.none, { ..self, custom_model: Some({ ..draft, label: value, }), })
     (WindowChanged(value), Some(draft)) =>
-      (@cmd.none, { ..self, custom_model: Some({ ..draft, window: value, }), })
+      (
+        @cmd.none,
+        {
+          ..self,
+          custom_model: Some({
+            ..draft,
+            window: CustomModelWindow::parse(value),
+          }),
+        },
+      )
     (Cancel, _) => (@cmd.none, { ..self, custom_model: None, })
     (Submit, Some(draft)) => {
       guard !self.host_settings_saving() &&
@@ -263,8 +290,8 @@ fn Model::update_custom_model(
         return (@cmd.none, self)
       }
       let existing = settings.models
-      if draft.can_submit(existing) {
-        let models = draft.apply(existing)
+      if draft.submission(existing).model is Some(updated) {
+        let models = draft.apply(existing, updated)
         // Bundle an unsaved Custom API key only inside the setup modal once a
         // plausible Custom URL is present, and include that URL in the same
         // patch so an invalid URL rejects the credential write atomically.
@@ -321,32 +348,32 @@ test "custom model draft validates ids, windows, and applies edits in place" {
     },
   ]
   let empty = CustomModelDraft::empty()
-  assert_false(empty.can_submit(existing))
+  assert_true(empty.submission(existing).model is None)
   // Blank window uses default; out-of-range or non-numeric blocks save.
   let named = { ..empty, id: "gemini-4-hydrogen", }
-  assert_true(named.can_submit(existing))
+  let submission = named.submission(existing)
+  assert_true(submission.model is Some(_))
   assert_eq(
-    named.to_model().context_window,
+    submission.model.unwrap().context_window,
     @protocol.DefaultCustomModelContextWindow,
   )
   for window in ["0", "many", "999", "10000001", "-5"] {
-    assert_false({ ..named, window, }.can_submit(existing))
+    let draft = { ..named, window: CustomModelWindow::parse(window), }
+    assert_true(draft.submission(existing).model is None)
   }
-  assert_eq({ ..named, window: "131,072", }.window_value(), Some(131_072))
+  assert_true(CustomModelWindow::parse("131,072") is Parsed(_, 131_072))
   // Duplicate id and canonical built-in alias are rejected.
   assert_true(
-    { ..empty, id: "alpha-model", }.id_error(existing) is Some(ModelIdDuplicate),
+    { ..empty, id: "alpha-model", }.submission(existing).id_error
+    is Some(ModelIdDuplicate),
   )
   assert_true(
-    { ..empty, id: "deepseek-v4-flash", }.id_error(existing)
+    { ..empty, id: "deepseek-v4-flash", }.submission(existing).id_error
     is Some(ModelIdDuplicate),
   )
   // Renaming replaces in place, keeping list order.
-  let renamed = {
-    ..CustomModelDraft::of(existing[0]),
-    id: "alpha-v2",
-    label: "",
-  }.apply(existing)
+  let edit = { ..CustomModelDraft::of(existing[0]), id: "alpha-v2", label: "", }
+  let renamed = edit.apply(existing, edit.submission(existing).model.unwrap())
   assert_eq(renamed.map(m => m.id), ["alpha-v2", "deepseek-flash"])
   assert_eq(renamed[0].label, None)
 }
@@ -385,10 +412,12 @@ test "custom_models_settings_patch omits providers unless a custom key is bundle
       }
     }
   ]
-  assert_false(
-    { ..CustomModelDraft::empty(), id: "overflow", }.can_submit(full),
+  assert_true(
+    { ..CustomModelDraft::empty(), id: "overflow", }.submission(full).model
+    is None,
   )
   assert_true(
-    { ..CustomModelDraft::of(full[0]), label: "Renamed", }.can_submit(full),
+    { ..CustomModelDraft::of(full[0]), label: "Renamed", }.submission(full).model
+    is Some(_),
   )
 }

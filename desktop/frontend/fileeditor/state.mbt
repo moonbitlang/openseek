@@ -190,7 +190,6 @@ pub(all) struct ReviewState {
 /// `State.docs`. Workspace membership is derived only for project operations;
 /// opening a file never requires a workspace-relative name. Content and Diff
 /// are presentations of this same document, never separate document identities.
-#derive(Eq)
 pub(all) struct Doc {
   name : String
   state : TabState
@@ -202,6 +201,24 @@ pub(all) struct Doc {
   // The file changed on disk while its tab was in the background; reloaded
   // on activation rather than eagerly, so a build storm costs one read.
   stale : Bool
+}
+
+///|
+pub impl Eq for Doc with fn equal(self, other) {
+  if physical_equal(self, other) {
+    return true
+  }
+  let { name, state, review, stale, } = self
+  let {
+    name: other_name,
+    state: other_state,
+    review: other_review,
+    stale: other_stale,
+  } = other
+  stale == other_stale &&
+  name == other_name &&
+  review == other_review &&
+  state == other_state
 }
 
 ///|
@@ -526,6 +543,9 @@ pub(all) struct State {
   pdf_generation : Int32
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
+  pdf_manual_edits_outbox : Array[
+    (@interop.ConversationKey, @mention_context.PdfManualEdit),
+  ]
   // The explorer's Files/Changes/Search selection. The selection survives a
   // conversation switch; checkout-derived inventories do not (see `sync`).
   explorer_mode : ExplorerMode
@@ -743,6 +763,7 @@ pub fn State::empty() -> State {
     pdf_generation: 0,
     pdf_jobs: Map([]),
     pdf_recovery: Map([]),
+    pdf_manual_edits_outbox: [],
     explorer_mode: ExplorerFiles,
     search: @grep_search.State::empty(),
     github_review: @github_review.State::empty(),
@@ -813,6 +834,17 @@ pub fn State::empty() -> State {
     highlighted: None,
     index: IndexEmpty,
     error: None,
+  }
+}
+
+///|
+pub fn State::take_pdf_manual_edits(
+  self : State,
+) -> (State, Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)]) {
+  if self.pdf_manual_edits_outbox.is_empty() {
+    (self, [])
+  } else {
+    ({ ..self, pdf_manual_edits_outbox: [], }, self.pdf_manual_edits_outbox)
   }
 }
 
@@ -890,6 +922,7 @@ pub fn State::prepare_owner(
     pdf_generation: self.pdf_generation,
     pdf_jobs: self.pdf_jobs,
     pdf_recovery: self.pdf_recovery,
+    pdf_manual_edits_outbox: self.pdf_manual_edits_outbox,
     explorer_mode: self.explorer_mode,
     search: self.search.reset_checkout(),
     github_review: self.github_review,

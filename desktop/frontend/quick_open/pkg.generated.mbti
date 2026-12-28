@@ -5,17 +5,17 @@ import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
   "moonbitlang/editor/base/common",
   "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
-  "openseek_desktop/frontend/symbols",
 }
 
 // Values
-pub fn component(@rabbita.Val[State], @cmd.Emit[Msg], @rabbita.Val[@i18n.Locale]) -> @rabbita.Val[@html.Html]
+pub fn component(controller~ : Controller, request~ : @rabbita.Val[OpenRequest?], scope~ : @rabbita.Val[Scope?], open_files~ : @rabbita.Val[Array[@pathx.Relative]], active_file~ : @rabbita.Val[@pathx.Relative?], locale~ : @rabbita.Val[@i18n.Locale], on_accept~ : (Int32, @common.Uri?, Accepted) -> @cmd.Cmd, on_dismiss~ : (Int32) -> @cmd.Cmd, on_open_sub? : (@cmd.Cmd) -> @sub.Sub) -> @rabbita.Val[@html.Html]
 
 // Errors
 
@@ -26,44 +26,31 @@ pub(all) struct Accepted {
   range : @common.Range?
 }
 
-#derive(Eq)
-type Input
-pub fn Input::Input(owner~ : @interop.ConversationKey, root~ : @common.Uri?, open_files~ : Array[@pathx.Relative], active_file~ : @pathx.Relative?) -> Self
-pub fn Input::cloud(owner~ : @interop.ConversationIdentity, root~ : @common.Uri, access~ : @cloud_client.Access, open_files~ : Array[@pathx.Relative], active_file~ : @pathx.Relative?) -> Self
-pub fn Input::supports(Self, Provider) -> Bool
+type Controller
+pub fn Controller::Controller() -> Self
+pub fn Controller::sync(Self) -> @cmd.Cmd
 
-pub(all) enum Msg {
-  ValueChanged(String)
-  CloudFilesLoaded(owner~ : @interop.ConversationIdentity, generation~ : Int32, files~ : Array[@pathx.Relative])
-  CloudFilesFailed(owner~ : @interop.ConversationIdentity, generation~ : Int32)
-  FilesDue(owner~ : @interop.ConversationKey, query~ : String, generation~ : Int32)
-  FileCacheLoaded(owner~ : @interop.ConversationKey, cache_key~ : String, generation~ : Int32)
-  FileCacheRequestFailed(owner~ : @interop.ConversationKey, cache_key~ : String, generation~ : Int32)
-  FilesLoaded(owner~ : @interop.ConversationKey, cache_key~ : String, query~ : String, generation~ : Int32, files~ : Array[@pathx.Relative], from_cache~ : Bool, limit_hit~ : Bool)
-  FilesRequestFailed(owner~ : @interop.ConversationKey, cache_key~ : String, query~ : String, generation~ : Int32)
-  SymbolsDue(owner~ : @interop.ConversationIdentity, query~ : String, generation~ : Int32)
-  SymbolsLoaded(owner~ : @interop.ConversationIdentity, query~ : String, generation~ : Int32, items~ : Array[@symbols.Symbol])
-  SymbolsRequestFailed(owner~ : @interop.ConversationIdentity, query~ : String, generation~ : Int32)
-  Move(Int32)
-  Select(Int32)
-  Pick(Int32)
-  Dismiss
+#derive(Eq, @debug.Debug)
+pub(all) struct OpenRequest {
+  provider : Provider
+  seq : Int32
 }
 
-#derive(Eq)
+#derive(Eq, @debug.Debug)
 pub(all) enum Provider {
   Files
   Symbols
 }
 
 #derive(Eq)
-type State
-pub fn State::close(Self) -> (@cmd.Cmd, Self)
-pub fn State::empty() -> Self
-pub fn State::handle(Self, @cmd.Emit[Msg], Msg, Input) -> (@cmd.Cmd, Self, Accepted?)
-pub fn State::is_open(Self) -> Bool
-pub fn State::open(Self, @cmd.Emit[Msg], Input, Provider) -> (@cmd.Cmd, Self)
-pub fn State::reconcile(Self, @cmd.Emit[Msg], Input) -> (@cmd.Cmd, Self)
+pub struct Scope {
+  owner : @interop.ConversationIdentity
+  cloud_access : @cloud_client.Access?
+  root : @common.Uri?
+}
+pub fn Scope::cloud(owner~ : @interop.ConversationIdentity, root~ : @common.Uri, access~ : @cloud_client.Access) -> Self
+pub fn Scope::host(owner~ : @interop.ConversationKey, root? : @common.Uri) -> Self
+pub fn Scope::supports(Self, Provider) -> Bool
 
 // Type aliases
 

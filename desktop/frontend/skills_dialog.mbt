@@ -44,9 +44,11 @@ fn skills_detail_dialog_view(
   locale : @i18n.Locale,
   content : @html.Html,
 ) -> @html.Html {
-  @rui.dialog(
+  @ui.management_dialog(
     id="skill-detail-dialog",
-    class="dialog-size-medium dialog-scroll-layout",
+    title=Some(@skills.detail_title(locale)),
+    size=Medium,
+    scroll=ScrollableBody,
     close_label=shell_text(locale, DismissLabel),
     on_close=_ => {
       @cmd.batch([
@@ -67,16 +69,7 @@ fn skills_detail_dialog_view(
         }),
       ])
     },
-    attrs=@html.Attrs::build().aria_labelledby("skill-detail-dialog-title"),
     on_cancel=dispatch(Skills(@skills.BackToList)),
-    [
-      @rui.dialog_header([
-        @rui.dialog_title(
-          id="skill-detail-dialog-title",
-          @skills.detail_title(locale),
-        ),
-      ]),
-      @html.div(class="dialog-scroll-body dialog-content", [content]),
-    ],
+    content,
   )
 }

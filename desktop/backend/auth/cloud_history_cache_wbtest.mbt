@@ -43,7 +43,7 @@ async test "Cloud history survives a host restart and follows account retirement
   let save = {
     ..write,
     action: SaveTitles({ "chat-a": "Renamed chat" }, locations={
-      "chat-a": Project("p", "Core"),
+      "chat-a": Worktree("p", "Core", "wt-1"),
     }),
   }
   ignore(store.cloud_history_cache(@json.from_json(save.to_json())))
@@ -95,7 +95,7 @@ async test "Cloud history survives a host restart and follows account retirement
         {
           session: "chat-a",
           title: Some("Renamed chat"),
-          location: Some(Project("p", "Core")),
+          location: Some(Worktree("p", "Core", "wt-1")),
         },
       ],
     ),

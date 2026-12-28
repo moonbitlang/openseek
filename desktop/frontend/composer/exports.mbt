@@ -74,8 +74,5 @@ pub fn WorktreeArchiveDialog::message(
     refusal.dirty_paths,
     refusal.dirty_path_count,
   )
-  dynamic_text(
-    locale,
-    DArchiveWarning(refusal.worktree.to_string(), preview.to_string()),
-  )
+  dynamic_text(locale, DArchiveWarning(preview))
 }

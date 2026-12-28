@@ -6,6 +6,7 @@ test "Markdown comment folded previews require provider opt-in" {
   assert_eq(markdown_comment_folded_preview("---", true), None)
   assert_eq(
     markdown_comment_folded_preview(
+      // language = markdown
       (
         #|---
         #|
@@ -17,6 +18,7 @@ test "Markdown comment folded previews require provider opt-in" {
   )
   assert_eq(
     markdown_comment_folded_preview(
+      // language = markdown
       (
         #|---
         #|
@@ -29,6 +31,7 @@ test "Markdown comment folded previews require provider opt-in" {
       true,
     ),
     Some(
+      // language = markdown
       (
         #|---
         #|
@@ -41,6 +44,7 @@ test "Markdown comment folded previews require provider opt-in" {
       "---\r\n\r\nWindows summary\r\n\r\nWindows details", true,
     ),
     Some(
+      // language = markdown
       (
         #|---
         #|
@@ -53,6 +57,7 @@ test "Markdown comment folded previews require provider opt-in" {
       "---\rClassic summary\r\rClassic details", true,
     ),
     Some(
+      // language = markdown
       (
         #|---
         #|
@@ -62,6 +67,7 @@ test "Markdown comment folded previews require provider opt-in" {
   )
   assert_eq(
     markdown_comment_folded_preview(
+      // language = markdown
       (
         #|---
         #|
@@ -79,6 +85,7 @@ test "Markdown comment folded previews require provider opt-in" {
   )
   assert_eq(
     markdown_comment_folded_preview(
+      // language = markdown
       (
         #|```mermaid
         #|flowchart LR

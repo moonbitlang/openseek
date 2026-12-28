@@ -623,7 +623,10 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
         cloud_epoch=Some(file_ctx(cloud).cloud_files.unwrap().epoch),
       ),
     ),
-    QuickOpen(@quick_open.Pick(0)),
+    QuickOpenAccepted(seq=1, root=None, target={
+      path: "scratch/artifact/demo.html",
+      range: None,
+    }),
   ]
   for msg in cloud_open_msgs {
     assert_true(msg.opens_file_before_panel_reconciliation(cloud))
@@ -850,7 +853,7 @@ test "Local worktree supports session artifact Share/Preview URIs and isolates O
     ..test_model()
     .replace_conversation({
       ..conv,
-      checkout_location: Worktree(project=project_uri, name="wt-art"),
+      checkout: worktree_checkout(project_uri, "wt-art"),
     })
     .with_dev(dev => {
       dev
@@ -962,76 +965,6 @@ test "Local worktree supports session artifact Share/Preview URIs and isolates O
 }
 
 ///|
-test "Mobile native_viewer formats Cloud artifact display paths and hides previewAction" {
-  let model = integrated_cloud_model()
-  let artifact_root = @resource.cloud_artifact_root(
-    @cloud.cloud_origin, "fixture-user", "cloud-a",
-  ).unwrap()
-  let flat_uri = @resource.join_relative(
-    artifact_root,
-    Relative("dashboard-v1.html"),
-  )
-  let legacy_uri = @resource.join_relative(
-    artifact_root,
-    Relative("sub/chart.svg"),
-  )
-  let ws_root = file_ctx(model).root().unwrap()
-  let ws_html_uri = @resource.join_relative(
-    ws_root,
-    Relative("reports/demo.html"),
-  )
-  let docs = model.file_panel.docs.copy()
-  docs[flat_uri] = {
-    name: "dashboard-v1.html",
-    state: TabLoaded(content="<h1>hi</h1>", sig="s1"),
-    review: None,
-    stale: false,
-  }
-  docs[legacy_uri] = {
-    name: "chart.svg",
-    state: TabLoaded(content="<svg/>", sig="s2"),
-    review: None,
-    stale: false,
-  }
-  docs[ws_html_uri] = {
-    name: "demo.html",
-    state: TabLoaded(content="<h1>ws</h1>", sig="s3"),
-    review: None,
-    stale: false,
-  }
-  let with_docs = { ..model, file_panel: { ..model.file_panel, docs, }, }
-  let flat_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
-  let flat_viewer = with_docs.native_viewer(flat_form, File(path=flat_uri))
-  assert_true(
-    flat_viewer
-    is {
-      "path": "artifact/dashboard-v1.html",
-      "previewAction": Null,
-      "shareAction": Object(_),
-      "downloadAction": Object(_),
-      ..
-    },
-    msg=flat_viewer.stringify(),
-  )
-  let legacy_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
-  let legacy_viewer = with_docs.native_viewer(
-    legacy_form,
-    File(path=legacy_uri),
-  )
-  assert_true(
-    legacy_viewer
-    is { "path": "scratch/artifact/sub/chart.svg", "previewAction": Null, .. },
-    msg=legacy_viewer.stringify(),
-  )
-  let ws_form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
-  let ws_viewer = with_docs.native_viewer(ws_form, File(path=ws_html_uri))
-  assert_true(
-    ws_viewer is { "path": "reports/demo.html", "previewAction": Object(_), .. },
-    msg=ws_viewer.stringify(),
-  )
-}
-
-///|
 test "Cloud OpenFile strips :line[:col] and #Lline suffixes for both session artifacts and workspace files" {
   let model = integrated_cloud_model()
   let artifact_root = @resource.cloud_artifact_root(
@@ -1086,7 +1019,7 @@ test "Local reveal_file_target strips editor and office suffixes and isolates op
     ..test_model()
     .replace_conversation({
       ..conv,
-      checkout_location: Worktree(project=project_uri, name="wt-rev"),
+      checkout: worktree_checkout(project_uri, "wt-rev"),
     })
     .with_dev(dev => {
       dev
@@ -1139,4 +1072,75 @@ test "Local reveal_file_target strips editor and office suffixes and isolates op
     model.reveal_file_target(ws_dir_uri.to_string()),
     Some((worktree_uri, "artifact/sub")),
   )
+}
+
+///|
+test "Local standalone (No Project) conversations open, reveal, and share session artifacts" {
+  guard @resource.of_path(@interop.Local, "/home/user/.openseek/conversation")
+    is Some(store_root) else {
+    fail("expected standalone store root")
+  }
+  guard @resource.of_path(
+      @interop.Local,
+      "/home/user/.openseek/conversation/workspaces",
+    )
+    is Some(workspaces_uri) else {
+    fail("expected standalone workspaces URI")
+  }
+  guard @resource.of_path(
+      @interop.Local,
+      "/home/user/.openseek/conversation/workspaces/desktop-test",
+    )
+    is Some(checkout_uri) else {
+    fail("expected standalone checkout URI")
+  }
+  let conv = test_conversation()
+  let base = test_model().with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(workspaces_uri),
+    conversation_directory: Some(
+      (conv.session_id, Available(Some(checkout_uri))),
+    ),
+  })
+  let standalone_checkout = match base.device_state(Local) {
+    Some(dev) => dev.initial_checkout(workspaces_uri)
+    None => fail("expected Local device state")
+  }
+  let model = {
+    ..base.replace_conversation({ ..conv, checkout: standalone_checkout, }),
+    is_desktop: true,
+  }
+  assert_eq(
+    model.session_file_target("artifact/deck.pptx"),
+    Some((store_root, "sessions/\{conv.session_id}/artifacts/deck.pptx")),
+  )
+  assert_eq(
+    model.reveal_file_target("artifact/preview.pdf#page=2"),
+    Some((store_root, "sessions/\{conv.session_id}/artifacts/preview.pdf")),
+  )
+  let artifact_uri = @resource.join_relative(
+    store_root,
+    Relative("sessions/\{conv.session_id}/artifacts/preview.pdf"),
+  )
+  assert_eq(model.host_session_artifact_root(artifact_uri), Some(store_root))
+  assert_eq(model.workspace_file("artifact/preview.pdf"), Some(artifact_uri))
+  // Clicking an artifact link in a standalone conversation advances navigation
+  // and opens the resolved PDF/PPTX document in the right panel.
+  let dispatch = test_dispatch()
+  let (_, pending) = update(dispatch, OpenFile("artifact/preview.pdf"), model)
+  assert_eq(pending.file_panel.file_link_generation, 1)
+  let owner : @interop.ConversationKey = {
+    channel: Local,
+    session: conv.session_id,
+  }
+  let (_, opened) = update(
+    dispatch,
+    OpenPathResolved(
+      FileOpenContext::new(owner, 1),
+      Editor({ path: artifact_uri.path, line: None, column: None, }),
+    ),
+    pending,
+  )
+  assert_true(opened.right_panel_open)
+  assert_eq(@dock.active_file(opened.dock_state()), Some(artifact_uri))
 }

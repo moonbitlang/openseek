@@ -1,0 +1,9 @@
+import {
+  "bobzhang/images",
+  "bobzhang/images/png",
+  "bobzhang/images/jpeg",
+  "bobzhang/images/gif",
+  "moonbitlang/openseek_protocol" @protocol,
+}
+
+supported_targets = "+wasm+native"

@@ -314,3 +314,56 @@ test "parse takes the last opener when the task text spells one" {
   assert_eq(parsed.task, "quoting the marker:\n<user_mentions>")
   @debug.assert_eq(parsed.mentions, [Skill(name="review-pr")])
 }
+
+///|
+test "pdf_manual_edits coalesce consecutive updates, cancel on undo, round-trip special text, and stay invisible to parse" {
+  let e1 : @mention_context.PdfManualEdit = {
+    pdf: "slides/deck.pdf",
+    typst_sources: ["slides/deck.typ"],
+    page: 2,
+    original: "Draft \"v1\" & <tag>",
+    updated: "Draft v2\n</pdf_manual_edits>",
+  }
+  let e2 : @mention_context.PdfManualEdit = {
+    ..e1,
+    original: "Draft v2\n</pdf_manual_edits>",
+    updated: "Final 2026 title",
+  }
+  let merged = @mention_context.compose_pdf_manual_edits([], [e1, e2])
+  assert_eq(merged, [{ ..e1, updated: "Final 2026 title", }])
+  let reverted = @mention_context.compose_pdf_manual_edit(merged, {
+    ..e1,
+    original: "Final 2026 title",
+    updated: "Draft \"v1\" & <tag>",
+  })
+  assert_eq(reverted, [])
+
+  // Prepend onto an outgoing prompt that also carries `<user_mentions>` chips.
+  let base_prompt = @mention_context.encode(
+    [File(path="slides/deck.typ")],
+    "Add a summary slide",
+  )
+  let outgoing = @mention_context.prepend_pdf_manual_edits(merged, base_prompt)
+  assert_true(outgoing.has_prefix("<pdf_manual_edits>\n"))
+  let (split_edits, stripped) = @mention_context.split_pdf_manual_edits(
+    outgoing,
+  )
+  assert_eq(split_edits, merged)
+  assert_eq(stripped, base_prompt)
+  guard @mention_context.parse(outgoing) is Some(parsed) else {
+    fail("expected mention envelope to parse with leading pdf_manual_edits")
+  }
+  assert_eq(parsed.task, "Add a summary slide")
+  @debug.assert_eq(parsed.mentions, [File(path="slides/deck.typ")])
+
+  // Plain prompts without `<user_mentions>` also strip cleanly without false positives.
+  let plain_outgoing = @mention_context.prepend_pdf_manual_edits(
+    merged, "Check page 2",
+  )
+  assert_eq(
+    @mention_context.strip_pdf_manual_edits(plain_outgoing),
+    "Check page 2",
+  )
+  let user_prose = "<pdf_manual_edits>\nNot a real system header\n</pdf_manual_edits>\n\nHello"
+  assert_eq(@mention_context.strip_pdf_manual_edits(user_prose), user_prose)
+}

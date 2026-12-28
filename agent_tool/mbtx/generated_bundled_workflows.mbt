@@ -15,6 +15,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|fn content(id : String) -> String raise {
           #|  match id {
           #|    "artifacts" => (
+          #|      // language = markdown
           #|      #|# Session artifacts
           #|      #|
           #|      #|Publish completed conversation deliverables through the built-in `artifact` tool instead of dropping ad-hoc files into the workspace root or leaving finished deliverables inside `scratch/`.
@@ -98,7 +99,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|5. **Wire the bridge**: call `window.openseekArtifact?.setState(title, state)` on meaningful control changes (and initial state when useful), and `sendFollowUpMessage({ prompt, title })` on explicit action buttons when a guided next step helps. Use `type="button"` inside forms because the preview blocks native form submission.
           #|      #|6. **Do not open artifact HTML in `browser_*` tabs**: neither to present them nor as a routine screenshot loop. Embed the published `artifact/<name>` directly with an `openseek-file artifact` fence.
           #|      #|
-          #|      #|If a user explicitly requests a compiled MoonBit/Rabbita widget, keep the working project in `scratch/`, build a self-contained HTML file there, and publish only the final `.html` via `artifact(action="publish", from_path=...)` — do not publish or sync source trees.
+          #|      #|For an inline 3D game or scene (`moonbit-community/three`, see the `three` skill) or when a user explicitly requests a compiled MoonBit/Rabbita widget, keep the working project in `scratch/`, build a self-contained HTML file there (≤ 8 MiB for inline preview), and publish only the final `.html` via `artifact(action="publish", from_path=...)` — do not publish or sync source trees.
           #|      #|
           #|      #|### Continuing with selected state
           #|      #|
@@ -149,6 +150,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "diagrams" => (
+          #|      // language = markdown
           #|      #|# Choosing diagrams and charts in MoonBit 365
           #|      #|
           #|      #|Use a diagram when it makes a branch, boundary, dependency, or message order easier to grasp than prose. Use an ordered list for a simple series of steps or a Markdown table for a few exact values. Honor an explicitly requested format or one required by the project.
@@ -171,6 +173,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "diagrams/charts" => (
+          #|      // language = markdown
           #|      #|# Quantitative charts
           #|      #|
           #|      #|Use a chart when the shape of the data matters more than reading individual
@@ -237,6 +240,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "diagrams/diago" => (
+          #|      // language = markdown
           #|      #|# Diago / D2: architecture and dependencies
           #|      #|
           #|      #|Use a `diago` or `d2` fence; both use the same bundled Diago renderer. Diago supports a subset of D2, so start with basic nodes, edges, and containers rather than relying on syntax from a different D2 renderer.
@@ -264,6 +268,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "diagrams/katex" => (
+          #|      // language = markdown
           #|      #|# Drawing flowcharts with KaTeX block math
           #|      #|
           #|      #|KaTeX can draw a flowchart from ordinary boxes and arrows, with text, formulas, or both as labels. The same technique works for a few connected components. For specific diagram types and features beyond KaTeX, see `guide:diagrams`.
@@ -297,6 +302,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "diagrams/mermaid" => (
+          #|      // language = markdown
           #|      #|# Mermaid: flows and states
           #|      #|
           #|      #|Use a `mermaid` fence. Pick a `flowchart` when the reader needs to follow actions and decisions. Pick `stateDiagram-v2` when the reader needs to understand which states are possible and which events cause transitions. If the project already uses Mermaid and the point is message order, use `sequenceDiagram` instead of trying to express the order in a flowchart.
@@ -328,6 +334,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "diagrams/plantuml" => (
+          #|      // language = markdown
           #|      #|# PlantUML: interactions and type relationships
           #|      #|
           #|      #|Use a `plantuml` or `uml` fence, with `@startuml` and `@enduml` inside it. MoonBit 365 renders a subset of PlantUML; don't assume every extension or layout option in the standalone renderer is available.
@@ -361,6 +368,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "git-shipping" => (
+          #|      // language = markdown
           #|      #|# Git and GitHub
           #|      #|
           #|      #|## Publishing
@@ -381,6 +389,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "mcp" => (
+          #|      // language = markdown
           #|      #|# MCP services
           #|      #|
           #|      #|MCP servers can connect external services: chat, issue trackers, calendars, documents, and more. MCP tools are not exposed as direct tools or via `@tools.call`; access them from an `mbtx` script using the SDK's `mcp` package. When a task needs an external service or capability outside your built-in tools, search the catalog for candidate tools:
@@ -441,6 +450,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "moonbit-development" => (
+          #|      // language = markdown
           #|      #|# MoonBit development
           #|      #|
           #|      #|Run `moon --help` to discover commands and `moon <command> --help` for the installed version's arguments and options.
@@ -465,6 +475,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "moongrep" => (
+          #|      // language = markdown
           #|      #|# Structural search with `moongrep`
           #|      #|
           #|      #|`moonx` runs `moongrep`, a structural (AST-based) search and lint tool for MoonBit. Use it when a text grep cannot express the shape you need ("all `inspect` calls whose `content` is a literal", "every `match` over `Some`/`None`", "every call of one function nested inside another"). No `--` separator is needed: the arguments after the coordinate are moongrep's own.
@@ -542,6 +553,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "presentation" => (
+          #|      // language = markdown
           #|      #|# Presenting files, interactive answers, and sources
           #|      #|
           #|      #|- When an answer mentions or cites a real local file, link it as [main.mbt](absolute-path): plain label, the target is the file's absolute path, optional line number inside the target, angle brackets around a target with spaces (`[My Report.md](<absolute path with spaces>:3>)`), no backticks in or around the link, no `file://` or other URI schemes, no line ranges.
@@ -637,6 +649,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "slides/design" => (
+          #|      // language = markdown
           #|      #|# Presentation Design Guidelines
           #|      #|
           #|      #|**General principle**: Skip any step below if the model does not support it. Any specification from the user—template, brand guidelines, color scheme, fonts, reference styles, attachments, and so on—takes precedence over this guide and any design system document. Default to Typst (read the `typst` skill, `guide:slides/typst-layout`, and `guide:slides/typst-syntax-cautions`) when creating new presentations or `.pptx`/PDF slide decks, or when revising a deck whose `.typ` source is available. Unless the user explicitly asks for Typst or source files, keep Typst internal: do not mention Typst or `.typ` in user-facing text, and deliver only the finished `.pptx`/`.pdf` files.
@@ -683,15 +696,16 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "slides/typst-layout" => (
+          #|      // language = markdown
           #|      #|# Typst Layout Guidelines
           #|      #|
           #|      #|## Compile with the MoonBit Typst CLI
           #|      #|
-          #|      #|Read the `typst` skill for CLI options and Wasm runtime limits, and check `guide:slides/typst-syntax-cautions` before writing Typst markup. Compile `.typ` slide source directly to `.pptx` or `.pdf` with `moonx moonbitlang/typst/cmd`:
+          #|      #|Read the `typst` skill for CLI options and Wasm runtime limits, and check `guide:slides/typst-syntax-cautions` before writing Typst markup. Compile `.typ` slide source directly to `.pptx` or `.pdf` with `moonx moonbitlang/typst/cmd`, passing `--source-map embed` by default so the output embeds `typst.sourcemap.json` without creating sidecar files:
           #|      #|
           #|      #|```sh
-          #|      #|moonx moonbitlang/typst/cmd -- compile slide.typ slide.pptx
-          #|      #|moonx moonbitlang/typst/cmd -- compile slide.typ slide.pdf
+          #|      #|moonx moonbitlang/typst/cmd -- compile --source-map embed slide.typ slide.pptx
+          #|      #|moonx moonbitlang/typst/cmd -- compile --source-map embed slide.typ slide.pdf
           #|      #|```
           #|      #|
           #|      #|Run this from the directory containing `slide.typ`. `moonx` resolves and runs the CLI; there is no need to search SDK caches or create a MoonBit project.
@@ -720,6 +734,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "slides/typst-syntax-cautions" => (
+          #|      // language = markdown
           #|      #|# Typst Syntax Cautions
           #|      #|
           #|      #|## Caution 0 - Fetch the official reference instead of guessing
@@ -774,6 +789,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "slides/typst-touying" => (
+          #|      // language = markdown
           #|      #|# Touying for PDF Animations
           #|      #|
           #|      #|Use Touying only when the user needs PDF frame animations, such as progressive reveals with `#pause`, parallel reveal sequences with `#meanwhile`, or stepwise math equation animations, and `@preview/touying` is available in local Typst package or cache directories (Wasm `moonx` does not download packages from Typst Universe). Use plain Typst for `.pptx` output or static PDF slides.
@@ -791,6 +807,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|    )
           #|    "slides/writing" => (
+          #|      // language = markdown
           #|      #|# Writing Style for Presentations
           #|      #|
           #|      #|## General Principles
@@ -5198,6 +5215,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|/// Guidance for workers and reviewers on shrinking a package's API and
           #|/// avoiding the traps past sweeps hit.
           #|const Guidance : String =
+          #|  // language = markdown
           #|  #|# Shrinking a MoonBit package's public API
           #|  #|
           #|  #|`moon ide analyze` lists each exported item with `// usage: N (M in test)`.
@@ -7223,6 +7241,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|///|
           #|/// MoonBit guidance shared by scouts, workers and reviewers.
           #|const Guidance : String =
+          #|  // language = markdown
           #|  #|# Simplifying MoonBit safely
           #|  #|
           #|  #|Bar: a rewrite must be strictly simpler with identical behavior and
@@ -7291,6 +7310,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|
           #|///|
           #|const VerifyChange : String =
+          #|  // language = markdown
           #|  #|## Verify
           #|  #|`moon check` and `moon test` for the package, then `moon fmt` with the
           #|  #|package path, and confirm pkg.generated.mbti is unchanged. `moon ide hover`

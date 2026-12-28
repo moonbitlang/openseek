@@ -217,6 +217,7 @@ async test "export and import roundtrip restores canonical artifact/<name> and l
   let store = @store.SessionStore("\{dir}/ws/.openseek")
   let source : @agent_session.SessionId = SessionId("art-src")
   let answer =
+    // language = markdown
     #|Here are both views:
     #|
     #|```openseek-file artifact

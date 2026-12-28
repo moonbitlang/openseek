@@ -25,8 +25,8 @@ const ARTIFACT_FOLLOWUP_MAX_TITLE_CHARS : Int32 = 160
 /// `initialFontSize` bound by `artifact_srcdoc`.
 /// Serializes inside the frame, so the parent only receives a string and
 /// validates it as JSON. State that is not plain JSON data posts no payload.
-// language = javascript
 let artifact_frame_bridge : String =
+  // language = javascript
   #|document.currentScript?.remove();
   #|const postToParent = parent.postMessage.bind(parent);
   #|const DEFAULT_FONT_SIZE = 15;
@@ -103,8 +103,8 @@ let artifact_frame_bridge : String =
   #|};
 
 ///|
-// language = javascript
 let artifact_frame_followup : String =
+  // language = javascript
   #|const getNow = performance.now.bind(performance);
   #|const invoke = Function.prototype.call.bind(Function.prototype.call);
   #|const getterOf = (proto, prop) => {

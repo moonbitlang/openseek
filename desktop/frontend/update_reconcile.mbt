@@ -35,7 +35,7 @@ fn Model::covering_tool_overlay(
   model.archive_confirm is Some(_) ||
   model.web_delete_open() ||
   model.web_delete_account_open() ||
-  model.quick_open.is_open() ||
+  model.quick_open_open() ||
   model.api_setup.is_open() ||
   model.self_update.confirming_restart()
 }
@@ -156,7 +156,7 @@ fn Msg::opens_file_before_panel_reconciliation(
       | @fileeditor.FileSelected(..)
       | @fileeditor.OpenNavigationLocation(..),
     )
-    | QuickOpen(@quick_open.Pick(_)))
+    | QuickOpenAccepted(..))
   )
 }
 
@@ -445,6 +445,11 @@ fn reconcile_transient_overlays(
       .device_state(dialog.target.channel)
       .map_or(false, dev => dev.has_workspace(dialog.target.workspace))
     }),
+    quick_open: model.quick_open.filter(session => {
+      model.quick_open_scope() is Some(scope) &&
+      scope.owner == session.owner &&
+      scope.cloud_access == session.cloud_access
+    }),
   }
   // A retained selection is not a read receipt when a panel covers it.
   // Reconcile after every transition, including panel restore and resize.
@@ -586,23 +591,6 @@ fn reconcile_sidebar_and_search(
     return (@cmd.none, model)
   }
   (reveal_new_conversation(id), model.with_sidebar_reveal(None))
-}
-
-///|
-/// Fence Quick Open against conversation and checkout-root changes.
-fn reconcile_quick_open(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> (@cmd.Cmd, Model) {
-  let (quick_open_cmd, quick_open) = match model.quick_open_input() {
-    Some(input) =>
-      model.quick_open.reconcile(dispatch.map(msg => QuickOpen(msg)), input)
-    // No checkout on screen is no owner to fence against — the palette has
-    // nothing left to search, so it closes here for the same reason it does
-    // when its conversation is replaced.
-    None => model.quick_open.close()
-  }
-  (quick_open_cmd, { ..model, quick_open, })
 }
 
 ///|
@@ -898,7 +886,7 @@ fn reconcile_update(
     msg is Init,
   )
   let (sidebar_cmd, model) = reconcile_sidebar_and_search(previous, model)
-  let (quick_open_cmd, model) = reconcile_quick_open(dispatch, model)
+  let quick_open_cmd = reconcile_quick_open_lifecycle(dispatch, previous, model)
   let (right_panel_cmd, model) = reconcile_right_panel_and_github(
     dispatch, msg, previous, model,
   )

@@ -1,4 +1,26 @@
 ///|
+priv suberror AttachmentRefusalError {
+  Refused(@protocol.AttachmentRefusal)
+}
+
+///|
+impl Show for AttachmentRefusalError with fn output(self, logger) {
+  let Refused(refusal) = self
+  logger.write_string(refusal.fallback_message())
+}
+
+///|
+fn classify_attachment_error(error : Error) -> @protocol.AttachmentRefusal {
+  match error {
+    Refused(refusal) => refusal
+    @os_error.OsError(NotFound, ..) => NotFound
+    @os_error.OsError(AccessDenied, ..) => AccessDenied
+    @os_error.OsError(NotDirectory, ..) | @pathx.InvalidResourcePath => NotAFile
+    other => Other("\{other}")
+  }
+}
+
+///|
 priv struct LoadedAttachment {
   name : String
   bytes : Bytes
@@ -21,7 +43,7 @@ async fn attachment_workspace(
 ) -> @pathx.Absolute {
   guard @work_dir.resolve_in_workspace(session, ".", workspace~, workspaces~)
     is Some(root) else {
-    raise InvalidRequest("this conversation has no accessible workspace")
+    raise Refused(WorkspaceUnavailable)
   }
   @pathx.Path(@fs.realpath(root.to_string())).resolve()
 }
@@ -30,9 +52,7 @@ async fn attachment_workspace(
 async fn resolve_attachment_file(path : String) -> @pathx.Absolute {
   let path = @pathx.Absolute::parse_resource_path(path)
   let path = @pathx.Path(@fs.realpath(path.to_string())).resolve()
-  guard @fs.kind(path.to_string()) is Regular else {
-    raise InvalidRequest("attachment must be a file")
-  }
+  guard @fs.kind(path.to_string()) is Regular else { raise Refused(NotAFile) }
   path
 }
 
@@ -45,42 +65,50 @@ async fn load_attachment(
       let path = resolve_attachment_file(path)
       let file = @fs.open(path.to_string(), mode=ReadOnly)
       defer file.close()
-      guard file.kind() is Regular else {
-        raise InvalidRequest("attachment must be a file")
-      }
+      guard file.kind() is Regular else { raise Refused(NotAFile) }
       let size = file.size()
       guard size <= MaxOfficeFileBytes.to_int64() else {
-        raise InvalidRequest("attachments must be 20 MiB or smaller")
+        raise Refused(FileTooLarge)
       }
       guard read_bounded(file, MaxOfficeFileBytes) is Some(bytes) else {
-        raise InvalidRequest("attachments must be 20 MiB or smaller")
+        raise Refused(FileTooLarge)
       }
       { name: path.to_path().basename().to_owned(), bytes, path: Some(path), }
     }
     AttachmentBytes(name~, data_base64~) => {
       guard data_base64.length() <= (MaxOfficeFileBytes + 2) / 3 * 4 else {
-        raise InvalidRequest("attachments must be 20 MiB or smaller")
+        raise Refused(FileTooLarge)
       }
       let bytes = @base64.decode(data_base64) catch {
-        _ => raise InvalidRequest("invalid attachment bytes")
+        _ => raise Refused(InvalidBytes)
       }
       { name, bytes, path: None, }
     }
   }
   guard attachment_name_is_safe(loaded.name) else {
-    raise InvalidRequest("invalid attachment filename")
+    raise Refused(InvalidFileName)
   }
-  guard !loaded.bytes.is_empty() else {
-    raise InvalidRequest("attachment is empty")
-  }
+  guard !loaded.bytes.is_empty() else { raise Refused(EmptyFile) }
   guard loaded.bytes.length() <= MaxOfficeFileBytes else {
-    raise InvalidRequest("attachments must be 20 MiB or smaller")
+    raise Refused(FileTooLarge)
   }
   loaded
 }
 
 ///|
+/// Command-level refusals travel inside the reply so the local bridge cannot
+/// flatten them to `op ext:openseek/fs.prepare_attachment failed`.
 pub async fn prepare_attachment(
+  payload : @protocol.PrepareAttachmentPayload,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> @protocol.PrepareAttachmentReply {
+  prepare_attachment_inner(payload, workspaces~) catch {
+    error => AttachmentRefused(classify_attachment_error(error))
+  }
+}
+
+///|
+async fn prepare_attachment_inner(
   payload : @protocol.PrepareAttachmentPayload,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.PrepareAttachmentReply {
@@ -118,23 +146,33 @@ async fn ensure_attachment_directory(
   let mut parent = target.to_path()
   while !@fs.exists(parent.to_string()) {
     let next = parent.dirname()
-    guard next != parent else {
-      raise InvalidRequest("attachment directory is unavailable")
-    }
+    guard next != parent else { raise Refused(WorkspaceUnavailable) }
     parent = next
   }
   guard root.contains(@pathx.Path(@fs.realpath(parent.to_string())).resolve()) else {
-    raise InvalidRequest("attachment directory escapes the workspace")
+    raise Refused(WorkspacePathEscapes)
   }
   @fs.mkdir(target.to_string(), recursive=true, allow_existing=true)
   guard root.contains(@pathx.Path(@fs.realpath(target.to_string())).resolve()) else {
-    raise InvalidRequest("attachment directory escapes the workspace")
+    raise Refused(WorkspacePathEscapes)
   }
   target
 }
 
 ///|
+/// Command-level refusals travel inside the reply so the local bridge cannot
+/// flatten them to `op ext:openseek/fs.import_attachment failed`.
 pub async fn import_attachment(
+  payload : @protocol.PrepareAttachmentPayload,
+  workspaces~ : @workspaces.Registry = Registry(),
+) -> @protocol.ImportAttachmentReply {
+  import_attachment_inner(payload, workspaces~) catch {
+    error => ImportAttachmentRefused(classify_attachment_error(error))
+  }
+}
+
+///|
+async fn import_attachment_inner(
   payload : @protocol.PrepareAttachmentPayload,
   workspaces~ : @workspaces.Registry = Registry(),
 ) -> @protocol.ImportAttachmentReply {
@@ -150,7 +188,7 @@ pub async fn import_attachment(
   if payload.source is AttachmentPath(raw_path) {
     let path = resolve_attachment_file(raw_path)
     if path.relative_to(root~) is Some(relative) {
-      return { path: relative.to_string(), }
+      return ImportedAttachment(path=relative.to_string())
     }
   }
   let file = load_attachment(payload.source)
@@ -163,13 +201,13 @@ pub async fn import_attachment(
       workspaces~,
     )
     is Some(_) else {
-    raise InvalidRequest("attachment directory escapes the workspace")
+    raise Refused(WorkspacePathEscapes)
   }
   ignore(ensure_attachment_directory(root, directory))
   let relative = "\{directory}/\{file.name}"
   let target = root.join((relative : @pathx.Relative))
   @fs.write_binary(target.to_string(), file.bytes, create_mode=CreateNew)
-  { path: relative, }
+  ImportedAttachment(path=relative)
 }
 
 ///|

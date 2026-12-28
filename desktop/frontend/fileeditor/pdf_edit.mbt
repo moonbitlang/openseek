@@ -221,6 +221,7 @@ fn update_pdf_edit_active(
     None =>
       {
         owner: ctx.owner,
+        workspace: ctx.root(),
         epoch: state.surface_epoch(ctx.owner),
         sig,
         baseline: document,

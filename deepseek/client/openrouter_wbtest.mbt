@@ -8,6 +8,7 @@ test "OpenRouter encodes DeepSeek models and reasoning fields" {
     for
       (thinking, effort) in [
         (@deepseek.No, "none"),
+        (Low, "low"),
         (High, "high"),
         (Max, "max"),
       ] {

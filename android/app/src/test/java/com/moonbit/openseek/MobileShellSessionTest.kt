@@ -144,7 +144,7 @@ class MobileShellSessionTest {
         assertEquals(PresentationTarget.ApiSetup, target("apiSetup"))
         assertEquals(PresentationTarget.ProjectPicker, target("projectPicker"))
         assertEquals(PresentationTarget.Overview, target("overview"))
-        assertEquals(PresentationTarget.WorkspacePanel("changes"), target("workspacePanel", "changes"))
+        assertEquals(PresentationTarget.WorkspacePanel(WorkspaceTabKind.CHANGES), target("workspacePanel", "changes"))
         assertEquals(PresentationTarget.InlineSurfaces("reviewChanges"), target("inlineSurfaces", "reviewChanges"))
         assertEquals(PresentationTarget.WorkspacePanel(null), target("workspacePanel"))
         assertEquals(PresentationTarget.InlineSurfaces(null), target("inlineSurfaces"))

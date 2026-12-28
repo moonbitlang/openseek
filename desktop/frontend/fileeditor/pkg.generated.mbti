@@ -8,6 +8,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/viewer/diff_provider/moondiff",
   "moonbitlang/moonbit365_workspace/moon/types",
@@ -21,6 +22,7 @@ import {
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mention_context",
+  "openseek_desktop/frontend/mobile_shell",
   "openseek_desktop/frontend/office_capture",
   "openseek_desktop/frontend/office_location",
   "openseek_desktop/frontend/pdf_capture",
@@ -88,7 +90,7 @@ pub fn short_commit(String) -> String
 
 pub fn show_office_feedback(@cmd.Emit[Msg], OfficeSelectionPreview) -> @cmd.Cmd
 
-pub fn subscriptions(State, Ctx, @cmd.Emit[Msg]) -> @sub.Sub
+pub fn subscriptions(State, Ctx, @cmd.Emit[Msg], viewer_visible~ : Bool) -> @sub.Sub
 
 pub fn sync(@cmd.Emit[Msg], State, Ctx, review_context? : Array[@mention_context.ReviewChanges]) -> (State, @cmd.Cmd)
 
@@ -173,13 +175,13 @@ pub(all) struct Ctx {
 pub fn Ctx::can_preview_html(Self, desktop~ : Bool) -> Bool
 pub fn Ctx::root(Self) -> @common.Uri?
 
-#derive(Eq)
 pub(all) struct Doc {
   name : String
   state : TabState
   review : ReviewState?
   stale : Bool
 }
+pub impl Eq for Doc
 
 #derive(Eq)
 pub struct ExcelCopyFeedback {
@@ -593,7 +595,6 @@ pub(all) struct PdfCapturePreview {
   capture : @pdf_capture.Capture
 }
 
-#derive(Eq)
 pub(all) struct PdfDocument {
   bytes : Bytes
   generation : Int32
@@ -607,9 +608,10 @@ pub(all) struct PdfDocument {
   edit_mode : Bool
   text_lines : PdfTextLinesState
   known_sigs : Array[String]
-  undo_stack : Array[(Int32, Bytes)]
-  redo_stack : Array[(Int32, Bytes)]
+  undo_stack : Array[PdfHistoryEntry]
+  redo_stack : Array[PdfHistoryEntry]
 }
+pub impl Eq for PdfDocument
 
 #derive(Eq)
 pub(all) struct PdfDraft {
@@ -625,9 +627,21 @@ pub(all) enum PdfEditHistoryKind {
   PdfHistoryRedo
 }
 
+#derive(@debug.Debug)
+pub(all) struct PdfHistoryEntry {
+  page : Int32
+  bytes : Bytes
+  typst_patches : Array[@protocol.PdfTypstFilePatch]
+  original_text : String
+  edited_text : String
+  fallback_sources : Array[String]
+}
+pub impl Eq for PdfHistoryEntry
+
 #derive(Eq)
 pub(all) struct PdfJob {
   owner : @interop.ConversationIdentity
+  workspace : @common.Uri?
   epoch : Int32
   sig : String
   baseline : PdfDocument
@@ -822,6 +836,7 @@ pub(all) struct State {
   pdf_generation : Int32
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
+  pdf_manual_edits_outbox : Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)]
   explorer_mode : ExplorerMode
   search : @grep_search.State
   github_review : @github_review.State
@@ -897,6 +912,7 @@ pub fn State::accepts_pdf_callback(Self, Ctx, @interop.ConversationIdentity, Int
 pub fn State::accepts_review_context(Self, @mention_context.ReviewChanges) -> Bool
 pub fn State::accepts_watch(Self, Ctx, @common.Uri, String) -> Bool
 pub fn State::dismiss_office_selection(Self, Ctx, OfficeSelectionPreview) -> (@cmd.Cmd, Self)
+pub fn State::document_toolbar(Self, Ctx, @i18n.Locale, @mobile_shell.Form[Msg]) -> Map[String, @json.Json]?
 pub fn State::empty() -> Self
 pub fn State::has_pinned_office_selection(Self, Ctx) -> Bool
 pub fn State::is_pdf_text_editing(Self, Ctx) -> Bool
@@ -909,6 +925,7 @@ pub fn State::pending_region_feedback(Self, Ctx) -> RegionFeedbackDraft?
 pub fn State::prepare_owner(Self, @interop.ConversationIdentity, Array[@common.Uri], cloud_epoch? : Int32) -> Self
 pub fn State::retire_watcher(Self, @cmd.Emit[Msg], Ctx) -> (Self, @cmd.Cmd)
 pub fn State::start_office_region(Self, Ctx, @cmd.Emit[Msg]) -> (@cmd.Cmd, Self)
+pub fn State::take_pdf_manual_edits(Self) -> (Self, Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)])
 pub fn State::with_review_context_reveal(Self, @mention_context.ReviewChanges) -> Self
 pub fn State::with_review_navigation_destination(Self, Ctx, ChangedFile, Bool, cross_file? : Bool) -> Self
 

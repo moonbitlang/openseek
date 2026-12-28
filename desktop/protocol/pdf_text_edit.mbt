@@ -51,10 +51,61 @@ pub(all) struct EditPdfTextPayload {
 }
 
 ///|
+/// One UTF-8 byte-range replacement applied to a workspace `.typ` file.
+#derive(Debug, Eq)
+pub(all) struct PdfTypstHunk {
+  before_start : Int32
+  after_start : Int32
+  before : String
+  after : String
+}
+
+///|
+/// Verified patch record for a workspace `.typ` file updated alongside a PDF edit.
+#derive(Debug, Eq)
+pub(all) struct PdfTypstFilePatch {
+  path : String
+  source_file : String
+  before_sha256 : String
+  after_sha256 : String
+  hunks : Array[PdfTypstHunk]
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) enum PdfTypstRestoreDirection {
+  TypstUndo
+  TypstRedo
+}
+
+///|
+/// Optional `.typ` patch replay attached to a PDF history snapshot restore.
+#derive(Debug, Eq)
+pub(all) struct PdfTypstRestore {
+  direction : PdfTypstRestoreDirection
+  patches : Array[PdfTypstFilePatch]
+}
+
+///|
+/// Outcome of attempting to mirror a PDF edit back into its workspace Typst source.
+#derive(Debug, Eq)
+pub(all) enum PdfTypstSync {
+  NoTypstSource
+  TypstSynced(patches~ : Array[PdfTypstFilePatch])
+  TypstFallback(source_files~ : Array[String])
+}
+
+///|
 #derive(Debug, Eq)
 pub(all) enum PdfWriteRequest {
-  ReplaceText(EditPdfTextPayload)
-  RestoreSnapshot(path~ : String, expected_sig~ : String, data_base64~ : String)
+  ReplaceText(EditPdfTextPayload, workspace~ : String?)
+  RestoreSnapshot(
+    path~ : String,
+    workspace~ : String?,
+    expected_sig~ : String,
+    data_base64~ : String,
+    typst_restore~ : PdfTypstRestore?,
+  )
 }
 
 ///|
@@ -70,6 +121,7 @@ pub(all) enum EditPdfTextReply {
     data_base64~ : String,
     sig~ : String,
     lines~ : Array[PdfEditableLine],
+    typst_sync~ : PdfTypstSync,
   )
   PdfTextConflict(current_sig~ : String?)
   PdfTextRefused(message~ : String)
@@ -86,6 +138,21 @@ pub extend InspectPdfTextReply with ToJson::{to_json}
 
 ///|
 pub extend EditPdfTextPayload with ToJson::{to_json}
+
+///|
+pub extend PdfTypstHunk with ToJson::{to_json}
+
+///|
+pub extend PdfTypstFilePatch with ToJson::{to_json}
+
+///|
+pub extend PdfTypstRestoreDirection with ToJson::{to_json}
+
+///|
+pub extend PdfTypstRestore with ToJson::{to_json}
+
+///|
+pub extend PdfTypstSync with ToJson::{to_json}
 
 ///|
 pub extend PdfWriteRequest with ToJson::{to_json}
@@ -129,10 +196,26 @@ fn JsonObject::pdf_rect(
 }
 
 ///|
+fn JsonObject::exact_int(
+  self : JsonObject,
+  key : String,
+) -> Int32 raise @json.JsonDecodeError {
+  let raw = self.required_json(key)
+  let path = self.path.add_key(key)
+  let decoded : Int32 = @json.from_json(raw, path~)
+  guard raw is Number(number, ..) &&
+    number.is_finite() &&
+    number == decoded.to_double() else {
+    raise JsonDecodeError((path, "expected an integer"))
+  }
+  decoded
+}
+
+///|
 fn JsonObject::pdf_target(
   self : JsonObject,
 ) -> (Int32, String) raise @json.JsonDecodeError {
-  let page = self.required_int("page")
+  let page = self.exact_int("page")
   let id = self.required_string("block_id")
   guard page >= 1 && !id.is_empty() else {
     raise JsonDecodeError((self.path, "expected a PDF page and block ID"))
@@ -163,7 +246,7 @@ pub impl FromJson for PdfEditableSpan with fn from_json(json, path) {
   }
   {
     text: o.required_string("text"),
-    line_index: o.required_int("line_index"),
+    line_index: o.exact_int("line_index"),
     carets: o.required_array_of("carets"),
     min_y,
     max_y,
@@ -259,16 +342,155 @@ pub impl ToJson for EditPdfTextPayload with fn to_json(self) {
 }
 
 ///|
+pub impl ToJson for PdfTypstHunk with fn to_json(self) {
+  {
+    "before_start": Json(self.before_start),
+    "after_start": Json(self.after_start),
+    "before": Json(self.before),
+    "after": Json(self.after),
+  }
+}
+
+///|
+pub impl FromJson for PdfTypstHunk with fn from_json(json, path) {
+  let o = JsonObject::decode(json, path, "PdfTypstHunk")
+  let before_start = o.exact_int("before_start")
+  let after_start = o.exact_int("after_start")
+  guard before_start >= 0 && after_start >= 0 else {
+    raise JsonDecodeError((path, "invalid Typst byte offset"))
+  }
+  {
+    before_start,
+    after_start,
+    before: o.required_string("before"),
+    after: o.required_string("after"),
+  }
+}
+
+///|
+pub impl ToJson for PdfTypstFilePatch with fn to_json(self) {
+  {
+    "path": Json(self.path),
+    "source_file": Json(self.source_file),
+    "before_sha256": Json(self.before_sha256),
+    "after_sha256": Json(self.after_sha256),
+    "hunks": Json(self.hunks),
+  }
+}
+
+///|
+pub impl FromJson for PdfTypstFilePatch with fn from_json(json, path) {
+  let o = JsonObject::decode(json, path, "PdfTypstFilePatch")
+  let file_path = o.required_string("path")
+  let source_file = o.required_string("source_file")
+  let before_sha256 = o.required_string("before_sha256")
+  let after_sha256 = o.required_string("after_sha256")
+  let hunks : Array[PdfTypstHunk] = o.required_array_of("hunks")
+  guard !file_path.is_empty() &&
+    !source_file.is_empty() &&
+    !before_sha256.is_empty() &&
+    !after_sha256.is_empty() &&
+    !hunks.is_empty() else {
+    raise JsonDecodeError((path, "invalid Typst file patch"))
+  }
+  { path: file_path, source_file, before_sha256, after_sha256, hunks, }
+}
+
+///|
+pub impl ToJson for PdfTypstRestoreDirection with fn to_json(self) {
+  match self {
+    TypstUndo => "undo"
+    TypstRedo => "redo"
+  }
+}
+
+///|
+pub impl FromJson for PdfTypstRestoreDirection with fn from_json(json, path) {
+  match json {
+    String("undo") => TypstUndo
+    String("redo") => TypstRedo
+    _ =>
+      raise JsonDecodeError(
+        (path, "expected Typst restore direction \"undo\" or \"redo\""),
+      )
+  }
+}
+
+///|
+pub impl ToJson for PdfTypstRestore with fn to_json(self) {
+  { "direction": Json(self.direction), "patches": Json(self.patches) }
+}
+
+///|
+pub impl FromJson for PdfTypstRestore with fn from_json(json, path) {
+  let o = JsonObject::decode(json, path, "PdfTypstRestore")
+  let direction : PdfTypstRestoreDirection = @json.from_json(
+    o.required_json("direction"),
+    path=path.add_key("direction"),
+  )
+  let patches : Array[PdfTypstFilePatch] = o.required_array_of("patches")
+  guard !patches.is_empty() else {
+    raise JsonDecodeError((path, "expected Typst restore patches"))
+  }
+  { direction, patches, }
+}
+
+///|
+pub impl ToJson for PdfTypstSync with fn to_json(self) {
+  match self {
+    NoTypstSource => { "kind": "none" }
+    TypstSynced(patches~) => { "kind": "synced", "patches": Json(patches) }
+    TypstFallback(source_files~) =>
+      { "kind": "fallback", "source_files": Json(source_files) }
+  }
+}
+
+///|
+pub impl FromJson for PdfTypstSync with fn from_json(json, path) {
+  let o = JsonObject::decode(json, path, "PdfTypstSync")
+  match o.required_string("kind") {
+    "none" => NoTypstSource
+    "synced" => {
+      let patches : Array[PdfTypstFilePatch] = o.required_array_of("patches")
+      guard !patches.is_empty() else {
+        raise JsonDecodeError((path, "expected synced Typst patches"))
+      }
+      TypstSynced(patches~)
+    }
+    "fallback" => {
+      let source_files = o.required_string_array("source_files")
+      guard !source_files.is_empty() else {
+        raise JsonDecodeError((path, "expected fallback Typst source files"))
+      }
+      TypstFallback(source_files~)
+    }
+    _ =>
+      raise JsonDecodeError(
+        (path.add_key("kind"), "unknown Typst sync outcome"),
+      )
+  }
+}
+
+///|
 pub impl FromJson for PdfWriteRequest with fn from_json(json, path) {
   let object = JsonObject::decode(json, path, "PdfWriteRequest")
+  let workspace = object.optional_string("workspace")
   match object.required_string("kind") {
-    "replace" => ReplaceText(@json.from_json(json, path~))
-    "restore" =>
+    "replace" => ReplaceText(@json.from_json(json, path~), workspace~)
+    "restore" => {
+      let typst_restore = match object.optional_json("typst_restore") {
+        None | Some(Null) => None
+        Some(value) =>
+          Some(@json.from_json(value, path=path.add_key("typst_restore")))
+      }
       RestoreSnapshot(
         path=object.required_string("path"),
+        workspace~,
         expected_sig=object.required_string("expected_sig"),
         data_base64=object.required_string("restore_data_base64"),
+        typst_restore~,
       )
+    }
     _ => raise JsonDecodeError((path, "unknown PDF write operation"))
   }
 }
@@ -276,18 +498,35 @@ pub impl FromJson for PdfWriteRequest with fn from_json(json, path) {
 ///|
 pub impl ToJson for PdfWriteRequest with fn to_json(self) {
   match self {
-    ReplaceText(edit) => {
+    ReplaceText(edit, workspace~) => {
       let fields = edit.fields()
       fields["kind"] = "replace"
+      if workspace is Some(root) {
+        fields["workspace"] = Json(root)
+      }
       Json::object(fields)
     }
-    RestoreSnapshot(path~, expected_sig~, data_base64~) =>
-      {
+    RestoreSnapshot(
+      path~,
+      workspace~,
+      expected_sig~,
+      data_base64~,
+      typst_restore~,
+    ) => {
+      let fields : Map[String, Json] = {
         "kind": "restore",
         "path": Json(path),
         "expected_sig": Json(expected_sig),
         "restore_data_base64": Json(data_base64),
       }
+      if workspace is Some(root) {
+        fields["workspace"] = Json(root)
+      }
+      if typst_restore is Some(restore) {
+        fields["typst_restore"] = Json(restore)
+      }
+      Json::object(fields)
+    }
   }
 }
 
@@ -301,13 +540,18 @@ pub impl ToJson for EditPdfTextReply with fn to_json(self) {
         "block": block.map_or(null, b => Json(b)),
         "dirty_rect": Json(dirty_rect),
       }
-    PdfTextSaved(data_base64~, sig~, lines~) =>
-      {
+    PdfTextSaved(data_base64~, sig~, lines~, typst_sync~) => {
+      let fields : Map[String, Json] = {
         "kind": "saved",
         "data_base64": Json(data_base64),
         "sig": Json(sig),
         "lines": Json(lines),
       }
+      if !(typst_sync is NoTypstSource) {
+        fields["typst_sync"] = Json(typst_sync)
+      }
+      Json::object(fields)
+    }
     PdfTextConflict(current_sig~) =>
       {
         "kind": "conflict",
@@ -330,12 +574,18 @@ pub impl FromJson for EditPdfTextReply with fn from_json(json, path) {
         },
         dirty_rect=o.pdf_rect("dirty_rect"),
       )
-    "saved" =>
+    "saved" => {
+      let typst_sync = match o.optional_json("typst_sync") {
+        None | Some(Null) => NoTypstSource
+        Some(value) => @json.from_json(value, path=path.add_key("typst_sync"))
+      }
       PdfTextSaved(
         data_base64=o.required_string("data_base64"),
         sig=o.required_string("sig"),
         lines=o.required_array_of("lines"),
+        typst_sync~,
       )
+    }
     "conflict" => PdfTextConflict(current_sig=o.optional_string("current_sig"))
     "refused" => PdfTextRefused(message=o.required_string("message"))
     _ =>

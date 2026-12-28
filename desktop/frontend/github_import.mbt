@@ -404,13 +404,87 @@ fn github_failure(
 /// Fallback Web dialog used only by mobile shells that own `Sidebar` without
 /// native `Transfers` (e.g. Android's drawer `From GitHub repository` action).
 /// Desktop/Web leaves `native_open` false and uses the New Session tray menu.
-fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  if model.is_domestic_web() || @mobile_shell.owns(Transfers) {
-    return @html.nothing
-  }
-  guard model.github_import is Some(p) && p.native_open else {
-    return @html.nothing
-  }
+fn github_import_dialog(
+  dispatch : @cmd.Emit[Msg],
+  state : @rabbita.Val[Model],
+) -> @rabbita.Val[@html.Html] {
+  let input = state.map(model => {
+    guard !model.is_domestic_web() &&
+      !@mobile_shell.owns(Transfers) &&
+      model.github_import is Some(p) &&
+      p.native_open else {
+      return None
+    }
+    Some((model, p))
+  })
+  let emit = dispatch.map(m => GithubImport(m))
+  let owner = @select.component(
+    input.map(active => {
+      guard active is Some((model, p)) && p.connected else { return None }
+      Some(@select.Input::{
+        label: github_text(
+          model.locale,
+          "Owner",
+          "所有者",
+          "擁有者",
+          "所有者",
+          "Propietario",
+        ),
+        selected: p.owner,
+        choices: p
+        .owners(model.locale)
+        .map(pair => {
+          let (value, label) = pair
+          @select.Choice::{
+            value,
+            key: value,
+            label,
+            available: p.busy is None,
+          }
+        }),
+      })
+    }),
+    id="github-import-owner",
+    emit.map(value => Owner(value)),
+  )
+  let branch = @select.component(
+    input.map(active => {
+      guard active is Some((model, p)) && p.selected is Some(_) else {
+        return None
+      }
+      Some(@select.Input::{
+        label: github_branch_label(model.locale),
+        selected: p.branch,
+        choices: p.branches.map(value => @select.Choice::{
+          value,
+          key: value,
+          label: value,
+          available: p.busy is None,
+        }),
+      })
+    }),
+    id="github-import-branch",
+    emit.map(value => Branch(value)),
+  )
+  input.view3(owner, branch, (active, owner, branch) => {
+    guard active is Some((model, p)) else { return @html.nothing }
+    github_import_view(dispatch, model, p, owner, branch)
+  })
+}
+
+///|
+fn github_branch_label(locale : @i18n.Locale) -> String {
+  github_text(locale, "Branch", "分支", "分支", "ブランチ", "Rama")
+}
+
+///|
+fn github_import_view(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  p : GithubPicker,
+  owner : @html.Html,
+  branch : @html.Html,
+) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => GithubImport(m))
   let busy = p.busy is Some(_)
@@ -422,20 +496,6 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     es : String,
   ) -> String {
     github_text(locale, en, zh, tw, ja, es)
-  }
-  fn pick(
-    label : String,
-    current : String,
-    options : Array[(String, String)],
-    change : (String) -> GithubPickerMsg,
-  ) -> @html.Html {
-    @rui.native_select(
-      aria_label=label,
-      value=current,
-      disabled=busy,
-      on_change=emit.map(change),
-      options.map(o => @rui.native_select_option(value=o.0, o.1)),
-    )
   }
   let repo_label = text(
     "Repository", "仓库", "儲存庫", "リポジトリ", "Repositorio",
@@ -455,19 +515,13 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
   )
   let body : Array[@html.Html] = []
   if p.connected {
-    let owners = p.owners(locale)
     let search = text(
       "Filter repositories", "筛选仓库", "篩選儲存庫", "リポジトリを絞り込む",
       "Filtrar repositorios",
     )
     body.push(
       @html.div(class="picker-location-bar", [
-        pick(
-          text("Owner", "所有者", "擁有者", "所有者", "Propietario"),
-          p.owner,
-          owners,
-          owner => Owner(owner),
-        ),
+        owner,
         @rui.input(
           class="toolbar-filter",
           placeholder=search,
@@ -482,26 +536,20 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     let repos = p.visible_repos()
     let rows = repos.map(r => {
       let selected = p.selected is Some(repo) && r.full_name == repo.full_name
-      @project_picker.picker_row(
+      @ui.picker_row(
         r.full_name,
         @icons.icon(@icons.icon_github),
+        Compact(emit(Select(r)), disabled=busy),
         selected~,
-        disabled=busy,
-        on_click=emit(Select(r)),
         attrs=@html.Attrs::build().aria_pressed(selected.to_string()),
       )
     })
     if rows.is_empty() && !p.loading_repos && p.error is None {
       rows.push(
-        @html.div(
-          class="picker-empty",
-          attrs=@html.Attrs::build().role("status"),
-          @html.span(
-            class="picker-empty-title",
-            text(
-              "No repositories found", "未找到仓库", "找不到儲存庫", "リポジトリが見つかりません",
-              "No se encontraron repositorios",
-            ),
+        @project_picker.picker_empty(
+          text(
+            "No repositories found", "未找到仓库", "找不到儲存庫", "リポジトリが見つかりません",
+            "No se encontraron repositorios",
           ),
         ),
       )
@@ -532,22 +580,10 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
       ),
     )
   } else if p.loading_repos {
-    body.push(
-      @html.div(
-        class="picker-empty",
-        attrs=@html.Attrs::build().role("status"),
-        loading,
-      ),
-    )
+    body.push(@project_picker.picker_empty(loading))
   }
   if p.selected is Some(_) {
-    let branch_label = text(
-      "Branch", "分支", "分支", "ブランチ", "Rama",
-    )
-    let branch_controls = [
-      @html.span(branch_label),
-      pick(branch_label, p.branch, p.branches.map(b => (b, b)), b => Branch(b)),
-    ]
+    let branch_controls = [@html.span(github_branch_label(locale)), branch]
     if p.next_branch_page is Some(_) {
       branch_controls.push(
         @rui.button(
@@ -652,44 +688,44 @@ fn github_import_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html 
     @sidebar_messages.text(locale, Import)
   }
   let title = @sidebar_messages.text(locale, ImportGithub)
-  @rui.dialog(
+  @ui.management_dialog(
     id="github-import-dialog",
-    class="dialog-size-medium dialog-scroll-layout",
+    title=Some(title),
+    title_id="github-import-title",
+    size=Medium,
+    scroll=ScrollableBody,
+    body_class="picker-content",
     show_close=!creating,
     closedby=if creating { "none" } else { "any" },
     close_label=text("Close", "关闭", "關閉", "閉じる", "Cerrar"),
     on_close=_ => emit(Close),
     on_cancel=emit(Close),
-    attrs=@html.Attrs::build().aria_labelledby("github-import-title"),
-    [
-      @rui.dialog_header([@rui.dialog_title(id="github-import-title", title)]),
-      @html.div(class="picker-content dialog-scroll-body dialog-content", body),
-      @rui.dialog_footer(class="picker-footer", [
-        @html.div(
-          class="picker-current-location",
-          if p.selected is Some(repo) {
-            [
-              @html.span(class="picker-current-label", repo_label),
-              @html.span(class="picker-current-path", repo.full_name),
-            ]
-          } else {
-            []
-          },
+    footer=@rui.dialog_footer(class="picker-footer", [
+      @html.div(
+        class="picker-current-location",
+        if p.selected is Some(repo) {
+          [
+            @html.span(class="picker-current-label", repo_label),
+            @html.span(class="picker-current-path", repo.full_name),
+          ]
+        } else {
+          []
+        },
+      ),
+      @html.div(class="picker-actions", [
+        @rui.button(
+          variant=Outline,
+          disabled=creating,
+          on_click=emit(Close),
+          text("Cancel", "取消", "取消", "キャンセル", "Cancelar"),
         ),
-        @html.div(class="picker-actions", [
-          @rui.button(
-            variant=Outline,
-            disabled=creating,
-            on_click=emit(Close),
-            text("Cancel", "取消", "取消", "キャンセル", "Cancelar"),
-          ),
-          @rui.button(
-            disabled=busy || p.selected is None,
-            on_click=emit(Confirm),
-            caption,
-          ),
-        ]),
+        @rui.button(
+          disabled=busy || p.selected is None,
+          on_click=emit(Confirm),
+          caption,
+        ),
       ]),
-    ],
+    ]),
+    body,
   )
 }

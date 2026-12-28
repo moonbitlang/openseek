@@ -242,7 +242,7 @@ fn show_tab_impl(
     TabOffice(document~, sig~) =>
       @cmd.batch([
         clear_document(),
-        show_office_document(dispatch, ctx.owner, state, path, document, sig),
+        show_office_document(dispatch, ctx, state, path, document, sig),
       ])
     TabPdf(document~, sig~) =>
       @cmd.batch([
@@ -1779,8 +1779,14 @@ pub fn subscriptions(
   state : State,
   ctx : Ctx,
   dispatch : @cmd.Emit[Msg],
+  viewer_visible~ : Bool,
 ) -> @sub.Sub {
   @sub.batch([
+    if viewer_visible {
+      pdf_password_subscription(state, ctx)
+    } else {
+      @sub.none
+    },
     if !state.polled_files(ctx).is_empty() {
       @sub.every(2000, dispatch(RefreshExternalFiles))
     } else {
@@ -2237,6 +2243,7 @@ pub fn sync(
         pdf_generation: state.pdf_generation,
         pdf_jobs: state.pdf_jobs,
         pdf_recovery: state.pdf_recovery,
+        pdf_manual_edits_outbox: state.pdf_manual_edits_outbox,
         excel_copy_generation: state.excel_copy_generation,
         explorer_mode: state.explorer_mode,
         search: state.search.reset_checkout(),
@@ -2370,7 +2377,12 @@ pub fn sync(
       _ => state
     }
   } else {
-    { ..state, placement: state.placement.reconcile(ctx.placement), }
+    let placement = state.placement.reconcile(ctx.placement)
+    if placement == state.placement {
+      state
+    } else {
+      { ..state, placement, }
+    }
   }
   // `clear_viewer` ran when the checkout disappeared. Once the same owner is
   // repaired, put its active tab back on screen and revalidate every cached
@@ -2420,10 +2432,13 @@ pub fn sync(
       restore_cmd,
     )
   } else if checkout_ready {
-    (
-      { ..state, placement: state.placement.reconcile(ctx.placement), },
-      @cmd.none,
-    )
+    let placement = state.placement.reconcile(ctx.placement)
+    let state = if placement == state.placement {
+      state
+    } else {
+      { ..state, placement, }
+    }
+    (state, @cmd.none)
   } else {
     (state, @cmd.none)
   }
@@ -2450,7 +2465,11 @@ pub fn sync(
         )
       None => ctx.owner.host() is Some(_) || explorer_reopened
     })
-  let state = { ..state, explorer_was_visible: explorer_is_visible, }
+  let state = if state.explorer_was_visible == explorer_is_visible {
+    state
+  } else {
+    { ..state, explorer_was_visible: explorer_is_visible, }
+  }
   // The mode selection survives re-rooting, but its inventory does not. Load
   // it when Changes is visible, and refresh a ready snapshot when reopening
   // after its root watch was parked. Failed requests only retry on an explicit
@@ -2502,9 +2521,16 @@ pub fn sync(
     state.docs.get(file)
     is Some({ review: Some({ view_mode: ReviewDiff, .. }), .. })
   })
-  let state = { ..state, review_context, review_context_reveal, }.sync_semantic_review(
-    ctx,
-  )
+  let state = if (
+      physical_equal(state.review_context, review_context) ||
+      state.review_context == review_context
+    ) &&
+    state.review_context_reveal == review_context_reveal {
+    state
+  } else {
+    { ..state, review_context, review_context_reveal, }
+  }
+  let state = state.sync_semantic_review(ctx)
   let (github_review_cmd, state) = sync_github_review(dispatch, state, ctx)
   let (state, package_graph_cmd) = sync_package_graph(dispatch, state, ctx)
   let (navigation_cmd, state) = sync_review_navigation_destination(
@@ -2643,10 +2669,19 @@ pub fn update(
   } else {
     @cmd.none
   }
-  (
-    @cmd.batch([cmd, restore, restore_changes]),
-    { ..next, tree_focus: focus, change_tree_focus: change_focus, },
-  )
+  let next = if focus == next.tree_focus &&
+    change_focus == next.change_tree_focus {
+    next
+  } else {
+    { ..next, tree_focus: focus, change_tree_focus: change_focus, }
+  }
+  let combined = if physical_equal(restore, @cmd.none) &&
+    physical_equal(restore_changes, @cmd.none) {
+    cmd
+  } else {
+    @cmd.batch([cmd, restore, restore_changes])
+  }
+  (combined, next)
 }
 
 ///|
@@ -2902,11 +2937,19 @@ fn update_inner(
         ctx.active_file == Some(path) &&
         ctx.active_history_diff is None &&
         state.docs.get(path) is Some({ state: TabOffice(document~, ..), .. }) &&
-        office_zoom_preference(state, path, document.kind).fit_width else {
+        office_zoom_preference(state, path, document.kind, narrow=ctx.narrow).fit_width else {
+        return (@cmd.none, state)
+      }
+      let target : OfficeZoomPreference = {
+        fit_width: true,
+        fit_page: false,
+        zoom,
+      }
+      if state.office_zoom_preferences.get(path) == Some(target) {
         return (@cmd.none, state)
       }
       let preferences = state.office_zoom_preferences.copy()
-      preferences[path] = { fit_width: true, fit_page: false, zoom, }
+      preferences[path] = target
       (@cmd.none, { ..state, office_zoom_preferences: preferences, })
     }
     OfficeNotesToggled =>
@@ -3026,17 +3069,23 @@ fn update_inner(
     OfficeZoomChanged(raw) => {
       let zoom = @string.parse_int(raw) catch { _ => return (@cmd.none, state) }
       let pdf = active_pdf_document(state, ctx) is Some(_)
-      let bounded = zoom.clamp(
-        min=if pdf { 25 } else { 10 },
-        max=if pdf { 400 } else { 200 },
-      )
+      let (min, max) = office_zoom_bounds(pdf)
+      let bounded = zoom.clamp(min~, max~)
+      let target : OfficeZoomPreference = {
+        fit_width: false,
+        fit_page: false,
+        zoom: bounded,
+      }
+      if state.office_zoom == bounded &&
+        (match ctx.active_file {
+          Some(path) => state.office_zoom_preferences.get(path) == Some(target)
+          None => true
+        }) {
+        return (@cmd.none, state)
+      }
       let preferences = state.office_zoom_preferences.copy()
       if ctx.active_file is Some(path) {
-        preferences[path] = {
-          fit_width: false,
-          fit_page: false,
-          zoom: bounded,
-        }
+        preferences[path] = target
       }
       let next = {
         ..state,
@@ -3102,7 +3151,7 @@ fn update_inner(
         ..state,
         office_prefer_system_fonts: !state.office_prefer_system_fonts,
       }
-      (refresh_office_visual(next, ctx, dispatch), next)
+      (refresh_office_visual(next, ctx, dispatch, refresh_pages=true), next)
     }
     PullRequestUpdated => {
       let (comments, state) = update_inner(
@@ -3669,7 +3718,7 @@ fn update_inner(
           removed_directory_reads[path] = RetryAfterReply
           (@cmd.none, { ..selected, removed_directory_reads, })
         } else if state.children.contains(path) {
-          (focus_breadcrumb_entry_after_render(0), selected)
+          (focus_after_render(breadcrumb_entry_id(0)), selected)
         } else if state.loading.contains(path) {
           (@cmd.none, selected)
         } else {
@@ -3830,7 +3879,7 @@ fn update_inner(
         }
         let breadcrumb_cmd = if state.highlighted is Some(highlighted) &&
           highlighted == path {
-          focus_breadcrumb_entry_after_render(0)
+          focus_after_render(breadcrumb_entry_id(0))
         } else {
           @cmd.none
         }
@@ -4671,14 +4720,7 @@ fn update_inner(
             TabOffice(document~, sig~) =>
               @cmd.batch([
                 clear_document(),
-                show_office_document(
-                  dispatch,
-                  ctx.owner,
-                  state,
-                  path,
-                  document,
-                  sig,
-                ),
+                show_office_document(dispatch, ctx, state, path, document, sig),
               ])
             TabPdf(document~, sig~) =>
               if reused_mounted_pdf {

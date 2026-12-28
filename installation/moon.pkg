@@ -7,8 +7,10 @@ import {
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/semaphore",
   "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/path",
+  "moonbitlang/x/crypto",
 }
 
 import {

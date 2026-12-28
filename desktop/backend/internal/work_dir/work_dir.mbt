@@ -157,6 +157,49 @@ pub async fn session_review_base(
 }
 
 ///|
+async fn canonical_dir(path : @pathx.Absolute) -> @pathx.Absolute {
+  let resolved = @fs.realpath(path.0) catch { _ => return path.normalize() }
+  @pathx.Path(resolved).to_absolute().unwrap_or(path).normalize()
+}
+
+///|
+async fn same_directory(
+  left : @pathx.Absolute,
+  right : @pathx.Absolute,
+) -> Bool {
+  let left = canonical_dir(left)
+  let right = canonical_dir(right)
+  let relative = left.relative_to(root=right) catch { _ => return false }
+  relative is Some(relative) && relative.is_root()
+}
+
+///|
+/// Accept a session's own bound worktree checkout directory under a registered
+/// workspace, mirroring standalone conversations that accept either the
+/// workspace scope or the session's concrete directory.
+async fn bound_worktree_dir(
+  session : String,
+  workspace : @pathx.Absolute,
+  workspaces~ : @workspaces.Registry,
+) -> @pathx.Path? {
+  let canonical = canonical_dir(workspace)
+  let mut best : @pathx.Absolute? = None
+  for registered in workspaces.registered() {
+    let inside = (canonical.relative_to(root=registered) catch { _ => None })
+      is Some(_)
+    guard inside else { continue }
+    if best is Some(current) && current.0.length() >= registered.0.length() {
+      continue
+    }
+    best = Some(registered)
+  }
+  guard best is Some(project) else { return None }
+  guard @worktree.tree_dir(project, session) is Some(bound) else { return None }
+  guard same_directory(bound, canonical) else { return None }
+  Some(bound.to_path())
+}
+
+///|
 /// Resolve a workspace-relative `relative` against the session's workspace
 /// directory, returning the absolute path or `None` when the session id is
 /// unsafe or `relative` would escape the workspace. Before a session record
@@ -182,6 +225,8 @@ pub async fn resolve_in_workspace(
     } else if workspaces.registered_dir(workspace) is Some(dir) {
       // A session bound to a worktree still roots in that checkout.
       @worktree.tree_dir(dir, session).map(root => root.to_path())
+    } else if bound_worktree_dir(session, workspace, workspaces~) is Some(dir) {
+      Some(dir)
     } else {
       // Process-local cwd authorized by a host-owned subsystem.
       host_workspace_authorizations.resolve(session, workspace)

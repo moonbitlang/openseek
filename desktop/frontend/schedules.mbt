@@ -72,9 +72,7 @@ priv struct SchedulePage {
 }
 
 ///|
-fn Model::schedule_selector(
-  self : Model,
-) -> @source_selector.Input[ScheduleOwner] {
+fn Model::schedule_selector(self : Model) -> @select.Input[ScheduleOwner] {
   let cloud = if self.relay_account() is Some(_) &&
     self.cloud_account() is Some(account) {
     Some(ScheduleOwner::Cloud(Some(account), self.account_epoch))

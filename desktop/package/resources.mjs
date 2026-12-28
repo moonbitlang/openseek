@@ -30,7 +30,12 @@ const ExpectedBuiltinSkills = {
   },
   "moonbit-community-proton": {
     module: "moonbit-community/proton",
-    version: "0.1.0",
+    version: "0.2.0",
+    files: ["SKILL.md", ".mooncakes.json"],
+  },
+  "moonbit-community-three": {
+    module: "moonbit-community/three",
+    version: "0.2.1",
     files: ["SKILL.md", ".mooncakes.json"],
   },
 };

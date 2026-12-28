@@ -151,9 +151,8 @@ private struct CloudChatRow: View {
     var body: some View {
         let pinned = chat.pinned == true
         let row = Button { model.openCloudChat(chat.id) } label: {
-            Text(verbatim: chat.title)
+            Text(verbatim: chat.title).lineLimit(1)
                 .font(.body.weight(chat.current ? .medium : .regular))
-                .lineLimit(1).truncationMode(.tail)
                 .padding(.leading, indented || pinned ? 40 : 16).padding(.trailing, 16).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                 .overlay(alignment: .leading) {

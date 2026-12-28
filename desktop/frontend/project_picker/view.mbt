@@ -113,12 +113,7 @@ pub fn view(
                 }),
             ),
             if error is Some(message) {
-              @html.div(
-                class="form-row-description danger",
-                style=["margin-top:var(--space-3)"],
-                attrs=@html.Attrs::build().role("alert"),
-                message,
-              )
+              @ui.inline_error(message, announce=Alert)
             } else {
               @html.nothing
             },
@@ -168,13 +163,12 @@ fn picker_contents(
       row_attrs
     }
     rows.push(
-      picker_row(
+      @ui.picker_row(
         name.to_string(),
         @icons.icon(@icons.icon_folder),
+        Compact(emit(Navigate(target)), disabled=picker.loading),
         attrs=row_attrs,
         selected~,
-        disabled=picker.loading,
-        on_click=emit(Navigate(target)),
         trailing=@html.span(
           class="picker-row-chevron",
           attrs=@html.Attrs::build().aria_hidden("true"),
@@ -326,13 +320,12 @@ fn path_editor(
     ),
     @rui.input_group_addon(
       align=InputInlineEnd,
-      @html.button(
-        class="picker-path-editor-cancel",
-        type_="button",
-        title=ui(locale, CancelPathEditing),
-        on_click=emit(CancelPathEdit),
-        attrs=@html.Attrs::build().aria_label(ui(locale, CancelPathEditing)),
+      @ui.icon_button(
+        ui(locale, CancelPathEditing),
         @icons.icon(@icons.icon_close),
+        size=Action,
+        class="picker-path-editor-cancel",
+        on_click=emit(CancelPathEdit),
       ),
     ),
   ])
@@ -379,16 +372,15 @@ fn new_folder_row(
           }
         }),
     ),
-    @html.button(
+    @rui.button(
       class="picker-create-cancel",
-      type_="button",
+      variant=Outline,
       disabled=picker.loading,
       on_click=emit(CancelCreateFolder),
       ui(locale, CancelLabel),
     ),
-    @html.button(
+    @rui.button(
       class="picker-create-submit",
-      type_="button",
       disabled=picker.loading || !valid,
       on_click=emit(CreateFolder),
       if picker.loading {
@@ -407,10 +399,7 @@ fn empty_view(
   filter_active : Bool,
 ) -> @html.Html {
   let (title, detail) = picker.empty_message(locale, filter_active)
-  @html.div(class="picker-empty", attrs=@html.Attrs::build().role("status"), [
-    @html.div(class="picker-empty-title", title),
-    @html.div(class="picker-empty-detail", detail),
-  ])
+  picker_empty(title, detail~)
 }
 
 ///|

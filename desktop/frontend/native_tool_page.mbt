@@ -19,11 +19,7 @@ priv enum NativeToolContent {
   Data(NativeData)
   Engine(NativeEngine)
   Skills(@skills.State, @skills.Input)
-  Schedules(
-    SchedulePage,
-    Array[@common.Uri],
-    @source_selector.Input[ScheduleOwner],
-  )
+  Schedules(SchedulePage, Array[@common.Uri], @select.Input[ScheduleOwner])
 }
 
 ///|

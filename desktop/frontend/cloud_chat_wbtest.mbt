@@ -9,7 +9,7 @@ fn integrated_cloud_model() -> Model {
         id: "cloud-a",
         title: Some("Cloud conversation"),
         updated_at: Some(100),
-        project_id: None,
+        location: Known(Standalone),
         github_resource: None,
         scheduled: false,
         pull_requests: [],
@@ -352,7 +352,7 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
           id: "cloud-a",
           title: Some("Older cloud"),
           updated_at: Some(100),
-          project_id: None,
+          location: Known(Standalone),
           github_resource: None,
           scheduled: false,
           pull_requests: [],
@@ -366,7 +366,7 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
           id: "cloud-b",
           title: Some("Newer cloud"),
           updated_at: Some(300),
-          project_id: None,
+          location: Known(Standalone),
           github_resource: None,
           scheduled: false,
           pull_requests: [],
@@ -827,7 +827,7 @@ test "managed local Chats start Cloud even when browsing Work" {
   })
   let model = model.replace_conversation({
     ..model.find_conversation(channel, "desktop-test").unwrap(),
-    checkout_location: Project(root=managed),
+    checkout: project_checkout(managed),
   })
   let model = model.activate(channel, "desktop-test", managed)
   let (_, created) = update(test_dispatch(), NewChatRequested, model)
@@ -844,10 +844,12 @@ test "a Cloud Quick Open pick opens its file before panel reconciliation" {
   let cloud = integrated_cloud_model()
   assert_true(cloud.cloud_selected())
   assert_true(
-    QuickOpen(@quick_open.Pick(0)).opens_file_before_panel_reconciliation(cloud),
+    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
+      cloud,
+    ),
   )
   assert_false(
-    QuickOpen(@quick_open.Move(1)).opens_file_before_panel_reconciliation(cloud),
+    QuickOpenDismissed(seq=1).opens_file_before_panel_reconciliation(cloud),
   )
 }
 
@@ -1009,7 +1011,7 @@ test "Cloud foreground Listed bounds PR lookups to newly visible session URLs" {
     id: "cloud-a",
     title: Some("Existing"),
     updated_at: None,
-    project_id: None,
+    location: Known(Standalone),
     github_resource: None,
     scheduled: false,
     pull_requests: [pr_old],

@@ -17,7 +17,11 @@ pub fn chord_view(Array[String], compact? : Bool) -> @html.Html
 
 pub fn component(open~ : @rabbita.Val[Bool], locale~ : @rabbita.Val[@i18n.Locale], is_apple~ : Bool, is_desktop~ : Bool, on_close~ : @cmd.Cmd, on_open_sub? : (@cmd.Cmd) -> @sub.Sub) -> @rabbita.Val[@html.Html]
 
+pub fn edit_path_hint(@i18n.Locale, String, is_apple~ : Bool) -> String
+
 pub fn sections(locale~ : @i18n.Locale, is_apple~ : Bool, is_desktop~ : Bool) -> Array[Section]
+
+pub fn terminal_hint(@i18n.Locale, String, is_apple~ : Bool) -> String
 
 pub fn text(@i18n.Locale, Message) -> String
 

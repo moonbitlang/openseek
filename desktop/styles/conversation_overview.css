@@ -113,13 +113,7 @@ main:has(> .conv-overview) {
 /* The disclosure chevrons of the cards and of the changes card's folds. */
 .conv-overview-card-title>.icon,
 .conv-changes-fold>.icon {
-  transform: rotate(-90deg);
   transition: transform var(--drawer-duration) var(--drawer-easing);
-}
-
-.conv-overview-card-title.open>.icon,
-.conv-changes-fold.open>.icon {
-  transform: none;
 }
 
 .conv-overview-card-title>.icon {

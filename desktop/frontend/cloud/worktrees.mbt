@@ -12,8 +12,24 @@ impl FromJson for WorktreeAvailabilityReply with fn from_json(json, path) {
 }
 
 ///|
+fn State::draft_worktree_control(
+  self : State,
+  c : Creation,
+) -> @composer.WorktreeControl? {
+  @composer.WorktreeControl::resolve(
+    c.destination.initial_location(),
+    empty=true,
+    draft=c.worktree,
+    busy=self.creating_session(),
+  )
+}
+
+///|
 pub fn State::draft_worktree_mode(self : State) -> Bool? {
-  self.creation.bind(c => c.worktree.draft_mode(c.availability))
+  guard self.creation is Some(c) else { return None }
+  self
+  .draft_worktree_control(c)
+  .bind(control => control.draft_mode(c.availability))
 }
 
 ///|

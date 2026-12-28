@@ -45,15 +45,15 @@ fn ForkAction::render(
   } else {
     label
   }
-  @html.button(
+  @ui.icon_button(
+    label,
     class="message-copy message-fork",
-    type_="button",
+    size=Action,
     title=tooltip,
     disabled=self.disabled,
-    attrs=@html.Attrs::build().aria_label(label),
     on_click=fork(self.through),
     if self.pending {
-      @html.span(class="message-fork-spinner", @icons.icon(@icons.icon_loading))
+      @html.span(class="spinner-icon", @icons.icon(@icons.icon_loading))
     } else {
       @icons.icon(@icons.icon_message_fork)
     },
