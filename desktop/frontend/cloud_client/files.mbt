@@ -455,3 +455,30 @@ pub async fn download_file(
   check_status(response.code)
   data.binary()
 }
+
+///|
+/// Replace existing files together, returning the new revisions in request order.
+pub async fn commit_files(
+  token : String,
+  session : String,
+  changes : Array[@protocol.WorkspaceChange],
+) -> Array[String]? {
+  let reply = request(
+    cloud_origin,
+    "/v1/sessions/\{@uri.encode_component(session)}/files/commit",
+    Post,
+    token~,
+    body=ToJson::to_json(changes),
+  ) catch {
+    RequestError(Http(404 | 412)) => return None
+    error => raise error
+  }
+  let revisions : Array[String] = @json.from_json(reply) catch {
+    _ => raise RequestError(Malformed)
+  }
+  guard revisions.length() == changes.length() &&
+    revisions.all(sig => !sig.is_empty()) else {
+    raise RequestError(Malformed)
+  }
+  Some(revisions)
+}

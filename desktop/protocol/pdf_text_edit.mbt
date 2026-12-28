@@ -594,3 +594,22 @@ pub impl FromJson for EditPdfTextReply with fn from_json(json, path) {
       )
   }
 }
+
+///|
+/// Client-side layout operations. Document bytes travel separately via structured clone.
+#derive(ToJson, FromJson)
+pub(all) enum PdfLayoutRequest {
+  Inspect
+  Preview(EditPdfTextPayload)
+  Save(PdfWriteRequest)
+}
+
+///|
+#derive(ToJson, FromJson)
+pub(all) enum PdfLayoutReply {
+  Lines(Array[PdfEditableLine])
+  Prepared(Array[PdfEditableLine], PdfTypstSync, Array[WorkspaceChange])
+  Encrypted
+  Failed(String)
+  Edit(EditPdfTextReply)
+}

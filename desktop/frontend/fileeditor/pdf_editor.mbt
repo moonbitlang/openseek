@@ -377,11 +377,7 @@ async fn PdfEditor::render(self : PdfEditor, revision : Int32) -> Unit {
   let original = self.input.line
   let edit = self.input.edit(view.path, view.sig)
   let text = self.input.text
-  let reply = @interop.bridge_request(
-    view.channel,
-    @commands.fs_preview_pdf_text,
-    edit,
-  )
+  let reply = (view.preview)(edit)
   guard current() else { return }
   guard reply is PdfTextPreview(data_base64~, block~, dirty_rect~) else {
     self.message(
@@ -404,6 +400,7 @@ async fn PdfEditor::render(self : PdfEditor, revision : Int32) -> Unit {
     return
   }
   canvas.set_attribute("class", "pdf-inplace-preview")
+  canvas.set_attribute("data-testid", "pdf-edit-preview")
   self.layer.replace_child(canvas.as_node(), self.canvas.as_node())
   self.canvas = canvas
   self.rendered = text

@@ -140,6 +140,8 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
     #|
     #|Repeated loop item
     #|
+  // The first edit grows past the viewer limit. Subsequent edits must still sync.
+  let typ_initial = typ_initial.pad_end(@files.MaxEditorFileBytes, ' ')
   let typ_path = "\{dir}/deck.typ"
   write_text_fixture(typ_path, typ_initial)
   let initial_pdf = build_typst_mapped_pdf_fixture(typ_initial)

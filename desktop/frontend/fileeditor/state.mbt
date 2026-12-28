@@ -544,7 +544,7 @@ pub(all) struct State {
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
   pdf_manual_edits_outbox : Array[
-    (@interop.ConversationKey, @mention_context.PdfManualEdit),
+    (@interop.ConversationIdentity, @mention_context.PdfManualEdit),
   ]
   // The explorer's Files/Changes/Search selection. The selection survives a
   // conversation switch; checkout-derived inventories do not (see `sync`).
@@ -854,7 +854,10 @@ pub fn State::empty() -> State {
 ///|
 pub fn State::take_pdf_manual_edits(
   self : State,
-) -> (State, Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)]) {
+) -> (
+  State,
+  Array[(@interop.ConversationIdentity, @mention_context.PdfManualEdit)],
+) {
   if self.pdf_manual_edits_outbox.is_empty() {
     (self, [])
   } else {
@@ -1005,6 +1008,7 @@ pub(all) struct Ctx {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   cloud_files : CloudFiles?
+  cloud_scheduled : Bool
   cloud_overview_open : Bool
   feedback_enabled : Bool
   // The current placement incarnation for filesystem request/reply fencing.
@@ -1297,6 +1301,12 @@ pub(all) enum Msg {
     generation~ : Int32,
     edit~ : @protocol.EditPdfTextPayload,
   )
+  PdfCloudWrite(
+    path~ : @common.Uri,
+    job~ : PdfJob,
+    page~ : Int32,
+    action~ : PdfCloudAction,
+  )
   PdfTextEditFinished(
     owner~ : @interop.ConversationIdentity,
     epoch~ : Int32,
@@ -1304,7 +1314,7 @@ pub(all) enum Msg {
     sig~ : String,
     generation~ : Int32,
     page~ : Int32,
-    result~ : Result[@protocol.EditPdfTextReply, Failure],
+    result~ : Result[PdfSaved, Failure],
   )
   // Expand or collapse a directory row in the file tree; the first expansion
   // lazily lists the directory through the host.

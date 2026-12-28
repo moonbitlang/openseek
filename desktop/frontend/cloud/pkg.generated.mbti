@@ -16,6 +16,7 @@ import {
   "openseek_desktop/frontend/engine_session",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/mention_context",
   "openseek_desktop/frontend/transcript",
   "openseek_desktop/frontend/user_questions",
   "openseek_desktop/protocol",
@@ -164,6 +165,7 @@ pub enum ControlStreamEvent {
 
 #derive(Eq)
 pub(all) struct Conversation {
+  pdf_manual_edits : Array[@mention_context.PdfManualEdit]
   records : Array[Record]
   other_history : CachedTranscript?
   history_restore_range : (Int32, Int32)?

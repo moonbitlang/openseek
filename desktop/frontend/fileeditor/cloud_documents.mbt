@@ -220,6 +220,8 @@ pub fn forget_cloud_files(
         state.download
       },
       cloud_documents,
+      pdf_jobs: prune_cloud_uri_map(state.pdf_jobs, prune_scope),
+      pdf_recovery: prune_cloud_uri_map(state.pdf_recovery, prune_scope),
       office_outlines,
       office_slide_notes,
       office_slides,
