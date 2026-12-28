@@ -1493,7 +1493,7 @@ private let pageFixtureHTML = """
         XCTAssertEqual(loading.header.file, ready.header.file)
         let toolbar = try XCTUnwrap(ready.tools)
         XCTAssertTrue(try XCTUnwrap(toolbar.paging).previous.disabled)
-        let search = MobileCommand.edit(.documentToolbar, token: ready.header.token, id: toolbar.search.id, value: "Second").wire
+        let search = MobileCommand.edit(.documentToolbar, token: ready.header.token, id: try XCTUnwrap(toolbar.search).id, value: "Second").wire
         XCTAssertEqual(search.domain, "documentToolbar")
         XCTAssertEqual(search.action, "query")
         XCTAssertEqual(search.data["value"] as? String, "Second")

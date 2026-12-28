@@ -600,16 +600,27 @@ fn sync_semantic_review_scroll_left(scroll_left : Double) -> Unit {
 fn semantic_diff_options(
   layout : ReviewDiffLayout,
 ) -> @viewer.DiffEditorOptions {
+  let effective_layout = if viewer_state.mobile_narrow {
+    viewer_state.mobile_diff_layout
+  } else {
+    layout
+  }
+  let diff_wrap = if viewer_state.mobile_narrow && viewer_state.mobile_soft_wrap {
+    @viewer.Inherit
+  } else {
+    @viewer.Off
+  }
   @viewer.DiffEditorOptions(
     editor_options=current_diff_pane_options(),
-    layout=match layout {
+    layout=match effective_layout {
       ReviewSideBySide => @viewer.SideBySide
       ReviewInline => @viewer.Inline
     },
-    automatic_inline=github_review_auto_layout.val,
+    automatic_inline=github_review_auto_layout.val &&
+      !viewer_state.mobile_narrow,
     automatic_inline_width=640.0,
     sash_enabled=true,
-    diff_word_wrap=@viewer.Off,
+    diff_word_wrap=diff_wrap,
     overview_ruler=false,
     render_indicators=true,
     render_markdown_comments=false,

@@ -558,6 +558,14 @@ pub(all) struct State {
   // document state. Line applies it to its retained models; Token/Tree update
   // the DiffEditor mounted inside every semantic section.
   review_diff_layout : ReviewDiffLayout
+  // Narrow mobile viewports default comparisons to single-column inline rows
+  // until explicitly toggled, without altering the desktop split default.
+  mobile_diff_layout : ReviewDiffLayout?
+  text_zoom : Int32
+  mobile_soft_wrap : Bool
+  text_query : String
+  text_search_index : Int32
+  markdown_section : Int32
   // The requested MoonBit-aware algorithm and filtering policy are desktop
   // preferences. Other file types keep rendering the Line surface while
   // these values remain parked for the next `.mbt` comparison.
@@ -768,6 +776,12 @@ pub fn State::empty() -> State {
     search: @grep_search.State::empty(),
     github_review: @github_review.State::empty(),
     review_diff_layout: ReviewSideBySide,
+    mobile_diff_layout: None,
+    text_zoom: 100,
+    mobile_soft_wrap: true,
+    text_query: "",
+    text_search_index: 0,
+    markdown_section: 1,
     review_diff_mode: ReviewDiffToken,
     // Token/Tree starts from semantic production changes. Both explicit
     // toggles can restore comments/blank lines or test blocks when needed.
@@ -927,6 +941,9 @@ pub fn State::prepare_owner(
     search: self.search.reset_checkout(),
     github_review: self.github_review,
     review_diff_layout: self.review_diff_layout,
+    mobile_diff_layout: self.mobile_diff_layout,
+    text_zoom: self.text_zoom,
+    mobile_soft_wrap: self.mobile_soft_wrap,
     review_diff_mode: self.review_diff_mode,
     review_diff_ignore_comments: self.review_diff_ignore_comments,
     review_diff_ignore_tests: self.review_diff_ignore_tests,
@@ -1247,6 +1264,12 @@ pub(all) enum Msg {
   PdfRotatedCounterClockwise
   PdfInvertToggled
   PdfFind(Bool)
+  TextZoomChanged(String)
+  MobileSoftWrapToggled
+  TextSearchChanged(String)
+  TextSearchStepped(Bool)
+  MarkdownSectionChanged(String)
+  ReviewHunkJumped(String)
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
   PdfPasswordCancelled

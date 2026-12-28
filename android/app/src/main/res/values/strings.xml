@@ -112,4 +112,6 @@
     <string name="image_viewer">Image preview</string>
     <string name="no_items">Nothing here yet.</string>
     <string name="more_options">More options</string>
+    <string name="preview_details">Preview details</string>
+    <string name="all_tools">All tools</string>
 </resources>

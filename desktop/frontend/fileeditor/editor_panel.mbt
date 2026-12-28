@@ -119,6 +119,11 @@ priv struct ViewerHost {
   // The collection is replaced when Search state changes and cleared before a
   // model swap, matching VS Code's FileMatch lifetime.
   mut search_match_highlights : @viewer.EditorDecorationsCollection?
+  mut text_find_highlights : @viewer.EditorDecorationsCollection?
+  mut mobile_narrow : Bool
+  mut mobile_soft_wrap : Bool
+  mut mobile_diff_layout : ReviewDiffLayout
+  mut text_zoom : Int32
   // Desktop owns the concrete marker and feedback stores passed through the
   // Viewer's public handle API. They receive language-server diagnostics and
   // turn inline reviews into composer chips without requiring editor internals.
@@ -185,6 +190,11 @@ let viewer_state : ViewerHost = {
   ),
   point_range_highlight: None,
   search_match_highlights: None,
+  text_find_highlights: None,
+  mobile_narrow: false,
+  mobile_soft_wrap: true,
+  mobile_diff_layout: ReviewInline,
+  text_zoom: 100,
   services: None,
   document: None,
   live: false,
@@ -450,11 +460,25 @@ fn request_viewer_mount(dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd {
           services=services.viewer_services,
           options=@viewer.ViewerOptions(
             theme=viewer_state.theme,
+            soft_wrap=viewer_state.mobile_narrow &&
+              viewer_state.mobile_soft_wrap,
+            line_numbers_min_chars=if viewer_state.mobile_narrow {
+              3
+            } else {
+              5
+            },
+            line_decorations_width=if viewer_state.mobile_narrow {
+              4
+            } else {
+              10
+            },
+            folding=!viewer_state.mobile_narrow,
             placeholder=file_placeholder(false),
             font_family=viewer_state.font_family,
-            font_size=viewer_state.font_size,
+            font_size=effective_editor_font_size(),
           ),
         )
+        apply_current_viewer_options(viewer)
         viewer_state.viewer = Some(viewer)
         viewer_state._viewer_resize_observer = @base_browser.observe_element_resize(
           host,
@@ -464,6 +488,9 @@ fn request_viewer_mount(dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd {
           viewer.create_decorations_collection(),
         )
         viewer_state.search_match_highlights = Some(
+          viewer.create_decorations_collection(),
+        )
+        viewer_state.text_find_highlights = Some(
           viewer.create_decorations_collection(),
         )
         services.feedback.on_did_add_feedback(event => {
@@ -666,10 +693,45 @@ fn reveal_line_review_edge(state : State, ctx : Ctx, last : Bool) -> @cmd.Cmd {
 }
 
 ///|
+fn effective_editor_font_size() -> Double {
+  let base = if viewer_state.mobile_narrow {
+    viewer_state.font_size.min(14.0)
+  } else {
+    viewer_state.font_size
+  }
+  (base * viewer_state.text_zoom.to_double() / 100.0).clamp(min=8.0, max=32.0)
+}
+
+///|
+fn apply_current_viewer_options(viewer : @viewer.Viewer) -> Unit {
+  let size = effective_editor_font_size()
+  let current = viewer.get_options()
+  let updated = if viewer_state.mobile_narrow {
+    current
+    .with_theme(viewer_state.theme)
+    .with_font_size(size)
+    .with_soft_wrap(viewer_state.mobile_soft_wrap)
+    .with_line_numbers_min_chars(3)
+    .with_line_decorations_width(4)
+  } else {
+    current
+    .with_theme(viewer_state.theme)
+    .with_font_size(size)
+    .with_soft_wrap(false)
+    .with_line_numbers_min_chars(5)
+    .with_line_decorations_width(10)
+  }
+  viewer.update_options(updated)
+}
+
+///|
 /// Retain and apply the panel's side-by-side/inline preference without
 /// replacing the comparison models or either code kernel.
 fn apply_review_diff_layout(layout : ReviewDiffLayout) -> @cmd.Cmd {
   @cmd.custom_cmd(_scheduler => {
+    if viewer_state.mobile_narrow {
+      viewer_state.mobile_diff_layout = layout
+    }
     let editor_layout = match layout {
       ReviewSideBySide => @viewer.SideBySide
       ReviewInline => @viewer.Inline
@@ -685,22 +747,53 @@ fn apply_review_diff_layout(layout : ReviewDiffLayout) -> @cmd.Cmd {
 
 ///|
 fn current_diff_pane_options() -> @viewer.ViewerOptions {
-  @viewer.ViewerOptions(
-    theme=viewer_state.theme,
-    soft_wrap=true,
-    font_family=viewer_state.font_family,
-    font_size=viewer_state.font_size,
-  )
+  if viewer_state.mobile_narrow {
+    @viewer.ViewerOptions(
+      theme=viewer_state.theme,
+      soft_wrap=viewer_state.mobile_soft_wrap,
+      line_numbers_min_chars=3,
+      line_decorations_width=4,
+      folding=false,
+      font_family=viewer_state.font_family,
+      font_size=effective_editor_font_size(),
+    )
+  } else {
+    @viewer.ViewerOptions(
+      theme=viewer_state.theme,
+      soft_wrap=true,
+      font_family=viewer_state.font_family,
+      font_size=effective_editor_font_size(),
+    )
+  }
 }
 
 ///|
 fn refresh_diff_pane_options() -> Unit {
-  let options = viewer_state.diff_options.with_editor_options(
-    current_diff_pane_options(),
+  let layout = if viewer_state.mobile_narrow {
+    match viewer_state.mobile_diff_layout {
+      ReviewSideBySide => @viewer.SideBySide
+      ReviewInline => @viewer.Inline
+    }
+  } else {
+    viewer_state.diff_options.layout()
+  }
+  let diff_wrap = if viewer_state.mobile_narrow && viewer_state.mobile_soft_wrap {
+    @viewer.Inherit
+  } else {
+    @viewer.Off
+  }
+  let base = @viewer.DiffEditorOptions(
+    editor_options=current_diff_pane_options(),
+    layout~,
+    automatic_inline=github_review_auto_layout.val &&
+      !viewer_state.mobile_narrow,
+    automatic_inline_width=640.0,
+    diff_word_wrap=diff_wrap,
+    render_markdown_comments=false,
   )
-  viewer_state.diff_options = options
+  viewer_state.diff_options = base
   if viewer_state.diff_editor is Some(diff_editor) {
-    diff_editor.update_options(options)
+    diff_editor.update_options(base)
   }
   refresh_semantic_review_editor_options()
 }
@@ -712,7 +805,7 @@ pub fn apply_theme(theme : String) -> @cmd.Cmd {
   @cmd.custom_cmd(_scheduler => {
     viewer_state.theme = theme
     if viewer_state.viewer is Some(viewer) {
-      viewer.update_options(viewer.get_options().with_theme(theme))
+      apply_current_viewer_options(viewer)
     }
     if viewer_state.markdown_viewer is Some(markdown_viewer) {
       markdown_viewer.update_options(
@@ -731,9 +824,93 @@ pub fn apply_font_size(font_size : Double) -> @cmd.Cmd {
   @cmd.custom_cmd(_scheduler => {
     viewer_state.font_size = font_size
     if viewer_state.viewer is Some(viewer) {
-      viewer.update_options(viewer.get_options().with_font_size(font_size))
+      apply_current_viewer_options(viewer)
     }
     refresh_diff_pane_options()
+  })
+}
+
+///|
+fn sync_mobile_viewer_options(state : State, ctx : Ctx) -> @cmd.Cmd {
+  let effective_diff_layout = state.effective_diff_layout(ctx)
+  @cmd.custom_cmd(_scheduler => {
+    let changed = viewer_state.mobile_narrow != ctx.narrow ||
+      viewer_state.mobile_soft_wrap != state.mobile_soft_wrap ||
+      viewer_state.text_zoom != state.text_zoom ||
+      (ctx.narrow && viewer_state.mobile_diff_layout != effective_diff_layout)
+    guard changed else { return }
+    viewer_state.mobile_narrow = ctx.narrow
+    viewer_state.mobile_soft_wrap = state.mobile_soft_wrap
+    viewer_state.text_zoom = state.text_zoom
+    viewer_state.mobile_diff_layout = effective_diff_layout
+    if viewer_state.viewer is Some(viewer) {
+      apply_current_viewer_options(viewer)
+    }
+    refresh_diff_pane_options()
+  })
+}
+
+///|
+fn apply_text_find_matches(
+  ranges : Array[@common.Range],
+  active_index : Int32?,
+  reveal~ : Bool,
+) -> @cmd.Cmd {
+  @cmd.custom_cmd(_scheduler => {
+    if viewer_state.text_find_highlights is Some(collection) {
+      collection.set(search_match_decorations(ranges)) |> ignore
+    }
+    guard reveal &&
+      active_index is Some(index) &&
+      index >= 0 &&
+      index < ranges.length() else {
+      return
+    }
+    let range = ranges[index]
+    if editor_surface_host_visible(MarkdownViewerHostId) &&
+      viewer_state.markdown_viewer is Some(markdown_viewer) {
+      markdown_viewer.reveal_range_in_center(range)
+    } else if editor_surface_host_visible(ViewerHostId) &&
+      viewer_state.viewer is Some(viewer) {
+      viewer.reveal_range_in_center(range)
+    } else if editor_surface_host_visible(DiffEditorHostId) &&
+      viewer_state.diff_editor is Some(diff_editor) {
+      if diff_editor.get_modified_vertical_reveal_bounds(range)
+        is Some((top, _)) &&
+        @dom.document()
+        .query_selector("#diff-editor-host .monaco-scrollable-element")
+        .to_option()
+        is Some(scroller) {
+        scroller.set_scroll_top((top - 80.0).max(0.0))
+      }
+    }
+  })
+}
+
+///|
+fn reveal_markdown_section_line(line : Int32) -> @cmd.Cmd {
+  @cmd.custom_cmd(_scheduler => {
+    let range = @common.Range(line, 1, line, 1)
+    if editor_surface_host_visible(MarkdownViewerHostId) &&
+      viewer_state.markdown_viewer is Some(markdown_viewer) {
+      markdown_viewer.reveal_range_in_center(range)
+    } else if viewer_state.viewer is Some(viewer) {
+      viewer.reveal_line_in_center(line)
+    }
+  })
+}
+
+///|
+fn jump_to_review_diff_hunk(one_based : Int32) -> @cmd.Cmd {
+  @cmd.custom_cmd(_scheduler => {
+    guard viewer_state.diff_editor is Some(editor) &&
+      editor.is_diff_up_to_date() else {
+      return
+    }
+    let hunks = editor.get_hunks()
+    guard !hunks.is_empty() else { return }
+    let target = (one_based - 1).clamp(min=0, max=hunks.length() - 1)
+    reveal_review_editor_hunk(editor, target)
   })
 }
 
@@ -1481,6 +1658,9 @@ fn show_file_in_viewer(
     if viewer_state.search_match_highlights is Some(highlights) {
       highlights.clear()
     }
+    if viewer_state.text_find_highlights is Some(highlights) {
+      highlights.clear()
+    }
     if same_code_resource && !same_document {
       // VS Code reloads an existing text-file model in place. The readonly
       // Viewer uses its whole-value flush lane, bracketed by view-state
@@ -1787,6 +1967,9 @@ fn detach_viewer_models() -> Unit {
       highlight.clear()
     }
     if viewer_state.search_match_highlights is Some(highlights) {
+      highlights.clear()
+    }
+    if viewer_state.text_find_highlights is Some(highlights) {
       highlights.clear()
     }
     if viewer_state.services is Some(services) &&

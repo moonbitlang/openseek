@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
     private var pendingBack: Long? = null
     private var imeOnScreen: () -> Boolean = { false }
     private var workspaceBarHeight by mutableIntStateOf(0)
+    private var documentBarExpanded by mutableStateOf(false)
     private val rendererGone get() = shell.hostRecovery?.reason == HostRecoveryReason.RENDER_PROCESS_GONE
 
     private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -421,6 +422,29 @@ class MainActivity : ComponentActivity() {
         val showHeader = shell.target == PresentationTarget.None && (currentCatalog != null || actions.isNotEmpty())
         var headerHeight by remember { mutableIntStateOf(0) }
         val webWorkspace = shell.webWorkspace
+        val activeDocumentToolbar = shell.documentToolbar?.takeIf { webWorkspace }
+        LaunchedEffect(activeDocumentToolbar?.file) {
+            if (activeDocumentToolbar == null) documentBarExpanded = false
+        }
+        val toolbarMode = if (activeDocumentToolbar != null) {
+            if (documentBarExpanded) "expanded" else "compact"
+        } else null
+        LaunchedEffect(shell.documentId, toolbarMode) {
+            val docId = shell.documentId
+            if (!rendererGone && docId != null && ConsoleOrigin.contains(webView.url)) {
+                val quotedId = JSONObject.quote(docId)
+                val script = if (toolbarMode != null) {
+                    "if(window.consoleMobileShellV2?.documentId===$quotedId){" +
+                        "cancelAnimationFrame(document.documentElement.clearDocumentToolbar);" +
+                        "document.documentElement.dataset.documentToolbar='$toolbarMode';}"
+                } else {
+                    "if(window.consoleMobileShellV2?.documentId===$quotedId){" +
+                        "document.documentElement.clearDocumentToolbar=requestAnimationFrame(()=>{" +
+                        "delete document.documentElement.dataset.documentToolbar;});}"
+                }
+                webView.evaluateJavascript(script, null)
+            }
+        }
         val top = when {
             webWorkspace -> workspaceBarHeight
             showHeader -> headerHeight
@@ -534,13 +558,33 @@ class MainActivity : ComponentActivity() {
                     ConsoleOverviewOverlay(it, instance, action, shell::openLink,
                         if (wideLayout) Modifier.align(Alignment.TopEnd).width(360.dp).fillMaxHeight() else Modifier.fillMaxSize())
                 }
-                is PresentationTarget.WorkspacePanel -> shell.workspacePanel?.let {
+                is PresentationTarget.WorkspacePanel -> {
                     val webBar = if (shell.webWorkspace) {
                         val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
                         Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Top))
                             .onSizeChanged { size -> workspaceBarHeight = size.height }
                     } else null
-                    ConsoleWorkspacePanelOverlay(it, instance, edit, action, shell::openLink, webBar, target.webOverlay)
+                    val doc = shell.documentToolbar
+                    if (shell.webWorkspace && doc != null && webBar != null) {
+                        val docToken = doc.token
+                        ConsoleDocumentBarOverlay(
+                            state = doc,
+                            editFailures = shell.documentEditFailureCount,
+                            webOverlay = target.webOverlay,
+                            onEdit = { id, value ->
+                                if (shell.presentation === presentation) shell.documentEdit(docToken, id, value)
+                            },
+                            onAction = { id ->
+                                if (shell.presentation === presentation) shell.documentPerform(docToken, id)
+                            },
+                            onExpandedChanged = { documentBarExpanded = it },
+                            contentModifier = webBar,
+                        )
+                    } else {
+                        shell.workspacePanel?.let {
+                            ConsoleWorkspacePanelOverlay(it, instance, edit, action, shell::openLink, webBar, target.webOverlay)
+                        }
+                    }
                     shell.workspaceConfirmation?.let { dialog -> WorkspaceConfirmationDialog(dialog, action) }
                 }
                 is PresentationTarget.InlineSurfaces -> shell.inlineSurface?.let {
