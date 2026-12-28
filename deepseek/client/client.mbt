@@ -138,9 +138,10 @@ pub(all) enum AuthSource {
 
 ///|
 /// HTTP client for chat completion and OpenAI Codex Responses requests.
-#derive(Debug(ignore=API_KEY))
+#derive(Debug(ignore=ImageFileCache))
 pub struct Client {
   priv auth : AuthSource
+  priv image_files : ImageFileCache
   model : @deepseek.Model
   api_url : String
   thinking : @deepseek.ThinkingMode
@@ -208,6 +209,15 @@ pub fn Client::Client(
   }
   {
     auth: resolved_auth,
+    image_files: if model is Deepseek(V4Flash) &&
+      resolved_auth is StaticApiKey(_) &&
+      resolved_api_url
+      is ("https://moonbit365.com/v1/deepseek/chat/completions"
+      | "https://moonbit365.cn/v1/deepseek/chat/completions") {
+      Some({ lock: Mutex(), files: {}, })
+    } else {
+      None
+    },
     model,
     api_url: resolved_api_url,
     thinking,
@@ -461,6 +471,8 @@ async fn[T] Client::with_retries(
 /// Non-2xx HTTP responses raise `HttpError`. Streaming failures include
 /// request progress in the Failure message after retries stop. Cancellation
 /// propagates unchanged.
+/// MoonBit 365 Flash uploads inline images as temporary files before chat.
+/// Upload failures propagate without retrying or sending the chat request.
 pub async fn Client::chat(
   self : Client,
   messages : Array[@deepseek.ChatMessage],
@@ -498,16 +510,27 @@ pub async fn Client::chat(
   if max_tokens is Some(limit) && body is Object(fields) {
     fields["max_tokens"] = Json(limit)
   }
+  if self.image_files is Some(cache) {
+    cache.replace_inline_images(self, body)
+  }
+  let payload = @utf8.encode(body.stringify())
+  fn size_detail(status : Int32) -> String {
+    if status == 413 {
+      request_size_detail(body, payload.length())
+    } else {
+      ""
+    }
+  }
   try {
     match stream {
       None =>
-        self.with_retries(() => self.chat_attempt(body, api_key~), _ => false)
+        self.with_retries(() => self.chat_attempt(payload, api_key~), _ => false)
       Some(stream) => {
         let progress = RequestProgress()
         self.with_retries(
           () => {
             progress.begin_attempt()
-            self.chat_stream_attempt(body, api_key~, progress, stream)
+            self.chat_stream_attempt(payload, api_key~, progress, stream)
           },
           error => {
             progress.streamed() &&
@@ -524,7 +547,8 @@ pub async fn Client::chat(
             raise HttpError(
               status=code,
               body~,
-              detail=progress.failure_message(self, HttpStatusError(code, body)),
+              detail=progress.failure_message(self, HttpStatusError(code, body)) +
+                size_detail(code),
             )
           error => fail(progress.failure_message(self, error))
         }
@@ -535,7 +559,7 @@ pub async fn Client::chat(
       raise HttpError(
         status=code,
         body~,
-        detail="DeepSeek API error \{code}: \{body}",
+        detail="DeepSeek API error \{code}: \{body}" + size_detail(code),
       )
     error => raise error
   }
@@ -584,7 +608,7 @@ fn Client::request_headers(
 ///|
 async fn Client::chat_attempt(
   self : Client,
-  body : Json,
+  body : Bytes,
   api_key~ : String,
 ) -> @deepseek.ChatResponse {
   let (resp, data) = @http.post(
@@ -612,7 +636,7 @@ async fn Client::chat_attempt(
 ///|
 async fn Client::chat_stream_attempt(
   self : Client,
-  body : Json,
+  body : Bytes,
   api_key~ : String,
   progress : RequestProgress,
   stream : StreamHandler,
@@ -623,7 +647,7 @@ async fn Client::chat_stream_attempt(
   )
   defer client.close()
   progress.phase = WriteRequest
-  client.write(body.stringify())
+  client.write(body)
   // Bound the wait for response headers the same way the SSE loop bounds the
   // wait between events: a peer that accepts the connection then never sends a
   // status line would otherwise block here forever, before any event, with no

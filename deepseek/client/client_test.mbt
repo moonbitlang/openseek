@@ -62,6 +62,7 @@ test "client debug redacts api key" {
     content=(
       #|{
       #|  auth: StaticApiKey(...),
+      #|  image_files: ...,
       #|  model: Deepseek(V4Pro),
       #|  api_url: "https://api.deepseek.com/chat/completions",
       #|  thinking: Max,
