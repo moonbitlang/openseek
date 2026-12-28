@@ -56,8 +56,13 @@ test('pasting into a new SSH conversation keeps bytes on the client until Send',
   await app.openRemoteProject();
   await expect.poll(() => app.attempt).toBe(1);
   await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
-  await page.locator('#session-tray-project-trigger').click();
-  await page.locator('#session-tray-no-project').click();
+  const project = page.locator('#session-tray-project-trigger');
+  await project.click();
+  const noProject = page.locator('#session-tray-no-project');
+  const label = await noProject.innerText();
+  await noProject.click();
+  // Both drafts have an attachment button. Wait for the selected destination.
+  await expect(project).toHaveText(label);
   const calls = () => app.requests.filter(r => r.method === 'ssh.request').map(r => r.params);
   const imports = () => calls().filter(r => r.method === 'fs.import_attachment');
   await expect(page.locator('#composer-attach')).toBeVisible();
