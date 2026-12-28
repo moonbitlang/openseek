@@ -5,7 +5,7 @@ fn wb_skill(enabled~ : Bool, name~ : String = "widget") -> InstalledItem {
     name,
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", version: Some("1.0.0"), }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled,
   }

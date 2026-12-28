@@ -368,22 +368,48 @@ struct ConsoleToolForm: View {
     private func skillRow(_ group: ConsoleToolPage.Group, preview: ConsoleToolPage.Item, id: String) -> some View {
         let actions = group.rows.dropFirst()
         let buttons = actions.filter { $0.kind == .button && $0.id?.hasPrefix("install:") != true }
-        let header = dynamicTypeSize.isAccessibilitySize
+        let footer = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 12))
         return VStack(alignment: .leading, spacing: 10) {
-            header {
+            HStack(spacing: 8) {
                 Button { submit(id) } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: preview.title).font(.headline)
-                        if let source = group.title {
-                            Text(verbatim: source).font(.footnote.monospaced()).foregroundStyle(Color(uiColor: .secondaryLabel))
-                        }
-                    }
-                    .multilineTextAlignment(.leading).consoleFormRow()
+                    Text(verbatim: preview.title).font(.headline)
+                        .multilineTextAlignment(.leading).consoleFormRow()
                 }
                 .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityIdentifier("tool." + id)
                 .accessibilityValue(Text(verbatim: preview.detail ?? ""))
+                if !buttons.isEmpty {
+                    Menu {
+                        ForEach(buttons, id: \.id) { item in
+                            if let id = item.id {
+                                Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
+                                    Text(verbatim: item.title)
+                                }.disabled(item.enabled == false).accessibilityIdentifier("tool." + id)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Actions for \(preview.title)"))
+                }
+            }
+            if let description = preview.detail, !description.isEmpty {
+                Button { submit(id) } label: {
+                    Text(verbatim: description).font(.subheadline)
+                        .foregroundStyle(Color.primary.opacity(0.76))
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityHidden(true)
+            }
+            footer {
+                if let source = group.title {
+                    Text(verbatim: source).font(.footnote.monospaced()).foregroundStyle(Color(uiColor: .secondaryLabel))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 HStack(spacing: 8) {
                     ForEach(Array(actions.enumerated()), id: \.offset) { _, item in
                         if item.kind == .text {
@@ -395,33 +421,8 @@ struct ConsoleToolForm: View {
                             action(item, id: id).disabled(item.enabled == false)
                         }
                     }
-                    if !buttons.isEmpty {
-                        Menu {
-                            ForEach(buttons, id: \.id) { item in
-                                if let id = item.id {
-                                    Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
-                                        Text(verbatim: item.title)
-                                    }.disabled(item.enabled == false).accessibilityIdentifier("tool." + id)
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Actions for \(preview.title)"))
-                    }
                 }
                 .layoutPriority(1)
-            }
-            if let description = preview.detail, !description.isEmpty {
-                Button { submit(id) } label: {
-                    Text(verbatim: description).font(.subheadline)
-                        .foregroundStyle(Color.primary.opacity(0.76))
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityHidden(true)
             }
         }
         .consoleCard()

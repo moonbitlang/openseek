@@ -154,9 +154,10 @@ pub fn State::native_content(
       form.text(text(if items.is_empty() { EmptyRegistry } else { NoMatch }))
     }
     for item in visible {
-      form.section("\{item.author_or_module()} · \{item.version}")
+      let source = source_label(item)
+      form.section(source)
       form.button(
-        "preview:" + source_label(item),
+        "preview:" + source,
         item.name,
         PreviewMarket(item),
         detail=item.description,

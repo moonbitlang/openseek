@@ -52,15 +52,9 @@ pub(all) struct InstalledItem {
   name : String
   description : String
   source : String
-  registry : InstalledRegistry?
+  registry : @protocol.RegistrySkillIdentity?
   enabled : Bool
   builtin : Bool
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct InstalledRegistry {
-  module_name : String
-  version : String?
 }
 
 #derive(Eq)

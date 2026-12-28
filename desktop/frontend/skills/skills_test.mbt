@@ -208,7 +208,7 @@ test "uninstall is keyed by the library id and deduplicated" {
       name: "widget",
       description: "",
       source: "acme/widget@1.0.0",
-      registry: Some({ module_name: "acme/widget", version: Some("1.0.0"), }),
+      registry: Some({ module_name: "acme/widget", }),
       builtin: false,
       enabled: true,
     },
@@ -270,7 +270,6 @@ test "installed skill replies decode, with name falling back to id" {
   assert_false(handmade.builtin)
   assert_eq(widget.name, "widget")
   assert_eq(widget.source, "acme/widget@1.0.0")
-  assert_true(widget.registry is Some({ version: Some("1.0.0"), .. }))
   assert_eq(handmade.name, "handmade")
   assert_eq(handmade.source, "")
 }
@@ -282,7 +281,7 @@ test "an install blocks uninstall after a library refresh until completion" {
     name: "widget",
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", version: Some("1.0.0"), }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled: true,
   }
@@ -324,7 +323,7 @@ test "an uninstall retains its source after removal and releases only itself" {
     name: "widget",
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", version: Some("1.0.0"), }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled: true,
   }
@@ -393,7 +392,7 @@ test "detail navigation preserves library errors without mutating state" {
     name: "widget",
     description: "",
     source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", version: Some("1.0.0"), }),
+    registry: Some({ module_name: "acme/widget", }),
     builtin: false,
     enabled: true,
   }
@@ -425,7 +424,7 @@ fn builtin_widget() -> @skills.InstalledItem {
     name: "widget",
     description: "",
     source: "acme/widget@0.9.0",
-    registry: Some({ module_name: "acme/widget", version: Some("0.9.0"), }),
+    registry: Some({ module_name: "acme/widget", }),
     enabled: true,
     builtin: true,
   }
