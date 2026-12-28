@@ -4962,6 +4962,13 @@ fn Conversation::project(self : Conversation) -> @common.Uri? {
 }
 
 ///|
+/// Standalone sessions live beside the host's workspaces directory.
+fn Conversation::standalone_store(self : Conversation) -> @common.Uri? {
+  guard self.checkout.location.is_independent() else { return None }
+  Some(@common.ext_uri.dirname(self.store()))
+}
+
+///|
 /// This conversation's worktree registry name, when it is bound to one.
 fn Conversation::worktree_name(self : Conversation) -> String? {
   self.checkout.location.worktree_name()
