@@ -1075,6 +1075,21 @@ test "Local reveal_file_target strips editor and office suffixes and isolates op
 }
 
 ///|
+test "an unresolved host location does not imply a standalone artifact store" {
+  let conv = test_conversation()
+  let model = test_model().replace_conversation({
+    ..conv,
+    checkout: { ..conv.checkout, location: Unresolved(None), },
+  })
+  let file = @resource.join_relative(
+    @common.ext_uri.dirname(conv.store()),
+    Relative("sessions/\{conv.session_id}/artifacts/preview.pdf"),
+  )
+  assert_eq(model.session_file_target("artifact/preview.pdf"), None)
+  assert_eq(model.host_session_artifact_root(file), None)
+}
+
+///|
 test "Local standalone (No Project) conversations open, reveal, and share session artifacts" {
   guard @resource.of_path(@interop.Local, "/home/user/.openseek/conversation")
     is Some(store_root) else {

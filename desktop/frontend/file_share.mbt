@@ -19,25 +19,13 @@ fn Model::host_session_artifact_root(
     !session.contains("\\") else {
     return None
   }
-  let (root, prefix) = match conversation.project() {
-    Some(project) =>
-      (
-        project,
-        if conversation.is_archived_read_only() {
-          ".openseek/archived/"
-        } else {
-          ".openseek/"
-        },
-      )
-    None =>
-      (
-        @common.ext_uri.dirname(conversation.store()),
-        if conversation.is_archived_read_only() {
-          "archived/"
-        } else {
-          ""
-        },
-      )
+  let archived = conversation.is_archived_read_only()
+  let (root, prefix) = match
+    (conversation.project(), conversation.standalone_store()) {
+    (Some(project), _) =>
+      (project, if archived { ".openseek/archived/" } else { ".openseek/" })
+    (None, Some(store)) => (store, if archived { "archived/" } else { "" })
+    (None, None) => return None
   }
   let artifacts_dir = @resource.join_relative(
     root,
