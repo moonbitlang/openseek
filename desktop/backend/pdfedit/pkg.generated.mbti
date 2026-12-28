@@ -2,26 +2,23 @@
 package "openseek_desktop/backend/pdfedit"
 
 import {
-  "moonbitlang/pdflite",
-  "moonbitlang/pdflite/textedit",
   "openseek_desktop/protocol",
 }
 
 // Values
-pub const MaxOfficeFileBytes : Int32 = 20971520
 
 // Errors
 
 // Types and methods
-pub(all) enum Outcome {
-  Reply(@protocol.EditPdfTextReply)
-  Write(Bytes, Source, original~ : PdfBlock?)
+pub struct FileWrite {
+  before : WorkspaceFile
+  after_bytes : Bytes
+  // private fields
 }
 
-pub struct PdfBlock {
-  raw : @textedit.EditableTextBlock
-  line : @protocol.PdfEditableLine
-  // private fields
+pub(all) enum Outcome {
+  Reply(@protocol.EditPdfTextReply)
+  Write(Bytes, Source, @protocol.PdfTypstSync, Array[FileWrite])
 }
 
 #derive(Eq)
@@ -30,15 +27,16 @@ pub(all) struct PdfFontConfig {
   allow_system_fonts : Bool
 }
 
-pub struct Source {
-  doc : @pdflite.PdfDocument
-  // private fields
-}
-pub async fn Source::edit(Self, @protocol.PdfWriteRequest, PdfFontConfig, current_sig~ : String, preview~ : Bool) -> Outcome
+type Source
+pub async fn Source::edit(Self, @protocol.PdfWriteRequest, PdfFontConfig, current_sig~ : String, preview~ : Bool, read~ : async (String, String) -> WorkspaceFile?) -> Outcome
 pub fn Source::editable_lines(Self) -> Array[@protocol.PdfEditableLine]
-pub fn Source::find_updated(Self, PdfBlock, String) -> PdfBlock?
 pub fn Source::open(Bytes, inspect? : Bool) -> Result[Self, @protocol.InspectPdfTextReply]
-pub fn Source::verify_write(Self, Bytes, Int32, PdfBlock?) -> Result[Self, String]
+
+pub(all) struct WorkspaceFile {
+  path : String
+  sig : String
+  bytes : Bytes
+}
 
 // Type aliases
 

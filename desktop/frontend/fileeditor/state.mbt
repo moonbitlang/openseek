@@ -544,7 +544,7 @@ pub(all) struct State {
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
   pdf_manual_edits_outbox : Array[
-    (@interop.ConversationKey, @mention_context.PdfManualEdit),
+    (@interop.ConversationIdentity, @mention_context.PdfManualEdit),
   ]
   // The explorer's Files/Changes/Search selection. The selection survives a
   // conversation switch; checkout-derived inventories do not (see `sync`).
@@ -854,7 +854,10 @@ pub fn State::empty() -> State {
 ///|
 pub fn State::take_pdf_manual_edits(
   self : State,
-) -> (State, Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)]) {
+) -> (
+  State,
+  Array[(@interop.ConversationIdentity, @mention_context.PdfManualEdit)],
+) {
   if self.pdf_manual_edits_outbox.is_empty() {
     (self, [])
   } else {
@@ -1292,12 +1295,11 @@ pub(all) enum Msg {
     generation~ : Int32,
     edit~ : @protocol.EditPdfTextPayload,
   )
-  PdfUploadReady(
+  PdfCloudWrite(
     path~ : @common.Uri,
     job~ : PdfJob,
     page~ : Int32,
-    bytes~ : Bytes,
-    lines~ : Array[@protocol.PdfEditableLine],
+    action~ : PdfCloudAction,
   )
   PdfTextEditFinished(
     owner~ : @interop.ConversationIdentity,

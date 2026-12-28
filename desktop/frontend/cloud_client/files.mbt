@@ -457,29 +457,28 @@ pub async fn download_file(
 }
 
 ///|
-/// Replace the exact workspace revision read by the editor. Missing files
-/// and stale revisions both require reloading rather than retrying the write.
-pub async fn save_pdf(
+/// Replace existing files together, returning the new revisions in request order.
+pub async fn commit_files(
   token : String,
   session : String,
-  path : String,
-  expected_sig : String,
-  bytes : Bytes,
-) -> String? {
-  let url = cloud_origin +
-    "/v1/sessions/\{@uri.encode_component(session)}/files/pdf?path=\{@uri.encode_component(path)}&expected_sig=\{@uri.encode_component(expected_sig)}"
-  let (response, _) = @http.post(url, bytes, headers={
-    "Content-Type": "application/pdf",
-    "Authorization": "Bearer " + token,
-  }) catch {
-    _ => raise RequestError(Unreachable)
+  changes : Array[@protocol.WorkspaceChange],
+) -> Array[String]? {
+  let reply = request(
+    cloud_origin,
+    "/v1/sessions/\{@uri.encode_component(session)}/files/commit",
+    Post,
+    token~,
+    body=ToJson::to_json(changes),
+  ) catch {
+    RequestError(Http(404 | 412)) => return None
+    error => raise error
   }
-  if response.code == 412 || response.code == 404 {
-    return None
+  let revisions : Array[String] = @json.from_json(reply) catch {
+    _ => raise RequestError(Malformed)
   }
-  check_status(response.code)
-  guard response.headers.get("ETag") is Some(sig) && !sig.is_empty() else {
+  guard revisions.length() == changes.length() &&
+    revisions.all(sig => !sig.is_empty()) else {
     raise RequestError(Malformed)
   }
-  Some(sig)
+  Some(revisions)
 }

@@ -250,9 +250,14 @@ test "retiring a Cloud session forgets pending PDF writes and recovery drafts on
     pdf_recovery: Map([(path, [draft]), (other, [draft]), (host_path, [draft])]),
   }
   let (retired, _) = forget_cloud_files(state, "account", session="session")
-  let ready = Msg::PdfUploadReady(path~, job~, page=1, bytes=document.bytes, lines=[])
+  let ready = Msg::PdfCloudWrite(
+    path~,
+    job~,
+    page=1,
+    action=Commit(document.bytes, [], NoTypstSource, []),
+  )
   let upload = (s : State) => {
-    s.upload_pdf(test_emit(), ready, "account", "live")
+    s.cloud_pdf_write(test_emit(), ready, "account", "live")
   }
   assert_false(physical_equal(upload(state), @cmd.none))
   assert_true(physical_equal(upload(retired), @cmd.none))

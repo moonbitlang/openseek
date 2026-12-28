@@ -1,4 +1,7 @@
 import {
+  "openseek_desktop/frontend/cloud_client",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
   "openseek_desktop/backend/pdfedit",
   "openseek_desktop/protocol",
   "moonbit-community/rabbita/js",

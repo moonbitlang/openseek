@@ -183,7 +183,7 @@ fn pdf_preview_region(
 }
 
 ///|
-pub fn Source::find_updated(
+fn Source::find_updated(
   self : Source,
   original : PdfBlock,
   new_text : String,

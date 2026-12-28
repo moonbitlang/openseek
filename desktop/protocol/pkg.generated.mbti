@@ -19,7 +19,11 @@ pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
 pub const MaxCustomModels : Int32 = 50
 
+pub const MaxEditorFileBytes : Int32 = 1048576
+
 pub const MaxImageBytes : Int32 = 20971520
+
+pub const MaxOfficeFileBytes : Int32 = 20971520
 
 pub const MinCustomModelContextWindow : Int32 = 1_024
 
@@ -1570,6 +1574,7 @@ pub impl @json.ToJson for PdfEditableSpan
 #derive(@json.FromJson, @json.ToJson)
 pub(all) enum PdfLayoutReply {
   Lines(Array[PdfEditableLine])
+  Prepared(Array[PdfEditableLine], PdfTypstSync, Array[WorkspaceChange])
   Encrypted
   Failed(String)
   Edit(EditPdfTextReply)
@@ -1579,7 +1584,7 @@ pub(all) enum PdfLayoutReply {
 pub(all) enum PdfLayoutRequest {
   Inspect
   Preview(EditPdfTextPayload)
-  Save(EditPdfTextPayload)
+  Save(PdfWriteRequest)
 }
 
 #derive(Eq, @debug.Debug)
@@ -3006,6 +3011,13 @@ pub(all) struct WorkflowEntryPayload {
 pub fn WorkflowEntryPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for WorkflowEntryPayload
 pub impl @json.ToJson for WorkflowEntryPayload
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct WorkspaceChange {
+  path : String
+  expected_sig : String
+  data_base64 : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkspacePayload {

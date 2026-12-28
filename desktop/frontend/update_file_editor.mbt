@@ -385,13 +385,13 @@ fn delegate_file_editor_update(
   msg : @fileeditor.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  if msg is @fileeditor.PdfUploadReady(..) {
+  if msg is @fileeditor.PdfCloudWrite(..) {
     guard model.account is Some(auth) &&
       model.cloud.user_id == Some(auth.user.user_id) else {
       return (@cmd.none, model)
     }
     return (
-      model.file_panel.upload_pdf(
+      model.file_panel.cloud_pdf_write(
         dispatch.map(next => FileEditor(next)),
         msg,
         auth.user.user_id,
@@ -456,15 +456,32 @@ fn delegate_file_editor_update(
   )
   let (panel, pdf_edits) = panel.take_pdf_manual_edits()
   let mut model = model
-  for (key, edit) in pdf_edits {
-    if model.find_conversation(key.channel, key.session) is Some(conv) {
-      model = model.replace_conversation({
-        ..conv,
-        pdf_manual_edits: @mention_context.compose_pdf_manual_edit(
-          conv.pdf_manual_edits,
-          edit,
-        ),
-      })
+  for (owner, edit) in pdf_edits {
+    match owner {
+      Host(key) =>
+        if model.find_conversation(key.channel, key.session) is Some(conv) {
+          model = model.replace_conversation({
+            ..conv,
+            pdf_manual_edits: @mention_context.compose_pdf_manual_edit(
+              conv.pdf_manual_edits,
+              edit,
+            ),
+          })
+        }
+      Cloud(account~, session~) =>
+        if model.cloud.user_id == Some(account) &&
+          model.cloud.conversations.get(session) is Some(conv) {
+          model = {
+            ..model,
+            cloud: model.cloud.replace(session, {
+              ..conv,
+              pdf_manual_edits: @mention_context.compose_pdf_manual_edit(
+                conv.pdf_manual_edits,
+                edit,
+              ),
+            }),
+          }
+        }
     }
   }
   if msg is @fileeditor.FileWatchFailed(message~, ..) {

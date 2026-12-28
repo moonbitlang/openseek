@@ -1,4 +1,9 @@
 import {
+  "moonbitlang/moonbit365_workspace/json_object",
+  "moonbitlang/moonbit365_workspace/pathx",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/x/crypto",
   "moonbitlang/pdflite" @pdf,
   "moonbitlang/pdflite/core" @pdfcore,
   "moonbitlang/pdflite/geometry" @pdfgeom,

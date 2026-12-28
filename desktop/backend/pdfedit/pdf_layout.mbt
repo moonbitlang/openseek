@@ -49,7 +49,7 @@ async fn Source::preview_layout(
   let bytes = @pdf.pdf_write_document(page) catch {
     err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
   }
-  if bytes.length() > MaxOfficeFileBytes {
+  if bytes.length() > @protocol.MaxOfficeFileBytes {
     return PdfTextRefused(message="Edited PDF exceeds maximum supported size.")
   }
   // Only a single-page source can be saved directly from preview bytes.

@@ -2110,7 +2110,7 @@ fn State::submit(
     }) else {
     return (state, @cmd.none, None)
   }
-  let content = prompt_content(draft) catch {
+  let content = state.conversations[id].prompt_content(draft) catch {
     @cloud_client.RequestError(failure) =>
       return (
         state.replace(id, {

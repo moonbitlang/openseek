@@ -781,3 +781,31 @@ test "partial or older Cloud control snapshots cannot revive or lose questions" 
     ),
   )
 }
+
+///|
+test "PDF fallback edits follow the submitted snapshot until acknowledged" {
+  let state = controls_fixture()
+  let edit : @mention_context.PdfManualEdit = {
+    pdf: "deck.pdf",
+    typst_sources: ["deck.typ"],
+    page: 1,
+    original: "Title",
+    updated: "Updated",
+  }
+  let state = state.replace("session", {
+    ..state.conversations["session"],
+    pdf_manual_edits: [edit],
+  })
+  let sent = controls_submit(state, SteerNow).conversations["session"]
+  let input = sent.control_inputs[0]
+  guard input.operation is Steer(content~, ..) else { fail("missing steer") }
+  assert_eq(
+    @mention_context.split_pdf_manual_edits(content.text()),
+    ([edit], "Follow up"),
+  )
+  assert_eq(sent.pdf_manual_edits, [edit])
+  assert_true(sent.acknowledge_control(input.key).pdf_manual_edits.is_empty())
+  let newer = { ..edit, updated: "Later", }
+  let pending = { ..sent, pdf_manual_edits: [edit, newer], }
+  assert_eq(pending.acknowledge_control(input.key).pdf_manual_edits, [newer])
+}

@@ -1,4 +1,5 @@
 import { test, expect } from './support/test.js';
+import { pagedPdf } from './support/page_thumbnail_fixtures.js';
 import { createHash } from 'node:crypto';
 import { CloudHarness, authOrigin, cloudOrigin, sessionA, sessionB } from './support/cloud_harness.js';
 
@@ -27,7 +28,7 @@ class CloudFilesHarness extends CloudHarness {
 
   async cloudRequest(route) {
     const url = new URL(route.request().url());
-    const match = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/files(\/content|\/index|\/pdf)?$/);
+    const match = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/files(\/content|\/index|\/commit)?$/);
     if (!match) return super.cloudRequest(route);
     const headers = { 'Access-Control-Allow-Origin': authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match', 'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS', 'Access-Control-Expose-Headers': 'ETag', 'Cache-Control': 'no-store' };
     const method = route.request().method();
@@ -40,12 +41,16 @@ class CloudFilesHarness extends CloudHarness {
     const index = match[2] === '/index';
     const request = { session, path, method, content, head, index, headers: await route.request().allHeaders() };
     this.fileRequests.push(request);
-    if (match[2] === '/pdf' && method === 'POST') {
-      const item = this.contents.get(`${session}:${path}`);
-      if (!item) return route.fulfill({ status: 404, headers });
-      if (url.searchParams.get('expected_sig') !== contentETag(item)) return route.fulfill({ status: 412, headers });
-      item.data_base64 = route.request().postDataBuffer().toString('base64');
-      return route.fulfill({ status: 204, headers: { ...headers, ETag: contentETag(item) } });
+    if (match[2] === '/commit' && method === 'POST') {
+      const changes = route.request().postDataJSON();
+      const items = changes.map(change => this.contents.get(`${session}:${change.path}`));
+      if (items.some(item => !item)) return route.fulfill({ status: 404, headers });
+      if (items.some((item, i) => contentETag(item) !== changes[i].expected_sig)) return route.fulfill({ status: 412, headers });
+      items.forEach((item, i) => {
+        if (item.kind === 'content') item.content = Buffer.from(changes[i].data_base64, 'base64').toString();
+        else item.data_base64 = changes[i].data_base64;
+      });
+      return route.fulfill({ headers, json: items.map(contentETag) });
     }
     let body;
     if (index) {
@@ -232,14 +237,21 @@ test('Cloud file links and mentions reuse source previews and the composer envel
 test('Cloud PDF edits preview locally, save the rendered bytes and retain conflicting drafts', async ({ page }) => {
   const cloud = new CloudFilesHarness(page);
   const name = 'report.pdf';
-  const document = { kind: 'binary_content', ...cloud.device.officeFiles['docs/report.pdf'] };
+  const originalTitle = 'Document page 1';
+  const source = { kind: 'content', content: `= ${originalTitle}`, sig: 'typ', absolute: '/report.typ' };
+  cloud.contents.set(`${sessionA}:report.typ`, source);
+  const document = { kind: 'binary_content', ...pagedPdf(1, false, {
+    version: 1,
+    files: [{ path: 'report.typ', sha256: createHash('sha256').update(source.content).digest('hex') }],
+    sources: [{ file: 0, start: 2, end: source.content.length }],
+    pages: [{ width: 612, height: 792, regions: [{ source: 0, x: 50, y: 50, width: 240, height: 34 }] }],
+  }) };
   const original = document.data_base64;
   cloud.directories.set(`${sessionA}:`, [{ name, is_dir: false }]);
   cloud.contents.set(`${sessionA}:${name}`, document);
   await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
   await file(page, name).click();
   await page.getByTestId('pdf-edit-toggle').click();
-  const originalTitle = 'OpenSeek PDF preview';
   await page.getByTitle(originalTitle, { exact: true }).click();
   const editor = page.locator('[data-pdf-edit-input]');
   const writes = () => cloud.fileRequests.filter(r => r.method === 'POST');
@@ -252,16 +264,19 @@ test('Cloud PDF edits preview locally, save the rendered bytes and retain confli
   expect(writes()).toHaveLength(1);
   expect(writes()[0].headers).toMatchObject({
     authorization: 'Bearer ts_fixture-123',
-    'content-type': 'application/pdf',
+    'content-type': 'application/json',
   });
   await expect(page.locator('#openseek-office-surface')).toContainText(updated);
   expect(document.data_base64).not.toEqual(original);
+  expect(source.content).toBe(`= ${updated}`);
   await page.getByTestId('pdf-undo').click();
   await expect(page.getByTitle(originalTitle, { exact: true })).toBeVisible();
   expect(document.data_base64).toEqual(original);
+  expect(source.content).toBe(`= ${originalTitle}`);
   await page.getByTestId('pdf-redo').click();
   await expect(page.getByTitle(updated, { exact: true })).toBeVisible();
 
+  expect(source.content).toBe(`= ${updated}`);
   // Keep the same tab open so the restored version is in its undo history.
   await page.getByTitle(updated, { exact: true }).click();
   // Another client replaces the file after the editor inspected its version.
@@ -270,6 +285,7 @@ test('Cloud PDF edits preview locally, save the rendered bytes and retain confli
   await editor.press('Enter');
   await page.locator('#pdf-recovery-toggle').click();
   await expect(page.getByTestId('pdf-recovery')).toContainText('Keep my changes');
+  expect(source.content).toBe(`= ${updated}`);
   expect(document.data_base64).toEqual(original);
   await expect(page.locator('#openseek-office-surface')).toContainText(originalTitle);
   expect(fileHostRequests(cloud)).toEqual([]);

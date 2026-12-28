@@ -23,6 +23,19 @@ fn Submission::preserves_draft(self : Submission) -> Bool {
 }
 
 ///|
+// A receipt must not clear edits made after the submitted snapshot.
+fn Conversation::remaining_pdf_edits(
+  self : Conversation,
+  content : @wire.Content,
+) -> Array[@mention_context.PdfManualEdit] {
+  if self.pdf_manual_edits.is_empty() {
+    return []
+  }
+  let (sent, _) = @mention_context.split_pdf_manual_edits(content.text())
+  self.pdf_manual_edits.filter(edit => !sent.contains(edit))
+}
+
+///|
 fn Conversation::admit_prompt(
   self : Conversation,
   task : String?,
@@ -54,6 +67,7 @@ fn Conversation::admit_prompt(
       ..self,
       sending: false,
       pending: None,
+      pdf_manual_edits: self.remaining_pdf_edits(prompt.content),
       admitted_prompts,
       uploads: [],
       submission_sequence: self.submission_sequence +
@@ -412,7 +426,7 @@ fn State::send_pending(
                 )
               },
             )
-            let content = prompt_content(prepared)
+            let content = conversation.prompt_content(prepared)
             scheduler.add(
               emit(
                 MessagePrepared(self.epoch, session, request, prepared, content),

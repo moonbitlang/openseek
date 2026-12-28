@@ -240,6 +240,11 @@ fn Conversation::acknowledge_control(
         input
       }
     }),
+    pdf_manual_edits: match input.operation {
+      Steer(content~, ..) | QueueAdd(content~, ..) | QueueEdit(content~, ..) =>
+        self.remaining_pdf_edits(content)
+      _ => self.pdf_manual_edits
+    },
     submission_sequence: self.submission_sequence +
     (if consumes_draft { 1 } else { 0 }),
     initial_submission: if consumes_draft &&
@@ -556,7 +561,7 @@ fn State::begin_control(
                 )
               },
             )
-            let content = prompt_content(prepared)
+            let content = conversation.prompt_content(prepared)
             scheduler.add(
               emit(
                 ControlPrepared(
@@ -880,7 +885,7 @@ fn State::update_control(
       guard running && !locked && (!draft.is_blank() || !attachments.is_empty()) else {
         return Some((self, @cmd.none))
       }
-      let content = prompt_content(draft) catch {
+      let content = conversation.prompt_content(draft) catch {
         @cloud_client.RequestError(failure) =>
           return Some(
             (
@@ -966,7 +971,7 @@ fn State::update_control(
       guard !draft.is_blank() || !attachments.is_empty() else {
         return Some((self, @cmd.none))
       }
-      let content = prompt_content(draft) catch {
+      let content = conversation.prompt_content(draft) catch {
         @cloud_client.RequestError(failure) =>
           return Some(
             (

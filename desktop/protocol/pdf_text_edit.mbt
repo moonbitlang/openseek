@@ -601,13 +601,14 @@ pub impl FromJson for EditPdfTextReply with fn from_json(json, path) {
 pub(all) enum PdfLayoutRequest {
   Inspect
   Preview(EditPdfTextPayload)
-  Save(EditPdfTextPayload)
+  Save(PdfWriteRequest)
 }
 
 ///|
 #derive(ToJson, FromJson)
 pub(all) enum PdfLayoutReply {
   Lines(Array[PdfEditableLine])
+  Prepared(Array[PdfEditableLine], PdfTypstSync, Array[WorkspaceChange])
   Encrypted
   Failed(String)
   Edit(EditPdfTextReply)

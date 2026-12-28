@@ -2721,7 +2721,7 @@ fn update_inner(
     DownloadFile(desktop~, path~) =>
       start_download(dispatch, state, ctx, path, desktop~)
     // The application checks the current account before the browser handoff.
-    FileDownloadReady(..) | PdfUploadReady(..) => (@cmd.none, state)
+    FileDownloadReady(..) | PdfCloudWrite(..) => (@cmd.none, state)
     FileDownloaded(owner~, auth_epoch~, generation~, path~, ..) => {
       guard accepts_download(state, ctx, owner, auth_epoch, generation, path) else {
         return (@cmd.none, state)

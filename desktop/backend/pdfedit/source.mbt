@@ -1,10 +1,10 @@
 ///|
 /// A saved PDF and the layout snapshot reused while editing its active block.
-pub struct Source {
+struct Source {
   doc : @pdf.PdfDocument
-  priv lines : Array[PdfBlock]?
-  priv mut draft : PdfDraft?
-  priv mut layout : (PdfBlock, @textedit.PreparedRichBlock)?
+  lines : Array[PdfBlock]?
+  mut draft : PdfDraft?
+  mut layout : (PdfBlock, @textedit.PreparedRichBlock)?
 }
 
 ///|
@@ -20,9 +20,6 @@ pub(all) struct PdfFontConfig {
   bundled_fonts_dir : String?
   allow_system_fonts : Bool
 }
-
-///|
-pub const MaxOfficeFileBytes : Int32 = 20 * 1024 * 1024
 
 ///|
 fn pdf_hex_codepoint(cp : Int32) -> String {
@@ -72,9 +69,9 @@ fn finite_rect_ok(b : @pdfgeom.PdfRectangle) -> Bool {
 }
 
 ///|
-pub struct PdfBlock {
+priv struct PdfBlock {
   raw : @textedit.EditableTextBlock
-  priv originals : Array[String]
+  originals : Array[String]
   line : @protocol.PdfEditableLine
 }
 
@@ -164,7 +161,7 @@ pub fn Source::open(
   bytes : Bytes,
   inspect~ : Bool = true,
 ) -> Result[Source, @protocol.InspectPdfTextReply] {
-  if bytes.length() > MaxOfficeFileBytes {
+  if bytes.length() > @protocol.MaxOfficeFileBytes {
     return Err(
       PdfTextInspectFailed(message="PDF exceeds maximum preview size."),
     )
@@ -245,7 +242,7 @@ async fn[T] with_pdf_fonts(
 /// Writes are published only after the caller commits the bytes to its store.
 pub(all) enum Outcome {
   Reply(@protocol.EditPdfTextReply)
-  Write(Bytes, Source, original~ : PdfBlock?)
+  Write(Bytes, Source, @protocol.PdfTypstSync, Array[FileWrite])
 }
 
 ///|
@@ -255,6 +252,7 @@ pub async fn Source::edit(
   config : PdfFontConfig,
   current_sig~ : String,
   preview~ : Bool,
+  read~ : async (String, String) -> WorkspaceFile?,
 ) -> Outcome {
   let doc = source.doc
   let expected_pages = doc.endpage() catch {
@@ -339,21 +337,65 @@ pub async fn Source::edit(
       (bytes, Some(original))
     }
   }
-  match source.verify_write(out_bytes, expected_pages, original) {
-    Ok(updated) => Write(out_bytes, updated, original~)
-    Err(message) => Reply(PdfTextRefused(message~))
+  let updated = match source.verify_write(out_bytes, expected_pages, original) {
+    Ok(updated) => updated
+    Err(message) => return Reply(PdfTextRefused(message~))
+  }
+  match (request, original) {
+    (RestoreSnapshot(workspace~, typst_restore=Some(restore), ..), _) => {
+      guard restore_workspace_typst_patches(workspace, restore, read)
+        is Some(writes) else {
+        return Write(
+          out_bytes,
+          updated,
+          TypstFallback(source_files=restore.patches.map(p => p.source_file)),
+          [],
+        )
+      }
+      Write(out_bytes, updated, TypstSynced(patches=restore.patches), writes)
+    }
+    (ReplaceText(payload, workspace~), Some(block)) =>
+      match
+        prepare_typst_sync_for_replace(
+          read, workspace, doc, block, payload, updated,
+        ) {
+        NoWorkspaceTypst => Write(out_bytes, updated, NoTypstSource, [])
+        FallbackOnly(source_files) =>
+          Write(out_bytes, updated, TypstFallback(source_files~), [])
+        ReadyToSync(writes~, sourcemap_bytes~, fallback_sources~) => {
+          guard replace_embedded_typst_sourcemap(updated.doc, sourcemap_bytes)
+            is Some(mapped) &&
+            (Some(@pdf.pdf_write_document(mapped)) catch { _ => None })
+            is Some(bytes) &&
+            source.verify_write(bytes, expected_pages, original) is Ok(synced) else {
+            return Write(
+              out_bytes,
+              updated,
+              TypstFallback(source_files=fallback_sources),
+              [],
+            )
+          }
+          Write(
+            bytes,
+            synced,
+            TypstSynced(patches=writes.map(w => w.patch)),
+            writes,
+          )
+        }
+      }
+    _ => Write(out_bytes, updated, NoTypstSource, [])
   }
 }
 
 ///|
 /// Recheck the serialized document after a text edit or source-map update.
-pub fn Source::verify_write(
+fn Source::verify_write(
   source : Source,
   out_bytes : Bytes,
   expected_pages : Int32,
   original : PdfBlock?,
 ) -> Result[Source, String] {
-  if out_bytes.length() > MaxOfficeFileBytes {
+  if out_bytes.length() > @protocol.MaxOfficeFileBytes {
     return Err("Edited PDF exceeds maximum supported size.")
   }
   let reparsed = @pdf.pdf_read_document_from_bytes(out_bytes) catch {
