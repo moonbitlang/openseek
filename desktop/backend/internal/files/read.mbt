@@ -343,7 +343,7 @@ pub async fn read_file(
   guard source.kind() is Regular else {
     raise InvalidRequest("Only regular files can be read.")
   }
-  let office_media_type = match office_media_type(file.to_string()) {
+  let office_media_type = match @protocol.office_media_type(file.to_string()) {
     Some(media_type) => Some(media_type)
     None => {
       // Retain signature-based PDF routing even for a file with no .pdf
@@ -407,30 +407,6 @@ pub async fn read_file(
         }
         Pdf | UnknownBinary => Binary
       }
-  }
-}
-
-///|
-/// Office packages are ZIP-based and intentionally classified as generic
-/// binary by the shared text/image policy. The extension is the host's only
-/// format signal here; the viewer performs the structural parse after the
-/// bytes arrive in the JS frontend.
-fn office_media_type(path : String) -> String? {
-  let lower = path.to_lower()
-  if lower.has_suffix(".docx") {
-    Some(
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    )
-  } else if lower.has_suffix(".pptx") {
-    Some(
-      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    )
-  } else if lower.has_suffix(".xlsx") {
-    Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-  } else if lower.has_suffix(".pdf") {
-    Some("application/pdf")
-  } else {
-    None
   }
 }
 

@@ -10,7 +10,7 @@ fn attachment_reading(input : Input) -> Model {
     input,
     ImageRead(
       input.identity,
-      input.root,
+      input.attachment_workspace(),
       @image_input.NativePicked(Ok(Some("/Downloads/report.pdf"))),
     ),
   )
@@ -29,7 +29,7 @@ test "native picker results preserve concurrent browser reads and remain pure" {
       ] {
       let msg = ImageRead(
         input.identity,
-        input.root,
+        input.attachment_workspace(),
         @image_input.NativePicked(result),
       )
       let next = attachment_step(model, input, msg)
@@ -74,7 +74,7 @@ test "native selection belongs to its original draft and ignores retired drafts"
   }
   let msg = ImageRead(
     input.identity,
-    input.root,
+    input.attachment_workspace(),
     @image_input.NativePicked(Ok(Some("/Downloads/report.pdf"))),
   )
   let model = Model(input)
@@ -84,14 +84,17 @@ test "native selection belongs to its original draft and ignores retired drafts"
   let retired = { ..other, entry_changes: [Retire(input.identity.owner)], }
   let dropped = attachment_step(model, retired, msg)
   assert_true(dropped.entries.all(entry => entry.owner != input.identity.owner))
-  let changed = { ..input, root: Some(@common.Uri::file("/other")), }
+  let changed = {
+    ..input,
+    workspace: Some(Directory(@common.Uri::file("/other"))),
+  }
   assert_true(
     attachment_step(model, changed, msg).active(changed).attachment_requests.is_empty(),
   )
 }
 
 ///|
-test "document attachment confirmation blocks send and cancel preserves the draft" {
+test "native preparation blocks send and removing a staged file preserves the draft" {
   let input = Input::fixture("keep this text")
   let model = attachment_reading(input)
   let request = model.active(input).attachment_requests[0]
@@ -104,18 +107,21 @@ test "document attachment confirmation blocks send and cancel preserves the draf
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.attachment_workspace,
       request.id,
       Ok(@protocol.AttachmentUploadRequired(name="report.pdf")),
     ),
   )
-  let blocked = attachment_step(waiting, input, SubmitRequested)
-  assert_true(blocked.active(input).pending_submission is None)
-  assert_true(waiting.active(input).action_buttons(input)[0].disabled)
+  assert_true(waiting.active(input).can_send(input))
+  assert_false(waiting.active(input).action_buttons(input)[0].disabled)
   let cancelled = attachment_step(
     waiting,
     input,
-    AttachmentCancelled(input.identity, request.root, request.id),
+    AttachmentCancelled(
+      input.identity,
+      request.attachment_workspace,
+      request.id,
+    ),
   )
   assert_eq(cancelled.active(input).draft, input.draft)
   assert_true(cancelled.active(input).can_send(input))
@@ -149,7 +155,7 @@ test "pending document attachments disable steering while Stop remains available
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.attachment_workspace,
       request.id,
       Ok(@protocol.AttachmentUploadRequired(name="report.pdf")),
     ),
@@ -157,7 +163,11 @@ test "pending document attachments disable steering while Stop remains available
   let cancelled = attachment_step(
     waiting,
     input,
-    AttachmentCancelled(input.identity, request.root, request.id),
+    AttachmentCancelled(
+      input.identity,
+      request.attachment_workspace,
+      request.id,
+    ),
   )
   assert_false(cancelled.active(input).action_buttons(input)[1].disabled)
 }
@@ -178,7 +188,7 @@ test "workspace documents reuse clickable file mentions and retain existing imag
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.attachment_workspace,
       request.id,
       Ok(@protocol.WorkspaceAttachment(path="docs/report.pdf")),
     ),
@@ -194,103 +204,70 @@ test "workspace documents reuse clickable file mentions and retain existing imag
 }
 
 ///|
-test "document upload starts only once after confirmation and rejects late cancelled replies" {
-  let input = Input::fixture("keep")
-  let model = attachment_reading(input)
-  let request = model.active(input).attachment_requests[0]
-  let waiting = attachment_step(
-    model,
-    input,
-    AttachmentPrepared(
-      input.identity,
-      request.root,
-      request.id,
-      Ok(@protocol.AttachmentUploadRequired(name="report.pdf")),
-    ),
-  )
-  let confirm = AttachmentConfirmed(input.identity, request.root, request.id)
-  let uploading = attachment_step(waiting, input, confirm)
-  assert_true(attachment_step(uploading, input, confirm) == uploading)
-  assert_false(uploading.active(input).can_send(input))
-  let done = AttachmentImported(
-    input.identity,
-    request.root,
-    request.id,
-    Ok(".openseek/attachments/id/report.pdf"),
-  )
-  let ready = attachment_step(uploading, input, done)
-  assert_eq(ready.active(input).draft.mentions.length(), 1)
-  let cancelled = attachment_step(
-    waiting,
-    input,
-    AttachmentCancelled(input.identity, request.root, request.id),
-  )
-  assert_true(attachment_step(cancelled, input, done) == cancelled)
-  let failure = attachment_step(
-    uploading,
-    input,
-    AttachmentImported(
-      input.identity,
-      request.root,
-      request.id,
-      Err(Bridge(@interop.External("disk full"))),
-    ),
-  )
-  assert_eq(failure.active(input).draft, input.draft)
-  assert_true(
-    failure.active(input).image_error
-    is Some(Bridge(@interop.External("disk full"))),
-  )
-  assert_true(failure.active(input).can_send(input))
-}
-
-///|
-test "document imports stay scoped to their original conversation and workspace" {
-  let input = Input::fixture("original")
-  let model = attachment_reading(input)
-  let request = model.active(input).attachment_requests[0]
-  let waiting = attachment_step(
-    model,
-    input,
-    AttachmentPrepared(
-      input.identity,
-      request.root,
-      request.id,
-      Ok(@protocol.AttachmentUploadRequired(name="report.pdf")),
-    ),
-  )
-  let other = {
-    ..input,
-    identity: {
-      ..input.identity,
-      owner: @interop.Host({
-        ..input.identity.owner.host().unwrap(),
-        session: "other",
-      }),
-    },
+test "import results follow the original host draft and cannot cross workspaces" {
+  let base = Input::fixture("original")
+  let input = {
+    ..base,
+    staged_attachments: [@protocol.AttachmentPath("/Downloads/report.pdf")],
   }
-  assert_true(
-    attachment_step(
-      waiting,
-      other,
-      AttachmentConfirmed(input.identity, request.root, request.id),
-    ).active(input).attachment_requests[0].phase
-    is AttachmentConfirming(_),
+  let sending = attachment_step(Model(input), input, SubmitRequested)
+  assert_false(sending.active(input).can_send(input))
+  let changed = {
+    ..input,
+    workspace: Some(Directory(@common.Uri::file("/other"))),
+  }
+  let actions : Array[Action] = []
+  let reply = AttachmentsImported(
+    identity=input.identity,
+    workspace=input.attachment_workspace().unwrap(),
+    sequence=input.submission_sequence,
+    first=1,
+    draft=input.draft,
+    choice=None,
+    paths=[(1, "report.pdf")],
+    failure=None,
   )
-  assert_true(waiting.active(other).draft.mentions.is_empty())
-  let changed = { ..input, root: Some(@common.Uri::file("/other-workspace")), }
-  let stale = attachment_step(
-    waiting,
-    changed,
-    AttachmentConfirmed(input.identity, request.root, request.id),
-  )
-  assert_true(stale.active(changed).attachment_requests.is_empty())
+  let (stale, _) = sending.update(changed, reply, Msg::test_emit(), action => {
+    actions.push(action)
+    @cmd.none
+  })
+  assert_true(actions.is_empty())
   assert_true(stale.active(changed).draft.mentions.is_empty())
-  assert_true(stale.active(changed).can_send(changed))
+  let (done, _) = sending.update(input, reply, Msg::test_emit(), action => {
+    actions.push(action)
+    @cmd.none
+  })
+  assert_true(
+    actions
+    is [
+      DraftSubmitted(
+        draft={ mentions: [{ ref_: File(path="report.pdf"), .. }], .. },
+        ..
+      ),
+    ],
+  )
+  assert_true(attachment_step(done, input, reply) == done)
+  let other = {
+    ..base,
+    identity: {
+      ..base.identity,
+      owner: Host({ channel: Local, session: "another", }),
+    },
+    submission_sequence: input.submission_sequence + 5,
+  }
+  let background = attachment_step(sending, other, reply)
+  assert_eq(background.active(other).draft, other.draft)
+  let acknowledged = {
+    ..input,
+    staged_attachments: [],
+    draft: { ..input.draft, task: "", },
+    submission_sequence: input.submission_sequence + 1,
+  }
+  assert_true(background.active(acknowledged).draft.is_empty())
 }
 
 ///|
-test "remote document selections retain bytes for confirmation instead of sending client paths" {
+test "remote document selections stage bytes instead of sending client paths" {
   let input = {
     ..Input::fixture("inspect"),
     identity: {
@@ -304,14 +281,18 @@ test "remote document selections retain bytes for confirmation instead of sendin
   let reading = attachment_step(
     Model(input),
     input,
-    ImageRead(input.identity, input.root, @image_input.Reading),
+    ImageRead(
+      input.identity,
+      input.attachment_workspace(),
+      @image_input.Reading,
+    ),
   )
   let prepared = attachment_step(
     reading,
     input,
     ImageRead(
       input.identity,
-      input.root,
+      input.attachment_workspace(),
       @image_input.DocumentsReady([
         {
           name: "notes.md",
@@ -327,19 +308,19 @@ test "remote document selections retain bytes for confirmation instead of sendin
   )
   assert_true(
     prepared.active(input).attachment_requests[0].phase
-    is AttachmentConfirming(name="notes.md"),
+    is AttachmentStaged(name="notes.md"),
   )
 }
 
 ///|
-test "blank Cloud confirms bytes locally and submits them without a workspace or file path" {
+test "blank Cloud stages bytes locally and submits them without a workspace or file path" {
   let input = {
     ..Input::fixture(""),
     identity: {
       owner: @interop.Cloud(account="user", session="draft:1"),
       archive_generation: 0,
     },
-    root: None,
+    workspace: None,
     cloud_access: Some({ token: "fixture", epoch: 1, }),
   }
   let reading = attachment_step(
@@ -366,20 +347,14 @@ test "blank Cloud confirms bytes locally and submits them without a workspace or
   assert_true(
     request.source is AttachmentBytes(name="report.pdf", data_base64="JVBERg=="),
   )
-  assert_false(chosen.active(input).can_send(input))
-  let confirmed = attachment_step(
-    chosen,
-    input,
-    AttachmentConfirmed(input.identity, None, request.id),
-  )
-  assert_true(confirmed.active(input).can_send(input))
+  assert_true(chosen.active(input).can_send(input))
   assert_true(
-    confirmed.active(input).attachment_requests[0].phase
+    chosen.active(input).attachment_requests[0].phase
     is AttachmentStaged(name="report.pdf"),
   )
   let actions : Array[Action] = []
   ignore(
-    confirmed.update(input, SubmitRequested, Msg::test_emit(), action => {
+    chosen.update(input, SubmitRequested, Msg::test_emit(), action => {
       actions.push(action)
       @cmd.none
     }),
@@ -395,7 +370,7 @@ test "blank Cloud confirms bytes locally and submits them without a workspace or
     ],
   )
   let removed = attachment_step(
-    confirmed,
+    chosen,
     input,
     AttachmentCancelled(input.identity, None, request.id),
   )
@@ -403,68 +378,42 @@ test "blank Cloud confirms bytes locally and submits them without a workspace or
 }
 
 ///|
-test "Cloud import failures keep the selected bytes for an explicit retry" {
+test "removing a same-named attachment keeps only the other PDF quotation and resolves it on Cloud send" {
+  let first = @protocol.AttachmentBytes(name="notes.pdf", data_base64="YQ==")
+  let second = @protocol.AttachmentBytes(name="notes.pdf", data_base64="Yg==")
   let input = {
-    ..Input::fixture("inspect"),
+    ..Input::fixture(""),
     identity: {
-      owner: @interop.Cloud(account="user", session="session"),
+      owner: Cloud(account="user", session="live"),
       archive_generation: 0,
     },
-    cloud_access: Some({ token: "fixture", epoch: 1, }),
+    staged_attachments: [first, second],
   }
-  let source = @protocol.AttachmentBytes(
-    name="report.pdf",
-    data_base64="JVBERg==",
-  )
-  let (entry, _) = Entry(input).prepare_attachments([source], Msg::test_emit())
-  let model = Model(input).with_entry(entry)
-  let confirmed = attachment_step(
-    model,
-    input,
-    AttachmentConfirmed(
-      input.identity,
-      input.root,
-      entry.attachment_requests[0].id,
-    ),
-  )
-  let failed = attachment_step(
-    confirmed,
-    input,
-    AttachmentImported(
-      input.identity,
-      input.root,
-      entry.attachment_requests[0].id,
-      Err(Cloud(@cloud_client.Unreachable)),
-    ),
-  )
-  assert_eq(failed.active(input).attachment_requests[0].source, source)
-  assert_true(
-    failed.active(input).attachment_requests[0].phase
-    is AttachmentConfirming(name="report.pdf"),
-  )
-  assert_true(
-    failed.active(input).image_error is Some(Cloud(@cloud_client.Unreachable)),
-  )
-  let refreshed = {
-    ..input,
-    cloud_access: Some({ token: "new-fixture", epoch: 2, }),
+  let mut draft = input.draft
+  for id in [1, 2] {
+    let quote : Json = {
+      "schema": "office.selection.materialized.v1",
+      "selection": { "text": "selected" },
+      "source": { "reference": { "file": Json(preview_path(id, "notes.pdf")) } },
+      "comment": Json("quote-\{id}"),
+    }
+    draft = draft.with_office_selection(Some(quote.stringify()))
   }
-  let stale = attachment_step(
-    confirmed,
-    refreshed,
-    AttachmentImported(
-      input.identity,
-      input.root,
-      entry.attachment_requests[0].id,
-      Ok("stale.pdf"),
-    ),
+  let input = { ..input, draft, }
+  let removed = attachment_step(
+    Model(input),
+    input,
+    AttachmentCancelled(input.identity, input.attachment_workspace(), 1),
   )
-  assert_true(stale.active(refreshed).draft.mentions.is_empty())
-  assert_eq(stale.active(refreshed).attachment_requests[0].source, source)
-  assert_true(
-    stale.active(refreshed).attachment_requests[0].phase
-    is AttachmentConfirming(_),
-  )
+  let entry = removed.active(input)
+  assert_eq(entry.draft.mentions.length(), 1)
+  let sent = entry.draft
+    .cloud_previews(entry.attachment_requests)
+    .with_imported_attachment(1, second, "docs/notes.pdf")
+  assert_true(sent.prompt().contains("quote-2"))
+  assert_false(sent.prompt().contains("quote-1"))
+  assert_false(sent.prompt().contains(".openseek/drafts"))
+  assert_true(sent.prompt().contains("docs/notes.pdf"))
 }
 
 ///|
@@ -507,12 +456,7 @@ test "running follow-ups submit staged attachments with mixed or attachment-only
       for
         blocked_entry in [
           entry.with_attachment_phase(1, AttachmentPreparing),
-          entry.with_attachment_phase(
-            1,
-            AttachmentConfirming(name="report.pdf"),
-          ),
           entry.with_attachment_phase(1, AttachmentImporting),
-          entry.attachment_failed(1, Cloud(Unreachable)),
         ] {
         let unready = model.with_entry(blocked_entry)
         assert_true(unready.active(input).action_buttons(input)[1].disabled)
@@ -596,14 +540,18 @@ test "running follow-up acknowledgement preserves newer draft text images and re
     let edited = attachment_step(
       edited,
       input,
-      ImageRead(input.identity, input.root, @image_input.Reading),
+      ImageRead(
+        input.identity,
+        input.attachment_workspace(),
+        @image_input.Reading,
+      ),
     )
     let edited = attachment_step(
       edited,
       input,
       ImageRead(
         input.identity,
-        input.root,
+        input.attachment_workspace(),
         @image_input.DocumentsReady([next_file]),
       ),
     )
@@ -620,7 +568,7 @@ test "running follow-up acknowledgement preserves newer draft text images and re
     assert_eq(entry.draft.mentions, [next_reference])
     assert_eq(entry.attachment_requests.length(), 1)
     assert_true(
-      entry.attachment_requests[0].phase is AttachmentConfirming(name="next.md"),
+      entry.attachment_requests[0].phase is AttachmentStaged(name="next.md"),
     )
     assert_true(entry.pending_submission is None)
   }
@@ -673,7 +621,7 @@ test "running follow-ups without staged attachments retain their existing input"
 }
 
 ///|
-test "Local running attachment readiness remains unchanged" {
+test "Host follow-ups import files before steering" {
   let base = Input::fixture("keep this draft")
   let input = {
     ..base,
@@ -691,8 +639,8 @@ test "Local running attachment readiness remains unchanged" {
     },
   }
   let model = Model(input)
-  assert_false(model.active(input).can_send(input))
-  assert_true(model.active(input).action_buttons(input)[1].disabled)
+  assert_true(model.active(input).can_send(input))
+  assert_false(model.active(input).action_buttons(input)[1].disabled)
   let actions : Array[Action] = []
   ignore(
     model.update(input, SubmitRequested, Msg::test_emit(), action => {
@@ -747,7 +695,7 @@ test "attachment refusals and raw local bridge errors render localized copy" {
     input,
     AttachmentPrepared(
       input.identity,
-      request.root,
+      request.attachment_workspace,
       request.id,
       Ok(@protocol.AttachmentRefused(FileTooLarge)),
     ),
@@ -770,4 +718,122 @@ test "attachment refusals and raw local bridge errors render localized copy" {
     bridge_fallback.text(SimplifiedChinese),
     "添加附件失败，请重试",
   )
+}
+
+///|
+test "independent drafts accept pasted attachments and preserve remaining uploads across folder allocation" {
+  let store_uri = @common.Uri::file("/host/conversation/workspaces")
+  let store = Some(store_uri)
+  let input = {
+    ..Input::fixture(""),
+    workspace: Some(Independent(store=store_uri, directory=None)),
+    file_candidates: [@pathx.Relative("shared.mbt")],
+  }
+  assert_true(Entry(input).editor_controls(English, input).can_attach)
+  let (typed, _) = Model(input).update(
+    input,
+    TextChanged("@shared"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  assert_true(typed.active(input).completion is None)
+  let reading = attachment_step(
+    Model(input),
+    input,
+    ImageRead(input.identity, store, @image_input.Reading),
+  )
+  let chosen = attachment_step(
+    reading,
+    input,
+    ImageRead(
+      input.identity,
+      store,
+      @image_input.DocumentsReady([
+        { name: "first.png", data_base64: "YQ==", native_path: None, },
+        { name: "second.pdf", data_base64: "Yg==", native_path: None, },
+      ]),
+    ),
+  )
+  let requests = chosen.active(input).attachment_requests
+  assert_eq(requests.length(), 2)
+  assert_true(chosen.active(input).can_send(input))
+  let uploading = attachment_step(chosen, input, SubmitRequested)
+  assert_false(uploading.active(input).can_send(input))
+  let actions : Array[Action] = []
+  let (first_imported, _) = uploading.update(
+    input,
+    AttachmentsImported(
+      identity=input.identity,
+      workspace=store_uri,
+      sequence=input.submission_sequence,
+      first=requests[0].id,
+      draft=input.draft,
+      choice=None,
+      paths=[(requests[0].id, ".openseek/attachments/1/first.png")],
+      failure=Some(Bridge(@interop.External("disk full"))),
+    ),
+    Msg::test_emit(),
+    action => {
+      actions.push(action)
+      @cmd.none
+    },
+  )
+  assert_true(
+    actions is [ConversationDirectoryRequested(identity~, recreate=false)] &&
+    identity == input.identity,
+  )
+  assert_eq(first_imported.active(input).attachment_requests.length(), 1)
+  let allocated = {
+    ..input,
+    workspace: Some(
+      Independent(
+        store=store_uri,
+        directory=Some(
+          @common.Uri::file("/host/conversation/workspaces/composer-test"),
+        ),
+      ),
+    ),
+  }
+  let after_alloc = first_imported.active(allocated)
+  assert_eq(after_alloc.attachment_requests.length(), 1)
+  assert_true(
+    after_alloc.attachment_requests[0].phase
+    is AttachmentStaged(name="second.pdf"),
+  )
+  let (file_menu, _) = first_imported.update(
+    allocated,
+    TextChanged("@shared"),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  assert_true(
+    file_menu.active(allocated).completion is Some({ kind: Files, .. }),
+  )
+  let retry = attachment_step(first_imported, allocated, SubmitRequested)
+  let (done, _) = retry.update(
+    allocated,
+    AttachmentsImported(
+      identity=input.identity,
+      workspace=store_uri,
+      sequence=allocated.submission_sequence,
+      first=requests[1].id,
+      draft=after_alloc.draft,
+      choice=None,
+      paths=[(requests[1].id, ".openseek/attachments/2/second.pdf")],
+      failure=None,
+    ),
+    Msg::test_emit(),
+    action => {
+      actions.push(action)
+      @cmd.none
+    },
+  )
+  assert_true(
+    actions.last() is Some(DraftSubmitted(draft~, ..)) &&
+    draft.mentions.length() == 2,
+  )
+  let settled = done.active(allocated)
+  assert_true(settled.attachment_requests.is_empty())
+  let missing = { ..allocated, workspace: None, }
+  assert_false(settled.editor_controls(English, missing).can_attach)
 }

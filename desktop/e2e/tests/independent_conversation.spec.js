@@ -48,6 +48,85 @@ for (const remote of [false, true]) {
   });
 }
 
+test('pasting into a new SSH conversation keeps bytes on the client until Send', async ({ page }) => {
+  const app = new SshBrowserHarness(page);
+  await app.install();
+  host(app);
+  await app.goto();
+  await app.openRemoteProject();
+  await expect.poll(() => app.attempt).toBe(1);
+  await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('#session-tray-no-project').click();
+  const calls = () => app.requests.filter(r => r.method === 'ssh.request').map(r => r.params);
+  const imports = () => calls().filter(r => r.method === 'fs.import_attachment');
+  await expect(page.locator('#composer-attach')).toBeVisible();
+  await page.locator('#task').evaluate(target => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+    target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('.composer .mention-chip').filter({ hasText: 'notes.txt' })).toBeVisible();
+  expect(calls().some(r => r.method === 'fs.prepare_attachment')).toBe(false);
+  expect(imports()).toHaveLength(0);
+  await page.locator('#send').click();
+  await expect.poll(() => calls().find(r => r.method === 'agent.start')?.params.task).toContain('notes.txt');
+  expect(imports().map(r => r.params.workspace)).toEqual([group]);
+  expect(imports()[0].params.source.data_base64).toBe(Buffer.from('notes').toString('base64'));
+});
+
+test('the first shell command identifies its standalone workspace before a directory exists', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  host(app);
+  await app.goto();
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('#session-tray-no-project').click();
+  const task = page.locator('#task');
+  await task.pressSequentially('!pwd');
+  await task.press('Enter');
+  await expect.poll(() => app.requests.find(r => r.method === 'terminal.open')?.params)
+    .toMatchObject({ workspace: group, command: 'pwd' });
+});
+
+test('standalone attachments are removable and import only on first Send', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  const imports = () => app.requests.filter(r => r.method === 'fs.import_attachment');
+  app.onRpc('workspace.list', (_, next) => ({ ...next(), conversation_workspace: group }));
+  app.onRpc('conversation.workspace', ({ params: { session } }) => ({
+    workspace: group, directory: imports().length ? group + '/' + session : null,
+    missing: false, shared: false,
+  }));
+  await app.goto();
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('#session-tray-no-project').click();
+  const choose = async (...names) => {
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#composer-attach').click();
+    await (await chooser).setFiles(names.map(name => ({
+      name, mimeType: 'text/plain', buffer: Buffer.from(name),
+    })));
+  };
+  const chips = page.locator('.composer .mention-chip');
+  await choose('cancel.txt');
+  await chips.filter({ hasText: 'cancel.txt' }).locator('.mention-remove').click();
+  await expect(chips).toHaveCount(0);
+  expect(imports()).toHaveLength(0);
+  await choose('one.txt', 'two.txt');
+  await expect(chips).toHaveCount(2);
+  expect(imports()).toHaveLength(0);
+  await page.locator('#task').fill('Compare both documents');
+  await page.locator('#task').press('Enter');
+  const start = () => app.requests.find(r => r.method === 'agent.start')?.params;
+  await expect.poll(start).toMatchObject({ workspace: group });
+  expect(imports().map(r => r.params.session)).toEqual([start().session, start().session]);
+  for (const request of imports()) {
+    expect(request.params.workspace).toBe(group);
+    expect(start().task).toContain(request.params.source.name);
+  }
+});
+
 test('a new independent conversation stays hidden until the user opens the sidebar', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   app.workspaces = Array.from({ length: 32 }, (_, i) => '/project-' + i);

@@ -410,7 +410,7 @@ fn Model::host_composer_input_for(
     // Editing a queued message rewrites that message; it never runs one.
     shell: self.composer_shell_availability(conv.queue_edit is None),
     history: conv.sent_prompts(shell=conv.queue_edit is None),
-    root: self.conversation_root(conv),
+    workspace: self.conversation_composer_workspace(conv),
     cloud_access: None,
     staged_attachments: [],
     installed_skills: self.installed_skills,
@@ -518,7 +518,7 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     slash_commands: [],
     shell: @composer.ShellOff,
     history: [],
-    root: None,
+    workspace: None,
     cloud_access: None,
     staged_attachments: [],
     installed_skills: self.installed_skills,

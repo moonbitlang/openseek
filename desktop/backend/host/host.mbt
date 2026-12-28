@@ -325,6 +325,7 @@ pub fn endpoints(
     Endpoint(@commands.terminal_open, payload => {
       connection.terminal.open(
         payload,
+        workspaces=manager.workspaces(),
         engine=state.engine,
         runtime_dir?=state.runtime_dir,
         source=state.resources.moonbit,

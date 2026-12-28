@@ -4692,6 +4692,18 @@ fn update_msg(
           (@cmd.none, model)
         }
       }
+    WorkspacePrepared(key) =>
+      match model.find_conversation(key.channel, key.session) {
+        Some(conv) if conv.checkout.location.is_independent() =>
+          handle_conversation_directory_request(
+            dispatch,
+            model,
+            conv,
+            recreate=false,
+            is_active=model.conversation_is_visible(key.channel, key.session),
+          )
+        _ => (@cmd.none, model)
+      }
     TerminalPanelAction(action) =>
       match action {
         @terminal.ToggleMaximized =>
@@ -5042,7 +5054,7 @@ fn update_device_msg(
   match msg {
     ConversationDirectoryLoaded(session~, generation~, status) => {
       guard dev.directory_generation == generation &&
-        dev.directory_for(session) is Some(Checking) else {
+        dev.directory_for(session) is Some(Checking | Refreshing(_)) else {
         return (@cmd.none, model)
       }
       (

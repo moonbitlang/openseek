@@ -38,10 +38,9 @@ pub(all) struct ConversationKey {
 /// blocks path-based work without inventing a sentinel path.
 #derive(Debug, Eq)
 pub(all) enum CheckoutPlacement {
-  // OpenSeek scratch conversations expose their lazily-created directory;
-  // cwd-less Codex tasks deliberately do not. Both still identify a scratch
-  // terminal group, while only `Some(root)` enables Files and language work.
-  Scratch(root~ : @common.Uri?)
+  // The host's standalone store identifies the conversation before its
+  // directory exists. Only the directory can enable Files and language work.
+  Scratch(store~ : @common.Uri?, root~ : @common.Uri?)
   WorkspaceRoot(root~ : @common.Uri)
   Worktree(project~ : @common.Uri, name~ : String, root~ : @common.Uri)
   MissingWorktree(project~ : @common.Uri, name~ : String)
@@ -54,9 +53,20 @@ pub fn CheckoutPlacement::checkout_root(
   self : CheckoutPlacement,
 ) -> @common.Uri? {
   match self {
-    Scratch(root~) => root
+    Scratch(root~, ..) => root
     WorkspaceRoot(root~) | Worktree(root~, ..) => Some(root)
     MissingWorktree(..) => None
+  }
+}
+
+///|
+/// The workspace token sent to host operations, including before first use.
+/// Only checkout_root can be used as a filesystem path.
+pub fn CheckoutPlacement::workspace(self : CheckoutPlacement) -> @common.Uri? {
+  match self {
+    Scratch(store~, ..) => store
+    MissingWorktree(..) => None
+    WorkspaceRoot(root~) | Worktree(project=root, ..) => Some(root)
   }
 }
 
@@ -100,7 +110,7 @@ pub fn CheckoutPlacement::same_identity(
   other : CheckoutPlacement,
 ) -> Bool {
   match (self, other) {
-    (Scratch(root=left), Scratch(root=right)) => left == right
+    (Scratch(..), Scratch(..)) => self == other
     (WorkspaceRoot(root=left), WorkspaceRoot(root=right)) => left == right
     (
       Worktree(project=left_project, name=left_name, root=left_root),

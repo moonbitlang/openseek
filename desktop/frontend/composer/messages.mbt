@@ -29,9 +29,6 @@ priv enum UiMessage {
   FeedbackSubmittedLabel
   FeedbackNeedsSignIn
   FeedbackLoginLabel
-  UploadAttachment
-  UploadAttachmentQuestion
-  CancelAttachment
   PreparingAttachment
   SteerPlaceholder
   QueuePlaceholder
@@ -233,20 +230,12 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (English, FeedbackSubmittedLabel) => "Feedback submitted"
     (English, ReadingImages) => "Reading attachments…"
     (English, PreparingAttachment) => "Preparing attachment…"
-    (English, CancelAttachment) => "Cancel"
-    (English, UploadAttachmentQuestion) =>
-      "Upload to this workspace? Original file stays untouched."
-    (English, UploadAttachment) => "Upload to workspace"
     (Spanish, FeedbackNeedsSignIn) => "Inicia sesión para enviar comentarios."
     (Spanish, FeedbackLoginLabel) => "Iniciar sesión"
     (Spanish, SubmittingFeedback) => "Enviando comentarios…"
     (Spanish, FeedbackSubmittedLabel) => "Comentarios enviados"
     (Spanish, ReadingImages) => "Leyendo archivos adjuntos…"
     (Spanish, PreparingAttachment) => "Preparando archivo adjunto…"
-    (Spanish, CancelAttachment) => "Cancelar"
-    (Spanish, UploadAttachmentQuestion) =>
-      "¿Subir a este espacio de trabajo? El original se conserva."
-    (Spanish, UploadAttachment) => "Subir al espacio de trabajo"
     (SimplifiedChinese, FeedbackNeedsSignIn) =>
       "请先登录，再提交反馈。"
     (SimplifiedChinese, FeedbackLoginLabel) => "登录"
@@ -254,10 +243,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, FeedbackSubmittedLabel) => "反馈已提交"
     (SimplifiedChinese, ReadingImages) => "正在读取附件…"
     (SimplifiedChinese, PreparingAttachment) => "正在准备附件…"
-    (SimplifiedChinese, CancelAttachment) => "取消"
-    (SimplifiedChinese, UploadAttachmentQuestion) =>
-      "上传到当前工作区？原文件不变。"
-    (SimplifiedChinese, UploadAttachment) => "上传到工作区"
     (TraditionalChinese, FeedbackNeedsSignIn) =>
       "請先登入，再提交意見回饋。"
     (TraditionalChinese, FeedbackLoginLabel) => "登入"
@@ -265,10 +250,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, FeedbackSubmittedLabel) => "意見回饋已提交"
     (TraditionalChinese, ReadingImages) => "正在讀取附件…"
     (TraditionalChinese, PreparingAttachment) => "正在準備附件…"
-    (TraditionalChinese, CancelAttachment) => "取消"
-    (TraditionalChinese, UploadAttachmentQuestion) =>
-      "上傳到目前工作區？原檔案不變。"
-    (TraditionalChinese, UploadAttachment) => "上傳到工作區"
     (Japanese, FeedbackNeedsSignIn) =>
       "フィードバックを送信するにはログインしてください。"
     (Japanese, FeedbackLoginLabel) => "ログイン"
@@ -277,10 +258,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "フィードバックを送信しました"
     (Japanese, ReadingImages) => "添付ファイルを読み込み中…"
     (Japanese, PreparingAttachment) => "添付ファイルを準備中…"
-    (Japanese, CancelAttachment) => "キャンセル"
-    (Japanese, UploadAttachmentQuestion) =>
-      "現在のワークスペースにアップロードしますか？元ファイルは残ります。"
-    (Japanese, UploadAttachment) => "ワークスペースにアップロード"
     (English, SteerPlaceholder) => "Steer the running task."
     (Spanish, SteerPlaceholder) => "Orientar la tarea en curso."
     (SimplifiedChinese, SteerPlaceholder) => "引导正在运行的任务。"

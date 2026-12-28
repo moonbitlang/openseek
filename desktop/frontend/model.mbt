@@ -2623,6 +2623,7 @@ priv enum Msg {
   // Terminal UI, host notifications, and xterm callbacks share one root-owned
   // state machine.
   ToggleTerminal
+  WorkspacePrepared(@interop.ConversationKey)
   TerminalPanelAction(@terminal.PanelAction)
   TerminalCommand(@terminal.Command)
   TerminalCommandFinished(
@@ -4792,8 +4793,10 @@ fn Model::conversation_by_pending_steer(
 /// the current task supplies the identity and checkout needed by the host.
 /// Rendering and read acknowledgment must agree on whether it covers a chat.
 fn Model::file_panel_visible(self : Model) -> Bool {
-  (!self.cloud_selected() || file_ctx(self).cloud_files is Some(_)) &&
-  self.right_panel_open
+  guard self.right_panel_open else { return false }
+  guard self.cloud_selected() else { return true }
+  let ctx = file_ctx(self)
+  ctx.cloud_files is Some(_) || ctx.previewing_attachment()
 }
 
 ///|
