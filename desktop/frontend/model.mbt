@@ -1507,7 +1507,12 @@ priv enum SelectMenu {
   OpenSeekReasoningMenu
   OpenSeekApprovalMenu
   TrayEnvironmentMenu(ssh_open~ : Bool, hover_seq~ : Int32)
-  TrayProjectMenu(query~ : String)
+  TrayProjectMenu(
+    query~ : String,
+    github_open~ : Bool,
+    owner_open~ : Bool,
+    hover_seq~ : Int32,
+  )
   TrayBranchMenu
 }
 

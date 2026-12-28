@@ -66,7 +66,7 @@ test "a single guest claim resumes the first draft through normal Cloud creation
   assert_true(sending.relay_account() is None)
   assert_true(sending.sidebar_account() is None)
   assert_true(sending.cloud_account() == Some(session.user.user_id))
-  let (_, picker) = update_msg(dispatch, GithubImport(Show), sending)
+  let (_, picker) = ensure_github_picker_loaded(dispatch, sending)
   assert_true(picker.github_import is None)
   assert_eq(sending.cloud_skills_access().unwrap().token, session.token)
   assert_true(sending.composer_input().presentation.images_enabled)

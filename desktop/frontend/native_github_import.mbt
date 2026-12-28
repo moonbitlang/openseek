@@ -151,8 +151,6 @@ fn GithubPicker::native_form(
         enabled=!busy,
       )
     }
-  } else if self.host is Some(_) && !self.loading_repos && self.error is None {
-    form.text(github_host_login(locale))
   } else if self.authorize is Some(_) {
     connectors
     .for_server("github")

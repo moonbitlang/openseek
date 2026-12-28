@@ -10,6 +10,7 @@ priv enum GithubRequest {
 #derive(Eq)
 priv struct GithubPicker {
   dialog_id : String
+  native_open : Bool
   host : @interop.ChannelId?
   loading_repos : Bool
   busy : GithubRequest?
@@ -31,7 +32,7 @@ priv struct GithubPicker {
 ///|
 priv enum GithubPickerMsg {
   Show
-  ShowHost(@interop.ChannelId)
+  BackToRepositories
   Close
   Refresh
   Search(String)
@@ -148,6 +149,7 @@ fn GithubPicker::list_reply(
 fn GithubPicker::fresh() -> GithubPicker {
   {
     dialog_id: @repo_uuid.mint(),
+    native_open: false,
     host: None,
     loading_repos: false,
     busy: None,
@@ -174,42 +176,51 @@ fn update_github_picker(
   msg : GithubPickerMsg,
 ) -> (@cmd.Cmd, Model) {
   guard !model.is_domestic_web() else { return (@cmd.none, model) }
-  if msg is (Show | ShowHost(_)) {
-    let host = match msg {
-      ShowHost(channel) if channel == model.focused &&
-        !model.tray_in_cloud() &&
-        model.work_available() => Some(channel)
-      Show if model.cloud_account() is Some(_) => None
-      _ => return (@cmd.none, model)
+  if msg is Show {
+    guard model.cloud_account() is Some(_) else { return (@cmd.none, model) }
+    if native_mobile_shell() {
+      let picker = { ..GithubPicker::fresh(), native_open: true, }
+      let (cmd, next) = picker.load(Repositories(1), dispatch, model)
+      return (
+        @cmd.batch([
+          if @mobile_shell.owns(Transfers) {
+            @cmd.none
+          } else {
+            @dialog.show("github-import-dialog")
+          },
+          cmd,
+          dispatch(CloudConnectors(model.cloud.epoch, Refresh)),
+        ]),
+        next,
+      )
+    } else {
+      let (cloud_cmd, cloud_draft) = switch_draft_to_cloud(dispatch, model)
+      let opened = {
+        ..cloud_draft,
+        select_menu: Some(
+          TrayProjectMenu(
+            query="",
+            github_open=true,
+            owner_open=false,
+            hover_seq=0,
+          ),
+        ),
+      }
+      let (gh_cmd, loaded) = ensure_github_picker_loaded(dispatch, opened)
+      return (@cmd.batch([cloud_cmd, gh_cmd]), loaded)
     }
-    let picker = { ..GithubPicker::fresh(), host, }
-    let (cmd, next) = picker.load(Repositories(1), dispatch, {
-      ..model,
-      select_menu: None,
-    })
-    return (
-      @cmd.batch([
-        if @mobile_shell.owns(Transfers) {
-          @cmd.none
-        } else {
-          @dialog.show("github-import-dialog")
-        },
-        cmd,
-        if host is None {
-          dispatch(CloudConnectors(model.cloud.epoch, Refresh))
-        } else {
-          @cmd.none
-        },
-      ]),
-      next,
-    )
   }
   guard model.github_import is Some(p) else { return (@cmd.none, model) }
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
-    (@cmd.none, { ..model, github_import: Some(p), })
+    let cmd = if model.select_menu is Some(TrayProjectMenu(..) | TrayBranchMenu) {
+      position_session_tray_cmd()
+    } else {
+      @cmd.none
+    }
+    (cmd, { ..model, github_import: Some(p), })
   }
   match msg {
-    Show | ShowHost(_) => (@cmd.none, model)
+    Show => (@cmd.none, model)
     Close if p.busy is Some(Create(_, _)) => (@cmd.none, model)
     Close => (@cmd.none, { ..model, github_import: None, })
     Received(id, request, reply) => {
@@ -277,6 +288,15 @@ fn update_github_picker(
       }
     }
     _ if p.busy is Some(_) => (@cmd.none, model)
+    BackToRepositories =>
+      save({
+        ..p,
+        selected: None,
+        branch: "",
+        branches: [],
+        next_branch_page: None,
+        error: None,
+      })
     Refresh if p.loading_repos => (@cmd.none, model)
     Refresh => p.load(Repositories(1), dispatch, model)
     Search(query) => save({ ..p, query, selected: None, branch: "", })
@@ -334,7 +354,7 @@ fn GithubPicker::open_project(
   id : String,
   name : String,
 ) -> (@cmd.Cmd, Model) {
-  let closed = { ..model, github_import: None, }
+  let closed = { ..model, github_import: None, select_menu: None, }
   if self.host is Some(channel) {
     guard closed.device_state(channel) is Some(dev) &&
       @resource.of_path(channel, id) is Some(root) else {
@@ -452,6 +472,8 @@ fn github_failure(
 }
 
 ///|
+/// Fallback for mobile shells without a native transfer sheet.
+/// Desktop and web use the project menu.
 fn github_import_dialog(
   dispatch : @cmd.Emit[Msg],
   state : @rabbita.Val[Model],
@@ -459,7 +481,8 @@ fn github_import_dialog(
   let input = state.map(model => {
     guard !model.is_domestic_web() &&
       !@mobile_shell.owns(Transfers) &&
-      model.github_import is Some(p) else {
+      model.github_import is Some(p) &&
+      p.native_open else {
       return None
     }
     Some((model, p))
@@ -613,8 +636,6 @@ fn github_import_view(
         rows,
       ),
     )
-  } else if p.host is Some(_) && !p.loading_repos && p.error is None {
-    body.push(@project_picker.picker_empty(github_host_login(locale)))
   } else if p.authorize is Some(_) {
     body.push(
       @html.div(
@@ -769,7 +790,6 @@ fn github_import_view(
           text("Cancel", "取消", "取消", "キャンセル", "Cancelar"),
         ),
         @rui.button(
-          id="github-import-confirm",
           disabled=busy || p.selected is None || p.branches.is_empty(),
           on_click=emit(Confirm),
           caption,

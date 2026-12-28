@@ -21,7 +21,7 @@ fn Model::native_sheet(self : Model) -> NativeSheet? {
     )
   }
   if @mobile_shell.owns(Transfers) {
-    if self.github_import is Some(picker) {
+    if self.github_import is Some(picker) && picker.native_open {
       return Some(Github(picker, self.cloud_connectors, self.cloud.epoch))
     }
     if self.session_import_dialog.is_open() {

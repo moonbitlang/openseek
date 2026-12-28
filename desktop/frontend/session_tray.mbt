@@ -15,6 +15,12 @@ priv enum SessionTrayMsg {
   AddSshHost
   ToggleProjectMenu
   SetProjectQuery(String)
+  SetProjectGithubOpen(Bool)
+  ToggleGithubOwnerMenu
+  ChooseGithubOwner(String)
+  ScheduleCloseProjectGithub
+  CloseProjectGithubIfSeq(Int32)
+  KeepProjectGithubOpen
   ChooseHostProject(@interop.ChannelId, @common.Uri)
   ChooseNoProject
   ImportCloudConversation
@@ -140,6 +146,13 @@ extern "js" fn position_session_tray_surfaces() -> Unit =
   #|    subpane.style.left = `${Math.round(targetSubLeft - popoverRect.left)}px`;
   #|    subpane.style.top = `${Math.round(targetSubTop - popoverRect.top)}px`;
   #|    subpane.style.bottom = "auto";
+  #|    const ownerMenu = subpane.querySelector(".session-tray-owner-menu");
+  #|    const ownerBtn = subpane.querySelector(".session-tray-owner-picker");
+  #|    if (ownerMenu && ownerBtn) {
+  #|      const btnRect = ownerBtn.getBoundingClientRect();
+  #|      const availOwner = Math.max(96, Math.floor(vh - btnRect.bottom - 16));
+  #|      ownerMenu.style.maxHeight = `${Math.min(208, availOwner)}px`;
+  #|    }
   #|  };
   #|  if (!state.boundGlobal) {
   #|    state.boundGlobal = true;
@@ -228,6 +241,39 @@ fn Model::session_tray_editable(self : Model) -> Bool {
   self.bridge_state() is Connected &&
   self.active_conversation() is None &&
   self.selected_conversation is None
+}
+
+///|
+fn ensure_github_picker_loaded(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+) -> (@cmd.Cmd, Model) {
+  guard !model.is_domestic_web() else { return (@cmd.none, model) }
+  let host = if model.tray_in_cloud() {
+    guard !model.is_guest && model.cloud_account() is Some(_) else {
+      return (@cmd.none, model)
+    }
+    None
+  } else {
+    guard model.work_available() else { return (@cmd.none, model) }
+    Some(model.focused)
+  }
+  if model.github_import is Some(p) &&
+    !p.native_open &&
+    p.host == host &&
+    (p.connected || p.loading_repos || p.busy is Some(_)) {
+    return (@cmd.none, model)
+  }
+  let picker = { ..GithubPicker::fresh(), host, }
+  let (cmd, next) = picker.load(Repositories(1), dispatch, model)
+  if host is None {
+    (
+      @cmd.batch([cmd, dispatch(CloudConnectors(model.cloud.epoch, Refresh))]),
+      next,
+    )
+  } else {
+    (cmd, next)
+  }
 }
 
 ///|
@@ -480,7 +526,14 @@ fn update_session_tray(
     }
     AddSshHost => update(dispatch, Ssh(Open), { ..model, select_menu: None, })
     ToggleProjectMenu => {
-      let toggled = model.toggle_select_menu(TrayProjectMenu(query=""))
+      let toggled = model.toggle_select_menu(
+        TrayProjectMenu(
+          query="",
+          github_open=false,
+          owner_open=false,
+          hover_seq=0,
+        ),
+      )
       if toggled.select_menu is Some(TrayProjectMenu(..)) {
         (sync_session_tray_overlay_cmd(), toggled)
       } else {
@@ -488,10 +541,138 @@ fn update_session_tray(
       }
     }
     SetProjectQuery(query) =>
-      if model.select_menu is Some(TrayProjectMenu(..)) {
+      if model.select_menu
+        is Some(TrayProjectMenu(github_open~, owner_open~, hover_seq~, ..)) {
         (
           position_session_tray_cmd(),
-          { ..model, select_menu: Some(TrayProjectMenu(query~)), },
+          {
+            ..model,
+            select_menu: Some(
+              TrayProjectMenu(query~, github_open~, owner_open~, hover_seq~),
+            ),
+          },
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    SetProjectGithubOpen(github_open) => {
+      let github_open = github_open && !model.is_domestic_web()
+      if model.select_menu is Some(TrayProjectMenu(query~, hover_seq~, ..)) {
+        let next = {
+          ..model,
+          select_menu: Some(
+            TrayProjectMenu(
+              query~,
+              github_open~,
+              owner_open=false,
+              hover_seq=hover_seq + 1,
+            ),
+          ),
+        }
+        if github_open {
+          let (load_cmd, loaded) = ensure_github_picker_loaded(dispatch, next)
+          (@cmd.batch([load_cmd, sync_session_tray_overlay_cmd()]), loaded)
+        } else {
+          (position_session_tray_cmd(), next)
+        }
+      } else {
+        (@cmd.none, model)
+      }
+    }
+    ToggleGithubOwnerMenu =>
+      if model.select_menu
+        is Some(TrayProjectMenu(query~, github_open~, owner_open~, hover_seq~)) {
+        (
+          @cmd.none,
+          {
+            ..model,
+            select_menu: Some(
+              TrayProjectMenu(
+                query~,
+                github_open~,
+                owner_open=!owner_open,
+                hover_seq~,
+              ),
+            ),
+          },
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    ChooseGithubOwner(owner) =>
+      if model.select_menu
+        is Some(TrayProjectMenu(query~, github_open~, hover_seq~, ..)) {
+        let next = {
+          ..model,
+          select_menu: Some(
+            TrayProjectMenu(query~, github_open~, owner_open=false, hover_seq~),
+          ),
+        }
+        update(dispatch, GithubImport(Owner(owner)), next)
+      } else {
+        (@cmd.none, model)
+      }
+    ScheduleCloseProjectGithub =>
+      if model.select_menu
+        is Some(TrayProjectMenu(query~, github_open=true, hover_seq~, ..)) {
+        let next_seq = hover_seq + 1
+        (
+          @cmd.delay(
+            dispatch(SessionTray(CloseProjectGithubIfSeq(next_seq))),
+            160,
+          ),
+          {
+            ..model,
+            select_menu: Some(
+              TrayProjectMenu(
+                query~,
+                github_open=true,
+                owner_open=false,
+                hover_seq=next_seq,
+              ),
+            ),
+          },
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    CloseProjectGithubIfSeq(seq) =>
+      if model.select_menu
+        is Some(TrayProjectMenu(query~, github_open=true, hover_seq~, ..)) &&
+        hover_seq == seq {
+        (
+          @cmd.none,
+          {
+            ..model,
+            select_menu: Some(
+              TrayProjectMenu(
+                query~,
+                github_open=false,
+                owner_open=false,
+                hover_seq~,
+              ),
+            ),
+          },
+        )
+      } else {
+        (@cmd.none, model)
+      }
+    KeepProjectGithubOpen =>
+      if model.select_menu
+        is Some(TrayProjectMenu(query~, github_open~, owner_open~, hover_seq~)) {
+        (
+          @cmd.none,
+          {
+            ..model,
+            select_menu: Some(
+              TrayProjectMenu(
+                query~,
+                github_open~,
+                owner_open~,
+                hover_seq=hover_seq + 1,
+              ),
+            ),
+          },
         )
       } else {
         (@cmd.none, model)
@@ -568,6 +749,41 @@ fn update_session_tray(
     }
     CloseInnerSubmenu =>
       match model.select_menu {
+        Some(TrayProjectMenu(query~, github_open~, owner_open=true, hover_seq~)) =>
+          (
+            position_session_tray_cmd(),
+            {
+              ..model,
+              select_menu: Some(
+                TrayProjectMenu(
+                  query~,
+                  github_open~,
+                  owner_open=false,
+                  hover_seq~,
+                ),
+              ),
+            },
+          )
+        Some(TrayProjectMenu(github_open=true, ..)) if model.github_import
+          is Some(p) &&
+          p.selected is Some(_) &&
+          !p.branches.is_empty() =>
+          update_github_picker(dispatch, model, BackToRepositories)
+        Some(TrayProjectMenu(query~, github_open=true, hover_seq~, ..)) =>
+          (
+            position_session_tray_cmd(),
+            {
+              ..model,
+              select_menu: Some(
+                TrayProjectMenu(
+                  query~,
+                  github_open=false,
+                  owner_open=false,
+                  hover_seq=hover_seq + 1,
+                ),
+              ),
+            },
+          )
         Some(TrayEnvironmentMenu(ssh_open=true, hover_seq~)) =>
           (
             position_session_tray_cmd(),
@@ -924,6 +1140,322 @@ fn render_tray_environment_popover(
 }
 
 ///|
+fn render_tray_github_subpane(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  owner_open : Bool,
+) -> @html.Html {
+  let locale = model.locale
+  let tray_emit = dispatch.map(m => SessionTray(m))
+  let gh_emit = dispatch.map(m => GithubImport(m))
+  let keep_open = @html.Attrs::build().on_mouseenter(_ => {
+    tray_emit(KeepProjectGithubOpen)
+  })
+  let pane_cls = "menu-surface session-tray-pane session-tray-subpane session-tray-github-pane"
+  if model.tray_in_cloud() && (model.is_guest || model.cloud_account() is None) {
+    let signing_in = model.is_desktop && model.account_controls.login is Some(_)
+    return @html.div(class=pane_cls, attrs=keep_open, [
+      @html.div(class="session-tray-subpane-header", [
+        @html.div(class="session-tray-subpane-title-group", [
+          tray_subpane_back_button(locale, tray_emit),
+          @html.span(
+            class="session-tray-section-title",
+            @sidebar_messages.text(locale, ImportGithub),
+          ),
+        ]),
+      ]),
+      @ui.list_message(
+        tray_text(
+          locale, "Sign in to MoonBit Cloud to browse and run GitHub repositories.",
+          "登录 MoonBit 云端账号后即可选择并运行 GitHub 仓库。",
+          "登入 MoonBit 雲端帳號後即可選擇並執行 GitHub 儲存庫。",
+          "MoonBit Cloud にログインすると GitHub リポジトリを選択して実行できます。",
+          "Inicia sesión en MoonBit Cloud para elegir y ejecutar repositorios de GitHub.",
+        ),
+      ),
+      @html.div(class="session-tray-subpane-actions", [
+        @rui.button(
+          variant=Default,
+          disabled=model.account_controls.connecting,
+          on_click=dispatch(
+            if signing_in {
+              RemoteCancelClicked
+            } else {
+              RemoteConnectClicked
+            },
+          ),
+          @settings.text(locale, if signing_in { Cancel } else { SignIn }),
+        ),
+      ]),
+    ])
+  }
+
+  let loading_msg = github_text(
+    locale, "Loading…", "正在加载…", "載入中…", "読み込み中…",
+    "Cargando…",
+  )
+  guard model.github_import is Some(p) else {
+    return @html.div(class=pane_cls, attrs=keep_open, [
+      @ui.list_message(loading_msg),
+    ])
+  }
+
+  let busy = p.busy is Some(_)
+  let rows : Array[@html.Html] = []
+  if p.selected is None || p.branches.is_empty() {
+    let refresh_label = @sidebar_messages.text(locale, Refresh)
+    rows.push(
+      @html.div(class="session-tray-subpane-header", [
+        @html.div(class="session-tray-subpane-title-group", [
+          tray_subpane_back_button(locale, tray_emit),
+          @html.span(
+            class="session-tray-section-title",
+            tray_text(
+              locale, "GitHub Repositories", "GitHub 仓库", "GitHub 儲存庫",
+              "GitHub リポジトリ", "Repositorios de GitHub",
+            ),
+          ),
+        ]),
+        @rui.button(
+          variant=Ghost,
+          size=IconSm,
+          disabled=busy || p.loading_repos,
+          title=refresh_label,
+          attrs=@html.Attrs::build().aria_label(refresh_label),
+          on_click=gh_emit(Refresh),
+          @icons.icon(@icons.icon_sync),
+        ),
+      ]),
+    )
+  }
+
+  if p.selected is Some(repo) && !p.branches.is_empty() {
+    rows.push(
+      tray_option(
+        id="session-tray-github-back",
+        title=repo.full_name,
+        leading=tray_icon(@icons.icon_arrow_left),
+        disabled=busy,
+        on_click=gh_emit(BackToRepositories),
+      ),
+    )
+    rows.push(
+      @html.div(class="session-tray-section-title", github_branch_label(locale)),
+    )
+    rows.push(
+      @html.div(
+        class="session-tray-scroll-list",
+        p.branches.map(branch => {
+          tray_option(
+            title=branch,
+            leading=tray_icon(@icons.icon_git_branch),
+            selected=branch == p.branch,
+            disabled=busy,
+            on_click=gh_emit(Branch(branch)),
+          )
+        }),
+      ),
+    )
+    if p.next_branch_page is Some(_) {
+      rows.push(
+        tray_option(
+          title=github_text(
+            locale, "Load more branches", "加载更多分支", "載入更多分支",
+            "ブランチをさらに読み込む", "Cargar más ramas",
+          ),
+          action_link=true,
+          disabled=busy,
+          on_click=gh_emit(MoreBranches),
+        ),
+      )
+    }
+    rows.push(
+      @html.div(class="session-tray-subpane-actions", [
+        @rui.button(
+          id="session-tray-github-confirm",
+          disabled=busy,
+          on_click=gh_emit(Confirm),
+          if p.busy is Some(Create(_, _)) {
+            loading_msg
+          } else {
+            @sidebar_messages.text(locale, Import)
+          },
+        ),
+      ]),
+    )
+  } else if p.connected {
+    let owners = p.owners(locale)
+    let filter_placeholder = github_text(
+      locale, "Filter repositories…", "筛选仓库…", "篩選儲存庫…",
+      "リポジトリを絞り込む…", "Filtrar repositorios…",
+    )
+    let owner_label = github_text(
+      locale, "Owner", "所有者", "擁有者", "所有者", "Propietario",
+    )
+    let current_owner_display = owners
+      .iter()
+      .find_first(o => o.0 == p.owner)
+      .map_or(p.owner, o => o.1)
+    let owner_children : Array[@html.Html] = [
+      @html.button(
+        type_="button",
+        class=if owner_open {
+          "session-tray-owner-picker open"
+        } else {
+          "session-tray-owner-picker"
+        },
+        disabled=busy,
+        attrs=@html.Attrs::build()
+          .aria_label(owner_label)
+          .aria_expanded(owner_open.to_string()),
+        on_click=tray_emit(ToggleGithubOwnerMenu),
+        [
+          @html.span(
+            class="session-tray-owner-label ellipsis-label",
+            current_owner_display,
+          ),
+          @html.span(
+            class="session-tray-pill-caret",
+            @icons.icon(@icons.icon_chevron_down),
+          ),
+        ],
+      ),
+    ]
+    if owner_open && !busy {
+      owner_children.push(
+        @html.div(
+          class="menu-surface session-tray-owner-menu",
+          owners.map(o => {
+            tray_option(
+              title=o.1,
+              selected=o.0 == p.owner,
+              on_click=tray_emit(ChooseGithubOwner(o.0)),
+            )
+          }),
+        ),
+      )
+    }
+    rows.push(
+      @html.div(class="session-tray-filter-row", [
+        @html.div(class="session-tray-owner-dropdown", owner_children),
+        @ui.search_field(
+          id="session-tray-repo-search",
+          compact=true,
+          value=p.query,
+          placeholder=filter_placeholder,
+          disabled=busy,
+          on_input=gh_emit.map(q => Search(q)),
+        ),
+      ]),
+    )
+    let repo_buttons = p
+      .visible_repos()
+      .map(r => {
+        tray_option(
+          title=r.full_name,
+          leading=tray_icon(@icons.icon_github),
+          arrow=true,
+          disabled=busy,
+          on_click=gh_emit(Select(r)),
+        )
+      })
+    if repo_buttons.is_empty() {
+      repo_buttons.push(
+        @ui.list_message(
+          if p.loading_repos {
+            loading_msg
+          } else {
+            github_text(
+              locale, "No repositories found", "未找到仓库", "找不到儲存庫",
+              "リポジトリが見つかりません", "No se encontraron repositorios",
+            )
+          },
+        ),
+      )
+    }
+    rows.push(@html.div(class="session-tray-scroll-list", repo_buttons))
+  } else if p.host is Some(_) && !p.loading_repos && p.error is None {
+    rows.push(@ui.list_message(github_host_login(locale)))
+  } else if p.authorize is Some(_) {
+    rows.push(
+      @html.div(
+        class="session-tray-connector-box",
+        @connectors.view(
+          dispatch.map(msg => CloudConnectors(model.cloud.epoch, msg)),
+          model.cloud_connectors,
+          locale,
+          cloud=true,
+          disconnected="github",
+        ),
+      ),
+    )
+  } else if p.loading_repos {
+    rows.push(@ui.list_message(loading_msg))
+  }
+
+  fn external_auth_link(url : String, label : String) -> @html.Html {
+    @html.a(
+      class="github-detail-link",
+      href=url,
+      target=Blank,
+      rel="noopener noreferrer",
+      escape=true,
+      attrs=@html.Attrs::build().on_click(event => {
+        if model.is_desktop {
+          event.prevent_default()
+          open_external_link(dispatch, url)
+        } else {
+          @cmd.none
+        }
+      }),
+      label,
+    )
+  }
+
+  if (p.authorize is Some(_) && p.connected) || p.sso is Some(_) {
+    rows.push(tray_divider())
+  }
+  if p.authorize is Some(url) && p.connected {
+    rows.push(
+      @html.div(class="session-tray-footer-note", [
+        external_auth_link(
+          url,
+          github_text(
+            locale, "Manage organization access on GitHub", "在 GitHub 管理组织授权",
+            "在 GitHub 管理組織授權", "GitHub で組織のアクセスを管理",
+            "Gestionar acceso de organizaciones en GitHub",
+          ),
+        ),
+      ]),
+    )
+  }
+  if p.sso is Some(url) {
+    rows.push(
+      @html.div(class="session-tray-footer-note", [
+        external_auth_link(
+          url,
+          github_text(
+            locale, "Authorize SSO", "授权单点登录", "授權單一登入",
+            "SSO を承認", "Autorizar SSO",
+          ),
+        ),
+      ]),
+    )
+  }
+  if p.error is Some(error) {
+    rows.push(
+      @html.div(
+        class="session-tray-error",
+        attrs=@html.Attrs::build().role("alert"),
+        error,
+      ),
+    )
+  }
+
+  @html.div(class=pane_cls, attrs=keep_open, rows)
+}
+
+///|
 fn no_project_label(locale : @i18n.Locale) -> String {
   tray_text(
     locale, "No Project", "无特定项目", "無特定專案", "プロジェクトなし",
@@ -936,10 +1468,19 @@ fn render_tray_project_popover(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   query : String,
+  github_open : Bool,
+  owner_open : Bool,
 ) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
   let is_cloud = model.tray_in_cloud()
+  let close_gh_on_hover = () => {
+    if github_open {
+      emit(ScheduleCloseProjectGithub)
+    } else {
+      @cmd.none
+    }
+  }
   let allow_github = !model.is_domestic_web()
   let primary : Array[@html.Html] = []
 
@@ -972,6 +1513,7 @@ fn render_tray_project_popover(
         title=no_project_label(locale),
         leading=tray_icon(@icons.icon_comment_discussion),
         selected=destination is Some(Independent),
+        on_enter=close_gh_on_hover,
         on_click=emit(ChooseNoProject),
       ),
     )
@@ -1007,6 +1549,7 @@ fn render_tray_project_popover(
         selected=destination == Some(ExistingProject(project.id)),
         ellipsis=true,
         tooltip=path.unwrap_or(project.name),
+        on_enter=close_gh_on_hover,
         on_click=action,
       ),
     )
@@ -1032,6 +1575,7 @@ fn render_tray_project_popover(
         disabled=model.cloud_account() is None ||
           model.cloud.project_request is Some(_) ||
           !model.can_create_cloud_conversation(),
+        on_enter=close_gh_on_hover,
         on_click=dispatch(EditCloudProjectName(None)),
       ),
     )
@@ -1068,6 +1612,7 @@ fn render_tray_project_popover(
           ),
           leading=tray_icon(@icons.icon_add),
           action_link=true,
+          on_enter=close_gh_on_hover,
           on_click=emit(NewProject(model.focused)),
         ),
       )
@@ -1079,15 +1624,20 @@ fn render_tray_project_popover(
       tray_option(
         id="session-tray-import-github",
         title=tray_text(
-          locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 倉庫匯入",
+          locale, "From GitHub", "从 GitHub 仓库导入", "從 GitHub 儲存庫匯入",
           "GitHub リポジトリから", "Desde GitHub",
         ),
         leading=tray_icon(@icons.icon_github),
-        action_link=true,
-        disabled=is_cloud && !model.can_create_cloud_conversation(),
-        on_click=dispatch(
-          GithubImport(if is_cloud { Show } else { ShowHost(model.focused) }),
-        ),
+        active_sub=github_open,
+        arrow=true,
+        on_enter=() => {
+          if !github_open {
+            emit(SetProjectGithubOpen(true))
+          } else {
+            emit(KeepProjectGithubOpen)
+          }
+        },
+        on_click=emit(SetProjectGithubOpen(true)),
       ),
     )
   }
@@ -1099,17 +1649,20 @@ fn render_tray_project_popover(
         leading=tray_icon(@icons.icon_chat_import),
         action_link=true,
         disabled=model.cloud_account() is None,
+        on_enter=close_gh_on_hover,
         on_click=emit(ImportCloudConversation),
       ),
     )
   }
-
   let panes : Array[@html.Html] = [
     @html.div(
       class="menu-surface session-tray-pane session-tray-projects",
       primary,
     ),
   ]
+  if allow_github && github_open {
+    panes.push(render_tray_github_subpane(dispatch, model, owner_open))
+  }
   @html.div(class="session-tray-popover", panes)
 }
 
@@ -1367,8 +1920,13 @@ fn render_editable_session_tray(
       on_click=emit(ToggleProjectMenu),
     ),
   ]
-  if model.select_menu is Some(TrayProjectMenu(query~)) {
-    menu2_children.push(render_tray_project_popover(dispatch, model, query))
+  if model.select_menu
+    is Some(TrayProjectMenu(query~, github_open~, owner_open~, ..)) {
+    menu2_children.push(
+      render_tray_project_popover(
+        dispatch, model, query, github_open, owner_open,
+      ),
+    )
   }
 
   let slots : Array[@html.Html] = [
@@ -1478,4 +2036,37 @@ fn Model::cloud_draft_default_status(
       enabled: false,
     }),
   ]
+}
+
+///|
+test "leaving the GitHub menu ignores a late existing-project lookup" {
+  let dispatch = test_dispatch()
+  let (_, menu) = update(dispatch, SessionTray(ToggleProjectMenu), test_model())
+  let (_, open) = update(
+    dispatch,
+    SessionTray(SetProjectGithubOpen(true)),
+    menu,
+  )
+  let repo : @github_types.Repository = {
+    owner: "example",
+    owner_type: "Organization",
+    full_name: "example/core",
+    default_branch: "main",
+  }
+  let (_, waiting) = update(dispatch, GithubImport(Select(repo)), open)
+  let picker = waiting.github_import.unwrap()
+  let (_, closed) = update(dispatch, CloseSelectMenu, waiting)
+  let (_, after) = update(
+    dispatch,
+    GithubImport(
+      Received(
+        picker.dialog_id,
+        Branches(repo, 1),
+        Ok({ "id": "/other", "name": "example/core" }),
+      ),
+    ),
+    closed,
+  )
+  assert_true(after.pending_project_adoption is None)
+  assert_true(after.github_import is None)
 }

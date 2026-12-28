@@ -22,7 +22,7 @@ fn Model::mobile_presentation(
   } else if self.native_incompatible_tool() {
     ("none", None)
   } else if (self.schedules_dialog_open && !self.native_schedules()) ||
-    self.github_import is Some(_) ||
+    self.github_import is Some({ native_open: true, .. }) ||
     self.right_panel_menu_open ||
     self.git_details_open {
     ("web", None)

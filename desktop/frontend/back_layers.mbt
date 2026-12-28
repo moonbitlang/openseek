@@ -41,7 +41,10 @@ fn back_layers(model : Model, emit : @cmd.Emit[Msg]) -> Array[@sub.Sub] {
   }
   if model.select_menu is Some(menu) {
     layer_at(TopLayer, "back-select-menu", CloseSelectMenu)
-    if menu is TrayEnvironmentMenu(ssh_open=true, ..) {
+    if menu
+      is (TrayEnvironmentMenu(ssh_open=true, ..)
+      | TrayProjectMenu(github_open=true, ..)
+      | TrayProjectMenu(owner_open=true, ..)) {
       layer_at(TopLayer, "back-tray-submenu", SessionTray(CloseInnerSubmenu))
     }
   }

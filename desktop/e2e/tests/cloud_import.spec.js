@@ -71,7 +71,7 @@ test('New Session keeps GitHub navigation and local project search usable after 
           owner: 'moonbit-community',
           owner_type: 'Organization',
           default_branch: 'main',
-        })),
+        })).concat({ full_name: 'example/repo-14', owner: 'example', owner_type: 'Organization', default_branch: 'main' }),
       },
     });
   });
@@ -80,13 +80,31 @@ test('New Session keeps GitHub navigation and local project search usable after 
   await page.locator('#session-tray-project-trigger').click();
   const primary = page.locator('.session-tray-popover > .session-tray-pane:not(.session-tray-subpane)');
   await expect(primary).toBeVisible();
-  await page.locator('#session-tray-import-github').click();
-  releaseRepos();
-  const picker = page.locator('#github-import-dialog');
+  const github = page.locator('#session-tray-import-github');
+  const subpane = page.locator('.session-tray-github-pane');
+  try {
+    await github.hover();
+    await expect(subpane).toBeVisible();
+  } finally {
+    releaseRepos();
+  }
+  const repo = subpane.getByRole('button', { name: 'moonbit-community/repo-14' });
+  await expect(repo).toBeVisible();
+  const search = page.locator('#session-tray-repo-search');
+  await search.fill('repo-14');
+  const other = subpane.getByRole('button', { name: 'example/repo-14', exact: true });
+  await expect(other).toBeVisible();
+  await subpane.locator('button[aria-expanded]').click();
+  await subpane.getByRole('button', { name: 'moonbit-community', exact: true }).click();
+  await expect(other).toBeHidden();
+  await expect(subpane.getByText('moonbit-community/repo-1', { exact: true })).toBeHidden();
   await page.setViewportSize({ width: 560, height: 600 });
-  await picker.getByText('moonbit-community/repo-14', { exact: true }).click({ trial: true });
+  await repo.click({ trial: true });
+  await subpane.locator('.session-tray-subpane-back').click();
+  await expect(subpane).toHaveCount(0);
+  await expect(primary).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(picker).toBeHidden();
+  await expect(primary).toHaveCount(0);
 
   await page.setViewportSize({ width: 720, height: 500 });
   await page.locator('#session-tray-env-trigger').click();
@@ -125,22 +143,24 @@ test('GitHub import opens a project before Send and reuses the checkout on a sec
   });
   await cloud.goto();
   const target = page.locator('#session-tray-project-trigger');
-  const dialog = page.locator('#github-import-dialog');
+  const pane = page.locator('.session-tray-github-pane');
   const select = async () => {
     await target.click();
-    await page.locator('#session-tray-import-github').click();
-    await dialog.getByText(repo, { exact: true }).first().click();
+    await page.locator('#session-tray-import-github').hover();
+    await pane.getByRole('button', { name: repo, exact: true }).click();
   };
   await select();
-  await dialog.locator('#github-import-branch').click();
-  await page.getByText('dev', { exact: true }).click();
-  await dialog.locator('#github-import-confirm').click();
-  await expect(dialog).toBeHidden();
+  await page.locator('#session-tray-github-back').click();
+  expect(imports).toHaveLength(0);
+  await pane.getByRole('button', { name: repo, exact: true }).click();
+  await pane.getByRole('button', { name: 'dev', exact: true }).click();
+  await page.locator('#session-tray-github-confirm').click();
+  await expect(pane).toBeHidden();
   await expect(target).toContainText(repo);
   await expect(page.locator('#session-tray-branch-trigger')).toBeVisible();
   const created = () => cloud.requests.filter(r => r.method === 'POST' && r.path === '/v1/sessions');
   await select();
-  await expect(dialog).toBeHidden();
+  await expect(pane).toBeHidden();
   expect(imports).toEqual([{ repo, branch: 'dev' }]);
   expect(created()).toHaveLength(0);
   await page.locator('#task').fill('Inspect the project');
@@ -189,16 +209,15 @@ for (const remote of [false, true]) {
     const target = page.locator('#session-tray-project-trigger');
     await expect(page.locator('#task')).toBeEnabled();
     await target.click();
-    await page.locator('#session-tray-import-github').click();
-    const dialog = page.locator('#github-import-dialog');
-    await dialog.getByText(repo, { exact: true }).first().click();
-    await dialog.locator('#github-import-branch').click();
-    await page.getByText('dev', { exact: true }).click();
-    const confirm = dialog.locator('#github-import-confirm');
+    await page.locator('#session-tray-import-github').hover();
+    const pane = page.locator('.session-tray-github-pane');
+    await pane.getByRole('button', { name: repo, exact: true }).click();
+    await pane.getByRole('button', { name: 'dev', exact: true }).click();
+    const confirm = page.locator('#session-tray-github-confirm');
     await confirm.click();
     await expect.poll(() => imports.length).toBe(1);
     await confirm.click();
-    await expect(dialog).toBeHidden();
+    await expect(pane).toBeHidden();
     await expect(target).toContainText(repo);
     expect(imports).toEqual(Array(2).fill({ op: 'import', repo, branch: 'dev' }));
     expect(calls().some(r => r.method === 'agent.start')).toBe(false);

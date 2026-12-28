@@ -484,6 +484,17 @@ fn reconcile_transient_overlays(
   } else {
     model
   }
+  // A late repository lookup must not switch the draft after leaving the picker.
+  let model = if model.github_import is Some(p) &&
+    !p.native_open &&
+    (
+      !(model.select_menu is Some(TrayProjectMenu(github_open=true, ..))) ||
+      p.host != (if model.tray_in_cloud() { None } else { Some(model.focused) })
+    ) {
+    { ..model, github_import: None, }
+  } else {
+    model
+  }
   // On the narrow layout the sidebar is a full-screen drawer, so any
   // navigation that lands somewhere else — switching or creating a
   // conversation, opening Skills or Settings — closes it; centralizing the
