@@ -250,7 +250,7 @@ fn NativeControls::form(self : NativeControls) -> @mobile_shell.Form[Msg] {
           label,
           native_action(WorktreeModeToggled(identity~)),
           detail=hint,
-          enabled=control.enabled && !(control.choice is BoundWorktree(_)),
+          enabled=control.enabled && !(control.choice is BoundWorktree),
         )
       }
       GitStatus(control) => control.presentation.native_git(form, locale)

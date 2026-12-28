@@ -23,6 +23,7 @@ test "relative dates retain locale formatting and time boundaries" {
 }
 
 ///|
+// language = javascript
 extern "js" fn with_relative_date_clock(compute : () -> String) -> String =
   #| compute => {
   #|   const original = Date.now;

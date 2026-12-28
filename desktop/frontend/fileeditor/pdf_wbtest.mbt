@@ -1278,3 +1278,132 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
   ])
   assert_eq(composed, [])
 }
+
+///|
+test "PdfDocument equality preserves value semantics while short-circuiting shared bytes" {
+  let shared = Bytes::from_array([b'%', b'P', b'D', b'F'])
+  let copy = Bytes::from_array([b'%', b'P', b'D', b'F'])
+  let other = Bytes::from_array([b'%', b'P', b'D', b'X'])
+  let entry_shared : PdfHistoryEntry = {
+    page: 1,
+    bytes: shared,
+    typst_patches: [],
+    original_text: "a",
+    edited_text: "b",
+    fallback_sources: [],
+  }
+  let entry_copy : PdfHistoryEntry = { ..entry_shared, bytes: copy, }
+  let entry_other : PdfHistoryEntry = { ..entry_shared, bytes: other, }
+  let base : PdfDocument = {
+    bytes: shared,
+    generation: 1,
+    status: PdfReady,
+    page: 1,
+    pages: Some(3),
+    rotation: 0,
+    search: None,
+    outline: [],
+    password: "",
+    edit_mode: false,
+    text_lines: PdfTextLinesIdle,
+    known_sigs: ["sig:1"],
+    undo_stack: [entry_shared],
+    redo_stack: [],
+  }
+  let same_ref = { ..base, }
+  let same_value = { ..base, bytes: copy, undo_stack: [entry_copy], }
+  let diff_bytes = { ..base, bytes: other, }
+  let diff_history = { ..base, undo_stack: [entry_other], }
+  let diff_page = { ..base, page: 2, }
+  assert_true(base == same_ref)
+  assert_true(base == same_value)
+  assert_false(base == diff_bytes)
+  assert_false(base == diff_history)
+  assert_false(base == diff_page)
+}
+
+///|
+test "redundant zoom updates short-circuit without reallocating state" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let state = state.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    pages: Some(2),
+  })
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (cmd1, zoomed) = update(emit, OfficeZoomChanged("125"), state, ctx)
+  assert_false(physical_equal(cmd1, @cmd.none))
+  assert_eq(zoomed.office_zoom, 125)
+  // Repeating the same manual zoom is a pure no-op returning the same State ref.
+  let (cmd2, same_zoom) = update(emit, OfficeZoomChanged("125"), zoomed, ctx)
+  assert_true(physical_equal(cmd2, @cmd.none))
+  assert_true(physical_equal(same_zoom, zoomed))
+  // Matching PDF scale event is also a no-op returning the same State ref.
+  let (cmd3, same_scale) = update_pdf(
+    dispatch=emit,
+    zoomed,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"scale\",\"zoom\":125}",
+    ),
+  )
+  assert_true(physical_equal(cmd3, @cmd.none))
+  assert_true(physical_equal(same_scale, zoomed))
+  // Resetting to 100% while fit-width is active at 100% must NOT short-circuit:
+  // it must clear fit_width and still emit a visual refresh.
+  let (_, fit_state) = update_pdf(
+    dispatch=emit,
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"scale\",\"zoom\":100}",
+    ),
+  )
+  assert_true(
+    office_zoom_preference(fit_state, path, @office_viewer.Pdf).fit_width,
+  )
+  let (cmd4, manual_100) = update(
+    emit,
+    OfficeZoomChanged("100"),
+    fit_state,
+    ctx,
+  )
+  assert_false(physical_equal(cmd4, @cmd.none))
+  assert_false(
+    office_zoom_preference(manual_100, path, @office_viewer.Pdf).fit_width,
+  )
+  // Steady-state sync preserves State reference identity so right_panel Input
+  // equality short-circuits without deep-comparing State fields.
+  let (synced1, _) = sync(emit, manual_100, ctx)
+  let (synced2, _) = sync(emit, synced1, ctx)
+  assert_true(physical_equal(synced2, synced1))
+}
+
+///|
+test "OfficeWidthFitted short-circuits when fitted zoom is unchanged" {
+  let (state, ctx, _) = excel_copy_state()
+  let path = ctx.active_file.unwrap()
+  let phone = { ..ctx, narrow: true, }
+  let fit = OfficeWidthFitted(
+    phone.owner,
+    state.surface_epoch(phone.owner),
+    path,
+    60,
+  )
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (_, fitted) = update(emit, fit, state, phone)
+  assert_eq(fitted.office_zoom_preferences[path].zoom, 60)
+  let (cmd, repeated) = update(emit, fit, fitted, phone)
+  assert_true(physical_equal(cmd, @cmd.none))
+  assert_true(physical_equal(repeated, fitted))
+}

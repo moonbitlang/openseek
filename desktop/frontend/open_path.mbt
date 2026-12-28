@@ -165,6 +165,7 @@ fn Model::session_file_target(
     conversation.session_id,
     conversation.is_archived_read_only(),
     path,
+    standalone_store?=conversation.standalone_store(),
   )
 }
 

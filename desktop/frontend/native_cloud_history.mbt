@@ -73,7 +73,7 @@ priv struct NativeCloudChat {
 
 ///|
 impl ToJson for NativeCloudChat with fn to_json(self) {
-  let fields : Map[String, Json] = {
+  {
     "id": ToJson::to_json(self.id),
     "title": Json::string(self.title),
     "current": Json::boolean(self.current),
@@ -84,10 +84,6 @@ impl ToJson for NativeCloudChat with fn to_json(self) {
     "projectName": self.project_name.map_or(Json::null(), Json::string),
     "independent": Json(self.location.is_independent()),
   }
-  if self.location.worktree_name() is Some(name) {
-    fields["worktree"] = Json(name)
-  }
-  Json::object(fields)
 }
 
 ///|

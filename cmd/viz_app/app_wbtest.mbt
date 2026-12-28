@@ -179,6 +179,7 @@ test "a late session list does not clobber the dropped-file status" {
     init_model(),
     "run.jsonl",
     10L,
+    // language = json
     (
       #|{"sequence":1,"ts":0,"item":{"kind":"user","payload":{"content":"hi"}}}
       #|
@@ -259,6 +260,7 @@ test "stale dropped-file reads are discarded" {
 test "the hash session key restores the selection on the first listing" {
   let emit = stub_emit()
   let listing =
+    // language = json
     #|[{"key":"k1","id":"s1"},{"key":"k2","id":"s2"}]
   let pending = { ..init_model(), pending_restore_key: Some("k2"), }
   let (_, restored) = update(emit, SessionsFetched(Ok(listing)), pending)

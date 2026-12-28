@@ -24,7 +24,6 @@ fn test_conversations(
       openable: true,
       rename: None,
       origin: None,
-      worktree: None,
       run_mark: @conversation.NoRunMark,
       pull_request: None,
       trailing: [],

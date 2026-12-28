@@ -109,7 +109,7 @@ private fun ArchiveChatRow(row: ArchiveRow, onAction: (String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ConversationTitle(row.title, row.worktree, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, lines = 2)
+            ConversationTitle(row.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, lines = 2)
             if (row.badge != null) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
                     Text(row.badge, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)

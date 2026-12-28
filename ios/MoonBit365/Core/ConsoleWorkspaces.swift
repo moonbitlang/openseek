@@ -5,7 +5,6 @@ struct ConsoleWorkspaces: Decodable {
         }
         struct Chat: Decodable, Identifiable {
             let session, title: String
-            let worktree: String?
             let current: Bool
             var id: String { session }
             let actions: [String]

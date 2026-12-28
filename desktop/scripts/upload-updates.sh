@@ -12,7 +12,7 @@ upload() {
     echo "Uploading $file to Shenzhen (attempt $attempt, elapsed ${SECONDS}s)"
     # A read timeout alone does not bound a stalled request body. Keep the
     # same checkpoint across attempts so completed parts can be reused.
-    if timeout -k 10s 140s aliyun ossutil cp "$file" "oss://$BUCKET/$prefix/$file" \
+    if timeout -k 10s 240s aliyun ossutil cp "$file" "oss://$BUCKET/$prefix/$file" \
       --force --no-progress --bigfile-threshold 8Mi --part-size 4Mi --parallel 4 \
       --checkpoint-dir "$checkpoints" --retry-times 2 --connect-timeout 10 --read-timeout 30 \
       --content-type application/octet-stream --content-disposition "attachment; filename=\"$file\"" \

@@ -264,7 +264,7 @@ fn update_cloud_composer_action(
   match action {
     @composer.ContextContinueRequested(identity~) => {
       guard selected &&
-        model.cloud_display_status() is Some(Finished(ContextYield)) &&
+        model.cloud_context_yielded() &&
         model.cloud_conversation() is Some({ queue_edit: None, .. }) else {
         return (@cmd.none, model)
       }

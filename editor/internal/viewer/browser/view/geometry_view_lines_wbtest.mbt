@@ -107,6 +107,7 @@ fn GeometryTimerSpy::fire_active(self : GeometryTimerSpy) -> Unit {
 }
 
 ///|
+// language = javascript
 extern "js" fn new_geometry_style_element() -> @rdom.Element =
   #| () => ({
   #|   style: {
@@ -125,6 +126,7 @@ extern "js" fn new_geometry_style_element() -> @rdom.Element =
   #| })
 
 ///|
+// language = javascript
 extern "js" fn geometry_style_value(
   element : @rdom.Element,
   name : String,

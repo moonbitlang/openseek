@@ -2,6 +2,8 @@
    The child selector keeps other `aside`s, such as the conversation
    overview, from taking the sidebar's look and its `--sidebar-edge` anchor. */
 .app>aside {
+  --sidebar-column-width: initial;
+  --main-titlebar-leading-inset: initial;
   --sidebar-content-inset: 8px;
   anchor-name: --sidebar-edge;
   display: grid;

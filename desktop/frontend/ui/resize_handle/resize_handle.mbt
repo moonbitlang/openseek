@@ -56,11 +56,13 @@ pub(all) enum LengthUnit {
 ///|
 /// Declarative resize rule: measure pointer distance from `edge` of
 /// `container`, clamp against `[min_px, max_px]` while reserving `reserve_px`
-/// for the opposing pane, and write `property` on `document.documentElement`.
+/// for the opposing pane, and write `property` on `target` (or `container`
+/// when omitted) so drag updates do not invalidate unrelated document subtrees.
 #derive(Eq, Debug)
 pub(all) struct Spec {
   axis : Axis
   container : String
+  target : String?
   edge : Edge
   property : String
   min_px : Double
@@ -74,6 +76,7 @@ pub(all) struct Spec {
 pub fn Spec::Spec(
   axis~ : Axis,
   container~ : String,
+  target? : String,
   edge~ : Edge,
   property~ : String,
   min_px~ : Double,
@@ -85,6 +88,7 @@ pub fn Spec::Spec(
   {
     axis,
     container,
+    target,
     edge,
     property,
     min_px,
@@ -128,12 +132,24 @@ fn Spec::format_extent(
 }
 
 ///|
-fn set_root_property(name : String, value : String) -> Unit {
-  guard @dom.document().get_document_element() is Some(root) &&
-    root.to_html_element() is Some(html) else {
-    return
-  }
+fn set_element_property(
+  element : @dom.Element,
+  name : String,
+  value : String,
+) -> Unit {
+  guard element.to_html_element() is Some(html) else { return }
   html.get_style().set_property(name, value)
+}
+
+///|
+fn Spec::property_target(
+  self : Spec,
+  container : @dom.Element,
+) -> @dom.Element? {
+  match self.target {
+    Some(selector) => @dom.document().query_selector(selector).to_option()
+    None => Some(container)
+  }
 }
 
 ///|
@@ -163,7 +179,8 @@ fn Spec::root_font_px(self : Spec) -> Double {
 ///|
 fn Spec::apply_pointer(self : Spec, mouse : @dom.MouseEvent) -> Unit {
   guard @dom.document().query_selector(self.container).to_option()
-    is Some(container) else {
+    is Some(container) &&
+    self.property_target(container) is Some(target) else {
     return
   }
   let rect = container.get_bounding_client_rect()
@@ -173,7 +190,8 @@ fn Spec::apply_pointer(self : Spec, mouse : @dom.MouseEvent) -> Unit {
     (Row, Start) => (mouse.get_client_y() - rect.get_top(), rect.get_height())
     (Row, End) => (rect.get_bottom() - mouse.get_client_y(), rect.get_height())
   }
-  set_root_property(
+  set_element_property(
+    target,
     self.property,
     self.format_extent(raw_px~, container_px~, root_font_px=self.root_font_px()),
   )
@@ -196,7 +214,8 @@ fn Spec::apply_key_step(self : Spec, delta : Int32) -> Unit {
   guard self.keyboard_target is Some(target_selector) &&
     @dom.document().query_selector(self.container).to_option()
     is Some(container) &&
-    @dom.document().query_selector(target_selector).to_option() is Some(target) else {
+    @dom.document().query_selector(target_selector).to_option() is Some(target) &&
+    self.property_target(container) is Some(property_target) else {
     return
   }
   let container_rect = container.get_bounding_client_rect()
@@ -205,7 +224,8 @@ fn Spec::apply_key_step(self : Spec, delta : Int32) -> Unit {
     Col => (target_rect.get_width(), container_rect.get_width())
     Row => (target_rect.get_height(), container_rect.get_height())
   }
-  set_root_property(
+  set_element_property(
+    property_target,
     self.property,
     self.format_extent(
       raw_px=current_px + delta.to_double(),
@@ -227,10 +247,6 @@ priv struct DragSession {
   handle : @dom.Element
   mut spec : Spec
   mut dragging : Bool
-  mut frame_id : Double?
-  dispatch : (@cmd.Cmd) -> Unit
-  on_frame : (() -> Unit)?
-  on_end : @cmd.Cmd?
   mut mousedown : ((@dom.Event) -> Unit)?
   mut mousemove : ((@dom.Event) -> Unit)?
   mut mouseup : ((@dom.Event) -> Unit)?
@@ -260,27 +276,7 @@ fn DragSession::start(self : DragSession, event : @dom.Event) -> Unit {
 }
 
 ///|
-fn DragSession::schedule_frame(self : DragSession) -> Unit {
-  guard self.frame_id is None && self.on_frame is Some(on_frame) else { return }
-  self.frame_id = Some(
-    @dom.window().request_animation_frame(_ => {
-      self.frame_id = None
-      on_frame()
-    }),
-  )
-}
-
-///|
-fn DragSession::cancel_frame(self : DragSession) -> Unit {
-  if self.frame_id is Some(id) {
-    self.frame_id = None
-    @dom.window().cancel_animation_frame(id)
-  }
-}
-
-///|
-fn DragSession::end(self : DragSession, notify~ : Bool) -> Unit {
-  self.cancel_frame()
+fn DragSession::end(self : DragSession) -> Unit {
   guard self.dragging else { return }
   self.dragging = false
   let doc = @dom.document()
@@ -294,19 +290,15 @@ fn DragSession::end(self : DragSession, notify~ : Bool) -> Unit {
   if doc.get_document_element() is Some(root) {
     root.remove_attribute(ResizingAttr)
   }
-  if notify && self.on_end is Some(cmd) {
-    (self.dispatch)(cmd)
-  }
 }
 
 ///|
 /// Declarative drag-to-resize grab strip backed by `@widget.widget`.
 ///
 /// Owns pointer dragging, container measurement, clamping, CSS custom property
-/// updates, optional keyboard stepping (`spec.keyboard_target`), and optional
-/// per-frame coalescing (`on_frame`). Document-level `mousemove` / `mouseup`
-/// capture listeners are attached only during an active drag and cleaned up
-/// automatically on drag end or unmount.
+/// updates, and optional keyboard stepping (`spec.keyboard_target`).
+/// Document-level `mousemove` / `mouseup` capture listeners are attached only
+/// during an active drag and cleaned up automatically on drag end or unmount.
 ///
 /// Lifecycle contract (inherited from `@widget.widget`):
 /// - Construct inside a component scope (`switch_by`, `assoc_by`, or root
@@ -319,8 +311,6 @@ pub fn resize_handle(
   id? : @rabbita.Val[String],
   label? : @rabbita.Val[String],
   key_step~ : Int32 = 24,
-  on_frame? : () -> Unit,
-  on_end? : @cmd.Cmd,
 ) -> @rabbita.Val[@html.Html] {
   let props : @rabbita.Val[HandleProps] = match label {
     Some(label_val) =>
@@ -356,15 +346,11 @@ pub fn resize_handle(
       }
       a
     },
-    on_mount=(el, initial, dispatch) => {
+    on_mount=(el, initial, _dispatch) => {
       let session : DragSession = {
         handle: el,
         spec: initial.spec,
         dragging: false,
-        frame_id: None,
-        dispatch,
-        on_frame,
-        on_end,
         mousedown: None,
         mousemove: None,
         mouseup: None,
@@ -375,9 +361,8 @@ pub fn resize_handle(
           return
         }
         session.spec.apply_pointer(mouse)
-        session.schedule_frame()
       }
-      let mouseup : (@dom.Event) -> Unit = _ => session.end(notify=true)
+      let mouseup : (@dom.Event) -> Unit = _ => session.end()
       session.mousedown = Some(mousedown)
       session.mousemove = Some(mousemove)
       session.mouseup = Some(mouseup)
@@ -392,7 +377,7 @@ pub fn resize_handle(
       }
     },
     on_unmount=session => {
-      session.end(notify=false)
+      session.end()
       if session.mousedown is Some(down_fn) {
         session.handle.remove_event_listener_with_options(
           "mousedown",

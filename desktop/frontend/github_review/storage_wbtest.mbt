@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn install_draft_bridge() -> () -> Unit =
   #| () => {
   #|   const previous = globalThis.__MoonBit__;

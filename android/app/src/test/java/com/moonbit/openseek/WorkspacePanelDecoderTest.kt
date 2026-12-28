@@ -95,4 +95,43 @@ class WorkspacePanelDecoderTest {
     @Test fun rejectsUnknownInlineSurfaceKind() {
         assertNull(inline("unknown", """"close":$close"""))
     }
+
+    @Test fun decodesLoadingAndReadyDocumentToolbarSnapshots() {
+        val loading = requireNotNull(ConsoleDocumentState.decode(JSONObject("""{
+            "presentationId":"p1","token":"t0","file":"file:///moonbit-intro.typ",
+            "loading":true,"title":"moonbit-intro.typ","close":$close
+        }""")))
+        assertEquals("t0", loading.token)
+        assertEquals("moonbit-intro.typ", loading.title)
+        assertEquals(true, loading.loading)
+        assertNull(loading.tools)
+
+        val ready = requireNotNull(ConsoleDocumentState.decode(JSONObject("""{
+            "presentationId":"p1","token":"t1","file":"file:///moonbit-intro.typ",
+            "version":"text:v1","title":"moonbit-intro.typ","close":$close,
+            "zoomOut":${button("zoomOut", "Zoom out")},"zoomIn":${button("zoomIn", "Zoom in")},
+            "reset":${button("reset", "100%")},"fit":${button("fit", "Fit width")},
+            "zoom":100,"fitWidth":true,"pagesOpen":false,"pages":null,"paging":null,
+            "search":{"id":"query","label":"Find","value":"rgb","count":"1 / 2",
+                "previous":${button("previousMatch", "Previous", false)},
+                "next":${button("nextMatch", "Next", true)}},
+            "extra":[${button("wrap", "Word wrap")}],"warning":null
+        }""")))
+        val tools = requireNotNull(ready.tools)
+        assertEquals("text:v1", tools.version)
+        assertEquals(100, tools.zoom)
+        assertEquals(true, tools.fitWidth)
+        assertEquals("1 / 2", requireNotNull(tools.search).count)
+        assertEquals(listOf(FormControl("wrap", "Word wrap", true, false)), tools.extra)
+
+        val imageOnly = requireNotNull(ConsoleDocumentState.decode(JSONObject("""{
+            "presentationId":"p1","token":"t2","file":"file:///diagram.png",
+            "version":"image:v1","title":"diagram.png","close":$close,
+            "zoomOut":${button("zoomOut", "Zoom out")},"zoomIn":${button("zoomIn", "Zoom in")},
+            "reset":${button("reset", "100%")},"fit":${button("fit", "Fit width")},
+            "zoom":100,"fitWidth":true,"pagesOpen":false,"pages":null,"paging":null,
+            "search":null,"extra":[],"warning":null
+        }""")))
+        assertNull(requireNotNull(imageOnly.tools).search)
+    }
 }

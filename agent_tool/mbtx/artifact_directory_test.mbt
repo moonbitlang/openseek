@@ -9,6 +9,7 @@ async test "explicit artifact paths use existing scratch permissions without gra
     @fs.mkdir(workspace)
     @fs.mkdir(second, recursive=true)
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
       #|---
@@ -35,6 +36,7 @@ async test "explicit artifact paths use existing scratch permissions without gra
       @mbtx.definition(workspace_root=workspace, scratch_dir=first_scratch),
       {
         "source": (
+          // language = mbtx
           #|---
           #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
           #|---
@@ -57,6 +59,7 @@ async test "explicit artifact paths use existing scratch permissions without gra
       @mbtx.definition(workspace_root=workspace, scratch_dir=first_scratch),
       {
         "source": (
+          // language = mbtx
           #|---
           #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
           #|---

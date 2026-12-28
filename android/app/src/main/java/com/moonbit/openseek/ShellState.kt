@@ -118,6 +118,10 @@ internal class ShellState(
     }
     var workspacePanel by NavigationState<WorkspacePanelState?>(null)
         private set
+    var documentToolbar by mutableStateOf<ConsoleDocumentState?>(null)
+        private set
+    var documentEditFailureCount by mutableIntStateOf(0)
+        private set
     var inlineSurface by mutableStateOf<InlineSurfaceState?>(null)
         private set
     var formPage by mutableStateOf<FormPage?>(null)
@@ -157,6 +161,13 @@ internal class ShellState(
             send(MobileCommand.control(requireNotNull(formDomain), token, id, value), done)
         },
         onEditFailure = { editFailureCount++ },
+    )
+    private val documentToolbarQueue = FormCommandQueue(
+        currentToken = { documentToolbar?.token },
+        send = { token, id, value, done ->
+            send(MobileCommand.control(ControlDomain.DOCUMENT_TOOLBAR, token, id, value), done)
+        },
+        onEditFailure = { documentEditFailureCount++ },
     )
 
     val webWorkspace get() = (target as? PresentationTarget.WorkspacePanel)?.tab?.webContent == true
@@ -210,7 +221,9 @@ internal class ShellState(
 
     private fun clearPresentation() {
         activeFormQueue.reset()
+        documentToolbarQueue.reset()
         editFailureCount = 0
+        documentEditFailureCount = 0
         presentation = null
         header = null
         jump = null
@@ -222,6 +235,7 @@ internal class ShellState(
         settingsAppearance = null
         formPage = null
         workspacePanel = null
+        documentToolbar = null
         inlineSurface = null
         mediaViewer = null
         contextMenu = null
@@ -370,6 +384,20 @@ internal class ShellState(
         val page = target ?: return
         val decoded = when (domain) {
             "notifications" -> NotificationsPanel.decode(data).also { notifications = it }
+            "documentToolbar" -> {
+                val allowed = page == PresentationTarget.None ||
+                    (page is PresentationTarget.WorkspacePanel &&
+                        (page.tab == WorkspaceTabKind.FILE || page.tab == WorkspaceTabKind.DIFF) &&
+                        !page.webOverlay)
+                if (!allowed) return
+                ConsoleDocumentState.decode(data).also { next ->
+                    if (next == null || next.file != documentToolbar?.file ||
+                        next.tools?.version != documentToolbar?.tools?.version) {
+                        documentToolbarQueue.reset()
+                    }
+                    documentToolbar = next
+                }
+            }
             "contextMenu" -> {
                 if (page != PresentationTarget.None && !webWorkspace) return
                 ContextMenuPanel.decode(data).also { contextMenu = it }
@@ -491,6 +519,14 @@ internal class ShellState(
 
     fun perform(token: String, id: String) {
         if (formToken == token) activeFormQueue.perform(id)
+    }
+
+    fun documentEdit(token: String, id: String, value: String) {
+        if (documentToolbar?.token == token) documentToolbarQueue.edit(id, value)
+    }
+
+    fun documentPerform(token: String, id: String) {
+        if (documentToolbar?.token == token) documentToolbarQueue.perform(id)
     }
 
     private fun updateCatalog() {

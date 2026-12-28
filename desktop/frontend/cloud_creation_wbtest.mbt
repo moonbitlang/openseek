@@ -289,7 +289,7 @@ test "Cloud composer stays editable while creating a session and sending turns" 
     ),
     existing,
   )
-  assert_true(starting.cloud_display_status() is Some(Running))
+  assert_true(starting.cloud.conversations["cloud-a"].is_sending_prompt())
   assert_false(starting.composer_input().presentation.disabled)
   let send_request = starting.cloud.conversations["cloud-a"].send_request
   let (_, failed) = update(

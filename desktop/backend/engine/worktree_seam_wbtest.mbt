@@ -379,8 +379,8 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
   assert_false(gone.present)
   assert_eq(gone.sessions, ["s-vanish"])
   // Every session-scoped surface refuses rather than silently moving into the
-  // main checkout: file/terminal resolution returns no root, and a run names
-  // the missing worktree.
+  // main checkout: file/terminal resolution returns no root, and a run reports
+  // the missing checkout without exposing the registry name.
   assert_true(@worktree.tree_dir(repo, "s-vanish") is None)
   assert_true(@work_dir.of_session("s-vanish", workspaces~) is None)
   assert_true(@work_dir.session_cwd("s-vanish", workspaces~) is None)
@@ -400,7 +400,8 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
     EngineError(detail) => detail
     error => "\{error}"
   }
-  assert_true(refusal.contains("wt") && refusal.contains("gone"))
+  assert_true(refusal.contains("worktree") && refusal.contains("gone"))
+  assert_false(refusal.contains(created.name))
   let start_refusal = try {
     ignore(
       run_config(manager, {
@@ -422,7 +423,10 @@ async test "a deleted checkout refuses runs and repairs to the last OpenSeek sav
     EngineError(detail) => detail
     error => "\{error}"
   }
-  assert_true(start_refusal.contains("wt") && start_refusal.contains("gone"))
+  assert_true(
+    start_refusal.contains("worktree") && start_refusal.contains("gone"),
+  )
+  assert_false(start_refusal.contains(created.name))
   // Recreating repairs the same detached environment at its saved commit.
   let repaired = @worktree.create(
     manager.worktree_host(),

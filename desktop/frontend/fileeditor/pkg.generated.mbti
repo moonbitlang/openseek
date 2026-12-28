@@ -176,13 +176,13 @@ pub(all) struct Ctx {
 pub fn Ctx::can_preview_html(Self, desktop~ : Bool) -> Bool
 pub fn Ctx::root(Self) -> @common.Uri?
 
-#derive(Eq)
 pub(all) struct Doc {
   name : String
   state : TabState
   review : ReviewState?
   stale : Bool
 }
+pub impl Eq for Doc
 
 #derive(Eq)
 pub struct ExcelCopyFeedback {
@@ -417,6 +417,12 @@ pub(all) enum Msg {
   PdfRotatedCounterClockwise
   PdfInvertToggled
   PdfFind(Bool)
+  TextZoomChanged(String)
+  MobileSoftWrapToggled
+  TextSearchChanged(String)
+  TextSearchStepped(Bool)
+  MarkdownSectionChanged(String)
+  ReviewHunkJumped(String)
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
   PdfPasswordCancelled
@@ -597,7 +603,6 @@ pub(all) struct PdfCapturePreview {
   capture : @pdf_capture.Capture
 }
 
-#derive(Eq)
 pub(all) struct PdfDocument {
   bytes : Bytes
   generation : Int32
@@ -614,6 +619,7 @@ pub(all) struct PdfDocument {
   undo_stack : Array[PdfHistoryEntry]
   redo_stack : Array[PdfHistoryEntry]
 }
+pub impl Eq for PdfDocument
 
 #derive(Eq)
 pub(all) struct PdfDraft {
@@ -629,7 +635,7 @@ pub(all) enum PdfEditHistoryKind {
   PdfHistoryRedo
 }
 
-#derive(Eq, @debug.Debug)
+#derive(@debug.Debug)
 pub(all) struct PdfHistoryEntry {
   page : Int32
   bytes : Bytes
@@ -638,6 +644,7 @@ pub(all) struct PdfHistoryEntry {
   edited_text : String
   fallback_sources : Array[String]
 }
+pub impl Eq for PdfHistoryEntry
 
 #derive(Eq)
 pub(all) struct PdfJob {
@@ -849,6 +856,12 @@ pub(all) struct State {
   search : @grep_search.State
   github_review : @github_review.State
   review_diff_layout : ReviewDiffLayout
+  mobile_diff_layout : ReviewDiffLayout?
+  text_zoom : Int32
+  mobile_soft_wrap : Bool
+  text_query : String
+  text_search_index : Int32
+  markdown_section : Int32
   review_diff_mode : ReviewDiffMode
   review_diff_ignore_comments : Bool
   review_diff_ignore_tests : Bool

@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn install_storage(mode : String) -> () -> Unit =
   #| mode => {
   #|   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

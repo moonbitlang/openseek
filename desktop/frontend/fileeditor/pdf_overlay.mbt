@@ -28,6 +28,7 @@ priv struct PdfOverlay {
 }
 
 ///|
+// language = javascript
 extern "js" fn pdf_overlay(host : @dom.Element) -> @js.Nullable[PdfOverlay] =
   #|host => host.__openSeekPdfEditor ?? null
 

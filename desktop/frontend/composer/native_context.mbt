@@ -223,26 +223,21 @@ fn ContextComponent::native_notice(
         ),
       ])
     MissingWorktreeNoticeComponent(item) =>
-      notice(
-        form,
-        "missing",
-        dynamic_text(locale, DMissingWorktree(item.name)),
-        actions=[
-          notice_button(
-            form,
-            "rebuild",
-            ui(locale, RebuildLabel),
-            MissingWorktreeRebuildRequested(identity~),
-          ),
-          notice_button(
-            form,
-            "archive",
-            dynamic_text(locale, DArchiveLabel(item.conversation_noun)),
-            MissingWorktreeArchiveRequested(identity~),
-            danger=true,
-          ),
-        ],
-      )
+      notice(form, "missing", ui(locale, MissingWorktreeHint), actions=[
+        notice_button(
+          form,
+          "rebuild",
+          ui(locale, RebuildLabel),
+          MissingWorktreeRebuildRequested(identity~),
+        ),
+        notice_button(
+          form,
+          "archive",
+          dynamic_text(locale, DArchiveLabel(item.conversation_noun)),
+          MissingWorktreeArchiveRequested(identity~),
+          danger=true,
+        ),
+      ])
   }
 }
 

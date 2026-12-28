@@ -417,3 +417,88 @@ test "selected_conversation_title retains the selected conversation title during
   )
   assert_eq(cloud_failed.selected_conversation_title(), "Cloud conversation")
 }
+
+///|
+test "same_sidebar_input isolates sidebar recomputation from local streaming deltas" {
+  let running = running_model()
+  let conv = running.active()
+  let streaming = running.replace_conversation({
+    ..conv,
+    turn: {
+      ..conv.turn,
+      live: { ..conv.turn.live, response: Some("streaming delta"), },
+    },
+  })
+  assert_true(streaming.same_sidebar_input(running))
+  assert_true(SidebarInputDeps(streaming) == SidebarInputDeps(running))
+  assert_eq(
+    streaming.sidebar_component_input(),
+    running.sidebar_component_input(),
+  )
+  // Sidebar-visible changes invalidate the cutoff.
+  let settings_opened = { ..streaming, settings_open: true, }
+  assert_false(settings_opened.same_sidebar_input(streaming))
+  let (_, searched) = update(
+    test_dispatch(),
+    SessionSearch(Changed("alpha")),
+    streaming,
+  )
+  assert_false(searched.same_sidebar_input(streaming))
+  let recent_layout = {
+    ..streaming,
+    display: { ..streaming.display, work_sidebar_layout: RecentConversations, },
+  }
+  assert_false(recent_layout.same_sidebar_input(streaming))
+  let noticed = {
+    ..streaming,
+    cloud: { ..streaming.cloud, notice: Some(EngineDetail("sync error")), },
+  }
+  assert_false(noticed.same_sidebar_input(streaming))
+}
+
+///|
+test "same_sidebar_input isolates sidebar recomputation from Cloud streaming deltas" {
+  let base = integrated_cloud_model()
+  let id = base.cloud.sessions[0].id
+  guard base.cloud.conversations.get(id) is Some(conv) else {
+    fail("missing fixture cloud conversation")
+  }
+  let generating = {
+    ..base,
+    cloud: base.cloud.replace(id, {
+      ..conv,
+      generating: true,
+      unseen_finish: false,
+    }),
+  }
+  let generating_conv = generating.cloud.conversations.get(id).unwrap()
+  let streaming = {
+    ..generating,
+    cloud: generating.cloud.replace(id, {
+      ..generating_conv,
+      last_seq: Some(42),
+      live: { ..generating_conv.live, response: Some("cloud streaming chunk"), },
+    }),
+  }
+  assert_true(streaming.same_sidebar_input(generating))
+  assert_true(SidebarInputDeps(streaming) == SidebarInputDeps(generating))
+  assert_eq(
+    streaming.sidebar_component_input(),
+    generating.sidebar_component_input(),
+  )
+  // Lifecycle changes on the Cloud conversation invalidate the cutoff.
+  let finished = {
+    ..streaming,
+    cloud: streaming.cloud.replace(id, {
+      ..generating_conv,
+      generating: false,
+      unseen_finish: true,
+    }),
+  }
+  assert_false(finished.same_sidebar_input(streaming))
+  let loading = {
+    ..streaming,
+    cloud: streaming.cloud.replace(id, { ..generating_conv, loading: true, }),
+  }
+  assert_false(loading.same_sidebar_input(streaming))
+}

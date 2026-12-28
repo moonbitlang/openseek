@@ -68,6 +68,7 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    webglThrowOnConstruct: false,
   #|    webglThrowOnLoad: false,
   #|    webglLossCallback: null,
+  #|    dimensionsCallbacks: [],
   #|    pendingWriteCallbacks: [],
   #|    pendingFenceCallbacks: [],
   #|    throwOnWrite: false,
@@ -89,6 +90,13 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    write(data, cb) {
   #|      if (state.throwOnWrite) throw new Error("write overflow");
   #|      state.pendingFenceCallbacks.push({ data, cb });
+  #|    },
+  #|    onData() { return { dispose() {} }; },
+  #|    onBinary() { return { dispose() {} }; },
+  #|    onResize() { return { dispose() {} }; },
+  #|    onDimensionsChange(cb) {
+  #|      state.dimensionsCallbacks.push(cb);
+  #|      return { dispose() {} };
   #|    },
   #|    buffer: {
   #|      normal: {
@@ -155,6 +163,9 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    triggerWebglContextLoss() {
   #|      if (state.webglLossCallback) state.webglLossCallback();
   #|    },
+  #|    triggerDimensionsChange() {
+  #|      for (const cb of state.dimensionsCallbacks) cb({});
+  #|    },
   #|    removeWebglAddon() {
   #|      delete globalThis.__openseek_xterm.WebglAddon;
   #|    },
@@ -183,7 +194,6 @@ fn make_test_handle(
     active_writes: [],
     deferred_fit: false,
     fit_scheduled: false,
-    needs_initial_fit: true,
   }
   { mounted, }
 }
@@ -357,7 +367,7 @@ test "write_base64 defers fit outside write callbacks, preserves ack order on th
 }
 
 ///|
-test "request_fit keeps needs_initial_fit until proposeDimensions returns a valid grid" {
+test "request_fit skips fitting until proposeDimensions returns a valid grid" {
   let mock = make_mock_runtime()
   defer {
     let _ : @js.Value = mock.apply_with_string("restore", no_args())
@@ -367,14 +377,12 @@ test "request_fit keeps needs_initial_fit until proposeDimensions returns a vali
   let undef : @js.Value = mock.get_with_string("nonexistent")
   state.set_with_string("proposedDimensions", undef)
   assert_false(handle.mounted.request_fit())
-  assert_true(handle.mounted.needs_initial_fit)
   assert_eq((state.get_with_string("fitCalls") : Int32), 0)
   let dims = @js.Object::new()
   dims["cols"] = 80
   dims["rows"] = 24
   state.set_with_string("proposedDimensions", dims.to_value())
   assert_true(handle.mounted.request_fit())
-  assert_false(handle.mounted.needs_initial_fit)
   assert_eq((state.get_with_string("fitCalls") : Int32), 1)
 }
 
@@ -693,4 +701,71 @@ test "detach_listeners disposes WebGL context-loss listener without forcing DOM 
   handle.mounted.dispose_now()
   assert_true(handle.mounted.webgl is Disabled)
   assert_eq((state.get_with_string("disposeCalls") : Int32), 1)
+}
+
+///|
+// language = javascript
+extern "js" fn make_mock_web_fonts_mod(throw_on_construct : Bool) -> @js.Value =
+  #|(throwOnConstruct) => {
+  #|  const calls = { constructCalls: 0, disposed: 0 };
+  #|  class MockWebFontsAddon {
+  #|    constructor() {
+  #|      calls.constructCalls += 1;
+  #|      if (throwOnConstruct) throw new Error("web fonts init failed");
+  #|    }
+  #|    dispose() {
+  #|      calls.disposed += 1;
+  #|    }
+  #|  }
+  #|  return { mod: { WebFontsAddon: MockWebFontsAddon }, calls };
+  #|}
+
+///|
+test "install_web_fonts loads WebFontsAddon, tracks disposable, and ignores failures" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let wf = make_mock_web_fonts_mod(false)
+  let h = make_test_handle(mock)
+  let state : @js.Value = mock.get_with_string("state")
+  let calls : @js.Value = wf.get_with_string("calls")
+  h.mounted.install_web_fonts(wf.get_with_string("mod"))
+  assert_eq((calls.get_with_string("constructCalls") : Int32), 1)
+  assert_eq((state.get_with_string("loadAddonCalls") : Int32), 1)
+  assert_eq(h.mounted.disposables.length(), 1)
+  h.mounted.detach_listeners()
+  assert_eq((calls.get_with_string("disposed") : Int32), 1)
+
+  // Absent addon or constructor failure degrades cleanly.
+  let h2 = make_test_handle(mock)
+  h2.mounted.install_web_fonts(@js.Object::new().to_value())
+  h2.mounted.install_web_fonts(
+    make_mock_web_fonts_mod(true).get_with_string("mod"),
+  )
+  assert_eq(h2.mounted.disposables.length(), 0)
+}
+
+///|
+async test "onDimensionsChange coalesces back-to-back font relayouts into one fit" {
+  let mock = make_mock_runtime()
+  let state : @js.Value = mock.get_with_string("state")
+  let h = make_test_handle(mock)
+  h.mounted.install_listeners(_ => (), (_, _) => (), (_, _) => (), _ => {
+    @cmd.none
+  })
+  // Restore globalThis.__openseek_xterm before yielding to other async tests.
+  let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  // Simulate WebFontsAddon toggling fontFamily fallback -> final synchronously.
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerDimensionsChange",
+    no_args(),
+  )
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerDimensionsChange",
+    no_args(),
+  )
+  assert_eq((state.get_with_string("fitCalls") : Int32), 0)
+  @async.sleep(0)
+  assert_eq((state.get_with_string("fitCalls") : Int32), 1)
 }

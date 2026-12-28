@@ -62,7 +62,6 @@ internal object MobileShellViews {
                 CatalogChat(
                     chat.id("session"), chat.text("title"), chat.bool("current"), channel,
                     canOpen = "openConversation" in chat.actionIds(),
-                    worktree = chat.opt("worktree") as? String,
                 )
             }
             require(chats.distinctBy { it.id }.size == chats.size)

@@ -43,9 +43,8 @@ pub struct WorktreeRemovePayload {
 }
 
 ///|
-/// One workspace's worktree list changed; sidebars re-join their name chips
-/// and pickers refresh — the `workspace.changed` pattern, keyed by the
-/// workspace the list belongs to.
+/// One workspace's worktree list changed. Refresh the conversation bindings
+/// and checkout availability for this workspace.
 #derive(Debug, Eq)
 pub(all) struct WorktreeChangedPayload {
   workspace : String

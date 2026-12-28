@@ -540,11 +540,32 @@ async fn AgentLoop::prepare_step(
 }
 
 ///|
+/// Explicit completion-token budget for main-agent DeepSeek requests.
+///
+/// DeepSeek V4 models allow `max_tokens` up to 384K, but omitting the field
+/// falls back to the provider's lower defaults (8K without thinking, 64K with
+/// thinking enabled, 128K only at `reasoning_effort=max`). Passing 128K keeps
+/// normal agent turns (such as `thinking=high`) from hitting the 64K ceiling
+/// while staying within the headroom above the 80% hard context ceiling on 1M
+/// windows. Non-DeepSeek providers keep their own defaults.
+let deepseek_agent_max_tokens = 131_072
+
+///|
+fn agent_max_tokens(model : @deepseek.Model) -> Int32? {
+  match model {
+    Deepseek(V4Flash | V4Pro) => Some(deepseek_agent_max_tokens)
+    Kimi(_) | Glm(_) | Custom(_, ..) => None
+  }
+}
+
+///|
 async fn AgentLoop::chat(self : Self, step : Int32) -> @deepseek.ChatResponse {
   @emit.emit(AgentStep(step=step + 1))
+  let max_tokens = agent_max_tokens(self.client.model)
   let response = self.client.chat(
     self.messages,
     tools=self.tools.function_tools(),
+    max_tokens?,
     stream=StreamHandler(
       on_content_delta=delta => {
         if delta != "" {

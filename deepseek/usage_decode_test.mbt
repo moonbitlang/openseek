@@ -7,6 +7,7 @@ fn decode_usage(text : String) -> @deepseek.Usage raise {
 test "usage decode rejects malformed fields" {
   try
     decode_usage(
+      // language = json
       (
         #|{"prompt_tokens":"2","completion_tokens":3}
       ),

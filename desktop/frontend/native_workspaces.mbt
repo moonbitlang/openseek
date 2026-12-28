@@ -107,7 +107,6 @@ fn NativeWorkspacesInput::snapshot(
         chats.push({
           session: row.id.conversation,
           title: row.label,
-          worktree: row.worktree,
           current: row.active,
           can_open: row.openable,
         })

@@ -341,6 +341,7 @@ async test "write gates .mbt content through moonc before writing" {
     let broken = execute({
       "path": "\{dir}/lib/broken.mbt",
       "content": (
+        // language = moonbit
         #|///|
         #|pub fn f() -> Int {
         #|  let x =
@@ -358,6 +359,7 @@ async test "write gates .mbt content through moonc before writing" {
     let clean = execute({
       "path": "\{dir}/lib/clean.mbt",
       "content": (
+        // language = moonbit
         #|///|
         #|pub fn g() -> Int {
         #|  42
@@ -381,6 +383,7 @@ async test "write gates .mbt content through moonc before writing" {
     let doc = execute({
       "path": "\{dir}/lib/doc.mbt.md",
       "content": (
+        // language = markdown
         #|# Doc
         #|
         #|prose only
@@ -394,6 +397,7 @@ async test "write gates .mbt content through moonc before writing" {
     let broken_doc = execute({
       "path": "\{dir}/lib/broken.mbt.md",
       "content": (
+        // language = markdown
         #|# Doc
         #|
         #|```mbt check

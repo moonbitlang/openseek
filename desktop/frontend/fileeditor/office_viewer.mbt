@@ -239,19 +239,29 @@ fn refresh_office_visual(
   state : State,
   ctx : Ctx,
   dispatch : @cmd.Emit[Msg],
+  refresh_pages~ : Bool = false,
 ) -> @cmd.Cmd {
   guard ctx.active_history_diff is None && ctx.active_file is Some(path) else {
     return @cmd.none
   }
   match state.docs.get(path) {
     Some({ state: TabOffice(document~, ..), .. }) =>
-      @cmd.batch([
-        @office_viewer.visual_command(
-          office_surface_config(state, path, document),
-        ),
-        office_fit_command(dispatch, ctx, state, path, document),
-        refresh_office_pages(state, ctx),
-      ])
+      if refresh_pages {
+        @cmd.batch([
+          @office_viewer.visual_command(
+            office_surface_config(state, path, document),
+          ),
+          office_fit_command(dispatch, ctx, state, path, document),
+          refresh_office_pages(state, ctx),
+        ])
+      } else {
+        @cmd.batch([
+          @office_viewer.visual_command(
+            office_surface_config(state, path, document),
+          ),
+          office_fit_command(dispatch, ctx, state, path, document),
+        ])
+      }
     Some({ state: TabPdf(..), .. }) =>
       @office_viewer.visual_command(pdf_surface_config(state, path))
     _ => @cmd.none

@@ -51,7 +51,6 @@ internal data class AccountHistory(
                     chatId(row.getJSONObject("id")),
                     title,
                     row.get("current") as Boolean,
-                    worktree = row.opt("worktree") as? String,
                     projectId = row.opt("projectId") as? String,
                     projectName = row.opt("projectName") as? String,
                     independent = row.opt("independent") == true,
@@ -237,7 +236,7 @@ internal class MobileShellSession(
             "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
             "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
             "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
-            "workspacePanel", "inlineSurfaces", "transcriptOnly",
+            "workspacePanel", "inlineSurfaces", "documentToolbar", "transcriptOnly",
         )
 
         fun capabilities(downloadsSupported: Boolean): Set<String> =

@@ -281,7 +281,6 @@ private let pageFixtureHTML = """
             XCTAssertEqual(model.cloudChats.map(\.independent), [true, false])
             XCTAssertEqual(model.cloudChats.last?.projectId, "p")
             XCTAssertEqual(model.cloudChats.last?.projectName, "Core")
-            XCTAssertEqual(model.cloudChats.map(\.label), ["Review", "Review · wt-1"])
             let id = try XCTUnwrap(model.cloudChats.indices.contains(index) ? model.cloudChats[index].id : nil)
             ids.append(id.session)
             model.openCloudChat(id)
@@ -1494,7 +1493,7 @@ private let pageFixtureHTML = """
         XCTAssertEqual(loading.header.file, ready.header.file)
         let toolbar = try XCTUnwrap(ready.tools)
         XCTAssertTrue(try XCTUnwrap(toolbar.paging).previous.disabled)
-        let search = MobileCommand.edit(.documentToolbar, token: ready.header.token, id: toolbar.search.id, value: "Second").wire
+        let search = MobileCommand.edit(.documentToolbar, token: ready.header.token, id: try XCTUnwrap(toolbar.search).id, value: "Second").wire
         XCTAssertEqual(search.domain, "documentToolbar")
         XCTAssertEqual(search.action, "query")
         XCTAssertEqual(search.data["value"] as? String, "Second")

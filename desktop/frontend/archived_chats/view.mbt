@@ -87,10 +87,7 @@ fn row_view(
     _ => None
   }
   let name : Array[@html.Html] = [
-    @html.span(
-      class="archived-chat-title",
-      @conversation.heading(row.label, row.worktree),
-    ),
+    @html.span(class="archived-chat-title", row.label),
   ]
   if badge is Some(badge) {
     name.push(@rui.badge(variant=Ghost, badge))

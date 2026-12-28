@@ -60,8 +60,6 @@ struct ConsoleCloudChat: Decodable, Identifiable {
     }
     let id: ID
     let title: String
-    let worktree: String?
-    var label: String { worktree.map { title + " · " + $0 } ?? title }
     let current: Bool
     let projectId: String?
     let projectName: String?
@@ -141,21 +139,6 @@ final class NavigationModel: ObservableObject {
     }
 }
 
-struct ConversationTitle: View {
-    let title: String
-    let worktree: String?
-    var lines = 1
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Text(verbatim: title).lineLimit(lines).truncationMode(.tail)
-            if let worktree {
-                Text(verbatim: " · " + worktree).lineLimit(1).layoutPriority(1)
-            }
-        }
-    }
-}
-
 private struct CloudChatRow: View {
     let chat: ConsoleCloudChat
     let model: NavigationModel
@@ -168,7 +151,7 @@ private struct CloudChatRow: View {
     var body: some View {
         let pinned = chat.pinned == true
         let row = Button { model.openCloudChat(chat.id) } label: {
-            ConversationTitle(title: chat.title, worktree: chat.worktree)
+            Text(verbatim: chat.title).lineLimit(1)
                 .font(.body.weight(chat.current ? .medium : .regular))
                 .padding(.leading, indented || pinned ? 40 : 16).padding(.trailing, 16).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
@@ -208,7 +191,7 @@ private struct CloudChatRow: View {
                 Button(labels.cancel, role: .cancel) {}
                 Button(labels.delete, role: .destructive) { model.editCloudChat(chat.id, .delete) }
                     .disabled(chat.removable != true)
-            } message: { Text(verbatim: chat.label + "\n\n" + labels.deleteBody) }
+            } message: { Text(verbatim: chat.title + "\n\n" + labels.deleteBody) }
         } else { row }
     }
 }
@@ -241,7 +224,7 @@ struct ConsoleNavigator: View {
         }
         let recent = model.cloudChats.filter { chat in
             query.isEmpty ||
-                chat.label.localizedCaseInsensitiveContains(query) ||
+                chat.title.localizedCaseInsensitiveContains(query) ||
                 (chat.projectName?.localizedCaseInsensitiveContains(query) == true)
         }
         var projectOrder: [String] = []

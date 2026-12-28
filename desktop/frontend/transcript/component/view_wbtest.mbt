@@ -5,13 +5,233 @@ fn stream_keys(input : Input) -> Array[String] {
 
 ///|
 test "a Cloud transcript cannot read an absolute image from the local host" {
-  let owner : ImageOwner = { channel: None, session: "cloud", root: None, }
+  let access : @cloud_client.Access = { token: "tok", epoch: 1, }
+  let owner : ImageOwner = {
+    origin: CloudOrigin(account="acct-1", epoch=1),
+    session: "cloud",
+    archived: false,
+  }
   assert_true(owner.read_target("/Users/me/private.png") is None)
+  assert_true(owner.read_target("../private.png") is None)
   let emit : @cmd.Emit[Msg] = _ => @cmd.none
   let (cache, _) = ImageCache::empty().begin_read(
-    owner, "/Users/me/private.png", emit,
+    owner,
+    Some(access),
+    "/Users/me/private.png",
+    emit,
   )
   assert_true(cache.0.is_empty())
+  // A Cloud session without credentials waits without entering the cache.
+  let unauthed : ImageOwner = {
+    origin: NoOrigin,
+    session: "cloud",
+    archived: false,
+  }
+  let (waiting, _) = ImageCache::empty().begin_read(
+    unauthed,
+    None,
+    "artifact/moonbit-deck-cover-v1.png",
+    emit,
+  )
+  assert_true(waiting.0.is_empty())
+}
+
+///|
+test "Cloud transcript image reads notify cloud_unauthorized and reset on epoch change" {
+  let access1 : @cloud_client.Access = { token: "tok-1", epoch: 1, }
+  let access2 : @cloud_client.Access = { token: "tok-2", epoch: 2, }
+  let cloud_input = Input(
+    source=OpenSeek,
+    cloud_account="acct-1",
+    cloud_access=access1,
+    active_session="sess-1",
+    root=None,
+    items=[],
+    streaming_response=None,
+    streaming_identity="idle",
+  )
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let unauthorized_seen : Array[@cloud_client.Access] = []
+  let on_unauthorized : @cmd.Emit[@cloud_client.Access] = @cmd.Emit(access => {
+    unauthorized_seen.push(access)
+    @cmd.none
+  })
+  let path = "artifact/moonbit-deck-cover-v1.png"
+  let (loading, _) = pinned_model(cloud_input).update(
+    cloud_input,
+    ImageRequested(path),
+    emit,
+    cloud_unauthorized=on_unauthorized,
+  )
+  assert_true(loading.images.0.get(path) is Some(ImageLoading(1)))
+  // 401 drops the pending cache entry (keeping DOM pending) and emits cloud_unauthorized.
+  let (after_401, _) = loading.update(
+    cloud_input,
+    ImageResolved(
+      cloud_input.image_owner(),
+      path,
+      ImageReadUnauthorized(access1),
+    ),
+    emit,
+    cloud_unauthorized=on_unauthorized,
+  )
+  assert_true(after_401.images.0.is_empty())
+  assert_true(unauthorized_seen == [access1])
+  // After token refresh bumps epoch, a fresh read starts and settles cleanly,
+  // while stale replies from the previous epoch are ignored.
+  let refreshed_input = { ..cloud_input, cloud_access: Some(access2), }
+  let (reloading, _) = after_401.update(
+    refreshed_input,
+    ImageRequested(path),
+    emit,
+    cloud_unauthorized=on_unauthorized,
+  )
+  assert_true(reloading.images.0.get(path) is Some(ImageLoading(1)))
+  let (ignored_stale, _) = reloading.update(
+    refreshed_input,
+    ImageResolved(
+      cloud_input.image_owner(),
+      path,
+      ImageReadReady("data:image/png;base64,OLD="),
+    ),
+    emit,
+    cloud_unauthorized=on_unauthorized,
+  )
+  assert_true(ignored_stale.images.0.get(path) is Some(ImageLoading(1)))
+  let (ready, _) = ignored_stale.update(
+    refreshed_input,
+    ImageResolved(
+      refreshed_input.image_owner(),
+      path,
+      ImageReadReady("data:image/png;base64,NEW="),
+    ),
+    emit,
+    cloud_unauthorized=on_unauthorized,
+  )
+  assert_true(
+    ready.images.0.get(path) is Some(ImageReady("data:image/png;base64,NEW=")),
+  )
+}
+
+///|
+test "transient Cloud image failures stay retryable with bounded backoff and recover on online" {
+  let access : @cloud_client.Access = { token: "tok-1", epoch: 1, }
+  let cloud_input = Input(
+    source=OpenSeek,
+    cloud_account="acct-1",
+    cloud_access=access,
+    active_session="sess-1",
+    root=None,
+    items=[],
+    streaming_response=None,
+    streaming_identity="idle",
+  )
+  let other_owner : ImageOwner = {
+    ..cloud_input.image_owner(),
+    session: "other",
+  }
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let path = "artifact/moonbit-deck-cover-v1.png"
+  let permanent = "artifact/missing.png"
+  let (loading, _) = pinned_model(cloud_input).update(
+    cloud_input,
+    ImageRequested(path),
+    emit,
+  )
+  assert_true(loading.images.0.get(path) is Some(ImageLoading(1)))
+  // First transient failure marks ImageRetryable(1) instead of permanent unavailability.
+  let (retry1, _) = loading.update(
+    cloud_input,
+    ImageResolved(cloud_input.image_owner(), path, ImageReadRetryable),
+    emit,
+  )
+  assert_true(retry1.images.0.get(path) is Some(ImageRetryable(1)))
+  // Unrelated DOM mutation re-observations do not spam retries while waiting.
+  let (still_waiting, _) = retry1.update(
+    cloud_input,
+    ImageRequested(path),
+    emit,
+  )
+  assert_true(still_waiting.images.0.get(path) is Some(ImageRetryable(1)))
+  // Stale retry timers from another owner or mismatched attempt are ignored.
+  let (ignored_owner, _) = still_waiting.update(
+    cloud_input,
+    ImageRetryDue(other_owner, path, 1),
+    emit,
+  )
+  assert_true(ignored_owner.images.0.get(path) is Some(ImageRetryable(1)))
+  let (ignored_attempt, _) = still_waiting.update(
+    cloud_input,
+    ImageRetryDue(cloud_input.image_owner(), path, 2),
+    emit,
+  )
+  assert_true(ignored_attempt.images.0.get(path) is Some(ImageRetryable(1)))
+  // Matching bounded retries advance through attempts 2 and 3, then stop auto-retrying.
+  let (loading2, _) = still_waiting.update(
+    cloud_input,
+    ImageRetryDue(cloud_input.image_owner(), path, 1),
+    emit,
+  )
+  assert_true(loading2.images.0.get(path) is Some(ImageLoading(2)))
+  let (retry2, _) = loading2.update(
+    cloud_input,
+    ImageResolved(cloud_input.image_owner(), path, ImageReadRetryable),
+    emit,
+  )
+  assert_true(retry2.images.0.get(path) is Some(ImageRetryable(2)))
+  let (loading3, _) = retry2.update(
+    cloud_input,
+    ImageRetryDue(cloud_input.image_owner(), path, 2),
+    emit,
+  )
+  assert_true(loading3.images.0.get(path) is Some(ImageLoading(3)))
+  let (exhausted, _) = loading3.update(
+    cloud_input,
+    ImageResolved(cloud_input.image_owner(), path, ImageReadRetryable),
+    emit,
+  )
+  assert_true(exhausted.images.0.get(path) is Some(ImageRetryable(3)))
+  let (capped, _) = exhausted.update(
+    cloud_input,
+    ImageRetryDue(cloud_input.image_owner(), path, 3),
+    emit,
+  )
+  assert_true(capped.images.0.get(path) is Some(ImageRetryable(3)))
+  // Add a permanent failure alongside the retryable one.
+  let (with_perm_loading, _) = capped.update(
+    cloud_input,
+    ImageRequested(permanent),
+    emit,
+  )
+  let (with_perm, _) = with_perm_loading.update(
+    cloud_input,
+    ImageResolved(cloud_input.image_owner(), permanent, ImageReadUnavailable),
+    emit,
+  )
+  assert_true(with_perm.images.0.get(permanent) is Some(ImageUnavailable))
+  // Online recovery retries only ImageRetryable entries, leaving ImageUnavailable untouched.
+  let (recovered_loading, _) = with_perm.update(
+    cloud_input,
+    ImagesRetryRequested,
+    emit,
+  )
+  assert_true(recovered_loading.images.0.get(path) is Some(ImageLoading(1)))
+  assert_true(
+    recovered_loading.images.0.get(permanent) is Some(ImageUnavailable),
+  )
+  let (recovered, _) = recovered_loading.update(
+    cloud_input,
+    ImageResolved(
+      cloud_input.image_owner(),
+      path,
+      ImageReadReady("data:image/png;base64,OK="),
+    ),
+    emit,
+  )
+  assert_true(
+    recovered.images.0.get(path)
+    is Some(ImageReady("data:image/png;base64,OK=")),
+  )
 }
 
 ///|

@@ -18,7 +18,7 @@ fn thinking_json_fields(
     (Kimi(_), _) | (Deepseek(_) | Glm(_), None) => []
     (Glm(_), Some(mode)) => {
       let effort = match mode {
-        No => "low"
+        No | Low => "low"
         High => "high"
         Max => "max"
       }
@@ -28,6 +28,8 @@ fn thinking_json_fields(
       ]
     }
     (Deepseek(_), Some(No)) => [("thinking", { "type": "disabled" })]
+    (Deepseek(_), Some(Low)) =>
+      [("thinking", { "type": "enabled" }), ("reasoning_effort", "low")]
     (Deepseek(_), Some(High)) =>
       [("thinking", { "type": "enabled" }), ("reasoning_effort", "high")]
     (Deepseek(_), Some(Max)) =>
@@ -210,6 +212,7 @@ test "tool definitions omit strict when unset and keep their key order" {
   inspect(
     ToJson::to_json(plain).stringify(),
     content=(
+      // language = json
       #|{"type":"function","function":{"name":"noop","description":"Does nothing.","parameters":{"type":"object"}}}
     ),
   )
@@ -222,6 +225,7 @@ test "tool definitions omit strict when unset and keep their key order" {
   inspect(
     ToJson::to_json(strict).stringify(),
     content=(
+      // language = json
       #|{"type":"function","function":{"name":"noop","description":"Does nothing.","parameters":{"type":"object"},"strict":true}}
     ),
   )

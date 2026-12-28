@@ -68,15 +68,6 @@ pub fn SessionLocation::worktree_name(self : SessionLocation) -> String? {
 }
 
 ///|
-/// This is a display label only. Renaming and exporting use the original title.
-pub fn SessionLocation::label(self : SessionLocation, title : String) -> String {
-  match self.worktree_name() {
-    None => title
-    Some(name) => title + " · " + name
-  }
-}
-
-///|
 /// The target of a new conversation, before a checkout is allocated.
 #derive(Eq)
 pub(all) enum Destination {

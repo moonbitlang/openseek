@@ -414,7 +414,7 @@ private fun WorkspaceProjectSection(
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        ConversationTitle(chat.title, chat.worktree, lines = 2)
+                        ConversationTitle(chat.title, lines = 2)
                     }
                 }
                 if (project.hasMore) {
