@@ -1,8 +1,4 @@
 ///|
-/// Shared client and host limits for editable workspace files.
-pub const MaxEditorFileBytes = 1048576
-
-///|
 pub const MaxOfficeFileBytes : Int32 = 20 * 1024 * 1024
 
 ///|

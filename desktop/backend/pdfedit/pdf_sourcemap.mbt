@@ -590,9 +590,6 @@ async fn prepare_typst_sync_for_replace(
   let loaded_files : Map[Int32, Bytes] = Map([])
   for idx, resolved in resolved_files {
     let bytes = resolved.file.bytes
-    if bytes.length() > @protocol.MaxEditorFileBytes {
-      continue
-    }
     if pdf_sha256_hex(bytes) == sm.files[idx].sha256 {
       loaded_files[idx] = bytes
     }
@@ -754,9 +751,6 @@ async fn prepare_typst_sync_for_replace(
     }
     buf.write_bytesview(before_bytes[cursor:])
     let after_bytes = buf.to_bytes()
-    if after_bytes.length() > @protocol.MaxEditorFileBytes {
-      return FallbackOnly(fallback_sources)
-    }
     let before_sha256 = sm.files[file_index].sha256
     let after_sha256 = pdf_sha256_hex(after_bytes)
     sm.files[file_index].sha256 = after_sha256

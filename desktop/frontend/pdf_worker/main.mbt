@@ -53,7 +53,12 @@ async fn process(
         return None
       }
       let name = relative.to_owned()
-      let reply = @cloud_client.read_file(token, session, name) catch {
+      let reply = @cloud_client.read_file(
+        token,
+        session,
+        name,
+        allow_large=true,
+      ) catch {
         @cloud_client.RequestError(Http(404 | 403)) => return None
         err => raise err
       }

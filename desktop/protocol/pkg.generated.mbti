@@ -19,8 +19,6 @@ pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
 pub const MaxCustomModels : Int32 = 50
 
-pub const MaxEditorFileBytes : Int32 = 1048576
-
 pub const MaxImageBytes : Int32 = 20971520
 
 pub const MaxOfficeFileBytes : Int32 = 20971520

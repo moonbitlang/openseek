@@ -22,14 +22,8 @@ async fn read_workspace_source(
   }
   let handle = @fs.open(real, mode=ReadOnly) catch { _ => return None }
   defer handle.close()
-  guard handle.kind() is Regular &&
-    handle.size() <= MaxEditorFileBytes.to_int64() else {
-    return None
-  }
-  guard (read_bounded(handle, MaxEditorFileBytes) catch { _ => None })
-    is Some(bytes) else {
-    return None
-  }
+  guard handle.kind() is Regular else { return None }
+  let bytes = handle.read_all() catch { _ => return None }
   Some({ path: real, sig: file_handle_stamp(handle), bytes, })
 }
 

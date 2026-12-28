@@ -4,7 +4,7 @@
 ///|
 /// Keep routing and loading on the same size boundary. Larger files cannot be
 /// displayed by the built-in viewer, even when their bytes happen to be text.
-pub const MaxEditorFileBytes : Int32 = @protocol.MaxEditorFileBytes
+pub const MaxEditorFileBytes = 1048576
 
 ///|
 /// Office packages and PDFs need their original bytes for the read-only

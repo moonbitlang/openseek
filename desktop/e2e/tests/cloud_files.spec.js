@@ -57,6 +57,9 @@ class CloudFilesHarness extends CloudHarness {
       body = { files: this.indexes.get(session) || [] };
     } else if (contentPath) {
       body = this.contents.get(`${session}:${path}`);
+      if (body?.kind === 'content' && Buffer.byteLength(body.content) > 1024 * 1024 && url.searchParams.get('allow_large') !== 'true') {
+        body = { kind: 'oversized' };
+      }
     } else {
       body = { entries: this.directories.get(`${session}:${path}`) || [] };
     }
@@ -238,12 +241,14 @@ test('Cloud PDF edits preview locally, save the rendered bytes and retain confli
   const cloud = new CloudFilesHarness(page);
   const name = 'report.pdf';
   const originalTitle = 'Document page 1';
-  const source = { kind: 'content', content: `= ${originalTitle}`, sig: 'typ', absolute: '/report.typ' };
+  const typst = title => `= ${title}\n// ${'x'.repeat(1024 * 1024)}`;
+  const source = { kind: 'content', content: typst(originalTitle), sig: 'typ', absolute: '/report.typ' };
+  const expectSource = title => expect(contentETag(source)).toBe(contentETag({ content: typst(title) }));
   cloud.contents.set(`${sessionA}:report.typ`, source);
   const document = { kind: 'binary_content', ...pagedPdf(1, false, {
     version: 1,
     files: [{ path: 'report.typ', sha256: createHash('sha256').update(source.content).digest('hex') }],
-    sources: [{ file: 0, start: 2, end: source.content.length }],
+    sources: [{ file: 0, start: 2, end: 2 + originalTitle.length }],
     pages: [{ width: 612, height: 792, regions: [{ source: 0, x: 50, y: 50, width: 240, height: 34 }] }],
   }) };
   const original = document.data_base64;
@@ -268,15 +273,15 @@ test('Cloud PDF edits preview locally, save the rendered bytes and retain confli
   });
   await expect(page.locator('#openseek-office-surface')).toContainText(updated);
   expect(document.data_base64).not.toEqual(original);
-  expect(source.content).toBe(`= ${updated}`);
+  expectSource(updated);
   await page.getByTestId('pdf-undo').click();
   await expect(page.getByTitle(originalTitle, { exact: true })).toBeVisible();
   expect(document.data_base64).toEqual(original);
-  expect(source.content).toBe(`= ${originalTitle}`);
+  expectSource(originalTitle);
   await page.getByTestId('pdf-redo').click();
   await expect(page.getByTitle(updated, { exact: true })).toBeVisible();
 
-  expect(source.content).toBe(`= ${updated}`);
+  expectSource(updated);
   // Keep the same tab open so the restored version is in its undo history.
   await page.getByTitle(updated, { exact: true }).click();
   // Another client replaces the file after the editor inspected its version.
@@ -285,7 +290,7 @@ test('Cloud PDF edits preview locally, save the rendered bytes and retain confli
   await editor.press('Enter');
   await page.locator('#pdf-recovery-toggle').click();
   await expect(page.getByTestId('pdf-recovery')).toContainText('Keep my changes');
-  expect(source.content).toBe(`= ${updated}`);
+  expectSource(updated);
   expect(document.data_base64).toEqual(original);
   await expect(page.locator('#openseek-office-surface')).toContainText(originalTitle);
   expect(fileHostRequests(cloud)).toEqual([]);
