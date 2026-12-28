@@ -168,9 +168,9 @@ struct ConsoleToolForm: View {
                     general(group.rows)
                 } else if domain == .settingsData {
                     privacySettings(group.rows)
-                } else if domain == .skillsContent, let title = group.title, group.rows.first?.kind == .text {
+                } else if domain == .skillsContent, let title = group.title {
                     skillDetails(title: title, items: group.rows,
-                                 hasSource: groupIndex == layout.groups.firstIndex(where: { $0.title != nil }))
+                                 isSkillTitle: groupIndex == layout.groups.firstIndex(where: { $0.title != nil }))
                 } else if group.rows.contains(where: { $0.kind == .field || $0.kind == .document || $0.kind == .picker }) {
                     if let title = group.title { Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader) }
                     rows(group.rows)
@@ -342,16 +342,15 @@ struct ConsoleToolForm: View {
             .accessibilityIdentifier("tool." + (item.id ?? ""))
     }
 
-    @ViewBuilder private func skillDetails(title: String, items: [ConsoleToolPage.Item], hasSource: Bool) -> some View {
+    @ViewBuilder private func skillDetails(title: String, items: [ConsoleToolPage.Item], isSkillTitle: Bool) -> some View {
         let controls = items.filter { $0.kind != .document }
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(verbatim: title).font(isSkillTitle ? .headline.monospaced() : .headline)
+                .accessibilityAddTraits(.isHeader)
             ForEach(Array(controls.enumerated()), id: \.offset) { index, item in
                 if item.kind == .text && item.error != true {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: item.title)
-                            .font(hasSource && index == 0 ? .subheadline.monospaced() : .subheadline)
-                            .foregroundStyle(.secondary)
+                        Text(verbatim: item.title).font(.subheadline).foregroundStyle(.secondary)
                         detail(item)
                     }
                     .textSelection(.enabled)
@@ -368,13 +367,10 @@ struct ConsoleToolForm: View {
     private func skillRow(_ group: ConsoleToolPage.Group, preview: ConsoleToolPage.Item, id: String) -> some View {
         let actions = group.rows.dropFirst()
         let buttons = actions.filter { $0.kind == .button && $0.id?.hasPrefix("install:") != true }
-        let footer = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 12))
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Button { submit(id) } label: {
-                    Text(verbatim: preview.title).font(.headline)
+                    Text(verbatim: preview.title).font(.headline.monospaced())
                         .multilineTextAlignment(.leading).consoleFormRow()
                 }
                 .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityIdentifier("tool." + id)
@@ -399,31 +395,27 @@ struct ConsoleToolForm: View {
                 Button { submit(id) } label: {
                     Text(verbatim: description).font(.subheadline)
                         .foregroundStyle(Color.primary.opacity(0.76))
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityHidden(true)
             }
-            footer {
-                if let source = group.title {
-                    Text(verbatim: source).font(.footnote.monospaced()).foregroundStyle(Color(uiColor: .secondaryLabel))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                HStack(spacing: 8) {
-                    ForEach(Array(actions.enumerated()), id: \.offset) { _, item in
-                        if item.kind == .text {
-                            Text(verbatim: item.title).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
-                        } else if let id = item.id, item.kind == .toggle {
-                            toggle(item, id: id).labelsHidden().tint(.accentColor)
-                                .disabled(item.enabled == false)
-                        } else if let id = item.id, id.hasPrefix("install:") {
-                            action(item, id: id).disabled(item.enabled == false)
-                        }
+            if let status = actions.first(where: { $0.kind == .text }) {
+                Text(verbatim: status.title).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
+            }
+            HStack(spacing: 8) {
+                ForEach(Array(actions.enumerated()), id: \.offset) { _, item in
+                    if let id = item.id, item.kind == .toggle {
+                        toggle(item, id: id).labelsHidden().tint(.accentColor)
+                            .disabled(item.enabled == false)
+                    } else if let id = item.id, id.hasPrefix("install:") {
+                        action(item, id: id).disabled(item.enabled == false)
                     }
                 }
-                .layoutPriority(1)
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .consoleCard()
     }

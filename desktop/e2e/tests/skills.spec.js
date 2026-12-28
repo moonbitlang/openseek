@@ -73,26 +73,31 @@ class SkillsHarness extends DesktopBrowserHarness {
       request.method === 'skills.content' || request.method === 'skills.installed_content')).toBe(true);
   }
 
-  async performAction(name) {
-    if (name === 'Uninstall') {
-      await this.page.locator('.skill-detail-page').getByRole('button', { name: 'Manage skill', exact: true }).click();
-    }
-    await details(this.page).getByRole(name === 'Uninstall' ? 'menuitem' : 'button', { name, exact: true }).click();
+  async uninstallFromCard() {
+    await library(this.page).getByRole('button', { name: 'Manage skill', exact: true }).click();
+    await this.page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();
   }
 }
 
-test('install, failed uninstall retry, and uninstall work from the same catalog detail page', async ({ page }) => {
+test('skill cards install and retry a failed uninstall without managing skills in the preview', async ({ page }) => {
   const app = new SkillsHarness(page);
   await app.openDetails();
-  await details(page).getByRole('button', { name: 'Install', exact: true }).click();
-  await expect(details(page).getByRole('button', { name: 'Manage skill', exact: true })).toBeVisible();
+  await expect(details(page)).toBeVisible();
+  await expect(details(page).getByRole('button', { name: 'Install', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await library(page).getByRole('button', { name: 'Install', exact: true }).click();
+  await page.locator('#skills-tab-installed').click();
+  await library(page).locator('.skill-summary').click();
+  await expect(details(page)).toBeVisible();
+  await expect(details(page).getByRole('switch')).toHaveCount(0);
+  await expect(details(page).getByRole('button', { name: 'Manage skill', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   app.rpcErrors.set('skills.uninstall', 'Cannot remove skill: permission denied');
-  await app.performAction('Uninstall');
-  await expect(page.locator('.skill-detail-page')).toContainText('Cannot remove skill: permission denied');
-  await expect(details(page).getByRole('button', { name: 'Manage skill', exact: true })).toBeEnabled();
+  await app.uninstallFromCard();
+  await expect(library(page)).toContainText('Cannot remove skill: permission denied');
   app.rpcErrors.delete('skills.uninstall');
-  await app.performAction('Uninstall');
-  await expect(details(page).getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+  await app.uninstallFromCard();
+  await expect(library(page).locator('.skill-summary')).toHaveCount(0);
   expect(app.requests.filter(r => r.method === 'skills.uninstall').map(r => r.params.id)).toEqual([installed.id, installed.id]);
 });
 

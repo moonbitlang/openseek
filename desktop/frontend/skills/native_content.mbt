@@ -47,7 +47,7 @@ fn State::native_install(
   input : Input,
   form : @mobile_shell.Form[Msg],
   item : MarketItem,
-  installed~ : Bool = false,
+  installed~ : Bool,
 ) -> Unit {
   if self.pending_action(input.library, item.identity()) is Some(action) {
     form.text(ui(input.locale, action.label()))
@@ -80,13 +80,11 @@ pub fn State::native_content(
       form.text(message, error=true)
     }
     if target is Some(target) {
-      form.section(preview_name(target))
-      form.text(preview_meta(locale~, target))
-      match detail_action_target(target, self, input) {
-        Some(Installed(item)) =>
-          self.native_installed_actions(input, form, item)
-        Some(Market(item)) => self.native_install(input, form, item)
-        None => form.text(text(NotInstalled))
+      form.section(preview_title(target))
+      match target {
+        Installed(item) =>
+          form.text(text(if item.builtin { Builtin } else { InstalledLabel }))
+        Market(_) => form.text(text(NotInstalled))
       }
       match self.preview_for(input.library) {
         Ready(content~, ..) => {
@@ -158,7 +156,7 @@ pub fn State::native_content(
       form.section(source)
       form.button(
         "preview:" + source,
-        item.name,
+        source,
         PreviewMarket(item),
         detail=item.description,
       )
@@ -178,10 +176,11 @@ pub fn State::native_content(
     }
     for menu in visible {
       let item = menu.item
-      form.section(preview_meta(locale~, Installed(item)))
+      let title = preview_title(Installed(item))
+      form.section(title)
       form.button(
         "preview:" + item.id,
-        item.name,
+        title,
         PreviewInstalled(item),
         detail=item.description,
       )

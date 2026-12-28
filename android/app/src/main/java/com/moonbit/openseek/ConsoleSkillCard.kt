@@ -10,12 +10,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal data class SkillList(val controls: List<FormItem>, val cards: List<SkillCardModel>)
 
 internal data class SkillCardModel(
-    val source: String,
     val preview: FormItem.Button,
     val install: FormItem.Button?,
     val toggle: FormItem.Toggle?,
@@ -23,7 +24,7 @@ internal data class SkillCardModel(
     val more: List<FormItem.Button>,
 )
 
-// The list ends in one section per skill. Detail sections start with text instead of a preview.
+// Only list sections begin with a preview action.
 internal fun splitSkillCards(rows: List<FormItem>): SkillList? {
     val sections = rows.indices.filter { rows[it] is FormItem.Section }
     val first = sections.firstOrNull() ?: return null
@@ -34,7 +35,6 @@ internal fun splitSkillCards(rows: List<FormItem>): SkillList? {
         val actions = rows.subList(start + 2, end)
         val (install, more) = actions.filterIsInstance<FormItem.Button>().partition { it.id.startsWith("install:") }
         SkillCardModel(
-            source = (rows[start] as FormItem.Section).title,
             preview = preview,
             install = install.singleOrNull(),
             toggle = actions.filterIsInstance<FormItem.Toggle>().singleOrNull(),
@@ -43,6 +43,13 @@ internal fun splitSkillCards(rows: List<FormItem>): SkillList? {
         )
     }
     return SkillList(rows.subList(0, first), cards)
+}
+
+@Composable
+internal fun SkillTitle(title: String, modifier: Modifier = Modifier) {
+    Text(title, modifier = modifier, style = MaterialTheme.typography.titleMedium,
+        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
@@ -59,20 +66,24 @@ internal fun SkillCard(card: SkillCardModel, onAction: (String) -> Unit) {
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 40.dp)) {
-                Text(card.preview.title, style = type.titleMedium, modifier = Modifier.weight(1f))
-                if (card.more.isNotEmpty()) SkillActions(card.more, onAction)
+                SkillTitle(card.preview.title, Modifier.weight(1f))
+                if (card.more.isNotEmpty()) {
+                    SkillActions(card.more, onAction, Modifier.align(Alignment.Top))
+                }
             }
             if (card.preview.detail.isNotEmpty()) {
-                Text(card.preview.detail, style = type.bodySmall, color = colors.onSurfaceVariant)
+                Text(card.preview.detail, style = type.bodySmall, color = colors.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp),
+            card.status?.let {
+                Text(it.title, modifier = Modifier.padding(top = 4.dp), style = type.labelMedium,
+                    color = colors.onSurfaceVariant)
+            }
+            if (card.install != null || card.toggle != null) Row(
+                Modifier.align(Alignment.End).padding(top = 4.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(card.source, modifier = Modifier.weight(1f), style = type.bodySmall,
-                    fontFamily = FontFamily.Monospace, color = colors.onSurfaceVariant)
-                card.status?.let { Text(it.title, style = type.labelMedium, color = colors.onSurfaceVariant) }
                 card.install?.let { install ->
                     FilledTonalButton(onClick = { onAction(install.id) }, enabled = install.enabled) {
                         Text(install.title)
@@ -89,9 +100,9 @@ internal fun SkillCard(card: SkillCardModel, onAction: (String) -> Unit) {
 }
 
 @Composable
-private fun SkillActions(actions: List<FormItem.Button>, onAction: (String) -> Unit) {
+private fun SkillActions(actions: List<FormItem.Button>, onAction: (String) -> Unit, modifier: Modifier) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier) {
         IconButton(onClick = { expanded = true }) {
             Icon(painterResource(R.drawable.ic_more_vertical), stringResource(R.string.more_options))
         }

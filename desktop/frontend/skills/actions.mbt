@@ -34,13 +34,12 @@ fn installed_menu_input(
 ///|
 fn installed_menu(
   id : String,
-  input : @rabbita.Val[InstalledMenuInput?],
+  input : @rabbita.Val[InstalledMenuInput],
   emit : @cmd.Emit[Msg],
-  class~ : String,
 ) -> @rabbita.Val[@html.Html] {
   input.switch_by(
     input => {
-      guard input is Some({ item, locale, update, pending: false, .. }) &&
+      guard input is { item, locale, update, pending: false, .. } &&
         item.identity() is Some(_) else {
         return @rabbita.Val::constant(@html.nothing)
       }
@@ -79,7 +78,7 @@ fn installed_menu(
       @action_menu.dropdown(
         id,
         { label: ui(locale, ManageSkill), entries, },
-        class="skill-menu-trigger \{class}",
+        class="skill-menu-trigger skill-action",
         icon(@icons.icon_more),
       )
     },

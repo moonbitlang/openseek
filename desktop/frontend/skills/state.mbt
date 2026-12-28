@@ -209,9 +209,7 @@ enum Preview {
 ///|
 /// The subject a preview was opened for. For `Installed`, this is the snapshot
 /// the read was issued against: an enablement-only library change deliberately
-/// leaves it untouched so the outstanding read can still settle. Its `enabled`
-/// is therefore historical; render live state from `Input.installed`, as
-/// `detail_action_target` does.
+/// leaves it untouched so the outstanding read can still settle.
 #derive(Eq)
 enum PreviewTarget {
   Market(MarketItem)

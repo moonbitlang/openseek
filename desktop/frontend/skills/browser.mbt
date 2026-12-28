@@ -16,9 +16,8 @@ fn scroll_results_to_start() -> @cmd.Cmd {
 
 ///|
 fn skill_card(
-  name : String,
+  title : String,
   description : String,
-  source : String,
   open : @cmd.Cmd,
   action : @html.Html,
   badge~ : @html.Html = @html.nothing,
@@ -28,9 +27,8 @@ fn skill_card(
     @html.div(class="skill-header", [
       @html.button(
         class="skill-summary",
-        title=name,
         attrs=@html.Attrs::build()
-          .aria_label(name)
+          .aria_label(title)
           .on_click(event => {
             // The native detail dialog restores this opener even on browsers that
             // do not focus buttons on pointer activation.
@@ -40,15 +38,12 @@ fn skill_card(
             }
             open
           }),
-        [@html.span(class="skill-name", name), badge],
+        [@html.span(class="skill-name", title), badge],
       ),
       menu,
     ]),
     @html.div(class="skill-desc", description),
-    @html.div(class="skill-footer", [
-      @html.span(class="skill-meta", title=source, source),
-      action,
-    ]),
+    @html.div(class="skill-footer", [action]),
   ])
 }
 
@@ -79,9 +74,8 @@ fn market_card(
     )
   }
   skill_card(
-    item.name,
-    item.description,
     source_label(item),
+    item.description,
     emit(PreviewMarket(item)),
     action,
   )
@@ -315,13 +309,11 @@ fn list_page(
         input.library,
         item,
         emit,
-        "skill-action",
         menu,
       )
       cards["\{input.library.key()}:installed:\{item.id}"] = skill_card(
-        item.name,
+        preview_title(Installed(item)),
         item.description,
-        preview_meta(locale~, Installed(item)),
         emit(PreviewInstalled(item)),
         @html.div(class="skill-actions", [controls.status, controls.toggle]),
         badge=builtin_badge(locale, item),

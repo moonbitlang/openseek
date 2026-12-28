@@ -2,7 +2,6 @@
 
 ///|
 priv enum UiMessage {
-  HandWritten
   Builtin
   Removing
   Updating
@@ -81,11 +80,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, Disabled) => "已停用"
     (TraditionalChinese, Disabled) => "已停用"
     (Japanese, Disabled) => "無効"
-    (English, HandWritten) => "hand-written"
-    (Spanish, HandWritten) => "escrita a mano"
-    (SimplifiedChinese, HandWritten) => "手动编写"
-    (TraditionalChinese, HandWritten) => "手動編寫"
-    (Japanese, HandWritten) => "手動作成"
     (English, Removing) => "Removing…"
     (Spanish, Removing) => "Eliminando…"
     (SimplifiedChinese, Removing) => "正在移除…"

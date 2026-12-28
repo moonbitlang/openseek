@@ -128,19 +128,19 @@ internal fun ConsoleToolForm(
                 }) { index, row ->
                     FormCardRow(rows, index) {
                         when (row) {
-                            is FormItem.Section -> Text(
-                                row.title, style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
-                            )
+                            is FormItem.Section -> {
+                                val heading = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp).semantics { heading() }
+                                if (index == skillHeader) SkillTitle(row.title, heading)
+                                else Text(row.title, style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = heading)
+                            }
                             is FormItem.Notice -> Unit // Pinned above the list.
                             is FormItem.Archive -> archiveContent?.invoke(row)
                             is FormItem.Navigation -> FormHeader(row.title) {
                                 ConsoleBarButton(R.drawable.ic_close, row.close.label, { onAction(row.close.id) }, row.close.enabled)
                             }
                             is FormItem.Text -> SelectionContainer {
-                                FormLabel(row.title, row.detail, Modifier.fillMaxWidth().padding(16.dp), row.error,
-                                    monospace = skillHeader >= 0 && index == skillHeader + 1)
+                                FormLabel(row.title, row.detail, Modifier.fillMaxWidth().padding(16.dp), row.error)
                             }
                             is FormItem.Button -> FormActionRow(
                                 row.title, row.detail, row.enabled, row.danger,
@@ -219,12 +219,10 @@ private fun FormCardRow(rows: List<FormItem>, index: Int, content: @Composable (
 @Composable
 private fun FormLabel(
     title: String, detail: String, modifier: Modifier = Modifier, error: Boolean = false,
-    monospace: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = if (error) colors.error else colors.onSurface,
-            fontFamily = if (monospace) FontFamily.Monospace else null)
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = if (error) colors.error else colors.onSurface)
         if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall,
             color = if (error) colors.error else colors.onSurfaceVariant)
     }

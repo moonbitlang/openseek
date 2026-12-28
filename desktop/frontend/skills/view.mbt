@@ -73,43 +73,17 @@ fn detail_page(
   locale~ : @i18n.Locale = English,
   state : State,
   input : Input,
-  emit : @cmd.Emit[Msg],
-  menu : @html.Html,
 ) -> @html.Html {
   guard input.available() else { return @html.nothing }
-  match state.preview_for(input.library) {
-    Empty => @html.nothing
+  let (target, content) = match state.preview_for(input.library) {
+    Empty => return @html.nothing
     Loading(target~, ..) =>
-      detail_shell(
-        locale~,
-        target,
-        @html.div(class="skills-empty", ui(locale, LoadingDocument)),
-        input,
-        state,
-        emit,
-        menu,
-      )
-    Ready(target~, content~) =>
-      detail_shell(
-        locale~,
-        target,
-        skill_document_view(locale~, content),
-        input,
-        state,
-        emit,
-        menu,
-      )
+      (target, @html.div(class="skills-empty", ui(locale, LoadingDocument)))
+    Ready(target~, content~) => (target, skill_document_view(locale~, content))
     Failed(target~, message~) =>
-      detail_shell(
-        locale~,
-        target,
-        @html.div(class="skills-empty danger", message),
-        input,
-        state,
-        emit,
-        menu,
-      )
+      (target, @html.div(class="skills-empty danger", message))
   }
+  detail_shell(locale~, target, content, input, state)
 }
 
 ///|
@@ -149,23 +123,17 @@ fn detail_shell(
   content : @html.Html,
   input : Input,
   state : State,
-  emit : @cmd.Emit[Msg],
-  menu : @html.Html,
 ) -> @html.Html {
   @html.div(class="skill-detail-page", [
     @html.div(class="skill-detail-header", [
-      @html.div(class="skill-header", [
-        @html.div(class="skill-title", [
-          @html.h2(preview_name(target)),
-          if detail_action_target(target, state, input) is Some(Installed(item)) {
-            builtin_badge(locale, item)
-          } else {
-            @html.nothing
-          },
-        ]),
-        detail_action(locale~, target, state, input, emit, menu),
+      @html.div(class="skill-title", [
+        @html.h2(preview_title(target)),
+        if target is Installed(item) {
+          builtin_badge(locale, item)
+        } else {
+          @html.nothing
+        },
       ]),
-      @html.div(class="skill-detail-meta", preview_meta(locale~, target)),
       match target {
         Market(item) =>
           @html.div(class="skill-detail-description", item.description)
@@ -195,106 +163,15 @@ fn detail_shell(
 }
 
 ///|
-fn preview_name(target : PreviewTarget) -> String {
-  match target {
-    Market(item) => item.name
-    Installed(item) => item.name
-  }
-}
-
-///|
-fn preview_meta(
-  locale~ : @i18n.Locale = English,
-  target : PreviewTarget,
-) -> String {
+fn preview_title(target : PreviewTarget) -> String {
   match target {
     Market(item) => source_label(item)
     Installed(item) =>
-      if item.source.is_empty() {
-        ui(locale, HandWritten)
-      } else {
+      if item.registry is Some(_) && !item.source.is_empty() {
         item.source
+      } else {
+        item.name
       }
-  }
-}
-
-///|
-fn detail_action(
-  locale~ : @i18n.Locale = English,
-  target : PreviewTarget,
-  state : State,
-  input : Input,
-  emit : @cmd.Emit[Msg],
-  menu : @html.Html,
-) -> @html.Html {
-  // The preview target records where the document came from. Resolve actions
-  // against the live library instead of treating that snapshot as an install.
-  guard detail_action_target(target, state, input) is Some(target) else {
-    return @html.span(class="skill-meta", ui(locale, NotInstalled))
-  }
-  match target {
-    Market(item) => {
-      let pending = state.pending_action(input.library, item.identity())
-      @rui.button(
-        class="skill-action",
-        disabled=pending is Some(_),
-        on_click=emit(Install(item)),
-        if pending is Some(action) {
-          ui(locale, action.label())
-        } else {
-          ui(locale, Install)
-        },
-      )
-    }
-    Installed(item) => {
-      let controls = installed_controls(
-        locale,
-        state,
-        input.library,
-        item,
-        emit,
-        "skill-detail-action",
-        menu,
-      )
-      @html.div(class="skill-actions", [
-        controls.status,
-        @html.div(class="skill-actions skill-installed-actions", [
-          controls.toggle,
-          controls.menu,
-        ]),
-      ])
-    }
-  }
-}
-
-///|
-fn detail_action_target(
-  target : PreviewTarget,
-  state : State,
-  input : Input,
-) -> PreviewTarget? {
-  match target {
-    Market(item) => Some(preview_target_for_market(input.installed, item))
-    Installed(item) => {
-      for installed in input.installed {
-        guard installed.id == item.id else { continue }
-        return Some(Installed(installed))
-      }
-      guard item.identity() is Some(identity) else { return None }
-      for installed in input.installed {
-        if installed.identity() == Some(identity) {
-          return Some(Installed(installed))
-        }
-      }
-      guard state.catalog is Ready(library~, items~) && library == input.library else {
-        return None
-      }
-      for market in items {
-        guard market.identity() == identity else { continue }
-        return Some(Market(market))
-      }
-      None
-    }
   }
 }
 
@@ -321,7 +198,6 @@ fn installed_controls(
   library : Library,
   item : InstalledItem,
   emit : @cmd.Emit[Msg],
-  button_class : String,
   menu : @html.Html,
 ) -> InstalledControls {
   let enabled = item.enabled
@@ -348,7 +224,7 @@ fn installed_controls(
       @rui.button(
         variant=Ghost,
         size=IconXs,
-        class="skill-menu-trigger \{button_class}",
+        class="skill-menu-trigger skill-action",
         title=ui(locale, action.label()),
         disabled=true,
         attrs=@html.Attrs::build().aria_label(ui(locale, action.label())),
