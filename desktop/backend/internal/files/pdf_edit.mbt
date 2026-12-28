@@ -167,55 +167,38 @@ pub async fn edit_pdf_text(
     Reply(reply) => return reply
     Write(bytes, updated, sync, writes) => (bytes, updated, sync, writes)
   }
-  for i, item in writes {
-    if !write_source_checked(
-        item.before.path,
-        item.before.bytes,
-        item.after_bytes,
-      ) {
-      rollback_sources(writes[:i])
-      return PdfTextConflict(current_sig=Some(current_sig))
-    }
-  }
-  let mut conflict : @protocol.EditPdfTextReply? = None
-  replace_workspace_file(target, final_out_bytes, () => {
-    match file_signature(target) {
-      Present(latest) if latest == current_sig => ()
-      Present(latest) => {
-        let latest_bytes = @fs.read_binary(target) catch {
-          err => raise InvalidRequest("\{err}")
-        }
-        if @crypto.sha256(latest_bytes) != disk_sha256 {
-          conflict = Some(PdfTextConflict(current_sig=Some(latest)))
-          raise InvalidRequest("concurrent modification")
-        }
+  let mut committed = 0
+  let saved = try {
+    for item in writes {
+      let path = item.before.path
+      replace_source(path, item.before.bytes, item.after_bytes)
+      committed += 1
+      if @fs.read_binary(path) != item.after_bytes {
+        raise TypstChanged
       }
-      Missing => {
-        conflict = Some(PdfTextConflict(current_sig=None))
-        raise InvalidRequest("target file was deleted before save")
+    }
+    replace_workspace_file(target, final_out_bytes, () => {
+      match file_signature(target) {
+        Present(latest) if latest == current_sig => ()
+        Present(latest) =>
+          if @crypto.sha256(@fs.read_binary(target)) != disk_sha256 {
+            raise PdfChanged(Some(latest))
+          }
+        Missing => raise PdfChanged(None)
+        Failed(msg) => raise InvalidRequest(msg)
       }
-      Failed(msg) => raise InvalidRequest(msg)
-    }
-  }) catch {
-    InvalidRequest(_) if conflict is Some(reply) => {
-      rollback_sources(writes)
-      return reply
-    }
-    @os_error.OsError(NotFound | NotDirectory, ..) => {
-      rollback_sources(writes)
-      return PdfTextConflict(current_sig=None)
-    }
-    err => {
-      rollback_sources(writes)
-      return PdfTextRefused(message="\{err}")
-    }
+    })
+    verified_pdf_signature(target, final_out_bytes)
+  } catch {
+    TypstChanged => Err(PdfTextConflict(current_sig=Some(current_sig)))
+    PdfChanged(latest) => Err(PdfTextConflict(current_sig=latest))
+    @os_error.OsError(NotFound | NotDirectory, ..) =>
+      Err(PdfTextConflict(current_sig=None))
+    err => Err(PdfTextRefused(message="\{err}"))
   }
-  let new_sig = match verified_pdf_signature(target, final_out_bytes) {
+  let new_sig = match saved {
     Ok(sig) => sig
-    Err(reply) => {
-      rollback_sources(writes)
-      return reply
-    }
+    Err(reply) => return rollback_sources(writes[:committed], reply)
   }
   ignore(
     remember_pdf_source(

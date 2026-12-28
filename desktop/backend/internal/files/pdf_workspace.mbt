@@ -52,30 +52,47 @@ async fn replace_workspace_file(
 }
 
 ///|
-async fn write_source_checked(
-  path : String,
-  before : Bytes,
-  after : Bytes,
-) -> Bool {
-  replace_workspace_file(path, after, () => {
-    if @fs.read_binary(path) != before {
-      raise InvalidRequest("Concurrent source modification")
-    }
-  }) catch {
-    _ => return false
-  }
-  (@fs.read_binary(path) catch { _ => return false }) == after
+priv suberror PdfSaveError {
+  PdfChanged(String?)
+  TypstChanged
 }
 
 ///|
-async fn rollback_sources(writes : ArrayView[@pdfedit.FileWrite]) -> Unit {
-  for item in writes {
-    ignore(
-      write_source_checked(
-        item.before.path,
-        item.after_bytes,
-        item.before.bytes,
-      ),
+async fn replace_source(path : String, before : Bytes, after : Bytes) -> Unit {
+  replace_workspace_file(path, after, () => {
+    if @fs.read_binary(path) != before {
+      raise TypstChanged
+    }
+  }) catch {
+    @os_error.OsError(NotFound | NotDirectory, ..) => raise TypstChanged
+    err => raise err
+  }
+}
+
+///|
+async fn rollback_sources(
+  writes : ArrayView[@pdfedit.FileWrite],
+  failure : @protocol.EditPdfTextReply,
+) -> @protocol.EditPdfTextReply {
+  let failed = []
+  @async.protect_from_cancel(() => {
+    for i in (writes.length() - 1)>=..0 {
+      let { before, after_bytes, } = writes[i]
+      try {
+        replace_source(before.path, after_bytes, before.bytes)
+        if @fs.read_binary(before.path) != before.bytes {
+          raise TypstChanged
+        }
+      } catch {
+        _ => failed.push(before.path)
+      }
+    }
+  })
+  if failed.is_empty() {
+    failure
+  } else {
+    PdfTextRefused(
+      message="PDF save failed. Could not restore Typst sources: \{failed.join(", ")}",
     )
   }
 }
