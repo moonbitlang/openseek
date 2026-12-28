@@ -10,14 +10,16 @@ export const OfficePdfArchive = Object.freeze({
   path: "pdfjs",
 });
 
-const PdfDirectories = ["web", "cmaps", "standard_fonts", "wasm", "iccs"];
+const PdfDirectories = ["cmaps", "standard_fonts", "wasm", "iccs"];
 
 export async function stageOfficePdfAssets(source, output, runtime) {
-  // Validate the complete input before writing a partial distribution. The
-  // engine, worker, fonts, CMaps, image codecs, and license ship together.
+  // Validate the complete input before writing a partial distribution. Stage
+  // PDF.js's legacy bundle so iOS 17.4+ WKWebView and older Android WebViews
+  // receive the built-in polyfills alongside shared fonts, CMaps, and codecs.
   for (const name of [
-    "build/pdf.mjs", "build/pdf.worker.mjs", "web/pdf_viewer.mjs",
-    "web/pdf_viewer.css", ...PdfDirectories, "LICENSE",
+    "legacy/build/pdf.mjs", "legacy/build/pdf.worker.mjs",
+    "legacy/web/pdf_viewer.mjs", "legacy/web/pdf_viewer.css", "legacy/web",
+    ...PdfDirectories, "LICENSE",
   ]) {
     await access(join(source, name));
   }
@@ -27,11 +29,12 @@ export async function stageOfficePdfAssets(source, output, runtime) {
   for (const name of ["pdf", "pdf.worker"]) {
     // The shared static server maps .js consistently in both hosts. ESM bytes
     // stay unchanged and the runtime's relative URLs remain self-contained.
-    await cp(join(source, `build/${name}.mjs`), join(target, `build/${name}.js`));
+    await cp(join(source, `legacy/build/${name}.mjs`), join(target, `build/${name}.js`));
   }
+  await cp(join(source, "legacy/web"), join(target, "web"), { recursive: true });
   for (const name of [...PdfDirectories, "LICENSE"]) {
     await cp(join(source, name), join(target, name), { recursive: true });
   }
-  await cp(join(source, "web/pdf_viewer.mjs"), join(target, "web/pdf_viewer.js"));
+  await cp(join(source, "legacy/web/pdf_viewer.mjs"), join(target, "web/pdf_viewer.js"));
   await cp(runtime, join(output, "pdf-runtime.js"));
 }
