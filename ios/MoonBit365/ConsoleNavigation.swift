@@ -6,9 +6,10 @@ import WebKit
     private weak var web: WKWebView?
     private lazy var shell: ConsoleMobileShell = {
         var domains: Set<String> = ["page", "account", "cloudHistory", "sidebar", "workspaces", "appearance",
-            "chatHeader", "transcript", "documentToolbar", "skills", "settingsNavigation", "settingsAppearance", "settingsDevices",
-            "settingsMCP", "presentation", "settingsGeneral", "settingsEngine", "settingsData", "skillsContent", "schedules",
-            "recovery", "transfers", "apiSetup", "deviceDialogs", "projectPicker", "questions", "notifications", "contextMenu"]
+            "chatHeader", "transcript", "documentToolbar", "workspacePanel", "skills", "settingsNavigation",
+            "settingsAppearance", "settingsDevices", "settingsMCP", "presentation", "settingsGeneral", "settingsEngine",
+            "settingsData", "skillsContent", "schedules", "recovery", "transfers", "apiSetup", "deviceDialogs",
+            "projectPicker", "questions", "notifications", "contextMenu"]
         if hostedGlass != nil { domains.insert("hostedSurfaces") }
         if web != nil && parent?.composer.web === web { domains.formUnion(["composer", "composerControls"]) }
         return ConsoleMobileShell(offering: domains)
@@ -20,6 +21,22 @@ import WebKit
     private var jump: ConsoleTranscriptButton?
     private var conversationExposed: Bool {
         presentation?.kind == Presentation.Kind.none
+    }
+    private var isWebWorkspace: Bool {
+        guard presentation?.kind == .workspacePanel,
+              let page = presentation?.page,
+              let kind = ConsoleWorkspacePanel.TabKind(rawValue: page) else { return false }
+        return kind.webContent
+    }
+    private var allowsDocumentToolbar: Bool {
+        conversationExposed || (
+            presentation?.kind == .workspacePanel &&
+            (presentation?.page == "file" || presentation?.page == "diff") &&
+            presentation?.webOverlay != true
+        )
+    }
+    private var allowsContextMenu: Bool {
+        conversationExposed || isWebWorkspace
     }
     private var menuButton: UIButton?
     private var chatHeader: ChatHeaderMenu?
@@ -33,14 +50,21 @@ import WebKit
     private let settingsViewport = UIView()
     private var skillsBar: UIHostingController<ConsoleSkillsBar>?
     private var toolScreen: UIHostingController<ConsoleToolScreen>?
+    private var workspaceScreen: UIHostingController<ConsoleWorkspaceScreen>?
     private var recovery: UIHostingController<ConsoleRecovery>?
     private var tool: (domain: MobileCommand.Control, form: ConsoleToolForm)?
     private var toolQueue = ConsoleFormQueue()
+    private var documentSnapshot: ConsoleDocument?
+    private var workspaceSnapshot: ConsoleWorkspacePanel?
+    private var workspaceQueue = ConsoleFormQueue()
+    private weak var workspaceAlert: UIAlertController?
+    private var activeTopBarHeight: CGFloat = -1
     private var question: QuestionSession?
     private var notifications: UIHostingController<ConsoleNotifications>?
     private var contextMenu: UIAlertController?
     private var toolCoversPage: Bool {
-        settings?.rootView.showsWebContent == false || skillsBar?.rootView.content != nil || toolScreen != nil
+        settings?.rootView.showsWebContent == false || skillsBar?.rootView.content != nil ||
+            toolScreen != nil || workspaceScreen != nil
     }
     private var welcome: UIHostingController<WelcomeScreen>?
     private var drawer: SidebarDrawer?
@@ -69,8 +93,12 @@ import WebKit
             guard let self else { done(false); return }
             sendControl(.documentToolbar, token: token, id: id, value: value, completion: done)
         }
-        parent.documentBar.setLayout = { [weak self] height, expanded in
-            self?.setDocumentLayout(height: height, expanded: expanded)
+        parent.documentBar.setLayout = { [weak self] _ in
+            self?.syncWorkspaceChrome()
+        }
+        parent.workspaceBar.perform = { [weak self] token, id in
+            guard let self, workspaceSnapshot?.token == token else { return }
+            workspaceQueue.enqueue(id)
         }
         if let container = web.superview {
             let button = ConsoleMenuButton(action: UIAction { [weak self] _ in self?.openNavigation() })
@@ -136,6 +164,9 @@ import WebKit
         parent?.composer.setAppearance(style)
         parent?.questionBar.overrideUserInterfaceStyle = style
         parent?.documentBar.overrideUserInterfaceStyle = style
+        parent?.workspaceBar.overrideUserInterfaceStyle = style
+        workspaceScreen?.overrideUserInterfaceStyle = style
+        workspaceAlert?.overrideUserInterfaceStyle = style
         notifications?.overrideUserInterfaceStyle = style
         contextMenu?.overrideUserInterfaceStyle = style
         menuButton?.overrideUserInterfaceStyle = style
@@ -215,7 +246,15 @@ import WebKit
 // All controls below are retired together on a presentation change or reset.
 private extension ConsoleNavigation {
     func clearPresentationControls() {
+        documentSnapshot = nil
+        workspaceSnapshot = nil
+        workspaceQueue = ConsoleFormQueue()
+        workspaceAlert?.dismiss(animated: false)
+        workspaceAlert = nil
         parent?.documentBar.apply(nil)
+        parent?.workspaceBar.apply(nil)
+        showWorkspaceScreen(nil)
+        syncWorkspaceChrome()
         hideRecovery()
         jump?.action = nil
         setChatHeader(nil)
@@ -231,13 +270,16 @@ private extension ConsoleNavigation {
 
     func receivePresentationState(_ domain: String, _ payload: Any?) {
         switch domain {
-        case "documentToolbar" where conversationExposed:
-            parent?.documentBar.apply(Self.decode(ConsoleDocument.self, payload))
+        case "documentToolbar" where allowsDocumentToolbar:
+            documentSnapshot = Self.decode(ConsoleDocument.self, payload)
+            syncWorkspaceChrome()
+        case "workspacePanel" where presentation?.kind == .workspacePanel:
+            setWorkspacePanel(Self.decode(ConsoleWorkspacePanel.self, payload))
         case "questions" where conversationExposed:
             setQuestion(Self.decode(ConsoleQuestions.self, payload))
         case "notifications":
             showNotifications(Self.decode(ConsoleNotifications.Panel.self, payload))
-        case "contextMenu" where conversationExposed:
+        case "contextMenu" where allowsContextMenu:
             showContextMenu(Self.decode(ConsoleContextMenu.self, payload))
         case "recovery" where conversationExposed:
             setTool(.recovery, payload)
@@ -281,6 +323,7 @@ private extension ConsoleNavigation {
 
     func updatePresentation() {
         if !conversationExposed && !acting { drawer?.settle(open: false) }
+        syncWorkspaceChrome()
         showToolScreen()
         showSkillsBar(currentSkills)
         showSettings()
@@ -408,7 +451,7 @@ extension ConsoleNavigation {
 
     func layoutControls() {
         guard let web else { return }
-        let showChat = conversationExposed && parent?.documentBar.isHidden == true
+        let showChat = conversationExposed && parent?.documentBar.isHidden == true && parent?.workspaceBar.isHidden == true
         hostedGlass?.layout()
         jump?.covered = !showChat || welcome != nil || drawer != nil || parent?.awaitingDocumentCommit != false
         jump?.layout()
@@ -434,12 +477,14 @@ extension ConsoleNavigation {
         menuButton?.frame = web.convert(frame, to: menuButton?.superview)
     }
 
-    // Keep the chat viewport stable. Only the document surface needs room
-    // for the native bar, and horizontal drags belong to that surface.
-    private func setDocumentLayout(height: CGFloat, expanded: Bool) {
+    // Keep the chat viewport stable. Only the document/workspace surface needs
+    // room for the single-row native bar, and horizontal drags belong to it.
+    private func setDocumentLayout(height: CGFloat) {
         parent?.updateComposerLayout()
-        web?.allowsBackForwardNavigationGestures = height == 0
+        web?.allowsBackForwardNavigationGestures = height == 0 && presentation?.kind != .workspacePanel
         layoutControls()
+        guard height != activeTopBarHeight else { return }
+        activeTopBarHeight = height
         guard let web, let id = shell.documentID, Console.isPage(web.url) else { return }
         web.callAsyncJavaScript("""
             if (window.consoleMobileShellV2?.documentId !== id) return;
@@ -447,7 +492,7 @@ extension ConsoleNavigation {
             cancelAnimationFrame(root.clearDocumentToolbar);
             if (height > 0) {
                 root.style.setProperty('--document-toolbar-height', height + 'px');
-                root.dataset.documentToolbar = expanded ? 'expanded' : 'compact';
+                root.dataset.documentToolbar = 'compact';
             } else {
                 // The null snapshot precedes the panel's DOM update. Let it
                 // render before restoring the shared controls.
@@ -456,7 +501,107 @@ extension ConsoleNavigation {
                     delete root.dataset.documentToolbar;
                 });
             }
-            """, arguments: ["id": id, "height": height, "expanded": expanded], in: nil, in: .page)
+            """, arguments: ["id": id, "height": height], in: nil, in: .page)
+    }
+
+    private func setWorkspacePanel(_ next: ConsoleWorkspacePanel?) {
+        let scope = presentation?.presentationId
+        if next == nil {
+            workspaceQueue.reset()
+        } else {
+            workspaceQueue.submit = { [weak self] id, value, done in
+                guard let self, presentation?.presentationId == scope,
+                      let token = workspaceSnapshot?.token else { done(false); return }
+                sendControl(.workspacePanel, token: token, id: id, value: value, completion: done)
+            }
+        }
+        workspaceSnapshot = next
+        syncWorkspaceChrome()
+    }
+
+    private func syncWorkspaceChrome() {
+        guard let parent else { return }
+        let interactive = presentation?.webOverlay != true
+        let doc = allowsDocumentToolbar ? documentSnapshot : nil
+        let webBar = (doc == nil && isWebWorkspace) ? workspaceSnapshot : nil
+        parent.workspaceCovered = presentation?.kind == .workspacePanel
+        parent.documentBar.isInteractive = interactive
+        parent.documentBar.apply(doc)
+        parent.workspaceBar.isInteractive = interactive
+        parent.workspaceBar.apply(webBar)
+        showWorkspaceScreen(presentation?.kind == .workspacePanel && !isWebWorkspace ? workspaceSnapshot : nil)
+        showWorkspaceConfirmation(interactive ? workspaceSnapshot : nil)
+        let height: CGFloat
+        if !parent.documentBar.isHidden {
+            height = parent.documentBar.intrinsicContentSize.height
+        } else if !parent.workspaceBar.isHidden {
+            height = parent.workspaceBar.intrinsicContentSize.height
+        } else {
+            height = 0
+        }
+        setDocumentLayout(height: height)
+    }
+
+    private func showWorkspaceScreen(_ panel: ConsoleWorkspacePanel?) {
+        guard let parent else { return }
+        defer { parent.conversationView.accessibilityElementsHidden = toolCoversPage || drawer != nil || welcome != nil }
+        guard let panel, presentation?.kind == .workspacePanel else {
+            workspaceScreen?.willMove(toParent: nil)
+            workspaceScreen?.view.removeFromSuperview()
+            workspaceScreen?.removeFromParent()
+            workspaceScreen = nil
+            return
+        }
+        let token = panel.token
+        let screen = ConsoleWorkspaceScreen(
+            state: panel,
+            perform: { [weak self] id in
+                guard let self, workspaceSnapshot?.token == token else { return }
+                workspaceQueue.enqueue(id)
+            },
+            edit: { [weak self] id, value in
+                guard let self, workspaceSnapshot?.token == token else { return }
+                workspaceQueue.enqueue(id, value: value)
+            }
+        )
+        if let workspaceScreen {
+            workspaceScreen.rootView = screen
+            return
+        }
+        let host = UIHostingController(rootView: screen)
+        parent.addChild(host)
+        host.view.frame = parent.view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host.view.accessibilityViewIsModal = true
+        host.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
+        parent.view.insertSubview(host.view, aboveSubview: parent.conversationView)
+        host.didMove(toParent: parent)
+        workspaceScreen = host
+    }
+
+    private func showWorkspaceConfirmation(_ panel: ConsoleWorkspacePanel?) {
+        guard let parent, let dialog = panel?.confirmation, let token = panel?.token else {
+            workspaceAlert?.dismiss(animated: false)
+            workspaceAlert = nil
+            return
+        }
+        if workspaceAlert?.title == dialog.title && workspaceAlert?.message == dialog.message { return }
+        workspaceAlert?.dismiss(animated: false)
+        let alert = UIAlertController(title: dialog.title, message: dialog.message, preferredStyle: .alert)
+        alert.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
+        for action in dialog.actions {
+            let item = UIAlertAction(
+                title: action.label,
+                style: action.danger == true ? .destructive : .default
+            ) { [weak self] _ in
+                guard let self, workspaceSnapshot?.token == token else { return }
+                workspaceQueue.enqueue(action.id)
+            }
+            item.isEnabled = action.enabled
+            alert.addAction(item)
+        }
+        workspaceAlert = alert
+        parent.present(alert, animated: true)
     }
 
     // A web presentation can be a popover or a modal. Only the latter dims
@@ -791,6 +936,7 @@ extension ConsoleNavigation {
 
     func reset() {
         documentActive = false
+        activeTopBarHeight = -1
         shell.reset()
         transferToken = nil
         webDialogID = nil

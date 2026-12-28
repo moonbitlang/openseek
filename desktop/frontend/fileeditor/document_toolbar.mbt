@@ -164,7 +164,13 @@ fn State::office_paging(self : State, path : @common.Uri) -> (Int32, Int32)? {
         ),
       )
     Some({ state: TabPdf(document~, ..), .. }) =>
-      document.pages.map(total => (document.page, total))
+      document.pages.bind(total => {
+        if total > 1 {
+          Some((document.page, total))
+        } else {
+          None
+        }
+      })
     _ => None
   }
 }
@@ -199,41 +205,16 @@ fn State::office_matches(
 
 ///|
 /// Whether the active preview owns a native document toolbar slot.
-/// Password prompts, binary/oversized notices, and read failures keep their
-/// shared controls unobstructed.
+/// Keep the single-row native header mounted across all narrow file and diff
+/// states — including an open file-tree drawer, password prompts, binary or
+/// oversized notices, and read failures — so mobile never falls back to the
+/// desktop tab strip or breadcrumb bar.
 fn State::toolbar_document_active(self : State, ctx : Ctx) -> Bool {
-  guard ctx.narrow && !self.tree_open else { return false }
-  if ctx.active_history_diff is Some(diff) {
-    return match self.history_docs.get(history_diff_key(diff)) {
-      None => true
-      Some(doc) =>
-        match (doc.original, doc.modified) {
-          (HistoryBlobLoading, _) | (_, HistoryBlobLoading) => true
-          (HistoryBlobContent(_), HistoryBlobContent(_))
-          | (HistoryBlobMissing, HistoryBlobContent(_))
-          | (HistoryBlobContent(_), HistoryBlobMissing) => true
-          _ => false
-        }
-    }
+  guard ctx.narrow else { return false }
+  if ctx.active_history_diff is Some(_) {
+    return true
   }
-  guard ctx.active_file is Some(path) && self.docs.get(path) is Some(doc) else {
-    return false
-  }
-  if doc.review is Some(review) {
-    if doc.diff_is_pending() {
-      return true
-    }
-    if review.view_mode is ReviewDiff {
-      return doc.diff_content() is Some(_)
-    }
-  }
-  match doc.state {
-    TabLoading => true
-    TabOffice(..) | TabLoaded(..) | TabImage(..) => true
-    TabPdf(document~, ..) if document.status is PdfLoading ||
-      (document.status is PdfReady && !doc.stale) => true
-    _ => false
-  }
+  ctx.active_file is Some(path) && self.docs.get(path) is Some(_)
 }
 
 ///|
@@ -246,12 +227,30 @@ fn loading_toolbar_fields(file : String, title : String) -> Map[String, Json] {
 }
 
 ///|
+fn State::notice_document_toolbar(
+  file_id~ : String,
+  title~ : String,
+  version~ : String,
+) -> Map[String, Json] {
+  {
+    "file": Json::string(file_id),
+    "version": Json::string(version),
+    "title": Json::string(title),
+    "warning": Json::null(),
+    "paging": Json::null(),
+    "search": Json::null(),
+    "extra": Json::array([]),
+  }
+}
+
+///|
 fn State::text_zoom_toolbar_fields(
   self : State,
   locale : @i18n.Locale,
   form : @mobile_shell.Form[Msg],
   fields : Map[String, Json],
   image~ : Bool,
+  fit_label? : String,
   fit_action~ : Msg,
   fit_active~ : Bool,
 ) -> Unit {
@@ -276,7 +275,11 @@ fn State::text_zoom_toolbar_fields(
     ui(locale, OfficeZoomReset),
     TextZoomChanged("100"),
   )
-  fields["fit"] = form.control("fit", ui(locale, PdfFitWidth), fit_action)
+  fields["fit"] = form.control(
+    "fit",
+    fit_label.unwrap_or(ui(locale, PdfFitWidth)),
+    fit_action,
+  )
   fields["fitWidth"] = Json::boolean(fit_active)
 }
 
@@ -400,10 +403,6 @@ fn State::diff_document_toolbar(
     }
     extra.push(form.control("markHunk", label, ToggleActiveReviewHunk))
   }
-  extra.push(form.control("wrap", ui(locale, WordWrap), MobileSoftWrapToggled))
-  if ctx.root() is Some(_) {
-    extra.push(form.control("tree", ui(locale, ShowFileTree), ToggleTree))
-  }
   let searchable = if !modified.is_empty() { modified } else { original }
   let fields : Map[String, Json] = {
     "file": Json::string(file_id),
@@ -411,8 +410,6 @@ fn State::diff_document_toolbar(
     "title": Json::string(title),
     "warning": Json::null(),
     "paging": paging,
-    "pages": Json::null(),
-    "pagesOpen": Json::boolean(false),
     "search": self.text_search_toolbar_json(locale, form, searchable),
     "extra": Json::array(extra),
   }
@@ -421,6 +418,7 @@ fn State::diff_document_toolbar(
     form,
     fields,
     image=false,
+    fit_label=ui(locale, WordWrap),
     fit_action=MobileSoftWrapToggled,
     fit_active=self.mobile_soft_wrap,
   )
@@ -491,7 +489,14 @@ pub fn State::document_toolbar(
             supports_moon=supports_moon_diff(diff.path.0),
           ),
         )
-      _ => None
+      _ =>
+        Some(
+          State::notice_document_toolbar(
+            file_id~,
+            title~,
+            version="history-notice:\{key}:\{history.generation}",
+          ),
+        )
     }
   }
   guard ctx.active_file is Some(path) && self.docs.get(path) is Some(doc) else {
@@ -503,7 +508,13 @@ pub fn State::document_toolbar(
     }
     if review.view_mode is ReviewDiff {
       guard doc.diff_content() is Some((original, modified)) else {
-        return None
+        return Some(
+          State::notice_document_toolbar(
+            file_id=path.to_string(),
+            title=doc.name,
+            version="review-notice:\{review.generation}:\{review.working_generation}",
+          ),
+        )
       }
       return Some(
         self.diff_document_toolbar(
@@ -602,18 +613,10 @@ pub fn State::document_toolbar(
           ),
         )
       }
-      if !is_markdown_rendered && !is_diagram {
-        extra.push(
-          form.control("wrap", ui(locale, WordWrap), MobileSoftWrapToggled),
-        )
-      }
       if doc.review is Some(_) && doc.diff_content() is Some(_) {
         extra.push(
           form.control("viewDiff", ui(locale, ViewFullDiff), ToggleReviewDiff),
         )
-      }
-      if ctx.root() is Some(_) {
-        extra.push(form.control("tree", ui(locale, ShowFileTree), ToggleTree))
       }
       let fields : Map[String, Json] = {
         "file": Json::string(path.to_string()),
@@ -623,8 +626,6 @@ pub fn State::document_toolbar(
         "title": Json::string(doc.name),
         "warning": Json::null(),
         "paging": paging,
-        "pages": Json::null(),
-        "pagesOpen": Json::boolean(false),
         "search": if is_diagram {
           Json::null()
         } else {
@@ -647,6 +648,7 @@ pub fn State::document_toolbar(
           form,
           fields,
           image=false,
+          fit_label=ui(locale, WordWrap),
           fit_action=MobileSoftWrapToggled,
           fit_active=self.mobile_soft_wrap,
         )
@@ -654,20 +656,14 @@ pub fn State::document_toolbar(
       Some(fields)
     }
     TabImage(sig~, ..) => {
-      let extra : Array[Json] = []
-      if ctx.root() is Some(_) {
-        extra.push(form.control("tree", ui(locale, ShowFileTree), ToggleTree))
-      }
       let fields : Map[String, Json] = {
         "file": Json::string(path.to_string()),
         "version": Json::string("image:\{sig}"),
         "title": Json::string(doc.name),
         "warning": Json::null(),
         "paging": Json::null(),
-        "pages": Json::null(),
-        "pagesOpen": Json::boolean(false),
         "search": Json::null(),
-        "extra": Json::array(extra),
+        "extra": Json::array([]),
       }
       self.text_zoom_toolbar_fields(
         locale,
@@ -699,7 +695,46 @@ pub fn State::document_toolbar(
         version="\{sig}:\{document.generation}",
         warning="",
       )
-    _ => None
+    TabPdf(document~, sig~) =>
+      Some(
+        State::notice_document_toolbar(
+          file_id=path.to_string(),
+          title=doc.name,
+          version="pdf-notice:\{sig}:\{document.generation}",
+        ),
+      )
+    TabBinary =>
+      Some(
+        State::notice_document_toolbar(
+          file_id=path.to_string(),
+          title=doc.name,
+          version="notice:binary:\{doc.name}",
+        ),
+      )
+    TabOversized =>
+      Some(
+        State::notice_document_toolbar(
+          file_id=path.to_string(),
+          title=doc.name,
+          version="notice:oversized:\{doc.name}",
+        ),
+      )
+    TabDeleted =>
+      Some(
+        State::notice_document_toolbar(
+          file_id=path.to_string(),
+          title=doc.name,
+          version="notice:deleted:\{doc.name}",
+        ),
+      )
+    TabReadFailed(_) | TabUnavailable(_) =>
+      Some(
+        State::notice_document_toolbar(
+          file_id=path.to_string(),
+          title=doc.name,
+          version="notice:failed:\{doc.name}",
+        ),
+      )
   }
 }
 
@@ -716,7 +751,13 @@ fn State::office_or_pdf_document_toolbar(
 ) -> Map[String, Json]? {
   guard active_office_surface(self, ctx) is Some(config) &&
     config.kind is Some(kind) else {
-    return None
+    return Some(
+      State::notice_document_toolbar(
+        file_id=path.to_string(),
+        title=doc.name,
+        version="office-notice:\{version}",
+      ),
+    )
   }
   let pdf = active_pdf_document(self, ctx)
   let is_pdf = pdf is Some(_)
@@ -784,9 +825,6 @@ fn State::office_or_pdf_document_toolbar(
       ),
     )
   }
-  if ctx.root() is Some(_) {
-    extra.push(form.control("tree", ui(locale, ShowFileTree), ToggleTree))
-  }
   Some({
     "file": Json::string(path.to_string()),
     "version": Json::string(version),
@@ -797,12 +835,6 @@ fn State::office_or_pdf_document_toolbar(
       Json::string(warning)
     },
     "paging": paging,
-    "pages": if kind == Excel {
-      Json::null()
-    } else {
-      form.control("pages", ui(locale, OfficePages), OfficePagesToggled)
-    },
-    "pagesOpen": Json::boolean(self.office_pages_open),
     "zoom": Json::number(zoom.to_double()),
     "zoomOut": form.control(
       "zoomOut",

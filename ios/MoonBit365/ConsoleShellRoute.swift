@@ -15,10 +15,13 @@ extension ConsoleNavigation {
     }
 
     struct Presentation: Decodable {
-        enum Kind: String, Decodable { case none, web, skills, settings, schedules, transfers, apiSetup, deviceDialogs, projectPicker }
+        enum Kind: String, Decodable {
+            case none, web, skills, settings, schedules, transfers, apiSetup, deviceDialogs, projectPicker, workspacePanel
+        }
         let kind: Kind
         let page: String?
         let presentationId: String
+        let webOverlay: Bool?
     }
 
     struct Appearance: Decodable {

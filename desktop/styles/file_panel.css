@@ -1262,9 +1262,14 @@
 }
 
 /* Native mobile document preview polish (aligning text, Markdown, images, and
-   diffs with the shared Office/PDF native toolbar experience). */
-html[data-document-toolbar="compact"] .editor.native-document .moonbit-viewer-markdown-toc {
+   diffs with the shared Office/PDF native toolbar experience). Never render a
+   file-tree or TOC sidebar while viewing a document on mobile. */
+html[data-document-toolbar] .editor.native-document :is(.moonbit-viewer-markdown-toc, .file-tree-pane) {
   display: none !important;
+}
+
+html[data-document-toolbar] .editor.native-document.tree-open .viewer-stack {
+  display: flex !important;
 }
 
 .editor.native-document #markdown-viewer-host .moonbit-viewer-markdown-document-article {

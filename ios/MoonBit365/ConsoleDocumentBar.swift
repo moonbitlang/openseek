@@ -11,21 +11,40 @@ struct ConsoleDocument: Decodable {
         let id, label, value, count: String
         let previous, next: Control
     }
+    struct Zoom: Decodable {
+        let zoomOut, zoomIn, reset, fit: Control
+        let zoom: Int
+        let fitWidth: Bool
+    }
     struct Header: Decodable {
         let token, file, title: String
         let close: Control
         let loading: Bool?
     }
     struct Tools: Decodable {
+        private enum CodingKeys: String, CodingKey {
+            case version, zoomOut, paging, search, extra, warning
+        }
         let version: String
-        let zoomOut, zoomIn, reset, fit: Control
-        let zoom: Int
-        let fitWidth, pagesOpen: Bool
-        let pages: Control?
+        let zoom: Zoom?
         let paging: Paging?
         let search: Search?
         let extra: [Control]
         let warning: String?
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = try container.decode(String.self, forKey: .version)
+            paging = try container.decodeIfPresent(Paging.self, forKey: .paging)
+            search = try container.decodeIfPresent(Search.self, forKey: .search)
+            extra = try container.decode([Control].self, forKey: .extra)
+            warning = try container.decodeIfPresent(String.self, forKey: .warning)
+            if container.contains(.zoomOut), !(try container.decodeNil(forKey: .zoomOut)) {
+                zoom = try Zoom(from: decoder)
+            } else {
+                zoom = nil
+            }
+        }
     }
     let header: Header
     let tools: Tools?
@@ -36,24 +55,132 @@ struct ConsoleDocument: Decodable {
     }
 }
 
-/// Lives above the existing document surface. Changing tools never replaces
-/// the web view, including while a search field owns the software keyboard.
+/// Compact floating bottom capsule for multi-page documents and multi-hunk diffs.
+@MainActor final class ConsoleDocumentPagingBar: UIView {
+    static let pillHeight: CGFloat = 44
+
+    var onStep: ((String) -> Void)?
+    var onJump: ((ConsoleDocument.Paging) -> Void)?
+    private var paging: ConsoleDocument.Paging?
+    private var isInteractive = true
+    private let backdrop: UIVisualEffectView
+    private let stack = UIStackView()
+    private let previousButton = UIButton(type: .system)
+    private let pageButton = UIButton(type: .system)
+    private let nextButton = UIButton(type: .system)
+
+    override init(frame: CGRect) {
+        if #available(iOS 26.0, *) {
+            let view = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            view.cornerConfiguration = .capsule()
+            backdrop = view
+        } else {
+            let view = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+            view.layer.cornerRadius = Self.pillHeight / 2
+            view.clipsToBounds = true
+            view.layer.borderWidth = 0.5
+            view.layer.borderColor = UIColor.separator.cgColor
+            backdrop = view
+        }
+        super.init(frame: frame)
+        isHidden = true
+        backdrop.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(backdrop)
+        stack.alignment = .center
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        backdrop.contentView.addSubview(stack)
+
+        previousButton.setImage(UIImage(systemName: "chevron.left"), for: .normal)
+        previousButton.tintColor = .label
+        previousButton.addAction(UIAction { [weak self] _ in
+            if let id = self?.paging?.previous.id { self?.onStep?(id) }
+        }, for: .primaryActionTriggered)
+
+        pageButton.tintColor = .label
+        pageButton.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        pageButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
+        pageButton.addAction(UIAction { [weak self] _ in
+            if let page = self?.paging { self?.onJump?(page) }
+        }, for: .primaryActionTriggered)
+
+        nextButton.setImage(UIImage(systemName: "chevron.right"), for: .normal)
+        nextButton.tintColor = .label
+        nextButton.addAction(UIAction { [weak self] _ in
+            if let id = self?.paging?.next.id { self?.onStep?(id) }
+        }, for: .primaryActionTriggered)
+
+        for button in [previousButton, pageButton, nextButton] {
+            stack.addArrangedSubview(button)
+        }
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: Self.pillHeight),
+            backdrop.topAnchor.constraint(equalTo: topAnchor),
+            backdrop.bottomAnchor.constraint(equalTo: bottomAnchor),
+            backdrop.leadingAnchor.constraint(equalTo: leadingAnchor),
+            backdrop.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: backdrop.contentView.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: backdrop.contentView.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: backdrop.contentView.leadingAnchor, constant: 4),
+            stack.trailingAnchor.constraint(equalTo: backdrop.contentView.trailingAnchor, constant: -4),
+            previousButton.widthAnchor.constraint(equalToConstant: 44),
+            previousButton.heightAnchor.constraint(equalToConstant: Self.pillHeight),
+            pageButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 56),
+            pageButton.heightAnchor.constraint(equalToConstant: Self.pillHeight),
+            nextButton.widthAnchor.constraint(equalToConstant: 44),
+            nextButton.heightAnchor.constraint(equalToConstant: Self.pillHeight)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func apply(_ next: ConsoleDocument.Paging?, interactive: Bool) {
+        paging = next
+        isInteractive = interactive
+        isHidden = next == nil
+        guard let next else { return }
+        previousButton.accessibilityLabel = next.previous.label
+        previousButton.isEnabled = interactive && next.previous.enabled
+        pageButton.accessibilityLabel = next.label
+        pageButton.setTitle("\(next.current) / \(next.total)", for: .normal)
+        pageButton.accessibilityValue = pageButton.currentTitle
+        pageButton.isEnabled = interactive
+        nextButton.accessibilityLabel = next.next.label
+        nextButton.isEnabled = interactive && next.next.enabled
+    }
+}
+
+/// Single-row native header above the shared document surface. Search swaps in
+/// place within the same 46pt row so opening the keyboard never shifts layout.
 @MainActor final class ConsoleDocumentBar: UIView, UITextFieldDelegate {
     typealias Control = ConsoleDocument.Control
+    static let barHeight: CGFloat = 46
+
     var send: ((String, String, String?, @escaping (Bool) -> Void) -> Void)?
-    var setLayout: ((CGFloat, Bool) -> Void)?
+    var setLayout: ((CGFloat) -> Void)?
+    var isInteractive = true {
+        didSet {
+            if isInteractive != oldValue {
+                refresh(document)
+            }
+        }
+    }
     weak var presenter: UIViewController?
+    let pagingBar = ConsoleDocumentPagingBar()
     private weak var prompt: UIAlertController?
     private var document: ConsoleDocument?
     private let queue = ConsoleFormQueue()
     private let heading = UIStackView()
-    private let tools = UIStackView()
+    private let separator = UIView()
     private let title = UILabel()
     private let field = UISearchTextField()
     private let count = UILabel()
-    private enum Mode { case reading, searching, expanded }
+    private enum Mode { case reading, searching }
     private var mode = Mode.reading
-    private let rowHeight: CGFloat = 46
+
+    override var overrideUserInterfaceStyle: UIUserInterfaceStyle {
+        didSet { pagingBar.overrideUserInterfaceStyle = overrideUserInterfaceStyle }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -75,10 +202,12 @@ struct ConsoleDocument: Decodable {
         field.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        for row in [heading, tools] {
-            row.alignment = .center
-            addSubview(row)
-        }
+        heading.alignment = .center
+        addSubview(heading)
+        separator.backgroundColor = .separator
+        addSubview(separator)
+        pagingBar.onStep = { [weak self] id in self?.queue.enqueue(id) }
+        pagingBar.onJump = { [weak self] page in self?.jump(page) }
         queue.submit = { [weak self] id, value, done in
             guard let self, let document, let send else { done(false); return }
             send(document.header.token, id, value, done)
@@ -89,48 +218,53 @@ struct ConsoleDocument: Decodable {
     required init?(coder: NSCoder) { fatalError() }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: UIView.noIntrinsicMetric, height: isHidden ? 0 : rowHeight * (tools.isHidden ? 1 : 2))
+        CGSize(width: UIView.noIntrinsicMetric, height: isHidden ? 0 : Self.barHeight)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        heading.frame = CGRect(x: 6, y: 0, width: bounds.width - 12, height: rowHeight)
-        tools.frame = CGRect(x: 8, y: rowHeight, width: bounds.width - 16, height: rowHeight)
+        let pixel = 1 / max(traitCollection.displayScale, 1)
+        heading.frame = CGRect(x: 6, y: 0, width: bounds.width - 12, height: Self.barHeight)
+        separator.frame = CGRect(x: 0, y: bounds.height - pixel, width: bounds.width, height: pixel)
     }
 
     func apply(_ next: ConsoleDocument?) {
+        let wasHidden = isHidden
         let changed = next?.header.file != document?.header.file || next?.tools?.version != document?.tools?.version
         if changed {
             queue.reset()
             prompt?.dismiss(animated: false)
             field.resignFirstResponder()
             mode = next?.tools?.search?.value.isEmpty == false ? .searching : .reading
+        } else if mode == .searching, next?.tools?.search == nil {
+            field.resignFirstResponder()
+            mode = .reading
         }
         document = next
         isHidden = next == nil
-        if changed { updateLayout() }
+        if changed || isHidden != wasHidden { updateLayout() }
         if !queue.editing && !field.isFirstResponder { field.text = next?.tools?.search?.value }
         refresh(next)
     }
 
     private func updateLayout() {
-        tools.isHidden = mode == .expanded || document?.tools == nil
         invalidateIntrinsicContentSize()
-        setLayout?(intrinsicContentSize.height, mode == .expanded)
+        setLayout?(intrinsicContentSize.height)
     }
 
-    private func show(_ mode: Mode) {
+    private func show(_ nextMode: Mode) {
         guard let document, document.tools != nil else { return }
-        if mode == .searching, document.tools?.search == nil { return }
-        if self.mode == .searching, let search = document.tools?.search {
+        if nextMode == .searching, document.tools?.search == nil { return }
+        if mode == .searching, nextMode != .searching, let search = document.tools?.search {
             field.resignFirstResponder()
-            field.text = ""
-            queue.enqueue(search.id, value: "")
+            if !(field.text ?? "").isEmpty || !search.value.isEmpty {
+                field.text = ""
+                queue.enqueue(search.id, value: "")
+            }
         }
-        self.mode = mode
-        updateLayout()
+        mode = nextMode
         refresh(document)
-        if mode == .searching { field.becomeFirstResponder() }
+        if nextMode == .searching { field.becomeFirstResponder() }
     }
 
     private func button(_ symbol: String?, _ label: String, tap: @escaping (ConsoleDocumentBar) -> Void) -> UIButton {
@@ -140,6 +274,7 @@ struct ConsoleDocument: Decodable {
         button.accessibilityLabel = label
         if let symbol { button.setImage(UIImage(systemName: symbol), for: .normal) }
         button.tintColor = .label
+        button.isEnabled = isInteractive
         if symbol == nil {
             button.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
             button.titleLabel?.adjustsFontSizeToFitWidth = true
@@ -153,7 +288,7 @@ struct ConsoleDocument: Decodable {
 
     private func action(_ control: Control, _ symbol: String?, selected: Bool = false) -> UIButton {
         let item = button(symbol, control.label) { $0.queue.enqueue(control.id) }
-        item.isEnabled = control.enabled
+        item.isEnabled = isInteractive && control.enabled
         if selected {
             item.tintColor = .systemBlue
             item.accessibilityTraits.insert(.selected)
@@ -181,87 +316,148 @@ struct ConsoleDocument: Decodable {
         presenter?.present(alert, animated: true)
     }
 
+    private static func extraSymbol(_ id: String) -> String? {
+        switch id {
+        case "share": "square.and.arrow.up"
+        case "download": "arrow.down.circle"
+        case "preview": "safari"
+        case "viewMode": "eye"
+        case "viewFile": "doc.text"
+        case "viewDiff": "arrow.left.arrow.right"
+        case "diffLayout": "rectangle.split.2x1"
+        case "modeLine", "modeToken", "modeTree": "sparkles"
+        case "markHunk": "checkmark.circle"
+        case "fitPage": "arrow.up.left.and.arrow.down.right"
+        case "rotate": "rotate.right"
+        case "invert": "circle.lefthalf.filled"
+        case "fonts": "textformat"
+        case "files": "folder"
+        default: nil
+        }
+    }
+
+    private static func fitSymbol(_ control: Control) -> String {
+        if control.label.localizedCaseInsensitiveContains("wrap") || control.label.contains("换行") {
+            return "text.word.wrap"
+        }
+        return "arrow.left.and.right"
+    }
+
     private func menu(_ doc: ConsoleDocument.Tools, token: String) -> UIMenu {
-        var items = doc.extra.map { control in
-            UIAction(title: control.label, attributes: control.disabled ? .disabled : []) { [weak self] _ in
-                guard self?.document?.header.token == token else { return }
-                self?.queue.enqueue(control.id)
+        var sections: [UIMenuElement] = []
+        if let zoom = doc.zoom {
+            func zoomItem(_ control: Control, symbol: String, titleOverride: String? = nil) -> UIAction {
+                var attrs: UIMenuElement.Attributes = [.keepsMenuPresented]
+                if control.disabled { attrs.insert(.disabled) }
+                return UIAction(
+                    title: titleOverride ?? control.label,
+                    image: UIImage(systemName: symbol),
+                    attributes: attrs
+                ) { [weak self] _ in
+                    guard self?.document?.header.token == token else { return }
+                    self?.queue.enqueue(control.id)
+                }
             }
+            sections.append(UIMenu(
+                title: "\(zoom.zoom)%",
+                options: [.displayInline, .displayAsPalette],
+                children: [
+                    zoomItem(zoom.zoomOut, symbol: "minus.magnifyingglass"),
+                    zoomItem(zoom.reset, symbol: "arrow.counterclockwise", titleOverride: "\(zoom.zoom)%"),
+                    zoomItem(zoom.zoomIn, symbol: "plus.magnifyingglass")
+                ]
+            ))
+            let fitAction = UIAction(
+                title: zoom.fit.label,
+                image: UIImage(systemName: Self.fitSymbol(zoom.fit)),
+                attributes: zoom.fit.disabled ? .disabled : [],
+                state: zoom.fitWidth ? .on : .off
+            ) { [weak self] _ in
+                guard self?.document?.header.token == token else { return }
+                self?.queue.enqueue(zoom.fit.id)
+            }
+            sections.append(UIMenu(options: .displayInline, children: [fitAction]))
+        }
+        if !doc.extra.isEmpty {
+            let items = doc.extra.map { control in
+                UIAction(
+                    title: control.label,
+                    image: Self.extraSymbol(control.id).flatMap { UIImage(systemName: $0) },
+                    attributes: control.disabled ? .disabled : []
+                ) { [weak self] _ in
+                    guard self?.document?.header.token == token else { return }
+                    self?.queue.enqueue(control.id)
+                }
+            }
+            sections.append(UIMenu(options: .displayInline, children: items))
         }
         if let warning = doc.warning {
             let label = String(localized: "Preview details")
-            items.append(UIAction(title: label, image: UIImage(systemName: "info.circle")) { [weak self] _ in
+            let details = UIAction(title: label, image: UIImage(systemName: "info.circle")) { [weak self] _ in
                 guard let self, document?.header.token == token else { return }
                 let alert = UIAlertController(title: label, message: warning, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: String(localized: "Done"), style: .default))
                 present(alert)
-            })
+            }
+            sections.append(UIMenu(options: .displayInline, children: [details]))
         }
-        items.append(UIAction(title: String(localized: "All tools"), image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in
-            guard self?.document?.header.token == token else { return }
-            self?.show(.expanded)
-        })
-        return UIMenu(children: items)
+        return UIMenu(children: sections)
     }
 
     private func refresh(_ state: ConsoleDocument?) {
         // Keep the same text field in the responder chain during token rotation.
-        for row in [heading, tools] {
-            for view in row.arrangedSubviews where view !== field || mode != .searching {
-                view.removeFromSuperview()
-            }
+        for view in heading.arrangedSubviews where view !== field || mode != .searching {
+            view.removeFromSuperview()
         }
-        guard let state else { return }
-        title.text = state.header.title
-        heading.addArrangedSubview(action(state.header.close, "chevron.backward"))
-        heading.addArrangedSubview(title)
-        guard let doc = state.tools else {
-            let progress = UIActivityIndicatorView(style: .medium)
-            progress.startAnimating()
-            heading.addArrangedSubview(progress)
+        guard let state else {
+            pagingBar.apply(nil, interactive: isInteractive)
             return
         }
-        if mode != .reading {
+        guard let doc = state.tools else {
+            pagingBar.apply(nil, interactive: isInteractive)
+            title.text = state.header.title
+            heading.addArrangedSubview(action(state.header.close, "chevron.backward"))
+            heading.addArrangedSubview(title)
+            let progress = UIActivityIndicatorView(style: .medium)
+            progress.startAnimating()
+            let slot = UIView()
+            progress.translatesAutoresizingMaskIntoConstraints = false
+            slot.addSubview(progress)
+            NSLayoutConstraint.activate([
+                slot.widthAnchor.constraint(equalToConstant: 44),
+                slot.heightAnchor.constraint(equalToConstant: 44),
+                progress.centerXAnchor.constraint(equalTo: slot.centerXAnchor),
+                progress.centerYAnchor.constraint(equalTo: slot.centerYAnchor)
+            ])
+            heading.addArrangedSubview(slot)
+            return
+        }
+
+        pagingBar.apply(doc.paging, interactive: isInteractive)
+
+        if mode == .searching, let search = doc.search {
+            field.placeholder = search.label
+            field.isEnabled = isInteractive
+            if field.superview == nil { heading.insertArrangedSubview(field, at: 0) }
+            count.text = search.count
+            heading.setCustomSpacing(6, after: field)
+            heading.addArrangedSubview(count)
+            heading.addArrangedSubview(action(search.previous, "chevron.up"))
+            heading.addArrangedSubview(action(search.next, "chevron.down"))
             heading.addArrangedSubview(button("checkmark", String(localized: "Done")) { $0.show(.reading) })
         } else {
-            if let pages = doc.pages, doc.paging != nil {
-                heading.addArrangedSubview(action(pages, "sidebar.left", selected: doc.pagesOpen))
-            }
+            title.text = state.header.title
+            heading.addArrangedSubview(action(state.header.close, "chevron.backward"))
+            heading.addArrangedSubview(title)
             if let search = doc.search {
                 heading.addArrangedSubview(button("magnifyingglass", search.label) { $0.show(.searching) })
             }
-            let more = button("ellipsis.circle", String(localized: "More")) { _ in }
-            more.menu = menu(doc, token: state.header.token)
-            more.showsMenuAsPrimaryAction = true
-            heading.addArrangedSubview(more)
-        }
-        if mode == .searching, let search = doc.search {
-            field.placeholder = search.label
-            if field.superview == nil { tools.addArrangedSubview(field) }
-            count.text = search.count
-            tools.setCustomSpacing(8, after: field)
-            tools.addArrangedSubview(count)
-            tools.addArrangedSubview(action(search.previous, "chevron.up"))
-            tools.addArrangedSubview(action(search.next, "chevron.down"))
-        } else if mode == .reading {
-            if let page = doc.paging {
-                tools.addArrangedSubview(action(page.previous, "chevron.left"))
-                let jump = button(nil, page.label) { $0.jump(page) }
-                jump.setTitle("\(page.current) / \(page.total)", for: .normal)
-                jump.accessibilityValue = jump.currentTitle
-                tools.addArrangedSubview(jump)
-                tools.addArrangedSubview(action(page.next, "chevron.right"))
-            } else if let pages = doc.pages {
-                tools.addArrangedSubview(action(pages, "sidebar.left", selected: doc.pagesOpen))
+            if doc.zoom != nil || !doc.extra.isEmpty || doc.warning != nil {
+                let more = button("ellipsis.circle", String(localized: "More")) { _ in }
+                more.menu = menu(doc, token: state.header.token)
+                more.showsMenuAsPrimaryAction = true
+                heading.addArrangedSubview(more)
             }
-            tools.addArrangedSubview(UIView())
-            tools.addArrangedSubview(action(doc.zoomOut, "minus"))
-            let reset = action(doc.reset, nil)
-            reset.setTitle("\(doc.zoom)%", for: .normal)
-            reset.accessibilityValue = reset.currentTitle
-            tools.addArrangedSubview(reset)
-            tools.addArrangedSubview(action(doc.zoomIn, "plus"))
-            tools.addArrangedSubview(action(doc.fit, "arrow.left.and.right", selected: doc.fitWidth))
         }
     }
 

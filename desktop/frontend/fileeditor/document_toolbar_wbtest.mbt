@@ -1,5 +1,5 @@
 ///|
-test "native document controls follow the rendered PDF and dispatch the viewer's own commands" {
+test "native document controls follow the rendered PDF, retain the header on password and tree drawer, and hide single-page paging" {
   let (state, ctx, path, document) = pdf_fixture()
   let phone = { ..ctx, narrow: true, }
   let loading = { ..state, tree_open: false, }
@@ -11,7 +11,22 @@ test "native document controls follow the rendered PDF and dispatch the viewer's
   let (_, locked) = apply_pdf_event(
     loading, path, document, "{\"status\":\"password\",\"incorrect\":false}",
   )
-  assert_true(locked.document_toolbar(phone, English, pending) is None)
+  let locked_form = @mobile_shell.Form::new()
+  let locked_fields = locked
+    .document_toolbar(phone, English, locked_form)
+    .unwrap()
+  assert_true(!(locked_fields.get("loading") is Some(True)))
+  assert_true(locked_fields.get("zoom") is None)
+  assert_true(locked_fields["search"] is Null)
+
+  let (_, single_page) = apply_pdf_event(
+    loading, path, document, "{\"status\":\"ready\",\"pages\":1}",
+  )
+  let single_fields = single_page
+    .document_toolbar(phone, English, @mobile_shell.Form::new())
+    .unwrap()
+  assert_true(single_fields["paging"] is Null)
+
   let form = @mobile_shell.Form::new()
   let (_, ready) = apply_pdf_event(
     loading, path, document, "{\"status\":\"ready\",\"pages\":4}",
@@ -24,14 +39,20 @@ test "native document controls follow the rendered PDF and dispatch the viewer's
   )
   assert_true(form.resolve("nextMatch", None) is None)
   assert_true(form.resolve("fit", None) is Some(PdfFitWidth))
-  let other = { ..ready, tree_open: true, }
-  assert_true(
-    other.document_toolbar(phone, English, @mobile_shell.Form::new()) is None,
-  )
+
+  let with_tree = { ..ready, tree_open: true, office_pages_open: true, }
+  let tree_form = @mobile_shell.Form::new()
+  let tree_fields = with_tree
+    .document_toolbar(phone, English, tree_form)
+    .unwrap()
+  assert_true(tree_fields.get("pages") is None)
+  assert_true(tree_fields.get("pagesOpen") is None)
+  assert_true(tree_form.resolve("tree", None) is None)
+  assert_true(tree_form.resolve("pages", None) is None)
 }
 
 ///|
-test "supported document previews reserve the native header while binary and oversized notices keep shared controls" {
+test "all narrow previews including binary and oversized notices retain the single-row native header" {
   let (state, ctx, path, _) = pdf_fixture()
   let phone = { ..ctx, narrow: true, }
   let panel = { ..state, tree_open: false, }
@@ -47,15 +68,18 @@ test "supported document previews reserve the native header while binary and ove
     )
     assert_true(controls is Some(fields) && fields["loading"] is True)
   }
-  for excluded in [TabBinary, TabOversized] {
+  for notice_state in [TabBinary, TabOversized, TabDeleted] {
     panel.docs[path] = {
       ..state.docs[path],
       name: "data.bin",
-      state: excluded,
+      state: notice_state,
     }
-    assert_true(
-      panel.document_toolbar(phone, English, @mobile_shell.Form::new()) is None,
-    )
+    let notice_form = @mobile_shell.Form::new()
+    let notice = panel.document_toolbar(phone, English, notice_form).unwrap()
+    assert_true(!(notice.get("loading") is Some(True)))
+    assert_true(notice.get("zoom") is None)
+    assert_true(notice["search"] is Null)
+    assert_true(notice["paging"] is Null)
   }
 }
 

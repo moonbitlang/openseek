@@ -220,3 +220,35 @@ test "a split pane keeps transcript actions available until the terminal covers 
   )
   assert_true(restored.mobile_presentation().transcript_visible)
 }
+
+///|
+test "native document toolbar retains notice header and routes Browse files to full-screen Explorer" {
+  let dispatch = test_dispatch()
+  let base = { ..running_model(), narrow: true, }
+  let path = @resource.join_relative(
+    file_ctx(base).root().unwrap(),
+    Relative("archive.bin"),
+  )
+  let (_, opened) = show_editor_resource(
+    dispatch,
+    base,
+    path,
+    None,
+    file_link_generation=base.file_panel.file_link_generation,
+  )
+  let loading = opened.native_document_toolbar().unwrap()
+  assert_true(loading.fields["loading"] is True)
+  assert_true(loading.form.resolve("close", None) is Some(CloseRightPanel))
+
+  let docs = opened.file_panel.docs.copy()
+  docs[path] = { ..docs[path], state: TabBinary, }
+  let ready = { ..opened, file_panel: { ..opened.file_panel, docs, }, }
+  let toolbar = ready.native_document_toolbar().unwrap()
+  assert_true(toolbar.fields.get("zoom") is None)
+  assert_true(toolbar.fields.get("pages") is None)
+  assert_true(
+    toolbar.form.resolve("files", None)
+    is Some(ExplorerRequested(ExplorerFiles)),
+  )
+  assert_true(toolbar.form.resolve("close", None) is Some(CloseRightPanel))
+}

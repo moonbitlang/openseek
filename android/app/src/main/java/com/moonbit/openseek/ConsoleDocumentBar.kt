@@ -1,6 +1,7 @@
 package com.moonbit.openseek
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -57,16 +58,18 @@ internal data class ConsoleDocumentState(
         val next: FormControl,
     )
 
-    data class Tools(
-        val version: String,
+    data class Zoom(
         val zoomOut: FormControl,
         val zoomIn: FormControl,
         val reset: FormControl,
         val fit: FormControl,
         val zoom: Int,
         val fitWidth: Boolean,
-        val pagesOpen: Boolean,
-        val pages: FormControl?,
+    )
+
+    data class Tools(
+        val version: String,
+        val zoom: Zoom?,
         val paging: Paging?,
         val search: Search?,
         val extra: List<FormControl>,
@@ -82,14 +85,14 @@ internal data class ConsoleDocumentState(
             val loading = has("loading") && !isNull("loading") && bool("loading")
             val tools = if (loading) null else Tools(
                 version = text("version"),
-                zoomOut = getJSONObject("zoomOut").overlayControl(),
-                zoomIn = getJSONObject("zoomIn").overlayControl(),
-                reset = getJSONObject("reset").overlayControl(),
-                fit = getJSONObject("fit").overlayControl(),
-                zoom = get("zoom") as Int,
-                fitWidth = bool("fitWidth"),
-                pagesOpen = bool("pagesOpen"),
-                pages = if (has("pages")) optionalObject("pages")?.overlayControl() else null,
+                zoom = if (has("zoomOut") && !isNull("zoomOut")) Zoom(
+                    zoomOut = getJSONObject("zoomOut").overlayControl(),
+                    zoomIn = getJSONObject("zoomIn").overlayControl(),
+                    reset = getJSONObject("reset").overlayControl(),
+                    fit = getJSONObject("fit").overlayControl(),
+                    zoom = get("zoom") as Int,
+                    fitWidth = bool("fitWidth"),
+                ) else null,
                 paging = if (has("paging")) optionalObject("paging")?.let { p ->
                     Paging(
                         id = p.id(),
@@ -125,7 +128,7 @@ internal data class ConsoleDocumentState(
     }
 }
 
-internal enum class DocumentBarMode { READING, SEARCHING, EXPANDED }
+internal enum class DocumentBarMode { READING, SEARCHING }
 
 @Composable
 internal fun ConsoleDocumentBarOverlay(
@@ -134,7 +137,6 @@ internal fun ConsoleDocumentBarOverlay(
     webOverlay: Boolean,
     onEdit: (id: String, value: String) -> Unit,
     onAction: (id: String) -> Unit,
-    onExpandedChanged: (Boolean) -> Unit,
     contentModifier: Modifier = Modifier,
 ) {
     val tools = state.tools
@@ -149,13 +151,17 @@ internal fun ConsoleDocumentBarOverlay(
     }
     var menuOpen by remember(state.file, tools?.version) { mutableStateOf(false) }
     var warningDialogOpen by remember(state.file, tools?.version) { mutableStateOf(false) }
-    var pageJumpOpen by remember(state.file, tools?.version) { mutableStateOf(false) }
-    var pageJumpInput by remember(state.file, tools?.version) { mutableStateOf("") }
     val searchFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(editFailures) {
         if (editFailures > 0) {
             searchText = tools?.search?.value.orEmpty()
+        }
+    }
+
+    LaunchedEffect(tools?.search) {
+        if (tools?.search == null && mode == DocumentBarMode.SEARCHING) {
+            mode = DocumentBarMode.READING
         }
     }
 
@@ -166,16 +172,12 @@ internal fun ConsoleDocumentBarOverlay(
         }
     }
 
-    SideEffect {
-        onExpandedChanged(mode == DocumentBarMode.EXPANDED)
-    }
-
     fun switchMode(next: DocumentBarMode) {
         if (tools == null) return
         if (next == DocumentBarMode.SEARCHING && tools.search == null) return
         if (mode == DocumentBarMode.SEARCHING && next != DocumentBarMode.SEARCHING) {
             val search = tools.search
-            if (search != null && searchText.isNotEmpty()) {
+            if (search != null && (searchText.isNotEmpty() || search.value.isNotEmpty())) {
                 searchText = ""
                 onEdit(search.id, "")
             }
@@ -183,7 +185,7 @@ internal fun ConsoleDocumentBarOverlay(
         mode = next
     }
 
-    BackHandler(enabled = !webOverlay && mode != DocumentBarMode.READING) {
+    BackHandler(enabled = !webOverlay && mode == DocumentBarMode.SEARCHING) {
         switchMode(DocumentBarMode.READING)
     }
 
@@ -206,274 +208,219 @@ internal fun ConsoleDocumentBarOverlay(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .then(contentModifier),
         ) {
-            // Row 1: Back + Title + Contextual Actions
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ConsoleBarButton(
-                    icon = R.drawable.ic_arrow_back,
-                    description = state.close.label.ifEmpty { stringResource(R.string.back) },
-                    onClick = { onAction(state.close.id) },
-                    enabled = controlsEnabled && state.close.enabled,
-                )
-
-                Text(
-                    text = state.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                )
-
-                if (tools == null) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            // Strictly single-row header: reading actions swap in-place with search.
+            if (tools != null && mode == DocumentBarMode.SEARCHING && tools.search != null) {
+                val search = tools.search
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .background(colors.surfaceContainerHigh, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_search),
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (searchText.isEmpty()) {
+                                Text(
+                                    text = search.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            BasicTextField(
+                                value = searchText,
+                                onValueChange = { next ->
+                                    searchText = next
+                                    onEdit(search.id, next)
+                                },
+                                enabled = controlsEnabled,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                                cursorBrush = SolidColor(colors.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        if (search.next.enabled) onAction(search.next.id)
+                                    },
+                                ),
+                                modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
+                            )
+                        }
+                        if (search.count.isNotEmpty()) {
+                            Text(
+                                text = search.count,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
-                } else if (mode != DocumentBarMode.READING) {
+
+                    IconButton(
+                        onClick = { onAction(search.previous.id) },
+                        enabled = controlsEnabled && search.previous.enabled,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_down),
+                            contentDescription = search.previous.label,
+                            modifier = Modifier.size(20.dp).rotate(180f),
+                        )
+                    }
+                    IconButton(
+                        onClick = { onAction(search.next.id) },
+                        enabled = controlsEnabled && search.next.enabled,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_arrow_down),
+                            contentDescription = search.next.label,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                     ConsoleBarButton(
                         icon = R.drawable.ic_check,
                         description = stringResource(R.string.done),
                         onClick = { switchMode(DocumentBarMode.READING) },
                         enabled = controlsEnabled,
                     )
-                } else {
-                    if (tools.pages != null && tools.paging != null) {
-                        DocumentIconButton(
-                            icon = R.drawable.ic_sidebar_left,
-                            description = tools.pages.label,
-                            selected = tools.pagesOpen,
-                            enabled = controlsEnabled && tools.pages.enabled,
-                            onClick = { onAction(tools.pages.id) },
-                        )
-                    }
-                    if (tools.search != null) {
-                        ConsoleBarButton(
-                            icon = R.drawable.ic_search,
-                            description = tools.search.label,
-                            onClick = { switchMode(DocumentBarMode.SEARCHING) },
-                            enabled = controlsEnabled,
-                        )
-                    }
-                    Box {
-                        ConsoleBarButton(
-                            icon = R.drawable.ic_more_vertical,
-                            description = stringResource(R.string.more_options),
-                            onClick = { menuOpen = true },
-                            enabled = controlsEnabled,
-                        )
-                        ConsoleDropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
-                            for (control in tools.extra) {
-                                ConsoleMenuItem(
-                                    text = { Text(control.label) },
-                                    enabled = controlsEnabled && control.enabled,
-                                    onClick = {
-                                        menuOpen = false
-                                        onAction(control.id)
-                                    },
-                                )
-                            }
-                            if (!tools.warning.isNullOrEmpty()) {
-                                ConsoleMenuItem(
-                                    text = { Text(stringResource(R.string.preview_details)) },
-                                    icon = R.drawable.ic_warning,
-                                    enabled = controlsEnabled,
-                                    onClick = {
-                                        menuOpen = false
-                                        warningDialogOpen = true
-                                    },
-                                )
-                            }
-                            ConsoleMenuItem(
-                                text = { Text(stringResource(R.string.all_tools)) },
-                                icon = R.drawable.ic_settings,
-                                enabled = controlsEnabled,
-                                onClick = {
-                                    menuOpen = false
-                                    switchMode(DocumentBarMode.EXPANDED)
-                                },
-                            )
-                        }
-                    }
                 }
-            }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ConsoleBarButton(
+                        icon = R.drawable.ic_arrow_back,
+                        description = state.close.label.ifEmpty { stringResource(R.string.back) },
+                        onClick = { onAction(state.close.id) },
+                        enabled = controlsEnabled && state.close.enabled,
+                    )
 
-            // Row 2: Paging & Zoom (Reading) or Inline Search Field (Searching)
-            if (tools != null && mode != DocumentBarMode.EXPANDED) {
-                if (mode == DocumentBarMode.SEARCHING && tools.search != null) {
-                    val search = tools.search
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .padding(start = 12.dp, end = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .background(colors.surfaceContainerHigh, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_search),
-                                contentDescription = null,
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                if (searchText.isEmpty()) {
-                                    Text(
-                                        text = search.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = searchText,
-                                    onValueChange = { next ->
-                                        searchText = next
-                                        onEdit(search.id, next)
-                                    },
-                                    enabled = controlsEnabled,
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
-                                    cursorBrush = SolidColor(colors.primary),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(
-                                        onSearch = {
-                                            if (search.next.enabled) onAction(search.next.id)
-                                        },
-                                    ),
-                                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
-                                )
-                            }
-                            if (search.count.isNotEmpty()) {
-                                Text(
-                                    text = search.count,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    )
 
-                        IconButton(
-                            onClick = { onAction(search.previous.id) },
-                            enabled = controlsEnabled && search.previous.enabled,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_down),
-                                contentDescription = search.previous.label,
-                                modifier = Modifier.size(20.dp).rotate(180f),
-                            )
+                    if (tools == null) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         }
-                        IconButton(
-                            onClick = { onAction(search.next.id) },
-                            enabled = controlsEnabled && search.next.enabled,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_down),
-                                contentDescription = search.next.label,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                } else if (mode == DocumentBarMode.READING) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 46.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val paging = tools.paging
-                        if (paging != null) {
-                            IconButton(
-                                onClick = { onAction(paging.previous.id) },
-                                enabled = controlsEnabled && paging.previous.enabled,
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_chevron_right),
-                                    contentDescription = paging.previous.label,
-                                    modifier = Modifier.size(20.dp).rotate(180f),
-                                )
-                            }
-                            TextButton(
-                                onClick = {
-                                    pageJumpInput = paging.current.toString()
-                                    pageJumpOpen = true
-                                },
+                    } else {
+                        if (tools.search != null) {
+                            ConsoleBarButton(
+                                icon = R.drawable.ic_search,
+                                description = tools.search.label,
+                                onClick = { switchMode(DocumentBarMode.SEARCHING) },
                                 enabled = controlsEnabled,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            ) {
-                                Text(
-                                    text = "${paging.current} / ${paging.total}",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
-                                    color = colors.onSurface,
-                                )
-                            }
-                            IconButton(
-                                onClick = { onAction(paging.next.id) },
-                                enabled = controlsEnabled && paging.next.enabled,
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_chevron_right),
-                                    contentDescription = paging.next.label,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        } else if (tools.pages != null) {
-                            DocumentIconButton(
-                                icon = R.drawable.ic_sidebar_left,
-                                description = tools.pages.label,
-                                selected = tools.pagesOpen,
-                                enabled = controlsEnabled && tools.pages.enabled,
-                                onClick = { onAction(tools.pages.id) },
                             )
                         }
-
-                        Spacer(Modifier.weight(1f))
-
-                        DocumentTextControl(
-                            symbol = "−",
-                            description = tools.zoomOut.label,
-                            enabled = controlsEnabled && tools.zoomOut.enabled,
-                            onClick = { onAction(tools.zoomOut.id) },
-                        )
-                        TextButton(
-                            onClick = { onAction(tools.reset.id) },
-                            enabled = controlsEnabled && tools.reset.enabled,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = "${tools.zoom}%",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
-                                color = colors.onSurface,
-                            )
+                        val hasMenu = tools.zoom != null || tools.extra.isNotEmpty() || !tools.warning.isNullOrEmpty()
+                        if (hasMenu) {
+                            Box {
+                                ConsoleBarButton(
+                                    icon = R.drawable.ic_more_vertical,
+                                    description = stringResource(R.string.more_options),
+                                    onClick = { menuOpen = true },
+                                    enabled = controlsEnabled,
+                                )
+                                ConsoleDropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    val zoom = tools.zoom
+                                    if (zoom != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            DocumentTextControl(
+                                                symbol = "−",
+                                                description = zoom.zoomOut.label,
+                                                enabled = controlsEnabled && zoom.zoomOut.enabled,
+                                                onClick = { onAction(zoom.zoomOut.id) },
+                                            )
+                                            TextButton(
+                                                onClick = { onAction(zoom.reset.id) },
+                                                enabled = controlsEnabled && zoom.reset.enabled,
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                                modifier = Modifier.heightIn(min = 48.dp),
+                                            ) {
+                                                Text(
+                                                    text = "${zoom.zoom}%",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                                                    color = colors.onSurface,
+                                                )
+                                            }
+                                            DocumentTextControl(
+                                                symbol = "+",
+                                                description = zoom.zoomIn.label,
+                                                enabled = controlsEnabled && zoom.zoomIn.enabled,
+                                                onClick = { onAction(zoom.zoomIn.id) },
+                                            )
+                                            DocumentTextControl(
+                                                symbol = if (zoom.fit.label.contains("wrap", ignoreCase = true) || zoom.fit.label.contains("换行")) "↩" else "↔",
+                                                description = zoom.fit.label,
+                                                selected = zoom.fitWidth,
+                                                enabled = controlsEnabled && zoom.fit.enabled,
+                                                onClick = {
+                                                    menuOpen = false
+                                                    onAction(zoom.fit.id)
+                                                },
+                                            )
+                                        }
+                                        if (tools.extra.isNotEmpty() || !tools.warning.isNullOrEmpty()) {
+                                            HorizontalDivider(
+                                                color = colors.outlineVariant,
+                                                modifier = Modifier.padding(vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                    for (control in tools.extra) {
+                                        ConsoleMenuItem(
+                                            text = { Text(control.label) },
+                                            enabled = controlsEnabled && control.enabled,
+                                            onClick = {
+                                                menuOpen = false
+                                                onAction(control.id)
+                                            },
+                                        )
+                                    }
+                                    if (!tools.warning.isNullOrEmpty()) {
+                                        ConsoleMenuItem(
+                                            text = { Text(stringResource(R.string.preview_details)) },
+                                            icon = R.drawable.ic_warning,
+                                            enabled = controlsEnabled,
+                                            onClick = {
+                                                menuOpen = false
+                                                warningDialogOpen = true
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        DocumentTextControl(
-                            symbol = "+",
-                            description = tools.zoomIn.label,
-                            enabled = controlsEnabled && tools.zoomIn.enabled,
-                            onClick = { onAction(tools.zoomIn.id) },
-                        )
-                        DocumentTextControl(
-                            symbol = "↔",
-                            description = tools.fit.label,
-                            selected = tools.fitWidth,
-                            enabled = controlsEnabled && tools.fit.enabled,
-                            onClick = { onAction(tools.fit.id) },
-                        )
                     }
                 }
             }
@@ -494,9 +441,77 @@ internal fun ConsoleDocumentBarOverlay(
             },
         )
     }
+}
 
-    val paging = tools?.paging
-    if (pageJumpOpen && paging != null) {
+@Composable
+internal fun ConsoleDocumentPagingOverlay(
+    state: ConsoleDocumentState,
+    webOverlay: Boolean,
+    onEdit: (id: String, value: String) -> Unit,
+    onAction: (id: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val paging = state.tools?.paging ?: return
+    val colors = MaterialTheme.colorScheme
+    val controlsEnabled = !webOverlay
+    var pageJumpOpen by remember(state.file, state.tools?.version) { mutableStateOf(false) }
+    var pageJumpInput by remember(state.file, state.tools?.version) { mutableStateOf("") }
+
+    Surface(
+        shape = CircleShape,
+        color = colors.surfaceContainerHigh.copy(alpha = 0.94f),
+        contentColor = colors.onSurface,
+        tonalElevation = 3.dp,
+        shadowElevation = 4.dp,
+        border = BorderStroke(0.5.dp, colors.outlineVariant),
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .padding(bottom = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = { onAction(paging.previous.id) },
+                enabled = controlsEnabled && paging.previous.enabled,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron_right),
+                    contentDescription = paging.previous.label,
+                    modifier = Modifier.size(18.dp).rotate(180f),
+                )
+            }
+            TextButton(
+                onClick = {
+                    pageJumpInput = paging.current.toString()
+                    pageJumpOpen = true
+                },
+                enabled = controlsEnabled,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    text = "${paging.current} / ${paging.total}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+            }
+            IconButton(
+                onClick = { onAction(paging.next.id) },
+                enabled = controlsEnabled && paging.next.enabled,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron_right),
+                    contentDescription = paging.next.label,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+
+    if (pageJumpOpen) {
         AlertDialog(
             onDismissRequest = { pageJumpOpen = false },
             title = { Text(paging.label) },
@@ -540,37 +555,6 @@ internal fun ConsoleDocumentBarOverlay(
 }
 
 @Composable
-private fun DocumentIconButton(
-    icon: Int,
-    description: String,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.semantics { this.selected = selected },
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(if (selected) colors.primaryContainer else colors.surface.copy(alpha = 0f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = description,
-                tint = if (selected) colors.primary else colors.onSurface,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun DocumentTextControl(
     symbol: String,
     description: String,
@@ -581,7 +565,7 @@ private fun DocumentTextControl(
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(
                 enabled = enabled,
@@ -594,7 +578,7 @@ private fun DocumentTextControl(
     ) {
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(34.dp)
                 .clip(CircleShape)
                 .background(if (selected) colors.primaryContainer else colors.surface.copy(alpha = 0f)),
             contentAlignment = Alignment.Center,

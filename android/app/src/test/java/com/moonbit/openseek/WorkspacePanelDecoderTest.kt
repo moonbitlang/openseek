@@ -111,16 +111,17 @@ class WorkspacePanelDecoderTest {
             "version":"text:v1","title":"moonbit-intro.typ","close":$close,
             "zoomOut":${button("zoomOut", "Zoom out")},"zoomIn":${button("zoomIn", "Zoom in")},
             "reset":${button("reset", "100%")},"fit":${button("fit", "Fit width")},
-            "zoom":100,"fitWidth":true,"pagesOpen":false,"pages":null,"paging":null,
+            "zoom":100,"fitWidth":true,"paging":null,
             "search":{"id":"query","label":"Find","value":"rgb","count":"1 / 2",
                 "previous":${button("previousMatch", "Previous", false)},
                 "next":${button("nextMatch", "Next", true)}},
             "extra":[${button("wrap", "Word wrap")}],"warning":null
         }""")))
         val tools = requireNotNull(ready.tools)
+        val zoom = requireNotNull(tools.zoom)
         assertEquals("text:v1", tools.version)
-        assertEquals(100, tools.zoom)
-        assertEquals(true, tools.fitWidth)
+        assertEquals(100, zoom.zoom)
+        assertEquals(true, zoom.fitWidth)
         assertEquals("1 / 2", requireNotNull(tools.search).count)
         assertEquals(listOf(FormControl("wrap", "Word wrap", true, false)), tools.extra)
 
@@ -129,9 +130,19 @@ class WorkspacePanelDecoderTest {
             "version":"image:v1","title":"diagram.png","close":$close,
             "zoomOut":${button("zoomOut", "Zoom out")},"zoomIn":${button("zoomIn", "Zoom in")},
             "reset":${button("reset", "100%")},"fit":${button("fit", "Fit width")},
-            "zoom":100,"fitWidth":true,"pagesOpen":false,"pages":null,"paging":null,
+            "zoom":100,"fitWidth":true,"paging":null,
             "search":null,"extra":[],"warning":null
         }""")))
         assertNull(requireNotNull(imageOnly.tools).search)
+
+        val noticeOnly = requireNotNull(ConsoleDocumentState.decode(JSONObject("""{
+            "presentationId":"p1","token":"t3","file":"file:///archive.bin",
+            "version":"notice:binary:archive.bin","title":"archive.bin","close":$close,
+            "paging":null,"search":null,"extra":[],"warning":null
+        }""")))
+        val noticeTools = requireNotNull(noticeOnly.tools)
+        assertNull(noticeTools.zoom)
+        assertNull(noticeTools.search)
+        assertNull(noticeTools.paging)
     }
 }

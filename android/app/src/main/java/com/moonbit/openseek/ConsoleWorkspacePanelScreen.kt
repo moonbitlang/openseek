@@ -97,7 +97,7 @@ internal fun ConsoleWorkspacePanelOverlay(
                 ConsoleBarButton(R.drawable.ic_close, state.close.label, { onAction(state.close.id) }, !webOverlay && state.close.enabled)
             },
             trailing = { if (state.launcher.isNotEmpty()) WorkspaceLauncher(state.launcher, !webOverlay, onAction) },
-            belowTitle = { WorkspaceTabs(state.tabs, !webOverlay, onAction) },
+            belowTitle = { if (state.tabs.size > 1) WorkspaceTabs(state.tabs, !webOverlay, onAction) },
             contentModifier = webBarModifier ?: Modifier,
         )
     }
