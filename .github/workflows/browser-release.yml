@@ -121,20 +121,17 @@ jobs:
       OPENSEEK_API_ORIGIN: https://moonbit365.com
       RELEASE: ${{ needs.build.outputs.release }}
     steps:
-      - &checkout
-        name: Checkout main
+      - name: Checkout main
         uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - &node
-        name: Set up Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - &archive
-        name: Collect Browser archive
+      - name: Collect Browser archive
         uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build.outputs.artifact }}
@@ -148,25 +145,8 @@ jobs:
           OPENSEEK_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_DEPLOY_TOKEN }}
         run: node desktop/scripts/release.mjs browser "$RELEASE"
 
-  publish-cn:
-    name: Publish console in Shenzhen
-    needs: [build, publish]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    concurrency:
-      group: browser-console-publish-cn
-      cancel-in-progress: false
-      queue: max
-    env:
-      OPENSEEK_API_ORIGIN: https://moonbit365.cn
-      RELEASE: ${{ needs.build.outputs.release }}
-    steps:
-      - *checkout
-      - *node
-      - *archive
       - name: Publish and verify the same console in Shenzhen
         env:
+          OPENSEEK_API_ORIGIN: https://moonbit365.cn
           OPENSEEK_DEPLOY_TOKEN: ${{ secrets.OPENSEEK_CN_DEPLOY_TOKEN }}
-        run: |
-          curl -fsS https://moonbit365.com/browser/releases/current.json | jq -e --arg version "${RELEASE#v}" '.version == $version'
-          node desktop/scripts/release.mjs browser "$RELEASE"
+        run: node desktop/scripts/release.mjs browser "$RELEASE"

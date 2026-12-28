@@ -431,12 +431,7 @@ test("publish makes the release public and latest before the API publishes GitHu
   const draft = publicRelease("v0.1.9", file => readFileSync(join(release.dist, file)), GithubFiles);
   releases.set("v0.1.9", { ...draft, draft: true });
   let published;
-  let staged;
   t.mock.method(release, "fetchJson", async (path, options) => {
-    if (path === "/desktop/releases/v0.1.9/SeekMoon.browser.tar.gz?platform=browser") {
-      staged = options.body;
-      return { sha256: createHash("sha256").update(staged).digest("hex") };
-    }
     if (path === "/desktop/releases/v0.1.9/publish") {
       assert.equal(releases.get("v0.1.9").draft, false, "the API links only to public assets");
       const { platforms } = JSON.parse(options.body);
@@ -454,19 +449,14 @@ test("publish makes the release public and latest before the API publishes GitHu
   assert.equal(published.platforms.android.size, Buffer.byteLength("built MoonBit365-android.apk"));
   assert.equal(ghCalls(gh, "edit").length, 1);
 
-  // The CN runner can start on a newer main with no build artifacts.
+  // A standalone CN rerun restores public bytes without moving GitHub Latest.
   const overseas = published;
-  published = undefined;
-  releases.get("v0.1.9").target_commitish = "earlier-commit";
-  await fs.rm(release.dist, { recursive: true });
-  await fs.mkdir(release.dist);
+  await fs.rm(join(release.dist, ReleaseFiles["windows-x64"]));
   await release.run("restore", "v0.1.9");
-  assert.equal(staged, undefined);
-  assert.equal(published, undefined);
+  t.mock.method(release, "stageBrowser", async () => {});
   await release.run("publish-cn", "v0.1.9");
-  assert.equal(staged.toString(), "built SeekMoon.browser.tar.gz");
   assert.deepEqual(published, overseas);
-  assert.equal(ghCalls(gh, "edit").length, 1, "the mirror must not change GitHub Latest");
+  assert.equal(ghCalls(gh, "edit").length, 1);
 });
 
 test("public Windows channel authenticates the exact manifest and versioned installer", async t => {

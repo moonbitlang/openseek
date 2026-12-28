@@ -489,7 +489,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
-      actions: read
+      actions: write
       contents: write
     env:
       OPENSEEK_API_ORIGIN: https://moonbit365.com
@@ -586,3 +586,10 @@ jobs:
             curl -fsSL --proto '=https' --proto-redir '=https' \
               "$OPENSEEK_API_ORIGIN/desktop/releases/v$RELEASE_VERSION/$file" | cmp - "$file"
           done
+
+      - name: Start the independent Shenzhen release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run desktop-release-cn.yml --ref main -f version="$RELEASE_VERSION" ||
+            echo "::warning::Dispatch failed. Run gh workflow run desktop-release-cn.yml -R $GITHUB_REPOSITORY --ref main -f version=$RELEASE_VERSION"
