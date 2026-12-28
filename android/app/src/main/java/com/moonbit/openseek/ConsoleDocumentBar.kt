@@ -3,7 +3,6 @@ package com.moonbit.openseek
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,16 +13,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -355,16 +350,20 @@ internal fun ConsoleDocumentBarOverlay(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
-                                            DocumentTextControl(
-                                                symbol = "−",
-                                                description = zoom.zoomOut.label,
-                                                enabled = controlsEnabled && zoom.zoomOut.enabled,
+                                            IconButton(
                                                 onClick = { onAction(zoom.zoomOut.id) },
-                                            )
+                                                enabled = controlsEnabled && zoom.zoomOut.enabled,
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_remove),
+                                                    contentDescription = zoom.zoomOut.label,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
                                             TextButton(
                                                 onClick = { onAction(zoom.reset.id) },
                                                 enabled = controlsEnabled && zoom.reset.enabled,
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                                 modifier = Modifier.heightIn(min = 48.dp),
                                             ) {
                                                 Text(
@@ -373,23 +372,47 @@ internal fun ConsoleDocumentBarOverlay(
                                                     color = colors.onSurface,
                                                 )
                                             }
-                                            DocumentTextControl(
-                                                symbol = "+",
-                                                description = zoom.zoomIn.label,
-                                                enabled = controlsEnabled && zoom.zoomIn.enabled,
+                                            IconButton(
                                                 onClick = { onAction(zoom.zoomIn.id) },
-                                            )
-                                            DocumentTextControl(
-                                                symbol = if (zoom.fit.label.contains("wrap", ignoreCase = true) || zoom.fit.label.contains("换行")) "↩" else "↔",
-                                                description = zoom.fit.label,
-                                                selected = zoom.fitWidth,
-                                                enabled = controlsEnabled && zoom.fit.enabled,
-                                                onClick = {
-                                                    menuOpen = false
-                                                    onAction(zoom.fit.id)
-                                                },
-                                            )
+                                                enabled = controlsEnabled && zoom.zoomIn.enabled,
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_add),
+                                                    contentDescription = zoom.zoomIn.label,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
                                         }
+                                        HorizontalDivider(
+                                            color = colors.outlineVariant,
+                                            modifier = Modifier.padding(vertical = 4.dp),
+                                        )
+                                        val isWrap = zoom.fit.label.contains("wrap", ignoreCase = true) ||
+                                            zoom.fit.label.contains("换行")
+                                        ConsoleMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = zoom.fit.label,
+                                                    fontWeight = if (zoom.fitWidth) FontWeight.SemiBold else FontWeight.Normal,
+                                                )
+                                            },
+                                            icon = if (isWrap) R.drawable.ic_wrap_text else R.drawable.ic_fit_width,
+                                            trailingIcon = if (zoom.fitWidth) {
+                                                {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.ic_check),
+                                                        contentDescription = null,
+                                                        tint = colors.primary,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            } else null,
+                                            enabled = controlsEnabled && zoom.fit.enabled,
+                                            onClick = {
+                                                menuOpen = false
+                                                onAction(zoom.fit.id)
+                                            },
+                                        )
                                         if (tools.extra.isNotEmpty() || !tools.warning.isNullOrEmpty()) {
                                             HorizontalDivider(
                                                 color = colors.outlineVariant,
@@ -400,6 +423,7 @@ internal fun ConsoleDocumentBarOverlay(
                                     for (control in tools.extra) {
                                         ConsoleMenuItem(
                                             text = { Text(control.label) },
+                                            icon = documentExtraIcon(control.id),
                                             enabled = controlsEnabled && control.enabled,
                                             onClick = {
                                                 menuOpen = false
@@ -554,45 +578,18 @@ internal fun ConsoleDocumentPagingOverlay(
     }
 }
 
-@Composable
-private fun DocumentTextControl(
-    symbol: String,
-    description: String,
-    selected: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                onClickLabel = description,
-                onClick = onClick,
-            )
-            .semantics { this.selected = selected },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(if (selected) colors.primaryContainer else colors.surface.copy(alpha = 0f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = symbol,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = when {
-                    !enabled -> colors.onSurface.copy(alpha = 0.38f)
-                    selected -> colors.primary
-                    else -> colors.onSurface
-                },
-            )
-        }
-    }
+private fun documentExtraIcon(id: String): Int? = when (id) {
+    "files" -> R.drawable.ic_folder_outline
+    "share" -> R.drawable.ic_share
+    "download" -> R.drawable.ic_download
+    "preview" -> R.drawable.ic_open_in_new
+    "viewMode", "viewFile" -> R.drawable.ic_visibility
+    "viewDiff", "diffLayout" -> R.drawable.ic_edit_square
+    "modeLine", "modeToken", "modeTree" -> R.drawable.ic_extension
+    "markHunk" -> R.drawable.ic_check
+    "fitPage" -> R.drawable.ic_fit_width
+    "rotate" -> R.drawable.ic_rotate_right
+    "invert" -> R.drawable.ic_contrast
+    "fonts" -> R.drawable.ic_palette
+    else -> null
 }
