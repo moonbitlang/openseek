@@ -44,6 +44,7 @@ async fn checkout(
       stdin=Empty,
       stdout~,
       stderr=Discard,
+      no_console_window=true,
       accepted_exit_code=_ => true,
     )
   }
