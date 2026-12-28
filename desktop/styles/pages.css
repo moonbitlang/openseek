@@ -604,6 +604,11 @@ button.archived-chat-open:hover .archived-chat-title {
   max-width: 100%;
 }
 
+.skill-footer>.skill-meta,
+.skill-detail-meta {
+  font-family: var(--font-family-mono);
+}
+
 .skill-footer>.skill-meta {
   display: flex;
   gap: var(--space-3);

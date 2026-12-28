@@ -68,6 +68,7 @@ internal fun ConsoleToolForm(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     excludeNavigation: Boolean = true,
+    skillsContent: Boolean = false,
     bannerContent: (@Composable () -> Unit)? = null,
     archiveContent: (@Composable (FormItem.Archive) -> Unit)? = null,
     fileImportHandler: ((FormItem.FileImport) -> Unit)? = null,
@@ -79,6 +80,7 @@ internal fun ConsoleToolForm(
                     (archiveContent == null && it is FormItem.Archive)
             }
         }
+        val skillHeader = if (skillsContent) rows.indexOfFirst { it is FormItem.Section } else -1
         // Drafts and the SAF launcher must outlive individual lazy list rows.
         val drafts = mutableMapOf<String, FieldDraft>()
         val failure = LocalFormEditFailure.current
@@ -124,6 +126,8 @@ internal fun ConsoleToolForm(
                         when (row) {
                             is FormItem.Section -> Text(
                                 row.title, style = MaterialTheme.typography.titleSmall,
+                                fontFamily = if (skillsContent && rows.getOrNull(index + 1) is FormItem.Button)
+                                    FontFamily.Monospace else null,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
                             )
@@ -133,7 +137,8 @@ internal fun ConsoleToolForm(
                                 ConsoleBarButton(R.drawable.ic_close, row.close.label, { onAction(row.close.id) }, row.close.enabled)
                             }
                             is FormItem.Text -> SelectionContainer {
-                                FormLabel(row.title, row.detail, Modifier.fillMaxWidth().padding(16.dp), row.error)
+                                FormLabel(row.title, row.detail, Modifier.fillMaxWidth().padding(16.dp), row.error,
+                                    monospace = skillHeader >= 0 && index == skillHeader + 1)
                             }
                             is FormItem.Button -> FormActionRow(
                                 row.title, row.detail, row.enabled, row.danger,
@@ -208,10 +213,14 @@ private fun FormCardRow(rows: List<FormItem>, index: Int, content: @Composable (
 }
 
 @Composable
-private fun FormLabel(title: String, detail: String, modifier: Modifier = Modifier, error: Boolean = false) {
+private fun FormLabel(
+    title: String, detail: String, modifier: Modifier = Modifier, error: Boolean = false,
+    monospace: Boolean = false,
+) {
     val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = if (error) colors.error else colors.onSurface)
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = if (error) colors.error else colors.onSurface,
+            fontFamily = if (monospace) FontFamily.Monospace else null)
         if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall,
             color = if (error) colors.error else colors.onSurfaceVariant)
     }

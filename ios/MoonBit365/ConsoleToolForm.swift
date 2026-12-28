@@ -155,7 +155,7 @@ struct ConsoleToolForm: View {
             if !controls.isEmpty && !pinsActions {
                 rows(controls)
             }
-            ForEach(Array(layout.groups.enumerated()), id: \.offset) { _, group in
+            ForEach(Array(layout.groups.enumerated()), id: \.offset) { groupIndex, group in
                 if group.rows.contains(where: { $0.id?.hasPrefix("select:") == true }) {
                     if let title = group.title { Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader) }
                     ForEach(Array(group.rows.enumerated()), id: \.offset) { _, item in
@@ -169,7 +169,8 @@ struct ConsoleToolForm: View {
                 } else if domain == .settingsData {
                     privacySettings(group.rows)
                 } else if domain == .skillsContent, let title = group.title, group.rows.first?.kind == .text {
-                    skillDetails(title: title, items: group.rows)
+                    skillDetails(title: title, items: group.rows,
+                                 hasSource: groupIndex == layout.groups.firstIndex(where: { $0.title != nil }))
                 } else if group.rows.contains(where: { $0.kind == .field || $0.kind == .document || $0.kind == .picker }) {
                     if let title = group.title { Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader) }
                     rows(group.rows)
@@ -341,14 +342,16 @@ struct ConsoleToolForm: View {
             .accessibilityIdentifier("tool." + (item.id ?? ""))
     }
 
-    @ViewBuilder private func skillDetails(title: String, items: [ConsoleToolPage.Item]) -> some View {
+    @ViewBuilder private func skillDetails(title: String, items: [ConsoleToolPage.Item], hasSource: Bool) -> some View {
         let controls = items.filter { $0.kind != .document }
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(Array(controls.enumerated()), id: \.offset) { index, item in
                 if item.kind == .text && item.error != true {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: item.title).font(.subheadline).foregroundStyle(.secondary)
+                        Text(verbatim: item.title)
+                            .font(hasSource && index == 0 ? .subheadline.monospaced() : .subheadline)
+                            .foregroundStyle(.secondary)
                         detail(item)
                     }
                     .textSelection(.enabled)
@@ -374,7 +377,7 @@ struct ConsoleToolForm: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: preview.title).font(.headline)
                         if let source = group.title {
-                            Text(verbatim: source).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
+                            Text(verbatim: source).font(.footnote.monospaced()).foregroundStyle(Color(uiColor: .secondaryLabel))
                         }
                     }
                     .multilineTextAlignment(.leading).consoleFormRow()
