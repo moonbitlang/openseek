@@ -77,6 +77,7 @@ jobs:
           node --check scripts/release.mjs
           node --test \
             pwa/sw.test.mjs \
+            package/build.test.mjs \
             package/resources.test.mjs \
             package/notarization.test.mjs \
             package/office_fonts.test.mjs \
