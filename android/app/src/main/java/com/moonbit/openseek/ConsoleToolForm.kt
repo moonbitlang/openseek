@@ -74,12 +74,16 @@ internal fun ConsoleToolForm(
     fileImportHandler: ((FormItem.FileImport) -> Unit)? = null,
 ) {
     key(instanceKey) {
-        val rows = remember(page.items, excludeNavigation, archiveContent != null) {
+        val visible = remember(page.items, excludeNavigation, archiveContent != null) {
             page.items.filterNot {
                 it is FormItem.Notice || (excludeNavigation && it is FormItem.Navigation) ||
                     (archiveContent == null && it is FormItem.Archive)
             }
         }
+        val skills = remember(visible, skillsContent) {
+            if (skillsContent) splitSkillCards(visible) else null
+        }
+        val rows = skills?.controls ?: visible
         val skillHeader = if (skillsContent) rows.indexOfFirst { it is FormItem.Section } else -1
         // Drafts and the SAF launcher must outlive individual lazy list rows.
         val drafts = mutableMapOf<String, FieldDraft>()
@@ -126,8 +130,6 @@ internal fun ConsoleToolForm(
                         when (row) {
                             is FormItem.Section -> Text(
                                 row.title, style = MaterialTheme.typography.titleSmall,
-                                fontFamily = if (skillsContent && rows.getOrNull(index + 1) is FormItem.Button)
-                                    FontFamily.Monospace else null,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
                             )
@@ -142,7 +144,6 @@ internal fun ConsoleToolForm(
                             }
                             is FormItem.Button -> FormActionRow(
                                 row.title, row.detail, row.enabled, row.danger,
-                                icon = if (row.id.startsWith("preview:")) R.drawable.ic_chevron_right else null,
                             ) { onAction(row.id) }
                             is FormItem.Toggle -> FormToggle(row, onAction)
                             is FormItem.Field -> FormField(row, drafts.getValue(row.id), onEdit)
@@ -157,6 +158,9 @@ internal fun ConsoleToolForm(
                             is FormItem.Document -> FormDocument(row)
                         }
                     }
+                }
+                if (skills != null) items(skills.cards, key = { it.preview.id }) { card ->
+                    SkillCard(card, onAction)
                 }
             }
         }

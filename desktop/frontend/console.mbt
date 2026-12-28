@@ -796,7 +796,7 @@ test "a revoked page device takes its settings and conversations with it" {
         name: "old",
         description: "",
         source: "old/source@1.0.0",
-        registry: Some({ module_name: "old/source", version: Some("1.0.0"), }),
+        registry: Some({ module_name: "old/source", }),
         builtin: false,
         enabled: true,
       },
