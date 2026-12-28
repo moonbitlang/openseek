@@ -35,6 +35,8 @@ pub fn goal_clear() -> @openseek_protocol.Command
 
 pub fn goal_set(String, auto~ : Bool) -> @openseek_protocol.Command
 
+pub fn office_media_type(String) -> String?
+
 pub fn prompt(@openseek_protocol.Content, submission_id? : String) -> @openseek_protocol.Command
 
 pub fn side_chat_id(String, String) -> String

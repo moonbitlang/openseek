@@ -89,8 +89,8 @@ priv struct Entry {
   completion : Completion?
   symbol_cache : SymbolCache
   file_completion : FileCompletion
-  workspace : @common.Uri?
   root : @common.Uri?
+  attachment_workspace : @common.Uri?
   cloud_access : @cloud_client.Access?
   source_attachments : Array[@protocol.AttachmentSource]
   installed_skills : Array[@skills.InstalledItem]
@@ -116,6 +116,8 @@ priv struct Entry {
 ///|
 fn Entry::Entry(input : Input) -> Entry {
   let (files, loading) = input.completion_files(input.draft.task)
+  let root = input.root()
+  let attachment_workspace = input.attachment_workspace()
   {
     owner: input.identity.owner,
     action_generation: input.identity.archive_generation,
@@ -127,8 +129,8 @@ fn Entry::Entry(input : Input) -> Entry {
     completion: None,
     symbol_cache: SymbolCache(),
     file_completion: Local(files~, loading~, epoch=input.file_index.epoch()),
-    workspace: input.workspace,
-    root: input.root,
+    root,
+    attachment_workspace,
     cloud_access: input.cloud_access,
     source_attachments: input.staged_attachments,
     installed_skills: input.installed_skills,
@@ -143,9 +145,9 @@ fn Entry::Entry(input : Input) -> Entry {
     feedback: None,
     attachment_requests: input.staged_attachments.mapi((index, source) => {
       id: index + 1,
+      previewed: false,
       source,
-      workspace: input.workspace,
-      cloud_access: input.cloud_access,
+      attachment_workspace,
       phase: AttachmentStaged(name=attachment_name(source)),
     }),
     attachment_sequence: input.staged_attachments.length(),
@@ -193,18 +195,20 @@ fn Entry::file_completion_for(
 fn Entry::reconciled(self : Entry, input : Input) -> Entry {
   let empty_draft : Draft = { images: [], task: "", mentions: [], }
   let previous_draft = self.draft
+  let root = input.root()
+  let attachment_workspace = input.attachment_workspace()
   let self = if self.moved {
     {
       ..self,
       attachment_requests: self.attachment_requests.map(request => {
         ..request,
-        workspace: input.workspace,
+        attachment_workspace,
       }),
       detached_submission: self.detached_submission.map(detached => {
         ..detached,
         attachments: detached.attachments.map(request => {
           ..request,
-          workspace: input.workspace,
+          attachment_workspace,
         }),
       }),
     }
@@ -212,35 +216,7 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     self
   }
   let self = if self.cloud_access != input.cloud_access {
-    let mut sequence = self.attachment_sequence
-    let requests = self.attachment_requests.map(request => {
-      sequence += 1
-      {
-        ..request,
-        id: sequence,
-        cloud_access: input.cloud_access,
-        phase: if request.phase is AttachmentStaged(_) {
-          request.phase
-        } else {
-          AttachmentConfirming(name=attachment_name(request.source))
-        },
-      }
-    })
-    let detached_submission = self.detached_submission.map(detached => {
-      ..detached,
-      attachments: detached.attachments.map(request => {
-        ..request,
-        cloud_access: input.cloud_access,
-      }),
-    })
-    {
-      ..self,
-      cloud_access: input.cloud_access,
-      symbol_cache: SymbolCache(),
-      attachment_sequence: sequence,
-      attachment_requests: requests,
-      detached_submission,
-    }
+    { ..self, cloud_access: input.cloud_access, symbol_cache: SymbolCache(), }
   } else {
     self
   }
@@ -274,13 +250,9 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
   }
   let incoming = input.draft
   let incoming_goal = input.goal.draft
-  let root_changed = input.root != self.root
-  // Allocating the first directory must not discard other uploads in flight.
-  let discard_inputs = !self.moved &&
-    (
-      input.workspace != self.workspace ||
-      (root_changed && self.root is Some(_))
-    )
+  let root_changed = root != self.root
+  let discard_inputs = attachment_workspace != self.attachment_workspace &&
+    !self.moved
   let context_changed = self.context_generation != input.context_generation
   let skills_changed = self.installed_skills != input.installed_skills
   let acknowledged : Draft? = match self.pending_submission {
@@ -331,9 +303,9 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
       } else {
         self.symbol_cache
       },
-      file_completion: self.file_completion_for(input, draft.task, input.root),
-      workspace: input.workspace,
-      root: input.root,
+      file_completion: self.file_completion_for(input, draft.task, root),
+      root,
+      attachment_workspace,
       cloud_access: input.cloud_access,
       image_reads: if discard_inputs {
         0
@@ -446,13 +418,13 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
   } else {
     self.symbol_cache
   }
-  let file_completion = self.file_completion_for(input, draft.task, input.root)
+  let file_completion = self.file_completion_for(input, draft.task, root)
   let visible_files_changed = file_completion != self.file_completion &&
     self.completion is Some(current) &&
     current.kind is Files
   let completion = if incoming_goal is Some(_) ||
     context_changed ||
-    input.shell_command(draft) is Some(_) {
+    input.shell_command(self, draft~) is Some(_) {
     None
   } else if draft != previous_draft ||
     root_changed ||
@@ -498,8 +470,8 @@ fn Entry::reconciled(self : Entry, input : Input) -> Entry {
     completion,
     symbol_cache,
     file_completion,
-    workspace: input.workspace,
-    root: input.root,
+    root,
+    attachment_workspace,
     cloud_access: input.cloud_access,
     image_reads: if discard_inputs {
       0
@@ -588,33 +560,21 @@ fn Input::resolve_identity(self : Input, original : Identity) -> Identity? {
 }
 
 ///|
-priv enum AttachmentOrigin {
-  Picker(@common.Uri?)
-  Upload(@common.Uri?)
-}
-
-///|
 fn Model::callback_entry(
   self : Model,
   input : Input,
   original : Identity,
-  origin : AttachmentOrigin,
+  attachment_workspace : @common.Uri?,
 ) -> Entry? {
   guard input.resolve_identity(original) is Some(identity) else { return None }
   self.entries
   .iter()
   .find_first(entry => {
-    guard entry.identity() == identity else { return false }
-    if identity.owner != original.owner {
-      return true
-    }
-    match origin {
-      // A first allocation preserves in-flight reads. Changing an existing
-      // root or workspace resets the read count in reconciled().
-      Picker(root) =>
-        entry.root == root || (root is None && entry.image_reads > 0)
-      Upload(workspace) => entry.workspace == workspace
-    }
+    entry.identity() == identity &&
+    (
+      entry.attachment_workspace == attachment_workspace ||
+      identity.owner != original.owner
+    )
   })
 }
 
@@ -659,14 +619,18 @@ priv enum Msg {
     Int32,
     Result[@protocol.PrepareAttachmentReply, AttachmentFailure],
   )
-  AttachmentConfirmed(Identity, @common.Uri?, Int32)
   AttachmentCancelled(Identity, @common.Uri?, Int32)
-  AttachmentImported(
-    Identity,
-    @common.Uri?,
-    Int32,
-    Result[String, AttachmentFailure],
+  AttachmentsImported(
+    identity~ : Identity,
+    workspace~ : @common.Uri,
+    sequence~ : Int32,
+    first~ : Int32,
+    draft~ : Draft,
+    choice~ : FollowupChoice?,
+    paths~ : Array[(Int32, String)],
+    failure~ : AttachmentFailure?,
   )
+  AttachmentOpened(Int32)
   MentionJumped(Int32)
   GoalCancelled
   SubmitRequested
@@ -716,9 +680,7 @@ fn Entry::can_send(self : Entry, input : Input) -> Bool {
   self.attachment_requests.all(request => request.phase is AttachmentStaged(_)) &&
   (match input.presentation.primary_action {
     Send(available~) | SaveQueuedInput(available~) => available
-    Running(steer_available~, ..) =>
-      steer_available &&
-      (self.owner is @interop.Cloud(..) || self.attachment_requests.is_empty())
+    Running(steer_available~, ..) => steer_available
   })
 }
 
@@ -752,7 +714,7 @@ fn Entry::edited(
   let self = { ..self, history_back: None, }
   // A draft that is a shell command opens no completion menu: `@`, `#`, and
   // `$` are shell text there, not mentions.
-  if input.shell_command(draft) is Some(_) {
+  if input.shell_command(self, draft~) is Some(_) {
     return ({ ..self, draft, completion: None, }, @cmd.none)
   }
   let (files, files_loading) = input.completion_files(value)
@@ -957,6 +919,60 @@ fn expire_notice(emit : @cmd.Emit[Msg], id : String) -> @cmd.Cmd {
 }
 
 ///|
+fn Model::submit_draft(
+  self : Model,
+  entry : Entry,
+  draft : Draft,
+  requests : Array[AttachmentRequest],
+  choice : FollowupChoice?,
+  sequence : Int32,
+  emit : @cmd.Emit[Action],
+) -> (Model, @cmd.Cmd) {
+  let attachments = requests.map(request => request.source)
+  let identity = entry.identity()
+  let close = requests
+    .filter(r => r.previewed)
+    .map(r => r.preview(identity, emit, close=true))
+  let submitted = draft.cloud_previews(requests)
+  (
+    self.with_entry({
+      ..entry,
+      completion: None,
+      pending_submission: Some(
+        PromptSubmission(
+          sequence_before=sequence,
+          draft,
+          attachments=requests.map(request => request.id),
+        ),
+      ),
+    }),
+    @cmd.batch(
+      [
+        ..close,
+        emit(
+          match choice {
+            Some(choice) =>
+              FollowupSubmitted(
+                identity~,
+                draft=submitted,
+                choice~,
+                attachments~,
+              )
+            None if attachments.is_empty() => DraftSubmitted(identity~, draft~)
+            None =>
+              DraftAttachmentsSubmitted(
+                identity~,
+                draft=submitted,
+                attachments~,
+              )
+          },
+        ),
+      ],
+    ),
+  )
+}
+
+///|
 fn Model::update(
   self : Model,
   input : Input,
@@ -1005,10 +1021,11 @@ fn Model::update(
       let (next, command) = entry.edited(input, text, action_emit)
       self.commit_entry_change(entry, next, command, action_emit)
     }
-    ImageRead(identity, root, event) => {
+    ImageRead(identity, attachment_workspace, event) => {
       // A read belongs to the draft that selected it. Navigation may retain
       // that draft in the cache, but cannot redirect its bytes into another.
-      guard self.callback_entry(input, identity, Picker(root)) is Some(target) else {
+      guard self.callback_entry(input, identity, attachment_workspace)
+        is Some(target) else {
         return (self, @cmd.none)
       }
       match event {
@@ -1070,8 +1087,8 @@ fn Model::update(
         }
       }
     }
-    AttachmentPrepared(identity, workspace, id, result) => {
-      guard self.callback_entry(input, identity, Upload(workspace))
+    AttachmentPrepared(identity, attachment_workspace, id, result) => {
+      guard self.callback_entry(input, identity, attachment_workspace)
         is Some(target) &&
         target.attachment_requests
         .iter()
@@ -1086,87 +1103,130 @@ fn Model::update(
           target.without_attachment(id).attachment_reference(path)
         Ok(@protocol.AttachmentUploadRequired(name~))
         | Ok(@protocol.AttachmentImage(name~, ..)) =>
-          target.with_attachment_phase(id, AttachmentConfirming(name~))
+          target.with_attachment_phase(id, AttachmentStaged(name~))
         Ok(@protocol.AttachmentRefused(refusal)) =>
           target.attachment_failed(id, Refused(refusal))
         Err(message) => target.attachment_failed(id, message)
       }
       self.commit_entry_change(target, next, @cmd.none, action_emit)
     }
-    AttachmentConfirmed(identity, workspace, id) => {
-      guard input.identity == identity && input.workspace == workspace else {
+    AttachmentOpened(id) => {
+      guard entry.attachment_requests.iter().find_first(r => r.id == id)
+        is Some(request) &&
+        request.phase is AttachmentStaged(_) else {
         return (self, @cmd.none)
       }
-      guard self.callback_entry(input, identity, Upload(workspace))
+      let requests = entry.attachment_requests.map(r => {
+        if r.id == id {
+          { ..r, previewed: true, }
+        } else {
+          r
+        }
+      })
+      (
+        self.with_entry({ ..entry, attachment_requests: requests, }),
+        request.preview(entry.identity(), action_emit),
+      )
+    }
+    AttachmentCancelled(identity, attachment_workspace, id) => {
+      guard input.identity == identity &&
+        input.attachment_workspace() == attachment_workspace else {
+        return (self, @cmd.none)
+      }
+      guard self.callback_entry(input, identity, attachment_workspace)
         is Some(target) &&
-        target.attachment_requests
-        .iter()
-        .find_first(request => {
-          request.id == id && request.phase is AttachmentConfirming(_)
-        })
-        is Some(request) else {
+        target.attachment_requests.iter().find_first(r => r.id == id)
+        is Some(request) &&
+        request.phase is AttachmentStaged(_) else {
         return (self, @cmd.none)
-      }
-      if workspace is None && identity.owner is @interop.Cloud(..) {
-        return self.commit_entry_change(
-          target,
-          target.with_attachment_phase(
-            id,
-            AttachmentStaged(name=attachment_name(request.source)),
-          ),
-          @cmd.none,
-          action_emit,
-        )
       }
       self.commit_entry_change(
         target,
         {
-          ..target.with_attachment_phase(id, AttachmentImporting),
-          image_error: None,
+          ..target.without_attachment(id),
+          draft: target.draft.replace_preview(
+            preview_path(id, attachment_name(request.source)),
+            None,
+          ),
         },
-        import_attachment(identity, request, emit),
+        request.preview(identity, action_emit, close=true),
         action_emit,
       )
     }
-    AttachmentCancelled(identity, workspace, id) => {
-      guard input.identity == identity && input.workspace == workspace else {
-        return (self, @cmd.none)
-      }
-      guard self.callback_entry(input, identity, Upload(workspace))
+    AttachmentsImported(
+      identity~,
+      workspace~,
+      sequence~,
+      first~,
+      draft~,
+      choice~,
+      paths~,
+      failure~,
+    ) => {
+      guard self.callback_entry(input, identity, Some(workspace))
         is Some(target) &&
-        target.attachment_requests.any(request => {
-          request.id == id &&
-          request.phase is (AttachmentConfirming(_) | AttachmentStaged(_))
+        target.identity() == identity &&
+        target.attachment_requests.any(r => {
+          r.id == first && r.phase is AttachmentImporting
         }) else {
         return (self, @cmd.none)
       }
-      self.commit_entry_change(
-        target,
-        target.without_attachment(id),
-        @cmd.none,
+      let mut next = target
+      let mut sent = draft
+      let commands = []
+      if target.root is None && !paths.is_empty() {
+        commands.push(
+          action_emit(ConversationDirectoryRequested(identity~, recreate=false)),
+        )
+      }
+      for (id, path) in paths {
+        guard target.attachment_requests
+          .iter()
+          .find_first(r => r.id == id && r.phase is AttachmentImporting)
+          is Some(request) else {
+          return (self, @cmd.none)
+        }
+        commands.push(request.preview(identity, action_emit, close=true))
+        next = {
+          ..next.without_attachment(id),
+          draft: next.draft.with_imported_attachment(
+            id,
+            request.source,
+            path,
+            root?=target.root,
+          ),
+        }
+        sent = sent.with_imported_attachment(
+          id,
+          request.source,
+          path,
+          root?=target.root,
+        )
+      }
+      if failure is Some(message) {
+        let requests = next.attachment_requests.map(r => {
+          if r.phase is AttachmentImporting {
+            { ..r, phase: AttachmentStaged(name=attachment_name(r.source)), }
+          } else {
+            r
+          }
+        })
+        return self.commit_entry_change(
+          target,
+          { ..next, attachment_requests: requests, image_error: Some(message), },
+          @cmd.batch(commands),
+          action_emit,
+        )
+      }
+      let (model, send) = self.submit_draft(
+        next,
+        sent,
+        [],
+        choice,
+        sequence,
         action_emit,
       )
-    }
-    AttachmentImported(identity, workspace, id, result) => {
-      guard self.callback_entry(input, identity, Upload(workspace))
-        is Some(target) &&
-        target.attachment_requests.any(request => {
-          request.id == id && request.phase is AttachmentImporting
-        }) else {
-        return (self, @cmd.none)
-      }
-      let next = match result {
-        Ok(path) => target.without_attachment(id).attachment_reference(path)
-        Err(message) => target.attachment_failed(id, message)
-      }
-      let refresh = if result is Ok(_) &&
-        target.root is None &&
-        target.owner is @interop.Host(_) {
-        action_emit(WorkspacePrepared(identity=target.identity()))
-      } else {
-        @cmd.none
-      }
-      self.commit_entry_change(target, next, refresh, action_emit)
+      (model, @cmd.batch([..commands, send]))
     }
     ImageRemoved(_) | MentionRemoved(_) | ChangesRemoved(_) if input.presentation.disabled =>
       (self, @cmd.none)
@@ -1403,7 +1463,7 @@ fn Model::update(
       }
     // A shell command is acknowledged like a prompt: the root clears the
     // draft and advances the submission sequence once it accepts the command.
-    SubmitRequested if input.shell_command(entry.draft) is Some(command) => {
+    SubmitRequested if input.shell_command(entry) is Some(command) => {
       let command = command.trim()
       guard !command.is_empty() else {
         return (self.with_entry(entry), @cmd.none)
@@ -1462,52 +1522,48 @@ fn Model::update(
         )
       } else {
         guard entry.can_send(input) &&
-          (!entry.draft.is_blank() || !entry.attachment_requests.is_empty()) &&
-          entry.image_reads == 0 &&
-          entry.attachment_requests.all(request => {
-            request.phase is AttachmentStaged(_)
-          }) else {
+          (!entry.draft.is_blank() || !entry.attachment_requests.is_empty()) else {
           return (self.with_entry(entry), @cmd.none)
         }
         // Expand the draft itself, not just the payload, so the pending
         // submission records the text that was sent, as the root holds it.
         let entry = { ..entry, draft: input.expanded(entry.draft), }
-        let attachments = entry.attachment_requests.map(request => {
-          request.source
-        })
-        (
-          self.with_entry({
-            ..entry,
-            completion: None,
-            pending_submission: Some(
-              PromptSubmission(
-                sequence_before=input.submission_sequence,
-                entry.draft,
-                attachments=entry.attachment_requests.map(request => request.id),
-              ),
+        let choice = entry.submission_choice(input)
+        if !entry.attachment_requests.is_empty() &&
+          entry.owner is @interop.Host(host) {
+          guard entry.attachment_workspace is Some(workspace) else {
+            return (self, @cmd.none)
+          }
+          let requests = entry.attachment_requests.map(r => {
+            ..r,
+            phase: AttachmentImporting,
+          })
+          return (
+            self.with_entry({
+              ..entry,
+              completion: None,
+              attachment_requests: requests,
+              image_error: None,
+            }),
+            import_attachments(
+              entry.identity(),
+              host,
+              workspace,
+              requests,
+              input.submission_sequence,
+              entry.draft,
+              choice,
+              emit,
             ),
-          }),
-          action_emit(
-            match entry.submission_choice(input) {
-              Some(choice) =>
-                FollowupSubmitted(
-                  identity=entry.identity(),
-                  draft=entry.draft,
-                  choice~,
-                  attachments~,
-                )
-              None =>
-                if attachments.is_empty() {
-                  DraftSubmitted(identity=entry.identity(), draft=entry.draft)
-                } else {
-                  DraftAttachmentsSubmitted(
-                    identity=entry.identity(),
-                    draft=entry.draft,
-                    attachments~,
-                  )
-                }
-            },
-          ),
+          )
+        }
+        self.submit_draft(
+          entry,
+          entry.draft,
+          entry.attachment_requests,
+          choice,
+          input.submission_sequence,
+          action_emit,
         )
       }
     SymbolsLoaded(owner~, root~, query~, items~) => {

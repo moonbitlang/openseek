@@ -13,6 +13,9 @@ fn reference_file(
   owner : @interop.ConversationIdentity,
   path : @common.Uri,
 ) -> String {
+  if path.scheme == "openseek-draft" {
+    return path.path
+  }
   match owner {
     Host(_) => path.path
     Cloud(..) => {
@@ -66,7 +69,8 @@ fn State::accepts_surface_epoch(
   (match owner {
     Host(_) => true
     Cloud(..) =>
-      ctx.cloud_files is Some(files) && self.cloud_epoch == Some(files.epoch)
+      ctx.previewing_attachment() ||
+      (ctx.cloud_files is Some(files) && self.cloud_epoch == Some(files.epoch))
   })
 }
 

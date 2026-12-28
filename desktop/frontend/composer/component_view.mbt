@@ -91,13 +91,13 @@ fn Entry::mention_chips(
           glyph: @mention_context.glyph(@mention_context.File(path=name)),
           label: name,
           title: name,
-          jump: None,
+          jump: Some(emit(AttachmentOpened(request.id))),
           remove: Some(
             (
               emit(
                 AttachmentCancelled(
                   self.identity(),
-                  request.workspace,
+                  request.attachment_workspace,
                   request.id,
                 ),
               ),
@@ -419,8 +419,13 @@ fn Entry::view(
       message.text(locale),
     )
   }
-  for (id, confirmation) in self.attachment_confirmations(locale, emit) {
-    context["attachment-\{id}"] = confirmation
+  if self.attachment_requests.any(request => {
+      request.phase is (AttachmentPreparing | AttachmentImporting)
+    }) {
+    context["attachment-busy"] = @html.div(
+      class="composer-context-row composer-image-notice",
+      ui(locale, PreparingAttachment),
+    )
   }
   let view : View = {
     editor,

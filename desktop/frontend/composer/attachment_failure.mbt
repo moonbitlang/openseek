@@ -1,7 +1,6 @@
 ///|
 #derive(Eq)
 pub(all) enum AttachmentFailure {
-  Cloud(@cloud_client.Failure)
   Bridge(@interop.BridgeProblem)
   Image(@image_input.Failure)
   Refused(@protocol.AttachmentRefusal)
@@ -107,7 +106,6 @@ fn AttachmentFailure::text(
   locale : @i18n.Locale,
 ) -> String {
   match self {
-    Cloud(failure) => failure.text(locale)
     Bridge(@interop.External(detail)) if detail.has_prefix("op ext:openseek/") =>
       generic_attachment_failure(locale)
     Bridge(problem) => problem.text(locale)

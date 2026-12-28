@@ -1408,32 +1408,6 @@ main>.cloud-icp-filing {
   color: var(--color-danger);
 }
 
-.composer-attachment-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-5);
-  border: 1px solid transparent;
-  background: var(--color-control-surface);
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-sm);
-}
-
-.composer-attachment-name {
-  font-weight: var(--font-weight-emphasis);
-  overflow-wrap: anywhere;
-}
-
-.composer-attachment-question {
-  color: var(--color-text-muted);
-}
-
-.composer-attachment-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-5);
-}
-
 /* Selected review changes share the draft's mention tray and anchor to the
    complete composer, so neither long paths nor a narrow pane clip the popup. */
 .composer-changes {

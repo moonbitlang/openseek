@@ -1369,7 +1369,7 @@ fn main {
     let cloud_office_feedback_input = state
       .map(model => {
         (
-          if model.screen is Chat && model.cloud_identity() is Some(_) {
+          if model.screen is Chat && model.dock_owner() is @interop.Cloud(..) {
             model.file_panel.pending_office_selection(file_ctx(model))
           } else {
             None

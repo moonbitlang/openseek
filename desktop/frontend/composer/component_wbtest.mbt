@@ -13,8 +13,7 @@ fn Input::fixture(task : String) -> Input {
     slash_commands: [],
     shell: ShellOff,
     history: [],
-    workspace: Some(@common.Uri::file("/workspace")),
-    root: Some(@common.Uri::file("/workspace")),
+    workspace: Some(Directory(@common.Uri::file("/workspace"))),
     cloud_access: None,
     staged_attachments: [],
     installed_skills: [],
@@ -914,14 +913,18 @@ test "draft acknowledgement removes its snapshot once and retains later image re
     ])
     let (reading, _) = sending.update(
       input,
-      ImageRead(input.identity, input.root, @image_input.Reading),
+      ImageRead(
+        input.identity,
+        input.attachment_workspace(),
+        @image_input.Reading,
+      ),
       Msg::test_emit(),
       Action::test_emit(),
     )
     let retired = { ..input, entry_changes: [Retire(input.identity.owner)], }
     let (ignored, _) = reading.update(
       retired,
-      ImageRead(input.identity, input.root, event),
+      ImageRead(input.identity, input.attachment_workspace(), event),
       Msg::test_emit(),
       Action::test_emit(),
     )
@@ -982,7 +985,11 @@ test "removing an image is pure and affects only the selected draft" {
 test "image read events remain pure and settle their original cached draft" {
   let input = Input::fixture("keep text")
   let model = Model(input)
-  let started = ImageRead(input.identity, input.root, @image_input.Reading)
+  let started = ImageRead(
+    input.identity,
+    input.attachment_workspace(),
+    @image_input.Reading,
+  )
   let (reading, _) = model.update(
     input,
     started,
@@ -1016,7 +1023,7 @@ test "image read events remain pure and settle their original cached draft" {
   }
   let ready = ImageRead(
     input.identity,
-    input.root,
+    input.attachment_workspace(),
     @image_input.DocumentsReady([
       { name: "screen.png", data_base64: "YQ==", native_path: None, },
     ]),
@@ -1039,7 +1046,7 @@ test "image read events remain pure and settle their original cached draft" {
   assert_eq(settled.active(input).image_reads, 0)
   let failed = ImageRead(
     input.identity,
-    input.root,
+    input.attachment_workspace(),
     @image_input.Failed(@image_input.ReadAttachmentsFailed("read failed")),
   )
   let (failure, _) = reading.update(
@@ -1166,7 +1173,7 @@ test "a leading ! makes the draft a shell command, and deleting it undoes that" 
   )
   let entry = entered.active(input)
   inspect(entry.draft.task, content="!")
-  assert_true(input.shell_command(entry.draft) is Some(""))
+  assert_true(input.shell_command(entry) is Some(""))
   // `@` is shell text here, not a file mention.
   let (typed, _) = entered.update(
     input,
@@ -1176,7 +1183,7 @@ test "a leading ! makes the draft a shell command, and deleting it undoes that" 
   )
   let entry = typed.active(input)
   inspect(entry.draft.task, content="!ls @src")
-  assert_true(input.shell_command(entry.draft) is Some("ls @src"))
+  assert_true(input.shell_command(entry) is Some("ls @src"))
   assert_true(entry.completion is None)
   // The mode is the `!`: without it the text is an ordinary prompt again.
   let (left, _) = typed.update(
@@ -1185,7 +1192,7 @@ test "a leading ! makes the draft a shell command, and deleting it undoes that" 
     Msg::test_emit(),
     Action::test_emit(),
   )
-  assert_true(input.shell_command(left.active(input).draft) is None)
+  assert_true(input.shell_command(left.active(input)) is None)
 }
 
 ///|
@@ -1199,7 +1206,7 @@ test "a ! draft stays a prompt where shell commands are unavailable" {
   )
   let entry = typed.active(input)
   inspect(entry.draft.task, content="!ls")
-  assert_true(input.shell_command(entry.draft) is None)
+  assert_true(input.shell_command(entry) is None)
 }
 
 ///|
@@ -1317,8 +1324,8 @@ test "editor ownership moves preserve drafts and settle the original prompt once
       {
         id: 1,
         source: @protocol.AttachmentBytes(name="notes.txt", data_base64="eA=="),
-        workspace: input.workspace,
-        cloud_access: None,
+        previewed: false,
+        attachment_workspace: input.attachment_workspace(),
         phase: AttachmentStaged(name="notes.txt"),
       },
     ],
@@ -1366,7 +1373,6 @@ test "image reads follow an editor move but cannot outlive its retirement" {
   let input = {
     ..Input::fixture(""),
     workspace: None,
-    root: None,
     identity: {
       owner: @interop.Cloud(account="a", session="draft:1"),
       archive_generation: 0,
@@ -1375,7 +1381,11 @@ test "image reads follow an editor move but cannot outlive its retirement" {
   }
   let (reading, _) = Model(input).update(
     input,
-    ImageRead(input.identity, input.root, @image_input.Reading),
+    ImageRead(
+      input.identity,
+      input.attachment_workspace(),
+      @image_input.Reading,
+    ),
     Msg::test_emit(),
     Action::test_emit(),
   )
@@ -1383,13 +1393,12 @@ test "image reads follow an editor move but cannot outlive its retirement" {
   let moved = {
     ..input,
     identity: { owner, archive_generation: 1, },
-    workspace: Some(@common.Uri::file("/cloud-session")),
-    root: Some(@common.Uri::file("/cloud-session")),
+    workspace: Some(Directory(@common.Uri::file("/cloud-session"))),
     entry_changes: [Move(from=input.identity.owner, to=owner)],
   }
   let reply = ImageRead(
     input.identity,
-    input.root,
+    input.attachment_workspace(),
     @image_input.DocumentsReady([
       { name: "image.png", data_base64: "AA==", native_path: None, },
     ]),

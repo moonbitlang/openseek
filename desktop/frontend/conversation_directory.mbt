@@ -4,6 +4,10 @@
 #derive(Eq)
 priv enum ConversationDirectory {
   Checking
+  // Refreshing after a known-available draft allocated its folder on disk
+  // (e.g. an attachment upload), keeping `Scratch(root~)` ready so Send never
+  // flickers disabled during the lookup round-trip.
+  Refreshing(@common.Uri?)
   Available(@common.Uri?)
   Missing
   Unavailable(String)
@@ -19,6 +23,15 @@ fn DeviceState::directory_for(
   } else {
     None
   }
+}
+
+///|
+fn DeviceState::independent_attachments_available(
+  self : DeviceState,
+  session : String,
+) -> Bool {
+  self.bridge is Connected &&
+  !(self.directory_for(session) is Some(Missing | Unavailable(_)))
 }
 
 ///|
@@ -52,7 +65,7 @@ fn request_conversation_directory(
   model : Model,
   conv : Conversation,
   recreate~ : Bool = false,
-  refresh~ : Bool = false,
+  keep_available~ : Bool = false,
 ) -> (@cmd.Cmd, Model) {
   let channel = conv.device
   let session = conv.session_id
@@ -62,6 +75,10 @@ fn request_conversation_directory(
     return (@cmd.none, model)
   }
   let generation = dev.directory_generation + 1
+  let pending = match (keep_available, dev.directory_for(session)) {
+    (true, Some(Available(root) | Refreshing(root))) => Refreshing(root)
+    _ => Checking
+  }
   let command = @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
       let status = resolve_conversation_directory(
@@ -88,32 +105,52 @@ fn request_conversation_directory(
     model.replace_device({
       ..dev,
       directory_generation: generation,
-      conversation_directory: if refresh {
-        dev.conversation_directory
-      } else {
-        Some((session, Checking))
-      },
+      conversation_directory: Some((session, pending)),
     }),
   )
 }
 
 ///|
-/// A terminal or upload can be the first writer. Keep the existing draft
-/// usable while reading back its directory, including other pending uploads.
-fn workspace_prepared(
+fn handle_conversation_directory_request(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-  key : @interop.ConversationKey,
+  conv : Conversation,
+  recreate~ : Bool,
+  is_active~ : Bool,
 ) -> (@cmd.Cmd, Model) {
-  guard !model.cloud_selected() &&
-    model.active_conversation() is Some(conv) &&
-    conv.device == key.channel &&
-    conv.session_id == key.session &&
-    model.device_state(key.channel) is Some(dev) &&
-    dev.directory_for(key.session) is Some(Available(None)) else {
+  guard model.device_state(conv.device) is Some(dev) else {
     return (@cmd.none, model)
   }
-  request_conversation_directory(dispatch, model, conv, refresh=true)
+  if !is_active {
+    if !recreate &&
+      dev.directory_for(conv.session_id)
+      is Some(Available(None) | Checking | Refreshing(None)) {
+      return (
+        @cmd.none,
+        model.replace_device({
+          ..dev,
+          directory_generation: dev.directory_generation + 1,
+          conversation_directory: None,
+        }),
+      )
+    }
+    return (@cmd.none, model)
+  }
+  match (dev.directory_for(conv.session_id), recreate) {
+    (Some(Missing), true) =>
+      request_conversation_directory(dispatch, model, conv, recreate=true)
+    (Some(Available(None) | Refreshing(None)), false) =>
+      request_conversation_directory(
+        dispatch,
+        model,
+        conv,
+        recreate=false,
+        keep_available=true,
+      )
+    (Some(Unavailable(_) | Checking) | None, false) =>
+      request_conversation_directory(dispatch, model, conv, recreate=false)
+    _ => (@cmd.none, model)
+  }
 }
 
 ///|

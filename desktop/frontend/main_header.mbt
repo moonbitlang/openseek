@@ -145,7 +145,7 @@ fn Model::chat_header_actions(
 fn Model::chat_panel_toggle(self : Model) -> ChatHeaderAction {
   let open = self.file_panel_visible()
   let cloud = self.cloud_selected()
-  let enabled = !cloud || file_ctx(self).cloud_files is Some(_)
+  let enabled = open || !cloud || file_ctx(self).cloud_files is Some(_)
   let visible = if cloud {
     enabled
   } else {

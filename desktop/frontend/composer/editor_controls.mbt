@@ -26,7 +26,7 @@ priv struct ActionButton {
 #derive(Eq)
 priv struct EditorControls {
   identity : Identity
-  root : @common.Uri?
+  attachment_workspace : @common.Uri?
   value : String
   goal_mode : Bool
   shell : Bool
@@ -95,7 +95,7 @@ fn EditorControls::image_events(
   self : EditorControls,
   emit : @cmd.Emit[Msg],
 ) -> @cmd.Emit[@image_input.Event] {
-  emit.map(event => ImageRead(self.identity, self.root, event))
+  emit.map(event => ImageRead(self.identity, self.attachment_workspace, event))
 }
 
 ///|
@@ -110,9 +110,10 @@ fn Entry::editor_controls(
     disabled=input.presentation.disabled,
   )
   let prediction = self.prediction_text(input)
-  let shell_command = input.shell_command(self.draft)
+  let shell_command = input.shell_command(self)
   let can_attach = (
-      input.identity.owner is @interop.Cloud(..) || input.workspace is Some(_)
+      input.identity.owner is @interop.Cloud(..) ||
+      input.attachment_workspace() is Some(_)
     ) &&
     !input.presentation.disabled &&
     !goal_mode &&
@@ -124,7 +125,7 @@ fn Entry::editor_controls(
       self.draft.task
     },
     identity: self.identity(),
-    root: self.root,
+    attachment_workspace: self.attachment_workspace,
     goal_mode,
     shell: shell_command is Some(_),
     placeholder: if prediction is Some(text) {
@@ -198,7 +199,7 @@ fn Entry::action_buttons(
         {
           intent: if input.presentation.primary_action is SaveQueuedInput(..) {
             SaveQueuedInput
-          } else if input.shell_command(self.draft) is Some(_) {
+          } else if input.shell_command(self) is Some(_) {
             RunShell
           } else {
             SendPrompt
@@ -210,10 +211,7 @@ fn Entry::action_buttons(
           !self.attachment_requests.all(request => {
             request.phase is AttachmentStaged(_)
           }) ||
-          (
-            input.shell_command(self.draft) is Some(command) &&
-            command.is_blank()
-          ),
+          (input.shell_command(self) is Some(command) && command.is_blank()),
         },
       ]
     }
@@ -230,11 +228,7 @@ fn Entry::action_buttons(
       // while the run cannot take a follow-up yet; it stays disabled until it
       // can. Leaving the slot to Stop would turn a press aimed at Send into a
       // cancellation of the run that has just started.
-      if !self.draft.is_blank() ||
-        (
-          self.owner is @interop.Cloud(..) &&
-          !self.attachment_requests.is_empty()
-        ) {
+      if !self.draft.is_blank() || !self.attachment_requests.is_empty() {
         let label = match submit {
           Steer => SteerTask
           Queue => QueueNextTurn

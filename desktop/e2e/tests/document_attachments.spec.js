@@ -19,28 +19,39 @@ async function select(page, files = pdf) {
   const chooser = page.waitForEvent('filechooser');
   await page.locator('#composer-attach').click();
   await (await chooser).setFiles(files);
-  await expect(page.locator('.composer-attachment-confirm')).toBeVisible();
 }
 
 function imports(app) {
   return app.requests.filter(r => r.method === 'fs.import_attachment');
 }
 
-test('PDF upload waits for confirmation then opens from its existing file mention for manual quotation', async ({ page }) => {
+test('a failed batch retains the draft and retries only the remaining file', async ({ page }) => {
+  const app = await open(page);
+  const other = { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') };
+  app.onRpc('fs.import_attachment', (_, next) => imports(app).length === 2
+    ? { code: 'access_denied', error: 'Write failed' } : next());
+  await page.locator('#task').fill('Compare these');
+  await select(page, [pdf, other]);
+  const chips = page.locator('.composer .mention-chip');
+  await expect(chips).toHaveCount(2);
+  await page.locator('#send').click();
+  await expect.poll(() => imports(app).length).toBe(2);
+  await expect(chips).toHaveCount(2);
+  await expect(page.locator('#task')).toHaveValue('Compare these');
+  expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
+  await page.locator('#send').click();
+  await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.task).toContain(other.name);
+  expect(imports(app).map(r => r.params.source.name)).toEqual([pdf.name, other.name, other.name]);
+  expect(app.requests.find(r => r.method === 'agent.start').params.task).toContain(pdf.name);
+});
+
+test('PDF preview and quotation stay in the draft until Send', async ({ page }) => {
   const app = await open(page);
   await page.locator('#task').fill('Explain this passage');
   await select(page);
-  await expect(page.locator('#send')).toBeDisabled();
-  await page.locator('#task').press('Enter');
-  expect(imports(app)).toHaveLength(0);
-  expect(app.requests.some(r => r.method === 'fs.prepare_attachment')).toBe(false);
-  expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
-  await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-  await expect(page.locator('.composer-attachment-confirm')).toHaveCount(0);
+  await expect(page.locator('#send')).toBeEnabled();
   const chip = page.locator('.mention-chip').filter({ hasText: pdf.name });
   await expect(chip).toBeVisible();
-  expect(imports(app)).toHaveLength(1);
-  expect(imports(app)[0].params.source.data_base64).toBe(pdf.buffer.toString('base64'));
   await chip.locator('.mention-jump').click();
   await expect(page.locator('#openseek-office-surface')).toHaveAttribute('data-pdf-painted', 'true');
   const text = page.locator('.page[data-page-number="1"] [data-pdf-item]').filter({ hasText: 'OpenSeek PDF preview' }).first();
@@ -65,7 +76,10 @@ test('PDF upload waits for confirmation then opens from its existing file mentio
   await expect(page.locator('.mention-chip')).toHaveCount(2);
   await expect(page.locator('.mention-chip').filter({ hasText: 'Explain the selected passage' })).toBeVisible();
   expect(app.requests.some(r => r.method === 'agent.start')).toBe(false);
+  expect(imports(app)).toHaveLength(0);
   await page.locator('#send').click();
+  await expect.poll(() => imports(app).length).toBe(1);
+  expect(imports(app)[0].params.source.data_base64).toBe(pdf.buffer.toString('base64'));
   await expect.poll(() => app.requests.find(r => r.method === 'agent.start')?.params.task).toContain('<office_selection>');
   const request = app.requests.find(r => r.method === 'agent.start');
   const quotation = JSON.parse(request.params.task.match(/<office_selection>([\s\S]*?)<\/office_selection>/)[1]);
@@ -96,11 +110,6 @@ test('Markdown, DOCX, XLSX and PPTX drops with empty MIME types import as file l
     return event.defaultPrevented;
   }, documents);
   expect(prevented).toBe(true);
-  await expect(page.locator('.composer-attachment-confirm')).toHaveCount(4);
-  for (const document of documents) {
-    await page.locator('.composer-attachment-confirm').filter({ hasText: document.name })
-      .getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-  }
   await expect(page.locator('.mention-chip')).toHaveCount(4);
   await page.locator('.mention-chip').filter({ hasText: 'notes.md' }).locator('.mention-jump').click();
   await expect(page.locator('#markdown-viewer-host')).toContainText('Imported Markdown');
@@ -113,6 +122,9 @@ test('Markdown, DOCX, XLSX and PPTX drops with empty MIME types import as file l
   await expect(page.locator('.pptx-slide')).toHaveCount(2);
   await expect(page.locator('.pptx-slide').first()).toContainText('PPTX preview');
   expect(await page.evaluate(() => window.testOfficeRoot === document.getElementById('openseek-office-surface'))).toBe(true);
+  expect(imports(app)).toHaveLength(0);
+  await page.locator('#send').click();
+  await expect.poll(() => imports(app).length).toBe(documents.length);
   for (const document of documents) {
     expect(imports(app).find(r => r.params.source.name === document.name).params.source.data_base64).toBe(document.bytes);
   }

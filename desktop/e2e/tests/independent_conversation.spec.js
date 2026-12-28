@@ -48,6 +48,33 @@ for (const remote of [false, true]) {
   });
 }
 
+test('pasting into a new SSH conversation keeps bytes on the client until Send', async ({ page }) => {
+  const app = new SshBrowserHarness(page);
+  await app.install();
+  host(app);
+  await app.goto();
+  await app.openRemoteProject();
+  await expect.poll(() => app.attempt).toBe(1);
+  await app.sshEvent({ method: 'agent.connected', params: { protocol: app.hostProtocol } });
+  await page.locator('#session-tray-project-trigger').click();
+  await page.locator('#session-tray-no-project').click();
+  const calls = () => app.requests.filter(r => r.method === 'ssh.request').map(r => r.params);
+  const imports = () => calls().filter(r => r.method === 'fs.import_attachment');
+  await expect(page.locator('#composer-attach')).toBeVisible();
+  await page.locator('#task').evaluate(target => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+    target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('.composer .mention-chip').filter({ hasText: 'notes.txt' })).toBeVisible();
+  expect(calls().some(r => r.method === 'fs.prepare_attachment')).toBe(false);
+  expect(imports()).toHaveLength(0);
+  await page.locator('#send').click();
+  await expect.poll(() => calls().find(r => r.method === 'agent.start')?.params.task).toContain('notes.txt');
+  expect(imports().map(r => r.params.workspace)).toEqual([group]);
+  expect(imports()[0].params.source.data_base64).toBe(Buffer.from('notes').toString('base64'));
+});
+
 test('the first shell command identifies its standalone workspace before a directory exists', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
@@ -62,7 +89,7 @@ test('the first shell command identifies its standalone workspace before a direc
     .toMatchObject({ workspace: group, command: 'pwd' });
 });
 
-test('attachments can be confirmed before the first standalone message', async ({ page }) => {
+test('standalone attachments are removable and import only on first Send', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();
   const imports = () => app.requests.filter(r => r.method === 'fs.import_attachment');
@@ -81,18 +108,14 @@ test('attachments can be confirmed before the first standalone message', async (
       name, mimeType: 'text/plain', buffer: Buffer.from(name),
     })));
   };
-  const confirmations = page.locator('.composer-attachment-confirm');
+  const chips = page.locator('.composer .mention-chip');
   await choose('cancel.txt');
-  await confirmations.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(confirmations).toHaveCount(0);
+  await chips.filter({ hasText: 'cancel.txt' }).locator('.mention-remove').click();
+  await expect(chips).toHaveCount(0);
   expect(imports()).toHaveLength(0);
   await choose('one.txt', 'two.txt');
-  await expect(confirmations).toHaveCount(2);
-  for (const name of ['one.txt', 'two.txt']) {
-    await confirmations.filter({ hasText: name })
-      .getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-    await expect(page.locator('.mention-chip').filter({ hasText: name })).toBeVisible();
-  }
+  await expect(chips).toHaveCount(2);
+  expect(imports()).toHaveLength(0);
   await page.locator('#task').fill('Compare both documents');
   await page.locator('#task').press('Enter');
   const start = () => app.requests.find(r => r.method === 'agent.start')?.params;

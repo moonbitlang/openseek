@@ -129,8 +129,7 @@ async fn prepare_attachment_inner(
     }
   }
   let file = load_attachment(payload.source)
-  // Preparing never creates a directory or writes bytes. Only the explicit
-  // Upload action invokes import_attachment.
+  // Preparing a picker selection is read-only. Send invokes import_attachment.
   AttachmentUploadRequired(name=file.name)
 }
 

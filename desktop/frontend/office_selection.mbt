@@ -4,7 +4,12 @@ fn owns_office_selection(
   owner : @interop.ConversationIdentity,
 ) -> Bool {
   if owner is @interop.Cloud(..) {
-    return model.screen is Chat && model.cloud_identity() == Some(owner)
+    return model.screen is Chat &&
+      model.dock_owner() == owner &&
+      (
+        model.cloud_identity() == Some(owner) ||
+        file_ctx(model).previewing_attachment()
+      )
   }
   guard owner is @interop.Host(owner) else { return false }
   model

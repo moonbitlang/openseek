@@ -162,11 +162,25 @@ fn update_composer_action(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   match action {
-    @composer.WorkspacePrepared(identity~) =>
-      match identity.owner {
-        @interop.Host(key) => workspace_prepared(dispatch, model, key)
-        _ => (@cmd.none, model)
+    @composer.PreviewAttachment(identity~, path~, source~) => {
+      guard model.screen is Chat &&
+        model.dock_owner() == identity.owner &&
+        model.accepts_composer_action(identity) else {
+        return (@cmd.none, model)
       }
+      guard source is Some(attachment) else {
+        return update_msg(dispatch, Dock(TabClosed(File(path~))), model)
+      }
+      let model = model.begin_editor_navigation()
+      show_editor_resource(
+        dispatch,
+        model,
+        path,
+        None,
+        attachment~,
+        file_link_generation=model.file_panel.file_link_generation,
+      )
+    }
     @composer.FeedbackSignIn(identity~, draft~, held~) =>
       handle_composer_feedback_sign_in(dispatch, model, identity, draft, held)
     @composer.FeedbackSubmitted(identity~, request~, message~) =>
@@ -556,14 +570,14 @@ fn update_host_composer_action(
       } else {
         (@cmd.none, model)
       }
-    @composer.ConversationDirectoryRequested(recreate~, ..) if is_active => {
-      guard model.device_state(conv.device) is Some(dev) &&
-        (dev.directory_for(conv.session_id), recreate)
-        is ((Some(Missing), true) | (Some(Unavailable(_)), false)) else {
-        return (@cmd.none, model)
-      }
-      request_conversation_directory(dispatch, model, conv, recreate~)
-    }
+    @composer.ConversationDirectoryRequested(recreate~, ..) =>
+      handle_conversation_directory_request(
+        dispatch,
+        model,
+        conv,
+        recreate~,
+        is_active~,
+      )
     @composer.WorktreePlacementRetried(..) if is_active => {
       guard model.conversation_placement(conv) is None &&
         conv.project() is Some(project) &&

@@ -89,7 +89,7 @@ test "a committed draft removes the native continuation offer but keeps an unans
 }
 
 ///|
-test "native file confirmation stages the original document and the tray can remove it" {
+test "native file selection stages the original document and the tray can remove it" {
   let input = {
     ..Input::fixture(""),
     identity: {
@@ -97,7 +97,6 @@ test "native file confirmation stages the original document and the tray can rem
       archive_generation: 0,
     },
     workspace: None,
-    root: None,
     cloud_access: Some({ token: "fixture", epoch: 1, }),
   }
   let source = @protocol.AttachmentBytes(
@@ -108,10 +107,7 @@ test "native file confirmation stages the original document and the tray can rem
   let key = "attachment:\{entry.attachment_requests[0].id}"
   let form = entry.panel(input)
   assert_false(ToJson::to_json(form.items).stringify().contains("JVBERg=="))
-  guard form.resolve(key + ":upload", None) is Some(upload) else {
-    fail("missing upload action")
-  }
-  let model = attachment_step(Model(input).with_entry(entry), input, upload)
+  let model = Model(input).with_entry(entry)
   let staged = model.active(input)
   assert_true(staged.can_send(input))
   assert_true(staged.attachment_requests[0].source == source)

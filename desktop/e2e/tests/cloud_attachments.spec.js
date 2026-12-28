@@ -1,6 +1,6 @@
 import { test, expect } from './support/test.js';
 import { readFileSync } from 'node:fs';
-import { CloudHarness, sessionC } from './support/cloud_harness.js';
+import { CloudHarness, sessionA, sessionC } from './support/cloud_harness.js';
 
 const bytes = readFileSync(new URL('../../../deepseek/client/testdata/two-colors.png', import.meta.url));
 const png = bytes.toString('base64');
@@ -19,6 +19,11 @@ class AttachmentHarness extends CloudHarness {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const match = path.match(/^\/v1\/sessions\/([^/]+)\/files\/(prepare|import)$/);
+    if (/^\/v1\/sessions\/[^/]+\/files(\/index)?$/.test(path)) {
+      const headers = { 'Access-Control-Allow-Origin': this.authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      return route.fulfill({ headers, json: path.endsWith('/index') ? { files: [] } : { entries: [] } });
+    }
     if (!match) return super.cloudRequest(route);
     const headers = { 'Access-Control-Allow-Origin': this.authOrigin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
@@ -46,16 +51,30 @@ async function select(page, files) {
 const creations = cloud => cloud.requests.filter(request => request.path === '/v1/sessions' && request.method === 'POST');
 const messages = cloud => cloud.requests.filter(request => request.path.endsWith('/commands') && request.method === 'POST');
 
-test('blank Cloud keeps confirmed files and images in memory until first Send, then sends workspace file links', async ({ page }) => {
+test('an existing Cloud session previews local data without uploading or creating a session', async ({ page }) => {
+  const cloud = new AttachmentHarness(page);
+  await cloud.install(); await cloud.goto(); await cloud.open(sessionA);
+  await select(page, [image, markdown]);
+  const chips = page.locator('.composer .mention-chip');
+  await chips.filter({ hasText: image.name }).locator('.mention-remove').click();
+  await chips.filter({ hasText: markdown.name }).locator('.mention-jump').click();
+  await expect(page.locator('#markdown-viewer-host')).toContainText('fixture');
+  expect(cloud.prepares).toEqual([]);
+  expect(cloud.imports).toEqual([]);
+  await page.locator('#send').click();
+  await expect.poll(() => messages(cloud).length).toBe(1);
+  expect(creations(cloud)).toHaveLength(0);
+  expect(cloud.imports.map(upload => [upload.session, upload.source.name])).toEqual([[sessionA, markdown.name]]);
+  expect(JSON.parse(messages(cloud)[0].body).command.content).toContain('.openseek/attachments/fixture-1/notes.md');
+});
+
+test('blank Cloud keeps selected files and images in memory until first Send, then sends workspace file links', async ({ page }) => {
   const cloud = new AttachmentHarness(page);
   await cloud.install(); await cloud.goto(); await cloud.create();
   await select(page, [document, markdown, image]);
-  await expect(page.locator('.composer-attachment-confirm')).toHaveCount(3);
-  for (const name of ['report.pdf', 'notes.md', 'two-colors.png']) {
-    await page.locator('.composer-attachment-confirm').filter({ hasText: name })
-      .getByRole('button', { name: 'Upload to workspace', exact: true }).click();
-  }
   await expect(page.locator('.composer .mention-chip')).toHaveCount(3);
+  await page.locator('.composer .mention-chip').filter({ hasText: markdown.name }).locator('.mention-jump').click();
+  await expect(page.locator('#markdown-viewer-host')).toContainText('fixture');
   expect(creations(cloud)).toHaveLength(0);
   expect(cloud.imports).toEqual([]);
   expect(cloud.prepares).toEqual([]);

@@ -2,7 +2,6 @@
 #derive(Eq)
 priv enum AttachmentPhase {
   AttachmentPreparing
-  AttachmentConfirming(name~ : String)
   AttachmentImporting
   AttachmentStaged(name~ : String)
 }
@@ -12,8 +11,8 @@ priv enum AttachmentPhase {
 priv struct AttachmentRequest {
   id : Int32
   source : @protocol.AttachmentSource
-  workspace : @common.Uri?
-  cloud_access : @cloud_client.Access?
+  attachment_workspace : @common.Uri?
+  previewed : Bool
   phase : AttachmentPhase
 }
 
@@ -26,7 +25,7 @@ fn pick_attachments(
   // hides it, so browser/remote selections must upload their actual bytes.
   let host = match input.identity.owner.host() {
     Some(host) if host.channel == @interop.Local &&
-      input.workspace is Some(_) &&
+      input.attachment_workspace() is Some(_) &&
       @interop.openseek_api() is Some(_) => host
     _ => return @image_input.pick(emit)
   }
@@ -62,31 +61,8 @@ fn prepare_attachment(
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      if identity.owner is @interop.Cloud(session~, ..) &&
-        request.cloud_access is Some(access) {
-        let result = match
-          (Ok(
-            @cloud_client.prepare_attachment(
-              access.token,
-              session,
-              request.source,
-            ),
-          ) catch {
-            @cloud_client.RequestError(failure) => Err(Cloud(failure))
-            _ => Err(Cloud(@cloud_client.Failure::Unreachable))
-          }) {
-          Ok(@protocol.AttachmentRefused(refusal)) => Err(Refused(refusal))
-          other => other
-        }
-        scheduler.add(
-          emit(
-            AttachmentPrepared(identity, request.workspace, request.id, result),
-          ),
-        )
-        return
-      }
       guard identity.owner.host() is Some(host) &&
-        request.workspace is Some(workspace) else {
+        request.attachment_workspace is Some(attachment_workspace) else {
         return
       }
       let reply : @protocol.PrepareAttachmentReply = @interop.bridge_request(
@@ -94,7 +70,7 @@ fn prepare_attachment(
         @commands.fs_prepare_attachment,
         {
           session: host.session,
-          workspace: workspace.path,
+          workspace: attachment_workspace.path,
           source: request.source,
         },
       ) catch {
@@ -103,7 +79,7 @@ fn prepare_attachment(
             emit(
               AttachmentPrepared(
                 identity,
-                request.workspace,
+                request.attachment_workspace,
                 request.id,
                 Err(Bridge(@interop.bridge_problem(error))),
               ),
@@ -118,7 +94,12 @@ fn prepare_attachment(
       }
       scheduler.add(
         emit(
-          AttachmentPrepared(identity, request.workspace, request.id, result),
+          AttachmentPrepared(
+            identity,
+            request.attachment_workspace,
+            request.id,
+            result,
+          ),
         ),
       )
     })
@@ -127,72 +108,57 @@ fn prepare_attachment(
 }
 
 ///|
-fn import_attachment(
+// Import the exact Host draft submitted by the user. Keep successful paths on
+// partial failure so retrying does not copy the same files again.
+fn import_attachments(
   identity : Identity,
-  request : AttachmentRequest,
+  host : @interop.ConversationKey,
+  workspace : @common.Uri,
+  requests : Array[AttachmentRequest],
+  sequence : Int32,
+  draft : Draft,
+  choice : FollowupChoice?,
   emit : @cmd.Emit[Msg],
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      if identity.owner is @interop.Cloud(session~, ..) &&
-        request.cloud_access is Some(access) {
-        let result = match
-          (Ok(
-            @cloud_client.import_attachment(
-              access.token,
-              session,
-              request.source,
-            ),
-          ) catch {
-            @cloud_client.RequestError(failure) => Err(Cloud(failure))
-            _ => Err(Cloud(@cloud_client.Failure::Unreachable))
-          }) {
-          Ok(@protocol.ImportedAttachment(path~)) => Ok(path)
-          Ok(@protocol.ImportAttachmentRefused(refusal)) =>
-            Err(Refused(refusal))
-          Err(error) => Err(error)
+      let imported : Array[(Int32, String)] = []
+      let mut failure : AttachmentFailure? = None
+      for request in requests {
+        let reply : @protocol.ImportAttachmentReply = @interop.bridge_request(
+          host.channel,
+          @commands.fs_import_attachment,
+          {
+            session: host.session,
+            workspace: workspace.path,
+            source: request.source,
+          },
+        ) catch {
+          error => {
+            failure = Some(Bridge(@interop.bridge_problem(error)))
+            break
+          }
         }
-        scheduler.add(
-          emit(
-            AttachmentImported(identity, request.workspace, request.id, result),
-          ),
-        )
-        return
-      }
-      guard identity.owner.host() is Some(host) &&
-        request.workspace is Some(workspace) else {
-        return
-      }
-      let reply : @protocol.ImportAttachmentReply = @interop.bridge_request(
-        host.channel,
-        @commands.fs_import_attachment,
-        {
-          session: host.session,
-          workspace: workspace.path,
-          source: request.source,
-        },
-      ) catch {
-        error => {
-          scheduler.add(
-            emit(
-              AttachmentImported(
-                identity,
-                request.workspace,
-                request.id,
-                Err(Bridge(@interop.bridge_problem(error))),
-              ),
-            ),
-          )
-          return
+        match reply {
+          ImportedAttachment(path~) => imported.push((request.id, path))
+          ImportAttachmentRefused(refusal) => {
+            failure = Some(Refused(refusal))
+            break
+          }
         }
-      }
-      let result = match reply {
-        @protocol.ImportedAttachment(path~) => Ok(path)
-        @protocol.ImportAttachmentRefused(refusal) => Err(Refused(refusal))
       }
       scheduler.add(
         emit(
-          AttachmentImported(identity, request.workspace, request.id, result),
+          AttachmentsImported(
+            identity~,
+            workspace~,
+            sequence~,
+            first=requests[0].id,
+            draft~,
+            choice~,
+            paths=imported,
+            failure~,
+          ),
         ),
       )
     })
@@ -209,7 +175,7 @@ fn Entry::prepare_attachments(
   if sources.is_empty() {
     return (self, @cmd.none)
   }
-  guard self.workspace is Some(_) || self.owner is @interop.Cloud(..) else {
+  guard self.attachment_workspace is Some(_) || self.owner is @interop.Cloud(..) else {
     return ({ ..self, image_error: Some(WorkspaceRequired), }, @cmd.none)
   }
   let requests = self.attachment_requests.copy()
@@ -219,13 +185,11 @@ fn Entry::prepare_attachments(
     sequence += 1
     let request = AttachmentRequest::{
       id: sequence,
+      previewed: false,
       source,
-      workspace: self.workspace,
-      cloud_access: self.cloud_access,
-      // Browser and remote files have no host-local path to resolve. Keep
-      // their bytes in this draft until the user confirms the upload.
+      attachment_workspace: self.attachment_workspace,
       phase: match source {
-        AttachmentBytes(name~, ..) => AttachmentConfirming(name~)
+        AttachmentBytes(name~, ..) => AttachmentStaged(name~)
         AttachmentPath(_) => AttachmentPreparing
       },
     }
@@ -256,17 +220,7 @@ fn Entry::attachment_failed(
   id : Int32,
   message : AttachmentFailure,
 ) -> Entry {
-  let next = if self.owner is @interop.Cloud(..) &&
-    self.attachment_requests.iter().find_first(request => request.id == id)
-    is Some(request) {
-    self.with_attachment_phase(
-      id,
-      AttachmentConfirming(name=attachment_name(request.source)),
-    )
-  } else {
-    self.without_attachment(id)
-  }
-  { ..next, image_error: Some(message), }
+  { ..self.without_attachment(id), image_error: Some(message), }
 }
 
 ///|
@@ -299,69 +253,102 @@ fn Entry::attachment_reference(self : Entry, path : String) -> Entry {
 }
 
 ///|
-fn Entry::attachment_confirmations(
-  self : Entry,
-  locale : @i18n.Locale,
-  emit : @cmd.Emit[Msg],
-) -> Array[(Int32, @html.Html)] {
-  self.attachment_requests.filter_map(request => {
-    let confirmation = match request.phase {
-      AttachmentStaged(_) => return None
-      AttachmentConfirming(name~) =>
-        @html.div(
-          class="composer-context-row composer-attachment-confirm",
-          attrs=@html.Attrs::build()
-            .role("group")
-            .aria_label(ui(locale, UploadAttachment)),
-          [
-            @html.div(class="composer-attachment-name", name),
-            @html.div(
-              class="composer-attachment-question",
-              ui(locale, UploadAttachmentQuestion),
-            ),
-            @html.div(class="composer-attachment-actions", [
-              @html.button(
-                type_="button",
-                class="composer-goal-action",
-                on_click=emit(
-                  AttachmentConfirmed(
-                    self.identity(),
-                    request.workspace,
-                    request.id,
-                  ),
-                ),
-                ui(locale, UploadAttachment),
-              ),
-              @html.button(
-                type_="button",
-                class="composer-goal-action",
-                on_click=emit(
-                  AttachmentCancelled(
-                    self.identity(),
-                    request.workspace,
-                    request.id,
-                  ),
-                ),
-                ui(locale, CancelAttachment),
-              ),
-            ]),
-          ],
-        )
-      AttachmentPreparing | AttachmentImporting =>
-        @html.div(
-          class="composer-context-row composer-image-notice",
-          ui(locale, PreparingAttachment),
-        )
+fn AttachmentRequest::preview(
+  self : AttachmentRequest,
+  identity : Identity,
+  emit : @cmd.Emit[Action],
+  close~ : Bool = false,
+) -> @cmd.Cmd {
+  if close && !self.previewed {
+    return @cmd.none
+  }
+  let name = attachment_name(self.source)
+  let path = @common.Uri::from(
+    scheme="openseek-draft",
+    path=preview_path(self.id, name),
+  ) catch {
+    _ => return @cmd.none
+  }
+  emit(
+    PreviewAttachment(
+      identity~,
+      path~,
+      source=if close { None } else { Some(self.source) },
+    ),
+  )
+}
+
+///|
+fn preview_path(id : Int32, name : String) -> String {
+  "/.openseek/drafts/\{id}/\{name}"
+}
+
+///|
+/// Resolve only the source of a quotation, never its selected text or comment.
+fn Draft::replace_preview(self : Draft, from : String, to : String?) -> Draft {
+  let mentions = self.mentions.filter_map(mention => {
+    guard mention.ref_ is OfficeSelection(materialized~) &&
+      @mention_context.office_selection_summary(materialized) is Some(summary) &&
+      summary.file == from else {
+      return Some(mention)
     }
-    Some((request.id, confirmation))
+    guard to is Some(file) else { return None }
+    let value = @json.parse(materialized) catch { _ => return None }
+    guard value is { "source": Object(source), .. } else { return None }
+    if source.get("file") is Some(String(_)) {
+      source["file"] = Json(file)
+    }
+    if source.get("reference") is Some(Object(reference)) &&
+      reference.get("file") is Some(String(_)) {
+      reference["file"] = Json(file)
+    }
+    Some({ ..mention, ref_: OfficeSelection(materialized=value.stringify()), })
   })
+  { ..self, mentions, }
+}
+
+///|
+/// Cloud receives sources in submission order. Use that position for the
+/// temporary reference so removing an earlier chip cannot retarget a quote.
+fn Draft::cloud_previews(
+  self : Draft,
+  requests : Array[AttachmentRequest],
+) -> Draft {
+  let mut draft = self
+  for index, request in requests {
+    if request.id != index + 1 {
+      let name = attachment_name(request.source)
+      draft = draft.replace_preview(
+        preview_path(request.id, name),
+        Some(preview_path(index + 1, name)),
+      )
+    }
+  }
+  draft
+}
+
+///|
+pub fn Draft::with_imported_attachment(
+  self : Draft,
+  id : Int32,
+  source : @protocol.AttachmentSource,
+  path : String,
+  root? : @common.Uri,
+) -> Draft {
+  let file = root.map_or(path, dir => {
+    dir.path.trim_end(chars="/").to_owned() + "/" + path
+  })
+  self
+  .replace_preview(preview_path(id, attachment_name(source)), Some(file))
+  .with_mention({ ref_: File(path~), range: None, })
 }
 
 ///|
 fn attachment_name(source : @protocol.AttachmentSource) -> String {
   match source {
     AttachmentBytes(name~, ..) => name
-    AttachmentPath(path) => path
+    AttachmentPath(path) =>
+      path.rev_split_once("/").map_or(path, pair => pair.1.to_owned())
   }
 }
 

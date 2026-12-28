@@ -246,7 +246,7 @@ pub struct FileStat {
 /// Every open file observed by this host, regardless of its viewer. A text tab
 /// and several native previews of the same resource share one stat request.
 fn Ctx::observed_files(self : Ctx) -> Array[@common.Uri] {
-  let paths = self.open_files.copy()
+  let paths = self.open_files.filter(path => path.scheme != "openseek-draft")
   for path in self.preview_files {
     if !paths.contains(path) {
       paths.push(path)
@@ -1110,6 +1110,12 @@ fn Ctx::search_input(self : Ctx) -> @grep_search.Input? {
 /// The registered project used by Git and worktree requests.
 fn Ctx::workspace(self : Ctx) -> @common.Uri? {
   self.placement.bind(value => value.project_root())
+}
+
+///|
+/// An in-memory preview has no filesystem or Cloud session of its own.
+pub fn Ctx::previewing_attachment(self : Ctx) -> Bool {
+  self.active_file is Some({ scheme: "openseek-draft", .. })
 }
 
 ///|

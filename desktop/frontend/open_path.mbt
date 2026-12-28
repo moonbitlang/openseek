@@ -498,6 +498,7 @@ fn show_editor_resource(
   model : Model,
   resource : @common.Uri,
   range : @common.Range?,
+  attachment? : @protocol.AttachmentSource,
   file_link_generation~ : Int32,
   annotation? : String,
   office_target? : @office_location.Target,
@@ -538,6 +539,7 @@ fn show_editor_resource(
     range~,
     annotation?,
     office_target?,
+    attachment?,
     had_active~,
   )
   (cmd, { ..model, file_panel: panel, })

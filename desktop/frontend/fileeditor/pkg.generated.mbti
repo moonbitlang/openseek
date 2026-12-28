@@ -70,7 +70,7 @@ pub fn office_feedback_subscription(@cmd.Emit[Msg], OfficeSelectionPreview, Stri
 
 pub fn open_changed_document(@cmd.Emit[Msg], State, Ctx, ChangedFile, had_active~ : Bool) -> (@cmd.Cmd, State)
 
-pub fn open_file(@cmd.Emit[Msg], State, Ctx, @common.Uri, file_link_generation? : Int32, range~ : @common.Range?, annotation? : String, office_target? : @office_location.Target, had_active~ : Bool) -> (@cmd.Cmd, State)
+pub fn open_file(@cmd.Emit[Msg], State, Ctx, @common.Uri, file_link_generation? : Int32, range~ : @common.Range?, annotation? : String, office_target? : @office_location.Target, attachment? : @protocol.AttachmentSource, had_active~ : Bool) -> (@cmd.Cmd, State)
 
 pub fn open_history_diff(@cmd.Emit[Msg], State, Ctx, @dock.GitHistoryDiff) -> (@cmd.Cmd, State)
 
@@ -173,6 +173,7 @@ pub(all) struct Ctx {
   github : @github.State
 }
 pub fn Ctx::can_preview_html(Self, desktop~ : Bool) -> Bool
+pub fn Ctx::previewing_attachment(Self) -> Bool
 pub fn Ctx::root(Self) -> @common.Uri?
 
 pub(all) struct Doc {

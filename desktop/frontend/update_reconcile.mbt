@@ -142,6 +142,7 @@ fn Msg::opens_file_before_panel_reconciliation(
   model : Model,
 ) -> Bool {
   self is OpenPathResolved(_, Editor(_)) ||
+  self is ComposerAction(@composer.PreviewAttachment(source=Some(_), ..)) ||
   (
     model.cloud_selected() &&
     self

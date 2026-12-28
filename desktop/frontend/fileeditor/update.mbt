@@ -418,9 +418,12 @@ fn open_document(
   file_link_generation? : Int32,
   range~ : @common.Range?,
   annotation? : String,
+  attachment? : @protocol.AttachmentSource,
   had_active~ : Bool,
 ) -> (@cmd.Cmd, State) {
-  guard ctx.placement_ready() else { return (@cmd.none, state) }
+  guard attachment is Some(_) || ctx.placement_ready() else {
+    return (@cmd.none, state)
+  }
   // A deletion has no working file to read or position a link in. Reuse its
   // review activation so both pending and loaded baselines stay in Diff;
   // reading the missing path would replace TabDeleted with TabReadFailed.
@@ -571,6 +574,7 @@ fn open_document(
     ctx.request_epoch,
     path,
     name,
+    attachment?,
     file_link_generation?=read_generation,
     review_generation?=working_generation,
     range~,
@@ -1138,6 +1142,7 @@ pub fn open_file(
   range~ : @common.Range?,
   annotation? : String,
   office_target? : @office_location.Target,
+  attachment? : @protocol.AttachmentSource,
   had_active~ : Bool,
 ) -> (@cmd.Cmd, State) {
   let (cmd, state) = open_document(
@@ -1146,6 +1151,7 @@ pub fn open_file(
     ctx,
     path,
     name=@resource.label(path),
+    attachment?,
     file_link_generation?,
     range~,
     annotation?,
@@ -1175,7 +1181,8 @@ pub fn activate(
   ctx : Ctx,
   path : @common.Uri,
 ) -> (@cmd.Cmd, State) {
-  guard ctx.placement_ready() && state.docs.get(path) is Some(doc) else {
+  guard (ctx.placement_ready() || path.scheme == "openseek-draft") &&
+    state.docs.get(path) is Some(doc) else {
     return (@cmd.none, state)
   }
   let state = { ..state.invalidate_review_hunk_surface(), highlighted: None, }
@@ -1256,7 +1263,7 @@ pub fn close_document(
   // Closing a tab is useful local state even while placement is parked, but
   // promoting its neighbor must not address the missing checkout. Recovery's
   // sync pass restores whichever surviving tab the dock made active.
-  if !ctx.placement_ready() {
+  if !ctx.placement_ready() && !ctx.previewing_attachment() {
     let state = { ..state, docs, }
     let cmd = if was_active && next is None {
       @cmd.batch([
@@ -2700,7 +2707,17 @@ fn update_inner(
   // `sync` parks the old owner while placement is unresolved or its checkout
   // is missing. Refuse file-editor actions until there is a concrete root to
   // put into their absolute filesystem or root-relative language addresses.
+  let local_preview = match msg {
+    FileLoaded(path~, ..) | FileFailed(path~, ..) =>
+      path.scheme == "openseek-draft"
+    PdfStateChanged(..)
+    | PdfPageChanged(_)
+    | PdfFind(_)
+    | PdfPasswordChanged(_) => ctx.previewing_attachment()
+    _ => false
+  }
   if !ctx.checkout_ready() &&
+    !local_preview &&
     !(msg is (RefreshExternalFiles | PdfTextEditFinished(..))) {
     // The explorer selection is a local panel preference and remains useful
     // while placement is broken; only the host-backed refresh must wait.
