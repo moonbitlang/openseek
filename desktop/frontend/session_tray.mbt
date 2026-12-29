@@ -1369,6 +1369,7 @@ fn render_tray_github_subpane(
     model.connector_panel(p.context.host) is Some((owner, state)) {
     let emit = dispatch.map(msg => Connectors(owner, msg))
     let connector = state.filter(row => p.matches_connector(row))
+    rows.push(tray_divider())
     rows.push(
       @html.div(class="session-tray-scroll-list", [
         connector.connect_view(emit, locale, action => {
