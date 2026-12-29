@@ -1,40 +1,5 @@
 ///|
-test "find_literal_ranges_in_lines matches case-insensitively with UTF-16 columns and Unicode expansion" {
-  assert_eq(find_literal_ranges_in_lines(["hello"], ""), [])
-
-  // Multiple non-overlapping case-insensitive matches across lines.
-  let ascii = find_literal_ranges_in_lines(
-    ["fn Foo() { foo + FOO }", "aaaa"],
-    "foo",
-  )
-  assert_eq(ascii, [
-    @common.Range(1, 4, 1, 7),
-    @common.Range(1, 12, 1, 15),
-    @common.Range(1, 18, 1, 21),
-  ])
-  assert_eq(find_literal_ranges_in_lines(["aaaa"], "aa"), [
-    @common.Range(1, 1, 1, 3),
-    @common.Range(1, 3, 1, 5),
-  ])
-
-  // Surrogate pairs (emoji = 2 UTF-16 code units) and CJK text preserve exact UTF-16 columns.
-  let unicode = find_literal_ranges_in_lines(
-    ["🚀 MoonBit 搜索 moonbit"],
-    "MOONBIT",
-  )
-  assert_eq(unicode, [@common.Range(1, 4, 1, 11), @common.Range(1, 15, 1, 22)])
-
-  // Unicode case-folding length expansion: '\u0130' (1 UTF-16 unit) lowers to "i\u0307" (2 units).
-  let expanded = find_literal_ranges_in_lines(["A\u0130B"], "\u0130b")
-  assert_eq(expanded, [@common.Range(1, 2, 1, 4)])
-
-  // Respects max_matches cap.
-  let capped = find_literal_ranges_in_lines(["x x x x"], "x", max_matches=2)
-  assert_eq(capped.length(), 2)
-}
-
-///|
-test "active_find_surface classifies preview surfaces and excludes non-searchable states" {
+test "active_find_surface separates virtualized editor models from DOM and Office surfaces" {
   let code_file = test_file("src/main.mbt")
   let md_file = test_file("README.md")
   let mbti_file = test_file("pkg.generated.mbti")
@@ -48,7 +13,7 @@ test "active_find_surface classifies preview surfaces and excludes non-searchabl
   }
   let base_ctx = { ..test_ctx(), panel_open: true, }
 
-  // Loaded MoonBit source -> ViewerModel.
+  // Loaded MoonBit source -> virtualized CodeViewer.
   let code_state = {
     ..owned_state(),
     docs: Map([(code_file, loaded_doc("main.mbt"))]),
@@ -59,7 +24,7 @@ test "active_find_surface classifies preview surfaces and excludes non-searchabl
       open_files: [code_file],
       active_file: Some(code_file),
     })
-    is Some((ViewerModel, _)),
+    is Some((CodeViewer(label="main.mbt", ..), _)),
   )
 
   // Closed panel or narrow open tree -> None.
@@ -82,7 +47,8 @@ test "active_find_surface classifies preview surfaces and excludes non-searchabl
     is None,
   )
 
-  // Rendered Markdown -> DomContainer("markdown-viewer-host"); Source mode -> ViewerModel.
+  // Rendered Markdown -> PageDom (delegated to Browser / Proton find_in_page);
+  // Markdown Source mode -> virtualized CodeViewer.
   let md_state = {
     ..owned_state(),
     docs: Map([(md_file, loaded_doc("README.md"))]),
@@ -94,17 +60,18 @@ test "active_find_surface classifies preview surfaces and excludes non-searchabl
   }
   assert_true(
     active_find_surface(md_state, md_ctx)
-    is Some((DomContainer("markdown-viewer-host"), _)),
+    is Some((PageDom(label="README.md"), _)),
   )
   let md_source_state = {
     ..md_state,
     markdown_view_modes: Map([(md_file, MarkdownSource)]),
   }
   assert_true(
-    active_find_surface(md_source_state, md_ctx) is Some((ViewerModel, _)),
+    active_find_surface(md_source_state, md_ctx)
+    is Some((CodeViewer(label="README.md", ..), _)),
   )
 
-  // MBTI diagram surface -> None; MBTI source surface -> ViewerModel.
+  // MBTI diagram surface -> None; MBTI source surface -> CodeViewer.
   let mbti_state = {
     ..owned_state(),
     docs: Map([(mbti_file, loaded_doc("pkg.generated.mbti"))]),
@@ -118,10 +85,10 @@ test "active_find_surface classifies preview surfaces and excludes non-searchabl
   assert_true(active_find_surface(mbti_state, mbti_ctx) is None)
   assert_true(
     active_find_surface({ ..mbti_state, mbti_view_modes: Map([]), }, mbti_ctx)
-    is Some((ViewerModel, _)),
+    is Some((CodeViewer(label="pkg.generated.mbti", ..), _)),
   )
 
-  // Image, Binary, Oversized, Loading -> None.
+  // Non-searchable tabs -> None.
   for
     non_text in [
       TabImage(url="blob:1", sig="s"),
@@ -148,7 +115,7 @@ test "active_find_surface classifies preview surfaces and excludes non-searchabl
     )
   }
 
-  // Review diff on .mbt: Token/Tree -> DomContainer("semantic-review-host"), Line -> LineDiffModel.
+  // Review diff on .mbt: Token/Tree -> PageDom, Line -> virtualized LineDiffViewer.
   let diff_doc : Doc = {
     name: "main.mbt",
     state: TabLoaded(content="fn main { 2 }", sig="v2"),
@@ -173,13 +140,13 @@ test "active_find_surface classifies preview surfaces and excludes non-searchabl
   }
   assert_true(
     active_find_surface(semantic_state, diff_ctx)
-    is Some((DomContainer("semantic-review-host"), _)),
+    is Some((PageDom(label="main.mbt"), _)),
   )
   assert_true(
     active_find_surface(
       { ..semantic_state, review_diff_mode: ReviewDiffLine, },
       diff_ctx,
     )
-    is Some((LineDiffModel, _)),
+    is Some((LineDiffViewer(label="main.mbt", ..), _)),
   )
 }

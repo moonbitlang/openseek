@@ -42,6 +42,10 @@ pub struct DiffEditorWidget {
   mut modified_overview_ruler : @code_widget.CodeEditorOverviewRuler?
   mut original_decoration_ids : Array[String]
   mut modified_decoration_ids : Array[String]
+  priv mut original_find_ids : Array[String]
+  priv mut modified_find_ids : Array[String]
+  priv mut find_query : String
+  priv mut find_active_index : Int32
   mut original_alignment_zone_ids : Array[String]
   mut modified_alignment_zone_ids : Array[String]
   mut inline_deleted_zones : Array[InlineDeletedZone]
@@ -232,6 +236,10 @@ pub fn DiffEditorWidget::create(
     modified_overview_ruler: None,
     original_decoration_ids: [],
     modified_decoration_ids: [],
+    original_find_ids: [],
+    modified_find_ids: [],
+    find_query: "",
+    find_active_index: -1,
     original_alignment_zone_ids: [],
     modified_alignment_zone_ids: [],
     inline_deleted_zones: [],
@@ -1399,6 +1407,7 @@ pub fn DiffEditorWidget::set_model(
   self.set_line_action(None)
   self.hide_line_action()
   self.clear_hunk_actions()
+  self.reset_find_state()
   self.clear_pending_scroll_echoes()
   self.clear_diff_features_for_transition()
   self.layout_editors_after_render()
@@ -2165,6 +2174,7 @@ pub fn DiffEditorWidget::dispose(self : DiffEditorWidget) -> Unit {
   self.editors.dispose()
   self.original_decoration_ids.clear()
   self.modified_decoration_ids.clear()
+  self.reset_find_state()
   self.original_alignment_zone_ids.clear()
   self.modified_alignment_zone_ids.clear()
   self.clear_inline_deleted_zones()
@@ -2190,38 +2200,185 @@ pub fn DiffEditorWidget::dispose(self : DiffEditorWidget) -> Unit {
 }
 
 ///|
-pub fn DiffEditorWidget::delta_pane_decorations(
-  self : DiffEditorWidget,
-  original~ : Bool,
-  old_decorations : Array[String],
-  new_decorations : Array[@model.ModelDeltaDecoration],
-) -> Array[String] {
-  if self.disposed {
-    return []
-  }
-  let pane = if original {
-    self.editors.original
-  } else {
-    self.editors.modified
-  }
-  pane.delta_decorations(old_decorations, new_decorations)
+fn DiffEditorWidget::reset_find_state(self : DiffEditorWidget) -> Unit {
+  self.original_find_ids = []
+  self.modified_find_ids = []
+  self.find_query = ""
+  self.find_active_index = -1
 }
 
 ///|
-pub fn DiffEditorWidget::reveal_pane_range_in_center_if_outside_viewport(
+pub fn DiffEditorWidget::clear_find(self : DiffEditorWidget) -> Unit {
+  if !self.disposed {
+    if !self.original_find_ids.is_empty() {
+      let _ = self.editors.original.delta_decorations(self.original_find_ids, [])
+    }
+    if !self.modified_find_ids.is_empty() {
+      let _ = self.editors.modified.delta_decorations(self.modified_find_ids, [])
+    }
+  }
+  self.reset_find_state()
+}
+
+///|
+pub fn DiffEditorWidget::find_selection_seed(
   self : DiffEditorWidget,
-  original~ : Bool,
-  range : @base_common.Range,
-  source~ : String = "api",
-) -> Unit {
+) -> String? {
   if self.disposed {
-    return
+    return None
   }
-  let pane = if original {
-    self.editors.original
+  match self.editors.modified.find_selection_seed() {
+    Some(seed) => Some(seed)
+    None =>
+      if self.get_layout() is SideBySide {
+        self.editors.original.find_selection_seed()
+      } else {
+        None
+      }
+  }
+}
+
+///|
+fn DiffEditorWidget::collect_find_ranges(
+  self : DiffEditorWidget,
+  query : String,
+) -> (Array[@base_common.Range], Array[@base_common.Range]) {
+  guard !self.disposed &&
+    !query.is_empty() &&
+    self.get_model() is Some(diff_model) else {
+    return ([], [])
+  }
+  let mod_ranges = @code_widget.find_literal_ranges_in_lines(
+    diff_model.modified.get_lines_content(),
+    query,
+  )
+  let orig_ranges = if self.get_layout() is SideBySide {
+    let remaining = (5000 - mod_ranges.length()).max(0)
+    @code_widget.find_literal_ranges_in_lines(
+      diff_model.original.get_lines_content(),
+      query,
+      max_matches=remaining,
+    )
   } else {
-    self.editors.modified
+    []
   }
-  pane.set_position(range.get_start_position(), source~)
-  pane.reveal_range_in_center_if_outside_viewport(range)
+  (mod_ranges, orig_ranges)
+}
+
+///|
+fn DiffEditorWidget::apply_find_ranges(
+  self : DiffEditorWidget,
+  mod_ranges : Array[@base_common.Range],
+  orig_ranges : Array[@base_common.Range],
+  idx : Int32,
+  scroll~ : Bool,
+) -> (Int32, Int32) {
+  let total = mod_ranges.length() + orig_ranges.length()
+  if total <= 0 {
+    self.modified_find_ids = self.editors.modified.delta_decorations(
+      self.modified_find_ids,
+      [],
+    )
+    self.original_find_ids = self.editors.original.delta_decorations(
+      self.original_find_ids,
+      [],
+    )
+    self.find_active_index = -1
+    return (0, 0)
+  }
+  let clamped = (idx % total + total) % total
+  let active_in_mod = clamped < mod_ranges.length()
+  let orig_active_idx = clamped - mod_ranges.length()
+  self.modified_find_ids = self.editors.modified.delta_decorations(
+    self.modified_find_ids,
+    mod_ranges.mapi((i, range) => {
+      @code_widget.find_match_decoration(
+        range,
+        active=active_in_mod && i == clamped,
+      )
+    }),
+  )
+  self.original_find_ids = self.editors.original.delta_decorations(
+    self.original_find_ids,
+    orig_ranges.mapi((i, range) => {
+      @code_widget.find_match_decoration(
+        range,
+        active=!active_in_mod && i == orig_active_idx,
+      )
+    }),
+  )
+  self.find_active_index = clamped
+  if scroll {
+    if active_in_mod {
+      let active = mod_ranges[clamped]
+      self.editors.modified.set_position(
+        active.get_start_position(),
+        source="find",
+      )
+      self.editors.modified.reveal_range_in_center_if_outside_viewport(active)
+    } else {
+      let active = orig_ranges[orig_active_idx]
+      self.editors.original.set_position(
+        active.get_start_position(),
+        source="find",
+      )
+      self.editors.original.reveal_range_in_center_if_outside_viewport(active)
+    }
+  }
+  (clamped + 1, total)
+}
+
+///|
+pub fn DiffEditorWidget::find(
+  self : DiffEditorWidget,
+  query : String,
+  scroll~ : Bool = true,
+) -> (Int32, Int32) {
+  if self.disposed || query.is_empty() {
+    self.clear_find()
+    return (0, 0)
+  }
+  let (mod_ranges, orig_ranges) = self.collect_find_ranges(query)
+  let total = mod_ranges.length() + orig_ranges.length()
+  if total <= 0 {
+    self.find_query = query
+    return self.apply_find_ranges([], [], 0, scroll=false)
+  }
+  let idx = if !scroll &&
+    query == self.find_query &&
+    self.find_active_index >= 0 {
+    self.find_active_index.clamp(min=0, max=total - 1)
+  } else if !mod_ranges.is_empty() {
+    @code_widget.nearest_match_index(
+      mod_ranges,
+      self.editors.modified.find_anchor_position(),
+    )
+  } else {
+    @code_widget.nearest_match_index(
+      orig_ranges,
+      self.editors.original.find_anchor_position(),
+    )
+  }
+  self.find_query = query
+  self.apply_find_ranges(mod_ranges, orig_ranges, idx, scroll~)
+}
+
+///|
+pub fn DiffEditorWidget::find_next(
+  self : DiffEditorWidget,
+  backward~ : Bool = false,
+) -> (Int32, Int32) {
+  guard !self.disposed && !self.find_query.is_empty() else { return (0, 0) }
+  let (mod_ranges, orig_ranges) = self.collect_find_ranges(self.find_query)
+  let total = mod_ranges.length() + orig_ranges.length()
+  if total <= 0 {
+    return self.apply_find_ranges([], [], 0, scroll=false)
+  }
+  let base = if self.find_active_index >= 0 && self.find_active_index < total {
+    self.find_active_index
+  } else {
+    0
+  }
+  let delta = if backward { -1 } else { 1 }
+  self.apply_find_ranges(mod_ranges, orig_ranges, base + delta, scroll=true)
 }

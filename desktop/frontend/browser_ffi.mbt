@@ -82,3 +82,43 @@ extern "js" fn titlebar_error(message : String) -> Unit = "message => console.er
 // language = javascript
 extern "js" fn window_titlebar_overlay_visible() -> Bool =
   #| () => document.documentElement.classList.contains("native-titlebar-overlay")
+
+///|
+extern "js" fn has_dom_document() -> Bool =
+  #|() => typeof document === 'object'
+
+///|
+extern "js" fn focus_element_by_id(id : String, select : Bool) -> Unit =
+  #|(id, select) => {
+  #|  if (typeof document !== 'object') return;
+  #|  const el = document.getElementById(id);
+  #|  if (!el) return;
+  #|  el.focus({ preventScroll: true });
+  #|  if (select && typeof el.select === 'function') el.select();
+  #|}
+
+///|
+extern "js" fn blur_active_element_by_id(id : String) -> Unit =
+  #|id => {
+  #|  if (typeof document !== 'object') return;
+  #|  const el = document.getElementById(id);
+  #|  if (el && document.activeElement === el && typeof el.blur === 'function') el.blur();
+  #|}
+
+///|
+extern "js" fn dom_selection_seed_in(container_id : String) -> String =
+  #|id => {
+  #|  if (typeof window !== 'object' || typeof document !== 'object') return '';
+  #|  const root = document.getElementById(id);
+  #|  const sel = window.getSelection?.();
+  #|  if (!root || !sel || sel.isCollapsed || !sel.anchorNode || !sel.focusNode) return '';
+  #|  if (!root.contains(sel.anchorNode) || !root.contains(sel.focusNode)) return '';
+  #|  const text = sel.toString();
+  #|  return !text || text.length > 200 || text.includes('\n') || text.includes('\r') ? '' : text;
+  #|}
+
+///|
+extern "js" fn subscribe_found_in_page(
+  bridge : @js.Value,
+  on_event : (@js.Value) -> Unit,
+) -> () -> Unit = "(bridge, onEvent) => bridge.events.on('openseek.app.found_in_page', onEvent)"

@@ -106,6 +106,9 @@ struct CodeEditorWidget {
   /// The per-editor contribution owner around the registry's sole concrete
   /// instance map, including its two-phase disposal lifecycle.
   contributions : EditorContributions
+  mut find_decoration_ids : Array[String]
+  mut find_query : String
+  mut find_active_index : Int32
 }
 
 ///|
@@ -206,7 +209,13 @@ fn CodeEditorWidget::CodeEditorWidget(
     scroll_dirty: false,
     editor_id: next_editor_id(),
     contributions: EditorContributions(),
+    find_decoration_ids: [],
+    find_query: "",
+    find_active_index: -1,
   }
+  viewer.add_lifetime_disposable(
+    viewer.on_did_change_model(_ => viewer.reset_find_state()),
+  )
   // Marker decoration changes reach the render through the model's
   // decoration storage (`onDidChangeDecorations` → `ViewDecorationsChanged`);
   // this subscription only schedules the refresh without rebuilding the view model
@@ -895,6 +904,7 @@ pub fn CodeEditorWidget::dispose(self : CodeEditorWidget) -> Unit {
   // The contribution instances and CodeEditorWidget-lifetime store remain live until
   // after `onDidDispose` fires (they are owned by the source base store).
   self.overlay_widgets.clear()
+  self.reset_find_state()
   // The model detaches silently (no `onDidChangeModel`), but the owner-id
   // sweep still runs (`_postDetachModelCleanup`).
   match self.detach_model() {

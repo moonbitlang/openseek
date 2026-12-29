@@ -38,8 +38,6 @@ pub fn apply_font_size(Double) -> @cmd.Cmd
 
 pub fn apply_language(@i18n.Locale) -> @cmd.Cmd
 
-pub fn apply_preview_model_find(PreviewFindSurface, String, Int32, scroll~ : Bool) -> (Int32, Int32)
-
 pub fn apply_theme(String) -> @cmd.Cmd
 
 pub fn basename(@pathx.Relative) -> String
@@ -64,8 +62,6 @@ pub fn close_history_diff(State, @dock.GitHistoryDiff) -> State
 
 pub fn editor_classes(State, Ctx) -> String
 
-pub fn find_literal_ranges_in_lines(ArrayView[String], String, max_matches? : Int32) -> Array[@common.Range]
-
 pub fn focus_office_find_input() -> @cmd.Cmd
 
 pub fn forget_cloud_files(State, String, session? : String) -> (State, @cmd.Cmd)
@@ -83,6 +79,10 @@ pub fn open_file(@cmd.Emit[Msg], State, Ctx, @common.Uri, file_link_generation? 
 pub fn open_history_diff(@cmd.Emit[Msg], State, Ctx, @dock.GitHistoryDiff) -> (@cmd.Cmd, State)
 
 pub fn panel_toggle_cmds(@cmd.Emit[Msg], State, Ctx, opening~ : Bool) -> (@cmd.Cmd, State)
+
+pub fn preview_model_find(code_viewer~ : Bool, String, scroll? : Bool) -> (Int32, Int32)
+
+pub fn preview_model_find_next(code_viewer~ : Bool, backward~ : Bool) -> (Int32, Int32)
 
 pub fn preview_selection_seed(PreviewFindSurface) -> String?
 
@@ -685,10 +685,10 @@ pub(all) enum PdfWriteState {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PreviewFindSurface {
-  ViewerModel
-  LineDiffModel
-  DomContainer(String)
-  OfficeInput
+  CodeViewer(label~ : String, revision~ : String)
+  LineDiffViewer(label~ : String, revision~ : String)
+  PageDom(label~ : String)
+  OfficeToolbar
 }
 
 #derive(Eq)

@@ -772,6 +772,19 @@ pub let app_focused_browser : Command[
 ] = Command("app.focused_browser")
 
 ///|
+/// Drive Chromium native find-in-page on this desktop window's main document.
+pub let app_find_in_page : Command[
+  @protocol.AppFindInPagePayload,
+  @protocol.AppFindInPageReply,
+] = Command("app.find_in_page")
+
+///|
+pub let app_stop_find_in_page : Command[
+  @protocol.AppStopFindInPagePayload,
+  @protocol.EmptyReply,
+] = Command("app.stop_find_in_page")
+
+///|
 /// Query the local OS preference independently of the window appearance.
 /// Window-only: a relay browser follows its own media query.
 pub let app_system_appearance : Command[

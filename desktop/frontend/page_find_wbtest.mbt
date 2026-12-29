@@ -2,6 +2,8 @@
 fn model_with_loaded_preview(
   base : Model,
   relative_path : String,
+  content~ : String = "fn demo() { demo }",
+  sig~ : String = "v1",
 ) -> (Model, @common.Uri) {
   let ctx = file_ctx(base)
   let uri = @common.Uri::from(
@@ -15,7 +17,7 @@ fn model_with_loaded_preview(
   let docs = base.file_panel.docs.copy()
   docs[uri] = {
     name: relative_path,
-    state: @fileeditor.TabLoaded(content="fn demo() { demo }", sig="v1"),
+    state: @fileeditor.TabLoaded(content~, sig~),
     review: None,
     stale: false,
   }
@@ -51,108 +53,126 @@ test "Cmd/Ctrl+F maps to FindRequested while Cmd/Ctrl+Shift+F keeps ExplorerSear
 }
 
 ///|
-test "FindRequested searches Transcript when no preview document is open without opening ExplorerSearch" {
+test "Web console lets browser native Find handle DOM surfaces while intercepting virtualized editors" {
   let dispatch = test_dispatch()
-  let base = test_model()
-  assert_false(base.right_panel_open)
-  assert_false(base.page_find.is_open())
+  let web_base = { ..test_model(), is_desktop: false, }
 
-  let (_, opened) = update(dispatch, FindRequested, base)
-  assert_true(opened.page_find.is_open())
-  assert_eq(opened.page_find.target(), @page_find.Transcript)
-  assert_false(opened.right_panel_open)
+  // Transcript-only on Web passes through to the browser's own Find bar.
+  let (intercept_chat, cmd_chat) = web_base.shortcut_find_decision(dispatch)
+  assert_false(intercept_chat)
+  assert_true(cmd_chat is None)
 
-  // Even when the right panel is open on ExplorerSearch (FilePicker tab, no active file),
-  // Cmd/Ctrl+F still searches Transcript rather than failing.
-  let (_, picker) = update(dispatch, ExplorerRequested(ExplorerSearch), base)
-  assert_true(picker.right_panel_open)
-  let (_, find_in_picker) = update(dispatch, FindRequested, picker)
-  assert_true(find_in_picker.page_find.is_open())
-  assert_eq(find_in_picker.page_find.target(), @page_find.Transcript)
+  // Virtualized code viewer on Web IS intercepted by the in-app editor Find bar.
+  let (web_with_code, uri) = model_with_loaded_preview(web_base, "main.mbt")
+  last_reading_pane.val = PreviewPane
+  let (intercept_code, cmd_code) = web_with_code.shortcut_find_decision(
+    dispatch,
+  )
+  assert_true(intercept_code)
+  assert_true(cmd_code is Some(_))
+
+  let (_, opened_code) = update(dispatch, FindRequested, web_with_code)
+  assert_true(
+    opened_code.page_find
+    is Some(
+      {
+        pane: PreviewPane,
+        backend: EditorCode,
+        document_name: Some("main.mbt"),
+        ..
+      },
+    ),
+  )
+
+  // Rendered Markdown on Web passes through to browser Find and dismisses any
+  // previously open virtualized-editor Find bar.
+  let (web_with_md, _) = model_with_loaded_preview(opened_code, "README.md")
+  let _ = uri
+  last_reading_pane.val = PreviewPane
+  let (intercept_md, cmd_md) = web_with_md.shortcut_find_decision(dispatch)
+  assert_false(intercept_md)
+  assert_true(cmd_md is Some(_))
 }
 
 ///|
-test "FindRequested routes between Preview and Transcript by active reading pane and auto-dismisses on scope or overlay transitions" {
+test "Desktop routes between EditorCode and ProtonPage with explicit scope labels and auto-dismiss" {
   let dispatch = test_dispatch()
-  let (with_file, uri) = model_with_loaded_preview(test_model(), "main.mbt")
+  let desktop_base = { ..test_model(), is_desktop: true, }
 
-  // Default reading pane prefers Preview when a searchable file is open.
-  last_reading_pane.val = @page_find.Preview
-  let (_, on_preview) = update(dispatch, FindRequested, with_file)
-  assert_true(on_preview.page_find.is_open())
-  assert_eq(on_preview.page_find.target(), @page_find.Preview)
-  assert_eq(on_preview.page_find.scope(), "code:" + uri.to_string())
-
-  // Query, count, step, and close lifecycle.
-  let (_, queried) = update(
-    dispatch,
-    PageFind(@page_find.QueryChanged("demo")),
-    on_preview,
-  )
-  let (_, counted) = update(
-    dispatch,
-    PageFind(
-      @page_find.Counted(
-        scope=queried.page_find.scope(),
-        query="demo",
-        current=1,
-        total=2,
-      ),
+  // Transcript-only on Desktop uses Proton native find_in_page without opening ExplorerSearch.
+  let (_, chat_find) = update(dispatch, FindRequested, desktop_base)
+  assert_false(chat_find.right_panel_open)
+  assert_true(
+    chat_find.page_find
+    is Some(
+      { pane: TranscriptPane, backend: ProtonPage, document_name: None, .. },
     ),
-    queried,
   )
-  assert_eq(counted.page_find.index(), 0)
-  let (_, stepped) = update(dispatch, PageFind(@page_find.Step(false)), counted)
-  assert_eq(stepped.page_find.index(), 1)
-
-  // When the user clicks in Transcript in split view, Cmd/Ctrl+F re-targets Transcript
-  // and carries the current query over cleanly.
-  last_reading_pane.val = @page_find.Transcript
-  let (_, on_transcript) = update(dispatch, FindRequested, stepped)
-  assert_true(on_transcript.page_find.is_open())
-  assert_eq(on_transcript.page_find.target(), @page_find.Transcript)
-  assert_eq(on_transcript.page_find.query(), "demo")
-
-  // When the right panel is expanded, Transcript is covered so Cmd/Ctrl+F falls back to Preview.
-  let expanded = { ..on_transcript, right_panel_expanded: true, }
-  let (_, expanded_after_close) = update(
-    dispatch,
-    PageFind(@page_find.Close),
-    expanded,
+  assert_eq(
+    page_find_placeholder(SimplifiedChinese, None),
+    "在对话中查找",
   )
-  assert_false(expanded_after_close.page_find.is_open())
-  last_reading_pane.val = @page_find.Transcript
-  let (_, forced_preview) = update(
-    dispatch,
-    FindRequested,
-    expanded_after_close,
+
+  // Opening a code file routes Cmd/Ctrl+F to EditorCode with filename placeholder.
+  let (with_code, uri) = model_with_loaded_preview(desktop_base, "main.mbt")
+  last_reading_pane.val = PreviewPane
+  let (_, code_find) = update(dispatch, FindRequested, with_code)
+  assert_true(
+    code_find.page_find
+    is Some(
+      {
+        pane: PreviewPane,
+        backend: EditorCode,
+        document_name: Some("main.mbt"),
+        revision: "v1",
+        ..
+      },
+    ),
   )
-  assert_true(forced_preview.page_find.is_open())
-  assert_eq(forced_preview.page_find.target(), @page_find.Preview)
+  assert_eq(
+    page_find_placeholder(SimplifiedChinese, Some("main.mbt")),
+    "在 main.mbt 中查找",
+  )
 
-  // Closing the right panel while Preview Find is open auto-dismisses Find.
-  let (_, panel_closed) = update(dispatch, CloseRightPanel, forced_preview)
-  assert_false(panel_closed.page_find.is_open())
+  // Disk reload updates the session's revision so editor decorations refresh silently.
+  let docs_v2 = code_find.file_panel.docs.copy()
+  docs_v2[uri] = {
+    name: "main.mbt",
+    state: @fileeditor.TabLoaded(content="fn demo() { demo + demo }", sig="v2"),
+    review: None,
+    stale: false,
+  }
+  let (_, reloaded) = reconcile_page_find(code_find, {
+    ..code_find,
+    file_panel: { ..code_find.file_panel, docs: docs_v2, },
+  })
+  assert_true(reloaded.page_find is Some({ revision: "v2", .. }))
 
-  // Opening a covering modal (e.g. Settings) while Transcript Find is open auto-dismisses Find.
-  let (_, reopened_transcript) = update(dispatch, FindRequested, panel_closed)
-  assert_true(reopened_transcript.page_find.is_open())
-  let (_, modal_opened) = update(dispatch, OpenSetup, reopened_transcript)
-  assert_false(modal_opened.page_find.is_open())
+  // Clicking Transcript in split view switches to ProtonPage on Transcript.
+  last_reading_pane.val = TranscriptPane
+  let (_, split_chat_find) = update(dispatch, FindRequested, reloaded)
+  assert_true(
+    split_chat_find.page_find
+    is Some({ pane: TranscriptPane, backend: ProtonPage, .. }),
+  )
 
-  // Maximized terminal covers both reading panes and blocks/dismisses page Find.
-  let (_, term_opened) = update(dispatch, ToggleTerminal, reopened_transcript)
+  // Closing right panel, opening Settings modal, or maximizing terminal dismisses Find.
+  let (_, closed_panel) = update(dispatch, CloseRightPanel, reloaded)
+  assert_true(closed_panel.page_find is None)
+
+  let (_, modal_opened) = update(dispatch, OpenSetup, split_chat_find)
+  assert_true(modal_opened.page_find is None)
+
+  let (_, term_opened) = update(dispatch, ToggleTerminal, split_chat_find)
   let (_, term_max) = update(
     dispatch,
     TerminalPanelAction(@terminal.ToggleMaximized),
     term_opened,
   )
-  assert_false(term_max.page_find.is_open())
-  assert_false(term_max.can_trigger_find())
+  assert_true(term_max.page_find is None)
 
-  // Ready PDF/Office tabs delegate Cmd/Ctrl+F to their existing toolbar find input
-  // instead of opening a duplicate floating bar.
-  let pdf_docs = with_file.file_panel.docs.copy()
+  // Ready PDF delegates to toolbar find input instead of opening floating Find bar.
+  let pdf_docs = with_code.file_panel.docs.copy()
   pdf_docs[uri] = {
     name: "guide.pdf",
     state: @fileeditor.TabPdf(
@@ -178,11 +198,54 @@ test "FindRequested routes between Preview and Transcript by active reading pane
     stale: false,
   }
   let with_pdf = {
-    ..with_file,
-    page_find: reopened_transcript.page_find,
-    file_panel: { ..with_file.file_panel, docs: pdf_docs, },
+    ..split_chat_find,
+    file_panel: { ..with_code.file_panel, docs: pdf_docs, },
   }
-  last_reading_pane.val = @page_find.Preview
+  last_reading_pane.val = PreviewPane
   let (_, pdf_find) = update(dispatch, FindRequested, with_pdf)
-  assert_false(pdf_find.page_find.is_open())
+  assert_true(pdf_find.page_find is None)
+}
+
+///|
+test "resolve_proton_find_result subtracts and skips the trailing find-input self-match" {
+  // Only the find input itself matched (matches == 1) -> 0 real matches, clear highlight.
+  assert_true(
+    resolve_proton_find_result(
+      {
+        request_id: 1,
+        active_match_ordinal: 1,
+        matches: 1,
+        final_update: true,
+      },
+      already_skipped=false,
+    )
+    is ClearSelfOnly,
+  )
+
+  // 3 real matches + 1 trailing input self-match (matches == 4):
+  // Ordinals 1..3 report (1..3, 3); ordinal 4 triggers one automatic wrap-skip.
+  assert_true(
+    resolve_proton_find_result(
+      {
+        request_id: 2,
+        active_match_ordinal: 2,
+        matches: 4,
+        final_update: true,
+      },
+      already_skipped=false,
+    )
+    is Settled(current=2, total=3),
+  )
+  assert_true(
+    resolve_proton_find_result(
+      {
+        request_id: 2,
+        active_match_ordinal: 4,
+        matches: 4,
+        final_update: true,
+      },
+      already_skipped=false,
+    )
+    is SkipTrailingSelf,
+  )
 }

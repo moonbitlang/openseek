@@ -22,6 +22,12 @@ import {
 // Values
 pub fn code_editor_references_preview_factory(CodeEditorServices, CodeEditorOptions) -> @moonbitlang/editor/internal/viewer/contrib/references/browser.ReferencesPeekPreviewFactory
 
+pub fn find_literal_ranges_in_lines(ArrayView[String], String, max_matches? : Int32) -> Array[@common.Range]
+
+pub fn find_match_decoration(@common.Range, active~ : Bool) -> @model.ModelDeltaDecoration
+
+pub fn nearest_match_index(ArrayView[@common.Range], @common.Position) -> Int32
+
 pub fn overlay_widget(String, @dom.Element) -> @moonbitlang/editor/viewer/browser.OverlayWidget
 
 pub fn view_zone(Int32, @dom.Element, after_column? : Int32, after_column_affinity? : @model.PositionAffinity, show_in_hidden_areas? : Bool, ignore_hidden_area_source? : String, ordinal? : Int32, suppress_mouse_down? : Bool, height_in_lines? : Double, height_in_px? : Double, min_width_in_px? : Double, margin_dom_node? : @dom.Element, on_dom_node_top? : (Double) -> Unit raise, on_dom_node_layout? : (Bool, Double) -> Unit raise, on_computed_height? : (Double) -> Unit raise) -> @moonbitlang/editor/viewer/browser.ViewZone
@@ -183,6 +189,7 @@ pub fn CodeEditorWidget::after_next_render(Self, () -> Unit) -> @common.Disposab
 pub fn CodeEditorWidget::apply_managed_view_zones(Self, Array[String], Array[ManagedCodeEditorViewZoneSpec], Int32) -> Array[String]
 pub fn CodeEditorWidget::capture_stable_viewport_state(Self) -> StableCodeEditorViewportState?
 pub fn CodeEditorWidget::change_view_zones(Self, (@moonbitlang/editor/viewer/browser.ViewZoneChangeAccessor) -> Unit raise) -> Unit
+pub fn CodeEditorWidget::clear_find(Self) -> Unit
 pub fn CodeEditorWidget::create(@dom.Element, services? : CodeEditorServices, options? : CodeEditorOptions, contributions~ : CodeEditorContributionDescriptors) -> Self
 pub fn CodeEditorWidget::create_decorations_collection(Self, decorations? : Array[@model.ModelDeltaDecoration]) -> EditorDecorationsCollection
 pub fn CodeEditorWidget::create_overview_ruler(Self, external_host? : @dom.Element, minimum_marker_height? : Double, on_select? : (Int32) -> Unit) -> CodeEditorOverviewRuler
@@ -190,6 +197,10 @@ pub fn CodeEditorWidget::delegate_scroll_from_mouse_wheel_event(Self, @dom.Event
 pub fn CodeEditorWidget::delegate_vertical_scrollbar_pointer_down(Self, @dom.Event) -> Unit
 pub fn CodeEditorWidget::delta_decorations(Self, Array[String], Array[@model.ModelDeltaDecoration]) -> Array[String]
 pub fn CodeEditorWidget::dispose(Self) -> Unit
+pub fn CodeEditorWidget::find(Self, String, scroll? : Bool) -> (Int32, Int32)
+pub fn CodeEditorWidget::find_anchor_position(Self) -> @common.Position
+pub fn CodeEditorWidget::find_next(Self, backward? : Bool) -> (Int32, Int32)
+pub fn CodeEditorWidget::find_selection_seed(Self) -> String?
 pub fn CodeEditorWidget::focus(Self) -> Unit
 pub fn CodeEditorWidget::fold_top_level(Self) -> Unit
 pub fn CodeEditorWidget::geometry_snapshot(Self, Array[String]) -> CodeEditorGeometrySnapshot?

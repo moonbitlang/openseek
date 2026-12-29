@@ -253,6 +253,33 @@ pub fn Viewer::remove_decorations(
 }
 
 ///|
+pub fn Viewer::find(
+  self : Viewer,
+  query : String,
+  scroll~ : Bool = true,
+) -> (Int32, Int32) {
+  self.widget.find(query, scroll~)
+}
+
+///|
+pub fn Viewer::find_next(
+  self : Viewer,
+  backward~ : Bool = false,
+) -> (Int32, Int32) {
+  self.widget.find_next(backward~)
+}
+
+///|
+pub fn Viewer::clear_find(self : Viewer) -> Unit {
+  self.widget.clear_find()
+}
+
+///|
+pub fn Viewer::find_selection_seed(self : Viewer) -> String? {
+  self.widget.find_selection_seed()
+}
+
+///|
 pub fn Viewer::create_decorations_collection(
   self : Viewer,
   decorations~ : Array[@model.ModelDeltaDecoration] = [],

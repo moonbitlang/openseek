@@ -1,29 +1,58 @@
 ///|
-priv enum ResolvedFindTarget {
-  TranscriptTarget(scope~ : String)
-  PreviewTarget(surface~ : @fileeditor.PreviewFindSurface, scope~ : String)
+const PageFindInputId : String = "page-find-input"
+
+///|
+#derive(Eq, Debug)
+enum PageFindPane {
+  TranscriptPane
+  PreviewPane
 }
 
 ///|
-/// Tracks the most recently clicked reading pane so Cmd/Ctrl+F routes naturally
-/// in split view even when `#transcript` prose leaves `activeElement` on `body`.
-let last_reading_pane : Ref[@page_find.Target] = Ref(@page_find.Preview)
+fn PageFindPane::wire(self : PageFindPane) -> String {
+  match self {
+    TranscriptPane => "transcript"
+    PreviewPane => "preview"
+  }
+}
 
 ///|
-// language = javascript
-extern "js" fn has_dom_document() -> Bool =
-  #|() => typeof document === "object"
+#derive(Eq, Debug)
+enum PageFindBackend {
+  EditorCode
+  EditorLineDiff
+  ProtonPage
+}
 
 ///|
-// language = javascript
-extern "js" fn blur_page_find_input() -> Unit =
-  #|() => {
-  #|  if (typeof document !== "object") return;
-  #|  const el = document.getElementById("page-find-input");
-  #|  if (el && document.activeElement === el && typeof el.blur === "function") {
-  #|    el.blur();
-  #|  }
-  #|}
+#derive(Eq, Debug)
+struct PageFindSession {
+  generation : Int32
+  pane : PageFindPane
+  backend : PageFindBackend
+  scope : String
+  document_name : String?
+  revision : String
+  seed : String?
+}
+
+///|
+priv enum FindAction {
+  FocusOfficeToolbar
+  OpenWidget(
+    pane~ : PageFindPane,
+    backend~ : PageFindBackend,
+    scope~ : String,
+    document_name~ : String?,
+    revision~ : String,
+  )
+  BrowserPassthrough
+}
+
+///|
+/// Remembers the most recently clicked reading pane (`#transcript` vs `.editor`).
+/// Typing in `.composer` deliberately does not overwrite an open preview pane.
+let last_reading_pane : Ref[PageFindPane] = Ref(PreviewPane)
 
 ///|
 fn record_reading_pane_pointer_target(raw : @dom.EventTarget) -> Unit {
@@ -35,9 +64,9 @@ fn record_reading_pane_pointer_target(raw : @dom.EventTarget) -> Unit {
     return
   }
   if element.closest(".editor") is Some(_) {
-    last_reading_pane.val = @page_find.Preview
-  } else if element.closest("main") is Some(_) {
-    last_reading_pane.val = @page_find.Transcript
+    last_reading_pane.val = PreviewPane
+  } else if element.closest("#transcript") is Some(_) {
+    last_reading_pane.val = TranscriptPane
   }
 }
 
@@ -57,17 +86,17 @@ fn find_shortcut_blocked_by_focus() -> Bool {
 }
 
 ///|
-fn preferred_find_pane(state : @page_find.State) -> @page_find.Target {
+fn preferred_find_pane(session : PageFindSession?) -> PageFindPane {
   if has_dom_document() && @dom.document().get_active_element() is Some(element) {
-    if state.is_open() &&
-      element.get_attribute("id") == Some(@page_find.InputId) {
-      return state.target()
+    if session is Some(active) &&
+      element.get_attribute("id") == Some(PageFindInputId) {
+      return active.pane
     }
     if element.closest(".editor") is Some(_) {
-      return @page_find.Preview
+      return PreviewPane
     }
-    if element.closest("main") is Some(_) {
-      return @page_find.Transcript
+    if element.closest("#transcript") is Some(_) {
+      return TranscriptPane
     }
   }
   last_reading_pane.val
@@ -104,233 +133,236 @@ fn Model::preview_find_surface(
 }
 
 ///|
-fn Model::can_trigger_find(self : Model) -> Bool {
-  self.transcript_find_scope() is Some(_) ||
-  self.preview_find_surface() is Some(_)
-}
-
-///|
-fn Model::resolve_find_target(
+fn Model::resolve_find_action(
   self : Model,
-  prefer : @page_find.Target,
-) -> ResolvedFindTarget? {
+  prefer : PageFindPane,
+) -> FindAction? {
   let transcript = self.transcript_find_scope()
   let preview = self.preview_find_surface()
-  match (prefer, transcript, preview) {
-    (@page_find.Transcript, Some(scope), _) => Some(TranscriptTarget(scope~))
-    (@page_find.Preview, _, Some((surface, scope))) =>
-      Some(PreviewTarget(surface~, scope~))
-    (_, Some(scope), None) => Some(TranscriptTarget(scope~))
-    (_, None, Some((surface, scope))) => Some(PreviewTarget(surface~, scope~))
+  let chosen_preview = match (prefer, transcript, preview) {
+    (TranscriptPane, Some(scope), _) =>
+      return Some(
+        if self.is_desktop {
+          OpenWidget(
+            pane=TranscriptPane,
+            backend=ProtonPage,
+            scope~,
+            document_name=None,
+            revision="",
+          )
+        } else {
+          BrowserPassthrough
+        },
+      )
+    (PreviewPane, _, Some(pair)) => Some(pair)
+    (_, Some(scope), None) =>
+      return Some(
+        if self.is_desktop {
+          OpenWidget(
+            pane=TranscriptPane,
+            backend=ProtonPage,
+            scope~,
+            document_name=None,
+            revision="",
+          )
+        } else {
+          BrowserPassthrough
+        },
+      )
+    (_, None, Some(pair)) => Some(pair)
     (_, None, None) => None
   }
-}
-
-///|
-fn Model::active_find_for_open_state(
-  self : Model,
-  state : @page_find.State,
-) -> ResolvedFindTarget? {
-  guard state.is_open() else { return None }
-  match state.target() {
-    @page_find.Transcript =>
-      self
-      .transcript_find_scope()
-      .filter(scope => scope == state.scope())
-      .map(scope => TranscriptTarget(scope~))
-    @page_find.Preview =>
-      match self.preview_find_surface() {
-        Some((OfficeInput, _)) => None
-        Some((surface, scope)) if scope == state.scope() =>
-          Some(PreviewTarget(surface~, scope~))
-        _ => None
-      }
+  guard chosen_preview is Some((surface, scope)) else { return None }
+  match surface {
+    OfficeToolbar => Some(FocusOfficeToolbar)
+    CodeViewer(label~, revision~) =>
+      Some(
+        OpenWidget(
+          pane=PreviewPane,
+          backend=EditorCode,
+          scope~,
+          document_name=Some(label),
+          revision~,
+        ),
+      )
+    LineDiffViewer(label~, revision~) =>
+      Some(
+        OpenWidget(
+          pane=PreviewPane,
+          backend=EditorLineDiff,
+          scope~,
+          document_name=Some(label),
+          revision~,
+        ),
+      )
+    PageDom(label~) =>
+      Some(
+        if self.is_desktop {
+          OpenWidget(
+            pane=PreviewPane,
+            backend=ProtonPage,
+            scope~,
+            document_name=Some(label),
+            revision="",
+          )
+        } else {
+          BrowserPassthrough
+        },
+      )
   }
 }
 
 ///|
-fn clear_find_side_effects_cmd() -> @cmd.Cmd {
+/// Evaluate a Cmd/Ctrl+F chord at keydown time. On Web, DOM surfaces return
+/// `(false, ...)` so the browser's own native Find bar opens unimpeded while
+/// still dismissing any earlier virtualized-editor Find bar.
+fn Model::shortcut_find_decision(
+  self : Model,
+  emit : @cmd.Emit[Msg],
+) -> (Bool, @cmd.Cmd?) {
+  let prefer = preferred_find_pane(self.page_find)
+  match self.resolve_find_action(prefer) {
+    None => (false, None)
+    Some(BrowserPassthrough) =>
+      if self.page_find is Some(_) {
+        (false, Some(emit(ClosePageFind)))
+      } else {
+        (false, None)
+      }
+    Some(FocusOfficeToolbar | OpenWidget(..)) =>
+      (true, Some(emit(FindRequested)))
+  }
+}
+
+///|
+fn stop_proton_find_cmd(clear_selection~ : Bool = true) -> @cmd.Cmd {
   @cmd.custom_cmd(_ => {
-    @page_find.clear_dom_find()
-    @fileeditor.clear_preview_model_find(restore_focus=false)
+    if @interop.openseek_api() is Some(_) {
+      @js.Promise::from_async(() => {
+        let _ = @interop.bridge_request(
+          @interop.ChannelId::Local,
+          @commands.app_stop_find_in_page,
+          { clear_selection, },
+        ) catch {
+          _ => return
+        }
+      })
+      |> ignore
+    }
   })
 }
 
 ///|
-fn run_find_for_resolved(
-  dispatch : @cmd.Emit[Msg],
-  resolved : ResolvedFindTarget,
-  state : @page_find.State,
-  scroll~ : Bool,
+fn cleanup_backend_cmd(
+  backend : PageFindBackend,
+  restore_focus~ : Bool,
 ) -> @cmd.Cmd {
-  match resolved {
-    TranscriptTarget(scope~) =>
-      @page_find.dom_find_command(
-        "transcript",
-        scope,
-        state.query(),
-        state.index(),
-        scroll~,
-        dispatch.map(m => PageFind(m)),
-      )
-    PreviewTarget(surface=DomContainer(container_id), scope~) =>
-      @page_find.dom_find_command(
-        container_id,
-        scope,
-        state.query(),
-        state.index(),
-        scroll~,
-        dispatch.map(m => PageFind(m)),
-      )
-    PreviewTarget(surface~, scope~) => {
-      let query = state.query()
-      let target_index = state.index()
+  match backend {
+    ProtonPage =>
+      @cmd.batch([
+        stop_proton_find_cmd(clear_selection=true),
+        @cmd.custom_cmd(
+          _ => if restore_focus { blur_active_element_by_id(PageFindInputId) },
+          kind=@cmd.after_render,
+        ),
+      ])
+    EditorCode | EditorLineDiff =>
       @cmd.custom_cmd(
-        scheduler => {
-          let (current, total) = @fileeditor.apply_preview_model_find(
-            surface,
-            query,
-            target_index,
-            scroll~,
-          )
-          scheduler.add(
-            dispatch(
-              PageFind(@page_find.Counted(scope~, query~, current~, total~)),
-            ),
-          )
-        },
+        _ => @fileeditor.clear_preview_model_find(restore_focus~),
         kind=@cmd.after_render,
       )
+  }
+}
+
+///|
+fn selection_seed_for_action(
+  pane : PageFindPane,
+  backend : PageFindBackend,
+) -> String? {
+  match backend {
+    EditorCode =>
+      @fileeditor.preview_selection_seed(CodeViewer(label="", revision=""))
+    EditorLineDiff =>
+      @fileeditor.preview_selection_seed(LineDiffViewer(label="", revision=""))
+    ProtonPage => {
+      let id = match pane {
+        TranscriptPane => "transcript"
+        PreviewPane => "markdown-viewer-host"
+      }
+      let raw = dom_selection_seed_in(id)
+      if raw.is_empty() {
+        let fallback = dom_selection_seed_in("semantic-review-host")
+        if fallback.is_empty() {
+          None
+        } else {
+          Some(fallback)
+        }
+      } else {
+        Some(raw)
+      }
     }
   }
 }
 
 ///|
-fn handle_find_requested(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> (@cmd.Cmd, Model) {
-  guard model.resolve_find_target(preferred_find_pane(model.page_find))
-    is Some(resolved) else {
+fn handle_find_requested(model : Model) -> (@cmd.Cmd, Model) {
+  let prefer = preferred_find_pane(model.page_find)
+  guard model.resolve_find_action(prefer) is Some(action) else {
     return (@cmd.none, model)
   }
-  if resolved is PreviewTarget(surface=OfficeInput, ..) {
-    let cleanup = if model.page_find.is_open() {
-      clear_find_side_effects_cmd()
-    } else {
-      @cmd.none
-    }
-    return (
-      @cmd.batch([cleanup, @fileeditor.focus_office_find_input()]),
-      { ..model, page_find: model.page_find.dismissed(), },
-    )
-  }
-  let (target, scope, seed, uses_dom) = match resolved {
-    TranscriptTarget(scope~) =>
-      (
-        @page_find.Transcript,
-        scope,
-        @page_find.selection_seed_in("transcript"),
-        true,
-      )
-    PreviewTarget(surface~, scope~) => {
-      let seed = match surface {
-        DomContainer(id) => @page_find.selection_seed_in(id)
-        ViewerModel | LineDiffModel | OfficeInput =>
-          @fileeditor.preview_selection_seed(surface)
+  match action {
+    BrowserPassthrough =>
+      if model.page_find is Some(prev) {
+        (
+          cleanup_backend_cmd(prev.backend, restore_focus=false),
+          { ..model, page_find: None, },
+        )
+      } else {
+        (@cmd.none, model)
       }
-      (@page_find.Preview, scope, seed, surface is DomContainer(_))
+    FocusOfficeToolbar => {
+      let cleanup = match model.page_find {
+        Some(prev) => cleanup_backend_cmd(prev.backend, restore_focus=false)
+        None => @cmd.none
+      }
+      (
+        @cmd.batch([cleanup, @fileeditor.focus_office_find_input()]),
+        { ..model, page_find: None, },
+      )
+    }
+    OpenWidget(pane~, backend~, scope~, document_name~, revision~) => {
+      last_reading_pane.val = pane
+      let switch_cleanup = match model.page_find {
+        Some(prev) if prev.backend != backend =>
+          cleanup_backend_cmd(prev.backend, restore_focus=false)
+        _ => @cmd.none
+      }
+      let next_seq = model.page_find_seq + 1
+      let seed = selection_seed_for_action(pane, backend)
+      let session : PageFindSession = {
+        generation: next_seq,
+        pane,
+        backend,
+        scope,
+        document_name,
+        revision,
+        seed,
+      }
+      (
+        switch_cleanup,
+        { ..model, page_find: Some(session), page_find_seq: next_seq, },
+      )
     }
   }
-  last_reading_pane.val = target
-  let next_find = model.page_find.open_for(target, scope, seed?)
-  let switch_cleanup = @cmd.custom_cmd(_ => {
-    if uses_dom {
-      @fileeditor.clear_preview_model_find(restore_focus=false)
-    } else {
-      @page_find.clear_dom_find()
-    }
-  })
-  let search_cmd = if next_find.query().is_empty() {
-    clear_find_side_effects_cmd()
-  } else {
-    run_find_for_resolved(dispatch, resolved, next_find, scroll=true)
-  }
-  (
-    @cmd.batch([
-      switch_cleanup,
-      search_cmd,
-      @page_find.focus_input_after_render(select=true),
-    ]),
-    { ..model, page_find: next_find, },
-  )
 }
 
 ///|
-fn handle_page_find_msg(
-  dispatch : @cmd.Emit[Msg],
-  msg : @page_find.Msg,
-  model : Model,
-) -> (@cmd.Cmd, Model) {
-  match msg {
-    @page_find.Close => {
-      guard model.page_find.is_open() else { return (@cmd.none, model) }
-      let restore_preview = model.page_find.target() is @page_find.Preview
-      let cmd = @cmd.custom_cmd(
-        _ => {
-          @page_find.clear_dom_find()
-          @fileeditor.clear_preview_model_find(restore_focus=restore_preview)
-          if !restore_preview {
-            blur_page_find_input()
-          }
-        },
-        kind=@cmd.after_render,
-      )
-      (cmd, { ..model, page_find: model.page_find.dismissed(), })
-    }
-    @page_find.Counted(scope~, query~, current~, total~) =>
-      (
-        @cmd.none,
-        {
-          ..model,
-          page_find: model.page_find.counted(scope~, query~, current~, total~),
-        },
-      )
-    @page_find.QueryChanged(query) => {
-      guard model.page_find.is_open() else { return (@cmd.none, model) }
-      let next_find = model.page_find.with_query(query)
-      match model.active_find_for_open_state(next_find) {
-        Some(resolved) =>
-          (
-            run_find_for_resolved(dispatch, resolved, next_find, scroll=true),
-            { ..model, page_find: next_find, },
-          )
-        None =>
-          (
-            clear_find_side_effects_cmd(),
-            { ..model, page_find: next_find.dismissed(), },
-          )
-      }
-    }
-    @page_find.Step(backward) => {
-      guard model.page_find.is_open() && !model.page_find.query().is_empty() else {
-        return (@cmd.none, model)
-      }
-      let next_find = model.page_find.stepped(backward~)
-      match model.active_find_for_open_state(next_find) {
-        Some(resolved) =>
-          (
-            run_find_for_resolved(dispatch, resolved, next_find, scroll=true),
-            { ..model, page_find: next_find, },
-          )
-        None =>
-          (
-            clear_find_side_effects_cmd(),
-            { ..model, page_find: next_find.dismissed(), },
-          )
-      }
-    }
-  }
+fn handle_close_page_find(model : Model) -> (@cmd.Cmd, Model) {
+  guard model.page_find is Some(prev) else { return (@cmd.none, model) }
+  (
+    cleanup_backend_cmd(prev.backend, restore_focus=true),
+    { ..model, page_find: None, },
+  )
 }
 
 ///|
@@ -338,14 +370,586 @@ fn reconcile_page_find(previous : Model, model : Model) -> (@cmd.Cmd, Model) {
   let prev_preview_scope = previous.preview_find_surface().map(pair => pair.1)
   let next_preview_scope = model.preview_find_surface().map(pair => pair.1)
   if next_preview_scope is Some(_) && next_preview_scope != prev_preview_scope {
-    last_reading_pane.val = @page_find.Preview
+    last_reading_pane.val = PreviewPane
   }
-  if model.page_find.is_open() &&
-    model.active_find_for_open_state(model.page_find) is None {
-    return (
-      clear_find_side_effects_cmd(),
-      { ..model, page_find: model.page_find.dismissed(), },
+  guard model.page_find is Some(active) else { return (@cmd.none, model) }
+  let refreshed : PageFindSession? = match active.pane {
+    TranscriptPane =>
+      if model.is_desktop && model.transcript_find_scope() == Some(active.scope) {
+        Some(active)
+      } else {
+        None
+      }
+    PreviewPane =>
+      match model.preview_find_surface() {
+        Some((CodeViewer(label~, revision~), scope)) if active.backend
+          is EditorCode &&
+          scope == active.scope =>
+          Some({ ..active, document_name: Some(label), revision, })
+        Some((LineDiffViewer(label~, revision~), scope)) if active.backend
+          is EditorLineDiff &&
+          scope == active.scope =>
+          Some({ ..active, document_name: Some(label), revision, })
+        Some((PageDom(label~), scope)) if model.is_desktop &&
+          active.backend is ProtonPage &&
+          scope == active.scope =>
+          Some({ ..active, document_name: Some(label), })
+        _ => None
+      }
+  }
+  match refreshed {
+    Some(updated) =>
+      if updated == active {
+        (@cmd.none, model)
+      } else {
+        (@cmd.none, { ..model, page_find: Some(updated), })
+      }
+    None =>
+      (
+        cleanup_backend_cmd(active.backend, restore_focus=false),
+        { ..model, page_find: None, },
+      )
+  }
+}
+
+///|
+/// Pure helper computing displayed `(current, total)` and action from a raw
+/// Proton `FoundInPage` report, accounting for `#page-find-input`'s single
+/// trailing self-match at the end of `#app`.
+priv enum ProtonMatchResolution {
+  ClearSelfOnly
+  SkipTrailingSelf
+  Settled(current~ : Int32, total~ : Int32)
+}
+
+///|
+fn resolve_proton_find_result(
+  payload : @protocol.AppFoundInPagePayload,
+  already_skipped~ : Bool,
+) -> ProtonMatchResolution {
+  if payload.matches <= 1 {
+    if payload.final_update {
+      ClearSelfOnly
+    } else {
+      Settled(current=0, total=0)
+    }
+  } else {
+    let real_total = payload.matches - 1
+    if payload.active_match_ordinal >= payload.matches {
+      if payload.final_update && !already_skipped {
+        SkipTrailingSelf
+      } else {
+        Settled(current=1, total=real_total)
+      }
+    } else {
+      let current = payload.active_match_ordinal.clamp(min=1, max=real_total)
+      Settled(current~, total=real_total)
+    }
+  }
+}
+
+///|
+#derive(Eq)
+priv struct PageFindWidgetState {
+  applied_generation : Int32
+  applied_revision : String
+  query : String
+  current : Int32
+  total : Int32
+  last_forward : Bool
+  skipped_self_match : Bool
+  proton_request_id : Int32
+}
+
+///|
+priv enum PageFindWidgetMsg {
+  SyncSession(PageFindSession?)
+  QueryChanged(String)
+  Step(Bool)
+  EditorCounted(
+    scope~ : String,
+    query~ : String,
+    current~ : Int32,
+    total~ : Int32,
+  )
+  ProtonRequestStarted(query~ : String, request_id~ : Int32)
+  ProtonFound(@protocol.AppFoundInPagePayload)
+}
+
+///|
+priv suberror PageFindSyncSub {
+  PageFindSyncSub(PageFindSession?, @cmd.Emit[PageFindWidgetMsg])
+}
+
+///|
+priv suberror ProtonFoundSub {
+  ProtonFoundSub(@cmd.Emit[PageFindWidgetMsg])
+}
+
+///|
+fn page_find_sync_subscription(
+  session : PageFindSession?,
+  emit : @cmd.Emit[PageFindWidgetMsg],
+) -> @sub.Sub {
+  @sub.custom_sub(
+    "page-find-session-sync",
+    Local,
+    PageFindSyncSub(session, emit),
+    (payload, scheduler) => {
+      guard payload is PageFindSyncSub(initial, initial_emit) else {
+        return None
+      }
+      let mut last = initial
+      let mut emit = initial_emit
+      if initial is Some(_) {
+        scheduler.add(emit(SyncSession(initial)))
+      }
+      Some({
+        unload: _ => (),
+        update_tagger: next_payload => {
+          guard next_payload is PageFindSyncSub(next, next_emit) else { return }
+          emit = next_emit
+          if next != last {
+            last = next
+            scheduler.add(emit(SyncSession(next)))
+          }
+        },
+      })
+    },
+  )
+}
+
+///|
+fn proton_found_subscription(emit : @cmd.Emit[PageFindWidgetMsg]) -> @sub.Sub {
+  @sub.custom_sub("page-find-proton-events", Local, ProtonFoundSub(emit), (
+    payload,
+    scheduler,
+  ) => {
+    guard payload is ProtonFoundSub(initial_emit) else { return None }
+    guard @interop.moonbit_bridge_root() is Some(bridge) &&
+      @interop.js_prop(bridge, "events") is Some(events) &&
+      @interop.js_prop(events, "on") is Some(_) else {
+      return None
+    }
+    let mut emit = initial_emit
+    let unsubscribe = subscribe_found_in_page(bridge, event => {
+      guard @interop.js_prop(event, "payload") is Some(raw) else { return }
+      let json = raw.to_json() catch { _ => return }
+      let decoded : @protocol.AppFoundInPagePayload = @json.from_json(json) catch {
+        _ => return
+      }
+      scheduler.add(emit(ProtonFound(decoded)))
+    })
+    Some({
+      unload: _ => unsubscribe(),
+      update_tagger: next_payload => {
+        if next_payload is ProtonFoundSub(next_emit) {
+          emit = next_emit
+        }
+      },
+    })
+  })
+}
+
+///|
+fn run_backend_find_cmd(
+  session : PageFindSession,
+  query : String,
+  forward~ : Bool,
+  find_next~ : Bool,
+  scroll~ : Bool,
+  emit : @cmd.Emit[PageFindWidgetMsg],
+) -> @cmd.Cmd {
+  if query.is_empty() {
+    return match session.backend {
+      ProtonPage => stop_proton_find_cmd(clear_selection=true)
+      EditorCode | EditorLineDiff =>
+        @cmd.custom_cmd(
+          _ => @fileeditor.clear_preview_model_find(restore_focus=false),
+          kind=@cmd.after_render,
+        )
+    }
+  }
+  match session.backend {
+    EditorCode | EditorLineDiff => {
+      let code_viewer = session.backend is EditorCode
+      let scope = session.scope
+      @cmd.custom_cmd(
+        scheduler => {
+          let (current, total) = if find_next {
+            @fileeditor.preview_model_find_next(code_viewer~, backward=!forward)
+          } else {
+            @fileeditor.preview_model_find(code_viewer~, query, scroll~)
+          }
+          scheduler.add(emit(EditorCounted(scope~, query~, current~, total~)))
+        },
+        kind=@cmd.after_render,
+      )
+    }
+    ProtonPage =>
+      @cmd.custom_cmd(
+        scheduler => {
+          guard @interop.openseek_api() is Some(_) else { return }
+          @js.Promise::from_async(() => {
+            let reply = @interop.bridge_request(
+              @interop.ChannelId::Local,
+              @commands.app_find_in_page,
+              { query, forward, find_next, },
+            ) catch {
+              _ => return
+            }
+            scheduler.add(
+              emit(ProtonRequestStarted(query~, request_id=reply.request_id)),
+            )
+          })
+          |> ignore
+        },
+        kind=@cmd.after_render,
+      )
+  }
+}
+
+///|
+fn focus_page_find_input_cmd() -> @cmd.Cmd {
+  @cmd.custom_cmd(
+    _ => focus_element_by_id(PageFindInputId, true),
+    kind=@cmd.after_render,
+  )
+}
+
+///|
+fn page_find_placeholder(
+  locale : @i18n.Locale,
+  document_name : String?,
+) -> String {
+  match (locale, document_name) {
+    (SimplifiedChinese, Some(name)) => "在 \{name} 中查找"
+    (TraditionalChinese, Some(name)) => "在 \{name} 中尋找"
+    (Japanese, Some(name)) => "\{name} 内を検索"
+    (Spanish, Some(name)) => "Buscar en \{name}"
+    (English, Some(name)) => "Find in \{name}"
+    (SimplifiedChinese, None) => "在对话中查找"
+    (TraditionalChinese, None) => "在對話中尋找"
+    (Japanese, None) => "チャット内を検索"
+    (Spanish, None) => "Buscar en el chat"
+    (English, None) => "Find in chat"
+  }
+}
+
+///|
+fn page_find_button_label(locale : @i18n.Locale, action : Int32) -> String {
+  // 0 = previous, 1 = next, 2 = close
+  match (locale, action) {
+    (SimplifiedChinese, 0) => "上一个匹配项"
+    (TraditionalChinese, 0) => "上一個符合項目"
+    (Japanese, 0) => "前の一致"
+    (Spanish, 0) => "Coincidencia anterior"
+    (_, 0) => "Previous match"
+    (SimplifiedChinese, 1) => "下一个匹配项"
+    (TraditionalChinese, 1) => "下一個符合項目"
+    (Japanese, 1) => "次の一致"
+    (Spanish, 1) => "Coincidencia siguiente"
+    (_, 1) => "Next match"
+    (SimplifiedChinese, _) => "关闭查找"
+    (TraditionalChinese, _) => "關閉尋找"
+    (Japanese, _) => "検索を閉じる"
+    (Spanish, _) => "Cerrar búsqueda"
+    (_, _) => "Close find"
+  }
+}
+
+///|
+/// Self-contained Find bar component. Keystrokes, match stepping, and Proton
+/// `FoundInPage` progress stay strictly inside component-local state so typing
+/// never enters the root `Model` or re-projects Cloud conversation histories.
+fn page_find_component(
+  session_val : @rabbita.Val[PageFindSession?],
+  locale_val : @rabbita.Val[@i18n.Locale],
+  on_close : @cmd.Cmd,
+) -> @rabbita.Val[@html.Html] {
+  let input = session_val.map2(locale_val, (session, locale) => {
+    (session, locale)
+  })
+  let (state, emit) = @rabbita.create_state_with_input(
+    input~,
+    init=(_, _) => {
+      (
+        PageFindWidgetState::{
+          applied_generation: 0,
+          applied_revision: "",
+          query: "",
+          current: 0,
+          total: 0,
+          last_forward: true,
+          skipped_self_match: false,
+          proton_request_id: 0,
+        },
+        @cmd.none,
+      )
+    },
+    update=(state, pair, msg, emit) => {
+      let (active_session, _) = pair
+      match msg {
+        SyncSession(None) =>
+          (
+            {
+              ..state,
+              applied_revision: "",
+              current: 0,
+              total: 0,
+              skipped_self_match: false,
+              proton_request_id: 0,
+            },
+            @cmd.none,
+          )
+        SyncSession(Some(session)) =>
+          if session.generation != state.applied_generation {
+            let query = match session.seed {
+              Some(seed) if !seed.is_empty() &&
+                seed.length() <= 200 &&
+                !seed.contains("\n") &&
+                !seed.contains("\r") => seed
+              _ => state.query
+            }
+            let next : PageFindWidgetState = {
+              applied_generation: session.generation,
+              applied_revision: session.revision,
+              query,
+              current: 0,
+              total: 0,
+              last_forward: true,
+              skipped_self_match: false,
+              proton_request_id: 0,
+            }
+            (
+              next,
+              @cmd.batch([
+                run_backend_find_cmd(
+                  session,
+                  query,
+                  forward=true,
+                  find_next=false,
+                  scroll=true,
+                  emit,
+                ),
+                focus_page_find_input_cmd(),
+              ]),
+            )
+          } else if session.revision != state.applied_revision {
+            let next = { ..state, applied_revision: session.revision, }
+            let cmd = if state.query.is_empty() || session.backend is ProtonPage {
+              @cmd.none
+            } else {
+              run_backend_find_cmd(
+                session,
+                state.query,
+                forward=true,
+                find_next=false,
+                scroll=false,
+                emit,
+              )
+            }
+            (next, cmd)
+          } else {
+            (state, @cmd.none)
+          }
+        QueryChanged(query) => {
+          guard active_session is Some(session) else {
+            return ({ ..state, query, }, @cmd.none)
+          }
+          let next = {
+            ..state,
+            query,
+            current: if query.is_empty() {
+              0
+            } else {
+              state.current
+            },
+            total: if query.is_empty() {
+              0
+            } else {
+              state.total
+            },
+            last_forward: true,
+            skipped_self_match: false,
+            proton_request_id: if query.is_empty() {
+              0
+            } else {
+              state.proton_request_id
+            },
+          }
+          (
+            next,
+            run_backend_find_cmd(
+              session,
+              query,
+              forward=true,
+              find_next=false,
+              scroll=true,
+              emit,
+            ),
+          )
+        }
+        Step(backward) => {
+          guard active_session is Some(session) &&
+            !state.query.is_empty() &&
+            state.total > 0 else {
+            return (state, @cmd.none)
+          }
+          let forward = !backward
+          let next = {
+            ..state,
+            last_forward: forward,
+            skipped_self_match: false,
+          }
+          (
+            next,
+            run_backend_find_cmd(
+              session,
+              state.query,
+              forward~,
+              find_next=true,
+              scroll=true,
+              emit,
+            ),
+          )
+        }
+        EditorCounted(scope~, query~, current~, total~) => {
+          guard active_session is Some(session) &&
+            session.scope == scope &&
+            state.query == query else {
+            return (state, @cmd.none)
+          }
+          ({ ..state, current, total, }, @cmd.none)
+        }
+        ProtonRequestStarted(query~, request_id~) => {
+          guard state.query == query && request_id > state.proton_request_id else {
+            return (state, @cmd.none)
+          }
+          ({ ..state, proton_request_id: request_id, }, @cmd.none)
+        }
+        ProtonFound(payload) => {
+          guard active_session is Some({ backend: ProtonPage, .. } as session) &&
+            !state.query.is_empty() &&
+            payload.request_id >= state.proton_request_id else {
+            return (state, @cmd.none)
+          }
+          let tracked = { ..state, proton_request_id: payload.request_id, }
+          match
+            resolve_proton_find_result(
+              payload,
+              already_skipped=tracked.skipped_self_match,
+            ) {
+            ClearSelfOnly =>
+              (
+                { ..tracked, current: 0, total: 0, },
+                stop_proton_find_cmd(clear_selection=true),
+              )
+            SkipTrailingSelf =>
+              (
+                { ..tracked, skipped_self_match: true, },
+                run_backend_find_cmd(
+                  session,
+                  tracked.query,
+                  forward=tracked.last_forward,
+                  find_next=true,
+                  scroll=true,
+                  emit,
+                ),
+              )
+            Settled(current~, total~) =>
+              ({ ..tracked, current, total, }, @cmd.none)
+          }
+        }
+      }
+    },
+    subscriptions=(_, pair, emit) => {
+      let (active_session, _) = pair
+      let sync_sub = page_find_sync_subscription(active_session, emit)
+      if active_session is Some({ backend: ProtonPage, .. }) {
+        @sub.batch([sync_sub, proton_found_subscription(emit)])
+      } else {
+        sync_sub
+      }
+    },
+  )
+  state.view2(input, (state, pair) => {
+    let (active_session, locale) = pair
+    guard active_session is Some(session) else { return @html.nothing }
+    let no_matches = state.total <= 0
+    let placeholder = page_find_placeholder(locale, session.document_name)
+    @html.div(
+      class=if !state.query.is_empty() && no_matches {
+        "page-find-bar no-matches"
+      } else {
+        "page-find-bar"
+      },
+      attrs=@html.Attrs::build()
+        .role("search")
+        .aria_label(placeholder)
+        .data_set("find-target", session.pane.wire()),
+      [
+        @icons.icon(@icons.icon_search),
+        @html.input(
+          class="page-find-input",
+          input_type=@html.InputType::Text,
+          value=state.query,
+          placeholder~,
+          on_input=emit.map(value => QueryChanged(value)),
+          attrs=@html.Attrs::build()
+            .id(PageFindInputId)
+            .aria_label(placeholder)
+            .on_keydown((event : @dom.KeyboardEvent) => {
+              if event.is_composing() {
+                @cmd.none
+              } else if event.key() == "Enter" {
+                event.prevent_default()
+                event.stop_propagation()
+                emit(Step(event.shift_key()))
+              } else if event.key() == "Escape" {
+                event.prevent_default()
+                event.stop_propagation()
+                on_close
+              } else {
+                @cmd.none
+              }
+            }),
+        ),
+        if state.query.is_empty() {
+          @html.nothing
+        } else {
+          // Render count via CSS `attr(data-count)` pseudo-element so Blink's
+          // native `find_in_page` never matches digits inside the counter.
+          @html.span(
+            class="page-find-count",
+            attrs=@html.Attrs::build()
+              .aria_live("polite")
+              .aria_label("\{state.current} / \{state.total}")
+              .data_set("count", "\{state.current} / \{state.total}"),
+            @html.nothing,
+          )
+        },
+        @ui.icon_button(
+          page_find_button_label(locale, 0),
+          @icons.icon(@icons.icon_arrow_up),
+          compact=true,
+          disabled=no_matches,
+          on_click=emit(Step(true)),
+        ),
+        @ui.icon_button(
+          page_find_button_label(locale, 1),
+          @icons.icon(@icons.icon_arrow_down),
+          compact=true,
+          disabled=no_matches,
+          on_click=emit(Step(false)),
+        ),
+        @ui.icon_button(
+          page_find_button_label(locale, 2),
+          @icons.icon(@icons.icon_close),
+          compact=true,
+          on_click=on_close,
+        ),
+      ],
     )
-  }
-  (@cmd.none, model)
+  })
 }

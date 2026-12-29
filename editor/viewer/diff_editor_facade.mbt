@@ -467,31 +467,30 @@ pub fn DiffEditor::set_line_action(
 }
 
 ///|
-pub fn DiffEditor::delta_pane_decorations(
+pub fn DiffEditor::find(
   self : DiffEditor,
-  original~ : Bool,
-  old_decorations : Array[String],
-  new_decorations : Array[@model.ModelDeltaDecoration],
-) -> Array[String] {
-  self.widget.delta_pane_decorations(
-    original~,
-    old_decorations,
-    new_decorations,
-  )
+  query : String,
+  scroll~ : Bool = true,
+) -> (Int32, Int32) {
+  self.widget.find(query, scroll~)
 }
 
 ///|
-pub fn DiffEditor::reveal_pane_range_in_center_if_outside_viewport(
+pub fn DiffEditor::find_next(
   self : DiffEditor,
-  original~ : Bool,
-  range : @base_common.Range,
-  source~ : String = "api",
-) -> Unit {
-  self.widget.reveal_pane_range_in_center_if_outside_viewport(
-    original~,
-    range,
-    source~,
-  )
+  backward~ : Bool = false,
+) -> (Int32, Int32) {
+  self.widget.find_next(backward~)
+}
+
+///|
+pub fn DiffEditor::clear_find(self : DiffEditor) -> Unit {
+  self.widget.clear_find()
+}
+
+///|
+pub fn DiffEditor::find_selection_seed(self : DiffEditor) -> String? {
+  self.widget.find_selection_seed()
 }
 
 ///|

@@ -74,6 +74,22 @@ fn app_window_endpoints(
       window().web_contents().open_devtools()
       Acknowledged
     }),
+    WindowEndpoint(@commands.app_find_in_page, (_, payload) => {
+      request_id: window()
+      .web_contents()
+      .find_in_page(
+        payload.query,
+        forward=payload.forward,
+        match_case=false,
+        find_next=payload.find_next,
+      ),
+    }),
+    WindowEndpoint(@commands.app_stop_find_in_page, (_, payload) => {
+      window()
+      .web_contents()
+      .stop_find_in_page(clear_selection=payload.clear_selection)
+      Acknowledged
+    }),
     WindowEndpoint(@commands.app_set_titlebar_style, (_, payload) => {
       let theme : @proton.WindowThemePreference = if payload.dark {
         Dark

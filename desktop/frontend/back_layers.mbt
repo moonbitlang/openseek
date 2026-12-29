@@ -50,8 +50,8 @@ fn back_layers(model : Model, emit : @cmd.Emit[Msg]) -> Array[@sub.Sub] {
   if model.git_details_open {
     layer("back-git-details", CloseGitDetails)
   }
-  if model.page_find.is_open() {
-    layer("back-page-find", PageFind(@page_find.Close))
+  if model.page_find is Some(_) {
+    layer("back-page-find", ClosePageFind)
   }
   layers
 }

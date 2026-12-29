@@ -1823,7 +1823,8 @@ priv struct Model {
   // state. Owned by the `quick_open` package: this shell only opens it, fences
   // it against conversation changes, and opens the row it accepts.
   quick_open : @quick_open.State
-  page_find : @page_find.State
+  page_find : PageFindSession?
+  page_find_seq : Int32
   // Every git probe's request number, minted here rather than per conversation
   // because a conversation archived and reopened is a *new* record, so a
   // counter living on it restarts at zero and hands the old checkout's
@@ -2069,7 +2070,7 @@ priv enum Msg {
   // Everything the open palette does to itself.
   QuickOpen(@quick_open.Msg)
   FindRequested
-  PageFind(@page_find.Msg)
+  ClosePageFind
   // Every custom select shares one popup state. A toggle can switch directly
   // between controls; dismissal is separate and idempotent so a click can
   // close the menu and continue to its original target.
@@ -3252,7 +3253,8 @@ fn initial_model(
     select_menu: None,
     composer_entry_changes: [],
     quick_open: @quick_open.State::empty(),
-    page_find: @page_find.State::closed(),
+    page_find: None,
+    page_find_seq: 0,
     git_request_generation: 0,
     git_details_open: false,
     docks: Map([]),

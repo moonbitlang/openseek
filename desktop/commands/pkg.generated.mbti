@@ -30,6 +30,8 @@ pub let agent_steer : Command[@protocol.SteerPayload, @protocol.SteerReply]
 
 pub let app_close_window : Command[@protocol.EmptyPayload, @protocol.EmptyReply]
 
+pub let app_find_in_page : Command[@protocol.AppFindInPagePayload, @protocol.AppFindInPageReply]
+
 pub let app_focused_browser : Command[@protocol.EmptyPayload, @protocol.AppFocusedBrowserReply]
 
 pub let app_info : Command[@protocol.EmptyPayload, @protocol.AppInfoReply]
@@ -43,6 +45,8 @@ pub let app_language_set : Command[@protocol.UiLanguagePreference, @protocol.Emp
 pub let app_open_devtools : Command[@protocol.EmptyPayload, @protocol.EmptyReply]
 
 pub let app_set_titlebar_style : Command[@protocol.AppTitlebarStylePayload, @protocol.AppTitlebarStyleReply]
+
+pub let app_stop_find_in_page : Command[@protocol.AppStopFindInPagePayload, @protocol.EmptyReply]
 
 pub let app_system_appearance : Command[@protocol.EmptyPayload, @protocol.AppSystemAppearanceReply]
 

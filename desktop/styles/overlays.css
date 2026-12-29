@@ -649,18 +649,12 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.page-find-count::before {
+  content: attr(data-count);
+}
 .page-find-bar.no-matches {
   border-color: var(--color-danger-border);
 }
 .page-find-bar.no-matches .page-find-count {
   color: var(--color-danger);
-}
-
-::highlight(openseek-find-match) {
-  background-color: color-mix(in srgb, var(--color-warning) 28%, transparent);
-  color: inherit;
-}
-::highlight(openseek-find-current) {
-  background-color: color-mix(in srgb, var(--color-warning) 56%, transparent);
-  color: var(--color-text-primary);
 }
