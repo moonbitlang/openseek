@@ -133,35 +133,6 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
 }
 
 ///|
-/// Host file selections first ask the host to classify the path, so only the
-/// resolved editor reply opens a document during this transition. Cloud file
-/// opens resolve directly into `show_editor_resource` synchronously and must
-/// not trigger a second untagged read during panel reconciliation.
-fn Msg::opens_file_before_panel_reconciliation(
-  self : Msg,
-  model : Model,
-) -> Bool {
-  self is OpenPathResolved(_, Editor(_)) ||
-  self is ComposerAction(@composer.PreviewAttachment(source=Some(_), ..)) ||
-  (
-    model.cloud_selected() &&
-    self
-    is (OpenFile(_)
-    | OpenWorkspaceFile(_)
-    | CloudSubagentLink(_)
-    | TranscriptLinkOpened(..)
-    | TranscriptLocationOpened(_, ..)
-    | ComposerAction(@composer.MentionOpened(..))
-    | FileEditor(
-      @fileeditor.SearchMatchSelected(..)
-      | @fileeditor.FileSelected(..)
-      | @fileeditor.OpenNavigationLocation(..),
-    )
-    | QuickOpenAccepted(..))
-  )
-}
-
-///|
 priv enum NativeDialogOp {
   Show(String)
   Close(String)
@@ -634,6 +605,17 @@ fn reconcile_sidebar_and_search(
 }
 
 ///|
+/// show_editor_resource already mounted the viewer and showed the document
+/// or started a tagged read, even for a repeated open of a loading tab.
+/// A plain panel toggle still needs to reactivate the existing document.
+fn Model::opened_editor_since(self : Model, previous : Model) -> Bool {
+  self.editor_open_sequence != previous.editor_open_sequence &&
+  self.file_panel.owner == Some(self.dock_owner()) &&
+  self.file_panel.error is None &&
+  @dock.active_file(self.dock_state()) is Some(_)
+}
+
+///|
 /// Reconcile pending previews, right-panel visibility, GitHub scopes, the file
 /// panel, and dock strip focus/visibility.
 fn reconcile_right_panel_and_github(
@@ -642,28 +624,15 @@ fn reconcile_right_panel_and_github(
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  let preview_generation = model.file_panel.file_link_generation
   let (preview_open_cmd, model) = model.open_pending_preview(dispatch)
-  let preview_file_opened = model.file_panel.file_link_generation !=
-    preview_generation
+  let file_opened = model.opened_editor_since(previous)
   // Panel visibility is root-owned because it controls both HTML layout and
   // host-backed editor/browser lifecycles. Reconcile every transition once
   // here, no matter which semantic action opened or closed the panel.
   let panel_visibility_changed = model.right_panel_open !=
     previous.right_panel_open
-  // Resolved replies call `show_editor_at` before this reconciliation. A valid
-  // open already mounts the Viewer and either shows the cached document or
-  // starts its generation-tagged read, including when the same TabLoading
-  // document existed before the message. Activating it again here would start
-  // a second untagged read. Failed/out-of-workspace opens retain an error and
-  // still take the generic path so an older active document is restored.
-  let file_opened_with_panel = !previous.right_panel_open &&
-    model.right_panel_open &&
-    (preview_file_opened || msg.opens_file_before_panel_reconciliation(model)) &&
-    model.file_panel.error is None &&
-    @dock.active_file(model.dock_state()) is Some(_)
   let (panel_visibility_cmd, model) = if panel_visibility_changed &&
-    !file_opened_with_panel {
+    !(model.right_panel_open && file_opened) {
     let (command, file_panel) = @fileeditor.panel_toggle_cmds(
       dispatch.map(msg => FileEditor(msg)),
       model.file_panel,
@@ -755,8 +724,7 @@ fn reconcile_right_panel_and_github(
     model.dock_state().tabs != previous.dock_state().tabs ||
     model.dock_owner() != previous.dock_owner() ||
     panel_visibility_changed ||
-    preview_file_opened ||
-    msg.opens_file_before_panel_reconciliation(model) ||
+    file_opened ||
     msg is Dock(TabActivated(_)),
   )
   (
