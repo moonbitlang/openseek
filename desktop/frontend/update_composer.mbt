@@ -177,15 +177,7 @@ fn update_composer_action(
       guard source is Some(attachment) else {
         return update_msg(dispatch, Dock(TabClosed(File(path~))), model)
       }
-      let model = model.begin_editor_navigation()
-      show_editor_resource(
-        dispatch,
-        model,
-        path,
-        None,
-        attachment~,
-        file_link_generation=model.file_panel.file_link_generation,
-      )
+      open_editor_resource(dispatch, model, path, None, attachment~)
     }
     @composer.FeedbackSignIn(identity~, draft~, held~) =>
       handle_composer_feedback_sign_in(dispatch, model, identity, draft, held)

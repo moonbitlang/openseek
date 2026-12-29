@@ -112,16 +112,40 @@ fn open_cloud_relative(
   annotation? : String,
   office_target? : @office_location.Target,
 ) -> (@cmd.Cmd, Model) {
-  let model = model.begin_editor_navigation()
-  show_editor_resource(
+  open_editor_resource(
     dispatch,
     model,
     @resource.join_relative(root, path),
     range,
     annotation?,
     office_target?,
-    file_link_generation=model.file_panel.file_link_generation,
   )
+}
+
+///|
+/// Resolve only against the current checkout or signed-in Cloud session.
+/// A Cloud draft has no saved workspace and must never inherit a Host root.
+fn Model::ready_workspace_root(self : Model) -> @common.Uri? {
+  if self.cloud_selected() {
+    let ctx = file_ctx(self)
+    guard self.cloud_identity() == Some(ctx.owner) else { return None }
+    return ctx.root()
+  }
+  guard self.active_checkout() is Some(active) &&
+    active.placement is Some(placement) &&
+    placement.is_ready() else {
+    return None
+  }
+  placement.checkout_root()
+}
+
+///|
+/// A file must belong to this root's owner and be a strict descendant.
+fn workspace_file_relative(
+  root : @common.Uri,
+  resource : @common.Uri,
+) -> @pathx.Relative? {
+  @resource.relative_to(resource, root).filter(path => !path.is_root())
 }
 
 ///|
@@ -493,6 +517,31 @@ fn show_editor_at(
 }
 
 ///|
+/// Begin a new navigation to an already resolved document. A Host reply
+/// instead goes straight to show_editor_resource with the original generation.
+fn open_editor_resource(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  resource : @common.Uri,
+  range : @common.Range?,
+  attachment? : @protocol.AttachmentSource,
+  annotation? : String,
+  office_target? : @office_location.Target,
+) -> (@cmd.Cmd, Model) {
+  let model = model.begin_editor_navigation()
+  show_editor_resource(
+    dispatch,
+    model,
+    resource,
+    range,
+    attachment?,
+    annotation?,
+    office_target?,
+    file_link_generation=model.file_panel.file_link_generation,
+  )
+}
+
+///|
 fn show_editor_resource(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -524,6 +573,7 @@ fn show_editor_resource(
   }
   let model = {
     ..model.with_dock_state_for(owner, dock),
+    editor_open_sequence: model.editor_open_sequence + 1,
     file_panel: panel,
     right_panel_open: true,
     right_panel_menu_open: false,

@@ -4021,35 +4021,15 @@ fn update_msg(
       let parsed = @common.Uri::parse(uri) catch {
         _ => return (@cmd.none, model)
       }
-      if model.cloud_selected() {
-        guard model.cloud_identity() is Some(owner) else {
-          return (@cmd.none, model)
-        }
-        let ctx = file_ctx(model)
-        guard ctx.owner == owner &&
-          ctx.cloud_files is Some(_) &&
-          ctx.root() is Some(workspace_root) &&
-          @resource.relative_to(parsed, workspace_root) is Some(relative) &&
-          !relative.is_root() else {
-          return (@cmd.none, model)
-        }
-        return open_cloud_relative(
-          dispatch,
-          model,
-          workspace_root,
-          relative,
-          None,
-        )
-      }
-      guard model.active_checkout() is Some(active) &&
-        active.placement is Some(placement) &&
-        placement.is_ready() &&
-        placement.checkout_root() is Some(workspace_root) &&
-        @resource.relative_to(parsed, workspace_root) is Some(relative) &&
-        !relative.is_root() else {
+      guard model.ready_workspace_root() is Some(root) &&
+        workspace_file_relative(root, parsed) is Some(relative) else {
         return (@cmd.none, model)
       }
-      request_open_workspace_path(dispatch, model, relative.0, None)
+      if model.cloud_selected() {
+        open_cloud_relative(dispatch, model, root, relative, None)
+      } else {
+        request_open_workspace_path(dispatch, model, relative.0, None)
+      }
     }
     RevealFile(path) => {
       guard model.active_checkout() is Some(active) &&
@@ -18517,44 +18497,39 @@ test "file editor context reports the file body actual visibility" {
 }
 
 ///|
-test "only synchronous file-open messages suppress panel reactivation" {
-  let host = test_model()
-  let owner : @interop.ConversationKey = {
-    channel: Local,
-    session: "desktop-test",
-  }
-  let identity : ComposerActionIdentity = {
-    owner: @interop.Host(owner),
-    archive_generation: 0,
-  }
-  assert_false(
-    ComposerAction(
-      @composer.MentionOpened(identity~, mention={
-        ref_: File(path="a.mbt"),
-        range: None,
-      }),
-    ).opens_file_before_panel_reconciliation(host),
+test "Host classification and browser navigation do not count as editor opens" {
+  let host = desktop_model()
+  let dispatch = test_dispatch()
+  let (_, pending) = update(dispatch, OpenFile("a.mbt"), host)
+  assert_false(pending.opened_editor_since(host))
+  assert_false(pending.right_panel_open)
+  let opened = pending.test_resolve_editor("a.mbt")
+  assert_true(opened.right_panel_open)
+  assert_true(opened.opened_editor_since(pending))
+  assert_eq(
+    opened.file_panel.file_link_generation,
+    pending.file_panel.file_link_generation,
   )
-  assert_false(
-    JumpToLocation(path="a.mbt", range=None, annotation=None).opens_file_before_panel_reconciliation(
-      host,
-    ),
+  let (_, browser) = update(
+    dispatch,
+    ExternalLinkClicked("https://example.com"),
+    pending,
   )
-  assert_false(
-    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
-      host,
-    ),
-  )
-  assert_true(
+  assert_true(@dock.active_browser(browser.dock_state()) is Some(_))
+  assert_false(browser.opened_editor_since(pending))
+  let (_, stale) = update(
+    dispatch,
     OpenPathResolved(
-      FileOpenContext::new(owner, 1),
-      Editor({ path: "a.mbt", line: Some(1), column: None, }),
-    ).opens_file_before_panel_reconciliation(host),
+      FileOpenContext::new(
+        file_ctx(pending).owner.host().unwrap(),
+        pending.file_panel.file_link_generation,
+      ),
+      Editor({ path: "a.mbt", line: None, column: None, }),
+    ),
+    browser,
   )
-  // This only starts the asynchronous host lookup. The later OpenPathResolved is
-  // the message that actually opens the document.
-  assert_false(OpenFile("a.mbt").opens_file_before_panel_reconciliation(host))
-  assert_false(ToggleRightPanel.opens_file_before_panel_reconciliation(host))
+  assert_false(stale.opened_editor_since(browser))
+  assert_true(@dock.active_browser(stale.dock_state()) is Some(_))
 }
 
 ///|

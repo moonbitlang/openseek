@@ -1,4 +1,30 @@
 ///|
+test "reopening the same loading file counts as an open even with unchanged dock tabs" {
+  for base in [desktop_model(), integrated_cloud_model()] {
+    guard base.ready_workspace_root() is Some(root) else {
+      fail("missing workspace")
+    }
+    let file = @resource.join_relative(root, Relative("pending.mbt"))
+    let dispatch = test_dispatch()
+    let (_, first) = open_editor_resource(dispatch, base, file, None)
+    let closed = { ..first, right_panel_open: false, }
+    let (_, next) = open_editor_resource(
+      dispatch,
+      closed,
+      file,
+      Some(@common.Range(2, 3, 2, 3)),
+    )
+    assert_eq(@dock.active_file(next.dock_state()), Some(file))
+    assert_true(next.file_panel.docs[file].state is TabLoading)
+    assert_true(next.opened_editor_since(closed))
+    assert_false(closed.begin_editor_navigation().opened_editor_since(closed))
+    let (_, toggled) = update(dispatch, ToggleRightPanel, closed)
+    assert_true(toggled.right_panel_open)
+    assert_false(toggled.opened_editor_since(closed))
+  }
+}
+
+///|
 test "a hidden sidebar reveals a first submission once and drops it on navigation" {
   let dispatch = test_dispatch()
   let draft = test_model().with_sidebar_open(false)

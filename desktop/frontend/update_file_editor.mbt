@@ -324,16 +324,7 @@ fn update_file_editor(
       match owner {
         Host(_) =>
           request_open_workspace_path(dispatch, model, path.path, Some(range))
-        Cloud(..) => {
-          let model = model.begin_editor_navigation()
-          show_editor_resource(
-            dispatch,
-            model,
-            path,
-            Some(range),
-            file_link_generation=model.file_panel.file_link_generation,
-          )
-        }
+        Cloud(..) => open_editor_resource(dispatch, model, path, Some(range))
       }
     }
     @fileeditor.LanguageRequestFailed(owner~, message~, cloud_epoch~) => {

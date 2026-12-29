@@ -66,14 +66,7 @@ fn Model::open_pending_preview(
   let (open, model) = if @fileeditor.is_html_file(path) {
     model.preview_file(dispatch, resource.to_string())
   } else {
-    let model = model.begin_editor_navigation()
-    show_editor_resource(
-      dispatch,
-      model,
-      resource,
-      None,
-      file_link_generation=model.file_panel.file_link_generation,
-    )
+    open_editor_resource(dispatch, model, resource, None)
   }
   (@cmd.batch([open, more]), model)
 }

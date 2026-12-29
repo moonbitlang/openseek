@@ -840,17 +840,26 @@ test "managed local Chats start Cloud even when browsing Work" {
 }
 
 ///|
-test "a Cloud Quick Open pick opens its file before panel reconciliation" {
-  let cloud = integrated_cloud_model()
-  assert_true(cloud.cloud_selected())
-  assert_true(
-    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
-      cloud,
-    ),
+test "only an accepted current Cloud Quick Open pick opens its file" {
+  let dispatch = test_dispatch()
+  let (_, cloud) = update(
+    dispatch,
+    QuickOpenOpen(@quick_open.Files),
+    integrated_cloud_model(),
   )
-  assert_false(
-    QuickOpenDismissed(seq=1).opens_file_before_panel_reconciliation(cloud),
-  )
+  guard cloud.quick_open is Some(session) else { fail("expected Quick Open") }
+  let seq = session.request.seq
+  let pick = QuickOpenAccepted(seq~, root=cloud.ready_workspace_root(), target={
+    path: "a.mbt",
+    range: None,
+  })
+  let (_, opened) = update(dispatch, pick, cloud)
+  assert_eq(opened.active_workspace_file(), Some(Relative("a.mbt")))
+  assert_true(opened.opened_editor_since(cloud))
+  let (_, dismissed) = update(dispatch, QuickOpenDismissed(seq~), cloud)
+  let (_, stale) = update(dispatch, pick, dismissed)
+  assert_false(stale.opened_editor_since(dismissed))
+  assert_false(stale.right_panel_open)
 }
 
 ///|
