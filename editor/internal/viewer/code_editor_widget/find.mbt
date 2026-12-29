@@ -42,12 +42,7 @@ pub fn find_literal_ranges_in_lines(
           Some(rel) => {
             let hit = from + rel
             ranges.push(
-              @base_common.Range(
-                line_number,
-                hit + 1,
-                line_number,
-                hit + needle_len + 1,
-              ),
+              Range(line_number, hit + 1, line_number, hit + needle_len + 1),
             )
             from = hit + needle_len
           }
@@ -80,12 +75,7 @@ pub fn find_literal_ranges_in_lines(
             let start_raw = starts[hit]
             let end_raw = ends[hit + needle_len - 1]
             ranges.push(
-              @base_common.Range(
-                line_number,
-                start_raw + 1,
-                line_number,
-                end_raw + 1,
-              ),
+              Range(line_number, start_raw + 1, line_number, end_raw + 1),
             )
             from = hit + needle_len
           }
@@ -124,7 +114,7 @@ pub fn find_match_decoration(
 ) -> @model.ModelDeltaDecoration {
   {
     range,
-    options: @model.ModelDecorationOptions(
+    options: ModelDecorationOptions(
       if active {
         "findMatch currentFindMatch"
       } else {
@@ -137,7 +127,7 @@ pub fn find_match_decoration(
       },
       z_index=if active { 20 } else { 11 },
       show_if_collapsed=true,
-      stickiness=@model.NeverGrowsWhenTypingAtEdges,
+      stickiness=NeverGrowsWhenTypingAtEdges,
       description=if active {
         "editor-find-current-match"
       } else {
@@ -172,12 +162,11 @@ pub fn CodeEditorWidget::find_anchor_position(
       if in_viewport {
         pos
       } else {
-        @base_common.Position(first.start_line_number, first.start_column)
+        Position(first.start_line_number, first.start_column)
       }
     }
-    (None, [first, ..]) =>
-      @base_common.Position(first.start_line_number, first.start_column)
-    (None, []) => @base_common.Position(1, 1)
+    (None, [first, ..]) => Position(first.start_line_number, first.start_column)
+    (None, []) => Position(1, 1)
   }
 }
 
@@ -203,12 +192,7 @@ pub fn CodeEditorWidget::find_selection_seed(
   let end = selection.end()
   guard start.line_number == end.line_number else { return None }
   let text = model.get_value_in_range(
-    @base_common.Range(
-      start.line_number,
-      start.column,
-      end.line_number,
-      end.column,
-    ),
+    Range(start.line_number, start.column, end.line_number, end.column),
   )
   if text.is_empty() ||
     text.length() > 200 ||
