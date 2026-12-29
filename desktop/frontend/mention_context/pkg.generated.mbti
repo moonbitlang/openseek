@@ -112,6 +112,7 @@ pub(all) struct PdfManualEdit {
   pdf : String
   typst_sources : Array[String]
   page : Int32
+  block_id : String?
   original : String
   updated : String
 }

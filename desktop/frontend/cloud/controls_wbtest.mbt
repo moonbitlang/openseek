@@ -783,11 +783,12 @@ test "partial or older Cloud control snapshots cannot revive or lose questions" 
 }
 
 ///|
-test "PDF fallback edits follow the submitted snapshot until acknowledged" {
+test "PDF edits without a known source follow the submitted snapshot until acknowledged" {
   let state = controls_fixture()
   let edit : @mention_context.PdfManualEdit = {
     pdf: "deck.pdf",
-    typst_sources: ["deck.typ"],
+    block_id: Some("title"),
+    typst_sources: [],
     page: 1,
     original: "Title",
     updated: "Updated",

@@ -590,6 +590,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_eq(conflicted.pdf_write(path), Idle)
   assert_true(conflicted.is_pdf_text_editing(ctx))
   assert_true(conflicted.error is Some(PdfEditConflict))
+  assert_eq(conflicted.pdf_manual_edits_outbox, [])
   // Successful save keeps status == PdfReady (no full-screen loading flash),
   // advances sig + generation, pushes undo_stack, and preserves page=2 and edit_mode=true
   let second_line = pdf_test_line(
@@ -629,6 +630,15 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     saved_reply("pdf:1", 7, new_pdf, "pdf:2", updated_line),
   )
   assert_true(saved.error is None)
+  let (saved, edits) = saved.take_pdf_manual_edits()
+  assert_eq(edits.length(), 1)
+  let edit = edits[0].1
+  assert_eq(edit.pdf, "report.pdf")
+  assert_eq(edit.page, 2)
+  assert_eq(edit.block_id, Some(sample_line.block_id))
+  assert_eq(edit.typst_sources, [])
+  assert_eq(edit.original, sample_line.text)
+  assert_eq(edit.updated, updated_line.text)
   guard saved.docs.get(path)
     is Some({ state: TabPdf(document=after, sig~), .. }) else {
     fail("expected updated TabPdf")
@@ -636,12 +646,9 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_eq(sig, "pdf:2")
   assert_eq(after.bytes, new_pdf)
   let expected_entry : PdfHistoryEntry = {
-    page: 2,
+    edit,
     bytes: orig_bytes,
     typst_patches: [],
-    original_text: "Second page selection",
-    edited_text: "Second page edited",
-    fallback_sources: [],
   }
   assert_eq(after.undo_stack, [expected_entry])
   assert_eq(after.redo_stack, [])
@@ -659,6 +666,9 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     ctx,
     saved_reply("pdf:2", 8, orig_bytes, "pdf:3", sample_line),
   )
+  let (undone, inverse) = undone.take_pdf_manual_edits()
+  assert_eq(inverse.length(), 1)
+  assert_eq(@mention_context.compose_pdf_manual_edit([edit], inverse[0].1), [])
   assert_eq(pdf_in(undone, path).bytes, orig_bytes)
   assert_eq(pdf_in(undone, path).undo_stack, [])
   assert_eq(pdf_in(undone, path).redo_stack, [
@@ -680,6 +690,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     ctx,
     saved_reply("pdf:3", 9, new_pdf, "pdf:2", updated_line),
   )
+  assert_eq(redone.pdf_manual_edits_outbox, edits)
   assert_eq(pdf_in(redone, path).bytes, new_pdf)
   assert_eq(pdf_in(redone, path).undo_stack, [expected_entry])
   assert_eq(pdf_in(redone, path).redo_stack, [])
@@ -1014,7 +1025,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
   assert_eq(
     restoring.pdf_jobs[path].baseline.undo_stack
     .last()
-    .map(e => (e.page, e.bytes)),
+    .map(e => (e.edit.page, e.bytes)),
     Some((1, b"%PDF-2")),
   )
   let (_, again) = update_pdf(
@@ -1220,6 +1231,22 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
   )
   let updated_line = { ..line, text: "Manual PDF title", }
   let new_pdf = b"%PDF-1.7 fallback-edited"
+  let write = saving.pdf_write(path)
+  let (synced, _, pending) = document.history_after_write(
+    write,
+    new_pdf,
+    TypstSynced(patches=[]),
+    "report.pdf",
+  )
+  assert_eq(synced.length(), 1)
+  assert_eq(pending, None)
+  let (_, _, unchanged) = document.history_after_write(
+    write,
+    document.bytes,
+    NoTypstSource,
+    "report.pdf",
+  )
+  assert_eq(unchanged, None)
   let (_, saved) = update_pdf(
     saving,
     ctx,
@@ -1245,6 +1272,7 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
   assert_eq(outbox1[0].1, {
     pdf: "report.pdf",
     typst_sources: ["report.typ"],
+    block_id: Some(line.block_id),
     page: 1,
     original: "Dynamic title",
     updated: "Manual PDF title",
@@ -1285,12 +1313,16 @@ test "PdfDocument equality preserves value semantics while short-circuiting shar
   let copy = Bytes::from_array([b'%', b'P', b'D', b'F'])
   let other = Bytes::from_array([b'%', b'P', b'D', b'X'])
   let entry_shared : PdfHistoryEntry = {
-    page: 1,
+    edit: {
+      pdf: "report.pdf",
+      page: 1,
+      block_id: Some("a"),
+      original: "a",
+      updated: "b",
+      typst_sources: [],
+    },
     bytes: shared,
     typst_patches: [],
-    original_text: "a",
-    edited_text: "b",
-    fallback_sources: [],
   }
   let entry_copy : PdfHistoryEntry = { ..entry_shared, bytes: copy, }
   let entry_other : PdfHistoryEntry = { ..entry_shared, bytes: other, }

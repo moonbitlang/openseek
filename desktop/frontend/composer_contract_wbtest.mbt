@@ -744,6 +744,7 @@ test "queued message Edit waits while semantic preparation is pending" {
 test "fallback PDF manual edits attach invisibly to the next prompt and recover on rejection or queue withdrawal" {
   let edit : @mention_context.PdfManualEdit = {
     pdf: "slides/deck.pdf",
+    block_id: Some("title"),
     typst_sources: ["slides/deck.typ"],
     page: 1,
     original: "Old subtitle",

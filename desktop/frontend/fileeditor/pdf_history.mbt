@@ -52,7 +52,6 @@ fn PdfDocument::request_history(
 fn PdfDocument::history_after_write(
   document : PdfDocument,
   write : PdfWriteState,
-  page : Int32,
   new_bytes : Bytes,
   typst_sync : @protocol.PdfTypstSync,
   pdf_display_path : String,
@@ -61,99 +60,62 @@ fn PdfDocument::history_after_write(
   Array[PdfHistoryEntry],
   @mention_context.PdfManualEdit?,
 ) {
-  match write {
-    Idle => (document.undo_stack, document.redo_stack, None)
-    Saving(queue, ..) => {
-      guard new_bytes != document.bytes else {
+  let (undo, redo, edit) = match write {
+    Saving([first, ..], ..) if new_bytes != document.bytes => {
+      let draft = first.draft()
+      let entry : PdfHistoryEntry = {
+        bytes: document.bytes,
+        typst_patches: match typst_sync {
+          TypstSynced(patches~) => patches
+          _ => []
+        },
+        edit: {
+          pdf: pdf_display_path,
+          page: draft.page,
+          block_id: Some(draft.line_id),
+          original: draft.original,
+          updated: draft.text,
+          typst_sources: match typst_sync {
+            TypstFallback(source_files~) => source_files
+            _ => []
+          },
+        },
+      }
+      (push_pdf_undo_snapshot(document.undo_stack, entry), [], entry.edit)
+    }
+    Restoring(kind, ..) => {
+      guard document.history_target(kind) is Some(entry) else {
         return (document.undo_stack, document.redo_stack, None)
       }
-      let (original_text, edited_text) = match queue {
-        [first, ..] => (first.original.text, first.edit.segments.join(""))
-        [] => ("", "")
-      }
-      let (typst_patches, fallback_sources, manual_edit) = match typst_sync {
-        NoTypstSource => ([], [], None)
-        TypstSynced(patches~) => (patches, [], None)
+      let edit = match typst_sync {
         TypstFallback(source_files~) =>
+          { ..entry.edit, typst_sources: source_files, }
+        _ => entry.edit
+      }
+      let snapshot = { ..entry, bytes: document.bytes, edit, }
+      match kind {
+        PdfHistoryUndo =>
           (
-            [],
-            source_files,
-            Some(@mention_context.PdfManualEdit::{
-              pdf: pdf_display_path,
-              typst_sources: source_files,
-              page,
-              original: original_text,
-              updated: edited_text,
-            }),
+            document.undo_stack[:document.undo_stack.length() - 1].to_owned(),
+            push_pdf_undo_snapshot(document.redo_stack, snapshot),
+            { ..edit, original: edit.updated, updated: edit.original, },
+          )
+        PdfHistoryRedo =>
+          (
+            push_pdf_undo_snapshot(document.undo_stack, snapshot),
+            document.redo_stack[:document.redo_stack.length() - 1].to_owned(),
+            edit,
           )
       }
-      let entry : PdfHistoryEntry = {
-        page,
-        bytes: document.bytes,
-        typst_patches,
-        original_text,
-        edited_text,
-        fallback_sources,
-      }
-      (push_pdf_undo_snapshot(document.undo_stack, entry), [], manual_edit)
     }
-    Restoring(PdfHistoryUndo, ..) => {
-      guard document.undo_stack.last() is Some(entry) else {
-        return (document.undo_stack, document.redo_stack, None)
-      }
-      let sources = match typst_sync {
-        TypstFallback(source_files~) => source_files
-        _ => entry.fallback_sources
-      }
-      let manual_edit = if !sources.is_empty() &&
-        entry.edited_text != entry.original_text {
-        Some(@mention_context.PdfManualEdit::{
-          pdf: pdf_display_path,
-          typst_sources: sources,
-          page: entry.page,
-          original: entry.edited_text,
-          updated: entry.original_text,
-        })
-      } else {
-        None
-      }
-      (
-        document.undo_stack[:document.undo_stack.length() - 1].to_owned(),
-        push_pdf_undo_snapshot(document.redo_stack, {
-          ..entry,
-          bytes: document.bytes,
-        }),
-        manual_edit,
-      )
-    }
-    Restoring(PdfHistoryRedo, ..) => {
-      guard document.redo_stack.last() is Some(entry) else {
-        return (document.undo_stack, document.redo_stack, None)
-      }
-      let sources = match typst_sync {
-        TypstFallback(source_files~) => source_files
-        _ => entry.fallback_sources
-      }
-      let manual_edit = if !sources.is_empty() &&
-        entry.original_text != entry.edited_text {
-        Some(@mention_context.PdfManualEdit::{
-          pdf: pdf_display_path,
-          typst_sources: sources,
-          page: entry.page,
-          original: entry.original_text,
-          updated: entry.edited_text,
-        })
-      } else {
-        None
-      }
-      (
-        push_pdf_undo_snapshot(document.undo_stack, {
-          ..entry,
-          bytes: document.bytes,
-        }),
-        document.redo_stack[:document.redo_stack.length() - 1].to_owned(),
-        manual_edit,
-      )
-    }
+    _ => return (document.undo_stack, document.redo_stack, None)
   }
+  // Missing source information is not evidence of a successful sync.
+  let pending = if typst_sync is TypstSynced(..) ||
+    edit.original == edit.updated {
+    None
+  } else {
+    Some(edit)
+  }
+  (undo, redo, pending)
 }

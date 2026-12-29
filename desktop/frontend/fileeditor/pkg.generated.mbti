@@ -643,12 +643,9 @@ pub(all) enum PdfEditHistoryKind {
 
 #derive(@debug.Debug)
 pub(all) struct PdfHistoryEntry {
-  page : Int32
+  edit : @mention_context.PdfManualEdit
   bytes : Bytes
   typst_patches : Array[@protocol.PdfTypstFilePatch]
-  original_text : String
-  edited_text : String
-  fallback_sources : Array[String]
 }
 pub impl Eq for PdfHistoryEntry
 

@@ -89,7 +89,7 @@ fn submit_pdf_write(
         })
       }
       (
-        target.page,
+        target.edit.page,
         @protocol.RestoreSnapshot(
           path=path.path,
           workspace~,
@@ -124,7 +124,6 @@ fn submit_pdf_write(
 fn PdfJob::saved(
   self : PdfJob,
   path : @common.Uri,
-  page : Int32,
   generation : Int32,
   reply : Result[PdfSaved, Failure],
 ) -> Result[
@@ -142,7 +141,6 @@ fn PdfJob::saved(
     .unwrap_or(path.path)
   let (undo_stack, redo_stack, manual_edit) = doc.history_after_write(
     self.write,
-    page,
     bytes,
     typst_sync,
     pdf_display_path,
@@ -224,7 +222,7 @@ fn finish_pdf_write(
     job.baseline.generation == generation else {
     return (@cmd.none, state)
   }
-  let saved = job.saved(path, page, state.pdf_generation + 1, result)
+  let saved = job.saved(path, state.pdf_generation + 1, result)
   let (next, failure, manual_edit, synced_typst_paths) = match saved {
     Ok(outcome) => outcome
     Err(error) => ({ ..job, write: Idle, }, Some(error), None, [])
