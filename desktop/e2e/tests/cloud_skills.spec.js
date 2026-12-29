@@ -43,7 +43,7 @@ test('Cloud skills can be re-enabled after reopening while disable is still pend
     new URL(response.url()).pathname === '/v1/me/skills/acme-alpha' &&
     response.request().postDataJSON().enabled === enabled);
   const close = async () => {
-    await page.keyboard.press('Escape');
+    await library(page).getByRole('button', { name: 'Dismiss', exact: true }).click();
     await expect(library(page)).toBeHidden();
   };
 
