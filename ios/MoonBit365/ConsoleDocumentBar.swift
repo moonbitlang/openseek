@@ -175,6 +175,7 @@ struct ConsoleDocument: Decodable {
     private let title = UILabel()
     private let field = UISearchTextField()
     private let count = UILabel()
+    private let moreButton = UIButton(type: .system)
     private enum Mode { case reading, searching }
     private var mode = Mode.reading
 
@@ -202,6 +203,11 @@ struct ConsoleDocument: Decodable {
         field.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        moreButton.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+        moreButton.tintColor = .label
+        moreButton.showsMenuAsPrimaryAction = true
+        moreButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        moreButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
         heading.alignment = .center
         addSubview(heading)
         separator.backgroundColor = .separator
@@ -353,9 +359,29 @@ struct ConsoleDocument: Decodable {
 
     private static func fitSymbol(_ control: Control) -> String {
         if control.label.localizedCaseInsensitiveContains("wrap") || control.label.contains("换行") {
-            return "text.word.wrap"
+            return "arrow.turn.down.left"
         }
         return "arrow.left.and.right"
+    }
+
+    private static func zoomBadgeImage(_ text: String) -> UIImage {
+        let font = UIFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: UIColor.black
+        ]
+        let textSize = (text as NSString).size(withAttributes: attributes)
+        let canvas = CGSize(width: ceil(textSize.width) + 4, height: max(ceil(textSize.height), 20))
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: canvas, format: format).image { _ in
+            let origin = CGPoint(
+                x: (canvas.width - textSize.width) / 2,
+                y: (canvas.height - textSize.height) / 2
+            )
+            (text as NSString).draw(at: origin, withAttributes: attributes)
+        }
+        return image.withRenderingMode(.alwaysTemplate)
     }
 
     private func menu(_ doc: ConsoleDocument.Tools, token: String) -> UIMenu {
@@ -377,25 +403,26 @@ struct ConsoleDocument: Decodable {
         let fileExtras = doc.extra.filter { Self.extraGroup($0.id) == .file }
         var viewItems: [UIMenuElement] = []
         if let zoom = doc.zoom {
-            func zoomItem(_ control: Control, symbol: String, titleOverride: String? = nil) -> UIAction {
+            func zoomItem(_ control: Control, image: UIImage?, titleOverride: String? = nil) -> UIAction {
                 var attrs: UIMenuElement.Attributes = [.keepsMenuPresented]
                 if control.disabled { attrs.insert(.disabled) }
                 return UIAction(
                     title: titleOverride ?? control.label,
-                    image: UIImage(systemName: symbol),
+                    image: image,
                     attributes: attrs
                 ) { [weak self] _ in
                     guard self?.document?.header.token == token else { return }
                     self?.queue.enqueue(control.id)
                 }
             }
+            let zoomLabel = "\(zoom.zoom)%"
             sections.append(UIMenu(
-                title: "\(zoom.zoom)%",
+                title: "",
                 options: [.displayInline, .displayAsPalette],
                 children: [
-                    zoomItem(zoom.zoomOut, symbol: "minus.magnifyingglass"),
-                    zoomItem(zoom.reset, symbol: "arrow.counterclockwise", titleOverride: "\(zoom.zoom)%"),
-                    zoomItem(zoom.zoomIn, symbol: "plus.magnifyingglass")
+                    zoomItem(zoom.zoomOut, image: UIImage(systemName: "minus")),
+                    zoomItem(zoom.reset, image: Self.zoomBadgeImage(zoomLabel), titleOverride: zoomLabel),
+                    zoomItem(zoom.zoomIn, image: UIImage(systemName: "plus"))
                 ]
             ))
             viewItems.append(UIAction(
@@ -429,8 +456,12 @@ struct ConsoleDocument: Decodable {
     }
 
     private func refresh(_ state: ConsoleDocument?) {
-        // Keep the same text field in the responder chain during token rotation.
-        for view in heading.arrangedSubviews where view !== field || mode != .searching {
+        let keepMore = state?.tools != nil && mode != .searching &&
+            (state?.tools?.zoom != nil || state?.tools?.extra.isEmpty == false || state?.tools?.warning != nil)
+        // Keep the active text field or presented menu anchor mounted across token updates.
+        for view in heading.arrangedSubviews {
+            if view === field && mode == .searching { continue }
+            if view === moreButton && keepMore { continue }
             view.removeFromSuperview()
         }
         guard let state else {
@@ -471,16 +502,23 @@ struct ConsoleDocument: Decodable {
             heading.addArrangedSubview(button("checkmark", String(localized: "Done")) { $0.show(.reading) })
         } else {
             title.text = state.header.title
-            heading.addArrangedSubview(action(state.header.close, "chevron.backward"))
-            heading.addArrangedSubview(title)
+            heading.insertArrangedSubview(action(state.header.close, "chevron.backward"), at: 0)
+            heading.insertArrangedSubview(title, at: 1)
+            var insertIndex = 2
             if let search = doc.search {
-                heading.addArrangedSubview(button("magnifyingglass", search.label) { $0.show(.searching) })
+                heading.insertArrangedSubview(
+                    button("magnifyingglass", search.label) { $0.show(.searching) },
+                    at: insertIndex
+                )
+                insertIndex += 1
             }
-            if doc.zoom != nil || !doc.extra.isEmpty || doc.warning != nil {
-                let more = button("ellipsis.circle", String(localized: "More")) { _ in }
-                more.menu = menu(doc, token: state.header.token)
-                more.showsMenuAsPrimaryAction = true
-                heading.addArrangedSubview(more)
+            if keepMore {
+                moreButton.accessibilityLabel = String(localized: "More")
+                moreButton.isEnabled = isInteractive
+                moreButton.menu = menu(doc, token: state.header.token)
+                if moreButton.superview == nil {
+                    heading.addArrangedSubview(moreButton)
+                }
             }
         }
     }
