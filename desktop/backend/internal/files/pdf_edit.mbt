@@ -210,8 +210,7 @@ pub async fn edit_pdf_text(
       Failed(msg) => raise InvalidRequest(msg)
     }
   }
-  let mut committed = 0
-  let saved = try {
+  try {
     if locks is Some(_) {
       check_pdf()
     }
@@ -230,37 +229,18 @@ pub async fn edit_pdf_text(
       is Some(record) {
       writes.push(record)
     }
-    for item in writes {
-      let { path, before, after, } = item
-      match before {
-        Some(old) => replace_if_unchanged(path, old, after)
-        None =>
-          @atomic_file.write_atomic(
-            path,
-            temp => temp.write(after),
-            permission=0o600,
-            replace=false,
-          )
-      }
-      committed += 1
-      if @fs.read_binary(path) != after {
-        raise WorkspaceChanged
-      }
-    }
-    replace_workspace_file(target, final_out_bytes, check_pdf)
-    verified_pdf_signature(target, final_out_bytes)
+    publish_pdf(target, final_out_bytes, writes, check_pdf)
   } catch {
-    @os_error.OsError(AlreadyExists, ..) =>
-      Err(PdfTextConflict(current_sig=Some(current_sig)))
-    WorkspaceChanged => Err(PdfTextConflict(current_sig=Some(current_sig)))
-    PdfChanged(latest) => Err(PdfTextConflict(current_sig=latest))
+    @os_error.OsError(AlreadyExists, ..) | WorkspaceChanged =>
+      return PdfTextConflict(current_sig=Some(current_sig))
+    PdfChanged(latest) => return PdfTextConflict(current_sig=latest)
     @os_error.OsError(NotFound | NotDirectory, ..) =>
-      Err(PdfTextConflict(current_sig=None))
-    err => Err(PdfTextRefused(message="\{err}"))
+      return PdfTextConflict(current_sig=None)
+    err => return PdfTextRefused(message="\{err}")
   }
-  let new_sig = match saved {
+  let new_sig = match saved_pdf_signature(target, final_out_bytes, digest) {
     Ok(sig) => sig
-    Err(reply) => return rollback_writes(writes[:committed], reply)
+    Err(reply) => return reply
   }
   ignore(remember_pdf_source(target, new_sig, digest, final_pdf))
   PdfTextSaved(
@@ -286,26 +266,47 @@ fn pdf_copy_permissions(_source : @types.Fd, _temp : @types.Fd) -> Int32 {
 }
 
 ///|
-// Another writer may have replaced the file between rename and open. Never
-// associate that writer's signature with our bytes or cached layout.
-async fn verified_pdf_signature(
+// The rename succeeded. A cancelled or unavailable stat must not undo the
+// companions or lose the result. A digest revision forces a fresh disk read
+// on the next edit and uses the same content check as a changed file stamp.
+async fn saved_pdf_signature(
   target : String,
   expected : Bytes,
+  digest : FixedArray[Byte],
 ) -> Result[String, @protocol.EditPdfTextReply] {
-  let saved = @fs.open(target, mode=ReadOnly) catch {
+  let verified = @async.handle_cancellation(() => {
+    let saved = @fs.open(target, mode=ReadOnly)
+    defer saved.close()
+    let size = saved.size()
+    let sig = file_stamp(saved.mtime(), saved.ctime(), size)
+    // A known replacement is a conflict even if the next stat is cancelled.
+    if size != expected.length().to_int64() || saved.read_all() != expected {
+      raise PdfChanged(Some(sig))
+    }
+    match file_signature(target) {
+      Present(latest) if latest == sig => sig
+      Present(latest) => raise PdfChanged(Some(latest))
+      Missing => raise PdfChanged(None)
+      Failed(message) => raise InvalidRequest(message)
+    }
+  }) catch {
+    PdfChanged(latest) => return Err(PdfTextConflict(current_sig=latest))
     @os_error.OsError(NotFound | NotDirectory, ..) =>
       return Err(PdfTextConflict(current_sig=None))
-    err => return Err(PdfTextRefused(message="\{err}"))
+    err => {
+      if @xlog.warn(category="filesystem") is Some(event) {
+        event
+        ..write_object_begin()
+        ..write_object_field("event", "pdf_verification_failed")
+        ..write_object_field("path", target)
+        ..write_object_field("error", "\{err}")
+        .write_object_end()
+      }
+      None
+    }
   }
-  defer saved.close()
-  let size = saved.size()
-  let sig = file_stamp(saved.mtime(), saved.ctime(), size)
-  let matches = size == expected.length().to_int64() &&
-    saved.read_all() == expected
-  match file_signature(target) {
-    Present(latest) if matches && latest == sig => Ok(sig)
-    Present(latest) => Err(PdfTextConflict(current_sig=Some(latest)))
-    Missing => Err(PdfTextConflict(current_sig=None))
-    Failed(message) => Err(PdfTextRefused(message~))
+  match verified {
+    Some(sig) => Ok(sig)
+    None => Ok("sha256:\{@crypto.bytes_to_hex_string(digest)}")
   }
 }

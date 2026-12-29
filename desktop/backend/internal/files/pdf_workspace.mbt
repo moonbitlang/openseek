@@ -74,10 +74,7 @@ async fn replace_if_unchanged(
 }
 
 ///|
-async fn rollback_writes(
-  writes : ArrayView[LocalWrite],
-  failure : @protocol.EditPdfTextReply,
-) -> @protocol.EditPdfTextReply {
+async fn rollback_writes(writes : ArrayView[LocalWrite]) -> Unit nocancel {
   let failed = []
   @async.protect_from_cancel(() => {
     for i in (writes.length() - 1)>=..0 {
@@ -102,13 +99,50 @@ async fn rollback_writes(
       }
     }
   })
-  if failed.is_empty() {
-    failure
-  } else {
-    PdfTextRefused(
-      message="PDF save failed. Could not restore workspace files: \{failed.join(", ")}",
+  if !failed.is_empty() {
+    if @xlog.warn(category="filesystem") is Some(event) {
+      event
+      ..write_object_begin()
+      ..write_object_field("event", "pdf_rollback_failed")
+      ..write_object_field("paths", failed)
+      .write_object_end()
+    }
+    raise InvalidRequest(
+      "PDF save failed. Could not restore workspace files: \{failed.join(", ")}",
     )
   }
+}
+
+///|
+// Stage the PDF first. The final rename commits the whole save. Until then,
+// every published companion file belongs to this scope, including on cancellation.
+async fn publish_pdf(
+  target : String,
+  bytes : Bytes,
+  writes : ArrayView[LocalWrite],
+  check_pdf : async () -> Unit,
+) -> Unit {
+  let mut committed = 0
+  errdefer (if committed > 0 { rollback_writes(writes[:committed]) })
+  replace_workspace_file(target, bytes, () => {
+    for { path, before, after, } in writes {
+      match before {
+        Some(old) => replace_if_unchanged(path, old, after)
+        None =>
+          @atomic_file.write_atomic(
+            path,
+            temp => temp.write(after),
+            permission=0o600,
+            replace=false,
+          )
+      }
+      committed += 1
+      if @fs.read_binary(path) != after {
+        raise WorkspaceChanged
+      }
+    }
+    check_pdf()
+  })
 }
 
 ///|

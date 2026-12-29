@@ -951,3 +951,51 @@ async test "PDF saves do not follow links out of the workspace for metadata" {
     }
   }
 }
+
+///|
+async test "cancelling a PDF save cannot lose the preceding change on retry" {
+  let dir = @fs.tmpdir(prefix="pdf-cancel-")
+  defer @fs.remove(dir, recursive=true)
+  let workspace = Some(@pathx.Path(@fs.realpath(dir)).resolve().resource_path())
+  let bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  let path = write_pdf_fixture("\{dir}/deck.pdf", bytes)
+  let record = "\{dir}/\{@pdf_edits.Directory}/\{@pdf_edits.filename("deck.pdf")}"
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+    fail("inspect")
+  }
+  let first = plain_line_edit_payload(path, sig, lines[0], "First change")
+  guard @files.edit_pdf_text(ReplaceText(first, workspace~))
+    is PdfTextSaved(sig=next, lines=fresh, ..) else {
+    fail("first save")
+  }
+  let prior = @fs.read_binary(record)
+  let prior_pdf = @fs.read_binary(path)
+  let edit = plain_line_edit_payload(path, next, fresh[2], "Second change")
+  let mut completed = false
+  @async.with_task_group() <| group => {
+    group.spawn_bg(() => {
+      guard @files.edit_pdf_text(ReplaceText(edit, workspace~))
+        is PdfTextSaved(..) else {
+        fail("second save")
+      }
+      completed = true
+    })
+    while !completed && @fs.read_binary(record) == prior {
+      @async.pause()
+    }
+    group.return_immediately()
+  }
+  if completed {
+    assert_true(@fs.read_binary(path) != prior_pdf)
+    assert_true(@fs.read_text(record).contains("Second change"))
+  } else {
+    assert_eq(@fs.read_binary(record), prior)
+    assert_eq(@fs.read_binary(path), prior_pdf)
+    let retry = plain_line_edit_payload(path, next, fresh[2], "Retry")
+    assert_true(
+      @files.edit_pdf_text(ReplaceText(retry, workspace~)) is PdfTextSaved(..),
+    )
+    let log = @fs.read_text(record)
+    assert_true(log.contains("First change") && log.contains("Retry"))
+  }
+}
