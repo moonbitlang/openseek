@@ -8,7 +8,13 @@ test "agent.connected admits only this build's protocol revision" {
     )
     is Some(BridgeReady),
   )
-  for protocol in [Some(@protocol.HostProtocolRevision + 1), Some(0), None] {
+  for
+    protocol in [
+      Some(@protocol.HostProtocolRevision - 1),
+      Some(@protocol.HostProtocolRevision + 1),
+      Some(0),
+      None,
+    ] {
     assert_true(
       device_msg(channel, AgentConnected({ protocol, })) is Some(HostMismatched),
     )

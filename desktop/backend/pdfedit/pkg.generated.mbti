@@ -6,7 +6,7 @@ import {
 }
 
 // Values
-pub fn update_record(String, Bytes?, before~ : String, after~ : String, change~ : @protocol.PdfTextChange, synced~ : Bool) -> Bytes? raise
+pub fn update_record(String, Bytes?, before~ : String, after~ : String, change~ : @protocol.PdfTextChange, synced~ : Bool, restoring~ : Bool) -> Bytes? raise
 
 // Errors
 

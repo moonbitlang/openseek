@@ -815,7 +815,10 @@ async test "workspace PDF records follow disk revisions, undo and redo without a
   }
   let rows = saved.split("\n")
   assert_eq(@json.parse(rows.next().unwrap()), ToJson::to_json(header))
-  assert_eq(@json.parse(rows.next().unwrap()), ToJson::to_json(change))
+  let row : @protocol.PdfTextChange = @json.from_json(
+    @json.parse(rows.next().unwrap()),
+  )
+  assert_eq(row, change)
   guard @files.edit_pdf_text(
       RestoreSnapshot(
         path~,
@@ -850,6 +853,49 @@ async test "workspace PDF records follow disk revisions, undo and redo without a
     is PdfTextSaved(..),
   )
   assert_eq(read_text_fixture(record), saved)
+}
+
+///|
+async test "concurrent saves from one PDF revision keep the winning record" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-race-")
+  defer @fs.remove(dir, recursive=true)
+  let workspace = Some(@pathx.Path(@fs.realpath(dir)).resolve().resource_path())
+  let bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  let path = write_pdf_fixture("\{dir}/deck.pdf", bytes)
+  let record = "\{dir}/\{@pdf_edits.Directory}/\{@pdf_edits.filename("deck.pdf")}"
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+    fail("inspect")
+  }
+  let first = plain_line_edit_payload(path, sig, lines[0], "Initial")
+  guard @files.edit_pdf_text(ReplaceText(first, workspace~))
+    is PdfTextSaved(sig=next, lines=fresh, ..) else {
+    fail("save")
+  }
+  let saved = []
+  @async.with_task_group() <| group => {
+    for text in ["Writer A", "Writer B"] {
+      group.spawn_bg(() => {
+        let edit = plain_line_edit_payload(path, next, fresh[2], text)
+        match @files.edit_pdf_text(ReplaceText(edit, workspace~)) {
+          PdfTextSaved(..) => saved.push(text)
+          PdfTextConflict(..) => ()
+          _ => fail("expected save or conflict")
+        }
+      })
+    }
+  }
+  assert_eq(saved.length(), 1)
+  let rows = read_text_fixture(record).split("\n")
+  let header : @pdf_edits.Header = @json.from_json(
+    @json.parse(rows.next().unwrap()),
+  )
+  assert_eq(header.sha256, test_sha256_hex(@fs.read_binary(path)))
+  assert_eq(header.count, 2)
+  ignore(rows.next())
+  let last : @protocol.PdfTextChange = @json.from_json(
+    @json.parse(rows.next().unwrap()),
+  )
+  assert_eq(last.updated, saved[0])
 }
 
 ///|

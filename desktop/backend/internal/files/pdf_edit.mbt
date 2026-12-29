@@ -188,17 +188,44 @@ pub async fn edit_pdf_text(
     before: Some(w.before.bytes),
     after: w.after_bytes,
   })
+  let locks = if location is Some((root, _)) {
+    Some(lock_pdf_workspace(root)) catch {
+      err => return PdfTextRefused(message="\{err}")
+    }
+  } else {
+    None
+  }
+  defer (if locks is Some((mutex, lock, _)) {
+    lock.release()
+    mutex.release()
+  })
+  async fn check_pdf() -> Unit {
+    match file_signature(target) {
+      Present(latest) if latest == current_sig => ()
+      Present(latest) =>
+        if @crypto.sha256(@fs.read_binary(target)) != disk_sha256 {
+          raise PdfChanged(Some(latest))
+        }
+      Missing => raise PdfChanged(None)
+      Failed(msg) => raise InvalidRequest(msg)
+    }
+  }
   let mut committed = 0
   let saved = try {
-    if location is Some((root, pdf)) &&
+    if locks is Some(_) {
+      check_pdf()
+    }
+    if locks is Some((_, _, dir)) &&
+      location is Some((_, pdf)) &&
       change is Some(edit) &&
       prepare_pdf_record(
-        root,
+        dir,
         pdf,
         disk_sha256,
         digest,
         edit,
         synced=final_typst_sync is TypstSynced(..),
+        restoring=request is RestoreSnapshot(..),
       )
       is Some(record) {
       writes.push(record)
@@ -220,17 +247,7 @@ pub async fn edit_pdf_text(
         raise WorkspaceChanged
       }
     }
-    replace_workspace_file(target, final_out_bytes, () => {
-      match file_signature(target) {
-        Present(latest) if latest == current_sig => ()
-        Present(latest) =>
-          if @crypto.sha256(@fs.read_binary(target)) != disk_sha256 {
-            raise PdfChanged(Some(latest))
-          }
-        Missing => raise PdfChanged(None)
-        Failed(msg) => raise InvalidRequest(msg)
-      }
-    })
+    replace_workspace_file(target, final_out_bytes, check_pdf)
     verified_pdf_signature(target, final_out_bytes)
   } catch {
     @os_error.OsError(AlreadyExists, ..) =>

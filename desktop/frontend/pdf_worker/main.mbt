@@ -108,6 +108,7 @@ async fn process(
             after=@crypto.bytes_to_hex_string(@crypto.sha256(bytes)),
             change~,
             synced=sync is TypstSynced(..),
+            restoring=write is RestoreSnapshot(..),
           )
           is Some(data) {
           changes.push({

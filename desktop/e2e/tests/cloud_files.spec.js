@@ -266,6 +266,9 @@ test('Cloud saves pending edits with the PDF and updates the record on undo', as
   await page.getByTestId('pdf-undo').click();
   await expect(page.getByTitle(original, { exact: true })).toBeVisible();
   expect(rows()).toMatchObject([{ count: 0 }]);
+  await page.getByTestId('pdf-redo').click();
+  await expect(page.getByTitle('New title', { exact: true })).toBeVisible();
+  expect(rows()).toMatchObject([{ count: 1 }, { original, updated: 'New title' }]);
 });
 
 test('Cloud PDF edits preview locally, save the rendered bytes and retain conflicting drafts', async ({ page }) => {

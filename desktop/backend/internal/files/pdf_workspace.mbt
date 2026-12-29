@@ -136,21 +136,34 @@ async fn workspace_pdf(
 }
 
 ///|
-async fn prepare_pdf_record(
+let pdf_save_mutexes : Map[String, @async.Mutex] = Map([])
+
+///|
+// Different PDFs may share a Typst source. Order commits per real workspace
+// across tasks in this host and across separate host processes.
+async fn lock_pdf_workspace(
   root : String,
+) -> (@async.Mutex, @fsx.FileLock, String) {
+  let mutex = pdf_save_mutexes.get_or_init(root, () => Mutex())
+  mutex.acquire()
+  errdefer mutex.release()
+  guard @pdf_edits.directory(root, create=true) is Some(dir) else {
+    fail("Missing PDF edit directory")
+  }
+  let lock = @fsx.FileLock::acquire(Path("\{dir}/workspace"))
+  (mutex, lock, dir)
+}
+
+///|
+async fn prepare_pdf_record(
+  dir : String,
   pdf : String,
   before : FixedArray[Byte],
   after : FixedArray[Byte],
   change : @protocol.PdfTextChange,
   synced~ : Bool,
+  restoring~ : Bool,
 ) -> LocalWrite? {
-  guard @pdf_edits.directory(
-      root,
-      create=!synced && change.original != change.updated,
-    )
-    is Some(dir) else {
-    return None
-  }
   let path = "\{dir}/\{@pdf_edits.filename(pdf)}"
   let previous = try {
     guard @fs.kind(path, follow_symlink=false) is Regular else {
@@ -168,6 +181,7 @@ async fn prepare_pdf_record(
     after=@crypto.bytes_to_hex_string(after),
     change~,
     synced~,
+    restoring~,
   )
   bytes.map(after => { path, before: previous, after, })
 }

@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 37
+pub const HostProtocolRevision : Int32 = 38
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -1587,7 +1587,7 @@ pub(all) enum PdfLayoutRequest {
   Save(PdfWriteRequest)
 }
 
-#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+#derive(Eq, @debug.Debug)
 pub(all) struct PdfTextChange {
   page : Int32
   block_id : String
@@ -1595,6 +1595,8 @@ pub(all) struct PdfTextChange {
   updated : String
   typst_sources : Array[String]
 }
+pub impl @json.FromJson for PdfTextChange
+pub impl @json.ToJson for PdfTextChange
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PdfTypstFilePatch {

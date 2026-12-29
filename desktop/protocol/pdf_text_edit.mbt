@@ -97,7 +97,7 @@ pub(all) enum PdfTypstSync {
 
 ///|
 /// The text transition applied by a history restore, in write order.
-#derive(Debug, Eq, ToJson, FromJson)
+#derive(Debug, Eq)
 pub(all) struct PdfTextChange {
   page : Int32
   block_id : String
@@ -480,6 +480,30 @@ pub impl FromJson for PdfTypstSync with fn from_json(json, path) {
       raise JsonDecodeError(
         (path.add_key("kind"), "unknown Typst sync outcome"),
       )
+  }
+}
+
+///|
+pub impl ToJson for PdfTextChange with fn to_json(self) {
+  {
+    "page": self.page,
+    "block_id": self.block_id,
+    "original": self.original,
+    "updated": self.updated,
+    "typst_sources": self.typst_sources,
+  }
+}
+
+///|
+pub impl FromJson for PdfTextChange with fn from_json(json, path) {
+  let o = JsonObject::decode(json, path, "PdfTextChange")
+  let (page, block_id) = o.pdf_target()
+  {
+    page,
+    block_id,
+    original: o.required_string("original"),
+    updated: o.required_string("updated"),
+    typst_sources: o.required_string_array("typst_sources"),
   }
 }
 

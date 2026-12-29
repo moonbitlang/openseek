@@ -8,8 +8,9 @@ pub fn update_record(
   after~ : String,
   change~ : @protocol.PdfTextChange,
   synced~ : Bool,
+  restoring~ : Bool,
 ) -> Bytes? raise {
-  let edits : Array[@protocol.PdfTextChange] = []
+  let edits : Array[Json] = []
   if previous is Some(bytes) {
     let lines = @utf8.decode(bytes).split("\n")
     guard lines.next() is Some(first) else { fail("Missing PDF edit header") }
@@ -18,7 +19,9 @@ pub fn update_record(
     if header.sha256 == before {
       for line in lines {
         if !line.is_empty() {
-          edits.push(@json.from_json(@json.parse(line)))
+          let row = @json.parse(line)
+          let _ : @protocol.PdfTextChange = @json.from_json(row)
+          edits.push(row)
         }
       }
       guard edits.length() == header.count else {
@@ -26,27 +29,20 @@ pub fn update_record(
       }
     }
   }
-  let mut edit = change
-  for i = edits.length() - 1; i >= 0; i = i - 1 {
-    let prior = edits[i]
-    if prior.page == edit.page &&
-      prior.block_id == edit.block_id &&
-      prior.updated == edit.original {
-      ignore(edits.remove(i))
-      edit = {
-        ..edit,
-        original: prior.original,
-        typst_sources: if edit.typst_sources.is_empty() {
-          prior.typst_sources
-        } else {
-          edit.typst_sources
-        },
-      }
-      break
-    }
-  }
-  if !synced && edit.original != edit.updated {
-    edits.push(edit)
+  // A source patch covers only the current delta. Only a history restore
+  // reversing the exact last pending revision can cancel that entry.
+  if restoring &&
+    edits.last()
+    is Some({ "before_sha256": String(from), "after_sha256": String(to), .. }) &&
+    from == after &&
+    to == before {
+    ignore(edits.pop())
+  } else if !synced && change.original != change.updated {
+    let row = ToJson::to_json(change)
+    guard row is Object(fields) else { fail("Invalid PDF text change") }
+    fields["before_sha256"] = Json(before)
+    fields["after_sha256"] = Json(after)
+    edits.push(row)
   }
   if edits.is_empty() && previous is None {
     return None
@@ -59,13 +55,13 @@ pub fn update_record(
   let out = StringBuilder()
   out <+ "\{ToJson::to_json(header).stringify()}\n"
   for edit in edits {
-    out <+ "\{ToJson::to_json(edit).stringify()}\n"
+    out <+ "\{edit.stringify()}\n"
   }
   Some(@utf8.encode(out.to_string()))
 }
 
 ///|
-test "pending changes compose by block, undo, and retire independently on source sync" {
+test "a later source sync preserves earlier pending edits in order" {
   let a : @protocol.PdfTextChange = {
     page: 1,
     block_id: "a",
@@ -73,18 +69,21 @@ test "pending changes compose by block, undo, and retire independently on source
     updated: "B",
     typst_sources: ["deck.typ"],
   }
-  let b = { ..a, block_id: "b", }
+  let b = { ..a, original: "B", updated: "C", }
   let mut previous = None
   fn apply(
     change : @protocol.PdfTextChange,
     synced : Bool,
     before : String,
+    after : String,
+    restoring : Bool,
   ) -> Array[@protocol.PdfTextChange] raise {
     previous = update_record(
       "deck.pdf",
       previous,
       before~,
-      after="v",
+      after~,
+      restoring~,
       change~,
       synced~,
     )
@@ -99,17 +98,16 @@ test "pending changes compose by block, undo, and retire independently on source
     }
     changes
   }
-  assert_eq(apply(a, true, "v"), [])
+  assert_eq(apply(a, true, "v0", "v1", false), [])
   assert_true(previous is None)
-  assert_eq(apply(a, false, "v"), [a])
-  assert_eq(apply(b, false, "v"), [a, b])
-  let c = { ..a, original: "B", updated: "C\nD", typst_sources: [], }
-  assert_eq(apply(c, false, "v"), [b, { ..a, updated: c.updated, }])
-  assert_eq(apply({ ..c, original: c.updated, updated: "B", }, false, "v"), [
-    b, a,
-  ])
-  assert_eq(apply(c, true, "v"), [b])
-  assert_eq(apply({ ..b, original: "B", updated: "A", }, false, "v"), [])
-  assert_eq(apply(b, false, "v"), [b])
-  assert_eq(apply(a, false, "other"), [a])
+  assert_eq(apply(a, false, "v0", "v1", false), [a])
+  assert_eq(apply(b, true, "v1", "v2", false), [a])
+  let c = { ..a, original: "C", updated: "D", }
+  let inverse = { ..c, original: "D", updated: "C", }
+  assert_eq(apply(c, false, "v2", "v3", false), [a, c])
+  assert_eq(apply(inverse, false, "v3", "v2", true), [a])
+  assert_eq(apply(c, false, "v2", "v3", true), [a, c])
+  assert_eq(apply(inverse, false, "v3", "v2", false), [a, c, inverse])
+  assert_eq(apply(c, false, "v2", "different", true), [a, c, inverse, c])
+  assert_eq(apply(a, false, "other", "v4", false), [a])
 }
