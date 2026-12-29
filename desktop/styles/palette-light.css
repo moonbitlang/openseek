@@ -22,4 +22,7 @@
   --light-danger-soft: #fcefed;
   --light-danger-border: #f2d4cf;
   --light-warning: #875a16;
+  --light-find-match: rgb(192 69 59 / 0.18);
+  --light-find-match-active: rgb(192 69 59 / 0.36);
+  --light-find-match-border: rgb(176 54 45 / 0.62);
 }

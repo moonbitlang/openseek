@@ -148,6 +148,15 @@
     var(--dark-danger-border)
   );
   --color-warning: light-dark(var(--light-warning), var(--dark-warning));
+  --color-find-match: light-dark(var(--light-find-match), var(--dark-find-match));
+  --color-find-match-active: light-dark(
+    var(--light-find-match-active),
+    var(--dark-find-match-active)
+  );
+  --color-find-match-border: light-dark(
+    var(--light-find-match-border),
+    var(--dark-find-match-border)
+  );
   --color-pr-merged: light-dark(#8250df, #a371f7);
 
   --color-focus-ring: color-mix(

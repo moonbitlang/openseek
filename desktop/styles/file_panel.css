@@ -194,6 +194,7 @@
    while the active tab has no document (deleted / binary / oversized
    file) — panel chrome, not a synthesized source document. */
 .viewer-stack {
+  anchor-name: --find-anchor-preview;
   /* Stop inherited sidebar-resize layout tokens from invalidating viewer DOM. */
   --sidebar-column-width: initial;
   --main-titlebar-leading-inset: initial;
@@ -206,6 +207,13 @@
 
 .viewer-stack>.viewer-host {
   flex: 1 1 auto;
+  --vscode-editor-findMatchHighlightBackground: var(--color-find-match);
+  --vscode-editor-findMatchBackground: var(--color-find-match-active);
+  --vscode-editor-findMatchBorder: var(--color-find-match-border);
+}
+
+.viewer-host .moonbit-viewer .findMatch {
+  border-radius: 2px;
 }
 
 /* The Office viewer is a Rabbita-owned sibling surface rather than an

@@ -29,3 +29,9 @@
     #ea5c0055
   );
 }
+
+.moonbit-viewer .findMatch.currentFindMatch {
+  box-sizing: border-box;
+  background-color: var(--vscode-editor-findMatchBackground, #a8ac94);
+  border: 1px solid var(--vscode-editor-findMatchBorder, transparent);
+}

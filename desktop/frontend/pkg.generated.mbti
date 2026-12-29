@@ -1,11 +1,23 @@
 // Generated file, DON'T EDIT IT
 package "openseek_desktop/frontend"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+type PageFindBackend
+
+#derive(Eq, @debug.Debug)
+type PageFindPane
+
+#derive(Eq, @debug.Debug)
+type PageFindSession
 
 // Type aliases
 

@@ -1958,6 +1958,8 @@ priv struct Model {
   // request so overlay z-ordering and modal exclusions stay synchronous.
   quick_open : QuickOpenSession?
   quick_open_seq : Int32
+  page_find : PageFindSession?
+  page_find_seq : Int32
   // Every git probe's request number, minted here rather than per conversation
   // because a conversation archived and reopened is a *new* record, so a
   // counter living on it restarts at zero and hands the old checkout's
@@ -2209,6 +2211,8 @@ priv enum Msg {
     target~ : @quick_open.Accepted,
   )
   QuickOpenDismissed(seq~ : Int32)
+  FindRequested
+  ClosePageFind
   // Every custom select shares one popup state. A toggle can switch directly
   // between controls; dismissal is separate and idempotent so a click can
   // close the menu and continue to its original target.
@@ -3387,6 +3391,8 @@ fn initial_model(
     composer_entry_changes: [],
     quick_open: None,
     quick_open_seq: 0,
+    page_find: None,
+    page_find_seq: 0,
     git_request_generation: 0,
     git_details_open: false,
     docks: Map([]),

@@ -6,6 +6,7 @@
 }
 
 .transcript {
+  anchor-name: --find-anchor-transcript;
   /* Shell animation, drag-resize, and native titlebar values are unused here.
      Stop their changes from invalidating styles throughout a long conversation. */
   --native-titlebar-left: initial;
