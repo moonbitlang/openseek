@@ -118,6 +118,51 @@ extern "js" fn dom_selection_seed_in(container_id : String) -> String =
   #|}
 
 ///|
+extern "js" fn has_page_find_ime_key_code(event : @dom.KeyboardEvent) -> Bool =
+  #|event => event.keyCode === 229
+
+///|
+extern "js" fn input_value_by_id(id : String) -> String =
+  #|id => {
+  #|  if (typeof document !== 'object') return '';
+  #|  const el = document.getElementById(id);
+  #|  return el && typeof el.value === 'string' ? el.value : '';
+  #|}
+
+///|
+extern "js" fn capture_input_selection_by_id(id : String) -> @js.Value =
+  #|id => {
+  #|  if (typeof document !== 'object') return null;
+  #|  const el = document.getElementById(id);
+  #|  if (!el) return null;
+  #|  return {
+  #|    focused: document.activeElement === el,
+  #|    value: el.value,
+  #|    start: el.selectionStart,
+  #|    end: el.selectionEnd,
+  #|    dir: el.selectionDirection || 'none',
+  #|  };
+  #|}
+
+///|
+extern "js" fn restore_input_selection_by_id(
+  id : String,
+  snapshot : @js.Value,
+) -> Unit =
+  #|(id, snap) => {
+  #|  if (typeof document !== 'object' || !snap || !snap.focused) return;
+  #|  const el = document.getElementById(id);
+  #|  if (!el) return;
+  #|  const start = el.value === snap.value ? snap.start : el.selectionStart;
+  #|  const end = el.value === snap.value ? snap.end : el.selectionEnd;
+  #|  const dir = el.value === snap.value ? snap.dir : (el.selectionDirection || 'none');
+  #|  el.focus({ preventScroll: true });
+  #|  if (typeof start === 'number' && typeof end === 'number' && typeof el.setSelectionRange === 'function') {
+  #|    try { el.setSelectionRange(start, end, dir); } catch (_) {}
+  #|  }
+  #|}
+
+///|
 extern "js" fn subscribe_found_in_page(
   bridge : @js.Value,
   on_event : (@js.Value) -> Unit,

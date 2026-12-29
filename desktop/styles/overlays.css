@@ -652,6 +652,9 @@
 .page-find-count::before {
   content: attr(data-count);
 }
+.page-find-bar:focus-within:not(.no-matches) {
+  border-color: var(--color-focus-ring);
+}
 .page-find-bar.no-matches {
   border-color: var(--color-danger-border);
 }
