@@ -10,7 +10,7 @@
 priv enum Catalog {
   Idle
   Loading(library~ : Library)
-  Ready(library~ : Library, items~ : Array[MarketItem])
+  Ready(library~ : Library, items~ : Array[Skill[RegistryRef]])
   Failed(library~ : Library, message~ : String)
 }
 
@@ -44,7 +44,7 @@ struct State {
   busy : Array[PendingOperation]
   notices : Array[Notice]
   preview : Preview
-  preview_cache : Map[(String, String), String]
+  preview_cache : Map[(String, String), SkillDocument]
   preview_library : Library?
   preview_request : Int32
   detail_visible : Bool
@@ -181,15 +181,15 @@ fn State::start_action(
 fn State::update_candidate(
   self : State,
   library : Library,
-  item : InstalledItem,
-) -> MarketItem? {
-  guard item.registry is Some(registry) else { return None }
+  item : Installation,
+) -> Skill[RegistryRef]? {
+  guard item.skill.registry is Some(registry) else { return None }
   guard self.catalog is Ready(library=owner, items~) && owner == library else {
     return None
   }
   for candidate in items {
-    guard candidate.identity() == registry.module_name &&
-      source_label(candidate) != item.source else {
+    guard candidate.registry.module_name == registry.module_name &&
+      candidate.registry.version != registry.version else {
       continue
     }
     return Some(candidate)
@@ -202,7 +202,7 @@ fn State::update_candidate(
 enum Preview {
   Empty
   Loading(target~ : PreviewTarget, request~ : Int32)
-  Ready(target~ : PreviewTarget, content~ : String)
+  Ready(target~ : PreviewTarget, content~ : SkillDocument)
   Failed(target~ : PreviewTarget, message~ : String)
 }
 
@@ -212,8 +212,16 @@ enum Preview {
 /// leaves it untouched so the outstanding read can still settle.
 #derive(Eq)
 enum PreviewTarget {
-  Market(MarketItem)
-  Installed(InstalledItem)
+  Market(Skill[RegistryRef])
+  Installed(Installation)
+}
+
+///|
+fn PreviewTarget::skill(self : PreviewTarget) -> Skill[RegistryRef?] {
+  match self {
+    Market(item) => item.for_display()
+    Installed(item) => item.skill
+  }
 }
 
 ///|
@@ -276,7 +284,7 @@ pub fn State::selection(self : State) -> LibrarySelection? {
 pub fn State::with_installed(
   self : State,
   library : Library,
-  items : Array[InstalledItem],
+  items : Array[Installation],
 ) -> State {
   guard self.selection is Some(selection) && selection.library == library else {
     return self
@@ -293,19 +301,19 @@ pub fn State::with_installed(
 pub(all) enum Msg {
   QueryChanged(String)
   RefreshCatalog
-  CatalogLoaded(library~ : Library, items~ : Array[MarketItem])
+  CatalogLoaded(library~ : Library, items~ : Array[Skill[RegistryRef]])
   CatalogFailed(library~ : Library, message~ : String)
-  Install(MarketItem)
+  Install(Skill[RegistryRef])
   // Capture the source alongside the library id before the entry disappears.
-  Uninstall(InstalledItem)
-  Update(MarketItem)
+  Uninstall(Installation)
+  Update(Skill[RegistryRef])
   ToggleEnabled(String)
   // A skill operation settled: `action` is the operation to release, and
   // an `error` becomes a notice for that skill (a success reports the
   // library change to the root instead).
   ActionDone(library~ : Library, action~ : PendingSkillAction, error~ : String?)
-  PreviewMarket(MarketItem)
-  PreviewInstalled(InstalledItem)
+  PreviewMarket(Skill[RegistryRef])
+  PreviewInstalled(Installation)
   PreviewLoaded(
     library~ : Library,
     request~ : Int32,
@@ -506,6 +514,7 @@ pub fn State::handle(
         current_target == target else {
         return (@cmd.none, self, None)
       }
+      let content = parse_skill_document(content)
       let cache = self.preview_cache.copy()
       cache[(library.key(), preview_cache_key(target))] = content
       (
@@ -604,7 +613,7 @@ pub fn State::handle(
         enabled: !item.enabled,
       }
       let action = SettingEnabled(
-        source=if item.source.is_empty() { item.name } else { item.source },
+        source=item.skill.title(),
         id~,
         enabled=payload.enabled,
       )
@@ -617,18 +626,18 @@ pub fn State::handle(
     }
     Install(item) | Update(item) => {
       guard !input.installed.any(current => {
-        current.builtin && current.identity() == Some(item.identity())
+        current.builtin && current.identity() == Some(item.registry.module_name)
       }) else {
         return (@cmd.none, self, None)
       }
-      let source = source_label(item)
+      let source = item.registry.label()
       let action : PendingSkillAction = {
         guard msg is Update(_) else { Installing(source~) }
         Updating(source~)
       }
       self.start_action(
         input.library,
-        PendingTarget::Registry(item.identity()),
+        PendingTarget::Registry(item.registry.module_name),
         action,
         install(emit, input.library, input.locale, item, action),
       )
@@ -641,11 +650,12 @@ pub fn State::handle(
         item.identity() is Some(identity) else {
         return (@cmd.none, self, None)
       }
+      let action = Uninstalling(source=item.skill.title(), id=item.id)
       self.start_action(
         input.library,
         PendingTarget::Registry(identity),
-        Uninstalling(source=item.source, id=item.id),
-        uninstall(emit, input.library, input.locale, item),
+        action,
+        uninstall(emit, input.library, input.locale, item.id, action),
       )
     }
     ActionDone(library~, action~, error~) => {
@@ -684,18 +694,18 @@ pub fn State::handle(
 ///|
 fn preview_cache_key(target : PreviewTarget) -> String {
   match target {
-    Market(item) => "market:\{source_label(item)}"
-    Installed(item) => "installed:\{item.id}:\{item.source}"
+    Market(item) => "market:\{item.registry.label()}"
+    Installed(item) => "installed:\{item.id}:\{item.skill.title()}"
   }
 }
 
 ///|
 fn preview_target_for_market(
-  installed : Array[InstalledItem],
-  item : MarketItem,
+  installed : Array[Installation],
+  item : Skill[RegistryRef],
 ) -> PreviewTarget {
   for skill in installed {
-    guard skill.identity() == Some(item.identity()) else { continue }
+    guard skill.identity() == Some(item.registry.module_name) else { continue }
     return Installed(skill)
   }
   Market(item)

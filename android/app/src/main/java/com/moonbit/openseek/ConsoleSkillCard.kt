@@ -1,6 +1,7 @@
 package com.moonbit.openseek
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -8,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -16,18 +18,34 @@ import androidx.compose.ui.unit.dp
 
 internal data class SkillList(val controls: List<FormItem>, val cards: List<SkillCardModel>)
 
+internal data class SkillDetailHeader(
+    val title: String,
+    val badge: FormItem.Badge?,
+    val description: String?,
+) : FormItem
+
 internal data class SkillCardModel(
     val preview: FormItem.Button,
     val install: FormItem.Button?,
     val toggle: FormItem.Toggle?,
+    val badge: FormItem.Badge?,
     val status: FormItem.Text?,
     val more: List<FormItem.Button>,
 )
 
-// Only list sections begin with a preview action.
-internal fun splitSkillCards(rows: List<FormItem>): SkillList? {
+internal fun skillLayout(rows: List<FormItem>): SkillList? {
     val sections = rows.indices.filter { rows[it] is FormItem.Section }
     val first = sections.firstOrNull() ?: return null
+    // List sections begin with a preview. Only the first detail section is a skill header.
+    if (rows.getOrNull(first + 1) !is FormItem.Button) {
+        val title = (rows[first] as FormItem.Section).title
+        val badge = rows.getOrNull(first + 1) as? FormItem.Badge
+        val next = first + if (badge == null) 1 else 2
+        val description = (rows.getOrNull(next) as? FormItem.Text)?.takeUnless { it.error }?.title
+        val header = SkillDetailHeader(title, badge, description)
+        val rest = rows.drop(if (description == null) next else next + 1)
+        return SkillList(rows.take(first) + header + rest, emptyList())
+    }
     val cards = sections.mapIndexed { index, start ->
         val preview = rows.getOrNull(start + 1) as? FormItem.Button ?: return null
         if (!preview.id.startsWith("preview:")) return null
@@ -38,6 +56,7 @@ internal fun splitSkillCards(rows: List<FormItem>): SkillList? {
             preview = preview,
             install = install.singleOrNull(),
             toggle = actions.filterIsInstance<FormItem.Toggle>().singleOrNull(),
+            badge = actions.filterIsInstance<FormItem.Badge>().singleOrNull(),
             status = actions.filterIsInstance<FormItem.Text>().singleOrNull(),
             more = more,
         )
@@ -53,6 +72,23 @@ internal fun SkillTitle(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
+internal fun SkillDetailHeading(header: SkillDetailHeader) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkillTitle(header.title, Modifier.weight(1f, fill = false).semantics { heading() })
+            header.badge?.let { FormBadge(it.title) }
+        }
+        header.description?.let { description ->
+            SelectionContainer {
+                Text(description, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SkillCard(card: SkillCardModel, onAction: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -64,23 +100,28 @@ internal fun SkillCard(card: SkillCardModel, onAction: (String) -> Unit) {
         color = ConsoleTheme.colors.cardSurface,
         contentColor = colors.onSurface,
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 40.dp)) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 40.dp)) {
                 SkillTitle(card.preview.title, Modifier.weight(1f))
                 if (card.more.isNotEmpty()) {
                     SkillActions(card.more, onAction, Modifier.align(Alignment.Top))
                 }
             }
             if (card.preview.detail.isNotEmpty()) {
-                Text(card.preview.detail, style = type.bodySmall, color = colors.onSurfaceVariant,
+                Text(card.preview.detail, modifier = Modifier.padding(horizontal = 16.dp),
+                    style = type.bodySmall, color = colors.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            card.badge?.let {
+                FormBadge(it.title, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            }
             card.status?.let {
-                Text(it.title, modifier = Modifier.padding(top = 4.dp), style = type.labelMedium,
+                Text(it.title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), style = type.labelMedium,
                     color = colors.onSurfaceVariant)
             }
             if (card.install != null || card.toggle != null) Row(
-                Modifier.align(Alignment.End).padding(top = 4.dp).heightIn(min = 48.dp),
+                Modifier.align(Alignment.End).padding(start = 16.dp, end = 16.dp, top = 4.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

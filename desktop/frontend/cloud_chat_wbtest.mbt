@@ -405,10 +405,7 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
     installed_skills: [
       {
         id: "host-skill",
-        name: "Host skill",
-        description: "",
-        source: "local",
-        registry: None,
+        skill: { name: "Host skill", description: "", registry: None, },
         builtin: false,
         enabled: true,
       },

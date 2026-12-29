@@ -20,7 +20,6 @@ fn skill_card(
   description : String,
   open : @cmd.Cmd,
   action : @html.Html,
-  badge~ : @html.Html = @html.nothing,
   menu~ : @html.Html = @html.nothing,
 ) -> @html.Html {
   @html.div(class="skill-row", [
@@ -38,7 +37,7 @@ fn skill_card(
             }
             open
           }),
-        [@html.span(class="skill-name", title), badge],
+        [@html.span(class="skill-name", title)],
       ),
       menu,
     ]),
@@ -52,11 +51,11 @@ fn market_card(
   locale : @i18n.Locale,
   state : State,
   input : Input,
-  item : MarketItem,
+  item : Skill[RegistryRef],
   installed : Bool,
   emit : @cmd.Emit[Msg],
 ) -> @html.Html {
-  let pending = state.pending_action(input.library, item.identity())
+  let pending = state.pending_action(input.library, item.registry.module_name)
   let action = if pending is Some(action) {
     @html.span(
       class="skill-operation",
@@ -74,7 +73,7 @@ fn market_card(
     )
   }
   skill_card(
-    source_label(item),
+    item.registry.label(),
     item.description,
     emit(PreviewMarket(item)),
     action,
@@ -227,7 +226,7 @@ fn list_page(
   state : State,
   input : Input,
   emit : @cmd.Emit[Msg],
-  menus : Array[(InstalledItem, @html.Html)],
+  menus : Array[(Installation, @html.Html)],
   selector : @html.Html,
   filter : @html.Html,
   native_toolbar~ : Bool,
@@ -279,21 +278,14 @@ fn list_page(
   } else if discover && state.catalog is Ready(items~, ..) {
     let installed = input.installed_registry_skills()
     for item in items {
-      let source = source_label(item)
-      guard matches(state.query, [
-        item.name,
-        item.description,
-        item.author,
-        source,
-      ]) else {
-        continue
-      }
+      guard item.for_display().matches(state.query) else { continue }
+      let source = item.registry.label()
       cards["\{input.library.key()}:market:\{source}"] = market_card(
         locale,
         state,
         input,
         item,
-        installed.contains(item.identity()),
+        installed.contains(item.registry.module_name),
         emit,
       )
     }
@@ -312,11 +304,10 @@ fn list_page(
         menu,
       )
       cards["\{input.library.key()}:installed:\{item.id}"] = skill_card(
-        preview_title(Installed(item)),
-        item.description,
+        item.skill.title(),
+        item.skill.description,
         emit(PreviewInstalled(item)),
         @html.div(class="skill-actions", [controls.status, controls.toggle]),
-        badge=builtin_badge(locale, item),
         menu=controls.menu,
       )
     }

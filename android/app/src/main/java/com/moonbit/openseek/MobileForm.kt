@@ -31,6 +31,7 @@ internal data class ArchiveSection(
 internal sealed interface FormItem {
     data class Navigation(val title: String, val close: FormControl) : FormItem
     data class Section(val title: String) : FormItem
+    data class Badge(val title: String) : FormItem
     data class Text(val title: String, val detail: String, val error: Boolean) : FormItem
     data class Notice(val title: String, val error: Boolean) : FormItem
     data class Button(
@@ -85,6 +86,7 @@ private fun decodeItem(obj: JSONObject): FormItem = with(obj) {
     when (text("kind")) {
         "navigation" -> FormItem.Navigation(title, decodeControl(getJSONObject("close")))
         "section" -> FormItem.Section(title)
+        "badge" -> FormItem.Badge(title)
         "text" -> FormItem.Text(title, detail(), has("error") && bool("error"))
         "notice" -> FormItem.Notice(title, bool("error"))
         "button" -> FormItem.Button(id(), title, detail(), bool("enabled"), has("danger") && bool("danger"))

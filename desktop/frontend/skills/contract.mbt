@@ -20,7 +20,7 @@ pub(all) enum Library {
 #derive(Eq)
 pub struct LibrarySelection {
   library : Library
-  installed : Array[InstalledItem]
+  installed : Array[Installation]
 }
 
 ///|
@@ -40,7 +40,7 @@ fn Library::key(self : Library) -> String {
 #derive(Eq)
 pub(all) struct Input {
   library : Library
-  installed : Array[InstalledItem]
+  installed : Array[Installation]
   choices : Array[@select.Choice[Library]]
   locale : @i18n.Locale
 }
@@ -64,9 +64,9 @@ fn Input::selector(self : Input) -> @select.Input[Library] {
 /// Hand-written skills have no registry identity and do not enter the set.
 fn Input::installed_registry_skills(self : Input) -> Set[String] {
   let installed : Set[String] = Set([])
-  for skill in self.installed {
-    if skill.registry is Some(registry) {
-      installed.insert(registry.module_name)
+  for installation in self.installed {
+    if installation.identity() is Some(identity) {
+      installed.insert(identity)
     }
   }
   installed

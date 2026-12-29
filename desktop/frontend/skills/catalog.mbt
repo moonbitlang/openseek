@@ -1,8 +1,3 @@
-// Projection of typed host skill-market replies into the rows the page draws.
-// The installed library is the one skills fact the rest of the app shares —
-// the composer's `$` completion reads the same list — so its item type lives
-// here beside the page that manages it.
-
 ///|
 pub suberror SkillReplyError {
   SkillReplyError(String)
@@ -16,54 +11,76 @@ impl Show for SkillReplyError with fn output(self, logger) {
 }
 
 ///|
-/// One installable entry of the registry catalog, as the host reports it.
 #derive(Debug, Eq)
-pub(all) struct MarketItem {
-  // Skill display name, matching SKILL.md frontmatter when supplied.
-  name : String
+pub(all) struct RegistryRef {
   module_name : String
   version : String
-  description : String
-  author : String
-  repository : String
 }
 
 ///|
-/// One entry of the local skills library.
+fn RegistryRef::label(self : RegistryRef) -> String {
+  "\{self.module_name}@\{self.version}"
+}
+
+///|
+/// Catalog skills always have a RegistryRef. A library can also contain
+/// hand-written skills, so its registry reference is optional.
 #derive(Debug, Eq)
-pub(all) struct InstalledItem {
-  // The library entry — the key `skill_uninstall` takes.
-  id : String
-  // Display name from SKILL.md frontmatter.
+pub(all) struct Skill[R] {
   name : String
   description : String
-  // `owner/name@version` from the standalone installation record, or "".
-  source : String
-  registry : @protocol.RegistrySkillIdentity?
-  // Whether the library advertises this entry to new sessions. Disabled
-  // entries stay listed and previewable, and new installs default to enabled.
+  registry : R
+}
+
+///|
+#derive(Debug, Eq)
+pub(all) struct Installation {
+  id : String
+  skill : Skill[RegistryRef?]
   enabled : Bool
   builtin : Bool
 }
 
 ///|
-/// The source label a catalog entry would carry once installed — the link
-/// between a catalog row and the installed list.
-fn source_label(item : MarketItem) -> String {
-  "\{item.module_name}@\{item.version}"
+fn Installation::identity(self : Installation) -> String? {
+  self.skill.registry.map(registry => registry.module_name)
 }
 
 ///|
-/// Project a `skills_catalog` reply. The native catalog adapter has already
-/// removed malformed registry rows before constructing this value.
+fn Skill::title(self : Skill[RegistryRef?]) -> String {
+  match self.registry {
+    Some(registry) => registry.label()
+    None => self.name
+  }
+}
+
+///|
+fn Skill::matches(self : Skill[RegistryRef?], query : String) -> Bool {
+  let query = query.trim().to_lower()
+  query.is_empty() ||
+  self.name.to_lower().contains(query) ||
+  self.description.to_lower().contains(query) ||
+  self.title().to_lower().contains(query)
+}
+
+///|
+fn Skill::for_display(self : Skill[RegistryRef]) -> Skill[RegistryRef?] {
+  {
+    name: self.name,
+    description: self.description,
+    registry: Some(self.registry),
+  }
+}
+
+///|
 fn catalog_from_reply(
   reply : @protocol.SkillsCatalogReply,
-) -> Array[MarketItem] raise SkillReplyError {
+) -> Array[Skill[RegistryRef]] raise SkillReplyError {
   let entries = match reply {
     SkillsCatalog(skills) => skills
     SkillsCatalogError(message) => raise SkillReplyError(message)
   }
-  let items : Array[MarketItem] = []
+  let items : Array[Skill[RegistryRef]] = []
   for entry in entries {
     guard !entry.module_name.is_empty() && !entry.version.is_empty() else {
       continue
@@ -74,51 +91,52 @@ fn catalog_from_reply(
       } else {
         entry.name
       },
-      module_name: entry.module_name,
-      version: entry.version,
       description: entry.description,
-      author: entry.author,
-      repository: entry.repository,
+      registry: { module_name: entry.module_name, version: entry.version, },
     })
   }
   items
 }
 
 ///|
-/// Project a `skills_installed` reply.
+fn installed_registry(
+  entry : @protocol.InstalledSkill,
+) -> RegistryRef? raise SkillReplyError {
+  guard entry.registry is Some({ module_name, }) else { return None }
+  guard entry.source.strip_prefix("\{module_name}@") is Some(version) &&
+    !version.is_empty() else {
+    raise SkillReplyError(
+      "Invalid registry source for installed skill \{entry.id}",
+    )
+  }
+  Some({ module_name, version: version.to_owned(), })
+}
+
+///|
 pub fn installed_from_reply(
   reply : @protocol.InstalledSkillsReply,
-) -> Array[InstalledItem] raise SkillReplyError {
+) -> Array[Installation] raise SkillReplyError {
   let entries = match reply {
     InstalledSkills(skills, ..) => skills
     InstalledSkillsError(message) => raise SkillReplyError(message)
   }
-  let items : Array[InstalledItem] = []
+  let items : Array[Installation] = []
   for entry in entries {
     guard !entry.id.is_empty() else { continue }
     items.push({
       id: entry.id,
-      name: if entry.name.is_blank() {
-        entry.id
-      } else {
-        entry.name
+      skill: {
+        name: if entry.name.is_blank() {
+          entry.id
+        } else {
+          entry.name
+        },
+        description: entry.description,
+        registry: installed_registry(entry),
       },
-      description: entry.description,
-      source: entry.source,
-      registry: entry.registry,
       enabled: entry.enabled,
       builtin: entry.builtin,
     })
   }
   items
-}
-
-///|
-fn MarketItem::identity(self : MarketItem) -> String {
-  self.module_name
-}
-
-///|
-fn InstalledItem::identity(self : InstalledItem) -> String? {
-  self.registry.map(source => source.module_name)
 }

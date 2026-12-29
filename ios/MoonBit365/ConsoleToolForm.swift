@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 struct ConsoleToolPage: Decodable {
     struct Item: Decodable {
         enum Kind: String, Decodable {
-            case navigation, section, text, notice, button, toggle, field, picker, archive, document, link, file, share
+            case navigation, section, text, badge, notice, button, toggle, field, picker, archive, document, link, file, share
         }
         let kind: Kind
         let title: String
@@ -46,7 +46,7 @@ struct ConsoleToolPage: Decodable {
         var skills: [Group] = []
     }
 
-    var layout: Layout {
+    func layout(for domain: MobileCommand.Control) -> Layout {
         let refreshID = refresh?.id
         var groups: [Group] = []
         for item in items {
@@ -87,7 +87,8 @@ struct ConsoleToolPage: Decodable {
                 groups[0].rows.removeSubrange((branch - 1)...)
             }
         }
-        for group in groups where !group.rows.isEmpty {
+        let skillTitleIndex = domain == .skillsContent ? groups.firstIndex { $0.title != nil } : nil
+        for (index, group) in groups.enumerated() where index == skillTitleIndex || !group.rows.isEmpty {
             if group.preview == nil { layout.groups.append(group) }
             else { layout.skills.append(group) }
         }
@@ -127,7 +128,7 @@ struct ConsoleToolForm: View {
 
     private var form: some View {
         let confirmation = page.items.last?.archive?.confirmation
-        var layout = page.layout
+        var layout = page.layout(for: domain)
         if domain == .settingsGeneral, let account = layout.groups.firstIndex(where: { group in
             group.rows.contains { $0.id == "signOut" || $0.id == "confirmDeleteAccount" }
         }) {
@@ -343,14 +344,19 @@ struct ConsoleToolForm: View {
     }
 
     @ViewBuilder private func skillDetails(title: String, items: [ConsoleToolPage.Item], isSkillTitle: Bool) -> some View {
-        let controls = items.filter { $0.kind != .document }
+        let badge = isSkillTitle && items.first?.kind == .badge ? items.first : nil
+        let controls = items.dropFirst(badge == nil ? 0 : 1).filter { $0.kind != .document }
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: title).font(isSkillTitle ? .headline.monospaced() : .headline)
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: title).font(isSkillTitle ? .headline.monospaced() : .headline)
+                    .accessibilityAddTraits(.isHeader)
+                if let badge { row(badge).fixedSize() }
+            }
             ForEach(Array(controls.enumerated()), id: \.offset) { index, item in
                 if item.kind == .text && item.error != true {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: item.title).font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         detail(item)
                     }
                     .textSelection(.enabled)
@@ -402,20 +408,24 @@ struct ConsoleToolForm: View {
                 }
                 .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityHidden(true)
             }
-            if let status = actions.first(where: { $0.kind == .text }) {
-                Text(verbatim: status.title).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
-            }
-            HStack(spacing: 8) {
-                ForEach(Array(actions.enumerated()), id: \.offset) { _, item in
-                    if let id = item.id, item.kind == .toggle {
-                        toggle(item, id: id).labelsHidden().tint(.accentColor)
-                            .disabled(item.enabled == false)
-                    } else if let id = item.id, id.hasPrefix("install:") {
-                        action(item, id: id).disabled(item.enabled == false)
+            if let badge = actions.first(where: { $0.kind == .badge }) {
+                row(badge).padding([.leading, .bottom], 8)
+            } else {
+                if let status = actions.first(where: { $0.kind == .text }) {
+                    Text(verbatim: status.title).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
+                }
+                HStack(spacing: 8) {
+                    ForEach(Array(actions.enumerated()), id: \.offset) { _, item in
+                        if let id = item.id, item.kind == .toggle {
+                            toggle(item, id: id).labelsHidden().tint(.accentColor)
+                                .disabled(item.enabled == false)
+                        } else if let id = item.id, id.hasPrefix("install:") {
+                            action(item, id: id).disabled(item.enabled == false)
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .consoleCard()
     }
@@ -479,6 +489,10 @@ struct ConsoleToolForm: View {
     @ViewBuilder private func row(_ item: ConsoleToolPage.Item, repository: String? = nil) -> some View {
         let title = Text(verbatim: item.title)
         switch item.kind {
+        case .badge:
+            title.font(.caption).foregroundStyle(.secondary)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 4))
         case .text:
             VStack(alignment: .leading, spacing: 4) {
                 title

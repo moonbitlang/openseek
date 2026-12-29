@@ -93,7 +93,7 @@ priv struct Entry {
   attachment_workspace : @common.Uri?
   cloud_access : @cloud_client.Access?
   source_attachments : Array[@protocol.AttachmentSource]
-  installed_skills : Array[@skills.InstalledItem]
+  installed_skills : Array[@skills.Installation]
   context_generation : Int32
   turn_id : String?
   followup_choice : FollowupChoice?

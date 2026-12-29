@@ -252,7 +252,7 @@ pub(all) struct Input {
   workspace : Workspace?
   cloud_access : @cloud_client.Access?
   staged_attachments : Array[@protocol.AttachmentSource]
-  installed_skills : Array[@skills.InstalledItem]
+  installed_skills : Array[@skills.Installation]
   context_generation : Int32
   submission_sequence : Int32
   detach_pending_submission : Bool

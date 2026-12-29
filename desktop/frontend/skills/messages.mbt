@@ -11,11 +11,9 @@ priv enum UiMessage {
   Enabled
   Disabled
   Uninstall
-  NotInstalled
   Installing
   Install
   LoadingDocument
-  Metadata
   Details
   CopyDocument
   Copy
@@ -90,11 +88,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, Uninstall) => "卸载"
     (TraditionalChinese, Uninstall) => "解除安裝"
     (Japanese, Uninstall) => "アンインストール"
-    (English, NotInstalled) => "Not installed"
-    (Spanish, NotInstalled) => "No instalada"
-    (SimplifiedChinese, NotInstalled) => "未安装"
-    (TraditionalChinese, NotInstalled) => "未安裝"
-    (Japanese, NotInstalled) => "未インストール"
     (English, Installing) => "Installing…"
     (Spanish, Installing) => "Instalando…"
     (SimplifiedChinese, Installing) => "正在安装…"
@@ -110,11 +103,6 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, LoadingDocument) => "正在加载 SKILL.md…"
     (TraditionalChinese, LoadingDocument) => "正在載入 SKILL.md…"
     (Japanese, LoadingDocument) => "SKILL.md を読み込み中…"
-    (English, Metadata) => "Metadata"
-    (Spanish, Metadata) => "Metadatos"
-    (SimplifiedChinese, Metadata) => "元数据"
-    (TraditionalChinese, Metadata) => "後設資料"
-    (Japanese, Metadata) => "メタデータ"
     (English, Details) => "Skill details"
     (Spanish, Details) => "Detalles de la habilidad"
     (SimplifiedChinese, Details) => "技能详情"

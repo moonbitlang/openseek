@@ -1937,10 +1937,10 @@ priv struct Model {
   // The focused host's skills library. Root-owned rather than page-owned
   // because the composer's `$` completion reads the same list, which is why
   // it refreshes on connect instead of when the Skills page opens.
-  installed_skills : Array[@skills.InstalledItem]
+  installed_skills : Array[@skills.Installation]
   // The signed-in account's Cloud skills library, mirrored for the same two
   // readers: the Skills page and the Cloud composer's `$` completion.
-  cloud_skills : Array[@skills.InstalledItem]
+  cloud_skills : Array[@skills.Installation]
   // Advances only when navigation changes which composer is visible. Local
   // component entries use it to dismiss an old completion menu while keeping
   // each conversation's unsent draft; textarea edits never touch this field or
@@ -2262,7 +2262,7 @@ priv enum Msg {
   // A Cloud skills library read, fenced by the access it was issued with.
   CloudSkillsLoaded(
     @cloud_client.Access,
-    Result[Array[@skills.InstalledItem], String],
+    Result[Array[@skills.Installation], String],
   )
   CloudSkillsExpired(@cloud_client.Access)
   CloudArtifactExpired(@cloud_client.Access)
@@ -2728,7 +2728,7 @@ priv enum DeviceMsg {
   // that prompted it. Only the currently focused host may replace the
   // page's library mirror.
   InstalledSkillsLoaded(
-    Array[@skills.InstalledItem],
+    Array[@skills.Installation],
     builtin_errors~ : Array[@protocol.BuiltinSkillError],
   )
   InstalledSkillsFailed(String)

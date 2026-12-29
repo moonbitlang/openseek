@@ -18417,13 +18417,14 @@ test "installed skills replies are scoped to their source device" {
     focused: Remote("d_b"),
     installed_skills: [],
   }
-  let old_host : Array[@skills.InstalledItem] = [
+  let old_host : Array[@skills.Installation] = [
     {
       id: "old",
-      name: "old",
-      description: "",
-      source: "old/source@1.0.0",
-      registry: Some({ module_name: "old/source", }),
+      skill: {
+        name: "old",
+        description: "",
+        registry: Some({ module_name: "old/source", version: "1.0.0", }),
+      },
       builtin: false,
       enabled: true,
     },
@@ -18441,13 +18442,14 @@ test "installed skills replies are scoped to their source device" {
   )
   assert_eq(ignored.installed_skills.length(), 0)
   assert_true(ignored.skills == focused.skills)
-  let new_host : Array[@skills.InstalledItem] = [
+  let new_host : Array[@skills.Installation] = [
     {
       id: "new",
-      name: "new",
-      description: "",
-      source: "new/source@1.0.0",
-      registry: Some({ module_name: "new/source", }),
+      skill: {
+        name: "new",
+        description: "",
+        registry: Some({ module_name: "new/source", version: "1.0.0", }),
+      },
       builtin: false,
       enabled: true,
     },

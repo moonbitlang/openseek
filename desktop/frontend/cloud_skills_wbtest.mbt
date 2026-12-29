@@ -4,16 +4,14 @@ fn cloud_skills_test_account(token : String) -> @protocol.AccountSession {
 }
 
 ///|
-fn cloud_skills_test_item(
-  id : String,
-  builtin~ : Bool,
-) -> @skills.InstalledItem {
+fn cloud_skills_test_item(id : String, builtin~ : Bool) -> @skills.Installation {
   {
     id,
-    name: id,
-    description: "",
-    source: "acme/\{id}@1.0.0",
-    registry: Some({ module_name: "acme/\{id}", }),
+    skill: {
+      name: id,
+      description: "",
+      registry: Some({ module_name: "acme/\{id}", version: "1.0.0", }),
+    },
     enabled: true,
     builtin,
   }

@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -575,9 +576,9 @@ private fun PickerMenu(picker: ToolbarControl.Picker, send: (String) -> Unit) {
 @Composable
 private fun PickerSheet(picker: ToolbarControl.Picker, onDismiss: () -> Unit, select: (String) -> Unit) {
     ReviewSheet(onDismiss) { close ->
-        var query by remember { mutableStateOf("") }
-        val matches = remember(query, picker.options) {
-            val term = query.trim()
+        var query by remember { mutableStateOf(TextFieldValue()) }
+        val matches = remember(query.text, picker.options) {
+            val term = query.text.trim()
             picker.options.filter {
                 it.action.label.contains(term, ignoreCase = true) ||
                     it.group?.contains(term, ignoreCase = true) == true ||
@@ -594,11 +595,9 @@ private fun PickerSheet(picker: ToolbarControl.Picker, onDismiss: () -> Unit, se
                     Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close), Modifier.size(20.dp))
                 }
             }
-            OutlinedTextField(
+            ConsoleSearchField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text(stringResource(R.string.search)) },
-                singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {

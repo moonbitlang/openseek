@@ -793,10 +793,11 @@ test "a revoked page device takes its settings and conversations with it" {
     installed_skills: [
       {
         id: "old-host",
-        name: "old",
-        description: "",
-        source: "old/source@1.0.0",
-        registry: Some({ module_name: "old/source", }),
+        skill: {
+          name: "old",
+          description: "",
+          registry: Some({ module_name: "old/source", version: "1.0.0", }),
+        },
         builtin: false,
         enabled: true,
       },
@@ -1124,10 +1125,7 @@ test "account changes retire focused host mirrors before the new roster answers"
     installed_skills: [
       {
         id: "old",
-        name: "old",
-        description: "",
-        source: "old/source@1.0.0",
-        registry: None,
+        skill: { name: "old", description: "", registry: None, },
         builtin: false,
         enabled: true,
       },

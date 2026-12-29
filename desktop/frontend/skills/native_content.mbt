@@ -3,11 +3,11 @@ fn State::native_installed_actions(
   self : State,
   input : Input,
   form : @mobile_shell.Form[Msg],
-  item : InstalledItem,
+  item : Installation,
 ) -> Unit {
   let locale = input.locale
   if item.builtin {
-    form.text(ui(locale, Builtin))
+    form.items.push({ "kind": "badge", "title": ui(locale, Builtin) })
     return
   }
   let pending = item
@@ -28,7 +28,7 @@ fn State::native_installed_actions(
     if self.update_candidate(input.library, item) is Some(update) {
       form.button(
         "update:" + item.id,
-        ui(locale, UpdateTo(update.version)),
+        ui(locale, UpdateTo(update.registry.version)),
         Update(update),
       )
     }
@@ -46,20 +46,20 @@ fn State::native_install(
   self : State,
   input : Input,
   form : @mobile_shell.Form[Msg],
-  item : MarketItem,
+  item : Skill[RegistryRef],
   installed~ : Bool,
 ) -> Unit {
-  if self.pending_action(input.library, item.identity()) is Some(action) {
-    form.text(ui(input.locale, action.label()))
-  } else if installed {
-    form.text(ui(input.locale, InstalledLabel))
-  } else {
-    form.button(
-      "install:" + source_label(item),
-      ui(input.locale, Install),
-      Install(item),
-    )
+  let pending = self.pending_action(input.library, item.registry.module_name)
+  let label = match pending {
+    Some(action) => action.label()
+    None => if installed { InstalledLabel } else { Install }
   }
+  form.button(
+    "install:" + item.registry.label(),
+    ui(input.locale, label),
+    Install(item),
+    enabled=!installed && pending is None,
+  )
 }
 
 ///|
@@ -80,29 +80,23 @@ pub fn State::native_content(
       form.text(message, error=true)
     }
     if target is Some(target) {
-      form.section(preview_title(target))
-      match target {
-        Installed(item) =>
-          form.text(text(if item.builtin { Builtin } else { InstalledLabel }))
-        Market(_) => form.text(text(NotInstalled))
+      let skill = target.skill()
+      form.section(skill.title())
+      if target is Installed({ builtin: true, .. }) {
+        form.items.push({ "kind": "badge", "title": text(Builtin) })
+      }
+      if !skill.description.is_empty() {
+        form.text(skill.description)
       }
       match self.preview_for(input.library) {
-        Ready(content~, ..) => {
-          let doc = parse_skill_document(content)
-          if !doc.metadata.is_empty() {
-            form.section(text(Metadata))
-            for item in doc.metadata {
-              form.text(item.0, detail=item.1)
-            }
-          }
+        Ready(content~, ..) =>
           form.items.push({
             "kind": "document",
             "title": "SKILL.md",
-            "detail": doc.body,
+            "detail": content.body,
             "copy": text(CopyDocument),
-            "value": content,
+            "value": content.source,
           })
-        }
         Failed(message~, ..) => form.text(message, error=true)
         _ => form.text(text(LoadingDocument))
       }
@@ -140,19 +134,12 @@ pub fn State::native_content(
     form.text(text(Loading))
   } else if self.section is Discover && self.catalog is Ready(items~, ..) {
     let installed = input.installed_registry_skills()
-    let visible = items.filter(item => {
-      matches(self.query, [
-        item.name,
-        item.description,
-        item.author,
-        source_label(item),
-      ])
-    })
+    let visible = items.filter(item => item.for_display().matches(self.query))
     if visible.is_empty() {
       form.text(text(if items.is_empty() { EmptyRegistry } else { NoMatch }))
     }
     for item in visible {
-      let source = source_label(item)
+      let source = item.registry.label()
       form.section(source)
       form.button(
         "preview:" + source,
@@ -164,7 +151,7 @@ pub fn State::native_content(
         input,
         form,
         item,
-        installed=installed.contains(item.identity()),
+        installed=installed.contains(item.registry.module_name),
       )
     }
   } else {
@@ -176,13 +163,13 @@ pub fn State::native_content(
     }
     for menu in visible {
       let item = menu.item
-      let title = preview_title(Installed(item))
+      let title = item.skill.title()
       form.section(title)
       form.button(
         "preview:" + item.id,
         title,
         PreviewInstalled(item),
-        detail=item.description,
+        detail=item.skill.description,
       )
       self.native_installed_actions(input, form, item)
     }

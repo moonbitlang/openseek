@@ -36,9 +36,7 @@ fn State::visible_installed(
   let visible : Array[InstalledMenuInput] = []
   if state.section is InstalledSkills && input.available() {
     for item in input.installed {
-      guard matches(state.query, [item.name, item.description, item.source]) else {
-        continue
-      }
+      guard item.skill.matches(state.query) else { continue }
       let menu = installed_menu_input(locale, state, input, item)
       let keep = match state.filter {
         AllSkills => true

@@ -95,7 +95,7 @@ fn cloud_skills_loaded(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   access : @cloud_client.Access,
-  result : Result[Array[@skills.InstalledItem], String],
+  result : Result[Array[@skills.Installation], String],
 ) -> (@cmd.Cmd, Model) {
   guard model.cloud_skills_access() == Some(access) else {
     return (@cmd.none, model)

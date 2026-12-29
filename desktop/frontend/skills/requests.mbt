@@ -20,8 +20,8 @@ fn request_error_text(error : Error, locale : @i18n.Locale) -> String {
 }
 
 ///|
-fn install_payload(item : MarketItem) -> @protocol.InstallSkillPayload {
-  { module_name: item.module_name, version: item.version, }
+fn install_payload(item : Skill[RegistryRef]) -> @protocol.InstallSkillPayload {
+  { module_name: item.registry.module_name, version: item.registry.version, }
 }
 
 ///|
@@ -63,7 +63,7 @@ async fn content_reply(
 ///|
 async fn install_reply(
   library : Library,
-  item : MarketItem,
+  item : Skill[RegistryRef],
 ) -> @protocol.InstallSkillReply {
   match library {
     Host(channel) =>
@@ -206,7 +206,7 @@ fn install(
   emit : @cmd.Emit[Msg],
   library : Library,
   locale : @i18n.Locale,
-  item : MarketItem,
+  item : Skill[RegistryRef],
   action : PendingSkillAction,
 ) -> @cmd.Cmd {
   library_action(emit, library, locale, action, async fn() {
@@ -224,11 +224,11 @@ fn uninstall(
   emit : @cmd.Emit[Msg],
   library : Library,
   locale : @i18n.Locale,
-  item : InstalledItem,
+  id : String,
+  action : PendingSkillAction,
 ) -> @cmd.Cmd {
-  let action = Uninstalling(source=item.source, id=item.id)
   library_action(emit, library, locale, action, async fn() {
-    match uninstall_reply(library, item.id) {
+    match uninstall_reply(library, id) {
       SkillUninstalled => None
       SkillUninstallError(message) => Some(message)
     }

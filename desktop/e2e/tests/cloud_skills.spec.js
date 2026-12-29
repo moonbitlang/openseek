@@ -4,7 +4,7 @@ import { CloudHarness, authOrigin } from './support/cloud_harness.js';
 
 const library = page => page.locator('#skills-dialog');
 const row = (page, name) => library(page).locator('.skill-row').filter({
-  has: page.locator('.skill-name', { hasText: new RegExp(`^${name}$`) }),
+  has: page.getByRole('button', { name }),
 });
 
 const alpha = {

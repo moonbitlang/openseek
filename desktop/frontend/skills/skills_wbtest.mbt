@@ -1,18 +1,19 @@
 ///|
-fn wb_skill(enabled~ : Bool, name~ : String = "widget") -> InstalledItem {
+fn wb_skill(enabled~ : Bool, name~ : String = "widget") -> Installation {
   {
     id: "acme-widget",
-    name,
-    description: "",
-    source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", }),
+    skill: {
+      name,
+      description: "",
+      registry: Some({ module_name: "acme/widget", version: "1.0.0", }),
+    },
     builtin: false,
     enabled,
   }
 }
 
 ///|
-fn wb_input(installed~ : Array[InstalledItem]) -> Input {
+fn wb_input(installed~ : Array[Installation]) -> Input {
   {
     library: Host(@interop.ChannelId::Local),
     installed,
@@ -81,7 +82,7 @@ test "enablement-only refresh preserves an open preview and its pending read" {
     ),
     wb_input(installed=[disabled]),
   )
-  guard ready.preview is Ready(content="body", ..) else {
+  guard ready.preview is Ready(content={ body: "body", .. }, ..) else {
     fail("the read issued before the toggle must still settle")
   }
   assert_true(ready.detail_open(Host(@interop.ChannelId::Local)))
@@ -125,7 +126,7 @@ test "a library change to the document reloads it and drops the old read" {
     ),
     wb_input(installed=[renamed]),
   )
-  guard ready.preview is Ready(content="fresh", ..) else {
+  guard ready.preview is Ready(content={ body: "fresh", .. }, ..) else {
     fail("the replacement read must settle")
   }
 }
@@ -153,6 +154,24 @@ test "skill reply errors stay distinct from empty successful lists" {
 }
 
 ///|
+test "catalog and installed skills share identity without conflating versions" {
+  let installation = wb_skill(enabled=true)
+  let published : Skill[RegistryRef] = {
+    name: "widget",
+    description: "",
+    registry: { module_name: "acme/widget", version: "2.0.0", },
+  }
+  let library = Host(@interop.ChannelId::Local)
+  let state = { ..State::empty(), catalog: Ready(library~, items=[published]), }
+  assert_true(state.update_candidate(library, installation) == Some(published))
+  let target = preview_target_for_market([installation], published)
+  assert_eq(target.skill().title(), "acme/widget@1.0.0")
+  assert_eq(published.for_display().title(), "acme/widget@2.0.0")
+  let updated = { ..installation, skill: published.for_display(), }
+  assert_true(state.update_candidate(library, updated) is None)
+}
+
+///|
 test "catalog replies decode and skip odd entries" {
   let items = catalog_from_reply(
     SkillsCatalog([
@@ -176,8 +195,8 @@ test "catalog replies decode and skip odd entries" {
   )
   guard items is [item] else { fail("expected exactly one catalog item") }
   assert_eq(item.name, "acme/widget")
-  assert_eq(item.module_name, "acme/widget")
-  assert_eq(item.version, "1.0.0")
+  assert_eq(item.registry.module_name, "acme/widget")
+  assert_eq(item.registry.version, "1.0.0")
   assert_eq(item.description, "Build widgets fast.")
-  assert_eq(source_label(item), "acme/widget@1.0.0")
+  assert_eq(item.registry.label(), "acme/widget@1.0.0")
 }

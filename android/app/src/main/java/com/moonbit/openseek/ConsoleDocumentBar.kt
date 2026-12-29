@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -214,57 +213,38 @@ internal fun ConsoleDocumentBarOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .background(colors.surfaceContainerHigh, RoundedCornerShape(18.dp))
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_search),
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (searchText.isEmpty()) {
+                    ConsoleSearchField(
+                        placeholder = if (searchText.isEmpty()) search.label else "",
+                        modifier = Modifier.weight(1f),
+                        trailing = {
+                            if (search.count.isNotEmpty()) {
                                 Text(
-                                    text = search.label,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = search.count,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                                     color = colors.onSurfaceVariant,
                                     maxLines = 1,
                                 )
                             }
-                            BasicTextField(
-                                value = searchText,
-                                onValueChange = { next ->
-                                    searchText = next
-                                    onEdit(search.id, next)
+                        },
+                    ) { inputModifier ->
+                        BasicTextField(
+                            value = searchText,
+                            onValueChange = { next ->
+                                searchText = next
+                                onEdit(search.id, next)
+                            },
+                            enabled = controlsEnabled,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                            cursorBrush = SolidColor(colors.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    if (search.next.enabled) onAction(search.next.id)
                                 },
-                                enabled = controlsEnabled,
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
-                                cursorBrush = SolidColor(colors.primary),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        if (search.next.enabled) onAction(search.next.id)
-                                    },
-                                ),
-                                modifier = Modifier.fillMaxWidth().focusRequester(searchFocusRequester),
-                            )
-                        }
-                        if (search.count.isNotEmpty()) {
-                            Text(
-                                text = search.count,
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
+                            ),
+                            modifier = inputModifier.focusRequester(searchFocusRequester),
+                        )
                     }
 
                     IconButton(

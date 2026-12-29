@@ -3,8 +3,8 @@
 priv struct InstalledMenuInput {
   library : String
   locale : @i18n.Locale
-  item : InstalledItem
-  update : MarketItem?
+  item : Installation
+  update : Skill[RegistryRef]?
   pending : Bool
 }
 
@@ -13,7 +13,7 @@ fn installed_menu_input(
   locale : @i18n.Locale,
   state : State,
   input : Input,
-  item : InstalledItem,
+  item : Installation,
 ) -> InstalledMenuInput {
   {
     library: input.library.key(),
@@ -45,7 +45,7 @@ fn installed_menu(
       }
       let entries : Array[@action_menu.Entry] = []
       if update is Some(candidate) {
-        let label = ui(locale, UpdateTo(candidate.version))
+        let label = ui(locale, UpdateTo(candidate.registry.version))
         entries.push(
           Action({
             label,

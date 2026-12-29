@@ -15,7 +15,7 @@ fn other_device() -> @skills.Library {
 
 ///|
 fn input(
-  installed~ : Array[@skills.InstalledItem] = [],
+  installed~ : Array[@skills.Installation] = [],
   library~ : @skills.Library = @skills.Host(@interop.ChannelId::Local),
 ) -> @skills.Input {
   let key = match library {
@@ -34,14 +34,28 @@ fn input(
 fn market_item(
   version~ : String = "1.0.0",
   module_name~ : String = "acme/widget",
-) -> @skills.MarketItem {
+) -> @skills.Skill[@skills.RegistryRef] {
   {
     name: module_name,
-    module_name,
-    version,
+    registry: { module_name, version, },
     description: "Build widgets fast.",
-    author: "acme",
-    repository: "",
+  }
+}
+
+///|
+fn installed_widget(
+  version~ : String = "1.0.0",
+  builtin~ : Bool = false,
+) -> @skills.Installation {
+  {
+    id: "acme-widget",
+    skill: {
+      name: "widget",
+      description: "",
+      registry: Some({ module_name: "acme/widget", version, }),
+    },
+    builtin,
+    enabled: true,
   }
 }
 
@@ -202,17 +216,7 @@ test "a result from another device settles without a local outcome" {
 
 ///|
 test "uninstall is keyed by the library id and deduplicated" {
-  let installed : Array[@skills.InstalledItem] = [
-    {
-      id: "acme-widget",
-      name: "widget",
-      description: "",
-      source: "acme/widget@1.0.0",
-      registry: Some({ module_name: "acme/widget", }),
-      builtin: false,
-      enabled: true,
-    },
-  ]
+  let installed = [installed_widget()]
   let (_, busy, _) = @skills.State::empty().handle(
     emit(),
     @skills.Uninstall(installed[0]),
@@ -268,23 +272,19 @@ test "installed skill replies decode, with name falling back to id" {
   assert_eq(widget.id, "acme-widget")
   assert_true(widget.builtin)
   assert_false(handmade.builtin)
-  assert_eq(widget.name, "widget")
-  assert_eq(widget.source, "acme/widget@1.0.0")
-  assert_eq(handmade.name, "handmade")
-  assert_eq(handmade.source, "")
+  assert_eq(widget.skill.name, "widget")
+  guard widget.skill.registry is Some(registry) else {
+    fail("expected the installed widget's registry reference")
+  }
+  assert_eq(registry.module_name, "acme/widget")
+  assert_eq(registry.version, "1.0.0")
+  assert_eq(handmade.skill.name, "handmade")
+  assert_true(handmade.skill.registry is None)
 }
 
 ///|
 test "an install blocks uninstall after a library refresh until completion" {
-  let skill : @skills.InstalledItem = {
-    id: "acme-widget",
-    name: "widget",
-    description: "",
-    source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", }),
-    builtin: false,
-    enabled: true,
-  }
+  let skill = installed_widget()
   let initial = @skills.State::empty()
   let (_, busy, _) = initial.handle(
     emit(),
@@ -302,7 +302,7 @@ test "an install blocks uninstall after a library refresh until completion" {
   assert_true(blocked == busy)
   let completion = @skills.ActionDone(
     library=@skills.Host(@interop.ChannelId::Local),
-    action=@skills.Installing(source=skill.source),
+    action=@skills.Installing(source="acme/widget@1.0.0"),
     error=None,
   )
   let (_, done, _) = blocked.handle(emit(), completion, refreshed)
@@ -318,15 +318,7 @@ test "an install blocks uninstall after a library refresh until completion" {
 
 ///|
 test "an uninstall retains its source after removal and releases only itself" {
-  let skill : @skills.InstalledItem = {
-    id: "acme-widget",
-    name: "widget",
-    description: "",
-    source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", }),
-    builtin: false,
-    enabled: true,
-  }
+  let skill = installed_widget()
   let initial = @skills.State::empty()
   let before = input(installed=[skill])
   let (_, busy, _) = initial.handle(emit(), @skills.Uninstall(skill), before)
@@ -371,7 +363,7 @@ test "an uninstall retains its source after removal and releases only itself" {
     emit(),
     @skills.ActionDone(
       library=@skills.Host(@interop.ChannelId::Local),
-      action=@skills.Uninstalling(source=skill.source, id=skill.id),
+      action=@skills.Uninstalling(source="acme/widget@1.0.0", id=skill.id),
       error=Some("cleanup failed"),
     ),
     input(),
@@ -387,15 +379,7 @@ test "an uninstall retains its source after removal and releases only itself" {
 
 ///|
 test "detail navigation preserves library errors without mutating state" {
-  let skill : @skills.InstalledItem = {
-    id: "acme-widget",
-    name: "widget",
-    description: "",
-    source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", }),
-    builtin: false,
-    enabled: true,
-  }
+  let skill = installed_widget()
   let clean = @skills.State::empty()
   let failed = clean.with_library_error("library unreadable")
   for
@@ -418,22 +402,10 @@ fn cloud_library(epoch~ : Int32 = 1) -> @skills.Library {
 }
 
 ///|
-fn builtin_widget() -> @skills.InstalledItem {
-  {
-    id: "acme-widget",
-    name: "widget",
-    description: "",
-    source: "acme/widget@0.9.0",
-    registry: Some({ module_name: "acme/widget", }),
-    enabled: true,
-    builtin: true,
-  }
-}
-
-///|
 test "Host and Cloud built-ins offer no enablement, update, or uninstall" {
+  let builtin = installed_widget(version="0.9.0", builtin=true)
   for library in [cloud_library(), @skills.Host(@interop.ChannelId::Local)] {
-    let env = input(library~, installed=[builtin_widget()])
+    let env = input(library~, installed=[builtin])
     let (_, ready, _) = @skills.State::empty().handle(
       emit(),
       @skills.CatalogLoaded(library~, items=[market_item()]),
@@ -444,7 +416,7 @@ test "Host and Cloud built-ins offer no enablement, update, or uninstall" {
         @skills.ToggleEnabled("acme-widget"),
         @skills.Install(market_item()),
         @skills.Update(market_item()),
-        @skills.Uninstall(builtin_widget()),
+        @skills.Uninstall(builtin),
       ] {
       let (_, after, outcome) = ready.handle(emit(), msg, env)
       assert_true(after == ready)
