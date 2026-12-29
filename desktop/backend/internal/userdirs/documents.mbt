@@ -2,7 +2,14 @@
 // Only Documents is consulted today.
 
 ///|
+#cfg(all(target="native", platform="windows"))
 extern "C" fn known_folder_documents() -> Bytes = "openseek_desktop_documents_dir"
+
+///|
+#cfg(not(all(target="native", platform="windows")))
+fn known_folder_documents() -> Bytes {
+  b""
+}
 
 ///|
 /// The user's Documents folder — where it is supposed to be, not whether it

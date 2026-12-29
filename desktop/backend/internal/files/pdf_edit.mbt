@@ -252,7 +252,7 @@ pub async fn edit_pdf_text(
 }
 
 ///|
-#cfg(not(platform="windows"))
+#cfg(all(target="native", not(platform="windows")))
 #borrow(source, temp)
 extern "C" fn pdf_copy_permissions(
   source : @types.Fd,
@@ -260,7 +260,7 @@ extern "C" fn pdf_copy_permissions(
 ) -> Int32 = "openseek_pdf_copy_permissions"
 
 ///|
-#cfg(platform="windows")
+#cfg(not(all(target="native", not(platform="windows"))))
 fn pdf_copy_permissions(_source : @types.Fd, _temp : @types.Fd) -> Int32 {
   0
 }

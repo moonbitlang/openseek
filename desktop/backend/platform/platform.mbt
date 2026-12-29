@@ -4,15 +4,29 @@
 /// wrappers only select it on Windows. MoonBit strings are NUL-terminated
 /// UTF-16 on the native backend, which is exactly what `ShellExecuteW`
 /// consumes, so no command interpreter sees the target.
+#cfg(all(target="native", platform="windows"))
 #borrow(target)
 extern "C" fn windows_open(target : String) -> Int32 = "moonbit_openseek_desktop_platform_open"
+
+///|
+#cfg(not(all(target="native", platform="windows")))
+fn windows_open(_target : String) -> Int32 {
+  1
+}
 
 ///|
 /// Ask Explorer to show and select one path without routing it through a
 /// command interpreter. The non-Windows stub fails closed; the public wrapper
 /// selects it only on Windows.
+#cfg(all(target="native", platform="windows"))
 #borrow(target)
 extern "C" fn windows_reveal(target : String) -> Int32 = "moonbit_openseek_desktop_platform_reveal"
+
+///|
+#cfg(not(all(target="native", platform="windows")))
+fn windows_reveal(_target : String) -> Int32 {
+  1
+}
 
 ///|
 /// Hand `path` to the platform's default opener, returning its exit code. The
