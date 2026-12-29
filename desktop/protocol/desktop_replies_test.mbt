@@ -2270,8 +2270,6 @@ test "GitHub import validates successful replies and preserves typed errors" {
         }),
         Branches({ branches: ["main"], has_more: false, }),
         Detached,
-        CliUnavailable,
-        CliFailed,
         Failed(403, Some("https://github.com/sso")),
         Failed(502, None),
       ] : Array[@protocol.GithubImportReply]) {

@@ -1,40 +1,4 @@
 ///|
-priv suberror GithubCliError {
-  NotInstalled
-  CommandFailed
-}
-
-///|
-async fn github_token(executable~ : StringView = "gh") -> String? {
-  let result = @processx.collect_output_no_stdin(executable, [
-    "auth", "token", "--hostname", "github.com",
-  ]) catch {
-    @os_error.OsError(NotFound, ..) => raise NotInstalled
-    _ => raise CommandFailed
-  }
-  let (stdout, stderr) = (result.stdout_text(), result.stderr_text()) catch {
-    _ => raise CommandFailed
-  }
-  decode_github_token(result.exit_code, stdout, stderr)
-}
-
-///|
-fn decode_github_token(
-  code : Int32,
-  stdout : String,
-  stderr : String,
-) -> String? raise GithubCliError {
-  // gh auth token uses exit 1 with this diagnostic when no account is configured.
-  if code == 4 || (code == 1 && stderr.contains("no oauth token found")) {
-    return None
-  }
-  guard code == 0 else { raise CommandFailed }
-  let token = stdout.trim().to_owned()
-  guard !token.is_empty() else { raise CommandFailed }
-  Some(token)
-}
-
-///|
 async fn Registry::imported(
   self : Registry,
   repo : String,
@@ -117,6 +81,7 @@ pub async fn Registry::github_import(
   self : Registry,
   request : @protocol.GithubImportRequest,
   on_committed : (Array[String], Map[String, String]) -> Unit,
+  auth~ : async () -> (String, String?),
 ) -> @protocol.GithubImportReply {
   fn project(
     path : @pathx.Absolute,
@@ -129,9 +94,8 @@ pub async fn Registry::github_import(
     branch : String?,
   ) -> @protocol.GithubImportReply {
     let path = self.import_repository(repo, branch, on_committed, (branch, dir) => {
-      guard github_token() is Some(token) else {
-        raise @repository.AccessDenied(None)
-      }
+      let (_, token) = auth()
+      guard token is Some(token) else { raise @repository.AccessDenied(None) }
       @repository.clone_branch(repo, branch~, directory=dir, token~)
     })
     project(path, repo)
@@ -139,12 +103,13 @@ pub async fn Registry::github_import(
   try {
     match request {
       Repositories(page) => {
-        let rows = @repository.list(page~, client_id="", token?=github_token())
+        let (client_id, token) = auth()
+        let rows = @repository.list(page~, client_id~, token?)
         Repositories({
           connected: rows.connected,
           repos: rows.repos,
           has_more: rows.has_more,
-          authorize_url: None,
+          authorize_url: Some(rows.authorize_url),
           login: rows.login,
           partial: rows.partial,
           sso_url: rows.sso_url,
@@ -158,14 +123,13 @@ pub async fn Registry::github_import(
             Detached
           }
         } else {
-          Branches(@repository.branches(repo, page~, token?=github_token()))
+          let (_, token) = auth()
+          Branches(@repository.branches(repo, page~, token?))
         }
       Import(repo, branch) => checkout(repo, Some(branch))
       Reopen(repo) => checkout(repo, None)
     }
   } catch {
-    NotInstalled => CliUnavailable
-    CommandFailed => CliFailed
     @repository.AccessDenied(url) => Failed(403, url)
     error => Failed(@repository.http_error(error).0, None)
   }

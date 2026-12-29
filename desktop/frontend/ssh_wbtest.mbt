@@ -801,6 +801,46 @@ fn ssh_ready_event(id : String, attempt : Int32) -> Msg {
 }
 
 ///|
+test "GitHub login can only refresh its own host on the original connection" {
+  let dispatch = test_dispatch()
+  let remote : @interop.ChannelId = Remote("github-ssh")
+  let dev = { ..empty_device_state(remote), bridge: Connected, }
+  let owner = dev.connector_owner()
+  let model = integrated_cloud_model()
+  let base = { ..model, devices: model.devices + [Device::active(dev)], }
+  let (_, waiting) = update_connectors(dispatch, base, owner, Connect("github"))
+  let reply : @connectors.Msg = Received(1, Some("github"), {
+    authorization: None,
+    error: None,
+    connectors: [
+      {
+        id: "github",
+        name: "github",
+        skill: "github",
+        source: "github",
+        auth: "oauth",
+        connected: true,
+        error: None,
+      },
+    ],
+  })
+  for host in [None, Some(@interop.ChannelId::Local), Some(remote)] {
+    let picker = GithubPicker::fresh(waiting, host)
+    let current = { ..waiting, github_import: Some(picker), }
+    let (_, ready) = update_connectors(dispatch, current, owner, reply)
+    assert_eq(ready.github_import.unwrap().loading_repos, host == Some(remote))
+    assert_true(ready.cloud_connectors == base.cloud_connectors)
+    assert_true(ready.device_state(Local) == base.device_state(Local))
+  }
+  let reconnected = waiting.replace_device({
+    ..waiting.device_state(remote).unwrap(),
+    connection_generation: 1,
+  })
+  let (_, ignored) = update_connectors(dispatch, reconnected, owner, reply)
+  assert_true(ignored == reconnected)
+}
+
+///|
 test "opening an offline SSH project connects once and opens it after readiness" {
   let dispatch = test_dispatch()
   let id = "open-project"

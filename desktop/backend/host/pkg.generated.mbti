@@ -54,6 +54,7 @@ pub struct HostResources {
   share : @pathx.Path?
 }
 pub fn HostResources::from_path() -> Self
+pub async fn HostResources::ssh(String) -> Self
 
 type HostState
 pub fn HostState::set_windows_updater(Self, WindowsUpdater) -> Unit

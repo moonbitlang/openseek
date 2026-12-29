@@ -188,6 +188,22 @@ for (const remote of [false, true]) {
     await app.install();
     const repo = 'example/core';
     const path = '/home/test/.openseek/github-projects/checkout/core';
+    const access = 'https://github.com/settings/connections/applications/fixture';
+    const github = {
+      id: 'host:github', name: 'github', skill: 'github', source: 'github',
+      auth: 'oauth', connected: false, error: null,
+    };
+    const device = { attempt: 'login', url: 'https://github.com/login/device', code: 'ABCD-EFGH' };
+    const connectorReply = authorization => ({ connectors: [github], authorization, error: null });
+    app.mockRpc({
+      'connectors.list': () => connectorReply(null),
+      'connectors.connect': () => connectorReply(device),
+      'connectors.poll': ({ params }) => {
+        github.connected = params.id === github.id && params.attempt === device.attempt;
+        return connectorReply(null);
+      },
+      'shell.open_external': {},
+    });
     const imports = [];
     let releaseList;
     const catalog = new Promise(resolve => { releaseList = resolve; });
@@ -197,8 +213,8 @@ for (const remote of [false, true]) {
     });
     app.onRpc('github.import', async ({ params }) => {
       if (params.op === 'repositories') return { kind: 'repositories', data: {
-        connected: true, has_more: false, partial: false,
-        repos: [{ full_name: repo, owner: 'example', owner_type: 'Organization', default_branch: 'main' }],
+        connected: github.connected, has_more: false, partial: false, authorize_url: access,
+        repos: github.connected ? [{ full_name: repo, owner: 'example', owner_type: 'Organization', default_branch: 'main' }] : [],
       }};
       if (params.op === 'branches') return { kind: 'branches', data: { branches: ['main', 'dev'], has_more: false } };
       imports.push(params);
@@ -227,6 +243,12 @@ for (const remote of [false, true]) {
     await target.click();
     await page.locator('#session-tray-import-github').hover();
     const pane = page.locator('#session-tray-github-pane');
+    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect.poll(() => app.requests.some(r => r.method === 'shell.open_external' && r.params.url === device.url)).toBe(true);
+    await expect(pane.locator(`a[href="${access}"]`)).toBeVisible();
+    expect(calls().filter(r => r.method.startsWith('connectors.')).map(r => r.method))
+      .toEqual(expect.arrayContaining(['connectors.list', 'connectors.connect', 'connectors.poll']));
+    if (remote) expect(app.requests.some(r => r.method.startsWith('connectors.'))).toBe(false);
     await pane.getByRole('button', { name: repo, exact: true }).click();
     await pane.getByRole('button', { name: 'dev', exact: true }).click();
     const confirm = page.locator('#session-tray-github-confirm');

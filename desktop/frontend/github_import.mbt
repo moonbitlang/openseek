@@ -198,7 +198,6 @@ fn update_github_picker(
             @dialog.show("github-import-dialog")
           },
           cmd,
-          dispatch(CloudConnectors(model.cloud.epoch, Refresh)),
         ]),
         next,
       )
@@ -247,7 +246,15 @@ fn update_github_picker(
       match (request, reply) {
         (Repositories(page), Ok(Repositories(result))) => {
           let next = p.list_reply(page, result)
-          if next.loading_repos {
+          if !next.connected &&
+            next.authorize is Some(_) &&
+            model.connector_panel(context.host) is Some((owner, _)) {
+            let (position, saved) = save(next)
+            (
+              @cmd.batch([position, dispatch(Connectors(owner, Refresh))]),
+              saved,
+            )
+          } else if next.loading_repos {
             next.load(Repositories(page + 1), dispatch, model)
           } else {
             save(next)
@@ -332,22 +339,6 @@ fn github_reply_error(
   match reply {
     Err(failure) => github_failure(locale, failure)
     Ok(Failed(status, _)) => github_failure(locale, Http(status))
-    Ok(CliUnavailable) =>
-      github_text(
-        locale, "Install GitHub CLI (gh) on this host and make sure it is on PATH.",
-        "请在目标主机安装 GitHub CLI（gh），并确保 PATH 中可以找到 gh。",
-        "請在目標主機安裝 GitHub CLI（gh），並確認 PATH 中可找到 gh。",
-        "このホストに GitHub CLI (gh) をインストールし、PATH に追加してください。",
-        "Instala GitHub CLI (gh) en este equipo y comprueba que esté en PATH.",
-      )
-    Ok(CliFailed) =>
-      github_text(
-        locale, "Could not read GitHub credentials. Check gh auth status on this host.",
-        "无法读取 GitHub 凭据，请在目标主机运行 gh auth status 检查。",
-        "無法讀取 GitHub 憑證，請在目標主機執行 gh auth status 檢查。",
-        "GitHub の認証情報を読み取れません。このホストで gh auth status を確認してください。",
-        "No se pudieron leer las credenciales de GitHub. Comprueba gh auth status en este equipo.",
-      )
     _ => github_failure(locale, Malformed)
   }
 }
@@ -457,15 +448,6 @@ fn github_text(
     Japanese => ja
     Spanish => es
   }
-}
-
-///|
-fn github_host_login(locale : @i18n.Locale) -> String {
-  github_text(
-    locale, "Run gh auth login on this host, then refresh.", "请在目标主机运行 gh auth login，然后刷新。",
-    "請在目標主機執行 gh auth login，然後重新整理。", "対象のホストで gh auth login を実行して更新してください。",
-    "Ejecuta gh auth login en el host y actualiza.",
-  )
 }
 
 ///|
@@ -684,7 +666,7 @@ fn github_import_view(
       @html.div(
         class="dialog-content",
         @connectors.view(
-          dispatch.map(msg => CloudConnectors(model.cloud.epoch, msg)),
+          dispatch.map(msg => Connectors(Cloud(model.cloud.epoch), msg)),
           model.cloud_connectors.for_server("github"),
           locale,
           cloud=true,

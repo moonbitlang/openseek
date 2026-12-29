@@ -9,3 +9,14 @@ pub fn create(bundled : @pathx.Path?) -> Service {
     begin_browser~,
   )
 }
+
+///|
+/// Keep the GitHub credential on the importing host. An absent or expired
+/// grant opens the same device login used in Settings.
+pub async fn github_auth(service : Service) -> (String, String?) {
+  let resource = "https://api.githubcopilot.com/mcp/"
+  guard service.device_config("github", resource~) is Some(device) else {
+    fail("GitHub connector unavailable")
+  }
+  (device.client_id, @oauth.token(resource, DeviceCode(device)))
+}

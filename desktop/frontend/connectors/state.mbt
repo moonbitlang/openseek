@@ -40,41 +40,49 @@ pub(all) enum Msg {
 }
 
 ///|
+pub(all) enum Target {
+  Host(@interop.ChannelId)
+  Cloud(String)
+}
+
+///|
 fn request(
   emit : @cmd.Emit[Msg],
   operation : String,
   epoch : Int32,
   id? : String,
   attempt? : String,
-  cloud_token? : String,
+  target~ : Target,
 ) -> @cmd.Cmd {
   let payload : @protocol.ConnectorRequest = { id: id.unwrap_or(""), attempt, }
   @cmd.perform(reply => emit(Received(epoch, id, reply)), () => {
     try {
-      if cloud_token is Some(token) {
-        @json.from_json(
-          @cloud_client.request(
-            @cloud_client.cloud_origin,
-            "/v1/me/connectors/" + operation,
-            Post,
-            token~,
-            body=payload.to_json(),
-          ),
-        )
-      } else if operation == "list" {
-        @interop.bridge_request(
-          Local,
-          @commands.connectors_list,
-          @protocol.NoPayload,
-        )
-      } else {
-        let command = match operation {
-          "connect" => @commands.connectors_connect
-          "poll" => @commands.connectors_poll
-          "cancel" => @commands.connectors_cancel
-          _ => @commands.connectors_disconnect
+      match target {
+        Cloud(token) =>
+          @json.from_json(
+            @cloud_client.request(
+              @cloud_client.cloud_origin,
+              "/v1/me/connectors/" + operation,
+              Post,
+              token~,
+              body=payload.to_json(),
+            ),
+          )
+        Host(channel) if operation == "list" =>
+          @interop.bridge_request(
+            channel,
+            @commands.connectors_list,
+            @protocol.NoPayload,
+          )
+        Host(channel) => {
+          let command = match operation {
+            "connect" => @commands.connectors_connect
+            "poll" => @commands.connectors_poll
+            "cancel" => @commands.connectors_cancel
+            _ => @commands.connectors_disconnect
+          }
+          @interop.bridge_request(channel, command, payload)
         }
-        @interop.bridge_request(Local, command, payload)
       }
     } catch {
       error =>
@@ -92,7 +100,7 @@ pub fn update(
   emit : @cmd.Emit[Msg],
   msg : Msg,
   state : State,
-  cloud_token? : String,
+  target~ : Target,
   open_external~ : (String) -> @cmd.Cmd,
 ) -> (@cmd.Cmd, State) {
   match msg {
@@ -102,7 +110,7 @@ pub fn update(
       }
       let epoch = state.epoch + 1
       (
-        request(emit, "list", epoch, cloud_token?),
+        request(emit, "list", epoch, target~),
         { ..state, epoch, operation: Loading, error: None, },
       )
     }
@@ -120,7 +128,7 @@ pub fn update(
           },
           epoch,
           id~,
-          cloud_token?,
+          target~,
         ),
         {
           ..state,
@@ -146,7 +154,7 @@ pub fn update(
           epoch,
           id~,
           attempt=authorization.attempt,
-          cloud_token?,
+          target~,
         ),
         { ..state, epoch, operation: Changing(id), error: None, },
       )
@@ -155,7 +163,7 @@ pub fn update(
       guard epoch == state.epoch && state.operation is Waiting(_, _) else {
         return (@cmd.none, state)
       }
-      (request(emit, "poll", epoch, id~, attempt~, cloud_token?), state)
+      (request(emit, "poll", epoch, id~, attempt~, target~), state)
     }
     Received(epoch, id, reply) => {
       guard epoch == state.epoch else { return (@cmd.none, state) }

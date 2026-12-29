@@ -47,6 +47,13 @@ fn main {
   let root = @fs.realpath(root)
   @fs.mkdir(root + "/bin")
   @fs.mkdir(root + "/workspace")
+  @fs.mkdir(root + "/skills/github", recursive=true)
+  for file in ["SKILL.md", "mcp.json"] {
+    @fs.write_file(
+      root + "/skills/github/" + file,
+      @fs.read_file("desktop/skills/github/" + file),
+    )
+  }
   @fs.write_file(root + "/bin/openseek-app-server", @fs.read_file(executable))
   @fs.chmod(root + "/bin/openseek-app-server", 0o755)
   @fs.write_file(
@@ -112,6 +119,34 @@ fn main {
         // The initialized WebSocket now owns the real service. EOF must not
         // cancel it, and business RPC must still work afterwards.
         writer.close()
+        // A fresh SSH host offers GitHub login without a CLI or credentials.
+        let connectors = request(ws, 20, "connectors.list", {})
+        assert_true(
+          connectors
+          is {
+            "connectors": [
+              { "name": "github", "auth": "oauth", "connected": false, .. },
+            ],
+            ..
+          },
+        )
+        let repos = request(ws, 21, "github.import", {
+          "op": "repositories",
+          "page": 1,
+        })
+        guard repos
+          is {
+            "kind": "repositories",
+            "data": { "connected": false, "authorize_url": String(url), .. },
+            ..
+          } else {
+          fail(repos.stringify())
+        }
+        assert_true(
+          url.has_prefix(
+            "https://github.com/settings/connections/applications/",
+          ),
+        )
         ignore(request(ws, 2, "workspace.add", { "path": root + "/workspace" }))
         ignore(
           request(ws, 3, "settings.set", {

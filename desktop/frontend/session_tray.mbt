@@ -265,15 +265,7 @@ fn ensure_github_picker_loaded(
     return (@cmd.none, model)
   }
   let picker = GithubPicker::fresh(model, host)
-  let (cmd, next) = picker.load(Repositories(1), dispatch, model)
-  if host is None {
-    (
-      @cmd.batch([cmd, dispatch(CloudConnectors(model.cloud.epoch, Refresh))]),
-      next,
-    )
-  } else {
-    (cmd, next)
-  }
+  picker.load(Repositories(1), dispatch, model)
 }
 
 ///|
@@ -1373,17 +1365,16 @@ fn render_tray_github_subpane(
       )
     }
     rows.push(@html.div(class="session-tray-scroll-list", repo_buttons))
-  } else if p.context.host is Some(_) && !p.loading_repos && p.error is None {
-    rows.push(@ui.list_message(github_host_login(locale)))
-  } else if p.authorize is Some(_) {
+  } else if p.authorize is Some(_) &&
+    model.connector_panel(p.context.host) is Some((owner, state)) {
     rows.push(
       @html.div(
         class="session-tray-connector-box",
         @connectors.view(
-          dispatch.map(msg => CloudConnectors(model.cloud.epoch, msg)),
-          model.cloud_connectors,
+          dispatch.map(msg => Connectors(owner, msg)),
+          state.for_server("github"),
           locale,
-          cloud=true,
+          cloud=p.context.host is None,
           disconnected="github",
         ),
       ),

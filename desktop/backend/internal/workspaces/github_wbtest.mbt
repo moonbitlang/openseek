@@ -34,10 +34,21 @@ async test "import reopens a managed checkout without touching files, even after
   )
   assert_eq(restored_name, Some("org/core"))
   ignore(reopened.remove(path.0, _ => ()))
-  let selection = reopened.github_import(Branches("org/core", 1), (_, _) => ())
+  let unused : async () -> (String, String?) = () => {
+    fail("unexpected credential lookup")
+  }
+  let selection = reopened.github_import(
+    Branches("org/core", 1),
+    (_, _) => (),
+    auth=unused,
+  )
   assert_true(selection is Detached)
   assert_true(reopened.registered().is_empty())
-  let third = reopened.github_import(Reopen("org/core"), (_, _) => ())
+  let third = reopened.github_import(
+    Reopen("org/core"),
+    (_, _) => (),
+    auth=unused,
+  )
   guard third is Project(project) else { fail("expected existing project") }
   assert_eq(project.id.0, path.resource_path())
   assert_true(reopened.registered().contains(path))
@@ -67,32 +78,6 @@ async test "failed GitHub checkout leaves no project or partial files" {
 }
 
 ///|
-async test "GitHub CLI failures stay distinct from an unsigned host" {
-  let temp = @fs.tmpdir(prefix="missing-gh-")
-  defer @fs.remove(temp, recursive=true)
-  try github_token(executable=temp + "/missing-gh") catch {
-    NotInstalled => ()
-    error => raise error
-  } noraise {
-    _ => fail("missing executable was treated as signed out")
-  }
-  assert_eq(
-    decode_github_token(1, "", "no oauth token found for github.com"),
-    None,
-  )
-  assert_eq(decode_github_token(4, "", ""), None)
-  assert_eq(decode_github_token(0, "fixture\n", ""), Some("fixture"))
-  for code in [0, 1, 2] {
-    try decode_github_token(code, "", "command failed") catch {
-      CommandFailed => ()
-      _ => fail("unexpected CLI failure")
-    } noraise {
-      _ => fail("CLI failure was treated as signed out")
-    }
-  }
-}
-
-///|
 async test "a detached checkout deleted before reopening is not replaced with a new clone" {
   let temp = @fs.tmpdir(prefix="github-project-")
   defer @fs.remove(temp, recursive=true)
@@ -104,10 +89,16 @@ async test "a detached checkout deleted before reopening is not replaced with a 
     (_, _) => (),
   )
   ignore(registry.remove(path.0, _ => ()))
-  let selection = registry.github_import(Branches("org/core", 1), (_, _) => ())
+  let selection = registry.github_import(
+    Branches("org/core", 1),
+    (_, _) => (),
+    auth=() => ("fixture", None),
+  )
   assert_true(selection is Detached)
   @fs.remove(path.0, recursive=true)
-  let reply = registry.github_import(Reopen("org/core"), (_, _) => ())
+  let reply = registry.github_import(Reopen("org/core"), (_, _) => (), auth=() => {
+    ("fixture", None)
+  })
   assert_true(reply is Failed(404, None))
   assert_true(registry.registered().is_empty())
 }

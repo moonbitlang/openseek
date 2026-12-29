@@ -2546,74 +2546,28 @@ fn update_msg(
           select_menu: None,
         },
       )
-    CloudConnectors(epoch, msg) => {
-      guard !model.is_domestic_web() &&
-        model.cloud.epoch == epoch &&
-        model.account is Some(account) else {
-        return (@cmd.none, model)
-      }
-      let (cmd, cloud_connectors) = @connectors.update(
-        dispatch.map(msg => CloudConnectors(epoch, msg)),
-        msg,
-        model.cloud_connectors,
-        cloud_token=account.token,
-        // Mobile presents the provider link next to the code. The local
-        // shell.openExternal bridge is only available on the desktop host.
-        open_external=url => {
-          if native_mobile_shell() {
-            @cmd.none
-          } else {
-            open_external_link(dispatch, url)
-          }
-        },
-      )
-      let reload = if model.github_import
-        is Some({ context: { host: None, .. }, connected: false, .. }) &&
-        msg
-        is Received(
-          _,
-          Some(id),
-          { authorization: None, error: None, connectors, },
-        ) &&
-        connectors.any(row => {
-          row.id == id && row.name == "github" && row.connected
-        }) {
-        dispatch(GithubImport(Refresh))
-      } else {
-        @cmd.none
-      }
-      (@cmd.batch([cmd, reload]), { ..model, cloud_connectors, })
-    }
+    Connectors(owner, msg) => update_connectors(dispatch, model, owner, msg)
     RefreshConnectors =>
       (
         @cmd.batch([
-          if model.is_desktop {
-            dispatch(Connectors(Refresh))
+          if model.is_desktop && model.device_state(Local) is Some(dev) {
+            dispatch(Connectors(dev.connector_owner(), Refresh))
           } else {
             @cmd.none
           },
           if !model.is_domestic_web() && model.account is Some(_) {
-            dispatch(CloudConnectors(model.cloud.epoch, Refresh))
+            dispatch(Connectors(Cloud(model.cloud.epoch), Refresh))
           } else {
             @cmd.none
           },
         ]),
         model,
       )
-    Connectors(msg) => {
-      let (cmd, connectors) = @connectors.update(
-        dispatch.map(msg => Connectors(msg)),
-        msg,
-        model.connectors,
-        open_external=url => open_external_link(dispatch, url),
-      )
-      (cmd, { ..model, connectors, })
-    }
     InvokeSettingsMCP(owner, action) => {
       guard model.native_settings_mcp() == Some(owner) else {
         return (@cmd.none, model)
       }
-      update_msg(dispatch, CloudConnectors(owner.cloud_epoch, action), model)
+      update_msg(dispatch, Connectors(Cloud(owner.cloud_epoch), action), model)
     }
     InvokeSettingsDevice(owner, action) => {
       // A tab switch or a roster update may already be queued ahead of the tap.
@@ -5250,6 +5204,7 @@ fn update_device_msg(
       let model = model.replace_device({
         ..dev,
         bridge: Connected,
+        connectors: @connectors.State::empty(),
         reconnect_failures: 0,
         reconnect_paused: false,
         connection_generation,

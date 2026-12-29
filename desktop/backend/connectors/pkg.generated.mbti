@@ -9,6 +9,8 @@ import {
 // Values
 pub fn create(@pathx.Path?) -> @openseek_connectors.Service
 
+pub async fn github_auth(@openseek_connectors.Service) -> (String, String?)
+
 // Errors
 
 // Types and methods

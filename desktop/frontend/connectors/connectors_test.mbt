@@ -4,10 +4,10 @@ fn step(
   msg : @connectors.Msg,
 ) -> @connectors.State raise {
   let emit = @cmd.Emit(_ => @cmd.none)
-  let (_, first) = @connectors.update(emit, msg, state, open_external=_ => {
+  let (_, first) = @connectors.update(emit, msg, state, target=Host(Local), open_external=_ => {
     @cmd.none
   })
-  let (_, second) = @connectors.update(emit, msg, state, open_external=_ => {
+  let (_, second) = @connectors.update(emit, msg, state, target=Host(Local), open_external=_ => {
     @cmd.none
   })
   assert_true(first == second)
@@ -160,6 +160,7 @@ test "the authorization page opens once when connect returns not on polls" {
     emit,
     Connect("github"),
     @connectors.State::empty(),
+    target=Host(Local),
     open_external~,
   )
   let reply : @protocol.ConnectorReply = {
@@ -175,6 +176,7 @@ test "the authorization page opens once when connect returns not on polls" {
     emit,
     Received(1, Some("github"), reply),
     starting,
+    target=Host(Local),
     open_external~,
   )
   assert_eq(opened, ["https://github.com/login/device"])
@@ -182,15 +184,23 @@ test "the authorization page opens once when connect returns not on polls" {
     emit,
     Received(1, Some("github"), reply),
     waiting,
+    target=Host(Local),
     open_external~,
   )
   assert_true(waiting_again == waiting)
   assert_eq(opened.length(), 1)
-  let (_, cancelled) = @connectors.update(emit, Cancel, waiting, open_external~)
+  let (_, cancelled) = @connectors.update(
+    emit,
+    Cancel,
+    waiting,
+    target=Host(Local),
+    open_external~,
+  )
   let (_, stale) = @connectors.update(
     emit,
     Received(1, Some("github"), reply),
     cancelled,
+    target=Host(Local),
     open_external~,
   )
   assert_true(stale == cancelled)

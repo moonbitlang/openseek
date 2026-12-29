@@ -466,7 +466,9 @@ pub fn endpoints(
     Endpoint(@commands.github_import, request => {
       state.manager
       .workspaces()
-      .github_import(request, state.workspace_publisher())
+      .github_import(request, state.workspace_publisher(), auth=() => {
+        @connectors.github_auth(state.connectors)
+      })
     }),
     Endpoint(@commands.workspace_list, _ => {
       let chat_root = Some(@host.chat_workspace_root())

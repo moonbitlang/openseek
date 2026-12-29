@@ -35,7 +35,7 @@ pub impl FromJson for GithubImportRequest with fn from_json(json, path) {
 }
 
 ///|
-/// Only Cloud can offer an authorization link. Host credentials belong to gh.
+/// The GitHub application supplies the organization access link.
 pub(all) struct GithubRepositoryPage {
   connected : Bool
   repos : Array[@types.Repository]
@@ -88,8 +88,6 @@ pub(all) enum GithubImportReply {
   Branches(@types.BranchPage)
   Project(@workspace.Project)
   Detached
-  CliUnavailable
-  CliFailed
   Failed(Int32, String?)
 }
 
@@ -106,8 +104,6 @@ pub impl ToJson for GithubImportReply with fn to_json(self) {
         "name": Json(project.name),
       }
     Detached => { "kind": "detached" }
-    CliUnavailable => { "kind": "cli_unavailable" }
-    CliFailed => { "kind": "cli_failed" }
     Failed(status, Some(url)) =>
       { "kind": "failed", "status": Json(status), "sso_url": Json(url) }
     Failed(status, None) => { "kind": "failed", "status": Json(status) }
@@ -123,8 +119,6 @@ pub impl FromJson for GithubImportReply with fn from_json(json, path) {
     { "kind": "project", "id": String(id), "name": String(name), .. } if !id.is_empty() =>
       Project({ id: ProjectId(id), name, })
     { "kind": "detached", .. } => Detached
-    { "kind": "cli_unavailable", .. } => CliUnavailable
-    { "kind": "cli_failed", .. } => CliFailed
     { "kind": "failed", "status": value, .. } => {
       let status : Int32 = @json.from_json(value)
       guard status >= 400 && status < 600 && json is Object(fields) else {

@@ -155,7 +155,7 @@ fn GithubPicker::native_form(
     connectors
     .for_server("github")
     .form(locale, cloud=true, disconnected="github")
-    .native_rows(form, msg => Msg::CloudConnectors(epoch, msg))
+    .native_rows(form, msg => Msg::Connectors(Cloud(epoch), msg))
   }
   if self.partial {
     form.text(

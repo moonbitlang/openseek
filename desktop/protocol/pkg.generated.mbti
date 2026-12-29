@@ -1091,8 +1091,6 @@ pub(all) enum GithubImportReply {
   Branches(@moonbitlang/moonbit365_workspace/github/types.BranchPage)
   Project(@moonbitlang/moonbit365_workspace/types.Project)
   Detached
-  CliUnavailable
-  CliFailed
   Failed(Int32, String?)
 }
 pub impl @json.FromJson for GithubImportReply

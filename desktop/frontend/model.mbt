@@ -1314,6 +1314,7 @@ fn Workspace::Workspace(
 /// own host); the multi-device console renders one sidebar group per entry.
 #derive(Eq)
 priv struct DeviceState {
+  connectors : @connectors.State
   questions : @user_questions.Model
   approval_snapshot : ApprovalMirror?
   // The channel this state mirrors.
@@ -1456,6 +1457,7 @@ fn empty_device_state(
   online~ : Bool = true,
 ) -> DeviceState {
   {
+    connectors: @connectors.State::empty(),
     channel,
     online,
     bridge: Connecting,
@@ -1928,7 +1930,6 @@ priv struct Model {
   // The Skills page's own state — the registry catalog, the search filter,
   // in-flight actions, the last failure — which only that page can see.
   schedules : SchedulePage
-  connectors : @connectors.State
   cloud_connectors : @connectors.State
   skills : @skills.State
   // The focused host's skills library. Root-owned rather than page-owned
@@ -2349,9 +2350,8 @@ priv enum Msg {
   CloseSkills
   InvokeSkillsToolbar(@skills.ToolbarPage, String)
   // Everything the Skills page does with itself once it is open.
-  Connectors(@connectors.Msg)
+  Connectors(ConnectorOwner, @connectors.Msg)
   RefreshConnectors
-  CloudConnectors(Int32, @connectors.Msg)
   Skills(@skills.Msg)
   Send
   UserQuestions(
@@ -3394,7 +3394,6 @@ fn initial_model(
       Some(navigation_initial_path(login_return_to, page_device))
     },
     schedules: SchedulePage::empty(),
-    connectors: @connectors.State::empty(),
     cloud_connectors: @connectors.State::empty(),
     skills: @skills.State::empty(),
     installed_skills: [],
