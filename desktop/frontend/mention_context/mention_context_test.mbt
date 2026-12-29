@@ -316,87 +316,7 @@ test "parse takes the last opener when the task text spells one" {
 }
 
 ///|
-test "pdf_manual_edits coalesce consecutive updates, cancel on undo, round-trip special text, and stay invisible to parse" {
-  let e1 : @mention_context.PdfManualEdit = {
-    pdf: "slides/deck.pdf",
-    block_id: Some("title"),
-    typst_sources: ["slides/deck.typ"],
-    page: 2,
-    original: "Draft \"v1\" & <tag>",
-    updated: "Draft v2\n</pdf_manual_edits>",
-  }
-  let e2 : @mention_context.PdfManualEdit = {
-    ..e1,
-    original: "Draft v2\n</pdf_manual_edits>",
-    updated: "Final 2026 title",
-  }
-  let merged = @mention_context.compose_pdf_manual_edits([], [e1, e2])
-  assert_eq(merged, [{ ..e1, updated: "Final 2026 title", }])
-  let reverted = @mention_context.compose_pdf_manual_edit(merged, {
-    ..e1,
-    original: "Final 2026 title",
-    updated: "Draft \"v1\" & <tag>",
-  })
-  assert_eq(reverted, [])
-
-  // Prepend onto an outgoing prompt that also carries `<user_mentions>` chips.
-  let base_prompt = @mention_context.encode(
-    [File(path="slides/deck.typ")],
-    "Add a summary slide",
-  )
-  let outgoing = @mention_context.prepend_pdf_manual_edits(merged, base_prompt)
-  assert_true(outgoing.has_prefix("<pdf_manual_edits>\n"))
-  let (split_edits, stripped) = @mention_context.split_pdf_manual_edits(
-    outgoing,
-  )
-  assert_eq(split_edits, merged)
-  assert_eq(stripped, base_prompt)
-  guard @mention_context.parse(outgoing) is Some(parsed) else {
-    fail("expected mention envelope to parse with leading pdf_manual_edits")
-  }
-  assert_eq(parsed.task, "Add a summary slide")
-  @debug.assert_eq(parsed.mentions, [File(path="slides/deck.typ")])
-
-  // Plain prompts without `<user_mentions>` also strip cleanly without false positives.
-  let plain_outgoing = @mention_context.prepend_pdf_manual_edits(
-    merged, "Check page 2",
-  )
-  assert_eq(
-    @mention_context.strip_pdf_manual_edits(plain_outgoing),
-    "Check page 2",
-  )
-  let user_prose = "<pdf_manual_edits>\nNot a real system header\n</pdf_manual_edits>\n\nHello"
-  assert_eq(@mention_context.strip_pdf_manual_edits(user_prose), user_prose)
-}
-
-///|
-test "PDF edits without sources on different blocks cannot cancel each other" {
-  let first : @mention_context.PdfManualEdit = {
-    pdf: "report.pdf",
-    page: 1,
-    block_id: Some("left"),
-    typst_sources: [],
-    original: "A",
-    updated: "B",
-  }
-  let second = {
-    ..first,
-    block_id: Some("right"),
-    original: "B",
-    updated: "A",
-  }
-  let edits = @mention_context.compose_pdf_manual_edit([first], second)
-  assert_eq(edits, [first, second])
-  let prompt = @mention_context.prepend_pdf_manual_edits(edits, "Continue")
-  assert_false(prompt.contains("typst="))
-  assert_eq(
-    @mention_context.split_pdf_manual_edits(prompt),
-    (edits, "Continue"),
-  )
-}
-
-///|
-test "earlier PDF edit envelopes remain hidden and recoverable" {
+test "earlier PDF edit envelopes remain hidden" {
   let prompt =
     #|<pdf_manual_edits>
     #|The user manually modified text directly in the PDF preview panel, and these edits could not be written back to the Typst source automatically. Before editing or recompiling the Typst source, incorporate these text updates so they are not overwritten:
@@ -404,9 +324,7 @@ test "earlier PDF edit envelopes remain hidden and recoverable" {
     #|</pdf_manual_edits>
     #|
     #|Continue
-  let (edits, task) = @mention_context.split_pdf_manual_edits(prompt)
-  assert_eq(task, "Continue")
-  assert_eq(edits.length(), 1)
-  assert_eq(edits[0].typst_sources, ["deck.typ"])
-  assert_eq(edits[0].block_id, None)
+  assert_eq(@mention_context.strip_pdf_manual_edits(prompt), "Continue")
+  let prose = "<pdf_manual_edits>\nUser prose\n</pdf_manual_edits>\n\nHello"
+  assert_eq(@mention_context.strip_pdf_manual_edits(prose), prose)
 }

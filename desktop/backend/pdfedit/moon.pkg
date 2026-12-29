@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/openseek/pdf_edits",
   "moonbitlang/moonbit365_workspace/json_object",
   "moonbitlang/moonbit365_workspace/pathx",
   "moonbitlang/core/encoding/utf8",

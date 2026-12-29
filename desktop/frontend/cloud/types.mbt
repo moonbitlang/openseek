@@ -53,7 +53,6 @@ pub(all) struct Event {
 /// editable drafts, their revisions, and delivery acknowledgement.
 #derive(Eq)
 pub struct Submission {
-  pdf_edits : Array[@mention_context.PdfManualEdit]
   content : @wire.Content
   // The submitted draft as seen by its author while files and history arrive.
   preview : @composer.Draft
@@ -119,7 +118,6 @@ pub struct PendingAssistant {
 ///|
 #derive(Eq)
 pub(all) struct Conversation {
-  pdf_manual_edits : Array[@mention_context.PdfManualEdit]
   records : Array[Record]
   other_history : CachedTranscript?
   // Navigation and earliest visible turn to restore after changing views.
@@ -200,7 +198,6 @@ fn Conversation::empty() -> Conversation {
   {
     records: [],
     other_history: None,
-    pdf_manual_edits: [],
     history_restore_range: None,
     history_cached: false,
     history_etag: None,

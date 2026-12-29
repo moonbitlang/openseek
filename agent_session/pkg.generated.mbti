@@ -30,6 +30,8 @@ pub const GoalUnblockedNotice : String = "[goal unblocked]"
 
 pub const MaxStepsExhaustedMessage : String = "max steps exhausted"
 
+pub const PdfEditsPrefix : String = "[Workspace PDF edits]"
+
 pub const PlanReminderPrefix : String = "[plan reminder]"
 
 pub fn goal_baseline_notice(sha~ : String, dirty~ : Bool) -> String

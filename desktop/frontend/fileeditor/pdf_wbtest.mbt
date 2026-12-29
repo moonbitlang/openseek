@@ -590,7 +590,6 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_eq(conflicted.pdf_write(path), Idle)
   assert_true(conflicted.is_pdf_text_editing(ctx))
   assert_true(conflicted.error is Some(PdfEditConflict))
-  assert_eq(conflicted.pdf_edit_updates, [])
   // Successful save keeps status == PdfReady (no full-screen loading flash),
   // advances sig + generation, pushes undo_stack, and preserves page=2 and edit_mode=true
   let second_line = pdf_test_line(
@@ -630,15 +629,6 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     saved_reply("pdf:1", 7, new_pdf, "pdf:2", updated_line),
   )
   assert_true(saved.error is None)
-  let (saved, edits) = saved.take_pdf_edit_updates()
-  assert_eq(edits.length(), 1)
-  guard edits[0].1 is Pending(edit) else { fail("expected pending edit") }
-  assert_eq(edit.pdf, "report.pdf")
-  assert_eq(edit.page, 2)
-  assert_eq(edit.block_id, Some(sample_line.block_id))
-  assert_eq(edit.typst_sources, [])
-  assert_eq(edit.original, sample_line.text)
-  assert_eq(edit.updated, updated_line.text)
   guard saved.docs.get(path)
     is Some({ state: TabPdf(document=after, sig~), .. }) else {
     fail("expected updated TabPdf")
@@ -646,7 +636,13 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_eq(sig, "pdf:2")
   assert_eq(after.bytes, new_pdf)
   let expected_entry : PdfHistoryEntry = {
-    edit,
+    edit: {
+      page: 2,
+      block_id: sample_line.block_id,
+      original: sample_line.text,
+      updated: updated_line.text,
+      typst_sources: [],
+    },
     bytes: orig_bytes,
     typst_patches: [],
   }
@@ -666,9 +662,6 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     ctx,
     saved_reply("pdf:2", 8, orig_bytes, "pdf:3", sample_line),
   )
-  let (undone, inverse) = undone.take_pdf_edit_updates()
-  assert_eq(inverse.length(), 1)
-  assert_eq(inverse[0].1.apply([edit]), [])
   assert_eq(pdf_in(undone, path).bytes, orig_bytes)
   assert_eq(pdf_in(undone, path).undo_stack, [])
   assert_eq(pdf_in(undone, path).redo_stack, [
@@ -690,7 +683,6 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     ctx,
     saved_reply("pdf:3", 9, new_pdf, "pdf:2", updated_line),
   )
-  assert_eq(redone.pdf_edit_updates, edits)
   assert_eq(pdf_in(redone, path).bytes, new_pdf)
   assert_eq(pdf_in(redone, path).undo_stack, [expected_entry])
   assert_eq(pdf_in(redone, path).redo_stack, [])
@@ -1197,176 +1189,14 @@ test "pdf stylesheet-ready mounts only the still-current loading generation" {
 }
 
 ///|
-fn pdf_title_save_fixture() -> (
-  State,
-  Ctx,
-  @common.Uri,
-  PdfDocument,
-  @protocol.PdfEditableLine,
-) raise {
-  let (state, ctx, path, document) = pdf_fixture()
-  let (_, ready) = apply_pdf_event(
-    state, path, document, "{\"status\":\"ready\",\"pages\":1}",
-  )
-  let (_, editing) = update_pdf(ready, ctx, PdfEditModeToggled)
-  let line = pdf_test_line(
-    1, "p1:s0:o1-1:l0", "Dynamic title", 72.0, 705.5, 220.0, 728.0,
-  )
-  let (_, loaded) = update_pdf(
-    editing,
-    ctx,
-    PdfTextLinesLoaded(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      sig="pdf:1",
-      generation=7,
-      result=Ok(PdfTextLines(sig="pdf:1", lines=[line])),
-    ),
-  )
-  let (_, saving) = update_pdf(
-    loaded,
-    ctx,
-    PdfTextEditCommitted(owner=ctx.owner, epoch=0, path~, generation=7, edit={
-      path: path.path,
-      expected_sig: "pdf:1",
-      page: 1,
-      block_id: line.block_id,
-      segments: ["Manual PDF title"],
-    }),
-  )
-  (saving, ctx, path, document, line)
-}
-
-///|
-test "a successful Typst redo settles only the failed undo for the same block" {
-  let (saving, _, path, document, _) = pdf_title_save_fixture()
-  let new_pdf = b"%PDF-1.7 synced"
-  let write = saving.pdf_write(path)
-  let patches : Array[@protocol.PdfTypstFilePatch] = [
-    {
-      path: "/project/report.typ",
-      source_file: "report.typ",
-      before_sha256: "before",
-      after_sha256: "after",
-      hunks: [],
-    },
-  ]
-  let (synced, _, pending) = document.history_after_write(
-    write,
-    new_pdf,
-    TypstSynced(patches~),
-    "report.pdf",
-  )
-  assert_eq(synced[0].typst_patches, patches)
-  assert_eq(pending.unwrap().apply([]), [])
-  let (undo, redo, fallback) = {
-    ..document,
-    bytes: new_pdf,
-    undo_stack: synced,
-  }.history_after_write(
-    Restoring(PdfHistoryUndo, after=[]),
-    document.bytes,
-    TypstFallback(source_files=["report.typ"]),
-    "report.pdf",
-  )
-  let (_, _, replay) = { ..document, undo_stack: undo, redo_stack: redo, }.history_after_write(
-    Restoring(PdfHistoryRedo, after=[]),
-    new_pdf,
-    TypstSynced(patches~),
-    "report.pdf",
-  )
-  guard fallback is Some(Pending(inverse)) else {
-    fail("expected undo to need source sync")
-  }
-  let other = { ..inverse, block_id: Some("other"), }
-  let edits = [inverse, other]
-  assert_eq(replay.unwrap().apply(edits), [other])
-  let (_, _, unchanged) = document.history_after_write(
-    write,
-    document.bytes,
-    NoTypstSource,
-    "report.pdf",
-  )
-  assert_eq(unchanged, None)
-}
-
-///|
-test "TypstFallback PDF edits queue implicit manual edits and emit inverse transitions on undo" {
-  let (saving, ctx, path, document, line) = pdf_title_save_fixture()
-  let updated_line = { ..line, text: "Manual PDF title", }
-  let new_pdf = b"%PDF-1.7 fallback-edited"
-  let (_, saved) = update_pdf(
-    saving,
-    ctx,
-    PdfTextEditFinished(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      sig="pdf:1",
-      generation=7,
-      page=1,
-      result=host_pdf_result(
-        PdfTextSaved(
-          data_base64=@base64.encode(new_pdf),
-          sig="pdf:2",
-          lines=[updated_line],
-          typst_sync=TypstFallback(source_files=["report.typ"]),
-        ),
-      ),
-    ),
-  )
-  let (drained, outbox1) = saved.take_pdf_edit_updates()
-  assert_eq(outbox1.length(), 1)
-  assert_eq(
-    outbox1[0].1,
-    Pending({
-      pdf: "report.pdf",
-      typst_sources: ["report.typ"],
-      block_id: Some(line.block_id),
-      page: 1,
-      original: "Dynamic title",
-      updated: "Manual PDF title",
-    }),
-  )
-  // Undo emits the inverse transition so unsent edits cancel out cleanly.
-  let (_, undoing) = update_pdf(drained, ctx, PdfEditUndoRequested)
-  let (_, undone) = update_pdf(
-    undoing,
-    ctx,
-    PdfTextEditFinished(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      sig="pdf:2",
-      generation=8,
-      page=1,
-      result=host_pdf_result(
-        PdfTextSaved(
-          data_base64=@base64.encode(document.bytes),
-          sig="pdf:3",
-          lines=[line],
-          typst_sync=NoTypstSource,
-        ),
-      ),
-    ),
-  )
-  let (_, outbox2) = undone.take_pdf_edit_updates()
-  assert_eq(outbox2.length(), 1)
-  let composed = outbox2[0].1.apply(outbox1[0].1.apply([]))
-  assert_eq(composed, [])
-}
-
-///|
 test "PdfDocument equality preserves value semantics while short-circuiting shared bytes" {
   let shared = Bytes::from_array([b'%', b'P', b'D', b'F'])
   let copy = Bytes::from_array([b'%', b'P', b'D', b'F'])
   let other = Bytes::from_array([b'%', b'P', b'D', b'X'])
   let entry_shared : PdfHistoryEntry = {
     edit: {
-      pdf: "report.pdf",
       page: 1,
-      block_id: Some("a"),
+      block_id: "a",
       original: "a",
       updated: "b",
       typst_sources: [],

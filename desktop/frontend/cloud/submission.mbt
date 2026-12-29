@@ -23,50 +23,6 @@ fn Submission::preserves_draft(self : Submission) -> Bool {
 }
 
 ///|
-// Keep edits made during a submission separate, even when the user undoes
-// the very edit awaiting acknowledgement. A retry composes both again.
-pub fn Conversation::with_pdf_edit(
-  self : Conversation,
-  update : @mention_context.PdfEditUpdate,
-) -> Conversation {
-  let edits = if update is Pending(edit) &&
-    (
-      self.pending is Some({ pdf_edits: [_, ..], .. }) ||
-      self.control_inputs.any(i => !i.acknowledged && !i.pdf_edits.is_empty())
-    ) {
-    [..self.pdf_manual_edits, edit]
-  } else {
-    update.apply(self.pdf_manual_edits)
-  }
-  { ..self, pdf_manual_edits: edits, }
-}
-
-///|
-// The wire prompt may combine or cancel edits with an older queued message.
-// Consume only the original local entries captured at submission.
-fn Conversation::remaining_pdf_edits(
-  self : Conversation,
-  sent : Array[@mention_context.PdfManualEdit],
-) -> Array[@mention_context.PdfManualEdit] {
-  if sent.is_empty() {
-    return self.pdf_manual_edits
-  }
-  // New edits were appended. A source sync may already have removed some
-  // entries from the submitted prefix, so consume each at most once.
-  let mut first = 0
-  for edit in sent {
-    if first < self.pdf_manual_edits.length() &&
-      physical_equal(self.pdf_manual_edits[first], edit) {
-      first += 1
-    }
-  }
-  @mention_context.compose_pdf_manual_edits(
-    [],
-    self.pdf_manual_edits[first:].to_owned(),
-  )
-}
-
-///|
 fn Conversation::admit_prompt(
   self : Conversation,
   task : String?,
@@ -98,7 +54,6 @@ fn Conversation::admit_prompt(
       ..self,
       sending: false,
       pending: None,
-      pdf_manual_edits: self.remaining_pdf_edits(prompt.pdf_edits),
       admitted_prompts,
       uploads: [],
       submission_sequence: self.submission_sequence +
@@ -421,7 +376,6 @@ fn State::send_pending(
         history_required: true,
         notice: None,
         pending: Some({
-          pdf_edits: conversation.pdf_manual_edits,
           content,
           preview: prompt_preview(draft, attachments),
           known_tasks: tasks,
@@ -454,7 +408,7 @@ fn State::send_pending(
                 )
               },
             )
-            let content = conversation.prompt_content(prepared)
+            let content = prompt_content(prepared)
             scheduler.add(
               emit(
                 MessagePrepared(self.epoch, session, request, prepared, content),

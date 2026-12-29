@@ -1212,7 +1212,6 @@ fn apply_engine_event(
               draft: steer.draft,
               mentions: steer.mentions,
               images: steer.images,
-              pdf_manual_edits: [],
             })
           (None, Some(queued)) =>
             next.with_provisional_prompt({
@@ -1220,7 +1219,6 @@ fn apply_engine_event(
               draft: queued.content,
               mentions: [],
               images: queued.images,
-              pdf_manual_edits: [],
             })
           (None, None) => next
         }
@@ -7191,7 +7189,6 @@ fn update_device_msg(
           draft: promoted.content,
           mentions: [],
           images: promoted.images,
-          pdf_manual_edits: [],
         })
         {
           ..with_preview,
@@ -8742,7 +8739,6 @@ fn with_pending_prompt(
     draft: text,
     mentions: [],
     images: [],
-    pdf_manual_edits: [],
   }
   { ..conv.with_provisional_prompt(prompt), pending_prompt: Some(prompt), }
 }
@@ -17863,7 +17859,6 @@ test "archiving a pending start discards its composer without ownership" {
       submission_id: "pending-start",
       draft: "original draft",
       mentions: [sent_mention],
-      pdf_manual_edits: [],
     }),
   }
   let model = test_model()

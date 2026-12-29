@@ -89,9 +89,10 @@ pub async fn edit_pdf_text(
   bundled_fonts_dir? : String,
   allow_system_fonts~ : Bool = true,
 ) -> @protocol.EditPdfTextReply {
-  let (path, expected_sig) = match request {
-    ReplaceText(edit, ..) => (edit.path, edit.expected_sig)
-    RestoreSnapshot(path~, expected_sig~, ..) => (path, expected_sig)
+  let (path, expected_sig, workspace) = match request {
+    ReplaceText(edit, workspace~) => (edit.path, edit.expected_sig, workspace)
+    RestoreSnapshot(path~, expected_sig~, workspace~, ..) =>
+      (path, expected_sig, workspace)
   }
   let file = @pathx.Absolute::parse_resource_path(path)
   let target = @fs.realpath(file.to_string()) catch {
@@ -156,58 +157,92 @@ pub async fn edit_pdf_text(
       remember_pdf_source(target, current_sig, disk_sha256, parsed)
     }
   }
-  let (final_out_bytes, final_pdf, final_typst_sync, writes) = match
+  let location = if !preview && workspace is Some(root) {
+    workspace_pdf(root, file, target) catch {
+      err => return PdfTextRefused(message="\{err}")
+    }
+  } else {
+    None
+  }
+  let (final_out_bytes, final_pdf, final_typst_sync, sources, change) = match
     source.pdf.edit(
       request,
       { bundled_fonts_dir, allow_system_fonts, },
       current_sig~,
       preview~,
-      read=read_workspace_source,
+      read=(root, path) => {
+        if location is Some(_) {
+          read_workspace_source(root, path)
+        } else {
+          None
+        }
+      },
     ) {
     Reply(reply) => return reply
-    Write(bytes, updated, sync, writes) => (bytes, updated, sync, writes)
+    Write(bytes, updated, sync, writes, change) =>
+      (bytes, updated, sync, writes, change)
   }
-  let mut committed = 0
-  let saved = try {
-    for item in writes {
-      let path = item.before.path
-      replace_source(path, item.before.bytes, item.after_bytes)
-      committed += 1
-      if @fs.read_binary(path) != item.after_bytes {
-        raise TypstChanged
-      }
+  let digest = @crypto.sha256(final_out_bytes)
+  let writes = sources.map(w => LocalWrite::{
+    path: w.before.path,
+    before: Some(w.before.bytes),
+    after: w.after_bytes,
+  })
+  let locks = if location is Some((root, _)) {
+    Some(lock_pdf_workspace(root)) catch {
+      err => return PdfTextRefused(message="\{err}")
     }
-    replace_workspace_file(target, final_out_bytes, () => {
-      match file_signature(target) {
-        Present(latest) if latest == current_sig => ()
-        Present(latest) =>
-          if @crypto.sha256(@fs.read_binary(target)) != disk_sha256 {
-            raise PdfChanged(Some(latest))
-          }
-        Missing => raise PdfChanged(None)
-        Failed(msg) => raise InvalidRequest(msg)
-      }
-    })
-    verified_pdf_signature(target, final_out_bytes)
+  } else {
+    None
+  }
+  defer (if locks is Some((mutex, lock, _)) {
+    lock.release()
+    mutex.release()
+  })
+  async fn check_pdf() -> Unit {
+    match file_signature(target) {
+      Present(latest) if latest == current_sig => ()
+      Present(latest) =>
+        if @crypto.sha256(@fs.read_binary(target)) != disk_sha256 {
+          raise PdfChanged(Some(latest))
+        }
+      Missing => raise PdfChanged(None)
+      Failed(msg) => raise InvalidRequest(msg)
+    }
+  }
+  try {
+    if locks is Some(_) {
+      check_pdf()
+    }
+    if locks is Some((_, _, dir)) &&
+      location is Some((_, pdf)) &&
+      change is Some(edit) &&
+      prepare_pdf_record(
+        dir,
+        pdf,
+        disk_sha256,
+        digest,
+        edit,
+        synced=final_typst_sync is TypstSynced(..),
+        restoring=request is RestoreSnapshot(..),
+      )
+      is Some(record) {
+      writes.push(record)
+    }
+    publish_pdf(target, final_out_bytes, writes, check_pdf)
   } catch {
-    TypstChanged => Err(PdfTextConflict(current_sig=Some(current_sig)))
-    PdfChanged(latest) => Err(PdfTextConflict(current_sig=latest))
+    @os_error.OsError(AlreadyExists, ..) | WorkspaceChanged =>
+      return PdfTextConflict(current_sig=Some(current_sig))
+    PdfChanged(latest) => return PdfTextConflict(current_sig=latest)
     @os_error.OsError(NotFound | NotDirectory, ..) =>
-      Err(PdfTextConflict(current_sig=None))
-    err => Err(PdfTextRefused(message="\{err}"))
+      return PdfTextConflict(current_sig=None)
+    err => return PdfTextRefused(message="\{err}")
   }
-  let new_sig = match saved {
+  let new_sig = match saved_pdf_signature(target, final_out_bytes, digest) {
     Ok(sig) => sig
-    Err(reply) => return rollback_sources(writes[:committed], reply)
+    Err(reply) => return reply
   }
-  ignore(
-    remember_pdf_source(
-      target,
-      new_sig,
-      @crypto.sha256(final_out_bytes),
-      final_pdf,
-    ),
-  )
+  ignore(remember_pdf_source(target, new_sig, digest, final_pdf))
   PdfTextSaved(
     data_base64=@base64.encode(final_out_bytes),
     sig=new_sig,
@@ -231,26 +266,47 @@ fn pdf_copy_permissions(_source : @types.Fd, _temp : @types.Fd) -> Int32 {
 }
 
 ///|
-// Another writer may have replaced the file between rename and open. Never
-// associate that writer's signature with our bytes or cached layout.
-async fn verified_pdf_signature(
+// The rename succeeded. A cancelled or unavailable stat must not undo the
+// companions or lose the result. A digest revision forces a fresh disk read
+// on the next edit and uses the same content check as a changed file stamp.
+async fn saved_pdf_signature(
   target : String,
   expected : Bytes,
+  digest : FixedArray[Byte],
 ) -> Result[String, @protocol.EditPdfTextReply] {
-  let saved = @fs.open(target, mode=ReadOnly) catch {
+  let verified = @async.handle_cancellation(() => {
+    let saved = @fs.open(target, mode=ReadOnly)
+    defer saved.close()
+    let size = saved.size()
+    let sig = file_stamp(saved.mtime(), saved.ctime(), size)
+    // A known replacement is a conflict even if the next stat is cancelled.
+    if size != expected.length().to_int64() || saved.read_all() != expected {
+      raise PdfChanged(Some(sig))
+    }
+    match file_signature(target) {
+      Present(latest) if latest == sig => sig
+      Present(latest) => raise PdfChanged(Some(latest))
+      Missing => raise PdfChanged(None)
+      Failed(message) => raise InvalidRequest(message)
+    }
+  }) catch {
+    PdfChanged(latest) => return Err(PdfTextConflict(current_sig=latest))
     @os_error.OsError(NotFound | NotDirectory, ..) =>
       return Err(PdfTextConflict(current_sig=None))
-    err => return Err(PdfTextRefused(message="\{err}"))
+    err => {
+      if @xlog.warn(category="filesystem") is Some(event) {
+        event
+        ..write_object_begin()
+        ..write_object_field("event", "pdf_verification_failed")
+        ..write_object_field("path", target)
+        ..write_object_field("error", "\{err}")
+        .write_object_end()
+      }
+      None
+    }
   }
-  defer saved.close()
-  let size = saved.size()
-  let sig = file_stamp(saved.mtime(), saved.ctime(), size)
-  let matches = size == expected.length().to_int64() &&
-    saved.read_all() == expected
-  match file_signature(target) {
-    Present(latest) if matches && latest == sig => Ok(sig)
-    Present(latest) => Err(PdfTextConflict(current_sig=Some(latest)))
-    Missing => Err(PdfTextConflict(current_sig=None))
-    Failed(message) => Err(PdfTextRefused(message~))
+  match verified {
+    Some(sig) => Ok(sig)
+    None => Ok("sha256:\{@crypto.bytes_to_hex_string(digest)}")
   }
 }

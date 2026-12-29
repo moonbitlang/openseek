@@ -457,7 +457,7 @@ pub async fn download_file(
 }
 
 ///|
-/// Replace existing files together, returning the new revisions in request order.
+/// Commit conditional replacements and creations together, returning the new revisions in request order.
 pub async fn commit_files(
   token : String,
   session : String,

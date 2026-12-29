@@ -864,9 +864,6 @@ priv struct Conversation {
   // component until submission.
   mentions : Array[Mention]
   images : Array[@composer.Image]
-  // Unsent non-literal PDF edits accumulated in the preview panel for
-  // Typst-backed PDFs, prepended invisibly to the next submitted prompt.
-  pdf_manual_edits : Array[@mention_context.PdfManualEdit]
   // Whether the component-local composer currently holds unsent writing.
   // Only empty/non-empty transitions update this flag; the text itself stays
   // outside the root Model. It lets each workspace retain its single unsent
@@ -1063,7 +1060,6 @@ priv struct PendingPrompt {
   draft : String
   mentions : Array[Mention]
   images : Array[@composer.Image]
-  pdf_manual_edits : Array[@mention_context.PdfManualEdit]
 }
 
 ///|
@@ -3147,7 +3143,6 @@ fn empty_conversation(
     task: "",
     images: [],
     mentions: [],
-    pdf_manual_edits: [],
     composer_draft_present: false,
     workflows: [],
     run: NoRun(ended=None),
@@ -5312,7 +5307,6 @@ fn Conversation::restore_submission(
   draft : String,
   submitted_mentions : Array[Mention],
   submitted_images : Array[@composer.Image],
-  submitted_pdf_edits~ : Array[@mention_context.PdfManualEdit] = [],
 ) -> Conversation {
   let task = if self.task.is_empty() {
     draft
@@ -5322,17 +5316,7 @@ fn Conversation::restore_submission(
     draft + "\n\n" + self.task
   }
   let mentions = [..submitted_mentions, ..self.mentions]
-  let pdf_manual_edits = @mention_context.compose_pdf_manual_edits(
-    submitted_pdf_edits,
-    self.pdf_manual_edits,
-  )
-  {
-    ..self,
-    task,
-    mentions,
-    images: [..submitted_images, ..self.images],
-    pdf_manual_edits,
-  }
+  { ..self, task, mentions, images: [..submitted_images, ..self.images], }
 }
 
 ///|
@@ -5349,15 +5333,11 @@ fn Conversation::reject_steer(
     if input.matches_receipt(submission_id, run_id) {
       let pending_steers = self.pending_steers.copy()
       let _ = pending_steers.remove(index)
-      let (submitted_pdf_edits, _) = @mention_context.split_pdf_manual_edits(
-        input.content,
-      )
       return (
         { ..self, pending_steers, }.restore_submission(
           input.draft,
           input.mentions,
           input.images,
-          submitted_pdf_edits~,
         ),
         true,
       )
@@ -5382,12 +5362,7 @@ fn Conversation::reject_pending_prompt(
     {
       ..self.without_provisional_prompt(pending.submission_id),
       pending_prompt: None,
-    }.restore_submission(
-      pending.draft,
-      pending.mentions,
-      pending.images,
-      submitted_pdf_edits=pending.pdf_manual_edits,
-    ),
+    }.restore_submission(pending.draft, pending.mentions, pending.images),
     true,
   )
 }

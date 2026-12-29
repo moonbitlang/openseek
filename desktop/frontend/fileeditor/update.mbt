@@ -2250,7 +2250,6 @@ pub fn sync(
         pdf_generation: state.pdf_generation,
         pdf_jobs: state.pdf_jobs,
         pdf_recovery: state.pdf_recovery,
-        pdf_edit_updates: state.pdf_edit_updates,
         excel_copy_generation: state.excel_copy_generation,
         explorer_mode: state.explorer_mode,
         search: state.search.reset_checkout(),

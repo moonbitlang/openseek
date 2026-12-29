@@ -14,9 +14,9 @@ extern "js" fn respond(reply : String, bytes : @js.Nullable[Bytes]) -> Unit =
   #| (reply, bytes) => postMessage({reply, bytes})
 
 ///|
-let current : Ref[Result[@pdfedit.Source, @protocol.InspectPdfTextReply]?] = Ref(
-  None,
-)
+let current : Ref[
+  (Result[@pdfedit.Source, @protocol.InspectPdfTextReply], Bytes)?,
+] = Ref(None)
 
 ///|
 async fn process(
@@ -26,12 +26,15 @@ async fn process(
   session : String,
 ) -> (@protocol.PdfLayoutReply, Bytes?) {
   if bytes is Some(data) {
-    current.val = Some(@pdfedit.Source::open(data))
+    current.val = Some((@pdfedit.Source::open(data), data))
   }
-  let source = match current.val {
-    Some(Ok(source)) => source
-    Some(Err(PdfTextEncrypted)) => return (Encrypted, None)
-    Some(Err(PdfTextInspectFailed(message~))) => return (Failed(message), None)
+  guard current.val is Some((result, baseline)) else {
+    fail("Missing PDF source")
+  }
+  let source = match result {
+    Ok(source) => source
+    Err(PdfTextEncrypted) => return (Encrypted, None)
+    Err(PdfTextInspectFailed(message~)) => return (Failed(message), None)
     _ => fail("Missing PDF source")
   }
   let write = match request {
@@ -39,9 +42,9 @@ async fn process(
     Preview(edit) => @protocol.ReplaceText(edit, workspace=None)
     Save(write) => write
   }
-  let sig = match write {
-    ReplaceText(edit, ..) => edit.expected_sig
-    RestoreSnapshot(expected_sig~, ..) => expected_sig
+  let (sig, path) = match write {
+    ReplaceText(edit, ..) => (edit.expected_sig, edit.path)
+    RestoreSnapshot(expected_sig~, path~, ..) => (expected_sig, path)
   }
   let outcome = source.edit(
     write,
@@ -71,13 +74,51 @@ async fn process(
   )
   match outcome {
     Reply(reply) => (Edit(reply), None)
-    Write(bytes, updated, sync, writes) => {
+    Write(bytes, updated, sync, writes, change) => {
       let changes = writes.map(w => @protocol.WorkspaceChange::{
         path: w.before.path,
-        expected_sig: w.before.sig,
+        expected_sig: Some(w.before.sig),
         data_base64: @base64.encode(w.after_bytes),
       })
-      current.val = Some(Ok(updated))
+      if change is Some(change) {
+        guard path.strip_prefix("/") is Some(relative) else {
+          fail("Invalid workspace PDF path")
+        }
+        let pdf = relative.to_owned()
+        let record = "\{@pdf_edits.Directory}/\{@pdf_edits.filename(pdf)}"
+        let previous = try {
+          guard @cloud_client.read_file(
+              token,
+              session,
+              record,
+              allow_large=true,
+            )
+            is Content(content~, sig~, ..) else {
+            fail("Invalid PDF edit record")
+          }
+          Some((@utf8.encode(content), sig))
+        } catch {
+          @cloud_client.RequestError(Http(404)) => None
+          err => raise err
+        }
+        if @pdfedit.update_record(
+            pdf,
+            previous.map(p => p.0),
+            before=@crypto.bytes_to_hex_string(@crypto.sha256(baseline)),
+            after=@crypto.bytes_to_hex_string(@crypto.sha256(bytes)),
+            change~,
+            synced=sync is TypstSynced(..),
+            restoring=write is RestoreSnapshot(..),
+          )
+          is Some(data) {
+          changes.push({
+            path: record,
+            expected_sig: previous.map(p => p.1),
+            data_base64: @base64.encode(data),
+          })
+        }
+      }
+      current.val = Some((Ok(updated), bytes))
       (Prepared(updated.editable_lines(), sync, changes), Some(bytes))
     }
   }

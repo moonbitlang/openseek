@@ -643,7 +643,7 @@ pub(all) enum PdfEditHistoryKind {
 
 #derive(@debug.Debug)
 pub(all) struct PdfHistoryEntry {
-  edit : @mention_context.PdfManualEdit
+  edit : @protocol.PdfTextChange
   bytes : Bytes
   typst_patches : Array[@protocol.PdfTypstFilePatch]
 }
@@ -854,7 +854,6 @@ pub(all) struct State {
   pdf_generation : Int32
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
-  pdf_edit_updates : Array[(@interop.ConversationIdentity, @mention_context.PdfEditUpdate)]
   explorer_mode : ExplorerMode
   search : @grep_search.State
   github_review : @github_review.State
@@ -950,7 +949,6 @@ pub fn State::pending_region_feedback(Self, Ctx) -> RegionFeedbackDraft?
 pub fn State::prepare_owner(Self, @interop.ConversationIdentity, Array[@common.Uri], cloud_epoch? : Int32) -> Self
 pub fn State::retire_watcher(Self, @cmd.Emit[Msg], Ctx) -> (Self, @cmd.Cmd)
 pub fn State::start_office_region(Self, Ctx, @cmd.Emit[Msg]) -> (@cmd.Cmd, Self)
-pub fn State::take_pdf_edit_updates(Self) -> (Self, Array[(@interop.ConversationIdentity, @mention_context.PdfEditUpdate)])
 pub fn State::with_review_context_reveal(Self, @mention_context.ReviewChanges) -> Self
 pub fn State::with_review_navigation_destination(Self, Ctx, ChangedFile, Bool, cross_file? : Bool) -> Self
 

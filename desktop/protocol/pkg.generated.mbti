@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 39
+pub const HostProtocolRevision : Int32 = 40
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -1621,6 +1621,17 @@ pub(all) enum PdfLayoutRequest {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct PdfTextChange {
+  page : Int32
+  block_id : String
+  original : String
+  updated : String
+  typst_sources : Array[String]
+}
+pub impl @json.FromJson for PdfTextChange
+pub impl @json.ToJson for PdfTextChange
+
+#derive(Eq, @debug.Debug)
 pub(all) struct PdfTypstFilePatch {
   path : String
   source_file : String
@@ -1674,7 +1685,7 @@ pub impl @json.ToJson for PdfTypstSync
 #derive(Eq, @debug.Debug)
 pub(all) enum PdfWriteRequest {
   ReplaceText(EditPdfTextPayload, workspace~ : String?)
-  RestoreSnapshot(path~ : String, workspace~ : String?, expected_sig~ : String, data_base64~ : String, typst_restore~ : PdfTypstRestore?)
+  RestoreSnapshot(path~ : String, workspace~ : String?, expected_sig~ : String, data_base64~ : String, typst_restore~ : PdfTypstRestore?, change~ : PdfTextChange?)
 }
 pub fn PdfWriteRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PdfWriteRequest
@@ -3054,12 +3065,13 @@ pub(all) enum WorkspaceAddReply {
 pub impl @json.FromJson for WorkspaceAddReply
 pub impl @json.ToJson for WorkspaceAddReply
 
-#derive(@json.FromJson, @json.ToJson)
 pub(all) struct WorkspaceChange {
   path : String
-  expected_sig : String
+  expected_sig : String?
   data_base64 : String
 }
+pub impl @json.FromJson for WorkspaceChange
+pub impl @json.ToJson for WorkspaceChange
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkspacePayload {

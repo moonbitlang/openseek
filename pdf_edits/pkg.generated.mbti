@@ -1,0 +1,27 @@
+// Generated file, DON'T EDIT IT
+package "moonbitlang/openseek/pdf_edits"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const Directory : String = ".openseek/agent-context/pdf-edits"
+
+pub async fn directory(String, create~ : Bool) -> String?
+
+pub fn filename(String) -> String
+
+// Errors
+
+// Types and methods
+#derive(@json.FromJson, @json.ToJson)
+pub(all) struct Header {
+  pdf : String
+  sha256 : String
+  count : Int32
+}
+
+// Type aliases
+
+// Traits

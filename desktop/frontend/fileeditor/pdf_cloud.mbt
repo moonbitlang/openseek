@@ -120,7 +120,7 @@ pub fn State::cloud_pdf_write(
         Commit(bytes, lines, typst_sync, changes) => {
           let pdf : @protocol.WorkspaceChange = {
             path: relative.0,
-            expected_sig: job.sig,
+            expected_sig: Some(job.sig),
             data_base64: @base64.encode(bytes),
           }
           match @cloud_client.commit_files(token, session, [pdf, ..changes]) {

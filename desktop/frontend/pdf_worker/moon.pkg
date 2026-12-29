@@ -1,4 +1,6 @@
 import {
+  "moonbitlang/openseek/pdf_edits",
+  "moonbitlang/x/crypto",
   "openseek_desktop/frontend/cloud_client",
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/encoding/utf8",
