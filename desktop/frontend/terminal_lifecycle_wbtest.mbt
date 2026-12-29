@@ -193,3 +193,90 @@ test "reconcile_terminal_lifecycle emits discrete disconnect_host, disconnect_cl
   assert_true(maximized.terminal_panel.maximized)
   assert_true(commands.is_empty())
 }
+
+///|
+test "standalone no-project drafts disable terminal open until a directory is allocated" {
+  let dispatch = test_dispatch()
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let folder = channel.test_resource("/host/conversation/workspaces/draft-1")
+  let draft_conv : Conversation = {
+    ..test_conversation(),
+    session_id: "draft-1",
+    checkout: { store: group, location: Known(Standalone), },
+  }
+  let unallocated = {
+    ..test_model().with_dev(dev => {
+      ..dev,
+      conversation_workspace: Some(group),
+      conversation_directory: Some(("draft-1", Available(None))),
+    }),
+    conversations: [draft_conv],
+    active_session: "draft-1",
+  }
+  assert_true(
+    terminal_target(unallocated).placement is Some(@interop.Scratch(root=None)),
+  )
+  // Opening the terminal is blocked before a standalone directory exists.
+  let (_, still_closed) = update(dispatch, ToggleTerminal, unallocated)
+  assert_false(still_closed.terminal_panel.open)
+  let closed_actions = unallocated.chat_header_actions(
+    unallocated.chat_column(),
+  )
+  guard closed_actions.iter().find_first(action => action is Terminal(..))
+    is Some(Terminal(open=false, enabled=false, workspace=false) as action) else {
+    fail("expected disabled terminal action without workspace")
+  }
+  assert_false(action.available())
+  assert_true(action.message() is None)
+  assert_eq(
+    action.title(SimplifiedChinese),
+    "发送消息或选择项目后可打开终端",
+  )
+  // An already-open panel can still be closed from the header or shortcut.
+  let already_open = unallocated.open_terminal_panel()
+  let open_actions = already_open.chat_header_actions(
+    already_open.chat_column(),
+  )
+  guard open_actions.iter().find_first(action => action is Terminal(..))
+    is Some(Terminal(open=true, enabled=false, workspace=false) as open_action) else {
+    fail("expected closeable terminal action while panel is open")
+  }
+  assert_true(open_action.available())
+  assert_true(open_action.message() is Some(ToggleTerminal))
+  let (_, hidden) = update(dispatch, ToggleTerminal, already_open)
+  assert_false(hidden.terminal_panel.open)
+  // Once a turn starts and allocates the standalone directory, the button
+  // enables and opens the terminal.
+  let (_, checking) = update_dev(
+    dispatch,
+    SessionCommandDelivered(
+      session="draft-1",
+      id="set-goal",
+      command=@wire.GoalSet(text="build", auto=false),
+      delivery=@engine_session.Accepted,
+      message=None,
+    ),
+    unallocated,
+  )
+  let (_, allocated) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="draft-1",
+      generation=checking.dev().directory_generation,
+      Available(Some(folder)),
+    ),
+    checking,
+  )
+  assert_true(
+    terminal_target(allocated).placement is Some(@interop.Scratch(root=Some(_))),
+  )
+  let ready_actions = allocated.chat_header_actions(allocated.chat_column())
+  guard ready_actions.iter().find_first(action => action is Terminal(..))
+    is Some(Terminal(open=false, enabled=true, workspace=true) as ready_action) else {
+    fail("expected enabled terminal action once standalone directory exists")
+  }
+  assert_true(ready_action.available())
+  let (_, opened) = update(dispatch, ToggleTerminal, allocated)
+  assert_true(opened.terminal_panel.open)
+}

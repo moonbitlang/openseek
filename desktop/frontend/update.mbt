@@ -4686,7 +4686,7 @@ fn update_msg(
         (@cmd.batch([create, start]), model)
       } else {
         let target = terminal_target(model)
-        if target.placement is Some(placement) && placement.is_ready() {
+        if target.has_workspace() {
           (@cmd.none, model.open_terminal_panel())
         } else {
           (@cmd.none, model)

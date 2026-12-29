@@ -12,6 +12,8 @@ import {
 }
 
 // Values
+pub fn no_workspace_title(@i18n.Locale) -> String
+
 pub fn toggle_title(@i18n.Locale, open~ : Bool) -> String
 
 pub fn view(controller~ : Controller, locale~ : @rabbita.Val[@i18n.Locale], props~ : @rabbita.Val[Props], on_panel_action~ : (PanelAction) -> @cmd.Cmd, on_command_not_started~ : (String, String) -> @cmd.Cmd, on_command_finished~ : (String, Int32?, String, Bool) -> @cmd.Cmd, on_link~ : (String) -> @cmd.Cmd, on_input_failed~ : (String) -> @cmd.Cmd) -> @rabbita.Val[@html.Html]
@@ -63,6 +65,8 @@ pub struct Target {
 }
 pub fn Target::Target(host_name? : String, connection_notice? : String, channel~ : @interop.ChannelId, session~ : String, placement~ : @interop.CheckoutPlacement?, connected~ : Bool) -> Self
 pub fn Target::cloud(account~ : String, session~ : String, ready~ : Bool, epoch~ : Int32) -> Self
+pub fn Target::has_workspace(Self) -> Bool
+pub fn Target::needs_workspace_directory(Self) -> Bool
 pub fn Target::readiness(Self) -> TargetReadiness
 pub fn Target::same_workspace(Self, Self) -> Bool
 

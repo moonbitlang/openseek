@@ -76,14 +76,21 @@ fn open_new_tab(
   panel_open~ : Bool = true,
   panel_op_seq? : Int32,
 ) -> (@cmd.Cmd, State) {
-  guard workspace_key(target) is Some(group) else { return (@cmd.none, state) }
+  guard target.has_workspace() && workspace_key(target) is Some(group) else {
+    return (@cmd.none, state)
+  }
   let key = @uuid.mint()
   let tab : Tab = {
     key,
     workspace: group,
     workspace_label: workspace_label(target),
     session: target.session,
-    workspace_path: target.placement.bind(placement => placement.project_root()),
+    workspace_path: target.placement.bind(placement => {
+      match placement {
+        @interop.Scratch(root~) => root
+        _ => placement.project_root()
+      }
+    }),
     phase: Waiting,
     size: None,
     command,
@@ -475,8 +482,7 @@ fn update(
   input : SyncProps,
 ) -> (@cmd.Cmd, State) {
   let active_target = input.target
-  let checkout_ready = active_target.placement is Some(placement) &&
-    placement.is_ready()
+  let checkout_ready = active_target.has_workspace()
   match msg {
     External(command) =>
       match command.kind {
@@ -943,8 +949,7 @@ fn sync(
   }
   let commands : Array[@cmd.Cmd] = []
   let mut state = state
-  let checkout_ready = target.placement is Some(placement) &&
-    placement.is_ready()
+  let checkout_ready = target.has_workspace()
   // Replay `terminal.open` for any tab whose emulator reported dimensions
   // while its workspace was not ready (or a command tab still waiting).
   for tab in state.tabs {
@@ -960,6 +965,7 @@ fn sync(
   if input.open &&
     !closing_active &&
     target.connected &&
+    checkout_ready &&
     state.visible_tabs(target).is_empty() &&
     !(target.channel is Cloud(..) &&
     state.interrupted_channels.contains(target.channel)) {
@@ -989,7 +995,7 @@ fn sync(
       } else {
         state.last_open_seq
       },
-      focus: if input.open {
+      focus: if input.open && desired is Some(_) {
         state.focus
       } else {
         None

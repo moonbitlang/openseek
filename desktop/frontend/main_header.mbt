@@ -80,7 +80,7 @@ fn Model::conversation_heading(
 priv enum ChatHeaderAction {
   HostExport((@interop.ChannelId, @protocol.SessionExportPayload)?)
   CloudExport
-  Terminal(open~ : Bool)
+  Terminal(open~ : Bool, enabled~ : Bool, workspace~ : Bool)
   Overview(open~ : Bool)
   Panel(open~ : Bool, visible~ : Bool, enabled~ : Bool)
 }
@@ -88,6 +88,16 @@ priv enum ChatHeaderAction {
 ///|
 fn Model::supports_terminal(self : Model) -> Bool {
   !self.mobile && !native_mobile_shell()
+}
+
+///|
+fn Model::host_terminal_header_action(self : Model) -> ChatHeaderAction {
+  let target = terminal_target(self)
+  Terminal(
+    open=self.terminal_panel.open,
+    enabled=target.has_workspace(),
+    workspace=!target.needs_workspace_directory(),
+  )
 }
 
 ///|
@@ -107,7 +117,9 @@ fn Model::chat_header_actions(
       self.account is Some(_) &&
       !self.cloud_archived() &&
       (saved || self.cloud_draft_identity() is Some(_)) {
-      actions.push(Terminal(open=self.terminal_panel.open))
+      actions.push(
+        Terminal(open=self.terminal_panel.open, enabled=true, workspace=true),
+      )
     }
     if saved {
       actions.push(Overview(open=self.overview_open))
@@ -115,7 +127,7 @@ fn Model::chat_header_actions(
   } else if !self.is_console_gated() {
     if self.session_tray_editable() {
       if column is Transcript(..) && show_terminal {
-        actions.push(Terminal(open=self.terminal_panel.open))
+        actions.push(self.host_terminal_header_action())
       }
     } else {
       let source = match column {
@@ -132,7 +144,7 @@ fn Model::chat_header_actions(
       actions.push(HostExport(source))
       if column is Transcript(..) {
         if show_terminal {
-          actions.push(Terminal(open=self.terminal_panel.open))
+          actions.push(self.host_terminal_header_action())
         }
         actions.push(Overview(open=self.overview_open))
       }
@@ -158,6 +170,7 @@ fn Model::chat_panel_toggle(self : Model) -> ChatHeaderAction {
 fn ChatHeaderAction::available(self : ChatHeaderAction) -> Bool {
   match self {
     HostExport(None) => false
+    Terminal(open~, enabled~, ..) => open || enabled
     Panel(visible~, enabled~, ..) => visible && enabled
     _ => true
   }
@@ -180,7 +193,14 @@ fn ChatHeaderAction::title(
 ) -> String {
   match self {
     HostExport(_) | CloudExport => shell_text(locale, ExportConversation)
-    Terminal(open~) => @terminal.toggle_title(locale, open~)
+    Terminal(open~, enabled~, workspace~) =>
+      if open || enabled {
+        @terminal.toggle_title(locale, open~)
+      } else if !workspace {
+        @terminal.no_workspace_title(locale)
+      } else {
+        @terminal.toggle_title(locale, open=false)
+      }
     Overview(open~) => @conversation_overview.toggle_label(locale, open)
     Panel(open~, ..) =>
       shell_text(locale, if open { HidePanel } else { ShowPanel })
@@ -193,7 +213,12 @@ fn ChatHeaderAction::message(self : ChatHeaderAction) -> Msg? {
     HostExport(Some((channel, source))) => Some(OpenExport(channel, source))
     HostExport(None) => None
     CloudExport => Some(OpenCloudExport)
-    Terminal(..) => Some(ToggleTerminal)
+    Terminal(open~, enabled~, ..) =>
+      if open || enabled {
+        Some(ToggleTerminal)
+      } else {
+        None
+      }
     Overview(..) => Some(ToggleOverview)
     Panel(..) => Some(ToggleRightPanel)
   }
@@ -217,7 +242,7 @@ fn ChatHeaderAction::button(
         on_click=command,
         icon(icon_chat_export),
       )
-    Terminal(open~) =>
+    Terminal(open~, ..) =>
       @html.button(
         class=if open {
           "panel-toggle terminal-toggle active"
@@ -225,6 +250,8 @@ fn ChatHeaderAction::button(
           "panel-toggle terminal-toggle"
         },
         title~,
+        attrs=@html.Attrs::build().aria_label(title),
+        disabled=!self.available(),
         on_click=command,
         icon(icon_terminal),
       )

@@ -46,6 +46,7 @@ priv enum StatusBanner {
   ReconnectedNewShell
   WaitingForPlacement
   CheckoutMissing
+  NoWorkspaceDirectory
 }
 
 ///|
@@ -68,7 +69,7 @@ fn State::panel_view_state(
   target : Target,
   maximized~ : Bool,
 ) -> PanelViewState {
-  let can_new_tab = target.placement is Some(placement) && placement.is_ready()
+  let can_new_tab = target.has_workspace()
   let (visible, active) = match (can_new_tab, workspace_key(target)) {
     (true, Some(group)) => {
       let visible = self.tabs.filter(tab => tab.workspace == group)
@@ -119,6 +120,8 @@ fn State::panel_view_state(
     WaitingForPlacement
   } else if target.placement is Some(@interop.MissingWorktree(..)) {
     CheckoutMissing
+  } else if target.needs_workspace_directory() {
+    NoWorkspaceDirectory
   } else {
     NoBanner
   }
@@ -191,6 +194,7 @@ fn banner_content(
       )
     WaitingForPlacement => Some((ui(locale, WaitingPlacement), false))
     CheckoutMissing => Some((ui(locale, MissingWorktree), true))
+    NoWorkspaceDirectory => Some((ui(locale, NoWorkspaceDirectory), false))
   }
 }
 

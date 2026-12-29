@@ -7,6 +7,7 @@ priv enum UiMessage {
   NewTerminal
   WaitingPlacement
   MissingWorktree
+  NoWorkspaceDirectory
   HideTerminal
   ShowTerminal
   MaximizeTerminal
@@ -90,6 +91,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, MissingWorktree) => "工作樹檢出目錄缺失"
     (Japanese, MissingWorktree) =>
       "ワークツリーのチェックアウトがありません"
+    (English, NoWorkspaceDirectory) =>
+      "Send a message or select a project to open a terminal"
+    (Spanish, NoWorkspaceDirectory) =>
+      "Envía un mensaje o selecciona un proyecto para abrir un terminal"
+    (SimplifiedChinese, NoWorkspaceDirectory) =>
+      "发送消息或选择项目后可打开终端"
+    (TraditionalChinese, NoWorkspaceDirectory) =>
+      "傳送訊息或選擇專案後可開啟終端"
+    (Japanese, NoWorkspaceDirectory) =>
+      "メッセージを送信するかプロジェクトを選択するとターミナルを開けます"
     (English, HideTerminal) => "Hide terminal"
     (Spanish, HideTerminal) => "Ocultar terminal"
     (SimplifiedChinese, HideTerminal) => "隐藏终端"
@@ -110,4 +121,9 @@ pub fn toggle_title(locale : @i18n.Locale, open~ : Bool) -> String {
     ui(locale, if open { HideTerminal } else { ShowTerminal }),
     is_apple=@interop.browser_is_apple(),
   )
+}
+
+///|
+pub fn no_workspace_title(locale : @i18n.Locale) -> String {
+  ui(locale, NoWorkspaceDirectory)
 }

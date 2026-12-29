@@ -273,10 +273,32 @@ pub(all) enum TargetReadiness {
 }
 
 ///|
+/// Whether this target has a concrete workspace directory the terminal can
+/// open in. Cloud terminals own their remote workspace once ready; Host
+/// terminals require a resolved checkout directory so standalone drafts whose
+/// folder has not been allocated yet cannot open a PTY.
+pub fn Target::has_workspace(self : Target) -> Bool {
+  match (self.channel, self.placement) {
+    (Cloud(..), Some(placement)) => placement.is_ready()
+    (Host(_), Some(placement)) =>
+      placement.is_ready() && placement.checkout_root() is Some(_)
+    (_, None) => false
+  }
+}
+
+///|
+/// Whether this target is a Host standalone conversation whose working
+/// directory has not been allocated yet (for example a fresh no-project draft
+/// or an imported standalone chat before its first turn).
+pub fn Target::needs_workspace_directory(self : Target) -> Bool {
+  self.channel is Host(_) && self.placement is Some(@interop.Scratch(root=None))
+}
+
+///|
 pub fn Target::readiness(self : Target) -> TargetReadiness {
   guard self.connected else { return Unavailable }
-  guard self.placement is Some(placement) else { return Unresolved }
-  if placement.is_ready() && workspace_key(self) is Some(_) {
+  guard self.placement is Some(_) else { return Unresolved }
+  if self.has_workspace() && workspace_key(self) is Some(_) {
     Ready
   } else {
     Unavailable
@@ -353,9 +375,7 @@ fn workspace_key(target : Target) -> WorkspaceKey? {
 ///|
 /// The tabs of the active conversation's workspace group, in creation order.
 fn State::visible_tabs(self : State, target : Target) -> Array[Tab] {
-  guard target.placement is Some(placement) &&
-    placement.is_ready() &&
-    workspace_key(target) is Some(key) else {
+  guard target.has_workspace() && workspace_key(target) is Some(key) else {
     return []
   }
   self.tabs.filter(tab => tab.workspace == key)
@@ -381,9 +401,7 @@ fn State::active_tab_in(
 /// The tab the panel should show for the active conversation's workspace:
 /// the remembered choice while it still exists, else the group's newest tab.
 fn State::active_tab(self : State, target : Target) -> Tab? {
-  guard target.placement is Some(placement) &&
-    placement.is_ready() &&
-    workspace_key(target) is Some(group) else {
+  guard target.has_workspace() && workspace_key(target) is Some(group) else {
     return None
   }
   self.active_tab_in(group, self.tabs.filter(tab => tab.workspace == group))

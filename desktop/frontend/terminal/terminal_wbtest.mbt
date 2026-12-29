@@ -1645,3 +1645,76 @@ test "retiring a shown command from workspace A after switching to B preserves B
   assert_eq(focused_b.shown, Some(key_b))
   assert_true(focused_b.focus is Some({ key, .. }) && key == key_b)
 }
+
+///|
+test "standalone scratch without a directory cannot open tabs and forwards root once allocated" {
+  guard @resource.of_path(@interop.ChannelId::Local, "/work/project")
+    is Some(proj) &&
+    @resource.of_path(
+      @interop.ChannelId::Local,
+      "/home/u/.openseek/conversation/workspaces/draft-1",
+    )
+    is Some(scratch_root) else {
+    fail("workspace fixtures invalid")
+  }
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (callbacks, rec) = recorded_callbacks()
+  let project_ctx = local_ctx("proj-chat", @interop.WorkspaceRoot(root=proj))
+  let unallocated = local_ctx("draft-1", @interop.Scratch(root=None))
+  let allocated = local_ctx(
+    "draft-1",
+    @interop.Scratch(root=Some(scratch_root)),
+  )
+  // Opening the panel on an unallocated standalone draft spawns no tab and
+  // surfaces the informational NoWorkspaceDirectory banner.
+  let (empty_state, _) = sync(emit, State::empty(), open_sync(unallocated))
+  assert_true(empty_state.tabs.is_empty())
+  assert_true(empty_state.shown is None)
+  let empty_view = empty_state.panel_view_state(unallocated, maximized=false)
+  assert_false(empty_view.can_new_tab)
+  assert_true(empty_view.tabs.is_empty())
+  assert_true(empty_view.banner is NoWorkspaceDirectory)
+  let (_, after_new) = update(
+    emit,
+    callbacks,
+    NewTerminal,
+    empty_state,
+    open_sync(unallocated),
+  )
+  assert_true(after_new.tabs.is_empty())
+  let (_, after_cmd) = update(
+    emit,
+    callbacks,
+    External(Command::run_command(target=unallocated, shell="s1", command="ls")),
+    after_new,
+    open_sync(unallocated),
+  )
+  assert_true(after_cmd.tabs.is_empty())
+  assert_eq(rec.not_started.length(), 1)
+  // Switching from a live project terminal to an unallocated standalone draft
+  // keeps the project's tab alive in the background without spawning a broken
+  // scratch tab.
+  let (proj_open, _) = sync(emit, State::empty(), open_sync(project_ctx))
+  assert_eq(proj_open.tabs.length(), 1)
+  let proj_key = proj_open.tabs[0].key
+  let (switched, _) = sync(emit, proj_open, open_sync(unallocated, op_seq=2))
+  assert_eq(switched.tabs.length(), 1)
+  assert_eq(switched.tabs[0].key, proj_key)
+  assert_true(switched.shown is None)
+  assert_true(switched.focus is None)
+  let switched_view = switched.panel_view_state(unallocated, maximized=false)
+  assert_false(switched_view.can_new_tab)
+  assert_true(switched_view.tabs.is_empty())
+  assert_true(switched_view.banner is NoWorkspaceDirectory)
+  // Once the standalone directory is allocated, syncing opens a scratch tab
+  // carrying the concrete conversation directory as its workspace path.
+  let (ready, _) = sync(emit, switched, open_sync(allocated, op_seq=2))
+  assert_eq(ready.tabs.length(), 2)
+  let scratch_tab = ready.tabs[1]
+  assert_eq(scratch_tab.workspace_label, "scratch")
+  assert_eq(scratch_tab.workspace_path, Some(scratch_root))
+  assert_eq(ready.shown, Some(scratch_tab.key))
+  let ready_view = ready.panel_view_state(allocated, maximized=false)
+  assert_true(ready_view.can_new_tab)
+  assert_eq(ready_view.tabs.length(), 1)
+}

@@ -110,8 +110,7 @@ fn State::sync_host_routes(
   dispatch : @cmd.Emit[Msg],
   target : Target,
 ) -> @cmd.Cmd {
-  let checkout_ready = target.placement is Some(placement) &&
-    placement.is_ready()
+  let checkout_ready = target.has_workspace()
   let routes : Array[@pty.Route] = []
   for tab in self.tabs {
     match tab.phase {
