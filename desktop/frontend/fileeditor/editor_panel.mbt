@@ -58,7 +58,7 @@ const DiagnosticsOwner = "moon-lsp"
 
 ///|
 // Match the --font-family-mono stack for the viewer's glyph measurements.
-const DefaultEditorFontFamily = "\"Google Sans Code Variable\", \"Noto Sans SC Variable\", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace"
+const DefaultEditorFontFamily = "\"Google Sans Code Variable\", \"Noto Sans SC Variable\", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", \"Noto Sans SC\", \"Noto Sans CJK SC\", \"Microsoft YaHei\", \"PingFang SC\", monospace"
 
 ///|
 /// Startup fallback before `apply_app_font_size` supplies the actual CSS size.
