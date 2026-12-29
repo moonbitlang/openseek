@@ -34,7 +34,7 @@ async test "import reopens a managed checkout without touching files, even after
   )
   assert_eq(restored_name, Some("org/core"))
   ignore(reopened.remove(path.0, _ => ()))
-  let unused : async () -> (String, String?) = () => {
+  let unused : async () -> @connectors.GithubAuth = () => {
     fail("unexpected credential lookup")
   }
   let selection = reopened.github_import(
@@ -92,12 +92,14 @@ async test "a detached checkout deleted before reopening is not replaced with a 
   let selection = registry.github_import(
     Branches("org/core", 1),
     (_, _) => (),
-    auth=() => ("fixture", None),
+    auth=() => { connector_id: "fixture", client_id: "fixture", token: None, },
   )
   assert_true(selection is Detached)
   @fs.remove(path.0, recursive=true)
   let reply = registry.github_import(Reopen("org/core"), (_, _) => (), auth=() => {
-    ("fixture", None)
+    connector_id: "fixture",
+    client_id: "fixture",
+    token: None,
   })
   assert_true(reply is Failed(404, None))
   assert_true(registry.registered().is_empty())

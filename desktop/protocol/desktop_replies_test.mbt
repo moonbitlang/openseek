@@ -2226,11 +2226,17 @@ test "GitHub repository pages preserve optional links and omitted account fields
   assert_true(page.authorize_url is None && !page.partial)
   guard ToJson::to_json(page) is Object(fields) else { fail("expected a page") }
   assert_false(fields.contains("authorize_url"))
-  let authorized = { ..page, authorize_url: Some("https://github.com/"), }
+  assert_false(fields.contains("connector_id"))
+  let authorized = {
+    ..page,
+    connector_id: Some("host:github"),
+    authorize_url: Some("https://github.com/"),
+  }
   let decoded : @protocol.GithubRepositoryPage = @json.from_json(
     ToJson::to_json(authorized),
   )
   assert_eq(decoded.authorize_url, authorized.authorize_url)
+  assert_eq(decoded.connector_id, authorized.connector_id)
 }
 
 ///|
@@ -2261,6 +2267,7 @@ test "GitHub import validates successful replies and preserves typed errors" {
         Project({ id: ProjectId("/core"), name: "example/core", }),
         Repositories({
           connected: true,
+          connector_id: None,
           repos: [],
           has_more: false,
           authorize_url: None,

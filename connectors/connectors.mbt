@@ -242,12 +242,12 @@ pub async fn Service::device_config(
   self : Service,
   name : String,
   resource~ : String,
-) -> @config.DeviceOAuthConfig? {
+) -> (String, @config.DeviceOAuthConfig)? {
   for entry in self.entries(only_skill=name) {
     if entry.info.name == name &&
       entry.resource == resource &&
       entry.oauth is Some(DeviceCode(device)) {
-      return Some(device)
+      return Some((entry.info.id, device))
     }
   }
   None

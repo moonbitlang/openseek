@@ -121,15 +121,21 @@ fn main {
         writer.close()
         // A fresh SSH host offers GitHub login without a CLI or credentials.
         let connectors = request(ws, 20, "connectors.list", {})
-        assert_true(
-          connectors
+        guard connectors
           is {
             "connectors": [
-              { "name": "github", "auth": "oauth", "connected": false, .. },
+              {
+                "id": String(id),
+                "name": "github",
+                "auth": "oauth",
+                "connected": false,
+                ..
+              },
             ],
             ..
-          },
-        )
+          } else {
+          fail(connectors.stringify())
+        }
         let repos = request(ws, 21, "github.import", {
           "op": "repositories",
           "page": 1,
@@ -137,11 +143,17 @@ fn main {
         guard repos
           is {
             "kind": "repositories",
-            "data": { "connected": false, "authorize_url": String(url), .. },
+            "data": {
+              "connector_id": String(connector_id),
+              "connected": false,
+              "authorize_url": String(url),
+              ..
+            },
             ..
           } else {
           fail(repos.stringify())
         }
+        assert_eq(connector_id, id)
         assert_true(
           url.has_prefix(
             "https://github.com/settings/connections/applications/",

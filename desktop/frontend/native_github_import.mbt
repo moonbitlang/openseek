@@ -153,8 +153,8 @@ fn GithubPicker::native_form(
     }
   } else if self.authorize is Some(_) {
     connectors
-    .for_server("github")
-    .form(locale, cloud=true, disconnected="github")
+    .filter(row => self.matches_connector(row))
+    .form(locale, cloud=true, disconnected=true)
     .native_rows(form, msg => Msg::Connectors(Cloud(epoch), msg))
   }
   if self.partial {

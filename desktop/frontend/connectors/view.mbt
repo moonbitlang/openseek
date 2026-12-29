@@ -34,9 +34,9 @@ pub fn view(
   state : State,
   locale : @i18n.Locale,
   cloud~ : Bool = false,
-  disconnected? : String,
+  disconnected~ : Bool = false,
 ) -> @html.Html {
-  let form = state.form(locale, cloud~, disconnected?)
+  let form = state.form(locale, cloud~, disconnected~)
   let rows : Map[String, @html.Html] = Map([])
   for row in form.rows {
     rows[row.id] = @ui.form_row(

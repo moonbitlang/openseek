@@ -117,7 +117,7 @@ pub fn State::form(
   self : State,
   locale : @i18n.Locale,
   cloud~ : Bool = false,
-  disconnected? : String,
+  disconnected~ : Bool = false,
 ) -> Form {
   let idle = self.operation is Idle
   let rows = []
@@ -176,7 +176,7 @@ pub fn State::form(
     }
     if server.auth == "oauth" {
       if server.error is None {
-        let authorized = server.connected && disconnected != Some(server.name)
+        let authorized = server.connected && !disconnected
         statuses.push(
           if authorized && cloud {
             Success(

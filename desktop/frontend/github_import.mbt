@@ -14,6 +14,7 @@ priv struct GithubPicker {
   loading_repos : Bool
   busy : @protocol.GithubImportRequest?
   connected : Bool
+  connector_id : String?
   authorize : String?
   sso : String?
   partial : Bool
@@ -119,6 +120,17 @@ fn github_link(url : String) -> String? {
 }
 
 ///|
+fn GithubPicker::matches_connector(
+  self : GithubPicker,
+  row : @protocol.ConnectorInfo,
+) -> Bool {
+  match self.context.host {
+    Some(_) => self.connector_id == Some(row.id)
+    None => row.skill == "github" && row.name == "github" && row.auth == "oauth"
+  }
+}
+
+///|
 fn GithubPicker::list_reply(
   self : GithubPicker,
   page : Int32,
@@ -128,6 +140,7 @@ fn GithubPicker::list_reply(
   {
     ..self,
     connected: result.connected,
+    connector_id: result.connector_id,
     loading_repos: result.has_more,
     selected: if result.connected {
       self.selected
@@ -163,6 +176,7 @@ fn GithubPicker::fresh(
     loading_repos: false,
     busy: None,
     connected: false,
+    connector_id: None,
     authorize: None,
     sso: None,
     partial: false,
@@ -667,10 +681,10 @@ fn github_import_view(
         class="dialog-content",
         @connectors.view(
           dispatch.map(msg => Connectors(Cloud(model.cloud.epoch), msg)),
-          model.cloud_connectors.for_server("github"),
+          model.cloud_connectors.filter(row => p.matches_connector(row)),
           locale,
           cloud=true,
-          disconnected="github",
+          disconnected=true,
         ),
       ),
     )
@@ -823,4 +837,22 @@ fn github_import_view(
     ]),
     body,
   )
+}
+
+///|
+test "Cloud import requires the GitHub skill's OAuth server" {
+  let picker = GithubPicker::fresh(test_model(), None)
+  let row : @protocol.ConnectorInfo = {
+    id: "cloud:7",
+    name: "github",
+    skill: "github",
+    source: "github",
+    auth: "oauth",
+    connected: false,
+    error: None,
+  }
+  assert_true(picker.matches_connector(row))
+  assert_false(picker.matches_connector({ ..row, skill: "notes", }))
+  assert_false(picker.matches_connector({ ..row, name: "notes", }))
+  assert_false(picker.matches_connector({ ..row, auth: "helper", }))
 }

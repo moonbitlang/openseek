@@ -46,14 +46,32 @@ pub(all) enum Target {
 }
 
 ///|
+priv enum Request {
+  List
+  Connect(String)
+  Disconnect(String)
+  Poll(String, String)
+  Cancel(String, String)
+}
+
+///|
 fn request(
   emit : @cmd.Emit[Msg],
-  operation : String,
+  operation : Request,
   epoch : Int32,
-  id? : String,
-  attempt? : String,
   target~ : Target,
 ) -> @cmd.Cmd {
+  let (path, command, id, attempt) = match operation {
+    List => ("list", None, None, None)
+    Connect(id) =>
+      ("connect", Some(@commands.connectors_connect), Some(id), None)
+    Disconnect(id) =>
+      ("disconnect", Some(@commands.connectors_disconnect), Some(id), None)
+    Poll(id, attempt) =>
+      ("poll", Some(@commands.connectors_poll), Some(id), Some(attempt))
+    Cancel(id, attempt) =>
+      ("cancel", Some(@commands.connectors_cancel), Some(id), Some(attempt))
+  }
   let payload : @protocol.ConnectorRequest = { id: id.unwrap_or(""), attempt, }
   @cmd.perform(reply => emit(Received(epoch, id, reply)), () => {
     try {
@@ -62,27 +80,22 @@ fn request(
           @json.from_json(
             @cloud_client.request(
               @cloud_client.cloud_origin,
-              "/v1/me/connectors/" + operation,
+              "/v1/me/connectors/" + path,
               Post,
               token~,
               body=payload.to_json(),
             ),
           )
-        Host(channel) if operation == "list" =>
-          @interop.bridge_request(
-            channel,
-            @commands.connectors_list,
-            @protocol.NoPayload,
-          )
-        Host(channel) => {
-          let command = match operation {
-            "connect" => @commands.connectors_connect
-            "poll" => @commands.connectors_poll
-            "cancel" => @commands.connectors_cancel
-            _ => @commands.connectors_disconnect
+        Host(channel) =>
+          match command {
+            None =>
+              @interop.bridge_request(
+                channel,
+                @commands.connectors_list,
+                @protocol.NoPayload,
+              )
+            Some(command) => @interop.bridge_request(channel, command, payload)
           }
-          @interop.bridge_request(channel, command, payload)
-        }
       }
     } catch {
       error =>
@@ -110,7 +123,7 @@ pub fn update(
       }
       let epoch = state.epoch + 1
       (
-        request(emit, "list", epoch, target~),
+        request(emit, List, epoch, target~),
         { ..state, epoch, operation: Loading, error: None, },
       )
     }
@@ -122,12 +135,11 @@ pub fn update(
         request(
           emit,
           if connecting {
-            "connect"
+            Connect(id)
           } else {
-            "disconnect"
+            Disconnect(id)
           },
           epoch,
-          id~,
           target~,
         ),
         {
@@ -148,14 +160,7 @@ pub fn update(
       }
       let epoch = state.epoch + 1
       (
-        request(
-          emit,
-          "cancel",
-          epoch,
-          id~,
-          attempt=authorization.attempt,
-          target~,
-        ),
+        request(emit, Cancel(id, authorization.attempt), epoch, target~),
         { ..state, epoch, operation: Changing(id), error: None, },
       )
     }
@@ -163,7 +168,7 @@ pub fn update(
       guard epoch == state.epoch && state.operation is Waiting(_, _) else {
         return (@cmd.none, state)
       }
-      (request(emit, "poll", epoch, id~, attempt~, target~), state)
+      (request(emit, Poll(id, attempt), epoch, target~), state)
     }
     Received(epoch, id, reply) => {
       guard epoch == state.epoch else { return (@cmd.none, state) }
@@ -202,15 +207,11 @@ pub fn update(
 ///|
 /// Limit an embedded authorization form to one service without changing
 /// the account's connector list or its pending authorization.
-///
-/// ```mbt check
-/// test {
-///   let servers = @connectors.State::empty()
-///   assert_true(servers.for_server("github") == servers)
-/// }
-/// ```
-pub fn State::for_server(self : State, name : String) -> State {
-  { ..self, rows: self.rows.filter(server => server.name == name), }
+pub fn State::filter(
+  self : State,
+  matches : (@protocol.ConnectorInfo) -> Bool,
+) -> State {
+  { ..self, rows: self.rows.filter(matches), }
 }
 
 ///|

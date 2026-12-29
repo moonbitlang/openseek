@@ -1372,10 +1372,10 @@ fn render_tray_github_subpane(
         class="session-tray-connector-box",
         @connectors.view(
           dispatch.map(msg => Connectors(owner, msg)),
-          state.for_server("github"),
+          state.filter(row => p.matches_connector(row)),
           locale,
           cloud=p.context.host is None,
-          disconnected="github",
+          disconnected=true,
         ),
       ),
     )

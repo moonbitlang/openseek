@@ -194,7 +194,8 @@ for (const remote of [false, true]) {
       auth: 'oauth', connected: false, error: null,
     };
     const device = { attempt: 'login', url: 'https://github.com/login/device', code: 'ABCD-EFGH' };
-    const connectorReply = authorization => ({ connectors: [github], authorization, error: null });
+    const other = { ...github, id: 'other:github', source: 'other' };
+    const connectorReply = authorization => ({ connectors: [other, github], authorization, error: null });
     app.mockRpc({
       'connectors.list': () => connectorReply(null),
       'connectors.connect': () => connectorReply(device),
@@ -213,7 +214,7 @@ for (const remote of [false, true]) {
     });
     app.onRpc('github.import', async ({ params }) => {
       if (params.op === 'repositories') return { kind: 'repositories', data: {
-        connected: github.connected, has_more: false, partial: false, authorize_url: access,
+        connected: github.connected, connector_id: github.id, has_more: false, partial: false, authorize_url: access,
         repos: github.connected ? [{ full_name: repo, owner: 'example', owner_type: 'Organization', default_branch: 'main' }] : [],
       }};
       if (params.op === 'branches') return { kind: 'branches', data: { branches: ['main', 'dev'], has_more: false } };

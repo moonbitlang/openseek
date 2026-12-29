@@ -85,16 +85,17 @@ async test "settings discovers bundled skills user overrides and reports malform
     #|  "tokenEndpoint":"https://github.com/login/oauth/access_token"
     #|}}}}
   @fs.write_text("\{dir}/user/github/mcp.json", github_config)
-  let (client, token) = @connectors.github_auth(service)
-  assert_eq(client, "fixture")
-  assert_eq(token, None)
-  let device = service.device_config("github", resource~).unwrap()
+  let auth = @connectors.github_auth(service)
+  assert_eq(auth.connector_id, row.id)
+  assert_eq(auth.client_id, "fixture")
+  assert_eq(auth.token, None)
+  let (_, device) = service.device_config("github", resource~).unwrap()
   @fs.write_text(
     "\{dir}/tokens/\{@oauth.key(resource, DeviceCode(device))}.json",
     "{\"access_token\":\"from-settings\",\"expires_at\":null}",
   )
   assert_true(service.list().connectors[0].connected)
-  assert_eq(@connectors.github_auth(service).1, Some("from-settings"))
+  assert_eq(@connectors.github_auth(service).token, Some("from-settings"))
   ignore(service.action("disconnect", { id: row.id, attempt: None, }))
-  assert_eq(@connectors.github_auth(service).1, None)
+  assert_eq(@connectors.github_auth(service).token, None)
 }

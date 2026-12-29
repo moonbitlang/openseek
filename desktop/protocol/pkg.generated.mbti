@@ -1140,6 +1140,7 @@ pub impl @json.ToJson for GithubPullRequestSummaryReply
 
 pub(all) struct GithubRepositoryPage {
   connected : Bool
+  connector_id : String?
   repos : Array[@moonbitlang/moonbit365_workspace/github/types.Repository]
   has_more : Bool
   authorize_url : String?

@@ -81,7 +81,7 @@ pub async fn Registry::github_import(
   self : Registry,
   request : @protocol.GithubImportRequest,
   on_committed : (Array[String], Map[String, String]) -> Unit,
-  auth~ : async () -> (String, String?),
+  auth~ : async () -> @connectors.GithubAuth,
 ) -> @protocol.GithubImportReply {
   fn project(
     path : @pathx.Absolute,
@@ -94,7 +94,7 @@ pub async fn Registry::github_import(
     branch : String?,
   ) -> @protocol.GithubImportReply {
     let path = self.import_repository(repo, branch, on_committed, (branch, dir) => {
-      let (_, token) = auth()
+      let token = auth().token
       guard token is Some(token) else { raise @repository.AccessDenied(None) }
       @repository.clone_branch(repo, branch~, directory=dir, token~)
     })
@@ -103,10 +103,11 @@ pub async fn Registry::github_import(
   try {
     match request {
       Repositories(page) => {
-        let (client_id, token) = auth()
+        let { connector_id, client_id, token, } = auth()
         let rows = @repository.list(page~, client_id~, token?)
         Repositories({
           connected: rows.connected,
+          connector_id: Some(connector_id),
           repos: rows.repos,
           has_more: rows.has_more,
           authorize_url: Some(rows.authorize_url),
@@ -123,7 +124,7 @@ pub async fn Registry::github_import(
             Detached
           }
         } else {
-          let (_, token) = auth()
+          let token = auth().token
           Branches(@repository.branches(repo, page~, token?))
         }
       Import(repo, branch) => checkout(repo, Some(branch))

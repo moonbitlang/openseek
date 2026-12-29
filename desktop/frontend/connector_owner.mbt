@@ -82,8 +82,9 @@ fn update_connectors(
     }
   }
   if changed &&
-    model.github_import is Some({ context: { host, .. }, connected: false, .. }) &&
-    model.connector_panel(host) is Some((current, _)) &&
+    model.github_import is Some(picker) &&
+    !picker.connected &&
+    model.connector_panel(picker.context.host) is Some((current, _)) &&
     current == owner &&
     msg
     is Received(
@@ -91,7 +92,9 @@ fn update_connectors(
       Some(id),
       { authorization: None, error: None, connectors: rows, },
     ) &&
-    rows.any(row => row.id == id && row.name == "github" && row.connected) {
+    rows.any(row => {
+      row.id == id && row.connected && picker.matches_connector(row)
+    }) {
     let (reload, refreshed) = update_github_picker(dispatch, next, Refresh)
     (@cmd.batch([cmd, reload]), refreshed)
   } else {

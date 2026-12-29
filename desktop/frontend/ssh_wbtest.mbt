@@ -825,13 +825,28 @@ test "GitHub login can only refresh its own host on the original connection" {
     ],
   })
   for host in [None, Some(@interop.ChannelId::Local), Some(remote)] {
-    let picker = GithubPicker::fresh(waiting, host)
+    let picker = {
+      ..GithubPicker::fresh(waiting, host),
+      connector_id: Some("github"),
+    }
     let current = { ..waiting, github_import: Some(picker), }
     let (_, ready) = update_connectors(dispatch, current, owner, reply)
     assert_eq(ready.github_import.unwrap().loading_repos, host == Some(remote))
     assert_true(ready.cloud_connectors == base.cloud_connectors)
     assert_true(ready.device_state(Local) == base.device_state(Local))
   }
+  // An unrelated login in settings may have the same server name.
+  let picker = {
+    ..GithubPicker::fresh(waiting, Some(remote)),
+    connector_id: Some("other:github"),
+  }
+  let (_, unchanged) = update_connectors(
+    dispatch,
+    { ..waiting, github_import: Some(picker), },
+    owner,
+    reply,
+  )
+  assert_false(unchanged.github_import.unwrap().loading_repos)
   let reconnected = waiting.replace_device({
     ..waiting.device_state(remote).unwrap(),
     connection_generation: 1,
