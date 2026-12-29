@@ -399,7 +399,10 @@ fn empty_view(
   filter_active : Bool,
 ) -> @html.Html {
   let (title, detail) = picker.empty_message(locale, filter_active)
-  picker_empty(title, detail~)
+  @html.div(class="picker-empty", attrs=@html.Attrs::build().role("status"), [
+    @html.div(class="picker-empty-title", title),
+    @html.div(class="picker-empty-detail", detail),
+  ])
 }
 
 ///|

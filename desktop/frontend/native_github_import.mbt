@@ -115,7 +115,7 @@ fn GithubPicker::native_form(
       form.text(repo.full_name)
       form.picker(
         "branch",
-        text("Branch", "分支", "分支", "ブランチ", "Rama"),
+        github_branch_label(locale),
         selection.selected,
         selection.choices.map(b => (b, b)),
         value => GithubImport(Branch(value)),
