@@ -853,12 +853,14 @@ test "only an accepted current Cloud Quick Open pick opens its file" {
     path: "a.mbt",
     range: None,
   })
-  let (_, opened) = update(dispatch, pick, cloud)
+  let editor_open = EditorOpen::new()
+  let (_, opened) = update_msg(dispatch, pick, cloud, editor_open~)
   assert_eq(opened.active_workspace_file(), Some(Relative("a.mbt")))
-  assert_true(opened.opened_editor_since(cloud))
+  assert_true(editor_open.matches_active_file(opened))
   let (_, dismissed) = update(dispatch, QuickOpenDismissed(seq~), cloud)
-  let (_, stale) = update(dispatch, pick, dismissed)
-  assert_false(stale.opened_editor_since(dismissed))
+  let stale_open = EditorOpen::new()
+  let (_, stale) = update_msg(dispatch, pick, dismissed, editor_open=stale_open)
+  assert_true(stale_open.target is None)
   assert_false(stale.right_panel_open)
 }
 

@@ -6,22 +6,65 @@ test "reopening the same loading file counts as an open even with unchanged dock
     }
     let file = @resource.join_relative(root, Relative("pending.mbt"))
     let dispatch = test_dispatch()
-    let (_, first) = open_editor_resource(dispatch, base, file, None)
+    let (_, first) = open_editor_resource(
+      dispatch,
+      base,
+      file,
+      None,
+      editor_open=EditorOpen::new(),
+    )
     let closed = { ..first, right_panel_open: false, }
+    let editor_open = EditorOpen::new()
     let (_, next) = open_editor_resource(
       dispatch,
       closed,
       file,
       Some(@common.Range(2, 3, 2, 3)),
+      editor_open~,
     )
     assert_eq(@dock.active_file(next.dock_state()), Some(file))
     assert_true(next.file_panel.docs[file].state is TabLoading)
-    assert_true(next.opened_editor_since(closed))
-    assert_false(closed.begin_editor_navigation().opened_editor_since(closed))
-    let (_, toggled) = update(dispatch, ToggleRightPanel, closed)
+    assert_true(editor_open.matches_active_file(next))
+    let other = @resource.join_relative(root, Relative("other.mbt"))
+    let changed = next.with_dock_state(
+      @dock.open_file(next.dock_state(), other),
+    )
+    assert_false(editor_open.matches_active_file(changed))
+    let toggle_open = EditorOpen::new()
+    let (_, toggled) = update_msg(
+      dispatch,
+      ToggleRightPanel,
+      closed,
+      editor_open=toggle_open,
+    )
     assert_true(toggled.right_panel_open)
-    assert_false(toggled.opened_editor_since(closed))
+    assert_true(toggle_open.target is None)
   }
+}
+
+///|
+test "a queued preview marks the document only when reconciliation opens it" {
+  let dispatch = test_dispatch()
+  let base = desktop_model()
+  let msg = PreviewOpenRequested(
+    Local(session=base.active_session, workspace="/work", path="queued.mbt"),
+  )
+  let editor_open = EditorOpen::new()
+  let (_, queued) = update_msg(dispatch, msg, base, editor_open~)
+  assert_true(editor_open.target is None)
+  let (_, opened) = reconcile_update(
+    dispatch,
+    msg,
+    base,
+    queued,
+    navigates=false,
+    editor_open~,
+  )
+  assert_eq(
+    @dock.active_file(opened.dock_state()),
+    Some(base.test_file("queued.mbt")),
+  )
+  assert_true(editor_open.matches_active_file(opened))
 }
 
 ///|

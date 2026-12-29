@@ -50,6 +50,7 @@ test "Explorer from Settings preserves Cloud files and the covered Host dock" {
       model,
       path,
       None,
+      editor_open=EditorOpen::new(),
       file_link_generation=model.file_panel.file_link_generation,
     )
     model = opened
@@ -95,6 +96,7 @@ test "account changes retire Cloud file strips and fence old reads after same-ac
     model,
     path,
     None,
+    editor_open=EditorOpen::new(),
     file_link_generation=model.file_panel.file_link_generation,
   )
   let (model, _) = sync_file_panel(test_dispatch(), model)

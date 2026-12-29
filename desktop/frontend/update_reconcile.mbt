@@ -607,11 +607,12 @@ fn reconcile_sidebar_and_search(
 /// show_editor_resource already mounted the viewer and showed the document
 /// or started a tagged read, even for a repeated open of a loading tab.
 /// A plain panel toggle still needs to reactivate the existing document.
-fn Model::opened_editor_since(self : Model, previous : Model) -> Bool {
-  self.editor_open_sequence != previous.editor_open_sequence &&
-  self.file_panel.owner == Some(self.dock_owner()) &&
-  self.file_panel.error is None &&
-  @dock.active_file(self.dock_state()) is Some(_)
+fn EditorOpen::matches_active_file(self : EditorOpen, model : Model) -> Bool {
+  self.target is Some((owner, resource)) &&
+  model.file_panel.owner == Some(owner) &&
+  model.dock_owner() == owner &&
+  model.file_panel.error is None &&
+  @dock.active_file(model.dock_state()) == Some(resource)
 }
 
 ///|
@@ -622,9 +623,13 @@ fn reconcile_right_panel_and_github(
   msg : Msg,
   previous : Model,
   model : Model,
+  editor_open~ : EditorOpen,
 ) -> (@cmd.Cmd, Model) {
-  let (preview_open_cmd, model) = model.open_pending_preview(dispatch)
-  let file_opened = model.opened_editor_since(previous)
+  let (preview_open_cmd, model) = model.open_pending_preview(
+    dispatch,
+    editor_open~,
+  )
+  let file_opened = editor_open.matches_active_file(model)
   // Panel visibility is root-owned because it controls both HTML layout and
   // host-backed editor/browser lifecycles. Reconcile every transition once
   // here, no matter which semantic action opened or closed the panel.
@@ -848,6 +853,7 @@ fn reconcile_update(
   previous : Model,
   model : Model,
   navigates~ : Bool,
+  editor_open~ : EditorOpen,
 ) -> (@cmd.Cmd, Model) {
   let (history_view_cmd, model) = reconcile_cloud_history_view(dispatch, model)
   let model = reconcile_pre_navigation_invariants(model, navigates~)
@@ -916,7 +922,11 @@ fn reconcile_update(
   let (sidebar_cmd, model) = reconcile_sidebar_and_search(previous, model)
   let quick_open_cmd = reconcile_quick_open_lifecycle(dispatch, previous, model)
   let (right_panel_cmd, model) = reconcile_right_panel_and_github(
-    dispatch, msg, previous, model,
+    dispatch,
+    msg,
+    previous,
+    model,
+    editor_open~,
   )
   let (overview_terminal_jobs_cmd, model) = reconcile_overview_terminal_jobs(
     dispatch, msg, previous, model,

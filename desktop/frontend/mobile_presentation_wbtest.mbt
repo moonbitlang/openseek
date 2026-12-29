@@ -234,6 +234,7 @@ test "native document toolbar retains the single-row header on binary notices" {
     base,
     path,
     None,
+    editor_open=EditorOpen::new(),
     file_link_generation=base.file_panel.file_link_generation,
   )
   let loading = opened.native_document_toolbar().unwrap()

@@ -33,6 +33,7 @@ fn Model::queue_preview(
 fn Model::open_pending_preview(
   self : Model,
   dispatch : @cmd.Emit[Msg],
+  editor_open~ : EditorOpen,
 ) -> (@cmd.Cmd, Model) {
   guard self.is_desktop &&
     self.screen is Chat &&
@@ -66,7 +67,7 @@ fn Model::open_pending_preview(
   let (open, model) = if @fileeditor.is_html_file(path) {
     model.preview_file(dispatch, resource.to_string())
   } else {
-    open_editor_resource(dispatch, model, resource, None)
+    open_editor_resource(dispatch, model, resource, None, editor_open~)
   }
   (@cmd.batch([open, more]), model)
 }

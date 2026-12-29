@@ -1,4 +1,16 @@
 ///|
+/// One root update and its pending preview share this record. Only an actual
+/// call to the editor marks a document as handled for panel reconciliation.
+priv struct EditorOpen {
+  mut target : (@interop.ConversationIdentity, @common.Uri)?
+}
+
+///|
+fn EditorOpen::new() -> EditorOpen {
+  { target: None, }
+}
+
+///|
 /// Cloud links name workspace files, never paths on the browser's Host.
 /// Reuse the file-card path contract and the existing source preview.
 fn open_cloud_file(
@@ -7,6 +19,7 @@ fn open_cloud_file(
   owner : @interop.ConversationIdentity,
   path : String,
   range : @common.Range?,
+  editor_open~ : EditorOpen,
   annotation? : String,
 ) -> (@cmd.Cmd, Model) {
   let ctx = file_ctx(model)
@@ -54,6 +67,7 @@ fn open_cloud_file(
     root,
     relative,
     effective_range,
+    editor_open~,
     annotation?,
     office_target?=office.map(reference => reference.target),
   )
@@ -70,6 +84,7 @@ fn open_cloud_workspace_file(
   owner : @interop.ConversationIdentity,
   path : String,
   range : @common.Range?,
+  editor_open~ : EditorOpen,
   annotation? : String,
 ) -> (@cmd.Cmd, Model) {
   let ctx = file_ctx(model)
@@ -95,6 +110,7 @@ fn open_cloud_workspace_file(
     workspace_root,
     @pathx.Relative(reference.normalized_path()),
     range,
+    editor_open~,
     annotation?,
     office_target?=office.map(reference => reference.target),
   )
@@ -109,6 +125,7 @@ fn open_cloud_relative(
   root : @common.Uri,
   path : @pathx.Relative,
   range : @common.Range?,
+  editor_open~ : EditorOpen,
   annotation? : String,
   office_target? : @office_location.Target,
 ) -> (@cmd.Cmd, Model) {
@@ -117,6 +134,7 @@ fn open_cloud_relative(
     model,
     @resource.join_relative(root, path),
     range,
+    editor_open~,
     annotation?,
     office_target?,
   )
@@ -414,6 +432,7 @@ fn finish_open_path(
   model : Model,
   context : FileOpenContext,
   reply : @protocol.OpenPathReply,
+  editor_open~ : EditorOpen,
 ) -> (@cmd.Cmd, Model) {
   guard context.generation == model.file_panel.file_link_generation &&
     model.active_checkout() is Some(active) &&
@@ -456,6 +475,7 @@ fn finish_open_path(
         selected,
         target.path,
         range,
+        editor_open~,
         file_link_generation=context.generation,
         annotation?=context.annotation,
         office_target?=context.office_target,
@@ -483,6 +503,7 @@ fn show_editor_at(
   model : Model,
   path : String,
   range : @common.Range?,
+  editor_open~ : EditorOpen,
   file_link_generation~ : Int32,
   annotation? : String,
   office_target? : @office_location.Target,
@@ -510,6 +531,7 @@ fn show_editor_at(
     model,
     resource,
     range,
+    editor_open~,
     file_link_generation~,
     annotation?,
     office_target?,
@@ -524,6 +546,7 @@ fn open_editor_resource(
   model : Model,
   resource : @common.Uri,
   range : @common.Range?,
+  editor_open~ : EditorOpen,
   attachment? : @protocol.AttachmentSource,
   annotation? : String,
   office_target? : @office_location.Target,
@@ -534,6 +557,7 @@ fn open_editor_resource(
     model,
     resource,
     range,
+    editor_open~,
     attachment?,
     annotation?,
     office_target?,
@@ -547,6 +571,7 @@ fn show_editor_resource(
   model : Model,
   resource : @common.Uri,
   range : @common.Range?,
+  editor_open~ : EditorOpen,
   attachment? : @protocol.AttachmentSource,
   file_link_generation~ : Int32,
   annotation? : String,
@@ -573,7 +598,6 @@ fn show_editor_resource(
   }
   let model = {
     ..model.with_dock_state_for(owner, dock),
-    editor_open_sequence: model.editor_open_sequence + 1,
     file_panel: panel,
     right_panel_open: true,
     right_panel_menu_open: false,
@@ -592,6 +616,7 @@ fn show_editor_resource(
     attachment?,
     had_active~,
   )
+  editor_open.target = Some((owner, resource))
   (cmd, { ..model, file_panel: panel, })
 }
 

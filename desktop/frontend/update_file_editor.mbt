@@ -267,6 +267,7 @@ fn update_file_editor(
   dispatch : @cmd.Emit[Msg],
   msg : @fileeditor.Msg,
   model : Model,
+  editor_open~ : EditorOpen = EditorOpen::new(),
 ) -> (@cmd.Cmd, Model) {
   if try_update_editor_feedback(dispatch, msg, model) is Some(result) {
     return result
@@ -299,7 +300,14 @@ fn update_file_editor(
     @fileeditor.SearchMatchSelected(path~, range~) =>
       match model.cloud_identity() {
         Some(owner) =>
-          open_cloud_workspace_file(dispatch, model, owner, path, Some(range))
+          open_cloud_workspace_file(
+            dispatch,
+            model,
+            owner,
+            path,
+            Some(range),
+            editor_open~,
+          )
         None => request_open_workspace_path(dispatch, model, path, Some(range))
       }
     @fileeditor.FileSelected(path~, ..) =>
@@ -307,7 +315,7 @@ fn update_file_editor(
         guard file_ctx(model).root() is Some(root) else {
           return (@cmd.none, model)
         }
-        open_cloud_relative(dispatch, model, root, path, None)
+        open_cloud_relative(dispatch, model, root, path, None, editor_open~)
       } else {
         request_open_workspace_path(dispatch, model, path.0, None)
       }
@@ -324,7 +332,8 @@ fn update_file_editor(
       match owner {
         Host(_) =>
           request_open_workspace_path(dispatch, model, path.path, Some(range))
-        Cloud(..) => open_editor_resource(dispatch, model, path, Some(range))
+        Cloud(..) =>
+          open_editor_resource(dispatch, model, path, Some(range), editor_open~)
       }
     }
     @fileeditor.LanguageRequestFailed(owner~, message~, cloud_epoch~) => {

@@ -1588,13 +1588,15 @@ fn update(
   } else {
     model
   }
-  let (cmd, model) = update_msg(dispatch, msg, model)
+  let editor_open = EditorOpen::new()
+  let (cmd, model) = update_msg(dispatch, msg, model, editor_open~)
   let (reconcile_cmd, model) = reconcile_update(
     dispatch,
     msg,
     previous,
     model,
     navigates~,
+    editor_open~,
   )
   (@cmd.batch([cmd, reconcile_cmd]), model)
 }
@@ -1653,6 +1655,7 @@ fn update_msg(
   dispatch : @cmd.Emit[Msg],
   msg : Msg,
   model : Model,
+  editor_open~ : EditorOpen = EditorOpen::new(),
 ) -> (@cmd.Cmd, Model) {
   if ssh_open_target(msg, model) is Some(pending) {
     let (focus, model) = focus_channel(dispatch, model, Remote(pending.host))
@@ -1913,7 +1916,8 @@ fn update_msg(
     // edit broadcast. Revisions order concurrent clients and RPC replies;
     // while this page has optimistic writes, keep only the newest status and
     // apply it once the last write settles.
-    ComposerAction(action) => update_composer_action(dispatch, action, model)
+    ComposerAction(action) =>
+      update_composer_action(dispatch, action, model, editor_open~)
     JumpToLocation(path~, range~, annotation~) =>
       request_open_workspace_path(dispatch, model, path, range, annotation?)
     TranscriptReviewChangesOpened(slot~, selection~) => {
@@ -1956,12 +1960,17 @@ fn update_msg(
     FileEditor(ChangedFileSelected(_) as msg) if @mobile_shell.owns(Overview) &&
       model.overview_open &&
       !model.right_panel_open =>
-      update_file_editor(dispatch, msg, { ..model, right_panel_open: true, })
-    FileEditor(msg) => update_file_editor(dispatch, msg, model)
+      update_file_editor(
+        dispatch,
+        msg,
+        { ..model, right_panel_open: true, },
+        editor_open~,
+      )
+    FileEditor(msg) => update_file_editor(dispatch, msg, model, editor_open~)
     QuickOpenOpen(provider) => open_quick_open(model, provider)
     QuickOpenSync => (@cmd.none, model)
     QuickOpenAccepted(seq~, root~, target~) =>
-      accept_quick_open(dispatch, model, seq~, root~, target~)
+      accept_quick_open(dispatch, model, seq~, root~, target~, editor_open~)
     QuickOpenDismissed(seq~) => dismiss_quick_open(model, seq~)
     ToggleSelectMenu(menu) => (@cmd.none, model.toggle_select_menu(menu))
     CloseSelectMenu => (@cmd.none, { ..model, select_menu: None, })
@@ -3038,7 +3047,7 @@ fn update_msg(
       guard model.transcript_slot().map(current => current.key()) == Some(slot) else {
         return (@cmd.none, model)
       }
-      update_msg(dispatch, OpenFile(path), model)
+      update_msg(dispatch, OpenFile(path), model, editor_open~)
     }
     TranscriptLocationOpened(slot~, target) => {
       guard model.transcript_slot().map(current => current.key()) == Some(slot) else {
@@ -3054,6 +3063,7 @@ fn update_msg(
           owner,
           target.file,
           target.range,
+          editor_open~,
           annotation?=target.annotation,
         )
       }
@@ -4013,7 +4023,7 @@ fn update_msg(
         guard model.cloud_identity() is Some(owner) else {
           return (@cmd.none, model)
         }
-        return open_cloud_file(dispatch, model, owner, path, None)
+        return open_cloud_file(dispatch, model, owner, path, None, editor_open~)
       }
       request_open_path(dispatch, model, path, None)
     }
@@ -4026,7 +4036,7 @@ fn update_msg(
         return (@cmd.none, model)
       }
       if model.cloud_selected() {
-        open_cloud_relative(dispatch, model, root, relative, None)
+        open_cloud_relative(dispatch, model, root, relative, None, editor_open~)
       } else {
         request_open_workspace_path(dispatch, model, relative.0, None)
       }
@@ -4048,7 +4058,7 @@ fn update_msg(
       )
     }
     OpenPathResolved(context, reply) =>
-      finish_open_path(dispatch, model, context, reply)
+      finish_open_path(dispatch, model, context, reply, editor_open~)
     CloseGitDetails => (@cmd.none, { ..model, git_details_open: false, })
     InvokeChatHeader(header, action) => {
       // A navigation or a modal can be queued before UIKit's selection.
@@ -4056,7 +4066,7 @@ fn update_msg(
         action.message() is Some(message) else {
         return (@cmd.none, model)
       }
-      update_msg(dispatch, message, model)
+      update_msg(dispatch, message, model, editor_open~)
     }
     ToggleOverview => {
       let overview_open = !model.overview_open
@@ -4751,7 +4761,12 @@ fn update_msg(
         model.cloud_identity() == Some(page.owner) else {
         return (@cmd.none, model)
       }
-      update_msg(dispatch, OpenFile(path), { ..model, cloud_subagents: None, })
+      update_msg(
+        dispatch,
+        OpenFile(path),
+        { ..model, cloud_subagents: None, },
+        editor_open~,
+      )
     }
     CloseCloudSubagents => (@cmd.none, { ..model, cloud_subagents: None, })
     OpenCloudExport => {
@@ -4856,7 +4871,8 @@ fn update_msg(
       (cmd, next)
     }
     ExternalLinkClicked(url) => open_user_link(dispatch, model, url)
-    FromDevice(channel, msg) => update_device_msg(dispatch, channel, msg, model)
+    FromDevice(channel, msg) =>
+      update_device_msg(dispatch, channel, msg, model, editor_open~)
   }
 }
 
@@ -4979,6 +4995,7 @@ fn update_device_msg(
   channel : @interop.ChannelId,
   msg : DeviceMsg,
   model : Model,
+  editor_open~ : EditorOpen = EditorOpen::new(),
 ) -> (@cmd.Cmd, Model) {
   guard model.device_state(channel) is Some(dev) else {
     return (@cmd.none, model)
@@ -5397,7 +5414,7 @@ fn update_device_msg(
       // The file panel serves the focused conversation; a background
       // device's fs/diagnostics noise must not re-stat or redraw it.
       guard channel == model.focused else { return (@cmd.none, model) }
-      update_msg(dispatch, FileEditor(msg), model)
+      update_msg(dispatch, FileEditor(msg), model, editor_open~)
     }
     HostSettingsLoadFailed(message, connection_generation~) => {
       guard connection_generation == dev.connection_generation else {
@@ -18500,35 +18517,42 @@ test "file editor context reports the file body actual visibility" {
 test "Host classification and browser navigation do not count as editor opens" {
   let host = desktop_model()
   let dispatch = test_dispatch()
-  let (_, pending) = update(dispatch, OpenFile("a.mbt"), host)
-  assert_false(pending.opened_editor_since(host))
+  let lookup = EditorOpen::new()
+  let (_, pending) = update_msg(
+    dispatch,
+    OpenFile("a.mbt"),
+    host,
+    editor_open=lookup,
+  )
+  assert_true(lookup.target is None)
   assert_false(pending.right_panel_open)
-  let opened = pending.test_resolve_editor("a.mbt")
+  let reply = OpenPathResolved(
+    FileOpenContext::new(
+      file_ctx(pending).owner.host().unwrap(),
+      pending.file_panel.file_link_generation,
+    ),
+    Editor({ path: "a.mbt", line: None, column: None, }),
+  )
+  let editor_open = EditorOpen::new()
+  let (_, opened) = update_msg(dispatch, reply, pending, editor_open~)
   assert_true(opened.right_panel_open)
-  assert_true(opened.opened_editor_since(pending))
+  assert_true(editor_open.matches_active_file(opened))
   assert_eq(
     opened.file_panel.file_link_generation,
     pending.file_panel.file_link_generation,
   )
-  let (_, browser) = update(
+  let browser_open = EditorOpen::new()
+  let (_, browser) = update_msg(
     dispatch,
     ExternalLinkClicked("https://example.com"),
     pending,
+    editor_open=browser_open,
   )
   assert_true(@dock.active_browser(browser.dock_state()) is Some(_))
-  assert_false(browser.opened_editor_since(pending))
-  let (_, stale) = update(
-    dispatch,
-    OpenPathResolved(
-      FileOpenContext::new(
-        file_ctx(pending).owner.host().unwrap(),
-        pending.file_panel.file_link_generation,
-      ),
-      Editor({ path: "a.mbt", line: None, column: None, }),
-    ),
-    browser,
-  )
-  assert_false(stale.opened_editor_since(browser))
+  assert_true(browser_open.target is None)
+  let stale_open = EditorOpen::new()
+  let (_, stale) = update_msg(dispatch, reply, browser, editor_open=stale_open)
+  assert_true(stale_open.target is None)
   assert_true(@dock.active_browser(stale.dock_state()) is Some(_))
 }
 

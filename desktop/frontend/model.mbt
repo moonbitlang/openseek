@@ -1980,9 +1980,6 @@ priv struct Model {
   // `fileeditor` package; this model only carries its state and routes
   // `FileEditor` messages to it.
   file_panel : @fileeditor.State
-  // Advances only when the editor opens or refocuses a resource. A navigation
-  // can instead start a Host lookup or open a browser without showing a file.
-  editor_open_sequence : Int32
   // A saved Changes jump can precede the first Review inventory load.
   pending_review_context : PendingReviewContext?
   // The browser subsystem behind the dock's Browser tabs: per-page address
@@ -3394,7 +3391,6 @@ fn initial_model(
     git_details_open: false,
     docks: Map([]),
     file_panel: @fileeditor.State::empty(),
-    editor_open_sequence: 0,
     pending_review_context: None,
     preview: @preview.State::empty(),
     browser_chrome: @browser_chrome.State(),
