@@ -2058,7 +2058,7 @@ priv enum AccountLogin {
 /// not the underlying import or folder registration.
 #derive(Eq)
 priv enum ProjectAdoption {
-  Importing(@interop.ChannelId?, String)
+  Importing(GithubImportContext)
   // Registration can canonicalize the picked path. Pair its reply by the
   // exact requested spelling and resolve against the pre-add snapshot.
   Registering(
@@ -2073,7 +2073,7 @@ priv enum ProjectAdoption {
 ///|
 fn ProjectAdoption::host(self : ProjectAdoption) -> @interop.ChannelId? {
   match self {
-    Importing(host, _) => host
+    Importing(context) => context.host
     Registering(channel, ..) | AwaitingCatalog(channel, _) => Some(channel)
   }
 }

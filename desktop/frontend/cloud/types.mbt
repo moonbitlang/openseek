@@ -534,7 +534,7 @@ fn decode_projects(json : Json) -> Array[@workspace.Project] raise RequestError 
 }
 
 ///|
-fn decode_project(item : Json) -> @workspace.Project raise RequestError {
+pub fn decode_project(item : Json) -> @workspace.Project raise RequestError {
   let id = required_string(item, "id")
   guard !id.is_empty() else { raise @cloud_client.RequestError(Malformed) }
   { id: @workspace.ProjectId(id), name: required_string(item, "name"), }

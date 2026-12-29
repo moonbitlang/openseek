@@ -11,17 +11,29 @@ fn fetch_projects(
   connection_generation : Int32,
   request_generation : Int32,
   previous_missing? : Array[@common.Uri],
+  for_switch~ : Bool = false,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
+      fn failed(message : String) -> Unit {
+        scheduler.add(
+          dispatch(
+            ProjectsLoadFailed(
+              message~,
+              connection_generation~,
+              request_generation~,
+            ),
+          ),
+        )
+      }
       let reply = @interop.bridge_request(
         channel,
         @commands.workspace_list,
         @protocol.EmptyPayload::NoPayload,
       ) catch {
         error => {
-          if @interop.bridge_connection_lost(channel, error) {
+          if !for_switch && @interop.bridge_connection_lost(channel, error) {
             return
           }
           WorkspaceError(@interop.bridge_error_text(error))
@@ -37,23 +49,17 @@ fn fetch_projects(
           conversation_workspace~,
           names~,
         ) => (listed, missing, chat_root, conversation_workspace, names)
-        WorkspaceError(message) => {
-          scheduler.add(
-            dispatch(
-              ProjectsLoadFailed(
-                message~,
-                connection_generation~,
-                request_generation~,
-              ),
-            ),
-          )
-          return
-        }
+        WorkspaceError(message) => return failed(message)
       }
       let projects : Array[@common.Uri] = []
       let missing = []
       for path in listed {
-        guard @resource.of_path(channel, path) is Some(resource) else { return }
+        guard @resource.of_path(channel, path) is Some(resource) else {
+          if for_switch {
+            failed("Invalid project path in workspace.list")
+          }
+          return
+        }
         projects.push(resource)
         if channel is (Local | Remote("host")) && missing_paths.contains(path) {
           missing.push(resource)
@@ -66,7 +72,12 @@ fn fetch_projects(
       }
       let chat_root : Result[@common.Uri, String]? = match chat_root {
         Some(Ready(path)) => {
-          guard @resource.of_path(channel, path) is Some(root) else { return }
+          guard @resource.of_path(channel, path) is Some(root) else {
+            if for_switch {
+              failed("Invalid chat root in workspace.list")
+            }
+            return
+          }
           Some(Ok(root))
         }
         Some(Failed(message)) => Some(Err(message))
@@ -1228,6 +1239,9 @@ test "post-commit catalog failure releases the previous draft without a late swi
   let model = test_model()
   let (_, waiting) = open_registered_project(dispatch, model, Local, target)
   assert_true(waiting.composer_input().presentation.disabled)
+  // A foreground check may skip its reply when the missing set is unchanged.
+  // It must not invalidate the full list requested by the switch.
+  let (_, foreground) = refresh_on_foreground(dispatch, waiting, now_ms=1000.0)
   let (_, missing) = update_dev(
     dispatch,
     ProjectsLoaded(
@@ -1239,7 +1253,7 @@ test "post-commit catalog failure releases the previous draft without a late swi
       connection_generation=waiting.dev().connection_generation,
       request_generation=waiting.dev().projects_request_generation,
     ),
-    waiting,
+    foreground,
   )
   assert_false(missing.composer_input().presentation.disabled)
   assert_eq(missing.notifications.length(), 1)
@@ -1527,7 +1541,13 @@ fn open_registered_project(
   // switch even when an idempotent registration sends no broadcast.
   let generation = dev.projects_request_generation + 1
   (
-    fetch_projects(dispatch, channel, dev.connection_generation, generation),
+    fetch_projects(
+      dispatch,
+      channel,
+      dev.connection_generation,
+      generation,
+      for_switch=true,
+    ),
     {
       ..model.replace_device({
         ..dev,

@@ -2567,7 +2567,7 @@ fn update_msg(
         },
       )
       let reload = if model.github_import
-        is Some({ host: None, connected: false, .. }) &&
+        is Some({ context: { host: None, .. }, connected: false, .. }) &&
         msg
         is Received(
           _,

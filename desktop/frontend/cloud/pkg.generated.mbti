@@ -29,6 +29,8 @@ pub let cloud_origin : String
 
 pub fn command_result_settlements(State, State, Msg) -> Array[(@interop.ConversationIdentity, String, Bool)]
 
+pub fn decode_project(@json.Json) -> @types.Project raise @cloud_client.RequestError
+
 pub async fn export_snapshot(String, String) -> @protocol.SessionSnapshot
 
 pub async fn file_unchanged(String, String, String, String, scope? : @protocol.CloudFileScope) -> Bool

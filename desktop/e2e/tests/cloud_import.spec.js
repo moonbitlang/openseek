@@ -127,7 +127,7 @@ test('GitHub import opens a project before Send and reuses the checkout on a sec
   const checkout = new Promise(resolve => { finishImport = resolve; });
   const imports = [];
   await page.route('**/v1/me/github/repos*', route => route.fulfill({ json: {
-    connected: true, authorize_url: 'https://github.com/', has_more: false,
+    connected: true, authorize_url: 'https://github.com/', has_more: false, login: null, sso_url: null,
     repos: [{ full_name: repo, owner: 'example', owner_type: 'Organization', default_branch: 'main' }],
   }}));
   await page.route('**/v1/me/github/repos/example/core/branches*', route =>
@@ -193,19 +193,19 @@ for (const remote of [false, true]) {
       return { ...next(), project_names: app.workspaces.includes(path) ? { [path]: repo } : {} };
     });
     app.onRpc('github.import', async ({ params }) => {
-      if (params.op === 'repositories') return { status: 200, data: {
-        connected: true, authorize_url: '', has_more: false,
+      if (params.op === 'repositories') return { kind: 'repositories', data: {
+        connected: true, authorize_url: '', has_more: false, partial: false,
         repos: [{ full_name: repo, owner: 'example', owner_type: 'Organization', default_branch: 'main' }],
       }};
-      if (params.op === 'branches') return { status: 200, data: { branches: ['main', 'dev'], has_more: false } };
+      if (params.op === 'branches') return { kind: 'branches', data: { branches: ['main', 'dev'], has_more: false } };
       imports.push(params);
-      if (imports.length === 1) return { status: 502, data: null };
+      if (imports.length === 1) return { kind: 'failed', status: 502 };
       // Cover both orderings of the registry event and import reply.
       app.workspaces.push(path);
       if (!remote) await app.emitNative('openseek.workspace.changed', {
         workspaces: [...app.workspaces], project_names: { [path]: repo },
       });
-      return { status: 200, data: { id: path, name: repo } };
+      return { kind: 'project', id: path, name: repo };
     });
     if (remote) {
       await app.goto();

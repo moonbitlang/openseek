@@ -63,7 +63,7 @@ fn GithubPicker::native_form(
     @sidebar_messages.text(locale, ImportGithub),
     shell_text(locale, CancelLabel),
     GithubImport(Close),
-    enabled=!(self.busy is Some(Create(_, _))),
+    enabled=!self.importing(),
   )
   form.button(
     "refresh",
@@ -110,7 +110,7 @@ fn GithubPicker::native_form(
         ),
       )
     }
-    if self.selected is Some(repo) && !self.branches.is_empty() {
+    if self.branch_repository() is Some(repo) {
       form.text(repo.full_name)
       form.picker(
         "branch",

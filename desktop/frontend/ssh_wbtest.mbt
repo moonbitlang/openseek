@@ -202,6 +202,60 @@ test "SSH disconnect retains project identity and removes request readiness" {
 }
 
 ///|
+test "disconnect cancels a pending SSH project switch before the reconnect catalog" {
+  let dispatch = test_dispatch()
+  let channel : @interop.ChannelId = Remote("ssh-switch")
+  let old = channel.test_project()
+  let target = channel.test_resource("/work/new")
+  let model = {
+    ..test_model(),
+    is_desktop: true,
+    focused: channel,
+    devices: [
+      Device::active({
+        ..empty_device_state(channel),
+        bridge: Connected,
+        workspaces: [Workspace(old)],
+        project_catalog: Some(Ok(())),
+        active_store: Some(old),
+      }),
+    ],
+    active_session: "previous",
+    conversations: [empty_conversation(channel, "previous", old)],
+  }
+  let (_, waiting) = open_registered_project(dispatch, model, channel, target)
+  assert_true(waiting.composer_input().presentation.disabled)
+  let (_, lost) = update(
+    dispatch,
+    FromDevice(channel, BridgeUnavailable("lost")),
+    waiting,
+  )
+  assert_true(lost.pending_project_adoption is None)
+  assert_eq(lost.notifications.length(), 1)
+  let (_, ready) = update(dispatch, FromDevice(channel, BridgeReady), lost)
+  let dev = ready.device_state(channel).unwrap()
+  let (_, restored) = update(
+    dispatch,
+    FromDevice(
+      channel,
+      ProjectsLoaded(
+        names={},
+        [old, target],
+        missing=[],
+        chat_root=None,
+        conversation_workspace=None,
+        connection_generation=dev.connection_generation,
+        request_generation=dev.projects_request_generation,
+      ),
+    ),
+    ready,
+  )
+  assert_eq(restored.active_session, "previous")
+  assert_eq(restored.device_state(channel).unwrap().active_store, Some(old))
+  assert_false(restored.composer_input().presentation.disabled)
+}
+
+///|
 test "adding SSH suspends the project picker and cancellation restores its location" {
   let dispatch = test_dispatch()
   let (_, picker) = update(dispatch, PickProject(Local), {

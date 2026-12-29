@@ -260,11 +260,11 @@ fn ensure_github_picker_loaded(
   }
   if model.github_import is Some(p) &&
     !p.native_open &&
-    p.host == host &&
+    p.context.host == host &&
     (p.connected || p.loading_repos || p.busy is Some(_)) {
     return (@cmd.none, model)
   }
-  let picker = { ..GithubPicker::fresh(), host, }
+  let picker = GithubPicker::fresh(model, host)
   let (cmd, next) = picker.load(Repositories(1), dispatch, model)
   if host is None {
     (
@@ -766,8 +766,7 @@ fn update_session_tray(
           )
         Some(TrayProjectMenu(github_open=true, ..)) if model.github_import
           is Some(p) &&
-          p.selected is Some(_) &&
-          !p.branches.is_empty() =>
+          p.branch_repository() is Some(_) =>
           update_github_picker(dispatch, model, BackToRepositories)
         Some(TrayProjectMenu(query~, github_open=true, hover_seq~, ..)) =>
           (
@@ -1202,7 +1201,7 @@ fn render_tray_github_subpane(
 
   let busy = p.busy is Some(_)
   let rows : Array[@html.Html] = []
-  if p.selected is None || p.branches.is_empty() {
+  if p.branch_repository() is None {
     let refresh_label = @sidebar_messages.text(locale, Refresh)
     rows.push(
       @html.div(class="session-tray-subpane-header", [
@@ -1229,7 +1228,7 @@ fn render_tray_github_subpane(
     )
   }
 
-  if p.selected is Some(repo) && !p.branches.is_empty() {
+  if p.branch_repository() is Some(repo) {
     rows.push(
       tray_option(
         id="session-tray-github-back",
@@ -1275,7 +1274,7 @@ fn render_tray_github_subpane(
           id="session-tray-github-confirm",
           disabled=busy,
           on_click=gh_emit(Confirm),
-          if p.busy is Some(Create(_, _)) {
+          if p.importing() {
             loading_msg
           } else {
             @sidebar_messages.text(locale, Import)
@@ -1374,7 +1373,7 @@ fn render_tray_github_subpane(
       )
     }
     rows.push(@html.div(class="session-tray-scroll-list", repo_buttons))
-  } else if p.host is Some(_) && !p.loading_repos && p.error is None {
+  } else if p.context.host is Some(_) && !p.loading_repos && p.error is None {
     rows.push(@ui.list_message(github_host_login(locale)))
   } else if p.authorize is Some(_) {
     rows.push(
@@ -2039,7 +2038,7 @@ fn Model::cloud_draft_default_status(
 }
 
 ///|
-test "leaving the GitHub menu ignores a late existing-project lookup" {
+test "only a live GitHub selection can reattach a detached checkout" {
   let dispatch = test_dispatch()
   let (_, menu) = update(dispatch, SessionTray(ToggleProjectMenu), test_model())
   let (_, open) = update(
@@ -2055,16 +2054,26 @@ test "leaving the GitHub menu ignores a late existing-project lookup" {
   }
   let (_, waiting) = update(dispatch, GithubImport(Select(repo)), open)
   let picker = waiting.github_import.unwrap()
+  let detached = GithubImport(
+    Received(picker.context, Branches(repo.full_name, 1), Ok(Detached)),
+  )
+  let (_, reopening) = update(dispatch, detached, waiting)
+  assert_true(
+    reopening.github_import is Some({ busy: Some(Reopen(name)), .. }) &&
+    name == repo.full_name,
+  )
+  assert_true(reopening.composer_input().presentation.disabled)
   let (_, closed) = update(dispatch, CloseSelectMenu, waiting)
+  let (_, ignored) = update(dispatch, detached, closed)
+  assert_true(ignored.pending_project_adoption is None)
+  assert_true(ignored.github_import is None)
   let (_, after) = update(
     dispatch,
     GithubImport(
       Received(
-        picker.dialog_id,
-        Branches(repo, 1),
-        Ok({ "id": "/other", "name": "example/core" }),
-        host=picker.host,
-        epoch=closed.cloud.epoch,
+        picker.context,
+        Branches(repo.full_name, 1),
+        Ok(Project({ id: ProjectId("/other"), name: "example/core", })),
       ),
     ),
     closed,
@@ -2077,29 +2086,54 @@ test "leaving the GitHub menu ignores a late existing-project lookup" {
 test "a confirmed import reports failures after dismissing the menu and releases the draft" {
   let dispatch = test_dispatch()
   let model = test_model()
-  let picker = {
-    ..GithubPicker::fresh(),
-    host: Some(@interop.ChannelId::Local),
-  }
-  let request = Create("example/core", "dev")
+  let picker = GithubPicker::fresh(model, Some(Local))
+  let request = @protocol.Import("example/core", "dev")
   let (_, importing) = picker.load(request, dispatch, model)
   let (_, closed) = update(dispatch, CloseSelectMenu, importing)
   assert_true(closed.composer_input().presentation.disabled)
   let (_, failed) = update(
     dispatch,
-    GithubImport(
-      Received(
-        picker.dialog_id,
-        request,
-        Err(Unreachable),
-        host=picker.host,
-        epoch=model.cloud.epoch,
-      ),
-    ),
+    GithubImport(Received(picker.context, request, Err(Unreachable))),
     closed,
   )
   assert_false(failed.composer_input().presentation.disabled)
   assert_eq(failed.notifications.length(), 1)
   assert_true(failed.github_import is None)
   assert_true(failed.active_conversation() == model.active_conversation())
+}
+
+///|
+test "confirmed import failure survives the pending hover dismissal" {
+  let dispatch = test_dispatch()
+  let (_, menu) = update(dispatch, SessionTray(ToggleProjectMenu), test_model())
+  let (_, open) = update(
+    dispatch,
+    SessionTray(SetProjectGithubOpen(true)),
+    menu,
+  )
+  let picker = open.github_import.unwrap()
+  let request = @protocol.Import("example/core", "dev")
+  let (_, importing) = picker.load(request, dispatch, open)
+  let (_, leaving) = update(
+    dispatch,
+    SessionTray(ScheduleCloseProjectGithub),
+    importing,
+  )
+  guard leaving.select_menu
+    is Some(TrayProjectMenu(hover_seq~, github_open=true, ..)) else {
+    fail("expected the GitHub menu")
+  }
+  let (_, failed) = update(
+    dispatch,
+    GithubImport(Received(picker.context, request, Err(Unreachable))),
+    leaving,
+  )
+  assert_true(failed.github_import.unwrap().busy is None)
+  let (_, closed) = update(
+    dispatch,
+    SessionTray(CloseProjectGithubIfSeq(hover_seq)),
+    failed,
+  )
+  assert_true(closed.github_import is None)
+  assert_eq(closed.notifications.length(), 1)
 }

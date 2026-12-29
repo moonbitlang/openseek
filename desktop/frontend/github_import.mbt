@@ -1,19 +1,18 @@
 ///|
 #derive(Eq)
-priv enum GithubRequest {
-  Repositories(Int32)
-  Branches(@github_types.Repository, Int32)
-  Create(String, String)
+priv struct GithubImportContext {
+  id : String
+  host : @interop.ChannelId?
+  epoch : Int32
 }
 
 ///|
 #derive(Eq)
 priv struct GithubPicker {
-  dialog_id : String
+  context : GithubImportContext
   native_open : Bool
-  host : @interop.ChannelId?
   loading_repos : Bool
-  busy : GithubRequest?
+  busy : @protocol.GithubImportRequest?
   connected : Bool
   authorize : String?
   sso : String?
@@ -42,50 +41,53 @@ priv enum GithubPickerMsg {
   Branch(String)
   Confirm
   Received(
-    String,
-    GithubRequest,
-    Result[Json, @cloud_client.Failure],
-    host~ : @interop.ChannelId?,
-    epoch~ : Int32,
+    GithubImportContext,
+    @protocol.GithubImportRequest,
+    Result[@protocol.GithubImportReply, @cloud_client.Failure],
   )
+}
+
+///|
+fn GithubPicker::branch_repository(
+  self : GithubPicker,
+) -> @github_types.Repository? {
+  self.selected.filter(_ => !self.branches.is_empty())
+}
+
+///|
+fn GithubPicker::importing(self : GithubPicker) -> Bool {
+  self.busy is Some(Import(_, _) | Reopen(_))
 }
 
 ///|
 fn GithubPicker::load(
   self : GithubPicker,
-  request : GithubRequest,
+  request : @protocol.GithubImportRequest,
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  let context = self.context
   let cmd = @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let result : Result[Json, @cloud_client.Failure] = Ok(
-        match self.host {
-          Some(channel) => request.fetch_host(channel)
+      let result : Result[@protocol.GithubImportReply, @cloud_client.Failure] = Ok(
+        match context.host {
+          Some(channel) =>
+            @interop.bridge_request(channel, @commands.github_import, request)
           None =>
             if model.account is Some(account) {
-              request.fetch_cloud(account.token)
+              fetch_cloud_github(request, account.token)
             } else {
               raise @cloud_client.RequestError(Unauthorized)
             }
         },
       ) catch {
         @cloud_client.RequestError(error) => Err(error)
+        @json.JsonDecodeError(_) => Err(@cloud_client.Malformed)
+        error if context.host is Some(_) =>
+          Err(@cloud_client.RemoteMessage(@interop.bridge_error_text(error)))
         _ => Err(@cloud_client.Unreachable)
       }
-      scheduler.add(
-        dispatch(
-          GithubImport(
-            Received(
-              self.dialog_id,
-              request,
-              result,
-              host=self.host,
-              epoch=model.cloud.epoch,
-            ),
-          ),
-        ),
-      )
+      scheduler.add(dispatch(GithubImport(Received(context, request, result))))
     })
     |> ignore
   })
@@ -94,8 +96,8 @@ fn GithubPicker::load(
     Repositories(_) => { ..self, loading_repos: true, }
     _ => { ..self, busy: Some(request), error: None, }
   }
-  let pending_project_adoption = if request is Create(_, _) {
-    Some(Importing(self.host, self.dialog_id))
+  let pending_project_adoption = if request is (Import(_, _) | Reopen(_)) {
+    Some(Importing(context))
   } else {
     model.pending_project_adoption
   }
@@ -103,8 +105,8 @@ fn GithubPicker::load(
 }
 
 ///|
-fn github_link(value : Json) -> String? {
-  if value is String(url) && url.has_prefix("https://github.com/") {
+fn github_link(url : String) -> String? {
+  if url.has_prefix("https://github.com/") {
     Some(url)
   } else {
     None
@@ -115,47 +117,30 @@ fn github_link(value : Json) -> String? {
 fn GithubPicker::list_reply(
   self : GithubPicker,
   page : Int32,
-  json : Json,
-) -> GithubPicker raise {
-  guard json
-    is {
-      "repos": Array(values),
-      "connected": connected_value,
-      "has_more": more_value,
-      "authorize_url": url,
-      ..
-    } else {
-    raise @cloud_client.RequestError(Malformed)
-  }
-  let connected : Bool = @json.from_json(connected_value)
-  let more : Bool = @json.from_json(more_value)
-  let rows : Array[@github_types.Repository] = values.map(v => {
-    @json.from_json(v)
-  })
+  result : @github_types.RepositoryPage,
+) -> GithubPicker {
+  let rows = result.repos
   {
     ..self,
-    connected,
-    loading_repos: more,
-    selected: if connected {
+    connected: result.connected,
+    loading_repos: result.has_more,
+    selected: if result.connected {
       self.selected
     } else {
       None
     },
-    authorize: if self.host is None {
-      github_link(url)
+    authorize: if self.context.host is None {
+      github_link(result.authorize_url)
     } else {
       None
     },
-    sso: match json {
-      { "sso_url": url, .. } => github_link(url)
-      _ if page > 1 => self.sso
-      _ => None
+    sso: match result.sso_url {
+      Some(url) => github_link(url)
+      None if page > 1 => self.sso
+      None => None
     },
-    login: match json {
-      { "login": String(login), .. } => login
-      _ => self.login
-    },
-    partial: json is { "partial": True, .. } || (page > 1 && self.partial),
+    login: result.login.unwrap_or(self.login),
+    partial: result.partial || (page > 1 && self.partial),
     repos: if page == 1 {
       rows
     } else {
@@ -167,11 +152,13 @@ fn GithubPicker::list_reply(
 }
 
 ///|
-fn GithubPicker::fresh() -> GithubPicker {
+fn GithubPicker::fresh(
+  model : Model,
+  host : @interop.ChannelId?,
+) -> GithubPicker {
   {
-    dialog_id: @repo_uuid.mint(),
+    context: { id: @repo_uuid.mint(), host, epoch: model.cloud.epoch, },
     native_open: false,
-    host: None,
     loading_repos: false,
     busy: None,
     connected: false,
@@ -200,7 +187,7 @@ fn update_github_picker(
   if msg is Show {
     guard model.cloud_account() is Some(_) else { return (@cmd.none, model) }
     if native_mobile_shell() {
-      let picker = { ..GithubPicker::fresh(), native_open: true, }
+      let picker = { ..GithubPicker::fresh(model, None), native_open: true, }
       let (cmd, next) = picker.load(Repositories(1), dispatch, model)
       return (
         @cmd.batch([
@@ -233,8 +220,8 @@ fn update_github_picker(
   }
   // Only lookups belong to the hover menu. A confirmed import can finish
   // after the menu closes, or after navigation supersedes the choice.
-  if msg is Received(id, Create(_, _), reply, host~, epoch~) {
-    return finish_github_import(dispatch, model, host, epoch, id, reply)
+  if msg is Received(context, Import(_, _) | Reopen(_), reply) {
+    return finish_github_import(dispatch, model, context, reply)
   }
   guard model.github_import is Some(p) else { return (@cmd.none, model) }
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
@@ -247,70 +234,54 @@ fn update_github_picker(
   }
   match msg {
     Show => (@cmd.none, model)
-    Close if p.busy is Some(Create(_, _)) => (@cmd.none, model)
+    Close if p.importing() => (@cmd.none, model)
     Close => (@cmd.none, { ..model, github_import: None, })
-    Received(id, request, reply, ..) => {
-      guard id == p.dialog_id else { return (@cmd.none, model) }
+    Received(context, request, reply) => {
+      guard context == p.context else { return (@cmd.none, model) }
       // Repository pages can arrive while loading branches or importing a project.
       let p = match request {
         Repositories(_) => { ..p, loading_repos: false, }
         _ => { ..p, busy: None, }
       }
-      let json = match reply {
-        Ok(json) => json
-        Err(failure) =>
-          return save({
-            ..p,
-            error: Some(github_failure(model.locale, failure)),
-          })
-      }
-      if request is Branches(_, _) &&
-        json is { "sso_url": url, .. } &&
-        github_link(url) is Some(link) {
-        return save({
-          ..p,
-          sso: Some(link),
-          error: Some(github_failure(model.locale, Http(403))),
-        })
-      }
-      if request is Branches(_, 1) &&
-        json is { "id": String(project), "name": String(name), .. } &&
-        !project.is_empty() {
-        return open_github_project(dispatch, model, p.host, project, name)
-      }
-      try {
-        match request {
-          Repositories(page) => {
-            let next = p.list_reply(page, json)
-            if next.loading_repos {
-              next.load(Repositories(page + 1), dispatch, model)
-            } else {
-              save(next)
-            }
+      match (request, reply) {
+        (Repositories(page), Ok(Repositories(result))) => {
+          let next = p.list_reply(page, result)
+          if next.loading_repos {
+            next.load(Repositories(page + 1), dispatch, model)
+          } else {
+            save(next)
           }
-          Branches(repo, page) => {
-            let result : @github_types.BranchPage = @json.from_json(json)
-            let rows = result.branches.filter(b => b != repo.default_branch)
-            save({
-              ..p,
-              branches: (if page == 1 {
-                [repo.default_branch]
-              } else {
-                p.branches
-              }) +
-              rows,
-              next_branch_page: if result.has_more {
-                Some(page + 1)
-              } else {
-                None
-              },
-            })
-          }
-          Create(_, _) => raise @cloud_client.RequestError(Malformed)
         }
-      } catch {
+        (Branches(_, 1), Ok(Project(project))) =>
+          open_github_project(dispatch, model, context.host, project)
+        (Branches(repo, 1), Ok(Detached)) if context.host is Some(_) =>
+          p.load(Reopen(repo), dispatch, model)
+        (Branches(_, page), Ok(Branches(result))) if p.selected is Some(repo) => {
+          let rows = result.branches.filter(b => b != repo.default_branch)
+          save({
+            ..p,
+            branches: (if page == 1 {
+              [repo.default_branch]
+            } else {
+              p.branches
+            }) +
+            rows,
+            next_branch_page: if result.has_more {
+              Some(page + 1)
+            } else {
+              None
+            },
+          })
+        }
         _ =>
-          save({ ..p, error: Some(github_failure(model.locale, Malformed)), })
+          save({
+            ..p,
+            error: Some(github_reply_error(model.locale, reply)),
+            sso: match reply {
+              Ok(Failed(403, Some(url))) => github_link(url)
+              _ => p.sso
+            },
+          })
       }
     }
     _ if p.busy is Some(_) => (@cmd.none, model)
@@ -335,89 +306,95 @@ fn update_github_picker(
         branches: [],
         sso: None,
         next_branch_page: None,
-      }.load(Branches(repo, 1), dispatch, model)
+      }.load(Branches(repo.full_name, 1), dispatch, model)
     Branch(branch) => save({ ..p, branch, })
     MoreBranches =>
-      if p.selected is Some(repo) && p.next_branch_page is Some(page) {
-        p.load(Branches(repo, page), dispatch, model)
+      if p.branch_repository() is Some(repo) && p.next_branch_page is Some(page) {
+        p.load(Branches(repo.full_name, page), dispatch, model)
       } else {
         (@cmd.none, model)
       }
     Confirm => {
-      guard p.selected is Some(repo) && p.branches.contains(p.branch) else {
+      guard p.branch_repository() is Some(repo) && p.branches.contains(p.branch) else {
         return (@cmd.none, model)
       }
-      p.load(Create(repo.full_name, p.branch), dispatch, model)
+      p.load(Import(repo.full_name, p.branch), dispatch, model)
     }
   }
 }
 
 ///|
-async fn GithubRequest::fetch_host(
-  self : GithubRequest,
-  channel : @interop.ChannelId,
-) -> Json {
-  let payload : @protocol.GithubImportRequest = match self {
-    Repositories(page) => Repositories(page)
-    Branches(repo, page) => Branches(repo.full_name, page)
-    Create(repo, branch) => Import(repo, branch)
+fn github_reply_error(
+  locale : @i18n.Locale,
+  reply : Result[@protocol.GithubImportReply, @cloud_client.Failure],
+) -> String {
+  match reply {
+    Err(failure) => github_failure(locale, failure)
+    Ok(Failed(status, _)) => github_failure(locale, Http(status))
+    Ok(CliUnavailable) =>
+      github_text(
+        locale, "Install GitHub CLI (gh) on this host and make sure it is on PATH.",
+        "请在目标主机安装 GitHub CLI（gh），并确保 PATH 中可以找到 gh。",
+        "請在目標主機安裝 GitHub CLI（gh），並確認 PATH 中可找到 gh。",
+        "このホストに GitHub CLI (gh) をインストールし、PATH に追加してください。",
+        "Instala GitHub CLI (gh) en este equipo y comprueba que esté en PATH.",
+      )
+    Ok(CliFailed) =>
+      github_text(
+        locale, "Could not read GitHub credentials. Check gh auth status on this host.",
+        "无法读取 GitHub 凭据，请在目标主机运行 gh auth status 检查。",
+        "無法讀取 GitHub 憑證，請在目標主機執行 gh auth status 檢查。",
+        "GitHub の認証情報を読み取れません。このホストで gh auth status を確認してください。",
+        "No se pudieron leer las credenciales de GitHub. Comprueba gh auth status en este equipo.",
+      )
+    _ => github_failure(locale, Malformed)
   }
-  let reply = @interop.bridge_request(channel, @commands.github_import, payload)
-  if reply.status == 403 &&
-    reply.data is { "sso_url": url, .. } &&
-    github_link(url) is Some(_) {
-    return reply.data
-  }
-  @cloud_client.check_status(reply.status)
-  reply.data
 }
 
 ///|
 fn finish_github_import(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-  host : @interop.ChannelId?,
-  epoch : Int32,
-  id : String,
-  reply : Result[Json, @cloud_client.Failure],
+  context : GithubImportContext,
+  reply : Result[@protocol.GithubImportReply, @cloud_client.Failure],
 ) -> (@cmd.Cmd, Model) {
-  guard host is Some(_) || epoch == model.cloud.epoch else {
+  guard context.host is Some(_) || context.epoch == model.cloud.epoch else {
     return (@cmd.none, model)
   }
-  let current = model.pending_project_adoption == Some(Importing(host, id))
+  let current = model.pending_project_adoption == Some(Importing(context))
   let model = if current {
     { ..model, pending_project_adoption: None, }
   } else {
     model
   }
-  if reply is Ok({ "id": String(project), "name": String(name), .. }) &&
-    !project.is_empty() {
+  let picker = model.github_import.filter(p => p.context == context)
+  if reply is Ok(Project(project)) {
     if current {
-      return open_github_project(dispatch, model, host, project, name)
+      return open_github_project(dispatch, model, context.host, project)
     }
-    // Hosts broadcast their new catalogs. Refresh Cloud without moving
-    // the user away from a newer conversation.
-    return if host is None {
+    // Navigation superseded this import. Retire only its own picker.
+    let model = if picker is Some(_) {
+      { ..model, github_import: None, }
+    } else {
+      model
+    }
+    return if context.host is None {
       update_cloud(dispatch, @cloud.Refresh, model)
     } else {
       (@cmd.none, model)
     }
   }
-  let failure = match reply {
-    Err(error) => error
-    Ok(_) => @cloud_client.Malformed
+  let message = github_reply_error(model.locale, reply)
+  let model = if picker is Some(p) {
+    {
+      ..model,
+      github_import: Some({ ..p, busy: None, error: Some(message), }),
+    }
+  } else {
+    model
   }
-  let message = github_failure(model.locale, failure)
-  if model.github_import is Some(p) &&
-    p.dialog_id == id &&
-    (
-      p.native_open ||
-      model.select_menu is Some(TrayProjectMenu(github_open=true, ..))
-    ) {
-    let picker = { ..p, busy: None, error: Some(message), }
-    return (@cmd.none, { ..model, github_import: Some(picker), })
-  }
-  return model.notify_error(dispatch, message)
+  // A delayed hover dismissal can remove the inline error at any time.
+  model.notify_error(dispatch, message)
 }
 
 ///|
@@ -425,10 +402,10 @@ fn open_github_project(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   host : @interop.ChannelId?,
-  id : String,
-  name : String,
+  project : @workspace_types.Project,
 ) -> (@cmd.Cmd, Model) {
   let closed = { ..model, github_import: None, select_menu: None, }
+  let id = project.id.0
   if host is Some(channel) {
     guard @resource.of_path(channel, id) is Some(root) else {
       return closed.notify_error(
@@ -440,10 +417,6 @@ fn open_github_project(
   }
   guard closed.cloud_account() is Some(account) else {
     return (@cmd.none, closed)
-  }
-  let project = @workspace_types.Project::{
-    id: @workspace_types.ProjectId(id),
-    name,
   }
   let (refresh, next) = update_cloud(dispatch, @cloud.Refresh, {
     ..closed,
@@ -519,6 +492,12 @@ fn github_failure(
         locale, "Import timed out. Retry to check the result.", "导入超时，请重试以确认结果。",
         "匯入逾時，請重試以確認結果。", "タイムアウトしました。再試行してください。",
         "Se agotó el tiempo. Reintenta para comprobar el resultado.",
+      )
+    Http(_) | Malformed =>
+      github_text(
+        locale, "GitHub request failed. Try again.", "GitHub 请求失败，请重试。",
+        "GitHub 請求失敗，請重試。", "GitHub へのリクエストに失敗しました。もう一度お試しください。",
+        "Falló la solicitud a GitHub. Inténtalo de nuevo.",
       )
     _ => failure.text(locale)
   }
@@ -705,7 +684,7 @@ fn github_import_view(
   } else if p.loading_repos {
     body.push(@project_picker.picker_empty(loading))
   }
-  if p.selected is Some(_) && !p.branches.is_empty() {
+  if p.branch_repository() is Some(_) {
     let branch_controls = [@html.span(github_branch_label(locale)), branch]
     if p.next_branch_page is Some(_) {
       branch_controls.push(
@@ -799,8 +778,8 @@ fn github_import_view(
       ),
     )
   }
-  let creating = p.busy is Some(Create(_, _))
-  let caption = if p.busy is Some(Create(repo, branch)) {
+  let creating = p.importing()
+  let caption = if p.busy is Some(Import(repo, branch)) {
     text("Preparing", "正在准备", "正在準備", "準備中", "Preparando") +
     " " +
     repo +
@@ -843,7 +822,7 @@ fn github_import_view(
           text("Cancel", "取消", "取消", "キャンセル", "Cancelar"),
         ),
         @rui.button(
-          disabled=busy || p.selected is None || p.branches.is_empty(),
+          disabled=busy || p.branch_repository() is None,
           on_click=emit(Confirm),
           caption,
         ),

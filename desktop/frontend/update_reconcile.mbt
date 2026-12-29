@@ -510,9 +510,10 @@ fn reconcile_transient_overlays(
     (
       (
         !(model.select_menu is Some(TrayProjectMenu(github_open=true, ..))) &&
-        model.pending_project_adoption != Some(Importing(p.host, p.dialog_id))
+        model.pending_project_adoption != Some(Importing(p.context))
       ) ||
-      p.host != (if model.tray_in_cloud() { None } else { Some(model.focused) })
+      p.context.host !=
+      (if model.tray_in_cloud() { None } else { Some(model.focused) })
     ) {
     { ..model, github_import: None, }
   } else {
@@ -553,7 +554,7 @@ fn reconcile_transient_overlays(
   let model = if model.cloud.epoch != previous.cloud.epoch {
     {
       ..model,
-      github_import: model.github_import.filter(p => p.host is Some(_)),
+      github_import: model.github_import.filter(p => p.context.host is Some(_)),
       cloud_project_editor: None,
       cloud_connectors: @connectors.State::empty(),
     }
@@ -904,6 +905,27 @@ fn reconcile_update(
   } else {
     model
   }
+  // A disconnected bridge may never answer its outstanding list request.
+  // Retire the switch before a reconnect can deliver an unrelated catalog.
+  let (switch_cmd, model) = if model.pending_project_adoption is Some(pending) &&
+    pending.host() is Some(channel) &&
+    model.device_state(channel) is Some(dev) &&
+    !(dev.bridge is Connected) {
+    let released = { ..model, pending_project_adoption: None, }
+    if pending is AwaitingCatalog(_, _) {
+      released
+      .replace_device({
+        ..dev,
+        projects_request_generation: dev.projects_request_generation + 1,
+      })
+      .notify_notice(dispatch, ProjectSwitchDisconnected)
+    } else {
+      // Registration and checkout failures have their own error replies.
+      (@cmd.none, released)
+    }
+  } else {
+    (@cmd.none, model)
+  }
   let model = reconcile_transient_overlays(msg, previous, model)
   let dialogs_cmd = sync_native_dialogs(previous, model)
   let connectors_cmd = if model.settings_connectors_visible() &&
@@ -933,9 +955,9 @@ fn reconcile_update(
   )
   (
     @cmd.batch([
-      directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, connectors_cmd,
-      preferences_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd, right_panel_cmd,
-      overview_terminal_jobs_cmd, browser_preview_cmd,
+      switch_cmd, directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd,
+      connectors_cmd, preferences_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd,
+      right_panel_cmd, overview_terminal_jobs_cmd, browser_preview_cmd,
     ]),
     model,
   )

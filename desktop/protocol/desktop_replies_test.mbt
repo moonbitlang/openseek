@@ -2212,3 +2212,52 @@ test "update restart outcomes, interruption and large byte counts round-trip" {
     progress,
   )
 }
+
+///|
+test "GitHub import validates successful replies and preserves typed errors" {
+  let request : @protocol.GithubImportRequest = Reopen("example/core")
+  let restored : @protocol.GithubImportRequest = @json.from_json(
+    ToJson::to_json(request),
+  )
+  @debug.assert_eq(restored, request)
+  for
+    wire in (
+      [
+        { "kind": "project", "id": "", "name": "example/core" },
+        { "kind": "branches", "data": { "branches": [42], "has_more": false } },
+        { "kind": "repositories", "data": null },
+        { "kind": "failed", "status": 200 },
+        { "status": 200, "data": null },
+      ] : Array[Json]) {
+    assert_true(
+      refused(() => {
+        let _ : @protocol.GithubImportReply = @json.from_json(wire)
+      }),
+    )
+  }
+  for
+    reply in (
+      [
+        Project({ id: ProjectId("/core"), name: "example/core", }),
+        Repositories({
+          connected: true,
+          repos: [],
+          has_more: false,
+          authorize_url: "",
+          login: None,
+          partial: false,
+          sso_url: None,
+        }),
+        Branches({ branches: ["main"], has_more: false, }),
+        Detached,
+        CliUnavailable,
+        CliFailed,
+        Failed(403, Some("https://github.com/sso")),
+        Failed(502, None),
+      ] : Array[@protocol.GithubImportReply]) {
+    let decoded : @protocol.GithubImportReply = @json.from_json(
+      ToJson::to_json(reply),
+    )
+    @debug.assert_eq(ToJson::to_json(decoded), ToJson::to_json(reply))
+  }
+}

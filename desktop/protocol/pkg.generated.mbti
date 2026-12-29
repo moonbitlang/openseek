@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 37
+pub const HostProtocolRevision : Int32 = 38
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -1086,9 +1086,14 @@ pub fn GithubDraftsKey::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubDraftsKey
 pub impl @json.ToJson for GithubDraftsKey
 
-pub(all) struct GithubImportReply {
-  status : Int32
-  data : @json.Json
+pub(all) enum GithubImportReply {
+  Repositories(@moonbitlang/moonbit365_workspace/github/types.RepositoryPage)
+  Branches(@moonbitlang/moonbit365_workspace/github/types.BranchPage)
+  Project(@moonbitlang/moonbit365_workspace/types.Project)
+  Detached
+  CliUnavailable
+  CliFailed
+  Failed(Int32, String?)
 }
 pub impl @json.FromJson for GithubImportReply
 pub impl @json.ToJson for GithubImportReply
@@ -1097,6 +1102,7 @@ pub impl @json.ToJson for GithubImportReply
 pub(all) enum GithubImportRequest {
   Repositories(Int32)
   Branches(String, Int32)
+  Reopen(String)
   Import(String, String)
 }
 pub impl @json.FromJson for GithubImportRequest
