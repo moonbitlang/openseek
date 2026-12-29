@@ -1192,7 +1192,7 @@ fn render_tray_github_subpane(
 
   let busy = p.busy is Some(_)
   let rows : Array[@html.Html] = []
-  if !(p.step is Branches(_)) && (p.connected || p.authorize is None) {
+  if !(p.step is Branches(_)) {
     let refresh_label = @sidebar_messages.text(locale, Refresh)
     rows.push(
       @html.div(class="session-tray-subpane-header", [
@@ -1367,20 +1367,26 @@ fn render_tray_github_subpane(
     rows.push(@html.div(class="session-tray-scroll-list", repo_buttons))
   } else if p.authorize is Some(_) &&
     model.connector_panel(p.context.host) is Some((owner, state)) {
+    let emit = dispatch.map(msg => Connectors(owner, msg))
+    let connector = state.filter(row => p.matches_connector(row))
     rows.push(
-      @html.div(class="session-tray-connector-box", [
-        tray_subpane_back_button(locale, tray_emit),
-        state
-        .filter(row => p.matches_connector(row))
-        .connect_view(
-          dispatch.map(msg => Connectors(owner, msg)),
-          locale,
-          id="session-tray-github-connect",
-          label=github_text(
-            locale, "Connect GitHub", "连接 GitHub", "連接 GitHub", "GitHub に接続",
-            "Conectar GitHub",
-          ),
-        ),
+      @html.div(class="session-tray-scroll-list", [
+        connector.connect_view(emit, locale, action => {
+          tray_option(
+            id="session-tray-github-connect",
+            title=if action is Some(Refresh) {
+              shell_text(locale, RetryLabel)
+            } else {
+              github_text(
+                locale, "Connect GitHub", "连接 GitHub", "連接 GitHub", "GitHub に接続",
+                "Conectar GitHub",
+              )
+            },
+            leading=tray_icon(@icons.icon_github),
+            disabled=action is None,
+            on_click=action.map_or(@cmd.none, msg => emit(msg)),
+          )
+        }),
       ]),
     )
   } else if p.loading_repos {

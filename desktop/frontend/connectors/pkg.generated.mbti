@@ -40,7 +40,7 @@ pub(all) enum Msg {
 
 #derive(Eq)
 type State
-pub fn State::connect_view(Self, @cmd.Emit[Msg], @i18n.Locale, id~ : String, label~ : String) -> @html.Html
+pub fn State::connect_view(Self, @cmd.Emit[Msg], @i18n.Locale, (Msg?) -> @html.Html) -> @html.Html
 pub fn State::empty() -> Self
 pub fn State::filter(Self, (@types.ConnectorInfo) -> Bool) -> Self
 pub fn State::form(Self, @i18n.Locale, cloud? : Bool, disconnected? : Bool) -> Form

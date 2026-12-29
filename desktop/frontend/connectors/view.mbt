@@ -47,8 +47,7 @@ pub fn State::connect_view(
   self : State,
   emit : @cmd.Emit[Msg],
   locale : @i18n.Locale,
-  id~ : String,
-  label~ : String,
+  option : (Msg?) -> @html.Html,
 ) -> @html.Html {
   let server = self.rows.get(0)
   if self.operation is Waiting(active, auth) &&
@@ -60,31 +59,18 @@ pub fn State::connect_view(
     Some(_) => self.error
     None => server.bind(row => row.error)
   }
-  let action : Msg = server.map_or(Refresh, row => Connect(row.id))
-  let retry = server is None && (self.is_empty() || error is Some(_))
+  let action = match (self.operation, server) {
+    (Idle, Some(row)) => Some(Msg::Connect(row.id))
+    (Idle, None) if self.is_empty() || error is Some(_) => Some(Refresh)
+    _ => None
+  }
   @html.fragment([
     if error is Some(message) {
       @ui.inline_error(message, announce=Alert)
     } else {
       @html.nothing
     },
-    @rui.button(
-      id~,
-      disabled=!(self.operation is Idle) || (server is None && !retry),
-      on_click=emit(action),
-      if retry {
-        text(
-          locale,
-          en="Retry",
-          zh="重试",
-          tw="重試",
-          ja="再試行",
-          es="Reintentar",
-        )
-      } else {
-        label
-      },
-    ),
+    option(action),
   ])
 }
 
