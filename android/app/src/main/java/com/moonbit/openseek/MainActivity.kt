@@ -106,7 +106,6 @@ class MainActivity : ComponentActivity() {
     private var pendingBack: Long? = null
     private var imeOnScreen: () -> Boolean = { false }
     private var workspaceBarHeight by mutableIntStateOf(0)
-    private var documentBarExpanded by mutableStateOf(false)
     private val rendererGone get() = shell.hostRecovery?.reason == HostRecoveryReason.RENDER_PROCESS_GONE
 
     private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -422,21 +421,15 @@ class MainActivity : ComponentActivity() {
         val showHeader = shell.target == PresentationTarget.None && (currentCatalog != null || actions.isNotEmpty())
         var headerHeight by remember { mutableIntStateOf(0) }
         val webWorkspace = shell.webWorkspace
-        val activeDocumentToolbar = shell.documentToolbar?.takeIf { webWorkspace }
-        LaunchedEffect(activeDocumentToolbar?.file) {
-            if (activeDocumentToolbar == null) documentBarExpanded = false
-        }
-        val toolbarMode = if (activeDocumentToolbar != null) {
-            if (documentBarExpanded) "expanded" else "compact"
-        } else null
-        LaunchedEffect(shell.documentId, toolbarMode) {
+        val hasDocumentToolbar = shell.documentToolbar?.takeIf { webWorkspace } != null
+        LaunchedEffect(shell.documentId, hasDocumentToolbar) {
             val docId = shell.documentId
             if (!rendererGone && docId != null && ConsoleOrigin.contains(webView.url)) {
                 val quotedId = JSONObject.quote(docId)
-                val script = if (toolbarMode != null) {
+                val script = if (hasDocumentToolbar) {
                     "if(window.consoleMobileShellV2?.documentId===$quotedId){" +
                         "cancelAnimationFrame(document.documentElement.clearDocumentToolbar);" +
-                        "document.documentElement.dataset.documentToolbar='$toolbarMode';}"
+                        "document.documentElement.dataset.documentToolbar='compact';}"
                 } else {
                     "if(window.consoleMobileShellV2?.documentId===$quotedId){" +
                         "document.documentElement.clearDocumentToolbar=requestAnimationFrame(()=>{" +
@@ -567,18 +560,26 @@ class MainActivity : ComponentActivity() {
                     val doc = shell.documentToolbar
                     if (shell.webWorkspace && doc != null && webBar != null) {
                         val docToken = doc.token
+                        val docEdit: (String, String) -> Unit = { id, value ->
+                            if (shell.presentation === presentation) shell.documentEdit(docToken, id, value)
+                        }
+                        val docAction: (String) -> Unit = { id ->
+                            if (shell.presentation === presentation) shell.documentPerform(docToken, id)
+                        }
                         ConsoleDocumentBarOverlay(
                             state = doc,
                             editFailures = shell.documentEditFailureCount,
                             webOverlay = target.webOverlay,
-                            onEdit = { id, value ->
-                                if (shell.presentation === presentation) shell.documentEdit(docToken, id, value)
-                            },
-                            onAction = { id ->
-                                if (shell.presentation === presentation) shell.documentPerform(docToken, id)
-                            },
-                            onExpandedChanged = { documentBarExpanded = it },
+                            onEdit = docEdit,
+                            onAction = docAction,
                             contentModifier = webBar,
+                        )
+                        ConsoleDocumentPagingOverlay(
+                            state = doc,
+                            webOverlay = target.webOverlay,
+                            onEdit = docEdit,
+                            onAction = docAction,
+                            modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     } else {
                         shell.workspacePanel?.let {

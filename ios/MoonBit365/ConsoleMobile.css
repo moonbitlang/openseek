@@ -318,9 +318,6 @@ html[data-ios-transfer-glass="shown"] dialog[data-seekmoon-transfer]:modal {
         top: var(--document-toolbar-height);
         background: var(--color-bg-canvas);
     }
-    html[data-document-toolbar="expanded"] .content.panel-open > .right-panel-toggle {
-        margin-top: var(--document-toolbar-height);
-    }
 }
 
 /* The top-layer dialog keeps its original interactive DOM. Reveal the native
