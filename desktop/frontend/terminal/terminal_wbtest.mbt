@@ -901,10 +901,20 @@ test "a command whose open reply is uncertain reports cancelled instead of resto
 }
 
 ///|
+fn recording_emit(messages : Array[Msg]) -> @cmd.Emit[Msg] {
+  @cmd.Emit(msg => {
+    messages.push(msg)
+    @cmd.none
+  })
+}
+
+///|
 test "only a command tab still running owes a report when torn down" {
-  let (ctx, callbacks, _, emit) = command_fixture("abandoned-command")
+  let (ctx, callbacks, _, _) = command_fixture("abandoned-command")
+  let messages : Array[Msg] = []
+  let emit = recording_emit(messages)
   let input = closed_sync(ctx)
-  let opening = start_command(
+  let waiting = start_command(
     State::empty(),
     emit,
     callbacks,
@@ -912,7 +922,7 @@ test "only a command tab still running owes a report when torn down" {
     "s-1",
     "sleep 9",
   )
-  let tab = opening.tabs[0]
+  let tab = waiting.tabs[0]
   assert_true(tab.abandoned(emit) is Some(_))
   assert_true(
     { ..tab, phase: Running(test_session(ctx.channel, "pty-ab")), }.abandoned(
@@ -920,14 +930,22 @@ test "only a command tab still running owes a report when torn down" {
     )
     is Some(_),
   )
+  // Neither Waiting nor Running should report before taking its snapshot.
+  assert_true(messages.is_empty())
   assert_true({ ..tab, phase: Exited(code=0), }.abandoned(emit) is None)
   assert_true({ ..tab, command: None, }.abandoned(emit) is None)
+  let shell = {
+    ..tab,
+    command: None,
+    phase: Opening(sent_size={ cols: 80, rows: 24, }),
+  }
+  assert_true(shell.abandoned(emit) is None)
   // Closing it retires the tab like any other.
   let (_, closed) = update(
     emit,
     callbacks,
     TabClosed(key=tab.key),
-    opening,
+    waiting,
     input,
   )
   assert_true(closed.tabs.is_empty())
@@ -1089,7 +1107,7 @@ test "pre-open resizes update tab size independently of sent_size" {
 }
 
 ///|
-test "closing Opening tab ignores late OpenFailed and prunes obsolete early exits" {
+test "abandoning an opening command reports truncated output and ignores late OpenFailed" {
   let (ctx, callbacks, rec, emit) = command_fixture("late-open-fail")
   let input = closed_sync(ctx)
   let opening = start_command(
@@ -1122,20 +1140,36 @@ test "closing Opening tab ignores late OpenFailed and prunes obsolete early exit
     input,
   )
   assert_eq(with_early.exited_before_open.length(), 1)
-  // User closes the opening command tab; obsolete early exits are pruned.
-  let (_, closed) = update(emit, callbacks, TabClosed(key~), with_early, input)
-  assert_true(closed.tabs.is_empty())
-  assert_true(closed.exited_before_open.is_empty())
-  // Late OpenFailed must not emit CommandNotStarted.
-  let (_, after_fail) = update(
-    emit,
-    callbacks,
-    OpenFailed(key~, message="late failure", uncertain=false),
-    closed,
-    input,
-  )
-  assert_true(after_fail == closed)
-  assert_true(rec.not_started.is_empty())
+  // Output may already be buffered even without an early exit. Neither
+  // teardown can attribute a PTY (or its exit code) to this tab yet.
+  let cases : Array[(State, Msg)] = [
+    (with_early, TabClosed(key~)),
+    (opening, External(Command::disconnect_host(channel=Local))),
+  ]
+  for (before, action) in cases {
+    let messages : Array[Msg] = []
+    let record = recording_emit(messages)
+    let (_, closed) = update(record, callbacks, action, before, input)
+    assert_true(closed.tabs.is_empty())
+    assert_true(closed.exited_before_open.is_empty())
+    assert_true(
+      messages
+      is [
+        CommandFinished(shell="s-1", exit_code=None, output="", truncated=true),
+      ],
+    )
+    // Late OpenFailed must not restore the draft or report a second result.
+    let (_, after_fail) = update(
+      record,
+      callbacks,
+      OpenFailed(key~, message="late failure", uncertain=false),
+      closed,
+      input,
+    )
+    assert_true(after_fail == closed)
+    assert_true(rec.not_started.is_empty())
+    assert_eq(messages.length(), 1)
+  }
 }
 
 ///|
