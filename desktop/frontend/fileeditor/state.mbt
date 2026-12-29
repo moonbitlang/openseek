@@ -1054,12 +1054,12 @@ fn Ctx::cloud_file_target(
   self : Ctx,
   path : @common.Uri,
 ) -> (@protocol.CloudFileScope, @pathx.Relative)? {
-  if self.relative(path) is Some(relative) && !relative.is_root() {
+  if self.root() is Some(root) &&
+    @resource.relative_file_to(path, root) is Some(relative) {
     return Some((Workspace, relative))
   }
   if self.cloud_artifact_root() is Some(root) &&
-    @resource.relative_to(path, root) is Some(relative) &&
-    !relative.is_root() {
+    @resource.relative_file_to(path, root) is Some(relative) {
     return Some((Artifact, relative))
   }
   None

@@ -140,15 +140,6 @@ fn Model::ready_workspace_root(self : Model) -> @common.Uri? {
 }
 
 ///|
-/// A file must belong to this root's owner and be a strict descendant.
-fn workspace_file_relative(
-  root : @common.Uri,
-  resource : @common.Uri,
-) -> @pathx.Relative? {
-  @resource.relative_to(resource, root).filter(path => !path.is_root())
-}
-
-///|
 /// Navigation data stays in the frontend while the host classifies the file.
 /// A composer action may target a parked conversation; return_to records the
 /// conversation that must remain on screen when that reply arrives.
@@ -267,14 +258,12 @@ fn Model::reveal_file_target(
   }
   if path.has_prefix("openseek://") {
     let parsed = @common.Uri::parse(path) catch { _ => return None }
-    return active.placement
-      .bind(placement => placement.checkout_root())
-      .bind(root => {
-        match @resource.relative_to(parsed, root) {
-          Some(relative) if !relative.is_root() => Some((root, relative.0))
-          _ => None
-        }
-      })
+    guard active.placement is Some(placement) &&
+      placement.checkout_root() is Some(root) &&
+      @resource.relative_file_to(parsed, root) is Some(relative) else {
+      return None
+    }
+    return Some((root, relative.0))
   }
   let office = @office_location.parse(path)
   let without_office = office.map(reference => reference.path).unwrap_or(path)

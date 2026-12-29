@@ -30,14 +30,13 @@ fn NavigationContext::target(
   self : NavigationContext,
   absolute : @common.Uri,
 ) -> (String, @pathx.Relative)? {
-  if @resource.relative_to(absolute, self.root) is Some(path) && !path.is_root() {
+  if @resource.relative_file_to(absolute, self.root) is Some(path) {
     return Some(("workspace", path))
   }
   guard self.owner is @interop.Cloud(account~, session~) &&
     @resource.cloud_stdlib_root(@cloud.cloud_origin, account, session)
     is Some(root) &&
-    @resource.relative_to(absolute, root) is Some(path) &&
-    !path.is_root() else {
+    @resource.relative_file_to(absolute, root) is Some(path) else {
     return None
   }
   Some(("stdlib", path))

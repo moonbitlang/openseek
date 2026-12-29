@@ -861,12 +861,9 @@ fn conversation_relative(
     // workspace-relative interpretation.
     return Some(Relative(path))
   }
-  if model.conversation_root(conv) is Some(root) &&
-    @resource.relative_to(absolute, root) is Some(rest) &&
-    !rest.is_root() {
-    return Some(rest)
-  }
-  None
+  model
+  .conversation_root(conv)
+  .bind(root => @resource.relative_file_to(absolute, root))
 }
 
 ///|
@@ -4011,7 +4008,7 @@ fn update_msg(
         _ => return (@cmd.none, model)
       }
       guard model.ready_workspace_root() is Some(root) &&
-        workspace_file_relative(root, parsed) is Some(relative) else {
+        @resource.relative_file_to(parsed, root) is Some(relative) else {
         return (@cmd.none, model)
       }
       if model.cloud_selected() {

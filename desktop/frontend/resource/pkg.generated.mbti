@@ -30,6 +30,8 @@ pub fn of_path(@interop.ChannelId, String) -> @common.Uri?
 
 pub fn path_for(@common.Uri, @interop.ChannelId) -> String?
 
+pub fn relative_file_to(@common.Uri, @common.Uri) -> @pathx.Relative?
+
 pub fn relative_to(@common.Uri, @common.Uri) -> @pathx.Relative?
 
 // Errors
