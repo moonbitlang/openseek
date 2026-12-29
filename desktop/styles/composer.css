@@ -25,6 +25,12 @@ main>.cloud-icp-filing {
   padding: 0 var(--conversation-inline-inset) max(6px, env(safe-area-inset-bottom, 0px));
 }
 
+/* Leave room for the composer when a mobile keyboard shortens the viewport. */
+main>.cloud-icp-filing:has(.cloud-operator) {
+  max-height: 30dvh;
+  overflow-y: auto;
+}
+
 .cloud-icp-filing-inner {
   display: flex;
   flex-wrap: wrap;
@@ -39,6 +45,29 @@ main>.cloud-icp-filing {
 
 .cloud-home>.cloud-icp-filing>.cloud-icp-filing-inner {
   max-width: none;
+}
+
+.cloud-operator {
+  width: 100%;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  text-wrap: balance;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.cloud-operator address {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: var(--space-4);
+  font-style: normal;
+}
+
+.cloud-operator a {
+  color: inherit;
+  text-underline-offset: 0.15em;
+  white-space: nowrap;
 }
 
 .cloud-icp-filing-sep {
@@ -61,7 +90,7 @@ main>.cloud-icp-filing {
   color: var(--color-text-secondary);
 }
 
-.cloud-icp-filing-inner>a:focus-visible {
+.cloud-icp-filing-inner a:focus-visible {
   color: var(--color-text-primary);
   box-shadow: 0 0 0 2px var(--color-focus-ring);
 }
