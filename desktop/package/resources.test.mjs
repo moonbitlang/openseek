@@ -70,7 +70,7 @@ test("package checked-in docs and workflows; edits change the resource snapshot"
     await assert.rejects(stageResources(staged, join(temp, "bad-sidecar")), /Invalid JSON/);
     await writeFile(
       join(staged, "skills/moonbitlang-typst/.mooncakes.json"),
-      JSON.stringify({ kind: "standalone", module: "other/typst", version: "0.1.18" }),
+      JSON.stringify({ kind: "standalone", module: "other/typst", version: "0.2.0" }),
     );
     await assert.rejects(stageResources(staged, join(temp, "wrong-sidecar")), /Unexpected metadata/);
     await writeFile(join(staged, "skills/moonbitlang-typst/.mooncakes.json"), originalSidecar);

@@ -9,24 +9,26 @@ description: >-
 
 # typst.mbt
 
-Run this port with `moonx moonbitlang/typst/cmd -- ...`
-(`moonbitlang/typst/cli` is the same program, kept for compatibility). A
+Run this port with `moonx moonbitlang/typst/cli -- ...`. A
 separately installed `typst` executable may be a different implementation.
 Read the CLI help for commands, arguments and examples:
 
 ```sh
-moonx moonbitlang/typst/cmd -- --help
-moonx moonbitlang/typst/cmd -- <command> --help
-moonx moonbitlang/typst/cmd -- compile --source-map embed deck.typ deck.pptx
-moonx moonbitlang/typst/cmd -- compile --source-map embed deck.typ deck.pdf
+moonx moonbitlang/typst/cli -- --help
+moonx moonbitlang/typst/cli -- <command> --help
+moonx moonbitlang/typst/cli -- compile deck.typ deck.pptx
+moonx moonbitlang/typst/cli -- compile deck.typ deck.pdf
 ```
 
-Pass `--source-map embed` by default when compiling PDF or PPTX outputs so the
-generated artifact embeds `typst.sourcemap.json` linking rendered text back to
-its `.typ` source without leaving extra sidecar files in the workspace. When
-compiling from a subdirectory or writing outputs outside the `.typ` directory,
-pass `--root <workspace-root>` so embedded source paths resolve from the
-workspace root.
+To set the PDF `/Creator` field, pass `--pdf-creator "My App"` to `compile` or `watch`. To omit it, pass `--pdf-creator ""`.
+
+For source navigation in a PDF, PPTX or HTML document, pass `--source-map embed` to `compile` or `watch`. Set `--root` to the workspace directory. Maps share project-relative paths and source digests, not source text. If the PDF profile forbids attachments or the map should stay separate, use `--source-map sidecar` and keep `<output>.sourcemap.json` alongside the unchanged output file.
+
+```sh
+moonx moonbitlang/typst/cli -- compile --root . --source-map embed main.typ main.pdf
+moonx moonbitlang/typst/cli -- watch --root . --source-map sidecar deck.typ deck.pptx
+moonx moonbitlang/typst/cli -- compile --root . --features html --source-map sidecar main.typ main.html
+```
 
 ## Limits not explained by the upstream help
 
@@ -37,5 +39,4 @@ workspace root.
 - HTML watching requires `--no-serve`; the built-in HTTP server is unavailable.
 - `moonx` runs this CLI on Wasm, where stdout supports text only. Write PDF,
   PNG and PPTX output to files.
-- On Wasm, the local time zone is UTC, and file watching cannot detect
-  replacement of a symlink's target.
+- On Wasm, the local time zone is UTC.

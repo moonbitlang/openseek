@@ -701,11 +701,11 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Compile with the MoonBit Typst CLI
           #|      #|
-          #|      #|Read the `typst` skill for CLI options and Wasm runtime limits, and check `guide:slides/typst-syntax-cautions` before writing Typst markup. Compile `.typ` slide source directly to `.pptx` or `.pdf` with `moonx moonbitlang/typst/cmd`, passing `--source-map embed` by default so the output embeds `typst.sourcemap.json` without creating sidecar files:
+          #|      #|Read the `typst` skill for CLI options and Wasm runtime limits, and check `guide:slides/typst-syntax-cautions` before writing Typst markup. Compile `.typ` slide source directly to `.pptx` or `.pdf` with `moonx moonbitlang/typst/cli`, passing `--source-map embed` by default so the output embeds `typst.sourcemap.json` without creating sidecar files:
           #|      #|
           #|      #|```sh
-          #|      #|moonx moonbitlang/typst/cmd -- compile --source-map embed slide.typ slide.pptx
-          #|      #|moonx moonbitlang/typst/cmd -- compile --source-map embed slide.typ slide.pdf
+          #|      #|moonx moonbitlang/typst/cli -- compile --source-map embed slide.typ slide.pptx
+          #|      #|moonx moonbitlang/typst/cli -- compile --source-map embed slide.typ slide.pdf
           #|      #|```
           #|      #|
           #|      #|Run this from the directory containing `slide.typ`. `moonx` resolves and runs the CLI; there is no need to search SDK caches or create a MoonBit project.
@@ -730,7 +730,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|
           #|      #|## Finding Local Fonts
           #|      #|
-          #|      #|When you need to set a specific font in a Typst document, list the fonts available on the device with `moonx moonbitlang/typst/cmd -- fonts` and filter the output in your script (for example, matching `SC` for Simplified Chinese fonts).
+          #|      #|When you need to set a specific font in a Typst document, list the fonts available on the device with `moonx moonbitlang/typst/cli -- fonts` and filter the output in your script (for example, matching `SC` for Simplified Chinese fonts).
           #|      #|
           #|    )
           #|    "slides/typst-syntax-cautions" => (
@@ -785,7 +785,7 @@ fn bundled_workflow(name : StringView) -> String? {
           #|      #|$dots.c$ // ⋯ (centered ellipsis)
           #|      #|```
           #|      #|
-          #|      #|For other symbols you are unsure about, validate a code snippet with a command such as `moonx moonbitlang/typst/cmd -- eval '$dots$'`, or consult the [official symbol table](https://typst.app/docs/reference/symbols/sym/).
+          #|      #|For other symbols you are unsure about, validate a code snippet with a command such as `moonx moonbitlang/typst/cli -- eval '$dots$'`, or consult the [official symbol table](https://typst.app/docs/reference/symbols/sym/).
           #|      #|
           #|    )
           #|    "slides/typst-touying" => (
