@@ -5,23 +5,45 @@
 // host still holds the registry's serialization lock.
 
 ///|
+fn Workspace::from_project(
+  channel : @interop.ChannelId,
+  project : @workspace_types.Project,
+) -> Workspace? {
+  @resource.of_path(channel, project.id.0).map(uri => {
+    Workspace(uri, name=project.name)
+  })
+}
+
+///|
 fn fetch_projects(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   connection_generation : Int32,
   request_generation : Int32,
   previous_missing? : Array[@common.Uri],
+  for_switch~ : Bool = false,
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
+      fn failed(message : String) -> Unit {
+        scheduler.add(
+          dispatch(
+            ProjectsLoadFailed(
+              message~,
+              connection_generation~,
+              request_generation~,
+            ),
+          ),
+        )
+      }
       let reply = @interop.bridge_request(
         channel,
         @commands.workspace_list,
         @protocol.EmptyPayload::NoPayload,
       ) catch {
         error => {
-          if @interop.bridge_connection_lost(channel, error) {
+          if !for_switch && @interop.bridge_connection_lost(channel, error) {
             return
           }
           WorkspaceError(@interop.bridge_error_text(error))
@@ -32,26 +54,21 @@ fn fetch_projects(
         reply {
         Workspaces(listed, missing~, chat_root~, conversation_workspace~) =>
           (listed, missing, chat_root, conversation_workspace)
-        WorkspaceError(message) => {
-          scheduler.add(
-            dispatch(
-              ProjectsLoadFailed(
-                message~,
-                connection_generation~,
-                request_generation~,
-              ),
-            ),
-          )
+        WorkspaceError(message) => return failed(message)
+      }
+      let projects : Array[Workspace] = []
+      let missing = []
+      for project in listed {
+        guard Workspace::from_project(channel, project) is Some(resource) else {
+          if for_switch {
+            failed("Invalid project path in workspace.list")
+          }
           return
         }
-      }
-      let projects : Array[@common.Uri] = []
-      let missing = []
-      for path in listed {
-        guard @resource.of_path(channel, path) is Some(resource) else { return }
         projects.push(resource)
-        if channel is (Local | Remote("host")) && missing_paths.contains(path) {
-          missing.push(resource)
+        if channel is (Local | Remote("host")) &&
+          missing_paths.contains(project.id.0) {
+          missing.push(resource.uri)
         }
       }
       // Returning from another app only needs a catalog refresh if a
@@ -61,7 +78,12 @@ fn fetch_projects(
       }
       let chat_root : Result[@common.Uri, String]? = match chat_root {
         Some(Ready(path)) => {
-          guard @resource.of_path(channel, path) is Some(root) else { return }
+          guard @resource.of_path(channel, path) is Some(root) else {
+            if for_switch {
+              failed("Invalid chat root in workspace.list")
+            }
+            return
+          }
           Some(Ok(root))
         }
         Some(Failed(message)) => Some(Err(message))
@@ -92,13 +114,21 @@ fn add_project(
   channel : @interop.ChannelId,
   path : String,
 ) -> @cmd.Cmd {
-  project_action(
-    dispatch,
-    channel,
-    @commands.workspace_add,
-    { path, },
-    report_added=true,
-  )
+  @cmd.perform(msg => dispatch(FromDevice(channel, msg)), () => {
+    let reply = @interop.bridge_request(channel, @commands.workspace_add, {
+      path,
+    }) catch {
+      error => return ProjectFailed(@interop.bridge_error_text(error))
+    }
+    match reply {
+      WorkspaceError(message) => ProjectFailed(message)
+      Added(project) =>
+        match Workspace::from_project(channel, project) {
+          Some(target) => ProjectAddCommitted(requested=path, target)
+          None => ProjectFailed("Invalid project path in workspace.add")
+        }
+    }
+  })
 }
 
 ///|
@@ -107,7 +137,20 @@ fn remove_project(
   channel : @interop.ChannelId,
   path : String,
 ) -> @cmd.Cmd {
-  project_action(dispatch, channel, @commands.workspace_remove, { path, })
+  @cmd.perform(
+    (reply : @protocol.WorkspacesReply) => {
+      match reply {
+        WorkspaceError(message) =>
+          dispatch(FromDevice(channel, ProjectFailed(message)))
+        Workspaces(_, ..) => @cmd.none
+      }
+    },
+    () => {
+      @interop.bridge_request(channel, @commands.workspace_remove, { path, }) catch {
+        error => WorkspaceError(@interop.bridge_error_text(error))
+      }
+    },
+  )
 }
 
 ///|
@@ -202,89 +245,13 @@ fn reorder_projects(
 }
 
 ///|
-fn project_action(
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  command : @commands.Command[
-    @protocol.WorkspacePayload,
-    @protocol.WorkspacesReply,
-  ],
-  payload : @protocol.WorkspacePayload,
-  report_added~ : Bool = false,
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      project_action_into(
-        scheduler,
-        dispatch,
-        channel,
-        command,
-        payload,
-        report_added~,
-      )
-    })
-    |> ignore
-  })
-}
-
-///|
-async fn project_action_into(
-  scheduler : &@cmd.Scheduler,
-  dispatch : @cmd.Emit[Msg],
-  channel : @interop.ChannelId,
-  command : @commands.Command[
-    @protocol.WorkspacePayload,
-    @protocol.WorkspacesReply,
-  ],
-  payload : @protocol.WorkspacePayload,
-  report_added~ : Bool,
-) -> Unit noraise {
-  let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
-  let reply = @interop.bridge_request(channel, command, payload) catch {
-    error => {
-      scheduler.add(dispatch(ProjectFailed(@interop.bridge_error_text(error))))
-      return
-    }
-  }
-  match reply {
-    WorkspaceError(message) => scheduler.add(dispatch(ProjectFailed(message)))
-    // Success is published to every client as canonical `workspace.changed`
-    // from the registry commit seam. The RPC response carries no newer
-    // ordering information and must not touch the fenced list state — but
-    // for an add it is the one reply causally tied to our own commit, so
-    // it alone may resolve which row a pending add-and-focus is about.
-    Workspaces(listed, ..) =>
-      if report_added {
-        let committed : Array[@common.Uri] = []
-        for path in listed {
-          guard @resource.of_path(channel, path) is Some(resource) else {
-            // An unreadable reply resolves nothing; the empty report lets
-            // the pending focus stand down instead of waiting forever.
-            scheduler.add(
-              dispatch(ProjectAddCommitted(added=payload.path, paths=[])),
-            )
-            return
-          }
-          committed.push(resource)
-        }
-        scheduler.add(
-          dispatch(ProjectAddCommitted(added=payload.path, paths=committed)),
-        )
-      }
-  }
-}
-
-// Tests below cover the update handlers that place conversations into
-// projects. Display labels are derived from resource URIs in `@resource`.
-
-///|
 test "missing local projects keep their row but cannot start drafts until restored" {
   let dispatch = test_dispatch()
   let gone = @interop.ChannelId::Local.test_project()
   let healthy = @interop.ChannelId::Local.test_resource("/other")
   fn listed(missing) {
     ProjectsLoaded(
-      [gone, healthy],
+      [Workspace(gone, name="org/core"), Workspace(healthy)],
       missing~,
       conversation_workspace=None,
       connection_generation=0,
@@ -294,11 +261,12 @@ test "missing local projects keep their row but cannot start drafts until restor
   }
   let (_, model) = update_dev(dispatch, listed([gone]), test_model())
   let rows = model.work_project_inputs(model.dev())
+  assert_eq(model.host_project_label(Local, gone), "org/core")
   assert_true(rows[0].kind is MissingWorkspace && !rows[0].can_start)
   assert_true(rows[1].kind is Workspace && rows[1].can_start)
   assert_eq(model.dev().draft_store(), Some(healthy))
   assert_eq(model.dev().target_store(), Some(healthy))
-  assert_eq(model.host_projects_for_channel(Local), [healthy])
+  assert_eq(model.host_projects_for_channel(Local).map(ws => ws.uri), [healthy])
   assert_true(
     model.composer_input().presentation.primary_action is Send(available=false),
   )
@@ -313,13 +281,28 @@ test "missing local projects keep their row but cannot start drafts until restor
   )
   let (_, reordered) = update_dev(
     dispatch,
-    ProjectsChanged([healthy, gone], chat_root=None),
+    ProjectsChanged(
+      [Workspace(healthy), Workspace(gone, name="org/core")],
+      chat_root=None,
+    ),
     model,
   )
   assert_true(reordered.dev().project_missing(gone))
+  assert_eq(reordered.host_project_label(Local, gone), "org/core")
+  let (_, reopened) = open_registered_project(
+    dispatch,
+    reordered,
+    Local,
+    Workspace(gone, name="org/core"),
+  )
+  assert_false(reopened.dev().project_missing(gone))
+  assert_true(
+    reopened.composer_input().presentation.primary_action
+    is Send(available=true),
+  )
   let (_, detached) = update_dev(
     dispatch,
-    ProjectsChanged([healthy], chat_root=None),
+    ProjectsChanged([Workspace(healthy)], chat_root=None),
     reordered,
   )
   assert_eq(detached.dev().workspace_uris(), [healthy])
@@ -405,7 +388,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   let (_, next) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [kept_workspace],
+      [Workspace(kept_workspace)],
       missing=[],
       conversation_workspace=None,
       connection_generation=0,
@@ -427,7 +410,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   let (_, replayed) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [kept_workspace],
+      [Workspace(kept_workspace)],
       missing=[],
       conversation_workspace=None,
       connection_generation=0,
@@ -448,7 +431,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
   let (_, kept) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [kept_workspace],
+      [Workspace(kept_workspace)],
       missing=[],
       conversation_workspace=None,
       connection_generation=0,
@@ -507,7 +490,7 @@ test "detaching the active workspace preserves a fallback worktree" {
     })
   let (_, next) = update_dev(
     dispatch,
-    ProjectsChanged([kept_project], chat_root=None),
+    ProjectsChanged([Workspace(kept_project)], chat_root=None),
     model,
   )
   assert_eq(next.active_session, fallback.session_id)
@@ -581,7 +564,7 @@ test "detaching the last workspace leaves the app on onboarding" {
   let project = @interop.ChannelId::Local.test_resource("/attached")
   let (_, attached) = update_dev(
     dispatch,
-    ProjectsChanged([project], chat_root=None),
+    ProjectsChanged([Workspace(project)], chat_root=None),
     rotated,
   )
   assert_true(attached.active_conversation() is None)
@@ -606,7 +589,7 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
   let (_, newest) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [current],
+      [Workspace(current)],
       missing=[],
       conversation_workspace=None,
       connection_generation=0,
@@ -621,7 +604,7 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
   let (_, stale) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [old],
+      [Workspace(old)],
       missing=[],
       conversation_workspace=None,
       connection_generation=0,
@@ -646,7 +629,7 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
   })
   let (_, changed) = update_dev(
     dispatch,
-    ProjectsChanged([new_], chat_root=None),
+    ProjectsChanged([Workspace(new_)], chat_root=None),
     model,
   )
   inspect(changed.dev().projects_request_generation, content="3")
@@ -657,7 +640,7 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
   let (_, stale) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [current],
+      [Workspace(current)],
       missing=[],
       conversation_workspace=None,
       connection_generation=0,
@@ -690,7 +673,7 @@ test "detaching a workspace prunes its archived rows" {
   })
   let (_, changed) = update_dev(
     dispatch,
-    ProjectsChanged([kept], chat_root=None),
+    ProjectsChanged([Workspace(kept)], chat_root=None),
     model,
   )
   assert_eq(changed.dev().archived.map(item => item.id), ["kept-archived"])
@@ -701,7 +684,10 @@ test "workspace commit decoder carries the canonical registry list" {
   guard notification_msg(
       @interop.ChannelId::Local,
       @protocol.Notification::WorkspaceChanged({
-        workspaces: ["/one", "/two"],
+        workspaces: [
+          { id: ProjectId("/one"), name: "one", },
+          { id: ProjectId("/two"), name: "org/two", },
+        ],
         chat_root: None,
       }),
     )
@@ -709,7 +695,8 @@ test "workspace commit decoder carries the canonical registry list" {
     fail("expected a workspace change")
   }
   inspect(paths.length(), content="2")
-  assert_eq(paths[1].path, "/two")
+  assert_eq(paths[1].uri.path, "/two")
+  assert_eq(paths[1].name, "org/two")
 }
 
 ///|
@@ -1062,12 +1049,12 @@ test "a confirmed add keeps the raw host path for reply correlation" {
   let confirmed = confirmed_add(dispatch, picked, requested="/C:/project")
   let (_, resolved) = update_dev(
     dispatch,
-    ProjectAddCommitted(added="/C:/project", paths=[picked]),
+    ProjectAddCommitted(requested="/C:/project", Workspace(picked)),
     confirmed,
   )
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged([Workspace(picked)], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1082,7 +1069,7 @@ test "a confirmed add focuses the new project when its commit lands" {
   // no such row yet, so nothing is focused.
   let (_, resolved) = update_dev(
     dispatch,
-    ProjectAddCommitted(added=picked.path, paths=[picked]),
+    ProjectAddCommitted(requested=picked.path, Workspace(picked)),
     confirmed,
   )
   assert_true(resolved.dev().active_store is None)
@@ -1090,7 +1077,7 @@ test "a confirmed add focuses the new project when its commit lands" {
   // own ＋ activates it.
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged([Workspace(picked)], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1099,7 +1086,7 @@ test "a confirmed add focuses the new project when its commit lands" {
   let other = @interop.ChannelId::Local.test_resource("/elsewhere")
   let (_, later) = update_dev(
     dispatch,
-    ProjectsChanged([picked, other], chat_root=None),
+    ProjectsChanged([Workspace(picked), Workspace(other)], chat_root=None),
     focused,
   )
   assert_eq(later.dev().active_store, Some(picked))
@@ -1114,13 +1101,13 @@ test "a commit broadcast that beats the add reply still focuses" {
   // is ours, so the pending stays and focus waits.
   let (_, arrived) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged([Workspace(picked)], chat_root=None),
     confirmed,
   )
   assert_true(arrived.dev().active_store is None)
   let (_, focused) = update_dev(
     dispatch,
-    ProjectAddCommitted(added=picked.path, paths=[picked]),
+    ProjectAddCommitted(requested=picked.path, Workspace(picked)),
     arrived,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1132,16 +1119,15 @@ test "a confirmed add adopts the registry's canonical spelling" {
   let picked = @interop.ChannelId::Local.test_resource("/tmp/x")
   let canonical = @interop.ChannelId::Local.test_resource("/private/tmp/x")
   let confirmed = confirmed_add(dispatch, picked)
-  // The registry resolved the picked symlink: our reply's one unknown row
-  // is still the directory the user chose.
+  // The host resolves the symlink and returns the canonical project.
   let (_, resolved) = update_dev(
     dispatch,
-    ProjectAddCommitted(added=picked.path, paths=[canonical]),
+    ProjectAddCommitted(requested=picked.path, Workspace(canonical)),
     confirmed,
   )
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([canonical], chat_root=None),
+    ProjectsChanged([Workspace(canonical)], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(canonical))
@@ -1157,7 +1143,7 @@ test "another client's commit cannot steal a pending focus" {
   // focus nor consume the pending.
   let (_, theirs) = update_dev(
     dispatch,
-    ProjectsChanged([other], chat_root=None),
+    ProjectsChanged([Workspace(other)], chat_root=None),
     confirmed,
   )
   assert_true(theirs.dev().active_store is None)
@@ -1165,38 +1151,89 @@ test "another client's commit cannot steal a pending focus" {
   // its broadcast finishes the focus.
   let (_, resolved) = update_dev(
     dispatch,
-    ProjectAddCommitted(added=picked.path, paths=[other, picked]),
+    ProjectAddCommitted(requested=picked.path, Workspace(picked)),
     theirs,
   )
   assert_true(resolved.dev().active_store is None)
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([other, picked], chat_root=None),
+    ProjectsChanged([Workspace(other), Workspace(picked)], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(picked))
 }
 
 ///|
-test "an unattributable add reply stands the focus down" {
+test "a canonical add result identifies the target among concurrent registrations" {
   let dispatch = test_dispatch()
   let picked = @interop.ChannelId::Local.test_resource("/tmp/x")
   let one = @interop.ChannelId::Local.test_resource("/private/tmp/x")
   let two = @interop.ChannelId::Local.test_resource("/theirs")
   let confirmed = confirmed_add(dispatch, picked)
-  // Two unknown rows and no exact match: a concurrent commit landed with
-  // ours, so neither row is provably the picked directory.
-  let (_, stood_down) = update_dev(
+  // The host identifies our symlink target even when another client adds a project.
+  let (_, resolved) = update_dev(
     dispatch,
-    ProjectAddCommitted(added=picked.path, paths=[one, two]),
+    ProjectAddCommitted(requested=picked.path, Workspace(one)),
     confirmed,
   )
   let (_, after) = update_dev(
     dispatch,
-    ProjectsChanged([one, two], chat_root=None),
-    stood_down,
+    ProjectsChanged([Workspace(one), Workspace(two)], chat_root=None),
+    resolved,
   )
-  assert_true(after.dev().active_store is None)
+  assert_eq(after.dev().active_store, Some(one))
+}
+
+///|
+test "post-commit catalog failure releases the previous draft without a late switch" {
+  let dispatch = test_dispatch()
+  let target = @interop.ChannelId::Local.test_resource("/new")
+  let model = test_model()
+  let (_, waiting) = open_registered_project(
+    dispatch,
+    model,
+    Local,
+    Workspace(target),
+  )
+  assert_true(waiting.composer_input().presentation.disabled)
+  // A foreground check may skip its reply when the missing set is unchanged.
+  // It must not invalidate the full list requested by the switch.
+  let (_, foreground) = refresh_on_foreground(dispatch, waiting, now_ms=1000.0)
+  let (_, missing) = update_dev(
+    dispatch,
+    ProjectsLoaded(
+      model.dev().workspaces,
+      missing=[],
+      conversation_workspace=None,
+      chat_root=None,
+      connection_generation=waiting.dev().connection_generation,
+      request_generation=waiting.dev().projects_request_generation,
+    ),
+    foreground,
+  )
+  assert_false(missing.composer_input().presentation.disabled)
+  assert_eq(missing.notifications.length(), 1)
+  let (_, failed) = update_dev(
+    dispatch,
+    ProjectsLoadFailed(
+      message="offline",
+      connection_generation=waiting.dev().connection_generation,
+      request_generation=waiting.dev().projects_request_generation,
+    ),
+    waiting,
+  )
+  assert_false(failed.composer_input().presentation.disabled)
+  assert_eq(failed.notifications.length(), 1)
+  let (_, late) = update_dev(
+    dispatch,
+    ProjectsChanged(
+      model.dev().workspaces + [Workspace(target)],
+      chat_root=None,
+    ),
+    failed,
+  )
+  assert_eq(late.active_session, model.active_session)
+  assert_true(late.dev().active_store != Some(target))
 }
 
 ///|
@@ -1206,11 +1243,11 @@ test "a stale list read cannot eat a resolved focus" {
   let confirmed = confirmed_add(dispatch, picked)
   let (_, resolved) = update_dev(
     dispatch,
-    ProjectAddCommitted(added=picked.path, paths=[picked]),
+    ProjectAddCommitted(requested=picked.path, Workspace(picked)),
     confirmed,
   )
   // A list request begun before our commit answers without the new row on
-  // the still-current generation: the pending must survive it.
+  // the old generation: the pending must survive it.
   let (_, raced) = update_dev(
     dispatch,
     ProjectsLoaded(
@@ -1226,7 +1263,7 @@ test "a stale list read cannot eat a resolved focus" {
   assert_true(raced.dev().active_store is None)
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged([Workspace(picked)], chat_root=None),
     raced,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1266,24 +1303,24 @@ test "a superseded confirm's reply cannot resolve the newer pending" {
   // must neither resolve nor clear the second's pending.
   let (_, ignored) = update_dev(
     dispatch,
-    ProjectAddCommitted(added=first.path, paths=[first]),
+    ProjectAddCommitted(requested=first.path, Workspace(first)),
     confirmed_second,
   )
   let (_, first_row) = update_dev(
     dispatch,
-    ProjectsChanged([first], chat_root=None),
+    ProjectsChanged([Workspace(first)], chat_root=None),
     ignored,
   )
   assert_true(first_row.dev().active_store is None)
   // The second's own reply resolves it, and its broadcast focuses it.
   let (_, resolved) = update_dev(
     dispatch,
-    ProjectAddCommitted(added=second.path, paths=[first, second]),
+    ProjectAddCommitted(requested=second.path, Workspace(second)),
     first_row,
   )
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([first, second], chat_root=None),
+    ProjectsChanged([Workspace(first), Workspace(second)], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(second))
@@ -1299,7 +1336,7 @@ test "a failed add leaves later project commits unfocused" {
   // arriving later (added by another client) must not steal the selection.
   let (_, after) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged([Workspace(picked)], chat_root=None),
     failed,
   )
   assert_true(after.dev().active_store is None)
@@ -1343,7 +1380,7 @@ test "a resolved add wins over the detach fallback in one snapshot" {
   )
   let (_, resolved) = update_dev(
     dispatch,
-    ProjectAddCommitted(added=picked.path, paths=[gone, picked]),
+    ProjectAddCommitted(requested=picked.path, Workspace(picked)),
     confirmed,
   )
   // One snapshot detaches the active conversation's project and carries
@@ -1351,7 +1388,7 @@ test "a resolved add wins over the detach fallback in one snapshot" {
   // dead conversation leaves with its store.
   let (_, focused) = update_dev(
     dispatch,
-    ProjectsChanged([picked], chat_root=None),
+    ProjectsChanged([Workspace(picked)], chat_root=None),
     resolved,
   )
   assert_eq(focused.dev().active_store, Some(picked))
@@ -1420,31 +1457,87 @@ fn is_chat_workspace(
 }
 
 ///|
+fn Model::awaited_project(
+  self : Model,
+  channel : @interop.ChannelId,
+) -> @common.Uri? {
+  match self.pending_project_adoption {
+    Some(AwaitingCatalog(host, target)) if host == channel => Some(target)
+    _ => None
+  }
+}
+
+///|
+// Both workspace.add and GitHub import commit before replying. The
+// broadcast can arrive on either side of the reply, especially over SSH.
+fn open_registered_project(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  channel : @interop.ChannelId,
+  project : Workspace,
+) -> (@cmd.Cmd, Model) {
+  let target = project.uri
+  let cleared = { ..model, pending_project_adoption: None, }
+  guard model.device_state(channel) is Some(dev) else {
+    return (@cmd.none, cleared)
+  }
+  if dev.has_workspace(target) {
+    // Registration or reopening verifies that the directory exists again.
+    let dev = dev.map_workspace(target, ws => {
+      ..ws,
+      name: project.name,
+      missing: false,
+    })
+    let (cmd, focused) = focus_added_project(
+      dispatch,
+      channel,
+      target,
+      cleared.replace_device(dev),
+    )
+    return (@cmd.batch([cmd, reveal_active_project()]), focused)
+  }
+  // Fence reads issued before the commit. A fresh list can finish the
+  // switch even when an idempotent registration sends no broadcast.
+  let generation = dev.projects_request_generation + 1
+  (
+    fetch_projects(
+      dispatch,
+      channel,
+      dev.connection_generation,
+      generation,
+      for_switch=true,
+    ),
+    {
+      ..model.replace_device({
+        ..dev,
+        projects_request_generation: generation,
+        projects_before_list: None,
+      }),
+      pending_project_adoption: Some(AwaitingCatalog(channel, target)),
+    },
+  )
+}
+
+///|
 fn adopt_picked_directory(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   path : String,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  guard @resource.of_path(channel, path) is Some(picked) else {
+  guard @resource.of_path(channel, path) is Some(_) else {
     return model.notify_error(
       dispatch, "The selected folder returned an invalid path.",
     )
   }
-  guard model.device_state(channel) is Some(dev) else {
+  guard model.device_state(channel) is Some(_) else {
     return (@cmd.none, model)
   }
   (
     add_project(dispatch, channel, path),
     {
       ..model,
-      pending_project_adoption: Some({
-        channel,
-        requested: path,
-        picked,
-        known: dev.workspace_uris(),
-        resolved: None,
-      }),
+      pending_project_adoption: Some(Registering(channel, requested=path)),
     },
   )
 }
@@ -1477,7 +1570,7 @@ test "reordering projects updates device order optimistically and guards invalid
   // re-fetching sessions or worktrees.
   let (_, echoed) = update_dev(
     dispatch,
-    ProjectsChanged([c, a, b], chat_root=None),
+    ProjectsChanged([Workspace(c), Workspace(a), Workspace(b)], chat_root=None),
     moved,
   )
   assert_eq(echoed.dev().workspace_uris(), [c, a, b])
@@ -1620,8 +1713,76 @@ test "folded project preferences parse safely, stay bounded, and clear on detach
   assert_eq(detach_requested.folded_projects, [key_b])
   let (_, committed_detach) = update(
     dispatch,
-    FromDevice(Local, ProjectsChanged([a], chat_root=None)),
+    FromDevice(Local, ProjectsChanged([Workspace(a)], chat_root=None)),
     detach_requested,
   )
   assert_eq(committed_detach.folded_projects, [])
+}
+
+///|
+fn Model::host_project_label(
+  self : Model,
+  channel : @interop.ChannelId,
+  root : @common.Uri,
+) -> String {
+  self
+  .device_state(channel)
+  .bind(dev => dev.workspace(root))
+  .map_or(@resource.label(root), ws => ws.name)
+}
+
+///|
+test "missing directory after registration reports failed switch" {
+  let dispatch = test_dispatch()
+  let target = @interop.ChannelId::Local.test_resource("/home/u/new")
+  let model = test_model()
+  let (_, waiting) = open_registered_project(
+    dispatch,
+    model,
+    Local,
+    Workspace(target),
+  )
+  let (_, after) = update_dev(
+    dispatch,
+    ProjectsLoaded(
+      model.dev().workspaces + [Workspace(target, name="example/new")],
+      missing=[target],
+      conversation_workspace=None,
+      chat_root=None,
+      connection_generation=waiting.dev().connection_generation,
+      request_generation=waiting.dev().projects_request_generation,
+    ),
+    waiting,
+  )
+  assert_true(after.dev().project_missing(target))
+  assert_true(after.pending_project_adoption is None)
+  assert_true(after.active_session == model.active_session)
+  assert_false(after.composer_input().presentation.disabled)
+  assert_true(after.notifications.length() > 0)
+}
+
+///|
+test "opening a GitHub project already attached by folder should retain its full name" {
+  let dispatch = test_dispatch()
+  let picked = @interop.ChannelId::Local.test_resource(
+    "/home/u/.openseek/github-projects/key/core",
+  )
+  let confirmed = confirmed_add(dispatch, picked)
+  let projects = confirmed.dev().workspaces + [Workspace(picked)]
+  let (_, arrived) = update_dev(
+    dispatch,
+    ProjectsChanged(projects, chat_root=None),
+    confirmed,
+  )
+  let (_, registered) = update_dev(
+    dispatch,
+    ProjectAddCommitted(requested=picked.path, Workspace(picked)),
+    arrived,
+  )
+  assert_true(registered.dev().has_workspace(picked))
+  let (_, after) = open_github_project(dispatch, registered, Some(Local), {
+    id: ProjectId(picked.path),
+    name: "example/core",
+  })
+  assert_eq(after.host_project_label(Local, picked), "example/core")
 }

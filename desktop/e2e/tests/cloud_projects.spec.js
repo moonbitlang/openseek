@@ -163,7 +163,7 @@ test('the GitHub option opens the existing repository picker without creating a 
   await cloud.install();
   await cloud.goto();
   await target(page).click();
-  await page.locator('#session-tray-import-github').hover();
+  await page.locator('#session-tray-import-github').click();
   await expect.poll(() => cloud.requests.some(r => r.path === '/v1/me/github/repos')).toBe(true);
   expect(cloud.requests.some(r => r.method === 'POST' && r.path === '/v1/projects')).toBe(false);
 });

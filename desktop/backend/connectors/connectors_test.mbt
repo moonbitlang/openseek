@@ -39,6 +39,9 @@ async test "settings discovers bundled skills user overrides and reports malform
   assert_eq(row.auth, "oauth")
   assert_false(row.connected)
   assert_eq(row.error, None)
+  // A different resource named github must not supply its token to github.com.
+  let resource = "https://api.githubcopilot.com/mcp/"
+  assert_true(service.device_config("github", resource~) is None)
   let configs = @config.decode(
     @json.parse(@fs.read_text("\{dir}/user/github/mcp.json")),
   )
@@ -75,4 +78,24 @@ async test "settings discovers bundled skills user overrides and reports malform
   let invalid = service.list()
   assert_eq(invalid.error, None)
   assert_true(invalid.connectors[0].error is Some(_))
+  let github_config =
+    #|{"mcpServers":{"github":{"url":"https://api.githubcopilot.com/mcp/","oauth":{
+    #|  "grantType":"device_code","clientId":"fixture",
+    #|  "deviceAuthorizationEndpoint":"https://github.com/login/device/code",
+    #|  "tokenEndpoint":"https://github.com/login/oauth/access_token"
+    #|}}}}
+  @fs.write_text("\{dir}/user/github/mcp.json", github_config)
+  let auth = @connectors.github_auth(service)
+  assert_eq(auth.connector_id, row.id)
+  assert_eq(auth.client_id, "fixture")
+  assert_eq(auth.token, None)
+  let (_, device) = service.device_config("github", resource~).unwrap()
+  @fs.write_text(
+    "\{dir}/tokens/\{@oauth.key(resource, DeviceCode(device))}.json",
+    "{\"access_token\":\"from-settings\",\"expires_at\":null}",
+  )
+  assert_true(service.list().connectors[0].connected)
+  assert_eq(@connectors.github_auth(service).token, Some("from-settings"))
+  ignore(service.action("disconnect", { id: row.id, attempt: None, }))
+  assert_eq(@connectors.github_auth(service).token, None)
 }

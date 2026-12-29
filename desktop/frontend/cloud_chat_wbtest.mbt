@@ -1178,3 +1178,40 @@ test "environment-managed remote access stays connected across desktop account l
   assert_true(settled.remote_access == Some(env_status))
   assert_eq(settled.remote_access_error, None)
 }
+
+///|
+test "navigation retires the GitHub picker during lookup, import success or failure" {
+  let dispatch = test_dispatch()
+  let cloud = integrated_cloud_model()
+  let (_, draft) = update(dispatch, CloudAction(@cloud.Create), cloud)
+  let picker = { ..GithubPicker::fresh(draft, None), native_open: true, }
+  let project : @protocol.GithubImportReply = Project({
+    id: ProjectId("core"),
+    name: "example/core",
+  })
+  for
+    (request, result) in [
+      (@protocol.GithubImportRequest::Branches("example/core", 1), Ok(project)),
+      (@protocol.Import("example/core", "dev"), Ok(project)),
+      (@protocol.Import("example/core", "dev"), Err(@cloud_client.Unreachable)),
+    ] {
+    let (_, waiting) = picker.load(request, dispatch, draft)
+    let (_, back) = update(
+      dispatch,
+      NotificationLinkOpened("/cloud/session/cloud-a"),
+      waiting,
+    )
+    assert_true(back.pending_project_adoption is None)
+    let (_, after) = update(
+      dispatch,
+      GithubImport(Received(picker.context, request, result)),
+      back,
+    )
+    assert_true(after.cloud_identity() == cloud.cloud_identity())
+    assert_true(after.pending_project_adoption is None)
+    assert_true(after.github_import is None)
+    if result is Err(_) {
+      assert_eq(after.notifications.length(), back.notifications.length() + 1)
+    }
+  }
+}

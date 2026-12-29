@@ -22,7 +22,7 @@ test('one connection notice replaces pending inventory failures and preserves th
       return new Promise(() => {});
     },
   );
-  app.notify('workspace.changed', { workspaces: ['/workspace', ...Array.from({ length: 8 }, (_, i) => `/project-${i}`)] });
+  app.notify('workspace.changed', { workspaces: app.projects(['/workspace', ...Array.from({ length: 8 }, (_, i) => `/project-${i}`)]) });
   app.notify('session.changed', { change: 'created', session: 'new-session', workspace: '/workspace' });
   await expect.poll(() => pending.filter(m => m === 'worktree.list').length).toBeGreaterThanOrEqual(8);
   await expect.poll(() => pending.includes('session.list')).toBe(true);
@@ -50,6 +50,6 @@ test('one connection notice replaces pending inventory failures and preserves th
 
   // A host rejection with connection-like wording is still reported once connected.
   app.rpcErrors.set('worktree.list', 'MoonBit 365 connection lost');
-  app.notify('workspace.changed', { workspaces: ['/workspace', '/rejected-project'] });
+  app.notify('workspace.changed', { workspaces: app.projects(['/workspace', '/rejected-project']) });
   await expect(page.locator('.notification').filter({ hasText: '/rejected-project' })).toContainText('MoonBit 365 connection lost');
 });

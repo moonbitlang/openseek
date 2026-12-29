@@ -9,9 +9,16 @@ import {
 // Values
 pub fn create(@pathx.Path?) -> @openseek_connectors.Service
 
+pub async fn github_auth(@openseek_connectors.Service) -> GithubAuth
+
 // Errors
 
 // Types and methods
+pub(all) struct GithubAuth {
+  connector_id : String
+  client_id : String
+  token : String?
+}
 
 // Type aliases
 pub using @openseek_connectors {type Service}

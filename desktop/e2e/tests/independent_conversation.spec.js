@@ -262,7 +262,7 @@ test('No Project can start a draft with an empty project list', async ({ page })
   await page.locator('#session-tray-no-project').click();
   const task = page.locator('#task');
   await task.fill('Draft without projects');
-  app.notify('workspace.changed', { workspaces: ['/added'], chat_root: app.chatRoot });
+  app.notify('workspace.changed', { workspaces: app.projects(['/added']), chat_root: app.chatRoot });
   await expect(page.getByText('added', { exact: true }).first()).toBeVisible();
   await expect(task).toHaveValue('Draft without projects');
   await task.press('Enter');

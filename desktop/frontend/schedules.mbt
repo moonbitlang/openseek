@@ -465,9 +465,9 @@ fn update_schedules(
       // The session list proves this store exists even if its directory
       // notification was missed. Adopt it and fetch its placement before
       // relying on cached worktree metadata.
-      let projects = dev.workspace_uris()
-      if !projects.contains(item.workspace) {
-        projects.push(item.workspace)
+      let projects = dev.workspaces.copy()
+      if !dev.has_workspace(item.workspace) {
+        projects.push(Workspace(item.workspace))
       }
       let (placement_cmd, placed) = if dev.project_catalog is Some(Ok(_)) {
         adopt_projects(
@@ -490,7 +490,8 @@ fn update_schedules(
             generation,
           ),
           model.replace_device({
-            ..dev.with_workspaces(projects),
+            ..dev,
+            workspaces: projects,
             sessions,
             projects_request_generation: generation,
             project_catalog: None,

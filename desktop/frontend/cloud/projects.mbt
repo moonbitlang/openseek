@@ -106,3 +106,14 @@ fn State::remove_project(
     @cmd.batch(commands),
   )
 }
+
+///|
+/// Install the committed project before selecting it, even if a later catalog read fails.
+pub fn State::with_project(self : State, project : @workspace.Project) -> State {
+  let projects = self.projects.copy()
+  match projects.search_by(p => p.id == project.id) {
+    Some(index) => projects[index] = project
+    None => projects.push(project)
+  }
+  { ..self, projects, }
+}

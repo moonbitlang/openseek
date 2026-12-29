@@ -573,12 +573,6 @@ main>.cloud-icp-filing {
   text-decoration: underline;
 }
 
-.session-tray-connector-box {
-  padding: 6px;
-  min-width: 0;
-  overflow-y: auto;
-}
-
 /* The inline message editor shares the composer's field surface. */
 .composer-inner,
 .composer-surface {

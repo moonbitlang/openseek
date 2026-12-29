@@ -166,6 +166,8 @@ pub let github_drafts_get : Command[@protocol.GithubDraftsKey, @protocol.GithubD
 
 pub let github_drafts_set : Command[@protocol.GithubDrafts, @protocol.EmptyReply]
 
+pub let github_import : Command[@protocol.GithubImportRequest, @protocol.GithubImportReply]
+
 pub let github_list : Command[@moonbitlang/moonbit365_workspace/github/types.GithubListPayload, @moonbitlang/moonbit365_workspace/github/types.GithubListReply]
 
 pub let github_pull_request : Command[@moonbitlang/moonbit365_workspace/github/types.GithubPullRequestPayload, @moonbitlang/moonbit365_workspace/github/types.GithubPullRequestDetail]
@@ -336,7 +338,7 @@ pub let user_questions_answer : Command[@openseek_protocol.UserQuestionAnswer, @
 
 pub let user_questions_list : Command[@protocol.EmptyPayload, @openseek_protocol.UserQuestionSnapshot]
 
-pub let workspace_add : Command[@protocol.WorkspacePayload, @protocol.WorkspacesReply]
+pub let workspace_add : Command[@protocol.WorkspacePayload, @protocol.WorkspaceAddReply]
 
 pub let workspace_list : Command[@protocol.EmptyPayload, @protocol.WorkspacesReply]
 

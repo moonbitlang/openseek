@@ -105,13 +105,14 @@ async test "attach refuses a linked worktree, keeps main and non-git attachable"
   // The main checkout, one of its subdirectories, and a plain directory all
   // stay attachable — in particular the guard must not misfire on paths whose
   // `.git` is elsewhere for other reasons.
-  assert_true(workspaces.add(repo.to_string(), _ => ()).contains(repo))
+  ignore(workspaces.add(repo.to_string(), _ => ()))
   let sub = repo.join("sub")
   @fsx.ensure_dir(sub.to_path())
-  assert_true(workspaces.add(sub.to_string(), _ => ()).contains(sub))
+  ignore(workspaces.add(sub.to_string(), _ => ()))
   let plain = root.join("plain")
   @fsx.ensure_dir(plain.to_path())
-  assert_true(workspaces.add(plain.to_string(), _ => ()).contains(plain))
+  ignore(workspaces.add(plain.to_string(), _ => ()))
+  assert_eq(workspaces.registered(), [repo, sub, plain])
 }
 
 ///|

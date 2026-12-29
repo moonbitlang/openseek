@@ -49,7 +49,8 @@ async test "a session lookup raises when a store cannot be inspected" {
   @fsx.ensure_dir(sessions.join("chat"))
   @fsx.ensure_dir(project.join(".openseek/archived/sessions/shelved"))
   ignore(workspaces.add(hollow.to_string(), _ => ()))
-  guard workspaces.add(project.to_string(), _ => ()) is [_, owner] else {
+  ignore(workspaces.add(project.to_string(), _ => ()))
+  guard workspaces.registered() is [_, owner] else {
     fail("expected both workspaces to be registered")
   }
   let store = @workspaces.store_root(owner)

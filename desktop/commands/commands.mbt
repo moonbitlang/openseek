@@ -201,7 +201,7 @@ pub let workspace_list : Command[
 ///|
 pub let workspace_add : Command[
   @protocol.WorkspacePayload,
-  @protocol.WorkspacesReply,
+  @protocol.WorkspaceAddReply,
 ] = Command("workspace.add")
 
 ///|
@@ -591,6 +591,12 @@ pub let git_pull_request : Command[
   @protocol.GitPullRequestPayload,
   @protocol.GitPullRequestReply,
 ] = Command("git.pull_request")
+
+///|
+pub let github_import : Command[
+  @protocol.GithubImportRequest,
+  @protocol.GithubImportReply,
+] = Command("github.import")
 
 ///|
 pub let github_list : Command[

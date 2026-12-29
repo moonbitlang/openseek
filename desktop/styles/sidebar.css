@@ -647,7 +647,7 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   background: transparent;
 }
 
-:is(#project-picker-dialog, #github-import-dialog) {
+#project-picker-dialog {
   --dialog-max-height: min(40rem, calc(100dvh - 2rem));
   height: var(--dialog-max-height);
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -661,13 +661,13 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   height: fit-content;
 }
 
-:is(#project-picker-dialog, #github-import-dialog) .picker-content {
+#project-picker-dialog .picker-content {
   display: flex;
   flex-direction: column;
   padding: 0;
 }
 
-:is(#project-picker-dialog, #github-import-dialog) .picker-content> :not(.picker-browser) {
+#project-picker-dialog .picker-content> :not(.picker-browser) {
   flex: none;
 }
 
@@ -675,7 +675,7 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   padding-inline: 1rem;
 }
 
-:is(#project-picker-dialog, #github-import-dialog) .picker-footer {
+#project-picker-dialog .picker-footer {
   grid-area: footer;
   margin: 0 !important;
   background: transparent !important;
@@ -927,7 +927,7 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   --rui-outline-hover-bg: var(--hover-layer) transparent;
 }
 
-:is(#project-picker-dialog, #github-import-dialog) input:disabled {
+#project-picker-dialog input:disabled {
   cursor: default;
   opacity: 0.5;
 }

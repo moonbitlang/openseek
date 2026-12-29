@@ -1550,7 +1550,7 @@ test "worktree events wait for workspace adoption and retry reloads projects" {
   let (_, adopted) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [workspace],
+      [Workspace(workspace)],
       missing=[],
       conversation_workspace=None,
       connection_generation=0,
@@ -1621,7 +1621,7 @@ test "adopting a reordered catalog preserves retained workspace mirrors" {
   })
   let (_, adopted) = update_dev(
     dispatch,
-    ProjectsChanged([added, kept], chat_root=None),
+    ProjectsChanged([Workspace(added), Workspace(kept)], chat_root=None),
     model,
   )
   assert_eq(adopted.dev().workspace_uris(), [added, kept])

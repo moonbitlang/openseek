@@ -194,13 +194,12 @@ fn device_msg(
       )
     SessionChanged(payload) => session_changed_msg(channel, payload)
     WorkspaceChanged(payload) => {
-      let paths : Array[@common.Uri] = []
-      // The wire contract still calls registered projects `workspaces`.
-      for path in payload.workspaces {
-        guard @resource.of_path(channel, path) is Some(resource) else {
+      let projects = []
+      for project in payload.workspaces {
+        guard Workspace::from_project(channel, project) is Some(row) else {
           return None
         }
-        paths.push(resource)
+        projects.push(row)
       }
       let chat_root : Result[@common.Uri, String]? = match payload.chat_root {
         Some(Ready(path)) => {
@@ -212,7 +211,7 @@ fn device_msg(
         Some(Failed(message)) => Some(Err(message))
         None => None
       }
-      Some(ProjectsChanged(paths, chat_root~))
+      Some(ProjectsChanged(projects, chat_root~))
     }
     WorkspaceSettingsChanged(payload) =>
       workspace_settings_changed_msg(channel, payload)

@@ -144,9 +144,14 @@ by `conversation.workspace`. It grants no access to the parent folder.
 A missing or null `workspace` fails decoding. The host never infers a
 launch directory from a session ID.
 
-`workspace.list` keeps projects whose directories have disappeared in
-`workspaces` so they can still be detached. The optional `missing` array
-lists those paths. The host omits it when no project directory is missing.
+In host protocol 39, `workspace.list` and `workspace.changed` carry an ordered
+`workspaces` array of projects. Each project has an `id` (the canonical resource
+path) and a `name` (the folder name or the GitHub repository's `owner/repo`).
+`workspace.add` returns that project directly, including when the requested
+path is a symlink or the project was already registered. Use the broadcast
+for list ordering. The optional `missing` array in `workspace.list` contains
+the IDs of projects whose directories have disappeared. These projects
+remain in the list so they can still be detached.
 
 Call `conversation.workspace` with the `session` ID to obtain the current
 `directory`, `missing` and `shared` status. A new draft has a null

@@ -1287,6 +1287,7 @@ priv struct ApprovalMirror {
 #derive(Eq)
 priv struct Workspace {
   uri : @common.Uri
+  name : String
   missing : Bool
   // This workspace's worktree registry rows, refreshed with the project list
   // and replaced wholesale by `worktree.changed`. `None` until the first
@@ -1302,10 +1303,17 @@ priv struct Workspace {
 ///|
 fn Workspace::Workspace(
   uri : @common.Uri,
+  name? : String,
   worktrees? : WorkspaceWorktrees,
   settings? : WorkspaceSettings,
 ) -> Workspace {
-  { uri, missing: false, worktrees, settings, }
+  {
+    uri,
+    name: name.unwrap_or_else(() => @resource.label(uri)),
+    missing: false,
+    worktrees,
+    settings,
+  }
 }
 
 ///|
@@ -1314,6 +1322,7 @@ fn Workspace::Workspace(
 /// own host); the multi-device console renders one sidebar group per entry.
 #derive(Eq)
 priv struct DeviceState {
+  connectors : @connectors.State
   questions : @user_questions.Model
   approval_snapshot : ApprovalMirror?
   // The channel this state mirrors.
@@ -1377,7 +1386,7 @@ priv struct DeviceState {
   // A live run named a store before workspace.list could identify it.
   retry_runs_after_catalog : Bool
   // Latest registry broadcast while the host's store metadata is in flight.
-  projects_before_list : (Array[@common.Uri], Result[@common.Uri, String]?)?
+  projects_before_list : (Array[Workspace], Result[@common.Uri, String]?)?
   chat_root : Result[@common.Uri, String]?
   // Host-issued session store identifier. It is never a registered project or a file root.
   conversation_workspace : @common.Uri?
@@ -1455,6 +1464,7 @@ fn empty_device_state(
   online~ : Bool = true,
 ) -> DeviceState {
   {
+    connectors: @connectors.State::empty(),
     channel,
     online,
     bridge: Connecting,
@@ -1926,7 +1936,6 @@ priv struct Model {
   // The Skills page's own state — the registry catalog, the search filter,
   // in-flight actions, the last failure — which only that page can see.
   schedules : SchedulePage
-  connectors : @connectors.State
   cloud_connectors : @connectors.State
   skills : @skills.State
   // The focused host's skills library. Root-owned rather than page-owned
@@ -2052,23 +2061,21 @@ priv enum AccountLogin {
 }
 
 ///|
-/// Set when the picker's confirm sends `workspace.add`, then settled in two
-/// phases because focusing needs two facts that arrive on two channels in
-/// either order. The add's own reply is the causal answer to *which*
-/// registry row is ours (realpath can respell the picked directory): it
-/// fills `resolved`. The fenced registry snapshots own the sidebar list, so
-/// the focus itself — activate, fresh chat, scroll into view — waits until
-/// a snapshot actually contains the resolved row.
+/// One foreground project choice. Navigation cancels the intent to focus,
+/// not the underlying import or folder registration.
 #derive(Eq)
-priv struct ProjectAdoption {
-  channel : @interop.ChannelId
-  // The exact host path sent to `workspace.add`, used to pair its causal
-  // reply without routing through URI canonicalization.
-  requested : String
-  // Frontend identity for matching the canonical registry snapshot.
-  picked : @common.Uri
-  known : Array[@common.Uri]
-  resolved : @common.Uri?
+priv enum ProjectAdoption {
+  Importing(GithubImportContext)
+  Registering(@interop.ChannelId, requested~ : String)
+  AwaitingCatalog(@interop.ChannelId, @common.Uri)
+}
+
+///|
+fn ProjectAdoption::host(self : ProjectAdoption) -> @interop.ChannelId? {
+  match self {
+    Importing(context) => context.host
+    Registering(channel, ..) | AwaitingCatalog(channel, _) => Some(channel)
+  }
 }
 
 ///|
@@ -2342,9 +2349,8 @@ priv enum Msg {
   CloseSkills
   InvokeSkillsToolbar(@skills.ToolbarPage, String)
   // Everything the Skills page does with itself once it is open.
-  Connectors(@connectors.Msg)
+  Connectors(ConnectorOwner, @connectors.Msg)
   RefreshConnectors
-  CloudConnectors(Int32, @connectors.Msg)
   Skills(@skills.Msg)
   Send
   UserQuestions(
@@ -2860,7 +2866,7 @@ priv enum DeviceMsg {
   // generations are required: reconnect rejects a dead socket, while request
   // generation rejects an older reply from the current connection.
   ProjectsLoaded(
-    Array[@common.Uri],
+    Array[Workspace],
     missing~ : Array[@common.Uri],
     conversation_workspace~ : @common.Uri?,
     chat_root~ : Result[@common.Uri, String]?,
@@ -2879,14 +2885,9 @@ priv enum DeviceMsg {
   )
   // The host's canonical post-commit registry broadcast. Every client adopts
   // the same list in durable write order and invalidates older list replies.
-  ProjectsChanged(Array[@common.Uri], chat_root~ : Result[@common.Uri, String]?)
-  // Our own `workspace.add`'s reply: the canonical list right after the
-  // commit, produced under the registry lock. `added` echoes the request's
-  // directory, pairing the reply with the confirm that sent it — a reply
-  // for a superseded confirm must not resolve the current pending. It only
-  // resolves identity and never touches the fenced list state; an empty
-  // list means the reply could not be read as resources.
-  ProjectAddCommitted(added~ : String, paths~ : Array[@common.Uri])
+  ProjectsChanged(Array[Workspace], chat_root~ : Result[@common.Uri, String]?)
+  // Pair the canonical project with the request that registered it.
+  ProjectAddCommitted(requested~ : String, Workspace)
   ProjectFailed(String)
   ProjectReorderFailed(
     message~ : String,
@@ -3382,7 +3383,6 @@ fn initial_model(
       Some(navigation_initial_path(login_return_to, page_device))
     },
     schedules: SchedulePage::empty(),
-    connectors: @connectors.State::empty(),
     cloud_connectors: @connectors.State::empty(),
     skills: @skills.State::empty(),
     installed_skills: [],
@@ -3639,12 +3639,28 @@ fn DeviceState::map_workspace(
 fn DeviceState::with_workspaces(
   self : DeviceState,
   uris : Array[@common.Uri],
+) -> DeviceState {
+  {
+    ..self,
+    workspaces: uris.map(uri => {
+      self.workspace(uri).unwrap_or_else(() => Workspace(uri))
+    }),
+  }
+}
+
+///|
+fn DeviceState::with_catalog(
+  self : DeviceState,
+  projects : Array[Workspace],
   missing? : Array[@common.Uri],
 ) -> DeviceState {
-  let workspaces = uris.map(uri => {
-    let ws = self.workspace(uri).unwrap_or(Workspace(uri))
+  let workspaces = projects.map(project => {
+    let ws = match self.workspace(project.uri) {
+      Some(old) => { ..old, name: project.name, }
+      None => project
+    }
     match missing {
-      Some(paths) => { ..ws, missing: paths.contains(uri), }
+      Some(paths) => { ..ws, missing: paths.contains(ws.uri), }
       None => ws
     }
   })

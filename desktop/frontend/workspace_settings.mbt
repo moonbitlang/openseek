@@ -805,7 +805,7 @@ test "detaching a workspace closes its settings dialog" {
   }
   let (_, adopted) = update_dev(
     dispatch,
-    ProjectsChanged([kept], chat_root=None),
+    ProjectsChanged([Workspace(kept)], chat_root=None),
     model,
   )
   assert_true(adopted.workspace_settings_dialog is None)
@@ -823,7 +823,7 @@ test "detaching a workspace closes its settings dialog" {
   let (_, retained) = update_dev(
     dispatch,
     ProjectsChanged(
-      [@interop.ChannelId::Local.test_project(), kept],
+      [Workspace(@interop.ChannelId::Local.test_project()), Workspace(kept)],
       chat_root=None,
     ),
     staying,

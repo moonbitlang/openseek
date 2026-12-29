@@ -318,10 +318,6 @@ impl ToJson for Creation with fn to_json(self) {
         body["creation_id"] = Json(self.creation_id)
       }
     }
-    ImportGithub(repo, branch) => {
-      body["creation_id"] = Json(self.creation_id)
-      body["github_resource"] = { "repo": Json(repo), "branch": Json(branch) }
-    }
   }
   Json::object(body)
 }

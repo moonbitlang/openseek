@@ -535,7 +535,7 @@ fn decode_projects(json : Json) -> Array[@workspace.Project] raise RequestError 
 }
 
 ///|
-fn decode_project(item : Json) -> @workspace.Project raise RequestError {
+pub fn decode_project(item : Json) -> @workspace.Project raise RequestError {
   let id = required_string(item, "id")
   guard !id.is_empty() else { raise @cloud_client.RequestError(Malformed) }
   { id: @workspace.ProjectId(id), name: required_string(item, "name"), }
@@ -706,14 +706,6 @@ pub fn State::draft_identity(self : State) -> @interop.ConversationIdentity? {
 ///|
 pub fn State::draft_destination(self : State) -> @interop.Destination {
   self.creation.map_or(Independent, creation => creation.destination)
-}
-
-///|
-pub fn State::draft_github_resource(self : State) -> (String, String)? {
-  match self.draft_destination() {
-    ImportGithub(repo, branch) => Some((repo, branch))
-    _ => None
-  }
 }
 
 ///|
