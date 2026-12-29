@@ -18,7 +18,10 @@ async fn github_branches(
     }
   }
   @cloud_client.check_status(response.code)
-  Branches(@json.from_json(data.json()))
+  let payload = data.json() catch {
+    _ => raise @cloud_client.RequestError(Malformed)
+  }
+  Branches(@json.from_json(payload))
 }
 
 ///|
@@ -36,21 +39,6 @@ async fn fetch_cloud_github(
         Get,
         token~,
       )
-      // Cloud omits optional account fields on some pages.
-      guard json is Object(fields) else {
-        raise @cloud_client.RequestError(Malformed)
-      }
-      if !fields.contains("partial") {
-        fields["partial"] = false
-      }
-      if fields.get("authorize_url") is Some(Null) {
-        fields["authorize_url"] = ""
-      }
-      for key in ["login", "sso_url"] {
-        if fields.get(key) is Some(Null) {
-          fields.remove(key)
-        }
-      }
       Repositories(@json.from_json(json))
     }
     Branches(repo, page) => {

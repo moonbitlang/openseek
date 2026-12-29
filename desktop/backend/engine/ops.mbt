@@ -864,9 +864,9 @@ async fn follower_snapshot(
 pub async fn list_workspaces(
   manager : EngineManager,
 ) -> @protocol.WorkspacesReply {
-  let (paths, names) = manager.workspaces.catalog()
+  let catalog = manager.workspaces.catalog()
   let missing = []
-  for path in paths {
+  for path in catalog.paths {
     let directory = @fsx.is_dir(path.to_path()) catch {
       // An inaccessible directory is not evidence of deletion.
       @os_error.OsError(_, ..) => continue
@@ -877,9 +877,9 @@ pub async fn list_workspaces(
     }
   }
   Workspaces(
-    paths.map(path => path.resource_path()),
+    catalog.resource_paths(),
     missing~,
-    names~,
+    names=catalog.names,
     chat_root=None,
     conversation_workspace=@session_store.conversation_scope(manager.workspaces).map(scope => {
         scope.workspace.resource_path()
@@ -915,11 +915,11 @@ async test "workspace list distinguishes deleted directories from empty projects
 pub async fn attach_workspace(
   manager : EngineManager,
   path : String,
-  on_committed : (Array[String]) -> Unit,
+  on_committed : (Array[String], Map[String, String]) -> Unit,
 ) -> @protocol.WorkspacesReply {
   let absolute = @pathx.Absolute::parse_resource_path(path)
-  let paths = manager.workspaces.add(absolute.0, paths => {
-    on_committed(paths.map(path => path.resource_path()))
+  let paths = manager.workspaces.add(absolute.0, catalog => {
+    on_committed(catalog.resource_paths(), catalog.names)
   })
   Workspaces(
     paths.map(path => path.resource_path()),
@@ -1851,7 +1851,7 @@ async test "workspace detach refuses a running conversation without hiding it" {
   let sink = EventSink(_ => ())
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
-    ignore(attach_workspace(manager, workspace.to_string(), _ => ()))
+    ignore(attach_workspace(manager, workspace.to_string(), (_, _) => ()))
     let reply = start_run(
       sink,
       manager,
@@ -1927,7 +1927,7 @@ async test "workspace detach drains an idle writer and its follower first" {
   let sink = EventSink(event => events.push(event))
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
-    ignore(attach_workspace(manager, workspace.to_string(), _ => ()))
+    ignore(attach_workspace(manager, workspace.to_string(), (_, _) => ()))
     let reply = start_run(
       sink,
       manager,

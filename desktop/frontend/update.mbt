@@ -426,7 +426,8 @@ fn adopt_projects(
   // Only the commit reply can identify our project. A catalog alone
   // cannot distinguish our add from another client's.
   let (focus_target, model) = match model.awaited_project(channel) {
-    Some(target) if paths.contains(target) =>
+    Some(target) if paths.contains(target) &&
+      !(missing is Some(roots) && roots.contains(target)) =>
       (Some(target), { ..model, pending_project_adoption: None, })
     _ => (None, model)
   }
@@ -5967,13 +5968,17 @@ fn update_device_msg(
         paths,
         missing~,
       )
-      // A current list was requested after registration. If the project
-      // has already been detached, there is no longer a row to open.
-      let (catalog, next) = if next.awaited_project(channel) is Some(_) {
-        let (notice, next) = { ..next, pending_project_adoption: None, }.notify_notice(
-          dispatch,
-          ProjectNoLongerListed,
-        )
+      // The host may still list a project whose directory disappeared.
+      let (catalog, next) = if next.awaited_project(channel) is Some(target) {
+        let released = { ..next, pending_project_adoption: None, }
+        let (notice, next) = if missing.contains(target) {
+          released.notify_error(
+            dispatch,
+            @sidebar_messages.text(next.locale, ProjectDirectoryMissing),
+          )
+        } else {
+          released.notify_notice(dispatch, ProjectNoLongerListed)
+        }
         (@cmd.batch([catalog, notice]), next)
       } else {
         (catalog, next)

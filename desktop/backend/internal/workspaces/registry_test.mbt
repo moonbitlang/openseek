@@ -209,7 +209,10 @@ async test "a malformed registry refuses and is left untouched" {
   @fsx.ensure_dir(project)
   @fsx.ensure_dir(registry.dirname())
   let prefix = "the workspace list at "
-  for content in ["{ \"workspaces\": [", "[]", "{ \"workspaces\": \"none\" }"] {
+  for
+    content in [
+      "{ \"workspaces\": [", "[]", "{ \"workspaces\": \"none\" }", "{ \"workspaces\": [], \"github\": [] }",
+    ] {
     @fsx.write_text(registry, content)
     let listed = registry_refusal(() => ignore(workspaces.registered()))
     assert_true(listed.has_prefix(prefix) && listed.contains(" is malformed: "))

@@ -1087,7 +1087,7 @@ pub impl @json.FromJson for GithubDraftsKey
 pub impl @json.ToJson for GithubDraftsKey
 
 pub(all) enum GithubImportReply {
-  Repositories(@moonbitlang/moonbit365_workspace/github/types.RepositoryPage)
+  Repositories(GithubRepositoryPage)
   Branches(@moonbitlang/moonbit365_workspace/github/types.BranchPage)
   Project(@moonbitlang/moonbit365_workspace/types.Project)
   Detached
@@ -1139,6 +1139,18 @@ pub(all) struct GithubPullRequestSummaryReply {
 pub fn GithubPullRequestSummaryReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubPullRequestSummaryReply
 pub impl @json.ToJson for GithubPullRequestSummaryReply
+
+pub(all) struct GithubRepositoryPage {
+  connected : Bool
+  repos : Array[@moonbitlang/moonbit365_workspace/github/types.Repository]
+  has_more : Bool
+  authorize_url : String?
+  login : String?
+  partial : Bool
+  sso_url : String?
+}
+pub impl @json.FromJson for GithubRepositoryPage
+pub impl @json.ToJson for GithubRepositoryPage
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubWorkspacePayload {

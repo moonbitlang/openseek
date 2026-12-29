@@ -12,26 +12,32 @@ async test "import reopens a managed checkout without touching files, even after
   let path = registry.import_repository(
     "org/core",
     Some("main"),
-    (_, _, _) => (),
+    (_, _) => (),
     clone,
   )
   let again = Registry(home=Path(temp))
   let second = again.import_repository(
     "Org/Core",
     Some("dev"),
-    (_, _, _) => (),
+    (_, _) => (),
     clone,
   )
   assert_eq(second, path)
-  assert_eq(again.catalog().1.get(path.resource_path()), Some("org/core"))
+  assert_eq(again.catalog().names.get(path.resource_path()), Some("org/core"))
   ignore(again.remove(path.0, _ => ()))
   let reopened = Registry(home=Path(temp))
-  let selection = reopened.github_import(Branches("org/core", 1), (_, _, _) => {
-    ()
-  })
+  let mut restored_name = None
+  ignore(
+    reopened.add(path.0, catalog => {
+      restored_name = catalog.names.get(path.resource_path())
+    }),
+  )
+  assert_eq(restored_name, Some("org/core"))
+  ignore(reopened.remove(path.0, _ => ()))
+  let selection = reopened.github_import(Branches("org/core", 1), (_, _) => ())
   assert_true(selection is Detached)
   assert_true(reopened.registered().is_empty())
-  let third = reopened.github_import(Reopen("org/core"), (_, _, _) => ())
+  let third = reopened.github_import(Reopen("org/core"), (_, _) => ())
   guard third is Project(project) else { fail("expected existing project") }
   assert_eq(project.id.0, path.resource_path())
   assert_true(reopened.registered().contains(path))
@@ -46,10 +52,7 @@ async test "failed GitHub checkout leaves no project or partial files" {
   let registry = Registry(home=Path(temp))
   let mut attempted = ""
   let result = Some(
-    registry.import_repository("org/core", Some("main"), (_, _, _) => (), (
-      _,
-      dir,
-    ) => {
+    registry.import_repository("org/core", Some("main"), (_, _) => (), (_, dir) => {
       attempted = dir
       @fsx.write_text(@pathx.Path(dir).join("partial"), "partial")
       raise WorkspaceError("interrupted")
@@ -97,16 +100,14 @@ async test "a detached checkout deleted before reopening is not replaced with a 
   let path = registry.import_repository(
     "org/core",
     Some("main"),
-    (_, _, _) => (),
+    (_, _) => (),
     (_, _) => (),
   )
   ignore(registry.remove(path.0, _ => ()))
-  let selection = registry.github_import(Branches("org/core", 1), (_, _, _) => {
-    ()
-  })
+  let selection = registry.github_import(Branches("org/core", 1), (_, _) => ())
   assert_true(selection is Detached)
   @fs.remove(path.0, recursive=true)
-  let reply = registry.github_import(Reopen("org/core"), (_, _, _) => ())
+  let reply = registry.github_import(Reopen("org/core"), (_, _) => ())
   assert_true(reply is Failed(404, None))
   assert_true(registry.registered().is_empty())
 }

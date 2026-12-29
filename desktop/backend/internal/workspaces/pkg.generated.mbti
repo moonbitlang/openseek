@@ -19,13 +19,19 @@ pub suberror WorkspaceError {
 }
 
 // Types and methods
+pub struct Catalog {
+  paths : Array[@pathx.Absolute]
+  names : Map[String, String]
+}
+pub fn Catalog::resource_paths(Self) -> Array[String] raise
+
 type Registry
 pub fn Registry::Registry(home? : @pathx.Path, documents_dir? : @pathx.Path) -> Self
-pub async fn Registry::add(Self, String, (Array[@pathx.Absolute]) -> Unit raise, github? : String) -> Array[@pathx.Absolute]
-pub async fn Registry::catalog(Self) -> (Array[@pathx.Absolute], Map[String, String])
+pub async fn Registry::add(Self, String, (Catalog) -> Unit raise, github? : String) -> Array[@pathx.Absolute]
+pub async fn Registry::catalog(Self) -> Catalog
 pub async fn Registry::default_workspace(Self) -> @pathx.Absolute?
 pub fn Registry::expanded_path(Self, String) -> @pathx.Absolute raise WorkspaceError
-pub async fn Registry::github_import(Self, @protocol.GithubImportRequest, (Array[String], String, String) -> Unit) -> @protocol.GithubImportReply
+pub async fn Registry::github_import(Self, @protocol.GithubImportRequest, (Array[String], Map[String, String]) -> Unit) -> @protocol.GithubImportReply
 pub fn Registry::global_store_root(Self) -> @pathx.Absolute? raise WorkspaceError
 pub fn Registry::home_dir(Self) -> @pathx.Path?
 pub async fn Registry::initialize(Self) -> @pathx.Absolute?

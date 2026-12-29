@@ -55,8 +55,13 @@ fn GithubPicker::branch_repository(
 }
 
 ///|
+fn commits_project(request : @protocol.GithubImportRequest) -> Bool {
+  request is (Import(_, _) | Reopen(_))
+}
+
+///|
 fn GithubPicker::importing(self : GithubPicker) -> Bool {
-  self.busy is Some(Import(_, _) | Reopen(_))
+  self.busy is Some(request) && commits_project(request)
 }
 
 ///|
@@ -96,7 +101,7 @@ fn GithubPicker::load(
     Repositories(_) => { ..self, loading_repos: true, }
     _ => { ..self, busy: Some(request), error: None, }
   }
-  let pending_project_adoption = if request is (Import(_, _) | Reopen(_)) {
+  let pending_project_adoption = if commits_project(request) {
     Some(Importing(context))
   } else {
     model.pending_project_adoption
@@ -117,7 +122,7 @@ fn github_link(url : String) -> String? {
 fn GithubPicker::list_reply(
   self : GithubPicker,
   page : Int32,
-  result : @github_types.RepositoryPage,
+  result : @protocol.GithubRepositoryPage,
 ) -> GithubPicker {
   let rows = result.repos
   {
@@ -129,11 +134,7 @@ fn GithubPicker::list_reply(
     } else {
       None
     },
-    authorize: if self.context.host is None {
-      github_link(result.authorize_url)
-    } else {
-      None
-    },
+    authorize: result.authorize_url.bind(github_link),
     sso: match result.sso_url {
       Some(url) => github_link(url)
       None if page > 1 => self.sso
@@ -220,7 +221,7 @@ fn update_github_picker(
   }
   // Only lookups belong to the hover menu. A confirmed import can finish
   // after the menu closes, or after navigation supersedes the choice.
-  if msg is Received(context, Import(_, _) | Reopen(_), reply) {
+  if msg is Received(context, request, reply) && commits_project(request) {
     return finish_github_import(dispatch, model, context, reply)
   }
   guard model.github_import is Some(p) else { return (@cmd.none, model) }
@@ -413,7 +414,17 @@ fn open_github_project(
         github_failure(model.locale, Malformed),
       )
     }
-    return open_registered_project(dispatch, closed, channel, root)
+    guard closed.device_state(channel) is Some(dev) else {
+      return (@cmd.none, closed)
+    }
+    let names = dev.project_names.copy()
+    names[root.path] = project.name
+    return open_registered_project(
+      dispatch,
+      closed.replace_device({ ..dev, project_names: names, }),
+      channel,
+      root,
+    )
   }
   guard closed.cloud_account() is Some(account) else {
     return (@cmd.none, closed)

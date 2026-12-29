@@ -2214,6 +2214,26 @@ test "update restart outcomes, interruption and large byte counts round-trip" {
 }
 
 ///|
+test "GitHub repository pages preserve optional links and omitted account fields" {
+  let page : @protocol.GithubRepositoryPage = @json.from_json({
+    "connected": false,
+    "has_more": false,
+    "repos": [],
+    "authorize_url": null,
+    "sso_url": null,
+    "login": null,
+  })
+  assert_true(page.authorize_url is None && !page.partial)
+  guard ToJson::to_json(page) is Object(fields) else { fail("expected a page") }
+  assert_false(fields.contains("authorize_url"))
+  let authorized = { ..page, authorize_url: Some("https://github.com/"), }
+  let decoded : @protocol.GithubRepositoryPage = @json.from_json(
+    ToJson::to_json(authorized),
+  )
+  assert_eq(decoded.authorize_url, authorized.authorize_url)
+}
+
+///|
 test "GitHub import validates successful replies and preserves typed errors" {
   let request : @protocol.GithubImportRequest = Reopen("example/core")
   let restored : @protocol.GithubImportRequest = @json.from_json(
@@ -2243,7 +2263,7 @@ test "GitHub import validates successful replies and preserves typed errors" {
           connected: true,
           repos: [],
           has_more: false,
-          authorize_url: "",
+          authorize_url: None,
           login: None,
           partial: false,
           sso_url: None,

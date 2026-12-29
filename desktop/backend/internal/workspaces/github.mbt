@@ -35,22 +35,6 @@ fn decode_github_token(
 }
 
 ///|
-pub async fn Registry::catalog(
-  self : Registry,
-) -> (Array[@pathx.Absolute], Map[String, String]) {
-  self.lock.acquire()
-  defer self.lock.release()
-  let snapshot = self.read_registry_unlocked()
-  let names = Map([])
-  for path in snapshot.workspaces {
-    if snapshot.github.get(path.0) is Some(repo) {
-      names[path.resource_path()] = repo
-    }
-  }
-  (snapshot.workspaces, names)
-}
-
-///|
 async fn Registry::imported(
   self : Registry,
   repo : String,
@@ -73,7 +57,7 @@ async fn Registry::import_repository(
   self : Registry,
   repo : String,
   branch : String?,
-  on_committed : (Array[String], String, String) -> Unit,
+  on_committed : (Array[String], Map[String, String]) -> Unit,
   clone : async (String, String) -> Unit,
 ) -> @pathx.Absolute {
   guard repo.split("/").to_array() is [owner, name] &&
@@ -99,13 +83,12 @@ async fn Registry::import_repository(
   let mut committed = false
   async fn attach(path : @pathx.Absolute, source : String) -> @pathx.Absolute {
     let path = canonical_path(path)
-    let id = path.resource_path()
     ignore(
       self.add(
         path.0,
-        paths => {
+        catalog => {
           committed = true
-          on_committed(paths.map(p => p.resource_path()), id, source)
+          on_committed(catalog.resource_paths(), catalog.names)
         },
         github=source,
       ),
@@ -133,7 +116,7 @@ async fn Registry::import_repository(
 pub async fn Registry::github_import(
   self : Registry,
   request : @protocol.GithubImportRequest,
-  on_committed : (Array[String], String, String) -> Unit,
+  on_committed : (Array[String], Map[String, String]) -> Unit,
 ) -> @protocol.GithubImportReply {
   fn project(
     path : @pathx.Absolute,
@@ -155,10 +138,18 @@ pub async fn Registry::github_import(
   }
   try {
     match request {
-      Repositories(page) =>
-        Repositories(
-          @repository.list(page~, client_id="", token?=github_token()),
-        )
+      Repositories(page) => {
+        let rows = @repository.list(page~, client_id="", token?=github_token())
+        Repositories({
+          connected: rows.connected,
+          repos: rows.repos,
+          has_more: rows.has_more,
+          authorize_url: None,
+          login: rows.login,
+          partial: rows.partial,
+          sso_url: rows.sso_url,
+        })
+      }
       Branches(repo, page) =>
         if page == 1 && self.imported(repo) is Some((path, attached)) {
           if attached {

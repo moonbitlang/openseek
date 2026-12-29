@@ -93,6 +93,72 @@ priv struct RegistryData {
 }
 
 ///|
+impl FromJson for RegistryData with fn from_json(json, path) {
+  guard json is Object(fields) else {
+    raise JsonDecodeError((path, "expected a JSON object"))
+  }
+  guard fields.get("workspaces") is Some(Array(items)) else {
+    raise JsonDecodeError((path, "expected a workspaces array"))
+  }
+  let workspaces = []
+  for item in items {
+    guard item is String(value) && !value.is_empty() else { continue }
+    // Ignore edited relative or incomplete paths as in older registries.
+    if @pathx.Path(value).to_absolute() is Some(dir) {
+      workspaces.push(dir)
+    }
+  }
+  let github = match fields.get("github") {
+    None => {}
+    Some(value) => @json.from_json(value, path=path.add_key("github"))
+  }
+  // Registries written before default workspaces have no initialization marker.
+  { workspaces, github, initialized: fields.get("initialized") is Some(True), }
+}
+
+///|
+impl ToJson for RegistryData with fn to_json(self) {
+  let fields : Map[String, Json] = {
+    "workspaces": Json(self.workspaces.map(path => path.0)),
+    "initialized": Json(self.initialized),
+  }
+  if !self.github.is_empty() {
+    fields["github"] = ToJson::to_json(self.github)
+  }
+  Json::object(fields)
+}
+
+///|
+/// The paths and labels from a single registry read or commit.
+pub struct Catalog {
+  paths : Array[@pathx.Absolute]
+  names : Map[String, String]
+}
+
+///|
+pub fn Catalog::resource_paths(self : Catalog) -> Array[String] raise {
+  self.paths.map(path => path.resource_path())
+}
+
+///|
+fn RegistryData::catalog(self : RegistryData) -> Catalog raise {
+  let names = Map([])
+  for path in self.workspaces {
+    if self.github.get(path.0) is Some(repo) {
+      names[path.resource_path()] = repo
+    }
+  }
+  { paths: self.workspaces, names, }
+}
+
+///|
+pub async fn Registry::catalog(self : Registry) -> Catalog {
+  self.lock.acquire()
+  defer self.lock.release()
+  self.read_registry_unlocked().catalog()
+}
+
+///|
 /// The registry contents. Only a registry that is not there reads as "no
 /// workspaces, not initialized" — the state a first launch sees. A registry
 /// that cannot be read, or that reads but is not the object this host writes,
@@ -117,48 +183,20 @@ async fn Registry::read_registry_unlocked(self : Registry) -> RegistryData {
         "could not read the workspace list at \{file}: \{error}",
       )
   }
-  let json = @json.parse(text) catch {
+  let snapshot : RegistryData = @json.from_json(@json.parse(text)) catch {
     error =>
       raise WorkspaceError(
         "the workspace list at \{file} is malformed: \{error}",
       )
   }
-  guard json is Object(fields) else {
-    raise WorkspaceError(
-      "the workspace list at \{file} is malformed: expected a JSON object",
-    )
-  }
-  // A registry written before the default workspace existed carries no
-  // marker and therefore reads as uninitialized — correct, since that user
-  // has never been offered one.
-  let initialized = fields.get("initialized") is Some(True)
-  guard fields.get("workspaces") is Some(Array(items)) else {
-    raise WorkspaceError(
-      "the workspace list at \{file} is malformed: \"workspaces\" must be an array",
-    )
-  }
-  let paths : Array[@pathx.Absolute] = []
-  for item in items {
-    guard item is String(path) && !path.is_empty() else { continue }
-    // Registry JSON is an input boundary. Ignore an edited relative or
-    // incomplete spelling rather than letting it enter host state.
-    guard @pathx.Path(path).to_absolute() is Some(path) else { continue }
+  let paths = []
+  for path in snapshot.workspaces {
     let canonical = canonical_path(path)
     if !paths.contains(canonical) {
       paths.push(canonical)
     }
   }
-  let github : Map[String, String] = match fields.get("github") {
-    None => {}
-    Some(value) =>
-      @json.from_json(value) catch {
-        _ =>
-          raise WorkspaceError(
-            "invalid GitHub projects in the workspace registry",
-          )
-      }
-  }
-  { workspaces: paths, initialized, github, }
+  { ..snapshot, workspaces: paths, }
 }
 
 ///|
@@ -182,17 +220,9 @@ async fn Registry::write_registry(
   @fsx.ensure_dir(root.to_path()) catch {
     error => raise WorkspaceError("could not create \{root}: \{error}")
   }
-  let fields : Map[String, Json] = {
-    "workspaces": Json(registry.workspaces.map(path => path.0)),
-    "initialized": Json(registry.initialized),
-  }
-  if !registry.github.is_empty() {
-    fields["github"] = ToJson::to_json(registry.github)
-  }
-  let json = Json::object(fields)
   @openseek/atomic_file.write_text_atomic(
     root.join(WorkspacesFile).to_string(),
-    json.stringify(indent=2),
+    ToJson::to_json(registry).stringify(indent=2),
   ) catch {
     error => raise WorkspaceError("could not save the workspace list: \{error}")
   }
@@ -301,7 +331,7 @@ pub async fn Registry::initialize(self : Registry) -> @pathx.Absolute? {
 pub async fn Registry::add(
   self : Registry,
   path : String,
-  on_committed : (Array[@pathx.Absolute]) -> Unit raise,
+  on_committed : (Catalog) -> Unit raise,
   github? : String,
 ) -> Array[@pathx.Absolute] {
   // A real directory pick never contains control characters. A NUL-padded
@@ -339,14 +369,18 @@ pub async fn Registry::add(
   // client is therefore notified in that same total order even if the
   // requester disconnects before its RPC response.
   @async.protect_from_cancel(() => {
-    if !paths.contains(canonical) {
+    let added = !paths.contains(canonical)
+    if added {
       paths.push(canonical)
       if github is Some(repo) {
         registry.github[canonical.0] = repo
       }
-      self.write_registry({ ..registry, workspaces: paths, })
     }
-    on_committed(paths)
+    let catalog = registry.catalog()
+    if added {
+      self.write_registry(registry)
+    }
+    on_committed(catalog)
   })
   paths
 }

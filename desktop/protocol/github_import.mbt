@@ -35,10 +35,56 @@ pub impl FromJson for GithubImportRequest with fn from_json(json, path) {
 }
 
 ///|
+/// Only Cloud can offer an authorization link. Host credentials belong to gh.
+pub(all) struct GithubRepositoryPage {
+  connected : Bool
+  repos : Array[@types.Repository]
+  has_more : Bool
+  authorize_url : String?
+  login : String?
+  partial : Bool
+  sso_url : String?
+}
+
+///|
+pub impl FromJson for GithubRepositoryPage with fn from_json(json, path) {
+  let page = JsonObject::decode(json, path, "GitHub repositories")
+  {
+    connected: page.required_bool("connected"),
+    repos: page.required_array_of("repos"),
+    has_more: page.required_bool("has_more"),
+    authorize_url: page.optional_string("authorize_url"),
+    login: page.optional_string("login"),
+    partial: page.optional_bool("partial").unwrap_or(false),
+    sso_url: page.optional_string("sso_url"),
+  }
+}
+
+///|
+pub impl ToJson for GithubRepositoryPage with fn to_json(self) {
+  let fields : Map[String, Json] = {
+    "connected": Json(self.connected),
+    "repos": ToJson::to_json(self.repos),
+    "has_more": Json(self.has_more),
+    "partial": Json(self.partial),
+  }
+  if self.authorize_url is Some(url) {
+    fields["authorize_url"] = Json(url)
+  }
+  if self.login is Some(login) {
+    fields["login"] = Json(login)
+  }
+  if self.sso_url is Some(url) {
+    fields["sso_url"] = Json(url)
+  }
+  Json::object(fields)
+}
+
+///|
 /// An existing checkout can be detached from the project list. Looking it
 /// up is read-only. Only Reopen registers it again.
 pub(all) enum GithubImportReply {
-  Repositories(@types.RepositoryPage)
+  Repositories(GithubRepositoryPage)
   Branches(@types.BranchPage)
   Project(@workspace.Project)
   Detached

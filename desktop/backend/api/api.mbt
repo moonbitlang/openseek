@@ -464,14 +464,9 @@ pub fn endpoints(
       })
     }),
     Endpoint(@commands.github_import, request => {
-      let chat_root = Some(@host.chat_workspace_root())
       state.manager
       .workspaces()
-      .github_import(request, (workspaces, id, repo) => {
-        let names = Map([])
-        names[id] = repo
-        state.hub.publish(WorkspaceChanged({ workspaces, chat_root, names, }))
-      })
+      .github_import(request, state.workspace_publisher())
     }),
     Endpoint(@commands.workspace_list, _ => {
       let chat_root = Some(@host.chat_workspace_root())
@@ -498,12 +493,8 @@ pub fn endpoints(
     Endpoint(@commands.workspace_add, payload => {
       // A refusal travels inside the reply: the local bridge would flatten
       // a raised error to "op ext:openseek/workspace.add failed".
-      let chat_root = Some(@host.chat_workspace_root())
-      @engine.attach_workspace(state.manager, payload.path, workspaces => {
-        state.hub.publish(
-          WorkspaceChanged({ workspaces, chat_root, names: {}, }),
-        )
-      }) catch {
+      let publish = state.workspace_publisher()
+      @engine.attach_workspace(state.manager, payload.path, publish) catch {
         @engine.EngineError(message) => WorkspaceError(message)
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
         @pathx.UnsupportedResourcePath as error => WorkspaceError("\{error}")
@@ -511,11 +502,9 @@ pub fn endpoints(
       }
     }),
     Endpoint(@commands.workspace_remove, payload => {
-      let chat_root = Some(@host.chat_workspace_root())
+      let publish = state.workspace_publisher()
       @engine.detach_workspace(state.manager, payload.path, workspaces => {
-        state.hub.publish(
-          WorkspaceChanged({ workspaces, chat_root, names: {}, }),
-        )
+        publish(workspaces, {})
       }) catch {
         @engine.EngineError(message) => WorkspaceError(message)
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
@@ -524,11 +513,9 @@ pub fn endpoints(
       }
     }),
     Endpoint(@commands.workspace_reorder, payload => {
-      let chat_root = Some(@host.chat_workspace_root())
+      let publish = state.workspace_publisher()
       @engine.reorder_workspaces(state.manager, payload.paths, workspaces => {
-        state.hub.publish(
-          WorkspaceChanged({ workspaces, chat_root, names: {}, }),
-        )
+        publish(workspaces, {})
       }) catch {
         @engine.EngineError(message) => WorkspaceError(message)
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
@@ -700,13 +687,21 @@ fn publish_worktree_changed(
 }
 
 ///|
-async fn ApiState::run_schedules(self : ApiState) -> Unit {
+async fn ApiState::workspace_publisher(
+  self : ApiState,
+) -> (Array[String], Map[String, String]) -> Unit {
   let chat_root = Some(@host.chat_workspace_root())
+  (workspaces, names) => {
+    self.hub.publish(WorkspaceChanged({ workspaces, chat_root, names, }))
+  }
+}
+
+///|
+async fn ApiState::run_schedules(self : ApiState) -> Unit {
+  let publish = self.workspace_publisher()
   self.schedules.run(
     sink=self.sink(),
-    on_workspaces=workspaces => {
-      self.hub.publish(WorkspaceChanged({ workspaces, chat_root, names: {}, }))
-    },
+    on_workspaces=workspaces => publish(workspaces, {}),
     on_run_changed=run => {
       publish_session_changed(self, "created", run.session, run.workspace)
     },

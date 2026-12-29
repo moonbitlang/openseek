@@ -176,7 +176,10 @@ test('GitHub import opens a project before Send and reuses the checkout on a sec
   await page.locator('#task').fill('Inspect the project');
   await page.locator('#task').press('Enter');
   await expect(cloud.row(sessionC)).toBeVisible();
-  expect(created().map(r => JSON.parse(r.body))).toEqual([{ approval: 'review', project_id: 'core' }]);
+  expect(created()).toHaveLength(1);
+  const body = JSON.parse(created()[0].body);
+  expect(body.project_id).toBe(project.id);
+  expect(body).not.toHaveProperty('github_resource');
 });
 
 for (const remote of [false, true]) {
@@ -194,7 +197,7 @@ for (const remote of [false, true]) {
     });
     app.onRpc('github.import', async ({ params }) => {
       if (params.op === 'repositories') return { kind: 'repositories', data: {
-        connected: true, authorize_url: '', has_more: false, partial: false,
+        connected: true, has_more: false, partial: false,
         repos: [{ full_name: repo, owner: 'example', owner_type: 'Organization', default_branch: 'main' }],
       }};
       if (params.op === 'branches') return { kind: 'branches', data: { branches: ['main', 'dev'], has_more: false } };

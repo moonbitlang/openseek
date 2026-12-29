@@ -1778,3 +1778,55 @@ fn Model::host_project_label(self : Model, root : @common.Uri) -> String {
   .focused_device()
   .map_or(@resource.label(root), dev => dev.project_label(root))
 }
+
+///|
+test "missing directory after registration reports failed switch" {
+  let dispatch = test_dispatch()
+  let target = @interop.ChannelId::Local.test_resource("/home/u/new")
+  let model = test_model()
+  let (_, waiting) = open_registered_project(dispatch, model, Local, target)
+  let (_, after) = update_dev(
+    dispatch,
+    ProjectsLoaded(
+      names=Map([(target.path, "example/new")]),
+      model.dev().workspace_uris() + [target],
+      missing=[target],
+      conversation_workspace=None,
+      chat_root=None,
+      connection_generation=waiting.dev().connection_generation,
+      request_generation=waiting.dev().projects_request_generation,
+    ),
+    waiting,
+  )
+  assert_true(after.dev().project_missing(target))
+  assert_true(after.pending_project_adoption is None)
+  assert_true(after.active_session == model.active_session)
+  assert_false(after.composer_input().presentation.disabled)
+  assert_true(after.notifications.length() > 0)
+}
+
+///|
+test "opening a GitHub project already attached by folder should retain its full name" {
+  let dispatch = test_dispatch()
+  let picked = @interop.ChannelId::Local.test_resource(
+    "/home/u/.openseek/github-projects/key/core",
+  )
+  let confirmed = confirmed_add(dispatch, picked)
+  let paths = confirmed.dev().workspace_uris() + [picked]
+  let (_, arrived) = update_dev(
+    dispatch,
+    ProjectsChanged(names={}, paths, chat_root=None),
+    confirmed,
+  )
+  let (_, registered) = update_dev(
+    dispatch,
+    ProjectAddCommitted(added=picked.path, paths~),
+    arrived,
+  )
+  assert_true(registered.dev().has_workspace(picked))
+  let (_, after) = open_github_project(dispatch, registered, Some(Local), {
+    id: ProjectId(picked.path),
+    name: "example/core",
+  })
+  assert_eq(after.dev().project_label(picked), "example/core")
+}
