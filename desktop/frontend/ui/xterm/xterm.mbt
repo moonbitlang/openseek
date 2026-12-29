@@ -33,7 +33,7 @@ pub struct ScreenSnapshot {
 ///|
 /// Reactive inputs for one mounted xterm widget.
 /// `dark_mode` and `font_scale` act as invalidation keys for re-reading the
-/// document's registered CSSOM tokens (`--font-size-sm`, `--font-family-mono`,
+/// document's registered CSSOM tokens (`--font-size-sm`, `--font-family-terminal`,
 /// and surface/text/selection colors) during the post-render update.
 #derive(Eq, @debug.Debug)
 pub struct Props {
@@ -240,7 +240,7 @@ fn terminal_style() -> TerminalStyle {
         Some(value) => @string.parse_double(value) catch { _ => 13.0 }
         None => 13.0
       }
-      let mono_font = style.get_property_value("--font-family-mono").trim()
+      let mono_font = style.get_property_value("--font-family-terminal").trim()
       let font_family = if mono_font.is_empty() {
         "monospace"
       } else {
