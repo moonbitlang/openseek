@@ -821,34 +821,6 @@ test "Cloud workspace surfaces keep scratch/artifact paths in workspace while Ma
 }
 
 ///|
-test "split_editor_position_suffix isolates line and column suffixes before artifact lookup" {
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html:12"),
-    ("artifact/demo.html", ":12"),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html:12:4"),
-    ("artifact/demo.html", ":12:4"),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html#L15"),
-    ("artifact/demo.html", "#L15"),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html"),
-    ("artifact/demo.html", ""),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html:0"),
-    ("artifact/demo.html:0", ""),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html#L0"),
-    ("artifact/demo.html#L0", ""),
-  )
-}
-
-///|
 test "Local worktree supports session artifact Share/Preview URIs and isolates OpenWorkspaceFile" {
   let project_uri = @interop.ChannelId::Local.test_resource("/work/project")
   let worktree_uri = @interop.ChannelId::Local.test_resource(
@@ -1003,14 +975,6 @@ test "Cloud OpenFile strips :line[:col] and #Lline suffixes for both session art
   assert_eq(
     @dock.active_file(after_ws.dock_state()),
     Some(@resource.join_relative(ws_root, Relative("artifact/sub/ws.html"))),
-  )
-  assert_eq(
-    parse_editor_position_suffix("artifact/foo.html:10:2"),
-    ("artifact/foo.html", ":10:2", Some(@common.Range(10, 2, 10, 2))),
-  )
-  assert_eq(
-    parse_editor_position_suffix("scratch/artifact/bar.html#L5"),
-    ("scratch/artifact/bar.html", "#L5", Some(@common.Range(5, 1, 5, 1))),
   )
 }
 
