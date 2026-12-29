@@ -234,7 +234,7 @@ async test "connect times out discovery on a wedged server" {
       #|printf '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"legacy"}}\n'
       #|read _
       #|printf '{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25"}}\n'
-      #|sleep 30
+      #|while read _; do :; done
     let servers = [
       @config.Stdio(name="w", command="sh", args=["-c", script], env=Map([])),
     ]
@@ -451,7 +451,8 @@ async test "connect reaches an HTTP server's tools directly and through the MCP 
 /// a live connection goes on saying whether it is still there.
 async test "connect keeps what each server came to, and a live one reports its loss" {
   @async.with_task_group(group => {
-    // Offers one tool, then exits a moment later.
+    // Keep each fixture in one process so cancellation cannot leave a child
+    // holding another server's pipe open and delaying EOF.
     let brief =
       #|read _
       #|printf '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"legacy"}}\n'
@@ -460,7 +461,7 @@ async test "connect keeps what each server came to, and a live one reports its l
       #|read _
       #|read _
       #|printf '{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"ping"}]}}\n'
-      #|sleep 1
+      #|exec sleep 1
     let empty =
       #|read _
       #|printf '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"legacy"}}\n'
@@ -469,13 +470,13 @@ async test "connect keeps what each server came to, and a live one reports its l
       #|read _
       #|read _
       #|printf '{"jsonrpc":"2.0","id":3,"result":{"tools":[]}}\n'
-      #|sleep 5
+      #|while read _; do :; done
     let wedged =
       #|read _
       #|printf '{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"legacy"}}\n'
       #|read _
       #|printf '{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25"}}\n'
-      #|sleep 30
+      #|while read _; do :; done
     fn sh(name : String, script : String) -> @config.McpServer {
       Stdio(name~, command="sh", args=["-c", script], env=Map([]))
     }
