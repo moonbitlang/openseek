@@ -2957,31 +2957,15 @@ fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
 }
 
 ///|
-fn cloud_operator_view() -> @html.Html {
-  let phone = "13923429458"
-  @html.div(class="cloud-operator", attrs=@html.Attrs::build().lang("zh-CN"), [
-    @html.div(
-      "深圳月比特科技有限公司运营 MoonBit 365，为开发者提供 AI 辅助编程和远程开发服务。",
-    ),
-    @html.address([
-      @html.span(
-        "办公地址：深圳市福田区华富街道新田社区深南大道1006号深圳国际创新中心 B 座 1104 室",
-      ),
-      @html.a(href="tel:+86\{phone}", escape=true, "联系电话：\{phone}"),
-    ]),
-  ])
-}
-
-///|
 fn cloud_icp_filing_view(model : Model) -> @html.Html {
   guard model.cloud_icp_filing_visible() else { return @html.nothing }
+  let separator = @html.span(
+    class="cloud-icp-filing-sep",
+    attrs=@html.Attrs::build().aria_hidden("true"),
+    "·",
+  )
   @html.div(class="cloud-icp-filing", [
     @html.div(class="cloud-icp-filing-inner", [
-      if model.cloud_identity() is None {
-        cloud_operator_view()
-      } else {
-        @html.nothing
-      },
       @html.a(
         href="https://beian.miit.gov.cn/",
         target=Blank,
@@ -2989,15 +2973,19 @@ fn cloud_icp_filing_view(model : Model) -> @html.Html {
         escape=true,
         "粤ICP备2026176002号",
       ),
-      @html.span(
-        class="cloud-icp-filing-sep",
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        "·",
-      ),
+      separator,
       @html.a(
         href="mailto:support@moonbitlang.com",
         escape=true,
         "support@moonbitlang.com",
+      ),
+      separator,
+      @html.a(
+        href="/about",
+        target=Blank,
+        rel="noopener noreferrer",
+        escape=true,
+        "关于我们",
       ),
     ]),
   ])

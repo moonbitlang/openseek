@@ -309,7 +309,7 @@ test "domestic web hides GitHub import and GitHub right panel" {
 }
 
 ///|
-test "domestic Cloud shows operator details on the homepage and keeps the filing links in sessions" {
+test "domestic Cloud links to the filing, support and about page with or without an account" {
   let dispatch = test_dispatch()
   let domestic_host = is_icp_filing_host(desktop=false, Some("moonbit365.cn"))
   let overseas_host = is_icp_filing_host(desktop=false, Some("moonbit365.com"))
@@ -358,24 +358,20 @@ test "domestic Cloud shows operator details on the homepage and keeps the filing
   }
   assert_true(signed_in_domestic.cloud_icp_filing_visible())
   assert_false(signed_in_overseas.cloud_icp_filing_visible())
-  let session = cloud_icp_filing_view(signed_in_domestic).render_to_string()
-  assert_true(session.contains("https://beian.miit.gov.cn/"))
-  assert_true(session.contains("mailto:support@moonbitlang.com"))
-  assert_false(session.contains("tel:"))
   assert_true(cloud_icp_filing_view(signed_in_overseas) == @html.nothing)
   let (_, draft_domestic) = update(
     dispatch,
     CloudAction(@cloud.Create),
     signed_in_domestic,
   )
-  for model in [signed_out_domestic, guest_draft, draft_domestic] {
-    let home = cloud_icp_filing_view(model).render_to_string()
-    assert_true(home.contains("深圳月比特科技有限公司"))
-    assert_true(home.contains("AI 辅助编程"))
-    assert_true(home.contains("深圳国际创新中心 B 座 1104"))
-    assert_true(home.contains("tel:+8613923429458"))
-    assert_true(home.contains("https://beian.miit.gov.cn/"))
-    assert_true(home.contains("mailto:support@moonbitlang.com"))
+  for
+    model in [
+      signed_out_domestic, guest_draft, draft_domestic, signed_in_domestic,
+    ] {
+    let footer = cloud_icp_filing_view(model).render_to_string()
+    assert_true(footer.contains("https://beian.miit.gov.cn/"))
+    assert_true(footer.contains("mailto:support@moonbitlang.com"))
+    assert_true(footer.contains("href=\"/about\""))
   }
   let non_cloud_domestic = {
     ..test_model(),
