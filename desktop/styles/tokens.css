@@ -33,7 +33,8 @@
 
   /* Typography */
   --font-family-mono-system: ui-monospace, SFMono-Regular, Menlo, Monaco,
-    Consolas, "Liberation Mono", "Courier New", monospace;
+    Consolas, "Liberation Mono", "Courier New", "Noto Sans SC",
+    "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", monospace;
   --font-family-mono: "Google Sans Code Variable", "Noto Sans SC Variable",
     var(--font-family-mono-system);
   /* xterm's WebFontsAddon eagerly loads every subset of each listed web font.
