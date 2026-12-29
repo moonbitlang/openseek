@@ -93,6 +93,15 @@ extern "js" fn editor_pointer_monitor_test_dispatch_key(key : String) -> Unit =
   #| }
 
 ///|
+// language = javascript
+extern "js" fn editor_pointer_monitor_test_dispatch_pointer_cancel(
+  element : @rdom.Element,
+) -> Unit =
+  #| (element) => {
+  #|   element.dispatchEvent(new Event("pointercancel", { bubbles: true }));
+  #| }
+
+///|
 test "GlobalEditorPointerMoveMonitor releases keydown on restart, stop, and dispose" {
   install_editor_pointer_monitor_test_browser()
   let editor_root = editor_pointer_monitor_test_element()
@@ -137,9 +146,20 @@ test "GlobalEditorPointerMoveMonitor releases keydown on restart, stop, and disp
   assert_eq(editor_pointer_monitor_test_document_listener_count("keydown"), 0)
 
   monitor.start_monitoring(initial_element, 20, 1, _ => (), _ => stops.val += 1)
+  editor_pointer_monitor_test_dispatch_pointer_cancel(initial_element)
+  assert_eq(stops.val, 3)
+  assert_eq(editor_pointer_monitor_test_document_listener_count("keydown"), 0)
+  assert_eq(
+    editor_pointer_monitor_test_element_listener_count(
+      initial_element, "pointercancel",
+    ),
+    0,
+  )
+
+  monitor.start_monitoring(initial_element, 21, 1, _ => (), _ => stops.val += 1)
   monitor.dispose()
   monitor.dispose()
-  assert_eq(stops.val, 2)
+  assert_eq(stops.val, 3)
   assert_eq(editor_pointer_monitor_test_document_listener_count("keydown"), 0)
   assert_eq(
     editor_pointer_monitor_test_element_listener_count(
@@ -149,7 +169,7 @@ test "GlobalEditorPointerMoveMonitor releases keydown on restart, stop, and disp
   )
 
   // A disposed wrapper is permanently closed and cannot leak a new listener.
-  monitor.start_monitoring(initial_element, 21, 1, _ => (), _ => stops.val += 1)
+  monitor.start_monitoring(initial_element, 22, 1, _ => (), _ => stops.val += 1)
   assert_eq(editor_pointer_monitor_test_document_listener_count("keydown"), 0)
-  assert_eq(editor_pointer_monitor_test_capture_calls(initial_element), 4)
+  assert_eq(editor_pointer_monitor_test_capture_calls(initial_element), 5)
 }
