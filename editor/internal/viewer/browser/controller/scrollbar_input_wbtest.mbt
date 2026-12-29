@@ -239,3 +239,119 @@ test "DragScrolling disposal cancels and disables its pending animation frame" {
   // return before any ViewModel/layout/render/dispatch seam above is touched.
   scrollbar_input_test_run_raf_history()
 }
+
+///|
+// language = javascript
+extern "js" fn scrollbar_input_test_dispatch_pointer(
+  target : @rdom.Element,
+  event_type : String,
+  client_x : Double,
+  client_y : Double,
+  buttons : Int32,
+  pointer_id : Int32,
+) -> Unit =
+  #| (target, eventType, clientX, clientY, buttons, pointerId) => {
+  #|   const event = new MouseEvent(eventType, {
+  #|     button: 0,
+  #|     buttons,
+  #|     pointerId,
+  #|     clientX,
+  #|     clientY,
+  #|   });
+  #|   target.dispatchEvent(event);
+  #| }
+
+///|
+// language = javascript
+extern "js" fn scrollbar_input_test_element_class(
+  target : @rdom.Element,
+) -> String =
+  #| (target) => target.getAttribute("class")
+
+///|
+test "horizontal scrollbar slider drag cleans up active state on pointercancel" {
+  install_scrollbar_input_test_browser()
+  let root = scrollbar_input_test_element()
+  let hover_scrollable = @scrollbar.ScrollableElementDom("hover")
+  hover_scrollable.update_from_native_content()
+  let helper : PointerHandlerHelper = {
+    view_dom_node: root,
+    lines_content_dom_node: scrollbar_input_test_element(),
+    view_lines_dom_node: scrollbar_input_test_element(),
+    focus_text_area: () => (),
+    get_last_render_data: () => abort("unexpected render data read"),
+    render_now: () => (),
+    should_suppress_mouse_down_on_view_zone: _ => false,
+    get_position_from_dom_info: (_element, _offset) => {
+      abort("unexpected dom info read")
+    },
+    visible_range_for_position: (_line, _column) => {
+      abort("unexpected visible range read")
+    },
+    get_line_width: _ => 0.0,
+    view_model: () => abort("unexpected ViewModel read"),
+    get_layout_info: () => abort("unexpected layout read"),
+    get_font_info: () => abort("unexpected font info read"),
+    get_current_selection: () => abort("unexpected selection read"),
+    dispatch_mouse: _ => (),
+    before_mouse_down_selection: (_event, _target) => false,
+    emit_mouse_down: (_event, _target) => (),
+    emit_mouse_up: (_event, _target) => (),
+    emit_mouse_move: (_event, _target) => (),
+    emit_context_menu: (_event, _target) => (),
+    emit_mouse_drag: (_event, _target) => (),
+    emit_mouse_leave: _ => (),
+    overflow_guard: scrollbar_input_test_element(),
+    editor_scrollable: ScrollableElementDom("editor"),
+    hover_scrollable: () => Some(hover_scrollable),
+    view_layout: () => None,
+    schedule_render: () => (),
+  }
+  let handler = MouseHandler(helper)
+  handler.hook_scrollable_scrollbar_input(
+    hover_scrollable,
+    HoverScrollableElement,
+  )
+  let horizontal_slider = hover_scrollable.slider(false)
+
+  scrollbar_input_test_dispatch_pointer(
+    horizontal_slider, "pointerdown", 10.0, 95.0, 1, 9,
+  )
+  assert_eq(
+    scrollbar_input_test_element_class(horizontal_slider),
+    "slider active",
+  )
+  assert_eq(
+    scrollbar_input_test_listener_count(horizontal_slider, "pointercancel"),
+    1,
+  )
+
+  scrollbar_input_test_dispatch_pointer(
+    horizontal_slider, "pointermove", 50.0, 95.0, 1, 9,
+  )
+  assert_true(hover_scrollable.content().get_scroll_left() > 0.0)
+  let scrolled_before_cancel = hover_scrollable.content().get_scroll_left()
+
+  scrollbar_input_test_dispatch_pointer(
+    horizontal_slider, "pointercancel", 50.0, 95.0, 0, 9,
+  )
+  assert_eq(scrollbar_input_test_element_class(horizontal_slider), "slider")
+  assert_eq(
+    scrollbar_input_test_listener_count(horizontal_slider, "pointermove"),
+    0,
+  )
+  assert_eq(
+    scrollbar_input_test_listener_count(horizontal_slider, "pointercancel"),
+    0,
+  )
+
+  // Moves arriving after pointercancel must not move the scrollbar further.
+  scrollbar_input_test_dispatch_pointer(
+    horizontal_slider, "pointermove", 80.0, 95.0, 1, 9,
+  )
+  assert_eq(
+    hover_scrollable.content().get_scroll_left(),
+    scrolled_before_cancel,
+  )
+  handler.dispose()
+}

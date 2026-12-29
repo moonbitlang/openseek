@@ -12,6 +12,7 @@
 .moonbit-viewer .scrollbar,
 .monaco-scrollable-element > .scrollbar {
   position: absolute;
+  touch-action: none;
 }
 
 .moonbit-viewer .scrollbar.vertical {
@@ -32,12 +33,14 @@
   height: 12px;
 }
 
-.moonbit-viewer .scrollbar .slider {
+.moonbit-viewer .scrollbar .slider,
+.monaco-scrollable-element > .scrollbar > .slider {
   position: absolute;
   top: 0;
   left: 0;
   contain: strict;
   will-change: transform;
+  touch-action: none;
 }
 
 .monaco-scrollable-element > .scrollbar {
