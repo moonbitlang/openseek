@@ -1192,7 +1192,7 @@ fn render_tray_github_subpane(
 
   let busy = p.busy is Some(_)
   let rows : Array[@html.Html] = []
-  if !(p.step is Branches(_)) {
+  if !(p.step is Branches(_)) && (p.connected || p.authorize is None) {
     let refresh_label = @sidebar_messages.text(locale, Refresh)
     rows.push(
       @html.div(class="session-tray-subpane-header", [
@@ -1368,16 +1368,20 @@ fn render_tray_github_subpane(
   } else if p.authorize is Some(_) &&
     model.connector_panel(p.context.host) is Some((owner, state)) {
     rows.push(
-      @html.div(
-        class="session-tray-connector-box",
-        @connectors.view(
+      @html.div(class="session-tray-connector-box", [
+        tray_subpane_back_button(locale, tray_emit),
+        state
+        .filter(row => p.matches_connector(row))
+        .connect_view(
           dispatch.map(msg => Connectors(owner, msg)),
-          state.filter(row => p.matches_connector(row)),
           locale,
-          cloud=p.context.host is None,
-          disconnected=true,
+          id="session-tray-github-connect",
+          label=github_text(
+            locale, "Connect GitHub", "连接 GitHub", "連接 GitHub", "GitHub に接続",
+            "Conectar GitHub",
+          ),
         ),
-      ),
+      ]),
     )
   } else if p.loading_repos {
     rows.push(@ui.list_message(loading_msg))

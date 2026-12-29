@@ -14,7 +14,7 @@ import {
 // Values
 pub fn update(@cmd.Emit[Msg], Msg, State, target~ : Target, open_external~ : (String) -> @cmd.Cmd) -> (@cmd.Cmd, State)
 
-pub fn view(@cmd.Emit[Msg], State, @i18n.Locale, cloud? : Bool, disconnected? : Bool) -> @html.Html
+pub fn view(@cmd.Emit[Msg], State, @i18n.Locale, cloud? : Bool) -> @html.Html
 
 // Errors
 
@@ -40,6 +40,7 @@ pub(all) enum Msg {
 
 #derive(Eq)
 type State
+pub fn State::connect_view(Self, @cmd.Emit[Msg], @i18n.Locale, id~ : String, label~ : String) -> @html.Html
 pub fn State::empty() -> Self
 pub fn State::filter(Self, (@types.ConnectorInfo) -> Bool) -> Self
 pub fn State::form(Self, @i18n.Locale, cloud? : Bool, disconnected? : Bool) -> Form

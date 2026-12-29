@@ -246,7 +246,7 @@ for (const remote of [false, true]) {
     await target.click();
     await page.locator('#session-tray-import-github').hover();
     const pane = page.locator('#session-tray-github-pane');
-    await pane.getByRole('button', { name: 'Connect', exact: true }).click();
+    await pane.locator('#session-tray-github-connect').click();
     await expect.poll(() => app.requests.some(r => r.method === 'shell.open_external' && r.params.url === device.url)).toBe(true);
     await expect(pane.locator(`a[href="${access}"]`)).toBeVisible();
     expect(calls().filter(r => r.method.startsWith('connectors.')).map(r => r.method))
