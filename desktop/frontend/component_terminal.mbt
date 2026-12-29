@@ -238,7 +238,7 @@ fn terminal_panel_view(
     on_command_finished=(shell, exit_code, output, truncated) => {
       emit(TerminalCommandFinished(shell~, exit_code~, output~, truncated~))
     },
-    on_link=url => emit(ExternalLinkClicked(url)),
+    on_link=url => emit(TerminalLinkActivated(url~)),
     on_input_failed=message => emit(TerminalInputFailed(message~)),
   )
   state

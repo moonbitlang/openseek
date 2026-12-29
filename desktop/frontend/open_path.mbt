@@ -185,6 +185,19 @@ fn Model::session_file_target(
 }
 
 ///|
+fn parse_positive_digits(text : StringView) -> Int32? {
+  guard !text.is_empty() && text.all(ch => ch >= '0' && ch <= '9') else {
+    return None
+  }
+  let parsed = @string.parse_int(text, radix=10) catch { _ => 0 }
+  if parsed > 0 {
+    Some(parsed)
+  } else {
+    None
+  }
+}
+
+///|
 /// Parse a conventional trailing `:line[:column]` or `#Lline` editor position
 /// suffix into `(base_path, raw_suffix, range)` (1-based line/column matching
 /// the Host opener) so both Local and Cloud artifact/file lookup inspect only
@@ -192,18 +205,6 @@ fn Model::session_file_target(
 fn parse_editor_position_suffix(
   path : String,
 ) -> (String, String, @common.Range?) {
-  fn parse_positive_digits(text : StringView) -> Int32? {
-    guard !text.is_empty() && text.all(ch => ch >= '0' && ch <= '9') else {
-      return None
-    }
-    let parsed = @string.parse_int(text, radix=10) catch { _ => 0 }
-    if parsed > 0 {
-      Some(parsed)
-    } else {
-      None
-    }
-  }
-
   if path.rev_split_once("#L") is Some((base, line_text)) &&
     !base.is_empty() &&
     parse_positive_digits(line_text) is Some(line) {

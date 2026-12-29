@@ -850,11 +850,12 @@ fn make_mock_link_term(
 }
 
 ///|
-test "is_supported_link_url accepts http and https and rejects unsafe or non-web schemes" {
+test "is_supported_link_url accepts http, https, and file and rejects unsafe schemes" {
   assert_true(is_supported_link_url("https://example.com/docs"))
   assert_true(is_supported_link_url("HTTP://127.0.0.1:8080/"))
-  assert_false(is_supported_link_url("file:///Users/alice/src/main.mbt:228"))
-  assert_false(is_supported_link_url("FILE://localhost/workspace/a.mbt"))
+  assert_true(is_supported_link_url("file:///Users/alice/src/main.mbt:228"))
+  assert_true(is_supported_link_url("FILE://localhost/workspace/a.mbt"))
+  assert_true(is_supported_link_url("file:///workspace/中文 路径.mbt"))
   assert_false(is_supported_link_url(""))
   assert_false(is_supported_link_url("   "))
   assert_false(is_supported_link_url("javascript:alert(1)"))
@@ -864,6 +865,9 @@ test "is_supported_link_url accepts http and https and rejects unsafe or non-web
   assert_false(is_supported_link_url("mailto:user@example.com"))
   assert_false(is_supported_link_url("vscode://file/tmp/a.mbt"))
   assert_false(is_supported_link_url("https://example.com/\nfoo"))
+  assert_false(is_supported_link_url("https://example.com/\u{0}foo"))
+  assert_false(is_supported_link_url("https://example.com/\u{1f}foo"))
+  assert_false(is_supported_link_url("https://example.com/\u{7f}foo"))
 }
 
 ///|
@@ -908,7 +912,7 @@ test "should_activate_link enforces Cmd/Ctrl in TUI mouse mode and preserves nor
 }
 
 ///|
-test "install_link_handlers configures OSC 8 linkHandler for http(s) and filters activation" {
+test "install_link_handlers configures OSC 8 linkHandler with allowNonHttpProtocols and filters activation" {
   let mock = make_mock_runtime()
   defer {
     let _ : @js.Value = mock.apply_with_string("restore", no_args())
@@ -932,10 +936,10 @@ test "install_link_handlers configures OSC 8 linkHandler for http(s) and filters
   guard js_prop(options, "linkHandler") is Some(handler) else {
     fail("expected linkHandler to be installed on term.options")
   }
-  assert_true(js_prop(handler, "allowNonHttpProtocols") is None)
+  assert_true(js_bool(handler, "allowNonHttpProtocols"))
   let _ : @js.Value = handler.apply_with_string("activate", [
     make_mock_mouse_event(),
-    @js.Value::cast_from("https://moonbitlang.com/docs"),
+    @js.Value::cast_from("file:///workspace/src/cc/ast.mbt:228"),
     @js.Object::new().to_value(),
   ])
   let _ : @js.Value = handler.apply_with_string("activate", [
@@ -943,12 +947,7 @@ test "install_link_handlers configures OSC 8 linkHandler for http(s) and filters
     @js.Value::cast_from("javascript:alert(1)"),
     @js.Object::new().to_value(),
   ])
-  let _ : @js.Value = handler.apply_with_string("activate", [
-    make_mock_mouse_event(),
-    @js.Value::cast_from("file:///workspace/src/cc/ast.mbt:228"),
-    @js.Object::new().to_value(),
-  ])
-  assert_eq(activated, ["https://moonbitlang.com/docs"])
+  assert_eq(activated, ["file:///workspace/src/cc/ast.mbt:228"])
 
   // Switch to mouse reporting mode: plain click is ignored, Cmd+click opens.
   modes["mouseTrackingMode"] = "vt200"
@@ -963,7 +962,7 @@ test "install_link_handlers configures OSC 8 linkHandler for http(s) and filters
     @js.Object::new().to_value(),
   ])
   assert_eq(activated, [
-    "https://moonbitlang.com/docs", "https://example.com/opened",
+    "file:///workspace/src/cc/ast.mbt:228", "https://example.com/opened",
   ])
   handle.mounted.detach_listeners()
 }

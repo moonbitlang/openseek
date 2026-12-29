@@ -150,20 +150,11 @@ fn js_string(value : @js.Value, key : String) -> String? {
 }
 
 ///|
-/// Allow only web URI schemes (`http://`, `https://`) from OSC 8 or detected
-/// terminal links before they leave the xterm boundary. Rejects schemes such as
-/// `javascript:`, `data:`, or `file:` as well as control characters.
+/// Allow only web and local-file URI schemes from OSC 8 or detected terminal
+/// links before they leave the xterm boundary. Rejects schemes such as
+/// `javascript:` or `data:` as well as control characters.
 fn is_supported_link_url(url : String) -> Bool {
-  let trimmed = url.trim().to_owned()
-  guard !trimmed.is_empty() else { return false }
-  for ch in trimmed {
-    let code = ch.to_int()
-    if code < 0x20 || code == 0x7f {
-      return false
-    }
-  }
-  let lower = trimmed.to_lower()
-  lower.has_prefix("http://") || lower.has_prefix("https://")
+  url.trim() =~ re"^(?i:https?|file)://[^\u0000-\u001f\u007f]*$"
 }
 
 ///|
@@ -1054,10 +1045,11 @@ fn MountedTerm::install_link_handlers(
     guard is_supported_link_url(url) else { return }
     dispatch(link_cb(url))
   }
-  // Configure xterm's OSC 8 link handler alongside `WebLinksAddon`, leaving
-  // `allowNonHttpProtocols` unset so xterm core restricts OSC 8 to `http:` /
-  // `https:` while `is_supported_link_url` enforces the same boundary.
+  // Configure xterm's OSC 8 link handler with `allowNonHttpProtocols: true` so
+  // `file://` hyperlinks are recognized; `is_supported_link_url` restricts
+  // activation to `http://`, `https://`, and `file://`.
   let link_handler = @js.Object::new()
+  link_handler["allowNonHttpProtocols"] = true
   link_handler["activate"] = (
     event : @js.Value,
     url : @js.Value,
