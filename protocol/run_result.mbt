@@ -44,8 +44,7 @@ pub(all) struct RunResult {
   status : RunStatus
   /// The durable session the run recorded to; `None` for `--no-session`.
   session : String?
-  /// Token usage summed over the model responses of this run's turn; `None`
-  /// when the run never reached its turn.
+  /// Sum of known usage reports, including failures. Absent if none reported.
   usage : Usage?
   /// How many model responses this run's turn recorded; `None` when the run
   /// never reached its turn.

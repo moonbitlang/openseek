@@ -24,13 +24,17 @@ priv struct StreamAccumulator {
   content : StringBuilder
   reasoning_content : StringBuilder
   tool_calls : Array[StreamToolCall]
+  attempt : AttemptUsage
   mut usage : Json?
   mut finish_reason : String?
 }
 
 ///|
-fn StreamAccumulator::StreamAccumulator() -> StreamAccumulator {
+fn StreamAccumulator::StreamAccumulator(
+  attempt : AttemptUsage,
+) -> StreamAccumulator {
   {
+    attempt,
     content: StringBuilder(),
     reasoning_content: StringBuilder(),
     tool_calls: [],
@@ -150,6 +154,7 @@ async fn apply_stream_json(
   on_reasoning_delta~ : async (String) -> Unit,
 ) -> Unit {
   if json is { "usage": usage_json, .. } && !(usage_json is Null) {
+    acc.attempt.observe(usage_json)
     acc.usage = Some(usage_json)
   }
   guard json is { "choices": [Object(choice), ..], .. } else { return }
@@ -264,6 +269,7 @@ async fn read_stream_line(
 async fn read_chat_stream(
   reader : @http.Client,
   progress : RequestProgress,
+  attempt : AttemptUsage,
   idle_timeout_ms~ : Int32,
   on_content_delta~ : async (String) -> Unit,
   on_reasoning_delta~ : async (String) -> Unit,
@@ -278,7 +284,7 @@ async fn read_chat_stream(
     sse.event_count += 1
     sse.last_event_at = Some(@async.now())
   }
-  let acc = StreamAccumulator::StreamAccumulator()
+  let acc = StreamAccumulator::StreamAccumulator(attempt)
   let data_lines : Array[String] = []
   async fn flush() -> Bool {
     sse.buffered_data = false

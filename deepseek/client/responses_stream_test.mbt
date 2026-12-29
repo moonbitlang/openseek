@@ -323,7 +323,7 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
           )
           conn.write(
             "event: response.done\n" +
-            "data: {\"type\":\"response.done\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n",
+            "data: {\"type\":\"response.done\",\"response\":{\"status\":\"incomplete\",\"usage\":{\"input_tokens\":90,\"output_tokens\":17},\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n",
           )
         } else if call_num.val == 4 {
           // Flat `event: error` with invalid_request_error must fail immediately without retries.
@@ -391,15 +391,18 @@ async test "openai oauth retries SSE 429 after response.created, sorts tool call
     assert_eq(resp.tool_calls[1].arguments, "{\"n\":2}")
 
     // 2. response.incomplete raises an error instead of returning success.
+    let reports : Array[Int32?] = []
     let incomplete : Result[@deepseek.ChatResponse, Error] = Ok(
       reasoner.chat(
         [ChatMessage(User, content=[Text("truncate")])],
+        on_attempt_usage=usage => reports.push(usage.map(u => u.total_tokens)),
         stream=StreamHandler(on_content_delta=_ => ()),
       ),
     ) catch {
       err => Err(err)
     }
     assert_true(incomplete is Err(_))
+    assert_eq(reports, [Some(107)])
 
     // 3. Flat `event: error` with invalid_request_error fails immediately (1 call, no retry).
     let calls_before_flat_err = call_num.val

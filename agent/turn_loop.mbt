@@ -29,6 +29,9 @@ priv struct AgentLoop {
   /// first non-replay `Assistant` item — so every `usage` event lands in the
   /// log exactly once, whichever path records the response.
   mut unrecorded_usage : @deepseek.Usage?
+  // Pop the successful attempt on return; failures stay here until the
+  // next assistant item or the failure/interruption terminal is durable.
+  attempts : Array[@deepseek.Usage?]
 }
 
 ///|
@@ -69,6 +72,7 @@ fn AgentLoop::AgentLoop(
       0
     },
     unrecorded_usage: None,
+    attempts: [],
   }
 }
 
@@ -375,7 +379,17 @@ async fn AgentLoop::append(
     }
     _ => item
   }
-  let next = (self.append_item)(session, item)
+  let record_attempts = (item is Assistant(message) && !message.is_replay()) ||
+    item is Terminal(_)
+  let current = if record_attempts {
+    session.with_failed_attempts(self.attempts)
+  } else {
+    session
+  }
+  let next = (self.append_item)(current, item)
+  if record_attempts {
+    self.attempts.clear()
+  }
   self.last_session = next
   next
 }
@@ -568,8 +582,21 @@ fn agent_max_tokens(model : @deepseek.Model) -> Int32? {
 async fn AgentLoop::chat(self : Self, step : Int32) -> @deepseek.ChatResponse {
   @emit.emit(AgentStep(step=step + 1))
   let max_tokens = agent_max_tokens(self.client.model)
+  // Emit known reports before retry notices, or on exit after the completed
+  // message. Cancellation and terminal errors also run the deferred flush.
+  let mut emitted = 0
+  fn emit_usage() -> Unit {
+    while emitted < self.attempts.length() {
+      if self.attempts[emitted] is Some(usage) {
+        @emit.emit(Usage(usage=wire_usage(usage)))
+      }
+      emitted += 1
+    }
+  }
+  errdefer emit_usage()
   let response = self.client.chat(
     self.messages,
+    on_attempt_usage=usage => self.attempts.push(usage),
     tools=self.tools.function_tools(),
     max_tokens?,
     stream=StreamHandler(
@@ -587,18 +614,19 @@ async fn AgentLoop::chat(self : Self, step : Int32) -> @deepseek.ChatResponse {
       // the failed attempt's live preview and show the retry; nothing is
       // appended to the session and no tool reruns.
       on_retry=(attempt, max_attempts, reason) => {
+        emit_usage()
         @emit.emit(StreamRetry(attempt~, max_attempts~, reason~))
       },
     ),
   )
-  self.unrecorded_usage = Some(response.usage)
   response.log_and_reasoning_content()
+  emit_usage()
+  self.unrecorded_usage = self.attempts.pop().unwrap_or(None)
+  response
 }
 
 ///|
-fn @deepseek.ChatResponse::log_and_reasoning_content(
-  response : Self,
-) -> @deepseek.ChatResponse {
+fn @deepseek.ChatResponse::log_and_reasoning_content(response : Self) -> Unit {
   // Reasoning first, so a consumer appending events in order shows the
   // thinking above the answer it led to.
   if response.reasoning_content != "" {
@@ -607,8 +635,6 @@ fn @deepseek.ChatResponse::log_and_reasoning_content(
   if response.content != "" {
     @emit.emit(AssistantMessage(content=response.content))
   }
-  @emit.emit(Usage(usage=wire_usage(response.usage)))
-  response
 }
 
 ///|

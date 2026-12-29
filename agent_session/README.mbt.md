@@ -29,6 +29,12 @@ timestamp, and one `SessionItem` payload:
 - `Terminal`: how a turn ended: finished, yielded at the context ceiling,
   aborted, interrupted, out of steps, or failed.
 
+An assistant message's optional `usage` describes only its successful
+response. Its event can also carry `failed_attempts`, one entry per preceding
+failed request in order; when a request ends the turn, these entries are on
+the terminal event instead. A `null` entry means no usage report, not zero.
+This metadata adds no model messages, tool calls or agent steps.
+
 Appending never mutates the receiver. It returns a new session that shares the
 old log structure.
 
@@ -198,10 +204,12 @@ test "append leaves the original session unchanged" {
       #|      {
       #|        sequence: 1,
       #|        ts: 0,
+      #|        failed_attempts: None,
       #|        item: User({ content: Content([Text("hello")]), submission_id: None }),
       #|      },
       #|    ]>,
       #|  last_sequence: 1,
+      #|  pending_failures: None,
       #|}
     ),
   )
@@ -225,6 +233,7 @@ test "append_event returns the durable event" {
       #|{
       #|  sequence: 1,
       #|  ts: 0,
+      #|  failed_attempts: None,
       #|  item: User({ content: Content([Text("hello")]), submission_id: None }),
       #|}
     ),
@@ -378,11 +387,13 @@ test "summary replaces covered events in model projection only" {
       #|      {
       #|        sequence: 1,
       #|        ts: 0,
+      #|        failed_attempts: None,
       #|        item: User({ content: Content([Text("old user")]), submission_id: None }),
       #|      },
       #|      {
       #|        sequence: 2,
       #|        ts: 0,
+      #|        failed_attempts: None,
       #|        item: Assistant(
       #|          {
       #|            content: "old assistant",
@@ -396,6 +407,7 @@ test "summary replaces covered events in model projection only" {
       #|      {
       #|        sequence: 3,
       #|        ts: 0,
+      #|        failed_attempts: None,
       #|        item: Summary(
       #|          {
       #|            content: "old user and assistant discussed README",
@@ -406,6 +418,7 @@ test "summary replaces covered events in model projection only" {
       #|      },
       #|    ]>,
       #|  last_sequence: 3,
+      #|  pending_failures: None,
       #|}
     ),
   )
@@ -563,11 +576,18 @@ test "session JSON round-trips events" {
       #|      {
       #|        sequence: 1,
       #|        ts: 0,
+      #|        failed_attempts: None,
       #|        item: User({ content: Content([Text("hello")]), submission_id: None }),
       #|      },
-      #|      { sequence: 2, ts: 0, item: Terminal(Finished("done")) },
+      #|      {
+      #|        sequence: 2,
+      #|        ts: 0,
+      #|        failed_attempts: None,
+      #|        item: Terminal(Finished("done")),
+      #|      },
       #|    ]>,
       #|  last_sequence: 2,
+      #|  pending_failures: None,
       #|}
     ),
   )

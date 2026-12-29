@@ -416,6 +416,7 @@ async fn apply_responses_event(
 async fn read_responses_stream(
   reader : @http.Client,
   progress : RequestProgress,
+  attempt : AttemptUsage,
   output_emitted~ : Ref[Bool],
   idle_timeout_ms~ : Int32,
   on_content_delta~ : async (String) -> Unit,
@@ -448,6 +449,9 @@ async fn read_responses_stream(
     let parsed = @json.parse(data) catch {
       error =>
         fail("OpenAI Responses stream decode error: \{error}; data: \{data}")
+    }
+    if parsed is { "response": { "usage": usage, .. }, .. } {
+      attempt.observe(usage, responses=true)
     }
     apply_responses_event(
       acc,

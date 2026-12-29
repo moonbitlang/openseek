@@ -306,6 +306,14 @@ test "Client::chat streaming request body shape" {
 }
 ```
 
+## Attempt usage
+
+Pass `on_attempt_usage` to observe each chat request, including retries and
+terminal failures. It receives the last valid cumulative report once per
+attempt, or `None` if no report was available. Explicit zero counts are a
+report. The callback is synchronous and does not enable stream replay.
+`ChatResponse.usage` still describes only the successful response.
+
 ## Errors
 
 For all Chat Completions providers, `Client::chat` checks the first choice's

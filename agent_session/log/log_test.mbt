@@ -51,11 +51,13 @@ test "parse round-trips every event kind" {
       #|    {
       #|      sequence: 1,
       #|      ts: 0,
+      #|      failed_attempts: None,
       #|      item: User({ content: Content([Text("list the files")]), submission_id: None }),
       #|    },
       #|    {
       #|      sequence: 2,
       #|      ts: 0,
+      #|      failed_attempts: None,
       #|      item: Assistant(
       #|        {
       #|          content: "I'll run ls.",
@@ -69,6 +71,7 @@ test "parse round-trips every event kind" {
       #|    {
       #|      sequence: 3,
       #|      ts: 0,
+      #|      failed_attempts: None,
       #|      item: Tool(
       #|        {
       #|          tool_call_id: "call_1",
@@ -83,11 +86,13 @@ test "parse round-trips every event kind" {
       #|    {
       #|      sequence: 4,
       #|      ts: 0,
+      #|      failed_attempts: None,
       #|      item: Runtime({ content: "plan reminder: run tests" }),
       #|    },
       #|    {
       #|      sequence: 5,
       #|      ts: 0,
+      #|      failed_attempts: None,
       #|      item: Terminal(Finished("Here are your files: README.md, src.")),
       #|    },
       #|  ],
@@ -112,6 +117,7 @@ test "parse tolerates a truncated final line" {
       #|    {
       #|      sequence: 1,
       #|      ts: 0,
+      #|      failed_attempts: None,
       #|      item: User({ content: Content([Text("hi")]), submission_id: None }),
       #|    },
       #|  ],
@@ -137,9 +143,15 @@ test "parse records a bad interior line without aborting" {
       #|  {
       #|    sequence: 1,
       #|    ts: 0,
+      #|    failed_attempts: None,
       #|    item: User({ content: Content([Text("hi")]), submission_id: None }),
       #|  },
-      #|  { sequence: 2, ts: 0, item: Terminal(Finished("done")) },
+      #|  {
+      #|    sequence: 2,
+      #|    ts: 0,
+      #|    failed_attempts: None,
+      #|    item: Terminal(Finished("done")),
+      #|  },
       #|]
     ),
   )

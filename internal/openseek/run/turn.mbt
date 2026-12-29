@@ -181,11 +181,17 @@ fn TurnRecord::status(
 }
 
 ///|
-/// Token usage summed over the model responses the turn recorded, and how many
-/// responses it recorded; `None` when the turn never started.
-fn TurnRecord::accounting(
-  self : TurnRecord,
-) -> (@openseek_protocol.Usage, Int32)? {
+priv struct TurnAccounting {
+  usage : @openseek_protocol.Usage?
+  attempts : Int32
+  reported : Int32
+  steps : Int32
+}
+
+///|
+/// Sum known reports, including failed attempts. Only completed agent
+/// responses count as steps. A run without any report has no known usage.
+fn TurnRecord::accounting(self : TurnRecord) -> TurnAccounting? {
   guard self.latest is Some(session) else { return None }
   let mut total : @openseek_protocol.Usage = {
     prompt_tokens: 0,
@@ -194,15 +200,12 @@ fn TurnRecord::accounting(
     prompt_cache_hit_tokens: 0,
     prompt_cache_miss_tokens: 0,
   }
-  let mut steps = 0
-  for event in session.events() {
-    guard event.sequence() > self.started_after && event.is_agent_step() else {
-      continue
-    }
-    steps += 1
-    guard event.item() is Assistant(message) && message.usage() is Some(usage) else {
-      continue
-    }
+  let mut attempts = 0
+  let mut reported = 0
+  fn record(usage : @agent_session.TokenUsage?) -> Unit {
+    attempts += 1
+    guard usage is Some(usage) else { return }
+    reported += 1
     total = {
       prompt_tokens: total.prompt_tokens + usage.prompt_tokens,
       completion_tokens: total.completion_tokens + usage.completion_tokens,
@@ -213,5 +216,25 @@ fn TurnRecord::accounting(
       usage.prompt_cache_miss_tokens,
     }
   }
-  Some((total, steps))
+  let mut steps = 0
+  for event in session.events() {
+    guard event.sequence() > self.started_after else { continue }
+    for attempt in event.failed_attempts() {
+      record(attempt)
+    }
+    if event.is_agent_step() && event.item() is Assistant(message) {
+      steps += 1
+      record(message.usage())
+    }
+  }
+  Some({
+    usage: if reported > 0 {
+      Some(total)
+    } else {
+      None
+    },
+    attempts,
+    reported,
+    steps,
+  })
 }

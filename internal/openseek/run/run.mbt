@@ -184,14 +184,18 @@ pub async fn run_task_command(matches : @argparse.Matches) -> Unit {
   }
   if result_file is Some(path) {
     let accounting = turn.accounting()
-    write_result_file(path, {
-      request_id,
-      kind: preset,
-      status,
-      session: turn.session,
-      usage: accounting.map(pair => pair.0),
-      steps: accounting.map(pair => pair.1),
-    })
+    write_result_file(
+      path,
+      {
+        request_id,
+        kind: preset,
+        status,
+        session: turn.session,
+        usage: accounting.bind(turn => turn.usage),
+        steps: accounting.map(turn => turn.steps),
+      },
+      accounting,
+    )
   }
   if failure is Some(error) {
     raise error
@@ -492,13 +496,19 @@ fn result_file_path(matches : @argparse.Matches) -> String? raise {
 async fn write_result_file(
   path : String,
   result : @openseek_protocol.RunResult,
+  accounting : TurnAccounting?,
 ) -> Unit {
+  // An optional v1 extension: stay compatible with the published protocol
+  // module used by standalone builds and existing result file readers.
+  let json = result.to_json()
+  if accounting is Some(turn) && json is Object(fields) {
+    fields["usage_coverage"] = {
+      "attempts": turn.attempts,
+      "reported": turn.reported,
+    }
+  }
   let tmp_path = "\{path}.\{@setup.random_salt()}.tmp"
-  @fs.write_text(
-    tmp_path,
-    result.to_json().stringify() + "\n",
-    create_mode=CreateNew,
-  )
+  @fs.write_text(tmp_path, json.stringify() + "\n", create_mode=CreateNew)
   errdefer (@fs.remove(tmp_path) catch { _ => () })
   @fs.rename(tmp_path, path, replace=true)
 }

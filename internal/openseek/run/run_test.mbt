@@ -20,9 +20,18 @@ async test "an invalid review deadline is rejected before the workspace is creat
 }
 
 ///|
-/// Serve every chat request with the one streamed `delta`, and return the
-/// endpoint URL — `None` where local TCP binds are not permitted.
-async fn scripted_provider(group : @async.TaskGroup, delta : Json) -> String? {
+/// Stream a scripted delta, optionally after one resource-exhausted
+/// attempt. Return None where local TCP binds are not permitted.
+async fn scripted_provider(
+  group : @async.TaskGroup,
+  delta : Json,
+  retry~ : Bool = false,
+  usage~ : Json = {
+    "prompt_tokens": 10,
+    "completion_tokens": 5,
+    "total_tokens": 15,
+  },
+) -> String? {
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0")) catch {
     error if "\{error}".contains("Operation not permitted") => {
       println("local TCP bind unavailable; skipping run exit test")
@@ -30,10 +39,8 @@ async fn scripted_provider(group : @async.TaskGroup, delta : Json) -> String? {
     }
     error => raise error
   }
-  let chunk : Json = {
-    "choices": [{ "delta": delta }],
-    "usage": { "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15 },
-  }
+  let mut attempts = 0
+  let chunk : Json = { "choices": [{ "delta": delta }], "usage": usage }
   group.spawn_bg(no_wait=true, allow_failure=true) <| () => {
     server.run_forever(
       (_request, conn) => {
@@ -41,6 +48,19 @@ async fn scripted_provider(group : @async.TaskGroup, delta : Json) -> String? {
         conn.send_response(200, "OK", extra_headers={
           "Content-Type": "text/event-stream",
         })
+        attempts += 1
+        if retry && attempts == 1 {
+          conn.text.write(
+            (
+              #|data: {"choices":[{"delta":{"content":"discard"}}],"usage":{"prompt_tokens":100,"completion_tokens":5,"total_tokens":105}}
+              #|
+              #|data: {"choices":[{"finish_reason":"insufficient_system_resource"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110}}
+              #|
+              #|
+            ),
+          )
+          return
+        }
         conn.text.write("data: \{chunk.stringify()}\n\n")
         conn.text.write("data: [DONE]\n\n")
       },
@@ -139,6 +159,49 @@ async test "a single run exits successfully only when its turn completes" {
         }
       }
       fail("a run that exhausted its steps exited successfully")
+    }
+    let full : Json = {
+      "prompt_tokens": 100,
+      "completion_tokens": 20,
+      "total_tokens": 120,
+    }
+    let zero : Json = { "prompt_tokens": 0, "completion_tokens": 0 }
+    for
+      (retry, usage, known, reported) in [
+        (true, full, Some(230), 2),
+        (true, null, Some(110), 1),
+        (true, zero, Some(110), 2),
+        (false, null, None, 0),
+        (false, zero, Some(0), 1),
+      ] {
+      @async.with_task_group() <| group => {
+        guard scripted_provider(group, { "content": "done" }, retry~, usage~)
+          is Some(url) else {
+          return
+        }
+        @run.run_task_command(
+          one_step_run("\{root}/retry", url, extra=[
+            "--result-file", result_file, "--retry-attempts", "2", "--retry-backoff-ms",
+            "1",
+          ]),
+        )
+        let result = read_result(result_file)
+        assert_eq(result.status, Completed(output={ "answer": "done" }))
+        assert_eq(result.steps, Some(1))
+        assert_eq(result.usage.map(usage => usage.total_tokens), known)
+        let json = @json.parse(@fs.read_text(result_file))
+        guard json is { "usage_coverage": coverage, .. } else {
+          fail("missing coverage")
+        }
+        assert_eq(coverage, {
+          "attempts": if retry {
+            2
+          } else {
+            1
+          },
+          "reported": reported,
+        })
+      }
     }
     // A resumed session: each run's usage covers only its own turn.
     @async.with_task_group() <| group => {

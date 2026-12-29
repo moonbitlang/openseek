@@ -168,7 +168,7 @@ struct AssistantMessage {
 /// Token counts for one provider response, as its durable `AssistantMessage`
 /// records them. The fields and JSON match the `usage` event, so a reader of
 /// the session log can account for a run without its event stream: summed
-/// over a turn's messages, they equal the turn's `usage` events.
+/// over a turn's messages and failed attempts, they equal its `usage` events.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct TokenUsage {
   prompt_tokens : Int32
@@ -495,6 +495,7 @@ struct SessionEvent {
   // Double so it serializes as a JSON number (core encodes Int64 as a
   // string); milliseconds are exactly representable until year ~2255.
   ts : Double
+  failed_attempts : Array[TokenUsage?]?
   item : SessionItem
 }
 
@@ -502,9 +503,22 @@ struct SessionEvent {
 fn SessionEvent::SessionEvent(
   sequence~ : Int32,
   item~ : SessionItem,
+  failed_attempts~ : Array[TokenUsage?]?,
   unix_ms~ : Int64 = 0,
 ) -> SessionEvent {
-  { sequence, ts: unix_ms.to_double(), item, }
+  { sequence, ts: unix_ms.to_double(), failed_attempts, item, }
+}
+
+///|
+/// Failed attempts preceding this response or ending the turn, in order.
+/// A missing report is None, distinct from an explicit zero. Not model input.
+pub fn SessionEvent::failed_attempts(
+  self : SessionEvent,
+) -> ArrayView[TokenUsage?] {
+  match self.failed_attempts {
+    Some(attempts) => attempts
+    None => []
+  }
 }
 
 ///|
@@ -550,6 +564,8 @@ struct Session {
   system_prompt : String
   events : @vector.Vector[SessionEvent]
   last_sequence : Int32
+  // One-shot append metadata, never part of the projected history.
+  pending_failures : Array[TokenUsage?]?
 }
 
 ///|
@@ -586,7 +602,40 @@ pub fn Session::Session(
   let last_sequence = events.fold(init=0, (last_sequence, event) => {
     last_sequence.max(event.sequence)
   })
-  { id, system_prompt, events, last_sequence, }
+  { id, system_prompt, events, last_sequence, pending_failures: None, }
+}
+
+///|
+/// Attach failed attempt reports to the next append without introducing
+/// extra session items, changing step counts or altering the response.
+pub fn Session::with_failed_attempts(
+  self : Session,
+  reports : Array[@deepseek.Usage?],
+) -> Session {
+  if reports.is_empty() {
+    self
+  } else {
+    {
+      ..self,
+      pending_failures: Some(
+        reports.map(report => report.map(TokenUsage::from_deepseek)),
+      ),
+    }
+  }
+}
+
+///|
+/// Serve may have recorded questions since the agent's last append. Use
+/// the current log with just the pending metadata from the agent's snapshot.
+pub fn Session::with_pending_usage_from(
+  self : Session,
+  source : Session,
+) -> Session {
+  if source.pending_failures is None {
+    self
+  } else {
+    { ..self, pending_failures: source.pending_failures, }
+  }
 }
 
 ///|
@@ -669,13 +718,19 @@ pub fn Session::append_event(
   item : SessionItem,
   unix_ms~ : Int64 = 0,
 ) -> (Session, SessionEvent) {
-  let event = SessionEvent(sequence=self.next_sequence(), item~, unix_ms~)
+  let event = SessionEvent(
+    sequence=self.next_sequence(),
+    item~,
+    unix_ms~,
+    failed_attempts=self.pending_failures,
+  )
   (
     {
       id: self.id,
       system_prompt: self.system_prompt,
       events: self.events.push(event),
       last_sequence: event.sequence,
+      pending_failures: None,
     },
     event,
   )

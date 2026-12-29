@@ -73,9 +73,14 @@ favorable. A completed review can report blockers. Conversely, a preset can
 finish its turn without submitting a report (`no_report`), and an output error
 after the turn can still make the run `failed`.
 
-Usage is the recorded total for this turn, not the whole resumed session or
-an increment to add to live counters. It excludes child runs and unrecorded
-requests. Zero recorded usage does not imply zero cost.
+`usage` sums known reports from this turn's main model requests, including
+failed attempts. It excludes child runs; do not add it to live counters.
+`steps` counts completed responses, not attempts. `usage_coverage` gives
+`attempts` and `reported`: for example, a failed attempt reporting 110 tokens
+and a successful retry with no report yield 110 known tokens and coverage
+1 of 2. If the retry explicitly reports zero, coverage is 2 of 2. When no
+attempt reports usage, `usage` is absent. Older files without coverage do
+not establish completeness. None of these fields determines provider billing.
 
 ## Compatibility
 
