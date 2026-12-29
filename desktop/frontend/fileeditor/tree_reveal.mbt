@@ -75,8 +75,9 @@ fn State::sync_tree_reveal(
     ctx.panel_open &&
     self.tree_open &&
     self.explorer_mode is ExplorerFiles &&
-    ctx.active_file.bind(file => ctx.relative(file)) is Some(target) &&
-    !target.is_root() else {
+    ctx.active_file is Some(file) &&
+    ctx.root() is Some(root) &&
+    @resource.relative_file_to(file, root) is Some(target) else {
     return (
       if self.tree_reveal is TreeRevealInactive {
         self

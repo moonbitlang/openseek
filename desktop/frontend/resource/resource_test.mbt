@@ -39,6 +39,19 @@ test "resource operations retain channel identity" {
 }
 
 ///|
+test "relative_file_to accepts descendants but excludes the root and other resources" {
+  let root = @resource.of_path(Local, "/work").unwrap()
+  let file = @resource.join_relative(root, Relative("src/a.mbt"))
+  assert_eq(@resource.relative_file_to(file, root), Some(Relative("src/a.mbt")))
+  assert_eq(@resource.relative_to(root, root), Some(Relative("")))
+  assert_true(@resource.relative_file_to(root, root) is None)
+  let sibling = @resource.of_path(Local, "/work-other/a.mbt").unwrap()
+  assert_true(@resource.relative_file_to(sibling, root) is None)
+  let foreign = @resource.of_path(Remote("device"), file.path).unwrap()
+  assert_true(@resource.relative_file_to(foreign, root) is None)
+}
+
+///|
 test "Cloud resource identity binds origin, account and session without a Host channel" {
   let root = @resource.cloud_root("https://cloud.example", "Account", "session").unwrap()
   let file = @resource.join_relative(root, Relative("src/a #.mbt"))

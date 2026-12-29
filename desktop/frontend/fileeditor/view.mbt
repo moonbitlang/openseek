@@ -2382,8 +2382,7 @@ pub fn breadcrumb_view(
           }
         }
       } else if ctx.cloud_artifact_root() is Some(artifact_root) &&
-        @resource.relative_to(file, artifact_root) is Some(path) &&
-        !path.is_root() {
+        @resource.relative_file_to(file, artifact_root) is Some(path) {
         crumbs.push(
           @html.span(
             class="crumb crumb-file",
