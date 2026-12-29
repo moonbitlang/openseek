@@ -911,7 +911,9 @@ fn Model::host_projects_for_channel(
 ) -> Array[@common.Uri] {
   if self.device_state(channel) is Some(dev) {
     let list = [
-      for ws in dev.workspaces if !dev.is_chat_workspace(ws.uri) => ws.uri
+      for ws in dev.workspaces if !ws.missing && !dev.is_chat_workspace(ws.uri) => {
+        ws.uri
+      }
     ]
     if !list.is_empty() {
       return list

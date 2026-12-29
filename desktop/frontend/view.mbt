@@ -414,7 +414,11 @@ fn Model::host_sidebar_rows(
       .unwrap_or([]),
       row: {
         id,
-        kind: @project.Workspace,
+        kind: if ws.missing {
+          @project.MissingWorkspace
+        } else {
+          @project.Workspace
+        },
         title: match host {
           None => root.path
           Some(host) => host.name + " · " + root.path
@@ -426,7 +430,7 @@ fn Model::host_sidebar_rows(
         } else {
           None
         },
-        can_start: self.can_start_work_chat(dev),
+        can_start: !ws.missing && self.can_start_work_chat(dev),
         managed: true,
         reorderable,
         initial_folded: self.folded_projects.contains(id.key()),
@@ -1993,7 +1997,7 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     @html.h2(shell_text(model.locale, OpenProject)),
   ]
   match (model.bridge_state(), model.focused_device()) {
-    (Connected, Some(dev)) if dev.workspaces.is_empty() => {
+    (Connected, Some(dev)) if dev.workspaces.all(ws => ws.missing) => {
       card.push(@html.p(shell_text(model.locale, ProjectOnboarding)))
       card.push(
         @rui.button(

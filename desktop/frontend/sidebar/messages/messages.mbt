@@ -16,6 +16,7 @@ pub(all) enum Message {
   ShowMoreChats
   MoreActions
   NewProjectConversation
+  ProjectDirectoryMissing
   NewProject
   RenameProject
   DeleteProject
@@ -151,6 +152,12 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "在此專案中新建對話"
     (Japanese, NewProjectConversation) =>
       "このプロジェクトで新しいチャットを作成"
+    (English, ProjectDirectoryMissing) => "Project directory does not exist"
+    (Spanish, ProjectDirectoryMissing) => "El directorio del proyecto no existe"
+    (SimplifiedChinese, ProjectDirectoryMissing) => "项目目录不存在"
+    (TraditionalChinese, ProjectDirectoryMissing) => "專案目錄不存在"
+    (Japanese, ProjectDirectoryMissing) =>
+      "プロジェクトディレクトリが存在しません"
     (English, WorkspaceSettings) => "Workspace settings"
     (Spanish, WorkspaceSettings) => "Configuración del espacio de trabajo"
     (SimplifiedChinese, WorkspaceSettings) => "工作区设置"

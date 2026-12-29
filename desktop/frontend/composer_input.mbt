@@ -103,6 +103,7 @@ fn Model::host_composer_input_for(
   // transcript. The record is what the turn writes, not a precondition for
   // starting one, so a reload in flight or a failed one never gates Send.
   let root_ready = self.focused == conv.device &&
+    !self.draft_project_missing(conv) &&
     conv.prompt_ready() &&
     self.bridge_state() is Connected &&
     self.api_ready() &&

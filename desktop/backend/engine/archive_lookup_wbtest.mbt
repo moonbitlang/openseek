@@ -40,7 +40,7 @@ async test "archive names the missing store after a workspace detach" {
   // the workspace, while the record stays on disk in the project store.
   let detached = detach_workspace(manager, workspace, _ => ())
   assert_true(
-    detached is Workspaces([], chat_root=None, conversation_workspace=None),
+    detached is Workspaces([], chat_root=None, conversation_workspace=None, ..),
   )
   // A stale sidebar can still offer the conversation; archiving it now
   // reports the record as unreachable instead of pretending it never
@@ -118,7 +118,7 @@ async test "loading a conversation from a detached workspace names that state" {
   manager.pump = Serving(sessions=Map([]))
   let detached = detach_workspace(manager, workspace, _ => ())
   assert_true(
-    detached is Workspaces([], chat_root=None, conversation_workspace=None),
+    detached is Workspaces([], chat_root=None, conversation_workspace=None, ..),
   )
   // A stale client's transcript reload names the conversation without a
   // workspace hint; the reply must say the record is unreachable rather

@@ -1013,6 +1013,7 @@ fn Model::can_send_conversation(
   draft : @composer.Draft,
 ) -> Bool {
   guard self.focused == conv.device &&
+    !self.draft_project_missing(conv) &&
     !conv.is_archived_read_only() &&
     !self.scheduled_session_read_only(conv) &&
     conv.pending_semantic_submission is None &&

@@ -144,6 +144,10 @@ by `conversation.workspace`. It grants no access to the parent folder.
 A missing or null `workspace` fails decoding. The host never infers a
 launch directory from a session ID.
 
+`workspace.list` keeps projects whose directories have disappeared in
+`workspaces` so they can still be detached. The optional `missing` array
+lists those paths. The host omits it when no project directory is missing.
+
 Call `conversation.workspace` with the `session` ID to obtain the current
 `directory`, `missing` and `shared` status. A new draft has a null
 directory and `missing: false`. The first run or attachment

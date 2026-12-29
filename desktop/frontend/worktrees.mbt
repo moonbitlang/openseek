@@ -1551,6 +1551,7 @@ test "worktree events wait for workspace adoption and retry reloads projects" {
     dispatch,
     ProjectsLoaded(
       [workspace],
+      missing=[],
       conversation_workspace=None,
       connection_generation=0,
       request_generation=retried_catalog.dev().projects_request_generation,

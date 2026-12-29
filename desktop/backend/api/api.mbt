@@ -474,8 +474,8 @@ pub fn endpoints(
         error => raise error
       }
       match reply {
-        Workspaces(paths, conversation_workspace~, ..) =>
-          Workspaces(paths, chat_root~, conversation_workspace~)
+        Workspaces(paths, missing~, conversation_workspace~, ..) =>
+          Workspaces(paths, missing~, chat_root~, conversation_workspace~)
         WorkspaceError(message) => WorkspaceError(message)
       }
     }),
