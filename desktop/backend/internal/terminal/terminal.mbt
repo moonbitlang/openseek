@@ -240,12 +240,12 @@ async fn TerminalState::write(
 
 ///|
 /// Propagate a webview-side viewport change to the PTY.
-pub fn TerminalState::resize(
+pub async fn TerminalState::resize(
   self : TerminalState,
   id~ : String,
   cols~ : Int32,
   rows~ : Int32,
-) -> Unit raise {
+) -> Unit {
   guard self.sessions.get(id) is Some(session) else { raise NotOpen(id) }
   session.pty.resize(cols~, rows~) catch {
     error => raise ResizeFailed("\{error}")

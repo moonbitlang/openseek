@@ -337,7 +337,7 @@ pub fn endpoints(
       connection.terminal.input(payload)
       Acknowledged
     }),
-    @endpoint.Endpoint::sync(@commands.terminal_resize, payload => {
+    Endpoint(@commands.terminal_resize, payload => {
       connection.terminal.resize(
         id=payload.id,
         cols=payload.cols,
