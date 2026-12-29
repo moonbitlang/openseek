@@ -220,6 +220,7 @@ pub struct Form[A] {
   // private fields
 }
 pub fn[A] Form::button(Self[A], String, String, A, enabled? : Bool, danger? : Bool, detail? : String) -> Unit
+pub fn[A] Form::button_item(Self[A], String, String, A, enabled? : Bool, danger? : Bool, detail? : String) -> @json.Json
 pub fn[A] Form::control(Self[A], String, String, A, enabled? : Bool, danger? : Bool, selected? : Bool) -> @json.Json
 pub fn[A] Form::field(Self[A], String, String, String, (String) -> A, input? : String, enabled? : Bool, detail? : String) -> Unit
 pub fn[A, B] Form::map(Self[A], (A) -> B) -> Self[B]

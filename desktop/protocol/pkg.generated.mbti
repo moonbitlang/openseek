@@ -2676,6 +2676,7 @@ pub(all) struct SkillListing {
   item : InstalledSkill
   management : SkillManagement
   market : MarketSkill?
+  installed_version : String?
   can_update : Bool
 }
 pub fn SkillListing::to_json(Self) -> @json.Json
