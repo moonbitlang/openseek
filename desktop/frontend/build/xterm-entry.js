@@ -6,6 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { WebFontsAddon } from "@xterm/addon-web-fonts";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 
 const writeBase64 = (term, b64, done) => {
   const bin = atob(b64);
@@ -21,5 +22,6 @@ globalThis.__openseek_xterm = {
   WebglAddon,
   WebFontsAddon,
   ClipboardAddon,
+  Unicode11Addon,
   writeBase64,
 };
