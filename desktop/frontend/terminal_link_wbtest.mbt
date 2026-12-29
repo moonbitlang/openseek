@@ -157,47 +157,14 @@ test "TerminalLinkActivated opens Host workspace file:// links directly in the e
 }
 
 ///|
-test "TerminalLinkActivated opens Cloud session workspace file:// links and rejects traversal" {
+test "TerminalLinkActivated ignores Cloud file:// links without hardcoded container paths" {
   let dispatch = test_dispatch()
   let model = integrated_cloud_model()
-  let expected = @resource.join_relative(
-    model.ready_workspace_root().unwrap(),
-    Relative("src/main.mbt"),
-  )
 
   for
     url in [
-      "file://cloud-pod/var/lib/cloud-agents/sessions/cloud-a/workspace/src/main.mbt:12-18",
-      "file:///workspace/src/main.mbt:12:4",
-    ] {
-    let (_, opened) = update(dispatch, TerminalLinkActivated(url~), model)
-    assert_eq(@dock.active_file(opened.dock_state()), Some(expected))
-    assert_true(opened.right_panel_open)
-    assert_true(opened.opened_editor_since(model))
-    assert_true(opened.file_panel.docs.contains(expected))
-  }
-
-  let nested_expected = @resource.join_relative(
-    model.ready_workspace_root().unwrap(),
-    Relative("sessions/cloud-a/workspace/nested.mbt"),
-  )
-  let (_, nested_opened) = update(
-    dispatch,
-    TerminalLinkActivated(
-      url="file:///workspace/sessions/cloud-a/workspace/nested.mbt",
-    ),
-    model,
-  )
-  assert_eq(
-    @dock.active_file(nested_opened.dock_state()),
-    Some(nested_expected),
-  )
-
-  for
-    url in [
-      "file:///var/lib/cloud-agents/sessions/cloud-other/workspace/src/main.mbt",
-      "file:///tmp/fake/sessions/cloud-a/workspace/src/main.mbt", "file:///workspace/../etc/passwd",
-      "file:///etc/passwd", "javascript:alert(1)",
+      "file:///workspace/src/main.mbt:12:4", "file://cloud-pod/var/lib/cloud-agents/sessions/cloud-a/workspace/src/main.mbt:12-18",
+      "file:///mnt/checkouts/demo/README.md#L1", "file:///etc/passwd", "javascript:alert(1)",
     ] {
     let (_, ignored) = update(dispatch, TerminalLinkActivated(url~), model)
     assert_false(ignored.opened_editor_since(model))
