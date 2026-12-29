@@ -1,6 +1,6 @@
 // Parsing and workspace-scoped editor routing for terminal OSC 8 `file://`
-// hyperlinks. Keeps `file://` handling strictly in URI space and opens both
-// Host and Cloud targets through `open_editor_resource`.
+// hyperlinks. Keeps `file://` handling strictly in URI space and opens Host
+// targets through `open_editor_resource`.
 
 ///|
 /// Parse a `#L<line>`, `#L<start>-<end>`, or `#L<start>-L<end>` URL fragment.
@@ -128,38 +128,11 @@ fn parse_terminal_file_url(
 }
 
 ///|
-/// Resolve a normalized Cloud container `file://` path strictly under the
-/// active session's workspace (`/workspace/<rel>`,
-/// `/var/lib/cloud-agents/sessions/<session>/workspace/<rel>`, or
-/// `/sessions/<session>/workspace/<rel>`).
-fn cloud_terminal_file_path(session : String, path : String) -> String? {
-  let uri = @common.Uri::from(scheme="file", path~) catch { _ => return None }
-  let normalized = @common.ext_uri.normalize_path(uri).path
-  let relative = if normalized.strip_prefix("/workspace/") is Some(rest) {
-    Some(rest.to_owned())
-  } else if normalized.strip_prefix(
-      "/var/lib/cloud-agents/sessions/\{session}/workspace/",
-    )
-    is Some(rest) {
-    Some(rest.to_owned())
-  } else if normalized.strip_prefix("/sessions/\{session}/workspace/")
-    is Some(rest) {
-    Some(rest.to_owned())
-  } else {
-    None
-  }
-  match relative {
-    Some(rel) if !rel.is_empty() && !rel.has_prefix("/") && !rel.has_suffix("/") =>
-      Some(rel)
-    _ => None
-  }
-}
-
-///|
 /// Route an activated terminal hyperlink: `http(s)://` opens via
-/// `ExternalLinkClicked`; workspace `file://` opens directly in the owning
-/// Host or Cloud editor panel via `open_editor_resource` and never invokes
-/// `host.open_path` or external/system openers.
+/// `ExternalLinkClicked`; Host workspace `file://` links open directly in the
+/// built-in editor panel via `open_editor_resource` and never invoke
+/// `host.open_path` or external/system openers. Cloud `file://` links are
+/// ignored until the Cloud backend exposes an authoritative workspace root.
 fn open_terminal_link(
   dispatch : @cmd.Emit[Msg],
   model : Model,
@@ -172,38 +145,21 @@ fn open_terminal_link(
   if @preview.is_web_url(trimmed) {
     return update_msg(dispatch, ExternalLinkClicked(trimmed), model)
   }
-  guard model.ready_workspace_root() is Some(workspace_root) else {
+  guard !model.cloud_selected() &&
+    model.ready_workspace_root() is Some(workspace_root) &&
+    model.active_checkout() is Some(active) else {
     return (@cmd.none, model)
   }
-  let target : (@common.Uri, @common.Range?)? = if model.cloud_selected() {
-    match model.cloud_identity() {
-      Some(@interop.Cloud(session~, ..)) =>
-        parse_terminal_file_url(trimmed, None).bind(parsed => {
-          cloud_terminal_file_path(session, parsed.0).map(relative => {
-            (
-              @resource.join_relative(workspace_root, Relative(relative)),
-              parsed.1,
-            )
-          })
-        })
-      _ => None
-    }
-  } else {
-    model
-    .active_checkout()
-    .bind(active => {
-      let device_hostname = model
-        .device(active.owner.channel)
-        .bind(device => device.hostname)
-      parse_terminal_file_url(trimmed, device_hostname).bind(parsed => {
-        @resource.of_path(active.owner.channel, parsed.0).bind(candidate => {
-          @resource.relative_file_to(candidate, workspace_root).map(_ => {
-            (candidate, parsed.1)
-          })
-        })
+  let device_hostname = model
+    .device(active.owner.channel)
+    .bind(device => device.hostname)
+  let target = parse_terminal_file_url(trimmed, device_hostname).bind(parsed => {
+    @resource.of_path(active.owner.channel, parsed.0).bind(candidate => {
+      @resource.relative_file_to(candidate, workspace_root).map(_ => {
+        (candidate, parsed.1)
       })
     })
-  }
+  })
   guard target is Some((resource, range)) else { return (@cmd.none, model) }
   open_editor_resource(dispatch, model, resource, range)
 }
