@@ -313,8 +313,8 @@ html[data-ios-transfer-glass="shown"] dialog[data-seekmoon-transfer]:modal {
 @media (max-width: 760px) {
     /* The full-screen file panel owns the glass. Don't paint chat underneath it. */
     html[data-ios-file-glass] .content.panel-open > main { visibility: hidden; }
-    .content > .editor { transition: none; }
-    html[data-document-toolbar] .content.panel-open > .editor {
+    .content > .editor.native-document { transition: none; }
+    html[data-document-toolbar] .content.panel-open > .editor.native-document {
         top: var(--document-toolbar-height);
         background: var(--color-bg-canvas);
     }

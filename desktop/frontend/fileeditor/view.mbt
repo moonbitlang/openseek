@@ -167,9 +167,6 @@ pub fn editor_classes(state : State, ctx : Ctx) -> String {
   if @mobile_shell.owns(DocumentToolbar) && state.toolbar_document_active(ctx) {
     classes += " native-document"
   }
-  if @mobile_shell.owns(WorkspacePanel) {
-    classes += " native-workspace"
-  }
   if state.tree_open {
     classes += " tree-open"
   }

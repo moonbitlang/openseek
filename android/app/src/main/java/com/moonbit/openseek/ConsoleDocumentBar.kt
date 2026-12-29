@@ -594,12 +594,11 @@ internal fun ConsoleDocumentPagingOverlay(
 }
 
 private fun isDocumentFileAction(id: String): Boolean = when (id) {
-    "files", "preview", "share", "download" -> true
+    "preview", "share", "download" -> true
     else -> false
 }
 
 private fun documentExtraIcon(id: String): Int? = when (id) {
-    "files" -> R.drawable.ic_folder_outline
     "share" -> R.drawable.ic_share
     "download" -> R.drawable.ic_download
     "preview" -> R.drawable.ic_open_in_new

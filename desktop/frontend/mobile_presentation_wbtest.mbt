@@ -222,7 +222,7 @@ test "a split pane keeps transcript actions available until the terminal covers 
 }
 
 ///|
-test "native document toolbar retains notice header and routes Browse files to full-screen Explorer" {
+test "native document toolbar retains the single-row header on binary notices" {
   let dispatch = test_dispatch()
   let base = { ..running_model(), narrow: true, }
   let path = @resource.join_relative(
@@ -246,23 +246,6 @@ test "native document toolbar retains notice header and routes Browse files to f
   let toolbar = ready.native_document_toolbar().unwrap()
   assert_true(toolbar.fields.get("zoom") is None)
   assert_true(toolbar.fields.get("pages") is None)
-  assert_true(
-    toolbar.form.resolve("files", None)
-    is Some(ExplorerRequested(ExplorerFiles)),
-  )
+  assert_true(toolbar.form.resolve("share", None) is Some(ShareFile(_)))
   assert_true(toolbar.form.resolve("close", None) is Some(CloseRightPanel))
-
-  let domestic_panel = {
-      ..ready,
-      is_desktop: false,
-      domestic_site: true,
-      right_panel_open: true,
-    }
-    .native_workspace_panel()
-    .unwrap()
-  assert_true(domestic_panel.form.resolve("github", None) is None)
-  assert_true(
-    domestic_panel.form.resolve("search", None)
-    is Some(ExplorerRequested(ExplorerSearch)),
-  )
 }

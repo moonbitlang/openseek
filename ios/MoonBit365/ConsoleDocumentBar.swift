@@ -318,7 +318,7 @@ struct ConsoleDocument: Decodable {
 
     private static func isFileAction(_ id: String) -> Bool {
         switch id {
-        case "files", "preview", "share", "download": true
+        case "preview", "share", "download": true
         default: false
         }
     }
@@ -336,7 +336,6 @@ struct ConsoleDocument: Decodable {
         case "markHunk": "checkmark.circle"
         case "rotate": "rotate.right"
         case "fonts": "textformat"
-        case "files": "folder"
         default: nil
         }
     }
