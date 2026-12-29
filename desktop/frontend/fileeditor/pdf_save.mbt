@@ -127,7 +127,7 @@ fn PdfJob::saved(
   generation : Int32,
   reply : Result[PdfSaved, Failure],
 ) -> Result[
-  (PdfJob, Failure?, @mention_context.PdfManualEdit?, Array[String]),
+  (PdfJob, Failure?, @mention_context.PdfEditUpdate?, Array[String]),
   Failure,
 ] {
   let { bytes, sig, lines, typst_sync, } = match reply {
@@ -139,7 +139,7 @@ fn PdfJob::saved(
     .bind(root => @resource.relative_to(path, root))
     .map(rel => rel.to_string())
     .unwrap_or(path.path)
-  let (undo_stack, redo_stack, manual_edit) = doc.history_after_write(
+  let (undo_stack, redo_stack, edit_update) = doc.history_after_write(
     self.write,
     bytes,
     typst_sync,
@@ -181,7 +181,7 @@ fn PdfJob::saved(
       } else {
         None
       },
-      manual_edit,
+      edit_update,
       synced_typst_paths,
     ),
   )
@@ -223,7 +223,7 @@ fn finish_pdf_write(
     return (@cmd.none, state)
   }
   let saved = job.saved(path, state.pdf_generation + 1, result)
-  let (next, failure, manual_edit, synced_typst_paths) = match saved {
+  let (next, failure, edit_update, synced_typst_paths) = match saved {
     Ok(outcome) => outcome
     Err(error) => ({ ..job, write: Idle, }, Some(error), None, [])
   }
@@ -233,14 +233,14 @@ fn finish_pdf_write(
   } else {
     pdf_jobs[path] = next
   }
-  let pdf_manual_edits_outbox = match manual_edit {
-    Some(edit) => [..state.pdf_manual_edits_outbox, (owner, edit)]
-    None => state.pdf_manual_edits_outbox
+  let pdf_edit_updates = match edit_update {
+    Some(edit) => [..state.pdf_edit_updates, (owner, edit)]
+    None => state.pdf_edit_updates
   }
   let mut state = {
     ..state,
     pdf_jobs,
-    pdf_manual_edits_outbox,
+    pdf_edit_updates,
     pdf_generation: if saved is Ok(_) {
       next.baseline.generation
     } else {

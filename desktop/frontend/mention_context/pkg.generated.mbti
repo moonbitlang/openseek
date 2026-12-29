@@ -108,6 +108,13 @@ pub(all) struct OfficeSelectionSummary {
 pub fn OfficeSelectionSummary::heading(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PdfEditUpdate {
+  Pending(PdfManualEdit)
+  Synced(PdfManualEdit)
+}
+pub fn PdfEditUpdate::apply(Self, Array[PdfManualEdit]) -> Array[PdfManualEdit]
+
+#derive(Eq, @debug.Debug)
 pub(all) struct PdfManualEdit {
   pdf : String
   typst_sources : Array[String]

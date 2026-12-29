@@ -13,6 +13,49 @@ pub(all) struct PdfManualEdit {
 }
 
 ///|
+/// Only pending edits go into prompts. A confirmed source write can also
+/// settle a previous pending edit of the same passage.
+#derive(Eq, Debug)
+pub(all) enum PdfEditUpdate {
+  Pending(PdfManualEdit)
+  Synced(PdfManualEdit)
+}
+
+///|
+fn PdfManualEdit::continues(
+  self : PdfManualEdit,
+  prior : PdfManualEdit,
+) -> Bool {
+  self.pdf == prior.pdf &&
+  self.page == prior.page &&
+  self.block_id is Some(_) &&
+  self.block_id == prior.block_id &&
+  self.original == prior.updated
+}
+
+///|
+pub fn PdfEditUpdate::apply(
+  self : PdfEditUpdate,
+  edits : Array[PdfManualEdit],
+) -> Array[PdfManualEdit] {
+  match self {
+    Pending(edit) => compose_pdf_manual_edit(edits, edit)
+    Synced(edit) => {
+      // A submission can separate consecutive edits to one block.
+      let remaining = edits.copy()
+      let mut current = edit
+      for i = edits.length() - 1; i >= 0; i = i - 1 {
+        if current.continues(edits[i]) {
+          current = edits[i]
+          ignore(remaining.remove(i))
+        }
+      }
+      remaining
+    }
+  }
+}
+
+///|
 const PdfManualEditsHeader : String = "The user edited text in the PDF preview. Source updates are unconfirmed. Before regenerating an affected PDF, check its source if available and preserve these edits. Any listed source paths are hints."
 
 ///|
@@ -35,11 +78,7 @@ pub fn compose_pdf_manual_edit(
   let result = existing.copy()
   for i = result.length() - 1; i >= 0; i = i - 1 {
     let cur = result[i]
-    if cur.pdf == next.pdf &&
-      cur.page == next.page &&
-      cur.block_id is Some(_) &&
-      cur.block_id == next.block_id &&
-      cur.updated == next.original {
+    if next.continues(cur) {
       let typst_sources = if next.typst_sources.is_empty() {
         cur.typst_sources
       } else {

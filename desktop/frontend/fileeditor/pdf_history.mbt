@@ -58,27 +58,26 @@ fn PdfDocument::history_after_write(
 ) -> (
   Array[PdfHistoryEntry],
   Array[PdfHistoryEntry],
-  @mention_context.PdfManualEdit?,
+  @mention_context.PdfEditUpdate?,
 ) {
+  let (patches, sources, synced) = match typst_sync {
+    TypstSynced(patches~) => (patches, None, true)
+    TypstFallback(source_files~) => ([], Some(source_files), false)
+    NoTypstSource => ([], None, false)
+  }
   let (undo, redo, edit) = match write {
     Saving([first, ..], ..) if new_bytes != document.bytes => {
       let draft = first.draft()
       let entry : PdfHistoryEntry = {
         bytes: document.bytes,
-        typst_patches: match typst_sync {
-          TypstSynced(patches~) => patches
-          _ => []
-        },
+        typst_patches: patches,
         edit: {
           pdf: pdf_display_path,
           page: draft.page,
           block_id: Some(draft.line_id),
           original: draft.original,
           updated: draft.text,
-          typst_sources: match typst_sync {
-            TypstFallback(source_files~) => source_files
-            _ => []
-          },
+          typst_sources: sources.unwrap_or([]),
         },
       }
       (push_pdf_undo_snapshot(document.undo_stack, entry), [], entry.edit)
@@ -87,10 +86,9 @@ fn PdfDocument::history_after_write(
       guard document.history_target(kind) is Some(entry) else {
         return (document.undo_stack, document.redo_stack, None)
       }
-      let edit = match typst_sync {
-        TypstFallback(source_files~) =>
-          { ..entry.edit, typst_sources: source_files, }
-        _ => entry.edit
+      let edit = {
+        ..entry.edit,
+        typst_sources: sources.unwrap_or(entry.edit.typst_sources),
       }
       let snapshot = { ..entry, bytes: document.bytes, edit, }
       match kind {
@@ -110,12 +108,13 @@ fn PdfDocument::history_after_write(
     }
     _ => return (document.undo_stack, document.redo_stack, None)
   }
-  // Missing source information is not evidence of a successful sync.
-  let pending = if typst_sync is TypstSynced(..) ||
-    edit.original == edit.updated {
+  let update : @mention_context.PdfEditUpdate? = if edit.original ==
+    edit.updated {
     None
+  } else if synced {
+    Some(Synced(edit))
   } else {
-    Some(edit)
+    Some(Pending(edit))
   }
-  (undo, redo, pending)
+  (undo, redo, update)
 }

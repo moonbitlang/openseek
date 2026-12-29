@@ -53,6 +53,7 @@ pub(all) struct Event {
 /// editable drafts, their revisions, and delivery acknowledgement.
 #derive(Eq)
 pub struct Submission {
+  pdf_edits : Array[@mention_context.PdfManualEdit]
   content : @wire.Content
   // The submitted draft as seen by its author while files and history arrive.
   preview : @composer.Draft

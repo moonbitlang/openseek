@@ -590,7 +590,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_eq(conflicted.pdf_write(path), Idle)
   assert_true(conflicted.is_pdf_text_editing(ctx))
   assert_true(conflicted.error is Some(PdfEditConflict))
-  assert_eq(conflicted.pdf_manual_edits_outbox, [])
+  assert_eq(conflicted.pdf_edit_updates, [])
   // Successful save keeps status == PdfReady (no full-screen loading flash),
   // advances sig + generation, pushes undo_stack, and preserves page=2 and edit_mode=true
   let second_line = pdf_test_line(
@@ -630,9 +630,9 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     saved_reply("pdf:1", 7, new_pdf, "pdf:2", updated_line),
   )
   assert_true(saved.error is None)
-  let (saved, edits) = saved.take_pdf_manual_edits()
+  let (saved, edits) = saved.take_pdf_edit_updates()
   assert_eq(edits.length(), 1)
-  let edit = edits[0].1
+  guard edits[0].1 is Pending(edit) else { fail("expected pending edit") }
   assert_eq(edit.pdf, "report.pdf")
   assert_eq(edit.page, 2)
   assert_eq(edit.block_id, Some(sample_line.block_id))
@@ -666,9 +666,9 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     ctx,
     saved_reply("pdf:2", 8, orig_bytes, "pdf:3", sample_line),
   )
-  let (undone, inverse) = undone.take_pdf_manual_edits()
+  let (undone, inverse) = undone.take_pdf_edit_updates()
   assert_eq(inverse.length(), 1)
-  assert_eq(@mention_context.compose_pdf_manual_edit([edit], inverse[0].1), [])
+  assert_eq(inverse[0].1.apply([edit]), [])
   assert_eq(pdf_in(undone, path).bytes, orig_bytes)
   assert_eq(pdf_in(undone, path).undo_stack, [])
   assert_eq(pdf_in(undone, path).redo_stack, [
@@ -690,7 +690,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     ctx,
     saved_reply("pdf:3", 9, new_pdf, "pdf:2", updated_line),
   )
-  assert_eq(redone.pdf_manual_edits_outbox, edits)
+  assert_eq(redone.pdf_edit_updates, edits)
   assert_eq(pdf_in(redone, path).bytes, new_pdf)
   assert_eq(pdf_in(redone, path).undo_stack, [expected_entry])
   assert_eq(pdf_in(redone, path).redo_stack, [])
@@ -1197,7 +1197,13 @@ test "pdf stylesheet-ready mounts only the still-current loading generation" {
 }
 
 ///|
-test "TypstFallback PDF edits queue implicit manual edits and emit inverse transitions on undo" {
+fn pdf_title_save_fixture() -> (
+  State,
+  Ctx,
+  @common.Uri,
+  PdfDocument,
+  @protocol.PdfEditableLine,
+) raise {
   let (state, ctx, path, document) = pdf_fixture()
   let (_, ready) = apply_pdf_event(
     state, path, document, "{\"status\":\"ready\",\"pages\":1}",
@@ -1229,17 +1235,53 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
       segments: ["Manual PDF title"],
     }),
   )
-  let updated_line = { ..line, text: "Manual PDF title", }
-  let new_pdf = b"%PDF-1.7 fallback-edited"
+  (saving, ctx, path, document, line)
+}
+
+///|
+test "a successful Typst redo settles only the failed undo for the same block" {
+  let (saving, _, path, document, _) = pdf_title_save_fixture()
+  let new_pdf = b"%PDF-1.7 synced"
   let write = saving.pdf_write(path)
+  let patches : Array[@protocol.PdfTypstFilePatch] = [
+    {
+      path: "/project/report.typ",
+      source_file: "report.typ",
+      before_sha256: "before",
+      after_sha256: "after",
+      hunks: [],
+    },
+  ]
   let (synced, _, pending) = document.history_after_write(
     write,
     new_pdf,
-    TypstSynced(patches=[]),
+    TypstSynced(patches~),
     "report.pdf",
   )
-  assert_eq(synced.length(), 1)
-  assert_eq(pending, None)
+  assert_eq(synced[0].typst_patches, patches)
+  assert_eq(pending.unwrap().apply([]), [])
+  let (undo, redo, fallback) = {
+    ..document,
+    bytes: new_pdf,
+    undo_stack: synced,
+  }.history_after_write(
+    Restoring(PdfHistoryUndo, after=[]),
+    document.bytes,
+    TypstFallback(source_files=["report.typ"]),
+    "report.pdf",
+  )
+  let (_, _, replay) = { ..document, undo_stack: undo, redo_stack: redo, }.history_after_write(
+    Restoring(PdfHistoryRedo, after=[]),
+    new_pdf,
+    TypstSynced(patches~),
+    "report.pdf",
+  )
+  guard fallback is Some(Pending(inverse)) else {
+    fail("expected undo to need source sync")
+  }
+  let other = { ..inverse, block_id: Some("other"), }
+  let edits = [inverse, other]
+  assert_eq(replay.unwrap().apply(edits), [other])
   let (_, _, unchanged) = document.history_after_write(
     write,
     document.bytes,
@@ -1247,6 +1289,13 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
     "report.pdf",
   )
   assert_eq(unchanged, None)
+}
+
+///|
+test "TypstFallback PDF edits queue implicit manual edits and emit inverse transitions on undo" {
+  let (saving, ctx, path, document, line) = pdf_title_save_fixture()
+  let updated_line = { ..line, text: "Manual PDF title", }
+  let new_pdf = b"%PDF-1.7 fallback-edited"
   let (_, saved) = update_pdf(
     saving,
     ctx,
@@ -1267,16 +1316,19 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
       ),
     ),
   )
-  let (drained, outbox1) = saved.take_pdf_manual_edits()
+  let (drained, outbox1) = saved.take_pdf_edit_updates()
   assert_eq(outbox1.length(), 1)
-  assert_eq(outbox1[0].1, {
-    pdf: "report.pdf",
-    typst_sources: ["report.typ"],
-    block_id: Some(line.block_id),
-    page: 1,
-    original: "Dynamic title",
-    updated: "Manual PDF title",
-  })
+  assert_eq(
+    outbox1[0].1,
+    Pending({
+      pdf: "report.pdf",
+      typst_sources: ["report.typ"],
+      block_id: Some(line.block_id),
+      page: 1,
+      original: "Dynamic title",
+      updated: "Manual PDF title",
+    }),
+  )
   // Undo emits the inverse transition so unsent edits cancel out cleanly.
   let (_, undoing) = update_pdf(drained, ctx, PdfEditUndoRequested)
   let (_, undone) = update_pdf(
@@ -1299,11 +1351,9 @@ test "TypstFallback PDF edits queue implicit manual edits and emit inverse trans
       ),
     ),
   )
-  let (_, outbox2) = undone.take_pdf_manual_edits()
+  let (_, outbox2) = undone.take_pdf_edit_updates()
   assert_eq(outbox2.length(), 1)
-  let composed = @mention_context.compose_pdf_manual_edits([outbox1[0].1], [
-    outbox2[0].1,
-  ])
+  let composed = outbox2[0].1.apply(outbox1[0].1.apply([]))
   assert_eq(composed, [])
 }
 
