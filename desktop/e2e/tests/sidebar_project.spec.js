@@ -1,5 +1,52 @@
 import { test, expect } from './support/test.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
+import { LocalConsoleHarness } from './support/local_console_harness.js';
+
+test('the local console rechecks deleted and restored projects when the tab becomes visible', async ({ page, baseURL }) => {
+  const local = new LocalConsoleHarness(page, baseURL);
+  let missing = [];
+  local.device.onRpc('workspace.list', (_, next) => ({ ...next(), missing }));
+  await local.install();
+  await local.goto();
+  const create = local.device.projectRow('/workspace', 'remote.host').getByTestId('new-project-conversation');
+  await expect(create).toBeEnabled();
+
+  const revisit = () => page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  missing = ['/workspace'];
+  await revisit();
+  await expect(create).toBeDisabled();
+  missing = [];
+  await revisit();
+  await expect(create).toBeEnabled();
+});
+
+test('a missing local project cannot start a chat but can still be detached', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  app.workspaces = ['/gone', '/workspace'];
+  app.onRpc('workspace.list', (_, next) => ({ ...next(), missing: ['/gone'] }));
+  app.onRpc('workspace.remove', async ({ params }) => {
+    app.workspaces = app.workspaces.filter(path => path !== params.path);
+    await app.emitNative('openseek.workspace.changed', { workspaces: app.workspaces });
+    return { workspaces: app.workspaces };
+  });
+  await app.install();
+  await app.installNative();
+  await page.goto('/index.html');
+
+  const missing = app.projectRow('/gone', 'local');
+  const healthy = app.projectRow('/workspace', 'local');
+  await expect(missing.getByTestId('new-project-conversation')).toBeDisabled();
+  await expect(healthy.getByTestId('new-project-conversation')).toBeEnabled();
+  await missing.click({ button: 'right' });
+  await page.getByRole('menuitem', { disabled: false }).click();
+  await expect(missing).toHaveCount(0);
+  await expect(healthy.getByTestId('new-project-conversation')).toBeEnabled();
+});
 
 test('the sidebar project menu opens workspace settings from the keyboard', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);

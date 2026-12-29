@@ -415,6 +415,7 @@ fn adopt_projects(
   channel : @interop.ChannelId,
   model : Model,
   paths : Array[@common.Uri],
+  missing? : Array[@common.Uri],
   refresh_archived~ : Bool = true,
 ) -> (@cmd.Cmd, Model) {
   guard model.device_state(channel) is Some(dev) else {
@@ -531,7 +532,7 @@ fn adopt_projects(
   }
   let (refresh_cmd, next) = request_sessions_refresh(dispatch, channel, {
     ..model.replace_device({
-      ..dev.with_workspaces(paths),
+      ..dev.with_workspaces(paths, missing?),
       sessions,
       archived,
       project_catalog: Some(Ok(())),
@@ -3142,7 +3143,6 @@ fn update_msg(
       }
     }
     NewChatIn(channel, workspace) => {
-      let model = { ..model, cloud_new_session_pending: false, }
       // A workspace owns at most one draft. Re-entering its compose action
       // reuses that workspace's existing draft until a turn begins; only when
       // none exists does it rotate a fresh session id.
@@ -3153,7 +3153,10 @@ fn update_msg(
         Some(project) => Some(project)
         None => dev.draft_store()
       }
-      guard target is Some(project) else { return (@cmd.none, model) }
+      guard target is Some(project) && !dev.project_missing(project) else {
+        return (@cmd.none, model)
+      }
+      let model = { ..model, cloud_new_session_pending: false, }
       if model.workspace_draft(channel, project) is Some(draft) {
         let already_active = model.screen is Chat &&
           !model.cloud_selected() &&
@@ -5934,6 +5937,7 @@ fn update_device_msg(
     }
     ProjectsLoaded(
       paths,
+      missing~,
       connection_generation~,
       request_generation~,
       chat_root~,
@@ -5961,6 +5965,7 @@ fn update_device_msg(
           projects_before_list: None,
         }),
         paths,
+        missing~,
       )
       if dev.retry_runs_after_catalog {
         // Observe the current runs again. A run that finished while the
@@ -6063,7 +6068,12 @@ fn update_device_msg(
       if dev.has_workspace(target) {
         // The commit broadcast beat this reply and the row already exists:
         // focus it now, the way the row's own ＋ does.
-        let cleared = { ..model, pending_project_adoption: None, }
+        // A successful workspace.add also verifies a restored directory.
+        let dev = dev.map_workspace(target, ws => { ..ws, missing: false, })
+        let cleared = {
+          ..model.replace_device(dev),
+          pending_project_adoption: None,
+        }
         let (focus_cmd, focused) = focus_added_project(
           dispatch, channel, target, cleared,
         )
@@ -18113,6 +18123,7 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
     dispatch,
     ProjectsLoaded(
       [@interop.ChannelId::Local.test_project()],
+      missing=[],
       conversation_workspace=None,
       connection_generation=1,
       request_generation=1,

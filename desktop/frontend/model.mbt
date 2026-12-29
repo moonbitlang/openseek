@@ -1287,6 +1287,7 @@ priv struct ApprovalMirror {
 #derive(Eq)
 priv struct Workspace {
   uri : @common.Uri
+  missing : Bool
   // This workspace's worktree registry rows, refreshed with the project list
   // and replaced wholesale by `worktree.changed`. `None` until the first
   // authoritative list or broadcast arrives on this connection.
@@ -1304,7 +1305,7 @@ fn Workspace::Workspace(
   worktrees? : WorkspaceWorktrees,
   settings? : WorkspaceSettings,
 ) -> Workspace {
-  { uri, worktrees, settings, }
+  { uri, missing: false, worktrees, settings, }
 }
 
 ///|
@@ -2860,6 +2861,7 @@ priv enum DeviceMsg {
   // generation rejects an older reply from the current connection.
   ProjectsLoaded(
     Array[@common.Uri],
+    missing~ : Array[@common.Uri],
     conversation_workspace~ : @common.Uri?,
     chat_root~ : Result[@common.Uri, String]?,
     connection_generation~ : Int32,
@@ -3637,11 +3639,13 @@ fn DeviceState::map_workspace(
 fn DeviceState::with_workspaces(
   self : DeviceState,
   uris : Array[@common.Uri],
+  missing? : Array[@common.Uri],
 ) -> DeviceState {
   let workspaces = uris.map(uri => {
-    match self.workspace(uri) {
-      Some(ws) => ws
-      None => Workspace(uri)
+    let ws = self.workspace(uri).unwrap_or(Workspace(uri))
+    match missing {
+      Some(paths) => { ..ws, missing: paths.contains(uri), }
+      None => ws
     }
   })
   { ..self, workspaces, }
@@ -3649,12 +3653,31 @@ fn DeviceState::with_workspaces(
 
 ///|
 /// Keep the selected conversation group or project. A fresh connection
-/// still opens the first registered project when one is available.
+/// still opens the first available project.
 fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
   match self.active_store {
-    Some(project) => Some(project)
-    None => self.workspaces.get(0).map(ws => ws.uri)
+    Some(project) =>
+      if self.project_missing(project) {
+        None
+      } else {
+        Some(project)
+      }
+    None =>
+      self.workspaces.iter().find_first(ws => !ws.missing).map(ws => ws.uri)
   }
+}
+
+///|
+fn DeviceState::project_missing(self : DeviceState, uri : @common.Uri) -> Bool {
+  self.workspace(uri) is Some({ missing: true, .. })
+}
+
+///|
+/// A draft can already be open when the project is deleted in another app.
+fn Model::draft_project_missing(self : Model, conv : Conversation) -> Bool {
+  self.device_state(conv.device) is Some(dev) &&
+  dev.project_missing(conv.store()) &&
+  self.conversation_is_new_chat(conv)
 }
 
 ///|
@@ -3663,12 +3686,13 @@ fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
 fn DeviceState::draft_store(self : DeviceState) -> @common.Uri? {
   if self.active_store is Some(project) &&
     self.has_session_store(project) &&
+    !self.project_missing(project) &&
     !self.is_chat_workspace(project) {
     return Some(project)
   }
   self.workspaces
   .iter()
-  .find_first(ws => !self.is_chat_workspace(ws.uri))
+  .find_first(ws => !ws.missing && !self.is_chat_workspace(ws.uri))
   .map(ws => ws.uri)
 }
 

@@ -588,6 +588,27 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
   color: var(--color-text-secondary);
 }
 
+.workspace-disclosure.missing {
+  color: var(--color-text-muted);
+  opacity: 0.7;
+}
+
+.workspace-missing-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-block: var(--space-4);
+}
+
+.workspace-missing-hint {
+  font-size: var(--font-size-xs);
+}
+
+.workspace-row:has(.workspace-disclosure.missing) .row-archive:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .workspace-row:hover .row-archive {
   visibility: visible;
 }

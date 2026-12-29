@@ -1032,7 +1032,8 @@ async test "workspace detach drains an orphaned pending follower before commit" 
     })
     assert_true(drained_before_commit)
     assert_true(
-      detached is Workspaces([], chat_root=None, conversation_workspace=None),
+      detached
+      is Workspaces([], chat_root=None, conversation_workspace=None, ..),
     )
     assert_true(manager.followers.get(session) is None)
     group.return_immediately()

@@ -795,6 +795,7 @@ test "text search payload rejects missing and invalid required fields" {
 test "workspace replies keep success compatible and carry refusals" {
   let success : @protocol.WorkspacesReply = Workspaces(
     ["/home/u/proj"],
+    missing=[],
     conversation_workspace=None,
     chat_root=None,
   )
@@ -1912,6 +1913,7 @@ test "workspace snapshots preserve managed chat roots and reject malformed metad
   let root = "/app-data/workspaces"
   let reply : @protocol.WorkspacesReply = Workspaces(
     [root + "/one"],
+    missing=[root + "/one"],
     conversation_workspace=Some("/home/user/.openseek/conversation/workspaces"),
     chat_root=Some(Ready(root)),
   )
@@ -1956,6 +1958,7 @@ test "workspace snapshots preserve managed chat roots and reject malformed metad
 test "chat metadata failure remains distinct from a failed workspace snapshot" {
   let reply : @protocol.WorkspacesReply = Workspaces(
     ["/user/project"],
+    missing=[],
     conversation_workspace=None,
     chat_root=Some(Failed("permission denied")),
   )

@@ -25,6 +25,7 @@ pub(all) enum Message {
   ShowMoreChats
   MoreActions
   NewProjectConversation
+  ProjectDirectoryMissing
   NewProject
   RenameProject
   DeleteProject

@@ -998,18 +998,43 @@ fn refresh_on_foreground(
   model : Model,
   now_ms~ : Double,
 ) -> (@cmd.Cmd, Model) {
+  let channel : @interop.ChannelId = if model.is_local_console() {
+    Remote("host")
+  } else {
+    Local
+  }
+  let (projects, model) = if model.device_state(channel) is Some(dev) &&
+    dev.bridge is Connected &&
+    dev.project_catalog is Some(Ok(_)) &&
+    !dev.workspaces.is_empty() {
+    let generation = dev.projects_request_generation + 1
+    (
+      fetch_projects(
+        dispatch,
+        channel,
+        dev.connection_generation,
+        generation,
+        previous_missing=[ for ws in dev.workspaces if ws.missing => ws.uri ],
+      ),
+      model.replace_device({ ..dev, projects_request_generation: generation, }),
+    )
+  } else {
+    (@cmd.none, model)
+  }
   let reload = if model.github_import is Some({ busy: None, .. }) {
     dispatch(GithubImport(Refresh))
   } else {
     @cmd.none
   }
-  guard model.cloud_account() is Some(_) else { return (reload, model) }
+  guard model.cloud_account() is Some(_) else {
+    return (@cmd.batch([projects, reload]), model)
+  }
   let (refresh, model) = update_cloud(
     dispatch,
     @cloud.ForegroundRefresh(now_ms~),
     model,
   )
-  (@cmd.batch([reload, refresh]), model)
+  (@cmd.batch([projects, reload, refresh]), model)
 }
 
 ///|

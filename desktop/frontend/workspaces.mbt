@@ -10,6 +10,7 @@ fn fetch_projects(
   channel : @interop.ChannelId,
   connection_generation : Int32,
   request_generation : Int32,
+  previous_missing? : Array[@common.Uri],
 ) -> @cmd.Cmd {
   let dispatch = dispatch.map((msg : DeviceMsg) => FromDevice(channel, msg))
   @cmd.custom_cmd(scheduler => {
@@ -27,9 +28,10 @@ fn fetch_projects(
         }
       }
       // Decode the wire workspace paths into validated channel-scoped URIs.
-      let (listed, chat_root, conversation_workspace) = match reply {
-        Workspaces(listed, chat_root~, conversation_workspace~) =>
-          (listed, chat_root, conversation_workspace)
+      let (listed, missing_paths, chat_root, conversation_workspace) = match
+        reply {
+        Workspaces(listed, missing~, chat_root~, conversation_workspace~) =>
+          (listed, missing, chat_root, conversation_workspace)
         WorkspaceError(message) => {
           scheduler.add(
             dispatch(
@@ -44,9 +46,18 @@ fn fetch_projects(
         }
       }
       let projects : Array[@common.Uri] = []
+      let missing = []
       for path in listed {
         guard @resource.of_path(channel, path) is Some(resource) else { return }
         projects.push(resource)
+        if channel is (Local | Remote("host")) && missing_paths.contains(path) {
+          missing.push(resource)
+        }
+      }
+      // Returning from another app only needs a catalog refresh if a
+      // directory was removed or restored while we were away.
+      if previous_missing == Some(missing) {
+        return
       }
       let chat_root : Result[@common.Uri, String]? = match chat_root {
         Some(Ready(path)) => {
@@ -60,6 +71,7 @@ fn fetch_projects(
         dispatch(
           ProjectsLoaded(
             projects,
+            missing~,
             conversation_workspace=conversation_workspace.bind(path => {
               @resource.of_path(channel, path)
             }),
@@ -266,6 +278,54 @@ async fn project_action_into(
 // projects. Display labels are derived from resource URIs in `@resource`.
 
 ///|
+test "missing local projects keep their row but cannot start drafts until restored" {
+  let dispatch = test_dispatch()
+  let gone = @interop.ChannelId::Local.test_project()
+  let healthy = @interop.ChannelId::Local.test_resource("/other")
+  fn listed(missing) {
+    ProjectsLoaded(
+      [gone, healthy],
+      missing~,
+      conversation_workspace=None,
+      connection_generation=0,
+      request_generation=0,
+      chat_root=None,
+    )
+  }
+  let (_, model) = update_dev(dispatch, listed([gone]), test_model())
+  let rows = model.work_project_inputs(model.dev())
+  assert_true(rows[0].kind is MissingWorkspace && !rows[0].can_start)
+  assert_true(rows[1].kind is Workspace && rows[1].can_start)
+  assert_eq(model.dev().draft_store(), Some(healthy))
+  assert_eq(model.dev().target_store(), Some(healthy))
+  assert_eq(model.host_projects_for_channel(Local), [healthy])
+  assert_true(
+    model.composer_input().presentation.primary_action is Send(available=false),
+  )
+  let (_, blocked) = update(dispatch, NewChatIn(Local, Some(gone)), model)
+  assert_eq(blocked.dev().active_store, model.dev().active_store)
+  assert_eq(blocked.active_session, model.active_session)
+  let (_, restored) = update_dev(dispatch, listed([]), model)
+  assert_true(restored.work_project_inputs(restored.dev())[0].can_start)
+  assert_true(
+    restored.composer_input().presentation.primary_action
+    is Send(available=true),
+  )
+  let (_, reordered) = update_dev(
+    dispatch,
+    ProjectsChanged([healthy, gone], chat_root=None),
+    model,
+  )
+  assert_true(reordered.dev().project_missing(gone))
+  let (_, detached) = update_dev(
+    dispatch,
+    ProjectsChanged([healthy], chat_root=None),
+    reordered,
+  )
+  assert_eq(detached.dev().workspace_uris(), [healthy])
+}
+
+///|
 test "a project new chat rotates into that project" {
   let dispatch = test_dispatch()
   let workspace = @interop.ChannelId::Local.test_resource("/home/u/proj")
@@ -346,6 +406,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
     dispatch,
     ProjectsLoaded(
       [kept_workspace],
+      missing=[],
       conversation_workspace=None,
       connection_generation=0,
       request_generation=0,
@@ -367,6 +428,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
     dispatch,
     ProjectsLoaded(
       [kept_workspace],
+      missing=[],
       conversation_workspace=None,
       connection_generation=0,
       request_generation=0,
@@ -387,6 +449,7 @@ test "detaching the active workspace opens the newest remaining conversation" {
     dispatch,
     ProjectsLoaded(
       [kept_workspace],
+      missing=[],
       conversation_workspace=None,
       connection_generation=0,
       request_generation=0,
@@ -544,6 +607,7 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
     dispatch,
     ProjectsLoaded(
       [current],
+      missing=[],
       conversation_workspace=None,
       connection_generation=0,
       request_generation=2,
@@ -558,6 +622,7 @@ test "an older workspace reply cannot replace a newer same-connection reply" {
     dispatch,
     ProjectsLoaded(
       [old],
+      missing=[],
       conversation_workspace=None,
       connection_generation=0,
       request_generation=1,
@@ -593,6 +658,7 @@ test "a workspace commit broadcast supersedes list replies and refreshes session
     dispatch,
     ProjectsLoaded(
       [current],
+      missing=[],
       conversation_workspace=None,
       connection_generation=0,
       request_generation=2,
@@ -1149,6 +1215,7 @@ test "a stale list read cannot eat a resolved focus" {
     dispatch,
     ProjectsLoaded(
       [],
+      missing=[],
       conversation_workspace=None,
       connection_generation=0,
       request_generation=0,

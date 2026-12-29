@@ -92,6 +92,7 @@ test "stale workspace snapshots cannot move Chats back into Projects" {
     dispatch,
     ProjectsLoaded(
       [chat],
+      missing=[],
       conversation_workspace=None,
       chat_root=None,
       connection_generation=0,
@@ -110,6 +111,7 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
     dispatch,
     ProjectsLoaded(
       [project],
+      missing=[],
       conversation_workspace=None,
       chat_root=Some(Err("permission denied")),
       connection_generation=0,
@@ -261,6 +263,7 @@ test "project broadcasts cannot supersede the host's independent conversation st
   fn listed(connection) {
     ProjectsLoaded(
       [],
+      missing=[],
       conversation_workspace=Some(group),
       connection_generation=connection,
       request_generation=1,

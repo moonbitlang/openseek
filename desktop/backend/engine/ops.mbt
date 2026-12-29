@@ -864,14 +864,50 @@ async fn follower_snapshot(
 pub async fn list_workspaces(
   manager : EngineManager,
 ) -> @protocol.WorkspacesReply {
+  let paths = manager.workspaces.registered()
+  let missing = []
+  for path in paths {
+    let directory = @fsx.is_dir(path.to_path()) catch {
+      // An inaccessible directory is not evidence of deletion.
+      @os_error.OsError(_, ..) => continue
+      error => raise error
+    }
+    if !directory {
+      missing.push(path.resource_path())
+    }
+  }
   Workspaces(
-    manager.workspaces.registered().map(path => path.resource_path()),
+    paths.map(path => path.resource_path()),
+    missing~,
     chat_root=None,
     conversation_workspace=@session_store.conversation_scope(manager.workspaces).map(scope => {
         scope.workspace.resource_path()
       },
     ),
   )
+}
+
+///|
+async test "workspace list distinguishes deleted directories from empty projects and keeps them removable" {
+  let dir = @fs.tmpdir(prefix="openseek-missing-project-")
+  defer @fs.remove(dir, recursive=true)
+  let root = @pathx.Path(dir).resolve()
+  let workspaces = @workspaces.Registry(home=root.to_path())
+  let manager = new_engine_manager("unused", workspaces~)
+  let project = root.join("project")
+  @fsx.ensure_dir(project.to_path())
+  let paths = workspaces.add(project.0, _ => ())
+  let path = paths[0].resource_path()
+  @fs.remove(project.0, recursive=true)
+  assert_true(
+    list_workspaces(manager) is Workspaces([p], missing=[m], ..) &&
+    p == path &&
+    m == path,
+  )
+  @fsx.ensure_dir(project.to_path())
+  assert_true(list_workspaces(manager) is Workspaces([_], missing=[], ..))
+  @fs.remove(project.0, recursive=true)
+  assert_true(detach_workspace(manager, path, _ => ()) is Workspaces([], ..))
 }
 
 ///|
@@ -886,6 +922,7 @@ pub async fn attach_workspace(
   })
   Workspaces(
     paths.map(path => path.resource_path()),
+    missing=[],
     chat_root=None,
     conversation_workspace=None,
   )
@@ -907,6 +944,7 @@ pub async fn detach_workspace(
   })
   Workspaces(
     paths.map(path => path.resource_path()),
+    missing=[],
     chat_root=None,
     conversation_workspace=None,
   )
@@ -927,6 +965,7 @@ pub async fn reorder_workspaces(
   })
   Workspaces(
     updated.map(path => path.resource_path()),
+    missing=[],
     chat_root=None,
     conversation_workspace=None,
   )
@@ -1909,7 +1948,8 @@ async test "workspace detach drains an idle writer and its follower first" {
     })
     assert_true(committed.val)
     assert_true(
-      detached is Workspaces([], chat_root=None, conversation_workspace=None),
+      detached
+      is Workspaces([], chat_root=None, conversation_workspace=None, ..),
     )
     assert_true(@fsx.exists(exited))
     assert_true(manager.followers.get("s-detach-idle") is None)
