@@ -198,41 +198,12 @@ pub impl @json.FromJson for ApiQuotaWindow
 pub impl @json.ToJson for ApiQuotaWindow
 
 #derive(Eq, @debug.Debug)
-pub(all) struct AppFindInPagePayload {
-  query : String
-  forward : Bool
-  find_next : Bool
-}
-pub fn AppFindInPagePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for AppFindInPagePayload
-pub impl @json.ToJson for AppFindInPagePayload
-
-#derive(Eq, @debug.Debug)
-pub(all) struct AppFindInPageReply {
-  request_id : Int32
-}
-pub fn AppFindInPageReply::to_json(Self) -> @json.Json
-pub impl @json.FromJson for AppFindInPageReply
-pub impl @json.ToJson for AppFindInPageReply
-
-#derive(Eq, @debug.Debug)
 pub(all) struct AppFocusedBrowserReply {
   id : Int32?
 }
 pub fn AppFocusedBrowserReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for AppFocusedBrowserReply
 pub impl @json.ToJson for AppFocusedBrowserReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct AppFoundInPagePayload {
-  request_id : Int32
-  active_match_ordinal : Int32
-  matches : Int32
-  final_update : Bool
-}
-pub fn AppFoundInPagePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for AppFoundInPagePayload
-pub impl @json.ToJson for AppFoundInPagePayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct AppInfoReply {
@@ -242,14 +213,6 @@ pub(all) struct AppInfoReply {
 pub fn AppInfoReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for AppInfoReply
 pub impl @json.ToJson for AppInfoReply
-
-#derive(Eq, @debug.Debug)
-pub(all) struct AppStopFindInPagePayload {
-  clear_selection : Bool
-}
-pub fn AppStopFindInPagePayload::to_json(Self) -> @json.Json
-pub impl @json.FromJson for AppStopFindInPagePayload
-pub impl @json.ToJson for AppStopFindInPagePayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct AppSystemAppearanceReply {

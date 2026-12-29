@@ -2,6 +2,9 @@
 const PageFindInputId : String = "page-find-input"
 
 ///|
+const TranscriptContainerId : String = "transcript"
+
+///|
 #derive(Eq, Debug)
 enum PageFindPane {
   TranscriptPane
@@ -21,7 +24,7 @@ fn PageFindPane::wire(self : PageFindPane) -> String {
 enum PageFindBackend {
   EditorCode
   EditorLineDiff
-  ProtonPage
+  DomContainer(String)
 }
 
 ///|
@@ -103,6 +106,32 @@ fn preferred_find_pane(session : PageFindSession?) -> PageFindPane {
 }
 
 ///|
+fn can_use_scoped_dom_find() -> Bool {
+  !has_dom_document() || dom_find_supported()
+}
+
+///|
+fn dom_find_action(
+  pane~ : PageFindPane,
+  container_id~ : String,
+  scope~ : String,
+  document_name~ : String?,
+  revision~ : String,
+) -> FindAction {
+  if can_use_scoped_dom_find() {
+    OpenWidget(
+      pane~,
+      backend=DomContainer(container_id),
+      scope~,
+      document_name~,
+      revision~,
+    )
+  } else {
+    BrowserPassthrough
+  }
+}
+
+///|
 fn Model::transcript_find_scope(self : Model) -> String? {
   let column = self.chat_column()
   guard self.screen is Chat &&
@@ -142,32 +171,24 @@ fn Model::resolve_find_action(
   let chosen_preview = match (prefer, transcript, preview) {
     (TranscriptPane, Some(scope), _) =>
       return Some(
-        if self.is_desktop {
-          OpenWidget(
-            pane=TranscriptPane,
-            backend=ProtonPage,
-            scope~,
-            document_name=None,
-            revision="",
-          )
-        } else {
-          BrowserPassthrough
-        },
+        dom_find_action(
+          pane=TranscriptPane,
+          container_id=TranscriptContainerId,
+          scope~,
+          document_name=None,
+          revision="",
+        ),
       )
     (PreviewPane, _, Some(pair)) => Some(pair)
     (_, Some(scope), None) =>
       return Some(
-        if self.is_desktop {
-          OpenWidget(
-            pane=TranscriptPane,
-            backend=ProtonPage,
-            scope~,
-            document_name=None,
-            revision="",
-          )
-        } else {
-          BrowserPassthrough
-        },
+        dom_find_action(
+          pane=TranscriptPane,
+          container_id=TranscriptContainerId,
+          scope~,
+          document_name=None,
+          revision="",
+        ),
       )
     (_, None, Some(pair)) => Some(pair)
     (_, None, None) => None
@@ -195,27 +216,20 @@ fn Model::resolve_find_action(
           revision~,
         ),
       )
-    PageDom(label~) =>
+    PageDom(container_id~, label~, revision~) =>
       Some(
-        if self.is_desktop {
-          OpenWidget(
-            pane=PreviewPane,
-            backend=ProtonPage,
-            scope~,
-            document_name=Some(label),
-            revision="",
-          )
-        } else {
-          BrowserPassthrough
-        },
+        dom_find_action(
+          pane=PreviewPane,
+          container_id~,
+          scope~,
+          document_name=Some(label),
+          revision~,
+        ),
       )
   }
 }
 
 ///|
-/// Evaluate a Cmd/Ctrl+F chord at keydown time. On Web, DOM surfaces return
-/// `(false, ...)` so the browser's own native Find bar opens unimpeded while
-/// still dismissing any earlier virtualized-editor Find bar.
 fn Model::shortcut_find_decision(
   self : Model,
   emit : @cmd.Emit[Msg],
@@ -235,61 +249,21 @@ fn Model::shortcut_find_decision(
 }
 
 ///|
-/// Clean `#page-find-input` caret/selection captured before Blink's native
-/// `find_in_page` mutates the frame selection.
-let last_find_input_selection : Ref[@js.Value?] = Ref(None)
-
-///|
-fn stop_proton_find_cmd(
-  clear_selection~ : Bool = true,
-  preserve_input_focus~ : Bool = false,
-  keep_captured_selection~ : Bool = false,
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(_ => {
-    let snap = if preserve_input_focus {
-      if keep_captured_selection && last_find_input_selection.val is Some(prev) {
-        Some(prev)
-      } else {
-        let fresh = capture_input_selection_by_id(PageFindInputId)
-        last_find_input_selection.val = Some(fresh)
-        Some(fresh)
-      }
-    } else {
-      last_find_input_selection.val = None
-      None
-    }
-    if @interop.openseek_api() is Some(_) {
-      @js.Promise::from_async(() => {
-        let _ = @interop.bridge_request(
-          @interop.ChannelId::Local,
-          @commands.app_stop_find_in_page,
-          { clear_selection, },
-        ) catch {
-          _ => return
-        }
-        if snap is Some(snap) {
-          restore_input_selection_by_id(PageFindInputId, snap)
-        }
-      })
-      |> ignore
-    }
-  })
-}
-
-///|
 fn cleanup_backend_cmd(
   backend : PageFindBackend,
   restore_focus~ : Bool,
 ) -> @cmd.Cmd {
   match backend {
-    ProtonPage =>
-      @cmd.batch([
-        stop_proton_find_cmd(clear_selection=true),
-        @cmd.custom_cmd(
-          _ => if restore_focus { blur_active_element_by_id(PageFindInputId) },
-          kind=@cmd.after_render,
-        ),
-      ])
+    DomContainer(_) =>
+      @cmd.custom_cmd(
+        _ => {
+          dom_find_clear()
+          if restore_focus {
+            blur_active_element_by_id(PageFindInputId)
+          }
+        },
+        kind=@cmd.after_render,
+      )
     EditorCode | EditorLineDiff =>
       @cmd.custom_cmd(
         _ => @fileeditor.clear_preview_model_find(restore_focus~),
@@ -299,33 +273,29 @@ fn cleanup_backend_cmd(
 }
 
 ///|
-fn selection_seed_for_action(
-  pane : PageFindPane,
-  backend : PageFindBackend,
-) -> String? {
+fn selection_seed_for_backend(backend : PageFindBackend) -> String? {
   match backend {
     EditorCode =>
       @fileeditor.preview_selection_seed(CodeViewer(label="", revision=""))
     EditorLineDiff =>
       @fileeditor.preview_selection_seed(LineDiffViewer(label="", revision=""))
-    ProtonPage => {
-      let id = match pane {
-        TranscriptPane => "transcript"
-        PreviewPane => "markdown-viewer-host"
-      }
-      let raw = dom_selection_seed_in(id)
+    DomContainer(container_id) => {
+      let raw = dom_selection_seed_in(container_id)
       if raw.is_empty() {
-        let fallback = dom_selection_seed_in("semantic-review-host")
-        if fallback.is_empty() {
-          None
-        } else {
-          Some(fallback)
-        }
+        None
       } else {
         Some(raw)
       }
     }
   }
+}
+
+///|
+fn focus_page_find_input_cmd() -> @cmd.Cmd {
+  @cmd.custom_cmd(
+    _ => focus_element_by_id(PageFindInputId, true),
+    kind=@cmd.after_render,
+  )
 }
 
 ///|
@@ -362,7 +332,7 @@ fn handle_find_requested(model : Model) -> (@cmd.Cmd, Model) {
         _ => @cmd.none
       }
       let next_seq = model.page_find_seq + 1
-      let seed = selection_seed_for_action(pane, backend)
+      let seed = selection_seed_for_backend(backend)
       let session : PageFindSession = {
         generation: next_seq,
         pane,
@@ -399,7 +369,7 @@ fn reconcile_page_find(previous : Model, model : Model) -> (@cmd.Cmd, Model) {
   guard model.page_find is Some(active) else { return (@cmd.none, model) }
   let refreshed : PageFindSession? = match active.pane {
     TranscriptPane =>
-      if model.is_desktop && model.transcript_find_scope() == Some(active.scope) {
+      if model.transcript_find_scope() == Some(active.scope) {
         Some(active)
       } else {
         None
@@ -414,10 +384,10 @@ fn reconcile_page_find(previous : Model, model : Model) -> (@cmd.Cmd, Model) {
           is EditorLineDiff &&
           scope == active.scope =>
           Some({ ..active, document_name: Some(label), revision, })
-        Some((PageDom(label~), scope)) if model.is_desktop &&
-          active.backend is ProtonPage &&
+        Some((PageDom(container_id~, label~, revision~), scope)) if active.backend ==
+          DomContainer(container_id) &&
           scope == active.scope =>
-          Some({ ..active, document_name: Some(label), })
+          Some({ ..active, document_name: Some(label), revision, })
         _ => None
       }
   }
@@ -437,42 +407,6 @@ fn reconcile_page_find(previous : Model, model : Model) -> (@cmd.Cmd, Model) {
 }
 
 ///|
-/// Pure helper computing displayed `(current, total)` and action from a raw
-/// Proton `FoundInPage` report, accounting for `#page-find-input`'s single
-/// trailing self-match at the end of `#app`.
-priv enum ProtonMatchResolution {
-  ClearSelfOnly
-  SkipTrailingSelf
-  Settled(current~ : Int32, total~ : Int32)
-}
-
-///|
-fn resolve_proton_find_result(
-  payload : @protocol.AppFoundInPagePayload,
-  already_skipped~ : Bool,
-) -> ProtonMatchResolution {
-  if payload.matches <= 1 {
-    if payload.final_update {
-      ClearSelfOnly
-    } else {
-      Settled(current=0, total=0)
-    }
-  } else {
-    let real_total = payload.matches - 1
-    if payload.active_match_ordinal >= payload.matches {
-      if payload.final_update && !already_skipped {
-        SkipTrailingSelf
-      } else {
-        Settled(current=1, total=real_total)
-      }
-    } else {
-      let current = payload.active_match_ordinal.clamp(min=1, max=real_total)
-      Settled(current~, total=real_total)
-    }
-  }
-}
-
-///|
 #derive(Eq)
 priv struct PageFindWidgetState {
   applied_active : Bool
@@ -484,9 +418,6 @@ priv struct PageFindWidgetState {
   composing : Bool
   current : Int32
   total : Int32
-  last_forward : Bool
-  skipped_self_match : Bool
-  proton_request_id : Int32
 }
 
 ///|
@@ -496,19 +427,12 @@ priv enum PageFindWidgetMsg {
   CompositionStarted
   CompositionEnded(String)
   Step(Bool)
-  EditorCounted(
+  MatchesCounted(
     scope~ : String,
     query~ : String,
     current~ : Int32,
     total~ : Int32,
   )
-  ProtonRequestStarted(query~ : String, request_id~ : Int32)
-  ProtonFound(@protocol.AppFoundInPagePayload)
-}
-
-///|
-priv suberror ProtonFoundSub {
-  ProtonFoundSub(@cmd.Emit[PageFindWidgetMsg])
 }
 
 ///|
@@ -538,52 +462,19 @@ fn page_find_session_signal(
 }
 
 ///|
-fn proton_found_subscription(emit : @cmd.Emit[PageFindWidgetMsg]) -> @sub.Sub {
-  @sub.custom_sub("page-find-proton-events", Local, ProtonFoundSub(emit), (
-    payload,
-    scheduler,
-  ) => {
-    guard payload is ProtonFoundSub(initial_emit) else { return None }
-    guard @interop.moonbit_bridge_root() is Some(bridge) &&
-      @interop.js_prop(bridge, "events") is Some(events) &&
-      @interop.js_prop(events, "on") is Some(_) else {
-      return None
-    }
-    let mut emit = initial_emit
-    let unsubscribe = subscribe_found_in_page(bridge, event => {
-      guard @interop.js_prop(event, "payload") is Some(raw) else { return }
-      let json = raw.to_json() catch { _ => return }
-      let decoded : @protocol.AppFoundInPagePayload = @json.from_json(json) catch {
-        _ => return
-      }
-      scheduler.add(emit(ProtonFound(decoded)))
-    })
-    Some({
-      unload: _ => unsubscribe(),
-      update_tagger: next_payload => {
-        if next_payload is ProtonFoundSub(next_emit) {
-          emit = next_emit
-        }
-      },
-    })
-  })
-}
-
-///|
 fn run_backend_find_cmd(
   session : PageFindSession,
   query : String,
-  forward~ : Bool,
+  backward~ : Bool = false,
   step~ : Bool,
   new_session~ : Bool = false,
-  keep_captured_selection~ : Bool = false,
   scroll~ : Bool,
   emit : @cmd.Emit[PageFindWidgetMsg],
 ) -> @cmd.Cmd {
   if query.is_empty() {
     return match session.backend {
-      ProtonPage =>
-        stop_proton_find_cmd(clear_selection=true, preserve_input_focus=true)
+      DomContainer(_) =>
+        @cmd.custom_cmd(_ => dom_find_clear(), kind=@cmd.after_render)
       EditorCode | EditorLineDiff =>
         @cmd.custom_cmd(
           _ => @fileeditor.clear_preview_model_find(restore_focus=false),
@@ -591,72 +482,37 @@ fn run_backend_find_cmd(
         )
     }
   }
+  let scope = session.scope
   match session.backend {
     EditorCode | EditorLineDiff => {
       let code_viewer = session.backend is EditorCode
-      let scope = session.scope
       @cmd.custom_cmd(
         scheduler => {
           let (current, total) = if step {
-            @fileeditor.preview_model_find_next(code_viewer~, backward=!forward)
+            @fileeditor.preview_model_find_next(code_viewer~, backward~)
           } else {
             @fileeditor.preview_model_find(code_viewer~, query, scroll~)
           }
-          scheduler.add(emit(EditorCounted(scope~, query~, current~, total~)))
+          scheduler.add(emit(MatchesCounted(scope~, query~, current~, total~)))
         },
         kind=@cmd.after_render,
       )
     }
-    ProtonPage =>
+    DomContainer(container_id) =>
       @cmd.custom_cmd(
         scheduler => {
-          guard @interop.openseek_api() is Some(_) else { return }
-          if !keep_captured_selection || last_find_input_selection.val is None {
-            last_find_input_selection.val = Some(
-              capture_input_selection_by_id(PageFindInputId),
-            )
+          let pair = if step {
+            dom_find_step(container_id, backward)
+          } else {
+            dom_find_search(container_id, query, new_session, scroll)
           }
-          // Proton follows Electron's `findNext` convention: `find_next = true`
-          // resets and starts a new session (`stop_finding` + `find`), whereas
-          // `find_next = false` refines or advances the current session.
-          let find_next = new_session && !step
-          @js.Promise::from_async(() => {
-            let reply = @interop.bridge_request(
-              @interop.ChannelId::Local,
-              @commands.app_find_in_page,
-              { query, forward, find_next, },
-            ) catch {
-              _ => return
-            }
-            scheduler.add(
-              emit(ProtonRequestStarted(query~, request_id=reply.request_id)),
-            )
-          })
-          |> ignore
+          let current = if pair.length() >= 1 { pair[0] } else { 0 }
+          let total = if pair.length() >= 2 { pair[1] } else { 0 }
+          scheduler.add(emit(MatchesCounted(scope~, query~, current~, total~)))
         },
         kind=@cmd.after_render,
       )
   }
-}
-
-///|
-fn restore_page_find_input_selection_cmd() -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => {
-      if last_find_input_selection.val is Some(snap) {
-        restore_input_selection_by_id(PageFindInputId, snap)
-      }
-    },
-    kind=@cmd.after_render,
-  )
-}
-
-///|
-fn focus_page_find_input_cmd() -> @cmd.Cmd {
-  @cmd.custom_cmd(
-    _ => focus_element_by_id(PageFindInputId, true),
-    kind=@cmd.after_render,
-  )
 }
 
 ///|
@@ -701,9 +557,9 @@ fn page_find_button_label(locale : @i18n.Locale, action : Int32) -> String {
 }
 
 ///|
-/// Self-contained Find bar component. Keystrokes, match stepping, and Proton
-/// `FoundInPage` progress stay strictly inside component-local state so typing
-/// never enters the root `Model` or re-projects Cloud conversation histories.
+/// Self-contained Find bar component. Keystrokes and match stepping stay
+/// strictly inside component-local state so typing never enters the root
+/// `Model` or re-projects Cloud conversation histories.
 fn page_find_component(
   session_val : @rabbita.Val[PageFindSession?],
   locale_val : @rabbita.Val[@i18n.Locale],
@@ -726,9 +582,6 @@ fn page_find_component(
           composing: false,
           current: 0,
           total: 0,
-          last_forward: true,
-          skipped_self_match: false,
-          proton_request_id: 0,
         },
         @cmd.none,
       )
@@ -747,8 +600,6 @@ fn page_find_component(
               composing: false,
               current: 0,
               total: 0,
-              skipped_self_match: false,
-              proton_request_id: 0,
             },
             @cmd.none,
           )
@@ -787,9 +638,6 @@ fn page_find_component(
                 composing: false,
                 current: 0,
                 total: 0,
-                last_forward: true,
-                skipped_self_match: false,
-                proton_request_id: 0,
               }
               (
                 next,
@@ -798,7 +646,6 @@ fn page_find_component(
                   run_backend_find_cmd(
                     session,
                     query,
-                    forward=true,
                     step=false,
                     new_session=true,
                     scroll=true,
@@ -809,15 +656,12 @@ fn page_find_component(
             }
           } else if session.revision != state.applied_revision {
             let next = { ..state, applied_revision: session.revision, }
-            let cmd = if state.query.is_empty() ||
-              state.composing ||
-              session.backend is ProtonPage {
+            let cmd = if state.query.is_empty() || state.composing {
               @cmd.none
             } else {
               run_backend_find_cmd(
                 session,
                 state.query,
-                forward=true,
                 step=false,
                 scroll=false,
                 emit,
@@ -847,24 +691,10 @@ fn page_find_component(
             } else {
               state.total
             },
-            last_forward: true,
-            skipped_self_match: false,
-            proton_request_id: if query.is_empty() {
-              0
-            } else {
-              state.proton_request_id
-            },
           }
           (
             next,
-            run_backend_find_cmd(
-              session,
-              query,
-              forward=true,
-              step=false,
-              scroll=true,
-              emit,
-            ),
+            run_backend_find_cmd(session, query, step=false, scroll=true, emit),
           )
         }
         QueryChanged(query) => {
@@ -887,24 +717,10 @@ fn page_find_component(
             } else {
               state.total
             },
-            last_forward: true,
-            skipped_self_match: false,
-            proton_request_id: if query.is_empty() {
-              0
-            } else {
-              state.proton_request_id
-            },
           }
           (
             next,
-            run_backend_find_cmd(
-              session,
-              query,
-              forward=true,
-              step=false,
-              scroll=true,
-              emit,
-            ),
+            run_backend_find_cmd(session, query, step=false, scroll=true, emit),
           )
         }
         Step(backward) => {
@@ -914,25 +730,19 @@ fn page_find_component(
             state.total > 0 else {
             return (state, @cmd.none)
           }
-          let forward = !backward
-          let next = {
-            ..state,
-            last_forward: forward,
-            skipped_self_match: false,
-          }
           (
-            next,
+            state,
             run_backend_find_cmd(
               session,
               state.query,
-              forward~,
+              backward~,
               step=true,
               scroll=true,
               emit,
             ),
           )
         }
-        EditorCounted(scope~, query~, current~, total~) => {
+        MatchesCounted(scope~, query~, current~, total~) => {
           guard active_session is Some(session) &&
             session.scope == scope &&
             state.query == query else {
@@ -940,60 +750,8 @@ fn page_find_component(
           }
           ({ ..state, current, total, }, @cmd.none)
         }
-        ProtonRequestStarted(query~, request_id~) => {
-          guard state.query == query && request_id > state.proton_request_id else {
-            return (state, @cmd.none)
-          }
-          ({ ..state, proton_request_id: request_id, }, @cmd.none)
-        }
-        ProtonFound(payload) => {
-          guard active_session is Some({ backend: ProtonPage, .. } as session) &&
-            !state.query.is_empty() &&
-            payload.request_id >= state.proton_request_id else {
-            return (state, @cmd.none)
-          }
-          let tracked = { ..state, proton_request_id: payload.request_id, }
-          match
-            resolve_proton_find_result(
-              payload,
-              already_skipped=tracked.skipped_self_match,
-            ) {
-            ClearSelfOnly =>
-              (
-                { ..tracked, current: 0, total: 0, },
-                stop_proton_find_cmd(
-                  clear_selection=true,
-                  preserve_input_focus=!tracked.composing,
-                  keep_captured_selection=true,
-                ),
-              )
-            SkipTrailingSelf =>
-              (
-                { ..tracked, skipped_self_match: true, },
-                run_backend_find_cmd(
-                  session,
-                  tracked.query,
-                  forward=tracked.last_forward,
-                  step=true,
-                  keep_captured_selection=true,
-                  scroll=true,
-                  emit,
-                ),
-              )
-            Settled(current~, total~) =>
-              (
-                { ..tracked, current, total, },
-                if !tracked.composing {
-                  restore_page_find_input_selection_cmd()
-                } else {
-                  @cmd.none
-                },
-              )
-          }
-        }
       }
     },
-    subscriptions=(_, _, emit) => proton_found_subscription(emit),
   )
   let sync_signal = page_find_session_signal(session_val, emit)
   state.view3(input, sync_signal, (state, pair, _) => {
@@ -1046,15 +804,10 @@ fn page_find_component(
         if state.query.is_empty() || state.composing {
           @html.nothing
         } else {
-          // Render count via CSS `attr(data-count)` pseudo-element so Blink's
-          // native `find_in_page` never matches digits inside the counter.
           @html.span(
             class="page-find-count",
-            attrs=@html.Attrs::build()
-              .aria_live("polite")
-              .aria_label("\{state.current} / \{state.total}")
-              .data_set("count", "\{state.current} / \{state.total}"),
-            @html.nothing,
+            attrs=@html.Attrs::build().aria_live("polite"),
+            "\{state.current} / \{state.total}",
           )
         },
         @ui.icon_button(

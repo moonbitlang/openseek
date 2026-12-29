@@ -256,24 +256,14 @@ fn main {
     // Browser view events reach the page as `browser.event` notifications;
     // views that are not browser tabs are not the frontend's business.
     ..on_web_contents_event((contents, event) => {
-      if contents.view_id() is Some(view) {
-        if @extension.browser_view_id(view) is Some(id) {
-          views.view_event(id, event)
-          if @extension.view_event_payload(id, event) is Some(payload) {
-            bridge.notify_browser_event(payload) catch {
-              // Shutdown leaves no page to notify.
-              _ => ()
-            }
+      if contents.view_id() is Some(view) &&
+        @extension.browser_view_id(view) is Some(id) {
+        views.view_event(id, event)
+        if @extension.view_event_payload(id, event) is Some(payload) {
+          bridge.notify_browser_event(payload) catch {
+            // Shutdown leaves no page to notify.
+            _ => ()
           }
-        }
-      } else if event is FoundInPage(result~) {
-        bridge.notify_found_in_page({
-          request_id: result.request_id,
-          active_match_ordinal: result.active_match_ordinal,
-          matches: result.matches,
-          final_update: result.final_update,
-        }) catch {
-          _ => ()
         }
       }
     })

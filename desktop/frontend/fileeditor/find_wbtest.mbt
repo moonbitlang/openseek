@@ -47,7 +47,7 @@ test "active_find_surface separates virtualized editor models from DOM and Offic
     is None,
   )
 
-  // Rendered Markdown -> PageDom (delegated to Browser / Proton find_in_page);
+  // Rendered Markdown -> PageDom("markdown-viewer-host");
   // Markdown Source mode -> virtualized CodeViewer.
   let md_state = {
     ..owned_state(),
@@ -60,7 +60,9 @@ test "active_find_surface separates virtualized editor models from DOM and Offic
   }
   assert_true(
     active_find_surface(md_state, md_ctx)
-    is Some((PageDom(label="README.md"), _)),
+    is Some(
+      (PageDom(container_id="markdown-viewer-host", label="README.md", ..), _),
+    ),
   )
   let md_source_state = {
     ..md_state,
@@ -140,7 +142,9 @@ test "active_find_surface separates virtualized editor models from DOM and Offic
   }
   assert_true(
     active_find_surface(semantic_state, diff_ctx)
-    is Some((PageDom(label="main.mbt"), _)),
+    is Some(
+      (PageDom(container_id="semantic-review-host", label="main.mbt", ..), _),
+    ),
   )
   assert_true(
     active_find_surface(

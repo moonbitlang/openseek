@@ -687,7 +687,7 @@ pub(all) enum PdfWriteState {
 pub(all) enum PreviewFindSurface {
   CodeViewer(label~ : String, revision~ : String)
   LineDiffViewer(label~ : String, revision~ : String)
-  PageDom(label~ : String)
+  PageDom(container_id~ : String, label~ : String, revision~ : String)
   OfficeToolbar
 }
 

@@ -600,6 +600,12 @@
 
 
 /* Compact floating Find bar anchored to the active reading pane. */
+::highlight(page-find-match) {
+  background-color: var(--color-find-match);
+}
+::highlight(page-find-active) {
+  background-color: var(--color-find-match-active);
+}
 .page-find-bar {
   --icon-size: var(--icon-sm);
   position: fixed;
@@ -609,13 +615,14 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  max-width: min(340px, calc(100dvw - 24px));
+  max-width: min(328px, calc(100dvw - 24px));
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control-lg);
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-control);
   background: var(--color-bg-elevated);
   box-shadow: var(--shadow-surface);
   font-size: var(--font-size-sm);
+  transition: border-color 120ms ease;
 }
 .page-find-bar[data-find-target="transcript"] {
   position-anchor: --find-anchor-transcript;
@@ -634,7 +641,7 @@
 }
 .page-find-input {
   flex: 1 1 auto;
-  width: 156px;
+  width: 148px;
   min-width: 72px;
   padding: var(--space-1) var(--space-2);
   border: 0;
@@ -649,11 +656,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.page-find-count::before {
-  content: attr(data-count);
-}
 .page-find-bar:focus-within:not(.no-matches) {
-  border-color: var(--color-focus-ring);
+  border-color: color-mix(in srgb, var(--color-text-primary) 26%, var(--color-composer-border));
 }
 .page-find-bar.no-matches {
   border-color: var(--color-danger-border);

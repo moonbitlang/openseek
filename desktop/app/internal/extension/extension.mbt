@@ -206,11 +206,6 @@ let browser_event : @proton_contract.Event[@protocol.BrowserEventPayload] = @com
 )
 
 ///|
-let app_found_in_page : @proton_contract.Event[@protocol.AppFoundInPagePayload] = @commands.extension_contract.event(
-  "app.found_in_page",
-)
-
-///|
 /// A window-local invalidation, not shared host state. The renderer queries
 /// Proton's current titlebar area; no native coordinates enter the relay.
 let window_chrome_changed : @proton_contract.Event[@protocol.EmptyPayload] = @commands.extension_contract.event(
@@ -249,7 +244,6 @@ priv enum PageNotification {
   Ssh(Json)
   Hub(@protocol.Notification)
   BrowserEvent(@protocol.BrowserEventPayload)
-  FoundInPage(@protocol.AppFoundInPagePayload)
   WindowChromeChanged
   SystemAppearanceChanged
 }
@@ -315,7 +309,6 @@ async fn PageEventTarget::emit(
     Hub(SemanticSearchProgress(payload)) =>
       self.events.emit(semantic_search_progress_event, payload)
     BrowserEvent(payload) => self.events.emit(browser_event, payload)
-    FoundInPage(payload) => self.events.emit(app_found_in_page, payload)
     WindowChromeChanged => self.events.emit(window_chrome_changed, NoPayload)
     SystemAppearanceChanged =>
       self.events.emit(system_appearance_changed, NoPayload)
@@ -379,14 +372,6 @@ pub async fn DesktopBridgeActor::notify_browser_event(
   params : @protocol.BrowserEventPayload,
 ) -> Unit {
   self.inbox.put(Deliver(BrowserEvent(params)))
-}
-
-///|
-pub async fn DesktopBridgeActor::notify_found_in_page(
-  self : DesktopBridgeActor,
-  params : @protocol.AppFoundInPagePayload,
-) -> Unit {
-  self.inbox.put(Deliver(FoundInPage(params)))
 }
 
 ///|

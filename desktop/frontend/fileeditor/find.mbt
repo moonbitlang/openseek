@@ -3,7 +3,7 @@
 pub(all) enum PreviewFindSurface {
   CodeViewer(label~ : String, revision~ : String)
   LineDiffViewer(label~ : String, revision~ : String)
-  PageDom(label~ : String)
+  PageDom(container_id~ : String, label~ : String, revision~ : String)
   OfficeToolbar
 }
 
@@ -20,20 +20,18 @@ pub fn active_find_surface(
     guard history_diff_loaded(state, ctx) else { return None }
     let key = history_diff_key(diff)
     let label = basename(diff.path)
+    let revision = "history:\{state.history_generation}"
     if moon_diff_ready(state, ctx) && state.review_diff_mode != ReviewDiffLine {
       return Some(
         (
-          PageDom(label~),
+          PageDom(container_id=SemanticReviewHostId, label~, revision~),
           "semantic:history:\{key}:\{Repr(state.review_diff_mode)}:\{state.review_diff_ignore_comments}:\{state.review_diff_ignore_tests}",
         ),
       )
     }
     let split = state.review_diff_layout == ReviewSideBySide
     return Some(
-      (
-        LineDiffViewer(label~, revision="history:\{state.history_generation}"),
-        "diff:history:\{key}:\{split}",
-      ),
+      (LineDiffViewer(label~, revision~), "diff:history:\{key}:\{split}"),
     )
   }
   guard ctx.active_file is Some(path) && state.docs.get(path) is Some(doc) else {
@@ -43,19 +41,19 @@ pub fn active_find_surface(
   let label = doc.name
   if doc.uses_diff_surface() {
     guard full_diff_ready(state, ctx) else { return None }
+    let revision = match doc.review {
+      Some(review) => "r\{review.generation}:w\{review.working_generation}"
+      None => ""
+    }
     if moon_diff_ready(state, ctx) && state.review_diff_mode != ReviewDiffLine {
       return Some(
         (
-          PageDom(label~),
+          PageDom(container_id=SemanticReviewHostId, label~, revision~),
           "semantic:\{path_key}:\{Repr(state.review_diff_mode)}:\{state.review_diff_ignore_comments}:\{state.review_diff_ignore_tests}",
         ),
       )
     }
     let split = state.review_diff_layout == ReviewSideBySide
-    let revision = match doc.review {
-      Some(review) => "r\{review.generation}:w\{review.working_generation}"
-      None => ""
-    }
     return Some(
       (LineDiffViewer(label~, revision~), "diff:\{path_key}:\{split}"),
     )
@@ -74,22 +72,28 @@ pub fn active_find_surface(
         None
       } else if uses_markdown_presentation(doc.name) &&
         !markdown_source_selected(state, path, doc) {
-        Some((PageDom(label~), "md:\{path_key}"))
+        Some(
+          (
+            PageDom(container_id=MarkdownViewerHostId, label~, revision=sig),
+            "md:\{path_key}",
+          ),
+        )
       } else {
         Some((CodeViewer(label~, revision=sig), "code:\{path_key}"))
       }
     TabDeleted | TabReadFailed(_) =>
       if doc.review is Some({ generation, baseline: ReviewContent(_), .. }) {
+        let revision = "head:\{generation}"
         if uses_markdown_presentation(doc.name) &&
           !markdown_source_selected(state, path, doc) {
-          Some((PageDom(label~), "md-head:\{path_key}"))
-        } else {
           Some(
             (
-              CodeViewer(label~, revision="head:\{generation}"),
-              "code-head:\{path_key}",
+              PageDom(container_id=MarkdownViewerHostId, label~, revision~),
+              "md-head:\{path_key}",
             ),
           )
+        } else {
+          Some((CodeViewer(label~, revision~), "code-head:\{path_key}"))
         }
       } else {
         None
