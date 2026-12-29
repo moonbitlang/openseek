@@ -187,6 +187,7 @@ fn make_test_handle(
     webgl: NotLoaded,
     disposables: [],
     focus_tracker,
+    visible: true,
     unmounted: false,
     disposed: false,
     output_corrupted: false,
@@ -768,4 +769,51 @@ async test "onDimensionsChange coalesces back-to-back font relayouts into one fi
   assert_eq((state.get_with_string("fitCalls") : Int32), 0)
   @async.sleep(0)
   assert_eq((state.get_with_string("fitCalls") : Int32), 1)
+}
+
+///|
+test "OSC 52 policy classifies read queries and gates clipboard writes by target, size, and lifecycle" {
+  assert_true(is_osc52_read_query("c;?"))
+  assert_true(is_osc52_read_query(";?"))
+  assert_true(is_osc52_read_query("pc;?"))
+  assert_true(is_osc52_read_query("c;?;extra"))
+  assert_false(is_osc52_read_query("c;aGVsbG8="))
+  assert_false(is_osc52_read_query("c;??"))
+  assert_false(is_osc52_read_query("?"))
+
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+
+  // Visible active terminal: allow system clipboard targets within size cap.
+  assert_true(
+    handle.mounted.can_write_osc52_clipboard("", "hello", max_chars=5),
+  )
+  assert_true(
+    handle.mounted.can_write_osc52_clipboard("c", "hello", max_chars=5),
+  )
+  assert_true(
+    handle.mounted.can_write_osc52_clipboard("pc", "hello", max_chars=5),
+  )
+  assert_false(
+    handle.mounted.can_write_osc52_clipboard("p", "hello", max_chars=5),
+  )
+  assert_false(
+    handle.mounted.can_write_osc52_clipboard("s0", "hello", max_chars=5),
+  )
+  assert_false(
+    handle.mounted.can_write_osc52_clipboard("c", "hello!", max_chars=5),
+  )
+
+  // Hidden, unmounted, or disposed terminals cannot overwrite the clipboard.
+  handle.mounted.visible = false
+  assert_false(handle.mounted.can_write_osc52_clipboard("c", "hello"))
+  handle.mounted.visible = true
+  handle.mounted.unmounted = true
+  assert_false(handle.mounted.can_write_osc52_clipboard("c", "hello"))
+  handle.mounted.unmounted = false
+  handle.mounted.disposed = true
+  assert_false(handle.mounted.can_write_osc52_clipboard("c", "hello"))
 }
