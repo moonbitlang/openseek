@@ -12,7 +12,6 @@ async test "a fresh session discovers pending PDF edits once without submitting 
   let data = ToJson::to_json(header).stringify() +
     "\n{\"updated\":\"private text\"}\n"
   @fs.write_text("\{dir}/\{name}", data)
-  @fs.write_text("\{dir}/invalid.jsonl", "broken")
   for id in ["first", "second"] {
     @async.with_task_group() <| group => {
       let bodies = []
@@ -36,8 +35,10 @@ async test "a fresh session discovers pending PDF edits once without submitting 
       )
       assert_eq(bodies.length(), 2)
       for body in bodies {
-        assert_eq(body.split(name).count(), 2, msg=body)
-        assert_true(body.contains("docs/deck.pdf"))
+        assert_eq(body.split(@pdf_edits.Directory).count(), 2, msg=body)
+        assert_false(body.contains(name))
+        assert_false(body.contains(header.pdf))
+        assert_false(body.contains(header.sha256))
         assert_false(body.contains("private text"))
       }
     }
