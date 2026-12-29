@@ -15,10 +15,8 @@ fn open_cloud_file(
   let (target_path, parsed_range) = if office is Some(_) {
     (without_office, None)
   } else {
-    let (base_path, _, parsed_range) = parse_editor_position_suffix(
-      without_office,
-    )
-    (base_path, parsed_range)
+    let parsed = @file_link.parse_position_suffix(without_office)
+    (parsed.path, parsed.range)
   }
   let effective_range = match range {
     Some(_) => range
@@ -185,66 +183,6 @@ fn Model::session_file_target(
 }
 
 ///|
-fn parse_positive_digits(text : StringView) -> Int32? {
-  guard !text.is_empty() && text.all(ch => ch >= '0' && ch <= '9') else {
-    return None
-  }
-  let parsed = @string.parse_int(text, radix=10) catch { _ => 0 }
-  if parsed > 0 {
-    Some(parsed)
-  } else {
-    None
-  }
-}
-
-///|
-/// Parse a conventional trailing `:line[:column]` or `#Lline` editor position
-/// suffix into `(base_path, raw_suffix, range)` (1-based line/column matching
-/// the Host opener) so both Local and Cloud artifact/file lookup inspect only
-/// the underlying path while preserving editor navigation.
-fn parse_editor_position_suffix(
-  path : String,
-) -> (String, String, @common.Range?) {
-  if path.rev_split_once("#L") is Some((base, line_text)) &&
-    !base.is_empty() &&
-    parse_positive_digits(line_text) is Some(line) {
-    return (
-      base.to_owned(),
-      "#L" + line_text.to_owned(),
-      Some(@common.Range(line, 1, line, 1)),
-    )
-  }
-  guard path.rev_split_once(":") is Some((before_last, last_text)) &&
-    !before_last.is_empty() &&
-    parse_positive_digits(last_text) is Some(last) else {
-    return (path, "", None)
-  }
-  if before_last.rev_split_once(":") is Some((base, line_text)) &&
-    !base.is_empty() &&
-    parse_positive_digits(line_text) is Some(line) {
-    return (
-      base.to_owned(),
-      ":\{line_text}:\{last_text}",
-      Some(@common.Range(line, last, line, last)),
-    )
-  }
-  (
-    before_last.to_owned(),
-    ":\{last_text}",
-    Some(@common.Range(last, 1, last, 1)),
-  )
-}
-
-///|
-/// Split a conventional trailing `:line[:column]` or `#Lline` editor position
-/// suffix so session-artifact resolution inspects only the underlying path
-/// before re-attaching the suffix for the Host opener.
-fn split_editor_position_suffix(path : String) -> (String, String) {
-  let (base, suffix, _) = parse_editor_position_suffix(path)
-  (base, suffix)
-}
-
-///|
 /// Resolve a Local desktop `RevealFile` target (`openseek://` workspace URI,
 /// transcript session-artifact path with optional Office/editor suffix, or
 /// checkout-relative workspace path) to `(cwd, relative)`.
@@ -268,10 +206,10 @@ fn Model::reveal_file_target(
   }
   let office = @office_location.parse(path)
   let without_office = office.map(reference => reference.path).unwrap_or(path)
-  let (base_path, _) = if office is Some(_) {
-    (without_office, "")
+  let base_path = if office is Some(_) {
+    without_office
   } else {
-    split_editor_position_suffix(without_office)
+    @file_link.parse_position_suffix(without_office).path
   }
   match self.session_file_target(base_path) {
     Some(target) => Some(target)
@@ -350,7 +288,8 @@ fn request_open_path(
   let (base_path, line_suffix) = if office is Some(_) {
     (without_office, "")
   } else {
-    split_editor_position_suffix(without_office)
+    let parsed = @file_link.parse_position_suffix(without_office)
+    (parsed.path, parsed.suffix)
   }
   if model.session_file_target(base_path) is Some((root, relative)) {
     guard model.active_checkout() is Some(active) else {

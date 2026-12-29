@@ -65,6 +65,7 @@ import {
   "openseek_desktop/frontend/dismiss",
   "openseek_desktop/frontend/dock",
   "openseek_desktop/frontend/composer",
+  "openseek_desktop/frontend/file_link",
   "openseek_desktop/frontend/fileeditor",
   "openseek_desktop/frontend/files",
   "openseek_desktop/frontend/grep_search",
