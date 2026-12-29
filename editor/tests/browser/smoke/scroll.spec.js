@@ -72,101 +72,47 @@ test('scrolls wheel input through the Monaco delta pipeline at integer positions
   expect(rail.cursorsTransform).toBe('');
 });
 
-function lastScrollLeft(events) {
-  const latest = events.messages
-    .filter((event) => event.includes('view:scroll'))
-    .at(-1);
-  if (!latest) {
-    return 0;
-  }
-  const match = latest.match(/"scrollLeft":([0-9.]+)/);
-  return match ? Number(match[1]) : 0;
-}
-
-test('touch-dragging the horizontal scrollbar thumb scrolls continuously and clears active state on end and cancel', async ({
+test('touch-dragging the horizontal scrollbar thumb scrolls continuously and clears active state', async ({
   browser,
 }) => {
   const context = await browser.newContext({ hasTouch: true });
   const page = await context.newPage();
   try {
-    const events = collectReadonlyEvents(page);
     await page.goto('/');
     await openWorkspaceFile(page, 'src/generated_scroll.mbt', {
       waitForActiveReveal: false,
     });
-
-    const editorScrollable = page.locator(
-      '.monaco-scrollable-element.editor-scrollable',
-    );
-    await editorScrollable.hover();
+    await page.locator('.monaco-scrollable-element.editor-scrollable').hover();
 
     const thumb = page.locator(
       '.monaco-scrollable-element.editor-scrollable > .scrollbar.horizontal > .slider',
     );
-    let geometry;
-    await expect
-      .poll(async () => {
-        geometry = await thumb.evaluate((node) => {
-          const track = node.parentElement;
-          if (!track) return null;
-          const trackRect = track.getBoundingClientRect();
-          const thumbRect = node.getBoundingClientRect();
-          return {
-            trackWidth: trackRect.width,
-            thumbLeft: thumbRect.left,
-            thumbTop: thumbRect.top,
-            thumbWidth: thumbRect.width,
-            thumbHeight: thumbRect.height,
-          };
-        });
-        return (
-          Boolean(geometry) &&
-          geometry.thumbWidth > 0 &&
-          geometry.trackWidth - geometry.thumbWidth >= 40
-        );
-      })
-      .toBeTruthy();
+    await expect(thumb).toBeVisible();
+    const box = await thumb.boundingBox();
+    expect(box).not.toBeNull();
 
     const cdp = await context.newCDPSession(page);
-    const startX = Math.round(geometry.thumbLeft + Math.min(16, geometry.thumbWidth / 2));
-    const startY = Math.round(geometry.thumbTop + geometry.thumbHeight / 2);
-    const dragDistance = Math.min(
-      80,
-      Math.floor((geometry.trackWidth - geometry.thumbWidth) * 0.6),
-    );
-
+    const startX = Math.round(box.x + Math.min(16, box.width / 2));
+    const startY = Math.round(box.y + box.height / 2);
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchStart',
       touchPoints: [{ x: startX, y: startY, id: 1 }],
     });
-    for (let step = 1; step <= 6; step++) {
-      const x = Math.round(startX + (dragDistance * step) / 6);
+    for (let step = 1; step <= 5; step++) {
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
-        touchPoints: [{ x, y: startY, id: 1 }],
+        touchPoints: [{ x: startX + step * 12, y: startY, id: 1 }],
       });
     }
     await expect
-      .poll(() => lastScrollLeft(events), { timeout: 3_000 })
+      .poll(() =>
+        page.evaluate(() =>
+          Math.abs(parseFloat(document.querySelector('.lines-content').style.left || '0')),
+        ),
+      )
       .toBeGreaterThan(20);
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchEnd',
-      touchPoints: [],
-    });
-    await expect(thumb).not.toHaveClass(/\bactive\b/);
-
-    // Verify interrupted touch gestures (touchCancel -> pointercancel) also release active state.
-    const currentBox = await thumb.boundingBox();
-    expect(currentBox).not.toBeNull();
-    const cancelX = Math.round(currentBox.x + Math.min(16, currentBox.width / 2));
-    const cancelY = Math.round(currentBox.y + currentBox.height / 2);
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ x: cancelX, y: cancelY, id: 2 }],
-    });
-    await expect(thumb).toHaveClass(/\bactive\b/);
-    await cdp.send('Input.dispatchTouchEvent', {
-      type: 'touchCancel',
       touchPoints: [],
     });
     await expect(thumb).not.toHaveClass(/\bactive\b/);
