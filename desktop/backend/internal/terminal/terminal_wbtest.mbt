@@ -314,7 +314,7 @@ async test "a cumulative acknowledgement resumes terminal output" {
 }
 
 ///|
-test "ops on unknown terminal ids degrade cleanly" {
+async test "ops on unknown terminal ids degrade cleanly" {
   let state = TerminalState()
   // ack and close are fire-and-forget: an id that already exited is fine.
   state.ack(id="missing-terminal", sequence=1)

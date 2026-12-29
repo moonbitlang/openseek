@@ -9,7 +9,7 @@ import {
   "tonyfettes/url@0.3.5",
   "moonbitlang/jsonl@0.2.1",
   "moonbitlang/openseek_protocol@0.7.0",
-  "moonbit-community/pty@0.4.4",
+  "moonbit-community/pty@0.5.0",
   "moonbitlang/x@0.5.10",
   "moonbitlang/async@0.22.11",
   "moonbitlang/moonback@0.9.0",
