@@ -2648,6 +2648,7 @@ priv enum Msg {
   )
   TerminalCommandNotStarted(shell~ : String, message~ : String)
   TerminalInputFailed(message~ : String)
+  TerminalLinkActivated(url~ : String)
   /// Run `!` command `id` in a terminal tab of its conversation's workspace.
   /// `attempt` counts the retries while that checkout is still loading.
   RunShellCommand(

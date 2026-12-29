@@ -4650,6 +4650,7 @@ fn update_msg(
           }
       }
     TerminalInputFailed(message~) => model.notify_error(dispatch, message)
+    TerminalLinkActivated(url~) => open_terminal_link(dispatch, model, url)
     TerminalCommandFinished(shell~, exit_code~, output~, truncated~) =>
       shell_command_finished(
         dispatch, model, shell, exit_code, output, truncated,
