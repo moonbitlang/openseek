@@ -356,7 +356,7 @@ fn forget_ssh(
       picker.channel() != channel
     }),
     pending_project_adoption: model.pending_project_adoption.filter(pending => {
-      pending.channel != channel
+      pending.host() != Some(channel)
     }),
     ssh_ui: {
       ..ui,

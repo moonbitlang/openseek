@@ -1,5 +1,5 @@
 ///|
-pub fn picker_list(
+fn picker_list(
   heading : String,
   count : String,
   attrs~ : @html.Attrs,
@@ -13,17 +13,5 @@ pub fn picker_list(
       ]),
       @html.div(class="picker-list-rows", rows),
     ]),
-  ])
-}
-
-///|
-pub fn picker_empty(title : String, detail? : String) -> @html.Html {
-  @html.div(class="picker-empty", attrs=@html.Attrs::build().role("status"), [
-    @html.div(class="picker-empty-title", title),
-    if detail is Some(text) {
-      @html.div(class="picker-empty-detail", text)
-    } else {
-      @html.nothing
-    },
   ])
 }

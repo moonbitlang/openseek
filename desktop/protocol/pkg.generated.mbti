@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 38
+pub const HostProtocolRevision : Int32 = 40
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -1086,6 +1086,26 @@ pub fn GithubDraftsKey::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubDraftsKey
 pub impl @json.ToJson for GithubDraftsKey
 
+pub(all) enum GithubImportReply {
+  Repositories(GithubRepositoryPage)
+  Branches(@moonbitlang/moonbit365_workspace/github/types.BranchPage)
+  Project(@moonbitlang/moonbit365_workspace/types.Project)
+  Detached
+  Failed(Int32, String?)
+}
+pub impl @json.FromJson for GithubImportReply
+pub impl @json.ToJson for GithubImportReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubImportRequest {
+  Repositories(Int32)
+  Branches(String, Int32)
+  Reopen(String)
+  Import(String, String)
+}
+pub impl @json.FromJson for GithubImportRequest
+pub impl @json.ToJson for GithubImportRequest
+
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummariesPayload {
   urls : Array[String]
@@ -1117,6 +1137,19 @@ pub(all) struct GithubPullRequestSummaryReply {
 pub fn GithubPullRequestSummaryReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubPullRequestSummaryReply
 pub impl @json.ToJson for GithubPullRequestSummaryReply
+
+pub(all) struct GithubRepositoryPage {
+  connected : Bool
+  connector_id : String?
+  repos : Array[@moonbitlang/moonbit365_workspace/github/types.Repository]
+  has_more : Bool
+  authorize_url : String?
+  login : String?
+  partial : Bool
+  sso_url : String?
+}
+pub impl @json.FromJson for GithubRepositoryPage
+pub impl @json.ToJson for GithubRepositoryPage
 
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubWorkspacePayload {
@@ -3024,6 +3057,14 @@ pub fn WorkflowEntryPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for WorkflowEntryPayload
 pub impl @json.ToJson for WorkflowEntryPayload
 
+#derive(Eq, @debug.Debug)
+pub(all) enum WorkspaceAddReply {
+  Added(@moonbitlang/moonbit365_workspace/types.Project)
+  WorkspaceError(String)
+}
+pub impl @json.FromJson for WorkspaceAddReply
+pub impl @json.ToJson for WorkspaceAddReply
+
 pub(all) struct WorkspaceChange {
   path : String
   expected_sig : String?
@@ -3079,7 +3120,7 @@ pub impl @json.ToJson for WorkspaceSettingsSetPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkspacesChangedPayload {
-  workspaces : Array[String]
+  workspaces : Array[@moonbitlang/moonbit365_workspace/types.Project]
   chat_root : ChatWorkspaceRoot?
 }
 pub fn WorkspacesChangedPayload::to_json(Self) -> @json.Json
@@ -3088,7 +3129,7 @@ pub impl @json.ToJson for WorkspacesChangedPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WorkspacesReply {
-  Workspaces(Array[String], missing~ : Array[String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
+  Workspaces(Array[@moonbitlang/moonbit365_workspace/types.Project], missing~ : Array[String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
   WorkspaceError(String)
 }
 pub fn WorkspacesReply::to_json(Self) -> @json.Json
@@ -3207,6 +3248,8 @@ pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonPackageGraphRep
 pub using @openseek_schedules {type PauseReason}
 
 pub using @openseek_protocol {type PendingUserQuestion}
+
+pub using @moonbitlang/moonbit365_workspace/types {type Project}
 
 pub using @openseek_schedules {type ScheduleAction}
 

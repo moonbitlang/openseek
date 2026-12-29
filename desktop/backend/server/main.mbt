@@ -10,6 +10,7 @@ fn main {
   )
   let runtime_dir = @host.prepared_runtime_dir(executable)
   let host_mcp = @mcp.Server([], version="ssh-1")
-  let state = @api.ApiState(engine~, runtime_dir?, host_mcp~)
+  let resources = @host.HostResources::ssh(executable)
+  let state = @api.ApiState(engine~, runtime_dir?, host_mcp~, resources~)
   @remote.serve_app_server(state, @stdio.stdin, @stdio.stdout)
 }

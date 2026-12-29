@@ -55,7 +55,10 @@ fn Model::conversation_heading(
     items.push(
       @html.span(class="topbar-workspace", title=workspace.path, [
         icon(icon_folder),
-        @html.span(class="topbar-workspace-label", @resource.label(workspace)),
+        @html.span(
+          class="topbar-workspace-label",
+          self.host_project_label(channel, workspace),
+        ),
         @html.span(
           class="topbar-workspace-separator",
           attrs=@html.Attrs::build().aria_hidden("true"),

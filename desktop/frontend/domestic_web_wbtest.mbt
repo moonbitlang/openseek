@@ -181,7 +181,7 @@ test "domestic web hides share-link import while keeping JSON file import" {
 }
 
 ///|
-test "domestic web hides MCP connectors tab and blocks CloudConnectors" {
+test "domestic web hides MCP connectors tab and blocks Cloud connector actions" {
   let dispatch = test_dispatch()
   let account = cloud_skills_test_account("ts_cn")
   let domestic_web = {
@@ -219,19 +219,19 @@ test "domestic web hides MCP connectors tab and blocks CloudConnectors" {
   assert_false(opened_cn.settings_connectors_visible())
   let (_, first) = update(
     dispatch,
-    CloudConnectors(domestic_web.cloud.epoch, Refresh),
+    Connectors(Cloud(domestic_web.cloud.epoch), Refresh),
     domestic_web,
   )
   let (_, second) = update(
     dispatch,
-    CloudConnectors(domestic_web.cloud.epoch, Refresh),
+    Connectors(Cloud(domestic_web.cloud.epoch), Refresh),
     domestic_web,
   )
   assert_true(first.cloud_connectors == domestic_web.cloud_connectors)
   assert_true(first == second)
   let (_, direct_connectors) = update_msg(
     dispatch,
-    CloudConnectors(domestic_web.cloud.epoch, Refresh),
+    Connectors(Cloud(domestic_web.cloud.epoch), Refresh),
     domestic_web,
   )
   assert_true(direct_connectors == domestic_web)

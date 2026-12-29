@@ -920,14 +920,64 @@ pub impl ToJson for SessionExportReply with fn to_json(self) {
 }
 
 ///|
-/// A workspace list, or a mutation's refusal reason with the registry left
-/// unchanged. Success keeps the legacy `{workspaces:[...]}` shape; the
-/// refusal rides in the reply body as `{error:"..."}` because the local
-/// bridge summarizes raised handler errors down to "op <name> failed".
+pub using @workspace {type Project}
+
+///|
+priv struct WireProject(@workspace.Project)
+
+///|
+impl ToJson for WireProject with fn to_json(self) {
+  { "id": Json(self.0.id.0), "name": Json(self.0.name) }
+}
+
+///|
+impl FromJson for WireProject with fn from_json(json, path) {
+  guard json is { "id": String(id), "name": String(name), .. } && !id.is_empty() else {
+    raise JsonDecodeError((path, "expected a project"))
+  }
+  WireProject({ id: ProjectId(id), name, })
+}
+
+///|
+fn decode_projects(
+  json : Json,
+  path : @json.JsonPath,
+) -> Array[@workspace.Project] raise @json.JsonDecodeError {
+  let projects : Array[WireProject] = @json.from_json(json, path~)
+  projects.map(project => project.0)
+}
+
+///|
+/// Only the add reply identifies the chosen project. The broadcast owns list ordering.
+#derive(Debug, Eq)
+pub(all) enum WorkspaceAddReply {
+  Added(@workspace.Project)
+  WorkspaceError(String)
+}
+
+///|
+pub impl ToJson for WorkspaceAddReply with fn to_json(self) {
+  match self {
+    Added(project) => ToJson::to_json(WireProject(project))
+    WorkspaceError(message) => { "error": message }
+  }
+}
+
+///|
+pub impl FromJson for WorkspaceAddReply with fn from_json(json, path) {
+  match json {
+    { "error": String(message), .. } => WorkspaceError(message)
+    { "error": _, .. } =>
+      raise JsonDecodeError((path, "expected a workspace error"))
+    _ => Added((@json.from_json(json, path~) : WireProject).0)
+  }
+}
+
+///|
 #derive(Debug, Eq)
 pub(all) enum WorkspacesReply {
   Workspaces(
-    Array[String],
+    Array[@workspace.Project],
     // workspace.list reports registered roots that no longer name directories.
     missing~ : Array[String],
     chat_root~ : ChatWorkspaceRoot?,
@@ -1021,7 +1071,9 @@ pub impl FromJson for AuthActionReply with fn from_json(json, path) {
 pub impl ToJson for WorkspacesReply with fn to_json(self) {
   match self {
     Workspaces(workspaces, missing~, chat_root~, conversation_workspace~) => {
-      let fields : Map[String, Json] = { "workspaces": Json(workspaces) }
+      let fields : Map[String, Json] = {
+        "workspaces": Json(workspaces.map(project => WireProject(project))),
+      }
       if !missing.is_empty() {
         fields["missing"] = Json(missing)
       }
@@ -1053,7 +1105,7 @@ pub impl FromJson for WorkspacesReply with fn from_json(json, path) {
         raise JsonDecodeError((path, "expected a workspaces list"))
       }
       Workspaces(
-        @json.from_json(listed),
+        decode_projects(listed, path.add_key("workspaces")),
         missing=match fields.get("missing") {
           None => []
           Some(value) => @json.from_json(value, path=path.add_key("missing"))

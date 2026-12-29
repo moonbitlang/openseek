@@ -88,7 +88,75 @@ async fn canonical_path(dir : @pathx.Absolute) -> @pathx.Absolute {
 /// never be resurrected by the next launch.
 priv struct RegistryData {
   workspaces : Array[@pathx.Absolute]
+  github : Map[String, String]
   initialized : Bool
+}
+
+///|
+impl FromJson for RegistryData with fn from_json(json, path) {
+  guard json is Object(fields) else {
+    raise JsonDecodeError((path, "expected a JSON object"))
+  }
+  guard fields.get("workspaces") is Some(Array(items)) else {
+    raise JsonDecodeError((path, "expected a workspaces array"))
+  }
+  let workspaces = []
+  for item in items {
+    guard item is String(value) && !value.is_empty() else { continue }
+    // Ignore edited relative or incomplete paths as in older registries.
+    if @pathx.Path(value).to_absolute() is Some(dir) {
+      workspaces.push(dir)
+    }
+  }
+  let github = match fields.get("github") {
+    None => {}
+    Some(value) => @json.from_json(value, path=path.add_key("github"))
+  }
+  // Registries written before default workspaces have no initialization marker.
+  { workspaces, github, initialized: fields.get("initialized") is Some(True), }
+}
+
+///|
+impl ToJson for RegistryData with fn to_json(self) {
+  let fields : Map[String, Json] = {
+    "workspaces": Json(self.workspaces.map(path => path.0)),
+    "initialized": Json(self.initialized),
+  }
+  if !self.github.is_empty() {
+    fields["github"] = ToJson::to_json(self.github)
+  }
+  Json::object(fields)
+}
+
+///|
+fn RegistryData::project(
+  self : RegistryData,
+  path : @pathx.Absolute,
+) -> @protocol.Project raise {
+  let id = path.resource_path()
+  let name = self.github
+    .get(path.0)
+    .unwrap_or_else(() => {
+      let label = path.to_path().basename()
+      if label.is_empty() {
+        id
+      } else {
+        label.to_owned()
+      }
+    })
+  { id: ProjectId(id), name, }
+}
+
+///|
+fn RegistryData::catalog(self : RegistryData) -> Array[@protocol.Project] raise {
+  self.workspaces.map(path => self.project(path))
+}
+
+///|
+pub async fn Registry::catalog(self : Registry) -> Array[@protocol.Project] {
+  self.lock.acquire()
+  defer self.lock.release()
+  self.read_registry_unlocked().catalog()
 }
 
 ///|
@@ -103,7 +171,11 @@ priv struct RegistryData {
 /// edited by hand) collapses aliases of one physical directory into its
 /// first spelling.
 async fn Registry::read_registry_unlocked(self : Registry) -> RegistryData {
-  let uninitialized : RegistryData = { workspaces: [], initialized: false, }
+  let uninitialized : RegistryData = {
+    workspaces: [],
+    github: {},
+    initialized: false,
+  }
   guard self.workspaces_file() is Some(file) else { return uninitialized }
   let text = @fsx.read_text(file.to_path()) catch {
     @os_error.OsError(NotFound | NotDirectory, ..) => return uninitialized
@@ -112,38 +184,20 @@ async fn Registry::read_registry_unlocked(self : Registry) -> RegistryData {
         "could not read the workspace list at \{file}: \{error}",
       )
   }
-  let json = @json.parse(text) catch {
+  let snapshot : RegistryData = @json.from_json(@json.parse(text)) catch {
     error =>
       raise WorkspaceError(
         "the workspace list at \{file} is malformed: \{error}",
       )
   }
-  guard json is Object(fields) else {
-    raise WorkspaceError(
-      "the workspace list at \{file} is malformed: expected a JSON object",
-    )
-  }
-  // A registry written before the default workspace existed carries no
-  // marker and therefore reads as uninitialized — correct, since that user
-  // has never been offered one.
-  let initialized = fields.get("initialized") is Some(True)
-  guard fields.get("workspaces") is Some(Array(items)) else {
-    raise WorkspaceError(
-      "the workspace list at \{file} is malformed: \"workspaces\" must be an array",
-    )
-  }
-  let paths : Array[@pathx.Absolute] = []
-  for item in items {
-    guard item is String(path) && !path.is_empty() else { continue }
-    // Registry JSON is an input boundary. Ignore an edited relative or
-    // incomplete spelling rather than letting it enter host state.
-    guard @pathx.Path(path).to_absolute() is Some(path) else { continue }
+  let paths = []
+  for path in snapshot.workspaces {
     let canonical = canonical_path(path)
     if !paths.contains(canonical) {
       paths.push(canonical)
     }
   }
-  { workspaces: paths, initialized, }
+  { ..snapshot, workspaces: paths, }
 }
 
 ///|
@@ -167,13 +221,9 @@ async fn Registry::write_registry(
   @fsx.ensure_dir(root.to_path()) catch {
     error => raise WorkspaceError("could not create \{root}: \{error}")
   }
-  let json : Json = {
-    "workspaces": Json(registry.workspaces.map(path => path.0)),
-    "initialized": Json(registry.initialized),
-  }
   @openseek/atomic_file.write_text_atomic(
     root.join(WorkspacesFile).to_string(),
-    json.stringify(indent=2),
+    ToJson::to_json(registry).stringify(indent=2),
   ) catch {
     error => raise WorkspaceError("could not save the workspace list: \{error}")
   }
@@ -268,13 +318,13 @@ pub async fn Registry::initialize(self : Registry) -> @pathx.Absolute? {
   // leaves the registry uninitialized, so the next launch simply repeats the
   // whole idempotent step.
   @async.protect_from_cancel(() => {
-    self.write_registry({ workspaces: paths, initialized: true, })
+    self.write_registry({ ..registry, workspaces: paths, initialized: true, })
   })
   Some(canonical)
 }
 
 ///|
-/// Register `path` as a workspace and return the updated list. The path must
+/// Register `path` and return its canonical project. The path must
 /// name an existing directory; `~` expands to the home directory. Registering
 /// an already-registered directory is a no-op. A git repository gets the
 /// in-project session store added to `.git/info/exclude`, so attaching a
@@ -282,8 +332,9 @@ pub async fn Registry::initialize(self : Registry) -> @pathx.Absolute? {
 pub async fn Registry::add(
   self : Registry,
   path : String,
-  on_committed : (Array[@pathx.Absolute]) -> Unit raise,
-) -> Array[@pathx.Absolute] {
+  on_committed : (Array[@protocol.Project]) -> Unit,
+  github? : String,
+) -> @protocol.Project {
   // A real directory pick never contains control characters. A NUL-padded
   // dialog buffer once slipped through the is_dir check below — C-level
   // filesystem calls truncate at the first NUL while the MoonBit string
@@ -319,13 +370,20 @@ pub async fn Registry::add(
   // client is therefore notified in that same total order even if the
   // requester disconnects before its RPC response.
   @async.protect_from_cancel(() => {
-    if !paths.contains(canonical) {
+    let added = !paths.contains(canonical)
+    if added {
       paths.push(canonical)
-      self.write_registry({ ..registry, workspaces: paths, })
+      if github is Some(repo) {
+        registry.github[canonical.0] = repo
+      }
     }
-    on_committed(paths)
+    let catalog = registry.catalog()
+    if added {
+      self.write_registry(registry)
+    }
+    on_committed(catalog)
   })
-  paths
+  registry.project(canonical)
 }
 
 ///|
@@ -335,23 +393,27 @@ pub async fn Registry::add(
 pub async fn Registry::remove(
   self : Registry,
   path : String,
-  on_committed : (Array[@pathx.Absolute]) -> Unit raise,
-) -> Array[@pathx.Absolute] {
+  on_committed : (Array[@protocol.Project]) -> Unit,
+) -> Array[@protocol.Project] {
   let target = canonical_path(self.expanded_path(path))
   self.lock.acquire()
   defer self.lock.release()
   let shared = self.lock_registry_file()
   defer shared.release()
   let registry = self.read_registry_unlocked()
-  let paths = registry.workspaces.filter(p => p != target)
+  let next = {
+    ..registry,
+    workspaces: registry.workspaces.filter(p => p != target),
+  }
+  let projects = next.catalog()
   @async.protect_from_cancel(() => {
     // `initialized` is rewritten untouched: detaching the default workspace
     // is a decision, not a reset, so the next launch must not attach it
     // again.
-    self.write_registry({ ..registry, workspaces: paths, })
-    on_committed(paths)
+    self.write_registry(next)
+    on_committed(projects)
   })
-  paths
+  projects
 }
 
 ///|
@@ -382,8 +444,8 @@ fn reorder_paths(
 pub async fn Registry::reorder(
   self : Registry,
   order : Array[String],
-  on_committed : (Array[@pathx.Absolute]) -> Unit raise,
-) -> Array[@pathx.Absolute] {
+  on_committed : (Array[@protocol.Project]) -> Unit,
+) -> Array[@protocol.Project] {
   let requested : Array[@pathx.Absolute] = []
   for path in order {
     guard !path.any(ch => ch.is_control()) else {
@@ -399,14 +461,18 @@ pub async fn Registry::reorder(
   let shared = self.lock_registry_file()
   defer shared.release()
   let registry = self.read_registry_unlocked()
-  let reordered = reorder_paths(registry.workspaces, requested)
+  let next = {
+    ..registry,
+    workspaces: reorder_paths(registry.workspaces, requested),
+  }
+  let projects = next.catalog()
   @async.protect_from_cancel(() => {
-    if reordered != registry.workspaces {
-      self.write_registry({ ..registry, workspaces: reordered, })
+    if next.workspaces != registry.workspaces {
+      self.write_registry(next)
     }
-    on_committed(reordered)
+    on_committed(projects)
   })
-  reordered
+  projects
 }
 
 ///|
@@ -508,7 +574,7 @@ async test "workspace identity follows symlinks and survives deletion" {
 pub async fn Registry::register_task_directory(
   self : Registry,
   dir : @pathx.Absolute,
-  on_committed? : (Array[@pathx.Absolute]) -> Unit raise,
+  on_committed? : (Array[@protocol.Project]) -> Unit,
 ) -> Unit {
   guard inspected_is_dir(dir.to_path()) else {
     raise WorkspaceError("Task working directory is unavailable")
@@ -526,7 +592,7 @@ pub async fn Registry::register_task_directory(
       self.write_registry({ ..registry, workspaces: paths, })
     }
     if on_committed is Some(notify) {
-      notify(paths)
+      notify({ ..registry, workspaces: paths, }.catalog())
     }
   })
 }

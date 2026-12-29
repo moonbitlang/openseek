@@ -414,7 +414,7 @@ fn adopt_projects(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   model : Model,
-  paths : Array[@common.Uri],
+  projects : Array[Workspace],
   missing? : Array[@common.Uri],
   refresh_archived~ : Bool = true,
 ) -> (@cmd.Cmd, Model) {
@@ -422,19 +422,13 @@ fn adopt_projects(
     return (@cmd.none, model)
   }
   // Retired standalone chats remain on disk, outside the project catalog.
-  let paths = paths.filter(path => !dev.is_chat_workspace(path))
-  // A pending add whose reply already resolved its registry row waits here
-  // for that row to exist: the snapshot that contains it consumes the
-  // pending and focuses. A snapshot without the row leaves it waiting —
-  // a list read begun before our commit is still current-generation and
-  // must not eat the focus the commit broadcast is about to deliver. An
-  // unresolved pending stays untouched too: a snapshot alone cannot say
-  // which row is ours (another client's commit broadcasts through this
-  // same path), so it must never be guessed from one.
-  let (focus_target, model) = match model.pending_project_adoption {
-    Some(pending) if pending.channel == channel &&
-      pending.resolved is Some(target) &&
-      paths.contains(target) =>
+  let projects = projects.filter(project => !dev.is_chat_workspace(project.uri))
+  let paths = projects.map(project => project.uri)
+  // Only the commit reply can identify our project. A catalog alone
+  // cannot distinguish our add from another client's.
+  let (focus_target, model) = match model.awaited_project(channel) {
+    Some(target) if paths.contains(target) &&
+      !(missing is Some(roots) && roots.contains(target)) =>
       (Some(target), { ..model, pending_project_adoption: None, })
     _ => (None, model)
   }
@@ -532,7 +526,7 @@ fn adopt_projects(
   }
   let (refresh_cmd, next) = request_sessions_refresh(dispatch, channel, {
     ..model.replace_device({
-      ..dev.with_workspaces(paths, missing?),
+      ..dev.with_catalog(projects, missing?),
       sessions,
       archived,
       project_catalog: Some(Ok(())),
@@ -2551,73 +2545,28 @@ fn update_msg(
           select_menu: None,
         },
       )
-    CloudConnectors(epoch, msg) => {
-      guard !model.is_domestic_web() &&
-        model.cloud.epoch == epoch &&
-        model.account is Some(account) else {
-        return (@cmd.none, model)
-      }
-      let (cmd, cloud_connectors) = @connectors.update(
-        dispatch.map(msg => CloudConnectors(epoch, msg)),
-        msg,
-        model.cloud_connectors,
-        cloud_token=account.token,
-        // Mobile presents the provider link next to the code. The local
-        // shell.openExternal bridge is only available on the desktop host.
-        open_external=url => {
-          if native_mobile_shell() {
-            @cmd.none
-          } else {
-            open_external_link(dispatch, url)
-          }
-        },
-      )
-      let reload = if model.github_import is Some({ connected: false, .. }) &&
-        msg
-        is Received(
-          _,
-          Some(id),
-          { authorization: None, error: None, connectors, },
-        ) &&
-        connectors.any(row => {
-          row.id == id && row.name == "github" && row.connected
-        }) {
-        dispatch(GithubImport(Refresh))
-      } else {
-        @cmd.none
-      }
-      (@cmd.batch([cmd, reload]), { ..model, cloud_connectors, })
-    }
+    Connectors(owner, msg) => update_connectors(dispatch, model, owner, msg)
     RefreshConnectors =>
       (
         @cmd.batch([
-          if model.is_desktop {
-            dispatch(Connectors(Refresh))
+          if model.is_desktop && model.device_state(Local) is Some(dev) {
+            dispatch(Connectors(dev.connector_owner(), Refresh))
           } else {
             @cmd.none
           },
           if !model.is_domestic_web() && model.account is Some(_) {
-            dispatch(CloudConnectors(model.cloud.epoch, Refresh))
+            dispatch(Connectors(Cloud(model.cloud.epoch), Refresh))
           } else {
             @cmd.none
           },
         ]),
         model,
       )
-    Connectors(msg) => {
-      let (cmd, connectors) = @connectors.update(
-        dispatch.map(msg => Connectors(msg)),
-        msg,
-        model.connectors,
-        open_external=url => open_external_link(dispatch, url),
-      )
-      (cmd, { ..model, connectors, })
-    }
     InvokeSettingsMCP(owner, action) => {
       guard model.native_settings_mcp() == Some(owner) else {
         return (@cmd.none, model)
       }
-      update_msg(dispatch, CloudConnectors(owner.cloud_epoch, action), model)
+      update_msg(dispatch, Connectors(Cloud(owner.cloud_epoch), action), model)
     }
     InvokeSettingsDevice(owner, action) => {
       // A tab switch or a roster update may already be queued ahead of the tap.
@@ -5254,6 +5203,7 @@ fn update_device_msg(
       let model = model.replace_device({
         ..dev,
         bridge: Connected,
+        connectors: @connectors.State::empty(),
         reconnect_failures: 0,
         reconnect_paused: false,
         connection_generation,
@@ -5934,7 +5884,7 @@ fn update_device_msg(
       (@cmd.batch([loaded_cmd, notice_cmd]), notified)
     }
     ProjectsLoaded(
-      paths,
+      projects,
       missing~,
       connection_generation~,
       request_generation~,
@@ -5945,8 +5895,8 @@ fn update_device_msg(
         request_generation == dev.projects_request_generation else {
         return (@cmd.none, model)
       }
-      let (paths, chat_root) = dev.projects_before_list.unwrap_or(
-        (paths, chat_root),
+      let (projects, chat_root) = dev.projects_before_list.unwrap_or(
+        (projects, chat_root),
       )
       // The registry snapshot is also the authority for what this page may
       // keep open. `adopt_projects` drops conversations from detached
@@ -5962,9 +5912,24 @@ fn update_device_msg(
           retry_runs_after_catalog: false,
           projects_before_list: None,
         }),
-        paths,
+        projects,
         missing~,
       )
+      // The host may still list a project whose directory disappeared.
+      let (catalog, next) = if next.awaited_project(channel) is Some(target) {
+        let released = { ..next, pending_project_adoption: None, }
+        let (notice, next) = if missing.contains(target) {
+          released.notify_error(
+            dispatch,
+            @sidebar_messages.text(next.locale, ProjectDirectoryMissing),
+          )
+        } else {
+          released.notify_notice(dispatch, ProjectNoLongerListed)
+        }
+        (@cmd.batch([catalog, notice]), next)
+      } else {
+        (catalog, next)
+      }
       if dev.retry_runs_after_catalog {
         // Observe the current runs again. A run that finished while the
         // catalog was in flight must not be revived by replaying Started.
@@ -5984,8 +5949,13 @@ fn update_device_msg(
         request_generation == dev.projects_request_generation else {
         return (@cmd.none, model)
       }
-      // A failed read preserves the last inventory and any independent add
-      // still waiting for its commit. Only mutation failures settle an add.
+      // A failed post-commit read ends the wait. Earlier reads cannot
+      // settle a registration whose own reply has not yet arrived.
+      let model = if model.awaited_project(channel) is Some(_) {
+        { ..model, pending_project_adoption: None, }
+      } else {
+        model
+      }
       model
       .replace_device({
         ..dev,
@@ -5994,7 +5964,7 @@ fn update_device_msg(
       })
       .notify_notice(dispatch, WorkspaceFailure(message))
     }
-    ProjectsChanged(paths, chat_root~) => {
+    ProjectsChanged(projects, chat_root~) => {
       // Only workspace.list identifies the independent store. Keep the latest
       // registry and wait for that reply before restoring any session.
       if dev.project_catalog is None {
@@ -6002,22 +5972,23 @@ fn update_device_msg(
           @cmd.none,
           model.replace_device({
             ..dev,
-            projects_before_list: Some((paths, chat_root)),
+            projects_before_list: Some((projects, chat_root)),
           }),
         )
       }
       // The post-commit broadcast is newer than every list request issued so
       // far. Advance the token before applying it, so an older list reply can
       // never roll any client back after this canonical mutation order.
-      let filtered = paths.filter(path => {
-        !is_chat_workspace(channel, chat_root, path)
+      let visible = projects.filter(project => {
+        !is_chat_workspace(channel, chat_root, project.uri)
       })
+      let filtered = visible.map(project => project.uri)
       if dev.project_catalog is Some(Ok(_)) &&
         dev.chat_root == chat_root &&
         model.pending_project_adoption is None &&
         same_workspace_set(dev.workspace_uris(), filtered) {
         let next = model.replace_device({
-          ..dev.with_workspaces(filtered),
+          ..dev.with_catalog(visible),
           chat_root,
           projects_request_generation: dev.projects_request_generation + 1,
         })
@@ -6035,67 +6006,33 @@ fn update_device_msg(
         chat_root,
         projects_request_generation: dev.projects_request_generation + 1,
       })
-      adopt_projects(dispatch, channel, next, paths)
+      let (cmd, next) = adopt_projects(dispatch, channel, next, projects)
+      // An unrelated broadcast can invalidate the post-commit read before
+      // the target arrives. Replace the fenced read rather than waiting forever.
+      if next.awaited_project(channel) is Some(target) {
+        let (read, next) = open_registered_project(
+          dispatch,
+          next,
+          channel,
+          Workspace(target),
+        )
+        return (@cmd.batch([cmd, read]), next)
+      }
+      (cmd, next)
     }
-    ProjectAddCommitted(added~, paths~) => {
-      // Identity resolution for a pending add-and-focus. This reply is the
-      // canonical list right after our own commit, so the picked directory
-      // is in it — as picked, or under its realpath spelling, in which case
-      // it is the reply's one row we did not already know. Anything else
-      // (concurrent commits landed between our known snapshot and ours) is
-      // not provably ours: stand down rather than guess. `added` pairs the
-      // reply with its confirm: a reply for a directory the pending is not
-      // about answers a superseded confirm and is ignored outright — the
-      // current confirm's own reply is still on its way.
-      guard model.pending_project_adoption is Some(pending) &&
-        pending.channel == channel &&
-        pending.requested == added else {
+    ProjectAddCommitted(requested~, project) => {
+      guard model.pending_project_adoption ==
+        Some(Registering(channel, requested~)) else {
         return (@cmd.none, model)
       }
-      let target = if paths.contains(pending.picked) {
-        Some(pending.picked)
-      } else {
-        match paths.filter(path => !pending.known.contains(path)) {
-          [added] => Some(added)
-          _ => None
-        }
-      }
-      guard target is Some(target) else {
-        return (@cmd.none, { ..model, pending_project_adoption: None, })
-      }
-      if dev.has_workspace(target) {
-        // The commit broadcast beat this reply and the row already exists:
-        // focus it now, the way the row's own ＋ does.
-        // A successful workspace.add also verifies a restored directory.
-        let dev = dev.map_workspace(target, ws => { ..ws, missing: false, })
-        let cleared = {
-          ..model.replace_device(dev),
-          pending_project_adoption: None,
-        }
-        let (focus_cmd, focused) = focus_added_project(
-          dispatch, channel, target, cleared,
-        )
-        (@cmd.batch([focus_cmd, reveal_active_project()]), focused)
-      } else {
-        // The row is not on this page yet; the snapshot that brings it
-        // finishes the focus.
-        (
-          @cmd.none,
-          {
-            ..model,
-            pending_project_adoption: Some({
-              ..pending,
-              resolved: Some(target),
-            }),
-          },
-        )
-      }
+      open_registered_project(dispatch, model, channel, project)
     }
     ProjectFailed(message) => {
       // A failed mutation also settles any confirmed add still waiting to
       // focus its project: nothing was committed on its behalf.
-      let model = if model.pending_project_adoption is Some(pending) &&
-        pending.channel == channel {
+      let model = if model.pending_project_adoption
+        is Some(Registering(host, ..)) &&
+        host == channel {
         { ..model, pending_project_adoption: None, }
       } else {
         model
@@ -18117,7 +18054,7 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
   let (_, adopted) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [@interop.ChannelId::Local.test_project()],
+      [Workspace(@interop.ChannelId::Local.test_project())],
       missing=[],
       conversation_workspace=None,
       connection_generation=1,

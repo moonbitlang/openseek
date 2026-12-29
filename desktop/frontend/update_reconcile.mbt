@@ -484,6 +484,44 @@ fn reconcile_transient_overlays(
   } else {
     model
   }
+  // Navigation supersedes both the picker and its request to focus a project.
+  // A hover dismissal only ends an unconfirmed lookup.
+  fn left_destination(host : @interop.ChannelId?) -> Bool {
+    model.chat_navigation_generation != previous.chat_navigation_generation ||
+    model.tray_in_cloud() != previous.tray_in_cloud() ||
+    model.focused != previous.focused ||
+    (
+      host is None &&
+      (
+        model.cloud.epoch != previous.cloud.epoch ||
+        model.cloud.draft_destination() != previous.cloud.draft_destination()
+      )
+    )
+  }
+  let model = if model.pending_project_adoption is Some(pending) &&
+    previous.pending_project_adoption == Some(pending) &&
+    left_destination(pending.host()) {
+    { ..model, pending_project_adoption: None, }
+  } else {
+    model
+  }
+  let model = if model.github_import is Some(p) &&
+    (
+      (
+        previous.github_import is Some(old) &&
+        old.context == p.context &&
+        left_destination(p.context.host)
+      ) ||
+      (
+        !p.native_open &&
+        !(model.select_menu is Some(TrayProjectMenu(github_open=true, ..))) &&
+        model.pending_project_adoption != Some(Importing(p.context))
+      )
+    ) {
+    { ..model, github_import: None, }
+  } else {
+    model
+  }
   // On the narrow layout the sidebar is a full-screen drawer, so any
   // navigation that lands somewhere else — switching or creating a
   // conversation, opening Skills or Settings — closes it; centralizing the
@@ -519,7 +557,7 @@ fn reconcile_transient_overlays(
   let model = if model.cloud.epoch != previous.cloud.epoch {
     {
       ..model,
-      github_import: None,
+      github_import: model.github_import.filter(p => p.context.host is Some(_)),
       cloud_project_editor: None,
       cloud_connectors: @connectors.State::empty(),
     }
@@ -870,6 +908,27 @@ fn reconcile_update(
   } else {
     model
   }
+  // A disconnected bridge may never answer its outstanding list request.
+  // Retire the switch before a reconnect can deliver an unrelated catalog.
+  let (switch_cmd, model) = if model.pending_project_adoption is Some(pending) &&
+    pending.host() is Some(channel) &&
+    model.device_state(channel) is Some(dev) &&
+    !(dev.bridge is Connected) {
+    let released = { ..model, pending_project_adoption: None, }
+    if pending is AwaitingCatalog(_, _) {
+      released
+      .replace_device({
+        ..dev,
+        projects_request_generation: dev.projects_request_generation + 1,
+      })
+      .notify_notice(dispatch, ProjectSwitchDisconnected)
+    } else {
+      // Registration and checkout failures have their own error replies.
+      (@cmd.none, released)
+    }
+  } else {
+    (@cmd.none, model)
+  }
   let model = reconcile_transient_overlays(msg, previous, model)
   let dialogs_cmd = sync_native_dialogs(previous, model)
   let connectors_cmd = if model.settings_connectors_visible() &&
@@ -899,9 +958,9 @@ fn reconcile_update(
   )
   (
     @cmd.batch([
-      directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, connectors_cmd,
-      preferences_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd, right_panel_cmd,
-      overview_terminal_jobs_cmd, browser_preview_cmd,
+      switch_cmd, directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd,
+      connectors_cmd, preferences_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd,
+      right_panel_cmd, overview_terminal_jobs_cmd, browser_preview_cmd,
     ]),
     model,
   )

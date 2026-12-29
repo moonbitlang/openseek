@@ -162,6 +162,12 @@ fn update_composer_action(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   match action {
+    @composer.DraftSubmitted(..)
+    | @composer.DraftAttachmentsSubmitted(..)
+    | @composer.ShellCommandSubmitted(..)
+    | @composer.SlashCommand(..)
+    | @composer.GoalSubmitted(..) if model.pending_project_adoption is Some(_) =>
+      (@cmd.none, model)
     @composer.PreviewAttachment(identity~, path~, source~) => {
       guard model.screen is Chat &&
         model.dock_owner() == identity.owner &&
@@ -944,7 +950,8 @@ fn send_active_conversation(
   scroll~ : Bool = true,
   restore_draft~ : Bool = true,
 ) -> (@cmd.Cmd, Model) {
-  guard model.active_conversation() is Some(conv) else {
+  guard model.pending_project_adoption is None &&
+    model.active_conversation() is Some(conv) else {
     return (@cmd.none, model)
   }
   let draft : @composer.Draft = {

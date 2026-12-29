@@ -70,13 +70,27 @@ fn Conversation::composer_disabled(self : Conversation) -> Bool {
 /// simply does not place it — so a model with no conversation projects a
 /// dormant composer rather than inventing one to draft against.
 fn Model::composer_input(self : Model) -> @composer.Input {
-  if self.cloud_composer_input() is Some(input) {
-    return input
-  }
-  guard self.active_conversation() is Some(conv) else {
+  let input = if self.cloud_composer_input() is Some(input) {
+    input
+  } else if self.active_conversation() is Some(conv) {
+    self.host_composer_input_for(conv)
+  } else {
     return self.dormant_composer_input()
   }
-  self.host_composer_input_for(conv)
+  // Keep the old draft intact until the chosen project owns the composer.
+  // Background command results still use their own conversation's input.
+  guard self.pending_project_adoption is Some(_) else { return input }
+  {
+    ..input,
+    presentation: {
+      ..input.presentation,
+      disabled: true,
+      primary_action: match input.presentation.primary_action {
+        @composer.Send(..) => @composer.Send(available=false)
+        other => other
+      },
+    },
+  }
 }
 
 ///|

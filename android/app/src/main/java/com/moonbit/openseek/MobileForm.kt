@@ -2,7 +2,13 @@ package com.moonbit.openseek
 
 import org.json.JSONObject
 
-internal data class FormControl(val id: String, val label: String, val enabled: Boolean, val danger: Boolean)
+internal data class FormControl(
+    val id: String,
+    val label: String,
+    val enabled: Boolean,
+    val danger: Boolean,
+    val selected: Boolean = false,
+)
 internal data class FormOption(val id: String, val label: String, val selected: Boolean)
 internal enum class FormFieldInput { TEXT, SEARCH, NUMBER, URL, MULTILINE, PASSWORD }
 

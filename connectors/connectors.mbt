@@ -100,7 +100,7 @@ async fn begin_device(
 }
 
 ///|
-async fn Service::entries(self : Service) -> Array[Entry] {
+async fn Service::entries(self : Service, only_skill? : String) -> Array[Entry] {
   let mut library = if self.bundled is Some(path) {
     @agent_skill.discover_skills(path)
   } else {
@@ -114,6 +114,9 @@ async fn Service::entries(self : Service) -> Array[Entry] {
   }
   let result = []
   for skill in library {
+    if only_skill is Some(name) && skill.name() != name {
+      continue
+    }
     let skill_path = @path.Path(skill.path())
     guard skill_path.basename() == "SKILL.md" else { continue }
     let dir = skill_path.dirname().to_string()
@@ -230,6 +233,24 @@ pub async fn Service::list(self : Service) -> @types.ConnectorReply {
   reply(self.entries()) catch {
     error => failure(error)
   }
+}
+
+///|
+/// Resolve the same device grant used by the connector UI, including skill
+/// overrides. A different server with the same name cannot supply credentials.
+pub async fn Service::device_config(
+  self : Service,
+  name : String,
+  resource~ : String,
+) -> (String, @config.DeviceOAuthConfig)? {
+  for entry in self.entries(only_skill=name) {
+    if entry.info.name == name &&
+      entry.resource == resource &&
+      entry.oauth is Some(DeviceCode(device)) {
+      return Some((entry.info.id, device))
+    }
+  }
+  None
 }
 
 ///|

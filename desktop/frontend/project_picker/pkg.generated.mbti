@@ -11,10 +11,6 @@ import {
 }
 
 // Values
-pub fn picker_empty(String, detail? : String) -> @html.Html
-
-pub fn picker_list(String, String, attrs~ : @html.Attrs, Array[@html.Html]) -> @html.Html
-
 pub fn subscriptions(State?, @cmd.Emit[Msg]) -> @sub.Sub
 
 pub fn view(locale? : @i18n.Locale, @cmd.Emit[Msg], Input?, location? : @html.Html) -> @html.Html

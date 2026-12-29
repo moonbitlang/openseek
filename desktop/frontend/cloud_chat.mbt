@@ -1006,6 +1006,8 @@ fn refresh_on_foreground(
   let (projects, model) = if model.device_state(channel) is Some(dev) &&
     dev.bridge is Connected &&
     dev.project_catalog is Some(Ok(_)) &&
+    // The switch already requested a full catalog, including missing roots.
+    model.awaited_project(channel) is None &&
     !dev.workspaces.is_empty() {
     let generation = dev.projects_request_generation + 1
     (

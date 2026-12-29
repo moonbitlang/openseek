@@ -4,7 +4,7 @@ async fn Schedules::execute(
   launch : @schedules.Launch,
   on_finished? : (@protocol.ScheduleRun) -> Unit,
   sink? : EventSink,
-  on_workspaces? : (Array[String]) -> Unit,
+  on_workspaces? : (Array[@protocol.Project]) -> Unit,
 ) -> Unit {
   let run = launch.run
   // Local launches always allocate a log file when reserving the run.
@@ -117,18 +117,17 @@ async fn Schedules::run_cli(
   launch : @schedules.Launch,
   log_path : String,
   sink? : EventSink,
-  on_workspaces? : (Array[String]) -> Unit,
+  on_workspaces? : (Array[@protocol.Project]) -> Unit,
 ) -> Int32 {
   let spec = launch.spec
   let run = launch.run
   if spec.workspace is None {
     let directory = @pathx.Absolute::parse_resource_path(run.workspace)
     @fsx.ensure_dir(directory.to_path())
-    self.manager.workspaces.register_task_directory(directory, on_committed=paths => {
-      if on_workspaces is Some(notify) {
-        notify(paths.map(path => path.resource_path()))
-      }
-    })
+    self.manager.workspaces.register_task_directory(
+      directory,
+      on_committed?=on_workspaces,
+    )
   }
   let config = serve_config(
     spec.task,

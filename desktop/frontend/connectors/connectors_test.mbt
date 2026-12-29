@@ -4,10 +4,10 @@ fn step(
   msg : @connectors.Msg,
 ) -> @connectors.State raise {
   let emit = @cmd.Emit(_ => @cmd.none)
-  let (_, first) = @connectors.update(emit, msg, state, open_external=_ => {
+  let (_, first) = @connectors.update(emit, msg, state, target=Host(Local), open_external=_ => {
     @cmd.none
   })
-  let (_, second) = @connectors.update(emit, msg, state, open_external=_ => {
+  let (_, second) = @connectors.update(emit, msg, state, target=Host(Local), open_external=_ => {
     @cmd.none
   })
   assert_true(first == second)
@@ -15,7 +15,7 @@ fn step(
 }
 
 ///|
-test "repository import offers only the GitHub server and leaves settings intact" {
+test "filtering by connector id leaves same-named servers available in settings" {
   let github : @protocol.ConnectorInfo = {
     id: "cloud:7",
     name: "github",
@@ -25,7 +25,7 @@ test "repository import offers only the GitHub server and leaves settings intact
     connected: false,
     error: None,
   }
-  let other = { ..github, id: "github", name: "notes", }
+  let other = { ..github, id: "github", skill: "notes", }
   let loaded = step(
     step(@connectors.State::empty(), Refresh),
     Received(1, None, {
@@ -34,7 +34,9 @@ test "repository import offers only the GitHub server and leaves settings intact
       authorization: None,
     }),
   )
-  let access = loaded.for_server("github").form(English, cloud=true)
+  let access = loaded
+    .filter(row => row.id == github.id)
+    .form(English, cloud=true)
   assert_true(
     access.resolve("connect:cloud:7") is Some(Send(Connect("cloud:7"))),
   )
@@ -160,6 +162,7 @@ test "the authorization page opens once when connect returns not on polls" {
     emit,
     Connect("github"),
     @connectors.State::empty(),
+    target=Host(Local),
     open_external~,
   )
   let reply : @protocol.ConnectorReply = {
@@ -175,6 +178,7 @@ test "the authorization page opens once when connect returns not on polls" {
     emit,
     Received(1, Some("github"), reply),
     starting,
+    target=Host(Local),
     open_external~,
   )
   assert_eq(opened, ["https://github.com/login/device"])
@@ -182,15 +186,23 @@ test "the authorization page opens once when connect returns not on polls" {
     emit,
     Received(1, Some("github"), reply),
     waiting,
+    target=Host(Local),
     open_external~,
   )
   assert_true(waiting_again == waiting)
   assert_eq(opened.length(), 1)
-  let (_, cancelled) = @connectors.update(emit, Cancel, waiting, open_external~)
+  let (_, cancelled) = @connectors.update(
+    emit,
+    Cancel,
+    waiting,
+    target=Host(Local),
+    open_external~,
+  )
   let (_, stale) = @connectors.update(
     emit,
     Received(1, Some("github"), reply),
     cancelled,
+    target=Host(Local),
     open_external~,
   )
   assert_true(stale == cancelled)

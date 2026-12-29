@@ -1,5 +1,8 @@
 ///|
-async fn github_branches(path : String, token : String) -> Json {
+async fn github_branches(
+  path : String,
+  token : String,
+) -> @protocol.GithubImportReply {
   let (response, data) = @http.request(
     @cloud_client.cloud_origin + path,
     Get,
@@ -10,43 +13,60 @@ async fn github_branches(path : String, token : String) -> Json {
   }
   if response.code == 403 {
     let payload = data.json() catch { _ => Json::null() }
-    if payload is { "sso_url": url, .. } && github_link(url) is Some(_) {
-      return payload
+    if payload is { "sso_url": String(url), .. } {
+      return Failed(403, github_link(url))
     }
   }
   @cloud_client.check_status(response.code)
-  data.json() catch {
+  let payload = data.json() catch {
     _ => raise @cloud_client.RequestError(Malformed)
   }
+  Branches(@json.from_json(payload))
 }
 
 ///|
-async fn GithubRequest::fetch_cloud(
-  self : GithubRequest,
+async fn fetch_cloud_github(
+  request : @protocol.GithubImportRequest,
   token : String,
-) -> Json {
+) -> @protocol.GithubImportReply {
   let origin = @cloud_client.cloud_origin
-  match self {
-    Repositories(page) =>
-      @cloud_client.request(
+  let projects = "/v1/projects/github"
+  match request {
+    Repositories(page) => {
+      let json = @cloud_client.request(
         origin,
         "/v1/me/github/repos?page=" + page.to_string(),
         Get,
         token~,
       )
-    Branches(repo, page) =>
+      Repositories(@json.from_json(json))
+    }
+    Branches(repo, page) => {
+      if page == 1 {
+        let existing = @cloud_client.request(
+          origin,
+          projects + "?repo=" + @uri.encode_component(repo),
+          Get,
+          token~,
+        )
+        if !(existing is Null) {
+          return Project(@cloud.decode_project(existing))
+        }
+      }
       github_branches(
-        "/v1/me/github/repos/" +
-        repo.full_name +
-        "/branches?page=" +
-        page.to_string(),
+        "/v1/me/github/repos/" + repo + "/branches?page=" + page.to_string(),
         token,
       )
-    Create(key, repo, branch) =>
-      @cloud_client.request(origin, "/v1/sessions", Post, token~, body={
-        "creation_id": Json(key),
-        "approval": "review",
-        "github_resource": { "repo": Json(repo), "branch": Json(branch) },
-      })
+    }
+    Import(repo, branch) =>
+      Project(
+        @cloud.decode_project(
+          @cloud_client.request(origin, projects, Post, token~, body={
+            "repo": Json(repo),
+            "branch": Json(branch),
+          }),
+        ),
+      )
+    Reopen(_) => raise @cloud_client.RequestError(Malformed)
   }
 }

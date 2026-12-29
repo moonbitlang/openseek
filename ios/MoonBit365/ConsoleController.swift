@@ -98,6 +98,8 @@ import WebKit
         conversationView.addSubview(web)
         documentBar.translatesAutoresizingMaskIntoConstraints = false
         conversationView.addSubview(documentBar)
+        documentBar.pagingBar.translatesAutoresizingMaskIntoConstraints = false
+        conversationView.addSubview(documentBar.pagingBar)
         inputViewport.translatesAutoresizingMaskIntoConstraints = false
         inputViewport.isUserInteractionEnabled = false
         conversationView.insertSubview(inputViewport, belowSubview: web)
@@ -129,6 +131,8 @@ import WebKit
             documentBar.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             documentBar.leadingAnchor.constraint(equalTo: web.leadingAnchor),
             documentBar.trailingAnchor.constraint(equalTo: web.trailingAnchor),
+            documentBar.pagingBar.centerXAnchor.constraint(equalTo: web.centerXAnchor),
+            documentBar.pagingBar.bottomAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.bottomAnchor, constant: -10),
             web.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             web.leadingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.trailingAnchor),

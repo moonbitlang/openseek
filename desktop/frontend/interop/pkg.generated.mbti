@@ -147,7 +147,6 @@ pub(all) struct ConversationKey {
 pub(all) enum Destination {
   Independent
   ExistingProject(@types.ProjectId)
-  ImportGithub(String, String)
 }
 pub fn Destination::initial_location(Self, fresh? : Bool) -> SessionLocation
 

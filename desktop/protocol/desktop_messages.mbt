@@ -1232,13 +1232,15 @@ pub(all) struct SessionChangedPayload {
 ///|
 #derive(Debug, Eq)
 pub(all) struct WorkspacesChangedPayload {
-  workspaces : Array[String]
+  workspaces : Array[@workspace.Project]
   chat_root : ChatWorkspaceRoot?
 }
 
 ///|
 pub impl ToJson for WorkspacesChangedPayload with fn to_json(self) {
-  let fields : Map[String, Json] = { "workspaces": Json(self.workspaces) }
+  let fields : Map[String, Json] = {
+    "workspaces": Json(self.workspaces.map(project => WireProject(project))),
+  }
   if self.chat_root is Some(root) {
     fields["chat_root"] = root.to_json()
   }
@@ -1257,7 +1259,7 @@ pub impl FromJson for WorkspacesChangedPayload with fn from_json(json, path) {
     )
   }
   {
-    workspaces: @json.from_json(listed),
+    workspaces: decode_projects(listed, path.add_key("workspaces")),
     chat_root: decode_chat_workspace_root(object),
   }
 }
@@ -1485,7 +1487,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 38
+pub const HostProtocolRevision : Int32 = 40
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads

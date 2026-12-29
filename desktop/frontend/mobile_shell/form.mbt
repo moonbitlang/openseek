@@ -76,19 +76,22 @@ pub fn[A] Form::control(
   action : A,
   enabled~ : Bool = true,
   danger~ : Bool = false,
+  selected~ : Bool = false,
 ) -> Json {
   if enabled {
     self.actions[id] = action
   }
-  {
-    "id": id,
-    "label": label,
-    "enabled": enabled,
-    "kind": if danger {
-      "destructive"
-    } else {
-      "button"
-    },
+  let kind = if danger { "destructive" } else { "button" }
+  if selected {
+    {
+      "id": id,
+      "label": label,
+      "enabled": enabled,
+      "kind": kind,
+      "selected": true,
+    }
+  } else {
+    { "id": id, "label": label, "enabled": enabled, "kind": kind }
   }
 }
 
