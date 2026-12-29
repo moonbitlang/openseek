@@ -50,6 +50,7 @@ struct ContentWidgetHandle {
   get_dom_node : () -> @rdom.Element
   get_position : () -> ContentWidgetPosition?
   allow_editor_overflow : Bool
+  fixed_overflow : Bool
   use_display_none : Bool
   before_render : (() -> ContentWidgetDimension? raise)?
   after_render : ((
@@ -59,6 +60,7 @@ struct ContentWidgetHandle {
 }
 
 ///|
+/// Fixed placement implies editor overflow and uses viewport coordinates.
 /// Creates the production content-widget adapter. The public callback reports
 /// only the selected preference consumed by concrete widgets; dimension hints,
 /// rendered coordinates, and `useDisplayNone` remain package implementation
@@ -68,6 +70,7 @@ pub fn ContentWidgetHandle::ContentWidgetHandle(
   get_dom_node : () -> @rdom.Element,
   get_position : () -> ContentWidgetPosition?,
   allow_editor_overflow~ : Bool = false,
+  fixed_overflow~ : Bool = false,
   after_render? : (ContentWidgetPositionPreference?) -> Unit raise,
 ) -> ContentWidgetHandle {
   let after_render_with_coordinate = after_render.map(callback => {
@@ -78,6 +81,7 @@ pub fn ContentWidgetHandle::ContentWidgetHandle(
     get_dom_node,
     get_position,
     allow_editor_overflow,
+    fixed_overflow~,
     false,
     None,
     after_render_with_coordinate,
@@ -93,6 +97,7 @@ fn ContentWidgetHandle::with_render_callbacks(
   get_dom_node : () -> @rdom.Element,
   get_position : () -> ContentWidgetPosition?,
   allow_editor_overflow : Bool,
+  fixed_overflow~ : Bool = false,
   use_display_none : Bool,
   before_render : (() -> ContentWidgetDimension? raise)?,
   after_render : ((
@@ -104,7 +109,8 @@ fn ContentWidgetHandle::with_render_callbacks(
     get_id,
     get_dom_node,
     get_position,
-    allow_editor_overflow,
+    allow_editor_overflow: allow_editor_overflow || fixed_overflow,
+    fixed_overflow,
     use_display_none,
     before_render,
     after_render,
@@ -293,7 +299,8 @@ pub fn ContentWidgets::add_widget(
     use_display_none,
     render_data: None,
   }
-  @base_browser.set_style_property(widget.dom_node, "position", "absolute")
+  let position = if actual.fixed_overflow { "fixed" } else { "absolute" }
+  @base_browser.set_style_property(widget.dom_node, "position", position)
   @base_browser.set_style_property(widget.dom_node, "display", "none")
   @base_browser.set_style_property(widget.dom_node, "visibility", "hidden")
   // `widgetId` is the attribute Monaco's hit test resolves through
@@ -660,6 +667,7 @@ fn Widget::prepare_render_widget(
       ctx,
       view_dom_node,
       self.content_left,
+      fixed=self.actual.fixed_overflow,
     )
   } else {
     layout_box_in_viewport(
@@ -695,7 +703,21 @@ fn Widget::prepare_render_widget(
           // `_prepareRenderWidgetAtExactPositionOverflowing`: the overflowing
           // layer's coordinate space is the editor root, so the content-space
           // `left` shifts right by `contentLeft`.
-          if self.allow_editor_overflow {
+          if self.actual.fixed_overflow {
+            let rect = view_dom_node.get_bounding_client_rect()
+            return Some(
+              InViewport(
+                coordinate={
+                  top: rect.get_top() + anchor.top,
+                  left: rect.get_left() +
+                  anchor.left -
+                  ctx.scroll_left +
+                  self.content_left,
+                },
+                position=Exact,
+              ),
+            )
+          } else if self.allow_editor_overflow {
             return Some(
               InViewport(
                 coordinate={
@@ -840,8 +862,7 @@ fn dom_node_page_position(node : @rdom.Element) -> DomNodePagePosition {
 /// Monaco `Widget._layoutHorizontalSegmentInPage` (`contentWidgets.ts:
 /// 337-362`): clamp the widget's horizontal segment so it stays inside the
 /// window (15px side clearance) while staying within one widget-width of the
-/// editor box. Returns the clamped editor-root-relative `left` (the absolute
-/// variant only feeds the unported `fixedOverflowWidgets` arm).
+/// editor box. Returns both editor-relative and viewport-relative offsets.
 fn layout_horizontal_segment_in_page(
   window_width : Double,
   dom_node_position : DomNodePagePosition,
@@ -875,10 +896,10 @@ fn layout_horizontal_segment_in_page(
 
 ///|
 /// Monaco `Widget._layoutBoxInPage` (`contentWidgets.ts:364-395`): the
-/// overflowing widget renders in the editor root's coordinate space but its
+/// regular overflowing widget renders relative to the editor root but its
 /// fit is judged against the *page* (22px top/bottom clearance), so a narrow
-/// or short editor no longer constrains the widget. The
-/// `fixedOverflowWidgets` arm is unported (the viewer never sets the option).
+/// or short editor no longer constrains the widget. Fixed widgets use the
+/// viewport coordinates from the fit calculation directly.
 fn layout_box_in_page(
   anchor : AnchorCoordinate,
   width : Double,
@@ -886,16 +907,31 @@ fn layout_box_in_page(
   ctx : ContentWidgetsRenderContext,
   view_dom_node : @rdom.Element,
   content_left : Double,
+  fixed~ : Bool = false,
 ) -> BoxLayoutResult {
   let above_top = anchor.top - height
   let below_top = anchor.top + anchor.height
-  let dom_node_position = dom_node_page_position(view_dom_node)
-  let scroll_x = owner_window_scroll_x(view_dom_node)
-  let scroll_y = owner_window_scroll_y(view_dom_node)
+  // Keep both the anchor and the horizontal limits in client coordinates
+  // for fixed widgets, including when the document itself has scrolled.
+  let (dom_node_position, scroll_x, scroll_y) = if fixed {
+    let rect = view_dom_node.get_bounding_client_rect()
+    let box : DomNodePagePosition = {
+      top: rect.get_top(),
+      left: rect.get_left(),
+      width: rect.get_width(),
+    }
+    (box, 0.0, 0.0)
+  } else {
+    (
+      dom_node_page_position(view_dom_node),
+      owner_window_scroll_x(view_dom_node),
+      owner_window_scroll_y(view_dom_node),
+    )
+  }
   let absolute_above_top = dom_node_position.top + above_top - scroll_y
   let absolute_below_top = dom_node_position.top + below_top - scroll_y
   let (window_width, window_height) = body_client_area(view_dom_node)
-  let (left, _absolute_left) = layout_horizontal_segment_in_page(
+  let (left, absolute_left) = layout_horizontal_segment_in_page(
     window_width,
     dom_node_position,
     scroll_x,
@@ -908,13 +944,23 @@ fn layout_box_in_page(
   let bottom_padding = 22.0
   let fits_above = absolute_above_top >= top_padding
   let fits_below = absolute_below_top + height <= window_height - bottom_padding
-  { fits_above, above_top, fits_below, below_top, left, }
+  if fixed {
+    {
+      fits_above,
+      above_top: absolute_above_top,
+      fits_below,
+      below_top: absolute_below_top,
+      left: absolute_left,
+    }
+  } else {
+    { fits_above, above_top, fits_below, below_top, left, }
+  }
 }
 
 ///|
 /// Monaco `Widget.render` (`contentWidgets.ts:556-596`), the write half: only
 /// `top`/`left`/`visibility` change per frame; the DOM stays mounted. An
-/// overflowing widget's coordinates are already editor-root-relative, so the
+/// overflowing widget's coordinates are editor- or viewport-relative, so the
 /// content layer's `translate_y` does not apply (`contentWidgets.ts:585-591`).
 fn Widget::render(
   self : Widget,

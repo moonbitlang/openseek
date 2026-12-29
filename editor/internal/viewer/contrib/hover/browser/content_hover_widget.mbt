@@ -91,7 +91,7 @@ fn HoverRowsRender::dispose(self : HoverRowsRender) -> Unit {
 pub(all) struct ContentHoverWidgetHost {
   /// The editor's root node — Monaco's `this._editor.getDomNode()` /
   /// `getLayoutInfo()` box: the `_updateMaxDimensions` width/height source and
-  /// the page-space reference for `_availableVerticalSpaceAbove`/`Below`.
+  /// the viewport reference for `_availableVerticalSpaceAbove`/`Below`.
   root : @rdom.Element
   /// `editor.layoutContentWidget(this)`: re-read `get_position()` and
   /// reposition on the next render.
@@ -173,7 +173,7 @@ pub fn ContentHoverWidget::content_widget_handle(
     () => content_hover_widget_id,
     () => self.wrapper,
     () => self.content_widget_position(),
-    allow_editor_overflow=true,
+    fixed_overflow=true,
   )
 }
 
@@ -780,8 +780,8 @@ let hover_prefer_above_default : Bool = true
 
 ///|
 /// Monaco `ResizableContentWidget._availableVerticalSpaceAbove`
-/// (`resizableContentWidget.ts:64-72`): the page-space room above the anchor
-/// line, `editorBox.top + mouseBox.top - TOP_HEIGHT`. Page-based because the
+/// (`resizableContentWidget.ts:64-72`): the viewport room above the anchor
+/// line, `editorBox.top + mouseBox.top - TOP_HEIGHT`. Viewport-based because the
 /// overflowing hover may extend past the editor box.
 fn hover_available_space_above(
   editor_box_top : Double,
@@ -792,7 +792,7 @@ fn hover_available_space_above(
 
 ///|
 /// Monaco `ResizableContentWidget._availableVerticalSpaceBelow`
-/// (`resizableContentWidget.ts:74-84`): the page-space room below the anchor
+/// (`resizableContentWidget.ts:74-84`): the viewport room below the anchor
 /// line, `bodyBox.height - mouseBottom - BOTTOM_HEIGHT`.
 fn hover_available_space_below(
   body_height : Double,
@@ -811,7 +811,7 @@ fn ContentHoverWidget::available_vertical_space_above(
   position : @base_common.Position,
 ) -> Double {
   hover_available_space_above(
-    dom_node_page_top(self.host.root),
+    self.host.root.get_bounding_client_rect().get_top(),
     (self.host.scrolled_visible_position_top)(position),
   )
 }
@@ -823,7 +823,7 @@ fn ContentHoverWidget::available_vertical_space_below(
 ) -> Double {
   hover_available_space_below(
     body_client_height(self.host.root),
-    dom_node_page_top(self.host.root),
+    self.host.root.get_bounding_client_rect().get_top(),
     (self.host.scrolled_visible_position_top)(position),
     (self.host.line_height)(),
   )
@@ -867,13 +867,6 @@ fn hover_prefer_above(
   } else {
     !(height <= max_below)
   }
-}
-
-///|
-/// Monaco `dom.getDomNodePagePosition(editorDomNode).top`: client-rect top
-/// plus the window's vertical scroll.
-fn dom_node_page_top(node : @rdom.Element) -> Double {
-  node.get_bounding_client_rect().get_top() + @rdom.window().scroll_y()
 }
 
 ///|

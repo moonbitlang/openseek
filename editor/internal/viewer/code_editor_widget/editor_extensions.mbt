@@ -66,6 +66,7 @@ priv struct ContentHoverContributionState {
   controller : @hover_browser.ContentHoverController
   mut widget : @hover_browser.ContentHoverWidget?
   mut widget_view : @hover.HoverWidgetView?
+  mut outer_scroll : @base_common.Disposable?
   mut schedule_timeout : (() -> Unit, Int32) -> @base_common.Disposable
   mut launch_async_task : (async () -> Unit noraise) -> Unit
 }
@@ -76,6 +77,7 @@ fn ContentHoverContributionState::ContentHoverContributionState() -> ContentHove
     controller: ContentHoverController(),
     widget: None,
     widget_view: None,
+    outer_scroll: None,
     schedule_timeout: @base_browser.schedule_timeout,
     launch_async_task,
   }
@@ -101,6 +103,7 @@ fn ContentHoverContributionState::dispose_retained_browser_resources(
     Some(widget) => widget.dispose()
     None => ()
   }
+  self.stop_outer_scroll_listener()
   self.widget = None
   self.widget_view = None
 }

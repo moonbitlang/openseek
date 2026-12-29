@@ -1963,6 +1963,55 @@ test "detached owner scroll helpers and page layout use explicit zero fallbacks"
 }
 
 ///|
+test "fixed hover crosses the clipped pane using client coordinates" {
+  install_content_widgets_test_browser()
+  let owner = content_widgets_test_make_document(
+    true, 700.0, 400.0, 60.0, 650.0, 600.0,
+  )
+  let root = owner.create_element("section")
+  content_widgets_test_set_rect(root, 560.0, 100.0, 140.0, 300.0)
+  let widgets = ContentWidgets::ContentWidgets(owner, root)
+  let node = owner.create_element("div")
+  content_widgets_test_set_rect(node, 0.0, 0.0, 240.0, 60.0)
+  let handle = ContentWidgetHandle(
+    () => "fixed",
+    () => node,
+    () => {
+      Some({
+        position: Some(Position(3, 2)),
+        secondary_position: None,
+        preference: Some([Above, Below]),
+        position_affinity: None,
+      })
+    },
+    fixed_overflow=true,
+  )
+  widgets.add_widget(handle)
+  widgets.set_widget_position(handle)
+  let ctx : ContentWidgetsRenderContext = {
+    vertical_offset_for_line: _ => 80.0,
+    line_height_for_line: _ => 20.0,
+    visible_range_for_position: _ => Some(90.0),
+    typical_fullwidth_character_width: 16.0,
+    scroll_top: 20.0,
+    scroll_left: 10.0,
+    viewport_width: 140.0,
+    viewport_height: 300.0,
+  }
+  widgets.prepare_render_widgets(ctx)
+  widgets.render_widgets(20.0, 0.0)
+  // Right edge at 700 - 15, left of the pane. The owner scroll must
+  // affect neither the clamp nor the anchor's viewport-relative top.
+  assert_eq(content_widgets_test_style_property(node, "left"), "445px")
+  assert_eq(content_widgets_test_style_property(node, "top"), "100px")
+  // Moving the pane toward the top forces the second preference.
+  content_widgets_test_set_rect(root, 560.0, 0.0, 140.0, 300.0)
+  widgets.prepare_render_widgets(ctx)
+  widgets.render_widgets(20.0, 0.0)
+  assert_eq(content_widgets_test_style_property(node, "top"), "80px")
+}
+
+///|
 test "page layout keeps 15px and 22px equality boundaries and wide boxes" {
   install_content_widgets_test_browser()
   let owner = content_widgets_test_make_document(
