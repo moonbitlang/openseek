@@ -1,10 +1,11 @@
 import {
   "moonbitlang/openseek/skill_library",
   "openseek_desktop/protocol",
+  "openseek_desktop/skill_store",
+  "moonbitlang/core/async",
 }
 
 import {
-  "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
 } for "test"
 

@@ -428,7 +428,7 @@ fn Model::host_composer_input_for(
     workspace: self.conversation_composer_workspace(conv),
     cloud_access: None,
     staged_attachments: [],
-    installed_skills: self.installed_skills,
+    installed_skills: self.composer_skills(Host(self.focused)),
     context_generation: self.composer_context_generation,
     turn_id: match conv.run {
       Open(run_id~, ..) => Some(run_id)
@@ -536,7 +536,7 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     workspace: None,
     cloud_access: None,
     staged_attachments: [],
-    installed_skills: self.installed_skills,
+    installed_skills: self.composer_skills(Host(self.focused)),
     context_generation: self.composer_context_generation,
     turn_id: None,
     submission_sequence: self.submission_sequence,

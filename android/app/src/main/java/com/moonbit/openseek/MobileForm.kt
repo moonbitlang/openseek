@@ -37,6 +37,10 @@ internal sealed interface FormItem {
     data class Button(
         val id: String, val title: String, val detail: String, val enabled: Boolean, val danger: Boolean,
     ) : FormItem
+    data class SkillCard(
+        val title: String, val preview: Button, val badge: Badge?, val progress: Text?,
+        val primary: Button?, val menu: List<Button>,
+    ) : FormItem
     data class Toggle(
         val id: String, val title: String, val detail: String, val enabled: Boolean, val on: Boolean,
     ) : FormItem
@@ -90,6 +94,14 @@ private fun decodeItem(obj: JSONObject): FormItem = with(obj) {
         "text" -> FormItem.Text(title, detail(), has("error") && bool("error"))
         "notice" -> FormItem.Notice(title, bool("error"))
         "button" -> FormItem.Button(id(), title, detail(), bool("enabled"), has("danger") && bool("danger"))
+        "skillCard" -> {
+            fun optional(key: String) = if (isNull(key)) null else decodeItem(getJSONObject(key))
+            FormItem.SkillCard(
+                title, decodeItem(getJSONObject("preview")) as FormItem.Button,
+                optional("badge") as FormItem.Badge?, optional("progress") as FormItem.Text?,
+                optional("primary") as FormItem.Button?, objects("menu") { decodeItem(it) as FormItem.Button },
+            )
+        }
         "toggle" -> FormItem.Toggle(id(), title, detail(), bool("enabled"), bool("on"))
         "field" -> {
             val input = when (text("input")) {

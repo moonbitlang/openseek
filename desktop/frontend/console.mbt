@@ -563,6 +563,26 @@ fn console_test_model() -> Model {
 }
 
 ///|
+fn console_test_host_snapshot(channel : @interop.ChannelId) -> SkillSnapshot {
+  {
+    library: Host(channel),
+    items: [
+      {
+        id: "old-host",
+        skill: { name: "old", description: "", registry: None, },
+        management: ToggleOnly,
+        market: None,
+        can_update: false,
+        enabled: true,
+      },
+    ],
+    builtin_errors: [],
+    available_skills: [],
+    catalog_error: None,
+  }
+}
+
+///|
 fn console_test_roster() -> Array[DeviceMeta] {
   [
     { id: "d_on", name: "Mac", hostname: Some("mac.local"), online: true, },
@@ -790,18 +810,7 @@ test "a revoked page device takes its settings and conversations with it" {
       error: None,
     }),
     setup_api_key: "old-device-key",
-    installed_skills: [
-      {
-        id: "old-host",
-        skill: {
-          name: "old",
-          description: "",
-          registry: Some({ module_name: "old/source", version: "1.0.0", }),
-        },
-        builtin: false,
-        enabled: true,
-      },
-    ],
+    skill_snapshots: [console_test_host_snapshot(listed.focused)],
   }
   let survivor : Array[DeviceMeta] = [
     { id: "d_b", name: "B", hostname: None, online: true, },
@@ -813,7 +822,8 @@ test "a revoked page device takes its settings and conversations with it" {
   )
   assert_true(refreshed.focused == @interop.ChannelId::Local)
   assert_true(refreshed.device_state(Remote("d_a")) is None)
-  assert_eq(refreshed.installed_skills.length(), 0)
+  assert_true(refreshed.skill_items(Host(Remote("d_a"))).is_empty())
+  assert_true(refreshed.skill_items(Host(refreshed.focused)).is_empty())
   // The retired device's settings left with its device state.
   assert_false(refreshed.host_settings_loaded())
   assert_true(refreshed.host_settings_mirror() == HostSettingsMirror::loading())
@@ -1122,14 +1132,7 @@ test "account changes retire focused host mirrors before the new roster answers"
       token: "ts_A",
       user: { user_id: "A", login: "alice", avatar_url: "", },
     }),
-    installed_skills: [
-      {
-        id: "old",
-        skill: { name: "old", description: "", registry: None, },
-        builtin: false,
-        enabled: true,
-      },
-    ],
+    skill_snapshots: [console_test_host_snapshot(channel)],
     file_panel: {
       ..listed.file_panel,
       watching: Some({
@@ -1156,7 +1159,8 @@ test "account changes retire focused host mirrors before the new roster answers"
   assert_true(pending.focused == Local)
   assert_true(pending.devices.is_empty() && pending.conversations.is_empty())
   assert_false(pending.host_settings_loaded())
-  assert_true(pending.installed_skills.is_empty())
+  assert_true(pending.skill_items(Host(channel)).is_empty())
+  assert_true(pending.skill_items(Host(pending.focused)).is_empty())
   assert_true(pending.file_panel.watching is None)
   assert_eq(pending.file_panel.watch_generation, 4)
   let (_, failed) = update(
@@ -1171,7 +1175,8 @@ test "account changes retire focused host mirrors before the new roster answers"
   )
   assert_true(failed.account == Some(account))
   assert_false(failed.host_settings_loaded())
-  assert_true(failed.installed_skills.is_empty())
+  assert_true(failed.skill_items(Host(channel)).is_empty())
+  assert_true(failed.skill_items(Host(failed.focused)).is_empty())
   assert_true(failed.file_panel.watching is None)
   // Refreshing the same credential does not discard host configuration.
   let (_, refreshed) = account_loaded(
@@ -1181,6 +1186,7 @@ test "account changes retire focused host mirrors before the new roster answers"
     Ok(old.account),
   )
   assert_true(refreshed.host_settings() is Some({ revision: 7, .. }))
+  assert_eq(refreshed.skill_items(Host(channel)).length(), 1)
 }
 
 ///|

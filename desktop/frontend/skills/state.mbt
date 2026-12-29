@@ -2,19 +2,6 @@
 // live in `requests.mbt` and reach the page back as `Msg` values.
 
 ///|
-/// The mooncakes.io skill catalog as the page sees it. One enum, so
-/// "loading", "loaded empty" and "failed" cannot be conflated. Each state
-/// keeps its source library so another device or account never inherits its
-/// catalog or an in-flight request it cannot settle.
-#derive(Eq)
-priv enum Catalog {
-  Idle
-  Loading(library~ : Library)
-  Ready(library~ : Library, items~ : Array[Skill[RegistryRef]])
-  Failed(library~ : Library, message~ : String)
-}
-
-///|
 #derive(Eq)
 pub enum BrowseSection {
   Discover
@@ -31,17 +18,14 @@ pub enum StatusFilter {
 }
 
 ///|
-/// Everything the page alone can see. The catalog is fetched when the page
-/// opens and kept until the user refreshes it; `busy` holds the entries with
-/// an operation in flight, keyed by host and version-independent identity;
-/// notices retain the scope of each failure.
+/// Request IDs associate replies with the operation that produced them.
 #derive(Eq)
 struct State {
   toolbar_generation : Int32
-  selection : LibrarySelection?
-  catalog : Catalog
+  selection : Library?
   query : String
   busy : Array[PendingOperation]
+  action_request : Int32
   notices : Array[Notice]
   preview : Preview
   preview_cache : Map[(String, String), SkillDocument]
@@ -64,14 +48,13 @@ priv enum Notice {
 ///|
 #derive(Eq)
 priv struct PendingOperation {
+  request : Int32
   library : Library
   identity : PendingTarget
   action : PendingSkillAction
 }
 
 ///|
-/// Installation and enablement are independent operations. Registry actions
-/// follow the registry identity; switches follow the installed library entry.
 #derive(Eq)
 priv enum PendingTarget {
   Registry(String)
@@ -93,7 +76,7 @@ fn Notice::belongs_to(
 
 ///|
 #derive(Eq)
-pub(all) enum PendingSkillAction {
+priv enum PendingSkillAction {
   Installing(source~ : String)
   Uninstalling(source~ : String, id~ : String)
   Updating(source~ : String)
@@ -111,13 +94,10 @@ fn PendingSkillAction::source(self : PendingSkillAction) -> String {
 }
 
 ///|
-/// Whether this operation decides the entry's lifecycle, so the enable switch
-/// must not race it. Updating keeps the entry in place and leaves the switch
-/// usable; a pending enablement is handled by the switch's own pending state.
-fn PendingSkillAction::blocks_enablement(self : PendingSkillAction) -> Bool {
-  match self {
-    Installing(..) | Uninstalling(..) => true
-    Updating(..) | SettingEnabled(..) => false
+fn Installation::target(self : Installation) -> PendingTarget {
+  match self.identity() {
+    Some(identity) => Registry(identity)
+    None => LibraryEntry(self.id)
   }
 }
 
@@ -125,11 +105,12 @@ fn PendingSkillAction::blocks_enablement(self : PendingSkillAction) -> Bool {
 fn State::pending_action(
   self : State,
   library : Library,
-  identity : String,
+  identity : PendingTarget,
 ) -> PendingSkillAction? {
   for operation in self.busy {
     guard operation.library == library &&
-      operation.identity == PendingTarget::Registry(identity) else {
+      operation.identity == identity &&
+      !(operation.action is SettingEnabled(..)) else {
       continue
     }
     return Some(operation.action)
@@ -138,36 +119,34 @@ fn State::pending_action(
 }
 
 ///|
-fn State::pending_enabled(self : State, library : Library, id : String) -> Bool {
-  self.busy
-  .iter()
-  .any(operation => {
-    operation.library == library &&
-    operation.identity == PendingTarget::LibraryEntry(id)
-  })
-}
-
-///|
 fn State::start_action(
   self : State,
   library : Library,
   identity : PendingTarget,
   action : PendingSkillAction,
-  cmd : @cmd.Cmd,
+  run : (Int32) -> @cmd.Cmd,
 ) -> (@cmd.Cmd, State, Outcome?) {
-  guard !self.busy
-    .iter()
-    .any(operation => {
-      operation.library == library && operation.identity == identity
-    }) else {
-    return (@cmd.none, self, None)
+  let busy = match action {
+    SettingEnabled(id~, ..) =>
+      self.busy.filter(op => {
+        !(op.library == library &&
+        op.action is SettingEnabled(id=target, ..) &&
+        target == id)
+      })
+    _ => {
+      guard self.pending_action(library, identity) is None else {
+        return (@cmd.none, self, None)
+      }
+      self.busy.copy()
+    }
   }
-  let busy = self.busy.copy()
-  busy.push({ library, identity, action, })
+  let request = self.action_request + 1
+  busy.push({ request, library, identity, action, })
   (
-    cmd,
+    run(request),
     {
       ..self,
+      action_request: request,
       busy,
       notices: self.notices.filter(notice => {
         !notice.belongs_to(library, identity)
@@ -178,23 +157,33 @@ fn State::start_action(
 }
 
 ///|
-fn State::update_candidate(
+pub fn State::retain_libraries(
   self : State,
-  library : Library,
-  item : Installation,
-) -> Skill[RegistryRef]? {
-  guard item.skill.registry is Some(registry) else { return None }
-  guard self.catalog is Ready(library=owner, items~) && owner == library else {
-    return None
+  libraries : Array[Library],
+) -> State {
+  let state = if self.preview_library is Some(library) &&
+    !libraries.contains(library) {
+    self.clear_preview()
+  } else {
+    self
   }
-  for candidate in items {
-    guard candidate.registry.module_name == registry.module_name &&
-      candidate.registry.version != registry.version else {
-      continue
-    }
-    return Some(candidate)
+  let selection = self.selection.filter(library => libraries.contains(library))
+  let keys = libraries.map(library => library.key())
+  {
+    ..state,
+    selection,
+    installed_loading: selection is Some(_) && self.installed_loading,
+    preview_cache: self.preview_cache.filter((key, _) => keys.contains(key.0)),
+    busy: self.busy.filter(operation => libraries.contains(operation.library)),
+    notices: self.notices.filter(notice => {
+      match notice {
+        LibraryLoadFailed(_) => selection is Some(_)
+        SkillActionFailed(operation~, ..) =>
+          libraries.contains(operation.library)
+        BuiltinSyncFailed(library~, ..) => libraries.contains(library)
+      }
+    }),
   }
-  None
 }
 
 ///|
@@ -254,14 +243,13 @@ fn State::clear_preview(self : State) -> State {
 }
 
 ///|
-/// Initial state: no catalog, no filter, nothing in flight.
 pub fn State::empty() -> State {
   {
     toolbar_generation: 0,
     selection: None,
-    catalog: Idle,
     query: "",
     busy: [],
+    action_request: 0,
     notices: [],
     preview: Empty,
     preview_cache: Map([]),
@@ -275,43 +263,38 @@ pub fn State::empty() -> State {
 }
 
 ///|
-pub fn State::selection(self : State) -> LibrarySelection? {
+pub fn State::selection(self : State) -> Library? {
   self.selection
 }
 
 ///|
 /// Refresh the chosen library without making a background read select it.
-pub fn State::with_installed(
+pub fn State::with_library_loaded(
   self : State,
   library : Library,
-  items : Array[Installation],
+  errors : Array[@protocol.BuiltinSkillError],
 ) -> State {
-  guard self.selection is Some(selection) && selection.library == library else {
+  if self.selection is Some(selected) && selected != library {
     return self
   }
-  {
+  let state = {
     ..self,
-    selection: Some({ library, installed: items, }),
     installed_loading: false,
     notices: self.notices.filter(notice => !(notice is LibraryLoadFailed(_))),
   }
+  state.with_builtin_errors(library, errors)
 }
 
 ///|
 pub(all) enum Msg {
   QueryChanged(String)
   RefreshCatalog
-  CatalogLoaded(library~ : Library, items~ : Array[Skill[RegistryRef]])
-  CatalogFailed(library~ : Library, message~ : String)
   Install(Skill[RegistryRef])
   // Capture the source alongside the library id before the entry disappears.
   Uninstall(Installation)
   Update(Skill[RegistryRef])
   ToggleEnabled(String)
-  // A skill operation settled: `action` is the operation to release, and
-  // an `error` becomes a notice for that skill (a success reports the
-  // library change to the root instead).
-  ActionDone(library~ : Library, action~ : PendingSkillAction, error~ : String?)
+  ActionDone(request~ : Int32, result~ : Result[Change, String])
   PreviewMarket(Skill[RegistryRef])
   PreviewInstalled(Installation)
   PreviewLoaded(
@@ -335,39 +318,20 @@ pub(all) enum Msg {
 }
 
 ///|
-/// Open the page. The catalog is fetched once per app run (and again after a
-/// failure, a manual refresh, or a library choice). Only the
-/// library loading error is cleared: operation errors belong to their skills.
-/// Opening pins the supplied default library to page state, even while offline.
-/// The root routes installed-library reads back through `with_installed`.
-pub fn State::opening(
-  self : State,
-  emit : @cmd.Emit[Msg],
-  input : Input,
-) -> (@cmd.Cmd, State) {
+/// Pin the selection while offline; operation errors belong to their skills.
+pub fn State::opening(self : State, input : Input) -> State {
   let state = if self.preview_library == Some(input.library) {
     self
   } else {
     self.clear_preview()
   }
-  let state = {
+  {
     ..state,
-    selection: Some({ library: input.library, installed: input.installed, }),
+    selection: Some(input.library),
     toolbar_generation: self.toolbar_generation + 1,
     installed_loading: input.available() && input.installed.is_empty(),
+    notices: state.notices.filter(notice => !(notice is LibraryLoadFailed(_))),
   }
-  guard input.available() else { return (@cmd.none, state) }
-  let (cmd, catalog) = match state.catalog {
-    Loading(library~) | Ready(library~, ..) if library == input.library =>
-      (@cmd.none, state.catalog)
-    _ =>
-      (
-        fetch_catalog(emit, input.library, input.locale),
-        Catalog::Loading(library=input.library),
-      )
-  }
-  let notices = state.notices.filter(notice => !(notice is LibraryLoadFailed(_)))
-  (cmd, { ..state, catalog, notices, })
 }
 
 ///|
@@ -552,15 +516,7 @@ pub fn State::handle(
     ClearFilters =>
       (
         scroll_results_to_start(),
-        {
-          ..self,
-          query: "",
-          filter: if self.section is Discover {
-            self.filter
-          } else {
-            AllSkills
-          },
-        },
+        { ..self, query: "", filter: AllSkills, },
         None,
       )
     SelectLibrary(library) => {
@@ -571,62 +527,34 @@ pub fn State::handle(
       let state = self.clear_preview()
       (
         @cmd.none,
-        {
-          ..state,
-          selection: Some({ library, installed: [], }),
-          catalog: Idle,
-        },
+        { ..state, selection: Some(library), },
         Some(LibrarySelected(library)),
       )
     }
-    RefreshCatalog =>
-      match self.catalog {
-        // The rendered button is disabled while loading, and this guard also
-        // makes programmatic duplicate messages harmless.
-        Loading(library~) if library == input.library => (@cmd.none, self, None)
-        _ =>
-          (
-            fetch_catalog(emit, input.library, input.locale),
-            { ..self, catalog: Loading(library=input.library), },
-            None,
-          )
-      }
-    CatalogLoaded(library~, items~) => {
-      // Catalog requests belong to the device that issued them. A completion
-      // that outlived a focus switch must not overwrite the focused device's
-      // catalog or its newer in-flight request.
-      guard library == input.library else { return (@cmd.none, self, None) }
-      (@cmd.none, { ..self, catalog: Ready(library~, items~), }, None)
-    }
-    CatalogFailed(library~, message~) => {
-      guard library == input.library else { return (@cmd.none, self, None) }
-      (@cmd.none, { ..self, catalog: Failed(library~, message~), }, None)
-    }
+    RefreshCatalog if input.refreshing => (@cmd.none, self, None)
+    RefreshCatalog => (@cmd.none, self, Some(LibraryRefresh(input.library)))
     ToggleEnabled(id) => {
       guard input.installed.iter().find_first(item => item.id == id)
         is Some(item) &&
-        !item.builtin else {
+        !(item.management is Fixed) else {
         return (@cmd.none, self, None)
       }
-      let payload : @protocol.SetSkillEnabledPayload = {
-        id,
-        enabled: !item.enabled,
-      }
-      let action = SettingEnabled(
-        source=item.skill.title(),
-        id~,
-        enabled=payload.enabled,
-      )
-      self.start_action(
-        input.library,
-        PendingTarget::LibraryEntry(id),
-        action,
-        set_enabled(emit, input.library, input.locale, payload, action),
-      )
+      let enabled = !self.display_enabled(input.library, item)
+      let action = SettingEnabled(source=item.skill.title(), id~, enabled~)
+      self.start_action(input.library, item.target(), action, request => {
+        set_enabled(
+          emit,
+          input.library,
+          input.locale,
+          { id, enabled, },
+          request,
+        )
+      })
     }
     Install(item) | Update(item) => {
       guard !input.installed.any(current => {
-        current.builtin && current.identity() == Some(item.registry.module_name)
+        current.management is Fixed &&
+        current.identity() == Some(item.registry.module_name)
       }) else {
         return (@cmd.none, self, None)
       }
@@ -639,47 +567,39 @@ pub fn State::handle(
         input.library,
         PendingTarget::Registry(item.registry.module_name),
         action,
-        install(emit, input.library, input.locale, item, action),
+        request => install(emit, input.library, input.locale, item, request),
       )
     }
     Uninstall(item) => {
-      guard !item.builtin &&
-        !input.installed
-        .iter()
-        .any(current => current.id == item.id && current.builtin) &&
-        item.identity() is Some(identity) else {
+      guard item.management is Manageable &&
+        !input.installed.any(current => {
+          current.id == item.id && !(current.management is Manageable)
+        }) else {
         return (@cmd.none, self, None)
       }
       let action = Uninstalling(source=item.skill.title(), id=item.id)
-      self.start_action(
-        input.library,
-        PendingTarget::Registry(identity),
-        action,
-        uninstall(emit, input.library, input.locale, item.id, action),
-      )
-    }
-    ActionDone(library~, action~, error~) => {
-      let operation = self.busy
-        .iter()
-        .find_first(operation => {
-          operation.library == library && operation.action == action
-        })
-      guard operation is Some(operation) else { return (@cmd.none, self, None) }
-      let busy = self.busy.filter(operation => {
-        !(operation.library == library && operation.action == action)
+      self.start_action(input.library, item.target(), action, request => {
+        uninstall(emit, input.library, input.locale, item.id, request)
       })
-      // A result that outlived a focus switch belongs to its old host: it
-      // releases its busy entry, but it neither refreshes the library on
-      // screen nor speaks for the page's notice. That host refetches when it
-      // is focused again.
-      guard library == input.library else {
-        return (@cmd.none, { ..self, busy, }, None)
+    }
+    ActionDone(request~, result~) => {
+      guard self.busy.iter().find_first(op => op.request == request)
+        is Some(operation) else {
+        return (@cmd.none, self, None)
       }
-      match error {
-        None =>
-          // The library changed; what the page shows must come from disk.
-          (@cmd.none, { ..self, busy, }, Some(LibraryChanged(library~)))
-        Some(message) => {
+      let library = operation.library
+      let busy = self.busy.filter(op => op.request != request)
+      match result {
+        Ok(change) =>
+          (
+            @cmd.none,
+            { ..self, busy, },
+            Some(LibraryChanged(library~, change~)),
+          )
+        Err(message) => {
+          guard library == input.library else {
+            return (@cmd.none, { ..self, busy, }, None)
+          }
           let notices = self.notices.filter(notice => {
             !notice.belongs_to(library, operation.identity)
           })

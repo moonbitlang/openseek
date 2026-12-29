@@ -17,16 +17,20 @@ const installed = {
   builtin: false,
 };
 
+const listing = {
+  item: installed, management: 'manage', market, installed_version: '0.1.0', can_update: false,
+};
+
 class SkillsHarness extends DesktopBrowserHarness {
   constructor(page, alreadyInstalled = false) {
     super(page);
-    this.installedSkills = alreadyInstalled ? [structuredClone(installed)] : [];
-    this.catalogSkills = [structuredClone(market)];
+    this.skillToInstall = listing;
+    this.skillInventory.installed = alreadyInstalled ? [structuredClone(listing)] : [];
+    this.skillInventory.available = alreadyInstalled ? [] : [market];
   }
 
   replyFor(request) {
     switch (request.method) {
-      case 'skills.catalog': return { skills: this.catalogSkills };
       case 'skills.content':
         return { kind: 'content', content: '# Wayfinder\n\nPlan uncertain work.', absolute: '', sig: '' };
       case 'skills.installed_content':
@@ -36,31 +40,12 @@ class SkillsHarness extends DesktopBrowserHarness {
           absolute: '',
           sig: '',
         };
-      case 'skills.install': {
-        const previous = this.installedSkills.find(skill => skill.id === installed.id);
-        const updated = {
-          ...structuredClone(installed),
-          source: `${request.params.module_name}@${request.params.version}`,
-          enabled: previous?.enabled ?? true,
-          builtin: false,
-        };
-        this.installedSkills = [updated];
-        this.builtinSkillErrors = [];
-        return { installed: updated };
-      }
-      case 'skills.uninstall':
-        if (request.params.id !== installed.id) throw new Error('Wrong library id');
-        this.installedSkills = [];
-        return { removed: true };
       default: return super.replyFor(request);
     }
   }
 
-  // Skills reads its catalog once, when it opens. Before the host socket is
-  // open that read fails as "connection is down" and is not repeated, so open
-  // Skills only once the page has sent a request over a new socket.
   async openSkills() {
-    await expect.poll(() => this.requests.length).toBeGreaterThan(0);
+    await expect.poll(() => this.inventoryReads).toEqual([{ refresh: false }]);
     await selectAccountMenuItem(this.page, 'Skills');
   }
 
@@ -68,9 +53,13 @@ class SkillsHarness extends DesktopBrowserHarness {
     await this.install();
     await this.goto();
     await this.openSkills();
-    await library(this.page).locator('.skill-summary').filter({ hasText: installed.name }).first().click();
+    await library(this.page).getByRole('button', { name: installed.name }).click();
     await expect.poll(() => this.requests.some(request =>
       request.method === 'skills.content' || request.method === 'skills.installed_content')).toBe(true);
+  }
+
+  get inventoryReads() {
+    return this.requests.filter(r => r.method === 'skills.inventory').map(r => r.params);
   }
 
   async uninstallFromCard() {
@@ -87,7 +76,11 @@ test('skill cards install and retry a failed uninstall without managing skills i
   await page.keyboard.press('Escape');
   await library(page).getByRole('button', { name: 'Install', exact: true }).click();
   await page.locator('#skills-tab-installed').click();
-  await library(page).locator('.skill-summary').click();
+  const summary = library(page).getByRole('button', { name: installed.name });
+  await summary.click();
+  expect(app.requests.filter(r => r.method === 'skills.install').map(r => r.params)).toEqual([
+    { module_name: market.module_name, version: market.version },
+  ]);
   await expect(details(page)).toBeVisible();
   await expect(details(page).getByRole('switch')).toHaveCount(0);
   await expect(details(page).getByRole('button', { name: 'Manage skill', exact: true })).toHaveCount(0);
@@ -97,8 +90,39 @@ test('skill cards install and retry a failed uninstall without managing skills i
   await expect(library(page)).toContainText('Cannot remove skill: permission denied');
   app.rpcErrors.delete('skills.uninstall');
   await app.uninstallFromCard();
-  await expect(library(page).locator('.skill-summary')).toHaveCount(0);
+  await expect(summary).toHaveCount(0);
+  await page.locator('#skills-tab-discover').click();
+  await expect(library(page).getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
   expect(app.requests.filter(r => r.method === 'skills.uninstall').map(r => r.params.id)).toEqual([installed.id, installed.id]);
+  expect(app.inventoryReads).toEqual([{ refresh: false }]);
+  await library(page).getByRole('button', { name: 'Refresh skills' }).click();
+  await expect.poll(() => app.inventoryReads).toEqual([{ refresh: false }, { refresh: true }]);
+});
+
+test('the host library reuses the prefetched inventory on reopen and applies changes from another client', async ({ page }) => {
+  const app = new SkillsHarness(page, true);
+  await app.install();
+  await app.goto();
+  await app.openSkills();
+  await page.locator('#skills-tab-installed').click();
+  const summary = library(page).getByRole('button', { name: installed.name });
+  await expect(summary).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(library(page)).toBeHidden();
+  await app.openSkills();
+  await page.locator('#skills-tab-installed').click();
+  await expect(summary).toBeVisible();
+
+  app.notify('skills.changed', { kind: 'removed', id: installed.id });
+  await expect(summary).toHaveCount(0);
+  app.notify('skills.changed', { kind: 'upsert', item: listing });
+  await expect(summary).toBeVisible();
+  await page.locator('#skills-status-filter').click();
+  await page.getByRole('option', { name: 'Disabled', exact: true }).click();
+  await expect(summary).toHaveCount(0);
+  app.notify('skills.changed', { kind: 'enabled', id: installed.id, enabled: false });
+  await expect(summary).toBeVisible();
+  expect(app.inventoryReads).toEqual([{ refresh: false }]);
 });
 
 test('installed status filter dismisses on outside click and reopens on the next click', async ({ page }) => {

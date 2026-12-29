@@ -80,10 +80,9 @@ internal fun ConsoleToolForm(
                     (archiveContent == null && it is FormItem.Archive)
             }
         }
-        val skills = remember(visible, skillsContent) {
-            if (skillsContent) skillLayout(visible) else null
+        val rows = remember(visible, skillsContent) {
+            if (skillsContent) skillDetailRows(visible) else visible
         }
-        val rows = skills?.controls ?: visible
         // Drafts and the SAF launcher must outlive individual lazy list rows.
         val drafts = mutableMapOf<String, FieldDraft>()
         val failure = LocalFormEditFailure.current
@@ -120,6 +119,7 @@ internal fun ConsoleToolForm(
             ) {
                 itemsIndexed(rows, key = { index, row ->
                     when (row) {
+                        is FormItem.SkillCard -> "skill:${row.preview.id}"
                         is FormItem.Field -> "field:${row.id}"
                         is FormItem.Picker -> "picker:${row.id}"
                         else -> index
@@ -128,6 +128,7 @@ internal fun ConsoleToolForm(
                     FormCardRow(rows, index) {
                         when (row) {
                             is SkillDetailHeader -> SkillDetailHeading(row)
+                            is FormItem.SkillCard -> SkillCard(row, onAction)
                             is FormItem.Section -> Text(
                                 row.title, style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -158,9 +159,6 @@ internal fun ConsoleToolForm(
                             is FormItem.Document -> FormDocument(row)
                         }
                     }
-                }
-                if (skills != null) items(skills.cards, key = { it.preview.id }) { card ->
-                    SkillCard(card, onAction)
                 }
             }
         }
@@ -205,7 +203,8 @@ internal fun FormBanner(text: String, error: Boolean) {
 // Draw one continuous card per section without composing every repository up front.
 @Composable
 private fun FormCardRow(rows: List<FormItem>, index: Int, content: @Composable () -> Unit) {
-    fun boundary(row: FormItem?) = row == null || row is FormItem.Section || row is FormItem.Archive || row is SkillDetailHeader
+    fun boundary(row: FormItem?) = row == null || row is FormItem.Section || row is FormItem.Archive ||
+        row is SkillDetailHeader || row is FormItem.SkillCard
     if (boundary(rows[index])) return content()
     val first = boundary(rows.getOrNull(index - 1))
     val last = boundary(rows.getOrNull(index + 1))

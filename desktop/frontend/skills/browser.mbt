@@ -16,12 +16,24 @@ fn scroll_results_to_start() -> @cmd.Cmd {
 
 ///|
 fn skill_card(
-  title : String,
-  description : String,
-  open : @cmd.Cmd,
-  action : @html.Html,
-  menu~ : @html.Html = @html.nothing,
+  locale : @i18n.Locale,
+  state : State,
+  library : Library,
+  entry : SkillEntry,
+  menus : Map[String, @html.Html],
+  emit : @cmd.Emit[Msg],
 ) -> @html.Html {
+  let (skill, open, menu) = match entry {
+    Available(item) =>
+      (item.for_display(), emit(PreviewMarket(item)), @html.nothing)
+    InstalledEntry(item, ..) =>
+      (
+        item.skill,
+        emit(PreviewInstalled(item)),
+        menus.get(item.id).unwrap_or(@html.nothing),
+      )
+  }
+  let title = skill.title()
   @html.div(class="skill-row", [
     @html.div(class="skill-header", [
       @html.button(
@@ -41,43 +53,9 @@ fn skill_card(
       ),
       menu,
     ]),
-    @html.div(class="skill-desc", description),
-    @html.div(class="skill-footer", [action]),
+    @html.div(class="skill-desc", skill.description),
+    skill_footer(locale, state, library, entry, emit),
   ])
-}
-
-///|
-fn market_card(
-  locale : @i18n.Locale,
-  state : State,
-  input : Input,
-  item : Skill[RegistryRef],
-  installed : Bool,
-  emit : @cmd.Emit[Msg],
-) -> @html.Html {
-  let pending = state.pending_action(input.library, item.registry.module_name)
-  let action = if pending is Some(action) {
-    @html.span(
-      class="skill-operation",
-      attrs=@html.Attrs::build().role("status"),
-      ui(locale, action.label()),
-    )
-  } else if installed {
-    @html.span(class="skill-operation", ui(locale, InstalledLabel))
-  } else {
-    @rui.button(
-      variant=Outline,
-      class="skill-action",
-      on_click=emit(Install(item)),
-      ui(locale, Install),
-    )
-  }
-  skill_card(
-    item.registry.label(),
-    item.description,
-    emit(PreviewMarket(item)),
-    action,
-  )
 }
 
 ///|
@@ -174,7 +152,7 @@ fn State::toolbar(
       },
     })
   }
-  let loading = state.catalog is Loading(library~) && library == input.library
+  let loading = input.refreshing
   {
     tabs,
     refresh: ui(locale, if loading { Refreshing } else { Refresh }),
@@ -226,7 +204,8 @@ fn list_page(
   state : State,
   input : Input,
   emit : @cmd.Emit[Msg],
-  menus : Array[(Installation, @html.Html)],
+  entries : Array[SkillEntry],
+  menus : Map[String, @html.Html],
   selector : @html.Html,
   filter : @html.Html,
   native_toolbar~ : Bool,
@@ -261,70 +240,29 @@ fn list_page(
   } else {
     []
   }
-  let catalog_needed = discover || state.filter is WithUpdates
-  let mut count : Int32? = None
-  let mut empty : UiMessage? = None
-  if !input.available() {
-    empty = Some(LibraryUnavailable)
-  } else if catalog_needed &&
-    !(state.catalog is Ready(library~, ..) && library == input.library) {
-    match state.catalog {
-      Failed(library~, message~) if library == input.library =>
-        notices.push(@html.div(class="skills-empty danger", message))
-      _ => empty = Some(LoadingCatalog)
-    }
-  } else if state.installed_loading {
-    empty = Some(Loading)
-  } else if discover && state.catalog is Ready(items~, ..) {
-    let installed = input.installed_registry_skills()
-    for item in items {
-      guard item.for_display().matches(state.query) else { continue }
-      let source = item.registry.label()
-      cards["\{input.library.key()}:market:\{source}"] = market_card(
-        locale,
-        state,
-        input,
-        item,
-        installed.contains(item.registry.module_name),
-        emit,
-      )
-    }
-    count = Some(cards.length())
-    if cards.is_empty() {
-      empty = Some(if items.is_empty() { EmptyRegistry } else { NoMatch })
-    }
-  } else if state.installed_count(input) is Some(total) {
-    for (item, menu) in menus {
-      let controls = installed_controls(
-        locale,
-        state,
-        input.library,
-        item,
-        emit,
-        menu,
-      )
-      cards["\{input.library.key()}:installed:\{item.id}"] = skill_card(
-        item.skill.title(),
-        item.skill.description,
-        emit(PreviewInstalled(item)),
-        @html.div(class="skill-actions", [controls.status, controls.toggle]),
-        menu=controls.menu,
-      )
-    }
-    count = Some(cards.length())
-    if cards.is_empty() {
-      empty = Some(if total == 0 { EmptyInstalled } else { NoMatch })
-    }
+  for (message, error) in state.list_messages(input, entries) {
+    notices.push(
+      @html.div(
+        class=if error { "skills-empty danger" } else { "skills-empty" },
+        message,
+      ),
+    )
   }
-  let content = [
-    @html.div(notices),
-    if empty is Some(message) {
-      @html.div(class="skills-empty", ui(locale, message))
-    } else {
-      @html.nothing
-    },
-    @html.div(class="skills-grid", cards),
-  ]
+  for entry in entries {
+    let id = match entry {
+      Available(item) => "market:\{item.registry.label()}"
+      InstalledEntry(item, ..) => "installed:\{item.id}"
+    }
+    cards["\{input.library.key()}:\{id}"] = skill_card(
+      locale,
+      state,
+      input.library,
+      entry,
+      menus,
+      emit,
+    )
+  }
+  let content = [@html.div(notices), @html.div(class="skills-grid", cards)]
   let tab = if discover { "discover" } else { "installed" }
   let results_attrs = if native_toolbar {
     @html.Attrs::build().aria_label(
@@ -355,10 +293,10 @@ fn list_page(
       toolbar,
       @html.div(class="skills-results-region", [
         @html.div(class="skills-results-meta", [
-          if count is Some(n) {
+          if !entries.is_empty() || state.installed_count(input) is Some(_) {
             @html.span(
               attrs=@html.Attrs::build().role("status"),
-              ui(locale, Results(n)),
+              ui(locale, Results(entries.length())),
             )
           } else {
             @html.nothing

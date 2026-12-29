@@ -56,12 +56,12 @@ fn notice_views(
 }
 
 ///|
-fn PendingSkillAction::label(self : PendingSkillAction) -> UiMessage {
+fn PendingSkillAction::label(self : PendingSkillAction) -> UiMessage? {
   match self {
-    Installing(..) => Installing
-    Uninstalling(..) => Removing
-    Updating(..) => Updating
-    SettingEnabled(enabled~, ..) => if enabled { Enabled } else { Disabled }
+    Installing(..) => Some(Installing)
+    Uninstalling(..) => Some(Removing)
+    Updating(..) => Some(Updating)
+    SettingEnabled(..) => None
   }
 }
 
@@ -103,7 +103,7 @@ fn detail_shell(
     @html.div(class="skill-detail-header", [
       @html.div(class="skill-title", [
         @html.h2(skill.title()),
-        if target is Installed({ builtin: true, .. }) {
+        if target is Installed({ management: Fixed, .. }) {
           builtin_badge(locale)
         } else {
           @html.nothing
@@ -133,88 +133,38 @@ fn detail_shell(
 }
 
 ///|
-priv struct InstalledControls {
-  status : @html.Html
-  toggle : @html.Html
-  menu : @html.Html
-}
-
-///|
-fn installed_controls(
-  locale : @i18n.Locale,
-  state : State,
-  library : Library,
-  item : Installation,
-  emit : @cmd.Emit[Msg],
-  menu : @html.Html,
-) -> InstalledControls {
-  let enabled = item.enabled
-  let label = ui(locale, if enabled { Enabled } else { Disabled })
-  let identity = item.identity()
-  let pending = identity.bind(registry => {
-    state.pending_action(library, registry)
-  })
-  let enablement_locked = state.pending_enabled(library, item.id) ||
-    pending.map_or(false, action => action.blocks_enablement())
-  let toggle = if item.builtin {
-    @html.nothing
-  } else {
-    @ui.switch_control(
-      enabled~,
-      label="\{item.skill.name}: \{label}",
-      title=label,
-      disabled=enablement_locked,
-      on_click=emit(ToggleEnabled(item.id)),
-    )
-  }
-  let menu = if identity is Some(_) && !item.builtin {
-    if pending is Some(action) {
-      @rui.button(
-        variant=Ghost,
-        size=IconXs,
-        class="skill-menu-trigger skill-action",
-        title=ui(locale, action.label()),
-        disabled=true,
-        attrs=@html.Attrs::build().aria_label(ui(locale, action.label())),
-        icon(@icons.icon_more),
-      )
-    } else {
-      menu
-    }
-  } else {
-    @html.nothing
-  }
-  { status: installed_status(locale, state, library, item), toggle, menu, }
-}
-
-///|
 fn builtin_badge(locale : @i18n.Locale) -> @html.Html {
-  @html.span(class="skill-builtin-badge", ui(locale, Builtin))
+  @html.span(class="skill-badge", ui(locale, Builtin))
 }
 
 ///|
-fn installed_status(
+fn skill_footer(
   locale : @i18n.Locale,
   state : State,
   library : Library,
-  item : Installation,
+  entry : SkillEntry,
+  emit : @cmd.Emit[Msg],
 ) -> @html.Html {
-  if item.builtin {
-    return builtin_badge(locale)
+  let controls : Array[@html.Html] = []
+  if entry.badge() is Some(badge) {
+    controls.push(@html.span(class="skill-badge", ui(locale, badge)))
   }
-  guard item.identity() is Some(identity) else { return @html.nothing }
-  if state.pending_action(library, identity) is Some(action) {
-    return @html.span(
-      class="skill-operation",
-      attrs=@html.Attrs::build().role("status"),
-      ui(locale, action.label()),
+  let pending = state.pending_action(library, entry.target())
+  let progress = pending.bind(action => action.label())
+  if entry.primary() is Some((label, message)) {
+    controls.push(
+      @rui.button(
+        variant=Outline,
+        class="skill-action",
+        disabled=pending is Some(_),
+        on_click=emit(message),
+        ui(locale, progress.unwrap_or(label)),
+      ),
+    )
+  } else if progress is Some(label) {
+    controls.push(
+      @html.span(attrs=@html.Attrs::build().role("status"), ui(locale, label)),
     )
   }
-  guard state.update_candidate(library, item) is Some(_) else {
-    return @html.nothing
-  }
-  @html.span(class="skill-update-badge", [
-    icon(@icons.icon_arrow_up),
-    @html.span(ui(locale, UpdateAvailable)),
-  ])
+  @html.div(class="skill-footer", controls)
 }

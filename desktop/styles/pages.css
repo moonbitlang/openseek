@@ -579,7 +579,7 @@ button.archived-chat-open:hover .archived-chat-title {
 .skill-row {
   position: relative;
   display: grid;
-  grid-template: auto 1fr auto / minmax(0, 1fr);
+  grid-template: auto 1fr / minmax(0, 1fr);
   align-items: start;
   gap: var(--space-3);
   padding: var(--space-5);
@@ -588,37 +588,28 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .skill-footer {
+  min-height: 2rem;
   justify-content: flex-end;
   align-self: end;
 }
 
 .skill-row>.skill-header .skill-menu-trigger,
-.skill-footer>.skill-actions,
 .skill-footer>.skill-action {
   position: relative;
 }
 
-.skill-footer>.skill-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  width: 100%;
-}
-
-.skill-footer .skill-operation,
-.skill-footer .skill-builtin-badge,
-.skill-footer .skill-update-badge {
-  margin-inline-end: auto;
-}
-
-.skill-footer .skill-builtin-badge {
+.skill-footer .skill-badge {
+  align-self: flex-end;
   --badge-offset: calc(var(--radius-surface) - var(--radius-inline) - var(--space-5) - 1px);
   margin-inline-start: var(--badge-offset);
   margin-block-end: var(--badge-offset);
+  margin-inline-end: auto;
 }
 
 .skill-name,
 .skill-detail-header h2 {
   font-family: var(--font-family-mono);
+  font-weight: var(--font-weight-regular);
   overflow-wrap: anywhere;
 }
 
@@ -641,7 +632,6 @@ button.archived-chat-open:hover .archived-chat-title {
   min-width: 0;
   color: var(--color-text-primary);
   font-size: var(--font-size-emphasis);
-  font-weight: var(--font-weight-heading);
 }
 
 .skill-desc {
@@ -684,13 +674,6 @@ button.archived-chat-open:hover .archived-chat-title {
   border-radius: var(--radius-surface);
 }
 
-.skill-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  flex-shrink: 0;
-}
-
 .skill-menu-trigger {
   display: inline-flex;
   align-items: center;
@@ -705,35 +688,13 @@ button.archived-chat-open:hover .archived-chat-title {
   transform: rotate(90deg);
 }
 
-.skill-operation {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-}
-
-.skill-builtin-badge,
-.skill-update-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+.skill-badge {
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-inline);
   font-size: var(--font-size-xs);
   white-space: nowrap;
-}
-
-.skill-builtin-badge {
   color: var(--color-text-muted);
   background: var(--color-bg-subtle);
-}
-
-.skill-update-badge {
-  color: var(--color-success);
-  background: color-mix(in srgb, var(--color-success) 10%, var(--color-bg-surface));
-}
-
-.skill-update-badge>.icon {
-  width: 12px;
-  height: 12px;
 }
 
 .skill-preview {

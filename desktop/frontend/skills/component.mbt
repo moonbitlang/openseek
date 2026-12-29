@@ -28,31 +28,6 @@ pub fn component(
 }
 
 ///|
-fn State::visible_installed(
-  state : State,
-  input : Input,
-  locale : @i18n.Locale,
-) -> Array[InstalledMenuInput] {
-  let visible : Array[InstalledMenuInput] = []
-  if state.section is InstalledSkills && input.available() {
-    for item in input.installed {
-      guard item.skill.matches(state.query) else { continue }
-      let menu = installed_menu_input(locale, state, input, item)
-      let keep = match state.filter {
-        AllSkills => true
-        EnabledSkills => item.enabled
-        DisabledSkills => !item.enabled
-        WithUpdates => menu.update is Some(_)
-      }
-      if keep {
-        visible.push(menu)
-      }
-    }
-  }
-  visible
-}
-
-///|
 fn list_component(
   localized : @rabbita.Val[(State, Input, @i18n.Locale)],
   selector : @rabbita.Val[@html.Html],
@@ -60,33 +35,45 @@ fn list_component(
   emit : @cmd.Emit[Msg],
   native_toolbar~ : @rabbita.Val[Bool],
 ) -> @rabbita.Val[@html.Html] {
-  let installed = localized.map(localized => {
+  let page = localized.map(localized => {
     let (state, input, locale) = localized
-    @vector.from_array(state.visible_installed(input, locale))
+    (state, input, locale, state.visible_entries(input))
+  })
+  let installed = page.map(page => {
+    let (state, input, locale, entries) = page
+    @vector.from_array(
+      entries.filter_map(entry => {
+        guard entry is InstalledEntry(item, ..) && !(item.management is Fixed) else {
+          return None
+        }
+        Some(installed_menu_input(locale, state, input, item))
+      }),
+    )
   })
   let list_menus = installed.assoc_by(
     (id, input) => {
       installed_menu("skills-library:" + id, input, emit).map2(input, (
         menu,
         input,
-      ) => (input.item, menu))
+      ) => (input.item.id, menu))
     },
     by=input => "\{input.library}:\{input.item.id}",
   )
-  localized.map5(list_menus, selector, filter, native_toolbar, (
-    localized,
+  page.map5(list_menus, selector, filter, native_toolbar, (
+    page,
     menus,
     selector,
     filter,
     native_toolbar,
   ) => {
-    let (state, input, locale) = localized
+    let (state, input, locale, entries) = page
     list_page(
       locale~,
       state,
       input,
       emit,
-      menus.to_array(),
+      entries,
+      Map::from_array(menus.to_array()),
       selector,
       filter,
       native_toolbar~,

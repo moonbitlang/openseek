@@ -44,6 +44,7 @@ struct HostState {
   engine : String
   runtime_dir : @pathx.Path?
   global_skills_dir : @pathx.Path?
+  skill_catalog : @skills.Catalog
   moon : @language.MoonCliState
   updates : SelfUpdate
   resources : HostResources
@@ -112,6 +113,7 @@ pub fn new_host_state(
     engine,
     runtime_dir,
     global_skills_dir,
+    skill_catalog: Catalog(),
     moon: @language.new_state(engine, runtime_dir?, source=resources.moonbit),
     updates: SelfUpdate(runtime_dir, executable, app_version~),
     resources,
@@ -195,7 +197,7 @@ pub fn endpoints(
   state : HostState,
   connection : HostConnection,
   manager : @engine.EngineManager,
-  on_skills_changed : () -> Unit,
+  on_skills_changed : (@protocol.SkillChange) -> Unit,
 ) -> Array[@endpoint.Endpoint] {
   let bundled_fonts_dir = state.resources.share.map(share => {
     share.join("../web/assets/fonts").to_string()
@@ -372,7 +374,6 @@ pub fn endpoints(
     Endpoint(@commands.moonide_codelens, payload => {
       @language.moonide_codelens(state.moon, payload)
     }),
-    Endpoint(@commands.skills_catalog, _ => @skills.catalog()),
     Endpoint(@commands.skills_content, payload => @skills.content(payload)),
     Endpoint(@commands.skills_installed_content, payload => {
       let builtin_dir = state.builtin_skills_dir() catch {
@@ -384,17 +385,23 @@ pub fn endpoints(
         builtin_dir?,
       )
     }),
-    Endpoint(@commands.skills_installed, _ => {
+    Endpoint(@commands.skills_inventory, query => {
       let builtin_dir = state.builtin_skills_dir() catch {
-        error => return InstalledSkillsError("\{error}")
+        error => return InventoryError("\{error}")
       }
-      @skills.installed(library_dir?=state.skills_library_dir(), builtin_dir?)
+      @skills.inventory(
+        state.skill_catalog,
+        refresh=query.refresh,
+        library_dir?=state.skills_library_dir(),
+        builtin_dir?,
+      )
     }),
     Endpoint(@commands.skills_install, payload => {
       let builtin_dir = state.builtin_skills_dir() catch {
-        error => return SkillInstallError("\{error}")
+        error => return ListingError("\{error}")
       }
       @skills.install(
+        state.skill_catalog,
         payload,
         on_skills_changed,
         library_dir?=state.skills_library_dir(),

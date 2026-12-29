@@ -25,19 +25,6 @@ fn install_payload(item : Skill[RegistryRef]) -> @protocol.InstallSkillPayload {
 }
 
 ///|
-async fn catalog_reply(library : Library) -> @protocol.SkillsCatalogReply {
-  match library {
-    Host(channel) =>
-      @interop.bridge_request(
-        channel,
-        @commands.skills_catalog,
-        @protocol.EmptyPayload::NoPayload,
-      )
-    Cloud(access) => @cloud_client.skills_catalog(access.token)
-  }
-}
-
-///|
 async fn content_reply(
   library : Library,
   target : PreviewTarget,
@@ -64,7 +51,7 @@ async fn content_reply(
 async fn install_reply(
   library : Library,
   item : Skill[RegistryRef],
-) -> @protocol.InstallSkillReply {
+) -> @protocol.SkillListingReply {
   match library {
     Host(channel) =>
       @interop.bridge_request(
@@ -72,8 +59,7 @@ async fn install_reply(
         @commands.skills_install,
         install_payload(item),
       )
-    Cloud(access) =>
-      @cloud_client.skills_install(access.token, install_payload(item))
+    Cloud(access) => @cloud_client.skills_install(access, install_payload(item))
   }
 }
 
@@ -102,44 +88,20 @@ async fn set_enabled_reply(
 }
 
 ///|
-/// The installed library's contents, for the root's mirror.
-pub async fn installed_reply(
+pub async fn inventory(
   library : Library,
-) -> @protocol.InstalledSkillsReply {
-  match library {
+  refresh~ : Bool,
+  locale~ : @i18n.Locale,
+) -> @protocol.SkillInventory {
+  let reply = match library {
     Host(channel) =>
-      @interop.bridge_request(
-        channel,
-        @commands.skills_installed,
-        @protocol.EmptyPayload::NoPayload,
-      )
-    Cloud(access) => @cloud_client.skills_installed(access.token)
+      @interop.bridge_request(channel, @commands.skills_inventory, { refresh, })
+    Cloud(access) => @cloud_client.skills_inventory(access, refresh~, locale~)
   }
-}
-
-///|
-/// Fetch the registry's catalog of installable skills.
-fn fetch_catalog(
-  emit : @cmd.Emit[Msg],
-  library : Library,
-  locale : @i18n.Locale,
-) -> @cmd.Cmd {
-  @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let items = catalog_from_reply(catalog_reply(library)) catch {
-        error => {
-          scheduler.add(
-            emit(
-              CatalogFailed(library~, message=request_error_text(error, locale)),
-            ),
-          )
-          return
-        }
-      }
-      scheduler.add(emit(CatalogLoaded(library~, items~)))
-    })
-    |> ignore
-  })
+  match reply {
+    Inventory(inventory) => inventory
+    InventoryError(message) => raise @skill_store.SkillReplyError(message)
+  }
 }
 
 ///|
@@ -183,17 +145,16 @@ fn fetch_content(
 /// Run one library-changing action and settle it as `ActionDone`.
 fn library_action(
   emit : @cmd.Emit[Msg],
-  library : Library,
   locale : @i18n.Locale,
-  action : PendingSkillAction,
-  run : async () -> String?,
+  request : Int32,
+  run : async () -> Result[Change, String],
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(scheduler => {
     @js.Promise::from_async(() => {
-      let error = run() catch {
-        error => Some(request_error_text(error, locale))
+      let result = run() catch {
+        error => Err(request_error_text(error, locale))
       }
-      scheduler.add(emit(ActionDone(library~, action~, error~)))
+      scheduler.add(emit(ActionDone(request~, result~)))
     })
     |> ignore
   })
@@ -201,18 +162,17 @@ fn library_action(
 
 ///|
 /// Install a catalog entry, including replacing an installed registry skill.
-/// The caller supplies the operation label retained until the reply settles.
 fn install(
   emit : @cmd.Emit[Msg],
   library : Library,
   locale : @i18n.Locale,
   item : Skill[RegistryRef],
-  action : PendingSkillAction,
+  request : Int32,
 ) -> @cmd.Cmd {
-  library_action(emit, library, locale, action, async fn() {
+  library_action(emit, locale, request, async fn() {
     match install_reply(library, item) {
-      SkillInstalled(_) => None
-      SkillInstallError(message) => Some(message)
+      Listed(entry) => Ok(Upsert(installation(entry)))
+      ListingError(message) => Err(message)
     }
   })
 }
@@ -225,12 +185,12 @@ fn uninstall(
   library : Library,
   locale : @i18n.Locale,
   id : String,
-  action : PendingSkillAction,
+  request : Int32,
 ) -> @cmd.Cmd {
-  library_action(emit, library, locale, action, async fn() {
+  library_action(emit, locale, request, async fn() {
     match uninstall_reply(library, id) {
-      SkillUninstalled => None
-      SkillUninstallError(message) => Some(message)
+      SkillUninstalled => Ok(Removed(id))
+      SkillUninstallError(message) => Err(message)
     }
   })
 }
@@ -241,12 +201,13 @@ fn set_enabled(
   library : Library,
   locale : @i18n.Locale,
   payload : @protocol.SetSkillEnabledPayload,
-  action : PendingSkillAction,
+  request : Int32,
 ) -> @cmd.Cmd {
-  library_action(emit, library, locale, action, async fn() {
+  library_action(emit, locale, request, async fn() {
     match set_enabled_reply(library, payload) {
-      SkillEnabledSet => None
-      SkillEnabledError(message) => Some(message)
+      SkillEnabledSet =>
+        Ok(EnabledChanged(id=payload.id, enabled=payload.enabled))
+      SkillEnabledError(message) => Err(message)
     }
   })
 }

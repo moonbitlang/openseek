@@ -3,8 +3,11 @@ import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 test('keyboard completion cycles through enabled skills and attaches the selected skill', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
-  app.installedSkills = ['alpha', 'beta', 'disabled'].map(name => ({
-    id: name, name, description: '', source: '', builtin: false, enabled: name !== 'disabled',
+  app.skillInventory.installed = ['alpha', 'beta', 'disabled'].map(name => ({
+    item: { id: name, name, description: '', source: '', builtin: false, enabled: name !== 'disabled' },
+    management: 'manage',
+    market: null,
+    can_update: false,
   }));
   await app.install();
   await app.goto();

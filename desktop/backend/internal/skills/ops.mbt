@@ -1,29 +1,8 @@
 // The Desktop skill ops: thin protocol adapter over `skill_library`.
-// Pure request/response — none of this touches the engine pump. A skill
+// Mutation callbacks publish commits without touching the engine pump. A skill
 // installed here is advertised to conversations whose engine sessions are
 // created afterwards; running conversations keep the prompt they started with.
 // Every failure returns inside the reply.
-
-///|
-pub async fn catalog() -> @protocol.SkillsCatalogReply {
-  let skills = @skill_library.fetch_catalog() catch {
-    error => return SkillsCatalogError("\{error}")
-  }
-  SkillsCatalog(
-    [
-      for skill in skills => {
-        {
-          name: skill.name,
-          module_name: skill.module_name,
-          version: skill.version,
-          description: skill.description,
-          author: skill.author,
-          repository: skill.repository.unwrap_or(""),
-        }
-      }
-    ],
-  )
-}
 
 ///|
 /// The SKILL.md of a registry skill, before it is installed.
@@ -68,19 +47,23 @@ pub async fn installed_content(
 ///|
 /// Install a registry skill.
 pub async fn install(
+  catalog : Catalog,
   payload : @protocol.InstallSkillPayload,
-  on_committed : () -> Unit,
+  on_committed : (@protocol.SkillChange) -> Unit,
   library_dir? : String,
   builtin_dir? : String,
-) -> @protocol.InstallSkillReply {
+) -> @protocol.SkillListingReply {
+  let listing = (skill : @skill_library.InstalledSkill) => {
+    @skill_store.listing(to_protocol_skill(skill), catalog.market())
+  }
   let installed = resolve_library(library_dir, builtin_dir).install(
     module_name=payload.module_name,
     version=payload.version,
-    on_committed~,
+    on_committed=skill => on_committed(Upsert(listing(skill))),
   ) catch {
-    error => return SkillInstallError("\{error}")
+    error => return ListingError("\{error}")
   }
-  SkillInstalled(to_protocol_skill(installed))
+  Listed(listing(installed))
 }
 
 ///|
@@ -102,24 +85,36 @@ fn to_protocol_skill(
 
 ///|
 /// The library's skills, combining read-only bundled built-ins with user entries.
-pub async fn installed(
+pub async fn inventory(
+  catalog : Catalog,
+  refresh~ : Bool,
   library_dir? : String,
   builtin_dir? : String,
-) -> @protocol.InstalledSkillsReply {
+) -> @protocol.SkillInventoryReply {
+  let snapshot = catalog.load(refresh~)
   let skills = resolve_library(library_dir, builtin_dir).installed() catch {
-    error => return InstalledSkillsError("\{error}")
+    error => return InventoryError("\{error}")
   }
-  InstalledSkills([ for skill in skills => to_protocol_skill(skill) ], builtin_errors=[])
+  Inventory(
+    @skill_store.inventory(
+      skills.map(to_protocol_skill),
+      snapshot.market,
+      [],
+      snapshot.error,
+    ),
+  )
 }
 
 ///|
 pub async fn uninstall(
   payload : @protocol.UninstallSkillPayload,
-  on_committed : () -> Unit,
+  on_committed : (@protocol.SkillChange) -> Unit,
   library_dir? : String,
   builtin_dir? : String,
 ) -> @protocol.UninstallSkillReply {
-  resolve_library(library_dir, builtin_dir).uninstall(payload.id, on_committed~) catch {
+  resolve_library(library_dir, builtin_dir).uninstall(payload.id, on_committed=() => {
+    on_committed(Removed(payload.id))
+  }) catch {
     error => return SkillUninstallError("\{error}")
   }
   SkillUninstalled
@@ -128,14 +123,16 @@ pub async fn uninstall(
 ///|
 pub async fn set_enabled(
   payload : @protocol.SetSkillEnabledPayload,
-  on_committed : () -> Unit,
+  on_committed : (@protocol.SkillChange) -> Unit,
   library_dir? : String,
   builtin_dir? : String,
 ) -> @protocol.SetSkillEnabledReply {
   resolve_library(library_dir, builtin_dir).set_enabled(
     payload.id,
     enabled=payload.enabled,
-    on_committed~,
+    on_committed=() => {
+      on_committed(EnabledChanged(id=payload.id, enabled=payload.enabled))
+    },
   ) catch {
     error => return SkillEnabledError("\{error}")
   }

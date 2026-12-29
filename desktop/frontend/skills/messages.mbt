@@ -8,6 +8,8 @@ priv enum UiMessage {
   UpdateTo(String)
   UpdateAvailable
   ManageSkill
+  Enable
+  Disable
   Enabled
   Disabled
   Uninstall
@@ -27,7 +29,6 @@ priv enum UiMessage {
   EmptyInstalled
   NoMatch
   InstalledLabel
-  LoadingCatalog
   EmptyRegistry
   DiscoverLabel
   Refreshing
@@ -68,6 +69,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, ManageSkill) => "管理技能"
     (TraditionalChinese, ManageSkill) => "管理技能"
     (Japanese, ManageSkill) => "スキルを管理"
+    (English, Enable) => "Enable"
+    (Spanish, Enable) => "Habilitar"
+    (SimplifiedChinese, Enable) => "启用"
+    (TraditionalChinese, Enable) => "啟用"
+    (Japanese, Enable) => "有効にする"
+    (English, Disable) => "Disable"
+    (Spanish, Disable) => "Deshabilitar"
+    (SimplifiedChinese, Disable) => "禁用"
+    (TraditionalChinese, Disable) => "停用"
+    (Japanese, Disable) => "無効にする"
     (English, Enabled) => "Enabled"
     (Spanish, Enabled) => "Habilitada"
     (SimplifiedChinese, Enabled) => "已启用"
@@ -75,7 +86,7 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (Japanese, Enabled) => "有効"
     (English, Disabled) => "Disabled"
     (Spanish, Disabled) => "Deshabilitada"
-    (SimplifiedChinese, Disabled) => "已停用"
+    (SimplifiedChinese, Disabled) => "已禁用"
     (TraditionalChinese, Disabled) => "已停用"
     (Japanese, Disabled) => "無効"
     (English, Removing) => "Removing…"
@@ -179,31 +190,26 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, InstalledLabel) => "已安装"
     (TraditionalChinese, InstalledLabel) => "已安裝"
     (Japanese, InstalledLabel) => "インストール済み"
-    (English, LoadingCatalog) => "Loading the skill catalog…"
-    (Spanish, LoadingCatalog) => "Cargando catálogo de habilidades…"
-    (SimplifiedChinese, LoadingCatalog) => "正在加载技能目录…"
-    (TraditionalChinese, LoadingCatalog) => "正在載入技能目錄…"
-    (Japanese, LoadingCatalog) => "スキルカタログを読み込み中…"
     (English, EmptyRegistry) => "No skills available to install."
     (Spanish, EmptyRegistry) => "No hay habilidades disponibles para instalar."
     (SimplifiedChinese, EmptyRegistry) => "暂无可安装的技能。"
     (TraditionalChinese, EmptyRegistry) => "暫無可安裝的技能。"
     (Japanese, EmptyRegistry) =>
       "インストール可能なスキルはありません。"
-    (English, DiscoverLabel) => "Discover"
-    (Spanish, DiscoverLabel) => "Descubrir"
-    (SimplifiedChinese, DiscoverLabel) => "发现"
-    (TraditionalChinese, DiscoverLabel) => "探索"
-    (Japanese, DiscoverLabel) => "見つける"
+    (English, DiscoverLabel) => "All"
+    (Spanish, DiscoverLabel) => "Todas"
+    (SimplifiedChinese, DiscoverLabel) => "全部"
+    (TraditionalChinese, DiscoverLabel) => "全部"
+    (Japanese, DiscoverLabel) => "すべて"
     (English, Refreshing) => "Refreshing…"
     (Spanish, Refreshing) => "Actualizando…"
     (SimplifiedChinese, Refreshing) => "正在刷新…"
     (TraditionalChinese, Refreshing) => "正在重新整理…"
     (Japanese, Refreshing) => "更新中…"
-    (English, Refresh) => "Refresh catalog"
-    (Spanish, Refresh) => "Actualizar catálogo"
-    (SimplifiedChinese, Refresh) => "刷新目录"
-    (TraditionalChinese, Refresh) => "重新整理目錄"
-    (Japanese, Refresh) => "カタログを更新"
+    (English, Refresh) => "Refresh skills"
+    (Spanish, Refresh) => "Actualizar habilidades"
+    (SimplifiedChinese, Refresh) => "刷新技能"
+    (TraditionalChinese, Refresh) => "重新整理技能"
+    (Japanese, Refresh) => "スキルを更新"
   }
 }

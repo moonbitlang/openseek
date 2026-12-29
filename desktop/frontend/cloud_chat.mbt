@@ -1154,7 +1154,9 @@ fn Model::cloud_composer_input_for(
     file_candidates: self.file_search().candidates,
     open_files: self.live_editor_files(),
     active_file: self.active_workspace_file(),
-    installed_skills: self.cloud_skills,
+    installed_skills: self
+    .cloud_skills_access()
+    .map_or([], access => self.composer_skills(Cloud(access))),
     submission_sequence: conversation.submission_sequence,
     detach_pending_submission: conversation.should_detach_pending_submission(),
     file_index: if self.file_panel.owner == Some(owner) {

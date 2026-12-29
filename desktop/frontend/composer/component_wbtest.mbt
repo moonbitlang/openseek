@@ -359,7 +359,9 @@ test "disabled installed skills stay out of skill completion" {
   let available : @skills.Installation = {
     id: "available",
     skill: { name: "available", description: "", registry: None, },
-    builtin: false,
+    management: ToggleOnly,
+    market: None,
+    can_update: false,
     enabled: true,
   }
   let disabled = {

@@ -12,6 +12,7 @@ import {
   "moonbit-community/rabbita/sub",
   "openseek_desktop/commands",
   "openseek_desktop/protocol",
+  "openseek_desktop/skill_store",
   "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/interop",

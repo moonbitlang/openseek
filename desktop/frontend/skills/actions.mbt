@@ -4,8 +4,7 @@ priv struct InstalledMenuInput {
   library : String
   locale : @i18n.Locale
   item : Installation
-  update : Skill[RegistryRef]?
-  pending : Bool
+  locked : Bool
 }
 
 ///|
@@ -15,20 +14,8 @@ fn installed_menu_input(
   input : Input,
   item : Installation,
 ) -> InstalledMenuInput {
-  {
-    library: input.library.key(),
-    locale,
-    item,
-    update: if item.builtin {
-      None
-    } else {
-      state.update_candidate(input.library, item)
-    },
-    pending: item
-    .identity()
-    .bind(identity => state.pending_action(input.library, identity))
-    is Some(_),
-  }
+  let pending = state.pending_action(input.library, item.target())
+  { library: input.library.key(), locale, item, locked: pending is Some(_), }
 }
 
 ///|
@@ -39,41 +26,30 @@ fn installed_menu(
 ) -> @rabbita.Val[@html.Html] {
   input.switch_by(
     input => {
-      guard input is { item, locale, update, pending: false, .. } &&
-        item.identity() is Some(_) else {
-        return @rabbita.Val::constant(@html.nothing)
-      }
-      let entries : Array[@action_menu.Entry] = []
-      if update is Some(candidate) {
-        let label = ui(locale, UpdateTo(candidate.registry.version))
-        entries.push(
-          Action({
-            label,
-            title: label,
-            icon: Some(icon(@icons.icon_arrow_up)),
-            enabled: true,
-            destructive: false,
-            command: emit(Update(candidate)),
-          }),
-        )
-      }
-      if !item.builtin {
-        if !entries.is_empty() {
-          entries.push(Separator)
-        }
+      let { item, locale, locked, .. } = input
+      let label = ui(locale, if item.enabled { Disable } else { Enable })
+      let entries : Array[@action_menu.Entry] = [
+        Action({
+          label,
+          title: label,
+          icon: None,
+          enabled: true,
+          destructive: false,
+          command: emit(ToggleEnabled(item.id)),
+        }),
+      ]
+      if item.management is Manageable {
+        entries.push(Separator)
         entries.push(
           Action({
             label: ui(locale, Uninstall),
             title: ui(locale, Uninstall),
-            icon: Some(icon(@icons.icon_trash)),
-            enabled: true,
+            icon: None,
+            enabled: !locked,
             destructive: true,
             command: emit(Uninstall(item)),
           }),
         )
-      }
-      guard !entries.is_empty() else {
-        return @rabbita.Val::constant(@html.nothing)
       }
       @action_menu.dropdown(
         id,

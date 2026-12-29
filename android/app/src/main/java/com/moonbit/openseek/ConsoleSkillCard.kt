@@ -8,7 +8,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -16,58 +15,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-internal data class SkillList(val controls: List<FormItem>, val cards: List<SkillCardModel>)
-
 internal data class SkillDetailHeader(
     val title: String,
     val badge: FormItem.Badge?,
     val description: String?,
 ) : FormItem
 
-internal data class SkillCardModel(
-    val preview: FormItem.Button,
-    val install: FormItem.Button?,
-    val toggle: FormItem.Toggle?,
-    val badge: FormItem.Badge?,
-    val status: FormItem.Text?,
-    val more: List<FormItem.Button>,
-)
-
-internal fun skillLayout(rows: List<FormItem>): SkillList? {
-    val sections = rows.indices.filter { rows[it] is FormItem.Section }
-    val first = sections.firstOrNull() ?: return null
-    // List sections begin with a preview. Only the first detail section is a skill header.
-    if (rows.getOrNull(first + 1) !is FormItem.Button) {
-        val title = (rows[first] as FormItem.Section).title
-        val badge = rows.getOrNull(first + 1) as? FormItem.Badge
-        val next = first + if (badge == null) 1 else 2
-        val description = (rows.getOrNull(next) as? FormItem.Text)?.takeUnless { it.error }?.title
-        val header = SkillDetailHeader(title, badge, description)
-        val rest = rows.drop(if (description == null) next else next + 1)
-        return SkillList(rows.take(first) + header + rest, emptyList())
-    }
-    val cards = sections.mapIndexed { index, start ->
-        val preview = rows.getOrNull(start + 1) as? FormItem.Button ?: return null
-        if (!preview.id.startsWith("preview:")) return null
-        val end = sections.getOrNull(index + 1) ?: rows.size
-        val actions = rows.subList(start + 2, end)
-        val (install, more) = actions.filterIsInstance<FormItem.Button>().partition { it.id.startsWith("install:") }
-        SkillCardModel(
-            preview = preview,
-            install = install.singleOrNull(),
-            toggle = actions.filterIsInstance<FormItem.Toggle>().singleOrNull(),
-            badge = actions.filterIsInstance<FormItem.Badge>().singleOrNull(),
-            status = actions.filterIsInstance<FormItem.Text>().singleOrNull(),
-            more = more,
-        )
-    }
-    return SkillList(rows.subList(0, first), cards)
+internal fun skillDetailRows(rows: List<FormItem>): List<FormItem> {
+    val first = rows.indexOfFirst { it is FormItem.Section }
+    if (first < 0 || rows.getOrNull(first + 1) is FormItem.Button) return rows
+    val title = (rows[first] as FormItem.Section).title
+    val badge = rows.getOrNull(first + 1) as? FormItem.Badge
+    val next = first + if (badge == null) 1 else 2
+    val description = (rows.getOrNull(next) as? FormItem.Text)?.takeUnless { it.error }?.title
+    val header = SkillDetailHeader(title, badge, description)
+    return rows.take(first) + header + rows.drop(if (description == null) next else next + 1)
 }
 
 @Composable
 internal fun SkillTitle(title: String, modifier: Modifier = Modifier) {
     Text(title, modifier = modifier, style = MaterialTheme.typography.titleMedium,
-        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Normal,
         color = MaterialTheme.colorScheme.onSurface)
 }
 
@@ -89,7 +57,7 @@ internal fun SkillDetailHeading(header: SkillDetailHeader) {
 }
 
 @Composable
-internal fun SkillCard(card: SkillCardModel, onAction: (String) -> Unit) {
+internal fun SkillCard(card: FormItem.SkillCard, onAction: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Surface(
@@ -103,9 +71,9 @@ internal fun SkillCard(card: SkillCardModel, onAction: (String) -> Unit) {
         Column(Modifier.padding(vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 40.dp)) {
-                SkillTitle(card.preview.title, Modifier.weight(1f))
-                if (card.more.isNotEmpty()) {
-                    SkillActions(card.more, onAction, Modifier.align(Alignment.Top))
+                SkillTitle(card.title, Modifier.weight(1f))
+                if (card.menu.isNotEmpty()) {
+                    SkillActions(card.menu, onAction, Modifier.align(Alignment.Top))
                 }
             }
             if (card.preview.detail.isNotEmpty()) {
@@ -113,27 +81,21 @@ internal fun SkillCard(card: SkillCardModel, onAction: (String) -> Unit) {
                     style = type.bodySmall, color = colors.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            card.badge?.let {
-                FormBadge(it.title, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-            }
-            card.status?.let {
-                Text(it.title, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), style = type.labelMedium,
-                    color = colors.onSurfaceVariant)
-            }
-            if (card.install != null || card.toggle != null) Row(
-                Modifier.align(Alignment.End).padding(start = 16.dp, end = 16.dp, top = 4.dp).heightIn(min = 48.dp),
+            Row(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 4.dp).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                card.install?.let { install ->
-                    FilledTonalButton(onClick = { onAction(install.id) }, enabled = install.enabled) {
-                        Text(install.title)
-                    }
+                card.badge?.let {
+                    FormBadge(it.title, Modifier.align(Alignment.Bottom).padding(end = 8.dp, bottom = 4.dp))
                 }
-                card.toggle?.let { toggle ->
-                    Switch(checked = toggle.on, enabled = toggle.enabled,
-                        onCheckedChange = { onAction(toggle.id) },
-                        modifier = Modifier.semantics { contentDescription = "${card.preview.title}, ${toggle.title}" })
+                Spacer(Modifier.weight(1f))
+                card.progress?.let {
+                    Text(it.title, style = type.labelMedium, color = colors.onSurfaceVariant)
+                }
+                card.primary?.let { action ->
+                    FilledTonalButton(onClick = { onAction(action.id) }, enabled = action.enabled) {
+                        Text(action.title)
+                    }
                 }
             }
         }
