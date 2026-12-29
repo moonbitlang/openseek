@@ -70,6 +70,7 @@ priv suberror AppShortcutSubscription {
     files~ : Bool,
     symbols~ : Bool,
     terminal~ : Bool,
+    find~ : Bool,
   )
 }
 
@@ -79,15 +80,23 @@ fn app_shortcut_sub_loader(
   scheduler : &Scheduler,
 ) -> @sub.RunningSub? {
   match payload {
-    AppShortcutSubscription(emit, files~, symbols~, terminal~) => {
+    AppShortcutSubscription(emit, files~, symbols~, terminal~, find~) => {
       let mut emit = emit
       let mut files = files
       let mut symbols = symbols
+      let mut find = find
       let target = @dom.document().as_event_target()
       let is_apple = app_shortcut_platform_is_apple()
+      let pointer_listener : @dom.Listener = event => {
+        record_reading_pane_pointer_target(event.target())
+      }
       let listener : @dom.Listener = event => {
         guard event.to_keyboard_event() is Some(keyboard) &&
           app_shortcut_message(keyboard, is_apple) is Some(message) else {
+          return
+        }
+        if message is FindRequested &&
+          (!find || find_shortcut_blocked_by_focus()) {
           return
         }
         if (message is ToggleTerminal && !terminal) ||
@@ -129,9 +138,20 @@ fn app_shortcut_sub_loader(
         }
         scheduler.add(emit(message))
       }
+      target.add_event_listener_with_options(
+        "pointerdown",
+        pointer_listener,
+        capture=true,
+        passive=true,
+      )
       target.add_event_listener_with_options("keydown", listener, capture=true)
       Some({
         unload: _ => {
+          target.remove_event_listener_with_options(
+            "pointerdown",
+            pointer_listener,
+            capture=true,
+          )
           target.remove_event_listener_with_options(
             "keydown",
             listener,
@@ -144,6 +164,7 @@ fn app_shortcut_sub_loader(
               next,
               files=new_files,
               symbols=new_symbols,
+              find=new_find,
               ..
             ) else {
             return
@@ -151,6 +172,7 @@ fn app_shortcut_sub_loader(
           emit = next
           files = new_files
           symbols = new_symbols
+          find = new_find
         },
       })
     }
@@ -176,6 +198,7 @@ fn app_shortcut_subscription(emit : @cmd.Emit[Msg], model : Model) -> @sub.Sub {
       files=target is Some(_),
       symbols=target is Some(input) && input.supports(@quick_open.Symbols),
       terminal=model.supports_terminal(),
+      find=model.can_trigger_find(),
     ),
     app_shortcut_sub_loader,
   )
@@ -327,6 +350,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     ("KeyB", false) => Some(ToggleSidebar)
     ("KeyB", true) => Some(ToggleRightPanel)
     ("KeyJ", false) if is_apple => Some(ToggleTerminal)
+    ("KeyF", false) => Some(FindRequested)
     ("KeyF", true) => Some(ExplorerRequested(ExplorerSearch))
     _ => None
   }
@@ -1332,6 +1356,11 @@ fn main {
       emit.map(msg => QuickOpen(msg)),
       state.map(model => model.locale),
     )
+    let page_find_html = @page_find.component(
+      state.map(model => model.page_find),
+      emit.map(msg => PageFind(msg)),
+      state.map(model => model.locale),
+    )
     // The floating reply for selected text is a shell overlay like the
     // context menu; they share one slot. It is bound to the composer under
     // the transcript on screen, so a reply opened over one conversation can
@@ -1524,7 +1553,9 @@ fn main {
       quick_open_html,
       selection_actions_html,
       (quick_open, selection_actions) => (quick_open, selection_actions),
-    )
+    ).map2(page_find_html, (overlays, page_find) => {
+      (overlays.0, overlays.1, page_find)
+    })
     let shell = state.view8(
       terminal_html,
       transcript_html,

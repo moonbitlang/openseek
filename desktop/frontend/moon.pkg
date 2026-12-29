@@ -92,6 +92,7 @@ import {
   "openseek_desktop/frontend/source_selector",
   "openseek_desktop/frontend/settings",
   "openseek_desktop/frontend/settings/tabs" @settings_tabs,
+  "openseek_desktop/frontend/page_find",
   "openseek_desktop/frontend/quick_open",
   "openseek_desktop/frontend/right_panel",
   "openseek_desktop/frontend/transcript",

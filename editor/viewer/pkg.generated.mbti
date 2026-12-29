@@ -33,6 +33,7 @@ pub fn view_zone(Int32, @dom.Element, after_column? : Int32, after_column_affini
 // Types and methods
 type DiffEditor
 pub fn DiffEditor::create(@dom.Element, services? : ViewerServices, options? : DiffEditorOptions, provider? : &@diff.DocumentDiffProvider) -> Self
+pub fn DiffEditor::delta_pane_decorations(Self, original~ : Bool, Array[String], Array[@model.ModelDeltaDecoration]) -> Array[String]
 pub fn DiffEditor::dispose(Self) -> Unit
 pub fn DiffEditor::focus(Self) -> Unit
 pub fn DiffEditor::get_active_hunk_index(Self) -> Int32?
@@ -54,6 +55,7 @@ pub fn DiffEditor::reveal_first_diff(Self) -> Unit
 pub fn DiffEditor::reveal_last_diff(Self) -> Unit
 pub fn DiffEditor::reveal_next_change(Self) -> Bool
 pub fn DiffEditor::reveal_next_change_without_wrap(Self) -> Bool
+pub fn DiffEditor::reveal_pane_range_in_center_if_outside_viewport(Self, original~ : Bool, @common.Range, source? : String) -> Unit
 pub fn DiffEditor::reveal_previous_change(Self) -> Bool
 pub fn DiffEditor::reveal_previous_change_without_wrap(Self) -> Bool
 pub fn DiffEditor::select_hunk(Self, Int32) -> Unit

@@ -119,6 +119,11 @@ priv struct ViewerHost {
   // The collection is replaced when Search state changes and cleared before a
   // model swap, matching VS Code's FileMatch lifetime.
   mut search_match_highlights : @viewer.EditorDecorationsCollection?
+  // Cmd/Ctrl+F in-view literal Find owns a separate collection on the source
+  // Viewer plus per-pane decoration ID lists on the switchable DiffEditor.
+  mut find_highlights : @viewer.EditorDecorationsCollection?
+  mut diff_original_find_ids : Array[String]
+  mut diff_modified_find_ids : Array[String]
   // Desktop owns the concrete marker and feedback stores passed through the
   // Viewer's public handle API. They receive language-server diagnostics and
   // turn inline reviews into composer chips without requiring editor internals.
@@ -185,6 +190,9 @@ let viewer_state : ViewerHost = {
   ),
   point_range_highlight: None,
   search_match_highlights: None,
+  find_highlights: None,
+  diff_original_find_ids: [],
+  diff_modified_find_ids: [],
   services: None,
   document: None,
   live: false,
@@ -452,6 +460,9 @@ fn request_viewer_mount(dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd {
           viewer.create_decorations_collection(),
         )
         viewer_state.search_match_highlights = Some(
+          viewer.create_decorations_collection(),
+        )
+        viewer_state.find_highlights = Some(
           viewer.create_decorations_collection(),
         )
         services.feedback.on_did_add_feedback(event => {
@@ -823,6 +834,8 @@ fn dispose_diff_comparison_models(previous : @viewer.DiffEditorModel) -> Unit {
 /// its successor is ready. Hard owner/workspace boundaries clear it here.
 fn clear_diff_comparison() -> Unit {
   viewer_state.review_diff_inputs = None
+  viewer_state.diff_original_find_ids = []
+  viewer_state.diff_modified_find_ids = []
   guard viewer_state.diff_editor is Some(diff_editor) else { return }
   let previous = diff_editor.set_model(None)
   if previous is Some(previous) {
@@ -891,6 +904,8 @@ fn show_diff_comparison(
   let previous = diff_editor.set_model(
     Some(@viewer.DiffEditorModel(original_model, modified_model)),
   )
+  viewer_state.diff_original_find_ids = []
+  viewer_state.diff_modified_find_ids = []
   viewer_state.review_diff_inputs = Some((original_content, modified_content))
   // Match VS Code's TextDiffEditor host policy: a genuinely new comparison
   // with no restored view state starts at its first raw diff mapping. The
@@ -992,6 +1007,8 @@ fn show_history_diff_in_viewer(
     let previous = diff_editor.set_model(
       Some(@viewer.DiffEditorModel(original_model, modified_model)),
     )
+    viewer_state.diff_original_find_ids = []
+    viewer_state.diff_modified_find_ids = []
     // Historical comparisons are fresh DiffEditor inputs too. Equal pairs
     // return above, preserving the reader's position just like a restored VS
     // Code diff view state.
@@ -1469,6 +1486,9 @@ fn show_file_in_viewer(
     if viewer_state.search_match_highlights is Some(highlights) {
       highlights.clear()
     }
+    if !same_document && viewer_state.find_highlights is Some(highlights) {
+      highlights.clear()
+    }
     if same_code_resource && !same_document {
       // VS Code reloads an existing text-file model in place. The readonly
       // Viewer uses its whole-value flush lane, bracketed by view-state
@@ -1775,6 +1795,9 @@ fn detach_viewer_models() -> Unit {
       highlight.clear()
     }
     if viewer_state.search_match_highlights is Some(highlights) {
+      highlights.clear()
+    }
+    if viewer_state.find_highlights is Some(highlights) {
       highlights.clear()
     }
     if viewer_state.services is Some(services) &&

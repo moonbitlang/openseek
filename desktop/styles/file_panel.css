@@ -179,6 +179,7 @@
    while the active tab has no document (deleted / binary / oversized
    file) — panel chrome, not a synthesized source document. */
 .viewer-stack {
+  anchor-name: --find-anchor-preview;
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -188,6 +189,12 @@
 
 .viewer-stack>.viewer-host {
   flex: 1 1 auto;
+}
+
+.viewer-host .moonbit-viewer .findMatch.currentFindMatch {
+  background-color: color-mix(in srgb, var(--color-warning) 48%, transparent);
+  border: 1px solid var(--color-warning);
+  border-radius: 2px;
 }
 
 /* The Office viewer is a Rabbita-owned sibling surface rather than an

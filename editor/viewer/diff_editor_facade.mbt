@@ -467,6 +467,34 @@ pub fn DiffEditor::set_line_action(
 }
 
 ///|
+pub fn DiffEditor::delta_pane_decorations(
+  self : DiffEditor,
+  original~ : Bool,
+  old_decorations : Array[String],
+  new_decorations : Array[@model.ModelDeltaDecoration],
+) -> Array[String] {
+  self.widget.delta_pane_decorations(
+    original~,
+    old_decorations,
+    new_decorations,
+  )
+}
+
+///|
+pub fn DiffEditor::reveal_pane_range_in_center_if_outside_viewport(
+  self : DiffEditor,
+  original~ : Bool,
+  range : @base_common.Range,
+  source~ : String = "api",
+) -> Unit {
+  self.widget.reveal_pane_range_in_center_if_outside_viewport(
+    original~,
+    range,
+    source~,
+  )
+}
+
+///|
 /// Permit unified layout below the host's minimum usable split width.
 pub fn DiffEditorOptions::with_automatic_inline(
   self : DiffEditorOptions,

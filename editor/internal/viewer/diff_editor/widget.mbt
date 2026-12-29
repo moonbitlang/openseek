@@ -2188,3 +2188,40 @@ pub fn DiffEditorWidget::dispose(self : DiffEditorWidget) -> Unit {
   self.did_reveal_change.dispose()
   self.host.remove_child(self.root.as_node())
 }
+
+///|
+pub fn DiffEditorWidget::delta_pane_decorations(
+  self : DiffEditorWidget,
+  original~ : Bool,
+  old_decorations : Array[String],
+  new_decorations : Array[@model.ModelDeltaDecoration],
+) -> Array[String] {
+  if self.disposed {
+    return []
+  }
+  let pane = if original {
+    self.editors.original
+  } else {
+    self.editors.modified
+  }
+  pane.delta_decorations(old_decorations, new_decorations)
+}
+
+///|
+pub fn DiffEditorWidget::reveal_pane_range_in_center_if_outside_viewport(
+  self : DiffEditorWidget,
+  original~ : Bool,
+  range : @base_common.Range,
+  source~ : String = "api",
+) -> Unit {
+  if self.disposed {
+    return
+  }
+  let pane = if original {
+    self.editors.original
+  } else {
+    self.editors.modified
+  }
+  pane.set_position(range.get_start_position(), source~)
+  pane.reveal_range_in_center_if_outside_viewport(range)
+}

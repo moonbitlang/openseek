@@ -4520,6 +4520,8 @@ fn update_msg(
       (@cmd.batch([cmd, @browser_chrome.focus_address()]), model)
     }
     ExplorerRequested(mode) => open_explorer(dispatch, model, mode)
+    FindRequested => handle_find_requested(dispatch, model)
+    PageFind(msg) => handle_page_find_msg(dispatch, msg, model)
     // The Workflows tab: opened like the explorer inventories, keeping the
     // right panel on screen with its launcher menu closed.
     // A subagent job's transcript opens like any session from the sidebar;

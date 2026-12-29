@@ -905,6 +905,7 @@ fn reconcile_update(
   let (overview_terminal_jobs_cmd, model) = reconcile_overview_terminal_jobs(
     dispatch, msg, previous, model,
   )
+  let (page_find_cmd, model) = reconcile_page_find(previous, model)
   let (browser_preview_cmd, model) = reconcile_browser_and_preview(
     dispatch, model,
   )
@@ -912,7 +913,7 @@ fn reconcile_update(
     @cmd.batch([
       directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, connectors_cmd,
       preferences_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd, right_panel_cmd,
-      overview_terminal_jobs_cmd, browser_preview_cmd,
+      overview_terminal_jobs_cmd, page_find_cmd, browser_preview_cmd,
     ]),
     model,
   )

@@ -32,9 +32,13 @@ pub fn activate(@cmd.Emit[Msg], State, Ctx, @common.Uri) -> (@cmd.Cmd, State)
 
 pub fn activate_history_diff(@cmd.Emit[Msg], State, Ctx, @dock.GitHistoryDiff) -> (@cmd.Cmd, State)
 
+pub fn active_find_surface(State, Ctx) -> (PreviewFindSurface, String)?
+
 pub fn apply_font_size(Double) -> @cmd.Cmd
 
 pub fn apply_language(@i18n.Locale) -> @cmd.Cmd
+
+pub fn apply_preview_model_find(PreviewFindSurface, String, Int32, scroll~ : Bool) -> (Int32, Int32)
 
 pub fn apply_theme(String) -> @cmd.Cmd
 
@@ -52,11 +56,17 @@ pub fn capture_submission_declined_message(@i18n.Locale) -> String
 
 pub fn capture_unavailable_message(@i18n.Locale) -> String
 
+pub fn clear_preview_model_find(restore_focus? : Bool) -> Unit
+
 pub fn close_document(@cmd.Emit[Msg], State, Ctx, @common.Uri, next~ : @common.Uri?, was_active~ : Bool) -> (@cmd.Cmd, State)
 
 pub fn close_history_diff(State, @dock.GitHistoryDiff) -> State
 
 pub fn editor_classes(State, Ctx) -> String
+
+pub fn find_literal_ranges_in_lines(ArrayView[String], String, max_matches? : Int32) -> Array[@common.Range]
+
+pub fn focus_office_find_input() -> @cmd.Cmd
 
 pub fn forget_cloud_files(State, String, session? : String) -> (State, @cmd.Cmd)
 
@@ -73,6 +83,8 @@ pub fn open_file(@cmd.Emit[Msg], State, Ctx, @common.Uri, file_link_generation? 
 pub fn open_history_diff(@cmd.Emit[Msg], State, Ctx, @dock.GitHistoryDiff) -> (@cmd.Cmd, State)
 
 pub fn panel_toggle_cmds(@cmd.Emit[Msg], State, Ctx, opening~ : Bool) -> (@cmd.Cmd, State)
+
+pub fn preview_selection_seed(PreviewFindSurface) -> String?
 
 pub fn region_feedback_subscription(@cmd.Emit[Msg], RegionFeedbackDraft, batch~ : Bool, (String, Bool) -> @cmd.Cmd) -> @sub.Sub
 
@@ -669,6 +681,14 @@ pub(all) enum PdfWriteState {
   Idle
   Saving(Array[PdfPendingEdit], after~ : Array[PdfEditHistoryKind])
   Restoring(PdfEditHistoryKind, after~ : Array[PdfEditHistoryKind])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PreviewFindSurface {
+  ViewerModel
+  LineDiffModel
+  DomContainer(String)
+  OfficeInput
 }
 
 #derive(Eq)

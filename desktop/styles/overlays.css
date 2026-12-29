@@ -597,3 +597,70 @@
 }
 .session-import-status { min-height: 24px; margin-top: var(--space-5); color: var(--color-text-muted); overflow-wrap: anywhere; }
 .session-import-status:empty { display: none; }
+
+
+/* Compact floating Find bar anchored to the active reading pane. */
+.page-find-bar {
+  --icon-size: var(--icon-sm);
+  position: fixed;
+  top: calc(var(--topbar-height, 44px) + var(--space-4));
+  right: var(--space-6);
+  z-index: var(--z-editor-overlay);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(340px, calc(100dvw - 24px));
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control-lg);
+  background: var(--color-bg-elevated);
+  box-shadow: var(--shadow-surface);
+  font-size: var(--font-size-sm);
+}
+.page-find-bar[data-find-target="transcript"] {
+  position-anchor: --find-anchor-transcript;
+}
+.page-find-bar[data-find-target="preview"] {
+  position-anchor: --find-anchor-preview;
+}
+@supports (top: anchor(top)) {
+  .page-find-bar {
+    top: calc(anchor(top) + var(--space-4));
+    right: calc(anchor(right) + var(--space-5) + var(--scrollbar-lane, 0px));
+  }
+}
+.page-find-bar > .icon {
+  color: var(--color-text-muted);
+}
+.page-find-input {
+  flex: 1 1 auto;
+  width: 156px;
+  min-width: 72px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  color: var(--color-text-primary);
+  line-height: var(--line-height-normal);
+}
+.page-find-count {
+  flex: none;
+  padding-inline: var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.page-find-bar.no-matches {
+  border-color: var(--color-danger-border);
+}
+.page-find-bar.no-matches .page-find-count {
+  color: var(--color-danger);
+}
+
+::highlight(openseek-find-match) {
+  background-color: color-mix(in srgb, var(--color-warning) 28%, transparent);
+  color: inherit;
+}
+::highlight(openseek-find-current) {
+  background-color: color-mix(in srgb, var(--color-warning) 56%, transparent);
+  color: var(--color-text-primary);
+}
