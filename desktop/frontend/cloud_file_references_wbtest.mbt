@@ -624,9 +624,8 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
     ),
   ]
   for msg in cloud_open_msgs {
-    let editor_open = EditorOpen::new()
-    let (_, opened) = update_msg(test_dispatch(), msg, cloud, editor_open~)
-    assert_true(editor_open.matches_active_file(opened))
+    let (_, opened) = update(test_dispatch(), msg, cloud)
+    assert_true(opened.opened_editor_since(cloud))
     assert_true(opened.right_panel_open)
     assert_true(@dock.active_file(opened.dock_state()) is Some(_))
   }
@@ -634,16 +633,10 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
   // The same link only opens a file while its owner's child transcript exists.
   let subagent_link = CloudSubagentLink("scratch/artifact/demo.html")
   let (_, ignored) = update(test_dispatch(), subagent_link, cloud)
-  assert_false(ignored.right_panel_open)
+  assert_false(ignored.opened_editor_since(cloud))
   let (_, child) = open_cloud_subagent(test_dispatch(), cloud, "cloud-a-sr-1")
-  let editor_open = EditorOpen::new()
-  let (_, linked) = update_msg(
-    test_dispatch(),
-    subagent_link,
-    child,
-    editor_open~,
-  )
-  assert_true(editor_open.matches_active_file(linked))
+  let (_, linked) = update(test_dispatch(), subagent_link, child)
+  assert_true(linked.opened_editor_since(child))
 
   // ToggleRightPanel (closed -> open) with an active file tab in TabReadFailed must
   // still run panel_toggle_cmds(opening=true) and retry loading on both Cloud and Host.
@@ -672,6 +665,7 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
     cloud_closed,
   )
   assert_true(cloud_reopened.right_panel_open)
+  assert_false(cloud_reopened.opened_editor_since(cloud_closed))
   assert_true(cloud_reopened.file_panel.docs[workspace_uri].state is TabLoading)
   assert_false(cloud_reopened.file_panel.docs[workspace_uri].stale)
 
@@ -700,6 +694,7 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
     host_closed,
   )
   assert_true(host_reopened.right_panel_open)
+  assert_false(host_reopened.opened_editor_since(host_closed))
   assert_true(host_reopened.file_panel.docs[host_file].state is TabLoading)
   assert_false(host_reopened.file_panel.docs[host_file].stale)
 }

@@ -160,7 +160,6 @@ fn update_composer_action(
   dispatch : @cmd.Emit[Msg],
   action : @composer.Action,
   model : Model,
-  editor_open~ : EditorOpen = EditorOpen::new(),
 ) -> (@cmd.Cmd, Model) {
   match action {
     @composer.DraftSubmitted(..)
@@ -178,14 +177,7 @@ fn update_composer_action(
       guard source is Some(attachment) else {
         return update_msg(dispatch, Dock(TabClosed(File(path~))), model)
       }
-      open_editor_resource(
-        dispatch,
-        model,
-        path,
-        None,
-        attachment~,
-        editor_open~,
-      )
+      open_editor_resource(dispatch, model, path, None, attachment~)
     }
     @composer.FeedbackSignIn(identity~, draft~, held~) =>
       handle_composer_feedback_sign_in(dispatch, model, identity, draft, held)
@@ -208,7 +200,7 @@ fn update_composer_action(
         (@cmd.none, model)
       }
     _ if action.identity().owner is @interop.Cloud(..) =>
-      update_cloud_composer_action(dispatch, action, model, editor_open~)
+      update_cloud_composer_action(dispatch, action, model)
     _ => update_host_composer_action(dispatch, action, model)
   }
 }
@@ -280,7 +272,6 @@ fn update_cloud_composer_action(
   dispatch : @cmd.Emit[Msg],
   action : @composer.Action,
   model : Model,
-  editor_open~ : EditorOpen,
 ) -> (@cmd.Cmd, Model) {
   guard model.accepts_composer_action(action.identity()) else {
     return (@cmd.none, model)
@@ -371,7 +362,6 @@ fn update_cloud_composer_action(
           None => target.range
         },
         annotation?=target.annotation,
-        editor_open~,
       )
     }
     @composer.ReviewContextChanged(identity~, selections~) => {

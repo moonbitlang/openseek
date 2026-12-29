@@ -121,7 +121,6 @@ fn reconcile_quick_open_lifecycle(
 fn accept_quick_open(
   dispatch : @cmd.Emit[Msg],
   model : Model,
-  editor_open~ : EditorOpen,
   seq~ : Int32,
   root~ : @common.Uri?,
   target~ : @quick_open.Accepted,
@@ -146,7 +145,6 @@ fn accept_quick_open(
       root,
       Relative(target.path),
       target.range,
-      editor_open~,
     )
   }
   request_open_workspace_path(
