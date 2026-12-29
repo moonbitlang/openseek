@@ -1178,3 +1178,34 @@ test "environment-managed remote access stays connected across desktop account l
   assert_true(settled.remote_access == Some(env_status))
   assert_eq(settled.remote_access_error, None)
 }
+
+///|
+test "a late GitHub import does not replace a newer Cloud conversation" {
+  let dispatch = test_dispatch()
+  let cloud = integrated_cloud_model()
+  let (_, draft) = update(dispatch, CloudAction(@cloud.Create), cloud)
+  let picker = GithubPicker::fresh()
+  let request = Create("example/core", "dev")
+  let (_, importing) = picker.load(request, dispatch, draft)
+  let (_, back) = update(
+    dispatch,
+    OpenCloudConversation(account="fixture-user", session="cloud-a"),
+    importing,
+  )
+  assert_true(back.pending_project_adoption is None)
+  let (_, after) = update(
+    dispatch,
+    GithubImport(
+      Received(
+        picker.dialog_id,
+        request,
+        Ok({ "id": "core", "name": "example/core" }),
+        host=None,
+        epoch=draft.cloud.epoch,
+      ),
+    ),
+    back,
+  )
+  assert_true(after.cloud_identity() == cloud.cloud_identity())
+  assert_true(after.pending_project_adoption is None)
+}

@@ -81,7 +81,7 @@ test('New Session keeps GitHub navigation and local project search usable after 
   const primary = page.locator('.session-tray-popover > .session-tray-pane:not(.session-tray-subpane)');
   await expect(primary).toBeVisible();
   const github = page.locator('#session-tray-import-github');
-  const subpane = page.locator('.session-tray-github-pane');
+  const subpane = page.locator('#session-tray-github-pane');
   try {
     await github.hover();
     await expect(subpane).toBeVisible();
@@ -123,6 +123,8 @@ test('GitHub import opens a project before Send and reuses the checkout on a sec
   await cloud.install();
   const repo = 'example/core';
   const project = { id: 'core', name: repo };
+  let finishImport;
+  const checkout = new Promise(resolve => { finishImport = resolve; });
   const imports = [];
   await page.route('**/v1/me/github/repos*', route => route.fulfill({ json: {
     connected: true, authorize_url: 'https://github.com/', has_more: false,
@@ -137,13 +139,14 @@ test('GitHub import opens a project before Send and reuses the checkout on a sec
       return route.fulfill({ json: cloud.projects[0] ?? null });
     }
     imports.push(request.postDataJSON());
+    await checkout;
     cloud.projects = [project];
     cloud.worktreeProjects.add(project.id);
     return route.fulfill({ json: project });
   });
   await cloud.goto();
   const target = page.locator('#session-tray-project-trigger');
-  const pane = page.locator('.session-tray-github-pane');
+  const pane = page.locator('#session-tray-github-pane');
   const select = async () => {
     await target.click();
     await page.locator('#session-tray-import-github').hover();
@@ -155,7 +158,14 @@ test('GitHub import opens a project before Send and reuses the checkout on a sec
   await pane.getByRole('button', { name: repo, exact: true }).click();
   await pane.getByRole('button', { name: 'dev', exact: true }).click();
   await page.locator('#session-tray-github-confirm').click();
-  await expect(pane).toBeHidden();
+  // Leaving the submenu only dismisses the picker. The confirmed checkout still owns its result.
+  try {
+    await expect.poll(() => imports.length).toBe(1);
+    await page.locator('#session-tray-new-cloud-project').hover();
+    await expect(pane).toBeHidden();
+  } finally {
+    finishImport();
+  }
   await expect(target).toContainText(repo);
   await expect(page.locator('#session-tray-branch-trigger')).toBeVisible();
   const created = () => cloud.requests.filter(r => r.method === 'POST' && r.path === '/v1/sessions');
@@ -176,9 +186,12 @@ for (const remote of [false, true]) {
     const repo = 'example/core';
     const path = '/home/test/.openseek/github-projects/checkout/core';
     const imports = [];
-    app.onRpc('workspace.list', (_, next) => ({
-      ...next(), project_names: app.workspaces.includes(path) ? { [path]: repo } : {},
-    }));
+    let releaseList;
+    const catalog = new Promise(resolve => { releaseList = resolve; });
+    app.onRpc('workspace.list', async (_, next) => {
+      if (remote && app.workspaces.includes(path)) await catalog;
+      return { ...next(), project_names: app.workspaces.includes(path) ? { [path]: repo } : {} };
+    });
     app.onRpc('github.import', async ({ params }) => {
       if (params.op === 'repositories') return { status: 200, data: {
         connected: true, authorize_url: '', has_more: false,
@@ -210,14 +223,20 @@ for (const remote of [false, true]) {
     await expect(page.locator('#task')).toBeEnabled();
     await target.click();
     await page.locator('#session-tray-import-github').hover();
-    const pane = page.locator('.session-tray-github-pane');
+    const pane = page.locator('#session-tray-github-pane');
     await pane.getByRole('button', { name: repo, exact: true }).click();
     await pane.getByRole('button', { name: 'dev', exact: true }).click();
     const confirm = page.locator('#session-tray-github-confirm');
     await confirm.click();
     await expect.poll(() => imports.length).toBe(1);
     await confirm.click();
-    await expect(pane).toBeHidden();
+    try {
+      await expect(pane).toBeHidden();
+      // The SSH reply beat the registry. Enter must not submit to the previous project.
+      if (remote) await expect(page.locator('#task')).toBeDisabled();
+    } finally {
+      releaseList();
+    }
     await expect(target).toContainText(repo);
     expect(imports).toEqual(Array(2).fill({ op: 'import', repo, branch: 'dev' }));
     expect(calls().some(r => r.method === 'agent.start')).toBe(false);

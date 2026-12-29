@@ -1148,9 +1148,9 @@ fn render_tray_github_subpane(
   let locale = model.locale
   let tray_emit = dispatch.map(m => SessionTray(m))
   let gh_emit = dispatch.map(m => GithubImport(m))
-  let keep_open = @html.Attrs::build().on_mouseenter(_ => {
-    tray_emit(KeepProjectGithubOpen)
-  })
+  let keep_open = @html.Attrs::build()
+    .id("session-tray-github-pane")
+    .on_mouseenter(_ => tray_emit(KeepProjectGithubOpen))
   let pane_cls = "menu-surface session-tray-pane session-tray-subpane session-tray-github-pane"
   if model.tray_in_cloud() && (model.is_guest || model.cloud_account() is None) {
     let signing_in = model.is_desktop && model.account_controls.login is Some(_)
@@ -2063,10 +2063,43 @@ test "leaving the GitHub menu ignores a late existing-project lookup" {
         picker.dialog_id,
         Branches(repo, 1),
         Ok({ "id": "/other", "name": "example/core" }),
+        host=picker.host,
+        epoch=closed.cloud.epoch,
       ),
     ),
     closed,
   )
   assert_true(after.pending_project_adoption is None)
   assert_true(after.github_import is None)
+}
+
+///|
+test "a confirmed import reports failures after dismissing the menu and releases the draft" {
+  let dispatch = test_dispatch()
+  let model = test_model()
+  let picker = {
+    ..GithubPicker::fresh(),
+    host: Some(@interop.ChannelId::Local),
+  }
+  let request = Create("example/core", "dev")
+  let (_, importing) = picker.load(request, dispatch, model)
+  let (_, closed) = update(dispatch, CloseSelectMenu, importing)
+  assert_true(closed.composer_input().presentation.disabled)
+  let (_, failed) = update(
+    dispatch,
+    GithubImport(
+      Received(
+        picker.dialog_id,
+        request,
+        Err(Unreachable),
+        host=picker.host,
+        epoch=model.cloud.epoch,
+      ),
+    ),
+    closed,
+  )
+  assert_false(failed.composer_input().presentation.disabled)
+  assert_eq(failed.notifications.length(), 1)
+  assert_true(failed.github_import is None)
+  assert_true(failed.active_conversation() == model.active_conversation())
 }

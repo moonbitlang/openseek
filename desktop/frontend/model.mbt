@@ -2054,23 +2054,28 @@ priv enum AccountLogin {
 }
 
 ///|
-/// Set when the picker's confirm sends `workspace.add`, then settled in two
-/// phases because focusing needs two facts that arrive on two channels in
-/// either order. The add's own reply is the causal answer to *which*
-/// registry row is ours (realpath can respell the picked directory): it
-/// fills `resolved`. The fenced registry snapshots own the sidebar list, so
-/// the focus itself — activate, fresh chat, scroll into view — waits until
-/// a snapshot actually contains the resolved row.
+/// One foreground project choice. Navigation cancels the intent to focus,
+/// not the underlying import or folder registration.
 #derive(Eq)
-priv struct ProjectAdoption {
-  channel : @interop.ChannelId
-  // The exact host path sent to `workspace.add`, used to pair its causal
-  // reply without routing through URI canonicalization.
-  requested : String
-  // Frontend identity for matching the canonical registry snapshot.
-  picked : @common.Uri
-  known : Array[@common.Uri]
-  resolved : @common.Uri?
+priv enum ProjectAdoption {
+  Importing(@interop.ChannelId?, String)
+  // Registration can canonicalize the picked path. Pair its reply by the
+  // exact requested spelling and resolve against the pre-add snapshot.
+  Registering(
+    @interop.ChannelId,
+    requested~ : String,
+    picked~ : @common.Uri,
+    known~ : Array[@common.Uri],
+  )
+  AwaitingCatalog(@interop.ChannelId, @common.Uri)
+}
+
+///|
+fn ProjectAdoption::host(self : ProjectAdoption) -> @interop.ChannelId? {
+  match self {
+    Importing(host, _) => host
+    Registering(channel, ..) | AwaitingCatalog(channel, _) => Some(channel)
+  }
 }
 
 ///|

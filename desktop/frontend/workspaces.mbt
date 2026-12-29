@@ -326,6 +326,12 @@ test "missing local projects keep their row but cannot start drafts until restor
   )
   assert_true(reordered.dev().project_missing(gone))
   assert_eq(reordered.dev().project_label(gone), "org/core")
+  let (_, reopened) = open_registered_project(dispatch, reordered, Local, gone)
+  assert_false(reopened.dev().project_missing(gone))
+  assert_true(
+    reopened.composer_input().presentation.primary_action
+    is Send(available=true),
+  )
   let (_, detached) = update_dev(
     dispatch,
     ProjectsChanged([healthy], chat_root=None, names={}),
@@ -1216,6 +1222,52 @@ test "an unattributable add reply stands the focus down" {
 }
 
 ///|
+test "post-commit catalog failure releases the previous draft without a late switch" {
+  let dispatch = test_dispatch()
+  let target = @interop.ChannelId::Local.test_resource("/new")
+  let model = test_model()
+  let (_, waiting) = open_registered_project(dispatch, model, Local, target)
+  assert_true(waiting.composer_input().presentation.disabled)
+  let (_, missing) = update_dev(
+    dispatch,
+    ProjectsLoaded(
+      names={},
+      model.dev().workspace_uris(),
+      missing=[],
+      conversation_workspace=None,
+      chat_root=None,
+      connection_generation=waiting.dev().connection_generation,
+      request_generation=waiting.dev().projects_request_generation,
+    ),
+    waiting,
+  )
+  assert_false(missing.composer_input().presentation.disabled)
+  assert_eq(missing.notifications.length(), 1)
+  let (_, failed) = update_dev(
+    dispatch,
+    ProjectsLoadFailed(
+      message="offline",
+      connection_generation=waiting.dev().connection_generation,
+      request_generation=waiting.dev().projects_request_generation,
+    ),
+    waiting,
+  )
+  assert_false(failed.composer_input().presentation.disabled)
+  assert_eq(failed.notifications.length(), 1)
+  let (_, late) = update_dev(
+    dispatch,
+    ProjectsChanged(
+      names={},
+      model.dev().workspace_uris() + [target],
+      chat_root=None,
+    ),
+    failed,
+  )
+  assert_eq(late.active_session, model.active_session)
+  assert_true(late.dev().active_store != Some(target))
+}
+
+///|
 test "a stale list read cannot eat a resolved focus" {
   let dispatch = test_dispatch()
   let picked = @interop.ChannelId::Local.test_resource("/home/u/proj")
@@ -1226,7 +1278,7 @@ test "a stale list read cannot eat a resolved focus" {
     confirmed,
   )
   // A list request begun before our commit answers without the new row on
-  // the still-current generation: the pending must survive it.
+  // the old generation: the pending must survive it.
   let (_, raced) = update_dev(
     dispatch,
     ProjectsLoaded(
@@ -1437,6 +1489,57 @@ fn is_chat_workspace(
 }
 
 ///|
+fn Model::awaited_project(
+  self : Model,
+  channel : @interop.ChannelId,
+) -> @common.Uri? {
+  match self.pending_project_adoption {
+    Some(AwaitingCatalog(host, target)) if host == channel => Some(target)
+    _ => None
+  }
+}
+
+///|
+// Both workspace.add and GitHub import commit before replying. The
+// broadcast can arrive on either side of the reply, especially over SSH.
+fn open_registered_project(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  channel : @interop.ChannelId,
+  target : @common.Uri,
+) -> (@cmd.Cmd, Model) {
+  let cleared = { ..model, pending_project_adoption: None, }
+  guard model.device_state(channel) is Some(dev) else {
+    return (@cmd.none, cleared)
+  }
+  if dev.has_workspace(target) {
+    // Registration or reopening verifies that the directory exists again.
+    let dev = dev.map_workspace(target, ws => { ..ws, missing: false, })
+    let (cmd, focused) = focus_added_project(
+      dispatch,
+      channel,
+      target,
+      cleared.replace_device(dev),
+    )
+    return (@cmd.batch([cmd, reveal_active_project()]), focused)
+  }
+  // Fence reads issued before the commit. A fresh list can finish the
+  // switch even when an idempotent registration sends no broadcast.
+  let generation = dev.projects_request_generation + 1
+  (
+    fetch_projects(dispatch, channel, dev.connection_generation, generation),
+    {
+      ..model.replace_device({
+        ..dev,
+        projects_request_generation: generation,
+        projects_before_list: None,
+      }),
+      pending_project_adoption: Some(AwaitingCatalog(channel, target)),
+    },
+  )
+}
+
+///|
 fn adopt_picked_directory(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
@@ -1455,13 +1558,14 @@ fn adopt_picked_directory(
     add_project(dispatch, channel, path),
     {
       ..model,
-      pending_project_adoption: Some({
-        channel,
-        requested: path,
-        picked,
-        known: dev.workspace_uris(),
-        resolved: None,
-      }),
+      pending_project_adoption: Some(
+        Registering(
+          channel,
+          requested=path,
+          picked~,
+          known=dev.workspace_uris(),
+        ),
+      ),
     },
   )
 }

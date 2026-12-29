@@ -423,18 +423,10 @@ fn adopt_projects(
   }
   // Retired standalone chats remain on disk, outside the project catalog.
   let paths = paths.filter(path => !dev.is_chat_workspace(path))
-  // A pending add whose reply already resolved its registry row waits here
-  // for that row to exist: the snapshot that contains it consumes the
-  // pending and focuses. A snapshot without the row leaves it waiting —
-  // a list read begun before our commit is still current-generation and
-  // must not eat the focus the commit broadcast is about to deliver. An
-  // unresolved pending stays untouched too: a snapshot alone cannot say
-  // which row is ours (another client's commit broadcasts through this
-  // same path), so it must never be guessed from one.
-  let (focus_target, model) = match model.pending_project_adoption {
-    Some(pending) if pending.channel == channel &&
-      pending.resolved is Some(target) &&
-      paths.contains(target) =>
+  // Only the commit reply can identify our project. A catalog alone
+  // cannot distinguish our add from another client's.
+  let (focus_target, model) = match model.awaited_project(channel) {
+    Some(target) if paths.contains(target) =>
       (Some(target), { ..model, pending_project_adoption: None, })
     _ => (None, model)
   }
@@ -5975,6 +5967,17 @@ fn update_device_msg(
         paths,
         missing~,
       )
+      // A current list was requested after registration. If the project
+      // has already been detached, there is no longer a row to open.
+      let (catalog, next) = if next.awaited_project(channel) is Some(_) {
+        let (notice, next) = { ..next, pending_project_adoption: None, }.notify_notice(
+          dispatch,
+          ProjectNoLongerListed,
+        )
+        (@cmd.batch([catalog, notice]), next)
+      } else {
+        (catalog, next)
+      }
       if dev.retry_runs_after_catalog {
         // Observe the current runs again. A run that finished while the
         // catalog was in flight must not be revived by replaying Started.
@@ -5994,8 +5997,13 @@ fn update_device_msg(
         request_generation == dev.projects_request_generation else {
         return (@cmd.none, model)
       }
-      // A failed read preserves the last inventory and any independent add
-      // still waiting for its commit. Only mutation failures settle an add.
+      // A failed post-commit read ends the wait. Earlier reads cannot
+      // settle a registration whose own reply has not yet arrived.
+      let model = if model.awaited_project(channel) is Some(_) {
+        { ..model, pending_project_adoption: None, }
+      } else {
+        model
+      }
       model
       .replace_device({
         ..dev,
@@ -6050,7 +6058,16 @@ fn update_device_msg(
         chat_root,
         projects_request_generation: dev.projects_request_generation + 1,
       })
-      adopt_projects(dispatch, channel, next, paths)
+      let (cmd, next) = adopt_projects(dispatch, channel, next, paths)
+      // An unrelated broadcast can invalidate the post-commit read before
+      // the target arrives. Replace the fenced read rather than waiting forever.
+      if next.awaited_project(channel) is Some(target) {
+        let (read, next) = open_registered_project(
+          dispatch, next, channel, target,
+        )
+        return (@cmd.batch([cmd, read]), next)
+      }
+      (cmd, next)
     }
     ProjectAddCommitted(added~, paths~) => {
       // Identity resolution for a pending add-and-focus. This reply is the
@@ -6062,15 +6079,16 @@ fn update_device_msg(
       // reply with its confirm: a reply for a directory the pending is not
       // about answers a superseded confirm and is ignored outright — the
       // current confirm's own reply is still on its way.
-      guard model.pending_project_adoption is Some(pending) &&
-        pending.channel == channel &&
-        pending.requested == added else {
+      guard model.pending_project_adoption
+        is Some(Registering(host, requested~, picked~, known~)) &&
+        host == channel &&
+        requested == added else {
         return (@cmd.none, model)
       }
-      let target = if paths.contains(pending.picked) {
-        Some(pending.picked)
+      let target = if paths.contains(picked) {
+        Some(picked)
       } else {
-        match paths.filter(path => !pending.known.contains(path)) {
+        match paths.filter(path => !known.contains(path)) {
           [added] => Some(added)
           _ => None
         }
@@ -6078,39 +6096,14 @@ fn update_device_msg(
       guard target is Some(target) else {
         return (@cmd.none, { ..model, pending_project_adoption: None, })
       }
-      if dev.has_workspace(target) {
-        // The commit broadcast beat this reply and the row already exists:
-        // focus it now, the way the row's own ＋ does.
-        // A successful workspace.add also verifies a restored directory.
-        let dev = dev.map_workspace(target, ws => { ..ws, missing: false, })
-        let cleared = {
-          ..model.replace_device(dev),
-          pending_project_adoption: None,
-        }
-        let (focus_cmd, focused) = focus_added_project(
-          dispatch, channel, target, cleared,
-        )
-        (@cmd.batch([focus_cmd, reveal_active_project()]), focused)
-      } else {
-        // The row is not on this page yet; the snapshot that brings it
-        // finishes the focus.
-        (
-          @cmd.none,
-          {
-            ..model,
-            pending_project_adoption: Some({
-              ..pending,
-              resolved: Some(target),
-            }),
-          },
-        )
-      }
+      open_registered_project(dispatch, model, channel, target)
     }
     ProjectFailed(message) => {
       // A failed mutation also settles any confirmed add still waiting to
       // focus its project: nothing was committed on its behalf.
-      let model = if model.pending_project_adoption is Some(pending) &&
-        pending.channel == channel {
+      let model = if model.pending_project_adoption
+        is Some(Registering(host, ..)) &&
+        host == channel {
         { ..model, pending_project_adoption: None, }
       } else {
         model

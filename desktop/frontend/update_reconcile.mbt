@@ -484,11 +484,34 @@ fn reconcile_transient_overlays(
   } else {
     model
   }
+  // Closing the menu is not a new destination. A deliberate navigation
+  // releases the previous draft even while its import is still running.
+  let model = if model.pending_project_adoption is Some(pending) &&
+    previous.pending_project_adoption == Some(pending) &&
+    (
+      model.chat_navigation_generation != previous.chat_navigation_generation ||
+      model.tray_in_cloud() != previous.tray_in_cloud() ||
+      model.focused != previous.focused ||
+      (
+        pending.host() is None &&
+        (
+          model.cloud.epoch != previous.cloud.epoch ||
+          model.cloud.draft_destination() != previous.cloud.draft_destination()
+        )
+      )
+    ) {
+    { ..model, pending_project_adoption: None, }
+  } else {
+    model
+  }
   // A late repository lookup must not switch the draft after leaving the picker.
   let model = if model.github_import is Some(p) &&
     !p.native_open &&
     (
-      !(model.select_menu is Some(TrayProjectMenu(github_open=true, ..))) ||
+      (
+        !(model.select_menu is Some(TrayProjectMenu(github_open=true, ..))) &&
+        model.pending_project_adoption != Some(Importing(p.host, p.dialog_id))
+      ) ||
       p.host != (if model.tray_in_cloud() { None } else { Some(model.focused) })
     ) {
     { ..model, github_import: None, }

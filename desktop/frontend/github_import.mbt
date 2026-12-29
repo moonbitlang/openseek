@@ -41,7 +41,13 @@ priv enum GithubPickerMsg {
   MoreBranches
   Branch(String)
   Confirm
-  Received(String, GithubRequest, Result[Json, @cloud_client.Failure])
+  Received(
+    String,
+    GithubRequest,
+    Result[Json, @cloud_client.Failure],
+    host~ : @interop.ChannelId?,
+    epoch~ : Int32,
+  )
 }
 
 ///|
@@ -68,7 +74,17 @@ fn GithubPicker::load(
         _ => Err(@cloud_client.Unreachable)
       }
       scheduler.add(
-        dispatch(GithubImport(Received(self.dialog_id, request, result))),
+        dispatch(
+          GithubImport(
+            Received(
+              self.dialog_id,
+              request,
+              result,
+              host=self.host,
+              epoch=model.cloud.epoch,
+            ),
+          ),
+        ),
       )
     })
     |> ignore
@@ -78,7 +94,12 @@ fn GithubPicker::load(
     Repositories(_) => { ..self, loading_repos: true, }
     _ => { ..self, busy: Some(request), error: None, }
   }
-  (cmd, { ..model, github_import: Some(picker), })
+  let pending_project_adoption = if request is Create(_, _) {
+    Some(Importing(self.host, self.dialog_id))
+  } else {
+    model.pending_project_adoption
+  }
+  (cmd, { ..model, github_import: Some(picker), pending_project_adoption, })
 }
 
 ///|
@@ -210,6 +231,11 @@ fn update_github_picker(
       return (@cmd.batch([cloud_cmd, gh_cmd]), loaded)
     }
   }
+  // Only lookups belong to the hover menu. A confirmed import can finish
+  // after the menu closes, or after navigation supersedes the choice.
+  if msg is Received(id, Create(_, _), reply, host~, epoch~) {
+    return finish_github_import(dispatch, model, host, epoch, id, reply)
+  }
   guard model.github_import is Some(p) else { return (@cmd.none, model) }
   fn save(p : GithubPicker) -> (@cmd.Cmd, Model) {
     let cmd = if model.select_menu is Some(TrayProjectMenu(..) | TrayBranchMenu) {
@@ -223,7 +249,7 @@ fn update_github_picker(
     Show => (@cmd.none, model)
     Close if p.busy is Some(Create(_, _)) => (@cmd.none, model)
     Close => (@cmd.none, { ..model, github_import: None, })
-    Received(id, request, reply) => {
+    Received(id, request, reply, ..) => {
       guard id == p.dialog_id else { return (@cmd.none, model) }
       // Repository pages can arrive while loading branches or importing a project.
       let p = match request {
@@ -247,10 +273,10 @@ fn update_github_picker(
           error: Some(github_failure(model.locale, Http(403))),
         })
       }
-      if request is (Branches(_, 1) | Create(_, _)) &&
+      if request is Branches(_, 1) &&
         json is { "id": String(project), "name": String(name), .. } &&
         !project.is_empty() {
-        return p.open_project(dispatch, model, project, name)
+        return open_github_project(dispatch, model, p.host, project, name)
       }
       try {
         match request {
@@ -347,43 +373,70 @@ async fn GithubRequest::fetch_host(
 }
 
 ///|
-fn GithubPicker::open_project(
-  self : GithubPicker,
+fn finish_github_import(
   dispatch : @cmd.Emit[Msg],
   model : Model,
+  host : @interop.ChannelId?,
+  epoch : Int32,
+  id : String,
+  reply : Result[Json, @cloud_client.Failure],
+) -> (@cmd.Cmd, Model) {
+  guard host is Some(_) || epoch == model.cloud.epoch else {
+    return (@cmd.none, model)
+  }
+  let current = model.pending_project_adoption == Some(Importing(host, id))
+  let model = if current {
+    { ..model, pending_project_adoption: None, }
+  } else {
+    model
+  }
+  if reply is Ok({ "id": String(project), "name": String(name), .. }) &&
+    !project.is_empty() {
+    if current {
+      return open_github_project(dispatch, model, host, project, name)
+    }
+    // Hosts broadcast their new catalogs. Refresh Cloud without moving
+    // the user away from a newer conversation.
+    return if host is None {
+      update_cloud(dispatch, @cloud.Refresh, model)
+    } else {
+      (@cmd.none, model)
+    }
+  }
+  let failure = match reply {
+    Err(error) => error
+    Ok(_) => @cloud_client.Malformed
+  }
+  let message = github_failure(model.locale, failure)
+  if model.github_import is Some(p) &&
+    p.dialog_id == id &&
+    (
+      p.native_open ||
+      model.select_menu is Some(TrayProjectMenu(github_open=true, ..))
+    ) {
+    let picker = { ..p, busy: None, error: Some(message), }
+    return (@cmd.none, { ..model, github_import: Some(picker), })
+  }
+  return model.notify_error(dispatch, message)
+}
+
+///|
+fn open_github_project(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  host : @interop.ChannelId?,
   id : String,
   name : String,
 ) -> (@cmd.Cmd, Model) {
   let closed = { ..model, github_import: None, select_menu: None, }
-  if self.host is Some(channel) {
-    guard closed.device_state(channel) is Some(dev) &&
-      @resource.of_path(channel, id) is Some(root) else {
-      return (@cmd.none, closed)
-    }
-    if dev.has_workspace(root) {
-      return switch_draft_to_host_channel(
+  if host is Some(channel) {
+    guard @resource.of_path(channel, id) is Some(root) else {
+      return closed.notify_error(
         dispatch,
-        closed,
-        channel,
-        explicit_workspace=root,
+        github_failure(model.locale, Malformed),
       )
     }
-    // The reply can arrive before workspace.changed, including over SSH.
-    let generation = dev.projects_request_generation + 1
-    let waiting = {
-      ..closed,
-      pending_project_adoption: Some({
-        channel,
-        requested: id,
-        picked: root,
-        known: dev.workspace_uris(),
-        resolved: Some(root),
-      }),
-    }
-    return (
-      fetch_projects(dispatch, channel, dev.connection_generation, generation),
-      waiting.replace_device({ ..dev, projects_request_generation: generation, }),
-    )
+    return open_registered_project(dispatch, closed, channel, root)
   }
   guard closed.cloud_account() is Some(account) else {
     return (@cmd.none, closed)
