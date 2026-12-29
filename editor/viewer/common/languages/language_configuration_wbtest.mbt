@@ -59,7 +59,8 @@ test "comment configuration accepts line-only block-only and empty rules" {
 }
 
 ///|
-test "panic comment configuration rejects an empty line delimiter" {
+#panic
+test "comment configuration rejects an empty line delimiter" {
   Languages().set_language_configuration("invalid", {
     comments: Some({
       line_comment: Some(LineCommentRule("")),
@@ -70,7 +71,8 @@ test "panic comment configuration rejects an empty line delimiter" {
 }
 
 ///|
-test "panic comment configuration rejects an empty block opening delimiter" {
+#panic
+test "comment configuration rejects an empty block opening delimiter" {
   Languages().set_language_configuration("invalid", {
     comments: Some({
       line_comment: None,
@@ -81,7 +83,8 @@ test "panic comment configuration rejects an empty block opening delimiter" {
 }
 
 ///|
-test "panic comment configuration rejects an empty block closing delimiter" {
+#panic
+test "comment configuration rejects an empty block closing delimiter" {
   Languages().set_language_configuration("invalid", {
     comments: Some({
       line_comment: None,

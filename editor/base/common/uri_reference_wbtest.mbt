@@ -442,13 +442,15 @@ test "URI#joinPath" {
 }
 
 ///|
-test "panic URI#joinPath, no auto-path + no path (foo:)" {
+#panic
+test "URI#joinPath, no auto-path + no path (foo:)" {
   // no "auto-path" + no path -> error
   ignore(Uri::join_path(Uri::parse("foo:"), ["bazz"]))
 }
 
 ///|
-test "panic URI#joinPath, no auto-path + no path (foo://bar)" {
+#panic
+test "URI#joinPath, no auto-path + no path (foo://bar)" {
   ignore(Uri::join_path(Uri::parse("foo://bar"), ["bazz"]))
 }
 
@@ -515,7 +517,8 @@ test "non-ASCII and astral path round-trips (D4)" {
 }
 
 ///|
-test "panic toString with lone surrogate raises like URIError (D4)" {
+#panic
+test "toString with lone surrogate raises like URIError (D4)" {
   let lone = Int32::unsafe_to_char(0xD800).to_string()
   let value = Uri::from(scheme="s", authority="a", path="/\{lone}")
   ignore(value.to_string())

@@ -394,7 +394,8 @@ test "ViewLine row HTML preserves direction padding class and geometry CSS" {
 }
 
 ///|
-test "panic ViewLine setDomNode rejects absent rendered strategy" {
+#panic
+test "ViewLine setDomNode rejects absent rendered strategy" {
   ViewLine::ViewLine().set_dom_node(
     new_view_line_fixture(1.0, 1.0) |> view_line_fixture_line_node,
   )

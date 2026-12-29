@@ -1234,7 +1234,8 @@ test "ViewZones render freezes keys, writes after callback, and reads live value
 }
 
 ///|
-test "panic ViewZones render exposes source stale-future-key failure" {
+#panic
+test "ViewZones render exposes source stale-future-key failure" {
   install_view_lifecycle_test_browser()
   defer restore_view_lifecycle_test_browser()
   let fixture = view_zones_branch_fixture(
