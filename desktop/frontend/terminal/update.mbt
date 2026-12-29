@@ -792,6 +792,14 @@ fn update(
     CommandNotStarted(shell~, message~) =>
       ((callbacks.on_command_not_started)(shell, message), state)
     InputFailed(message~) => ((callbacks.on_input_failed)(message), state)
+    LinkClicked(key~, url~) =>
+      if input.open &&
+        !state.is_closing_panel(input) &&
+        state.active_tab(input.target).map(tab => tab.key) == Some(key) {
+        ((callbacks.on_link)(url), state)
+      } else {
+        (@cmd.none, state)
+      }
     SessionExited(channel~, transport~, id~, code~) =>
       match state.tab_by_session(channel, id, transport?) {
         Some(tab) =>

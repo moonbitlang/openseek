@@ -1679,3 +1679,58 @@ test "retiring a shown command from workspace A after switching to B preserves B
   assert_eq(focused_b.shown, Some(key_b))
   assert_true(focused_b.focus is Some({ key, .. }) && key == key_b)
 }
+
+///|
+test "LinkClicked is fenced to the visible active tab of the current workspace" {
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (callbacks, rec) = recorded_callbacks()
+  guard @resource.of_path(@interop.ChannelId::Local, "/work/project")
+    is Some(workspace) &&
+    @resource.of_path(@interop.ChannelId::Local, "/work/other")
+    is Some(other_workspace) else {
+    fail("workspace fixtures invalid")
+  }
+  let ctx = local_ctx("link-fence", @interop.WorkspaceRoot(root=workspace))
+  let input = open_sync(ctx, op_seq=1)
+  let (state, _) = sync(emit, State::empty(), input)
+  let first_key = state.tabs[0].key
+  let click_first = LinkClicked(key=first_key, url="https://example.com/docs")
+
+  // Active visible tab forwards to on_link.
+  let (_, _) = update(emit, callbacks, click_first, state, input)
+  assert_eq(rec.links, ["https://example.com/docs"])
+
+  // Opening a second tab makes the first tab inactive; stale clicks drop.
+  let (_, two_tabs) = update(emit, callbacks, NewTerminal, state, input)
+  let (_, _) = update(emit, callbacks, click_first, two_tabs, input)
+  assert_eq(rec.links.length(), 1)
+
+  // Hiding the terminal panel suppresses stale link clicks.
+  let (_, _) = update(emit, callbacks, click_first, state, closed_sync(ctx))
+  assert_eq(rec.links.length(), 1)
+
+  // Closing the last tab suppresses clicks while the panel close is in flight.
+  let closing_state = {
+    ..state,
+    closing_panel: Some({
+      group: state.tabs[0].workspace,
+      op_seq: input.panel_op_seq,
+    }),
+  }
+  let (_, _) = update(emit, callbacks, click_first, closing_state, input)
+  assert_eq(rec.links.length(), 1)
+
+  // Switching to another workspace suppresses clicks from the previous workspace.
+  let other_ctx = local_ctx(
+    "other-session",
+    @interop.WorkspaceRoot(root=other_workspace),
+  )
+  let (_, _) = update(
+    emit,
+    callbacks,
+    click_first,
+    state,
+    open_sync(other_ctx, op_seq=2),
+  )
+  assert_eq(rec.links.length(), 1)
+}
