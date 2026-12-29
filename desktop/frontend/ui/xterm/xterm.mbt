@@ -137,6 +137,102 @@ fn js_prop(value : @js.Value, key : String) -> @js.Value? {
 }
 
 ///|
+fn js_bool(value : @js.Value, key : String) -> Bool {
+  match js_prop(value, key) {
+    Some(prop) => (@js.Cast::into(prop) : Bool?).unwrap_or(false)
+    None => false
+  }
+}
+
+///|
+fn js_string(value : @js.Value, key : String) -> String? {
+  js_prop(value, key).bind(prop => (@js.Cast::into(prop) : String?))
+}
+
+///|
+/// Allow only web URI schemes (`http://`, `https://`) from OSC 8 or detected
+/// terminal links before they leave the xterm boundary. Rejects schemes such as
+/// `javascript:`, `data:`, or `file:` as well as control characters.
+fn is_supported_link_url(url : String) -> Bool {
+  let trimmed = url.trim().to_owned()
+  guard !trimmed.is_empty() else { return false }
+  for ch in trimmed {
+    let code = ch.to_int()
+    if code < 0x20 || code == 0x7f {
+      return false
+    }
+  }
+  let lower = trimmed.to_lower()
+  lower.has_prefix("http://") || lower.has_prefix("https://")
+}
+
+///|
+fn is_mouse_reporting_active(term : @js.Value) -> Bool {
+  guard js_prop(term, "modes").bind(modes => {
+      js_string(modes, "mouseTrackingMode")
+    })
+    is Some(mode) else {
+    return false
+  }
+  !mode.is_empty() && mode != "none"
+}
+
+///|
+fn has_selection(term : @js.Value) -> Bool {
+  guard js_prop(term, "hasSelection") is Some(_) else { return false }
+  let selected : @js.Value = @js.Error_::wrap(() => {
+    term.apply_with_string("hasSelection", no_args())
+  }) catch {
+    _ => return false
+  }
+  (@js.Cast::into(selected) : Bool?).unwrap_or(false)
+}
+
+///|
+fn is_primary_button_event(event : @js.Value) -> Bool {
+  match js_prop(event, "button") {
+    Some(prop) => (@js.Cast::into(prop) : Int32?) == Some(0)
+    None => true
+  }
+}
+
+///|
+/// The modifier key that activates links while a TUI enables mouse reporting
+/// (Cmd on macOS, Ctrl on Windows/Linux).
+fn is_link_modifier_event(event : @js.Value, is_apple~ : Bool) -> Bool {
+  if is_apple {
+    js_bool(event, "metaKey")
+  } else {
+    js_bool(event, "ctrlKey")
+  }
+}
+
+///|
+/// Decide whether a mouse event on a detected link should activate it.
+/// - Ignores non-primary buttons and clicks that finished a text selection.
+/// - When TUI mouse reporting is active, requires Cmd (macOS) / Ctrl (other)
+///   so plain clicks continue reaching the TUI application.
+/// - Outside mouse reporting, preserves plain left-click while ignoring
+///   platform selection-forcing modifiers (Option on macOS, Shift elsewhere).
+fn should_activate_link(
+  term : @js.Value,
+  event : @js.Value,
+  is_apple~ : Bool,
+) -> Bool {
+  guard is_primary_button_event(event) else { return false }
+  guard !has_selection(term) else { return false }
+  if is_mouse_reporting_active(term) {
+    is_link_modifier_event(event, is_apple~)
+  } else if is_apple && js_bool(event, "altKey") {
+    false
+  } else if !is_apple && js_bool(event, "shiftKey") {
+    false
+  } else {
+    true
+  }
+}
+
+///|
 fn no_args() -> FixedArray[@js.Value] {
   []
 }
@@ -750,6 +846,9 @@ fn create_terminal_and_fit(
   options["allowProposedApi"] = true
   options["cursorBlink"] = true
   options["scrollback"] = DefaultScrollback
+  // On macOS, let Option+click/drag bypass TUI mouse reporting to force normal
+  // text selection (matching iTerm2/VS Code; Windows/Linux use Shift+drag).
+  options["macOptionClickForcesSelection"] = true
   // xterm halves this target for dim cells, so 9 keeps their target at
   // 4.5 while adjusting ANSI and command-supplied colors in both themes.
   options["minimumContrastRatio"] = 9.0
@@ -941,6 +1040,41 @@ fn MountedTerm::install_listeners(
 }
 
 ///|
+fn MountedTerm::install_link_handlers(
+  self : MountedTerm,
+  module_ : @js.Value,
+  dispatch : (@cmd.Cmd) -> Unit,
+  link_cb : (String) -> @cmd.Cmd,
+  is_apple~ : Bool,
+) -> Unit {
+  let on_activate = (event : @js.Value, url : @js.Value) => {
+    guard !self.unmounted else { return }
+    guard should_activate_link(self.term, event, is_apple~) else { return }
+    let url : String = url.cast()
+    guard is_supported_link_url(url) else { return }
+    dispatch(link_cb(url))
+  }
+  // Configure xterm's OSC 8 link handler alongside `WebLinksAddon`, leaving
+  // `allowNonHttpProtocols` unset so xterm core restricts OSC 8 to `http:` /
+  // `https:` while `is_supported_link_url` enforces the same boundary.
+  let link_handler = @js.Object::new()
+  link_handler["activate"] = (
+    event : @js.Value,
+    url : @js.Value,
+    _range : @js.Value,
+  ) => on_activate(event, url)
+  let options : @js.Value = self.term.get_with_string("options")
+  options.set_with_string("linkHandler", link_handler.to_value())
+  if js_prop(module_, "WebLinksAddon") is Some(web_links_ctor) {
+    let web_links : @js.Value = web_links_ctor.new([
+      @js.Value::cast_from(on_activate),
+    ])
+    let _ : @js.Value = self.term.apply_with_string("loadAddon", [web_links])
+    self.disposables.push(web_links)
+  }
+}
+
+///|
 fn MountedTerm::install_resize_observer(self : MountedTerm) -> Unit {
   self.observer = match js_prop(@js.globalThis, "ResizeObserver") {
     Some(ctor) => {
@@ -961,6 +1095,7 @@ fn mount_xterm_into(
   el : @dom.Element,
   initial : Props,
   focus_tracker : FocusTracker,
+  is_apple~ : Bool = false,
   on_attach : (Handle) -> Unit,
   on_ready : (Size) -> @cmd.Cmd,
   on_load_error : (String) -> @cmd.Cmd,
@@ -996,19 +1131,7 @@ fn mount_xterm_into(
   try {
     let _ : @js.Value = @js.Error_::wrap(() => {
       if on_link is Some(link_cb) {
-        let on_activate = (_event : @js.Value, url : @js.Value) => {
-          guard !mounted.unmounted else { return }
-          let url : String = url.cast()
-          dispatch(link_cb(url))
-        }
-        let web_links_ctor : @js.Value = module_.get_with_string(
-          "WebLinksAddon",
-        )
-        let web_links : @js.Value = web_links_ctor.new([
-          @js.Value::cast_from(on_activate),
-        ])
-        let _ : @js.Value = term.apply_with_string("loadAddon", [web_links])
-        mounted.disposables.push(web_links)
+        mounted.install_link_handlers(module_, dispatch, link_cb, is_apple~)
       }
       let _ : @js.Value = term.apply_with_string("open", [
         @js.Value::cast_from(el),
@@ -1056,6 +1179,7 @@ fn mount_widget_slot(
   el : @dom.Element,
   initial : Props,
   focus_tracker : FocusTracker,
+  is_apple~ : Bool = false,
   on_attach : (Handle) -> Unit,
   on_ready : (Size) -> @cmd.Cmd,
   on_load_error : (String) -> @cmd.Cmd,
@@ -1067,8 +1191,19 @@ fn mount_widget_slot(
 ) -> WidgetSlot {
   if loader.try_get() is Some(module_) {
     let state = mount_xterm_into(
-      module_, el, initial, focus_tracker, on_attach, on_ready, on_load_error, on_data,
-      on_binary, on_resize, on_link, dispatch,
+      module_,
+      el,
+      initial,
+      focus_tracker,
+      is_apple~,
+      on_attach,
+      on_ready,
+      on_load_error,
+      on_data,
+      on_binary,
+      on_resize,
+      on_link,
+      dispatch,
     )
     return { state, props: initial, unmounted: false, focus_baseline: None, }
   }
@@ -1098,6 +1233,7 @@ fn mount_widget_slot(
           el,
           slot.props,
           focus_tracker,
+          is_apple~,
           on_attach,
           on_ready,
           on_load_error,
@@ -1176,6 +1312,7 @@ pub fn view(
   props~ : @rabbita.Val[Props],
   class? : @rabbita.Val[String],
   id? : @rabbita.Val[String],
+  is_apple~ : Bool = false,
   on_attach~ : (Handle) -> Unit,
   on_detach~ : (Handle) -> Unit,
   on_ready~ : (Size) -> @cmd.Cmd,
@@ -1203,8 +1340,19 @@ pub fn view(
     },
     on_mount=(el, initial, dispatch) => {
       mount_widget_slot(
-        xterm_loader, el, initial, focus_tracker, on_attach, on_ready, on_load_error,
-        on_data, on_binary, on_resize, on_link, dispatch,
+        xterm_loader,
+        el,
+        initial,
+        focus_tracker,
+        is_apple~,
+        on_attach,
+        on_ready,
+        on_load_error,
+        on_data,
+        on_binary,
+        on_resize,
+        on_link,
+        dispatch,
       )
     },
     on_update=(slot, next) => update_widget_slot(slot, next),

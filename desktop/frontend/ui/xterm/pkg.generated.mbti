@@ -9,7 +9,7 @@ import {
 }
 
 // Values
-pub fn view(props~ : @rabbita.Val[Props], class? : @rabbita.Val[String], id? : @rabbita.Val[String], on_attach~ : (Handle) -> Unit, on_detach~ : (Handle) -> Unit, on_ready~ : (Size) -> @cmd.Cmd, on_load_error~ : (String) -> @cmd.Cmd, on_data~ : (String, (@cmd.Cmd) -> Unit) -> Unit, on_binary~ : (String, (@cmd.Cmd) -> Unit) -> Unit, on_resize~ : (Size) -> @cmd.Cmd, on_link? : (String) -> @cmd.Cmd) -> @rabbita.Val[@html.Html]
+pub fn view(props~ : @rabbita.Val[Props], class? : @rabbita.Val[String], id? : @rabbita.Val[String], is_apple? : Bool, on_attach~ : (Handle) -> Unit, on_detach~ : (Handle) -> Unit, on_ready~ : (Size) -> @cmd.Cmd, on_load_error~ : (String) -> @cmd.Cmd, on_data~ : (String, (@cmd.Cmd) -> Unit) -> Unit, on_binary~ : (String, (@cmd.Cmd) -> Unit) -> Unit, on_resize~ : (Size) -> @cmd.Cmd, on_link? : (String) -> @cmd.Cmd) -> @rabbita.Val[@html.Html]
 
 // Errors
 

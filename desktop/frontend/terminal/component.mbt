@@ -174,6 +174,7 @@ pub fn view(
       )
       @xterm.view(
         props=xterm_props,
+        is_apple=@interop.browser_is_apple(),
         on_attach=handle => term_host.attach(key, handle),
         on_detach=handle => term_host.detach(key, handle),
         on_ready=size => {
@@ -191,7 +192,7 @@ pub fn view(
         on_resize=size => {
           dispatch(ViewportResized(key~, cols=size.cols, rows=size.rows))
         },
-        on_link=url => (callbacks.on_link)(url),
+        on_link=url => dispatch(LinkClicked(key~, url~)),
       ).map(html => (key, html))
     },
     by=key => key,
