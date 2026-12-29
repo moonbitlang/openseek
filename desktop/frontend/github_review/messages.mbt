@@ -39,6 +39,16 @@ priv enum UiMessage {
 }
 
 ///|
+pub fn comments_label(locale : @i18n.Locale) -> String {
+  ui(locale, CommentsLabel)
+}
+
+///|
+pub fn refresh_label(locale : @i18n.Locale) -> String {
+  ui(locale, RefreshComments)
+}
+
+///|
 fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
   match (locale, message) {
     (English, ShowComments) => "Show GitHub pull request comments"

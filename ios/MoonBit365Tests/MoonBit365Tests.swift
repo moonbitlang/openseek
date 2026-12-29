@@ -1497,11 +1497,12 @@ private let pageFixtureHTML = """
         let noticeJSON = Data("""
             {"token":"t-notice","file":"file:///archive.bin","version":"notice:binary:archive.bin","title":"archive.bin",
              "close":{"id":"close","label":"Close","enabled":true,"kind":"button"},
-             "paging":null,"search":null,"extra":[],"warning":null}
+             "paging":null,"search":null,"extra":[{"id":"ignoreComments","label":"Ignore comments","enabled":true,"kind":"button","selected":true}],"warning":null}
             """.utf8)
         let noticeDoc = try JSONDecoder().decode(ConsoleDocument.self, from: noticeJSON)
         XCTAssertNotNil(noticeDoc.tools)
         XCTAssertNil(noticeDoc.tools?.zoom)
+        XCTAssertEqual(noticeDoc.tools?.extra.first?.isSelected, true)
         let search = MobileCommand.edit(.documentToolbar, token: ready.header.token, id: try XCTUnwrap(toolbar.search).id, value: "Second").wire
         XCTAssertEqual(search.domain, "documentToolbar")
         XCTAssertEqual(search.action, "query")

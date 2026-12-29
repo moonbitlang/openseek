@@ -316,10 +316,14 @@ struct ConsoleDocument: Decodable {
         presenter?.present(alert, animated: true)
     }
 
-    private static func isFileAction(_ id: String) -> Bool {
+    private enum ExtraGroup { case view, semantic, review, file }
+
+    private static func extraGroup(_ id: String) -> ExtraGroup {
         switch id {
-        case "preview", "share", "download": true
-        default: false
+        case "modeLine", "modeToken", "modeTree", "ignoreComments", "ignoreTests": .semantic
+        case "githubComments", "githubRefresh", "markHunk", "markFile": .review
+        case "preview", "share", "download": .file
+        default: .view
         }
     }
 
@@ -332,8 +336,15 @@ struct ConsoleDocument: Decodable {
         case "viewFile": "doc.text"
         case "viewDiff": "arrow.left.arrow.right"
         case "diffLayout": "rectangle.split.2x1"
-        case "modeLine", "modeToken", "modeTree": "sparkles"
+        case "modeLine": "text.alignleft"
+        case "modeToken": "sparkles"
+        case "modeTree": "list.bullet.indent"
+        case "ignoreComments": "text.bubble"
+        case "ignoreTests": "flask"
+        case "githubComments": "bubble.left.and.bubble.right"
+        case "githubRefresh": "arrow.clockwise"
         case "markHunk": "checkmark.circle"
+        case "markFile": "checkmark.seal"
         case "rotate": "rotate.right"
         case "fonts": "textformat"
         default: nil
@@ -353,14 +364,17 @@ struct ConsoleDocument: Decodable {
             UIAction(
                 title: control.label,
                 image: Self.extraSymbol(control.id).flatMap { UIImage(systemName: $0) },
-                attributes: control.disabled ? .disabled : []
+                attributes: control.disabled ? .disabled : [],
+                state: control.isSelected ? .on : .off
             ) { [weak self] _ in
                 guard self?.document?.header.token == token else { return }
                 self?.queue.enqueue(control.id)
             }
         }
-        let viewExtras = doc.extra.filter { !Self.isFileAction($0.id) }
-        let fileExtras = doc.extra.filter { Self.isFileAction($0.id) }
+        let viewExtras = doc.extra.filter { Self.extraGroup($0.id) == .view }
+        let semanticExtras = doc.extra.filter { Self.extraGroup($0.id) == .semantic }
+        let reviewExtras = doc.extra.filter { Self.extraGroup($0.id) == .review }
+        let fileExtras = doc.extra.filter { Self.extraGroup($0.id) == .file }
         var viewItems: [UIMenuElement] = []
         if let zoom = doc.zoom {
             func zoomItem(_ control: Control, symbol: String, titleOverride: String? = nil) -> UIAction {
@@ -398,8 +412,8 @@ struct ConsoleDocument: Decodable {
         if !viewItems.isEmpty {
             sections.append(UIMenu(options: .displayInline, children: viewItems))
         }
-        if !fileExtras.isEmpty {
-            sections.append(UIMenu(options: .displayInline, children: fileExtras.map(extraItem)))
+        for group in [semanticExtras, reviewExtras, fileExtras] where !group.isEmpty {
+            sections.append(UIMenu(options: .displayInline, children: group.map(extraItem)))
         }
         if let warning = doc.warning {
             let label = String(localized: "Preview details")

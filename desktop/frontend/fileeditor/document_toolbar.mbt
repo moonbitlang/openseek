@@ -313,6 +313,17 @@ fn State::text_search_toolbar_json(
 }
 
 ///|
+fn State::active_file_review_progress(self : State, ctx : Ctx) -> Bool? {
+  guard ctx.active_file is Some(path) &&
+    self.docs.get(path) is Some({ review: Some(review), .. }) &&
+    self.changes is ChangeListReady(files~, ..) &&
+    files.contains(review.selected) else {
+    return None
+  }
+  Some(self.changed_file_review_state(review.selected) is ReviewComplete)
+}
+
+///|
 fn State::diff_document_toolbar(
   self : State,
   ctx : Ctx,
@@ -386,22 +397,75 @@ fn State::diff_document_toolbar(
         ("modeToken", ReviewDiffToken),
         ("modeTree", ReviewDiffTree),
       ] {
-      if self.review_diff_mode != mode {
+      extra.push(
+        form.control(
+          id,
+          mode.label(locale~),
+          ReviewDiffModeSelected(mode),
+          selected=self.review_diff_mode == mode,
+        ),
+      )
+    }
+    if self.review_diff_mode != ReviewDiffLine {
+      extra.push(
+        form.control(
+          "ignoreComments",
+          ui(locale, IgnoreComments),
+          ToggleReviewDiffIgnoreComments,
+          selected=self.review_diff_ignore_comments,
+        ),
+      )
+      extra.push(
+        form.control(
+          "ignoreTests",
+          ui(locale, IgnoreTests),
+          ToggleReviewDiffIgnoreTests,
+          selected=self.review_diff_ignore_tests,
+        ),
+      )
+    }
+  }
+  if !is_history {
+    if ctx.github.has_open_pr() {
+      extra.push(
+        form.control(
+          "githubComments",
+          @github_review.comments_label(locale),
+          GithubReview(Toggle),
+          selected=self.github_review.enabled,
+        ),
+      )
+      if self.github_review.enabled {
         extra.push(
-          form.control(id, mode.label(locale~), ReviewDiffModeSelected(mode)),
+          form.control(
+            "githubRefresh",
+            @github_review.refresh_label(locale),
+            GithubReview(Refresh),
+            enabled=!self.github_review.loading && !self.github_review.busy,
+          ),
         )
       }
     }
-  }
-  if !is_history &&
-    display.hunk_toggle is Some((hunk_state, disabled)) &&
-    !disabled {
-    let label = if hunk_state is ReviewHunkViewed {
-      ui(locale, UnmarkHunkViewed)
-    } else {
-      ui(locale, MarkViewed)
+    if display.hunk_toggle is Some((hunk_state, disabled)) && !disabled {
+      extra.push(
+        form.control(
+          "markHunk",
+          ui(locale, MarkViewed),
+          ToggleActiveReviewHunk,
+          selected=hunk_state is ReviewHunkViewed,
+        ),
+      )
     }
-    extra.push(form.control("markHunk", label, ToggleActiveReviewHunk))
+    if self.active_file_review_progress(ctx) is Some(reviewed) {
+      extra.push(
+        form.control(
+          "markFile",
+          ui(locale, MarkFileReviewed),
+          ToggleReviewProgress,
+          selected=reviewed,
+        ),
+      )
+    }
   }
   let searchable = if !modified.is_empty() { modified } else { original }
   let fields : Map[String, Json] = {
@@ -616,6 +680,16 @@ pub fn State::document_toolbar(
       if doc.review is Some(_) && doc.diff_content() is Some(_) {
         extra.push(
           form.control("viewDiff", ui(locale, ViewFullDiff), ToggleReviewDiff),
+        )
+      }
+      if self.active_file_review_progress(ctx) is Some(reviewed) {
+        extra.push(
+          form.control(
+            "markFile",
+            ui(locale, MarkFileReviewed),
+            ToggleReviewProgress,
+            selected=reviewed,
+          ),
         )
       }
       let fields : Map[String, Json] = {

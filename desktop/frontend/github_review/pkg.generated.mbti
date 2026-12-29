@@ -12,9 +12,13 @@ import {
 }
 
 // Values
+pub fn comments_label(@i18n.Locale) -> String
+
 pub fn composer(locale~ : @i18n.Locale, State, @cmd.Emit[Msg], @protocol.GithubDraftTarget, Bool) -> @html.Html
 
 pub fn reconcile(@cmd.Emit[Msg], State, @github.State, String?) -> (@cmd.Cmd, State)
+
+pub fn refresh_label(@i18n.Locale) -> String
 
 pub fn status_view(locale~ : @i18n.Locale, State, @cmd.Emit[Msg], Bool, Array[@types.GithubReviewThread], Array[@protocol.GithubDraftTarget], update_pr~ : @cmd.Cmd, updating~ : Bool, current~ : @github.State) -> @html.Html
 

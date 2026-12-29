@@ -206,8 +206,34 @@ test "review and commit history diffs default to inline layout on phones and exp
     diff_form.resolve("diffLayout", None) is Some(ToggleReviewDiffLayout),
   )
   assert_true(
+    diff_form.resolve("modeToken", None)
+    is Some(ReviewDiffModeSelected(ReviewDiffToken)),
+  )
+  assert_true(
+    diff_form.resolve("ignoreComments", None)
+    is Some(ToggleReviewDiffIgnoreComments),
+  )
+  assert_true(
+    diff_form.resolve("ignoreTests", None) is Some(ToggleReviewDiffIgnoreTests),
+  )
+  assert_true(
     diff_form.resolve("nextMatch", None) is Some(TextSearchStepped(false)),
   )
   assert_true(diff_fields["search"] is { "count": String("1 / 1"), .. })
+
+  let (review_state, review_ctx, _) = review_progress_state()
+  let review_form = @mobile_shell.Form::new()
+  let review_fields = { ..review_state, review_diff_ignore_comments: true, }
+    .document_toolbar({ ..review_ctx, narrow: true, }, English, review_form)
+    .unwrap()
+  assert_true(
+    review_form.resolve("markFile", None) is Some(ToggleReviewProgress),
+  )
+  assert_true(
+    review_fields["extra"] is Array(items) &&
+    items.any(item => {
+      item is { "id": String("ignoreComments"), "selected": True, .. }
+    }),
+  )
   ignore(path)
 }

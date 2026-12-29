@@ -115,7 +115,7 @@ class WorkspacePanelDecoderTest {
             "search":{"id":"query","label":"Find","value":"rgb","count":"1 / 2",
                 "previous":${button("previousMatch", "Previous", false)},
                 "next":${button("nextMatch", "Next", true)}},
-            "extra":[${button("wrap", "Word wrap")}],"warning":null
+            "extra":[{"id":"ignoreComments","label":"Ignore comments","enabled":true,"kind":"button","selected":true}],"warning":null
         }""")))
         val tools = requireNotNull(ready.tools)
         val zoom = requireNotNull(tools.zoom)
@@ -123,7 +123,7 @@ class WorkspacePanelDecoderTest {
         assertEquals(100, zoom.zoom)
         assertEquals(true, zoom.fitWidth)
         assertEquals("1 / 2", requireNotNull(tools.search).count)
-        assertEquals(listOf(FormControl("wrap", "Word wrap", true, false)), tools.extra)
+        assertEquals(listOf(FormControl("ignoreComments", "Ignore comments", true, false, selected = true)), tools.extra)
 
         val imageOnly = requireNotNull(ConsoleDocumentState.decode(JSONObject("""{
             "presentationId":"p1","token":"t2","file":"file:///diagram.png",

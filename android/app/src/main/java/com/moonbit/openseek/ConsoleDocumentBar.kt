@@ -342,10 +342,11 @@ internal fun ConsoleDocumentBarOverlay(
                                 )
                                 ConsoleDropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
                                     val zoom = tools.zoom
-                                    val viewExtras = tools.extra.filterNot { isDocumentFileAction(it.id) }
-                                    val fileExtras = tools.extra.filter { isDocumentFileAction(it.id) }
-                                    val hasViewSection = zoom != null || viewExtras.isNotEmpty()
-                                    val hasFileSection = fileExtras.isNotEmpty() || !tools.warning.isNullOrEmpty()
+                                    val viewExtras = tools.extra.filter { documentExtraGroup(it.id) == DocumentExtraGroup.VIEW }
+                                    val semanticExtras = tools.extra.filter { documentExtraGroup(it.id) == DocumentExtraGroup.SEMANTIC }
+                                    val reviewExtras = tools.extra.filter { documentExtraGroup(it.id) == DocumentExtraGroup.REVIEW }
+                                    val fileExtras = tools.extra.filter { documentExtraGroup(it.id) == DocumentExtraGroup.FILE }
+                                    var wroteSection = false
                                     if (zoom != null) {
                                         Row(
                                             modifier = Modifier
@@ -417,36 +418,40 @@ internal fun ConsoleDocumentBarOverlay(
                                                 onAction(zoom.fit.id)
                                             },
                                         )
+                                        wroteSection = true
                                     }
-                                    for (control in viewExtras) {
-                                        ConsoleMenuItem(
-                                            text = { Text(control.label) },
-                                            icon = documentExtraIcon(control.id),
-                                            enabled = controlsEnabled && control.enabled,
-                                            onClick = {
+                                    if (viewExtras.isNotEmpty()) {
+                                        for (control in viewExtras) {
+                                            DocumentExtraMenuItem(control, controlsEnabled) {
                                                 menuOpen = false
                                                 onAction(control.id)
-                                            },
-                                        )
+                                            }
+                                        }
+                                        wroteSection = true
                                     }
-                                    if (hasViewSection && hasFileSection) {
-                                        HorizontalDivider(
-                                            color = colors.outlineVariant,
-                                            modifier = Modifier.padding(vertical = 4.dp),
-                                        )
-                                    }
-                                    for (control in fileExtras) {
-                                        ConsoleMenuItem(
-                                            text = { Text(control.label) },
-                                            icon = documentExtraIcon(control.id),
-                                            enabled = controlsEnabled && control.enabled,
-                                            onClick = {
+                                    for (group in listOf(semanticExtras, reviewExtras, fileExtras)) {
+                                        if (group.isEmpty()) continue
+                                        if (wroteSection) {
+                                            HorizontalDivider(
+                                                color = colors.outlineVariant,
+                                                modifier = Modifier.padding(vertical = 4.dp),
+                                            )
+                                        }
+                                        for (control in group) {
+                                            DocumentExtraMenuItem(control, controlsEnabled) {
                                                 menuOpen = false
                                                 onAction(control.id)
-                                            },
-                                        )
+                                            }
+                                        }
+                                        wroteSection = true
                                     }
                                     if (!tools.warning.isNullOrEmpty()) {
+                                        if (wroteSection && fileExtras.isEmpty()) {
+                                            HorizontalDivider(
+                                                color = colors.outlineVariant,
+                                                modifier = Modifier.padding(vertical = 4.dp),
+                                            )
+                                        }
                                         ConsoleMenuItem(
                                             text = { Text(stringResource(R.string.preview_details)) },
                                             icon = R.drawable.ic_warning,
@@ -593,9 +598,43 @@ internal fun ConsoleDocumentPagingOverlay(
     }
 }
 
-private fun isDocumentFileAction(id: String): Boolean = when (id) {
-    "preview", "share", "download" -> true
-    else -> false
+@Composable
+private fun DocumentExtraMenuItem(
+    control: FormControl,
+    controlsEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    ConsoleMenuItem(
+        text = {
+            Text(
+                text = control.label,
+                fontWeight = if (control.selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        },
+        icon = documentExtraIcon(control.id),
+        trailingIcon = if (control.selected) {
+            {
+                Icon(
+                    painter = painterResource(R.drawable.ic_check),
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        } else null,
+        enabled = controlsEnabled && control.enabled,
+        onClick = onClick,
+    )
+}
+
+private enum class DocumentExtraGroup { VIEW, SEMANTIC, REVIEW, FILE }
+
+private fun documentExtraGroup(id: String): DocumentExtraGroup = when (id) {
+    "modeLine", "modeToken", "modeTree", "ignoreComments", "ignoreTests" -> DocumentExtraGroup.SEMANTIC
+    "githubComments", "githubRefresh", "markHunk", "markFile" -> DocumentExtraGroup.REVIEW
+    "preview", "share", "download" -> DocumentExtraGroup.FILE
+    else -> DocumentExtraGroup.VIEW
 }
 
 private fun documentExtraIcon(id: String): Int? = when (id) {
@@ -603,9 +642,13 @@ private fun documentExtraIcon(id: String): Int? = when (id) {
     "download" -> R.drawable.ic_download
     "preview" -> R.drawable.ic_open_in_new
     "viewMode", "viewFile" -> R.drawable.ic_visibility
-    "viewDiff", "diffLayout" -> R.drawable.ic_edit_square
+    "viewDiff" -> R.drawable.ic_edit_square
+    "diffLayout" -> R.drawable.ic_sidebar_right
     "modeLine", "modeToken", "modeTree" -> R.drawable.ic_extension
-    "markHunk" -> R.drawable.ic_check
+    "ignoreComments", "githubComments" -> R.drawable.ic_comment
+    "ignoreTests" -> R.drawable.ic_goal
+    "githubRefresh" -> R.drawable.ic_refresh
+    "markHunk", "markFile" -> R.drawable.ic_check_circle
     "rotate" -> R.drawable.ic_rotate_right
     "fonts" -> R.drawable.ic_palette
     else -> null
