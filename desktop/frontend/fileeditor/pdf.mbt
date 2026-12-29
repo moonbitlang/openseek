@@ -42,7 +42,7 @@ pub(all) struct PdfDraft {
 ///|
 #derive(Debug)
 pub(all) struct PdfHistoryEntry {
-  edit : @mention_context.PdfManualEdit
+  edit : @protocol.PdfTextChange
   bytes : Bytes
   typst_patches : Array[@protocol.PdfTypstFilePatch]
 }

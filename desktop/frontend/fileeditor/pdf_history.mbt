@@ -54,37 +54,31 @@ fn PdfDocument::history_after_write(
   write : PdfWriteState,
   new_bytes : Bytes,
   typst_sync : @protocol.PdfTypstSync,
-  pdf_display_path : String,
-) -> (
-  Array[PdfHistoryEntry],
-  Array[PdfHistoryEntry],
-  @mention_context.PdfEditUpdate?,
-) {
-  let (patches, sources, synced) = match typst_sync {
-    TypstSynced(patches~) => (patches, None, true)
-    TypstFallback(source_files~) => ([], Some(source_files), false)
-    NoTypstSource => ([], None, false)
+) -> (Array[PdfHistoryEntry], Array[PdfHistoryEntry]) {
+  let (patches, sources) = match typst_sync {
+    TypstSynced(patches~) => (patches, None)
+    TypstFallback(source_files~) => ([], Some(source_files))
+    NoTypstSource => ([], None)
   }
-  let (undo, redo, edit) = match write {
+  match write {
     Saving([first, ..], ..) if new_bytes != document.bytes => {
       let draft = first.draft()
       let entry : PdfHistoryEntry = {
         bytes: document.bytes,
         typst_patches: patches,
         edit: {
-          pdf: pdf_display_path,
           page: draft.page,
-          block_id: Some(draft.line_id),
+          block_id: draft.line_id,
           original: draft.original,
           updated: draft.text,
           typst_sources: sources.unwrap_or([]),
         },
       }
-      (push_pdf_undo_snapshot(document.undo_stack, entry), [], entry.edit)
+      (push_pdf_undo_snapshot(document.undo_stack, entry), [])
     }
     Restoring(kind, ..) => {
       guard document.history_target(kind) is Some(entry) else {
-        return (document.undo_stack, document.redo_stack, None)
+        return (document.undo_stack, document.redo_stack)
       }
       let edit = {
         ..entry.edit,
@@ -96,25 +90,14 @@ fn PdfDocument::history_after_write(
           (
             document.undo_stack[:document.undo_stack.length() - 1].to_owned(),
             push_pdf_undo_snapshot(document.redo_stack, snapshot),
-            { ..edit, original: edit.updated, updated: edit.original, },
           )
         PdfHistoryRedo =>
           (
             push_pdf_undo_snapshot(document.undo_stack, snapshot),
             document.redo_stack[:document.redo_stack.length() - 1].to_owned(),
-            edit,
           )
       }
     }
-    _ => return (document.undo_stack, document.redo_stack, None)
+    _ => return (document.undo_stack, document.redo_stack)
   }
-  let update : @mention_context.PdfEditUpdate? = if edit.original ==
-    edit.updated {
-    None
-  } else if synced {
-    Some(Synced(edit))
-  } else {
-    Some(Pending(edit))
-  }
-  (undo, redo, update)
 }

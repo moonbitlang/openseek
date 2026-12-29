@@ -242,7 +242,13 @@ async fn[T] with_pdf_fonts(
 /// Writes are published only after the caller commits the bytes to its store.
 pub(all) enum Outcome {
   Reply(@protocol.EditPdfTextReply)
-  Write(Bytes, Source, @protocol.PdfTypstSync, Array[FileWrite])
+  Write(
+    Bytes,
+    Source,
+    @protocol.PdfTypstSync,
+    Array[FileWrite],
+    @protocol.PdfTextChange?,
+  )
 }
 
 ///|
@@ -341,41 +347,66 @@ pub async fn Source::edit(
     Ok(updated) => updated
     Err(message) => return Reply(PdfTextRefused(message~))
   }
+  fn write(
+    bytes : Bytes,
+    pdf : Source,
+    sync : @protocol.PdfTypstSync,
+    writes : Array[FileWrite],
+  ) -> Outcome {
+    let change : @protocol.PdfTextChange? = match (request, original) {
+      (RestoreSnapshot(change~, ..), _) => change
+      (ReplaceText(payload, ..), Some(block)) =>
+        Some({
+          page: payload.page,
+          block_id: payload.block_id,
+          original: block.line.text,
+          updated: payload.segments.join(""),
+          typst_sources: [],
+        })
+      _ => None
+    }
+    let change = match (change, sync) {
+      (Some(edit), TypstFallback(source_files~)) =>
+        Some({ ..edit, typst_sources: source_files, })
+      _ => change
+    }
+    Write(bytes, pdf, sync, writes, change)
+  }
   match (request, original) {
     (RestoreSnapshot(workspace~, typst_restore=Some(restore), ..), _) => {
       guard restore_workspace_typst_patches(workspace, restore, read)
         is Some(writes) else {
-        return Write(
+        return write(
           out_bytes,
           updated,
           TypstFallback(source_files=restore.patches.map(p => p.source_file)),
           [],
         )
       }
-      Write(out_bytes, updated, TypstSynced(patches=restore.patches), writes)
+      write(out_bytes, updated, TypstSynced(patches=restore.patches), writes)
     }
     (ReplaceText(payload, workspace~), Some(block)) =>
       match
         prepare_typst_sync_for_replace(
           read, workspace, doc, block, payload, updated,
         ) {
-        NoWorkspaceTypst => Write(out_bytes, updated, NoTypstSource, [])
+        NoWorkspaceTypst => write(out_bytes, updated, NoTypstSource, [])
         FallbackOnly(source_files) =>
-          Write(out_bytes, updated, TypstFallback(source_files~), [])
+          write(out_bytes, updated, TypstFallback(source_files~), [])
         ReadyToSync(writes~, sourcemap_bytes~, fallback_sources~) => {
           guard replace_embedded_typst_sourcemap(updated.doc, sourcemap_bytes)
             is Some(mapped) &&
             (Some(@pdf.pdf_write_document(mapped)) catch { _ => None })
             is Some(bytes) &&
             source.verify_write(bytes, expected_pages, original) is Ok(synced) else {
-            return Write(
+            return write(
               out_bytes,
               updated,
               TypstFallback(source_files=fallback_sources),
               [],
             )
           }
-          Write(
+          write(
             bytes,
             synced,
             TypstSynced(patches=writes.map(w => w.patch)),
@@ -383,7 +414,7 @@ pub async fn Source::edit(
           )
         }
       }
-    _ => Write(out_bytes, updated, NoTypstSource, [])
+    _ => write(out_bytes, updated, NoTypstSource, [])
   }
 }
 

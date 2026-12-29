@@ -94,6 +94,17 @@ fn submit_pdf_write(
           path=path.path,
           workspace~,
           typst_restore~,
+          change=Some(
+            match kind {
+              PdfHistoryUndo =>
+                {
+                  ..target.edit,
+                  original: target.edit.updated,
+                  updated: target.edit.original,
+                }
+              PdfHistoryRedo => target.edit
+            },
+          ),
           expected_sig=job.sig,
           data_base64=@base64.encode(target.bytes),
         ),
@@ -123,27 +134,18 @@ fn submit_pdf_write(
 ///|
 fn PdfJob::saved(
   self : PdfJob,
-  path : @common.Uri,
   generation : Int32,
   reply : Result[PdfSaved, Failure],
-) -> Result[
-  (PdfJob, Failure?, @mention_context.PdfEditUpdate?, Array[String]),
-  Failure,
-] {
+) -> Result[(PdfJob, Failure?, Array[String]), Failure] {
   let { bytes, sig, lines, typst_sync, } = match reply {
     Ok(result) => result
     Err(error) => return Err(error)
   }
   let doc = self.baseline
-  let pdf_display_path = self.workspace
-    .bind(root => @resource.relative_to(path, root))
-    .map(rel => rel.to_string())
-    .unwrap_or(path.path)
-  let (undo_stack, redo_stack, edit_update) = doc.history_after_write(
+  let (undo_stack, redo_stack) = doc.history_after_write(
     self.write,
     bytes,
     typst_sync,
-    pdf_display_path,
   )
   let synced_typst_paths = match typst_sync {
     TypstSynced(patches~) => patches.map(p => p.path)
@@ -181,7 +183,6 @@ fn PdfJob::saved(
       } else {
         None
       },
-      edit_update,
       synced_typst_paths,
     ),
   )
@@ -222,10 +223,10 @@ fn finish_pdf_write(
     job.baseline.generation == generation else {
     return (@cmd.none, state)
   }
-  let saved = job.saved(path, state.pdf_generation + 1, result)
-  let (next, failure, edit_update, synced_typst_paths) = match saved {
+  let saved = job.saved(state.pdf_generation + 1, result)
+  let (next, failure, synced_typst_paths) = match saved {
     Ok(outcome) => outcome
-    Err(error) => ({ ..job, write: Idle, }, Some(error), None, [])
+    Err(error) => ({ ..job, write: Idle, }, Some(error), [])
   }
   let pdf_jobs = state.pdf_jobs.copy()
   if next.write is Idle {
@@ -233,14 +234,9 @@ fn finish_pdf_write(
   } else {
     pdf_jobs[path] = next
   }
-  let pdf_edit_updates = match edit_update {
-    Some(edit) => [..state.pdf_edit_updates, (owner, edit)]
-    None => state.pdf_edit_updates
-  }
   let mut state = {
     ..state,
     pdf_jobs,
-    pdf_edit_updates,
     pdf_generation: if saved is Ok(_) {
       next.baseline.generation
     } else {

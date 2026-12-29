@@ -89,9 +89,10 @@ pub async fn edit_pdf_text(
   bundled_fonts_dir? : String,
   allow_system_fonts~ : Bool = true,
 ) -> @protocol.EditPdfTextReply {
-  let (path, expected_sig) = match request {
-    ReplaceText(edit, ..) => (edit.path, edit.expected_sig)
-    RestoreSnapshot(path~, expected_sig~, ..) => (path, expected_sig)
+  let (path, expected_sig, workspace) = match request {
+    ReplaceText(edit, workspace~) => (edit.path, edit.expected_sig, workspace)
+    RestoreSnapshot(path~, expected_sig~, workspace~, ..) =>
+      (path, expected_sig, workspace)
   }
   let file = @pathx.Absolute::parse_resource_path(path)
   let target = @fs.realpath(file.to_string()) catch {
@@ -156,25 +157,67 @@ pub async fn edit_pdf_text(
       remember_pdf_source(target, current_sig, disk_sha256, parsed)
     }
   }
-  let (final_out_bytes, final_pdf, final_typst_sync, writes) = match
+  let location = if !preview && workspace is Some(root) {
+    workspace_pdf(root, file, target) catch {
+      err => return PdfTextRefused(message="\{err}")
+    }
+  } else {
+    None
+  }
+  let (final_out_bytes, final_pdf, final_typst_sync, sources, change) = match
     source.pdf.edit(
       request,
       { bundled_fonts_dir, allow_system_fonts, },
       current_sig~,
       preview~,
-      read=read_workspace_source,
+      read=(root, path) => {
+        if location is Some(_) {
+          read_workspace_source(root, path)
+        } else {
+          None
+        }
+      },
     ) {
     Reply(reply) => return reply
-    Write(bytes, updated, sync, writes) => (bytes, updated, sync, writes)
+    Write(bytes, updated, sync, writes, change) =>
+      (bytes, updated, sync, writes, change)
   }
+  let digest = @crypto.sha256(final_out_bytes)
+  let writes = sources.map(w => LocalWrite::{
+    path: w.before.path,
+    before: Some(w.before.bytes),
+    after: w.after_bytes,
+  })
   let mut committed = 0
   let saved = try {
+    if location is Some((root, pdf)) &&
+      change is Some(edit) &&
+      prepare_pdf_record(
+        root,
+        pdf,
+        disk_sha256,
+        digest,
+        edit,
+        synced=final_typst_sync is TypstSynced(..),
+      )
+      is Some(record) {
+      writes.push(record)
+    }
     for item in writes {
-      let path = item.before.path
-      replace_source(path, item.before.bytes, item.after_bytes)
+      let { path, before, after, } = item
+      match before {
+        Some(old) => replace_if_unchanged(path, old, after)
+        None =>
+          @atomic_file.write_atomic(
+            path,
+            temp => temp.write(after),
+            permission=0o600,
+            replace=false,
+          )
+      }
       committed += 1
-      if @fs.read_binary(path) != item.after_bytes {
-        raise TypstChanged
+      if @fs.read_binary(path) != after {
+        raise WorkspaceChanged
       }
     }
     replace_workspace_file(target, final_out_bytes, () => {
@@ -190,7 +233,9 @@ pub async fn edit_pdf_text(
     })
     verified_pdf_signature(target, final_out_bytes)
   } catch {
-    TypstChanged => Err(PdfTextConflict(current_sig=Some(current_sig)))
+    @os_error.OsError(AlreadyExists, ..) =>
+      Err(PdfTextConflict(current_sig=Some(current_sig)))
+    WorkspaceChanged => Err(PdfTextConflict(current_sig=Some(current_sig)))
     PdfChanged(latest) => Err(PdfTextConflict(current_sig=latest))
     @os_error.OsError(NotFound | NotDirectory, ..) =>
       Err(PdfTextConflict(current_sig=None))
@@ -198,16 +243,9 @@ pub async fn edit_pdf_text(
   }
   let new_sig = match saved {
     Ok(sig) => sig
-    Err(reply) => return rollback_sources(writes[:committed], reply)
+    Err(reply) => return rollback_writes(writes[:committed], reply)
   }
-  ignore(
-    remember_pdf_source(
-      target,
-      new_sig,
-      @crypto.sha256(final_out_bytes),
-      final_pdf,
-    ),
-  )
+  ignore(remember_pdf_source(target, new_sig, digest, final_pdf))
   PdfTextSaved(
     data_base64=@base64.encode(final_out_bytes),
     sig=new_sig,

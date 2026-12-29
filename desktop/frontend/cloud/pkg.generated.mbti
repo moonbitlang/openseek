@@ -16,7 +16,6 @@ import {
   "openseek_desktop/frontend/engine_session",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
-  "openseek_desktop/frontend/mention_context",
   "openseek_desktop/frontend/transcript",
   "openseek_desktop/frontend/user_questions",
   "openseek_desktop/protocol",
@@ -97,7 +96,6 @@ pub struct ControlInput {
   task_id : String
   key : String
   operation : ControlOperation
-  pdf_edits : Array[@mention_context.PdfManualEdit]
   draft : @composer.Draft?
   source : @composer.Draft?
   attachments : Array[@protocol.AttachmentSource]
@@ -166,7 +164,6 @@ pub enum ControlStreamEvent {
 
 #derive(Eq)
 pub(all) struct Conversation {
-  pdf_manual_edits : Array[@mention_context.PdfManualEdit]
   records : Array[Record]
   other_history : CachedTranscript?
   history_restore_range : (Int32, Int32)?
@@ -237,7 +234,6 @@ pub fn Conversation::run_heartbeat(Self) -> @transcript.RunHeartbeat?
 pub fn Conversation::should_detach_pending_submission(Self) -> Bool
 pub fn Conversation::visible_items(Self, @i18n.Locale) -> Array[VisibleItem]
 pub fn Conversation::visible_reasoning(Self, Array[@transcript.TranscriptItem]) -> (String?, Bool)
-pub fn Conversation::with_pdf_edit(Self, @mention_context.PdfEditUpdate) -> Self
 pub fn Conversation::with_preserved_draft(Self, Self, result_id? : String) -> (Self, Bool)
 
 #derive(Eq)
@@ -523,7 +519,6 @@ pub struct StreamLease {
 
 #derive(Eq)
 pub struct Submission {
-  pdf_edits : Array[@mention_context.PdfManualEdit]
   content : @openseek_protocol.Content
   preview : @composer.Draft
   known_tasks : Array[String]

@@ -35,37 +35,17 @@ async test "a PDF read retries from the start after a revision change" {
 async test "failed PDF save reports incomplete rollback and preserves external edits" {
   let dir = @fs.tmpdir(prefix="openseek-pdf-rollback-")
   defer @fs.remove(dir, recursive=true)
-  let pdf = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
-  guard @pdfedit.Source::open(pdf) is Ok(source) else { fail("invalid PDF") }
   let first = "\{dir}/a.typ"
   let second = "\{dir}/b.typ"
-  let patches = [first, second].map(path => @protocol.PdfTypstFilePatch::{
+  let writes = [first, second].map(path => LocalWrite::{
     path,
-    source_file: path,
-    before_sha256: @crypto.bytes_to_hex_string(@crypto.sha256(b"old")),
-    after_sha256: @crypto.bytes_to_hex_string(@crypto.sha256(b"new")),
-    hunks: [{ before_start: 0, after_start: 0, before: "old", after: "new", }],
+    before: Some(b"old"),
+    after: b"new",
   })
-  guard source.edit(
-      RestoreSnapshot(
-        path="deck.pdf",
-        workspace=Some(dir),
-        expected_sig="pdf",
-        data_base64=@base64.encode(pdf),
-        typst_restore=Some({ direction: TypstRedo, patches, }),
-      ),
-      { bundled_fonts_dir: None, allow_system_fonts: false, },
-      current_sig="pdf",
-      preview=false,
-      read=(_, path) => Some({ path, sig: "source", bytes: b"old", }),
-    )
-    is Write(_, _, _, writes) else {
-    fail("missing writes")
-  }
   let conflict = @protocol.PdfTextConflict(current_sig=None)
   @fs.write_binary(first, b"new", create_mode=CreateNew)
   @fs.write_binary(second, b"external", create_mode=CreateNew)
-  let reply = rollback_sources(writes, conflict)
+  let reply = rollback_writes(writes, conflict)
   assert_eq(@fs.read_binary(first), b"old")
   assert_eq(@fs.read_binary(second), b"external")
   assert_true(
@@ -74,6 +54,21 @@ async test "failed PDF save reports incomplete rollback and preserves external e
     !message.contains(first),
   )
   @fs.write_binary(first, b"new", create_mode=CreateOrTruncate)
-  assert_eq(rollback_sources(writes[:1], conflict), conflict)
+  assert_eq(rollback_writes(writes[:1], conflict), conflict)
   assert_eq(@fs.read_binary(first), b"old")
+}
+
+///|
+async test "rollback removes newly created edit records only while unchanged" {
+  let dir = @fs.tmpdir(prefix="pdf-record-rollback-")
+  defer @fs.remove(dir, recursive=true)
+  let path = "\{dir}/new.jsonl"
+  let conflict = @protocol.PdfTextConflict(current_sig=None)
+  let batch : Array[LocalWrite] = [{ path, before: None, after: b"saved", }]
+  @fs.write_binary(path, b"saved")
+  assert_eq(rollback_writes(batch, conflict), conflict)
+  assert_false(@fs.exists(path))
+  @fs.write_binary(path, b"changed")
+  assert_true(rollback_writes(batch, conflict) is PdfTextRefused(..))
+  assert_eq(@fs.read_binary(path), b"changed")
 }

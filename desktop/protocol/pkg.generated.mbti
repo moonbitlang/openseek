@@ -1587,6 +1587,15 @@ pub(all) enum PdfLayoutRequest {
   Save(PdfWriteRequest)
 }
 
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PdfTextChange {
+  page : Int32
+  block_id : String
+  original : String
+  updated : String
+  typst_sources : Array[String]
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct PdfTypstFilePatch {
   path : String
@@ -1641,7 +1650,7 @@ pub impl @json.ToJson for PdfTypstSync
 #derive(Eq, @debug.Debug)
 pub(all) enum PdfWriteRequest {
   ReplaceText(EditPdfTextPayload, workspace~ : String?)
-  RestoreSnapshot(path~ : String, workspace~ : String?, expected_sig~ : String, data_base64~ : String, typst_restore~ : PdfTypstRestore?)
+  RestoreSnapshot(path~ : String, workspace~ : String?, expected_sig~ : String, data_base64~ : String, typst_restore~ : PdfTypstRestore?, change~ : PdfTextChange?)
 }
 pub fn PdfWriteRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PdfWriteRequest
@@ -3013,12 +3022,13 @@ pub fn WorkflowEntryPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for WorkflowEntryPayload
 pub impl @json.ToJson for WorkflowEntryPayload
 
-#derive(@json.FromJson, @json.ToJson)
 pub(all) struct WorkspaceChange {
   path : String
-  expected_sig : String
+  expected_sig : String?
   data_base64 : String
 }
+pub impl @json.FromJson for WorkspaceChange
+pub impl @json.ToJson for WorkspaceChange
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkspacePayload {

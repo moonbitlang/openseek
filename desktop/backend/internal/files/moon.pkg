@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/openseek/pdf_edits",
   "moonbitlang/openseek/atomic_file",
   "openseek_desktop/backend/pdfedit",
   "moonbitlang/moonbit365_workspace/watch",

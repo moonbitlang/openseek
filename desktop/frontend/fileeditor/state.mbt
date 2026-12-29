@@ -543,9 +543,6 @@ pub(all) struct State {
   pdf_generation : Int32
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
-  pdf_edit_updates : Array[
-    (@interop.ConversationIdentity, @mention_context.PdfEditUpdate),
-  ]
   // The explorer's Files/Changes/Search selection. The selection survives a
   // conversation switch; checkout-derived inventories do not (see `sync`).
   explorer_mode : ExplorerMode
@@ -771,7 +768,6 @@ pub fn State::empty() -> State {
     pdf_generation: 0,
     pdf_jobs: Map([]),
     pdf_recovery: Map([]),
-    pdf_edit_updates: [],
     explorer_mode: ExplorerFiles,
     search: @grep_search.State::empty(),
     github_review: @github_review.State::empty(),
@@ -852,20 +848,6 @@ pub fn State::empty() -> State {
 }
 
 ///|
-pub fn State::take_pdf_edit_updates(
-  self : State,
-) -> (
-  State,
-  Array[(@interop.ConversationIdentity, @mention_context.PdfEditUpdate)],
-) {
-  if self.pdf_edit_updates.is_empty() {
-    (self, [])
-  } else {
-    ({ ..self, pdf_edit_updates: [], }, self.pdf_edit_updates)
-  }
-}
-
-///|
 /// An open MBTI tab defaults to source without storing a map entry. Explicit
 /// source/diagram selections then live only for that tab's lifetime.
 fn State::mbti_view_mode(self : State, path : @common.Uri) -> MbtiViewMode {
@@ -939,7 +921,6 @@ pub fn State::prepare_owner(
     pdf_generation: self.pdf_generation,
     pdf_jobs: self.pdf_jobs,
     pdf_recovery: self.pdf_recovery,
-    pdf_edit_updates: self.pdf_edit_updates,
     explorer_mode: self.explorer_mode,
     search: self.search.reset_checkout(),
     github_review: self.github_review,

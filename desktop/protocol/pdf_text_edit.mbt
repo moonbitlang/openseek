@@ -96,6 +96,17 @@ pub(all) enum PdfTypstSync {
 }
 
 ///|
+/// The text transition applied by a history restore, in write order.
+#derive(Debug, Eq, ToJson, FromJson)
+pub(all) struct PdfTextChange {
+  page : Int32
+  block_id : String
+  original : String
+  updated : String
+  typst_sources : Array[String]
+}
+
+///|
 #derive(Debug, Eq)
 pub(all) enum PdfWriteRequest {
   ReplaceText(EditPdfTextPayload, workspace~ : String?)
@@ -105,6 +116,7 @@ pub(all) enum PdfWriteRequest {
     expected_sig~ : String,
     data_base64~ : String,
     typst_restore~ : PdfTypstRestore?,
+    change~ : PdfTextChange?,
   )
 }
 
@@ -489,6 +501,11 @@ pub impl FromJson for PdfWriteRequest with fn from_json(json, path) {
         expected_sig=object.required_string("expected_sig"),
         data_base64=object.required_string("restore_data_base64"),
         typst_restore~,
+        change=match object.optional_json("change") {
+          None | Some(Null) => None
+          Some(value) =>
+            Some(@json.from_json(value, path=path.add_key("change")))
+        },
       )
     }
     _ => raise JsonDecodeError((path, "unknown PDF write operation"))
@@ -512,6 +529,7 @@ pub impl ToJson for PdfWriteRequest with fn to_json(self) {
       expected_sig~,
       data_base64~,
       typst_restore~,
+      change~,
     ) => {
       let fields : Map[String, Json] = {
         "kind": "restore",
@@ -521,6 +539,9 @@ pub impl ToJson for PdfWriteRequest with fn to_json(self) {
       }
       if workspace is Some(root) {
         fields["workspace"] = Json(root)
+      }
+      if change is Some(edit) {
+        fields["change"] = Json(edit)
       }
       if typst_restore is Some(restore) {
         fields["typst_restore"] = Json(restore)

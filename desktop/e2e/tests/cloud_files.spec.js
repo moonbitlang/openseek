@@ -44,11 +44,15 @@ class CloudFilesHarness extends CloudHarness {
     if (match[2] === '/commit' && method === 'POST') {
       const changes = route.request().postDataJSON();
       const items = changes.map(change => this.contents.get(`${session}:${change.path}`));
-      if (items.some(item => !item)) return route.fulfill({ status: 404, headers });
-      if (items.some((item, i) => contentETag(item) !== changes[i].expected_sig)) return route.fulfill({ status: 412, headers });
+      if (items.some((item, i) => (item ? contentETag(item) : null) !== changes[i].expected_sig)) return route.fulfill({ status: 412, headers });
       items.forEach((item, i) => {
+        if (!item) {
+          item = items[i] = { kind: 'content', absolute: '/' + changes[i].path };
+          this.contents.set(`${session}:${changes[i].path}`, item);
+        }
         if (item.kind === 'content') item.content = Buffer.from(changes[i].data_base64, 'base64').toString();
         else item.data_base64 = changes[i].data_base64;
+        item.sig = createHash('sha256').update(Buffer.from(changes[i].data_base64, 'base64')).digest('hex');
       });
       return route.fulfill({ headers, json: items.map(contentETag) });
     }
@@ -57,6 +61,7 @@ class CloudFilesHarness extends CloudHarness {
       body = { files: this.indexes.get(session) || [] };
     } else if (contentPath) {
       body = this.contents.get(`${session}:${path}`);
+      if (!body) return route.fulfill({ status: 404, headers });
       if (body?.kind === 'content' && Buffer.byteLength(body.content) > 1024 * 1024 && url.searchParams.get('allow_large') !== 'true') {
         body = { kind: 'oversized' };
       }
@@ -235,6 +240,32 @@ test('Cloud file links and mentions reuse source previews and the composer envel
   await expect(chip).toContainText('index.html');
   await expect.poll(() => indexes().length).toBe(3);
   expect(fileHostRequests(cloud)).toEqual([]);
+});
+
+test('Cloud saves pending edits with the PDF and updates the record on undo', async ({ page }) => {
+  const cloud = new CloudFilesHarness(page);
+  const name = 'report.pdf';
+  const document = { kind: 'binary_content', ...pagedPdf(1) };
+  cloud.directories.set(`${sessionA}:`, [{ name, is_dir: false }]);
+  cloud.contents.set(`${sessionA}:${name}`, document);
+  await cloud.install(); await cloud.goto(); await openFiles(page, cloud);
+  await file(page, name).click();
+  await page.getByTestId('pdf-edit-toggle').click();
+  const original = 'Document page 1';
+  await page.getByTitle(original, { exact: true }).click();
+  const editor = page.locator('[data-pdf-edit-input]');
+  await editor.fill('New title');
+  await editor.press('Enter');
+  await expect(page.getByTitle('New title', { exact: true })).toBeVisible();
+  const key = [...cloud.contents.keys()].find(key => key.startsWith(`${sessionA}:.openseek/agent-context/pdf-edits/`));
+  const rows = () => cloud.contents.get(key).content.trim().split('\n').map(line => JSON.parse(line));
+  expect(rows()).toMatchObject([
+    { pdf: name, count: 1, sha256: createHash('sha256').update(Buffer.from(document.data_base64, 'base64')).digest('hex') },
+    { original, updated: 'New title' },
+  ]);
+  await page.getByTestId('pdf-undo').click();
+  await expect(page.getByTitle(original, { exact: true })).toBeVisible();
+  expect(rows()).toMatchObject([{ count: 0 }]);
 });
 
 test('Cloud PDF edits preview locally, save the rendered bytes and retain conflicting drafts', async ({ page }) => {

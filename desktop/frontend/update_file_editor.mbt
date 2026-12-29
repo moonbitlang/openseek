@@ -454,27 +454,6 @@ fn delegate_file_editor_update(
     before,
     ctx,
   )
-  let (panel, pdf_edits) = panel.take_pdf_edit_updates()
-  let mut model = model
-  for (owner, edit) in pdf_edits {
-    match owner {
-      Host(key) =>
-        if model.find_conversation(key.channel, key.session) is Some(conv) {
-          model = model.replace_conversation({
-            ..conv,
-            pdf_manual_edits: edit.apply(conv.pdf_manual_edits),
-          })
-        }
-      Cloud(account~, session~) =>
-        if model.cloud.user_id == Some(account) &&
-          model.cloud.conversations.get(session) is Some(conv) {
-          model = {
-            ..model,
-            cloud: model.cloud.replace(session, conv.with_pdf_edit(edit)),
-          }
-        }
-    }
-  }
   if msg is @fileeditor.FileWatchFailed(message~, ..) {
     let next = { ..model, file_panel: panel, }
     if panel.watch_error is Some(err) &&

@@ -6,6 +6,7 @@ import {
 }
 
 // Values
+pub fn update_record(String, Bytes?, before~ : String, after~ : String, change~ : @protocol.PdfTextChange, synced~ : Bool) -> Bytes? raise
 
 // Errors
 
@@ -18,7 +19,7 @@ pub struct FileWrite {
 
 pub(all) enum Outcome {
   Reply(@protocol.EditPdfTextReply)
-  Write(Bytes, Source, @protocol.PdfTypstSync, Array[FileWrite])
+  Write(Bytes, Source, @protocol.PdfTypstSync, Array[FileWrite], @protocol.PdfTextChange?)
 }
 
 #derive(Eq)

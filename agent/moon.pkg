@@ -1,4 +1,7 @@
 import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/openseek/pdf_edits",
   "moonbitlang/openseek/agent_tool/artifact",
   "moonbitlang/openseek/agent_tool/image",
   "moonbitlang/openseek/agent_tool/ptc",
@@ -44,6 +47,7 @@ import {
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/json",
+  "moonbitlang/openseek/pdf_edits",
   "moonbitlang/openseek/testkit/filesystem" @vfs,
   "moonbitlang/openseek/agent_tool/write_scope",
   "moonbitlang/openseek/agent_tool/write",

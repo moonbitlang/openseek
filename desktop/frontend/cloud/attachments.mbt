@@ -7,35 +7,8 @@ pub struct UploadedAttachment {
 }
 
 ///|
-fn Conversation::prompt_content(
-  self : Conversation,
-  draft : @composer.Draft,
-) -> @wire.Content raise RequestError {
-  // Editing a queued message must preserve its already attached source changes.
-  let prior = if self.queue_edit is Some(id) &&
-    self.control is Some(control) &&
-    control.queue.iter().find_first(item => item.id == id) is Some(item) {
-    @mention_context.split_pdf_manual_edits(item.content.text()).0
-  } else {
-    []
-  }
-  prompt_content(
-    draft,
-    pdf_edits=@mention_context.compose_pdf_manual_edits(
-      prior,
-      self.pdf_manual_edits,
-    ),
-  )
-}
-
-///|
-fn prompt_content(
-  draft : @composer.Draft,
-  pdf_edits~ : Array[@mention_context.PdfManualEdit] = [],
-) -> @wire.Content raise RequestError {
-  let parts : Array[@wire.ContentPart] = [
-    Text(@mention_context.prepend_pdf_manual_edits(pdf_edits, draft.prompt())),
-  ]
+fn prompt_content(draft : @composer.Draft) -> @wire.Content raise RequestError {
+  let parts : Array[@wire.ContentPart] = [Text(draft.prompt())]
   for image in draft.images {
     parts.push(
       Image(
