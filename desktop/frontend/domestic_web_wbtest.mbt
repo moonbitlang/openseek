@@ -309,7 +309,7 @@ test "domestic web hides GitHub import and GitHub right panel" {
 }
 
 ///|
-test "domestic Cloud renders ICP and support filing footer with or without an account while overseas omits it" {
+test "domestic Cloud links to the filing, support and about page with or without an account" {
   let dispatch = test_dispatch()
   let domestic_host = is_icp_filing_host(desktop=false, Some("moonbit365.cn"))
   let overseas_host = is_icp_filing_host(desktop=false, Some("moonbit365.com"))
@@ -334,9 +334,17 @@ test "domestic Cloud renders ICP and support filing footer with or without an ac
   }
   assert_true(signed_out_domestic.cloud_icp_filing_visible())
   assert_false(signed_out_overseas.cloud_icp_filing_visible())
-  let signed_out_footer = cloud_icp_filing_view(signed_out_domestic)
-  assert_true(signed_out_footer != @html.nothing)
   assert_true(cloud_icp_filing_view(signed_out_overseas) == @html.nothing)
+  let (_, guest) = account_loaded(
+    dispatch,
+    signed_out_domestic,
+    signed_out_domestic.account_epoch,
+    Ok(None),
+  )
+  let (_, guest_draft) = update_cloud(dispatch, @cloud.Create, guest)
+  assert_true(
+    guest_draft.is_guest && guest_draft.cloud_draft_identity() is Some(_),
+  )
   let signed_in_domestic = {
     ..integrated_cloud_model(),
     is_desktop: false,
@@ -350,14 +358,21 @@ test "domestic Cloud renders ICP and support filing footer with or without an ac
   }
   assert_true(signed_in_domestic.cloud_icp_filing_visible())
   assert_false(signed_in_overseas.cloud_icp_filing_visible())
-  assert_true(cloud_icp_filing_view(signed_in_domestic) != @html.nothing)
   assert_true(cloud_icp_filing_view(signed_in_overseas) == @html.nothing)
   let (_, draft_domestic) = update(
     dispatch,
     CloudAction(@cloud.Create),
     signed_in_domestic,
   )
-  assert_true(cloud_icp_filing_view(draft_domestic) != @html.nothing)
+  for
+    model in [
+      signed_out_domestic, guest_draft, draft_domestic, signed_in_domestic,
+    ] {
+    let footer = cloud_icp_filing_view(model).render_to_string()
+    assert_true(footer.contains("https://beian.miit.gov.cn/"))
+    assert_true(footer.contains("mailto:support@moonbitlang.com"))
+    assert_true(footer.contains("href=\"/about\""))
+  }
   let non_cloud_domestic = {
     ..test_model(),
     is_desktop: false,

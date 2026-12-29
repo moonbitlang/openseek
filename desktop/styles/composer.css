@@ -46,6 +46,13 @@ main>.cloud-icp-filing {
   user-select: none;
 }
 
+/* Keep separators from wrapping onto a separate line on narrow screens. */
+@container main-pane (max-width: 400px) {
+  .cloud-icp-filing-sep {
+    display: none;
+  }
+}
+
 .cloud-icp-filing-inner>a {
   border-radius: var(--radius-inline);
   padding: 0 var(--space-2);

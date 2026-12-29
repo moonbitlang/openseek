@@ -2958,6 +2958,11 @@ fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
 ///|
 fn cloud_icp_filing_view(model : Model) -> @html.Html {
   guard model.cloud_icp_filing_visible() else { return @html.nothing }
+  let separator = @html.span(
+    class="cloud-icp-filing-sep",
+    attrs=@html.Attrs::build().aria_hidden("true"),
+    "·",
+  )
   @html.div(class="cloud-icp-filing", [
     @html.div(class="cloud-icp-filing-inner", [
       @html.a(
@@ -2967,15 +2972,19 @@ fn cloud_icp_filing_view(model : Model) -> @html.Html {
         escape=true,
         "粤ICP备2026176002号",
       ),
-      @html.span(
-        class="cloud-icp-filing-sep",
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        "·",
-      ),
+      separator,
       @html.a(
         href="mailto:support@moonbitlang.com",
         escape=true,
         "support@moonbitlang.com",
+      ),
+      separator,
+      @html.a(
+        href="/about",
+        target=Blank,
+        rel="noopener noreferrer",
+        escape=true,
+        "关于我们",
       ),
     ]),
   ])
