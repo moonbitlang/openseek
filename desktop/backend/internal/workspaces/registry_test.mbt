@@ -278,31 +278,30 @@ async test "reordering workspaces persists order without adding or dropping entr
   @fsx.ensure_dir(unknown)
   @fs.symlink(link_b.to_string(), target=b.to_string())
   ignore(workspaces.initialize())
-  let attached_a = workspaces.add(a.to_string(), _ => ())
-  let attached_b = workspaces.add(b.to_string(), _ => ())
-  let attached_c = workspaces.add(c.to_string(), _ => ())
-  let default_ws = attached_a[0]
-  let ws_a = attached_a[1]
-  let ws_b = attached_b[2]
-  let ws_c = attached_c[3]
+  let default_ws = workspaces.catalog()[0]
+  let ws_a = workspaces.add(a.to_string(), _ => ())
+  let ws_b = workspaces.add(b.to_string(), _ => ())
+  let ws_c = workspaces.add(c.to_string(), _ => ())
+  assert_eq(ws_b.name, "beta")
+  assert_eq(workspaces.add(link_b.to_string(), _ => ()), ws_b)
   // Stale client omits `ws_c`, mentions `unknown`, duplicates `ws_b` via a symlink,
   // and puts `ws_b` before `ws_a`.
-  let committed : Array[Array[@pathx.Absolute]] = []
+  let committed = []
   let reordered = workspaces.reorder(
-    [link_b.to_string(), unknown.to_string(), ws_a.0, ws_b.0],
+    [link_b.to_string(), unknown.to_string(), ws_a.id.0, ws_b.id.0],
     paths => committed.push(paths),
   )
   let expected = [ws_b, ws_a, default_ws, ws_c]
   assert_eq(reordered, expected)
   assert_eq(committed, [expected])
-  assert_eq(workspaces.registered(), expected)
+  assert_eq(workspaces.catalog(), expected)
   // `initialized` stays true so another launch does not re-attach the default.
   assert_true(workspaces.initialize() is None)
   // Control characters in requested paths are rejected without mutating disk.
   assert_true(
     registry_refusal(() => {
-      ignore(workspaces.reorder(["\{ws_a.0}\u{0000}"], _ => ()))
+      ignore(workspaces.reorder(["\{ws_a.id.0}\u{0000}"], _ => ()))
     }).contains("control characters"),
   )
-  assert_eq(workspaces.registered(), expected)
+  assert_eq(workspaces.catalog(), expected)
 }

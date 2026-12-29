@@ -423,7 +423,7 @@ fn Model::host_sidebar_rows(
           None => root.path
           Some(host) => host.name + " · " + root.path
         },
-        label: dev.project_label(root),
+        label: ws.name,
         host,
         activation: if dev.active_store == Some(root) {
           chat_activation

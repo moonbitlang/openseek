@@ -208,9 +208,11 @@ for (const remote of [false, true]) {
     const imports = [];
     let releaseList;
     const catalog = new Promise(resolve => { releaseList = resolve; });
+    const projects = () => app.projects().map(project =>
+      project.id === path ? { ...project, name: repo } : project);
     app.onRpc('workspace.list', async (_, next) => {
       if (remote && app.workspaces.includes(path)) await catalog;
-      return { ...next(), project_names: app.workspaces.includes(path) ? { [path]: repo } : {} };
+      return { ...next(), workspaces: projects() };
     });
     app.onRpc('github.import', async ({ params }) => {
       if (params.op === 'repositories') return { kind: 'repositories', data: {
@@ -223,7 +225,7 @@ for (const remote of [false, true]) {
       // Cover both orderings of the registry event and import reply.
       app.workspaces.push(path);
       if (!remote) await app.emitNative('openseek.workspace.changed', {
-        workspaces: [...app.workspaces], project_names: { [path]: repo },
+        workspaces: projects(),
       });
       return { kind: 'project', id: path, name: repo };
     });

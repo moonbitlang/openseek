@@ -34,7 +34,7 @@ fn GithubPicker::visible_repos(
     (self.owner.is_empty() || self.owner == r.owner) &&
     (query.is_empty() || r.full_name.to_lower().contains(query))
   })
-  if self.selected is Some(repo) &&
+  if self.step.repository() is Some(repo) &&
     !repos.any(r => r.full_name == repo.full_name) {
     repos.push(repo)
   }
@@ -110,17 +110,18 @@ fn GithubPicker::native_form(
         ),
       )
     }
-    if self.branch_repository() is Some(repo) {
+    if self.step is Branches(selection) {
+      let repo = selection.repo
       form.text(repo.full_name)
       form.picker(
         "branch",
         text("Branch", "分支", "分支", "ブランチ", "Rama"),
-        self.branch,
-        self.branches.map(b => (b, b)),
+        selection.selected,
+        selection.choices.map(b => (b, b)),
         value => GithubImport(Branch(value)),
         enabled=!busy,
       )
-      if self.next_branch_page is Some(_) {
+      if selection.next_page is Some(_) {
         form.button(
           "more",
           text(

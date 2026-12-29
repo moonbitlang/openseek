@@ -758,7 +758,7 @@ fn update_session_tray(
           )
         Some(TrayProjectMenu(github_open=true, ..)) if model.github_import
           is Some(p) &&
-          p.branch_repository() is Some(_) =>
+          p.step is Branches(_) =>
           update_github_picker(dispatch, model, BackToRepositories)
         Some(TrayProjectMenu(query~, github_open=true, hover_seq~, ..)) =>
           (
@@ -813,13 +813,11 @@ fn Model::host_device_display_name(
 fn Model::host_projects_for_channel(
   self : Model,
   channel : @interop.ChannelId,
-) -> Array[@common.Uri] {
+) -> Array[Workspace] {
   if self.device_state(channel) is Some(dev) {
-    let list = [
-      for ws in dev.workspaces if !ws.missing && !dev.is_chat_workspace(ws.uri) => {
-        ws.uri
-      }
-    ]
+    let list = dev.workspaces.filter(ws => {
+      !ws.missing && !dev.is_chat_workspace(ws.uri)
+    })
     if !list.is_empty() {
       return list
     }
@@ -830,6 +828,7 @@ fn Model::host_projects_for_channel(
       .find_first(h => h.id == id)
       .bind(h => h.projects.map(parse_ssh_projects))
       .unwrap_or([])
+      .map(uri => Workspace(uri))
   }
   []
 }
@@ -1193,7 +1192,7 @@ fn render_tray_github_subpane(
 
   let busy = p.busy is Some(_)
   let rows : Array[@html.Html] = []
-  if p.branch_repository() is None {
+  if !(p.step is Branches(_)) {
     let refresh_label = @sidebar_messages.text(locale, Refresh)
     rows.push(
       @html.div(class="session-tray-subpane-header", [
@@ -1220,7 +1219,8 @@ fn render_tray_github_subpane(
     )
   }
 
-  if p.branch_repository() is Some(repo) {
+  if p.step is Branches(selection) {
+    let repo = selection.repo
     rows.push(
       tray_option(
         id="session-tray-github-back",
@@ -1236,18 +1236,18 @@ fn render_tray_github_subpane(
     rows.push(
       @html.div(
         class="session-tray-scroll-list",
-        p.branches.map(branch => {
+        selection.choices.map(branch => {
           tray_option(
             title=branch,
             leading=tray_icon(@icons.icon_git_branch),
-            selected=branch == p.branch,
+            selected=branch == selection.selected,
             disabled=busy,
             on_click=gh_emit(Branch(branch)),
           )
         }),
       ),
     )
-    if p.next_branch_page is Some(_) {
+    if selection.next_page is Some(_) {
       rows.push(
         tray_option(
           title=github_text(
@@ -1571,14 +1571,11 @@ fn render_tray_project_popover(
     )
   } else {
     let channel = model.focused
-    for uri in model.host_projects_for_channel(channel) {
+    for ws in model.host_projects_for_channel(channel) {
       add_project(
-        {
-          id: @workspace_types.ProjectId(uri.path),
-          name: model.host_project_label(uri),
-        },
-        Some(uri.path),
-        emit(ChooseHostProject(channel, uri)),
+        { id: ProjectId(ws.uri.path), name: ws.name, },
+        Some(ws.uri.path),
+        emit(ChooseHostProject(channel, ws.uri)),
       )
     }
     if rows.is_empty() {
@@ -1880,7 +1877,11 @@ fn render_editable_session_tray(
         false,
       )
     Some(ExistingProject(_)) if model.active_conversation() is Some(conv) =>
-      (@icons.icon_folder, model.host_project_label(conv.store()), false)
+      (
+        @icons.icon_folder,
+        model.host_project_label(conv.device, conv.store()),
+        false,
+      )
     _ =>
       (
         @icons.icon_folder,

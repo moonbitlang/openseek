@@ -866,20 +866,20 @@ pub async fn list_workspaces(
 ) -> @protocol.WorkspacesReply {
   let catalog = manager.workspaces.catalog()
   let missing = []
-  for path in catalog.paths {
+  for project in catalog {
+    let path = @pathx.Absolute::parse_resource_path(project.id.0)
     let directory = @fsx.is_dir(path.to_path()) catch {
       // An inaccessible directory is not evidence of deletion.
       @os_error.OsError(_, ..) => continue
       error => raise error
     }
     if !directory {
-      missing.push(path.resource_path())
+      missing.push(project.id.0)
     }
   }
   Workspaces(
-    catalog.resource_paths(),
+    catalog,
     missing~,
-    names=catalog.names,
     chat_root=None,
     conversation_workspace=@session_store.conversation_scope(manager.workspaces).map(scope => {
         scope.workspace.resource_path()
@@ -897,12 +897,11 @@ async test "workspace list distinguishes deleted directories from empty projects
   let manager = new_engine_manager("unused", workspaces~)
   let project = root.join("project")
   @fsx.ensure_dir(project.to_path())
-  let paths = workspaces.add(project.0, _ => ())
-  let path = paths[0].resource_path()
+  let path = workspaces.add(project.0, _ => ()).id.0
   @fs.remove(project.0, recursive=true)
   assert_true(
     list_workspaces(manager) is Workspaces([p], missing=[m], ..) &&
-    p == path &&
+    p.id.0 == path &&
     m == path,
   )
   @fsx.ensure_dir(project.to_path())
@@ -915,39 +914,26 @@ async test "workspace list distinguishes deleted directories from empty projects
 pub async fn attach_workspace(
   manager : EngineManager,
   path : String,
-  on_committed : (Array[String], Map[String, String]) -> Unit,
-) -> @protocol.WorkspacesReply {
+  on_committed : (Array[@protocol.Project]) -> Unit,
+) -> @protocol.WorkspaceAddReply {
   let absolute = @pathx.Absolute::parse_resource_path(path)
-  let paths = manager.workspaces.add(absolute.0, catalog => {
-    on_committed(catalog.resource_paths(), catalog.names)
-  })
-  Workspaces(
-    paths.map(path => path.resource_path()),
-    missing=[],
-    names={},
-    chat_root=None,
-    conversation_workspace=None,
-  )
+  Added(manager.workspaces.add(absolute.0, on_committed))
 }
 
 ///|
 pub async fn detach_workspace(
   manager : EngineManager,
   path : String,
-  on_committed : (Array[String]) -> Unit,
+  on_committed : (Array[@protocol.Project]) -> Unit,
 ) -> @protocol.WorkspacesReply {
   let absolute = @pathx.Absolute::parse_resource_path(path)
   manager.workspace_lifecycle_lock.acquire()
   defer manager.workspace_lifecycle_lock.release()
   let workspace = manager.workspaces.expanded_path(absolute.0)
   manager.close_engines_for_workspace(workspace)
-  let paths = manager.workspaces.remove(absolute.0, paths => {
-    on_committed(paths.map(path => path.resource_path()))
-  })
   Workspaces(
-    paths.map(path => path.resource_path()),
+    manager.workspaces.remove(absolute.0, on_committed),
     missing=[],
-    names={},
     chat_root=None,
     conversation_workspace=None,
   )
@@ -957,19 +943,15 @@ pub async fn detach_workspace(
 pub async fn reorder_workspaces(
   manager : EngineManager,
   paths : Array[String],
-  on_committed : (Array[String]) -> Unit,
+  on_committed : (Array[@protocol.Project]) -> Unit,
 ) -> @protocol.WorkspacesReply {
   let raw_paths : Array[String] = []
   for path in paths {
     raw_paths.push(@pathx.Absolute::parse_resource_path(path).0)
   }
-  let updated = manager.workspaces.reorder(raw_paths, ordered => {
-    on_committed(ordered.map(path => path.resource_path()))
-  })
   Workspaces(
-    updated.map(path => path.resource_path()),
+    manager.workspaces.reorder(raw_paths, on_committed),
     missing=[],
-    names={},
     chat_root=None,
     conversation_workspace=None,
   )
@@ -1851,7 +1833,7 @@ async test "workspace detach refuses a running conversation without hiding it" {
   let sink = EventSink(_ => ())
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
-    ignore(attach_workspace(manager, workspace.to_string(), (_, _) => ()))
+    ignore(attach_workspace(manager, workspace.to_string(), _ => ()))
     let reply = start_run(
       sink,
       manager,
@@ -1927,7 +1909,7 @@ async test "workspace detach drains an idle writer and its follower first" {
   let sink = EventSink(event => events.push(event))
   @async.with_task_group(group => {
     serve_until_pumping(actor, manager, sink, group~)
-    ignore(attach_workspace(manager, workspace.to_string(), (_, _) => ()))
+    ignore(attach_workspace(manager, workspace.to_string(), _ => ()))
     let reply = start_run(
       sink,
       manager,

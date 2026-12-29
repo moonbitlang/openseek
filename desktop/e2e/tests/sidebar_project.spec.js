@@ -31,8 +31,8 @@ test('a missing local project cannot start a chat but can still be detached', as
   app.onRpc('workspace.list', (_, next) => ({ ...next(), missing: ['/gone'] }));
   app.onRpc('workspace.remove', async ({ params }) => {
     app.workspaces = app.workspaces.filter(path => path !== params.path);
-    await app.emitNative('openseek.workspace.changed', { workspaces: app.workspaces });
-    return { workspaces: app.workspaces };
+    await app.emitNative('openseek.workspace.changed', { workspaces: app.projects() });
+    return { workspaces: app.projects() };
   });
   await app.install();
   await app.installNative();

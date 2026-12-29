@@ -61,21 +61,44 @@ fn request(
   epoch : Int32,
   target~ : Target,
 ) -> @cmd.Cmd {
-  let (path, command, id, attempt) = match operation {
-    List => ("list", None, None, None)
-    Connect(id) =>
-      ("connect", Some(@commands.connectors_connect), Some(id), None)
-    Disconnect(id) =>
-      ("disconnect", Some(@commands.connectors_disconnect), Some(id), None)
-    Poll(id, attempt) =>
-      ("poll", Some(@commands.connectors_poll), Some(id), Some(attempt))
-    Cancel(id, attempt) =>
-      ("cancel", Some(@commands.connectors_cancel), Some(id), Some(attempt))
+  fn action(
+    path : String,
+    command : @commands.Command[
+      @protocol.ConnectorRequest,
+      @protocol.ConnectorReply,
+    ],
+    id : String,
+    attempt : String?,
+  ) -> @cmd.Cmd {
+    target.send(emit, epoch, path, command, { id, attempt, }, id~)
   }
-  let payload : @protocol.ConnectorRequest = { id: id.unwrap_or(""), attempt, }
+  match operation {
+    List =>
+      target.send(emit, epoch, "list", @commands.connectors_list, NoPayload)
+    Connect(id) => action("connect", @commands.connectors_connect, id, None)
+    Disconnect(id) =>
+      action("disconnect", @commands.connectors_disconnect, id, None)
+    Poll(id, attempt) =>
+      action("poll", @commands.connectors_poll, id, Some(attempt))
+    Cancel(id, attempt) =>
+      action("cancel", @commands.connectors_cancel, id, Some(attempt))
+  }
+}
+
+///|
+fn[P : ToJson] Target::send(
+  self : Target,
+  emit : @cmd.Emit[Msg],
+  epoch : Int32,
+  path : String,
+  command : @commands.Command[P, @protocol.ConnectorReply],
+  payload : P,
+  id? : String,
+) -> @cmd.Cmd {
   @cmd.perform(reply => emit(Received(epoch, id, reply)), () => {
     try {
-      match target {
+      match self {
+        Host(channel) => @interop.bridge_request(channel, command, payload)
         Cloud(token) =>
           @json.from_json(
             @cloud_client.request(
@@ -86,16 +109,6 @@ fn request(
               body=payload.to_json(),
             ),
           )
-        Host(channel) =>
-          match command {
-            None =>
-              @interop.bridge_request(
-                channel,
-                @commands.connectors_list,
-                @protocol.NoPayload,
-              )
-            Some(command) => @interop.bridge_request(channel, command, payload)
-          }
       }
     } catch {
       error =>
@@ -130,28 +143,14 @@ pub fn update(
     Connect(id) | Disconnect(id) => {
       guard state.operation is Idle else { return (@cmd.none, state) }
       let epoch = state.epoch + 1
-      let connecting = msg is Connect(_)
+      let (operation, progress) : (Request, Operation) = if msg is Connect(_) {
+        (Connect(id), Starting(id))
+      } else {
+        (Disconnect(id), Changing(id))
+      }
       (
-        request(
-          emit,
-          if connecting {
-            Connect(id)
-          } else {
-            Disconnect(id)
-          },
-          epoch,
-          target~,
-        ),
-        {
-          ..state,
-          epoch,
-          error: None,
-          operation: if connecting {
-            Starting(id)
-          } else {
-            Changing(id)
-          },
-        },
+        request(emit, operation, epoch, target~),
+        { ..state, epoch, error: None, operation: progress, },
       )
     }
     Cancel => {

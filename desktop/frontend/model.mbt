@@ -1287,6 +1287,7 @@ priv struct ApprovalMirror {
 #derive(Eq)
 priv struct Workspace {
   uri : @common.Uri
+  name : String
   missing : Bool
   // This workspace's worktree registry rows, refreshed with the project list
   // and replaced wholesale by `worktree.changed`. `None` until the first
@@ -1302,10 +1303,17 @@ priv struct Workspace {
 ///|
 fn Workspace::Workspace(
   uri : @common.Uri,
+  name? : String,
   worktrees? : WorkspaceWorktrees,
   settings? : WorkspaceSettings,
 ) -> Workspace {
-  { uri, missing: false, worktrees, settings, }
+  {
+    uri,
+    name: name.unwrap_or_else(() => @resource.label(uri)),
+    missing: false,
+    worktrees,
+    settings,
+  }
 }
 
 ///|
@@ -1374,12 +1382,11 @@ priv struct DeviceState {
   // worktree registry and settings mirrors. The sidebar shows one section per
   // entry.
   workspaces : Array[Workspace]
-  project_names : Map[String, String]
   project_catalog : Result[Unit, String]?
   // A live run named a store before workspace.list could identify it.
   retry_runs_after_catalog : Bool
   // Latest registry broadcast while the host's store metadata is in flight.
-  projects_before_list : (Array[@common.Uri], Result[@common.Uri, String]?)?
+  projects_before_list : (Array[Workspace], Result[@common.Uri, String]?)?
   chat_root : Result[@common.Uri, String]?
   // Host-issued session store identifier. It is never a registered project or a file root.
   conversation_workspace : @common.Uri?
@@ -1478,7 +1485,6 @@ fn empty_device_state(
     archive_overrides: [],
     session_pull_requests: {},
     workspaces: [],
-    project_names: {},
     project_catalog: None,
     retry_runs_after_catalog: false,
     projects_before_list: None,
@@ -2060,14 +2066,7 @@ priv enum AccountLogin {
 #derive(Eq)
 priv enum ProjectAdoption {
   Importing(GithubImportContext)
-  // Registration can canonicalize the picked path. Pair its reply by the
-  // exact requested spelling and resolve against the pre-add snapshot.
-  Registering(
-    @interop.ChannelId,
-    requested~ : String,
-    picked~ : @common.Uri,
-    known~ : Array[@common.Uri],
-  )
+  Registering(@interop.ChannelId, requested~ : String)
   AwaitingCatalog(@interop.ChannelId, @common.Uri)
 }
 
@@ -2867,8 +2866,7 @@ priv enum DeviceMsg {
   // generations are required: reconnect rejects a dead socket, while request
   // generation rejects an older reply from the current connection.
   ProjectsLoaded(
-    names~ : Map[String, String],
-    Array[@common.Uri],
+    Array[Workspace],
     missing~ : Array[@common.Uri],
     conversation_workspace~ : @common.Uri?,
     chat_root~ : Result[@common.Uri, String]?,
@@ -2887,18 +2885,9 @@ priv enum DeviceMsg {
   )
   // The host's canonical post-commit registry broadcast. Every client adopts
   // the same list in durable write order and invalidates older list replies.
-  ProjectsChanged(
-    names~ : Map[String, String],
-    Array[@common.Uri],
-    chat_root~ : Result[@common.Uri, String]?,
-  )
-  // Our own `workspace.add`'s reply: the canonical list right after the
-  // commit, produced under the registry lock. `added` echoes the request's
-  // directory, pairing the reply with the confirm that sent it — a reply
-  // for a superseded confirm must not resolve the current pending. It only
-  // resolves identity and never touches the fenced list state; an empty
-  // list means the reply could not be read as resources.
-  ProjectAddCommitted(added~ : String, paths~ : Array[@common.Uri])
+  ProjectsChanged(Array[Workspace], chat_root~ : Result[@common.Uri, String]?)
+  // Pair the canonical project with the request that registered it.
+  ProjectAddCommitted(requested~ : String, Workspace)
   ProjectFailed(String)
   ProjectReorderFailed(
     message~ : String,
@@ -3650,12 +3639,28 @@ fn DeviceState::map_workspace(
 fn DeviceState::with_workspaces(
   self : DeviceState,
   uris : Array[@common.Uri],
+) -> DeviceState {
+  {
+    ..self,
+    workspaces: uris.map(uri => {
+      self.workspace(uri).unwrap_or_else(() => Workspace(uri))
+    }),
+  }
+}
+
+///|
+fn DeviceState::with_catalog(
+  self : DeviceState,
+  projects : Array[Workspace],
   missing? : Array[@common.Uri],
 ) -> DeviceState {
-  let workspaces = uris.map(uri => {
-    let ws = self.workspace(uri).unwrap_or(Workspace(uri))
+  let workspaces = projects.map(project => {
+    let ws = match self.workspace(project.uri) {
+      Some(old) => { ..old, name: project.name, }
+      None => project
+    }
     match missing {
-      Some(paths) => { ..ws, missing: paths.contains(uri), }
+      Some(paths) => { ..ws, missing: paths.contains(ws.uri), }
       None => ws
     }
   })

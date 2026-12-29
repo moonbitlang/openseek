@@ -223,7 +223,12 @@ test "disconnect cancels a pending SSH project switch before the reconnect catal
     active_session: "previous",
     conversations: [empty_conversation(channel, "previous", old)],
   }
-  let (_, waiting) = open_registered_project(dispatch, model, channel, target)
+  let (_, waiting) = open_registered_project(
+    dispatch,
+    model,
+    channel,
+    Workspace(target),
+  )
   assert_true(waiting.composer_input().presentation.disabled)
   let (_, lost) = update(
     dispatch,
@@ -239,8 +244,7 @@ test "disconnect cancels a pending SSH project switch before the reconnect catal
     FromDevice(
       channel,
       ProjectsLoaded(
-        names={},
-        [old, target],
+        [Workspace(old), Workspace(target)],
         missing=[],
         chat_root=None,
         conversation_workspace=None,

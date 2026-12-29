@@ -13,7 +13,7 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 38
+pub const HostProtocolRevision : Int32 = 39
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
@@ -3046,6 +3046,14 @@ pub fn WorkflowEntryPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for WorkflowEntryPayload
 pub impl @json.ToJson for WorkflowEntryPayload
 
+#derive(Eq, @debug.Debug)
+pub(all) enum WorkspaceAddReply {
+  Added(@moonbitlang/moonbit365_workspace/types.Project)
+  WorkspaceError(String)
+}
+pub impl @json.FromJson for WorkspaceAddReply
+pub impl @json.ToJson for WorkspaceAddReply
+
 #derive(@json.FromJson, @json.ToJson)
 pub(all) struct WorkspaceChange {
   path : String
@@ -3100,8 +3108,7 @@ pub impl @json.ToJson for WorkspaceSettingsSetPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkspacesChangedPayload {
-  names : Map[String, String]
-  workspaces : Array[String]
+  workspaces : Array[@moonbitlang/moonbit365_workspace/types.Project]
   chat_root : ChatWorkspaceRoot?
 }
 pub fn WorkspacesChangedPayload::to_json(Self) -> @json.Json
@@ -3110,7 +3117,7 @@ pub impl @json.ToJson for WorkspacesChangedPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WorkspacesReply {
-  Workspaces(Array[String], missing~ : Array[String], names~ : Map[String, String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
+  Workspaces(Array[@moonbitlang/moonbit365_workspace/types.Project], missing~ : Array[String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
   WorkspaceError(String)
 }
 pub fn WorkspacesReply::to_json(Self) -> @json.Json
@@ -3229,6 +3236,8 @@ pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonPackageGraphRep
 pub using @openseek_schedules {type PauseReason}
 
 pub using @openseek_protocol {type PendingUserQuestion}
+
+pub using @moonbitlang/moonbit365_workspace/types {type Project}
 
 pub using @openseek_schedules {type ScheduleAction}
 

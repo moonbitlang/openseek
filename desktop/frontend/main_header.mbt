@@ -57,11 +57,7 @@ fn Model::conversation_heading(
         icon(icon_folder),
         @html.span(
           class="topbar-workspace-label",
-          self
-          .device_state(channel)
-          .map_or(@resource.label(workspace), dev => {
-            dev.project_label(workspace)
-          }),
+          self.host_project_label(channel, workspace),
         ),
         @html.span(
           class="topbar-workspace-separator",

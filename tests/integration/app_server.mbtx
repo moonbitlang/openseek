@@ -159,7 +159,13 @@ fn main {
             "https://github.com/settings/connections/applications/",
           ),
         )
-        ignore(request(ws, 2, "workspace.add", { "path": root + "/workspace" }))
+        let added = request(ws, 2, "workspace.add", {
+          "path": root + "/workspace",
+        })
+        assert_eq(added, {
+          "id": Json(root + "/workspace"),
+          "name": "workspace",
+        })
         ignore(
           request(ws, 3, "settings.set", {
             "provider": "custom",
@@ -198,7 +204,12 @@ fn main {
           } else {
           fail(catalog.stringify())
         }
-        assert_false(projects.contains(Json(group)))
+        assert_true(projects.contains(added))
+        assert_false(
+          projects.any(project => {
+            project is { "id": String(id), .. } && id == group
+          }),
+        )
         let draft = request(ws, 6, "conversation.workspace", {
           "session": independent,
         })

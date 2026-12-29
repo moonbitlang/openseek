@@ -1232,16 +1232,14 @@ pub(all) struct SessionChangedPayload {
 ///|
 #derive(Debug, Eq)
 pub(all) struct WorkspacesChangedPayload {
-  names : Map[String, String]
-  workspaces : Array[String]
+  workspaces : Array[@workspace.Project]
   chat_root : ChatWorkspaceRoot?
 }
 
 ///|
 pub impl ToJson for WorkspacesChangedPayload with fn to_json(self) {
-  let fields : Map[String, Json] = { "workspaces": Json(self.workspaces) }
-  if !self.names.is_empty() {
-    fields["project_names"] = ToJson::to_json(self.names)
+  let fields : Map[String, Json] = {
+    "workspaces": Json(self.workspaces.map(project => WireProject(project))),
   }
   if self.chat_root is Some(root) {
     fields["chat_root"] = root.to_json()
@@ -1261,8 +1259,7 @@ pub impl FromJson for WorkspacesChangedPayload with fn from_json(json, path) {
     )
   }
   {
-    workspaces: @json.from_json(listed),
-    names: decode_project_names(fields),
+    workspaces: decode_projects(listed, path.add_key("workspaces")),
     chat_root: decode_chat_workspace_root(object),
   }
 }
@@ -1490,7 +1487,7 @@ pub impl ToJson for SettingsStatusPayload with fn to_json(self) {
 /// with no compatibility layer for older ones: increment this whenever a host
 /// command, reply or event changes incompatibly, and a browser shows a
 /// mismatched host as unavailable before sending it any request.
-pub const HostProtocolRevision : Int32 = 38
+pub const HostProtocolRevision : Int32 = 39
 
 ///|
 /// Immutable identity of the installed desktop package. The native host reads
@@ -3241,13 +3238,3 @@ pub extend ProviderPatch with ToJson::{to_json}
 
 ///|
 pub extend ProviderStatus with ToJson::{to_json}
-
-///|
-fn decode_project_names(
-  fields : Map[String, Json],
-) -> Map[String, String] raise @json.JsonDecodeError {
-  match fields.get("project_names") {
-    None => {}
-    Some(value) => @json.from_json(value)
-  }
-}

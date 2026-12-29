@@ -700,7 +700,7 @@ test "a straggler reply for a detached workspace is rejected" {
   // under, so the numeric fence alone resets to -1.
   let (_, detached) = update_dev(
     dispatch,
-    ProjectsChanged(names={}, [], chat_root=None),
+    ProjectsChanged([], chat_root=None),
     seen,
   )
   assert_true(detached.dev().workspaces.is_empty())
@@ -805,7 +805,7 @@ test "detaching a workspace closes its settings dialog" {
   }
   let (_, adopted) = update_dev(
     dispatch,
-    ProjectsChanged(names={}, [kept], chat_root=None),
+    ProjectsChanged([Workspace(kept)], chat_root=None),
     model,
   )
   assert_true(adopted.workspace_settings_dialog is None)
@@ -823,8 +823,7 @@ test "detaching a workspace closes its settings dialog" {
   let (_, retained) = update_dev(
     dispatch,
     ProjectsChanged(
-      names={},
-      [@interop.ChannelId::Local.test_project(), kept],
+      [Workspace(@interop.ChannelId::Local.test_project()), Workspace(kept)],
       chat_root=None,
     ),
     staying,

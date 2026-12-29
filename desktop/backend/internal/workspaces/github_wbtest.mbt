@@ -9,46 +9,33 @@ async test "import reopens a managed checkout without touching files, even after
     clones += 1
     @fsx.write_text(@pathx.Path(dir).join("draft"), "uncommitted")
   }
-  let path = registry.import_repository(
+  let imported = registry.import_repository(
     "org/core",
     Some("main"),
-    (_, _) => (),
+    _ => (),
     clone,
   )
+  let path = @pathx.Absolute::parse_resource_path(imported.id.0)
   let again = Registry(home=Path(temp))
-  let second = again.import_repository(
-    "Org/Core",
-    Some("dev"),
-    (_, _) => (),
-    clone,
-  )
-  assert_eq(second, path)
-  assert_eq(again.catalog().names.get(path.resource_path()), Some("org/core"))
+  let second = again.import_repository("Org/Core", Some("dev"), _ => (), clone)
+  assert_eq(second, imported)
+  assert_eq(again.catalog(), [imported])
+  assert_eq(imported.name, "org/core")
   ignore(again.remove(path.0, _ => ()))
   let reopened = Registry(home=Path(temp))
-  let mut restored_name = None
-  ignore(
-    reopened.add(path.0, catalog => {
-      restored_name = catalog.names.get(path.resource_path())
-    }),
-  )
-  assert_eq(restored_name, Some("org/core"))
+  assert_eq(reopened.add(path.0, _ => ()), imported)
   ignore(reopened.remove(path.0, _ => ()))
   let unused : async () -> @connectors.GithubAuth = () => {
     fail("unexpected credential lookup")
   }
   let selection = reopened.github_import(
     Branches("org/core", 1),
-    (_, _) => (),
+    _ => (),
     auth=unused,
   )
   assert_true(selection is Detached)
   assert_true(reopened.registered().is_empty())
-  let third = reopened.github_import(
-    Reopen("org/core"),
-    (_, _) => (),
-    auth=unused,
-  )
+  let third = reopened.github_import(Reopen("org/core"), _ => (), auth=unused)
   guard third is Project(project) else { fail("expected existing project") }
   assert_eq(project.id.0, path.resource_path())
   assert_true(reopened.registered().contains(path))
@@ -63,7 +50,7 @@ async test "failed GitHub checkout leaves no project or partial files" {
   let registry = Registry(home=Path(temp))
   let mut attempted = ""
   let result = Some(
-    registry.import_repository("org/core", Some("main"), (_, _) => (), (_, dir) => {
+    registry.import_repository("org/core", Some("main"), _ => (), (_, dir) => {
       attempted = dir
       @fsx.write_text(@pathx.Path(dir).join("partial"), "partial")
       raise WorkspaceError("interrupted")
@@ -82,21 +69,20 @@ async test "a detached checkout deleted before reopening is not replaced with a 
   let temp = @fs.tmpdir(prefix="github-project-")
   defer @fs.remove(temp, recursive=true)
   let registry = Registry(home=Path(temp))
-  let path = registry.import_repository(
-    "org/core",
-    Some("main"),
-    (_, _) => (),
-    (_, _) => (),
-  )
+  let imported = registry.import_repository("org/core", Some("main"), _ => (), (
+    _,
+    _,
+  ) => ())
+  let path = @pathx.Absolute::parse_resource_path(imported.id.0)
   ignore(registry.remove(path.0, _ => ()))
-  let selection = registry.github_import(
-    Branches("org/core", 1),
-    (_, _) => (),
-    auth=() => { connector_id: "fixture", client_id: "fixture", token: None, },
-  )
+  let selection = registry.github_import(Branches("org/core", 1), _ => (), auth=() => {
+    connector_id: "fixture",
+    client_id: "fixture",
+    token: None,
+  })
   assert_true(selection is Detached)
   @fs.remove(path.0, recursive=true)
-  let reply = registry.github_import(Reopen("org/core"), (_, _) => (), auth=() => {
+  let reply = registry.github_import(Reopen("org/core"), _ => (), auth=() => {
     connector_id: "fixture",
     client_id: "fixture",
     token: None,

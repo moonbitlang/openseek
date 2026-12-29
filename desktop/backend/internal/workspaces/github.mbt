@@ -2,7 +2,7 @@
 async fn Registry::imported(
   self : Registry,
   repo : String,
-) -> (@pathx.Absolute, Bool)? {
+) -> (@pathx.Absolute, @protocol.Project?)? {
   self.lock.acquire()
   defer self.lock.release()
   let snapshot = self.read_registry_unlocked()
@@ -10,7 +10,12 @@ async fn Registry::imported(
     if source.to_lower() == repo.to_lower() &&
       @pathx.Path(path).to_absolute() is Some(dir) &&
       @fsx.is_dir(dir.to_path()) {
-      return Some((dir, snapshot.workspaces.contains(dir)))
+      let attached = if snapshot.workspaces.contains(dir) {
+        Some(snapshot.project(dir))
+      } else {
+        None
+      }
+      return Some((dir, attached))
     }
   }
   None
@@ -21,9 +26,9 @@ async fn Registry::import_repository(
   self : Registry,
   repo : String,
   branch : String?,
-  on_committed : (Array[String], Map[String, String]) -> Unit,
+  on_committed : (Array[@protocol.Project]) -> Unit,
   clone : async (String, String) -> Unit,
-) -> @pathx.Absolute {
+) -> @protocol.Project {
   guard repo.split("/").to_array() is [owner, name] &&
     !(owner is ("" | "." | "..")) &&
     !(name is ("" | "." | "..")) &&
@@ -45,22 +50,18 @@ async fn Registry::import_repository(
   )
   defer lock.release()
   let mut committed = false
-  async fn attach(path : @pathx.Absolute, source : String) -> @pathx.Absolute {
-    let path = canonical_path(path)
-    ignore(
-      self.add(
-        path.0,
-        catalog => {
-          committed = true
-          on_committed(catalog.resource_paths(), catalog.names)
-        },
-        github=source,
-      ),
+  async fn attach(path : @pathx.Absolute) -> @protocol.Project {
+    self.add(
+      path.0,
+      projects => {
+        committed = true
+        on_committed(projects)
+      },
+      github=repo,
     )
-    path
   }
   if self.imported(repo) is Some((path, _)) {
-    return attach(path, repo)
+    return attach(path)
   }
   guard branch is Some(branch) else { raise @repository.NotFound }
   let folder = parent.join(Relative(@uuid.mint()))
@@ -73,32 +74,29 @@ async fn Registry::import_repository(
   })
   @fs.mkdir(dir.0)
   clone(branch, dir.0)
-  attach(dir, repo)
+  attach(dir)
 }
 
 ///|
 pub async fn Registry::github_import(
   self : Registry,
   request : @protocol.GithubImportRequest,
-  on_committed : (Array[String], Map[String, String]) -> Unit,
+  on_committed : (Array[@protocol.Project]) -> Unit,
   auth~ : async () -> @connectors.GithubAuth,
 ) -> @protocol.GithubImportReply {
-  fn project(
-    path : @pathx.Absolute,
-    name : String,
-  ) -> @protocol.GithubImportReply raise {
-    Project({ id: ProjectId(path.resource_path()), name, })
-  }
   async fn checkout(
     repo : String,
     branch : String?,
   ) -> @protocol.GithubImportReply {
-    let path = self.import_repository(repo, branch, on_committed, (branch, dir) => {
+    let project = self.import_repository(repo, branch, on_committed, (
+      branch,
+      dir,
+    ) => {
       let token = auth().token
       guard token is Some(token) else { raise @repository.AccessDenied(None) }
       @repository.clone_branch(repo, branch~, directory=dir, token~)
     })
-    project(path, repo)
+    Project(project)
   }
   try {
     match request {
@@ -117,9 +115,9 @@ pub async fn Registry::github_import(
         })
       }
       Branches(repo, page) =>
-        if page == 1 && self.imported(repo) is Some((path, attached)) {
-          if attached {
-            project(path, repo)
+        if page == 1 && self.imported(repo) is Some((_, attached)) {
+          if attached is Some(project) {
+            Project(project)
           } else {
             Detached
           }

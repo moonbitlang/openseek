@@ -201,7 +201,7 @@ pub let workspace_list : Command[
 ///|
 pub let workspace_add : Command[
   @protocol.WorkspacePayload,
-  @protocol.WorkspacesReply,
+  @protocol.WorkspaceAddReply,
 ] = Command("workspace.add")
 
 ///|

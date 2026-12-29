@@ -214,7 +214,6 @@ test "leaving an empty owner retires its temporary dock before returning" {
     dispatch,
     on_home(
       ProjectsLoaded(
-        names={},
         [],
         missing=[],
         conversation_workspace=None,

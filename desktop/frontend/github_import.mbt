@@ -22,11 +22,25 @@ priv struct GithubPicker {
   repos : Array[@github_types.Repository]
   query : String
   owner : String
-  selected : @github_types.Repository?
-  branches : Array[String]
-  next_branch_page : Int32?
-  branch : String
+  step : PickerStep
   error : String?
+}
+
+///|
+#derive(Eq)
+priv enum PickerStep {
+  Repositories
+  LoadingBranches(@github_types.Repository)
+  Branches(BranchSelection)
+}
+
+///|
+#derive(Eq)
+priv struct BranchSelection {
+  repo : @github_types.Repository
+  choices : Array[String]
+  selected : String
+  next_page : Int32?
 }
 
 ///|
@@ -49,10 +63,11 @@ priv enum GithubPickerMsg {
 }
 
 ///|
-fn GithubPicker::branch_repository(
-  self : GithubPicker,
-) -> @github_types.Repository? {
-  self.selected.filter(_ => !self.branches.is_empty())
+fn PickerStep::repository(self : PickerStep) -> @github_types.Repository? {
+  match self {
+    Repositories => None
+    LoadingBranches(repo) | Branches({ repo, .. }) => Some(repo)
+  }
 }
 
 ///|
@@ -142,10 +157,10 @@ fn GithubPicker::list_reply(
     connected: result.connected,
     connector_id: result.connector_id,
     loading_repos: result.has_more,
-    selected: if result.connected {
-      self.selected
+    step: if result.connected {
+      self.step
     } else {
-      None
+      Repositories
     },
     authorize: result.authorize_url.bind(github_link),
     sso: match result.sso_url {
@@ -184,10 +199,7 @@ fn GithubPicker::fresh(
     repos: [],
     query: "",
     owner: "",
-    selected: None,
-    branches: [],
-    next_branch_page: None,
-    branch: "",
+    step: Repositories,
     error: None,
   }
 }
@@ -278,26 +290,37 @@ fn update_github_picker(
           open_github_project(dispatch, model, context.host, project)
         (Branches(repo, 1), Ok(Detached)) if context.host is Some(_) =>
           p.load(Reopen(repo), dispatch, model)
-        (Branches(_, page), Ok(Branches(result))) if p.selected is Some(repo) => {
+        (Branches(_, page), Ok(Branches(result))) => {
+          let (repo, choices, selected) = match p.step {
+            LoadingBranches(repo) =>
+              (repo, [repo.default_branch], repo.default_branch)
+            Branches(selection) =>
+              (selection.repo, selection.choices, selection.selected)
+            Repositories => return save(p)
+          }
           let rows = result.branches.filter(b => b != repo.default_branch)
           save({
             ..p,
-            branches: (if page == 1 {
-              [repo.default_branch]
-            } else {
-              p.branches
-            }) +
-            rows,
-            next_branch_page: if result.has_more {
-              Some(page + 1)
-            } else {
-              None
-            },
+            step: Branches({
+              repo,
+              selected,
+              choices: choices + rows,
+              next_page: if result.has_more {
+                Some(page + 1)
+              } else {
+                None
+              },
+            }),
           })
         }
         _ =>
           save({
             ..p,
+            step: if request is Branches(_, 1) {
+              Repositories
+            } else {
+              p.step
+            },
             error: Some(github_reply_error(model.locale, reply)),
             sso: match reply {
               Ok(Failed(403, Some(url))) => github_link(url)
@@ -307,40 +330,34 @@ fn update_github_picker(
       }
     }
     _ if p.busy is Some(_) => (@cmd.none, model)
-    BackToRepositories =>
-      save({
-        ..p,
-        selected: None,
-        branch: "",
-        branches: [],
-        next_branch_page: None,
-        error: None,
-      })
+    BackToRepositories => save({ ..p, step: Repositories, error: None, })
     Refresh if p.loading_repos => (@cmd.none, model)
     Refresh => p.load(Repositories(1), dispatch, model)
-    Search(query) => save({ ..p, query, selected: None, branch: "", })
-    Owner(owner) => save({ ..p, owner, selected: None, branch: "", })
+    Search(query) => save({ ..p, query, step: Repositories, })
+    Owner(owner) => save({ ..p, owner, step: Repositories, })
     Select(repo) =>
-      {
-        ..p,
-        selected: Some(repo),
-        branch: repo.default_branch,
-        branches: [],
-        sso: None,
-        next_branch_page: None,
-      }.load(Branches(repo.full_name, 1), dispatch, model)
-    Branch(branch) => save({ ..p, branch, })
-    MoreBranches =>
-      if p.branch_repository() is Some(repo) && p.next_branch_page is Some(page) {
-        p.load(Branches(repo.full_name, page), dispatch, model)
-      } else {
-        (@cmd.none, model)
-      }
-    Confirm => {
-      guard p.branch_repository() is Some(repo) && p.branches.contains(p.branch) else {
+      { ..p, step: LoadingBranches(repo), sso: None, }.load(
+        Branches(repo.full_name, 1),
+        dispatch,
+        model,
+      )
+    Branch(branch) => {
+      guard p.step is Branches(selection) && selection.choices.contains(branch) else {
         return (@cmd.none, model)
       }
-      p.load(Import(repo.full_name, p.branch), dispatch, model)
+      save({ ..p, step: Branches({ ..selection, selected: branch, }), })
+    }
+    MoreBranches => {
+      guard p.step is Branches({ repo, next_page: Some(page), .. }) else {
+        return (@cmd.none, model)
+      }
+      p.load(Branches(repo.full_name, page), dispatch, model)
+    }
+    Confirm => {
+      guard p.step is Branches({ repo, selected, .. }) else {
+        return (@cmd.none, model)
+      }
+      p.load(Import(repo.full_name, selected), dispatch, model)
     }
   }
 }
@@ -394,7 +411,16 @@ fn finish_github_import(
   let model = if picker is Some(p) {
     {
       ..model,
-      github_import: Some({ ..p, busy: None, error: Some(message), }),
+      github_import: Some({
+        ..p,
+        step: if p.step is LoadingBranches(_) {
+          Repositories
+        } else {
+          p.step
+        },
+        busy: None,
+        error: Some(message),
+      }),
     }
   } else {
     model
@@ -413,23 +439,13 @@ fn open_github_project(
   let closed = { ..model, github_import: None, select_menu: None, }
   let id = project.id.0
   if host is Some(channel) {
-    guard @resource.of_path(channel, id) is Some(root) else {
+    guard Workspace::from_project(channel, project) is Some(target) else {
       return closed.notify_error(
         dispatch,
         github_failure(model.locale, Malformed),
       )
     }
-    guard closed.device_state(channel) is Some(dev) else {
-      return (@cmd.none, closed)
-    }
-    let names = dev.project_names.copy()
-    names[root.path] = project.name
-    return open_registered_project(
-      dispatch,
-      closed.replace_device({ ..dev, project_names: names, }),
-      channel,
-      root,
-    )
+    return open_registered_project(dispatch, closed, channel, target)
   }
   guard closed.cloud_account() is Some(account) else {
     return (@cmd.none, closed)
@@ -558,13 +574,13 @@ fn github_import_dialog(
   )
   let branch = @select.component(
     input.map(active => {
-      guard active is Some((model, p)) && p.selected is Some(_) else {
+      guard active is Some((model, p)) && p.step is Branches(selection) else {
         return None
       }
       Some(@select.Input::{
         label: github_branch_label(model.locale),
-        selected: p.branch,
-        choices: p.branches.map(value => @select.Choice::{
+        selected: selection.selected,
+        choices: selection.choices.map(value => @select.Choice::{
           value,
           key: value,
           label: value,
@@ -644,7 +660,8 @@ fn github_import_view(
     )
     let repos = p.visible_repos()
     let rows = repos.map(r => {
-      let selected = p.selected is Some(repo) && r.full_name == repo.full_name
+      let selected = p.step.repository() is Some(repo) &&
+        r.full_name == repo.full_name
       @ui.picker_row(
         r.full_name,
         @icons.icon(@icons.icon_github),
@@ -691,9 +708,9 @@ fn github_import_view(
   } else if p.loading_repos {
     body.push(@project_picker.picker_empty(loading))
   }
-  if p.branch_repository() is Some(_) {
+  if p.step is Branches(selection) {
     let branch_controls = [@html.span(github_branch_label(locale)), branch]
-    if p.next_branch_page is Some(_) {
+    if selection.next_page is Some(_) {
       branch_controls.push(
         @rui.button(
           variant=Ghost,
@@ -812,7 +829,7 @@ fn github_import_view(
     footer=@rui.dialog_footer(class="picker-footer", [
       @html.div(
         class="picker-current-location",
-        if p.selected is Some(repo) {
+        if p.step.repository() is Some(repo) {
           [
             @html.span(class="picker-current-label", repo_label),
             @html.span(class="picker-current-path", repo.full_name),
@@ -829,7 +846,7 @@ fn github_import_view(
           text("Cancel", "取消", "取消", "キャンセル", "Cancelar"),
         ),
         @rui.button(
-          disabled=busy || p.branch_repository() is None,
+          disabled=busy || !(p.step is Branches(_)),
           on_click=emit(Confirm),
           caption,
         ),
@@ -855,4 +872,43 @@ test "Cloud import requires the GitHub skill's OAuth server" {
   assert_false(picker.matches_connector({ ..row, skill: "notes", }))
   assert_false(picker.matches_connector({ ..row, name: "notes", }))
   assert_false(picker.matches_connector({ ..row, auth: "helper", }))
+}
+
+///|
+test "GitHub branch pagination keeps the choice until the repository changes" {
+  let dispatch = test_dispatch()
+  let model = test_model()
+  let picker = GithubPicker::fresh(model, Some(Local))
+  let repo : @github_types.Repository = {
+    full_name: "org/one",
+    owner: "org",
+    owner_type: "Organization",
+    default_branch: "main",
+  }
+  fn step(model, msg) {
+    update_github_picker(dispatch, model, msg).1
+  }
+  fn page(number, branches, more) -> GithubPickerMsg {
+    Received(
+      picker.context,
+      Branches(repo.full_name, number),
+      Ok(Branches({ branches, has_more: more, })),
+    )
+  }
+  let opened = step({ ..model, github_import: Some(picker), }, Select(repo))
+  let first = step(opened, page(1, ["main", "dev"], true))
+  let next = step(step(first, Branch("dev")), MoreBranches)
+  let loaded = step(next, page(2, ["release"], false))
+  guard loaded.github_import is Some({ step: Branches(selection), .. }) else {
+    fail("missing branches")
+  }
+  assert_eq(selection.choices, ["main", "dev", "release"])
+  assert_eq(selection.selected, "dev")
+  assert_eq(selection.next_page, None)
+  for
+    msg in [GithubPickerMsg::BackToRepositories, Search("new"), Owner("other")] {
+    let cleared = step(loaded, msg)
+    assert_true(cleared.github_import is Some({ step: Repositories, .. }))
+    assert_true(step(cleared, Confirm).pending_project_adoption is None)
+  }
 }

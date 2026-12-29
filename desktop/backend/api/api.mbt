@@ -481,14 +481,8 @@ pub fn endpoints(
         error => raise error
       }
       match reply {
-        Workspaces(paths, missing~, names~, conversation_workspace~, ..) =>
-          Workspaces(
-            paths,
-            missing~,
-            names~,
-            chat_root~,
-            conversation_workspace~,
-          )
+        Workspaces(paths, missing~, conversation_workspace~, ..) =>
+          Workspaces(paths, missing~, chat_root~, conversation_workspace~)
         WorkspaceError(message) => WorkspaceError(message)
       }
     }),
@@ -505,9 +499,7 @@ pub fn endpoints(
     }),
     Endpoint(@commands.workspace_remove, payload => {
       let publish = state.workspace_publisher()
-      @engine.detach_workspace(state.manager, payload.path, workspaces => {
-        publish(workspaces, {})
-      }) catch {
+      @engine.detach_workspace(state.manager, payload.path, publish) catch {
         @engine.EngineError(message) => WorkspaceError(message)
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
         @pathx.UnsupportedResourcePath as error => WorkspaceError("\{error}")
@@ -516,9 +508,7 @@ pub fn endpoints(
     }),
     Endpoint(@commands.workspace_reorder, payload => {
       let publish = state.workspace_publisher()
-      @engine.reorder_workspaces(state.manager, payload.paths, workspaces => {
-        publish(workspaces, {})
-      }) catch {
+      @engine.reorder_workspaces(state.manager, payload.paths, publish) catch {
         @engine.EngineError(message) => WorkspaceError(message)
         @workspaces.WorkspaceError(message) => WorkspaceError(message)
         @pathx.UnsupportedResourcePath as error => WorkspaceError("\{error}")
@@ -691,23 +681,17 @@ fn publish_worktree_changed(
 ///|
 async fn ApiState::workspace_publisher(
   self : ApiState,
-) -> (Array[String], Map[String, String]) -> Unit {
+) -> (Array[@protocol.Project]) -> Unit {
   let chat_root = Some(@host.chat_workspace_root())
-  (workspaces, names) => {
-    self.hub.publish(WorkspaceChanged({ workspaces, chat_root, names, }))
-  }
+  workspaces => self.hub.publish(WorkspaceChanged({ workspaces, chat_root, }))
 }
 
 ///|
 async fn ApiState::run_schedules(self : ApiState) -> Unit {
   let publish = self.workspace_publisher()
-  self.schedules.run(
-    sink=self.sink(),
-    on_workspaces=workspaces => publish(workspaces, {}),
-    on_run_changed=run => {
-      publish_session_changed(self, "created", run.session, run.workspace)
-    },
-  )
+  self.schedules.run(sink=self.sink(), on_workspaces=publish, on_run_changed=run => {
+    publish_session_changed(self, "created", run.session, run.workspace)
+  })
 }
 
 ///|

@@ -85,14 +85,13 @@ test "stale workspace snapshots cannot move Chats back into Projects" {
   let chat = @interop.ChannelId::Local.test_resource("/app-data/workspaces/one")
   let (_, changed) = update_dev(
     dispatch,
-    ProjectsChanged(names={}, [chat], chat_root=Some(Ok(root))),
+    ProjectsChanged([Workspace(chat)], chat_root=Some(Ok(root))),
     test_model(),
   )
   let (_, stale) = update_dev(
     dispatch,
     ProjectsLoaded(
-      names={},
-      [chat],
+      [Workspace(chat)],
       missing=[],
       conversation_workspace=None,
       chat_root=None,
@@ -111,8 +110,7 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
   let (_, loaded) = update_dev(
     dispatch,
     ProjectsLoaded(
-      names={},
-      [project],
+      [Workspace(project)],
       missing=[],
       conversation_workspace=None,
       chat_root=Some(Err("permission denied")),
@@ -131,8 +129,7 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
   let (_, changed) = update_dev(
     dispatch,
     ProjectsChanged(
-      names={},
-      [project, added],
+      [Workspace(project), Workspace(added)],
       chat_root=Some(Err("permission denied")),
     ),
     loaded,
@@ -140,15 +137,17 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
   assert_eq(changed.dev().workspace_uris(), [project, added])
   let (_, removed) = update_dev(
     dispatch,
-    ProjectsChanged(names={}, [added], chat_root=Some(Err("permission denied"))),
+    ProjectsChanged(
+      [Workspace(added)],
+      chat_root=Some(Err("permission denied")),
+    ),
     changed,
   )
   assert_eq(removed.dev().workspace_uris(), [added])
   let (_, recovered) = update_dev(
     dispatch,
     ProjectsChanged(
-      names={},
-      [added],
+      [Workspace(added)],
       chat_root=Some(
         Ok(@interop.ChannelId::Local.test_resource("/app-data/workspaces")),
       ),
@@ -167,7 +166,10 @@ test "Host catalogs retain project history and exclude retired standalone histor
   let retired = channel.test_resource("/app-data/workspaces/old")
   let (_, model) = update_dev(
     dispatch,
-    ProjectsChanged(names={}, [project, retired], chat_root=Some(Ok(root))),
+    ProjectsChanged(
+      [Workspace(project), Workspace(retired)],
+      chat_root=Some(Ok(root)),
+    ),
     test_model(),
   )
   assert_eq(model.dev().workspace_uris(), [project])
@@ -259,17 +261,16 @@ test "project broadcasts cannot supersede the host's independent conversation st
   })
   let (_, added) = update_dev(
     dispatch,
-    ProjectsChanged(names={}, [first], chat_root=None),
+    ProjectsChanged([Workspace(first)], chat_root=None),
     initial,
   )
   let (_, latest) = update_dev(
     dispatch,
-    ProjectsChanged(names={}, [first, second], chat_root=None),
+    ProjectsChanged([Workspace(first), Workspace(second)], chat_root=None),
     added,
   )
   fn listed(connection) {
     ProjectsLoaded(
-      names={},
       [],
       missing=[],
       conversation_workspace=Some(group),
@@ -432,7 +433,7 @@ test "removing a project keeps independent history, archives and their deletion 
   let dispatch = test_dispatch()
   let (_, detached) = update_dev(
     dispatch,
-    ProjectsChanged(names={}, [], chat_root=None),
+    ProjectsChanged([], chat_root=None),
     model,
   )
   assert_true(detached.dev().workspace_uris().is_empty())

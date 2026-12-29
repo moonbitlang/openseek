@@ -1002,7 +1002,7 @@ async test "workspace detach drains an orphaned pending follower before commit" 
   let session = "s-detach-orphan"
   @fsx.ensure_dir(workspace.to_path())
   let manager = new_engine_manager(engine_path, workspaces~)
-  ignore(attach_workspace(manager, workspace.to_string(), (_, _) => ()))
+  ignore(attach_workspace(manager, workspace.to_string(), _ => ()))
   write_session_record(root, session, [])
   let sessions : Map[String, SessionSlot] = Map([])
   manager.pump = Serving(sessions~)

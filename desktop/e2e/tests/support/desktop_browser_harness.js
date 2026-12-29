@@ -44,12 +44,16 @@ const defaultOfficePaths = new Set([
 ]);
 
 export class DesktopBrowserHarness {
+  projects(paths = this.workspaces) {
+    return paths.map(id => ({ id, name: posix.basename(id) || id }));
+  }
+
   constructor(page) {
     this.page = page;
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 38;
+    this.hostProtocol = 39;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -829,13 +833,13 @@ export class DesktopBrowserHarness {
       case 'agent.runs':
         return { runs: [], settled: [], approvals: [], approval_generation: 0 };
       case 'workspace.list':
-        return { workspaces: [...this.workspaces], chat_root: this.chatRoot };
+        return { workspaces: this.projects(), chat_root: this.chatRoot };
       case 'workspace.add': {
         const path = request.params?.path;
         if (path && !this.workspaces.includes(path)) {
           this.workspaces.push(path);
         }
-        return { workspaces: [...this.workspaces] };
+        return this.projects([path])[0];
       }
       case 'workspace.reorder': {
         const requested = Array.isArray(request.params?.paths)
@@ -854,10 +858,10 @@ export class DesktopBrowserHarness {
         }
         this.workspaces = reordered;
         this.notify('workspace.changed', {
-          workspaces: [...this.workspaces],
+          workspaces: this.projects(),
           chat_root: this.chatRoot,
         });
-        return { workspaces: [...this.workspaces] };
+        return { workspaces: this.projects() };
       }
       case 'jobs.list': {
         const jobs = request.params.scope.session === 'session-1' ? this.jobs : [];

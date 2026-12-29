@@ -414,7 +414,7 @@ fn adopt_projects(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   model : Model,
-  paths : Array[@common.Uri],
+  projects : Array[Workspace],
   missing? : Array[@common.Uri],
   refresh_archived~ : Bool = true,
 ) -> (@cmd.Cmd, Model) {
@@ -422,7 +422,8 @@ fn adopt_projects(
     return (@cmd.none, model)
   }
   // Retired standalone chats remain on disk, outside the project catalog.
-  let paths = paths.filter(path => !dev.is_chat_workspace(path))
+  let projects = projects.filter(project => !dev.is_chat_workspace(project.uri))
+  let paths = projects.map(project => project.uri)
   // Only the commit reply can identify our project. A catalog alone
   // cannot distinguish our add from another client's.
   let (focus_target, model) = match model.awaited_project(channel) {
@@ -525,7 +526,7 @@ fn adopt_projects(
   }
   let (refresh_cmd, next) = request_sessions_refresh(dispatch, channel, {
     ..model.replace_device({
-      ..dev.with_workspaces(paths, missing?),
+      ..dev.with_catalog(projects, missing?),
       sessions,
       archived,
       project_catalog: Some(Ok(())),
@@ -5885,8 +5886,7 @@ fn update_device_msg(
       (@cmd.batch([loaded_cmd, notice_cmd]), notified)
     }
     ProjectsLoaded(
-      names~,
-      paths,
+      projects,
       missing~,
       connection_generation~,
       request_generation~,
@@ -5897,13 +5897,8 @@ fn update_device_msg(
         request_generation == dev.projects_request_generation else {
         return (@cmd.none, model)
       }
-      if dev.projects_before_list is Some(_) {
-        for key, value in dev.project_names {
-          names[key] = value
-        }
-      }
-      let (paths, chat_root) = dev.projects_before_list.unwrap_or(
-        (paths, chat_root),
+      let (projects, chat_root) = dev.projects_before_list.unwrap_or(
+        (projects, chat_root),
       )
       // The registry snapshot is also the authority for what this page may
       // keep open. `adopt_projects` drops conversations from detached
@@ -5916,11 +5911,10 @@ fn update_device_msg(
           ..dev,
           chat_root,
           conversation_workspace,
-          project_names: names,
           retry_runs_after_catalog: false,
           projects_before_list: None,
         }),
-        paths,
+        projects,
         missing~,
       )
       // The host may still list a project whose directory disappeared.
@@ -5972,12 +5966,7 @@ fn update_device_msg(
       })
       .notify_notice(dispatch, WorkspaceFailure(message))
     }
-    ProjectsChanged(names~, paths, chat_root~) => {
-      let project_names = dev.project_names.copy()
-      for key, value in names {
-        project_names[key] = value
-      }
-      let dev = { ..dev, project_names, }
+    ProjectsChanged(projects, chat_root~) => {
       // Only workspace.list identifies the independent store. Keep the latest
       // registry and wait for that reply before restoring any session.
       if dev.project_catalog is None {
@@ -5985,22 +5974,23 @@ fn update_device_msg(
           @cmd.none,
           model.replace_device({
             ..dev,
-            projects_before_list: Some((paths, chat_root)),
+            projects_before_list: Some((projects, chat_root)),
           }),
         )
       }
       // The post-commit broadcast is newer than every list request issued so
       // far. Advance the token before applying it, so an older list reply can
       // never roll any client back after this canonical mutation order.
-      let filtered = paths.filter(path => {
-        !is_chat_workspace(channel, chat_root, path)
+      let visible = projects.filter(project => {
+        !is_chat_workspace(channel, chat_root, project.uri)
       })
+      let filtered = visible.map(project => project.uri)
       if dev.project_catalog is Some(Ok(_)) &&
         dev.chat_root == chat_root &&
         model.pending_project_adoption is None &&
         same_workspace_set(dev.workspace_uris(), filtered) {
         let next = model.replace_device({
-          ..dev.with_workspaces(filtered),
+          ..dev.with_catalog(visible),
           chat_root,
           projects_request_generation: dev.projects_request_generation + 1,
         })
@@ -6018,45 +6008,26 @@ fn update_device_msg(
         chat_root,
         projects_request_generation: dev.projects_request_generation + 1,
       })
-      let (cmd, next) = adopt_projects(dispatch, channel, next, paths)
+      let (cmd, next) = adopt_projects(dispatch, channel, next, projects)
       // An unrelated broadcast can invalidate the post-commit read before
       // the target arrives. Replace the fenced read rather than waiting forever.
       if next.awaited_project(channel) is Some(target) {
         let (read, next) = open_registered_project(
-          dispatch, next, channel, target,
+          dispatch,
+          next,
+          channel,
+          Workspace(target),
         )
         return (@cmd.batch([cmd, read]), next)
       }
       (cmd, next)
     }
-    ProjectAddCommitted(added~, paths~) => {
-      // Identity resolution for a pending add-and-focus. This reply is the
-      // canonical list right after our own commit, so the picked directory
-      // is in it — as picked, or under its realpath spelling, in which case
-      // it is the reply's one row we did not already know. Anything else
-      // (concurrent commits landed between our known snapshot and ours) is
-      // not provably ours: stand down rather than guess. `added` pairs the
-      // reply with its confirm: a reply for a directory the pending is not
-      // about answers a superseded confirm and is ignored outright — the
-      // current confirm's own reply is still on its way.
-      guard model.pending_project_adoption
-        is Some(Registering(host, requested~, picked~, known~)) &&
-        host == channel &&
-        requested == added else {
+    ProjectAddCommitted(requested~, project) => {
+      guard model.pending_project_adoption ==
+        Some(Registering(channel, requested~)) else {
         return (@cmd.none, model)
       }
-      let target = if paths.contains(picked) {
-        Some(picked)
-      } else {
-        match paths.filter(path => !known.contains(path)) {
-          [added] => Some(added)
-          _ => None
-        }
-      }
-      guard target is Some(target) else {
-        return (@cmd.none, { ..model, pending_project_adoption: None, })
-      }
-      open_registered_project(dispatch, model, channel, target)
+      open_registered_project(dispatch, model, channel, project)
     }
     ProjectFailed(message) => {
       // A failed mutation also settles any confirmed add still waiting to
@@ -18088,8 +18059,7 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
   let (_, adopted) = update_dev(
     dispatch,
     ProjectsLoaded(
-      names={},
-      [@interop.ChannelId::Local.test_project()],
+      [Workspace(@interop.ChannelId::Local.test_project())],
       missing=[],
       conversation_workspace=None,
       connection_generation=1,
