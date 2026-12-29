@@ -324,35 +324,31 @@ fn Model::sidebar_search_state(self : Model) -> @sidebar.SearchState {
 }
 
 ///|
-/// Return live hits reported by host `session.search` for `dev` and `workspace`
+/// Return live hits reported by host search across all its stores
 /// that are not yet present in `dev.sessions` (e.g. written by CLI since the
 /// last `session.list`).
 fn Model::unlisted_search_hit_items(
   self : Model,
   dev : DeviceState,
-  workspace : @common.Uri,
-  listed~ : (String) -> Bool,
-  archived~ : (String) -> Bool,
-  existing~ : Array[@transcript.SessionListItem],
+  listed : Set[String],
+  composing : Set[(@common.Uri, String)],
 ) -> Array[@transcript.SessionListItem] {
   guard !self.session_search_hosts.query.is_empty() &&
     self.session_search_hosts.hosts.get(dev.channel) is Some(Ready(hits~, ..)) else {
     return []
   }
   let added : Array[@transcript.SessionListItem] = []
+  let seen = composing.copy()
   for hit in hits {
-    if hit.archived || listed(hit.session) || archived(hit.session) {
+    if hit.archived || listed.contains(hit.session) {
       continue
     }
-    guard @resource.of_path(dev.channel, hit.workspace) is Some(hit_workspace) &&
-      hit_workspace == workspace &&
-      !dev.is_chat_workspace(hit_workspace) else {
+    guard @resource.of_path(dev.channel, hit.workspace) is Some(workspace) &&
+      !dev.is_chat_workspace(workspace) &&
+      !seen.contains((workspace, hit.session)) else {
       continue
     }
-    if existing.any(item => item.id == hit.session) ||
-      added.any(item => item.id == hit.session) {
-      continue
-    }
+    seen.insert((workspace, hit.session))
     added.push({
       id: hit.session,
       title: if hit.title.is_empty() {

@@ -70,8 +70,10 @@ async fn start_viewer(
   let _ = @process.spawn_orphan(
     command[0],
     [..command[1:], "--ensure", "--watch", "--session-root", session_root],
+    stdin=Empty,
     stdout=ToFile(out),
     stderr=DuplicateStdout,
+    no_console_window=true,
   )
   let result = @async.with_timeout_opt(wait_ms, () => {
     while true {

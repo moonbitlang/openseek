@@ -54,6 +54,7 @@ pub(all) enum DropPlacement {
 #derive(Debug, Eq)
 pub(all) enum Kind {
   Workspace
+  MissingWorkspace
   CloudProject
 }
 
@@ -272,7 +273,8 @@ pub fn Input::menu_entries(
       label: @messages.text(locale, ImportConversation),
       title: "",
       icon: Some(@icons.icon(@icons.icon_chat_import)),
-      enabled: self.host is None || self.host is Some({ online: true, .. }),
+      enabled: !(self.kind is MissingWorkspace) &&
+      (self.host is None || self.host is Some({ online: true, .. })),
       destructive: false,
       command: (actions.import_conversation)(self.id),
     }),
@@ -280,7 +282,7 @@ pub fn Input::menu_entries(
       label: @messages.text(locale, WorkspaceSettings),
       title: @messages.text(locale, WorkspaceDefaults),
       icon: Some(@icons.icon(@icons.icon_settings_gear)),
-      enabled: true,
+      enabled: !(self.kind is MissingWorkspace),
       destructive: false,
       command: (actions.open_settings)(self.id),
     }),
@@ -319,6 +321,7 @@ pub fn disclosure_label(
   toggle : @cmd.Cmd,
   channel? : String,
   leading_icon? : () -> @html.Html,
+  missing_hint? : String,
 ) -> @html.Html {
   let attrs = @html.Attrs::build()
   let attrs = match channel {
@@ -337,7 +340,11 @@ pub fn disclosure_label(
   @html.div(
     class="workspace-content",
     @html.button(
-      class="workspace-disclosure",
+      class=if missing_hint is Some(_) {
+        "workspace-disclosure missing"
+      } else {
+        "workspace-disclosure"
+      },
       type_="button",
       title~,
       on_click=toggle,
@@ -362,11 +369,14 @@ pub fn disclosure_label(
         }),
       [
         lead,
-        @html.span(class="sidebar-label", label),
-        @html.span(
-          class="workspace-chevron",
-          @icons.icon(@icons.icon_chevron_down),
-        ),
+        match missing_hint {
+          None => @html.span(class="sidebar-label", label)
+          Some(hint) =>
+            @html.span(class="workspace-missing-label", [
+              @html.span(class="sidebar-label", label),
+              @html.span(class="sidebar-label workspace-missing-hint", hint),
+            ])
+        },
       ],
     ),
   )
@@ -387,7 +397,7 @@ pub fn new_conversation_button(
     attrs=@html.Attrs::build()
       .aria_label(title)
       .data_set("testid", "new-project-conversation"),
-    @icons.icon(@icons.icon_new_chat),
+    @icons.icon(@icons.icon_add),
   )
 }
 
@@ -482,21 +492,13 @@ pub fn component(
       (next_preview_limit(limit, rows), @cmd.none)
     },
   )
-  let conversation_inputs = input.map3(locale, search, (input, locale, search) => {
-    @vector.from_array(input.conversations.map(row => (locale, row, search)))
-  })
-  let conversation_rows = conversation_inputs.assoc_by(
-    (_, conversation) => {
-      @conversation.component(
-        conversation.map(pair => pair.0),
-        conversation.map(pair => pair.1),
-        actions.conversation,
-        conversation.map(parts => parts.2),
-        scope?,
-        menu~,
-      )
-    },
-    by=conversation => conversation.1.id(),
+  let conversation_rows = @conversation.rows(
+    input.map(input => input.conversations),
+    actions.conversation,
+    locale,
+    search,
+    scope?,
+    menu~,
   )
   let expanded = input.map2(menu.target(), (project, target) => {
     target is Some(active) && active == project.id.key()
@@ -555,11 +557,24 @@ pub fn component(
           ),
         )
       }
-      if input.can_start && !searching {
+      let missing_hint = if input.kind is MissingWorkspace {
+        Some(@messages.text(locale, ProjectDirectoryMissing))
+      } else {
+        None
+      }
+      let title = missing_hint.map_or(input.title, hint => {
+        hint + " · " + input.title
+      })
+      if (input.can_start || missing_hint is Some(_)) && !searching {
         controls.push(
           new_conversation_button(
             @messages.text(locale, NewProjectConversation),
-            (actions.new_conversation)(input.id),
+            if input.can_start {
+              (actions.new_conversation)(input.id)
+            } else {
+              @cmd.none
+            },
+            disabled=!input.can_start,
           ),
         )
       }
@@ -567,7 +582,8 @@ pub fn component(
       let label = disclosure_label(
         key,
         input.label,
-        input.title,
+        title,
+        missing_hint?,
         collapsed~,
         if searching {
           @cmd.none
@@ -576,8 +592,10 @@ pub fn component(
         },
         channel=input.id.channel(),
         leading_icon=match input.kind {
+          MissingWorkspace => @icons.icon_folder
           Workspace if input.host is Some({ ssh: true, .. }) => @icons.icon_vm
-          Workspace => @icons.icon_folder
+          Workspace if collapsed => @icons.icon_folder
+          Workspace => @icons.icon_folder_opened
           CloudProject => @icons.icon_cloud
         },
       )
@@ -610,7 +628,7 @@ pub fn component(
         key,
         disclosure_branch(
           key,
-          input.title,
+          title,
           context,
           trailing,
           rows,

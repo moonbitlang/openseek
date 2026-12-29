@@ -30,6 +30,7 @@ fn markdown_html_without_source_attributes(html : String) -> String {
 ///|
 test "source block rendering preserves cmark content and safe rendering" {
   let source =
+    // language = markdown
     #|# Heading
     #|
     #|Text with *emphasis*, `code`, [a link](/target), and [unsafe](javascript:alert(1)).

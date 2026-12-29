@@ -94,7 +94,7 @@ struct ConsoleArchiveSettings: View {
 
     private func chatRow(_ chat: ConsoleSettings.Archive.Group.Chat) -> some View {
         let title = VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: chat.title).font(.body).lineLimit(2)
+            Text(verbatim: chat.title).lineLimit(2).font(.body)
             if let badge = chat.badge {
                 Text(verbatim: badge).font(.caption).foregroundStyle(.secondary)
             }

@@ -22,11 +22,13 @@ import org.json.JSONObject
 
 // The three overlay domains use the same control wire format as form navigation.
 internal fun JSONObject.overlayControl() = FormControl(
-    id(), text("label"), bool("enabled"), danger = when (text("kind")) {
+    id(), text("label"), bool("enabled"),
+    danger = when (text("kind")) {
         "button" -> false
         "destructive" -> true
         else -> error("Unknown overlay control")
     },
+    selected = if (has("selected") && !isNull("selected")) bool("selected") else false,
 )
 
 internal data class ContextMenuPanel(

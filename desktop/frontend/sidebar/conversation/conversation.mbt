@@ -199,6 +199,11 @@ pub fn Input::id(self : Input) -> Id {
 }
 
 ///|
+pub fn Input::matches(self : Input, query : String) -> Bool {
+  self.label.to_lower().contains(query)
+}
+
+///|
 /// Commands stay outside component input. The root translates the stable id
 /// into its navigation message; this package only owns row behavior and
 /// local disclosure state.
@@ -267,6 +272,7 @@ fn highlighted_excerpt(
 
 ///|
 fn highlighted(value : String, query : String) -> @html.Html {
+  guard !query.is_empty() else { return @html.span(value) }
   let query = query.trim().to_lower()
   let children : Array[@html.Html] = []
   let mut rest = value
@@ -611,6 +617,34 @@ fn Input::pull_request_badge(
 }
 
 ///|
+pub fn rows(
+  input : @rabbita.Val[Array[Input]],
+  actions : Actions,
+  locale : @rabbita.Val[@i18n.Locale],
+  search : @rabbita.Val[Search],
+  menu~ : @menu.Menu[String],
+  scope? : String,
+) -> @rabbita.Val[@vector.Vector[(String, @html.Html)]] {
+  input
+  .map3(locale, search, (rows, locale, search) => {
+    @vector.from_array(rows.map(row => (locale, row, search)))
+  })
+  .assoc_by(
+    (_, row) => {
+      component(
+        row.map(parts => parts.0),
+        row.map(parts => parts.1),
+        actions,
+        row.map(parts => parts.2),
+        scope?,
+        menu~,
+      )
+    },
+    by=row => row.1.id(),
+  )
+}
+
+///|
 /// A real Rabbita component: it is constructed once for an `assoc_by` key,
 /// consumes incremental input, and returns an incremental DOM value.
 pub fn component(
@@ -655,6 +689,7 @@ pub fn component(
     if input.running {
       class += " running"
     }
+    let heading = highlighted(input.label, search.query)
     let rename = input.rename.filter(rename => rename.scope == scope)
     let renaming = rename is Some(_)
     if renaming {
@@ -709,19 +744,16 @@ pub fn component(
               @cmd.none
             }),
           match excerpt {
-            None => highlighted(input.label, search.query)
+            None => heading
             Some(excerpt) =>
               @html.span(class="conversation-open-body", [
-                @html.span(
-                  class="conversation-open-title",
-                  highlighted(input.label, search.query),
-                ),
+                @html.span(class="conversation-open-title", heading),
                 highlighted_excerpt(locale, excerpt),
               ])
           },
         )
       } else {
-        @html.span(class="sidebar-label", input.label)
+        @html.span(class="sidebar-label", heading)
       },
     )
     let status : Array[@html.Html] = []

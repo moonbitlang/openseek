@@ -57,16 +57,17 @@ pub fn Control::view(
         type_="button",
         title=ReviewSelected.text(locale),
         attrs=@html.Attrs::build()
-          .aria_expanded(if self.open { "true" } else { "false" })
+          .aria_expanded(self.open.to_string())
           .aria_haspopup("dialog")
           .aria_controls(self.id + "-popup"),
         on_click=self.toggle,
         [
           @icons.icon(@icons.icon_diff_multiple),
           @html.span(class="mention-label", changes_label(locale, changes)),
-          @html.span(
+          @ui.disclosure_indicator(
+            expanded=self.open,
             class="changes-chevron",
-            @icons.icon(@icons.icon_chevron_down),
+            popup=true,
           ),
         ],
       ),
@@ -238,18 +239,12 @@ fn Control::popup(
             class="changes-file-header",
             type_="button",
             title=path,
-            attrs=@html.Attrs::build().aria_expanded(
-              if collapsed {
-                "false"
-              } else {
-                "true"
-              },
-            ),
+            attrs=@html.Attrs::build().aria_expanded((!collapsed).to_string()),
             on_click=(self.toggle_file)(key),
             [
-              @html.span(
+              @ui.disclosure_indicator(
+                expanded=!collapsed,
                 class="changes-chevron",
-                @icons.icon(@icons.icon_chevron_down),
               ),
               @html.span(class="changes-file-path", [
                 @html.strong(name),

@@ -162,6 +162,31 @@ fn update_composer_action(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   match action {
+    @composer.DraftSubmitted(..)
+    | @composer.DraftAttachmentsSubmitted(..)
+    | @composer.ShellCommandSubmitted(..)
+    | @composer.SlashCommand(..)
+    | @composer.GoalSubmitted(..) if model.pending_project_adoption is Some(_) =>
+      (@cmd.none, model)
+    @composer.PreviewAttachment(identity~, path~, source~) => {
+      guard model.screen is Chat &&
+        model.dock_owner() == identity.owner &&
+        model.accepts_composer_action(identity) else {
+        return (@cmd.none, model)
+      }
+      guard source is Some(attachment) else {
+        return update_msg(dispatch, Dock(TabClosed(File(path~))), model)
+      }
+      let model = model.begin_editor_navigation()
+      show_editor_resource(
+        dispatch,
+        model,
+        path,
+        None,
+        attachment~,
+        file_link_generation=model.file_panel.file_link_generation,
+      )
+    }
     @composer.FeedbackSignIn(identity~, draft~, held~) =>
       handle_composer_feedback_sign_in(dispatch, model, identity, draft, held)
     @composer.FeedbackSubmitted(identity~, request~, message~) =>
@@ -264,7 +289,7 @@ fn update_cloud_composer_action(
   match action {
     @composer.ContextContinueRequested(identity~) => {
       guard selected &&
-        model.cloud_display_status() is Some(Finished(ContextYield)) &&
+        model.cloud_context_yielded() &&
         model.cloud_conversation() is Some({ queue_edit: None, .. }) else {
         return (@cmd.none, model)
       }
@@ -416,6 +441,22 @@ fn update_cloud_composer_action(
           guard @protocol.Thinking::parse(value) is Some(thinking) else {
             return (@cmd.none, model)
           }
+          let cloud_model = match model.cloud.creation {
+            Some(creation) if creation.id == session => creation.model
+            _ =>
+              match
+                model.cloud.sessions
+                .iter()
+                .find_first(item => item.id == session) {
+                Some(item) => item.model
+                None => return (@cmd.none, model)
+              }
+          }
+          guard @deepseek.Deepseek(cloud_model)
+            .supported_thinking_levels()
+            .contains(thinking) else {
+            return (@cmd.none, model)
+          }
           @cloud.SetThinking(thinking)
         }
         _ => return (@cmd.none, model)
@@ -488,7 +529,8 @@ fn update_host_composer_action(
           { ..model, openai_oauth_reasoning: Some(effort), select_menu: None, },
         )
       }
-      guard @protocol.Thinking::parse(value) is Some(reasoning) else {
+      guard @protocol.Thinking::parse(value) is Some(reasoning) &&
+        conv.engine_model.supported_thinking_levels().contains(reasoning) else {
         return (@cmd.none, model)
       }
       // Like the model pick: a new chat's choice is the page preference new
@@ -540,26 +582,25 @@ fn update_host_composer_action(
     @composer.WorktreeModeToggled(..) if is_active =>
       // One predicate with the chip that offers this (`can_choose_launch_mode`).
       // Decides only THIS conversation; workspace default lives in settings.
-      if model.can_choose_launch_mode(conv) &&
-        conv.checkout_location is Project(..) {
+      if model.can_choose_launch_mode(conv) {
         (
           @cmd.none,
           model.replace_conversation({
             ..conv,
-            worktree_mode: !conv.worktree_mode,
+            worktree: conv.worktree.toggled(),
           }),
         )
       } else {
         (@cmd.none, model)
       }
-    @composer.ConversationDirectoryRequested(recreate~, ..) if is_active => {
-      guard model.device_state(conv.device) is Some(dev) &&
-        (dev.directory_for(conv.session_id), recreate)
-        is ((Some(Missing), true) | (Some(Unavailable(_)), false)) else {
-        return (@cmd.none, model)
-      }
-      request_conversation_directory(dispatch, model, conv, recreate~)
-    }
+    @composer.ConversationDirectoryRequested(recreate~, ..) =>
+      handle_conversation_directory_request(
+        dispatch,
+        model,
+        conv,
+        recreate~,
+        is_active~,
+      )
     @composer.WorktreePlacementRetried(..) if is_active => {
       guard model.conversation_placement(conv) is None &&
         conv.project() is Some(project) &&
@@ -603,7 +644,7 @@ fn update_host_composer_action(
     @composer.MissingWorktreeRebuildRequested(..) if is_active => {
       guard model.conversation_placement(conv)
         is Some(@interop.MissingWorktree(..)) &&
-        conv.checkout_location is Worktree(project=workspace, ..) else {
+        conv.checkout is { store: workspace, location: Known(Worktree(_, _)), } else {
         return (@cmd.none, model)
       }
       (
@@ -909,7 +950,8 @@ fn send_active_conversation(
   scroll~ : Bool = true,
   restore_draft~ : Bool = true,
 ) -> (@cmd.Cmd, Model) {
-  guard model.active_conversation() is Some(conv) else {
+  guard model.pending_project_adoption is None &&
+    model.active_conversation() is Some(conv) else {
     return (@cmd.none, model)
   }
   let draft : @composer.Draft = {
@@ -955,6 +997,7 @@ fn Model::can_send_conversation(
   draft : @composer.Draft,
 ) -> Bool {
   guard self.focused == conv.device &&
+    !self.draft_project_missing(conv) &&
     !conv.is_archived_read_only() &&
     !self.scheduled_session_read_only(conv) &&
     conv.pending_semantic_submission is None &&
@@ -1168,7 +1211,6 @@ fn start_new_turn(
   clear_draft~ : Bool,
 ) -> (@cmd.Cmd, Model) {
   let (model, submission_id) = model.allocate_submission_id()
-  let fresh_worktree = conv.wants_fresh_worktree()
   let openai_effort = model.conversation_openai_reasoning(conv)
   let prompt : PendingPrompt = {
     submission_id,
@@ -1220,15 +1262,8 @@ fn start_new_turn(
       model.supports_reasoning_for(conv.device, conv.engine_model),
     reasoning_effort?=openai_effort,
   )
-  let start_cmd = if fresh_worktree &&
-    conv.checkout_location is Project(root=workspace) {
-    start_in_new_worktree(
-      locale=model.locale,
-      dispatch,
-      model.focused,
-      payload,
-      workspace,
-    )
+  let start_cmd = if conv.wants_fresh_worktree() {
+    launch_in_worktree(model.locale, dispatch, conv, Prompt(payload))
   } else {
     start_openseek(dispatch, model.focused, payload, workspace=conv.store())
   }

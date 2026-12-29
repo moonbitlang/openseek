@@ -4,6 +4,7 @@ import {
   "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rui",
+  "openseek_desktop/frontend/mobile_shell",
 }
 
 supported_targets = "js"

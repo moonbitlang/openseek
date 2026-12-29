@@ -296,6 +296,12 @@ pub let workspace_panel : Endpoint[Control] = controls(
 )
 
 ///|
+pub let document_toolbar : Endpoint[Control] = controls(
+  DocumentToolbar,
+  editable=true,
+)
+
+///|
 pub(all) enum InlineSurfaceCommand {
   Quote(String)
   Control(Control)

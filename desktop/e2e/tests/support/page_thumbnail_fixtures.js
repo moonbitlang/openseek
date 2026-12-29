@@ -45,7 +45,7 @@ export function pagedWord(count = 6) {
   return { data_base64: data.toString('base64'), media_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sig: `pages:word:${count}` };
 }
 
-export function pagedPdf(count = 6, landscape = false) {
+export function pagedPdf(count = 6, landscape = false, sourceMap) {
   const width = landscape ? 792 : 612, height = landscape ? 446 : 792;
   const kids = Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(' ');
   const objects = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${kids}] /Count ${count} >>`,
@@ -54,6 +54,13 @@ export function pagedPdf(count = 6, landscape = false) {
     const stream = `q 0.12 0.36 0.48 rg 0 ${height - 132} ${width} 132 re f 1 1 1 rg BT /F1 32 Tf 50 ${height - 77} Td (Document page ${i + 1}) Tj ET 0 0 0 rg BT /F1 16 Tf 50 ${height - 182} Td (Original demonstration content for page ${i + 1}.) Tj ET Q`;
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
       `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`);
+  }
+  if (sourceMap) {
+    const data = JSON.stringify(sourceMap);
+    const id = objects.length + 1;
+    objects[0] = `<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(typst.sourcemap.json) ${id} 0 R] >> >> >>`;
+    objects.push(`<< /Type /Filespec /F (typst.sourcemap.json) /EF << /F ${id + 1} 0 R >> >>`,
+      `<< /Type /EmbeddedFile /Length ${Buffer.byteLength(data)} >>\nstream\n${data}\nendstream`);
   }
   let pdf = '%PDF-1.7\n';
   const offsets = [0];

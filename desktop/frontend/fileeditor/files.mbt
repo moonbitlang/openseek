@@ -108,8 +108,30 @@ fn read_file(
   cloud? : CloudFiles,
   allow_large~ : Bool = false,
   cached_sig? : String,
+  attachment? : @protocol.AttachmentSource,
 ) -> @cmd.Cmd {
-  if owner is @interop.Host(host) && !@resource.belongs_to(path, host.channel) {
+  if attachment is Some(AttachmentBytes(data_base64~, ..)) {
+    return dispatch(
+      FileLoaded(
+        owner~,
+        epoch~,
+        path~,
+        name~,
+        file=preview_content(name, data_base64, path.path),
+        file_link_generation~,
+        review_generation~,
+        range~,
+        annotation~,
+      ),
+    )
+  }
+  let source_path = match (owner, attachment) {
+    (@interop.Host({ channel: Local, .. }), Some(AttachmentPath(raw))) =>
+      @resource.of_path(@interop.Local, raw).unwrap_or(path)
+    _ => path
+  }
+  if owner is @interop.Host(host) &&
+    !@resource.belongs_to(source_path, host.channel) {
     // Settle the request through the same typed failure path as an async
     // bridge rejection. Review-loading tabs deliberately do not start an
     // untagged duplicate read on activation, so a silent no-op here would
@@ -137,7 +159,7 @@ fn read_file(
           )
           return
         }
-        read_source(owner, cloud, path, allow_large~)
+        read_source(owner, cloud, source_path, allow_large~)
       } catch {
         error => {
           let message = match error {
@@ -284,6 +306,23 @@ fn FileEntry::from_reply(
     path: child_path(parent, entry.name),
     is_dir: entry.is_dir,
   })
+}
+
+///|
+fn preview_content(
+  name : String,
+  data_base64 : String,
+  sig : String,
+) -> FileContent {
+  if @protocol.office_media_type(name) is Some(media_type) {
+    return Office(data_base64~, media_type~, sig~)
+  }
+  let bytes = @base64.decode(data_base64) catch { _ => return Binary }
+  if (Some(@wire.Image::from_bytes(bytes)) catch { _ => None }) is Some(image) {
+    return Raster(url=image.data_url(), sig~)
+  }
+  let content = @utf8.decode(bytes) catch { _ => return Binary }
+  Content(content~, sig~)
 }
 
 ///|

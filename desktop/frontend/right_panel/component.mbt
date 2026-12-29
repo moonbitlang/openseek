@@ -1,7 +1,6 @@
 ///|
 /// Durable dock, document, and browser data stays in its domain package. This
 /// value is the complete read-only input needed to render the right panel.
-#derive(Eq)
 struct Input {
   dock : @dock.DockState
   file_panel : @fileeditor.State
@@ -20,6 +19,68 @@ struct Input {
   jobs : @jobs.State
   // Recorded workflow runs with current job progress.
   workflows : Array[@workflow.Run]
+}
+
+///|
+pub impl Eq for Input with fn equal(self, other) {
+  if physical_equal(self, other) {
+    return true
+  }
+  let {
+    dock,
+    file_panel,
+    preview,
+    annotation,
+    file_ctx,
+    is_desktop,
+    share_files,
+    allow_github,
+    visible,
+    menu_open,
+    expanded,
+    reveal_label,
+    github,
+    jobs,
+    workflows,
+  } = self
+  let {
+    dock: other_dock,
+    file_panel: other_file_panel,
+    preview: other_preview,
+    annotation: other_annotation,
+    file_ctx: other_file_ctx,
+    is_desktop: other_is_desktop,
+    share_files: other_share_files,
+    allow_github: other_allow_github,
+    visible: other_visible,
+    menu_open: other_menu_open,
+    expanded: other_expanded,
+    reveal_label: other_reveal_label,
+    github: other_github,
+    jobs: other_jobs,
+    workflows: other_workflows,
+  } = other
+  visible == other_visible &&
+  is_desktop == other_is_desktop &&
+  share_files == other_share_files &&
+  allow_github == other_allow_github &&
+  menu_open == other_menu_open &&
+  expanded == other_expanded &&
+  reveal_label == other_reveal_label &&
+  (physical_equal(dock, other_dock) || dock == other_dock) &&
+  (
+    physical_equal(file_panel, other_file_panel) ||
+    file_panel == other_file_panel
+  ) &&
+  (physical_equal(preview, other_preview) || preview == other_preview) &&
+  (
+    physical_equal(annotation, other_annotation) ||
+    annotation == other_annotation
+  ) &&
+  (physical_equal(file_ctx, other_file_ctx) || file_ctx == other_file_ctx) &&
+  (physical_equal(github, other_github) || github == other_github) &&
+  (physical_equal(jobs, other_jobs) || jobs == other_jobs) &&
+  (physical_equal(workflows, other_workflows) || workflows == other_workflows)
 }
 
 ///|
@@ -102,6 +163,7 @@ pub fn component(
   locale : @rabbita.Val[@i18n.Locale],
   input : @rabbita.Val[Input],
   actions : Actions,
+  native_tabs~ : Bool = false,
 ) -> @rabbita.Val[@html.Html] {
   let semantic_review = input.map2(locale, (input, locale) => {
     @fileeditor.semantic_review_view(
@@ -116,6 +178,20 @@ pub fn component(
     input.map(input => input.file_panel),
     input.map(input => input.file_ctx),
   )
+  if native_tabs {
+    return localized_input.view3(semantic_review, resize_handles, (
+      localized,
+      review,
+      handles,
+    ) => {
+      let (input, locale) = localized
+      @html.div(
+        class=input.editor_class(),
+        attrs=@html.Attrs::build().tabindex(-1),
+        input.file_views(locale, actions, review, handles),
+      )
+    })
+  }
   @menu.root(
     id="tab-actions",
     close_on_resize=true,

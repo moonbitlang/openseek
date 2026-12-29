@@ -204,6 +204,7 @@ async fn assembled_style_css() -> String {
 ///|
 fn index_html() -> String {
   (
+    // language = htmlmixed
     #|<!doctype html>
     #|<html lang="en">
     #|  <head>
@@ -223,6 +224,7 @@ fn index_html() -> String {
 ///|
 fn embed_html() -> String {
   (
+    // language = htmlmixed
     #|<!doctype html>
     #|<html lang="en">
     #|  <head>

@@ -9,7 +9,7 @@ fn integrated_cloud_model() -> Model {
         id: "cloud-a",
         title: Some("Cloud conversation"),
         updated_at: Some(100),
-        project_id: None,
+        location: Known(Standalone),
         github_resource: None,
         scheduled: false,
         pull_requests: [],
@@ -352,7 +352,7 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
           id: "cloud-a",
           title: Some("Older cloud"),
           updated_at: Some(100),
-          project_id: None,
+          location: Known(Standalone),
           github_resource: None,
           scheduled: false,
           pull_requests: [],
@@ -366,7 +366,7 @@ test "Cloud sidebar orders conversations by recency and offers creation" {
           id: "cloud-b",
           title: Some("Newer cloud"),
           updated_at: Some(300),
-          project_id: None,
+          location: Known(Standalone),
           github_resource: None,
           scheduled: false,
           pull_requests: [],
@@ -422,8 +422,8 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
     is @interop.Cloud(account="fixture-user", session="cloud-a"),
   )
   assert_true(input.file_index is @composer.FileIndexEmpty(epoch=99))
-  assert_eq(input.root, file_ctx(model).root())
-  assert_true(input.root is Some({ scheme: "openseek-cloud", .. }))
+  assert_eq(input.root(), file_ctx(model).root())
+  assert_true(input.root() is Some({ scheme: "openseek-cloud", .. }))
   assert_true(input.shell is @composer.ShellAvailable)
   assert_true(input.presentation.images_enabled)
   assert_eq(input.slash_commands.map(command => command.command), [
@@ -827,7 +827,7 @@ test "managed local Chats start Cloud even when browsing Work" {
   })
   let model = model.replace_conversation({
     ..model.find_conversation(channel, "desktop-test").unwrap(),
-    checkout_location: Project(root=managed),
+    checkout: project_checkout(managed),
   })
   let model = model.activate(channel, "desktop-test", managed)
   let (_, created) = update(test_dispatch(), NewChatRequested, model)
@@ -844,10 +844,12 @@ test "a Cloud Quick Open pick opens its file before panel reconciliation" {
   let cloud = integrated_cloud_model()
   assert_true(cloud.cloud_selected())
   assert_true(
-    QuickOpen(@quick_open.Pick(0)).opens_file_before_panel_reconciliation(cloud),
+    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
+      cloud,
+    ),
   )
   assert_false(
-    QuickOpen(@quick_open.Move(1)).opens_file_before_panel_reconciliation(cloud),
+    QuickOpenDismissed(seq=1).opens_file_before_panel_reconciliation(cloud),
   )
 }
 
@@ -1009,7 +1011,7 @@ test "Cloud foreground Listed bounds PR lookups to newly visible session URLs" {
     id: "cloud-a",
     title: Some("Existing"),
     updated_at: None,
-    project_id: None,
+    location: Known(Standalone),
     github_resource: None,
     scheduled: false,
     pull_requests: [pr_old],
@@ -1175,4 +1177,41 @@ test "environment-managed remote access stays connected across desktop account l
   assert_false(settled.account_controls.connecting)
   assert_true(settled.remote_access == Some(env_status))
   assert_eq(settled.remote_access_error, None)
+}
+
+///|
+test "navigation retires the GitHub picker during lookup, import success or failure" {
+  let dispatch = test_dispatch()
+  let cloud = integrated_cloud_model()
+  let (_, draft) = update(dispatch, CloudAction(@cloud.Create), cloud)
+  let picker = { ..GithubPicker::fresh(draft, None), native_open: true, }
+  let project : @protocol.GithubImportReply = Project({
+    id: ProjectId("core"),
+    name: "example/core",
+  })
+  for
+    (request, result) in [
+      (@protocol.GithubImportRequest::Branches("example/core", 1), Ok(project)),
+      (@protocol.Import("example/core", "dev"), Ok(project)),
+      (@protocol.Import("example/core", "dev"), Err(@cloud_client.Unreachable)),
+    ] {
+    let (_, waiting) = picker.load(request, dispatch, draft)
+    let (_, back) = update(
+      dispatch,
+      NotificationLinkOpened("/cloud/session/cloud-a"),
+      waiting,
+    )
+    assert_true(back.pending_project_adoption is None)
+    let (_, after) = update(
+      dispatch,
+      GithubImport(Received(picker.context, request, result)),
+      back,
+    )
+    assert_true(after.cloud_identity() == cloud.cloud_identity())
+    assert_true(after.pending_project_adoption is None)
+    assert_true(after.github_import is None)
+    if result is Err(_) {
+      assert_eq(after.notifications.length(), back.notifications.length() + 1)
+    }
+  }
 }

@@ -584,7 +584,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       sig="pdf:1",
       generation=7,
       page=2,
-      result=Ok(PdfTextConflict(current_sig=Some("pdf:external"))),
+      result=Err(PdfEditConflict),
     ),
   )
   assert_eq(conflicted.pdf_write(path), Idle)
@@ -613,10 +613,13 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       sig~,
       generation~,
       page=2,
-      result=Ok(
-        PdfTextSaved(data_base64=@base64.encode(bytes), sig=next, lines=[
-          line, second_line,
-        ]),
+      result=host_pdf_result(
+        PdfTextSaved(
+          data_base64=@base64.encode(bytes),
+          sig=next,
+          lines=[line, second_line],
+          typst_sync=NoTypstSource,
+        ),
       ),
     )
   }
@@ -632,7 +635,18 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   }
   assert_eq(sig, "pdf:2")
   assert_eq(after.bytes, new_pdf)
-  assert_eq(after.undo_stack, [(2, orig_bytes)])
+  let expected_entry : PdfHistoryEntry = {
+    edit: {
+      page: 2,
+      block_id: sample_line.block_id,
+      original: sample_line.text,
+      updated: updated_line.text,
+      typst_sources: [],
+    },
+    bytes: orig_bytes,
+    typst_patches: [],
+  }
+  assert_eq(after.undo_stack, [expected_entry])
   assert_eq(after.redo_stack, [])
   assert_true(after.status is PdfReady)
   assert_eq(after.generation, 8)
@@ -650,7 +664,9 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   )
   assert_eq(pdf_in(undone, path).bytes, orig_bytes)
   assert_eq(pdf_in(undone, path).undo_stack, [])
-  assert_eq(pdf_in(undone, path).redo_stack, [(2, new_pdf)])
+  assert_eq(pdf_in(undone, path).redo_stack, [
+    { ..expected_entry, bytes: new_pdf, },
+  ])
   let (_, redoing) = update_pdf(undone, ctx, PdfEditRedoRequested)
   assert_eq(redoing.pdf_write(path), Restoring(PdfHistoryRedo, after=[]))
   // A second redo has no target here. The following undo must still run.
@@ -668,7 +684,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
     saved_reply("pdf:3", 9, new_pdf, "pdf:2", updated_line),
   )
   assert_eq(pdf_in(redone, path).bytes, new_pdf)
-  assert_eq(pdf_in(redone, path).undo_stack, [(2, orig_bytes)])
+  assert_eq(pdf_in(redone, path).undo_stack, [expected_entry])
   assert_eq(pdf_in(redone, path).redo_stack, [])
   // An in-flight watcher FileLoaded returning the same sig ("pdf:2") must be
   // deduplicated without resetting edit_mode, text_lines, or generation
@@ -785,10 +801,13 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       sig="pdf:1",
       generation=7,
       page=1,
-      result=Ok(
-        PdfTextSaved(data_base64=@base64.encode(bytes_v2), sig="pdf:2", lines=[
-          line1_v2,
-        ]),
+      result=host_pdf_result(
+        PdfTextSaved(
+          data_base64=@base64.encode(bytes_v2),
+          sig="pdf:2",
+          lines=[line1_v2],
+          typst_sync=NoTypstSource,
+        ),
       ),
     ),
   )
@@ -898,7 +917,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
       sig~,
       generation~,
       page=1,
-      result=Ok(reply),
+      result=host_pdf_result(reply),
     )
   }
   for
@@ -933,7 +952,12 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     finish(
       "pdf:1",
       7,
-      PdfTextSaved(data_base64=@base64.encode(b"%PDF-2"), sig="pdf:2", lines~),
+      PdfTextSaved(
+        data_base64=@base64.encode(b"%PDF-2"),
+        sig="pdf:2",
+        lines~,
+        typst_sync=NoTypstSource,
+      ),
     )
   }
   let (_, retry) = update_pdf(conflict, ctx, commit(a))
@@ -980,15 +1004,20 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     finish(
       "pdf:2",
       8,
-      PdfTextSaved(data_base64=@base64.encode(b"%PDF-3"), sig="pdf:3", lines=[
-        a, b,
-      ]),
+      PdfTextSaved(
+        data_base64=@base64.encode(b"%PDF-3"),
+        sig="pdf:3",
+        lines=[a, b],
+        typst_sync=NoTypstSource,
+      ),
     ),
   )
   // Closing the tab must not drop the undo or resolve it against the first save.
   assert_true(restoring.pdf_write(path) is Restoring(PdfHistoryUndo, ..))
   assert_eq(
-    restoring.pdf_jobs[path].baseline.undo_stack.last(),
+    restoring.pdf_jobs[path].baseline.undo_stack
+    .last()
+    .map(e => (e.edit.page, e.bytes)),
     Some((1, b"%PDF-2")),
   )
   let (_, again) = update_pdf(
@@ -997,9 +1026,12 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     finish(
       "pdf:3",
       9,
-      PdfTextSaved(data_base64=@base64.encode(b"%PDF-2"), sig="pdf:4", lines=[
-        a, b,
-      ]),
+      PdfTextSaved(
+        data_base64=@base64.encode(b"%PDF-2"),
+        sig="pdf:4",
+        lines=[a, b],
+        typst_sync=NoTypstSource,
+      ),
     ),
   )
   assert_true(again.pdf_write(path) is Restoring(PdfHistoryUndo, ..))
@@ -1009,9 +1041,12 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
     finish(
       "pdf:4",
       10,
-      PdfTextSaved(data_base64=@base64.encode(document.bytes), sig="pdf:5", lines=[
-        a, b,
-      ]),
+      PdfTextSaved(
+        data_base64=@base64.encode(document.bytes),
+        sig="pdf:5",
+        lines=[a, b],
+        typst_sync=NoTypstSource,
+      ),
     ),
   )
   assert_false(done.docs.contains(path))
@@ -1151,4 +1186,136 @@ test "pdf stylesheet-ready mounts only the still-current loading generation" {
     ),
   )
   assert_true(pdf_in(failed, path).status is PdfFailed(_))
+}
+
+///|
+test "PdfDocument equality preserves value semantics while short-circuiting shared bytes" {
+  let shared = Bytes::from_array([b'%', b'P', b'D', b'F'])
+  let copy = Bytes::from_array([b'%', b'P', b'D', b'F'])
+  let other = Bytes::from_array([b'%', b'P', b'D', b'X'])
+  let entry_shared : PdfHistoryEntry = {
+    edit: {
+      page: 1,
+      block_id: "a",
+      original: "a",
+      updated: "b",
+      typst_sources: [],
+    },
+    bytes: shared,
+    typst_patches: [],
+  }
+  let entry_copy : PdfHistoryEntry = { ..entry_shared, bytes: copy, }
+  let entry_other : PdfHistoryEntry = { ..entry_shared, bytes: other, }
+  let base : PdfDocument = {
+    bytes: shared,
+    generation: 1,
+    status: PdfReady,
+    page: 1,
+    pages: Some(3),
+    rotation: 0,
+    search: None,
+    outline: [],
+    password: "",
+    edit_mode: false,
+    text_lines: PdfTextLinesIdle,
+    known_sigs: ["sig:1"],
+    undo_stack: [entry_shared],
+    redo_stack: [],
+  }
+  let same_ref = { ..base, }
+  let same_value = { ..base, bytes: copy, undo_stack: [entry_copy], }
+  let diff_bytes = { ..base, bytes: other, }
+  let diff_history = { ..base, undo_stack: [entry_other], }
+  let diff_page = { ..base, page: 2, }
+  assert_true(base == same_ref)
+  assert_true(base == same_value)
+  assert_false(base == diff_bytes)
+  assert_false(base == diff_history)
+  assert_false(base == diff_page)
+}
+
+///|
+test "redundant zoom updates short-circuit without reallocating state" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let state = state.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    pages: Some(2),
+  })
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (cmd1, zoomed) = update(emit, OfficeZoomChanged("125"), state, ctx)
+  assert_false(physical_equal(cmd1, @cmd.none))
+  assert_eq(zoomed.office_zoom, 125)
+  // Repeating the same manual zoom is a pure no-op returning the same State ref.
+  let (cmd2, same_zoom) = update(emit, OfficeZoomChanged("125"), zoomed, ctx)
+  assert_true(physical_equal(cmd2, @cmd.none))
+  assert_true(physical_equal(same_zoom, zoomed))
+  // Matching PDF scale event is also a no-op returning the same State ref.
+  let (cmd3, same_scale) = update_pdf(
+    dispatch=emit,
+    zoomed,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"scale\",\"zoom\":125}",
+    ),
+  )
+  assert_true(physical_equal(cmd3, @cmd.none))
+  assert_true(physical_equal(same_scale, zoomed))
+  // Resetting to 100% while fit-width is active at 100% must NOT short-circuit:
+  // it must clear fit_width and still emit a visual refresh.
+  let (_, fit_state) = update_pdf(
+    dispatch=emit,
+    state,
+    ctx,
+    PdfStateChanged(
+      owner=ctx.owner,
+      epoch=0,
+      path~,
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"scale\",\"zoom\":100}",
+    ),
+  )
+  assert_true(
+    office_zoom_preference(fit_state, path, @office_viewer.Pdf).fit_width,
+  )
+  let (cmd4, manual_100) = update(
+    emit,
+    OfficeZoomChanged("100"),
+    fit_state,
+    ctx,
+  )
+  assert_false(physical_equal(cmd4, @cmd.none))
+  assert_false(
+    office_zoom_preference(manual_100, path, @office_viewer.Pdf).fit_width,
+  )
+  // Steady-state sync preserves State reference identity so right_panel Input
+  // equality short-circuits without deep-comparing State fields.
+  let (synced1, _) = sync(emit, manual_100, ctx)
+  let (synced2, _) = sync(emit, synced1, ctx)
+  assert_true(physical_equal(synced2, synced1))
+}
+
+///|
+test "OfficeWidthFitted short-circuits when fitted zoom is unchanged" {
+  let (state, ctx, _) = excel_copy_state()
+  let path = ctx.active_file.unwrap()
+  let phone = { ..ctx, narrow: true, }
+  let fit = OfficeWidthFitted(
+    phone.owner,
+    state.surface_epoch(phone.owner),
+    path,
+    60,
+  )
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (_, fitted) = update(emit, fit, state, phone)
+  assert_eq(fitted.office_zoom_preferences[path].zoom, 60)
+  let (cmd, repeated) = update(emit, fit, fitted, phone)
+  assert_true(physical_equal(cmd, @cmd.none))
+  assert_true(physical_equal(repeated, fitted))
 }

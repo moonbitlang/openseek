@@ -57,7 +57,7 @@ test "Chats exclude retired local history and user named workspaces remain proje
   })
   let model = model.replace_conversation({
     ..model.active(),
-    checkout_location: Project(root=managed),
+    checkout: project_checkout(managed),
   })
   assert_true(model.dev().is_chat_workspace(managed))
   assert_true(!model.dev().is_chat_workspace(named))
@@ -85,13 +85,14 @@ test "stale workspace snapshots cannot move Chats back into Projects" {
   let chat = @interop.ChannelId::Local.test_resource("/app-data/workspaces/one")
   let (_, changed) = update_dev(
     dispatch,
-    ProjectsChanged([chat], chat_root=Some(Ok(root))),
+    ProjectsChanged([Workspace(chat)], chat_root=Some(Ok(root))),
     test_model(),
   )
   let (_, stale) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [chat],
+      [Workspace(chat)],
+      missing=[],
       conversation_workspace=None,
       chat_root=None,
       connection_generation=0,
@@ -109,7 +110,8 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
   let (_, loaded) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [project],
+      [Workspace(project)],
+      missing=[],
       conversation_workspace=None,
       chat_root=Some(Err("permission denied")),
       connection_generation=0,
@@ -126,20 +128,26 @@ test "failed chat metadata preserves ordinary project snapshots and reports its 
   let added = @interop.ChannelId::Local.test_resource("/user/added")
   let (_, changed) = update_dev(
     dispatch,
-    ProjectsChanged([project, added], chat_root=Some(Err("permission denied"))),
+    ProjectsChanged(
+      [Workspace(project), Workspace(added)],
+      chat_root=Some(Err("permission denied")),
+    ),
     loaded,
   )
   assert_eq(changed.dev().workspace_uris(), [project, added])
   let (_, removed) = update_dev(
     dispatch,
-    ProjectsChanged([added], chat_root=Some(Err("permission denied"))),
+    ProjectsChanged(
+      [Workspace(added)],
+      chat_root=Some(Err("permission denied")),
+    ),
     changed,
   )
   assert_eq(removed.dev().workspace_uris(), [added])
   let (_, recovered) = update_dev(
     dispatch,
     ProjectsChanged(
-      [added],
+      [Workspace(added)],
       chat_root=Some(
         Ok(@interop.ChannelId::Local.test_resource("/app-data/workspaces")),
       ),
@@ -158,7 +166,10 @@ test "Host catalogs retain project history and exclude retired standalone histor
   let retired = channel.test_resource("/app-data/workspaces/old")
   let (_, model) = update_dev(
     dispatch,
-    ProjectsChanged([project, retired], chat_root=Some(Ok(root))),
+    ProjectsChanged(
+      [Workspace(project), Workspace(retired)],
+      chat_root=Some(Ok(root)),
+    ),
     test_model(),
   )
   assert_eq(model.dev().workspace_uris(), [project])
@@ -250,17 +261,18 @@ test "project broadcasts cannot supersede the host's independent conversation st
   })
   let (_, added) = update_dev(
     dispatch,
-    ProjectsChanged([first], chat_root=None),
+    ProjectsChanged([Workspace(first)], chat_root=None),
     initial,
   )
   let (_, latest) = update_dev(
     dispatch,
-    ProjectsChanged([first, second], chat_root=None),
+    ProjectsChanged([Workspace(first), Workspace(second)], chat_root=None),
     added,
   )
   fn listed(connection) {
     ProjectsLoaded(
       [],
+      missing=[],
       conversation_workspace=Some(group),
       connection_generation=connection,
       request_generation=1,
@@ -313,7 +325,8 @@ test "independent conversations address their host group but only open their own
   )
   assert_true(
     ready.conversation_placement(ready.active())
-    is Some(@interop.Scratch(root=None)),
+    is Some(@interop.Scratch(store=Some(store), root=None)) &&
+    store == group,
   )
   // Setting a goal can allocate the first folder without starting a turn.
   let (_, accepted) = update_dev(
@@ -457,4 +470,124 @@ test "removing a project keeps independent history, archives and their deletion 
     fail("expected confirmation for an older host")
   }
   assert_eq(warning.message(), confirm.message())
+}
+
+///|
+test "independent drafts expose attachment workspace before folder creation and refresh directory on upload" {
+  let channel = @interop.ChannelId::Local
+  let dispatch = test_dispatch()
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let folder = channel.test_resource("/host/conversation/workspaces/one")
+  let model = test_model()
+    .with_host_endpoint(deepseek_key_saved=true)
+    .with_dev(dev => { ..dev, conversation_workspace: Some(group), })
+  let (_, selected) = update(dispatch, SessionTray(ChooseNoProject), model)
+  let (_, draft) = update(
+    dispatch,
+    SessionRotated({ channel, session: "one", }),
+    selected,
+  )
+  assert_true(draft.composer_input().root() is None)
+  assert_eq(draft.composer_input().attachment_workspace(), Some(group))
+  let (_, ready) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="one",
+      generation=draft.dev().directory_generation,
+      Available(None),
+    ),
+    draft,
+  )
+  assert_true(ready.composer_input().root() is None)
+  assert_eq(ready.composer_input().attachment_workspace(), Some(group))
+  assert_true(
+    ready.composer_input().presentation.primary_action
+    is @composer.Send(available=true),
+  )
+  let (_, refreshing) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ConversationDirectoryRequested(
+        identity=ready.composer_input().identity,
+        recreate=false,
+      ),
+    ),
+    ready,
+  )
+  assert_true(refreshing.dev().directory_for("one") is Some(Refreshing(None)))
+  assert_eq(refreshing.composer_input().attachment_workspace(), Some(group))
+  assert_true(
+    refreshing.composer_input().presentation.primary_action
+    is @composer.Send(available=true),
+  )
+  let (_, materialized) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="one",
+      generation=refreshing.dev().directory_generation,
+      Available(Some(folder)),
+    ),
+    refreshing,
+  )
+  assert_eq(materialized.composer_input().root(), Some(folder))
+  assert_eq(materialized.composer_input().attachment_workspace(), Some(group))
+  // Background upload finishing while Cloud is selected fences an in-flight
+  // initial `Checking` reply so returning to the Host draft refreshes `root`.
+  let (_, bg_draft) = update(
+    dispatch,
+    SessionRotated({ channel, session: "bg", }),
+    materialized,
+  )
+  let pre_upload_generation = bg_draft.dev().directory_generation
+  assert_true(bg_draft.dev().directory_for("bg") is Some(Checking))
+  let bg_identity = bg_draft.composer_input().identity
+  let (_, on_cloud) = update(
+    dispatch,
+    SessionTray(ChooseCloudEnvironment),
+    bg_draft,
+  )
+  let (_, invalidated) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ConversationDirectoryRequested(
+        identity=bg_identity,
+        recreate=false,
+      ),
+    ),
+    on_cloud,
+  )
+  assert_true(invalidated.dev().directory_for("bg") is None)
+  let (_, after_stale) = update_dev(
+    dispatch,
+    ConversationDirectoryLoaded(
+      session="bg",
+      generation=pre_upload_generation,
+      Available(None),
+    ),
+    invalidated,
+  )
+  assert_true(after_stale.dev().directory_for("bg") is None)
+  let (_, returned_host) = update(
+    dispatch,
+    OpenSession(channel, "bg"),
+    after_stale,
+  )
+  assert_true(returned_host.dev().directory_for("bg") is Some(Checking))
+  for bad in ([Missing, Unavailable("offline")] : Array[ConversationDirectory]) {
+    let (_, checking_bad) = update(
+      dispatch,
+      SessionRotated({ channel, session: "broken", }),
+      materialized,
+    )
+    let (_, broken) = update_dev(
+      dispatch,
+      ConversationDirectoryLoaded(
+        session="broken",
+        generation=checking_bad.dev().directory_generation,
+        bad,
+      ),
+      checking_bad,
+    )
+    assert_true(broken.composer_input().attachment_workspace() is None)
+  }
 }

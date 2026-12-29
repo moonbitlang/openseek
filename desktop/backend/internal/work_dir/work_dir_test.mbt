@@ -1,4 +1,46 @@
 ///|
+async test "only first use of an explicit standalone workspace allocates its directory" {
+  let home = @pathx.Path(@fs.realpath(@fs.tmpdir(prefix="work-dir-"))).resolve()
+  defer @fs.remove(home.to_string(), recursive=true)
+  let workspaces = @workspaces.Registry(home=home.to_path())
+  guard @session_store.conversation_scope(workspaces) is Some(scope) else {
+    fail("expected a standalone store")
+  }
+  let workspace = scope.workspace.resource_path()
+  guard @work_dir.Workspace::resolve("draft", workspace~, workspaces~)
+    is Some(target) else {
+    fail("expected a draft workspace")
+  }
+  assert_true(target.lookup() is Pending)
+  assert_true(@work_dir.Workspace::resolve("draft", workspaces~) is None)
+  assert_true(
+    @work_dir.resolve_in_workspace("draft", "", workspace~, workspaces~) is None,
+  )
+  assert_false(@fs.exists(scope.root.to_string()))
+  let cwd = target.prepare()
+  assert_true(cwd != scope.workspace)
+  assert_eq(target.lookup(), Ready(cwd))
+  assert_eq(target.prepare(), cwd)
+  assert_true(
+    @work_dir.Workspace::resolve(
+      "other",
+      workspace=cwd.resource_path(),
+      workspaces~,
+    )
+    is None,
+  )
+  @fs.remove(cwd.to_string(), recursive=true)
+  assert_true(target.lookup() is Missing)
+  try target.prepare() catch {
+    @session_store.StoreError(_) => ()
+    error => raise error
+  } noraise {
+    _ => fail("missing directories require explicit recovery")
+  }
+  assert_false(@fs.exists(cwd.to_string()))
+}
+
+///|
 test "absolute paths open as themselves" {
   guard @pathx.Path("/home/u/repo").to_absolute() is Some(cwd) else {
     fail("expected an absolute working-directory fixture")

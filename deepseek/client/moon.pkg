@@ -1,6 +1,8 @@
 import {
   "moonbitlang/openseek/internal/deepseek_user",
   "moonbitlang/openseek/deepseek",
+  "moonbitlang/openseek_protocol" @protocol,
+  "moonbitlang/x/crypto",
   "moonbitlang/openseek/openai_oauth",
   "Yoorkin/multipart",
   "moonbitlang/async",
@@ -8,6 +10,7 @@ import {
   "moonbitlang/async/io",
   "moonbitlang/async/os_error",
   "moonbitlang/core/env",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/debug",
 }
@@ -17,9 +20,13 @@ import {
   "moonbitlang/async/fs",
   "moonbitlang/async/socket",
   "moonbitlang/core/encoding/base64",
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/path",
 } for "test"
+
+import {
+  "moonbitlang/async/socket",
+  "moonbitlang/core/encoding/base64",
+} for "wbtest"
 
 warnings = "+unnecessary_annotation"
 

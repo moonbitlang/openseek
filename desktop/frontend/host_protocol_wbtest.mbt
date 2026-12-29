@@ -8,7 +8,13 @@ test "agent.connected admits only this build's protocol revision" {
     )
     is Some(BridgeReady),
   )
-  for protocol in [Some(@protocol.HostProtocolRevision + 1), Some(0), None] {
+  for
+    protocol in [
+      Some(@protocol.HostProtocolRevision - 1),
+      Some(@protocol.HostProtocolRevision + 1),
+      Some(0),
+      None,
+    ] {
     assert_true(
       device_msg(channel, AgentConnected({ protocol, })) is Some(HostMismatched),
     )
@@ -32,7 +38,6 @@ test "a browser gates an incompatible host without sending it requests" {
     model,
   )
   assert_true(incompatible.bridge_state() is HostIncompatible)
-  assert_true(incompatible.display_status() is Unavailable(_))
   // Every non-Cloud page shows the gate, not only a conversation header.
   assert_true(incompatible.host_incompatible())
   assert_true(incompatible.is_console_gated())

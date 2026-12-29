@@ -42,7 +42,6 @@ fn Model::selected_conversation_title(self : Model) -> String {
 fn Model::conversation_heading(
   self : Model,
   channel : @interop.ChannelId,
-  title : String,
   tooltip : String,
   workspace : @common.Uri?,
 ) -> Array[@html.Html] {
@@ -56,7 +55,10 @@ fn Model::conversation_heading(
     items.push(
       @html.span(class="topbar-workspace", title=workspace.path, [
         icon(icon_folder),
-        @html.span(class="topbar-workspace-label", @resource.label(workspace)),
+        @html.span(
+          class="topbar-workspace-label",
+          self.host_project_label(channel, workspace),
+        ),
         @html.span(
           class="topbar-workspace-separator",
           attrs=@html.Attrs::build().aria_hidden("true"),
@@ -65,7 +67,13 @@ fn Model::conversation_heading(
       ]),
     )
   }
-  items.push(@html.h1(class="topbar-title", title=tooltip, title))
+  items.push(
+    @html.h1(
+      class="topbar-title",
+      title=tooltip,
+      self.selected_conversation_title(),
+    ),
+  )
   items
 }
 
@@ -140,7 +148,7 @@ fn Model::chat_header_actions(
 fn Model::chat_panel_toggle(self : Model) -> ChatHeaderAction {
   let open = self.file_panel_visible()
   let cloud = self.cloud_selected()
-  let enabled = !cloud || file_ctx(self).cloud_files is Some(_)
+  let enabled = open || !cloud || file_ctx(self).cloud_files is Some(_)
   let visible = if cloud {
     enabled
   } else {
@@ -175,8 +183,7 @@ fn ChatHeaderAction::title(
 ) -> String {
   match self {
     HostExport(_) | CloudExport => shell_text(locale, ExportConversation)
-    Terminal(open~) =>
-      shell_text(locale, if open { HideTerminal } else { ShowTerminal })
+    Terminal(open~) => @terminal.toggle_title(locale, open~)
     Overview(open~) => @conversation_overview.toggle_label(locale, open)
     Panel(open~, ..) =>
       shell_text(locale, if open { HidePanel } else { ShowPanel })

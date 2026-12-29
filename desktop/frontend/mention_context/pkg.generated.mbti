@@ -27,6 +27,8 @@ pub fn parse(String) -> MentionMessage?
 
 pub fn review_changes(Array[MentionRef]) -> Array[ReviewChanges]
 
+pub fn strip_pdf_manual_edits(String) -> String
+
 pub fn target(MentionRef) -> Target?
 
 pub fn with_review_changes(Array[MentionRef], ReviewChanges, adding~ : Bool) -> Array[MentionRef]

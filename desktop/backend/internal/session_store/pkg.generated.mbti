@@ -48,12 +48,19 @@ pub suberror StoreError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Directory {
+  Ready(@pathx.Absolute)
+  Pending
+  Missing
+}
+
 pub struct Scope {
   root : @pathx.Absolute
   workspace : @pathx.Absolute
   standalone : Bool
 }
-pub async fn Scope::conversation_directory(Self, String) -> @pathx.Absolute?
+pub async fn Scope::conversation_directory(Self, String) -> Directory
 pub async fn Scope::ensure_conversation(Self, String) -> @pathx.Absolute
 pub async fn Scope::for_workspace(String, workspaces~ : @workspaces.Registry) -> Self
 pub async fn Scope::inspect_conversation(Self, String, recreate~ : Bool) -> @protocol.ConversationWorkspaceReply

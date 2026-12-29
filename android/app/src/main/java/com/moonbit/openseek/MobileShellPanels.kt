@@ -13,7 +13,7 @@ internal sealed interface PresentationTarget {
     data class DeviceDialogs(val page: DeviceDialogPage) : PresentationTarget
     data object ProjectPicker : PresentationTarget
     data object Overview : PresentationTarget
-    data class WorkspacePanel(val tab: String?) : PresentationTarget
+    data class WorkspacePanel(val tab: WorkspaceTabKind?, val webOverlay: Boolean = false) : PresentationTarget
     data class InlineSurfaces(val kind: String?) : PresentationTarget
 }
 
@@ -54,10 +54,9 @@ internal object MobileShellPanels {
                 "remove" -> DeviceDialogPage.REMOVE
                 else -> error("Invalid deviceDialogs page")
             })
-            "workspacePanel" -> {
-                require(page == null || WorkspaceTabKind.entries.any { it.name.lowercase() == page })
-                PresentationTarget.WorkspacePanel(page)
-            }
+            "workspacePanel" -> PresentationTarget.WorkspacePanel(
+                page?.let(WorkspaceTabKind::decode), obj.has("webOverlay") && obj.bool("webOverlay"),
+            )
             "inlineSurfaces" -> {
                 require(page == null || page in setOf("subagent", "artifactFollowup", "reviewChanges"))
                 PresentationTarget.InlineSurfaces(page)

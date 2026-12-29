@@ -450,7 +450,7 @@ test "an open panel waits for a reconnected channel before replacing its PTY" {
     connection_notice: None,
     channel: Host(remote),
     session: "reconnect",
-    placement: Some(@interop.Scratch(root=Some(scratch_root))),
+    placement: Some(@interop.Scratch(store=None, root=Some(scratch_root))),
     connected: false,
   }
   let (still_waiting, _) = sync(
@@ -1354,8 +1354,8 @@ test "same_workspace matches shared Host projects and distinguishes other groups
     "chat-4",
     @interop.Worktree(project=proj_a, root=wt_a, name="feat"),
   )
-  let scratch1 = local_ctx("s-1", @interop.Scratch(root=None))
-  let scratch2 = local_ctx("s-2", @interop.Scratch(root=None))
+  let scratch1 = local_ctx("s-1", @interop.Scratch(store=None, root=None))
+  let scratch2 = local_ctx("s-2", @interop.Scratch(store=None, root=None))
   let cloud1 = Target::cloud(account="u1", session="c1", ready=true, epoch=1)
   let cloud2 = Target::cloud(account="u1", session="c2", ready=true, epoch=1)
   assert_true(a1.same_workspace(a2))
@@ -1383,7 +1383,7 @@ test "same-frame close and reopen re-focuses active tab via panel_op_seq" {
 
 ///|
 test "Props::sync_props excludes maximized, dark_mode, and font_scale from coordination" {
-  let ctx = local_ctx("sync-props", @interop.Scratch(root=None))
+  let ctx = local_ctx("sync-props", @interop.Scratch(store=None, root=None))
   let base = Props(
     panel={ open: true, maximized: false, },
     panel_op_seq=1,

@@ -1,7 +1,7 @@
 ///|
 priv enum DynamicMessage {
   DTokens(String)
-  DWorktreeArchiveHint(String, String)
+  DWorktreeArchiveHint(String)
   DStorageUnavailable(String)
   DSessionWorkspace(String, String)
   DSession(String)
@@ -11,8 +11,8 @@ priv enum DynamicMessage {
   DDeleteIndependentConversation(String)
   DDeleteCloudConversation(String)
   DDeleteCloudProject(String)
-  DDeleteWorktreeConversation(String, String)
-  DDeleteDirtyWorktreeConversation(String, String, String)
+  DDeleteWorktreeConversation(String)
+  DDeleteDirtyWorktreeConversation(String, String)
 }
 
 ///|
@@ -23,16 +23,16 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
     (SimplifiedChinese, DTokens(p0)) => "\{p0} 个词元"
     (TraditionalChinese, DTokens(p0)) => "\{p0} 個詞元"
     (Japanese, DTokens(p0)) => "\{p0} トークン"
-    (English, DWorktreeArchiveHint(p0, p1)) =>
-      "\{p0}\nWorktree \{p1}: archiving deletes the checkout; commits remain for Repair"
-    (Spanish, DWorktreeArchiveHint(p0, p1)) =>
-      "\{p0}\nWorktree \{p1}: archivar elimina la copia; los commits quedan para Reparar"
-    (SimplifiedChinese, DWorktreeArchiveHint(p0, p1)) =>
-      "\{p0}\n工作树 \{p1}：归档会移除目录，保留提交供修复"
-    (TraditionalChinese, DWorktreeArchiveHint(p0, p1)) =>
-      "\{p0}\n工作樹 \{p1}：歸檔會移除目錄，保留提交供修復"
-    (Japanese, DWorktreeArchiveHint(p0, p1)) =>
-      "\{p0}\nワークツリー \{p1}：アーカイブで削除、コミットは修復用に保持"
+    (English, DWorktreeArchiveHint(p0)) =>
+      "\{p0}\nWorktree: archiving deletes the checkout; commits remain for Repair"
+    (Spanish, DWorktreeArchiveHint(p0)) =>
+      "\{p0}\nWorktree: archivar elimina la copia; los commits quedan para Reparar"
+    (SimplifiedChinese, DWorktreeArchiveHint(p0)) =>
+      "\{p0}\n工作树：归档会移除目录，保留提交供修复"
+    (TraditionalChinese, DWorktreeArchiveHint(p0)) =>
+      "\{p0}\n工作樹：歸檔會移除目錄，保留提交供修復"
+    (Japanese, DWorktreeArchiveHint(p0)) =>
+      "\{p0}\nワークツリー：アーカイブで削除、コミットは修復用に保持"
     (English, DStorageUnavailable(p0)) => "Chats storage unavailable: \{p0}"
     (Spanish, DStorageUnavailable(p0)) =>
       "El almacenamiento de conversaciones no está disponible: \{p0}"
@@ -106,25 +106,25 @@ fn dynamic_text(locale : @i18n.Locale, message : DynamicMessage) -> String {
       "永久刪除“\{p0}”及子代理程式記錄？專案檔案和 Git 分支保留。"
     (Japanese, DDeleteConversation(p0)) =>
       "「\{p0}」とサブエージェント履歴を完全削除しますか？ファイルと Git ブランチは残ります。"
-    (English, DDeleteWorktreeConversation(p0, p1)) =>
-      "Permanently delete “\{p0}”, subagent history, and worktree \{p1} (including ignored files)? Commits, files, and branches remain."
-    (Spanish, DDeleteWorktreeConversation(p0, p1)) =>
-      "¿Eliminar «\{p0}», historial y copia \{p1} (con archivos ignorados)? Commits, archivos y ramas se conservan."
-    (SimplifiedChinese, DDeleteWorktreeConversation(p0, p1)) =>
-      "永久删除“\{p0}”、子智能体记录及工作树 \{p1}（含忽略文件）？提交、文件和分支保留。"
-    (TraditionalChinese, DDeleteWorktreeConversation(p0, p1)) =>
-      "永久刪除“\{p0}”、子代理程式記錄及工作樹 \{p1}（含忽略檔案）？提交、檔案和分支保留。"
-    (Japanese, DDeleteWorktreeConversation(p0, p1)) =>
-      "「\{p0}」、サブエージェント履歴、ワークツリー \{p1}（無視ファイル含む）を完全削除しますか？コミット・ファイル・ブランチは残ります。"
-    (English, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "Permanently delete “\{p0}”, subagent history, and worktree \{p1}? Uncommitted, untracked, and ignored files will be lost.\{p2} Commits, files, and branches remain."
-    (Spanish, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "¿Eliminar «\{p0}», historial y copia \{p1}? Se perderán cambios sin confirmar y archivos sin seguimiento o ignorados.\{p2} Commits, archivos y ramas se conservan."
-    (SimplifiedChinese, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "永久删除“\{p0}”、子智能体记录及工作树 \{p1}？未提交、未跟踪和忽略文件将丢失。\{p2} 提交、文件和分支保留。"
-    (TraditionalChinese, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "永久刪除“\{p0}”、子代理程式記錄及工作樹 \{p1}？未提交、未追蹤和忽略檔案將丟失。\{p2} 提交、檔案和分支保留。"
-    (Japanese, DDeleteDirtyWorktreeConversation(p0, p1, p2)) =>
-      "「\{p0}」、サブエージェント履歴、ワークツリー \{p1} を完全削除しますか？未コミット・未追跡・無視ファイルは失われます。\{p2} コミット・ファイル・ブランチは残ります。"
+    (English, DDeleteWorktreeConversation(p0)) =>
+      "Permanently delete “\{p0}”, subagent history, and its worktree (including ignored files)? Commits, files, and branches remain."
+    (Spanish, DDeleteWorktreeConversation(p0)) =>
+      "¿Eliminar «\{p0}», historial y su copia (con archivos ignorados)? Commits, archivos y ramas se conservan."
+    (SimplifiedChinese, DDeleteWorktreeConversation(p0)) =>
+      "永久删除“\{p0}”、子智能体记录及工作树（含忽略文件）？提交、文件和分支保留。"
+    (TraditionalChinese, DDeleteWorktreeConversation(p0)) =>
+      "永久刪除“\{p0}”、子代理程式記錄及工作樹（含忽略檔案）？提交、檔案和分支保留。"
+    (Japanese, DDeleteWorktreeConversation(p0)) =>
+      "「\{p0}」、サブエージェント履歴、ワークツリー（無視ファイル含む）を完全削除しますか？コミット・ファイル・ブランチは残ります。"
+    (English, DDeleteDirtyWorktreeConversation(p0, p1)) =>
+      "Permanently delete “\{p0}”, subagent history, and its worktree? Uncommitted, untracked, and ignored files will be lost.\{p1} Commits, files, and branches remain."
+    (Spanish, DDeleteDirtyWorktreeConversation(p0, p1)) =>
+      "¿Eliminar «\{p0}», historial y su copia? Se perderán cambios sin confirmar y archivos sin seguimiento o ignorados.\{p1} Commits, archivos y ramas se conservan."
+    (SimplifiedChinese, DDeleteDirtyWorktreeConversation(p0, p1)) =>
+      "永久删除“\{p0}”、子智能体记录及工作树？未提交、未跟踪和忽略文件将丢失。\{p1} 提交、文件和分支保留。"
+    (TraditionalChinese, DDeleteDirtyWorktreeConversation(p0, p1)) =>
+      "永久刪除“\{p0}”、子代理程式記錄及工作樹？未提交、未追蹤和忽略檔案將丟失。\{p1} 提交、檔案和分支保留。"
+    (Japanese, DDeleteDirtyWorktreeConversation(p0, p1)) =>
+      "「\{p0}」、サブエージェント履歴、ワークツリーを完全削除しますか？未コミット・未追跡・無視ファイルは失われます。\{p1} コミット・ファイル・ブランチは残ります。"
   }
 }

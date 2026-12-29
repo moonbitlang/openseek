@@ -84,6 +84,10 @@ not establish UI correctness. For any UI, visual, or presentation change,
 explicitly notify the user to inspect the rendered UI rather than rebuilding
 frontend/browser bundles or running browser previews by default.
 
+For any change to the UI or interaction logic, remind the user to personally
+check the affected screens or flows on both Android and iOS. Ask them to verify
+that the changes work as expected and feel natural on each platform.
+
 Commands below run from the repository root.
 
 | Change | Targeted checks |

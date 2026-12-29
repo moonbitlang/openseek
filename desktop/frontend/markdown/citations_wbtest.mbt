@@ -22,6 +22,7 @@ fn answer_citations(source : String) -> Array[Citation] {
 ///|
 test "citations follow first use, deduplicate references, and ignore code and unused notes" {
   let source =
+    // language = markdown
     #|Second[^2], first[^1], second again[^2]. `[^3]`
     #|
     #|```text
@@ -39,6 +40,7 @@ test "citations follow first use, deduplicate references, and ignore code and un
 ///|
 test "citation actions use resolved source links and preserve existing destination rules" {
   let source =
+    // language = markdown
     #|File[^1], web[^2], unfinished[^3], unsafe[^4], text[^5].
     #|
     #|[^1]: [Report](</workspace/My Report.pdf>) — p. 2.

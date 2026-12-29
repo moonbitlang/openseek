@@ -27,6 +27,7 @@ test "PDF outline event parses nested bookmarks and ignores invalid pages" {
 ///|
 test "Word outline parser reads embedded office-outline-metadata script" {
   let html =
+    // language = htmlmixed
     #|<div class="word-pages"></div><script type="application/json" class="office-outline-metadata">{"items":[{"title":"Overview","level":1,"selector":"/docx/body/p[1]","path":"p[1]"},{"title":"Metrics","level":2,"selector":"/docx/body/p[4]","path":"p[4]"},{"title":"  ","level":2,"selector":"/docx/body/p[5]","path":"p[5]"}]}</script>
   let entries = parse_word_outline_from_surface(html)
   assert_true(

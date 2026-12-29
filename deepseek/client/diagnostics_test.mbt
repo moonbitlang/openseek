@@ -229,3 +229,55 @@ async test "fallback diagnostics preserve the original error payload" {
     assert_eq(hits.val, 1)
   }
 }
+
+///|
+async test "413 reports UTF-8 request and inline image sizes without content" {
+  @async.with_task_group() <| group => {
+    guard bind_test_server("local TCP bind unavailable") is Some(server) else {
+      return
+    }
+    let sizes = []
+    group.spawn_bg(no_wait=true) <| () => {
+      server.run_forever((_req, body, conn) => {
+        sizes.push(body.read_all().binary().length())
+        conn.send_response(413, "Too large")
+        conn.write("payload_too_large")
+      })
+    }
+    let client = @client.Client(
+      api_key="secret",
+      model=Deepseek(V4Flash),
+      api_url="http://127.0.0.1:\{server.addr.port()}/chat/completions",
+    )
+    for stream in [None, Some(@client.StreamHandler(on_content_delta=_ => ()))] {
+      try
+        client.chat(
+          [
+            ChatMessage(User, content=[
+              Text("中文"),
+              ImageUrl(url="data:image/gif;base64,R0lGODlh"),
+            ]),
+          ],
+          stream?,
+        )
+      catch {
+        @client.HttpError(status=413, body="payload_too_large", detail~) => {
+          assert_true(
+            detail.contains("request bytes: \{sizes.last().unwrap()}"),
+          )
+          assert_true(detail.contains("inline images: 1"))
+          assert_true(detail.contains("base64 bytes: 8"))
+          assert_false(
+            detail.contains("中文") ||
+            detail.contains("R0lGODlh") ||
+            detail.contains("secret"),
+          )
+        }
+        error => raise error
+      } noraise {
+        _ => fail("expected HTTP 413")
+      }
+    }
+    assert_eq(sizes.length(), 2)
+  }
+}

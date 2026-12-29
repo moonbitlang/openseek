@@ -112,6 +112,13 @@ internal class TranscriptWebView(context: Context) : WebView(context) {
             updateMargins()
         }
 
+    var imeInsetPx = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            updateMargins()
+        }
+
     var barHeight = 0
         set(value) {
             if (field == value) return
@@ -136,7 +143,7 @@ internal class TranscriptWebView(context: Context) : WebView(context) {
             marginStart = sidebarInsetPx + if (rtl) safe.right else safe.left
             marginEnd = if (rtl) safe.left else safe.right
             topMargin = safe.top + barHeight
-            bottomMargin = safe.bottom
+            bottomMargin = safe.bottom + imeInsetPx
         }
     }
 

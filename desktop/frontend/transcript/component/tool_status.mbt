@@ -37,7 +37,7 @@ fn ToolStatus::view(
         ui(locale, ToolInProgress),
         "tool-status pending",
         @html.span(
-          class="tool-status-spinner",
+          class="spinner",
           attrs=@html.Attrs::build().aria_hidden("true"),
           @html.nothing,
         ),

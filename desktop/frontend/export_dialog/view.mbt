@@ -82,8 +82,8 @@ pub fn Model::view(
         ])
       SignInFailed(failure) =>
         @html.div([
-          @html.p(
-            class="export-error",
+          @ui.inline_error(
+            announce=Inherit,
             if file {
               failure.text(locale)
             } else {
@@ -92,7 +92,8 @@ pub fn Model::view(
           ),
           @rui.button(on_click=emit(SignIn), ui(locale, RetrySignIn)),
         ])
-      Failed(failure) => @html.div(class="export-error", failure.text(locale))
+      Failed(failure) =>
+        @ui.inline_error(failure.text(locale), announce=Inherit)
       Saved(path~, opened~) => @html.div(saved_label(locale, path, opened))
     }
     let publication = if content.publication is Some({ url, copy, }) {
@@ -163,7 +164,7 @@ pub fn Model::view(
             match copy {
               Available | Copied => @html.nothing
               Failed(_) =>
-                @html.div(class="export-error", ui(locale, CannotCopy))
+                @ui.inline_error(ui(locale, CannotCopy), announce=Inherit)
             },
           ]),
         ),

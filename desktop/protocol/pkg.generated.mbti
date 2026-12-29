@@ -13,13 +13,15 @@ pub const CloudOrigin : String = "https://cloud.moonbit365.com"
 
 pub const DefaultCustomModelContextWindow : Int32 = 1_000_000
 
-pub const HostProtocolRevision : Int32 = 34
+pub const HostProtocolRevision : Int32 = 40
 
 pub const MaxCustomModelContextWindow : Int32 = 10_000_000
 
 pub const MaxCustomModels : Int32 = 50
 
 pub const MaxImageBytes : Int32 = 20971520
+
+pub const MaxOfficeFileBytes : Int32 = 20971520
 
 pub const MinCustomModelContextWindow : Int32 = 1_024
 
@@ -34,6 +36,8 @@ pub fn compact() -> @openseek_protocol.Command
 pub fn goal_clear() -> @openseek_protocol.Command
 
 pub fn goal_set(String, auto~ : Bool) -> @openseek_protocol.Command
+
+pub fn office_media_type(String) -> String?
 
 pub fn prompt(@openseek_protocol.Content, submission_id? : String) -> @openseek_protocol.Command
 
@@ -292,6 +296,21 @@ pub(all) struct ArchivedSessionPayload {
 pub fn ArchivedSessionPayload::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ArchivedSessionPayload
 pub impl @json.ToJson for ArchivedSessionPayload
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AttachmentRefusal {
+  WorkspaceUnavailable
+  NotAFile
+  NotFound
+  AccessDenied
+  EmptyFile
+  FileTooLarge
+  InvalidFileName
+  InvalidBytes
+  WorkspacePathEscapes
+  Other(String)
+}
+pub fn AttachmentRefusal::fallback_message(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum AttachmentSource {
@@ -651,11 +670,15 @@ pub fn CloudHistoryCacheRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for CloudHistoryCacheRequest
 pub impl @json.ToJson for CloudHistoryCacheRequest
 
-#derive(Eq, @json.FromJson, @json.ToJson)
+#derive(Eq)
 pub(all) enum CloudHistoryLocation {
   Independent
   Project(String, String)
+  ProjectRoot(String, String)
+  Worktree(String, String, String)
 }
+pub impl @json.FromJson for CloudHistoryLocation
+pub impl @json.ToJson for CloudHistoryLocation
 
 #derive(Eq)
 pub(all) enum CloudHistoryView {
@@ -761,7 +784,7 @@ pub impl @json.ToJson for EditPdfTextPayload
 #derive(Eq, @debug.Debug)
 pub(all) enum EditPdfTextReply {
   PdfTextPreview(data_base64~ : String, block~ : PdfEditableLine?, dirty_rect~ : (Double, Double, Double, Double))
-  PdfTextSaved(data_base64~ : String, sig~ : String, lines~ : Array[PdfEditableLine])
+  PdfTextSaved(data_base64~ : String, sig~ : String, lines~ : Array[PdfEditableLine], typst_sync~ : PdfTypstSync)
   PdfTextConflict(current_sig~ : String?)
   PdfTextRefused(message~ : String)
 }
@@ -1063,6 +1086,26 @@ pub fn GithubDraftsKey::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubDraftsKey
 pub impl @json.ToJson for GithubDraftsKey
 
+pub(all) enum GithubImportReply {
+  Repositories(GithubRepositoryPage)
+  Branches(@moonbitlang/moonbit365_workspace/github/types.BranchPage)
+  Project(@moonbitlang/moonbit365_workspace/types.Project)
+  Detached
+  Failed(Int32, String?)
+}
+pub impl @json.FromJson for GithubImportReply
+pub impl @json.ToJson for GithubImportReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GithubImportRequest {
+  Repositories(Int32)
+  Branches(String, Int32)
+  Reopen(String)
+  Import(String, String)
+}
+pub impl @json.FromJson for GithubImportRequest
+pub impl @json.ToJson for GithubImportRequest
+
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubPullRequestSummariesPayload {
   urls : Array[String]
@@ -1095,6 +1138,19 @@ pub fn GithubPullRequestSummaryReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for GithubPullRequestSummaryReply
 pub impl @json.ToJson for GithubPullRequestSummaryReply
 
+pub(all) struct GithubRepositoryPage {
+  connected : Bool
+  connector_id : String?
+  repos : Array[@moonbitlang/moonbit365_workspace/github/types.Repository]
+  has_more : Bool
+  authorize_url : String?
+  login : String?
+  partial : Bool
+  sso_url : String?
+}
+pub impl @json.FromJson for GithubRepositoryPage
+pub impl @json.ToJson for GithubRepositoryPage
+
 #derive(Eq, @debug.Debug)
 pub(all) struct GithubWorkspacePayload {
   cwd : String
@@ -1104,8 +1160,9 @@ pub impl @json.FromJson for GithubWorkspacePayload
 pub impl @json.ToJson for GithubWorkspacePayload
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ImportAttachmentReply {
-  path : String
+pub(all) enum ImportAttachmentReply {
+  ImportedAttachment(path~ : String)
+  ImportAttachmentRefused(AttachmentRefusal)
 }
 pub fn ImportAttachmentReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for ImportAttachmentReply
@@ -1547,10 +1604,88 @@ pub(all) struct PdfEditableSpan {
 pub impl @json.FromJson for PdfEditableSpan
 pub impl @json.ToJson for PdfEditableSpan
 
+#derive(@json.FromJson, @json.ToJson)
+pub(all) enum PdfLayoutReply {
+  Lines(Array[PdfEditableLine])
+  Prepared(Array[PdfEditableLine], PdfTypstSync, Array[WorkspaceChange])
+  Encrypted
+  Failed(String)
+  Edit(EditPdfTextReply)
+}
+
+#derive(@json.FromJson, @json.ToJson)
+pub(all) enum PdfLayoutRequest {
+  Inspect
+  Preview(EditPdfTextPayload)
+  Save(PdfWriteRequest)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfTextChange {
+  page : Int32
+  block_id : String
+  original : String
+  updated : String
+  typst_sources : Array[String]
+}
+pub impl @json.FromJson for PdfTextChange
+pub impl @json.ToJson for PdfTextChange
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfTypstFilePatch {
+  path : String
+  source_file : String
+  before_sha256 : String
+  after_sha256 : String
+  hunks : Array[PdfTypstHunk]
+}
+pub fn PdfTypstFilePatch::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfTypstFilePatch
+pub impl @json.ToJson for PdfTypstFilePatch
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfTypstHunk {
+  before_start : Int32
+  after_start : Int32
+  before : String
+  after : String
+}
+pub fn PdfTypstHunk::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfTypstHunk
+pub impl @json.ToJson for PdfTypstHunk
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PdfTypstRestore {
+  direction : PdfTypstRestoreDirection
+  patches : Array[PdfTypstFilePatch]
+}
+pub fn PdfTypstRestore::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfTypstRestore
+pub impl @json.ToJson for PdfTypstRestore
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfTypstRestoreDirection {
+  TypstUndo
+  TypstRedo
+}
+pub fn PdfTypstRestoreDirection::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfTypstRestoreDirection
+pub impl @json.ToJson for PdfTypstRestoreDirection
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PdfTypstSync {
+  NoTypstSource
+  TypstSynced(patches~ : Array[PdfTypstFilePatch])
+  TypstFallback(source_files~ : Array[String])
+}
+pub fn PdfTypstSync::to_json(Self) -> @json.Json
+pub impl @json.FromJson for PdfTypstSync
+pub impl @json.ToJson for PdfTypstSync
+
 #derive(Eq, @debug.Debug)
 pub(all) enum PdfWriteRequest {
-  ReplaceText(EditPdfTextPayload)
-  RestoreSnapshot(path~ : String, expected_sig~ : String, data_base64~ : String)
+  ReplaceText(EditPdfTextPayload, workspace~ : String?)
+  RestoreSnapshot(path~ : String, workspace~ : String?, expected_sig~ : String, data_base64~ : String, typst_restore~ : PdfTypstRestore?, change~ : PdfTextChange?)
 }
 pub fn PdfWriteRequest::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PdfWriteRequest
@@ -1602,6 +1737,7 @@ pub(all) enum PrepareAttachmentReply {
   WorkspaceAttachment(path~ : String)
   AttachmentUploadRequired(name~ : String)
   AttachmentImage(name~ : String, url~ : String)
+  AttachmentRefused(AttachmentRefusal)
 }
 pub fn PrepareAttachmentReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for PrepareAttachmentReply
@@ -2840,6 +2976,7 @@ pub impl @json.ToJson for TextSearchRange
 #derive(Eq, @debug.Debug)
 pub(all) enum Thinking {
   ThinkingOff
+  ThinkingLow
   ThinkingHigh
   ThinkingMax
 }
@@ -2921,6 +3058,22 @@ pub impl @json.FromJson for WorkflowEntryPayload
 pub impl @json.ToJson for WorkflowEntryPayload
 
 #derive(Eq, @debug.Debug)
+pub(all) enum WorkspaceAddReply {
+  Added(@moonbitlang/moonbit365_workspace/types.Project)
+  WorkspaceError(String)
+}
+pub impl @json.FromJson for WorkspaceAddReply
+pub impl @json.ToJson for WorkspaceAddReply
+
+pub(all) struct WorkspaceChange {
+  path : String
+  expected_sig : String?
+  data_base64 : String
+}
+pub impl @json.FromJson for WorkspaceChange
+pub impl @json.ToJson for WorkspaceChange
+
+#derive(Eq, @debug.Debug)
 pub(all) struct WorkspacePayload {
   path : String
 }
@@ -2967,7 +3120,7 @@ pub impl @json.ToJson for WorkspaceSettingsSetPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) struct WorkspacesChangedPayload {
-  workspaces : Array[String]
+  workspaces : Array[@moonbitlang/moonbit365_workspace/types.Project]
   chat_root : ChatWorkspaceRoot?
 }
 pub fn WorkspacesChangedPayload::to_json(Self) -> @json.Json
@@ -2976,7 +3129,7 @@ pub impl @json.ToJson for WorkspacesChangedPayload
 
 #derive(Eq, @debug.Debug)
 pub(all) enum WorkspacesReply {
-  Workspaces(Array[String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
+  Workspaces(Array[@moonbitlang/moonbit365_workspace/types.Project], missing~ : Array[String], chat_root~ : ChatWorkspaceRoot?, conversation_workspace~ : String?)
   WorkspaceError(String)
 }
 pub fn WorkspacesReply::to_json(Self) -> @json.Json
@@ -3095,6 +3248,8 @@ pub using @moonbitlang/moonbit365_workspace/moon/types {type MoonPackageGraphRep
 pub using @openseek_schedules {type PauseReason}
 
 pub using @openseek_protocol {type PendingUserQuestion}
+
+pub using @moonbitlang/moonbit365_workspace/types {type Project}
 
 pub using @openseek_schedules {type ScheduleAction}
 

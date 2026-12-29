@@ -223,26 +223,21 @@ fn ContextComponent::native_notice(
         ),
       ])
     MissingWorktreeNoticeComponent(item) =>
-      notice(
-        form,
-        "missing",
-        dynamic_text(locale, DMissingWorktree(item.name)),
-        actions=[
-          notice_button(
-            form,
-            "rebuild",
-            ui(locale, RebuildLabel),
-            MissingWorktreeRebuildRequested(identity~),
-          ),
-          notice_button(
-            form,
-            "archive",
-            dynamic_text(locale, DArchiveLabel(item.conversation_noun)),
-            MissingWorktreeArchiveRequested(identity~),
-            danger=true,
-          ),
-        ],
-      )
+      notice(form, "missing", ui(locale, MissingWorktreeHint), actions=[
+        notice_button(
+          form,
+          "rebuild",
+          ui(locale, RebuildLabel),
+          MissingWorktreeRebuildRequested(identity~),
+        ),
+        notice_button(
+          form,
+          "archive",
+          dynamic_text(locale, DArchiveLabel(item.conversation_noun)),
+          MissingWorktreeArchiveRequested(identity~),
+          danger=true,
+        ),
+      ])
   }
 }
 
@@ -345,20 +340,12 @@ fn NativeControls::tray(
   if self.image_error is Some(message) {
     notice(form, "imageError", message)
   }
-  for (id, root, phase) in self.attachments {
+  for (id, attachment_workspace, phase) in self.attachments {
     let key = "attachment:\{id}"
-    let cancel = AttachmentCancelled(identity, root, id)
+    let cancel = AttachmentCancelled(identity, attachment_workspace, id)
     match phase {
-      AttachmentStaged(name~) => self.chip(form, key, name, cancel)
-      AttachmentConfirming(name~) =>
-        notice(form, key, name, detail=ui(locale, UploadAttachmentQuestion), actions=[
-          form.control(
-            key + ":upload",
-            ui(locale, UploadAttachment),
-            AttachmentConfirmed(identity, root, id),
-          ),
-          form.control(key + ":cancel", ui(locale, CancelAttachment), cancel),
-        ])
+      AttachmentStaged(name~) =>
+        self.chip(form, key, name, cancel, open=AttachmentOpened(id))
       AttachmentPreparing | AttachmentImporting =>
         notice(form, key, ui(locale, PreparingAttachment))
     }

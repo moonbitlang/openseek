@@ -11,6 +11,7 @@ fn join_token_text(line : @view_model.ViewLineData) -> String {
 ///|
 test "view lines carry highlighted spans covering the line text" {
   let model = plain_text_model(
+    // language = moonbit
     (
       #|fn main { // TODO
       #|  let x = 1
@@ -26,6 +27,7 @@ test "view lines carry highlighted spans covering the line text" {
 ///|
 test "windowed viewport data matches the matching slice of a whole-document build" {
   let model = plain_text_model(
+    // language = moonbit
     (
       #|fn main { // TODO
       #|  let x = 1

@@ -28,6 +28,7 @@ async fn run_capture(
       command.clamped_view(),
       args,
       inherit_env=true,
+      stdin=Empty,
       stdout=Collect,
       cwd=cwd.clamped_view(),
     )

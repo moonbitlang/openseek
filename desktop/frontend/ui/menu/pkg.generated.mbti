@@ -4,6 +4,7 @@ package "openseek_desktop/frontend/ui/menu"
 import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
@@ -12,9 +13,15 @@ import {
 // Values
 pub fn[T : Eq] content(menu~ : Menu[T], aria_label? : @rabbita.Val[String], class? : String, style? : Array[String], attrs? : @html.Attrs, children~ : (@rabbita.Val[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
 
+pub fn focus_item(@dom.Element, target? : FocusTarget, prevent_scroll? : Bool, roving? : Bool) -> Unit
+
 pub fn[T, C : @html.IsChildren] item(menu~ : Menu[T], disabled? : Bool, destructive? : Bool, close_on_select? : Bool, title? : String, class? : String, style? : Array[String], attrs? : @html.Attrs, on_select~ : @cmd.Cmd, C) -> @html.Html
 
 pub fn label(String, title? : String, class? : String, style? : Array[String]) -> @html.Html
+
+pub fn move_menu_focus_cmd(content_id~ : String, target~ : FocusTarget, roving? : Bool) -> @cmd.Cmd
+
+pub fn navigation(@dom.KeyboardEvent, edges? : Bool) -> Navigation?
 
 pub fn[T : Eq] root(id~ : String, on_open_change? : (Bool) -> @cmd.Cmd, on_open_sub? : (@cmd.Cmd) -> @sub.Sub, close_on_resize? : Bool, children~ : (Menu[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
 
@@ -36,6 +43,13 @@ pub(all) enum Anchor {
   Point(Int32, Int32)
 }
 
+pub enum FocusTarget {
+  First
+  Last
+  Step(Int32)
+}
+pub fn FocusTarget::index(Self, Int32?, Int32, wrap? : Bool) -> Int32?
+
 type Menu[T]
 pub fn[T] Menu::close(Self[T], restore_focus? : Bool) -> @cmd.Cmd
 pub fn[T] Menu::content_id(Self[T]) -> String
@@ -47,6 +61,11 @@ pub fn[T] Menu::open(Self[T], target~ : T, anchor~ : Anchor, side? : Side, align
 pub fn[T : Eq] Menu::target(Self[T]) -> @rabbita.Val[T?]
 pub fn[T] Menu::toggle(Self[T], target~ : T, element_id~ : String, side? : Side, align? : Align, side_offset? : Int32, align_offset? : Int32, margin? : Int32) -> @cmd.Cmd
 pub fn[T] Menu::trigger_attrs(Self[T], target~ : T, element_id~ : String, open~ : Bool, disabled? : Bool, side? : Side, align? : Align, side_offset? : Int32, align_offset? : Int32, margin? : Int32, attrs? : @html.Attrs) -> @html.Attrs
+
+pub enum Navigation {
+  Dismiss
+  Move(FocusTarget)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Side {

@@ -272,26 +272,6 @@
   height: var(--icon-lg);
 }
 
-.composer-context .composer-attachment-confirm {
-  flex-direction: row;
-  flex-wrap: wrap;
-}
-
-.composer-context .composer-attachment-name {
-  min-width: 0;
-  font-weight: var(--font-weight-emphasis);
-}
-
-.composer-context .composer-attachment-question {
-  flex: 1;
-  min-width: 120px;
-}
-
-.composer-context .composer-attachment-actions {
-  margin-left: auto;
-  gap: var(--space-3);
-}
-
 @container main-pane (max-width: 520px) {
   .composer-context .composer-context-row {
     flex-wrap: wrap;

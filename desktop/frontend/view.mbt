@@ -71,19 +71,17 @@ fn session_component_input(
   session_id : String,
   label : String,
   archivable~ : Bool = false,
-  nested~ : Bool = false,
+  location~ : @interop.SessionLocation = Unresolved(None),
+  conv~ : Conversation? = model.find_conversation(channel, session_id),
   origin? : @conversation.Origin,
   pinned_keys? : Set[String],
-  worktree? : String,
-  root? : String,
+  pull_requests? : Array[String],
+  store? : @common.Uri,
 ) -> @conversation.Input {
   let active = model.screen is Chat &&
     channel == model.focused &&
     session_id == model.active_session
-  let conv = match model.find_conversation(channel, session_id) {
-    Some(conv) if root is Some(path) && conv.store().path != path => None
-    known => known
-  }
+  let root = store.map(uri => uri.path)
   let running = conv is Some(conv) && conv.is_running()
   let unseen_outcome = match conv {
     Some(conv) if conv.unseen_finish =>
@@ -104,14 +102,8 @@ fn session_component_input(
       conv.pending_approval is Some({ answered: false, .. }),
     unseen_outcome~,
   )
-  // The row's own tooltip carries the worktree name, joined from the
-  // registry (or the local binding while the first turn is still on its way
-  // to the store).
-  let title = if worktree is Some(name) {
-    dynamic_text(
-      model.locale,
-      DWorktreeArchiveHint(session_id.to_string(), name.to_string()),
-    )
+  let title = if location is Known(Worktree(_, _)) {
+    dynamic_text(model.locale, DWorktreeArchiveHint(session_id))
   } else {
     session_id
   }
@@ -133,7 +125,7 @@ fn session_component_input(
     id,
     title,
     label,
-    nested,
+    nested: false,
     active,
     pinned: is_pinned,
     loading: false,
@@ -145,7 +137,10 @@ fn session_component_input(
     // presents Archive disabled, while the browser fallback hides it.
     origin,
     run_mark,
-    pull_request: model.sidebar_pull_request_badge(channel, session_id),
+    pull_request: match pull_requests {
+      Some(urls) => pull_request_badge(model.changes, model.locale, urls)
+      None => model.sidebar_pull_request_badge(channel, session_id)
+    },
     trailing: if archivable {
       [
         @conversation.Archive(title=shell_text(model.locale, ArchiveHint)),
@@ -169,108 +164,125 @@ fn session_item_label(item : @transcript.SessionListItem) -> String {
 }
 
 ///|
-/// One group's conversation inputs: the app-run-only (unlisted) conversations
-/// that have begun, newest first, then the store's durable sessions in list
-/// order — the same ordering the flat sidebar always had, applied per group.
-/// Unsent drafts live at their workspace's compose entry and never manufacture
-/// sidebar child rows; a submitted conversation appears immediately while its
-/// first turn is starting.
-fn Model::push_group_component_inputs(
-  self : Model,
-  rows : Array[(RowStamp, @conversation.Input)],
-  dev : DeviceState,
-  workspace : @common.Uri,
-  listed~ : (String) -> Bool,
-  archived~ : (String) -> Bool,
-  origin? : @conversation.Origin,
-  pinned_keys? : Set[String],
+/// Build one index per device or Cloud account. Within it, a worktree and
+/// its project root belong to the same group. A legacy row with no known
+/// project remains searchable, but only a confirmed standalone goes home.
+priv struct SidebarRows {
+  projects : Map[
+    @workspace_types.ProjectId,
+    Array[(RowStamp, @conversation.Input)],
+  ]
+  loose : Array[(RowStamp, @conversation.Input)]
+}
+
+///|
+fn SidebarRows::new() -> SidebarRows {
+  { projects: Map([]), loose: [], }
+}
+
+///|
+fn SidebarRows::add(
+  self : SidebarRows,
+  location : @interop.SessionLocation,
+  entry : (RowStamp, @conversation.Input),
+  searching~ : Bool = false,
 ) -> Unit {
-  // Every row in this group shares the group's store placement; it becomes
-  // the `root` half of each conversation's component id.
-  let root = workspace.path
-  let items : Array[@transcript.SessionListItem] = []
-  let local_worktrees : Map[String, String?] = Map([])
-  for conv in self.conversations.rev_iter() {
-    if conv.device != dev.channel ||
-      conv.store() != workspace ||
-      listed(conv.session_id) ||
-      archived(conv.session_id) ||
-      @transcript.subrun_parent(conv.session_id) is Some(_) ||
-      !conv.has_begun() {
-      continue
-    }
-    // A fresh worktree conversation knows its binding locally; once the
-    // first turn is durable the registry mapping takes over.
-    let worktree = if conv.checkout_location is Independent(..) {
-      None
-    } else if conv.worktree_name() is Some(name) {
-      Some(name)
-    } else {
-      worktree_name_for(dev, workspace, conv.session_id)
-    }
-    local_worktrees[conv.session_id] = worktree
-    items.push({
-      id: conv.session_id,
-      title: Some(unlisted_conversation_label(locale=self.locale, conv)),
-      workspace,
-      workspace_name: workspace.path,
-      updated_at_ms: None,
-      model_settings: None,
-      pull_requests: [],
-    })
-  }
-  // Sub-run transcripts are omitted from the left sidebar; they remain
-  // accessible from their parent transcript and workflow views.
-  for item in dev.sessions {
-    if item.workspace == workspace &&
-      !archived(item.id) &&
-      @transcript.subrun_parent(item.id) is None {
-      items.push(item)
-    }
-  }
-  for
-    item in self.unlisted_search_hit_items(
-      dev,
-      workspace,
-      listed~,
-      archived~,
-      existing=items,
-    ) {
-    if @transcript.subrun_parent(item.id) is None {
-      items.push(item)
-    }
-  }
-  for item in items {
-    let stamp = if local_worktrees.contains(item.id) {
-      ComposingNow
-    } else {
-      match item.updated_at_ms {
-        Some(ms) => ActiveAt(ms)
-        None => Unstamped
+  match location.project_id() {
+    None if searching || location.is_independent() => self.loose.push(entry)
+    None => ()
+    Some(id) => {
+      let (stamp, row) = entry
+      let nested = (stamp, { ..row, nested: true, origin: None, })
+      match self.projects.get(id) {
+        Some(rows) => rows.push(nested)
+        None => self.projects[id] = [nested]
       }
     }
-    rows.push(
+  }
+}
+
+///|
+/// Scan each source once. Keep the order of composing, durable and search
+/// rows stable when two conversations have the same timestamp.
+fn Model::host_session_rows(
+  self : Model,
+  dev : DeviceState,
+  origin : @conversation.Origin,
+) -> SidebarRows {
+  let rows = SidebarRows::new()
+  let listed = Set::from_iter(dev.sessions.iter().map(item => item.id))
+  let archived = Set::from_iter(dev.archived.iter().map(item => item.id))
+  let pinned_keys = Set::from_array(self.pinned_conversations)
+  let worktree_names = dev.worktree_name_index()
+  let open_conversations : Map[String, Conversation] = Map([])
+  for conv in self.conversations {
+    if conv.device == dev.channel &&
+      !open_conversations.contains(conv.session_id) {
+      open_conversations[conv.session_id] = conv
+    }
+  }
+  let composing : Set[(@common.Uri, String)] = Set([])
+  fn add(
+    store : @common.Uri,
+    id : String,
+    title : String,
+    stamp : RowStamp,
+    pull_requests : Array[String],
+  ) {
+    if archived.contains(id) || @transcript.subrun_parent(id) is Some(_) {
+      return
+    }
+    let conv = open_conversations.get(id).filter(c => c.store() == store)
+    let location = host_location_indexed(dev, worktree_names, id, store, conv)
+    let pr_urls = dev.session_pull_requests.get(id).unwrap_or(pull_requests)
+    rows.add(
+      location,
       (
         stamp,
         session_component_input(
           self,
           dev.channel,
-          item.id,
-          session_item_label(item),
-          archivable=!local_worktrees.contains(item.id),
-          nested=origin is None,
-          origin?,
-          pinned_keys?,
-          worktree?=match local_worktrees.get(item.id) {
-            Some(worktree) => worktree
-            None if dev.is_independent_store(workspace) => None
-            None => worktree_name_for(dev, workspace, item.id)
-          },
-          root~,
+          id,
+          title,
+          archivable=!(stamp is ComposingNow),
+          location~,
+          conv~,
+          origin~,
+          pinned_keys~,
+          pull_requests=pr_urls,
+          store~,
         ),
       ),
     )
   }
+  for conv in self.conversations.rev_iter() {
+    if conv.device == dev.channel &&
+      !listed.contains(conv.session_id) &&
+      conv.has_begun() {
+      composing.insert((conv.store(), conv.session_id))
+      add(
+        conv.store(),
+        conv.session_id,
+        unlisted_conversation_label(locale=self.locale, conv),
+        ComposingNow,
+        [],
+      )
+    }
+  }
+  fn durable(item : @transcript.SessionListItem) {
+    add(
+      item.workspace,
+      item.id,
+      session_item_label(item),
+      item.updated_at_ms.map_or(Unstamped, ms => ActiveAt(ms)),
+      item.pull_requests,
+    )
+  }
+  dev.sessions.each(durable)
+  for item in self.unlisted_search_hit_items(dev, listed, composing) {
+    durable(item)
+  }
+  rows
 }
 
 ///|
@@ -284,61 +296,42 @@ priv enum RowStamp {
 }
 
 ///|
-fn RowStamp::rank(self : RowStamp) -> Int32 {
-  match self {
-    ComposingNow => 0
-    ActiveAt(_) => 1
-    Unstamped => 2
+fn RowStamp::compare_recency(self : RowStamp, other : RowStamp) -> Int32 {
+  match (self, other) {
+    (ActiveAt(a), ActiveAt(b)) => b.compare(a)
+    (ComposingNow, ComposingNow) | (Unstamped, Unstamped) => 0
+    (ComposingNow, _) | (_, Unstamped) => -1
+    _ => 1
   }
 }
 
 ///|
-/// Equal ranks and equal stamps keep assembly order across projects and sources.
-fn[T] ordered_by_recency(rows : Array[(RowStamp, T)]) -> Array[T] {
+/// Equal timestamps keep assembly order across projects and sources.
+fn[T] ordered_by_recency(
+  rows : Array[(RowStamp, T)],
+  pinned~ : (T) -> Bool = _ => false,
+) -> Array[T] {
   let keyed = rows.mapi((index, row) => (index, row.0, row.1))
   keyed.sort_by((a, b) => {
-    let (a_index, a_stamp, _) = a
-    let (b_index, b_stamp, _) = b
-    if a_stamp.rank() != b_stamp.rank() {
-      a_stamp.rank().compare(b_stamp.rank())
-    } else if a_stamp is ActiveAt(a_ms) &&
-      b_stamp is ActiveAt(b_ms) &&
-      a_ms != b_ms {
-      b_ms.compare(a_ms)
+    let first = pinned(a.2)
+    if first != pinned(b.2) {
+      return if first { -1 } else { 1 }
+    }
+    let order = a.1.compare_recency(b.1)
+    if order == 0 {
+      a.0.compare(b.0)
     } else {
-      a_index.compare(b_index)
+      order
     }
   })
   keyed.map(row => row.2)
 }
 
 ///|
-/// Keep pinned conversations ahead of unpinned rows while preserving recency
-/// and assembly order within each group.
 fn ordered_conversations(
   rows : Array[(RowStamp, @conversation.Input)],
 ) -> Array[@conversation.Input] {
-  let keyed = rows.mapi((index, row) => (index, row.0, row.1))
-  keyed.sort_by((a, b) => {
-    let (a_index, a_stamp, a_row) = a
-    let (b_index, b_stamp, b_row) = b
-    if a_row.pinned != b_row.pinned {
-      if a_row.pinned {
-        -1
-      } else {
-        1
-      }
-    } else if a_stamp.rank() != b_stamp.rank() {
-      a_stamp.rank().compare(b_stamp.rank())
-    } else if a_stamp is ActiveAt(a_ms) &&
-      b_stamp is ActiveAt(b_ms) &&
-      a_ms != b_ms {
-      b_ms.compare(a_ms)
-    } else {
-      a_index.compare(b_index)
-    }
-  })
-  keyed.map(row => row.2)
+  ordered_by_recency(rows, pinned=row => row.pinned)
 }
 
 ///|
@@ -384,14 +377,6 @@ fn Model::host_sidebar_rows(
   dev : DeviceState,
 ) -> (Array[WorkSidebarProject], Array[(RowStamp, @conversation.Input)]) {
   let channel = dev.channel.uri_authority()
-  let listed_ids = Set::from_iter(dev.sessions.iter().map(item => item.id))
-  let listed = (id : String) => listed_ids.contains(id)
-  // An archived record has moved out of the live store, so the live list
-  // normally cannot contain it; the filter covers the moment between the
-  // archive reply and the list refetch that follows it.
-  let archived_ids = Set::from_iter(dev.archived.iter().map(item => item.id))
-  let archived = (id : String) => archived_ids.contains(id)
-  let pinned_keys = Set::from_array(self.pinned_conversations)
   let chat_activation = self.work_sidebar_chat_activation(dev)
   let mut visible_projects = 0
   for ws in dev.workspaces {
@@ -410,22 +395,12 @@ fn Model::host_sidebar_rows(
       ssh: @interop.is_native_ssh(dev.channel),
     })
   }
-  fn rows(
-    store : @common.Uri,
-    origin : @conversation.Origin?,
-  ) -> Array[(RowStamp, @conversation.Input)] {
-    let stamped = []
-    self.push_group_component_inputs(
-      stamped,
-      dev,
-      store,
-      listed~,
-      archived~,
-      origin?,
-      pinned_keys~,
-    )
-    stamped
+  let origin = match host {
+    Some({ ssh: true, .. }) => @conversation.Ssh
+    Some(host) => @conversation.Remote(host.name)
+    None => @conversation.Local(@source_selector.local_label(self.locale))
   }
+  let rows = self.host_session_rows(dev, origin)
   for ws in dev.workspaces {
     let root = ws.uri
     if dev.is_chat_workspace(root) {
@@ -434,22 +409,28 @@ fn Model::host_sidebar_rows(
     let id = @project.Id(source="openseek.projects", channel~, root=root.path)
     projects.push({
       workspace: root,
-      conversations: rows(root, None),
+      conversations: rows.projects
+      .get(@workspace_types.ProjectId(root.path))
+      .unwrap_or([]),
       row: {
         id,
-        kind: @project.Workspace,
+        kind: if ws.missing {
+          @project.MissingWorkspace
+        } else {
+          @project.Workspace
+        },
         title: match host {
           None => root.path
           Some(host) => host.name + " · " + root.path
         },
-        label: @resource.label(root),
+        label: ws.name,
         host,
         activation: if dev.active_store == Some(root) {
           chat_activation
         } else {
           None
         },
-        can_start: self.can_start_work_chat(dev),
+        can_start: !ws.missing && self.can_start_work_chat(dev),
         managed: true,
         reorderable,
         initial_folded: self.folded_projects.contains(id.key()),
@@ -457,13 +438,14 @@ fn Model::host_sidebar_rows(
       },
     })
   }
-  guard dev.conversation_workspace is Some(store) else { return (projects, []) }
-  let origin = match host {
-    Some({ ssh: true, .. }) => @conversation.Ssh
-    Some(host) => @conversation.Remote(host.name)
-    None => @conversation.Local(@source_selector.local_label(self.locale))
-  }
-  (projects, rows(store, Some(origin)))
+  (
+    projects,
+    if dev.conversation_workspace is Some(_) {
+      rows.loose
+    } else {
+      []
+    },
+  )
 }
 
 ///|
@@ -485,7 +467,7 @@ fn Conversation::same_workspace_row(
   (
     self.session_id == previous.session_id &&
     self.device == previous.device &&
-    self.checkout_location == previous.checkout_location &&
+    self.checkout == previous.checkout &&
     self.record == previous.record &&
     self.run == previous.run &&
     self.unseen_finish == previous.unseen_finish &&
@@ -496,7 +478,9 @@ fn Conversation::same_workspace_row(
     self.task == previous.task &&
     self.composer_draft_present == previous.composer_draft_present &&
     physical_equal(self.pending_prompt, previous.pending_prompt) &&
-    physical_equal(self.prompt_previews, previous.prompt_previews)
+    physical_equal(self.prompt_previews, previous.prompt_previews) &&
+    physical_equal(self.shell_commands, previous.shell_commands) &&
+    physical_equal(self.mentions, previous.mentions)
   )
 }
 
@@ -540,6 +524,103 @@ fn Model::same_workspace_overview(self : Model, previous : Model) -> Bool {
     }
   }
   true
+}
+
+///|
+/// The subset of a Cloud conversation's state that `cloud_chat_row` renders in
+/// the sidebar. Streaming text deltas (`live`, `events`, `last_seq`,
+/// `heartbeat`) do not change the row while a turn is running.
+fn same_cloud_sidebar_conversation(
+  current : @cloud.Conversation,
+  previous : @cloud.Conversation,
+) -> Bool {
+  if physical_equal(current, previous) {
+    return true
+  }
+  guard current.loading == previous.loading &&
+    current.history_required == previous.history_required &&
+    current.notice == previous.notice &&
+    current.sending == previous.sending &&
+    current.generating == previous.generating &&
+    current.awaits_approval() == previous.awaits_approval() &&
+    current.unseen_finish == previous.unseen_finish else {
+    return false
+  }
+  if current.unseen_finish {
+    physical_equal(current.records, previous.records) &&
+    physical_equal(current.events, previous.events)
+  } else {
+    true
+  }
+}
+
+///|
+fn same_cloud_sidebar_state(
+  current : @cloud.State,
+  previous : @cloud.State,
+) -> Bool {
+  if physical_equal(current, previous) {
+    return true
+  }
+  guard current.user_id == previous.user_id &&
+    current.list_status == previous.list_status &&
+    current.notice == previous.notice &&
+    current.creating_session() == previous.creating_session() &&
+    current.project_request == previous.project_request &&
+    physical_equal(current.projects, previous.projects) &&
+    physical_equal(current.sessions, previous.sessions) &&
+    physical_equal(current.cached_sessions, previous.cached_sessions) &&
+    physical_equal(current.deletions, previous.deletions) &&
+    physical_equal(current.metadata_saves, previous.metadata_saves) else {
+    return false
+  }
+  if physical_equal(current.conversations, previous.conversations) {
+    return true
+  }
+  guard current.conversations.length() == previous.conversations.length() else {
+    return false
+  }
+  for id, conv in current.conversations {
+    guard previous.conversations.get(id) is Some(prev) &&
+      same_cloud_sidebar_conversation(conv, prev) else {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Whether two `Model` snapshots produce the same `@sidebar.Input`. Isolates
+/// `sidebar_component_input` from streaming transcript deltas and unrelated
+/// pane updates so `duplix` skips rebuilding sidebar rows on every frame.
+fn Model::same_sidebar_input(self : Model, previous : Model) -> Bool {
+  if physical_equal(self, previous) {
+    return true
+  }
+  self.session_search == previous.session_search &&
+  self.display.work_sidebar_layout == previous.display.work_sidebar_layout &&
+  self.native_sidebar == previous.native_sidebar &&
+  self.domestic_site == previous.domestic_site &&
+  self.is_android_app == previous.is_android_app &&
+  self.is_guest == previous.is_guest &&
+  self.settings_open == previous.settings_open &&
+  physical_equal(self.account, previous.account) &&
+  physical_equal(self.account_controls, previous.account_controls) &&
+  physical_equal(self.console, previous.console) &&
+  physical_equal(self.self_update, previous.self_update) &&
+  same_cloud_sidebar_state(self.cloud, previous.cloud) &&
+  self.same_workspace_overview(previous)
+}
+
+///|
+/// Narrow reactive cutoff for `@sidebar.component`: `duplix` compares two
+/// snapshots with `same_sidebar_input` before invoking
+/// `Model::sidebar_component_input`.
+priv struct SidebarInputDeps(Model)
+
+///|
+impl Eq for SidebarInputDeps with fn equal(self, other) {
+  self.0.same_sidebar_input(other.0)
 }
 
 ///|
@@ -614,15 +695,16 @@ fn Model::work_focus_entries(self : Model) -> Array[@section.Entry] {
     recent.append(loose)
   }
   if self.cloud_selected() {
-    let (cloud_projects, loose) = self.cloud_sidebar_groups()
+    let (cloud_projects, loose) = self.cloud_sidebar_groups(recent~)
     if cloud_projects.iter().find_first(group => group.activation is Some(_))
       is Some(project) {
       current = Some(@section.Project(project))
     } else if loose.any(pair => pair.1.active) {
       current = Some(independent_group(loose))
     }
+  } else {
+    recent.append(self.cloud_chat_rows())
   }
-  recent.append(self.cloud_chat_rows(grouped=false, nested=false))
   let current = match current {
     Some(entry) => entry
     None =>
@@ -682,7 +764,8 @@ fn Model::unified_sidebar_sections(
   let hosts = overview.unwrap_or_else(() => self.sidebar_host_overview())
   let projects = hosts.groups.map(group => @section.Project(group))
   let conversations = hosts.independent.copy()
-  let (cloud_projects, loose) = self.cloud_sidebar_groups()
+  let searching = !self.session_search.query().is_blank()
+  let (cloud_projects, loose) = self.cloud_sidebar_groups(searching~)
   for project in cloud_projects {
     projects.push(@section.Project(project))
   }
@@ -770,6 +853,7 @@ fn user_display_text(text : String) -> String {
   if @command_context.parse(text) is Some(shell) {
     return "$ \{shell.command}"
   }
+  let text = @mention_context.strip_pdf_manual_edits(text)
   guard @mention_context.parse(text) is Some(parsed) else { return text }
   parsed.display_text()
 }
@@ -828,7 +912,7 @@ fn settings_sign_in_controls(
   let controls : Array[@html.Html] = if model.connecting {
     [
       @html.span(
-        class="conversation-load-spinner",
+        class="spinner accent",
         attrs=@html.Attrs::build().aria_hidden("true"),
         "",
       ),
@@ -933,11 +1017,7 @@ fn settings_account_banner(
         @html.div(class="settings-profile-actions", controls),
       ]),
       if model.error is Some(failure) {
-        @html.div(
-          class="form-row-description danger",
-          attrs=@html.Attrs::build().role("alert"),
-          failure.text(locale),
-        )
+        @ui.inline_error(failure.text(locale), announce=Alert)
       } else {
         @html.nothing
       },
@@ -968,8 +1048,8 @@ fn settings_privacy_row(
   }
   if preferences.error is Some(error) {
     controls.push(
-      @html.span(
-        attrs=@html.Attrs::build().role("alert"),
+      @ui.inline_error(
+        announce=Alert,
         @settings.text(
           locale,
           if preferences.value is Some(_) {
@@ -1046,7 +1126,7 @@ fn settings_notifications_row(
       )
   }
   if error is Some(error) {
-    controls.push(@html.span(attrs=@html.Attrs::build().role("alert"), error))
+    controls.push(@ui.inline_error(error, announce=Alert))
   }
   Some(
     @ui.form_row(
@@ -1269,7 +1349,7 @@ fn api_settings_rows(
       @settings.text(model.locale, EndpointUrl),
       [
         @rui.input(
-          class="setting-input",
+          class="form-input",
           input_type=@html.InputType::Text,
           value=model.custom_url,
           placeholder="https://host/v1",
@@ -1310,7 +1390,7 @@ fn api_settings_rows(
           @settings.text(model.locale, label),
           [
             @rui.input(
-              class="setting-input",
+              class="form-input",
               input_type=@html.InputType::Password,
               value=model.setup_api_key,
               placeholder=if model.key_saved {
@@ -1447,7 +1527,7 @@ fn openai_oauth_account_row(
     controls.push(@html.div(class="api-key-buttons", action_buttons))
     controls.push(
       @rui.input(
-        class="setting-input",
+        class="form-input",
         input_type=@html.InputType::Text,
         value=model.openai_oauth_callback_input,
         placeholder=@settings.text(model.locale, OpenAIOAuthCallbackPlaceholder),
@@ -1565,12 +1645,12 @@ fn openai_oauth_account_row(
     )
   }
   if oauth.last_error is Some(err) && !err.is_blank() {
-    controls.push(@html.span(class="form-row-description danger", err))
+    controls.push(@ui.inline_error(err, announce=Inherit))
   }
   if oauth.models_error is Some(err) &&
     !err.is_blank() &&
     oauth.last_error != Some(err) {
-    controls.push(@html.span(class="form-row-description danger", err))
+    controls.push(@ui.inline_error(err, announce=Inherit))
   }
   @ui.form_row(
     @settings.text(model.locale, Account),
@@ -1614,7 +1694,7 @@ fn engine_preferences_section(
       @settings.text(locale, MaxSteps),
       [
         @rui.input(
-          class="setting-input",
+          class="form-input compact",
           input_type=@html.InputType::Number,
           value=max_steps,
           placeholder="1000",
@@ -1786,26 +1866,6 @@ fn settings_updates_group(
 }
 
 ///|
-fn run_indicator(
-  status : Status,
-  running : Bool,
-  locale~ : @i18n.Locale,
-) -> @html.Html {
-  let label = status.label(locale~)
-  if running {
-    @html.div(class="run-status accent", [
-      @html.span(class="run-dot accent pulse", ""),
-      @html.span(class="run-text", label),
-    ])
-  } else {
-    @html.div(class="run-status", [
-      @html.span(class="run-dot \{status.kind().css()}", ""),
-      @html.span(class="run-text", label),
-    ])
-  }
-}
-
-///|
 /// What `conv` runs in the background, for the overview's card; `None` while
 /// nothing runs. The jobs listing counts only while it is `conv`'s own.
 fn Model::overview_tasks(
@@ -1890,7 +1950,7 @@ fn overview_view(
 /// The workspace line appears once the host has reported it via `started`;
 /// before the conversation's first run only the session id is known.
 fn session_tooltip(model : Model, conv : Conversation) -> String {
-  if model.conversation_root(conv) is Some(cwd) {
+  if conv.worktree_name() is None && model.conversation_root(conv) is Some(cwd) {
     dynamic_text(
       model.locale,
       DSessionWorkspace(conv.session_id.to_string(), cwd.path.to_string()),
@@ -1908,20 +1968,12 @@ fn Model::minimal_transcript_effective(self : Model) -> Bool {
 }
 
 ///|
-/// The conversation identity and live run state precede the header controls.
+/// The conversation identity and token usage precede the header controls.
 fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] {
   let items = model.conversation_heading(
     conv.device,
-    model.selected_conversation_title(),
     session_tooltip(model, conv),
     conv.project(),
-  )
-  items.push(
-    run_indicator(
-      model.display_status(),
-      conv.is_running(),
-      locale=model.locale,
-    ),
   )
   if conv.turn.usage_tokens > 0 {
     items.push(
@@ -1945,7 +1997,7 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     @html.h2(shell_text(model.locale, OpenProject)),
   ]
   match (model.bridge_state(), model.focused_device()) {
-    (Connected, Some(dev)) if dev.workspaces.is_empty() => {
+    (Connected, Some(dev)) if dev.workspaces.all(ws => ws.missing) => {
       card.push(@html.p(shell_text(model.locale, ProjectOnboarding)))
       card.push(
         @rui.button(
@@ -1967,13 +2019,7 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
         model.ssh_ui.hosts.any(host => host.id == id) {
         card.push(@html.p(ssh_connection_status(model, id)))
         if model.ssh_ui.host_errors.get(id) is Some(error) {
-          card.push(
-            @html.pre(
-              class="ssh-error",
-              attrs=@html.Attrs::build().role("alert"),
-              error,
-            ),
-          )
+          card.push(@ui.inline_error(error, announce=Alert, verbatim=true))
         }
       } else {
         card.push(@html.p(shell_text(model.locale, ConnectingDevice)))
@@ -2120,35 +2166,22 @@ fn web_topbar(
       @html.h1(
         class="topbar-title",
         if column is Access(Device(_)) {
-          "MoonBit 365"
+          @html.text("MoonBit 365")
         } else if model.cloud_selected() {
-          model.cloud_title()
+          @html.text(model.selected_conversation_title())
         } else {
-          shell_text(model.locale, NewChatLabel)
+          @html.text(shell_text(model.locale, NewChatLabel))
         },
       ),
-      if model.cloud_selected() &&
-        !model.session_tray_editable() &&
-        model.cloud_display_status() is Some(status) {
-        run_indicator(
-          status,
-          status is (Running | Step(_)),
-          locale=model.locale,
-        )
-      } else {
-        @html.nothing
-      },
     ]
   } else {
     match column {
       Transcript(conversation=conv, ..) => conversation_header(model, conv)
       _ => {
-        let title = model.selected_conversation_title()
         let selected = model.conversation_selection()
         model.conversation_heading(
           selected.map_or(model.focused, selected => selected.channel),
-          title,
-          title,
+          model.selected_conversation_title(),
           selected.map(selected => selected.workspace),
         )
       }
@@ -2173,11 +2206,12 @@ fn Model::page_notice(self : Model, column : ChatColumn) -> NavigationNotice? {
 }
 
 ///|
-/// The native shell supplies every non-transcript surface. Keep the same page
-/// lifecycle and layout hooks as the full shell, including the loading paint.
-fn Model::transcript_only_view(
+/// Keep both sets of imperative hosts mounted when the native toolbar switches
+/// between the conversation and the file workspace.
+fn Model::mobile_content_view(
   self : Model,
   transcript : @html.Html,
+  files : @html.Html,
   native_page : NativePageLifecycle?,
 ) -> @html.Html {
   let column = self.chat_column()
@@ -2193,8 +2227,9 @@ fn Model::transcript_only_view(
     }
   }
   let editing = page is Chat && self.native_editor_presentation() is Editing(..)
+  let show_files = self.file_panel_visible() && self.file_body_active()
   let layout = native_page.bind(lifecycle => {
-    lifecycle.present(page, chat_visible=true, editor=editing)
+    lifecycle.present(page, chat_visible=!show_files, editor=editing)
   })
   @html.div(
     class=app_shell_class(false),
@@ -2202,19 +2237,27 @@ fn Model::transcript_only_view(
       @html.Attrs::build().data_set("native-page", value)
     }),
     @html.div(
-      class="content",
-      @html.main_(
-        class=if editing {
-          "mobile-chat-content native-composer"
-        } else {
-          "mobile-chat-content"
-        },
-        if page is Chat {
-          transcript
-        } else {
-          @html.nothing
-        },
-      ),
+      class=if show_files {
+        "content mobile-workspace panel-open"
+      } else {
+        "content mobile-workspace"
+      },
+      [
+        @html.main_(
+          class=if editing {
+            "mobile-chat-content native-composer"
+          } else {
+            "mobile-chat-content"
+          },
+          attrs=@html.Attrs::build().inert(show_files),
+          if page is Chat {
+            transcript
+          } else {
+            @html.nothing
+          },
+        ),
+        files,
+      ],
     ),
   )
 }
@@ -2262,7 +2305,7 @@ fn view(
     None
   }
   let file_panel_visible = model.file_panel_visible() &&
-    !@mobile_shell.owns(WorkspacePanel)
+    (!@mobile_shell.owns(WorkspacePanel) || model.file_body_active())
   let terminal_panel_visible = model.terminal_panel_visible()
   // Loading and recovery have no native menu. Keep their Web actions in the
   // page body without bringing back the desktop conversation controls.
@@ -2517,11 +2560,7 @@ fn view(
         } else {
           @html.main_(page_content)
         },
-        if @mobile_shell.owns(WorkspacePanel) {
-          @html.nothing
-        } else {
-          right_panel_html
-        },
+        right_panel_html,
         terminal_html,
       ],
     ),
@@ -2534,7 +2573,6 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
-    github_import_dialog(dispatch, model),
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
@@ -2744,10 +2782,11 @@ fn notifications_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
   ]
   for toast in model.notifications {
     toasts.push(
-      @html.div(
-        class="notification",
-        title=shell_text(model.locale, DismissLabel),
-        on_click=dispatch(DismissNotification(toast.id)),
+      @ui.notification(
+        Toast(
+          shell_text(model.locale, DismissLabel),
+          dispatch(DismissNotification(toast.id)),
+        ),
         toast.message.text(model.locale),
       ),
     )
@@ -2919,6 +2958,11 @@ fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
 ///|
 fn cloud_icp_filing_view(model : Model) -> @html.Html {
   guard model.cloud_icp_filing_visible() else { return @html.nothing }
+  let separator = @html.span(
+    class="cloud-icp-filing-sep",
+    attrs=@html.Attrs::build().aria_hidden("true"),
+    "·",
+  )
   @html.div(class="cloud-icp-filing", [
     @html.div(class="cloud-icp-filing-inner", [
       @html.a(
@@ -2928,15 +2972,19 @@ fn cloud_icp_filing_view(model : Model) -> @html.Html {
         escape=true,
         "粤ICP备2026176002号",
       ),
-      @html.span(
-        class="cloud-icp-filing-sep",
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        "·",
-      ),
+      separator,
       @html.a(
         href="mailto:support@moonbitlang.com",
         escape=true,
         "support@moonbitlang.com",
+      ),
+      separator,
+      @html.a(
+        href="/about",
+        target=Blank,
+        rel="noopener noreferrer",
+        escape=true,
+        "关于我们",
       ),
     ]),
   ])

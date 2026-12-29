@@ -2,6 +2,7 @@
 test "parse chat response extracts content and usage" {
   let response : @deepseek.ChatResponse = @json.from_json(
     @json.parse(
+      // language = json
       (
         #|{"choices":[{"message":{"content":"{\"action\":\"finish\",\"args\":{\"answer\":\"ok\"}}"}}],"usage":{"prompt_tokens":10,"completion_tokens":4,"total_tokens":14,"prompt_cache_hit_tokens":7,"prompt_cache_miss_tokens":3}}
       ),
@@ -23,6 +24,7 @@ test "parse chat response extracts content and usage" {
 test "parse chat response extracts native tool calls" {
   let response : @deepseek.ChatResponse = @json.from_json(
     @json.parse(
+      // language = json
       (
         #|{"choices":[{"finish_reason":"tool_calls","message":{"content":null,"reasoning_content":"need current weather","role":"assistant","tool_calls":[{"id":"call_123","type":"function","function":{"name":"get_weather","arguments":"{\"location\":\"Hangzhou\"}"}}]}}],"usage":{"total_tokens":20}}
       ),

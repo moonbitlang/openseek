@@ -94,13 +94,16 @@ calls still encodes as `null`. Request encoding rejects images/files on
 system/assistant messages and blank file IDs or image URLs with
 `ChatMessageError` before network IO.
 This matches the [Chat Completions content schema](https://api-docs.deepseek.com/api/create-chat-completion/).
-For inline images, pass `ImageUrl(url="data:image/png;base64,...")` directly;
-this requires no Files API upload or remote file lifetime management.
+For inline images, pass `ImageUrl(url="data:image/png;base64,...")` directly.
+On MoonBit 365 Flash (`/v1/deepseek/chat/completions` at `https://moonbit365.com`
+or `https://moonbit365.cn`), chat uploads inline user and tool images with a
+one-hour expiry and sends file IDs. The client and its `with_options` copies
+reuse unexpired IDs by image content. New clients upload their own copies.
+Uploads leave the original messages intact. If an upload fails, chat propagates
+the error before sending a generation request.
 
-The caller must select an image-capable model and an endpoint accepting file
-references; file IDs are scoped to the uploading API key.
-This package does not resize images, cache file IDs, delete uploads, or fall
-back to base64. Callers own local image retention and remote file lifetimes.
+Other endpoints keep inline images. Callers supplying their own file IDs
+must use an image-capable route with the uploading key and manage expiry.
 Limits follow the [DeepSeek Files API documentation](https://api-docs.deepseek.com/zh-cn/guides/files_api/).
 
 ## Configuration
@@ -114,7 +117,9 @@ Z.AI GLM models default to `https://api.z.ai/api/paas/v4/chat/completions`;
 GLM 5.3 always reasons, so `thinking=No` maps to `reasoning_effort=low`.
 
 The client retries transport errors, HTTP 429 and HTTP 5xx. Other HTTP 4xx
-responses fail immediately. `retry_attempts` counts total tries (default 8).
+responses fail immediately. For HTTP 413, Chat Completions reports the UTF-8
+request size, inline image count, base64 payload size and file reference count.
+`retry_attempts` counts total tries (default 8).
 The delay doubles from `retry_backoff_ms` (default 500 ms) up to 60 seconds.
 The seven default delays reach 32 seconds and total 63.5 seconds, excluding
 request time.
@@ -134,6 +139,7 @@ test "construct DeepSeek client configuration" {
     content=(
       #|{
       #|  auth: StaticApiKey(...),
+      #|  image_files: ...,
       #|  model: Deepseek(V4Flash),
       #|  api_url: "https://api.deepseek.com/chat/completions",
       #|  thinking: Max,

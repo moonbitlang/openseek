@@ -54,6 +54,7 @@ test "semantic caret mapping owns nested UTF-16 tree boundaries" {
 }
 
 ///|
+// language = javascript
 extern "js" fn install_markdown_caret_test_document() -> Unit =
   #| () => {
   #|   globalThis.__markdownCaretPreviousDocument = globalThis.document;
@@ -97,6 +98,7 @@ extern "js" fn install_markdown_caret_test_document() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_caret_test_set_hit(
   node : @rdom.Node,
   offset : Int32,
@@ -107,6 +109,7 @@ extern "js" fn markdown_caret_test_set_hit(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn markdown_caret_test_use_range_api() -> Unit =
   #| () => {
   #|   const document = globalThis.document;
@@ -118,6 +121,7 @@ extern "js" fn markdown_caret_test_use_range_api() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn restore_markdown_caret_test_document() -> Unit =
   #| () => {
   #|   const previous = globalThis.__markdownCaretPreviousDocument;

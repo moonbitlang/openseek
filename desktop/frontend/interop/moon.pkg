@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/moonbit365_workspace/types" @workspace,
   "moonbitlang/editor/base/browser" @base_browser,
   "openseek_desktop/uri",
   "openseek_desktop/frontend/i18n",

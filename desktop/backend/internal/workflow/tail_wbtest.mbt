@@ -3,23 +3,27 @@
 /// call that finished: the entry under `e`, the outcome as a tagged array,
 /// and the child's session id as `attempt_id`.
 let finished_line : String =
+  // language = json
   #|{"v":1,"e":{"call":{"kind":"explore","input":{"query":"who calls Y?"},"label":"scout:y","scope":""},"outcome":["Finished",{"value":{"answer":"..."},"attempt":{"attempt_id":"run7-sr-6","steps_used":7,"prompt_tokens":11,"completion_tokens":5}}],"phase":"survey","started_at":1788535817640,"finished_at":1788535817648}}
 
 ///|
 /// A call that timed out: `DidNotFinish` with a unit failure and the attempt
 /// it still cost.
 let timed_out_line : String =
+  // language = json
   #|{"v":1,"e":{"call":{"kind":"worker","input":{},"label":"edit:a","scope":""},"outcome":["DidNotFinish",{"failure":["TimedOut"],"attempt":{"attempt_id":"run7-sr-7","steps_used":40,"prompt_tokens":900,"completion_tokens":100,"cost_usd":0.02}}],"phase":"apply"}}
 
 ///|
 /// A child that left no result: its counters are only what was observed, and
 /// the attempt says why (`moonbitlang/workflow` 0.9.0).
 let unaccounted_line : String =
+  // language = json
   #|{"v":1,"e":{"call":{"kind":"explore","input":{},"label":"scout:w","scope":""},"outcome":["DidNotFinish",{"failure":["Failed","no result file"],"attempt":{"attempt_id":"run7-sr-8","steps_used":0,"prompt_tokens":0,"completion_tokens":0,"unaccounted":"the child left no result"}}],"phase":"survey"}}
 
 ///|
 /// A call refused before launch: no attempt, no child, nothing to point at.
 let skipped_line : String =
+  // language = json
   #|{"v":1,"e":{"call":{"kind":"explore","input":{},"label":"scout:z","scope":""},"outcome":["DidNotFinish",{"failure":["Skipped"],"attempt":null}],"phase":"survey"}}
 
 ///|
@@ -73,12 +77,14 @@ test "journal lines become ledger rows keyed by the child's session" {
 ///|
 test "sidecar lines are launches and finishes, carrying the child's session" {
   let started_line : String =
+    // language = json
     #|{"event":"agent_started","child":"run7-sr-5","kind":"explore","label":"scout:x"}
   guard parse_sidecar(started_line) is Some(Ok(started)) else {
     fail("a started line must parse")
   }
   assert_eq(started, { child: "run7-sr-5", kind: "explore", label: "scout:x", })
   let finished_line : String =
+    // language = json
     #|{"event":"agent_finished","child":"run7-sr-5","status":"captured","steps":12,"tokens":3400}
   guard parse_sidecar(finished_line) is Some(Err(finished)) else {
     fail("a finished line must parse")
@@ -138,10 +144,12 @@ async test "follow_run reports launches, finishes and ledger rows in file order"
       )
     })
     let started : String =
+      // language = json
       #|{"event":"agent_started","child":"run7-sr-6","kind":"explore","label":"scout:y"}
     @fs.write_text(events, started + "\n", create_mode=CreateOrTruncate)
     @async.sleep(2200)
     let ended : String =
+      // language = json
       #|{"event":"agent_finished","child":"run7-sr-6","status":"captured","steps":7,"tokens":16}
     @fs.write_text(events, ended + "\n", append=true, create_mode=OpenOrCreate)
     @fs.write_text(journal, finished_line + "\n", create_mode=CreateOrTruncate)

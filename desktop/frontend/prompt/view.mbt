@@ -60,34 +60,28 @@ pub fn component(
   saving~ : @rabbita.Val[Bool],
 ) -> @rabbita.Val[@html.Html] {
   let disabled = ready.map2(saving, (ready, saving) => !ready || saving)
-  let choice_select = model
+  let choice_select = @select.component(
+    model
     .map(m => m.source)
     .map3(locale, disabled, (source, locale, disabled) => {
-      (source, locale, disabled)
-    })
-    .switch_by(
-      input => {
-        let (source, locale, disabled) = input
-        @select.setting(
-          id="prompt-choice",
-          options=[
+      Some(
+        @select.Input::setting(
+          text(locale, AdditionalPrompt),
+          source.wire(),
+          [
             {
               value: "builtin_moonbit_guide",
               label: text(locale, MoonBitGuide),
             },
             { value: "custom", label: text(locale, CustomPrompt), },
           ],
-          selected=source.wire(),
           disabled~,
-          aria_label=text(locale, AdditionalPrompt),
-          change=dispatch.map(value => Selected(value)),
-        )
-      },
-      by=input => {
-        let (source, locale, disabled) = input
-        "\{locale.tag()}:\{source.wire()}:\{disabled}"
-      },
-    )
+        ),
+      )
+    }),
+    id="prompt-choice",
+    dispatch.map(value => Selected(value)),
+  )
   model.view5(locale, ready, saving, choice_select, (
     model,
     locale,

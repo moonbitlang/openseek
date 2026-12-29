@@ -116,7 +116,11 @@ internal class ShellState(
             formToken = settingsRows?.token ?: settingsAppearance?.token ?: formPage?.token,
         )
     }
-    var workspacePanel by mutableStateOf<WorkspacePanelState?>(null)
+    var workspacePanel by NavigationState<WorkspacePanelState?>(null)
+        private set
+    var documentToolbar by mutableStateOf<ConsoleDocumentState?>(null)
+        private set
+    var documentEditFailureCount by mutableIntStateOf(0)
         private set
     var inlineSurface by mutableStateOf<InlineSurfaceState?>(null)
         private set
@@ -158,15 +162,26 @@ internal class ShellState(
         },
         onEditFailure = { editFailureCount++ },
     )
+    private val documentToolbarQueue = FormCommandQueue(
+        currentToken = { documentToolbar?.token },
+        send = { token, id, value, done ->
+            send(MobileCommand.control(ControlDomain.DOCUMENT_TOOLBAR, token, id, value), done)
+        },
+        onEditFailure = { documentEditFailureCount++ },
+    )
 
+    val webWorkspace get() = (target as? PresentationTarget.WorkspacePanel)?.tab?.webContent == true
+    val workspaceConfirmation get() = workspacePanel?.confirmation?.takeUnless {
+        (target as? PresentationTarget.WorkspacePanel)?.webOverlay == true
+    }
     val covered get() = workspacesOpen || welcomeVisible || loadingCoverVisible || hostRecovery != null ||
-        (target != null && target != PresentationTarget.None && target != PresentationTarget.Web)
+        (target != null && target != PresentationTarget.None && target != PresentationTarget.Web && !webWorkspace)
     val drawerAllowed get() = catalog != null && target == PresentationTarget.None && !covered &&
         contextMenu == null && mediaViewer == null && !questionSession.sheetOpen
     val showSidebar get() = wideLayout && wideSidebarOpen && catalog != null && target == PresentationTarget.None && !covered
     val chatVisible get() = target == PresentationTarget.None && !covered && (!drawerOpen || paging)
     val webInteractive get() = !covered && !drawerOpen && recovery == null && contextMenu == null &&
-        mediaViewer == null && !questionSession.sheetOpen
+        mediaViewer == null && !questionSession.sheetOpen && workspaceConfirmation == null
     val canQuote get() = webInteractive && target == PresentationTarget.None && ownsDomain("inlineSurfaces") &&
         composer.editor?.covered == false && chatBanner == null
 
@@ -206,7 +221,9 @@ internal class ShellState(
 
     private fun clearPresentation() {
         activeFormQueue.reset()
+        documentToolbarQueue.reset()
         editFailureCount = 0
+        documentEditFailureCount = 0
         presentation = null
         header = null
         jump = null
@@ -218,6 +235,7 @@ internal class ShellState(
         settingsAppearance = null
         formPage = null
         workspacePanel = null
+        documentToolbar = null
         inlineSurface = null
         mediaViewer = null
         contextMenu = null
@@ -337,8 +355,10 @@ internal class ShellState(
 
     private fun present(next: MobileShellPanels.Presentation?) {
         if (next == presentation) return
+        val wasWebWorkspace = webWorkspace
         clearPresentation()
         presentation = next
+        if (wasWebWorkspace && !webWorkspace) hideKeyboard()
         if (target != PresentationTarget.None) {
             drawerOpen = false
             workspacesOpen = false
@@ -364,6 +384,24 @@ internal class ShellState(
         val page = target ?: return
         val decoded = when (domain) {
             "notifications" -> NotificationsPanel.decode(data).also { notifications = it }
+            "documentToolbar" -> {
+                val allowed = page == PresentationTarget.None ||
+                    (page is PresentationTarget.WorkspacePanel &&
+                        (page.tab == WorkspaceTabKind.FILE || page.tab == WorkspaceTabKind.DIFF) &&
+                        !page.webOverlay)
+                if (!allowed) return
+                ConsoleDocumentState.decode(data).also { next ->
+                    if (next == null || next.file != documentToolbar?.file ||
+                        next.tools?.version != documentToolbar?.tools?.version) {
+                        documentToolbarQueue.reset()
+                    }
+                    documentToolbar = next
+                }
+            }
+            "contextMenu" -> {
+                if (page != PresentationTarget.None && !webWorkspace) return
+                ContextMenuPanel.decode(data).also { contextMenu = it }
+            }
             "skills" -> {
                 if (page !is PresentationTarget.Skills) return
                 MobileShellPanels.skills(data)?.takeIf { it.page.detail == page.detail }.also { skills = it }
@@ -394,7 +432,6 @@ internal class ShellState(
                     "chatHeader" -> MobileShellPanels.header(data).also { header = it }
                     "transcript" -> MobileShellPanels.jump(data).also { jump = it }
                     "questions" -> QuestionPanel.decode(data).also(questionSession::update)
-                    "contextMenu" -> ContextMenuPanel.decode(data).also { contextMenu = it }
                     "chatBanner" -> decodeSurfaceSnapshot(data) { ChatBannerState.decode(this) }.also {
                         chatBanner = it
                         if (it != null) focusToken = null
@@ -482,6 +519,14 @@ internal class ShellState(
 
     fun perform(token: String, id: String) {
         if (formToken == token) activeFormQueue.perform(id)
+    }
+
+    fun documentEdit(token: String, id: String, value: String) {
+        if (documentToolbar?.token == token) documentToolbarQueue.edit(id, value)
+    }
+
+    fun documentPerform(token: String, id: String) {
+        if (documentToolbar?.token == token) documentToolbarQueue.perform(id)
     }
 
     private fun updateCatalog() {
@@ -576,7 +621,9 @@ internal class ShellState(
             destination == PresentationTarget.Schedules(SchedulesPage.EDIT) -> dismissForm()
             library?.page?.detail == true -> control(ControlDomain.SKILLS, library.token, library.page.close.id)
             preferences?.page?.overview == false -> settingsAction(preferences, "back")
-            panel != null -> if (panel.close.enabled) perform(panel.token, panel.close.id)
+            workspaceConfirmation != null -> Unit
+            webWorkspace -> return false
+            panel != null -> closeWorkspacePanel()
             destination == PresentationTarget.Overview || destination == PresentationTarget.Schedules(SchedulesPage.LIST) -> dismissForm()
             library != null -> control(ControlDomain.SKILLS, library.token, library.page.close.id)
             preferences != null -> settingsAction(preferences, preferences.page.close)
@@ -585,6 +632,11 @@ internal class ShellState(
             else -> return false
         }
         return true
+    }
+
+    fun closeWorkspacePanel() {
+        val panel = workspacePanel ?: return
+        if (panel.close.enabled) perform(panel.token, panel.close.id)
     }
 
     private fun dismissForm() {

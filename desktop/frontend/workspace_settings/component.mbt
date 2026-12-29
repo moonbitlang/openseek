@@ -194,11 +194,7 @@ fn dialog_contents(
         ),
       ]),
       if input.error is Some(message) {
-        @html.div(
-          class="workspace-settings-error",
-          attrs=@html.Attrs::build().role("alert"),
-          message,
-        )
+        @ui.inline_error(message, announce=Alert)
       } else {
         @html.nothing
       },

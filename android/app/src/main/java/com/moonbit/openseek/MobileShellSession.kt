@@ -46,9 +46,10 @@ internal data class AccountHistory(
             val chats = obj.getJSONArray("chats")
             val rows = List(chats.length()) { index ->
                 val row = chats.getJSONObject(index)
+                val title = row.get("title") as String
                 RecentChat(
                     chatId(row.getJSONObject("id")),
-                    row.get("title") as String,
+                    title,
                     row.get("current") as Boolean,
                     projectId = row.opt("projectId") as? String,
                     projectName = row.opt("projectName") as? String,
@@ -235,7 +236,7 @@ internal class MobileShellSession(
             "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
             "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
             "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
-            "workspacePanel", "inlineSurfaces", "transcriptOnly",
+            "workspacePanel", "inlineSurfaces", "documentToolbar", "transcriptOnly",
         )
 
         fun capabilities(downloadsSupported: Boolean): Set<String> =

@@ -42,9 +42,11 @@ test('schedule form, running controls, and completed session navigation', async 
   await expect(page.locator('.schedules-page')).toBeVisible();
   await page.getByRole('button', { name: 'New schedule', exact: true }).click();
   await page.locator('#schedule-name').fill('Inspect project');
-  await page.locator('#schedule-workspace').selectOption('/workspace');
+  await page.locator('#schedule-workspace').click();
+  await page.locator('[role="option"][data-value="/workspace"]').click();
   await page.locator('#schedule-task').fill('Check the repository and summarize findings.');
-  await page.locator('#schedule-timing').selectOption('once');
+  await page.locator('#schedule-timing').click();
+  await page.locator('[role="option"][data-value="once"]').click();
   await page.locator('#schedule-minutes').fill('10');
   await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
   await expect(page.locator('.schedule-form')).toHaveCount(0);

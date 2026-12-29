@@ -69,7 +69,9 @@ fn RunConfig::configured_thinking(
   }
   if @env.get("OPENSEEK_THINKING") is Some(value) {
     guard @protocol.Thinking::parse(value) is Some(thinking) else {
-      raise EngineError("OPENSEEK_THINKING must be one of no, high, or max")
+      raise EngineError(
+        "OPENSEEK_THINKING must be one of no, low, high, or max",
+      )
     }
     return thinking
   }
@@ -433,14 +435,8 @@ async fn serve_config(
     approval: approval.unwrap_or(ApprovalAsk),
     max_steps: configured_max_steps(max_steps),
     engine,
-    // Both standalone folders and worktrees require explicit recovery
-    // when the bound directory disappears.
     cwd: Some(
-      if scope.standalone {
-        scope.ensure_conversation(session).to_path()
-      } else {
-        @worktree.run_dir(scope.workspace, session).to_path()
-      },
+      @work_dir.Workspace::from_scope(scope, session).prepare().to_path(),
     ),
     session,
     session_root: Some(scope.root),

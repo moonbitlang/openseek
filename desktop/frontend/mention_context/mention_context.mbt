@@ -458,6 +458,7 @@ fn write_body(parts : StringBuilder, body : String) -> Unit {
 /// merely mentions the tags is not misread as chips. Tagged attributes use
 /// `MentionAttribute` encoding.
 pub fn parse(content : String) -> MentionMessage? {
+  let content = strip_pdf_manual_edits(content)
   let lines = content.split("\n").map(line => line.to_owned()).collect()
   let lines = if lines is [.. head, ""] { head } else { lines[:] }
   // Only normalize CRLF framing when the envelope itself uses it. A source

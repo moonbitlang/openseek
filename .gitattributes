@@ -1,4 +1,6 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 # Preserve the upstream documentation snapshot verbatim and collapse it in PRs.
 share/doc/moonbit/** linguist-vendored -whitespace
-
-prompt/guides/** text eol=lf

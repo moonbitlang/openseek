@@ -284,7 +284,7 @@ test "auto-continue requires a finished idle serving turn with budget" {
 test "serve forwards ordered prompt and steer content without splitting images" {
   let image = @agent_session.Image::from_base64(
     media_type="image/png",
-    "iVBORw0KGgo=",
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
   )
   let content : @agent_session.Content = Content([
     Text("before"),
@@ -305,5 +305,54 @@ test "serve forwards ordered prompt and steer content without splitting images" 
     decode_serve_command(steer.to_json())
     is Ok(Steer(actual, submission_id=Some("mixed-steer"))) &&
     actual == content,
+  )
+}
+
+///|
+test "invalid steer images emit CommandError and correlated SteerDropped" {
+  let truncated = @agent_session.Image::from_base64(
+    media_type="image/png",
+    "iVBORw0KGgo=",
+  )
+  let content : @agent_session.Content = Content([
+    Text("keep my draft"),
+    Image(truncated),
+  ])
+  // Wire decoding preserves the command so the serve loop can emit a terminal
+  // failure for prompts and a correlated SteerDropped receipt for steers.
+  assert_true(
+    decode_serve_command(
+      @protocol.Command::Prompt(content~, submission_id=Some("p-1")).to_json(),
+    )
+    is Ok(Prompt(actual, submission_id=Some("p-1"))) &&
+    actual == content,
+  )
+  assert_true(
+    decode_serve_command(
+      @protocol.Command::Steer(content~, submission_id=Some("s-1")).to_json(),
+    )
+    is Ok(Steer(actual, submission_id=Some("s-1"))) &&
+    actual == content,
+  )
+  guard invalid_steer_events(content, Some("s-1"))
+    is Some(
+      [
+        CommandError(error~),
+        SteerDropped(content=dropped, submission_id=Some("s-1")),
+      ],
+    ) else {
+    fail("expected CommandError followed by correlated SteerDropped")
+  }
+  assert_true(error.contains("corrupt or truncated image/png image"))
+  assert_eq(dropped, content)
+  let prompt_event = try {
+    @image_validate.validate_content(content)
+    fail("expected prompt image validation failure")
+  } catch {
+    error => turn_failure(error)
+  }
+  assert_true(
+    prompt_event is TurnFailed(error~, http_status=None, error_code=None) &&
+    error.contains("corrupt or truncated image/png image"),
   )
 }

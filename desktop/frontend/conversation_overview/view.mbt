@@ -192,15 +192,11 @@ fn card(
   @html.div(class="conv-overview-card", [
     @html.div(class="conv-overview-card-head", [
       @html.button(
-        class=if open {
-          "conv-overview-card-title open"
-        } else {
-          "conv-overview-card-title"
-        },
+        class="conv-overview-card-title",
         type_="button",
         attrs=@html.Attrs::build().aria_expanded(open.to_string()),
         on_click=emit(Toggled(section)),
-        [@html.span(title), @icons.icon(@icons.icon_chevron_down)],
+        [@html.span(title), @ui.disclosure_indicator(expanded=open)],
       ),
       @html.div(
         class="conv-overview-card-aside",

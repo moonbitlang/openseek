@@ -221,7 +221,12 @@ fn sync_github_review(
     ctx.github,
     path,
   )
-  (command, { ..state, github_review, })
+  let next = if physical_equal(github_review, state.github_review) {
+    state
+  } else {
+    { ..state, github_review, }
+  }
+  (command, next)
 }
 
 ///|

@@ -314,3 +314,17 @@ test "parse takes the last opener when the task text spells one" {
   assert_eq(parsed.task, "quoting the marker:\n<user_mentions>")
   @debug.assert_eq(parsed.mentions, [Skill(name="review-pr")])
 }
+
+///|
+test "earlier PDF edit envelopes remain hidden" {
+  let prompt =
+    #|<pdf_manual_edits>
+    #|The user manually modified text directly in the PDF preview panel, and these edits could not be written back to the Typst source automatically. Before editing or recompiling the Typst source, incorporate these text updates so they are not overwritten:
+    #|<pdf_edit pdf="deck.pdf" typst="deck.typ" page="1" original="Old" updated="New"/>
+    #|</pdf_manual_edits>
+    #|
+    #|Continue
+  assert_eq(@mention_context.strip_pdf_manual_edits(prompt), "Continue")
+  let prose = "<pdf_manual_edits>\nUser prose\n</pdf_manual_edits>\n\nHello"
+  assert_eq(@mention_context.strip_pdf_manual_edits(prose), prose)
+}

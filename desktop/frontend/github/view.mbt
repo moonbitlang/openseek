@@ -34,26 +34,23 @@ fn list_view(
   open_link : (String) -> @cmd.Cmd,
 ) -> @html.Html {
   let group = state.group(kind)
+  fn list_error(error : String, label : String, disabled : Bool) -> @html.Html {
+    @html.div(class="github-error", attrs=@html.Attrs::build().role("alert"), [
+      @html.div(error),
+      @ui.button(
+        variant=Secondary,
+        compact=true,
+        class="github-more",
+        disabled~,
+        on_click=emit(Retry(kind)),
+        label,
+      ),
+    ])
+  }
   let children : Array[@html.Html] = []
   if group.reply is Some(reply) {
     if reply.avatar_error is Some(error) {
-      children.push(
-        @html.div(
-          class="github-error",
-          attrs=@html.Attrs::build().role("alert"),
-          [
-            @html.div(error),
-            @ui.button(
-              variant=Secondary,
-              compact=true,
-              class="github-more",
-              disabled=group.loading,
-              on_click=emit(Retry(kind)),
-              ui(locale, RetryAvatars),
-            ),
-          ],
-        ),
-      )
+      children.push(list_error(error, ui(locale, RetryAvatars), group.loading))
     }
     for item in reply.items {
       let selected = !(kind is Issues) &&
@@ -152,22 +149,7 @@ fn list_view(
     )
   }
   if group.error is Some(error) {
-    children.push(
-      @html.div(
-        class="github-error",
-        attrs=@html.Attrs::build().role("alert"),
-        [
-          @html.div(error),
-          @ui.button(
-            variant=Secondary,
-            compact=true,
-            class="github-more",
-            on_click=emit(Retry(kind)),
-            ui(locale, RetryLabel),
-          ),
-        ],
-      ),
-    )
+    children.push(list_error(error, ui(locale, RetryLabel), false))
   }
   @html.div(class="github-list", children)
 }
@@ -219,25 +201,20 @@ fn checkout_button(
 }
 
 ///|
-fn avatar_view(url : String?) -> @html.Html {
-  // A background layer leaves the GitHub glyph visible if the image cannot
-  // load, without a broken-image marker or imperative DOM error handler.
+pub fn avatar_view(url : String?) -> @html.Html {
   @html.span(
     class="github-avatar",
     attrs=@html.Attrs::build().aria_hidden("true"),
     [
       @icons.icon(@icons.icon_github),
       match url {
-        Some(url) =>
-          @html.span(
-            class="github-avatar-image",
-            attrs=@html.Attrs::build().style(
-              "background-image",
-              "url(\"\{url.replace_all(old="\"", new="%22")}\")",
-            ),
-            ([] : Array[@html.Html]),
+        Some(url) if url.has_prefix("https://") =>
+          @html.img(
+            src=url,
+            alt="",
+            attrs=@html.Attrs::build().referrerpolicy("no-referrer"),
           )
-        None => @html.nothing
+        _ => @html.nothing
       },
     ],
   )

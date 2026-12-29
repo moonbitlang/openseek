@@ -247,6 +247,7 @@ async fn copy_mooncakes(origin : String, worker_root : String) -> Unit {
     "cp",
     ["-R", source, "\{worker_root}/.mooncakes"],
     inherit_env=true,
+    stdin=Empty,
   ) catch {
     _ => return
   }

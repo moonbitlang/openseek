@@ -202,6 +202,64 @@ test "SSH disconnect retains project identity and removes request readiness" {
 }
 
 ///|
+test "disconnect cancels a pending SSH project switch before the reconnect catalog" {
+  let dispatch = test_dispatch()
+  let channel : @interop.ChannelId = Remote("ssh-switch")
+  let old = channel.test_project()
+  let target = channel.test_resource("/work/new")
+  let model = {
+    ..test_model(),
+    is_desktop: true,
+    focused: channel,
+    devices: [
+      Device::active({
+        ..empty_device_state(channel),
+        bridge: Connected,
+        workspaces: [Workspace(old)],
+        project_catalog: Some(Ok(())),
+        active_store: Some(old),
+      }),
+    ],
+    active_session: "previous",
+    conversations: [empty_conversation(channel, "previous", old)],
+  }
+  let (_, waiting) = open_registered_project(
+    dispatch,
+    model,
+    channel,
+    Workspace(target),
+  )
+  assert_true(waiting.composer_input().presentation.disabled)
+  let (_, lost) = update(
+    dispatch,
+    FromDevice(channel, BridgeUnavailable("lost")),
+    waiting,
+  )
+  assert_true(lost.pending_project_adoption is None)
+  assert_eq(lost.notifications.length(), 1)
+  let (_, ready) = update(dispatch, FromDevice(channel, BridgeReady), lost)
+  let dev = ready.device_state(channel).unwrap()
+  let (_, restored) = update(
+    dispatch,
+    FromDevice(
+      channel,
+      ProjectsLoaded(
+        [Workspace(old), Workspace(target)],
+        missing=[],
+        chat_root=None,
+        conversation_workspace=None,
+        connection_generation=dev.connection_generation,
+        request_generation=dev.projects_request_generation,
+      ),
+    ),
+    ready,
+  )
+  assert_eq(restored.active_session, "previous")
+  assert_eq(restored.device_state(channel).unwrap().active_store, Some(old))
+  assert_false(restored.composer_input().presentation.disabled)
+}
+
+///|
 test "adding SSH suspends the project picker and cancellation restores its location" {
   let dispatch = test_dispatch()
   let (_, picker) = update(dispatch, PickProject(Local), {
@@ -433,7 +491,6 @@ test "SSH rejects incompatible readiness and retires the attempt before resync" 
         base,
       )
       assert_true(rejected.host_incompatible())
-      assert_true(rejected.display_status() is Unavailable(_))
       assert_eq(@interop.current_ssh_epoch(channel), None)
       assert_false(rejected.ssh_ui.attempts.contains(id))
       assert_false(rejected.ssh_ui.connecting.contains(id))
@@ -443,9 +500,6 @@ test "SSH rejects incompatible readiness and retires the attempt before resync" 
       assert_true(error.contains(reported))
       assert_true(error.contains(action))
       assert_eq(rejected.ssh_ui.error, Some(error))
-      assert_true(
-        rejected.display_status() is Unavailable(message) && message == error,
-      )
       assert_eq(
         rejected.device_state(channel).unwrap().connection_generation,
         base.device_state(channel).unwrap().connection_generation,
@@ -748,6 +802,61 @@ fn ssh_ready_event(id : String, attempt : Int32) -> Msg {
     "method": "agent.connected",
     "params": { "protocol": @protocol.HostProtocolRevision },
   })
+}
+
+///|
+test "GitHub login can only refresh its own host on the original connection" {
+  let dispatch = test_dispatch()
+  let remote : @interop.ChannelId = Remote("github-ssh")
+  let dev = { ..empty_device_state(remote), bridge: Connected, }
+  let owner = dev.connector_owner()
+  let model = integrated_cloud_model()
+  let base = { ..model, devices: model.devices + [Device::active(dev)], }
+  let (_, waiting) = update_connectors(dispatch, base, owner, Connect("github"))
+  let reply : @connectors.Msg = Received(1, Some("github"), {
+    authorization: None,
+    error: None,
+    connectors: [
+      {
+        id: "github",
+        name: "github",
+        skill: "github",
+        source: "github",
+        auth: "oauth",
+        connected: true,
+        error: None,
+      },
+    ],
+  })
+  for host in [None, Some(@interop.ChannelId::Local), Some(remote)] {
+    let picker = {
+      ..GithubPicker::fresh(waiting, host),
+      connector_id: Some("github"),
+    }
+    let current = { ..waiting, github_import: Some(picker), }
+    let (_, ready) = update_connectors(dispatch, current, owner, reply)
+    assert_eq(ready.github_import.unwrap().loading_repos, host == Some(remote))
+    assert_true(ready.cloud_connectors == base.cloud_connectors)
+    assert_true(ready.device_state(Local) == base.device_state(Local))
+  }
+  // An unrelated login in settings may have the same server name.
+  let picker = {
+    ..GithubPicker::fresh(waiting, Some(remote)),
+    connector_id: Some("other:github"),
+  }
+  let (_, unchanged) = update_connectors(
+    dispatch,
+    { ..waiting, github_import: Some(picker), },
+    owner,
+    reply,
+  )
+  assert_false(unchanged.github_import.unwrap().loading_repos)
+  let reconnected = waiting.replace_device({
+    ..waiting.device_state(remote).unwrap(),
+    connection_generation: 1,
+  })
+  let (_, ignored) = update_connectors(dispatch, reconnected, owner, reply)
+  assert_true(ignored == reconnected)
 }
 
 ///|

@@ -44,28 +44,17 @@ fn submit_shell_command(
     composer_draft_present: false,
     shell_commands: [..conv.shell_commands, { id, command, }],
   })
-  match conv.goal_creates_worktree() {
-    Some(workspace) =>
-      (
-        run_shell_in_new_worktree(
-          locale=model.locale,
-          dispatch,
-          conv.device,
-          conv.session_id,
-          workspace,
-          id~,
-        ),
-        model,
-      )
-    None =>
-      run_shell_command(
-        dispatch,
-        model,
-        channel=conv.device,
-        session=conv.session_id,
-        id~,
-        expected_worktree?=conv.worktree_name(),
-      )
+  if conv.wants_fresh_worktree() {
+    (launch_in_worktree(model.locale, dispatch, conv, Shell(id)), model)
+  } else {
+    run_shell_command(
+      dispatch,
+      model,
+      channel=conv.device,
+      session=conv.session_id,
+      id~,
+      expected_worktree?=conv.worktree_name(),
+    )
   }
 }
 

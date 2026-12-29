@@ -5,23 +5,13 @@ priv struct PdfEditSource {
   target : String
   sig : String
   digest : FixedArray[Byte]
-  doc : @pdf.PdfDocument
-  lines : Array[PdfBlock]?
-  mut draft : PdfDraft?
-  mut layout : (PdfBlock, @textedit.PreparedRichBlock)?
+  pdf : @pdfedit.Source
 }
 
 ///|
 priv enum PdfInput {
   Cached(PdfEditSource)
   Disk(Bytes)
-}
-
-///|
-priv struct PdfDraft {
-  payload : @protocol.EditPdfTextPayload
-  fonts : PdfFontConfig
-  bytes : Bytes
 }
 
 ///|
@@ -32,19 +22,10 @@ fn remember_pdf_source(
   target : String,
   sig : String,
   digest : FixedArray[Byte],
-  doc : @pdf.PdfDocument,
-  lines : Array[PdfBlock]?,
+  pdf : @pdfedit.Source,
 ) -> PdfEditSource {
   record_pdf_digest(target, sig, digest)
-  let source : PdfEditSource = {
-    target,
-    sig,
-    digest,
-    doc,
-    lines,
-    draft: None,
-    layout: None,
-  }
+  let source : PdfEditSource = { target, sig, digest, pdf, }
   pdf_edit_source.val = Some(source)
   source
 }
@@ -64,141 +45,6 @@ fn record_pdf_digest(
   if pdf_digests.length() > 128 && pdf_digests.keys().next() is Some(oldest) {
     pdf_digests.remove(oldest)
   }
-}
-
-///|
-fn pdf_hex_codepoint(cp : Int32) -> String {
-  cp.to_string(radix=16).to_upper().pad_start(4, '0')
-}
-
-///|
-fn pdf_editability_reason(status : @textedit.EditabilityStatus) -> String {
-  match status {
-    Editable => "editable"
-    ReadOnlyType3Font => "Type 3 bitmap/procedural font"
-    ReadOnlyVerticalOrDegenerateMatrix => "vertical or non-standard text matrix"
-    ReadOnlyUnmappedEncoding => "font lacks a Unicode character mapping"
-  }
-}
-
-///|
-fn pdf_textedit_error_message(err : @textedit.PdfTextEditError) -> String {
-  match err {
-    Pdf(e) => @pdfcore.pdf_error_summary(e)
-    PageOutOfRange(p) => "Page \{p} is out of range."
-    InvalidCharRange(start~, end~, length~) =>
-      "Character range \{start}..\{end} is out of bounds (length \{length})."
-    OverlappingEditsOnLine(page~, line_id~) =>
-      "Overlapping edits on page \{page} (\{line_id})."
-    TargetNotFound(page~, expected~) =>
-      "Target text '\{expected}' was not found on page \{page}."
-    AmbiguousTarget(page~, candidates~) =>
-      "Ambiguous text target on page \{page} (\{candidates} matches)."
-    TextMismatch(expected~, actual~) =>
-      "Text changed before saving (expected '\{expected}', found '\{actual}')."
-    NotEditable(status) =>
-      "This text line cannot be edited in place (\{pdf_editability_reason(status)})."
-    FallbackGlyphMissing(codepoint~, basefont~) =>
-      "Missing glyph U+\{pdf_hex_codepoint(codepoint)} for font '\{basefont}'."
-  }
-}
-
-///|
-fn finite_rect_ok(b : @pdfgeom.PdfRectangle) -> Bool {
-  b.min_x.is_finite() &&
-  b.min_y.is_finite() &&
-  b.max_x.is_finite() &&
-  b.max_y.is_finite() &&
-  b.min_x <= b.max_x &&
-  b.min_y <= b.max_y
-}
-
-///|
-priv struct PdfBlock {
-  raw : @textedit.EditableTextBlock
-  originals : Array[String]
-  line : @protocol.PdfEditableLine
-}
-
-///|
-fn pdf_block(layout : @textedit.TextBlockLayout) -> PdfBlock? {
-  let block = layout.block
-  if block.block_id.is_empty() ||
-    !finite_rect_ok(block.bbox) ||
-    layout.line_texts.is_empty() {
-    return None
-  }
-  let tb = if finite_rect_ok(block.trimmed_bbox) {
-    block.trimmed_bbox
-  } else {
-    block.bbox
-  }
-  let spans : Array[@protocol.PdfEditableSpan] = []
-  for i, sp in block.spans {
-    // The editor preserves empty runs and sends replacements in this order.
-    if sp.span_index != i ||
-      sp.font_size_user <= 0 ||
-      !sp.font_size_user.is_finite() ||
-      !finite_rect_ok(sp.bbox) {
-      spans.clear()
-      break
-    }
-    spans.push({
-      carets: layout.carets[i],
-      line_index: sp.line_index,
-      text: sp.text,
-      min_y: sp.bbox.min_y,
-      max_y: sp.bbox.max_y,
-    })
-  }
-  Some({
-    raw: block,
-    originals: layout.line_texts,
-    line: {
-      page: block.page,
-      block_id: block.block_id,
-      bounds: (tb.min_x, tb.min_y, tb.max_x, tb.max_y),
-      text: block.text,
-      spans,
-      editable: block.status is Editable &&
-      block.baseline_angle_rad.abs() <= 0.01 &&
-      !spans.is_empty(),
-    },
-  })
-}
-
-///|
-fn pdf_blocks(
-  doc : @pdf.PdfDocument,
-  reuse? : (Int32, Array[PdfBlock]),
-) -> Result[Array[PdfBlock], String] {
-  let (first, last) = match reuse {
-    Some((changed, _)) => (changed, changed)
-    None => {
-      let count = doc.pages_of_pagetree_quick() catch {
-        err => return Err(@pdfcore.pdf_error_summary(err))
-      }
-      (1, count)
-    }
-  }
-  let out = []
-  for page in first..<=last {
-    let layouts = @textedit.inspect_page_text_layout(doc, page) catch {
-      err => return Err(pdf_textedit_error_message(err))
-    }
-    out.append(layouts.filter_map(pdf_block))
-  }
-  if reuse is Some((changed, original)) {
-    let lines = [ for l in original if l.line.page < changed => l ]
-    lines.append(out)
-    for l in original {
-      if l.line.page > changed {
-        lines.push(l)
-      }
-    }
-    return Ok(lines)
-  }
-  Ok(out)
 }
 
 ///|
@@ -225,71 +71,11 @@ pub async fn inspect_pdf_text(
   guard snapshot is Some((bytes, sig)) else {
     return PdfTextInspectFailed(message="PDF exceeds maximum preview size.")
   }
-  let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
-    err => {
-      let summary = @pdfcore.pdf_error_summary(err)
-      if summary.has_prefix("Encryption") {
-        return PdfTextEncrypted
-      }
-      return PdfTextInspectFailed(message=summary)
-    }
-  }
-  if doc.is_encrypted() {
-    return PdfTextEncrypted
-  }
-  match pdf_blocks(doc) {
-    Ok(lines) => {
-      ignore(
-        remember_pdf_source(
-          target,
-          sig,
-          @crypto.sha256(bytes),
-          doc,
-          Some(lines),
-        ),
-      )
-      PdfTextLines(sig~, lines=lines.map(b => b.line))
-    }
-    Err(message) => PdfTextInspectFailed(message~)
-  }
-}
-
-///|
-async fn[T] with_pdf_fonts(
-  config : PdfFontConfig,
-  apply : (@textedit.FontResolver) -> T raise @textedit.PdfTextEditError,
-) -> Result[T, String] {
-  // pdflite resolves synchronously. Retry only when an asynchronous font
-  // lookup supplied a new face for the missing style and glyph.
-  let loaded : Array[
-    (@textedit.PdfFontStyleProfile, @textedit.FallbackFontData),
-  ] = []
-  let mut missing = None
-  let fonts = @textedit.FontResolver::custom((profile, cp) => {
-    for (style, font) in loaded {
-      if profile == style &&
-        @pdf.pdf_sfnt_has_glyph(font.bytes, cp, face_index=font.face_index) {
-        return Some(font)
-      }
-    }
-    missing = Some((profile, cp))
-    None
-  })
-  for ;; {
-    missing = None
-    try apply(fonts) catch {
-      FallbackGlyphMissing(codepoint~, ..) as err => {
-        guard missing is Some((profile, cp)) &&
-          cp == codepoint &&
-          config.find(profile, cp) is Some(font) else {
-          return Err(pdf_textedit_error_message(err))
-        }
-        loaded.push((profile, font))
-        continue
-      }
-      err => return Err(pdf_textedit_error_message(err))
-    } noraise {
-      result => return Ok(result)
+  match @pdfedit.Source::open(bytes) {
+    Err(reply) => reply
+    Ok(parsed) => {
+      ignore(remember_pdf_source(target, sig, @crypto.sha256(bytes), parsed))
+      PdfTextLines(sig~, lines=parsed.editable_lines())
     }
   }
 }
@@ -303,9 +89,10 @@ pub async fn edit_pdf_text(
   bundled_fonts_dir? : String,
   allow_system_fonts~ : Bool = true,
 ) -> @protocol.EditPdfTextReply {
-  let (path, expected_sig) = match request {
-    ReplaceText(edit) => (edit.path, edit.expected_sig)
-    RestoreSnapshot(path~, expected_sig~, ..) => (path, expected_sig)
+  let (path, expected_sig, workspace) = match request {
+    ReplaceText(edit, workspace~) => (edit.path, edit.expected_sig, workspace)
+    RestoreSnapshot(path~, expected_sig~, workspace~, ..) =>
+      (path, expected_sig, workspace)
   }
   let file = @pathx.Absolute::parse_resource_path(path)
   let target = @fs.realpath(file.to_string()) catch {
@@ -359,168 +146,108 @@ pub async fn edit_pdf_text(
       refreshed
     }
     Disk(bytes) => {
-      let doc = @pdf.pdf_read_document_from_bytes(bytes) catch {
-        err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
+      let parsed = match @pdfedit.Source::open(bytes, inspect=false) {
+        Ok(doc) => doc
+        Err(PdfTextInspectFailed(message~)) => return PdfTextRefused(message~)
+        Err(_) =>
+          return PdfTextRefused(
+            message="Encrypted PDFs cannot be edited in place.",
+          )
       }
-      if doc.is_encrypted() {
-        return PdfTextRefused(
-          message="Encrypted PDFs cannot be edited in place.",
-        )
-      }
-      remember_pdf_source(target, current_sig, disk_sha256, doc, None)
+      remember_pdf_source(target, current_sig, disk_sha256, parsed)
     }
   }
-  let doc = source.doc
-  let expected_pages = doc.endpage() catch {
-    err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
-  }
-  let out_bytes = match request {
-    RestoreSnapshot(data_base64=restore_b64, ..) => {
-      if preview {
-        return PdfTextRefused(message="History restores cannot be previewed.")
-      }
-      @base64.decode(restore_b64) catch {
-        _ => return PdfTextRefused(message="Malformed PDF history snapshot.")
-      }
+  let location = if !preview && workspace is Some(root) {
+    workspace_pdf(root, file, target) catch {
+      err => return PdfTextRefused(message="\{err}")
     }
-    ReplaceText(payload) => {
-      if payload.page < 1 || payload.page > expected_pages {
-        return PdfTextRefused(message="Page \{payload.page} is out of range.")
-      }
-      let config : PdfFontConfig = { bundled_fonts_dir, allow_system_fonts, }
-      let original = match source.lookup(payload) {
-        Ok(Some(block)) => block
-        Ok(None) => return PdfTextConflict(current_sig=Some(current_sig))
-        Err(message) => return PdfTextRefused(message~)
-      }
-      let block = original.raw
-      guard original.line.editable &&
-        payload.segments.length() == block.spans.length() else {
-        return PdfTextRefused(message="Invalid PDF text replacement.")
-      }
-      let segments : Array[@textedit.PdfRichSegment] = [
-        for i, text in payload.segments => { span_index: Some(i), text, }
-      ]
-      if preview {
-        return source.preview_layout(
-          original, payload, segments, config, expected_pages,
-        )
-      }
-      if source.draft is Some(draft) &&
-        draft.payload == payload &&
-        draft.fonts == config {
-        draft.bytes
-      } else {
-        let edit : @textedit.PdfRichBlockEdit = {
-          page: payload.page,
-          line_ids: block.line_ids,
-          expected_line_texts: original.originals,
-          segments,
-          wrap_width_user: if block.is_multiline_paragraph {
-            Some(block.wrap_width_user)
-          } else {
-            None
-          },
-          line_leading_user: if block.is_multiline_paragraph {
-            Some(block.line_leading_user)
-          } else {
-            None
-          },
-        }
-        let edited = match
-          with_pdf_fonts(config, fonts => {
-            @textedit.apply_rich_block_edits(doc.copy(), [edit], fonts~).0
-          }) {
-          Ok(edited) => edited
-          Err(message) => return PdfTextRefused(message~)
-        }
-        @pdf.pdf_write_document(edited) catch {
-          err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
-        }
-      }
-    }
-  }
-  if out_bytes.length() > MaxOfficeFileBytes {
-    return PdfTextRefused(message="Edited PDF exceeds maximum supported size.")
-  }
-  let reparsed = @pdf.pdf_read_document_from_bytes(out_bytes) catch {
-    err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
-  }
-  if reparsed.is_encrypted() {
-    return PdfTextRefused(message="Encrypted PDFs cannot be edited in place.")
-  }
-  let reparsed_pages = reparsed.endpage() catch {
-    err => return PdfTextRefused(message=@pdfcore.pdf_error_summary(err))
-  }
-  guard reparsed_pages == expected_pages else {
-    return PdfTextRefused(message="Edited PDF page count verification failed.")
-  }
-  let reuse = if request is ReplaceText(payload) {
-    source.lines.map(lines => (payload.page, lines))
   } else {
     None
   }
-  let updated_lines = match pdf_blocks(reparsed, reuse?) {
-    Ok(lines) => lines
-    Err(message) => return PdfTextRefused(message~)
+  let (final_out_bytes, final_pdf, final_typst_sync, sources, change) = match
+    source.pdf.edit(
+      request,
+      { bundled_fonts_dir, allow_system_fonts, },
+      current_sig~,
+      preview~,
+      read=(root, path) => {
+        if location is Some(_) {
+          read_workspace_source(root, path)
+        } else {
+          None
+        }
+      },
+    ) {
+    Reply(reply) => return reply
+    Write(bytes, updated, sync, writes, change) =>
+      (bytes, updated, sync, writes, change)
   }
-  let mut conflict : @protocol.EditPdfTextReply? = None
-  @atomic_file.write_atomic(
-    target,
-    temp_file => {
-      temp_file.write(out_bytes)
-      if !(@async.platform is Windows) {
-        let source = @fs.open(target, mode=ReadOnly)
-        defer source.close()
-        if pdf_copy_permissions(source.fd(), temp_file.fd()) != 0 {
-          raise InvalidRequest("Cannot preserve PDF file permissions.")
+  let digest = @crypto.sha256(final_out_bytes)
+  let writes = sources.map(w => LocalWrite::{
+    path: w.before.path,
+    before: Some(w.before.bytes),
+    after: w.after_bytes,
+  })
+  let locks = if location is Some((root, _)) {
+    Some(lock_pdf_workspace(root)) catch {
+      err => return PdfTextRefused(message="\{err}")
+    }
+  } else {
+    None
+  }
+  defer (if locks is Some((mutex, lock, _)) {
+    lock.release()
+    mutex.release()
+  })
+  async fn check_pdf() -> Unit {
+    match file_signature(target) {
+      Present(latest) if latest == current_sig => ()
+      Present(latest) =>
+        if @crypto.sha256(@fs.read_binary(target)) != disk_sha256 {
+          raise PdfChanged(Some(latest))
         }
-      }
-    },
-    permission=0o600,
-    replace=true,
-    before_commit=() => {
-      match file_signature(target) {
-        Present(latest) if latest == current_sig => ()
-        Present(latest) => {
-          let latest_bytes = @fs.read_binary(target) catch {
-            err => raise InvalidRequest("\{err}")
-          }
-          if @crypto.sha256(latest_bytes) != disk_sha256 {
-            conflict = Some(PdfTextConflict(current_sig=Some(latest)))
-            raise InvalidRequest("concurrent modification")
-          }
-        }
-        Missing => {
-          conflict = Some(PdfTextConflict(current_sig=None))
-          raise InvalidRequest("target file was deleted before save")
-        }
-        Failed(msg) => raise InvalidRequest(msg)
-      }
-    },
-  ) catch {
-    InvalidRequest(_) if conflict is Some(reply) => return reply
+      Missing => raise PdfChanged(None)
+      Failed(msg) => raise InvalidRequest(msg)
+    }
+  }
+  try {
+    if locks is Some(_) {
+      check_pdf()
+    }
+    if locks is Some((_, _, dir)) &&
+      location is Some((_, pdf)) &&
+      change is Some(edit) &&
+      prepare_pdf_record(
+        dir,
+        pdf,
+        disk_sha256,
+        digest,
+        edit,
+        synced=final_typst_sync is TypstSynced(..),
+        restoring=request is RestoreSnapshot(..),
+      )
+      is Some(record) {
+      writes.push(record)
+    }
+    publish_pdf(target, final_out_bytes, writes, check_pdf)
+  } catch {
+    @os_error.OsError(AlreadyExists, ..) | WorkspaceChanged =>
+      return PdfTextConflict(current_sig=Some(current_sig))
+    PdfChanged(latest) => return PdfTextConflict(current_sig=latest)
     @os_error.OsError(NotFound | NotDirectory, ..) =>
       return PdfTextConflict(current_sig=None)
     err => return PdfTextRefused(message="\{err}")
   }
-  let new_sig = match verified_pdf_signature(target, out_bytes) {
+  let new_sig = match saved_pdf_signature(target, final_out_bytes, digest) {
     Ok(sig) => sig
     Err(reply) => return reply
   }
-  ignore(
-    remember_pdf_source(
-      target,
-      new_sig,
-      @crypto.sha256(out_bytes),
-      reparsed,
-      Some(updated_lines),
-    ),
-  )
+  ignore(remember_pdf_source(target, new_sig, digest, final_pdf))
   PdfTextSaved(
-    data_base64=@base64.encode(out_bytes),
+    data_base64=@base64.encode(final_out_bytes),
     sig=new_sig,
-    lines=updated_lines.map(b => b.line),
+    lines=final_pdf.editable_lines(),
+    typst_sync=final_typst_sync,
   )
 }
 
@@ -539,26 +266,47 @@ fn pdf_copy_permissions(_source : @types.Fd, _temp : @types.Fd) -> Int32 {
 }
 
 ///|
-// Another writer may have replaced the file between rename and open. Never
-// associate that writer's signature with our bytes or cached layout.
-async fn verified_pdf_signature(
+// The rename succeeded. A cancelled or unavailable stat must not undo the
+// companions or lose the result. A digest revision forces a fresh disk read
+// on the next edit and uses the same content check as a changed file stamp.
+async fn saved_pdf_signature(
   target : String,
   expected : Bytes,
+  digest : FixedArray[Byte],
 ) -> Result[String, @protocol.EditPdfTextReply] {
-  let saved = @fs.open(target, mode=ReadOnly) catch {
+  let verified = @async.handle_cancellation(() => {
+    let saved = @fs.open(target, mode=ReadOnly)
+    defer saved.close()
+    let size = saved.size()
+    let sig = file_stamp(saved.mtime(), saved.ctime(), size)
+    // A known replacement is a conflict even if the next stat is cancelled.
+    if size != expected.length().to_int64() || saved.read_all() != expected {
+      raise PdfChanged(Some(sig))
+    }
+    match file_signature(target) {
+      Present(latest) if latest == sig => sig
+      Present(latest) => raise PdfChanged(Some(latest))
+      Missing => raise PdfChanged(None)
+      Failed(message) => raise InvalidRequest(message)
+    }
+  }) catch {
+    PdfChanged(latest) => return Err(PdfTextConflict(current_sig=latest))
     @os_error.OsError(NotFound | NotDirectory, ..) =>
       return Err(PdfTextConflict(current_sig=None))
-    err => return Err(PdfTextRefused(message="\{err}"))
+    err => {
+      if @xlog.warn(category="filesystem") is Some(event) {
+        event
+        ..write_object_begin()
+        ..write_object_field("event", "pdf_verification_failed")
+        ..write_object_field("path", target)
+        ..write_object_field("error", "\{err}")
+        .write_object_end()
+      }
+      None
+    }
   }
-  defer saved.close()
-  let size = saved.size()
-  let sig = file_stamp(saved.mtime(), saved.ctime(), size)
-  let matches = size == expected.length().to_int64() &&
-    saved.read_all() == expected
-  match file_signature(target) {
-    Present(latest) if matches && latest == sig => Ok(sig)
-    Present(latest) => Err(PdfTextConflict(current_sig=Some(latest)))
-    Missing => Err(PdfTextConflict(current_sig=None))
-    Failed(message) => Err(PdfTextRefused(message~))
+  match verified {
+    Some(sig) => Ok(sig)
+    None => Ok("sha256:\{@crypto.bytes_to_hex_string(digest)}")
   }
 }

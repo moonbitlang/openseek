@@ -93,6 +93,7 @@ priv enum UiMessage {
   NoConversation
   PreviewAnyway
   LoadingFile
+  PickerPrompt(ExplorerMode)
   ExplorerViews
   WorkspaceFiles
   FilesLabel
@@ -231,6 +232,11 @@ priv enum UiMessage {
   ReorderedDeclarations
   NoSectionChanges
   InvalidSemanticResult
+  WordWrap
+  MarkdownSectionNumber
+  PreviousSection
+  NextSection
+  ChangeNumber
 }
 
 ///|
@@ -257,6 +263,32 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, DownloadingFile) => "正在下載…"
     (Japanese, DownloadingFile) => "ダウンロード中…"
     (Spanish, DownloadingFile) => "Descargando…"
+    (English, PickerPrompt(ExplorerFiles)) => "Select a file to open"
+    (SimplifiedChinese, PickerPrompt(ExplorerFiles)) =>
+      "选择要打开的文件"
+    (TraditionalChinese, PickerPrompt(ExplorerFiles)) =>
+      "選擇要開啟的檔案"
+    (Japanese, PickerPrompt(ExplorerFiles)) => "開くファイルを選択"
+    (Spanish, PickerPrompt(ExplorerFiles)) =>
+      "Selecciona un archivo para abrirlo"
+    (English, PickerPrompt(ExplorerChanges)) =>
+      "Select a changed file to review"
+    (SimplifiedChinese, PickerPrompt(ExplorerChanges)) =>
+      "选择要审查的已更改文件"
+    (TraditionalChinese, PickerPrompt(ExplorerChanges)) =>
+      "選擇要審查的已變更檔案"
+    (Japanese, PickerPrompt(ExplorerChanges)) =>
+      "レビューする変更済みファイルを選択"
+    (Spanish, PickerPrompt(ExplorerChanges)) =>
+      "Selecciona un archivo modificado para revisarlo"
+    (English, PickerPrompt(ExplorerSearch)) => "Select a search result to open"
+    (SimplifiedChinese, PickerPrompt(ExplorerSearch)) =>
+      "选择要打开的搜索结果"
+    (TraditionalChinese, PickerPrompt(ExplorerSearch)) =>
+      "選擇要開啟的搜尋結果"
+    (Japanese, PickerPrompt(ExplorerSearch)) => "開く検索結果を選択"
+    (Spanish, PickerPrompt(ExplorerSearch)) =>
+      "Selecciona un resultado de búsqueda para abrirlo"
     (English, LoadingFile) => "Loading file…"
     (SimplifiedChinese, LoadingFile) => "正在加载文件…"
     (TraditionalChinese, LoadingFile) => "正在載入檔案…"
@@ -1646,5 +1678,30 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "語義差異無效，可切至行差異檢視完整檔案。"
     (Japanese, InvalidSemanticResult) =>
       "セマンティック差分が無効です。全体は行差分で確認してください。"
+    (English, WordWrap) => "Word wrap"
+    (Spanish, WordWrap) => "Ajuste de línea"
+    (SimplifiedChinese, WordWrap) => "自动换行"
+    (TraditionalChinese, WordWrap) => "自動換行"
+    (Japanese, WordWrap) => "折り返し"
+    (English, MarkdownSectionNumber) => "Section"
+    (Spanish, MarkdownSectionNumber) => "Sección"
+    (SimplifiedChinese, MarkdownSectionNumber) => "章节"
+    (TraditionalChinese, MarkdownSectionNumber) => "章節"
+    (Japanese, MarkdownSectionNumber) => "セクション"
+    (English, PreviousSection) => "Previous section"
+    (Spanish, PreviousSection) => "Sección anterior"
+    (SimplifiedChinese, PreviousSection) => "上一节"
+    (TraditionalChinese, PreviousSection) => "上一節"
+    (Japanese, PreviousSection) => "前のセクション"
+    (English, NextSection) => "Next section"
+    (Spanish, NextSection) => "Siguiente sección"
+    (SimplifiedChinese, NextSection) => "下一节"
+    (TraditionalChinese, NextSection) => "下一節"
+    (Japanese, NextSection) => "次のセクション"
+    (English, ChangeNumber) => "Change"
+    (Spanish, ChangeNumber) => "Cambio"
+    (SimplifiedChinese, ChangeNumber) => "变更"
+    (TraditionalChinese, ChangeNumber) => "變更"
+    (Japanese, ChangeNumber) => "変更"
   }
 }

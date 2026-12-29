@@ -28,6 +28,8 @@ pub let cloud_origin : String
 
 pub fn command_result_settlements(State, State, Msg) -> Array[(@interop.ConversationIdentity, String, Bool)]
 
+pub fn decode_project(@json.Json) -> @types.Project raise @cloud_client.RequestError
+
 pub async fn export_snapshot(String, String) -> @protocol.SessionSnapshot
 
 pub async fn file_unchanged(String, String, String, String, scope? : @protocol.CloudFileScope) -> Bool
@@ -240,7 +242,7 @@ pub fn Conversation::with_preserved_draft(Self, Self, result_id? : String) -> (S
 pub struct Creation {
   id : String
   creation_id : String
-  destination : Destination
+  destination : @interop.Destination
   worktree : @composer.WorktreeChoice
   availability : @composer.WorktreeAvailability
   request : Int32
@@ -248,13 +250,6 @@ pub struct Creation {
   approval : String
   model : @deepseek.DsVariant
   thinking : @protocol.Thinking
-}
-
-#derive(Eq)
-pub(all) enum Destination {
-  Independent
-  ExistingProject(@types.ProjectId)
-  ImportGithub(String, String)
 }
 
 #derive(Eq)
@@ -314,7 +309,7 @@ pub(all) enum Msg {
   Refresh
   ForegroundRefresh(now_ms~ : Double)
   Create
-  SetDestination(Destination)
+  SetDestination(@interop.Destination)
   WorktreeAvailability(Int32, Int32, Result[Bool, @cloud_client.Failure])
   ChooseWorktree(Bool)
   ChangeProject(String, ProjectChange)
@@ -422,7 +417,7 @@ pub(all) struct Record {
 
 #derive(Eq)
 pub(all) struct Session {
-  project_id : @types.ProjectId?
+  location : @interop.SessionLocation
   github_resource : (String, String)?
   pull_requests : Array[String]
   id : String
@@ -467,7 +462,6 @@ pub(all) struct State {
   sessions : Array[Session]
   unlisted_archives : @set.Set[String]
   cached_sessions : Array[Session]
-  cached_unknown : @set.Set[String]
   cached_catalog_pending : Bool
   conversations : Map[String, Conversation]
   sequence : Int32
@@ -489,8 +483,7 @@ pub fn State::can_edit(Self, String, SessionEdit) -> Bool
 pub fn State::can_launch(Self, String) -> Bool
 pub fn State::can_send(Self, String) -> Bool
 pub fn State::creating_session(Self) -> Bool
-pub fn State::draft_destination(Self) -> Destination
-pub fn State::draft_github_resource(Self) -> (String, String)?
+pub fn State::draft_destination(Self) -> @interop.Destination
 pub fn State::draft_identity(Self) -> @interop.ConversationIdentity?
 pub fn State::draft_worktree_mode(Self) -> Bool?
 pub fn State::empty() -> Self
@@ -502,6 +495,7 @@ pub fn State::replace(Self, String, Conversation) -> Self
 pub fn State::session_github_resource(Self, String) -> (String, String)?
 pub fn State::sidebar_sessions(Self) -> Array[Session]
 pub fn State::switch_history_view(Self, @protocol.CloudHistoryView, String?, Int32, String?, @cmd.Emit[Msg]) -> (Self, @cmd.Cmd)
+pub fn State::with_project(Self, @types.Project) -> Self
 
 #derive(Eq)
 pub struct SteerReceipt {

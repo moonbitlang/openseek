@@ -225,7 +225,7 @@ pub fn endpoints(
     }),
     Endpoint(@commands.fs_preview_pdf_text, payload => {
       @files.edit_pdf_text(
-        ReplaceText(payload),
+        ReplaceText(payload, workspace=None),
         bundled_fonts_dir?,
         preview=true,
       )
@@ -325,6 +325,7 @@ pub fn endpoints(
     Endpoint(@commands.terminal_open, payload => {
       connection.terminal.open(
         payload,
+        workspaces=manager.workspaces(),
         engine=state.engine,
         runtime_dir?=state.runtime_dir,
         source=state.resources.moonbit,

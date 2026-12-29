@@ -4,6 +4,7 @@ test "shows_review_git_layout matches tree_pane ExplorerChanges visibility" {
   let ready_ctx : Ctx = {
     locale: English,
     cloud_files: None,
+    cloud_scheduled: false,
     cloud_overview_open: false,
     feedback_enabled: true,
     owner: @interop.Host({ channel: @interop.ChannelId::Local, session: "s1", }),

@@ -1,0 +1,20 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/x/crypto",
+}
+
+#cfg(not(target="js"))
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+}
+
+supported_targets = "+native+wasm+js"
+
+options(
+  targets: { "directory.mbt": [ "native", "wasm" ] },
+  "allow-experimental-packages": [
+    "moonbitlang/core/async/fs",
+    "moonbitlang/core/async/os_error",
+  ],
+)

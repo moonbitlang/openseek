@@ -1,41 +1,3 @@
-.selection-actions .action-menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  width: 100%;
-  padding: var(--space-2) var(--space-4);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-tight);
-  text-align: left;
-  cursor: pointer;
-}
-.selection-actions .action-menu-item:hover {
-  background-image: var(--hover-layer);
-}
-.selection-actions .action-menu-item:focus-visible {
-  outline: none;
-  background-color: var(--color-accent-soft);
-}
-.selection-actions .action-menu-item:is(:hover, :focus-visible) {
-  color: var(--color-accent);
-}
-.selection-actions .action-menu-item.destructive:focus-visible {
-  background-color: var(--color-danger-soft);
-}
-.selection-actions .action-menu-item.destructive:is(:hover, :focus-visible) {
-  color: var(--color-danger);
-}
-.selection-actions .action-menu-item > .icon {
-  color: var(--color-text-muted);
-}
-.selection-actions .action-menu-item:hover > .icon,
-.selection-actions .action-menu-item:focus-visible > .icon {
-  color: inherit;
-}
 .action-menu-icon-placeholder {
   flex: 0 0 var(--icon-size, var(--icon-lg));
   width: var(--icon-size, var(--icon-lg));
@@ -49,11 +11,6 @@
   --icon-size: var(--icon-md);
   position: fixed;
   display: flex;
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-elevated);
-  box-shadow: var(--shadow-overlay);
   white-space: nowrap;
   transform: translate(-50%, -100%);
   z-index: var(--z-menu);
@@ -64,7 +21,6 @@
 .selection-actions > .action-menu-item {
   width: auto;
   justify-content: center;
-  padding: var(--space-2) var(--space-5);
 }
 .selection-actions.replying {
   flex-direction: column;
@@ -148,7 +104,6 @@
 .export-status:empty { margin-top: 0; }
 .export-link-row input { flex: 1; min-width: 0; }
 .export-link-row .export-copy-success { --rui-button-fg: var(--color-success); }
-.export-error { color: var(--color-danger); -webkit-user-select: text; user-select: text; }
 
 .downloads-status { margin: 0; color: var(--color-text-secondary); }
 .cloud-home-downloads {
@@ -251,24 +206,33 @@
   top: 16px;
   align-items: flex-start;
 }
-/* Host failures can include a full CLI help page. Scroll the diagnostics
-   instead of letting a bottom-anchored notice grow above the viewport. */
 .notification {
   flex-shrink: 0;
+  max-width: 100%;
+  padding: var(--space-5) 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-surface);
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+.notification.toast,
+.notification[role="alert"] {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+/* Host failures can include a full CLI help page. Scroll the diagnostics
+   instead of letting a bottom-anchored notice grow above the viewport. */
+.notification:where(.toast) {
   max-height: min(240px, 35dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   white-space: pre-wrap;
   cursor: pointer;
-  padding: var(--space-5) 1rem;
-  border: 1px solid var(--color-danger-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  box-shadow: var(--shadow-overlay);
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-normal);
-  overflow-wrap: anywhere;
   animation: notification-in 160ms ease-out;
 }
 @keyframes notification-in {
@@ -323,14 +287,6 @@
 #workspace-settings-dialog .form-layout {
   gap: 1.5em;
 }
-.workspace-settings-error {
-  -webkit-user-select: text;
-  user-select: text;
-  margin-top: 1em;
-  color: var(--color-danger);
-  font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
-}
 .update-status {
   align-self: center;
   font-size: var(--font-size-md);
@@ -350,17 +306,12 @@
 }
 .update-progress-track {
   width: 100%;
-  height: 5px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
   background: var(--color-control-surface);
 }
 .update-progress-fill {
-  width: var(--progress-width, 0%);
-  height: 100%;
+  --progress-transition: 120ms linear;
   border-radius: inherit;
   background: var(--color-accent);
-  transition: width 120ms linear;
 }
 .update-progress-fill.indeterminate {
   width: 35%;
@@ -400,17 +351,10 @@
 .portal-card {
   margin-top: 8vh;
 }
-.portal-button-link {
-  display: inline-block;
+.portal-card a.button {
+  height: auto;
   padding: var(--space-4) 1rem;
-  border-radius: var(--radius-control);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  text-decoration: none;
-  font-size: var(--font-size-md);
-}
-.portal-button-link:hover {
-  background-image: var(--hover-layer);
+  white-space: normal;
 }
 
 /* ---------- unified file / workspace-symbol Quick Open ---------- */
@@ -433,82 +377,8 @@
   overscroll-behavior: contain;
 }
 
-.quick-open-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  min-height: 42px;
-  padding: var(--space-4) var(--space-4);
-  border-radius: var(--radius-control);
-  color: color-mix(in srgb, var(--color-text-primary) 76%, transparent);
-  cursor: default;
-}
-
-.quick-open-row:hover {
-  background-image: var(--hover-layer);
-  color: var(--color-text-primary);
-}
-.quick-open-row.selected {
-  background-color: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-}
-
 .quick-open-kind {
-  flex: 0 0 18px;
-  width: 18px;
-  color: var(--color-text-muted);
   font-size: var(--font-size-lg);
-}
-
-.quick-open-row.selected .quick-open-kind,
-.quick-open-row:hover .quick-open-kind {
-  color: var(--color-accent);
-}
-
-.quick-open-row-text {
-  min-width: 0;
-  flex: 1 1 auto;
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-5);
-}
-
-.quick-open-name {
-  min-width: 0;
-  max-width: 52%;
-  flex: 0 1 auto;
-  overflow: hidden;
-  color: inherit;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-emphasis);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.quick-open-detail {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.quick-open-empty {
-  min-height: 76px;
-  display: grid;
-  place-items: center;
-  padding: var(--space-6);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  text-align: center;
-}
-
-.quick-open-empty.error {
-  color: var(--color-danger);
-  -webkit-user-select: text;
-  user-select: text;
 }
 
 /* The codicon font/base class ships in viewer.css. These are the symbol

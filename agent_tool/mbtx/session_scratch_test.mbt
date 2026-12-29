@@ -6,6 +6,7 @@ async test "session scratch permits raw file IO and script saving outside the wo
     @fs.mkdir(workspace)
     let tool = @mbtx.definition(workspace_root=workspace, scratch_dir=scratch)
     let source =
+      // language = mbtx
       #|---
       #|import {
       #|  "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/async/shell",
@@ -41,6 +42,7 @@ async test "session scratch permits raw file IO and script saving outside the wo
     )
     let read = dispatch(reopened, {
       "source": (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---
@@ -90,6 +92,7 @@ async test "session scratch cannot grant writes through an escaping symlink" {
     assert_true(saved.is_error)
     let raw = dispatch(tool, {
       "source": (
+        // language = mbtx
         #|---
         #|import { "moonbitlang/core/async", "moonbitlang/core/async/fs", "moonbitlang/core/env" }
         #|---

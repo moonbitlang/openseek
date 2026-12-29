@@ -5,6 +5,7 @@ import {
   "moonbitlang/openseek/agent_subrun/inbox",
   "moonbitlang/openseek/agent_subtask" @subtask,
   "moonbitlang/openseek/agent_tool/bgjobs",
+  "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek/internal/workspace_path",
   "moonbitlang/openseek_protocol" @protocol,
   "moonbitlang/core/async",

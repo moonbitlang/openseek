@@ -26,7 +26,7 @@ async test "connect times out a server that never handshakes" {
       @stdio.connect(
         group,
         command="sh",
-        args=["-c", "sleep 30"],
+        args=["-c", "while read _; do :; done"],
         client_name="openseek",
         client_version="0.1",
         handshake_timeout_ms=500,

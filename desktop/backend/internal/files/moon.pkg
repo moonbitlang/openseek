@@ -1,15 +1,12 @@
 import {
+  "moonbitlang/openseek/pdf_edits",
   "moonbitlang/openseek/atomic_file",
-  "moonbitlang/pdflite" @pdf,
-  "moonbitlang/pdflite/core" @pdfcore,
-  "moonbitlang/pdflite/geometry" @pdfgeom,
-  "moonbitlang/pdflite/textedit",
+  "openseek_desktop/backend/pdfedit",
   "moonbitlang/moonbit365_workspace/watch",
   "openseek_desktop/backend/internal/filekind",
   "openseek_desktop/backend/internal/fsx",
   "openseek_desktop/backend/internal/home",
   "openseek_desktop/backend/internal/work_dir",
-  "openseek_desktop/backend/internal/session_store",
   "openseek_desktop/backend/internal/workspaces",
   "moonbitlang/moonbit365_workspace/pathx",
   "openseek_desktop/backend/uuid",
@@ -28,6 +25,7 @@ import {
 
 import {
   "moonbitlang/pdflite" @pdf,
+  "moonbitlang/pdflite/textedit",
   "moonbitlang/pdflite/content" @pdfcontent,
   "moonbitlang/pdflite/core" @pdfcore,
   "moonbitlang/pdflite/geometry" @pdfgeom,

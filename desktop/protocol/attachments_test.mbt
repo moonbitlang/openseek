@@ -49,8 +49,60 @@ test "attachment preparation requires the fields consumed by each variant" {
         { "kind": "upload_required" },
         { "kind": "image", "name": "picture.png", "url": false },
         { "kind": "unknown" },
+        { "error": 12 },
+        { "error": "attachment is empty", "code": 7 },
       ] : Array[Json]) {
     let reply : @protocol.PrepareAttachmentReply? = Some(@json.from_json(json)) catch {
+      _ => None
+    }
+    assert_true(reply is None)
+  }
+  for
+    refusal in (
+      [
+        WorkspaceUnavailable,
+        NotAFile,
+        NotFound,
+        AccessDenied,
+        EmptyFile,
+        FileTooLarge,
+        InvalidFileName,
+        InvalidBytes,
+        WorkspacePathEscapes,
+        Other("disk full"),
+      ] : Array[@protocol.AttachmentRefusal]) {
+    let prepared_error : @protocol.PrepareAttachmentReply = @json.from_json(
+      @protocol.AttachmentRefused(refusal).to_json(),
+    )
+    assert_eq(prepared_error, AttachmentRefused(refusal))
+    let imported_error : @protocol.ImportAttachmentReply = @json.from_json(
+      @protocol.ImportAttachmentRefused(refusal).to_json(),
+    )
+    assert_eq(imported_error, ImportAttachmentRefused(refusal))
+  }
+  // An unknown or omitted code falls back to `Other(message)` for forward
+  // compatibility with newer hosts.
+  let unknown_code : @protocol.ImportAttachmentReply = @json.from_json({
+    "code": "future_reason",
+    "error": "quota exceeded",
+  })
+  assert_eq(unknown_code, ImportAttachmentRefused(Other("quota exceeded")))
+  let no_code : @protocol.PrepareAttachmentReply = @json.from_json({
+    "error": "legacy error",
+  })
+  assert_eq(no_code, AttachmentRefused(Other("legacy error")))
+  let imported : @protocol.ImportAttachmentReply = @json.from_json(
+    @protocol.ImportedAttachment(path=".openseek/attachments/id/report.pdf").to_json(),
+  )
+  assert_eq(
+    imported,
+    ImportedAttachment(path=".openseek/attachments/id/report.pdf"),
+  )
+  for
+    json in (
+      [{ "path": 1 }, { "error": false }, { "error": "bad", "code": true }] :
+      Array[Json]) {
+    let reply : @protocol.ImportAttachmentReply? = Some(@json.from_json(json)) catch {
       _ => None
     }
     assert_true(reply is None)

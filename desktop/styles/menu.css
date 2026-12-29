@@ -1,6 +1,7 @@
 /* Action menus and selects share visual treatment, not value-selection state. */
 .menu-surface,
-[id="conversation-transfer:actions"] {
+.selection-actions,
+[data-slot="menu-content"] {
   --menu-surface-padding: 6px;
   padding: var(--menu-surface-padding);
   border: 1px solid var(--color-border);
@@ -9,12 +10,7 @@
   box-shadow: var(--shadow-surface);
 }
 
-[id="conversation-transfer:actions"] {
-  min-width: 140px;
-}
-
-.menu-option,
-[id="conversation-transfer:actions"] .action-menu-item {
+.menu-option {
   display: grid;
   align-items: center;
   gap: 10px;
@@ -29,16 +25,8 @@
   line-height: var(--line-height-normal);
   text-align: left;
   cursor: pointer;
-}
-
-.menu-option {
   grid-template-columns: minmax(0, 1fr) 1rem;
   padding: 0.7em 9px;
-}
-
-[id="conversation-transfer:actions"] .action-menu-item {
-  grid-template-columns: 16px minmax(0, 1fr);
-  padding: 7px 9px;
 }
 
 /* Bound explanatory copy by the space around the trigger. Data lists
@@ -103,22 +91,26 @@
   width: 1rem;
 }
 
-.menu-option:is(.selected, [aria-selected="true"]),
-[id="conversation-transfer:actions"] .action-menu-item:focus-visible {
+.menu-option:is(.selected, [aria-selected="true"]) {
   --option-background: var(--color-bg-subtle);
   background-color: var(--option-background);
 }
 
 .menu-option:is(.active-sub, [data-highlighted="true"]),
-.menu-option:not(:disabled, [aria-disabled="true"]):hover,
-[id="conversation-transfer:actions"] .action-menu-item:not(:disabled, [aria-disabled="true"]):hover {
+.menu-option:not(:disabled, [aria-disabled="true"]):hover {
   --option-highlight: var(--hover-layer);
   background-image: var(--option-highlight);
 }
 
-/* Headless ui/menu surfaces, items, labels, and separators.
-   Reads OpenSeek's --rui-* theme tokens so menus match existing RUI overlays
-   in both light and dark modes while remaining free of inline style overrides. */
+[data-action-menu-surface="conversation-transfer"] {
+  --rui-menu-min-width: 140px;
+}
+
+[data-action-menu-surface="conversation-transfer"] .action-menu-item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+}
+
 [data-slot="menu-content"] {
   position: fixed;
   inset: auto;
@@ -132,17 +124,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   margin: 0;
-  border: 0;
-  border-radius: var(--rui-radius, 0.625rem);
-  background: var(--rui-popover, oklch(1 0 0));
-  padding: 0.25rem;
-  color: var(--rui-popover-foreground, oklch(0.145 0 0));
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  box-shadow:
-    0 10px 15px -3px rgb(0 0 0 / 0.1),
-    0 4px 6px -4px rgb(0 0 0 / 0.1),
-    0 0 0 1px color-mix(in oklab, var(--rui-foreground, oklch(0.145 0 0)) 10%, transparent);
+  color: var(--color-text-primary);
   outline: none;
   transition: opacity 100ms ease, transform 100ms ease;
 }
@@ -165,56 +147,55 @@
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: 500;
-  color: var(--rui-muted-foreground, oklch(0.556 0 0));
+  color: var(--color-text-muted);
   user-select: none;
   -webkit-user-select: none;
 }
 
 [data-slot="menu-separator"] {
   height: 1px;
-  margin: 0.25rem -0.25rem;
-  background: var(--rui-border, oklch(0.922 0 0));
+  margin: 0.25rem calc(-1 * var(--menu-surface-padding));
+  background: var(--color-border);
 }
 
+[data-slot="menu-item"] {
+  white-space: nowrap;
+}
+
+:where(.selection-actions, .menu-surface) > .action-menu-item,
 [data-slot="menu-item"] {
   position: relative;
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 0.375rem;
+  gap: var(--space-3);
   border: 0;
-  border-radius: calc(var(--rui-radius, 0.625rem) - 0.125rem);
+  border-radius: var(--radius-control);
   background: transparent;
   padding: 0.375rem 0.5rem;
-  color: inherit;
-  font: inherit;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  color: var(--color-text-primary);
+  font: var(--font-weight-regular) var(--font-size-sm)/var(--line-height-normal) var(--font-family-sans);
   text-align: start;
-  white-space: nowrap;
   outline: none;
   cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-}
 
-/* A stationary pointer can hover a different item from the one Enter activates. */
-[data-slot="menu-item"]:not(:disabled):not([aria-disabled="true"]):focus {
-  background: var(--rui-accent, oklch(0.97 0 0));
-  color: var(--rui-accent-foreground, oklch(0.205 0 0));
-}
+  &[data-variant="destructive"] {
+    --menu-item-highlight: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
 
-[data-slot="menu-item"][data-variant="destructive"] {
-  color: var(--rui-destructive, oklch(0.577 0.245 27.325));
-}
+  &:is(:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
 
-[data-slot="menu-item"][data-variant="destructive"]:not(:disabled):not([aria-disabled="true"]):focus {
-  background: var(--rui-destructive-subtle, oklch(0.577 0.245 27.325 / 0.1));
-  color: var(--rui-destructive, oklch(0.577 0.245 27.325));
-}
-
-[data-slot="menu-item"]:disabled,
-[data-slot="menu-item"][aria-disabled="true"] {
-  cursor: not-allowed;
-  opacity: 0.5;
+  /* ui/menu moves focus on pointer movement. A stationary pointer can hover
+     a different item from the one Enter activates. */
+  &:not(:disabled, [aria-disabled="true"]):is(
+    [data-slot="menu-item"]:focus,
+    :focus-visible,
+    :not(:has(> :focus-visible)) > :not([data-slot="menu-item"]):hover
+  ) {
+    background-color: var(--menu-item-highlight, var(--color-bg-subtle));
+  }
 }

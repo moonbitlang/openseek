@@ -3,9 +3,9 @@ let max_pdf_undo_history : Int32 = 24
 
 ///|
 fn push_pdf_undo_snapshot(
-  stack : Array[(Int32, Bytes)],
-  snapshot : (Int32, Bytes),
-) -> Array[(Int32, Bytes)] {
+  stack : Array[PdfHistoryEntry],
+  snapshot : PdfHistoryEntry,
+) -> Array[PdfHistoryEntry] {
   let start = (stack.length() + 1 - max_pdf_undo_history).max(0)
   [..stack[start:], snapshot]
 }
@@ -14,7 +14,7 @@ fn push_pdf_undo_snapshot(
 fn PdfDocument::history_target(
   self : PdfDocument,
   kind : PdfEditHistoryKind,
-) -> (Int32, Bytes)? {
+) -> PdfHistoryEntry? {
   match kind {
     PdfHistoryUndo => self.undo_stack.last()
     PdfHistoryRedo => self.redo_stack.last()
@@ -52,28 +52,52 @@ fn PdfDocument::request_history(
 fn PdfDocument::history_after_write(
   document : PdfDocument,
   write : PdfWriteState,
-  page : Int32,
   new_bytes : Bytes,
-) -> (Array[(Int32, Bytes)], Array[(Int32, Bytes)]) {
+  typst_sync : @protocol.PdfTypstSync,
+) -> (Array[PdfHistoryEntry], Array[PdfHistoryEntry]) {
+  let (patches, sources) = match typst_sync {
+    TypstSynced(patches~) => (patches, None)
+    TypstFallback(source_files~) => ([], Some(source_files))
+    NoTypstSource => ([], None)
+  }
   match write {
-    Idle | Saving(_, ..) =>
-      if new_bytes != document.bytes {
-        (
-          push_pdf_undo_snapshot(document.undo_stack, (page, document.bytes)),
-          [],
-        )
-      } else {
-        (document.undo_stack, document.redo_stack)
+    Saving([first, ..], ..) if new_bytes != document.bytes => {
+      let draft = first.draft()
+      let entry : PdfHistoryEntry = {
+        bytes: document.bytes,
+        typst_patches: patches,
+        edit: {
+          page: draft.page,
+          block_id: draft.line_id,
+          original: draft.original,
+          updated: draft.text,
+          typst_sources: sources.unwrap_or([]),
+        },
       }
-    Restoring(PdfHistoryUndo, ..) =>
-      (
-        document.undo_stack[:document.undo_stack.length() - 1].to_owned(),
-        push_pdf_undo_snapshot(document.redo_stack, (page, document.bytes)),
-      )
-    Restoring(PdfHistoryRedo, ..) =>
-      (
-        push_pdf_undo_snapshot(document.undo_stack, (page, document.bytes)),
-        document.redo_stack[:document.redo_stack.length() - 1].to_owned(),
-      )
+      (push_pdf_undo_snapshot(document.undo_stack, entry), [])
+    }
+    Restoring(kind, ..) => {
+      guard document.history_target(kind) is Some(entry) else {
+        return (document.undo_stack, document.redo_stack)
+      }
+      let edit = {
+        ..entry.edit,
+        typst_sources: sources.unwrap_or(entry.edit.typst_sources),
+      }
+      let snapshot = { ..entry, bytes: document.bytes, edit, }
+      match kind {
+        PdfHistoryUndo =>
+          (
+            document.undo_stack[:document.undo_stack.length() - 1].to_owned(),
+            push_pdf_undo_snapshot(document.redo_stack, snapshot),
+          )
+        PdfHistoryRedo =>
+          (
+            push_pdf_undo_snapshot(document.undo_stack, snapshot),
+            document.redo_stack[:document.redo_stack.length() - 1].to_owned(),
+          )
+      }
+    }
+    _ => return (document.undo_stack, document.redo_stack)
   }
 }

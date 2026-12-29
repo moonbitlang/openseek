@@ -39,7 +39,14 @@ async fn collect_moon_command_output(
   root : String,
   args : Array[String],
 ) -> (Int32, String)? {
-  let result = @process.run(command, args, stdout=Collect, cwd=root) catch {
+  let result = @process.run(
+    command,
+    args,
+    stdin=Empty,
+    stdout=Collect,
+    cwd=root,
+    no_console_window=true,
+  ) catch {
     _ => return None
   }
   Some((result.exit_code, result.stdout_text())) catch {

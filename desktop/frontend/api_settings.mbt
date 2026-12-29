@@ -134,34 +134,19 @@ fn api_provider_select(
   dispatch : @cmd.Emit[Msg],
   id~ : String,
 ) -> @rabbita.Val[@html.Html] {
-  api
-  .map(api => {
-    if @interop.is_native_ssh(api.focused) {
-      None
-    } else {
-      Some((api.locale, api.provider, api.loaded))
-    }
-  })
-  .switch_by(
-    input => {
-      guard input is Some((locale, provider, loaded)) else {
-        return @rabbita.Val::constant(@html.nothing)
-      }
-      @select.setting(
-        id~,
-        options=provider_options(locale),
-        selected=provider.wire(),
-        aria_label=@settings.text(locale, ApiEndpoint),
-        change=dispatch.map(value => ProviderChanged(value)),
-        disabled=!loaded,
+  @select.component(
+    api.map(api => {
+      guard !@interop.is_native_ssh(api.focused) else { return None }
+      Some(
+        @select.Input::setting(
+          @settings.text(api.locale, ApiEndpoint),
+          api.provider.wire(),
+          provider_options(api.locale),
+          disabled=!api.loaded,
+        ),
       )
-    },
-    by=input => {
-      match input {
-        None => ""
-        Some((locale, provider, loaded)) =>
-          "\{locale.tag()}:\{provider.wire()}:\{loaded}"
-      }
-    },
+    }),
+    id~,
+    dispatch.map(value => ProviderChanged(value)),
   )
 }

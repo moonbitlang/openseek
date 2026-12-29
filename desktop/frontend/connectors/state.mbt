@@ -40,41 +40,75 @@ pub(all) enum Msg {
 }
 
 ///|
+pub(all) enum Target {
+  Host(@interop.ChannelId)
+  Cloud(String)
+}
+
+///|
+priv enum Request {
+  List
+  Connect(String)
+  Disconnect(String)
+  Poll(String, String)
+  Cancel(String, String)
+}
+
+///|
 fn request(
   emit : @cmd.Emit[Msg],
-  operation : String,
+  operation : Request,
   epoch : Int32,
-  id? : String,
-  attempt? : String,
-  cloud_token? : String,
+  target~ : Target,
 ) -> @cmd.Cmd {
-  let payload : @protocol.ConnectorRequest = { id: id.unwrap_or(""), attempt, }
+  fn action(
+    path : String,
+    command : @commands.Command[
+      @protocol.ConnectorRequest,
+      @protocol.ConnectorReply,
+    ],
+    id : String,
+    attempt : String?,
+  ) -> @cmd.Cmd {
+    target.send(emit, epoch, path, command, { id, attempt, }, id~)
+  }
+  match operation {
+    List =>
+      target.send(emit, epoch, "list", @commands.connectors_list, NoPayload)
+    Connect(id) => action("connect", @commands.connectors_connect, id, None)
+    Disconnect(id) =>
+      action("disconnect", @commands.connectors_disconnect, id, None)
+    Poll(id, attempt) =>
+      action("poll", @commands.connectors_poll, id, Some(attempt))
+    Cancel(id, attempt) =>
+      action("cancel", @commands.connectors_cancel, id, Some(attempt))
+  }
+}
+
+///|
+fn[P : ToJson] Target::send(
+  self : Target,
+  emit : @cmd.Emit[Msg],
+  epoch : Int32,
+  path : String,
+  command : @commands.Command[P, @protocol.ConnectorReply],
+  payload : P,
+  id? : String,
+) -> @cmd.Cmd {
   @cmd.perform(reply => emit(Received(epoch, id, reply)), () => {
     try {
-      if cloud_token is Some(token) {
-        @json.from_json(
-          @cloud_client.request(
-            @cloud_client.cloud_origin,
-            "/v1/me/connectors/" + operation,
-            Post,
-            token~,
-            body=payload.to_json(),
-          ),
-        )
-      } else if operation == "list" {
-        @interop.bridge_request(
-          Local,
-          @commands.connectors_list,
-          @protocol.NoPayload,
-        )
-      } else {
-        let command = match operation {
-          "connect" => @commands.connectors_connect
-          "poll" => @commands.connectors_poll
-          "cancel" => @commands.connectors_cancel
-          _ => @commands.connectors_disconnect
-        }
-        @interop.bridge_request(Local, command, payload)
+      match self {
+        Host(channel) => @interop.bridge_request(channel, command, payload)
+        Cloud(token) =>
+          @json.from_json(
+            @cloud_client.request(
+              @cloud_client.cloud_origin,
+              "/v1/me/connectors/" + path,
+              Post,
+              token~,
+              body=payload.to_json(),
+            ),
+          )
       }
     } catch {
       error =>
@@ -92,7 +126,7 @@ pub fn update(
   emit : @cmd.Emit[Msg],
   msg : Msg,
   state : State,
-  cloud_token? : String,
+  target~ : Target,
   open_external~ : (String) -> @cmd.Cmd,
 ) -> (@cmd.Cmd, State) {
   match msg {
@@ -102,36 +136,21 @@ pub fn update(
       }
       let epoch = state.epoch + 1
       (
-        request(emit, "list", epoch, cloud_token?),
+        request(emit, List, epoch, target~),
         { ..state, epoch, operation: Loading, error: None, },
       )
     }
     Connect(id) | Disconnect(id) => {
       guard state.operation is Idle else { return (@cmd.none, state) }
       let epoch = state.epoch + 1
-      let connecting = msg is Connect(_)
+      let (operation, progress) : (Request, Operation) = if msg is Connect(_) {
+        (Connect(id), Starting(id))
+      } else {
+        (Disconnect(id), Changing(id))
+      }
       (
-        request(
-          emit,
-          if connecting {
-            "connect"
-          } else {
-            "disconnect"
-          },
-          epoch,
-          id~,
-          cloud_token?,
-        ),
-        {
-          ..state,
-          epoch,
-          error: None,
-          operation: if connecting {
-            Starting(id)
-          } else {
-            Changing(id)
-          },
-        },
+        request(emit, operation, epoch, target~),
+        { ..state, epoch, error: None, operation: progress, },
       )
     }
     Cancel => {
@@ -140,14 +159,7 @@ pub fn update(
       }
       let epoch = state.epoch + 1
       (
-        request(
-          emit,
-          "cancel",
-          epoch,
-          id~,
-          attempt=authorization.attempt,
-          cloud_token?,
-        ),
+        request(emit, Cancel(id, authorization.attempt), epoch, target~),
         { ..state, epoch, operation: Changing(id), error: None, },
       )
     }
@@ -155,7 +167,7 @@ pub fn update(
       guard epoch == state.epoch && state.operation is Waiting(_, _) else {
         return (@cmd.none, state)
       }
-      (request(emit, "poll", epoch, id~, attempt~, cloud_token?), state)
+      (request(emit, Poll(id, attempt), epoch, target~), state)
     }
     Received(epoch, id, reply) => {
       guard epoch == state.epoch else { return (@cmd.none, state) }
@@ -194,15 +206,11 @@ pub fn update(
 ///|
 /// Limit an embedded authorization form to one service without changing
 /// the account's connector list or its pending authorization.
-///
-/// ```mbt check
-/// test {
-///   let servers = @connectors.State::empty()
-///   assert_true(servers.for_server("github") == servers)
-/// }
-/// ```
-pub fn State::for_server(self : State, name : String) -> State {
-  { ..self, rows: self.rows.filter(server => server.name == name), }
+pub fn State::filter(
+  self : State,
+  matches : (@protocol.ConnectorInfo) -> Bool,
+) -> State {
+  { ..self, rows: self.rows.filter(matches), }
 }
 
 ///|

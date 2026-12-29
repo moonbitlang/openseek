@@ -74,7 +74,7 @@ test "Cloud list preserves nullable and long backend titles" {
 ///|
 fn live_test_session() -> Session {
   {
-    project_id: None,
+    location: Known(Standalone),
     id: "session",
     title: None,
     updated_at: None,

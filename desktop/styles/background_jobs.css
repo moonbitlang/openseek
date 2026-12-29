@@ -274,9 +274,6 @@
   width: 8px;
   height: 8px;
   background: none;
-  border: 1.5px solid currentColor;
-  border-right-color: transparent;
-  animation: jobs-spin 1s linear infinite;
 }
 
 .jobs-status-stopping::before {
@@ -301,12 +298,6 @@
 
 .jobs-status-stopped::before {
   border-radius: 1px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .jobs-status-running::before {
-    animation: none;
-  }
 }
 
 .jobs-detail {

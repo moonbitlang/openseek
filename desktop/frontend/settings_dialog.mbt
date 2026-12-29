@@ -1,38 +1,25 @@
 ///|
 fn remove_device_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  @rui.dialog(
+  let cancel = dispatch(Console(CancelRemoveDevice))
+  let title = @settings.text(model.locale, RemoveDevice)
+  @ui.confirmation_dialog(
     id="remove-device-dialog",
-    class="dialog-size-small",
-    show_close=false,
-    on_cancel=dispatch(Console(CancelRemoveDevice)),
-    attrs=@html.Attrs::build().aria_labelledby("remove-device-title"),
-    [
-      @rui.dialog_header(
-        @rui.dialog_title(
-          id="remove-device-title",
-          @settings.text(model.locale, RemoveDevice),
-        ),
-      ),
-      @html.div(
-        match model.console.device_removal {
-          Confirming(name~, ..) => name
-          _ => ""
-        },
-      ),
-      @html.div(@settings.text(model.locale, RemoveDeviceWarning)),
-      @rui.dialog_footer([
-        @rui.button(
-          variant=Outline,
-          on_click=dispatch(Console(CancelRemoveDevice)),
-          @settings.text(model.locale, Cancel),
-        ),
-        @rui.button(
-          variant=Destructive,
-          on_click=dispatch(Console(ConfirmRemoveDevice)),
-          @settings.text(model.locale, RemoveDevice),
-        ),
-      ]),
-    ],
+    cancel_label=@settings.text(model.locale, Cancel),
+    confirm_label=title,
+    destructive=true,
+    on_cancel=cancel,
+    subject=@html.div(
+      match model.console.device_removal {
+        Confirming(name~, ..) => name
+        _ => ""
+      },
+    ),
+    Some({
+      title,
+      message: @settings.text(model.locale, RemoveDeviceWarning),
+      cancel: Run(cancel),
+      confirm: dispatch(Console(ConfirmRemoveDevice)),
+    }),
   )
 }
 
@@ -42,78 +29,47 @@ fn delete_account_dialog(
   model : Model,
 ) -> @html.Html {
   let locale = model.locale
-  let (login, error, footer, on_cancel) = match
-    model.account_controls.deletion {
-    Idle => ("", None, [], @cmd.none)
+  let (login, error, deleting, cancel) = match model.account_controls.deletion {
+    Idle => (None, None, false, @cmd.none)
     Confirming(login~, error~, ..) =>
-      (
-        login,
-        error,
-        [
-          @rui.button(
-            variant=Outline,
-            on_click=dispatch(AccountDeletion(Cancel)),
-            @settings.text(locale, Cancel),
-          ),
-          @rui.button(
-            variant=Destructive,
-            on_click=dispatch(AccountDeletion(Confirm)),
-            @settings.text(locale, DeleteAccount),
-          ),
-        ],
-        dispatch(AccountDeletion(Cancel)),
-      )
-    Deleting(login~, ..) =>
-      (
-        login,
-        None,
-        [
-          @rui.button(
-            variant=Outline,
-            disabled=true,
-            @settings.text(locale, Cancel),
-          ),
-          @rui.button(
-            variant=Destructive,
-            disabled=true,
-            @settings.text(locale, DeletingAccount),
-          ),
-        ],
-        @cmd.none,
-      )
+      (Some(login), error, false, dispatch(AccountDeletion(Cancel)))
+    Deleting(login~, ..) => (Some(login), None, true, @cmd.none)
   }
-  @rui.dialog(
+  @ui.confirmation_dialog(
     id="delete-account-dialog",
-    class="dialog-size-small",
-    show_close=false,
-    on_cancel~,
-    attrs=@html.Attrs::build().aria_labelledby("delete-account-title"),
-    [
-      @rui.dialog_header(
-        @rui.dialog_title(
-          id="delete-account-title",
-          @settings.text(locale, DeleteAccount),
-        ),
-      ),
-      if login.is_empty() {
-        @html.nothing
+    cancel_label=@settings.text(locale, Cancel),
+    confirm_label=@settings.text(
+      locale,
+      if deleting {
+        DeletingAccount
       } else {
-        @html.div(class="form-row-title", login)
+        DeleteAccount
       },
-      @html.div(
-        class="form-row-description",
-        @settings.text(locale, DeleteAccountWarning),
-      ),
-      if error is Some(failure) {
-        @html.div(
-          class="form-row-description danger",
-          attrs=@html.Attrs::build().role("alert"),
-          failure.text(locale),
-        )
-      } else {
-        @html.nothing
-      },
-      @rui.dialog_footer(footer),
-    ],
+    ),
+    destructive=true,
+    cancel_disabled=deleting,
+    confirm_disabled=deleting,
+    on_cancel=cancel,
+    message_class="form-row-description",
+    subject=if login is Some(name) && !name.is_empty() {
+      @html.div(class="form-row-title", name)
+    } else {
+      @html.nothing
+    },
+    error=if error is Some(failure) {
+      @ui.inline_error(failure.text(locale), announce=Alert)
+    } else {
+      @html.nothing
+    },
+    if login is None {
+      None
+    } else {
+      Some({
+        title: @settings.text(locale, DeleteAccount),
+        message: @settings.text(locale, DeleteAccountWarning),
+        cancel: Run(cancel),
+        confirm: dispatch(AccountDeletion(Confirm)),
+      })
+    },
   )
 }

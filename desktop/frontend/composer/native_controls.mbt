@@ -66,7 +66,9 @@ fn Entry::native_controls(
     images: self.draft.images,
     reading: self.image_reads > 0,
     image_error: self.image_error.map(error => error.text(locale)),
-    attachments: self.attachment_requests.map(r => (r.id, r.root, r.phase)),
+    attachments: self.attachment_requests.map(r => {
+      (r.id, r.attachment_workspace, r.phase)
+    }),
   }
 }
 
@@ -250,7 +252,7 @@ fn NativeControls::form(self : NativeControls) -> @mobile_shell.Form[Msg] {
           label,
           native_action(WorktreeModeToggled(identity~)),
           detail=hint,
-          enabled=control.enabled && !(control.choice is BoundWorktree(_)),
+          enabled=control.enabled && !(control.choice is BoundWorktree),
         )
       }
       GitStatus(control) => control.presentation.native_git(form, locale)

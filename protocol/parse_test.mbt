@@ -13,6 +13,7 @@ fn decode(line : String) -> @openseek_protocol.Event? {
 test "decodes a streaming delta" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"assistant_delta","content":"Hel"}
       ),
@@ -27,6 +28,7 @@ test "decodes a streaming delta" {
 test "decodes a reasoning delta" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"reasoning_delta","content":"thinking"}
       ),
@@ -41,6 +43,7 @@ test "decodes a reasoning delta" {
 test "decodes a transient stream retry boundary" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"stream_retry","attempt":2,"max_attempts":3,"reason":"ConnectionClosed"}
       ),
@@ -57,6 +60,7 @@ test "decodes a transient stream retry boundary" {
 test "decodes with the envelope absent" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"agent_step","step":7}
       ),
@@ -71,6 +75,7 @@ test "decodes with the envelope absent" {
 test "decodes the nested usage payload" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"usage","usage":{"prompt_tokens":11,"completion_tokens":22,"total_tokens":33,"prompt_cache_hit_tokens":4,"prompt_cache_miss_tokens":7}}
       ),
@@ -97,6 +102,7 @@ test "decodes the nested usage payload" {
 test "a null optional field reads as absent" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"tool_result","tool_call_id":"c1","tool_name":"read","is_error":false,"content":"body","brief":null}
       ),
@@ -115,6 +121,7 @@ test "a null optional field reads as absent" {
   )
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"tool_result","tool_call_id":"c1","tool_name":"read","is_error":false,"content":"body"}
       ),
@@ -142,6 +149,7 @@ test "a null optional field reads as absent" {
 test "an older engine's steer_applied still decodes" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"steer_applied","content":"go left"}
       ),
@@ -166,6 +174,7 @@ test "an older engine's steer_applied still decodes" {
 test "an older engine's session_started still decodes" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"session_started","session":"cli-1","session_root":".openseek"}
       ),
@@ -190,6 +199,7 @@ test "an older engine's session_started still decodes" {
 test "an older engine's mcp_connect_failed still decodes" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"mcp_connect_failed","server":"fs","error":null}
       ),
@@ -207,6 +217,7 @@ test "an older engine's mcp_connect_failed still decodes" {
 test "a fractional usage counter is rejected, not truncated" {
   assert_eq(
     decode(
+      // language = json
       (
         #|{"event":"usage","usage":{"prompt_tokens":1.5,"completion_tokens":2,"total_tokens":3,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":1}}
       ),
@@ -219,6 +230,7 @@ test "a fractional usage counter is rejected, not truncated" {
 test "a negative usage counter is rejected" {
   assert_eq(
     decode(
+      // language = json
       (
         #|{"event":"usage","usage":{"prompt_tokens":-1,"completion_tokens":2,"total_tokens":3,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":1}}
       ),
@@ -235,6 +247,7 @@ test "a negative usage counter is rejected" {
 test "extra keys on a line are ignored" {
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"timestamp":"t","level":"INFO","source":"s","event":"assistant_delta","content":"Hel"}
       ),
@@ -287,6 +300,7 @@ test "decodes a workflow's lifecycle brackets" {
   // cannot be found by looking.
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"workflow_started","id":"wf-5","journal":"/s/run7-wf-5.jsonl","events":"/s/run7-wf-5.events.jsonl","first_child":5,"child_count":32}
       ),
@@ -305,6 +319,7 @@ test "decodes a workflow's lifecycle brackets" {
   )
   debug_inspect(
     decode(
+      // language = json
       (
         #|{"event":"workflow_finished","id":"wf-5"}
       ),
@@ -321,6 +336,7 @@ test "a workflow line missing any coordinate is not an event" {
   // not there, or at an ordinal range that is not this run's.
   assert_eq(
     decode(
+      // language = json
       (
         #|{"event":"workflow_started","id":"wf-5","journal":"/s/j.jsonl","events":"/s/e.jsonl","first_child":5}
       ),

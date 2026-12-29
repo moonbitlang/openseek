@@ -14,11 +14,7 @@ test "submitted Host prompt appears immediately and hands off strictly by submis
     ),
     model,
   )
-  assert_true(submitted.display_status() is Running)
-  assert_eq(
-    submitted.display_status().label(locale=SimplifiedChinese),
-    "运行中",
-  )
+  assert_true(submitted.active().is_running())
   assert_true(
     submitted.local_transcript_run(submitted.active())
     is Some({ stage: Working, .. }),

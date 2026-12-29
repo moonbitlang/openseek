@@ -409,7 +409,7 @@ async test "worktree create names the holder in every refusal" {
   ])
   assert_true(
     create_refusal(host, repo, "s-elsewhere", "x").contains(
-      "already runs in worktree wt-e",
+      "already runs in a worktree of",
     ),
   )
   // A conversation the host already holds a slot for is mid-first-turn; its
@@ -460,7 +460,9 @@ async test "worktree remove enforces the dirty check and keeps recovery referenc
   ignore(workspaces.add(repo.to_string(), _ => ()))
   let host = test_host(workspaces)
   assert_true(
-    remove_refusal(host, repo, "nope", false).contains("no worktree named"),
+    remove_refusal(host, repo, "nope", false).contains(
+      "does not contain the requested worktree",
+    ),
   )
   ignore(
     create(host, repo, WorktreeOwner::openseek("s-w1"), _ => (), name="w1"),

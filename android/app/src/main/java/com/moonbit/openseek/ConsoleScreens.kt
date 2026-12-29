@@ -86,6 +86,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1076,15 +1077,28 @@ private fun DrawerChatContent(chat: RecentChat, click: Modifier, indented: Boole
         if (chat.pinned) {
             Icon(painterResource(R.drawable.ic_pin), null, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(
-            text = chat.title,
+        ConversationTitle(
+            chat.title, Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (chat.current) FontWeight.Medium else FontWeight.Normal,
             ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
         )
     }
+}
+
+@Composable
+internal fun ConversationTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    lines: Int = 1,
+) {
+    Text(
+        text = title,
+        style = style,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }

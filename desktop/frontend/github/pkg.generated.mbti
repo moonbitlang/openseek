@@ -12,6 +12,8 @@ import {
 }
 
 // Values
+pub fn avatar_view(String?) -> @html.Html
+
 pub fn body_view(String, String, class? : String) -> @html.Html
 
 pub fn checkout_dialog(locale~ : @i18n.Locale, State, @cmd.Emit[Msg]) -> @html.Html

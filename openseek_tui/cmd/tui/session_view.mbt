@@ -71,6 +71,9 @@ fn session_items(
     Runtime(notice) if notice
       .content()
       .has_prefix(@agent_session.ContextContinuePrefix) => ()
+    Runtime(notice) if notice
+      .content()
+      .has_prefix(@agent_session.PdfEditsPrefix) => ()
     Runtime(notice) => items.push(runtime_notice_item(notice.content()))
     Summary(summary) => items.push(summary_item(summary))
     Terminal(terminal) =>
@@ -182,13 +185,15 @@ test "session items project to transcript items" {
     is [Notice(_)] else {
     fail("expected runtime notice")
   }
-  assert_true(
-    session_items(
-      Runtime(
-        RuntimeNotice("\{@agent_session.ContextContinuePrefix}\ncontinue"),
-      ),
-    ).is_empty(),
-  )
+  for
+    prefix in [
+      @agent_session.ContextContinuePrefix,
+      @agent_session.PdfEditsPrefix,
+    ] {
+    assert_true(
+      session_items(Runtime(RuntimeNotice("\{prefix} reminder"))).is_empty(),
+    )
+  }
 }
 
 ///|

@@ -122,7 +122,7 @@ async fn preserve_worktree_head(
 /// An external prune may already have removed the registration; that is a no-op.
 async fn remove_missing_checkout(dir : @pathx.Absolute, name : String) -> Unit {
   guard !@fsx.exists(worktree_dir(dir, name).to_path()) else {
-    raise WorktreeError("worktree \{name} already exists on disk")
+    raise WorktreeError("this worktree already exists on disk")
   }
   if checkout_states(dir).get(name) is Some(_) {
     delete_worktree_checkout(dir, name)

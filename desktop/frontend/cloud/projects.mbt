@@ -27,7 +27,9 @@ fn State::project_sessions(
   id : @workspace.ProjectId,
 ) -> Array[String] {
   [
-    for row in self.sidebar_sessions() if row.project_id == Some(id) => row.id
+    for row in self.sidebar_sessions() if row.location.project_id() == Some(id) => {
+      row.id
+    }
   ]
 }
 
@@ -103,4 +105,15 @@ fn State::remove_project(
     },
     @cmd.batch(commands),
   )
+}
+
+///|
+/// Install the committed project before selecting it, even if a later catalog read fails.
+pub fn State::with_project(self : State, project : @workspace.Project) -> State {
+  let projects = self.projects.copy()
+  match projects.search_by(p => p.id == project.id) {
+    Some(index) => projects[index] = project
+    None => projects.push(project)
+  }
+  { ..self, projects, }
 }

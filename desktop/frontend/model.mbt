@@ -23,14 +23,26 @@ fn @deepseek.Model::label(self : @deepseek.Model) -> String {
 }
 
 ///|
-/// Whether this Desktop model exposes the no/high/max reasoning selector.
-fn @deepseek.Model::supports_reasoning(self : @deepseek.Model) -> Bool {
+/// The OpenSeek reasoning tiers a model exposes in the composer selector.
+/// DeepSeek Flash supports all four tiers; DeepSeek Pro omits `Low`; GLM
+/// cannot disable thinking so its lowest supported tier is `Low`.
+fn @deepseek.Model::supported_thinking_levels(
+  self : @deepseek.Model,
+) -> Array[@protocol.Thinking] {
   match self {
-    Deepseek(_) | Glm(_) => true
+    Deepseek(V4Flash) => [ThinkingOff, ThinkingLow, ThinkingHigh, ThinkingMax]
+    Deepseek(V4Pro) => [ThinkingOff, ThinkingHigh, ThinkingMax]
+    Glm(_) => [ThinkingLow, ThinkingHigh, ThinkingMax]
     // A user entry's own flag decides whether its reasoning control shows;
     // the model alone cannot answer for an endpoint this build never saw.
-    Kimi(_) | Custom(_, ..) => false
+    Kimi(_) | Custom(_, ..) => []
   }
+}
+
+///|
+/// Whether this Desktop model exposes the OpenSeek reasoning selector.
+fn @deepseek.Model::supports_reasoning(self : @deepseek.Model) -> Bool {
+  !self.supported_thinking_levels().is_empty()
 }
 
 ///|
@@ -42,6 +54,9 @@ fn @protocol.Thinking::label(
     (SimplifiedChinese, ThinkingOff) => "关闭"
     (TraditionalChinese, ThinkingOff) => "關閉"
     (Japanese, ThinkingOff) => "オフ"
+    (SimplifiedChinese, ThinkingLow) => "低"
+    (TraditionalChinese, ThinkingLow) => "低"
+    (Japanese, ThinkingLow) => "低"
     (SimplifiedChinese, ThinkingHigh) => "高"
     (TraditionalChinese, ThinkingHigh) => "高"
     (Japanese, ThinkingHigh) => "高"
@@ -50,6 +65,8 @@ fn @protocol.Thinking::label(
     (Japanese, ThinkingMax) => "最大"
     (English, ThinkingOff) => "Off"
     (Spanish, ThinkingOff) => "Desactivado"
+    (English, ThinkingLow) => "Low"
+    (Spanish, ThinkingLow) => "Bajo"
     (English, ThinkingHigh) => "High"
     (Spanish, ThinkingHigh) => "Alto"
     (English, ThinkingMax) => "Max"
@@ -58,23 +75,18 @@ fn @protocol.Thinking::label(
 }
 
 ///|
-/// GLM cannot turn thinking off: the shared lowest wire choice becomes its
-/// `low` effort, so the chip must not promise an unavailable Off state.
-fn @protocol.Thinking::label_for_model(
+/// Normalize a reasoning choice to a tier `model` actually supports:
+/// - GLM cannot disable thinking, so legacy `ThinkingOff` maps to `ThinkingLow`.
+/// - DeepSeek Pro does not expose `ThinkingLow`, so `ThinkingLow` keeps
+///   thinking enabled at `ThinkingHigh`.
+fn @protocol.Thinking::for_model(
   self : @protocol.Thinking,
   model : @deepseek.Model,
-  locale~ : @i18n.Locale = English,
-) -> String {
-  if model is Glm(_) && self is ThinkingOff {
-    match locale {
-      SimplifiedChinese => "低"
-      TraditionalChinese => "低"
-      Japanese => "低"
-      English => "Low"
-      Spanish => "Bajo"
-    }
-  } else {
-    self.label(locale~)
+) -> @protocol.Thinking {
+  match (model, self) {
+    (Glm(_), ThinkingOff) => ThinkingLow
+    (Deepseek(V4Pro), ThinkingLow) => ThinkingHigh
+    (_, thinking) => thinking
   }
 }
 
@@ -86,7 +98,7 @@ fn @deepseek.Model::thinking(
   reasoning : @protocol.Thinking,
 ) -> @protocol.Thinking? {
   if self.supports_reasoning() {
-    Some(reasoning)
+    Some(reasoning.for_model(self))
   } else {
     None
   }
@@ -587,13 +599,35 @@ priv enum SettlementFrontierMatch {
 }
 
 ///|
-/// Host-side conversation identity. Independent conversations have a store
-/// but no project. The host resolves the working directory separately.
+/// Host requests need a URI even for standalone conversations. Keep that
+/// transport address alongside the same location used for Cloud sessions.
 #derive(Eq, Debug)
-priv enum CheckoutLocation {
-  Independent(store~ : @common.Uri)
-  Project(root~ : @common.Uri)
-  Worktree(project~ : @common.Uri, name~ : String)
+priv struct HostCheckout {
+  store : @common.Uri
+  location : @interop.SessionLocation
+}
+
+///|
+fn project_checkout(store : @common.Uri) -> HostCheckout {
+  {
+    store,
+    location: @interop.Destination::ExistingProject(
+      @workspace_types.ProjectId(store.path),
+    ).initial_location(),
+  }
+}
+
+///|
+fn worktree_checkout(store : @common.Uri, name : String) -> HostCheckout {
+  {
+    store,
+    location: Known(
+      Worktree(
+        @workspace_types.ProjectId(store.path),
+        @workspace_types.WorktreeId(name),
+      ),
+    ),
+  }
 }
 
 ///|
@@ -607,34 +641,113 @@ priv enum ConversationRecord {
 }
 
 ///|
-fn DeviceState::initial_location(
+fn DeviceState::initial_checkout(
   self : DeviceState,
   store : @common.Uri,
-) -> CheckoutLocation {
+) -> HostCheckout {
   if self.is_independent_store(store) {
-    Independent(store~)
+    { store, location: @interop.Destination::Independent.initial_location(), }
   } else {
-    Project(root=store)
+    project_checkout(store)
   }
 }
 
 ///|
-/// Store identity for session requests, drafts and history.
-fn CheckoutLocation::store(self : CheckoutLocation) -> @common.Uri {
-  match self {
-    Independent(store~) => store
-    Project(root~) => root
-    Worktree(project~, ..) => project
+fn Model::host_location(
+  self : Model,
+  channel : @interop.ChannelId,
+  session : String,
+  store : @common.Uri,
+  open : Conversation?,
+) -> @interop.SessionLocation {
+  if open is Some(conv) &&
+    conv.store() == store &&
+    !(conv.checkout.location is Known(Project(_))) {
+    return conv.checkout.location
+  }
+  match self.device_state(channel) {
+    Some(dev) => dev.conversation_checkout(store, session).location
+    None => project_checkout(store).location
   }
 }
 
 ///|
-/// The worktree registry name, present only for a worktree checkout location.
-fn CheckoutLocation::worktree_name(self : CheckoutLocation) -> String? {
-  match self {
-    Worktree(name~, ..) => Some(name)
-    Independent(..) | Project(..) => None
+/// Indexed equivalent of `Model::host_location` for bulk sidebar row building.
+/// Uses a prebuilt `(store, session) -> worktree_name` map instead of scanning
+/// `dev.workspaces` and `group.rows` for every session.
+fn host_location_indexed(
+  dev : DeviceState,
+  worktree_names : Map[(@common.Uri, String), String],
+  session : String,
+  store : @common.Uri,
+  open : Conversation?,
+) -> @interop.SessionLocation {
+  if open is Some(conv) &&
+    conv.store() == store &&
+    !(conv.checkout.location is Known(Project(_))) {
+    return conv.checkout.location
   }
+  if dev.is_independent_store(store) {
+    @interop.Destination::Independent.initial_location()
+  } else if worktree_names.get((store, session)) is Some(name) {
+    worktree_checkout(store, name).location
+  } else {
+    project_checkout(store).location
+  }
+}
+
+///|
+/// Resolve the selected or listed conversation on its own host. A host
+/// list can name a store before the transcript has been opened. A fresh
+/// binding can also arrive before the registry update that confirms it.
+fn Model::conversation_location(
+  self : Model,
+  owner : @interop.ConversationIdentity,
+  store? : @common.Uri,
+) -> @interop.SessionLocation? {
+  match owner {
+    Host(key) => {
+      let open = self.find_conversation(key.channel, key.session)
+      guard (match store {
+          Some(_) => store
+          None => open.map(conv => conv.store())
+        })
+        is Some(root) else {
+        return None
+      }
+      Some(self.host_location(key.channel, key.session, root, open))
+    }
+    Cloud(account~, session~) =>
+      self.cloud_session(account, session).map(row => row.location)
+  }
+}
+
+///|
+/// A selection can precede its transcript. Resolve it by account or device
+/// and store, including while loading history or showing a retry screen.
+fn Model::selected_location(self : Model) -> @interop.SessionLocation? {
+  if self.cloud_identity() is Some(owner) {
+    return self.conversation_location(owner)
+  }
+  self
+  .conversation_selection()
+  .bind(row => {
+    self.conversation_location(
+      Host({ channel: row.channel, session: row.session, }),
+      store=row.workspace,
+    )
+  })
+}
+
+///|
+fn Model::current_destination(
+  self : Model,
+  cloud~ : Bool,
+) -> @interop.Destination? {
+  if cloud && self.cloud_identity() is None {
+    return Some(self.cloud.draft_destination())
+  }
+  self.selected_location().bind(location => location.destination())
 }
 
 ///|
@@ -712,15 +825,14 @@ priv struct Conversation {
   // Live records accept engine mutations. An archived record is a read-only
   // snapshot source until an unarchive notification moves it back to live.
   record : ConversationRecord
-  // Stored checkout binding: registered project or project-owned worktree.
-  // One value keeps those mutually exclusive bindings from drifting apart and
-  // is the only stored source for filesystem and language-server routing.
-  checkout_location : CheckoutLocation
+  // The host store and the conversation's durable location travel together.
+  // The registry separately determines whether the checkout is available.
+  checkout : HostCheckout
   // The composer's launch mode for a conversation that has not begun: run
   // the first prompt in a fresh host-named worktree instead of the
   // workspace root. Consumed by the create-then-start chain, which binds
-  // `checkout_location` to `Worktree` and clears this.
-  worktree_mode : Bool
+  // `checkout` to `Worktree` and clears this.
+  worktree : @composer.WorktreeChoice
   // The model this conversation's next turn runs with, chosen on the
   // composer's chip. Per conversation, not per app: a long refactor can sit
   // on the high tier while a quick question beside it stays cheap. Born from
@@ -1171,6 +1283,8 @@ priv struct ApprovalMirror {
 #derive(Eq)
 priv struct Workspace {
   uri : @common.Uri
+  name : String
+  missing : Bool
   // This workspace's worktree registry rows, refreshed with the project list
   // and replaced wholesale by `worktree.changed`. `None` until the first
   // authoritative list or broadcast arrives on this connection.
@@ -1185,10 +1299,17 @@ priv struct Workspace {
 ///|
 fn Workspace::Workspace(
   uri : @common.Uri,
+  name? : String,
   worktrees? : WorkspaceWorktrees,
   settings? : WorkspaceSettings,
 ) -> Workspace {
-  { uri, worktrees, settings, }
+  {
+    uri,
+    name: name.unwrap_or_else(() => @resource.label(uri)),
+    missing: false,
+    worktrees,
+    settings,
+  }
 }
 
 ///|
@@ -1197,6 +1318,7 @@ fn Workspace::Workspace(
 /// own host); the multi-device console renders one sidebar group per entry.
 #derive(Eq)
 priv struct DeviceState {
+  connectors : @connectors.State
   questions : @user_questions.Model
   approval_snapshot : ApprovalMirror?
   // The channel this state mirrors.
@@ -1260,7 +1382,7 @@ priv struct DeviceState {
   // A live run named a store before workspace.list could identify it.
   retry_runs_after_catalog : Bool
   // Latest registry broadcast while the host's store metadata is in flight.
-  projects_before_list : (Array[@common.Uri], Result[@common.Uri, String]?)?
+  projects_before_list : (Array[Workspace], Result[@common.Uri, String]?)?
   chat_root : Result[@common.Uri, String]?
   // Host-issued session store identifier. It is never a registered project or a file root.
   conversation_workspace : @common.Uri?
@@ -1338,6 +1460,7 @@ fn empty_device_state(
   online~ : Bool = true,
 ) -> DeviceState {
   {
+    connectors: @connectors.State::empty(),
     channel,
     online,
     bridge: Connecting,
@@ -1539,6 +1662,18 @@ priv struct DisplayPreferences {
   notification_corner : NotificationCorner
   tree_layout : @fileeditor.TreeLayout
   work_sidebar_layout : WorkSidebarLayout
+}
+
+///|
+/// Controlled open request for the self-contained Quick Open component.
+/// Captures the owning conversation and Cloud credential scope at open time so
+/// root reconciliation can retire the modal immediately on session switches
+/// without reading editor-tab projections or internal search state.
+#derive(Eq)
+priv struct QuickOpenSession {
+  owner : @interop.ConversationIdentity
+  cloud_access : @cloud_client.Access?
+  request : @quick_open.OpenRequest
 }
 
 ///|
@@ -1797,7 +1932,6 @@ priv struct Model {
   // The Skills page's own state — the registry catalog, the search filter,
   // in-flight actions, the last failure — which only that page can see.
   schedules : SchedulePage
-  connectors : @connectors.State
   cloud_connectors : @connectors.State
   skills : @skills.State
   // The focused host's skills library. Root-owned rather than page-owned
@@ -1819,10 +1953,11 @@ priv struct Model {
   // when later unarchived.
   composer_entry_changes : Array[@composer.EntryChange]
   // Cmd/Ctrl+P/T unified Quick Open in the native window and browser console.
-  // It is global UI for the focused conversation, not durable conversation
-  // state. Owned by the `quick_open` package: this shell only opens it, fences
-  // it against conversation changes, and opens the row it accepts.
-  quick_open : @quick_open.State
+  // The `quick_open` package owns its search state, monotonic generation, and
+  // Host file-search cache; the root shell owns only the controlled open
+  // request so overlay z-ordering and modal exclusions stay synchronous.
+  quick_open : QuickOpenSession?
+  quick_open_seq : Int32
   page_find : PageFindSession?
   page_find_seq : Int32
   // Every git probe's request number, minted here rather than per conversation
@@ -1924,23 +2059,21 @@ priv enum AccountLogin {
 }
 
 ///|
-/// Set when the picker's confirm sends `workspace.add`, then settled in two
-/// phases because focusing needs two facts that arrive on two channels in
-/// either order. The add's own reply is the causal answer to *which*
-/// registry row is ours (realpath can respell the picked directory): it
-/// fills `resolved`. The fenced registry snapshots own the sidebar list, so
-/// the focus itself — activate, fresh chat, scroll into view — waits until
-/// a snapshot actually contains the resolved row.
+/// One foreground project choice. Navigation cancels the intent to focus,
+/// not the underlying import or folder registration.
 #derive(Eq)
-priv struct ProjectAdoption {
-  channel : @interop.ChannelId
-  // The exact host path sent to `workspace.add`, used to pair its causal
-  // reply without routing through URI canonicalization.
-  requested : String
-  // Frontend identity for matching the canonical registry snapshot.
-  picked : @common.Uri
-  known : Array[@common.Uri]
-  resolved : @common.Uri?
+priv enum ProjectAdoption {
+  Importing(GithubImportContext)
+  Registering(@interop.ChannelId, requested~ : String)
+  AwaitingCatalog(@interop.ChannelId, @common.Uri)
+}
+
+///|
+fn ProjectAdoption::host(self : ProjectAdoption) -> @interop.ChannelId? {
+  match self {
+    Importing(context) => context.host
+    Registering(channel, ..) | AwaitingCatalog(channel, _) => Some(channel)
+  }
 }
 
 ///|
@@ -2067,8 +2200,17 @@ priv enum Msg {
   // application chord; whether the palette may open at all is a shell question
   // too, since a competing modal or a lost bridge already owns the screen.
   QuickOpenOpen(@quick_open.Provider)
-  // Everything the open palette does to itself.
-  QuickOpen(@quick_open.Msg)
+  // Synchronous microtask coordination dispatched to `@quick_open.Controller`
+  // in `boot.mbt` whenever the controlled request or active scope changes.
+  QuickOpenSync
+  // Row accepted or modal dismissed by the self-contained Quick Open component,
+  // fenced by the `seq` (and originating checkout `root`) of the active run.
+  QuickOpenAccepted(
+    seq~ : Int32,
+    root~ : @common.Uri?,
+    target~ : @quick_open.Accepted,
+  )
+  QuickOpenDismissed(seq~ : Int32)
   FindRequested
   ClosePageFind
   // Every custom select shares one popup state. A toggle can switch directly
@@ -2207,9 +2349,8 @@ priv enum Msg {
   CloseSkills
   InvokeSkillsToolbar(@skills.ToolbarPage, String)
   // Everything the Skills page does with itself once it is open.
-  Connectors(@connectors.Msg)
+  Connectors(ConnectorOwner, @connectors.Msg)
   RefreshConnectors
-  CloudConnectors(Int32, @connectors.Msg)
   Skills(@skills.Msg)
   Send
   UserQuestions(
@@ -2501,6 +2642,7 @@ priv enum Msg {
   // Terminal UI, host notifications, and xterm callbacks share one root-owned
   // state machine.
   ToggleTerminal
+  WorkspacePrepared(@interop.ConversationKey)
   TerminalPanelAction(@terminal.PanelAction)
   TerminalCommand(@terminal.Command)
   TerminalCommandFinished(
@@ -2724,7 +2866,8 @@ priv enum DeviceMsg {
   // generations are required: reconnect rejects a dead socket, while request
   // generation rejects an older reply from the current connection.
   ProjectsLoaded(
-    Array[@common.Uri],
+    Array[Workspace],
+    missing~ : Array[@common.Uri],
     conversation_workspace~ : @common.Uri?,
     chat_root~ : Result[@common.Uri, String]?,
     connection_generation~ : Int32,
@@ -2742,14 +2885,9 @@ priv enum DeviceMsg {
   )
   // The host's canonical post-commit registry broadcast. Every client adopts
   // the same list in durable write order and invalidates older list replies.
-  ProjectsChanged(Array[@common.Uri], chat_root~ : Result[@common.Uri, String]?)
-  // Our own `workspace.add`'s reply: the canonical list right after the
-  // commit, produced under the registry lock. `added` echoes the request's
-  // directory, pairing the reply with the confirm that sent it — a reply
-  // for a superseded confirm must not resolve the current pending. It only
-  // resolves identity and never touches the fenced list state; an empty
-  // list means the reply could not be read as resources.
-  ProjectAddCommitted(added~ : String, paths~ : Array[@common.Uri])
+  ProjectsChanged(Array[Workspace], chat_root~ : Result[@common.Uri, String]?)
+  // Pair the canonical project with the request that registered it.
+  ProjectAddCommitted(requested~ : String, Workspace)
   ProjectFailed(String)
   ProjectReorderFailed(
     message~ : String,
@@ -3000,8 +3138,8 @@ fn empty_conversation(
     session_id,
     schedule_check: Idle,
     record: LiveRecord,
-    checkout_location: Project(root=project),
-    worktree_mode: false,
+    checkout: project_checkout(project),
+    worktree: LocalCheckout,
     engine_model: model,
     reasoning,
     reasoning_effort,
@@ -3144,7 +3282,7 @@ fn initial_model(
     conversation_approval_modes: [],
     pinned_conversations: [],
     openseek_reasoning: ThinkingHigh,
-    glm_reasoning: ThinkingOff,
+    glm_reasoning: ThinkingLow,
     openai_oauth_reasoning: None,
     max_steps: DefaultMaxSteps,
     cloud_followup_behavior: FollowupSteer,
@@ -3244,7 +3382,6 @@ fn initial_model(
       Some(navigation_initial_path(login_return_to, page_device))
     },
     schedules: SchedulePage::empty(),
-    connectors: @connectors.State::empty(),
     cloud_connectors: @connectors.State::empty(),
     skills: @skills.State::empty(),
     installed_skills: [],
@@ -3252,7 +3389,8 @@ fn initial_model(
     composer_context_generation: 0,
     select_menu: None,
     composer_entry_changes: [],
-    quick_open: @quick_open.State::empty(),
+    quick_open: None,
+    quick_open_seq: 0,
     page_find: None,
     page_find_seq: 0,
     git_request_generation: 0,
@@ -3503,10 +3641,28 @@ fn DeviceState::with_workspaces(
   self : DeviceState,
   uris : Array[@common.Uri],
 ) -> DeviceState {
-  let workspaces = uris.map(uri => {
-    match self.workspace(uri) {
-      Some(ws) => ws
-      None => Workspace(uri)
+  {
+    ..self,
+    workspaces: uris.map(uri => {
+      self.workspace(uri).unwrap_or_else(() => Workspace(uri))
+    }),
+  }
+}
+
+///|
+fn DeviceState::with_catalog(
+  self : DeviceState,
+  projects : Array[Workspace],
+  missing? : Array[@common.Uri],
+) -> DeviceState {
+  let workspaces = projects.map(project => {
+    let ws = match self.workspace(project.uri) {
+      Some(old) => { ..old, name: project.name, }
+      None => project
+    }
+    match missing {
+      Some(paths) => { ..ws, missing: paths.contains(ws.uri), }
+      None => ws
     }
   })
   { ..self, workspaces, }
@@ -3514,12 +3670,31 @@ fn DeviceState::with_workspaces(
 
 ///|
 /// Keep the selected conversation group or project. A fresh connection
-/// still opens the first registered project when one is available.
+/// still opens the first available project.
 fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
   match self.active_store {
-    Some(project) => Some(project)
-    None => self.workspaces.get(0).map(ws => ws.uri)
+    Some(project) =>
+      if self.project_missing(project) {
+        None
+      } else {
+        Some(project)
+      }
+    None =>
+      self.workspaces.iter().find_first(ws => !ws.missing).map(ws => ws.uri)
   }
+}
+
+///|
+fn DeviceState::project_missing(self : DeviceState, uri : @common.Uri) -> Bool {
+  self.workspace(uri) is Some({ missing: true, .. })
+}
+
+///|
+/// A draft can already be open when the project is deleted in another app.
+fn Model::draft_project_missing(self : Model, conv : Conversation) -> Bool {
+  self.device_state(conv.device) is Some(dev) &&
+  dev.project_missing(conv.store()) &&
+  self.conversation_is_new_chat(conv)
 }
 
 ///|
@@ -3528,12 +3703,13 @@ fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
 fn DeviceState::draft_store(self : DeviceState) -> @common.Uri? {
   if self.active_store is Some(project) &&
     self.has_session_store(project) &&
+    !self.project_missing(project) &&
     !self.is_chat_workspace(project) {
     return Some(project)
   }
   self.workspaces
   .iter()
-  .find_first(ws => !self.is_chat_workspace(ws.uri))
+  .find_first(ws => !ws.missing && !self.is_chat_workspace(ws.uri))
   .map(ws => ws.uri)
 }
 
@@ -3857,24 +4033,28 @@ fn Model::align_new_chats_with_provider(
 
 ///|
 /// The reasoning `conv`'s next operation runs with: its own when it has one,
-/// otherwise the page's preference for its model's family.
+/// otherwise the page's preference for its model's family, normalized to a tier
+/// supported by `conv.engine_model`.
 fn Model::conversation_reasoning(
   self : Model,
   conv : Conversation,
 ) -> @protocol.Thinking {
-  conv.reasoning.unwrap_or_else(() => self.reasoning_for(conv.engine_model))
+  conv.reasoning
+  .unwrap_or_else(() => self.reasoning_for(conv.engine_model))
+  .for_model(conv.engine_model)
 }
 
 ///|
-/// The reasoning preference for one model family. GLM's `ThinkingOff` wire
-/// value is translated by the engine to its lowest supported effort (`low`).
+/// The reasoning preference for one model family, normalized to a tier
+/// supported by `engine_model`.
 fn Model::reasoning_for(
   self : Model,
   engine_model : @deepseek.Model,
 ) -> @protocol.Thinking {
   match engine_model {
-    Glm(_) => self.glm_reasoning
-    Deepseek(_) | Kimi(_) | Custom(_, ..) => self.openseek_reasoning
+    Glm(_) => self.glm_reasoning.for_model(engine_model)
+    Deepseek(_) | Kimi(_) | Custom(_, ..) =>
+      self.openseek_reasoning.for_model(engine_model)
   }
 }
 
@@ -4081,55 +4261,13 @@ fn plausible_endpoint_url(url : String) -> Bool {
 ///|
 /// The status implied by the settings alone: whether the configured endpoint
 /// is ready to accept a prompt, and what is missing when it is not.
-fn Model::settings_status(self : Model) -> Status {
+fn Model::settings_status(self : Model) -> SettingsStatus {
   if self.api_ready() {
     Ready
   } else if self.api_provider() is (Deepseek | Glm | OpenRouter) {
     ApiKeyRequired
   } else {
     SetupRequired
-  }
-}
-
-///|
-/// The status the top bar shows: bridge problems first, then the active
-/// conversation's own run state, and — only when that conversation is idle —
-/// the settings-derived readiness. Purely derived, so update handlers never
-/// have to keep a stored status in sync with settings changes.
-fn Model::display_status(self : Model) -> Status {
-  // A remote outage has one persistent composer notice; keep the topbar
-  // compact even after several retries instead of repeating a full error.
-  if !self.is_desktop &&
-    self.focused_device() is Some(device) &&
-    device.reconnect_failures > 0 {
-    return Reconnecting
-  }
-  match self.bridge_state() {
-    Connecting => WaitingBridge
-    BridgeLost(message) => Unavailable(message)
-    HostIncompatible => {
-      let message = match self.focused {
-        Remote(id) => self.ssh_ui.host_errors.get(id)
-        Local => None
-      }
-      Unavailable(
-        message.unwrap_or_else(() => {
-          shell_text(self.locale, HostIncompatibleNotice)
-        }),
-      )
-    }
-    // Onboarding has no conversation and therefore no run of its own; the
-    // settings-derived readiness is the whole of what can be reported.
-    Connected =>
-      match self.active_conversation().map(conv => conv.run) {
-        None | Some(NoRun(ended=None)) => self.settings_status()
-        Some(NoRun(ended=Some(RunFailed))) => Failed
-        Some(NoRun(ended=Some(RunErrored))) => Errored
-        Some(NoRun(ended=Some(RunFinished(outcome)))) => Finished(outcome)
-        Some(Starting(..)) | Some(Open(stage=Opened, ..)) => Running
-        Some(Open(stage=AtStep(step), ..)) => Step(step)
-        Some(Open(stage=Cancelling, ..)) => Cancelling
-      }
   }
 }
 
@@ -4455,9 +4593,11 @@ fn Model::stored_conversation(
         .unwrap_or(self.default_model),
       reasoning?=recorded.map(recorded => recorded.reasoning),
     ),
-    checkout_location: self
+    checkout: self
     .device_state(channel)
-    .map_or(Project(root=project), dev => dev.initial_location(project)),
+    .map_or(project_checkout(project), dev => {
+      dev.conversation_checkout(project, session)
+    }),
     record,
   }
 }
@@ -4710,8 +4850,10 @@ fn Model::conversation_by_pending_steer(
 /// the current task supplies the identity and checkout needed by the host.
 /// Rendering and read acknowledgment must agree on whether it covers a chat.
 fn Model::file_panel_visible(self : Model) -> Bool {
-  (!self.cloud_selected() || file_ctx(self).cloud_files is Some(_)) &&
-  self.right_panel_open
+  guard self.right_panel_open else { return false }
+  guard self.cloud_selected() else { return true }
+  let ctx = file_ctx(self)
+  ctx.cloud_files is Some(_) || ctx.previewing_attachment()
 }
 
 ///|
@@ -4719,7 +4861,12 @@ fn Model::transcript_is_visible(self : Model) -> Bool {
   self.window_focused &&
   !self.sidebar_tool_dialog_open() &&
   !(self.terminal_panel_visible() && self.terminal_panel.maximized) &&
-  !(self.file_panel_visible() && (self.right_panel_expanded || self.narrow))
+  !(self.file_panel_visible() &&
+  (
+    self.right_panel_expanded ||
+    self.narrow ||
+    @mobile_shell.owns(WorkspacePanel)
+  ))
 }
 
 ///|
@@ -4866,22 +5013,25 @@ fn Conversation::worth_keeping(self : Conversation) -> Bool {
 
 ///|
 fn Conversation::store(self : Conversation) -> @common.Uri {
-  self.checkout_location.store()
+  self.checkout.store
 }
 
 ///|
 fn Conversation::project(self : Conversation) -> @common.Uri? {
-  match self.checkout_location {
-    Independent(..) => None
-    Project(root~) => Some(root)
-    Worktree(project~, ..) => Some(project)
-  }
+  self.checkout.location.project_id().map(_ => self.store())
+}
+
+///|
+/// Standalone sessions live beside the host's workspaces directory.
+fn Conversation::standalone_store(self : Conversation) -> @common.Uri? {
+  guard self.checkout.location.is_independent() else { return None }
+  Some(@common.ext_uri.dirname(self.store()))
 }
 
 ///|
 /// This conversation's worktree registry name, when it is bound to one.
 fn Conversation::worktree_name(self : Conversation) -> String? {
-  self.checkout_location.worktree_name()
+  self.checkout.location.worktree_name()
 }
 
 ///|
@@ -5485,25 +5635,6 @@ fn Conversation::adopt_snapshot(
 }
 
 ///|
-/// Severity of a status, used only to pick a CSS accent class.
-priv enum StatusKind {
-  Neutral
-  Ok
-  Warn
-  Danger
-}
-
-///|
-fn StatusKind::css(self : StatusKind) -> String {
-  match self {
-    Neutral => ""
-    Ok => "ok"
-    Warn => "warn"
-    Danger => "danger"
-  }
-}
-
-///|
 /// How a run ended, parsed from the engine's wire status. An unrecognized
 /// wire value survives as `Unknown` — a newer engine's statuses still get a
 /// label, they just fall on the cautious side of every typed split.
@@ -5585,56 +5716,9 @@ fn RunOutcome::label(
 }
 
 ///|
-/// What the top bar shows, purely a display projection: `display_status`
-/// derives it per render from the bridge state, the active conversation's
-/// run phase, and the settings — nothing stores a `Status`, so the label and
-/// its severity cannot drift from the state they describe.
-priv enum Status {
-  WaitingBridge
-  Reconnecting
+/// Readiness implied by the active provider's settings.
+priv enum SettingsStatus {
   Ready
-  Loading
-  ReadOnly
   SetupRequired
   ApiKeyRequired
-  Running
-  Cancelling
-  // The engine's 1-based step counter; `None` for an engine build that does
-  // not number its steps.
-  Step(Int32?)
-  Failed
-  Errored
-  Finished(RunOutcome)
-  Unavailable(String)
-}
-
-///|
-fn Status::label(self : Status, locale~ : @i18n.Locale = English) -> String {
-  match self {
-    WaitingBridge => shell_text(locale, StatusWaitingBridge)
-    Reconnecting => shell_text(locale, StatusReconnecting)
-    Ready => shell_text(locale, StatusReady)
-    Loading => shell_text(locale, LoadingConversation)
-    ReadOnly => shell_text(locale, ArchivedReadOnly)
-    SetupRequired => shell_text(locale, StatusSetupRequired)
-    ApiKeyRequired => shell_text(locale, StatusApiKeyRequired)
-    Running => shell_text(locale, StatusRunning)
-    Cancelling => shell_text(locale, StatusCancelling)
-    Step(step) => shell_text(locale, StatusStep(step))
-    Failed => shell_text(locale, StatusFailed)
-    Errored => shell_text(locale, StatusErrored)
-    Finished(outcome) => outcome.label(locale~)
-    Unavailable(message) => message
-  }
-}
-
-///|
-fn Status::kind(self : Status) -> StatusKind {
-  match self {
-    WaitingBridge | Reconnecting | Loading | ReadOnly => Neutral
-    Ready => Ok
-    SetupRequired | ApiKeyRequired | Running | Cancelling | Step(_) => Warn
-    Failed | Errored | Unavailable(_) => Danger
-    Finished(outcome) => if outcome is Completed { Ok } else { Warn }
-  }
 }

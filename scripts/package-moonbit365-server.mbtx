@@ -38,6 +38,8 @@ fn main {
   @fs.chmod("\{root}/bin/openseek", 0o755)
   @fs.chmod("\{root}/bin/openseek-app-server", 0o755)
   copy_tree("share", "\{root}/share")
+  // Use the same GitHub device login as Desktop, without window-only skills.
+  copy_tree("desktop/skills/github", "\{root}/skills/github")
   @fs.mkdir("\{root}/share/licenses", allow_exist=true)
   @fs.write_file(
     "\{root}/share/licenses/OpenSeek-LICENSE",

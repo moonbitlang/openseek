@@ -35,6 +35,7 @@ pub(all) enum Domain {
   ChatBanner
   Overview
   WorkspacePanel
+  DocumentToolbar
   InlineSurfaces
   TranscriptOnly
 }
@@ -148,6 +149,7 @@ let registry : Array[Capability] = [
   capability(ChatBanner, "chatBanner", Conversation, [Presentation]),
   capability(Overview, "overview", Tool, [Presentation]),
   capability(WorkspacePanel, "workspacePanel", Tool, [Presentation]),
+  capability(DocumentToolbar, "documentToolbar", Conversation, [Presentation]),
   capability(InlineSurfaces, "inlineSurfaces", Overlay, [Presentation]),
   capability(TranscriptOnly, "transcriptOnly", Effects, [
     Page,

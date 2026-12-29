@@ -10,6 +10,11 @@
 const DefaultScrollback : Int32 = 10000
 
 ///|
+/// Cap OSC 52 clipboard writes so runaway terminal output cannot stall the
+/// browser clipboard API.
+const MaxOsc52ClipboardChars : Int32 = 1_048_576
+
+///|
 /// Terminal grid dimensions reported by xterm.
 #derive(Eq, @debug.Debug)
 pub(all) struct Size {
@@ -28,7 +33,7 @@ pub struct ScreenSnapshot {
 ///|
 /// Reactive inputs for one mounted xterm widget.
 /// `dark_mode` and `font_scale` act as invalidation keys for re-reading the
-/// document's registered CSSOM tokens (`--font-size-sm`, `--font-family-mono`,
+/// document's registered CSSOM tokens (`--font-size-sm`, `--font-family-code`,
 /// and surface/text/selection colors) during the post-render update.
 #derive(Eq, @debug.Debug)
 pub struct Props {
@@ -80,6 +85,7 @@ priv struct MountedTerm {
   mut webgl : WebglState
   disposables : Array[@js.Value]
   focus_tracker : FocusTracker
+  mut visible : Bool
   mut unmounted : Bool
   mut disposed : Bool
   mut output_corrupted : Bool
@@ -87,7 +93,6 @@ priv struct MountedTerm {
   active_writes : Array[PendingWrite]
   mut deferred_fit : Bool
   mut fit_scheduled : Bool
-  mut needs_initial_fit : Bool
 }
 
 ///|
@@ -235,11 +240,25 @@ fn terminal_style() -> TerminalStyle {
         Some(value) => @string.parse_double(value) catch { _ => 13.0 }
         None => 13.0
       }
-      {
-        font_family: style
-        .get_property_value("--font-family-mono")
+      let code_font = style
+        .get_property_value("--font-family-code")
         .trim()
-        .to_owned(),
+        .to_owned()
+      let font_family = if !code_font.is_empty() {
+        code_font
+      } else {
+        let mono_font = style
+          .get_property_value("--font-family-mono")
+          .trim()
+          .to_owned()
+        if !mono_font.is_empty() {
+          mono_font
+        } else {
+          "monospace"
+        }
+      }
+      {
+        font_family,
         font_size,
         background: style
         .get_property_value("--color-bg-surface")
@@ -351,7 +370,6 @@ fn MountedTerm::request_fit(self : MountedTerm) -> Bool {
   }
   guard can_propose_dimensions(self.fit) else { return false }
   self.deferred_fit = false
-  self.needs_initial_fit = false
   let _ : @js.Value = self.fit.apply_with_string("fit", no_args())
   true
 }
@@ -696,10 +714,51 @@ priv suberror XtermInitError {
 }
 
 ///|
+/// Attach `@xterm/addon-web-fonts` so xterm reloads and relayouts any web
+/// fonts referenced in `options.fontFamily` once they finish downloading.
+fn MountedTerm::install_web_fonts(
+  self : MountedTerm,
+  module_ : @js.Value,
+) -> Unit {
+  guard !self.unmounted && !self.disposed else { return }
+  guard js_prop(module_, "WebFontsAddon") is Some(ctor) else { return }
+  let addon : @js.Value = @js.Error_::wrap(() => {
+    let instance : @js.Value = ctor.new(no_args())
+    let _ : @js.Value = self.term.apply_with_string("loadAddon", [instance])
+    instance
+  }) catch {
+    _ => return
+  }
+  self.disposables.push(addon)
+}
+
+///|
+/// Register `@xterm/addon-unicode11` and switch xterm from its legacy Unicode 6
+/// width tables to Unicode 11. Best-effort: if the addon or `term.unicode` is
+/// unavailable or throws, xterm keeps its built-in Unicode 6 provider.
+fn install_unicode11(term : @js.Value, module_ : @js.Value) -> Unit {
+  guard js_prop(module_, "Unicode11Addon") is Some(ctor) else { return }
+  guard js_prop(term, "unicode") is Some(unicode) else { return }
+  ignore(
+    try {
+      let _ : @js.Value = @js.Error_::wrap(() => {
+        let addon : @js.Value = ctor.new(no_args())
+        let _ : @js.Value = term.apply_with_string("loadAddon", [addon])
+        unicode.set_with_string("activeVersion", "11")
+        @js.Value::cast_from(0)
+      })
+    } catch {
+      _ => ()
+    },
+  )
+}
+
+///|
 fn create_terminal_and_fit(
   module_ : @js.Value,
 ) -> (@js.Value, @js.Value) raise XtermInitError {
   let options = @js.Object::new()
+  options["allowProposedApi"] = true
   options["cursorBlink"] = true
   options["scrollback"] = DefaultScrollback
   // xterm halves this target for dim cells, so 9 keeps their target at
@@ -724,7 +783,121 @@ fn create_terminal_and_fit(
       raise XtermInitError("failed to initialize xterm fit addon: \{err}")
     }
   }
+  install_unicode11(term, module_)
   (term, fit)
+}
+
+///|
+/// Whether an OSC 52 payload (`<selection>;<data>[;...]`) is a clipboard read
+/// query (`?`). Matches `@xterm/addon-clipboard`'s `data.split(';')[1] === '?'`
+/// parsing so read queries are dropped before reaching the addon, preventing
+/// system clipboard reads and unsolicited PTY replies.
+fn is_osc52_read_query(data : String) -> Bool {
+  data.split(";").collect() is [_, "?", ..]
+}
+
+///|
+/// Whether this mounted terminal may write an OSC 52 payload to the browser's
+/// system clipboard.
+///
+/// Browsers expose only a single system clipboard (`navigator.clipboard`),
+/// whereas X11/TUI programs (e.g. Vim, tmux) also emit OSC 52 for the primary
+/// selection (`"p"`) or cut buffers (`"0"`..`"7"`). Requiring an active visible
+/// terminal and restricting writes to `"c"` (including combined targets like
+/// `"pc"` / `"cp"`) or the empty-selection shorthand (`""`, i.e. `OSC 52;;<b64>`)
+/// prevents hidden tabs or non-clipboard selections from silently overwriting
+/// the user's system clipboard.
+fn MountedTerm::can_write_osc52_clipboard(
+  self : MountedTerm,
+  selection : String,
+  text : String,
+  max_chars~ : Int32 = MaxOsc52ClipboardChars,
+) -> Bool {
+  self.visible &&
+  !self.unmounted &&
+  !self.disposed &&
+  (selection.is_empty() || selection.contains("c")) &&
+  text.length() <= max_chars
+}
+
+///|
+/// Best-effort write to `navigator.clipboard.writeText`, swallowing synchronous
+/// throws and rejected Promises so permission denials never stall xterm's parser.
+// language = javascript
+extern "js" fn write_browser_clipboard_text(text : String) -> Unit =
+  #|(text) => {
+  #|  const clipboard = globalThis.navigator?.clipboard;
+  #|  if (!clipboard || typeof clipboard.writeText !== "function") return;
+  #|  try {
+  #|    const result = clipboard.writeText(text);
+  #|    if (result && typeof result.catch === "function") {
+  #|      result.catch(() => {});
+  #|    }
+  #|  } catch (_err) {
+  #|    // Ignore browser clipboard permission denials.
+  #|  }
+  #|}
+
+///|
+/// Instantiate `new ClipboardAddon(undefined, provider)` with a write-only
+/// `IClipboardProvider` so the addon keeps its built-in UTF-8 Base64 decoder
+/// while never reading `navigator.clipboard.readText()`.
+// language = javascript
+extern "js" fn new_write_only_clipboard_addon(
+  ctor : @js.Value,
+  on_write : (String, String) -> Unit,
+) -> @js.Value =
+  #|(Ctor, onWrite) => new Ctor(undefined, {
+  #|  readText(_selection) {
+  #|    return "";
+  #|  },
+  #|  writeText(selection, text) {
+  #|    if (typeof text !== "string") return;
+  #|    onWrite(String(selection || ""), text);
+  #|  },
+  #|})
+
+///|
+/// Register a high-priority OSC 52 guard after `ClipboardAddon` loads so read
+/// queries (`?`) are dropped silently without reading the clipboard or sending
+/// an unsolicited reply back to the PTY.
+// language = javascript
+extern "js" fn register_osc52_read_guard(
+  term : @js.Value,
+  is_read_query : (String) -> Bool,
+) -> @js.Value =
+  #|(term, isReadQuery) => {
+  #|  if (typeof term?.parser?.registerOscHandler !== "function") return undefined;
+  #|  return term.parser.registerOscHandler(52, (data) => isReadQuery(String(data)));
+  #|}
+
+///|
+/// Attach write-only OSC 52 clipboard support via `@xterm/addon-clipboard`
+/// alongside an OSC 52 read-query guard. Best-effort: absent or failing addons
+/// leave the terminal working without OSC 52.
+fn MountedTerm::install_clipboard(
+  self : MountedTerm,
+  module_ : @js.Value,
+) -> Unit {
+  guard !self.unmounted && !self.disposed else { return }
+  guard js_prop(module_, "ClipboardAddon") is Some(ctor) else { return }
+  let on_write = (selection : String, text : String) => {
+    if self.can_write_osc52_clipboard(selection, text) {
+      write_browser_clipboard_text(text)
+    }
+  }
+  let addon : @js.Value = @js.Error_::wrap(() => {
+    let instance = new_write_only_clipboard_addon(ctor, on_write)
+    let _ : @js.Value = self.term.apply_with_string("loadAddon", [instance])
+    instance
+  }) catch {
+    _ => return
+  }
+  self.disposables.push(addon)
+  let guard_sub = register_osc52_read_guard(self.term, is_osc52_read_query)
+  if !guard_sub.is_undefined() && !guard_sub.is_null() {
+    self.disposables.push(guard_sub)
+  }
 }
 
 ///|
@@ -760,13 +933,15 @@ fn MountedTerm::install_listeners(
   self.disposables.push(
     self.term.apply_with_string("onResize", [@js.Value::cast_from(on_resize_cb)]),
   )
-  // Background tabs opened while hidden may acquire valid cell metrics
-  // only when revealed; retry the initial fit when xterm reports new
-  // dimensions until `proposeDimensions()` succeeds.
+  // Refit when xterm reports new cell/canvas dimensions (e.g. a background tab
+  // acquiring metrics on reveal, or `WebFontsAddon` completing a font relayout).
+  // Coalesce onto a microtask so `WebFontsAddon`'s synchronous fallback -> final
+  // `fontFamily` toggle fits once against the loaded font metrics.
   if js_prop(self.term, "onDimensionsChange") is Some(_) {
     let on_dims_cb = (_dims : @js.Value) => {
-      guard !self.unmounted && self.needs_initial_fit else { return }
-      ignore(self.request_fit())
+      guard !self.unmounted && !self.disposed else { return }
+      self.deferred_fit = true
+      self.schedule_deferred_fit()
     }
     self.disposables.push(
       self.term.apply_with_string("onDimensionsChange", [
@@ -820,6 +995,7 @@ fn mount_xterm_into(
     webgl: NotLoaded,
     disposables: [],
     focus_tracker,
+    visible: initial.visible,
     unmounted: false,
     disposed: false,
     output_corrupted: false,
@@ -827,7 +1003,6 @@ fn mount_xterm_into(
     active_writes: [],
     deferred_fit: false,
     fit_scheduled: false,
-    needs_initial_fit: true,
   }
   try {
     let _ : @js.Value = @js.Error_::wrap(() => {
@@ -849,10 +1024,11 @@ fn mount_xterm_into(
       let _ : @js.Value = term.apply_with_string("open", [
         @js.Value::cast_from(el),
       ])
+      mounted.install_web_fonts(module_)
+      mounted.install_clipboard(module_)
       // Perform the initial fit before registering `onResize` so an
       // initial mount fit cannot emit a `ViewportResized` ahead of
-      // `on_ready`. Only clear `needs_initial_fit` once cell metrics are
-      // actually measurable.
+      // `on_ready`.
       if initial.visible {
         mounted.ensure_webgl()
         ignore(mounted.request_fit())
@@ -962,6 +1138,7 @@ fn update_widget_slot(slot : WidgetSlot, next : Props) -> Unit {
     Active(handle) => {
       let mounted = handle.mounted
       guard !mounted.unmounted && !mounted.disposed else { return }
+      mounted.visible = next.visible
       let mut refit = false
       if next.dark_mode != prev.dark_mode || next.font_scale != prev.font_scale {
         let font_changed = next.font_scale != prev.font_scale

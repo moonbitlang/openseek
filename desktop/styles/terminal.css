@@ -41,16 +41,9 @@
 }
 
 .terminal-resize-handle {
-  --resize-handle-line-size: 100% 2px;
-  position: fixed;
   position-anchor: --terminal-edge;
   top: anchor(top);
-  right: anchor(right);
-  left: anchor(left);
   z-index: 3;
-  height: var(--resize-handle-height);
-  transform: translateY(-50%);
-  cursor: row-resize;
 }
 /* Keep the conversation and its header mounted, retaining scroll position
    and draft input. The saved --terminal-height remains untouched. */
@@ -108,31 +101,6 @@
 .terminal-tab-failed {
   color: var(--color-danger);
 }
-:is(.terminal-tab-close, .terminal-new, .terminal-maximize, .terminal-close) {
-  color: var(--color-text-muted);
-
-  &:hover {
-    color: var(--color-text-primary);
-  }
-}
-.terminal-tab-close {
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-1);
-  border: 0;
-  background: none;
-  font: 500 var(--icon-xs)/1 var(--font-family-sans);
-  cursor: pointer;
-}
-.terminal-new {
-  padding: var(--space-1) var(--space-3);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  font: 500 var(--icon-md)/1 var(--font-family-sans);
-  cursor: pointer;
-}
-.terminal-new:hover {
-  background-image: var(--hover-layer);
-}
 .terminal-host-label {
   max-width: 120px;
   overflow: hidden;
@@ -150,18 +118,7 @@
   -webkit-user-select: text;
   user-select: text;
 }
-.terminal-maximize,
-.terminal-close {
-  flex-shrink: 0;
-  border: 0;
-  background: none;
-  font: 500 var(--font-size-sm)/var(--line-height-tight)
-    var(--font-family-sans);
-  cursor: pointer;
-}
 .terminal-maximize {
-  display: flex;
-  align-items: center;
   margin-left: auto;
 }
 .terminal-host {

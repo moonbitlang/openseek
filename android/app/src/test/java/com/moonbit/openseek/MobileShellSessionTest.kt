@@ -103,9 +103,9 @@ class MobileShellSessionTest {
             "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
             "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
             "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
-            "workspacePanel", "inlineSurfaces", "transcriptOnly",
+            "workspacePanel", "inlineSurfaces", "documentToolbar", "transcriptOnly",
         )
-        assertEquals(35, expected.size)
+        assertEquals(36, expected.size)
         assertEquals(expected, MobileShellSession.CAPABILITIES)
         for (supported in listOf(true, false)) {
             val offered = MobileShellSession.capabilities(supported)
@@ -144,7 +144,7 @@ class MobileShellSessionTest {
         assertEquals(PresentationTarget.ApiSetup, target("apiSetup"))
         assertEquals(PresentationTarget.ProjectPicker, target("projectPicker"))
         assertEquals(PresentationTarget.Overview, target("overview"))
-        assertEquals(PresentationTarget.WorkspacePanel("changes"), target("workspacePanel", "changes"))
+        assertEquals(PresentationTarget.WorkspacePanel(WorkspaceTabKind.CHANGES), target("workspacePanel", "changes"))
         assertEquals(PresentationTarget.InlineSurfaces("reviewChanges"), target("inlineSurfaces", "reviewChanges"))
         assertEquals(PresentationTarget.WorkspacePanel(null), target("workspacePanel"))
         assertEquals(PresentationTarget.InlineSurfaces(null), target("inlineSurfaces"))

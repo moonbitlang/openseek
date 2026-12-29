@@ -1,0 +1,44 @@
+// Generated file, DON'T EDIT IT
+package "openseek_desktop/backend/pdfedit"
+
+import {
+  "openseek_desktop/protocol",
+}
+
+// Values
+pub fn update_record(String, Bytes?, before~ : String, after~ : String, change~ : @protocol.PdfTextChange, synced~ : Bool, restoring~ : Bool) -> Bytes? raise
+
+// Errors
+
+// Types and methods
+pub struct FileWrite {
+  before : WorkspaceFile
+  after_bytes : Bytes
+  // private fields
+}
+
+pub(all) enum Outcome {
+  Reply(@protocol.EditPdfTextReply)
+  Write(Bytes, Source, @protocol.PdfTypstSync, Array[FileWrite], @protocol.PdfTextChange?)
+}
+
+#derive(Eq)
+pub(all) struct PdfFontConfig {
+  bundled_fonts_dir : String?
+  allow_system_fonts : Bool
+}
+
+type Source
+pub async fn Source::edit(Self, @protocol.PdfWriteRequest, PdfFontConfig, current_sig~ : String, preview~ : Bool, read~ : async (String, String) -> WorkspaceFile?) -> Outcome
+pub fn Source::editable_lines(Self) -> Array[@protocol.PdfEditableLine]
+pub fn Source::open(Bytes, inspect? : Bool) -> Result[Self, @protocol.InspectPdfTextReply]
+
+pub(all) struct WorkspaceFile {
+  path : String
+  sig : String
+  bytes : Bytes
+}
+
+// Type aliases
+
+// Traits

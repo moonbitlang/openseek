@@ -129,3 +129,25 @@ fn RequestProgress::failure_message(
   }
   message.to_string()
 }
+
+///|
+/// Report only counts from the actual chat payload, never image data or IDs.
+fn request_size_detail(body : Json, bytes : Int32) -> String {
+  let mut images = 0
+  let mut base64_bytes = 0
+  let mut files = 0
+  if body is { "messages": Array(messages), .. } {
+    for message in messages {
+      guard message is { "content": Array(parts), .. } else { continue }
+      for part in parts {
+        if inline_image(part) is Some((_, data)) {
+          images += 1
+          base64_bytes += data.length()
+        } else if part is { "type": "file", .. } {
+          files += 1
+        }
+      }
+    }
+  }
+  "; request bytes: \{bytes}; inline images: \{images}; base64 bytes: \{base64_bytes}; file references: \{files}"
+}

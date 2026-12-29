@@ -3,6 +3,7 @@ package "openseek_desktop/backend/internal/work_dir"
 
 import {
   "moonbitlang/moonbit365_workspace/pathx",
+  "openseek_desktop/backend/internal/session_store",
   "openseek_desktop/backend/internal/workspaces",
 }
 
@@ -11,7 +12,7 @@ pub async fn attached_workspace_dir(@pathx.Absolute, workspaces? : @workspaces.R
 
 pub async fn authorize_host_workspace(String, String) -> Unit
 
-pub async fn of_session(String, workspaces? : @workspaces.Registry) -> @pathx.Path?
+pub async fn ensure_project_root(@pathx.Path, @pathx.Absolute?) -> Unit
 
 pub fn open_target(@pathx.Absolute?, @pathx.Path) -> @pathx.Path
 
@@ -28,6 +29,16 @@ pub async fn session_review_base(String, @pathx.Absolute, workspaces? : @workspa
 // Errors
 
 // Types and methods
+pub enum Workspace {
+  Standalone(@session_store.Scope, String)
+  Project(@pathx.Absolute, String)
+  Bound(@pathx.Absolute)
+}
+pub fn Workspace::from_scope(@session_store.Scope, String) -> Self
+pub async fn Workspace::lookup(Self) -> @session_store.Directory
+pub fn Workspace::original_root(Self, @pathx.Absolute) -> @pathx.Absolute
+pub async fn Workspace::prepare(Self) -> @pathx.Absolute
+pub async fn Workspace::resolve(String, workspace? : String, workspaces? : @workspaces.Registry) -> Self?
 
 // Type aliases
 

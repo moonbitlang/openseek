@@ -50,20 +50,7 @@ fn comment_view(
     attrs=@html.Attrs::build().data_set("comment-id", comment.id),
     [
       @html.header(class="github-review-comment-header", [
-        match comment.avatar_url {
-          Some(url) if url.has_prefix("https://") =>
-            @html.img(
-              class="github-review-avatar",
-              src=url,
-              alt="",
-              attrs=@html.Attrs::build().referrerpolicy("no-referrer"),
-            )
-          _ =>
-            @html.span(
-              class="github-review-avatar github-review-avatar-fallback",
-              @icons.icon_github(),
-            )
-        },
+        @github.avatar_view(comment.avatar_url),
         @html.strong(comment.author.unwrap_or(ui(locale, DeletedUser))),
         @html.a(
           class="github-review-time",
@@ -138,7 +125,8 @@ pub fn composer(
     class="github-review-composer",
     attrs=@html.Attrs::build().data_set("draft", target.key()),
     [
-      @html.textarea(
+      @rui.textarea(
+        style=["field-sizing:fixed"],
         id="github-review-input:" + target.key(),
         class="github-review-input",
         value=body,
@@ -149,7 +137,7 @@ pub fn composer(
           ui(locale, CommentPlaceholder)
         },
         disabled=state.busy,
-        on_input=body => emit(Edit(target, body)),
+        on_input=emit.map(body => Edit(target, body)),
         attrs=@html.Attrs::build()
           .aria_label(title)
           .on_focus(_ => emit(Compose(target)))
@@ -166,7 +154,6 @@ pub fn composer(
               @cmd.none
             }
           }),
-        "",
       ),
       if expanded {
         @html.div(class="github-review-composer-actions", [

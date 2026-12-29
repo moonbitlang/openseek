@@ -1,6 +1,7 @@
 ///|
 test "a write with a string body gets a Content card" {
   let arguments =
+    // language = json
     #|{"path":"scripts/fix.mbtx","content":"fn main {\n  println(1)\n}","revert_on_parse_errors":false}
   guard custom_card("write", arguments) is Some((label, _)) else {
     fail("expected a Content card")

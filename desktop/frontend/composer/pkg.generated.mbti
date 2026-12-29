@@ -56,6 +56,7 @@ pub(all) enum Action {
   CommandResultRecovered(identity~ : Identity)
   CommandResultSubmitted(identity~ : Identity, id~ : String, text~ : String, choice~ : FollowupChoice?)
   ShellTerminalRequested(identity~ : Identity, id~ : String)
+  PreviewAttachment(identity~ : Identity, path~ : @common.Uri, source~ : @protocol.AttachmentSource?)
   MentionOpened(identity~ : Identity, mention~ : Mention)
   GoalEditStarted(identity~ : Identity)
   GoalCancelled(identity~ : Identity)
@@ -106,9 +107,9 @@ pub(all) struct ApprovalSelect {
 
 #derive(Eq)
 pub(all) enum AttachmentFailure {
-  Cloud(@cloud_client.Failure)
   Bridge(@interop.BridgeProblem)
   Image(@image_input.Failure)
+  Refused(@protocol.AttachmentRefusal)
   WorkspaceRequired
 }
 
@@ -151,6 +152,7 @@ pub fn Draft::is_empty(Self) -> Bool
 pub fn Draft::prompt(Self) -> String
 pub fn Draft::user_item(Self) -> @transcript.ItemKind
 pub fn Draft::with_artifact_snapshot(Self, @mention_context.ArtifactSnapshot) -> Self
+pub fn Draft::with_imported_attachment(Self, Int32, @protocol.AttachmentSource, String, root? : @common.Uri) -> Self
 pub fn Draft::with_mention(Self, Mention) -> Self
 pub fn Draft::with_office_selection(Self, String?) -> Self
 pub fn Draft::with_review_changes(Self, @mention_context.ReviewChanges, adding~ : Bool) -> Self
@@ -247,7 +249,7 @@ pub(all) struct Input {
   toolbar_commands : Bool
   shell : ShellAvailability
   history : Array[String]
-  root : @common.Uri?
+  workspace : Workspace?
   cloud_access : @cloud_client.Access?
   staged_attachments : Array[@protocol.AttachmentSource]
   installed_skills : Array[@skills.InstalledItem]
@@ -261,7 +263,9 @@ pub(all) struct Input {
   file_index : FileIndex
   presentation : Presentation
 }
+pub fn Input::attachment_workspace(Self) -> @common.Uri?
 pub fn Input::quote_target(Self) -> Identity?
+pub fn Input::root(Self) -> @common.Uri?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Mention {
@@ -272,7 +276,6 @@ pub fn Mention::editor_annotation(String, @common.Range, String, String, side? :
 
 #derive(Eq)
 pub(all) struct MissingWorktreeNotice {
-  name : String
   conversation_noun : String
 }
 
@@ -405,6 +408,12 @@ pub(all) enum StatusComponent {
   ApprovalStatus(ApprovalSelect)
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum Workspace {
+  Directory(@common.Uri)
+  Independent(store~ : @common.Uri, directory~ : @common.Uri?)
+}
+
 pub(all) struct WorktreeArchiveDialog {
   refusal : @types.ArchiveNeedsForceReply
   conversation_noun : String
@@ -426,10 +435,10 @@ pub(all) enum WorktreeAvailability {
 pub(all) enum WorktreeChoice {
   LocalCheckout
   FreshWorktree
-  BoundWorktree(String)
+  BoundWorktree
 }
 pub fn WorktreeChoice::can_launch(Self, WorktreeAvailability) -> Bool
-pub fn WorktreeChoice::draft_mode(Self, WorktreeAvailability) -> Bool?
+pub fn WorktreeChoice::draft(Bool) -> Self
 pub fn WorktreeChoice::toggled(Self) -> Self
 pub fn WorktreeChoice::wants_fresh(Self) -> Bool
 
@@ -438,6 +447,8 @@ pub(all) struct WorktreeControl {
   choice : WorktreeChoice
   enabled : Bool
 }
+pub fn WorktreeControl::draft_mode(Self, WorktreeAvailability) -> Bool?
+pub fn WorktreeControl::resolve(@interop.SessionLocation, empty~ : Bool, draft? : WorktreeChoice, busy? : Bool) -> Self?
 
 // Type aliases
 

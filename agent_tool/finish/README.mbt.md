@@ -66,6 +66,7 @@ async test "finish tool returns the final agent answer through the registry" {
       id="call_finish_answer",
       name="finish",
       arguments=(
+        // language = json
         #|{
         #|  "answer": "Updated tests and ran moon test."
         #|}

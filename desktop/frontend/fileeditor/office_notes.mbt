@@ -86,15 +86,7 @@ fn office_notes_drawer_view(
         attrs=@html.Attrs::build().aria_expanded(open.to_string()),
         on_click=dispatch(OfficeNotesToggled),
         [
-          @html.span(
-            class="office-notes-chevron",
-            attrs=@html.Attrs::build().aria_hidden("true"),
-            if open {
-              "▾"
-            } else {
-              "▸"
-            },
-          ),
+          @ui.disclosure_indicator(expanded=open, class="office-notes-chevron"),
           @html.span(
             class="office-notes-heading",
             ui(locale, OfficeSpeakerNotes),
