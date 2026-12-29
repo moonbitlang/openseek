@@ -21,7 +21,7 @@ for (const deviceScaleFactor of [1, 2]) {
       const monoFont = await page.evaluate(async () => {
         const { Terminal, FitAddon } = globalThis.__openseek_xterm;
         const rootStyle = getComputedStyle(document.documentElement);
-        const fontFamily = rootStyle.getPropertyValue('--font-family-mono').trim();
+        const fontFamily = rootStyle.getPropertyValue('--font-family-terminal').trim();
         // This isolated page has not used the terminal font yet. Request it
         // before xterm caches canvas glyph widths; fonts.ready alone does not
         // load an unused family, and a first-paint fallback can stay cached.
