@@ -13,7 +13,7 @@ import {
   "moonbitlang/core/encoding/base64",
 }
 
-#cfg(target="native")
+#cfg(any(target="native", target="wasm"))
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
@@ -24,13 +24,13 @@ import {
   "moonbitlang/async/js_async",
 }
 
-supported_targets = "+native+js"
+supported_targets = "+native+wasm+js"
 
 options(
   targets: {
-    "pdf_fonts.mbt": [ "native" ],
+    "pdf_fonts.mbt": [ "native", "wasm" ],
     "pdf_fonts_js.mbt": [ "js" ],
-    "pdf_preview_wbtest.mbt": [ "native" ],
+    "pdf_preview_wbtest.mbt": [ "native", "wasm" ],
   },
   "allow-experimental-packages": [
     "moonbitlang/core/async",
