@@ -6,23 +6,23 @@ import {
 }
 
 // Values
-pub async fn catalog() -> @protocol.SkillsCatalogReply
-
 pub async fn content(@protocol.InstallSkillPayload) -> @protocol.SkillContentReply
 
-pub async fn install(@protocol.InstallSkillPayload, () -> Unit, library_dir? : String, builtin_dir? : String) -> @protocol.InstallSkillReply
-
-pub async fn installed(library_dir? : String, builtin_dir? : String) -> @protocol.InstalledSkillsReply
+pub async fn install(Catalog, @protocol.InstallSkillPayload, (@protocol.SkillChange) -> Unit, library_dir? : String, builtin_dir? : String) -> @protocol.SkillListingReply
 
 pub async fn installed_content(@protocol.UninstallSkillPayload, library_dir? : String, builtin_dir? : String) -> @protocol.SkillContentReply
 
-pub async fn set_enabled(@protocol.SetSkillEnabledPayload, () -> Unit, library_dir? : String, builtin_dir? : String) -> @protocol.SetSkillEnabledReply
+pub async fn inventory(Catalog, refresh~ : Bool, library_dir? : String, builtin_dir? : String) -> @protocol.SkillInventoryReply
 
-pub async fn uninstall(@protocol.UninstallSkillPayload, () -> Unit, library_dir? : String, builtin_dir? : String) -> @protocol.UninstallSkillReply
+pub async fn set_enabled(@protocol.SetSkillEnabledPayload, (@protocol.SkillChange) -> Unit, library_dir? : String, builtin_dir? : String) -> @protocol.SetSkillEnabledReply
+
+pub async fn uninstall(@protocol.UninstallSkillPayload, (@protocol.SkillChange) -> Unit, library_dir? : String, builtin_dir? : String) -> @protocol.UninstallSkillReply
 
 // Errors
 
 // Types and methods
+type Catalog
+pub fn Catalog::Catalog(fetch? : async () -> Array[@protocol.MarketSkill]) -> Self
 
 // Type aliases
 

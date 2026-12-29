@@ -1396,7 +1396,7 @@ pub(all) enum Notification {
   WorktreeChanged(@moonbitlang/moonbit365_workspace/worktree/types.WorktreeChangedPayload)
   SettingsChanged(SettingsStatusPayload)
   SessionArtifactsChanged(SessionArtifactsChangedPayload)
-  SkillsChanged
+  SkillsChanged(SkillChange)
   UpdateDownloadProgress(UpdateDownloadProgressPayload)
   UpdateDownloaded(UpdateDownloadedPayload)
   UpdateDownloadFailed(UpdateDownloadFailedPayload)
@@ -2628,6 +2628,15 @@ pub impl @json.FromJson for ShareProgress
 pub impl @json.ToJson for ShareProgress
 
 #derive(Eq, @debug.Debug)
+pub(all) enum SkillChange {
+  Upsert(SkillListing)
+  Removed(String)
+  EnabledChanged(id~ : String, enabled~ : Bool)
+}
+pub impl @json.FromJson for SkillChange
+pub impl @json.ToJson for SkillChange
+
+#derive(Eq, @debug.Debug)
 pub(all) enum SkillContentReply {
   SkillContent(String)
   SkillContentError(String)
@@ -2635,6 +2644,62 @@ pub(all) enum SkillContentReply {
 pub fn SkillContentReply::to_json(Self) -> @json.Json
 pub impl @json.FromJson for SkillContentReply
 pub impl @json.ToJson for SkillContentReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SkillInventory {
+  installed : Array[SkillListing]
+  available : Array[MarketSkill]
+  builtin_errors : Array[BuiltinSkillError]
+  catalog_error : String?
+}
+pub impl @json.FromJson for SkillInventory
+pub impl @json.ToJson for SkillInventory
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SkillInventoryQuery {
+  refresh : Bool
+}
+pub impl @json.FromJson for SkillInventoryQuery
+pub impl @json.ToJson for SkillInventoryQuery
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SkillInventoryReply {
+  Inventory(SkillInventory)
+  InventoryError(String)
+}
+pub fn SkillInventoryReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for SkillInventoryReply
+pub impl @json.ToJson for SkillInventoryReply
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SkillListing {
+  item : InstalledSkill
+  management : SkillManagement
+  market : MarketSkill?
+  installed_version : String?
+  can_update : Bool
+}
+pub fn SkillListing::to_json(Self) -> @json.Json
+pub impl @json.FromJson for SkillListing
+pub impl @json.ToJson for SkillListing
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SkillListingReply {
+  Listed(SkillListing)
+  ListingError(String)
+}
+pub fn SkillListingReply::to_json(Self) -> @json.Json
+pub impl @json.FromJson for SkillListingReply
+pub impl @json.ToJson for SkillListingReply
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SkillManagement {
+  Fixed
+  ToggleOnly
+  Manageable
+}
+pub impl @json.FromJson for SkillManagement
+pub impl @json.ToJson for SkillManagement
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SkillsCatalogReply {

@@ -42,7 +42,7 @@ pub(all) struct RegistrySkillIdentity {
 type SkillLibrary
 pub fn SkillLibrary::SkillLibrary(root? : String, builtin_dir? : String) -> Self
 pub fn SkillLibrary::global(builtin_dir? : String) -> Self
-pub async fn SkillLibrary::install(Self, module_name~ : String, version~ : String, registry? : String, on_committed? : () -> Unit) -> InstalledSkill
+pub async fn SkillLibrary::install(Self, module_name~ : String, version~ : String, registry? : String, on_committed? : (InstalledSkill) -> Unit) -> InstalledSkill
 pub async fn SkillLibrary::installed(Self) -> Array[InstalledSkill]
 pub async fn SkillLibrary::read_content(Self, String) -> String
 pub async fn SkillLibrary::set_enabled(Self, String, enabled~ : Bool, on_committed? : () -> Unit) -> Unit

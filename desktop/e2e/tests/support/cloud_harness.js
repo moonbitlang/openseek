@@ -78,6 +78,7 @@ export class CloudHarness {
       enabled: true, builtin: true,
     }];
     this.skillCatalog = [];
+    this.pauseSkillPatch = null;
     this.logoutStatus = 204;
     this.listOffline = false;
     this.streamCancellations = 0;
@@ -430,7 +431,9 @@ export class CloudHarness {
       if (item.builtin) return route.fulfill({ status: 409, headers, contentType: 'text/plain', body: 'built-in skills are always enabled' });
       if (request.method() === 'PATCH') {
         item.enabled = request.postDataJSON().enabled;
-        return json(item);
+        const snapshot = { ...item };
+        if (this.pauseSkillPatch) await this.pauseSkillPatch;
+        return json(snapshot);
       }
       if (request.method() === 'DELETE') {
         this.cloudSkills = this.cloudSkills.filter(entry => entry !== item);

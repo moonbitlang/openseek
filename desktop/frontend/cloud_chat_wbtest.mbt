@@ -402,17 +402,7 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
   let cloud = integrated_cloud_model()
   let model = {
     ..cloud,
-    installed_skills: [
-      {
-        id: "host-skill",
-        name: "Host skill",
-        description: "",
-        source: "local",
-        registry: None,
-        builtin: false,
-        enabled: true,
-      },
-    ],
+    skill_snapshots: [console_test_host_snapshot(cloud.focused)],
     composer_context_generation: 7,
     file_panel: { ..cloud.file_panel, request_epoch: 99, },
   }

@@ -57,7 +57,7 @@ const HistoryRevisionScheme = "openseek-git-history"
 const DiagnosticsOwner = "moon-lsp"
 
 ///|
-// Match the scoped --font-family-code stack for the viewer's glyph measurements.
+// Match the --font-family-mono stack for the viewer's glyph measurements.
 const DefaultEditorFontFamily = "\"Google Sans Code Variable\", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace"
 
 ///|

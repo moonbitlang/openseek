@@ -17,10 +17,10 @@ import {
   "openseek_desktop/frontend/image_input",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mention_context",
-  "openseek_desktop/frontend/skills",
   "openseek_desktop/frontend/subrun",
   "openseek_desktop/frontend/transcript",
   "openseek_desktop/protocol",
+  "openseek_desktop/skill_store",
 }
 
 // Values
@@ -252,7 +252,7 @@ pub(all) struct Input {
   workspace : Workspace?
   cloud_access : @cloud_client.Access?
   staged_attachments : Array[@protocol.AttachmentSource]
-  installed_skills : Array[@skills.InstalledItem]
+  installed_skills : Array[@skill_store.Installation]
   context_generation : Int32
   submission_sequence : Int32
   detach_pending_submission : Bool

@@ -232,10 +232,7 @@ fn device_msg(
           request_generation=None,
         ),
       )
-    // The payload is intentionally empty: the installed library is the
-    // source of truth, so every client re-reads it instead of applying a
-    // requester-specific install/uninstall guess.
-    SkillsChanged => Some(SkillsChanged)
+    SkillsChanged(change) => Some(SkillsChanged(change))
     _ => None
   }
 }
@@ -354,10 +351,13 @@ fn Model::bridge_subscriptions(
 }
 
 ///|
-test "skill invalidations are device-scoped catalog events" {
+test "skill changes carry the commit and source device" {
   assert_true(
-    notification_msg(Remote("d1"), @protocol.Notification::SkillsChanged)
-    is Some(FromDevice(Remote("d1"), SkillsChanged)),
+    notification_msg(
+      Remote("d1"),
+      @protocol.Notification::SkillsChanged(Removed("alpha")),
+    )
+    is Some(FromDevice(Remote("d1"), SkillsChanged(Removed("alpha")))),
   )
 }
 

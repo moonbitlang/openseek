@@ -121,7 +121,7 @@ let settings_changed_event : @proton_contract.Event[
 )
 
 ///|
-let skills_changed_event : @proton_contract.Event[@protocol.EmptyPayload] = @commands.extension_contract.event(
+let skills_changed_event : @proton_contract.Event[@protocol.SkillChange] = @commands.extension_contract.event(
   @protocol.NotificationKind::SkillsChanged.wire_name(),
 )
 
@@ -287,7 +287,7 @@ async fn PageEventTarget::emit(
       self.events.emit(settings_changed_event, payload)
     Hub(SessionArtifactsChanged(payload)) =>
       self.events.emit(session_artifacts_changed_event, payload)
-    Hub(SkillsChanged) => self.events.emit(skills_changed_event, NoPayload)
+    Hub(SkillsChanged(change)) => self.events.emit(skills_changed_event, change)
     Hub(UpdateDownloadProgress(payload)) =>
       self.events.emit(update_progress_event, payload)
     Hub(UpdateDownloaded(payload)) =>

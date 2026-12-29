@@ -356,19 +356,18 @@ test "a prompt slash command stays a command until sent, then sends its prompt" 
 
 ///|
 test "disabled installed skills stay out of skill completion" {
-  let available : @skills.InstalledItem = {
+  let available : @skills.Installation = {
     id: "available",
-    name: "available",
-    description: "",
-    source: "",
-    registry: None,
-    builtin: false,
+    skill: { name: "available", description: "", registry: None, },
+    management: ToggleOnly,
+    market: None,
+    can_update: false,
     enabled: true,
   }
   let disabled = {
     ..available,
     id: "disabled",
-    name: "disabled",
+    skill: { ..available.skill, name: "disabled", },
     enabled: false,
   }
   let input = { ..Input::fixture(""), installed_skills: [available, disabled], }

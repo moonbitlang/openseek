@@ -2,9 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ConsoleToolPage: Decodable {
-    struct Item: Decodable {
+    final class Item: Decodable {
         enum Kind: String, Decodable {
-            case navigation, section, text, notice, button, toggle, field, picker, archive, document, link, file, share
+            case navigation, section, text, badge, notice, button, toggle, field, picker, archive, document, link, file, share, skillCard
         }
         let kind: Kind
         let title: String
@@ -15,6 +15,8 @@ struct ConsoleToolPage: Decodable {
         let maxBytes: Int?
         let tooLarge, copied: String?
         let archive: ConsoleSettings.Archive?
+        let preview, badge, progress, primary: Item?
+        let menu: [Item]?
 
         var linkURL: URL? {
             guard let url, let target = URL(string: url), target.host != nil,
@@ -29,7 +31,6 @@ struct ConsoleToolPage: Decodable {
     struct Group {
         var title: String?
         var rows: [Item] = []
-        var preview: Item? { rows.first?.id?.hasPrefix("preview:") == true ? rows.first : nil }
     }
 
     var refresh: Item? {
@@ -43,16 +44,18 @@ struct ConsoleToolPage: Decodable {
         var filters: [Item] = []
         var repositoryActions: [Item] = []
         var groups: [Group] = []
-        var skills: [Group] = []
+        var skills: [Item] = []
     }
 
-    var layout: Layout {
+    func layout(for domain: MobileCommand.Control) -> Layout {
+        var layout = Layout()
         let refreshID = refresh?.id
         var groups: [Group] = []
         for item in items {
             switch item.kind {
             case .navigation, .archive, .notice: continue
             case .button where item.id == refreshID: continue
+            case .skillCard: layout.skills.append(item)
             case .section: groups.append(Group(title: item.title))
             default:
                 if groups.isEmpty { groups.append(Group()) }
@@ -60,7 +63,6 @@ struct ConsoleToolPage: Decodable {
             }
         }
 
-        var layout = Layout()
         // Only the leading search section owns filters. Editor forms keep
         // their original order, including any pickers with the same names.
         if let search = groups.first?.rows.first(where: { $0.id == "query" && $0.input == "search" }) {
@@ -87,9 +89,9 @@ struct ConsoleToolPage: Decodable {
                 groups[0].rows.removeSubrange((branch - 1)...)
             }
         }
-        for group in groups where !group.rows.isEmpty {
-            if group.preview == nil { layout.groups.append(group) }
-            else { layout.skills.append(group) }
+        let skillTitleIndex = domain == .skillsContent ? groups.firstIndex { $0.title != nil } : nil
+        for (index, group) in groups.enumerated() where index == skillTitleIndex || !group.rows.isEmpty {
+            layout.groups.append(group)
         }
         return layout
     }
@@ -127,7 +129,7 @@ struct ConsoleToolForm: View {
 
     private var form: some View {
         let confirmation = page.items.last?.archive?.confirmation
-        var layout = page.layout
+        var layout = page.layout(for: domain)
         if domain == .settingsGeneral, let account = layout.groups.firstIndex(where: { group in
             group.rows.contains { $0.id == "signOut" || $0.id == "confirmDeleteAccount" }
         }) {
@@ -155,7 +157,7 @@ struct ConsoleToolForm: View {
             if !controls.isEmpty && !pinsActions {
                 rows(controls)
             }
-            ForEach(Array(layout.groups.enumerated()), id: \.offset) { _, group in
+            ForEach(Array(layout.groups.enumerated()), id: \.offset) { groupIndex, group in
                 if group.rows.contains(where: { $0.id?.hasPrefix("select:") == true }) {
                     if let title = group.title { Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader) }
                     ForEach(Array(group.rows.enumerated()), id: \.offset) { _, item in
@@ -168,8 +170,9 @@ struct ConsoleToolForm: View {
                     general(group.rows)
                 } else if domain == .settingsData {
                     privacySettings(group.rows)
-                } else if domain == .skillsContent, let title = group.title, group.rows.first?.kind == .text {
-                    skillDetails(title: title, items: group.rows)
+                } else if domain == .skillsContent, let title = group.title {
+                    skillDetails(title: title, items: group.rows,
+                                 isSkillTitle: groupIndex == layout.groups.firstIndex(where: { $0.title != nil }))
                 } else if group.rows.contains(where: { $0.kind == .field || $0.kind == .document || $0.kind == .picker }) {
                     if let title = group.title { Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader) }
                     rows(group.rows)
@@ -181,9 +184,9 @@ struct ConsoleToolForm: View {
                     .consoleCard()
                 }
             }
-            ForEach(layout.skills, id: \.preview?.id) { group in
-                if let preview = group.preview, let id = preview.id {
-                    skillRow(group, preview: preview, id: id)
+            ForEach(layout.skills, id: \.preview?.id) { card in
+                if let preview = card.preview, let id = preview.id {
+                    skillRow(card, preview: preview, id: id)
                 }
             }
             if let archive = page.items.last?.archive {
@@ -341,14 +344,20 @@ struct ConsoleToolForm: View {
             .accessibilityIdentifier("tool." + (item.id ?? ""))
     }
 
-    @ViewBuilder private func skillDetails(title: String, items: [ConsoleToolPage.Item]) -> some View {
-        let controls = items.filter { $0.kind != .document }
+    @ViewBuilder private func skillDetails(title: String, items: [ConsoleToolPage.Item], isSkillTitle: Bool) -> some View {
+        let badge = isSkillTitle && items.first?.kind == .badge ? items.first : nil
+        let controls = items.dropFirst(badge == nil ? 0 : 1).filter { $0.kind != .document }
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: title).font(.headline).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: title).font(isSkillTitle ? .headline.monospaced().weight(.regular) : .headline)
+                    .accessibilityAddTraits(.isHeader)
+                if let badge { row(badge).fixedSize() }
+            }
             ForEach(Array(controls.enumerated()), id: \.offset) { index, item in
                 if item.kind == .text && item.error != true {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: item.title).font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         detail(item)
                     }
                     .textSelection(.enabled)
@@ -362,64 +371,54 @@ struct ConsoleToolForm: View {
         rows(items.filter { $0.kind == .document })
     }
 
-    private func skillRow(_ group: ConsoleToolPage.Group, preview: ConsoleToolPage.Item, id: String) -> some View {
-        let actions = group.rows.dropFirst()
-        let buttons = actions.filter { $0.kind == .button && $0.id?.hasPrefix("install:") != true }
-        let header = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 12))
-        return VStack(alignment: .leading, spacing: 10) {
-            header {
+    private func skillRow(_ card: ConsoleToolPage.Item, preview: ConsoleToolPage.Item, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Button { submit(id) } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: preview.title).font(.headline)
-                        if let source = group.title {
-                            Text(verbatim: source).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
-                        }
-                    }
-                    .multilineTextAlignment(.leading).consoleFormRow()
+                    Text(verbatim: preview.title).font(.headline.monospaced().weight(.regular))
+                        .multilineTextAlignment(.leading).consoleFormRow()
                 }
                 .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityIdentifier("tool." + id)
                 .accessibilityValue(Text(verbatim: preview.detail ?? ""))
-                HStack(spacing: 8) {
-                    ForEach(Array(actions.enumerated()), id: \.offset) { _, item in
-                        if item.kind == .text {
-                            Text(verbatim: item.title).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
-                        } else if let id = item.id, item.kind == .toggle {
-                            toggle(item, id: id).labelsHidden().tint(.accentColor)
-                                .disabled(item.enabled == false)
-                        } else if let id = item.id, id.hasPrefix("install:") {
-                            action(item, id: id).disabled(item.enabled == false)
-                        }
-                    }
-                    if !buttons.isEmpty {
-                        Menu {
-                            ForEach(buttons, id: \.id) { item in
-                                if let id = item.id {
-                                    Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
-                                        Text(verbatim: item.title)
-                                    }.disabled(item.enabled == false).accessibilityIdentifier("tool." + id)
-                                }
+                if let menu = card.menu, !menu.isEmpty {
+                    Menu {
+                        ForEach(menu, id: \.id) { item in
+                            if let id = item.id {
+                                Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
+                                    Text(verbatim: item.title)
+                                }.disabled(item.enabled == false).accessibilityIdentifier("tool." + id)
                             }
-                        } label: {
-                            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Actions for \(preview.title)"))
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Circle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Actions for \(preview.title)"))
                 }
-                .layoutPriority(1)
             }
             if let description = preview.detail, !description.isEmpty {
                 Button { submit(id) } label: {
                     Text(verbatim: description).font(.subheadline)
                         .foregroundStyle(Color.primary.opacity(0.76))
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).disabled(preview.enabled == false).accessibilityHidden(true)
             }
+            HStack(alignment: .bottom, spacing: 8) {
+                if let badge = card.badge { row(badge).padding([.leading, .bottom], 8) }
+                if let progress = card.progress {
+                    Text(verbatim: progress.title).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
+                }
+                Spacer(minLength: 0)
+                if let item = card.primary, let id = item.id {
+                    action(item, id: id, primary: true).disabled(item.enabled == false)
+                }
+            }
+            .frame(minHeight: 44, alignment: .bottom)
         }
         .consoleCard()
     }
@@ -432,11 +431,11 @@ struct ConsoleToolForm: View {
         .accessibilityIdentifier("tool." + id)
     }
 
-    private func action(_ item: ConsoleToolPage.Item, id: String) -> some View {
+    private func action(_ item: ConsoleToolPage.Item, id: String, primary: Bool = false) -> some View {
         Button(role: item.danger == true ? .destructive : nil) { submit(id) } label: {
             Text(verbatim: item.title).fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(ConsoleActionStyle(primary: id.hasPrefix("install:") ||
+        .buttonStyle(ConsoleActionStyle(primary: primary ||
             ["import", "confirm", "done", "save", "saveModel", "saveKey"].contains(id)))
         .accessibilityIdentifier("tool." + id)
     }
@@ -483,6 +482,10 @@ struct ConsoleToolForm: View {
     @ViewBuilder private func row(_ item: ConsoleToolPage.Item, repository: String? = nil) -> some View {
         let title = Text(verbatim: item.title)
         switch item.kind {
+        case .badge:
+            title.font(.caption).foregroundStyle(.secondary)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 4))
         case .text:
             VStack(alignment: .leading, spacing: 4) {
                 title
@@ -585,7 +588,7 @@ struct ConsoleToolForm: View {
                     detail(item).padding(.horizontal, 6)
                 }
             }
-        case .section, .navigation, .archive, .notice: EmptyView()
+        case .section, .navigation, .archive, .notice, .skillCard: EmptyView()
         }
     }
 

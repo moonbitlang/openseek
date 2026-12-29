@@ -640,7 +640,7 @@ async test "uninstall removes registry installs and nothing else" {
       module_name="acme/widget",
       version="1.0.0",
       registry=base,
-      on_committed=() => changes += 1,
+      on_committed=_ => changes += 1,
     )
     library.uninstall("acme-widget", on_committed=() => changes += 1)
     assert_eq(changes, 2)
@@ -862,10 +862,23 @@ async test "disabled registry skills retain their content, update state and unin
     assert_false(disabled.enabled)
     assert_eq(disabled.source, first.source)
     assert_eq(library.read_content("acme-widget"), @utf8.decode(skill_body))
+    let commits = []
     let updated = library.install(
       module_name="acme/widget",
       version="2.0.0",
       registry=base,
+      on_committed=skill => commits.push(skill),
+    )
+    assert_true(
+      commits
+      is [
+        {
+          id: "acme-widget",
+          source: Some("acme/widget@2.0.0"),
+          enabled: false,
+          ..
+        },
+      ],
     )
     assert_false(updated.enabled)
     assert_false(@fs.exists("\{lib}/acme-widget"))

@@ -608,8 +608,8 @@ pub fn endpoints(
     }),
   ]
   for
-    endpoint in @host.endpoints(state.host, connection, state.manager, () => {
-      state.publish(SkillsChanged)
+    endpoint in @host.endpoints(state.host, connection, state.manager, change => {
+      state.publish(SkillsChanged(change))
     }) {
     endpoints.push(endpoint)
   }

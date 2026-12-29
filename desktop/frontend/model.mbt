@@ -1929,18 +1929,14 @@ priv struct Model {
   // Destination identities and history; page data stays in its owning state.
   navigation : AppNavigation
   navigation_initial : String?
-  // The Skills page's own state — the registry catalog, the search filter,
-  // in-flight actions, the last failure — which only that page can see.
   schedules : SchedulePage
   cloud_connectors : @connectors.State
   skills : @skills.State
-  // The focused host's skills library. Root-owned rather than page-owned
-  // because the composer's `$` completion reads the same list, which is why
-  // it refreshes on connect instead of when the Skills page opens.
-  installed_skills : Array[@skills.InstalledItem]
-  // The signed-in account's Cloud skills library, mirrored for the same two
-  // readers: the Skills page and the Cloud composer's `$` completion.
-  cloud_skills : Array[@skills.InstalledItem]
+  // The page and Composer may select different libraries but never own
+  // separate copies of the same library.
+  skill_snapshots : Array[SkillSnapshot]
+  skill_read_generation : Int32
+  skill_reads : Array[SkillRead]
   // Advances only when navigation changes which composer is visible. Local
   // component entries use it to dismiss an old completion menu while keeping
   // each conversation's unsent draft; textarea edits never touch this field or
@@ -2263,11 +2259,7 @@ priv enum Msg {
   AccountPreferencesChanged(Bool)
   RetryAccountPreferences
   AccountPreferencesLoaded(Int32, Result[Bool, @cloud_client.Failure])
-  // A Cloud skills library read, fenced by the access it was issued with.
-  CloudSkillsLoaded(
-    @cloud_client.Access,
-    Result[Array[@skills.InstalledItem], String],
-  )
+  SkillsReadDone(Int32, Result[SkillSnapshot, String])
   CloudSkillsExpired(@cloud_client.Access)
   CloudArtifactExpired(@cloud_client.Access)
   WebPush(@web_push.Msg)
@@ -2728,17 +2720,7 @@ priv enum DeviceMsg {
   // A `settings.balance` reply (or its transport failure, folded into
   // `BalanceFailed`); only the newest request's reply is applied.
   ApiBalanceLoaded(@protocol.ApiBalanceReply, request~ : Int32)
-  // A `skills.installed` reply is channel-scoped just like the invalidation
-  // that prompted it. Only the currently focused host may replace the
-  // page's library mirror.
-  InstalledSkillsLoaded(
-    Array[@skills.InstalledItem],
-    builtin_errors~ : Array[@protocol.BuiltinSkillError],
-  )
-  InstalledSkillsFailed(String)
-  // Another client changed this host's library; the focused client re-reads
-  // it so the Skills page and `$` completion share the new contents.
-  SkillsChanged
+  SkillsChanged(@protocol.SkillChange)
   // The steer RPC failed before its outcome was known. Whether the host took
   // it is unknowable here, so the queue entry ends rather than being guessed
   // at.
@@ -3384,8 +3366,9 @@ fn initial_model(
     schedules: SchedulePage::empty(),
     cloud_connectors: @connectors.State::empty(),
     skills: @skills.State::empty(),
-    installed_skills: [],
-    cloud_skills: [],
+    skill_snapshots: [],
+    skill_read_generation: 0,
+    skill_reads: [],
     composer_context_generation: 0,
     select_menu: None,
     composer_entry_changes: [],
@@ -3741,16 +3724,10 @@ fn Model::cloud_skills_access(self : Model) -> @cloud_client.Access? {
 /// accounts are excluded by the current list of authorized libraries.
 fn Model::skills_input(self : Model) -> @skills.Input {
   let choices = self.skills_library_choices()
-  if self.skills.selection() is Some(selected) &&
-    choices.any(choice => choice.value == selected.library) {
-    return {
-      library: selected.library,
-      installed: selected.installed,
-      choices,
-      locale: self.locale,
-    }
-  }
-  let library = if self.cloud_skills_access() is Some(access) &&
+  let library = if self.skills.selection() is Some(selected) &&
+    choices.any(choice => choice.value == selected) {
+    selected
+  } else if self.cloud_skills_access() is Some(access) &&
     (!self.has_host() || self.selected_conversation is Some(CloudSelection(..))) {
     @skills.Cloud(access)
   } else {
@@ -3761,13 +3738,13 @@ fn Model::skills_input(self : Model) -> @skills.Input {
   } else {
     choices.get(0).map(choice => choice.value).unwrap_or(library)
   }
+  let snapshot = self.skill_snapshot(library)
   {
     library,
-    installed: match library {
-      Cloud(_) => self.cloud_skills
-      Host(channel) if channel == self.focused => self.installed_skills
-      Host(_) => []
-    },
+    installed: snapshot.map_or([], s => s.items),
+    available_skills: snapshot.map_or([], s => s.available_skills),
+    catalog_error: snapshot.bind(s => s.catalog_error),
+    refreshing: self.skill_reads.any(read => read.library == library),
     choices,
     locale: self.locale,
   }

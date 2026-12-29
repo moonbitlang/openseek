@@ -68,16 +68,20 @@ internal fun ConsoleToolForm(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     excludeNavigation: Boolean = true,
+    skillsContent: Boolean = false,
     bannerContent: (@Composable () -> Unit)? = null,
     archiveContent: (@Composable (FormItem.Archive) -> Unit)? = null,
     fileImportHandler: ((FormItem.FileImport) -> Unit)? = null,
 ) {
     key(instanceKey) {
-        val rows = remember(page.items, excludeNavigation, archiveContent != null) {
+        val visible = remember(page.items, excludeNavigation, archiveContent != null) {
             page.items.filterNot {
                 it is FormItem.Notice || (excludeNavigation && it is FormItem.Navigation) ||
                     (archiveContent == null && it is FormItem.Archive)
             }
+        }
+        val rows = remember(visible, skillsContent) {
+            if (skillsContent) skillDetailRows(visible) else visible
         }
         // Drafts and the SAF launcher must outlive individual lazy list rows.
         val drafts = mutableMapOf<String, FieldDraft>()
@@ -115,6 +119,7 @@ internal fun ConsoleToolForm(
             ) {
                 itemsIndexed(rows, key = { index, row ->
                     when (row) {
+                        is FormItem.SkillCard -> "skill:${row.preview.id}"
                         is FormItem.Field -> "field:${row.id}"
                         is FormItem.Picker -> "picker:${row.id}"
                         else -> index
@@ -122,6 +127,8 @@ internal fun ConsoleToolForm(
                 }) { index, row ->
                     FormCardRow(rows, index) {
                         when (row) {
+                            is SkillDetailHeader -> SkillDetailHeading(row)
+                            is FormItem.SkillCard -> SkillCard(row, onAction)
                             is FormItem.Section -> Text(
                                 row.title, style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -132,12 +139,12 @@ internal fun ConsoleToolForm(
                             is FormItem.Navigation -> FormHeader(row.title) {
                                 ConsoleBarButton(R.drawable.ic_close, row.close.label, { onAction(row.close.id) }, row.close.enabled)
                             }
+                            is FormItem.Badge -> FormBadge(row.title)
                             is FormItem.Text -> SelectionContainer {
                                 FormLabel(row.title, row.detail, Modifier.fillMaxWidth().padding(16.dp), row.error)
                             }
                             is FormItem.Button -> FormActionRow(
                                 row.title, row.detail, row.enabled, row.danger,
-                                icon = if (row.id.startsWith("preview:")) R.drawable.ic_chevron_right else null,
                             ) { onAction(row.id) }
                             is FormItem.Toggle -> FormToggle(row, onAction)
                             is FormItem.Field -> FormField(row, drafts.getValue(row.id), onEdit)
@@ -155,6 +162,15 @@ internal fun ConsoleToolForm(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun FormBadge(title: String, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.extraSmall,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+        Text(title, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -187,7 +203,8 @@ internal fun FormBanner(text: String, error: Boolean) {
 // Draw one continuous card per section without composing every repository up front.
 @Composable
 private fun FormCardRow(rows: List<FormItem>, index: Int, content: @Composable () -> Unit) {
-    fun boundary(row: FormItem?) = row == null || row is FormItem.Section || row is FormItem.Archive
+    fun boundary(row: FormItem?) = row == null || row is FormItem.Section || row is FormItem.Archive ||
+        row is SkillDetailHeader || row is FormItem.SkillCard
     if (boundary(rows[index])) return content()
     val first = boundary(rows.getOrNull(index - 1))
     val last = boundary(rows.getOrNull(index + 1))
@@ -208,7 +225,9 @@ private fun FormCardRow(rows: List<FormItem>, index: Int, content: @Composable (
 }
 
 @Composable
-private fun FormLabel(title: String, detail: String, modifier: Modifier = Modifier, error: Boolean = false) {
+private fun FormLabel(
+    title: String, detail: String, modifier: Modifier = Modifier, error: Boolean = false,
+) {
     val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge, color = if (error) colors.error else colors.onSurface)
@@ -286,7 +305,6 @@ private class FieldDraft(field: FormItem.Field, private var failure: Int) {
 private fun FormField(item: FormItem.Field, draft: FieldDraft, onEdit: (String, String) -> Unit) {
     val password = item.input == FormFieldInput.PASSWORD
     val multiline = item.input == FormFieldInput.MULTILINE
-    val search = item.input == FormFieldInput.SEARCH
     val keyboard = when (item.input) {
         FormFieldInput.NUMBER -> KeyboardType.Number
         FormFieldInput.URL -> KeyboardType.Uri
@@ -297,7 +315,9 @@ private fun FormField(item: FormItem.Field, draft: FieldDraft, onEdit: (String, 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         // An unfocused floating label would hide the saved-password hint.
         if (password) Text(item.title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
-        OutlinedTextField(
+        if (item.input == FormFieldInput.SEARCH) {
+            ConsoleSearchField(draft.value, ::change, placeholder = item.title, enabled = item.enabled)
+        } else OutlinedTextField(
             value = draft.value,
             onValueChange = ::change,
             enabled = item.enabled,
@@ -305,17 +325,9 @@ private fun FormField(item: FormItem.Field, draft: FieldDraft, onEdit: (String, 
             placeholder = if (password && item.hasValue) {
                 { Text(stringResource(R.string.password_saved_hint)) }
             } else null,
-            trailingIcon = if (search && draft.value.text.isNotEmpty()) {
-                {
-                    IconButton(enabled = item.enabled, onClick = { change(TextFieldValue()) }) {
-                        Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search))
-                    }
-                }
-            } else null,
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = when {
                 multiline -> ImeAction.Default
-                search -> ImeAction.Search
                 else -> ImeAction.Done
             }),
             singleLine = !multiline,
@@ -356,17 +368,16 @@ private fun FormPicker(item: FormItem.Picker, onAction: (String) -> Unit) {
             }
         } else if (expanded) {
             Dialog(onDismissRequest = { expanded = false }) {
-                var query by remember { mutableStateOf("") }
-                val options = remember(item.options, query) {
-                    item.options.filter { it.label.contains(query, ignoreCase = true) }
+                var query by remember { mutableStateOf(TextFieldValue()) }
+                val options = remember(item.options, query.text) {
+                    item.options.filter { it.label.contains(query.text, ignoreCase = true) }
                 }
                 ConsoleGroupCard(Modifier.imePadding()) {
                     FormHeader(item.title) {
                         ConsoleBarButton(R.drawable.ic_close, stringResource(R.string.close), { expanded = false })
                     }
-                    OutlinedTextField(
-                        value = query, onValueChange = { query = it }, singleLine = true,
-                        label = { Text(stringResource(R.string.search)) },
+                    ConsoleSearchField(
+                        value = query, onValueChange = { query = it },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                     LazyColumn {

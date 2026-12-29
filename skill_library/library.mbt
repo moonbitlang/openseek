@@ -187,7 +187,7 @@ pub async fn SkillLibrary::install(
   module_name~ : String,
   version~ : String,
   registry~ : String = DefaultRegistry,
-  on_committed? : () -> Unit,
+  on_committed? : (InstalledSkill) -> Unit,
 ) -> InstalledSkill {
   let entry = skill_reference(module_name, version)
   let slug = slugify(module_name)
@@ -240,8 +240,7 @@ pub async fn SkillLibrary::install(
       )
     }
     library.stage(slug, skill.files, provenance.stringify())
-    library.activate(slug, on_committed?)
-    {
+    let installed : InstalledSkill = {
       id: slug,
       name,
       description,
@@ -250,6 +249,8 @@ pub async fn SkillLibrary::install(
       enabled: location.enabled,
       builtin: false,
     }
+    library.activate(installed, on_committed?)
+    installed
   })
 }
 

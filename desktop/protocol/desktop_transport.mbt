@@ -102,7 +102,7 @@ pub(all) enum Notification {
   WorktreeChanged(WorktreeChangedPayload)
   SettingsChanged(SettingsStatusPayload)
   SessionArtifactsChanged(SessionArtifactsChangedPayload)
-  SkillsChanged
+  SkillsChanged(SkillChange)
   UpdateDownloadProgress(UpdateDownloadProgressPayload)
   UpdateDownloaded(UpdateDownloadedPayload)
   UpdateDownloadFailed(UpdateDownloadFailedPayload)
@@ -175,7 +175,8 @@ pub fn Notification::from_wire(name : String, params : Json) -> Notification? {
           },
         ),
       )
-    "skills.changed" => Some(SkillsChanged)
+    "skills.changed" =>
+      Some(SkillsChanged(@json.from_json(params) catch { _ => return None }))
     "update.download_progress" =>
       Some(
         UpdateDownloadProgress(
@@ -241,7 +242,7 @@ fn Notification::kind(self : Notification) -> NotificationKind {
     WorktreeChanged(_) => WorktreeChanged
     SettingsChanged(_) => SettingsChanged
     SessionArtifactsChanged(_) => SessionArtifactsChanged
-    SkillsChanged => SkillsChanged
+    SkillsChanged(_) => SkillsChanged
     UpdateDownloadProgress(_) => UpdateDownloadProgress
     UpdateDownloaded(_) => UpdateDownloaded
     UpdateDownloadFailed(_) => UpdateDownloadFailed
@@ -285,7 +286,7 @@ pub fn Notification::params(self : Notification) -> Json {
     WorktreeChanged(payload) => ToJson::to_json(payload)
     SettingsChanged(payload) => ToJson::to_json(payload)
     SessionArtifactsChanged(payload) => payload.to_json()
-    SkillsChanged => Json::empty_object()
+    SkillsChanged(payload) => ToJson::to_json(payload)
     UpdateDownloadProgress(payload) => ToJson::to_json(payload)
     UpdateDownloaded(payload) => ToJson::to_json(payload)
     UpdateDownloadFailed(payload) => ToJson::to_json(payload)

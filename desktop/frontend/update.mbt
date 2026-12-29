@@ -53,10 +53,7 @@ fn focus_channel(
     !model.ssh_online(id) {
     @cmd.none
   } else if model.device_state(channel) is Some(dev) {
-    @cmd.batch([
-      fetch_host_settings(dispatch, channel, dev.connection_generation),
-      fetch_installed_skills(dispatch, channel),
-    ])
+    fetch_host_settings(dispatch, channel, dev.connection_generation)
   } else if channel == @interop.ChannelId::Local {
     // Inert Local: a browser console whose required device is unavailable
     // (the desktop window always holds its Local channel, so it never gets
@@ -106,7 +103,6 @@ fn focus_channel(
     selected_conversation: None,
     conversation_load_failure: None,
     loading_conversation: None,
-    installed_skills: [],
     // The old HostConnection is already parked. Preserve the remaining
     // owner/root state until the post-dispatch sync retires its file-index
     // cache and re-roots against the newly focused host.
@@ -119,6 +115,12 @@ fn focus_channel(
   let focused = next
     .receive_default_prompt()
     .align_new_chats_with_provider(channel)
+  let (skills_cmd, focused) = if focused.device_state(channel)
+    is Some({ bridge: Connected, .. }) {
+    focused.warm_skills(dispatch, Host(channel))
+  } else {
+    (@cmd.none, focused)
+  }
   let (balance_cmd, focused) = focused.refresh_api_balance(
     dispatch,
     force=false,
@@ -127,6 +129,7 @@ fn focus_channel(
     @cmd.batch([
       @dialog.close("worktree-archive-dialog"),
       focus_cmd,
+      skills_cmd,
       unwatch_cmd,
       catalogs_cmd,
       balance_cmd,
@@ -2359,8 +2362,8 @@ fn update_msg(
     }
     AccountPreferencesLoaded(request, result) =>
       account_preferences_loaded(dispatch, model, request, result)
-    CloudSkillsLoaded(access, result) =>
-      cloud_skills_loaded(dispatch, model, access, result)
+    SkillsReadDone(generation, result) =>
+      model.finish_skill_read(dispatch, generation, result)
     CloudSkillsExpired(access) | CloudArtifactExpired(access) =>
       if model.cloud_skills_access() == Some(access) {
         expire_account(dispatch, model)
@@ -2902,29 +2905,15 @@ fn update_msg(
         model.skills_input(),
       )
       let model = { ..model, skills, }
-      match outcome {
-        // A settled skill operation changed a library the root owns; what
-        // the page shows must come from its source, not a client-side guess.
-        Some(LibraryChanged(library~)) =>
-          (
-            @cmd.batch([
-              page_cmd,
-              if model
-                .skills_library_choices()
-                .any(choice => choice.value == library && choice.available) {
-                fetch_skills_library(dispatch, library, model.locale)
-              } else {
-                @cmd.none
-              },
-            ]),
-            model,
-          )
-        Some(LibrarySelected(_)) => {
-          let (open_cmd, model) = open_skills_library(dispatch, model)
-          (@cmd.batch([page_cmd, open_cmd]), model)
-        }
-        None => (page_cmd, model)
+      let (cmd, model) = match outcome {
+        Some(LibraryChanged(library~, change~)) =>
+          model.apply_skill_change(dispatch, library, change)
+        Some(LibraryRefresh(library)) =>
+          model.read_skills(dispatch, library, refresh=true)
+        Some(LibrarySelected(_)) => open_skills_library(dispatch, model)
+        None => return (page_cmd, model)
       }
+      (@cmd.batch([page_cmd, cmd]), model)
     }
     Send => send_active_conversation(dispatch, model)
     CloudQuestions(account~, session~, task~, msg) => {
@@ -5019,32 +5008,6 @@ fn update_device_msg(
         }),
       )
     }
-    InstalledSkillsLoaded(items, builtin_errors~) => {
-      let shown = model.skills_input().library == Host(channel)
-      let model = {
-        ..model,
-        installed_skills: if channel == model.focused {
-          items
-        } else {
-          model.installed_skills
-        },
-        skills: model.skills.with_installed(Host(channel), items),
-      }
-      guard shown else { return (@cmd.none, model) }
-      let (cmd, skills) = model.skills
-        .with_builtin_errors(Host(channel), builtin_errors)
-        .sync_library(dispatch.map(msg => Skills(msg)), model.skills_input())
-      (cmd, { ..model, skills, })
-    }
-    InstalledSkillsFailed(message) =>
-      if model.skills_input().library == Host(channel) {
-        (
-          @cmd.none,
-          { ..model, skills: model.skills.with_library_error(message), },
-        )
-      } else {
-        (@cmd.none, model)
-      }
     // A running sub-run advanced. Two independent readers care: the PARENT's
     // dock lane, and — when the reader is looking at the child itself — the
     // CHILD's transcript. Neither is a precondition for the other. A lane
@@ -5097,17 +5060,15 @@ fn update_device_msg(
       }
       refresh_visible_subrun_child(dispatch, channel, session, model)
     }
-    SkillsChanged =>
-      if channel == model.focused ||
-        (
-          model.skills.selection() is Some({ library: Host(selected), .. }) &&
-          channel == selected
-        ) {
-        (fetch_installed_skills(dispatch, channel), model)
-      } else {
-        // Other devices are read when their library or conversation is opened.
-        (@cmd.none, model)
+    SkillsChanged(payload) => {
+      let library = @skills.Host(channel)
+      let change = @skills.Change::from_notification(payload) catch {
+        @skills.SkillReplyError::SkillReplyError(message) =>
+          return (@cmd.none, model.skill_error(library, message))
       }
+      let skills = model.skills.observe(library, change)
+      { ..model, skills, }.apply_skill_change(dispatch, library, change)
+    }
     BridgeReady => {
       let connection_generation = dev.connection_generation + 1
       let projects_request_generation = dev.projects_request_generation + 1
@@ -5152,14 +5113,18 @@ fn update_device_msg(
       if channel == Local && model.is_desktop {
         commands.push(ssh_load(dispatch))
       }
-      // Both the composer and the independently selected Skills library
-      // refresh their own device after its connection is restored.
-      if channel == model.focused ||
-        (
-          model.skills.selection() is Some({ library: Host(selected), .. }) &&
-          channel == selected
-        ) {
-        commands.push(fetch_installed_skills(dispatch, channel))
+      // Device events are not replayed across a reconnect. Reconcile every
+      // previously cached library, not just the currently visible one.
+      let library = @skills.Host(channel)
+      let model = if channel == model.focused ||
+        model.skills.selection() == Some(library) ||
+        model.skill_snapshot(library) is Some(_) ||
+        model.skill_reads.any(r => r.library == library) {
+        let (cmd, model) = model.warm_skills(dispatch, library, reconnect=true)
+        commands.push(cmd)
+        model
+      } else {
+        model
       }
       if channel == model.focused {
         // Self-update and the relay sign-in are the desktop window's alone
@@ -18385,20 +18350,22 @@ test "an unreadable library becomes the focused page's notice" {
       Device::active({ ..empty_device_state(Remote("d_b")), bridge: Connected, }),
     ],
   }
+  let (_, loading) = paired.read_skills(dispatch, Host(Local))
   let (_, noticed) = update(
     dispatch,
-    FromDevice(Local, InstalledSkillsFailed("library unreadable")),
-    paired,
+    SkillsReadDone(loading.skill_read_generation, Err("library unreadable")),
+    loading,
   )
   assert_true(
     noticed.skills == paired.skills.with_library_error("library unreadable"),
   )
 
   // The page is the focused host's; a background device says nothing on it.
+  let (_, loading) = noticed.read_skills(dispatch, Host(Remote("d_b")))
   let (_, quiet) = update(
     dispatch,
-    FromDevice(Remote("d_b"), InstalledSkillsFailed("other host")),
-    noticed,
+    SkillsReadDone(loading.skill_read_generation, Err("other host")),
+    loading,
   )
   assert_true(quiet.skills == noticed.skills)
 }
@@ -18417,16 +18384,43 @@ test "installed skills replies are scoped to their source device" {
       ),
     ],
     focused: Remote("d_b"),
-    installed_skills: [],
+    skill_snapshots: [],
   }
-  let old_host : Array[@skills.InstalledItem] = [
+  fn loaded(
+    model : Model,
+    channel : @interop.ChannelId,
+    items : Array[@skills.Installation],
+    errors : Array[@protocol.BuiltinSkillError],
+  ) -> Model {
+    let library = @skills.Host(channel)
+    let (_, loading) = model.read_skills(dispatch, library)
+    let (_, model) = update(
+      dispatch,
+      SkillsReadDone(
+        loading.skill_read_generation,
+        Ok({
+          library,
+          items,
+          builtin_errors: errors,
+          available_skills: [],
+          catalog_error: None,
+        }),
+      ),
+      loading,
+    )
+    model
+  }
+  let old_host : Array[@skills.Installation] = [
     {
       id: "old",
-      name: "old",
-      description: "",
-      source: "old/source@1.0.0",
-      registry: Some({ module_name: "old/source", }),
-      builtin: false,
+      skill: {
+        name: "old",
+        description: "",
+        registry: Some({ module_name: "old/source", version: "1.0.0", }),
+      },
+      management: Manageable,
+      market: None,
+      can_update: false,
       enabled: true,
     },
   ]
@@ -18436,53 +18430,34 @@ test "installed skills replies are scoped to their source device" {
       message: "Registry offline",
     },
   ]
-  let (_, ignored) = update(
-    dispatch,
-    FromDevice(Local, InstalledSkillsLoaded(old_host, builtin_errors=errors)),
-    focused,
-  )
-  assert_eq(ignored.installed_skills.length(), 0)
+  let ignored = loaded(focused, Local, old_host, errors)
+  assert_eq(ignored.skill_items(Host(ignored.focused)).length(), 0)
   assert_true(ignored.skills == focused.skills)
-  let new_host : Array[@skills.InstalledItem] = [
+  let new_host : Array[@skills.Installation] = [
     {
       id: "new",
-      name: "new",
-      description: "",
-      source: "new/source@1.0.0",
-      registry: Some({ module_name: "new/source", }),
-      builtin: false,
+      skill: {
+        name: "new",
+        description: "",
+        registry: Some({ module_name: "new/source", version: "1.0.0", }),
+      },
+      management: Manageable,
+      market: None,
+      can_update: false,
       enabled: true,
     },
   ]
-  let (_, applied) = update(
-    dispatch,
-    FromDevice(
-      Remote("d_b"),
-      InstalledSkillsLoaded(new_host, builtin_errors=errors),
-    ),
-    ignored,
-  )
-  assert_eq(applied.installed_skills.length(), 1)
-  assert_eq(applied.installed_skills[0].id, "new")
+  let applied = loaded(ignored, Remote("d_b"), new_host, errors)
+  assert_eq(applied.skill_items(Host(applied.focused)).length(), 1)
+  assert_eq(applied.skill_items(Host(applied.focused))[0].id, "new")
   assert_true(
     applied.skills ==
     ignored.skills.with_builtin_errors(Host(Remote("d_b")), errors),
   )
-  let (_, missing) = update(
-    dispatch,
-    FromDevice(Remote("d_b"), InstalledSkillsLoaded([], builtin_errors=errors)),
-    applied,
-  )
-  assert_eq(missing.installed_skills.length(), 0)
+  let missing = loaded(applied, Remote("d_b"), [], errors)
+  assert_eq(missing.skill_items(Host(missing.focused)).length(), 0)
   assert_true(missing.skills == applied.skills)
-  let (_, recovered) = update(
-    dispatch,
-    FromDevice(
-      Remote("d_b"),
-      InstalledSkillsLoaded(new_host, builtin_errors=[]),
-    ),
-    missing,
-  )
+  let recovered = loaded(missing, Remote("d_b"), new_host, [])
   assert_true(
     recovered.skills ==
     missing.skills.with_builtin_errors(Host(Remote("d_b")), []),

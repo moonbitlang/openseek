@@ -340,6 +340,12 @@ fn reconcile_skills_dialog(
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  let model = if !physical_equal(previous.devices, model.devices) &&
+    previous.devices.any(device => model.device(device.channel) is None) {
+    model.retain_skill_libraries()
+  } else {
+    model
+  }
   guard previous.skills_dialog_open &&
     model.skills_dialog_open &&
     !(msg is Skills(@skills.SelectLibrary(_))) else {
@@ -347,14 +353,9 @@ fn reconcile_skills_dialog(
   }
   let before = previous.skills_input()
   let after = model.skills_input()
-  if before.library != after.library {
+  if before.library != after.library ||
+    (!before.available() && after.available()) {
     open_skills_library(dispatch, model)
-  } else if !before.available() && after.available() {
-    let (command, skills) = model.skills.opening(
-      dispatch.map(msg => Skills(msg)),
-      after,
-    )
-    (command, { ..model, skills, })
   } else {
     (@cmd.none, model)
   }

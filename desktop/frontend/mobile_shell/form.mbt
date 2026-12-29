@@ -96,6 +96,29 @@ pub fn[A] Form::control(
 }
 
 ///|
+pub fn[A] Form::button_item(
+  self : Form[A],
+  id : String,
+  title : String,
+  action : A,
+  enabled~ : Bool = true,
+  danger~ : Bool = false,
+  detail~ : String = "",
+) -> Json {
+  if enabled {
+    self.actions[id] = action
+  }
+  {
+    "kind": "button",
+    "id": id,
+    "title": title,
+    "detail": detail,
+    "enabled": enabled,
+    "danger": danger,
+  }
+}
+
+///|
 pub fn[A] Form::button(
   self : Form[A],
   id : String,
@@ -105,17 +128,9 @@ pub fn[A] Form::button(
   danger~ : Bool = false,
   detail~ : String = "",
 ) -> Unit {
-  if enabled {
-    self.actions[id] = action
-  }
-  self.items.push({
-    "kind": "button",
-    "id": id,
-    "title": title,
-    "detail": detail,
-    "enabled": enabled,
-    "danger": danger,
-  })
+  self.items.push(
+    self.button_item(id, title, action, enabled~, danger~, detail~),
+  )
 }
 
 ///|

@@ -18,7 +18,7 @@ pub async fn chat_workspace_root() -> @protocol.ChatWorkspaceRoot
 
 pub fn desktop_resources(@openseek_desktop/backend/resources.Resources) -> HostResources
 
-pub fn endpoints(HostState, HostConnection, @engine.EngineManager, () -> Unit) -> Array[@endpoint.Endpoint]
+pub fn endpoints(HostState, HostConnection, @engine.EngineManager, (@protocol.SkillChange) -> Unit) -> Array[@endpoint.Endpoint]
 
 pub async fn frontend_entry_path(@openseek_desktop/backend/resources.Resources) -> String
 

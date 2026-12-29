@@ -15,7 +15,7 @@ fn other_device() -> @skills.Library {
 
 ///|
 fn input(
-  installed~ : Array[@skills.InstalledItem] = [],
+  installed~ : Array[@skills.Installation] = [],
   library~ : @skills.Library = @skills.Host(@interop.ChannelId::Local),
 ) -> @skills.Input {
   let key = match library {
@@ -25,6 +25,13 @@ fn input(
   {
     library,
     installed,
+    available_skills: if installed.is_empty() {
+      [market_item()]
+    } else {
+      []
+    },
+    catalog_error: None,
+    refreshing: false,
     choices: [{ value: library, key, label: key, available: true, }],
     locale: English,
   }
@@ -34,86 +41,63 @@ fn input(
 fn market_item(
   version~ : String = "1.0.0",
   module_name~ : String = "acme/widget",
-) -> @skills.MarketItem {
+) -> @skills.Skill[@skills.RegistryRef] {
   {
     name: module_name,
-    module_name,
-    version,
+    registry: { module_name, version, },
     description: "Build widgets fast.",
-    author: "acme",
-    repository: "",
+  }
+}
+
+///|
+fn installed_widget(
+  version~ : String = "1.0.0",
+  can_update~ : Bool = false,
+) -> @skills.Installation {
+  {
+    id: "acme-widget",
+    skill: {
+      name: "widget",
+      description: "",
+      registry: Some({ module_name: "acme/widget", version, }),
+    },
+    management: Manageable,
+    market: Some(market_item()),
+    can_update,
+    enabled: true,
   }
 }
 
 ///|
 test "a duplicate refresh while loading is a no-op" {
-  let (_, opened) = @skills.State::empty().opening(emit(), input())
-  let (_, ready, _) = opened.handle(
-    emit(),
-    @skills.CatalogLoaded(library=@skills.Host(@interop.ChannelId::Local), items=[
-      market_item(),
-    ]),
-    input(),
-  )
-  let (_, refreshed, _) = ready.handle(emit(), @skills.RefreshCatalog, input())
-  let (_, duplicate, _) = refreshed.handle(
+  let ready = @skills.State::empty()
+  let (_, refreshed, outcome) = ready.handle(
     emit(),
     @skills.RefreshCatalog,
     input(),
   )
+  assert_true(
+    outcome is Some(LibraryRefresh(library)) && library == input().library,
+  )
+  let (_, duplicate, repeated) = refreshed.handle(
+    emit(),
+    @skills.RefreshCatalog,
+    { ..input(), refreshing: true, },
+  )
   assert_true(duplicate == refreshed)
-}
-
-///|
-test "catalog completions cannot cross a device focus switch" {
-  let (_, local_loading) = @skills.State::empty().opening(emit(), input())
-  let remote_input = input(library=other_device())
-  let (_, remote_loading) = local_loading.opening(emit(), remote_input)
-
-  // Opening on the new device replaces the loading owner and issues that
-  // device's request; neither kind of completion from the old device lands.
-  assert_false(remote_loading == local_loading)
-  let (_, ignored_loaded, _) = remote_loading.handle(
-    emit(),
-    @skills.CatalogLoaded(library=@skills.Host(@interop.ChannelId::Local), items=[
-      market_item(),
-    ]),
-    remote_input,
-  )
-  assert_true(ignored_loaded == remote_loading)
-  let (_, ignored_failed, _) = ignored_loaded.handle(
-    emit(),
-    @skills.CatalogFailed(
-      library=@skills.Host(@interop.ChannelId::Local),
-      message="old host offline",
-    ),
-    remote_input,
-  )
-  assert_true(ignored_failed == remote_loading)
-
-  let (_, ready, _) = ignored_failed.handle(
-    emit(),
-    @skills.CatalogLoaded(library=other_device(), items=[market_item()]),
-    remote_input,
-  )
-  assert_false(ready == remote_loading)
+  assert_true(repeated is None)
 }
 
 ///|
 test "an install marks its entry busy exactly once" {
-  let (_, ready, _) = @skills.State::empty().handle(
-    emit(),
-    @skills.CatalogLoaded(library=@skills.Host(@interop.ChannelId::Local), items=[
-      market_item(),
-    ]),
-    input(),
-  )
+  let ready = @skills.State::empty()
   let (_, busy, outcome) = ready.handle(
     emit(),
     @skills.Install(market_item()),
     input(),
   )
   assert_true(outcome is None)
+  assert_false(busy == ready)
 
   // A second click while in flight is a no-op.
   let (_, again, _) = busy.handle(
@@ -125,14 +109,8 @@ test "an install marks its entry busy exactly once" {
 }
 
 ///|
-test "a settled install releases its entry and asks for a library re-read" {
-  let (_, ready, _) = @skills.State::empty().handle(
-    emit(),
-    @skills.CatalogLoaded(library=@skills.Host(@interop.ChannelId::Local), items=[
-      market_item(),
-    ]),
-    input(),
-  )
+test "a settled install releases its entry and reports the installed record" {
+  let ready = @skills.State::empty()
   let (_, busy, _) = ready.handle(
     emit(),
     @skills.Install(market_item()),
@@ -140,17 +118,14 @@ test "a settled install releases its entry and asks for a library re-read" {
   )
   let (_, done, outcome) = busy.handle(
     emit(),
-    @skills.ActionDone(
-      library=@skills.Host(@interop.ChannelId::Local),
-      action=@skills.Installing(source="acme/widget@1.0.0"),
-      error=None,
-    ),
+    @skills.ActionDone(request=1, result=Ok(Upsert(installed_widget()))),
     input(),
   )
-  guard outcome is Some(LibraryChanged(library~)) else {
+  guard outcome is Some(LibraryChanged(library~, change=Upsert(item))) else {
     fail("a successful install should report the library change")
   }
   assert_true(library == @skills.Host(@interop.ChannelId::Local))
+  assert_true(item == installed_widget())
 
   // A failure surfaces as the page's notice instead, and reports nothing.
   let (_, retried, _) = done.handle(
@@ -160,11 +135,7 @@ test "a settled install releases its entry and asks for a library re-read" {
   )
   let (_, failed, failure_outcome) = retried.handle(
     emit(),
-    @skills.ActionDone(
-      library=@skills.Host(@interop.ChannelId::Local),
-      action=@skills.Installing(source="acme/widget@1.0.0"),
-      error=Some("digest mismatch"),
-    ),
+    @skills.ActionDone(request=2, result=Err("digest mismatch")),
     input(),
   )
   assert_true(failure_outcome is None)
@@ -173,13 +144,7 @@ test "a settled install releases its entry and asks for a library re-read" {
 
 ///|
 test "a result from another device settles without a local outcome" {
-  let (_, ready, _) = @skills.State::empty().handle(
-    emit(),
-    @skills.CatalogLoaded(library=@skills.Host(@interop.ChannelId::Local), items=[
-      market_item(),
-    ]),
-    input(),
-  )
+  let ready = @skills.State::empty()
   let (_, busy, _) = ready.handle(
     emit(),
     @skills.Install(market_item()),
@@ -187,11 +152,7 @@ test "a result from another device settles without a local outcome" {
   )
   let (_, settled, outcome) = busy.handle(
     emit(),
-    @skills.ActionDone(
-      library=other_device(),
-      action=@skills.Installing(source="acme/widget@1.0.0"),
-      error=Some("digest mismatch"),
-    ),
+    @skills.ActionDone(request=1, result=Err("digest mismatch")),
     input(),
   )
   // The busy entry is still released — the request is over either way — but
@@ -201,18 +162,33 @@ test "a result from another device settles without a local outcome" {
 }
 
 ///|
+test "enable and disable are optimistic only in the pending library and roll back on failure" {
+  let library = @skills.Host(@interop.ChannelId::Local)
+  for enabled in [true, false] {
+    let skill = { ..installed_widget(), enabled, }
+    let installed = [skill]
+    let env = input(library~, installed~)
+    let (_, busy, _) = @skills.State::empty().handle(
+      emit(),
+      @skills.ToggleEnabled(skill.id),
+      env,
+    )
+    let optimistic = { ..skill, enabled: !enabled, }
+    assert_true(busy.effective_installed(library, installed) == [optimistic])
+    assert_true(busy.effective_installed(other_device(), installed) == [skill])
+    let (_, failed, outcome) = busy.handle(
+      emit(),
+      @skills.ActionDone(request=1, result=Err("permission denied")),
+      env,
+    )
+    assert_true(outcome is None)
+    assert_true(failed.effective_installed(library, installed) == [skill])
+  }
+}
+
+///|
 test "uninstall is keyed by the library id and deduplicated" {
-  let installed : Array[@skills.InstalledItem] = [
-    {
-      id: "acme-widget",
-      name: "widget",
-      description: "",
-      source: "acme/widget@1.0.0",
-      registry: Some({ module_name: "acme/widget", }),
-      builtin: false,
-      enabled: true,
-    },
-  ]
+  let installed = [installed_widget()]
   let (_, busy, _) = @skills.State::empty().handle(
     emit(),
     @skills.Uninstall(installed[0]),
@@ -228,63 +204,61 @@ test "uninstall is keyed by the library id and deduplicated" {
 
 ///|
 test "installed skill replies decode, with name falling back to id" {
-  let items = @skills.installed_from_reply(
-    InstalledSkills(
-      [
-        {
-          id: "acme-widget",
-          name: "widget",
-          description: "Build widgets fast.",
-          source: "acme/widget@1.0.0",
-          registry: Some({ module_name: "acme/widget", }),
-          builtin: true,
-          enabled: true,
-        },
-        {
-          id: "handmade",
-          name: "",
-          description: "",
-          source: "",
-          registry: None,
-          builtin: false,
-          enabled: true,
-        },
-        {
-          id: "",
-          name: "no-id",
-          description: "",
-          source: "",
-          registry: None,
-          builtin: false,
-          enabled: true,
-        },
-      ],
-      builtin_errors=[],
-    ),
-  )
-  guard items is [widget, handmade] else {
-    fail("expected two installed items")
-  }
+  let widget = @skills.installation({
+    item: {
+      id: "acme-widget",
+      name: "widget",
+      description: "Build widgets fast.",
+      source: "acme/widget@1.0.0",
+      registry: Some({ module_name: "acme/widget", }),
+      builtin: false,
+      enabled: true,
+    },
+    management: Manageable,
+    market: Some({
+      name: "acme/widget",
+      module_name: "acme/widget",
+      version: "2.0.0",
+      description: "Build widgets fast.",
+      author: "acme",
+      repository: "https://example.com/acme/widget",
+    }),
+    installed_version: Some("1.0.0"),
+    can_update: true,
+  })
+  let handmade = @skills.installation({
+    installed_version: None,
+    item: {
+      id: "handmade",
+      name: "",
+      description: "",
+      source: "",
+      registry: None,
+      builtin: false,
+      enabled: true,
+    },
+    management: ToggleOnly,
+    market: None,
+    can_update: false,
+  })
   assert_eq(widget.id, "acme-widget")
-  assert_true(widget.builtin)
-  assert_false(handmade.builtin)
-  assert_eq(widget.name, "widget")
-  assert_eq(widget.source, "acme/widget@1.0.0")
-  assert_eq(handmade.name, "handmade")
-  assert_eq(handmade.source, "")
+  assert_true(widget.management is Manageable)
+  assert_true(widget.market == Some(market_item(version="2.0.0")))
+  assert_true(widget.can_update)
+  assert_true(handmade.management is ToggleOnly)
+  assert_eq(widget.skill.name, "widget")
+  guard widget.skill.registry is Some(registry) else {
+    fail("expected the installed widget's registry reference")
+  }
+  assert_eq(registry.module_name, "acme/widget")
+  assert_eq(registry.version, "1.0.0")
+  assert_eq(handmade.skill.name, "handmade")
+  assert_true(handmade.skill.registry is None)
 }
 
 ///|
 test "an install blocks uninstall after a library refresh until completion" {
-  let skill : @skills.InstalledItem = {
-    id: "acme-widget",
-    name: "widget",
-    description: "",
-    source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", }),
-    builtin: false,
-    enabled: true,
-  }
+  let skill = installed_widget()
   let initial = @skills.State::empty()
   let (_, busy, _) = initial.handle(
     emit(),
@@ -300,11 +274,7 @@ test "an install blocks uninstall after a library refresh until completion" {
   let refreshed = input(installed=[skill])
   let (_, blocked, _) = busy.handle(emit(), @skills.Uninstall(skill), refreshed)
   assert_true(blocked == busy)
-  let completion = @skills.ActionDone(
-    library=@skills.Host(@interop.ChannelId::Local),
-    action=@skills.Installing(source=skill.source),
-    error=None,
-  )
+  let completion = @skills.ActionDone(request=1, result=Ok(Upsert(skill)))
   let (_, done, _) = blocked.handle(emit(), completion, refreshed)
   let (_, done_again, _) = blocked.handle(emit(), completion, refreshed)
   assert_true(done == done_again)
@@ -318,15 +288,7 @@ test "an install blocks uninstall after a library refresh until completion" {
 
 ///|
 test "an uninstall retains its source after removal and releases only itself" {
-  let skill : @skills.InstalledItem = {
-    id: "acme-widget",
-    name: "widget",
-    description: "",
-    source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", }),
-    builtin: false,
-    enabled: true,
-  }
+  let skill = installed_widget()
   let initial = @skills.State::empty()
   let before = input(installed=[skill])
   let (_, busy, _) = initial.handle(emit(), @skills.Uninstall(skill), before)
@@ -351,29 +313,47 @@ test "an uninstall retains its source after removal and releases only itself" {
   assert_true(duplicate == busy)
   // An unrelated skill remains actionable, and finishing it cannot release this one.
   let other = market_item(module_name="acme/other")
+  let available = { ..input(), available_skills: [market_item(), other], }
   let (_, concurrent, _) = blocked.handle(
     emit(),
     @skills.Install(other),
-    input(),
+    available,
   )
   assert_false(concurrent == blocked)
   let (_, other_done, _) = concurrent.handle(
     emit(),
     @skills.ActionDone(
-      library=@skills.Host(@interop.ChannelId::Local),
-      action=@skills.Installing(source="acme/other@1.0.0"),
-      error=None,
+      request=2,
+      result=Ok(
+        Upsert({
+          ..skill,
+          id: "acme-other",
+          market: Some(other),
+          skill: {
+            name: "other",
+            description: other.description,
+            registry: Some(other.registry),
+          },
+        }),
+      ),
     ),
     input(),
   )
-  assert_true(other_done == busy)
+  let (_, still_blocked, _) = other_done.handle(
+    emit(),
+    @skills.Install(market_item()),
+    input(),
+  )
+  assert_true(still_blocked == other_done)
+  let (_, retry_other, _) = other_done.handle(
+    emit(),
+    @skills.Install(other),
+    available,
+  )
+  assert_false(retry_other == other_done)
   let (_, done, outcome) = other_done.handle(
     emit(),
-    @skills.ActionDone(
-      library=@skills.Host(@interop.ChannelId::Local),
-      action=@skills.Uninstalling(source=skill.source, id=skill.id),
-      error=Some("cleanup failed"),
-    ),
+    @skills.ActionDone(request=1, result=Err("cleanup failed")),
     input(),
   )
   assert_true(outcome is None)
@@ -387,15 +367,7 @@ test "an uninstall retains its source after removal and releases only itself" {
 
 ///|
 test "detail navigation preserves library errors without mutating state" {
-  let skill : @skills.InstalledItem = {
-    id: "acme-widget",
-    name: "widget",
-    description: "",
-    source: "acme/widget@1.0.0",
-    registry: Some({ module_name: "acme/widget", }),
-    builtin: false,
-    enabled: true,
-  }
+  let skill = installed_widget()
   let clean = @skills.State::empty()
   let failed = clean.with_library_error("library unreadable")
   for
@@ -418,33 +390,64 @@ fn cloud_library(epoch~ : Int32 = 1) -> @skills.Library {
 }
 
 ///|
-fn builtin_widget() -> @skills.InstalledItem {
-  {
-    id: "acme-widget",
-    name: "widget",
-    description: "",
-    source: "acme/widget@0.9.0",
-    registry: Some({ module_name: "acme/widget", }),
-    enabled: true,
-    builtin: true,
+test "Cloud enablement is independent of the update button" {
+  let skill = installed_widget(version="0.9.0", can_update=true)
+  let env = input(library=cloud_library(), installed=[skill])
+  let ready = @skills.State::empty()
+  let update = @skills.Update(market_item())
+  let toggle = @skills.ToggleEnabled(skill.id)
+  for (first, second) in [(update, toggle), (toggle, update)] {
+    let (_, busy, _) = ready.handle(emit(), first, env)
+    assert_false(busy == ready)
+    let (_, next, outcome) = busy.handle(emit(), second, env)
+    assert_false(next == busy)
+    assert_true(outcome is None)
+    assert_true(
+      next.effective_installed(env.library, env.installed) ==
+      [{ ..skill, enabled: !skill.enabled, }],
+    )
   }
 }
 
 ///|
+test "revoking and re-adding a device fences off its outstanding write" {
+  let env = input(library=other_device())
+  let install = @skills.Install(market_item())
+  let (_, busy, _) = @skills.State::empty().handle(emit(), install, env)
+  let (_, again, _) = busy.retain_libraries([]).handle(emit(), install, env)
+  let change = @skills.Change::Upsert(installed_widget())
+  let (_, stale, outcome) = again.handle(
+    emit(),
+    @skills.ActionDone(request=1, result=Ok(change)),
+    env,
+  )
+  assert_true(stale == again)
+  assert_true(outcome is None)
+  let (_, done, current) = stale.handle(
+    emit(),
+    @skills.ActionDone(request=2, result=Ok(change)),
+    env,
+  )
+  assert_true(
+    current is Some(LibraryChanged(library~, change=Upsert(_))) &&
+    library == env.library,
+  )
+  let (_, retry, _) = done.handle(emit(), install, env)
+  assert_false(retry == done)
+}
+
+///|
 test "Host and Cloud built-ins offer no enablement, update, or uninstall" {
+  let builtin = { ..installed_widget(version="0.9.0"), management: Fixed, }
   for library in [cloud_library(), @skills.Host(@interop.ChannelId::Local)] {
-    let env = input(library~, installed=[builtin_widget()])
-    let (_, ready, _) = @skills.State::empty().handle(
-      emit(),
-      @skills.CatalogLoaded(library~, items=[market_item()]),
-      env,
-    )
+    let env = input(library~, installed=[builtin])
+    let ready = @skills.State::empty()
     for
       msg in [
         @skills.ToggleEnabled("acme-widget"),
         @skills.Install(market_item()),
         @skills.Update(market_item()),
-        @skills.Uninstall(builtin_widget()),
+        @skills.Uninstall(builtin),
       ] {
       let (_, after, outcome) = ready.handle(emit(), msg, env)
       assert_true(after == ready)
@@ -457,13 +460,23 @@ test "Host and Cloud built-ins offer no enablement, update, or uninstall" {
 test "Cloud replies cannot cross an account change" {
   let first = input(library=cloud_library(epoch=1))
   let second = input(library=cloud_library(epoch=2))
-  let (_, opened) = @skills.State::empty().opening(emit(), first)
-  let (_, stale, _) = opened.handle(
+  let opened = @skills.State::empty().opening(first)
+  assert_true(opened.selection() == Some(first.library))
+  let (_, busy, _) = opened.handle(
     emit(),
-    @skills.CatalogLoaded(library=cloud_library(epoch=1), items=[market_item()]),
+    @skills.Install(market_item()),
+    first,
+  )
+  assert_false(busy == opened)
+  let retained = busy.retain_libraries([second.library])
+  assert_true(retained.selection() is None)
+  let (_, stale, outcome) = retained.handle(
+    emit(),
+    @skills.ActionDone(request=1, result=Ok(Upsert(installed_widget()))),
     second,
   )
-  assert_true(stale == opened)
+  assert_true(stale == retained)
+  assert_true(outcome is None)
 }
 
 ///|

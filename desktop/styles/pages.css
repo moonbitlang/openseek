@@ -579,7 +579,7 @@ button.archived-chat-open:hover .archived-chat-title {
 .skill-row {
   position: relative;
   display: grid;
-  grid-template: auto 1fr auto / minmax(0, 1fr);
+  grid-template: auto 1fr / minmax(0, 1fr);
   align-items: start;
   gap: var(--space-3);
   padding: var(--space-5);
@@ -588,24 +588,29 @@ button.archived-chat-open:hover .archived-chat-title {
 }
 
 .skill-footer {
-  justify-content: space-between;
+  min-height: 2rem;
+  justify-content: flex-end;
   align-self: end;
 }
 
 .skill-row>.skill-header .skill-menu-trigger,
-.skill-footer>.skill-actions,
 .skill-footer>.skill-action {
   position: relative;
 }
 
-.skill-footer>.skill-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  max-width: 100%;
+.skill-footer .skill-badge {
+  align-self: flex-end;
+  --badge-offset: calc(var(--radius-surface) - var(--radius-inline) - var(--space-5) - 1px);
+  margin-inline-start: var(--badge-offset);
+  margin-block-end: var(--badge-offset);
+  margin-inline-end: auto;
 }
 
-.skill-footer>.skill-meta {
-  flex: 1 1 3rem;
+.skill-name,
+.skill-detail-header h2 {
+  font-family: var(--font-family-mono);
+  font-weight: var(--font-weight-regular);
+  overflow-wrap: anywhere;
 }
 
 .skill-header {
@@ -623,16 +628,10 @@ button.archived-chat-open:hover .archived-chat-title {
   min-width: 0;
 }
 
-.skill-detail-header .skill-title {
-  flex: 1;
-}
-
 .skill-name {
   min-width: 0;
   color: var(--color-text-primary);
   font-size: var(--font-size-emphasis);
-  font-weight: var(--font-weight-heading);
-  overflow-wrap: anywhere;
 }
 
 .skill-desc {
@@ -646,20 +645,6 @@ button.archived-chat-open:hover .archived-chat-title {
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   overflow-wrap: anywhere;
-}
-
-.skill-meta {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  overflow-wrap: anywhere;
-}
-
-.skill-name,
-.skill-footer .skill-meta {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .skill-action {
@@ -689,18 +674,6 @@ button.archived-chat-open:hover .archived-chat-title {
   border-radius: var(--radius-surface);
 }
 
-.skill-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  flex-shrink: 0;
-}
-
-.skill-installed-actions {
-  display: grid;
-  grid-template-columns: 44px 32px;
-}
-
 .skill-menu-trigger {
   display: inline-flex;
   align-items: center;
@@ -715,35 +688,13 @@ button.archived-chat-open:hover .archived-chat-title {
   transform: rotate(90deg);
 }
 
-.skill-operation {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-}
-
-.skill-builtin-badge,
-.skill-update-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+.skill-badge {
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-inline);
   font-size: var(--font-size-xs);
   white-space: nowrap;
-}
-
-.skill-builtin-badge {
   color: var(--color-text-muted);
   background: var(--color-bg-subtle);
-}
-
-.skill-update-badge {
-  color: var(--color-success);
-  background: color-mix(in srgb, var(--color-success) 10%, var(--color-bg-surface));
-}
-
-.skill-update-badge>.icon {
-  width: 12px;
-  height: 12px;
 }
 
 .skill-preview {
@@ -775,80 +726,12 @@ button.archived-chat-open:hover .archived-chat-title {
   line-height: var(--line-height-relaxed);
 }
 
-.skill-metadata {
-  margin-bottom: var(--space-7);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-surface);
-  background: var(--color-bg-subtle);
-  overflow: hidden;
-}
-
-.skill-metadata-title {
-  padding: var(--space-5) 1rem var(--space-5);
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-heading);
-}
-
-.skill-metadata-scroll {
-  overflow-x: auto;
-}
-
-.skill-metadata-table {
-  width: 100%;
-  min-width: 460px;
-  margin: 0;
-  border: 0;
-  border-collapse: collapse;
-  table-layout: auto;
-  background: var(--color-bg-surface);
-  font-size: var(--font-size-sm);
-}
-
-.skill-metadata-table th,
-.skill-metadata-table td {
-  padding: var(--space-5) 1rem;
-  border: 1px solid var(--color-divider);
-  line-height: var(--line-height-normal);
-  text-align: left;
-  vertical-align: top;
-}
-
-.skill-metadata-table th {
-  width: 1%;
-  color: var(--color-text-muted);
-  font-family: var(--font-family-mono);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-  text-align: center;
-  vertical-align: middle;
-}
-
-.skill-metadata-table tbody td {
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
 .skill-detail-page>*+* {
   margin-top: var(--space-7);
 }
 
 .skill-detail-header>*+* {
   margin-top: var(--space-4);
-}
-
-.skill-detail-header h2 {
-  overflow-wrap: anywhere;
-}
-
-.skill-detail-meta {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.skill-detail-action {
-  justify-self: start;
 }
 
 .skill-file-bar {
@@ -987,15 +870,6 @@ button.archived-chat-open:hover .archived-chat-title {
 
 .skill-detail-description {
   color: var(--color-text-secondary);
-}
-
-.skill-detail-header .skill-header,
-.skill-detail-header .skill-actions {
-  flex-wrap: wrap;
-}
-
-.skill-detail-header .skill-title {
-  flex-basis: 12rem;
 }
 
 .pill {

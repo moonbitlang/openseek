@@ -323,7 +323,7 @@ pub(all) struct Input {
   cloud_access : @cloud_client.Access?
   // Cloud sessions restore unsent attachments with the draft.
   staged_attachments : Array[@protocol.AttachmentSource]
-  installed_skills : Array[@skills.InstalledItem]
+  installed_skills : Array[@skills.Installation]
   context_generation : Int32
   submission_sequence : Int32
   // Detach an unacknowledged prompt from the live editor while its async

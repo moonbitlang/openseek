@@ -381,8 +381,12 @@ fn Entry::completion_for(
     SlashCommands(trigger) => Some(self.slash_completion(input, trigger))
     SkillMentions => {
       let items = [
-        for skill in input.installed_skills if skill.enabled &&
-        trigger.matches([skill.name, skill.description]) => {
+        for installation in input.installed_skills if installation.enabled &&
+        trigger.matches([
+          installation.skill.name,
+          installation.skill.description,
+        ]) => {
+          let skill = installation.skill
           CompletionItem::{
             label: "$\{skill.name}",
             choice: AddMention(

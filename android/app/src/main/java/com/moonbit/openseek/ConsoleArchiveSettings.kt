@@ -3,7 +3,6 @@ package com.moonbit.openseek
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -11,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
@@ -81,20 +79,7 @@ private fun ArchiveSearch(filter: ArchiveFilter, onEdit: (String, String) -> Uni
             onEdit(filter.id, next.text)
         }
     }
-    OutlinedTextField(
-        value = value, onValueChange = ::change, singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(filter.label) },
-        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        trailingIcon = {
-            if (value.text.isNotEmpty()) {
-                IconButton(onClick = { change(TextFieldValue()) }) {
-                    Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search))
-                }
-            }
-        },
-    )
+    ConsoleSearchField(value, ::change, placeholder = filter.label)
 }
 
 @Composable
