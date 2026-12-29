@@ -6,6 +6,7 @@ pub struct ControlInput {
   task_id : String
   key : String
   operation : ControlOperation
+  pdf_edits : Array[@mention_context.PdfManualEdit]
   draft : @composer.Draft?
   source : @composer.Draft?
   attachments : Array[@protocol.AttachmentSource]
@@ -45,7 +46,12 @@ fn control_draft(content : @wire.Content) -> @composer.Draft {
         mentions: parsed.mentions.map(ref_ => { ref_, range: None, }),
         images,
       }
-    None => { task: text, mentions: [], images, }
+    None =>
+      {
+        task: @mention_context.strip_pdf_manual_edits(text),
+        mentions: [],
+        images,
+      }
   }
 }
 
@@ -53,7 +59,7 @@ fn control_draft(content : @wire.Content) -> @composer.Draft {
 fn format_control_text(text : String) -> String {
   match @mention_context.parse(text) {
     Some(parsed) => parsed.display_text()
-    None => text
+    None => @mention_context.strip_pdf_manual_edits(text)
   }
 }
 
@@ -240,11 +246,7 @@ fn Conversation::acknowledge_control(
         input
       }
     }),
-    pdf_manual_edits: match input.operation {
-      Steer(content~, ..) | QueueAdd(content~, ..) | QueueEdit(content~, ..) =>
-        self.remaining_pdf_edits(content)
-      _ => self.pdf_manual_edits
-    },
+    pdf_manual_edits: self.remaining_pdf_edits(input.pdf_edits),
     submission_sequence: self.submission_sequence +
     (if consumes_draft { 1 } else { 0 }),
     initial_submission: if consumes_draft &&
@@ -516,6 +518,10 @@ fn State::begin_control(
     task_id,
     key,
     operation,
+    pdf_edits: match operation {
+      Steer(..) | QueueAdd(..) | QueueEdit(..) => conversation.pdf_manual_edits
+      _ => []
+    },
     draft,
     source: conversation.initial_submission,
     attachments,

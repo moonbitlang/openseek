@@ -42,12 +42,9 @@ pub(all) struct PdfDraft {
 ///|
 #derive(Debug)
 pub(all) struct PdfHistoryEntry {
-  page : Int32
+  edit : @mention_context.PdfManualEdit
   bytes : Bytes
   typst_patches : Array[@protocol.PdfTypstFilePatch]
-  original_text : String
-  edited_text : String
-  fallback_sources : Array[String]
 }
 
 ///|
@@ -57,36 +54,14 @@ fn pdf_bytes_equal(left : Bytes, right : Bytes) -> Bool {
 
 ///|
 pub impl Eq for PdfHistoryEntry with fn equal(self, other) {
-  if physical_equal(self, other) {
-    return true
-  }
-  let {
-    page,
-    bytes,
-    typst_patches,
-    original_text,
-    edited_text,
-    fallback_sources,
-  } = self
-  let {
-    page: other_page,
-    bytes: other_bytes,
-    typst_patches: other_typst_patches,
-    original_text: other_original_text,
-    edited_text: other_edited_text,
-    fallback_sources: other_fallback_sources,
-  } = other
-  page == other_page &&
-  original_text == other_original_text &&
-  edited_text == other_edited_text &&
-  pdf_bytes_equal(bytes, other_bytes) &&
+  physical_equal(self, other) ||
   (
-    physical_equal(typst_patches, other_typst_patches) ||
-    typst_patches == other_typst_patches
-  ) &&
-  (
-    physical_equal(fallback_sources, other_fallback_sources) ||
-    fallback_sources == other_fallback_sources
+    self.edit == other.edit &&
+    pdf_bytes_equal(self.bytes, other.bytes) &&
+    (
+      physical_equal(self.typst_patches, other.typst_patches) ||
+      self.typst_patches == other.typst_patches
+    )
   )
 }
 

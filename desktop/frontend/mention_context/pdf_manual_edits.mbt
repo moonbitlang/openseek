@@ -1,8 +1,5 @@
-// Implicit `<pdf_manual_edits>` context prepended to the next outgoing prompt
-// when an in-place edit on a Typst-backed PDF could not be written back to its
-// `.typ` source directly. Kept invisible in user chat bubbles, sidebar previews,
-// and session titles while ensuring the model incorporates those edits before
-// modifying or recompiling the `.typ` source.
+// Carry saved PDF text changes into the next prompt unless their source
+// update was confirmed. Keep the envelope out of user-visible messages.
 
 ///|
 #derive(Eq, Debug)
@@ -10,18 +7,65 @@ pub(all) struct PdfManualEdit {
   pdf : String
   typst_sources : Array[String]
   page : Int32
+  block_id : String?
   original : String
   updated : String
 }
 
 ///|
-const PdfManualEditsHeader : String = "The user manually modified text directly in the PDF preview panel, and these edits could not be written back to the Typst source automatically. Before editing or recompiling the Typst source, incorporate these text updates so they are not overwritten:"
+/// Only pending edits go into prompts. A confirmed source write can also
+/// settle a previous pending edit of the same passage.
+#derive(Eq, Debug)
+pub(all) enum PdfEditUpdate {
+  Pending(PdfManualEdit)
+  Synced(PdfManualEdit)
+}
 
 ///|
-let pdf_manual_edit_line_pattern : Regex = re"^<pdf_edit pdf=\"(?<pdf>[^\"]*)\" typst=\"(?<typst>[^\"]*)\" page=\"(?<page>[0-9]+)\" original=\"(?<original>[^\"]*)\" updated=\"(?<updated>[^\"]*)\"/>$"
+fn PdfManualEdit::continues(
+  self : PdfManualEdit,
+  prior : PdfManualEdit,
+) -> Bool {
+  self.pdf == prior.pdf &&
+  self.page == prior.page &&
+  self.block_id is Some(_) &&
+  self.block_id == prior.block_id &&
+  self.original == prior.updated
+}
 
 ///|
-/// Compose one new PDF fallback transition `(original -> updated)` onto the
+pub fn PdfEditUpdate::apply(
+  self : PdfEditUpdate,
+  edits : Array[PdfManualEdit],
+) -> Array[PdfManualEdit] {
+  match self {
+    Pending(edit) => compose_pdf_manual_edit(edits, edit)
+    Synced(edit) => {
+      // A submission can separate consecutive edits to one block.
+      let remaining = edits.copy()
+      let mut current = edit
+      for i = edits.length() - 1; i >= 0; i = i - 1 {
+        if current.continues(edits[i]) {
+          current = edits[i]
+          ignore(remaining.remove(i))
+        }
+      }
+      remaining
+    }
+  }
+}
+
+///|
+const PdfManualEditsHeader : String = "The user edited text in the PDF preview. Source updates are unconfirmed. Before regenerating an affected PDF, check its source if available and preserve these edits. Any listed source paths are hints."
+
+///|
+const LegacyPdfManualEditsHeader : String = "The user manually modified text directly in the PDF preview panel, and these edits could not be written back to the Typst source automatically. Before editing or recompiling the Typst source, incorporate these text updates so they are not overwritten:"
+
+///|
+let pdf_manual_edit_line_pattern : Regex = re"^<pdf_edit pdf=\"(?<pdf>[^\"]*)\"(?: typst=\"(?<typst>[^\"]*)\")? page=\"(?<page>[0-9]+)\"(?: block=\"(?<block>[^\"]*)\")? original=\"(?<original>[^\"]*)\" updated=\"(?<updated>[^\"]*)\"/>$"
+
+///|
+/// Compose one new PDF text transition `(original -> updated)` onto the
 /// unsent queue. Sequential edits to the same passage coalesce (`A -> B` then
 /// `B -> C` becomes `A -> C`), and reverting back to `A` cancels the entry out.
 pub fn compose_pdf_manual_edit(
@@ -34,9 +78,7 @@ pub fn compose_pdf_manual_edit(
   let result = existing.copy()
   for i = result.length() - 1; i >= 0; i = i - 1 {
     let cur = result[i]
-    if cur.pdf == next.pdf &&
-      cur.page == next.page &&
-      cur.updated == next.original {
+    if next.continues(cur) {
       let typst_sources = if next.typst_sources.is_empty() {
         cur.typst_sources
       } else {
@@ -81,11 +123,18 @@ pub fn prepend_pdf_manual_edits(
   out <+ "\{PdfManualEditsHeader}\n"
   for edit in edits {
     let pdf = MentionAttribute::encode(edit.pdf).wire
-    let typst = MentionAttribute::encode(edit.typst_sources.join(", ")).wire
+    out <+ "<pdf_edit pdf=\"\{pdf}\""
+    if !edit.typst_sources.is_empty() {
+      let typst = MentionAttribute::encode(edit.typst_sources.join(", ")).wire
+      out <+ " typst=\"\{typst}\""
+    }
+    out <+ " page=\"\{edit.page}\""
+    if edit.block_id is Some(id) {
+      out <+ " block=\"\{MentionAttribute::encode(id).wire}\""
+    }
     let original = MentionAttribute::encode(edit.original).wire
     let updated = MentionAttribute::encode(edit.updated).wire
-    out <+
-      "<pdf_edit pdf=\"\{pdf}\" typst=\"\{typst}\" page=\"\{edit.page}\" original=\"\{original}\" updated=\"\{updated}\"/>\n"
+    out <+ " original=\"\{original}\" updated=\"\{updated}\"/>\n"
   }
   out <+ "</pdf_manual_edits>"
   if prompt.is_empty() {
@@ -113,7 +162,7 @@ pub fn split_pdf_manual_edits(
   let lines = normalized.split("\n").map(line => line.to_owned()).collect()
   guard lines.length() >= 4 &&
     lines[0] == "<pdf_manual_edits>" &&
-    lines[1] == PdfManualEditsHeader &&
+    (lines[1] == PdfManualEditsHeader || lines[1] == LegacyPdfManualEditsHeader) &&
     lines[2:].search("</pdf_manual_edits>") is Some(rel_close) else {
     return ([], content)
   }
@@ -123,7 +172,6 @@ pub fn split_pdf_manual_edits(
   for line in lines[2:close_idx] {
     guard pdf_manual_edit_line_pattern.execute(line) is Some(matched) &&
       matched.named_group("pdf") is Some(pdf) &&
-      matched.named_group("typst") is Some(typst_raw) &&
       matched.named_group("page") is Some(page_raw) &&
       matched.named_group("original") is Some(original) &&
       matched.named_group("updated") is Some(updated) else {
@@ -131,7 +179,9 @@ pub fn split_pdf_manual_edits(
     }
     let page = @string.parse_int(page_raw) catch { _ => return ([], content) }
     guard page >= 1 else { return ([], content) }
-    let decoded_typst = MentionAttribute::decode(typst_raw.to_owned())
+    let decoded_typst = matched
+      .named_group("typst")
+      .map_or("", raw => MentionAttribute::decode(raw.to_owned()))
     let typst_sources = if decoded_typst.is_empty() {
       []
     } else {
@@ -145,6 +195,9 @@ pub fn split_pdf_manual_edits(
       pdf: MentionAttribute::decode(pdf.to_owned()),
       typst_sources,
       page,
+      block_id: matched
+      .named_group("block")
+      .map(id => MentionAttribute::decode(id.to_owned())),
       original: MentionAttribute::decode(original.to_owned()),
       updated: MentionAttribute::decode(updated.to_owned()),
     })

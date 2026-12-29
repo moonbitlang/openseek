@@ -454,7 +454,7 @@ fn delegate_file_editor_update(
     before,
     ctx,
   )
-  let (panel, pdf_edits) = panel.take_pdf_manual_edits()
+  let (panel, pdf_edits) = panel.take_pdf_edit_updates()
   let mut model = model
   for (owner, edit) in pdf_edits {
     match owner {
@@ -462,10 +462,7 @@ fn delegate_file_editor_update(
         if model.find_conversation(key.channel, key.session) is Some(conv) {
           model = model.replace_conversation({
             ..conv,
-            pdf_manual_edits: @mention_context.compose_pdf_manual_edit(
-              conv.pdf_manual_edits,
-              edit,
-            ),
+            pdf_manual_edits: edit.apply(conv.pdf_manual_edits),
           })
         }
       Cloud(account~, session~) =>
@@ -473,13 +470,7 @@ fn delegate_file_editor_update(
           model.cloud.conversations.get(session) is Some(conv) {
           model = {
             ..model,
-            cloud: model.cloud.replace(session, {
-              ..conv,
-              pdf_manual_edits: @mention_context.compose_pdf_manual_edit(
-                conv.pdf_manual_edits,
-                edit,
-              ),
-            }),
+            cloud: model.cloud.replace(session, conv.with_pdf_edit(edit)),
           }
         }
     }

@@ -319,6 +319,7 @@ test "parse takes the last opener when the task text spells one" {
 test "pdf_manual_edits coalesce consecutive updates, cancel on undo, round-trip special text, and stay invisible to parse" {
   let e1 : @mention_context.PdfManualEdit = {
     pdf: "slides/deck.pdf",
+    block_id: Some("title"),
     typst_sources: ["slides/deck.typ"],
     page: 2,
     original: "Draft \"v1\" & <tag>",
@@ -366,4 +367,46 @@ test "pdf_manual_edits coalesce consecutive updates, cancel on undo, round-trip 
   )
   let user_prose = "<pdf_manual_edits>\nNot a real system header\n</pdf_manual_edits>\n\nHello"
   assert_eq(@mention_context.strip_pdf_manual_edits(user_prose), user_prose)
+}
+
+///|
+test "PDF edits without sources on different blocks cannot cancel each other" {
+  let first : @mention_context.PdfManualEdit = {
+    pdf: "report.pdf",
+    page: 1,
+    block_id: Some("left"),
+    typst_sources: [],
+    original: "A",
+    updated: "B",
+  }
+  let second = {
+    ..first,
+    block_id: Some("right"),
+    original: "B",
+    updated: "A",
+  }
+  let edits = @mention_context.compose_pdf_manual_edit([first], second)
+  assert_eq(edits, [first, second])
+  let prompt = @mention_context.prepend_pdf_manual_edits(edits, "Continue")
+  assert_false(prompt.contains("typst="))
+  assert_eq(
+    @mention_context.split_pdf_manual_edits(prompt),
+    (edits, "Continue"),
+  )
+}
+
+///|
+test "earlier PDF edit envelopes remain hidden and recoverable" {
+  let prompt =
+    #|<pdf_manual_edits>
+    #|The user manually modified text directly in the PDF preview panel, and these edits could not be written back to the Typst source automatically. Before editing or recompiling the Typst source, incorporate these text updates so they are not overwritten:
+    #|<pdf_edit pdf="deck.pdf" typst="deck.typ" page="1" original="Old" updated="New"/>
+    #|</pdf_manual_edits>
+    #|
+    #|Continue
+  let (edits, task) = @mention_context.split_pdf_manual_edits(prompt)
+  assert_eq(task, "Continue")
+  assert_eq(edits.length(), 1)
+  assert_eq(edits[0].typst_sources, ["deck.typ"])
+  assert_eq(edits[0].block_id, None)
 }
