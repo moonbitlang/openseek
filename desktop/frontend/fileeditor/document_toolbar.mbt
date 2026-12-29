@@ -804,11 +804,7 @@ fn State::office_or_pdf_document_toolbar(
   }
   let extra : Array[Json] = []
   if is_pdf {
-    extra.push(form.control("fitPage", ui(locale, PdfFitPage), PdfFitPage))
     extra.push(form.control("rotate", ui(locale, PdfRotate), PdfRotated))
-    extra.push(
-      form.control("invert", ui(locale, PdfInvertColors), PdfInvertToggled),
-    )
   } else if kind != PowerPoint {
     extra.push(
       form.control(

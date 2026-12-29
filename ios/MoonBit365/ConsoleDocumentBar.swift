@@ -316,6 +316,13 @@ struct ConsoleDocument: Decodable {
         presenter?.present(alert, animated: true)
     }
 
+    private static func isFileAction(_ id: String) -> Bool {
+        switch id {
+        case "files", "preview", "share", "download": true
+        default: false
+        }
+    }
+
     private static func extraSymbol(_ id: String) -> String? {
         switch id {
         case "share": "square.and.arrow.up"
@@ -327,9 +334,7 @@ struct ConsoleDocument: Decodable {
         case "diffLayout": "rectangle.split.2x1"
         case "modeLine", "modeToken", "modeTree": "sparkles"
         case "markHunk": "checkmark.circle"
-        case "fitPage": "arrow.up.left.and.arrow.down.right"
         case "rotate": "rotate.right"
-        case "invert": "circle.lefthalf.filled"
         case "fonts": "textformat"
         case "files": "folder"
         default: nil
@@ -345,6 +350,19 @@ struct ConsoleDocument: Decodable {
 
     private func menu(_ doc: ConsoleDocument.Tools, token: String) -> UIMenu {
         var sections: [UIMenuElement] = []
+        func extraItem(_ control: Control) -> UIAction {
+            UIAction(
+                title: control.label,
+                image: Self.extraSymbol(control.id).flatMap { UIImage(systemName: $0) },
+                attributes: control.disabled ? .disabled : []
+            ) { [weak self] _ in
+                guard self?.document?.header.token == token else { return }
+                self?.queue.enqueue(control.id)
+            }
+        }
+        let viewExtras = doc.extra.filter { !Self.isFileAction($0.id) }
+        let fileExtras = doc.extra.filter { Self.isFileAction($0.id) }
+        var viewItems: [UIMenuElement] = []
         if let zoom = doc.zoom {
             func zoomItem(_ control: Control, symbol: String, titleOverride: String? = nil) -> UIAction {
                 var attrs: UIMenuElement.Attributes = [.keepsMenuPresented]
@@ -367,7 +385,7 @@ struct ConsoleDocument: Decodable {
                     zoomItem(zoom.zoomIn, symbol: "plus.magnifyingglass")
                 ]
             ))
-            let fitAction = UIAction(
+            viewItems.append(UIAction(
                 title: zoom.fit.label,
                 image: UIImage(systemName: Self.fitSymbol(zoom.fit)),
                 attributes: zoom.fit.disabled ? .disabled : [],
@@ -375,21 +393,14 @@ struct ConsoleDocument: Decodable {
             ) { [weak self] _ in
                 guard self?.document?.header.token == token else { return }
                 self?.queue.enqueue(zoom.fit.id)
-            }
-            sections.append(UIMenu(options: .displayInline, children: [fitAction]))
+            })
         }
-        if !doc.extra.isEmpty {
-            let items = doc.extra.map { control in
-                UIAction(
-                    title: control.label,
-                    image: Self.extraSymbol(control.id).flatMap { UIImage(systemName: $0) },
-                    attributes: control.disabled ? .disabled : []
-                ) { [weak self] _ in
-                    guard self?.document?.header.token == token else { return }
-                    self?.queue.enqueue(control.id)
-                }
-            }
-            sections.append(UIMenu(options: .displayInline, children: items))
+        viewItems.append(contentsOf: viewExtras.map(extraItem))
+        if !viewItems.isEmpty {
+            sections.append(UIMenu(options: .displayInline, children: viewItems))
+        }
+        if !fileExtras.isEmpty {
+            sections.append(UIMenu(options: .displayInline, children: fileExtras.map(extraItem)))
         }
         if let warning = doc.warning {
             let label = String(localized: "Preview details")

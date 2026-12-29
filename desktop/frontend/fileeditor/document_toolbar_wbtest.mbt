@@ -39,6 +39,9 @@ test "native document controls follow the rendered PDF, retain the header on pas
   )
   assert_true(form.resolve("nextMatch", None) is None)
   assert_true(form.resolve("fit", None) is Some(PdfFitWidth))
+  assert_true(form.resolve("rotate", None) is Some(PdfRotated))
+  assert_true(form.resolve("fitPage", None) is None)
+  assert_true(form.resolve("invert", None) is None)
 
   let with_tree = { ..ready, tree_open: true, office_pages_open: true, }
   let tree_form = @mobile_shell.Form::new()

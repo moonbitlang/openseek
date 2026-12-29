@@ -342,6 +342,10 @@ internal fun ConsoleDocumentBarOverlay(
                                 )
                                 ConsoleDropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
                                     val zoom = tools.zoom
+                                    val viewExtras = tools.extra.filterNot { isDocumentFileAction(it.id) }
+                                    val fileExtras = tools.extra.filter { isDocumentFileAction(it.id) }
+                                    val hasViewSection = zoom != null || viewExtras.isNotEmpty()
+                                    val hasFileSection = fileExtras.isNotEmpty() || !tools.warning.isNullOrEmpty()
                                     if (zoom != null) {
                                         Row(
                                             modifier = Modifier
@@ -413,14 +417,25 @@ internal fun ConsoleDocumentBarOverlay(
                                                 onAction(zoom.fit.id)
                                             },
                                         )
-                                        if (tools.extra.isNotEmpty() || !tools.warning.isNullOrEmpty()) {
-                                            HorizontalDivider(
-                                                color = colors.outlineVariant,
-                                                modifier = Modifier.padding(vertical = 4.dp),
-                                            )
-                                        }
                                     }
-                                    for (control in tools.extra) {
+                                    for (control in viewExtras) {
+                                        ConsoleMenuItem(
+                                            text = { Text(control.label) },
+                                            icon = documentExtraIcon(control.id),
+                                            enabled = controlsEnabled && control.enabled,
+                                            onClick = {
+                                                menuOpen = false
+                                                onAction(control.id)
+                                            },
+                                        )
+                                    }
+                                    if (hasViewSection && hasFileSection) {
+                                        HorizontalDivider(
+                                            color = colors.outlineVariant,
+                                            modifier = Modifier.padding(vertical = 4.dp),
+                                        )
+                                    }
+                                    for (control in fileExtras) {
                                         ConsoleMenuItem(
                                             text = { Text(control.label) },
                                             icon = documentExtraIcon(control.id),
@@ -578,6 +593,11 @@ internal fun ConsoleDocumentPagingOverlay(
     }
 }
 
+private fun isDocumentFileAction(id: String): Boolean = when (id) {
+    "files", "preview", "share", "download" -> true
+    else -> false
+}
+
 private fun documentExtraIcon(id: String): Int? = when (id) {
     "files" -> R.drawable.ic_folder_outline
     "share" -> R.drawable.ic_share
@@ -587,9 +607,7 @@ private fun documentExtraIcon(id: String): Int? = when (id) {
     "viewDiff", "diffLayout" -> R.drawable.ic_edit_square
     "modeLine", "modeToken", "modeTree" -> R.drawable.ic_extension
     "markHunk" -> R.drawable.ic_check
-    "fitPage" -> R.drawable.ic_fit_width
     "rotate" -> R.drawable.ic_rotate_right
-    "invert" -> R.drawable.ic_contrast
     "fonts" -> R.drawable.ic_palette
     else -> null
 }
