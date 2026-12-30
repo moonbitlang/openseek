@@ -10,6 +10,8 @@ pub async fn open_path(@protocol.OpenPathPayload, preview_browser? : Bool) -> @p
 
 pub async fn reveal_path(@protocol.OpenPathPayload) -> @protocol.RevealPathReply
 
+pub async fn reveal_resource(@protocol.RevealResourcePayload) -> @protocol.RevealPathReply
+
 // Errors
 
 // Types and methods

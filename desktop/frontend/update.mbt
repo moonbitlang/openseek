@@ -4019,19 +4019,22 @@ fn update_msg(
     }
     RevealFile(path) => {
       guard model.active_checkout() is Some(active) &&
-        model.reveal_file_target(path) is Some((cwd, relative)) else {
+        model.reveal_file_target(path) is Some(target) else {
         return (@cmd.none, model)
       }
-      (
-        reveal_file(
-          dispatch,
-          active.owner.channel,
-          active.owner.session,
-          cwd,
-          relative,
-        ),
-        model,
-      )
+      let cmd = match target {
+        Resource(resource) =>
+          reveal_resource(dispatch, active.owner.channel, resource)
+        Reference(cwd, relative) =>
+          reveal_file(
+            dispatch,
+            active.owner.channel,
+            active.owner.session,
+            cwd,
+            relative,
+          )
+      }
+      (cmd, model)
     }
     OpenPathResolved(context, reply) =>
       finish_open_path(dispatch, model, context, reply)

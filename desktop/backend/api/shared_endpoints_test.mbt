@@ -101,6 +101,9 @@ test "window-local path previews are absent from the shared catalog" {
     !endpoints.any(endpoint => endpoint.name() == "host.open_path_preview"),
   )
   assert_true(
+    !endpoints.any(endpoint => endpoint.name() == "host.reveal_resource"),
+  )
+  assert_true(
     !endpoints.any(endpoint => endpoint.name() == "auth.delete_account"),
   )
 }

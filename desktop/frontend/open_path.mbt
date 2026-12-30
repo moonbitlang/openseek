@@ -245,13 +245,19 @@ fn split_editor_position_suffix(path : String) -> (String, String) {
 }
 
 ///|
-/// Resolve a Local desktop `RevealFile` target (`openseek://` workspace URI,
-/// transcript session-artifact path with optional Office/editor suffix, or
-/// checkout-relative workspace path) to `(cwd, relative)`.
-fn Model::reveal_file_target(
-  self : Model,
-  path : String,
-) -> (@common.Uri, String)? {
+/// Destination for a Local desktop `RevealFile` action: either an
+/// already-resolved local `openseek://` resource URI or an unparsed transcript
+/// reference resolved against a checkout/session root.
+priv enum RevealTarget {
+  Resource(@common.Uri)
+  Reference(@common.Uri, String)
+}
+
+///|
+/// Resolve a Local desktop `RevealFile` target (`openseek://` local resource
+/// URI, transcript session-artifact path with optional Office/editor suffix,
+/// or checkout-relative workspace path).
+fn Model::reveal_file_target(self : Model, path : String) -> RevealTarget? {
   guard self.is_desktop &&
     self.active_checkout() is Some(active) &&
     active.owner.channel is Local else {
@@ -259,12 +265,8 @@ fn Model::reveal_file_target(
   }
   if path.has_prefix("openseek://") {
     let parsed = @common.Uri::parse(path) catch { _ => return None }
-    guard active.placement is Some(placement) &&
-      placement.checkout_root() is Some(root) &&
-      @resource.relative_file_to(parsed, root) is Some(relative) else {
-      return None
-    }
-    return Some((root, relative.0))
+    guard @resource.belongs_to(parsed, Local) else { return None }
+    return Some(Resource(parsed))
   }
   let office = @office_location.parse(path)
   let without_office = office.map(reference => reference.path).unwrap_or(path)
@@ -274,11 +276,11 @@ fn Model::reveal_file_target(
     split_editor_position_suffix(without_office)
   }
   match self.session_file_target(base_path) {
-    Some(target) => Some(target)
+    Some((root, relative)) => Some(Reference(root, relative))
     None =>
       active.placement
       .bind(placement => placement.checkout_root())
-      .map(root => (root, without_office))
+      .map(root => Reference(root, without_office))
   }
 }
 

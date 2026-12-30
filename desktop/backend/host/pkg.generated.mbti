@@ -28,6 +28,8 @@ pub async fn open_path_preview(@protocol.OpenPathPayload) -> @protocol.OpenPathR
 
 pub async fn prepared_runtime_dir(String) -> @pathx.Path?
 
+pub async fn reveal_resource(@protocol.RevealResourcePayload) -> @protocol.RevealPathReply
+
 pub fn spawn_host_pumps(@async.TaskGroup, HostState, async (@protocol.Notification) -> Unit) -> Unit
 
 // Errors

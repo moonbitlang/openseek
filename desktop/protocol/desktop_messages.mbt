@@ -410,6 +410,15 @@ pub(all) struct OpenPathPayload {
 }
 
 ///|
+/// Reveal an already-resolved local resource path (`/c:/...` on Windows,
+/// `/...` on POSIX) in the host file manager without applying transcript
+/// reference parsing or suffix stripping.
+#derive(Debug, Eq)
+pub(all) struct RevealResourcePayload {
+  path : String
+}
+
+///|
 /// `git.branch` reports the git branch of the conversation's working
 /// directory — `cwd` when the frontend has it (a live run), otherwise derived
 /// from `session`, mirroring `host.open_path`.
@@ -1745,6 +1754,9 @@ pub extend Thinking with ToJson::{to_json}
 pub extend OpenPathPayload with ToJson::{to_json}
 
 ///|
+pub extend RevealResourcePayload with ToJson::{to_json}
+
+///|
 pub extend ReadDirPayload with ToJson::{to_json}
 
 ///|
@@ -2160,6 +2172,22 @@ pub impl ToJson for OpenPathPayload with fn to_json(self) {
   }
   fields["path"] = Json(self.path)
   Json(fields)
+}
+
+///|
+pub impl FromJson for RevealResourcePayload with fn from_json(json, path) {
+  let object = JsonObject::decode(json, path, "RevealResourcePayload")
+  {
+    path: @json.from_json(
+      object.required_json("path"),
+      path=path.add_key("path"),
+    ),
+  }
+}
+
+///|
+pub impl ToJson for RevealResourcePayload with fn to_json(self) {
+  { "path": Json(self.path) }
 }
 
 ///|

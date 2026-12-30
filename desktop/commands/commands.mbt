@@ -865,6 +865,13 @@ pub let host_open_path_preview : Command[
 ] = Command("host.open_path_preview")
 
 ///|
+/// Reveal one already-resolved local resource path in the host file manager.
+pub let host_reveal_resource : Command[
+  @protocol.RevealResourcePayload,
+  @protocol.RevealPathReply,
+] = Command("host.reveal_resource")
+
+///|
 pub let browser_pick_element : Command[
   @protocol.BrowserPickPayload,
   @protocol.BrowserPickReply,

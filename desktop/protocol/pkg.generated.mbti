@@ -1863,6 +1863,14 @@ pub impl @json.FromJson for RevealPathReply
 pub impl @json.ToJson for RevealPathReply
 
 #derive(Eq, @debug.Debug)
+pub(all) struct RevealResourcePayload {
+  path : String
+}
+pub fn RevealResourcePayload::to_json(Self) -> @json.Json
+pub impl @json.FromJson for RevealResourcePayload
+pub impl @json.ToJson for RevealResourcePayload
+
+#derive(Eq, @debug.Debug)
 pub(all) struct RunSettlementPayload {
   run_id : String
   session : String

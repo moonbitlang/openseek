@@ -192,6 +192,8 @@ pub let host_pick_attachment : Command[@protocol.EmptyPayload, @protocol.PickAtt
 
 pub let host_reveal_path : Command[@protocol.OpenPathPayload, @protocol.RevealPathReply]
 
+pub let host_reveal_resource : Command[@protocol.RevealResourcePayload, @protocol.RevealPathReply]
+
 pub let jobs_list : Command[@protocol.JobsListPayload, @protocol.JobsListReply]
 
 pub let jobs_read : Command[@protocol.JobReadPayload, @protocol.JobReadReply]

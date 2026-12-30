@@ -240,7 +240,7 @@ fn Input::file_views(
       },
       reveal=match (input.reveal_label, input.file_ctx.active_file) {
         (Some(label), Some(path)) =>
-          Some((label, (actions.reveal_file)(path.path)))
+          Some((label, (actions.reveal_file)(path.to_string())))
         _ => None
       },
     ),

@@ -1045,39 +1045,53 @@ test "Local reveal_file_target strips editor and office suffixes and isolates op
     }),
     is_desktop: true,
   }
-  assert_eq(
-    model.reveal_file_target("artifact/demo.html:10:2"),
-    Some(
-      (project_uri, ".openseek/sessions/\{conv.session_id}/artifacts/demo.html"),
-    ),
+  assert_true(
+    model.reveal_file_target("artifact/demo.html:10:2")
+    is Some(Reference(root, rel)) &&
+    root == project_uri &&
+    rel == ".openseek/sessions/\{conv.session_id}/artifacts/demo.html",
   )
-  assert_eq(
-    model.reveal_file_target("scratch/artifact/bar.html#L5"),
-    Some(
-      (
-        project_uri,
-        ".openseek/sessions/\{conv.session_id}/scratch/artifact/bar.html",
-      ),
-    ),
+  assert_true(
+    model.reveal_file_target("scratch/artifact/bar.html#L5")
+    is Some(Reference(root, rel)) &&
+    root == project_uri &&
+    rel == ".openseek/sessions/\{conv.session_id}/scratch/artifact/bar.html",
   )
-  assert_eq(
-    model.reveal_file_target("artifact/deck.pptx#slide=3"),
-    Some(
-      (project_uri, ".openseek/sessions/\{conv.session_id}/artifacts/deck.pptx"),
-    ),
+  assert_true(
+    model.reveal_file_target("artifact/deck.pptx#slide=3")
+    is Some(Reference(root, rel)) &&
+    root == project_uri &&
+    rel == ".openseek/sessions/\{conv.session_id}/artifacts/deck.pptx",
   )
-  assert_eq(
-    model.reveal_file_target("docs/report.pdf#page=2"),
-    Some((worktree_uri, "docs/report.pdf")),
+  assert_true(
+    model.reveal_file_target("docs/report.pdf#page=2")
+    is Some(Reference(root, rel)) &&
+    root == worktree_uri &&
+    rel == "docs/report.pdf",
   )
   let ws_dir_uri = @resource.join_relative(
     worktree_uri,
     Relative("artifact/sub"),
   )
-  assert_eq(
-    model.reveal_file_target(ws_dir_uri.to_string()),
-    Some((worktree_uri, "artifact/sub")),
+  assert_true(
+    model.reveal_file_target(ws_dir_uri.to_string()) is Some(Resource(actual)) &&
+    actual == ws_dir_uri,
   )
+  // Known local resources outside the active worktree (e.g. session artifacts,
+  // stdlib, or Windows drive paths) still reveal directly without going through
+  // transcript reference parsing.
+  let external_win_uri = @interop.ChannelId::Local.test_resource(
+    "/c:/Users/feiha/Documents/OpenSeek/.openseek/sessions/s1/artifacts/moonbit-overview-1p.pdf",
+  )
+  assert_true(
+    model.reveal_file_target(external_win_uri.to_string())
+    is Some(Resource(actual)) &&
+    actual == external_win_uri,
+  )
+  let remote_uri = @interop.ChannelId::Remote("other-host").test_resource(
+    "/work/project/a.mbt",
+  )
+  assert_true(model.reveal_file_target(remote_uri.to_string()) is None)
 }
 
 ///|
@@ -1135,9 +1149,11 @@ test "Local standalone (No Project) conversations open, reveal, and share sessio
     model.session_file_target("artifact/deck.pptx"),
     Some((store_root, "sessions/\{conv.session_id}/artifacts/deck.pptx")),
   )
-  assert_eq(
-    model.reveal_file_target("artifact/preview.pdf#page=2"),
-    Some((store_root, "sessions/\{conv.session_id}/artifacts/preview.pdf")),
+  assert_true(
+    model.reveal_file_target("artifact/preview.pdf#page=2")
+    is Some(Reference(root, rel)) &&
+    root == store_root &&
+    rel == "sessions/\{conv.session_id}/artifacts/preview.pdf",
   )
   let artifact_uri = @resource.join_relative(
     store_root,

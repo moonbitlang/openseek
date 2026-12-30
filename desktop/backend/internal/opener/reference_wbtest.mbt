@@ -1,6 +1,14 @@
 // Filesystem tests for the editor/system routing contract.
 
 ///|
+async fn resolve_reference(path : String) -> Resolution? {
+  match Reference(path).locate() {
+    Found(existing) => Some(existing.resolve())
+    Missing(_) => None
+  }
+}
+
+///|
 async test "existing files win before editor positions" {
   let dir = @fs.tmpdir(prefix="openseek-opener-resolution-")
   defer @fs.remove(dir, recursive=true)
@@ -9,17 +17,17 @@ async test "existing files win before editor positions" {
   let fragment = "\{base}#L5"
   @fs.write_text(fragment, "literal fragment", create_mode=CreateOrTruncate)
   assert_true(
-    Reference(fragment).resolve()
-    is EditorPath(path=actual, line=None, column=None) &&
+    resolve_reference(fragment)
+    is Some(EditorPath(path=actual, line=None, column=None)) &&
     actual == fragment,
   )
   let invalid_fragment = "\{base}#L0"
   assert_true(
-    Reference(invalid_fragment).resolve() is MissingPath(actual) &&
+    Reference(invalid_fragment).locate() is Missing(actual) &&
     actual == invalid_fragment,
   )
   assert_true(
-    Reference("\{dir}:12").resolve() is SystemPath(actual) && actual == dir,
+    resolve_reference("\{dir}:12") is Some(SystemPath(actual)) && actual == dir,
   )
   let office = "\{dir}/slides.PPTX"
   @fs.write_binary(
@@ -28,8 +36,8 @@ async test "existing files win before editor positions" {
     create_mode=CreateOrTruncate,
   )
   assert_true(
-    Reference(office).resolve()
-    is EditorPath(path=actual, line=None, column=None) &&
+    resolve_reference(office)
+    is Some(EditorPath(path=actual, line=None, column=None)) &&
     actual == office,
   )
   let oversized_office = "\{dir}/large.xlsx"
@@ -39,14 +47,15 @@ async test "existing files win before editor positions" {
     create_mode=CreateOrTruncate,
   )
   assert_true(
-    Reference(oversized_office).resolve() is SystemPath(actual) &&
+    resolve_reference(oversized_office) is Some(SystemPath(actual)) &&
     actual == oversized_office,
   )
   let oversized = "\{dir}/large.txt"
   let content = "x".repeat(@files.MaxEditorFileBytes + 1)
   @fs.write_text(oversized, content, create_mode=CreateOrTruncate)
   assert_true(
-    Reference(oversized).resolve() is SystemPath(actual) && actual == oversized,
+    resolve_reference(oversized) is Some(SystemPath(actual)) &&
+    actual == oversized,
   )
 }
 
@@ -61,14 +70,17 @@ async test "PDF content is recognized before the text size limit" {
     create_mode=CreateOrTruncate,
   )
   assert_true(
-    Reference(path).resolve() is EditorPath(path=actual, ..) && actual == path,
+    resolve_reference(path) is Some(EditorPath(path=actual, ..)) &&
+    actual == path,
   )
   @fs.write_text(
     path,
     "%PDF-1.7\n" + "x".repeat(@files.MaxOfficeFileBytes),
     create_mode=TruncateExisting,
   )
-  assert_true(Reference(path).resolve() is SystemPath(actual) && actual == path)
+  assert_true(
+    resolve_reference(path) is Some(SystemPath(actual)) && actual == path,
+  )
 }
 
 ///|
@@ -82,12 +94,14 @@ async test "raster images use browser routing regardless of name and text size l
     create_mode=CreateOrTruncate,
   )
   assert_true(
-    Reference(path).resolve() is BrowserPath(actual) && actual == path,
+    resolve_reference(path) is Some(BrowserPath(actual)) && actual == path,
   )
   @fs.write_binary(
     path,
     b"\x00unsupported binary",
     create_mode=TruncateExisting,
   )
-  assert_true(Reference(path).resolve() is SystemPath(actual) && actual == path)
+  assert_true(
+    resolve_reference(path) is Some(SystemPath(actual)) && actual == path,
+  )
 }

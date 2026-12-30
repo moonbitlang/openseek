@@ -1555,6 +1555,39 @@ fn reveal_file(
 }
 
 ///|
+/// Ask the local desktop host to show one already-resolved resource URI in the
+/// system file manager without transcript suffix stripping.
+fn reveal_resource(
+  dispatch : @cmd.Emit[Msg],
+  channel : @interop.ChannelId,
+  resource : @common.Uri,
+) -> @cmd.Cmd {
+  guard channel is Local && @resource.path_for(resource, channel) is Some(path) else {
+    return @cmd.none
+  }
+  @cmd.custom_cmd(scheduler => {
+    @js.Promise::from_async(() => {
+      let reply : @protocol.RevealPathReply = @interop.bridge_request(
+        channel,
+        @commands.host_reveal_resource,
+        { path, },
+      ) catch {
+        error => {
+          scheduler.add(
+            dispatch(HostActionFailed(@interop.bridge_error_text(error))),
+          )
+          return
+        }
+      }
+      if reply is RevealRefused(message) {
+        scheduler.add(dispatch(HostActionFailed(message)))
+      }
+    })
+    |> ignore
+  })
+}
+
+///|
 fn recover_approvals(
   items : Array[@protocol.PendingApprovalPayload],
 ) -> Array[RecoveredApproval] {

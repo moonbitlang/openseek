@@ -85,3 +85,16 @@ pub async fn open_path_preview(
 ) -> @protocol.OpenPathReply {
   @opener.open_path(payload, preview_browser=true)
 }
+
+///|
+/// Reveal one resolved local resource path in the host file manager.
+/// Bound only on the window because local file-manager actions apply only to
+/// this desktop host.
+///
+/// Exported for the Desktop window host's window-only
+/// `host.reveal_resource` command (`desktop/app/internal/extension`).
+pub async fn reveal_resource(
+  payload : @protocol.RevealResourcePayload,
+) -> @protocol.RevealPathReply {
+  @opener.reveal_resource(payload)
+}

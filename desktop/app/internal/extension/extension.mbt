@@ -457,6 +457,9 @@ pub fn openseek_capability(
     WindowEndpoint(@commands.host_open_path_preview, (_, payload) => {
       @host.open_path_preview(payload)
     }),
+    WindowEndpoint(@commands.host_reveal_resource, (_, payload) => {
+      @host.reveal_resource(payload)
+    }),
     WindowEndpoint(@commands.host_connect, (context, _) => {
       // A reloaded page allocates browser ids from scratch; the previous
       // page's native views must not survive its attachment.

@@ -4,19 +4,19 @@
 // Position suffixes apply only to built-in text files.
 
 ///|
-priv struct ResolvedHostReference {
+priv struct LocatedHostReference {
   base : @pathx.Absolute?
-  resolution : Resolution
+  existing : ExistingPath
 }
 
 ///|
-/// Resolve one transcript path once for both Open and Show in Folder. Keeping
-/// cwd fallback, home expansion, position suffixes, and missing-path handling
-/// here prevents the two user actions from drifting into different security
-/// or path semantics.
-async fn resolve_host_reference(
+/// Locate one transcript path once for both Open and Show in Folder without
+/// opening or reading file contents. Keeping cwd fallback, home expansion,
+/// position suffixes, and missing-path handling here prevents the two user
+/// actions from drifting into different security or path semantics.
+async fn locate_host_reference(
   payload : @protocol.OpenPathPayload,
-) -> Result[ResolvedHostReference, String] {
+) -> Result[LocatedHostReference, String] {
   // A live run hands us its cwd; a resumed conversation has none, so fall back
   // to the directory the session's engine runs in.
   let base = match payload.cwd {
@@ -29,7 +29,7 @@ async fn resolve_host_reference(
     None =>
       @work_dir.session_cwd(payload.session) catch {
         @workspaces.WorkspaceError(message) => return Err(message)
-        error => raise error
+        error => return Err("Could not resolve working directory: \{error}")
       }
   }
   let path = @home.expand(Path(payload.path))
@@ -40,11 +40,13 @@ async fn resolve_host_reference(
   }
   let target = @work_dir.open_target(base, path)
   guard !target.0.is_empty() else { return Err("Empty path") }
-  let resolution = Reference(target.0).resolve()
-  if resolution is MissingPath(path) {
-    return Err("File does not exist: \{path}")
+  let located = Reference(target.0).locate() catch {
+    error => return Err("Could not inspect \{target.0}: \{error}")
   }
-  Ok({ base, resolution, })
+  match located {
+    Found(existing) => Ok({ base, existing, })
+    Missing(missing) => Err("File does not exist: \{missing}")
+  }
 }
 
 ///|
@@ -55,22 +57,25 @@ pub async fn open_path(
   payload : @protocol.OpenPathPayload,
   preview_browser~ : Bool = false,
 ) -> @protocol.OpenPathReply {
-  let reference = match resolve_host_reference(payload) {
-    Ok(reference) => reference
+  let located = match locate_host_reference(payload) {
+    Ok(located) => located
     Err(message) => return Refused(message)
   }
-  let base = reference.base
-  let resolution = reference.resolution
-  if resolution is EditorPath(path~, line~, column~) {
-    // Text documents are addressed independently of the conversation checkout.
-    // Keep the protocol path in URI form, including for an external symlink.
-    guard @pathx.Path(path).to_absolute() is Some(absolute) &&
-      absolute.to_uri_path() is Some(resource) else {
-      return Refused("Invalid absolute file path: \{path}")
-    }
-    return Editor({ path: resource, line, column, })
+  let base = located.base
+  let resolution = located.existing.resolve() catch {
+    error =>
+      return Refused("Could not inspect \{located.existing.path}: \{error}")
   }
   let system_path = match resolution {
+    EditorPath(path~, line~, column~) => {
+      // Text documents are addressed independently of the conversation checkout.
+      // Keep the protocol path in URI form, including for an external symlink.
+      guard @pathx.Path(path).to_absolute() is Some(absolute) &&
+        absolute.to_uri_path() is Some(resource) else {
+        return Refused("Invalid absolute file path: \{path}")
+      }
+      return Editor({ path: resource, line, column, })
+    }
     BrowserPath(path) if preview_browser => {
       guard @pathx.Path(path).to_absolute() is Some(absolute) &&
         absolute.to_uri_path() is Some(resource) else {
@@ -79,7 +84,6 @@ pub async fn open_path(
       return Browser(resource)
     }
     BrowserPath(path) | SystemPath(path) => path
-    _ => return Refused("Could not resolve path")
   }
   // A literal directory inside this conversation belongs to the built-in Files
   // tree, except for macOS application bundles, which belong to LaunchServices.
@@ -128,22 +132,11 @@ pub async fn open_path(
 }
 
 ///|
-/// Resolve and reveal the same path that `open_path` would route, but never
-/// substitute the built-in editor or a default application for the file
-/// manager. Position suffixes identify the underlying file.
-pub async fn reveal_path(
-  payload : @protocol.OpenPathPayload,
+async fn reveal_existing_path(
+  path : String,
+  reveal : async (String) -> Int32,
 ) -> @protocol.RevealPathReply {
-  let reference = match resolve_host_reference(payload) {
-    Ok(reference) => reference
-    Err(message) => return RevealRefused(message)
-  }
-  let path = match reference.resolution {
-    EditorPath(path~, ..) => path
-    BrowserPath(path) | SystemPath(path) => path
-    MissingPath(path) => return RevealRefused("File does not exist: \{path}")
-  }
-  let code = @platform.reveal_path(path) catch {
+  let code = reveal(path) catch {
     error => return RevealRefused("Could not show \{path}: \{error}")
   }
   if code == 0 {
@@ -151,6 +144,54 @@ pub async fn reveal_path(
   } else {
     RevealRefused("Could not show \{path}")
   }
+}
+
+///|
+async fn reveal_path_with(
+  payload : @protocol.OpenPathPayload,
+  reveal : async (String) -> Int32,
+) -> @protocol.RevealPathReply {
+  let located = match locate_host_reference(payload) {
+    Ok(located) => located
+    Err(message) => return RevealRefused(message)
+  }
+  reveal_existing_path(located.existing.path, reveal)
+}
+
+///|
+/// Locate and reveal the same transcript path that `open_path` would target,
+/// without opening or reading file contents. Position suffixes identify the
+/// underlying file.
+pub async fn reveal_path(
+  payload : @protocol.OpenPathPayload,
+) -> @protocol.RevealPathReply {
+  reveal_path_with(payload, @platform.reveal_path)
+}
+
+///|
+async fn reveal_resource_with(
+  payload : @protocol.RevealResourcePayload,
+  reveal : async (String) -> Int32,
+) -> @protocol.RevealPathReply {
+  let path = @pathx.Absolute::parse_resource_path(payload.path) catch {
+    InvalidResourcePath => return RevealRefused("Invalid file path")
+  }
+  let target = path.to_string()
+  let exists = @fs.exists(target) catch {
+    error => return RevealRefused("Could not inspect \{target}: \{error}")
+  }
+  guard exists else { return RevealRefused("File does not exist: \{target}") }
+  reveal_existing_path(target, reveal)
+}
+
+///|
+/// Reveal an already-resolved local resource path (`/c:/...` on Windows,
+/// `/...` on POSIX) in the host file manager without transcript suffix
+/// stripping or file content reads.
+pub async fn reveal_resource(
+  payload : @protocol.RevealResourcePayload,
+) -> @protocol.RevealPathReply {
+  reveal_resource_with(payload, @platform.reveal_path)
 }
 
 ///|
@@ -168,6 +209,68 @@ async test "reveal_path shares open_path reference refusals" {
     fail("expected Reveal to refuse the missing file")
   }
   assert_eq(@pathx.Path(path.to_owned()).normalize(), missing.normalize())
+}
+
+///|
+async test "reveal_path does not read locked file contents and refuses invalid Windows names" {
+  let root = @fs.tmpdir(prefix="openseek-host-reveal-locked-")
+  defer @fs.remove(root, recursive=true)
+  let lock_path = @pathx.Path(root).join("session.lock").normalize().to_string()
+  let handle = @fs.open(lock_path, mode=ReadWrite, create_mode=CreateOrTruncate)
+  defer handle.close()
+  handle.lock(Exclusive)
+  defer handle.unlock()
+  let cwd = @pathx.Path(@fs.realpath(root))
+    .to_absolute()
+    .unwrap()
+    .to_uri_path()
+    .unwrap()
+  let seen : Array[String] = []
+  let reply = reveal_path_with(
+    { session: "unused", cwd: Some(cwd), path: "session.lock", },
+    path => {
+      seen.push(path)
+      0
+    },
+  )
+  assert_eq(reply, Revealed)
+  assert_eq(seen.length(), 1)
+  if @async.platform is Windows {
+    let invalid = reveal_path_with(
+      { session: "unused", cwd: Some(cwd), path: "\{cwd}/session.lock", },
+      _ => 0,
+    )
+    assert_true(invalid is RevealRefused(_))
+  }
+}
+
+///|
+async test "reveal_resource decodes host resource paths without suffix stripping" {
+  let root = @fs.tmpdir(prefix="openseek-host-reveal-resource-")
+  defer @fs.remove(root, recursive=true)
+  let file = @pathx.Path(root).join("moonbit-overview-1p.pdf").normalize()
+  @fs.write_text(file.to_string(), "%PDF-1.7\n", create_mode=CreateOrTruncate)
+  let resource = @pathx.Path(@fs.realpath(file.to_string()))
+    .to_absolute()
+    .unwrap()
+    .to_uri_path()
+    .unwrap()
+  let seen : Array[String] = []
+  let ok = reveal_resource_with({ path: resource, }, path => {
+    seen.push(path)
+    0
+  })
+  assert_eq(ok, Revealed)
+  assert_eq(seen.length(), 1)
+  assert_eq(@fs.realpath(seen[0]), @fs.realpath(file.to_string()))
+  if @async.platform is Windows {
+    assert_false(seen[0].contains("/"))
+  }
+  // Position suffixes are never stripped on an already-resolved resource path.
+  let suffixed = reveal_resource_with({ path: "\{resource}#L10", }, _ => 0)
+  assert_true(suffixed is RevealRefused(_))
+  let invalid = reveal_resource_with({ path: "relative/path.pdf", }, _ => 0)
+  assert_eq(invalid, RevealRefused("Invalid file path"))
 }
 
 ///|

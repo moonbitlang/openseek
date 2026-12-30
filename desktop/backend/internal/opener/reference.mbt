@@ -8,7 +8,7 @@
 priv struct Reference(String)
 
 ///|
-/// Where the host should send a transcript file reference.
+/// Where the host should send a located transcript file reference.
 priv enum Resolution {
   // UTF-8 text within the viewer's size limit.
   // Position is absent for an ordinary path and a real filename with a suffix.
@@ -18,8 +18,6 @@ priv enum Resolution {
   BrowserPath(String)
   // An existing directory, other binary file, or text too large for the viewer.
   SystemPath(String)
-  // Neither the literal path nor a parsed suffix-free candidate exists.
-  MissingPath(String)
 }
 
 ///|
@@ -38,36 +36,41 @@ priv struct ExistingPath {
 }
 
 ///|
+/// Result of locating a transcript reference on disk without opening or reading
+/// file contents.
+priv enum LocatedReference {
+  Found(ExistingPath)
+  Missing(String)
+}
+
+///|
 const WindowsErrorInvalidName : Int32 = 123
 
 ///|
+/// Locate the referenced path on disk without reading its contents.
 /// A real path (including an NTFS stream) wins before trying a position suffix.
-async fn Reference::resolve(self : Reference) -> Resolution {
+async fn Reference::locate(self : Reference) -> LocatedReference {
   let invalid_literal = try @fs.exists(self.0) catch {
     // Windows can reject a colon position as invalid stream syntax, not missing.
     @os_error.OsError(_, raw_code=WindowsErrorInvalidName, ..) as error if @async.platform
       is Windows => Some(error)
     error => raise error
   } noraise {
-    true => {
-      let existing : ExistingPath = { path: self.0, line: None, column: None, }
-      return existing.resolve()
-    }
+    true => return Found({ path: self.0, line: None, column: None, })
     false => None
   }
   guard self.editor_candidate() is Some(candidate) else {
     if invalid_literal is Some(error) {
       raise error
     }
-    return MissingPath(self.0)
+    return Missing(self.0)
   }
-  guard @fs.exists(candidate.path) else { return MissingPath(candidate.path) }
-  let existing : ExistingPath = {
+  guard @fs.exists(candidate.path) else { return Missing(candidate.path) }
+  Found({
     path: candidate.path,
     line: Some(candidate.line),
     column: candidate.column,
-  }
-  existing.resolve()
+  })
 }
 
 ///|
