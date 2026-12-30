@@ -126,7 +126,7 @@ fn build_typst_mapped_pdf_fixture(typ_content : String) -> Bytes raise {
 }
 
 ///|
-async test "edit_pdf_text syncs safe Typst literals across consecutive edits and undo/redo while classifying non-literals as fallback" {
+async test "edit_pdf_text syncs escaped Typst literals across consecutive edits, undo and redo" {
   let dir = @fs.tmpdir(prefix="openseek-pdf-typst-sync-")
   defer @fs.remove(dir, recursive=true)
   let ws_uri = @pathx.Path(@fs.realpath(dir)).resolve().resource_path()
@@ -153,13 +153,9 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
   }
   assert_eq(lines0.length(), 4)
 
-  // 1. Edit literal heading (lengthening: "Heading Title" -> "Updated Very Long Heading")
-  let edit1 = plain_line_edit_payload(
-    pdf_uri,
-    sig0,
-    lines0[0],
-    "Updated Very Long Heading",
-  )
+  // Grow the source span by more bytes than the visible heading.
+  let title = "Price $100 #tag [draft]"
+  let edit1 = plain_line_edit_payload(pdf_uri, sig0, lines0[0], title)
   let saved1 = @files.edit_pdf_text(
     ReplaceText(edit1, workspace=Some(ws_uri)),
     allow_system_fonts=false,
@@ -176,30 +172,71 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
   assert_eq(patches1.length(), 1)
   assert_eq(patches1[0].source_file, "deck.typ")
   let typ_after_1 = read_text_fixture(typ_path)
-  assert_true(typ_after_1.contains("= Updated Very Long Heading\n"))
+  assert_eq(lines1[0].text, title)
+  assert_true(typ_after_1.contains("= Price \\$100 \\#tag \\[draft\\]\n"))
   assert_true(typ_after_1.contains("Body literal paragraph"))
 
-  // 2. Edit the SAME heading a second time (shortening -> "Hi") AND then edit
-  // the subsequent body literal (whose byte offsets shifted after edits 1 & 2!)
-  let edit2 = plain_line_edit_payload(pdf_uri, sig1, lines1[0], "Hi")
+  let shorter = "file_name\\x"
+  let edit2 = plain_line_edit_payload(pdf_uri, sig1, lines1[0], shorter)
   guard @files.edit_pdf_text(
       ReplaceText(edit2, workspace=Some(ws_uri)),
       allow_system_fonts=false,
     )
     is PdfTextSaved(
       sig=sig2,
-      lines=lines2,
+      data_base64=pdf2_b64,
       typst_sync=TypstSynced(patches=patches2),
       ..
     ) else {
     fail("expected TypstSynced on second shortened edit of same heading")
   }
   assert_eq(patches2.length(), 1)
-  assert_true(read_text_fixture(typ_path).contains("= Hi\n"))
+  let typ_after_2 = read_text_fixture(typ_path)
+  assert_true(typ_after_2.contains("= file\\_name\\\\x\n"))
 
+  guard @files.edit_pdf_text(
+      RestoreSnapshot(
+        path=pdf_uri,
+        workspace=Some(ws_uri),
+        expected_sig=sig2,
+        data_base64=pdf1_b64,
+        change=None,
+        typst_restore=Some({ direction: TypstUndo, patches: patches2, }),
+      ),
+      allow_system_fonts=false,
+    )
+    is PdfTextSaved(
+      sig=undone,
+      lines=undo_lines,
+      typst_sync=TypstSynced(patches=undone_patches),
+      ..
+    ) else {
+    fail("expected TypstSynced on undo")
+  }
+  assert_eq(undone_patches, patches2)
+  assert_eq(undo_lines[0].text, title)
+  assert_eq(read_text_fixture(typ_path), typ_after_1)
+  guard @files.edit_pdf_text(
+      RestoreSnapshot(
+        path=pdf_uri,
+        workspace=Some(ws_uri),
+        expected_sig=undone,
+        data_base64=pdf2_b64,
+        change=None,
+        typst_restore=Some({ direction: TypstRedo, patches: patches2, }),
+      ),
+      allow_system_fonts=false,
+    )
+    is PdfTextSaved(sig=redone, lines=lines2, typst_sync=TypstSynced(..), ..) else {
+    fail("expected TypstSynced on redo")
+  }
+  assert_eq(lines2[0].text, shorter)
+  assert_eq(read_text_fixture(typ_path), typ_after_2)
+
+  // The source map must still locate text after the escaped heading.
   let edit3 = plain_line_edit_payload(
     pdf_uri,
-    sig2,
+    redone,
     lines2[1],
     "Shifted body paragraph synced",
   )
@@ -207,21 +244,19 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
       ReplaceText(edit3, workspace=Some(ws_uri)),
       allow_system_fonts=false,
     )
-    is PdfTextSaved(
-      data_base64=pdf3_b64,
-      sig=sig3,
-      lines=lines3,
-      typst_sync=TypstSynced(patches=patches3),
-    ) else {
+    is PdfTextSaved(sig=sig3, lines=lines3, typst_sync=TypstSynced(..), ..) else {
     fail("expected TypstSynced on shifted downstream literal paragraph")
   }
   let typ_after_3 = read_text_fixture(typ_path)
-  assert_true(typ_after_3.contains("= Hi\n\nShifted body paragraph synced\n"))
+  assert_true(
+    typ_after_3.contains(
+      "= file\\_name\\\\x\n\nShifted body paragraph synced\n",
+    ),
+  )
   let record = "\{dir}/\{@pdf_edits.Directory}/\{@pdf_edits.filename("deck.pdf")}"
   assert_false(@fs.exists(record))
 
-  // 3. Non-literal variable (`#dyn`), multi-region loop item, and unsafe Typst
-  // markup characters (`$100`) must all fall back cleanly without modifying `.typ`!
+  // Dynamic and repeated source spans must still fall back.
   let edit_var = plain_line_edit_payload(
     pdf_uri,
     sig3,
@@ -276,78 +311,16 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
     pdf_uri,
     sig5,
     lines5[0],
-    "Price $100 #tag",
+    "Price // comment",
   )
   guard @files.edit_pdf_text(
       ReplaceText(edit_unsafe, workspace=Some(ws_uri)),
       allow_system_fonts=false,
     )
-    is PdfTextSaved(
-      sig=sig6,
-      typst_sync=TypstFallback(source_files=fb_unsafe),
-      ..
-    ) else {
-    fail("expected TypstFallback for unsafe Typst markup characters")
+    is PdfTextSaved(typst_sync=TypstFallback(source_files=fb_unsafe), ..) else {
+    fail("expected TypstFallback for a comment delimiter")
   }
   assert_eq(fb_unsafe, ["deck.typ"])
-  assert_eq(read_text_fixture(typ_path), typ_after_3)
-
-  // 4. Undo edit3 (`pdf3_b64 -> pdf2` / `patches3`) and Redo edit3 (`patches3`)
-  let pdf2_bytes = @base64.decode(pdf1_b64)
-  ignore(pdf2_bytes)
-  // Undo back to pre-edit3 PDF & pre-edit3 `.typ` (from `typ_after_3` -> `= Hi\n\nBody literal paragraph`)
-  // First restore PDF to `pdf3_b64` (state after edit3), then undo edit3!
-  guard @files.edit_pdf_text(
-      RestoreSnapshot(
-        path=pdf_uri,
-        workspace=Some(ws_uri),
-        expected_sig=sig6,
-        data_base64=pdf3_b64,
-        change=None,
-        typst_restore=None,
-      ),
-      allow_system_fonts=false,
-    )
-    is PdfTextSaved(sig=sig7, ..) else {
-    fail("restore to pdf3")
-  }
-  guard @files.edit_pdf_text(
-      RestoreSnapshot(
-        path=pdf_uri,
-        workspace=Some(ws_uri),
-        expected_sig=sig7,
-        data_base64=pdf1_b64,
-        change=None,
-        typst_restore=Some({ direction: TypstUndo, patches: patches3, }),
-      ),
-      allow_system_fonts=false,
-    )
-    is PdfTextSaved(
-      sig=sig8,
-      typst_sync=TypstSynced(patches=undone_patches),
-      ..
-    ) else {
-    fail("expected TypstSynced on Undo")
-  }
-  assert_eq(undone_patches, patches3)
-  assert_true(
-    read_text_fixture(typ_path).contains("= Hi\n\nBody literal paragraph\n"),
-  )
-
-  guard @files.edit_pdf_text(
-      RestoreSnapshot(
-        path=pdf_uri,
-        workspace=Some(ws_uri),
-        expected_sig=sig8,
-        data_base64=pdf3_b64,
-        change=None,
-        typst_restore=Some({ direction: TypstRedo, patches: patches3, }),
-      ),
-      allow_system_fonts=false,
-    )
-    is PdfTextSaved(typst_sync=TypstSynced(..), ..) else {
-    fail("expected TypstSynced on Redo")
-  }
   assert_eq(read_text_fixture(typ_path), typ_after_3)
 }
 

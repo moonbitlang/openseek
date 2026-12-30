@@ -392,25 +392,47 @@ fn is_typst_line_start(bytes : Bytes, byte_start : Int32) -> Bool {
 }
 
 ///|
-/// Reject strings that could introduce Typst markup syntax, comments, or
-/// block-level constructs when spliced directly into a Markup text span.
-fn is_safe_typst_markup_literal(text : String, at_line_start~ : Bool) -> Bool {
+fn typst_markup_special(c : Char) -> Bool {
+  match c {
+    '#' | '$' | '*' | '_' | '`' | '\\' | '[' | ']' | '<' | '>' | '@' | '~' =>
+      true
+    '"' | '\'' => true // Prevent smart quotes.
+    _ => false
+  }
+}
+
+///|
+/// Decode only the literal escapes we write. Other backslash sequences
+/// may be Typst syntax, such as a line break or a Unicode escape.
+fn unescape_typst_literal(source : String) -> String? {
+  if !source.contains("\\") {
+    return Some(source)
+  }
+  let out = StringBuilder()
+  let chars = source.iter()
+  while chars.next() is Some(c) {
+    if c == '\\' {
+      guard chars.next() is Some(next) && typst_markup_special(next) else {
+        return None
+      }
+      out.write_char(next)
+    } else {
+      out.write_char(c)
+    }
+  }
+  Some(out.to_string())
+}
+
+///|
+/// Keep falling back on comments, shorthand and block-level constructs.
+fn escape_typst_literal(text : String, at_line_start~ : Bool) -> String? {
   if text.contains("\n") ||
     text.contains("\r") ||
     text.contains("//") ||
     text.contains("/*") ||
     text.contains("*/") ||
-    text.contains("--") ||
-    text.contains("http://") ||
-    text.contains("https://") {
-    return false
-  }
-  for c in text {
-    match c {
-      '#' | '$' | '*' | '_' | '`' | '\\' | '[' | ']' | '<' | '>' | '@' | '~' =>
-        return false
-      _ => ()
-    }
+    text.contains("--") {
+    return None
   }
   if at_line_start {
     let trimmed = text.trim_start()
@@ -418,7 +440,7 @@ fn is_safe_typst_markup_literal(text : String, at_line_start~ : Bool) -> Bool {
       trimmed.has_prefix("-") ||
       trimmed.has_prefix("+") ||
       trimmed.has_prefix("/") {
-      return false
+      return None
     }
     // Numbered list marker at line start such as `1. item`.
     let mut saw_digit = false
@@ -427,13 +449,20 @@ fn is_safe_typst_markup_literal(text : String, at_line_start~ : Bool) -> Bool {
         saw_digit = true
       } else {
         if saw_digit && ch == '.' && i + 1 < trimmed.length() {
-          return false
+          return None
         }
         break
       }
     }
   }
-  true
+  let out = StringBuilder()
+  for c in text {
+    if typst_markup_special(c) {
+      out.write_char('\\')
+    }
+    out.write_char(c)
+  }
+  Some(out.to_string())
 }
 
 ///|
@@ -451,7 +480,7 @@ fn typst_source_ref_counts(sm : TypstSourceMap) -> FixedArray[Int32] {
 
 ///|
 /// Find unique-reference leaf Typst source spans overlapping `bounds` (in PDF
-/// user space) whose contiguous UTF-8 bytes in `.typ` match `expected_text`.
+/// user space) whose contiguous markup literal renders as `expected_text`.
 fn match_typst_literal_range(
   sm : TypstSourceMap,
   page_number : Int32,
@@ -543,17 +572,20 @@ fn match_typst_literal_range(
   let slice_text = @utf8.decode(file_bytes[start:end]) catch {
     _ => return None
   }
-  guard slice_text == expected_text else { return None }
+  guard unescape_typst_literal(slice_text) == Some(expected_text) else {
+    return None
+  }
   let at_line_start = is_typst_line_start(file_bytes, start)
-  guard is_safe_typst_markup_literal(after_text, at_line_start~) else {
+  guard escape_typst_literal(after_text, at_line_start~) is Some(escaped) else {
     return None
   }
   Some({
     file_index,
     start,
     end,
-    before: expected_text,
-    after: after_text,
+    // Patch offsets, undo and redo all operate on the original source bytes.
+    before: slice_text,
+    after: escaped,
     source_ids: leaves.map(item => item.1),
     region_ids: leaves.map(item => item.0),
     new_bounds,
