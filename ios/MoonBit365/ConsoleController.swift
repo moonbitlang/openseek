@@ -9,6 +9,7 @@ import WebKit
     private let web: WKWebView
     let conversationView = UIView()
     let documentBar = ConsoleDocumentBar()
+    let workspaceBar = ConsoleWorkspaceBar()
     private var canvasObservation: NSKeyValueObservation?
     let composer = ConsoleComposer()
     let questionBar = UIHostingController(rootView: ConsoleQuestionBar())
@@ -98,6 +99,8 @@ import WebKit
         conversationView.addSubview(web)
         documentBar.translatesAutoresizingMaskIntoConstraints = false
         conversationView.addSubview(documentBar)
+        workspaceBar.translatesAutoresizingMaskIntoConstraints = false
+        conversationView.addSubview(workspaceBar)
         documentBar.pagingBar.translatesAutoresizingMaskIntoConstraints = false
         conversationView.addSubview(documentBar.pagingBar)
         inputViewport.translatesAutoresizingMaskIntoConstraints = false
@@ -131,6 +134,9 @@ import WebKit
             documentBar.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             documentBar.leadingAnchor.constraint(equalTo: web.leadingAnchor),
             documentBar.trailingAnchor.constraint(equalTo: web.trailingAnchor),
+            workspaceBar.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
+            workspaceBar.leadingAnchor.constraint(equalTo: web.leadingAnchor),
+            workspaceBar.trailingAnchor.constraint(equalTo: web.trailingAnchor),
             documentBar.pagingBar.centerXAnchor.constraint(equalTo: web.centerXAnchor),
             documentBar.pagingBar.bottomAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.bottomAnchor, constant: -10),
             web.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
@@ -211,9 +217,9 @@ import WebKit
         updateComposerLayout()
     }
 
-    // These two snapshots can arrive in either order during a file transition.
+    // These snapshots can arrive in either order during a file or workspace transition.
     func updateComposerLayout() {
-        let visible = documentBar.isHidden && composer.state?.covered == false
+        let visible = documentBar.isHidden && workspaceBar.isHidden && composer.state?.covered == false
         guard webAboveComposer.isActive != visible else { return }
         composer.isHidden = !visible
         if visible {

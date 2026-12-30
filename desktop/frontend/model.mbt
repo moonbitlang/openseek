@@ -1971,6 +1971,7 @@ priv struct Model {
   // Every conversation's dock has one state. Selecting a conversation reads
   // its entry without parking or restoring a separate live copy.
   docks : Map[@interop.ConversationIdentity, @dock.DockState]
+  workspace_return : WorkspaceReturn?
   // The file subsystem behind the dock's file tabs: the active
   // conversation's file tree and the document table the embedded viewer
   // shows from. Rooted at `conversation_root`; rebuilt when the active
@@ -2554,6 +2555,7 @@ priv enum Msg {
   CloseSidebar
   CloseOverview
   CloseRightPanel
+  NavigateBackRightPanel
   // The transcript component reports where its reader was as it leaves the
   // screen; the root remembers it for the conversation's next visit.
   TranscriptLeft(slot~ : String, scroll~ : @transcript_component.ScrollPosition)
@@ -3383,6 +3385,7 @@ fn initial_model(
     git_request_generation: 0,
     git_details_open: false,
     docks: Map([]),
+    workspace_return: None,
     file_panel: @fileeditor.State::empty(),
     editor_open_sequence: 0,
     pending_review_context: None,

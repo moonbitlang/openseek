@@ -210,7 +210,7 @@ fn State::office_matches(
 /// oversized notices, and read failures — so mobile never falls back to the
 /// desktop tab strip or breadcrumb bar.
 fn State::toolbar_document_active(self : State, ctx : Ctx) -> Bool {
-  guard ctx.narrow else { return false }
+  guard ctx.narrow || @mobile_shell.owns(DocumentToolbar) else { return false }
   if ctx.active_history_diff is Some(_) {
     return true
   }

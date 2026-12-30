@@ -39,6 +39,20 @@ final class ConsoleMenuButton: UIButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 }
 
+final class ConsoleChatActionsButton: UIButton {
+    init() {
+        super.init(frame: .zero)
+        let symbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        configuration = .consoleIcon(UIImage(systemName: "ellipsis", withConfiguration: symbol))
+        accessibilityIdentifier = "conversation.actions"
+        accessibilityLabel = String(localized: "Conversation actions")
+        showsMenuAsPrimaryAction = true
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+}
+
 /// Shared control surfaces for the iPhone shell, including older iOS versions.
 extension View {
     // Render adjacent controls together without joining independent actions at rest.

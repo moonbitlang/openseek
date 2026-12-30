@@ -289,6 +289,27 @@ html[data-ios-transfer-glass="shown"] dialog[data-seekmoon-transfer]:modal {
     }
 }
 
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .content.panel-open {
+    grid-template-columns: minmax(0, 1fr) 0;
+}
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .content > .editor {
+    position: fixed;
+    inset: var(--workspace-toolbar-height, var(--document-toolbar-height, 0px)) 0 0 0;
+    z-index: var(--z-editor-overlay);
+    border-left: 0;
+    background: var(--color-bg-canvas);
+    transition: none;
+}
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .content:not(.panel-open) > .editor {
+    transform: translateX(100%);
+}
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .content.panel-open > .editor {
+    transform: translateX(0);
+}
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .content.panel-open > main {
+    visibility: hidden;
+}
+
 /* The top-layer dialog keeps its original interactive DOM. Reveal the native
    material through the app and its scrim only within the dialog's bounds. */
 html[data-ios-transfer-glass="shown"], html[data-ios-transfer-glass="shown"] :is(body, #app, .app) { background: transparent !important; }

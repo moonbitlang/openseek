@@ -27,8 +27,7 @@ fn Model::native_chat_header(self : Model) -> NativeChatHeader? {
   guard column is (Transcript(slot~, ..) | CloudTranscript(slot~)) else {
     return None
   }
-  let actions = self.chat_header_actions(column)
-  actions.push(self.chat_panel_toggle())
+  let actions = [self.chat_panel_toggle(), ..self.chat_header_actions(column)]
   Some({
     account_epoch: self.account_epoch,
     navigation_generation: self.chat_navigation_generation,
@@ -49,7 +48,7 @@ priv struct ChatHeaderMenu {
 impl ToJson for ChatHeaderMenu with fn to_json(menu) {
   let actions : Array[Json] = menu.header.actions.map(action => {
     "id": action.id(),
-    "title": action.title(menu.header.locale),
+    "title": action.native_title(menu.header.locale),
   })
   { "token": menu.token, "actions": actions }
 }

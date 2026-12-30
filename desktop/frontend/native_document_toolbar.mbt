@@ -78,8 +78,8 @@ fn Model::native_document_toolbar(self : Model) -> NativeSurface? {
   }
   fields["close"] = form.control(
     "close",
-    native_close(self.locale),
-    CloseRightPanel,
+    native_back(self.locale),
+    NavigateBackRightPanel,
   )
   Some({ fields, form, })
 }

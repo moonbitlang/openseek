@@ -59,7 +59,27 @@ class WorkspacePanelDecoderTest {
 
     @Test fun rejectsUnknownKindsAndMalformedNonemptyContent() {
         assertNull(WorkspacePanelState.decode(panel(tabs = tab("terminal"))))
+        assertNull(WorkspacePanelState.decode(JSONObject("""{
+            "token":"w1","presentationId":"panel-1","title":"Workspace","section":"terminal","close":$close,
+            "tabs":[],"launcher":[],"content":[],"confirmation":null
+        }""")))
         assertNull(WorkspacePanelState.decode(panel(content = """{"kind":"unknown","title":"Bad"}""")))
+    }
+
+    @Test fun decodesActiveSectionAndSelectedLauncherControls() {
+        val state = requireNotNull(WorkspacePanelState.decode(JSONObject("""{
+            "token":"w2","presentationId":"panel-2","title":"Changes","section":"changes","close":$close,
+            "tabs":[],
+            "launcher":[
+                {"id":"files","label":"Files","enabled":true,"kind":"button"},
+                {"id":"changes","label":"Changes","enabled":true,"kind":"button","selected":true},
+                {"id":"search","label":"Search","enabled":true,"kind":"button"}
+            ],
+            "content":[],"confirmation":null
+        }""")))
+        assertEquals(WorkspaceTabKind.CHANGES, state.section)
+        assertEquals(WorkspaceTabKind.CHANGES, state.activeSection)
+        assertEquals(listOf(false, true, false), state.launcher.map { it.selected })
     }
 
     private fun inline(kind: String, fields: String) = InlineSurfaceState.decode(JSONObject("""{

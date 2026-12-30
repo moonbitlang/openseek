@@ -191,6 +191,21 @@ fn ChatHeaderAction::title(
 }
 
 ///|
+fn ChatHeaderAction::native_title(
+  self : ChatHeaderAction,
+  locale : @i18n.Locale,
+) -> String {
+  match self {
+    Panel(..) =>
+      tray_text(
+        locale, "Project files", "项目文件", "專案檔案", "プロジェクトファイル",
+        "Archivos del proyecto",
+      )
+    _ => self.title(locale)
+  }
+}
+
+///|
 fn ChatHeaderAction::message(self : ChatHeaderAction) -> Msg? {
   match self {
     HostExport(Some((channel, source))) => Some(OpenExport(channel, source))

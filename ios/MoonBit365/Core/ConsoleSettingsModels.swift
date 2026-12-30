@@ -7,8 +7,8 @@ struct ConsoleSettingsNavigation: Decodable {
 }
 
 enum ConsoleSettings {
-    struct Control: Decodable, Identifiable {
-        enum Kind: String, Decodable { case button, link, destructive }
+    struct Control: Decodable, Identifiable, Equatable {
+        enum Kind: String, Decodable, Equatable { case button, link, destructive }
         let id, label: String
         let kind: Kind
         let enabled: Bool

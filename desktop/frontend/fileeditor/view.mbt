@@ -716,54 +716,58 @@ fn tree_pane(
     [
       // The grab strip on the panel's viewer-facing seam for drag-to-resize.
       resize_handles.tree,
-      @html.div(
-        class="explorer-tabs",
-        attrs=@html.Attrs::build()
-          .role("tablist")
-          .aria_label(ui(locale, ExplorerViews)),
-        [
-          explorer_tab(
-            dispatch,
-            state.explorer_mode,
-            ExplorerFiles,
-            ui(locale, WorkspaceFiles),
-            [
-              @icons.icon(@icons.icon_folder),
-              @html.span(class="visually-hidden", ui(locale, FilesLabel)),
-            ],
-          ),
-          if ctx.root() is Some(_) {
+      if @mobile_shell.owns(WorkspacePanel) {
+        @html.nothing
+      } else {
+        @html.div(
+          class="explorer-tabs",
+          attrs=@html.Attrs::build()
+            .role("tablist")
+            .aria_label(ui(locale, ExplorerViews)),
+          [
             explorer_tab(
               dispatch,
               state.explorer_mode,
-              ExplorerChanges,
-              ui(locale, ChangedFilesHint),
-              // Keep the name and count in the accessibility tree, as before.
+              ExplorerFiles,
+              ui(locale, WorkspaceFiles),
               [
-                @icons.icon(@icons.icon_diff_multiple),
-                @html.span(class="visually-hidden", ui(locale, ChangesLabel)),
-                change_count(state.changes),
+                @icons.icon(@icons.icon_folder),
+                @html.span(class="visually-hidden", ui(locale, FilesLabel)),
               ],
-            )
-          } else {
-            @html.nothing
-          },
-          if ctx.search_input() is Some(_) {
-            explorer_tab(
-              dispatch,
-              state.explorer_mode,
-              ExplorerSearch,
-              ui(locale, SearchWorkspace),
-              [
-                @icons.icon(@icons.icon_search),
-                @html.span(class="visually-hidden", ui(locale, SearchLabel)),
-              ],
-            )
-          } else {
-            @html.nothing
-          },
-        ],
-      ),
+            ),
+            if ctx.root() is Some(_) {
+              explorer_tab(
+                dispatch,
+                state.explorer_mode,
+                ExplorerChanges,
+                ui(locale, ChangedFilesHint),
+                // Keep the name and count in the accessibility tree, as before.
+                [
+                  @icons.icon(@icons.icon_diff_multiple),
+                  @html.span(class="visually-hidden", ui(locale, ChangesLabel)),
+                  change_count(state.changes),
+                ],
+              )
+            } else {
+              @html.nothing
+            },
+            if ctx.search_input() is Some(_) {
+              explorer_tab(
+                dispatch,
+                state.explorer_mode,
+                ExplorerSearch,
+                ui(locale, SearchWorkspace),
+                [
+                  @icons.icon(@icons.icon_search),
+                  @html.span(class="visually-hidden", ui(locale, SearchLabel)),
+                ],
+              )
+            } else {
+              @html.nothing
+            },
+          ],
+        )
+      },
       @html.div(
         class=if state.explorer_mode is ExplorerSearch {
           "file-tree search-inventory"

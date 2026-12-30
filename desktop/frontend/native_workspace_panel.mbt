@@ -1,6 +1,131 @@
 ///|
+#derive(Eq)
+priv enum WorkspaceSection {
+  ExplorerSection(@fileeditor.ExplorerMode)
+  GithubSection
+  JobsSection
+  WorkflowsSection
+}
+
+///|
+#derive(Eq)
+priv struct WorkspaceReturn {
+  owner : @interop.ConversationIdentity
+  from_file : WorkspaceSection?
+  from_search : WorkspaceSection?
+}
+
+///|
+fn Model::current_workspace_section(self : Model) -> WorkspaceSection? {
+  guard self.file_panel_visible() else { return None }
+  match self.dock_state().active {
+    Some(FilePicker) => Some(ExplorerSection(self.file_panel.explorer_mode))
+    Some(Github) => Some(GithubSection)
+    Some(Jobs) => Some(JobsSection)
+    Some(Workflows) => Some(WorkflowsSection)
+    _ => None
+  }
+}
+
+///|
+fn Model::workspace_return_for_owner(self : Model) -> WorkspaceReturn {
+  let owner = self.dock_owner()
+  match self.workspace_return {
+    Some(ret) if ret.owner == owner => ret
+    _ => { owner, from_file: None, from_search: None, }
+  }
+}
+
+///|
+fn Model::record_file_open_origin(self : Model) -> Model {
+  if !self.file_panel_visible() {
+    return { ..self, workspace_return: None, }
+  }
+  match self.current_workspace_section() {
+    Some(section) => {
+      let ret = self.workspace_return_for_owner()
+      { ..self, workspace_return: Some({ ..ret, from_file: Some(section), }), }
+    }
+    None => self
+  }
+}
+
+///|
+fn Model::record_workspace_section_request(
+  self : Model,
+  target : WorkspaceSection,
+) -> Model {
+  match target {
+    ExplorerSection(ExplorerSearch) => {
+      guard self.file_panel_visible() else {
+        return { ..self, workspace_return: None, }
+      }
+      let ret = self.workspace_return_for_owner()
+      let from_search = match self.current_workspace_section() {
+        Some(ExplorerSection(ExplorerSearch)) => ret.from_search
+        Some(section) => Some(section)
+        None =>
+          match ret.from_file {
+            Some(ExplorerSection(ExplorerSearch)) => ret.from_search
+            Some(section) => Some(section)
+            None => None
+          }
+      }
+      let next_return = from_search.map(prev => WorkspaceReturn::{
+        owner: ret.owner,
+        from_file: None,
+        from_search: Some(prev),
+      })
+      { ..self, workspace_return: next_return, }
+    }
+    _ => { ..self, workspace_return: None, }
+  }
+}
+
+///|
+fn open_workspace_section(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  section : WorkspaceSection,
+) -> (@cmd.Cmd, Model) {
+  match section {
+    ExplorerSection(mode) => open_explorer(dispatch, model, mode)
+    GithubSection =>
+      if model.is_domestic_web() {
+        open_explorer(dispatch, model, ExplorerFiles)
+      } else {
+        (
+          @cmd.none,
+          { ..model, right_panel_open: true, right_panel_menu_open: false, }.with_dock_state(
+            @dock.open_github(model.dock_state()),
+          ),
+        )
+      }
+    JobsSection =>
+      (
+        @cmd.none,
+        { ..model, right_panel_open: true, right_panel_menu_open: false, }.with_dock_state(
+          @dock.open_jobs(model.dock_state()),
+        ),
+      )
+    WorkflowsSection =>
+      (
+        @cmd.none,
+        { ..model, right_panel_open: true, right_panel_menu_open: false, }.with_dock_state(
+          @dock.open_workflows(model.dock_state()),
+        ),
+      )
+  }
+}
+
+///|
 fn native_close(locale : @i18n.Locale) -> String {
   tray_text(locale, "Close", "关闭", "關閉", "閉じる", "Cerrar")
+}
+
+///|
+fn native_back(locale : @i18n.Locale) -> String {
+  tray_text(locale, "Back", "返回", "返回", "戻る", "Atrás")
 }
 
 ///|
@@ -57,7 +182,6 @@ fn native_github(
 ) -> Unit {
   if state.detail is Some(detail) {
     let item = detail.item
-    form.button("back", native_close(locale), Github(CloseDetail))
     native_link(form, "#\{item.number} \{item.title}", item.url)
     if detail.reply is Some(reply) {
       form.text(
@@ -234,8 +358,9 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
   let locale = self.locale
   let form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
   let dock = self.dock_state()
+  let active_kind = self.workspace_tab_kind(dock.active)
   let tabs : Array[Json] = []
-  let mut title = workspace_label(locale, "workspace")
+  let mut title = workspace_label(locale, active_kind)
   for index, tab in dock.tabs {
     let kind = self.workspace_tab_kind(Some(tab))
     let label = match tab {
@@ -273,12 +398,22 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
       ("jobs", JobsRequested),
       ("workflows", WorkflowsRequested),
     ] {
+    if kind == "github" && self.is_domestic_web() {
+      continue
+    }
     if kind == "jobs" &&
       self.cloud_selected() &&
       !(self.jobs.owner is Some(Cloud(_, _))) {
       continue
     }
-    launcher.push(form.control(kind, workspace_label(locale, kind), action))
+    launcher.push(
+      form.control(
+        kind,
+        workspace_label(locale, kind),
+        action,
+        selected=active_kind == kind,
+      ),
+    )
   }
   match dock.active {
     Some(Github) => native_github(form, self.github, locale)
@@ -286,7 +421,7 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
     Some(Workflows) => self.native_workflows(form)
     _ => ()
   }
-  let close = form.control("close", native_close(locale), CloseRightPanel)
+  let close = form.control("close", native_back(locale), NavigateBackRightPanel)
   let actions : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
   let confirmation = match self.github.checkout {
     Some({ phase: Confirming, .. } as checkout) =>
@@ -303,6 +438,7 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
     },
     fields: {
       "title": Json::string(title),
+      "section": Json::string(active_kind),
       "close": close,
       "tabs": Json::array(tabs),
       "launcher": Json::array(launcher),

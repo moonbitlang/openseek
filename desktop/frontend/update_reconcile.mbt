@@ -410,6 +410,9 @@ fn reconcile_transient_overlays(
   // Detaching a workspace or losing its device also dismisses it.
   let model = {
     ..model,
+    workspace_return: model.workspace_return.filter(ret => {
+      model.right_panel_open && ret.owner == model.dock_owner()
+    }),
     keyboard_shortcuts_open: model.keyboard_shortcuts_open &&
     !(model.is_desktop && model.bridge_state() is BridgeLost(_)),
     workspace_settings_dialog: model.workspace_settings_dialog.filter(dialog => {

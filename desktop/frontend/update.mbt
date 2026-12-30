@@ -1955,8 +1955,13 @@ fn update_msg(
       )
     FileEditor(ChangedFileSelected(_) as msg) if @mobile_shell.owns(Overview) &&
       model.overview_open &&
-      !model.right_panel_open =>
-      update_file_editor(dispatch, msg, { ..model, right_panel_open: true, })
+      !model.right_panel_open => {
+      let (cmd, next) = update_file_editor(dispatch, msg, {
+        ..model,
+        right_panel_open: true,
+      })
+      (cmd, { ..next, workspace_return: None, })
+    }
     FileEditor(msg) => update_file_editor(dispatch, msg, model)
     QuickOpenOpen(provider) => open_quick_open(model, provider)
     QuickOpenSync => (@cmd.none, model)
@@ -4104,8 +4109,13 @@ fn update_msg(
       )
     ToggleRightPanel if @mobile_shell.owns(WorkspacePanel) &&
       !model.right_panel_open &&
-      model.dock_state().active is None =>
-      open_explorer(dispatch, model, ExplorerFiles)
+      model.dock_state().active
+      is (None | Some(File(_) | GitDiff(_) | Browser(_))) =>
+      open_explorer(
+        dispatch,
+        { ..model, workspace_return: None, },
+        ExplorerFiles,
+      )
     ToggleRightPanel => {
       let opening = !model.right_panel_open
       // A direct visibility toggle has no later semantic action to fence old
@@ -4118,6 +4128,7 @@ fn update_msg(
       }
       let model = {
         ..model,
+        workspace_return: None,
         right_panel_open: opening,
         right_panel_menu_open: false,
         right_panel_expanded: if opening {
@@ -4134,6 +4145,39 @@ fn update_msg(
       } else {
         (@cmd.none, model)
       }
+    NavigateBackRightPanel => {
+      guard model.right_panel_open else { return (@cmd.none, model) }
+      let ret = model.workspace_return_for_owner()
+      match model.dock_state().active {
+        Some(File(_) | GitDiff(_)) =>
+          match ret.from_file {
+            Some(section) => {
+              let next_return = if ret.from_search is Some(_) &&
+                section is ExplorerSection(ExplorerSearch) {
+                Some({ ..ret, from_file: None, })
+              } else {
+                None
+              }
+              open_workspace_section(
+                dispatch,
+                { ..model, workspace_return: next_return, },
+                section,
+              )
+            }
+            None => update_msg(dispatch, CloseRightPanel, model)
+          }
+        Some(FilePicker) if model.file_panel.explorer_mode is ExplorerSearch &&
+          ret.from_search is Some(section) =>
+          open_workspace_section(
+            dispatch,
+            { ..model, workspace_return: None, },
+            section,
+          )
+        Some(Github) if model.github.detail is Some(_) =>
+          update_msg(dispatch, Github(CloseDetail), model)
+        _ => update_msg(dispatch, CloseRightPanel, model)
+      }
+    }
     ToggleRightPanelMenu =>
       (
         @cmd.none,
@@ -4430,7 +4474,12 @@ fn update_msg(
       )
       (@cmd.batch([cmd, @browser_chrome.focus_address()]), model)
     }
-    ExplorerRequested(mode) => open_explorer(dispatch, model, mode)
+    ExplorerRequested(mode) =>
+      open_explorer(
+        dispatch,
+        model.record_workspace_section_request(ExplorerSection(mode)),
+        mode,
+      )
     FindRequested => handle_find_requested(model)
     ClosePageFind => handle_close_page_find(model)
     // The Workflows tab: opened like the explorer inventories, keeping the
@@ -4543,6 +4592,7 @@ fn update_msg(
     }
     GithubRequested => {
       guard !model.is_domestic_web() else { return (@cmd.none, model) }
+      let model = model.record_workspace_section_request(GithubSection)
       (
         @cmd.none,
         { ..model, right_panel_open: true, right_panel_menu_open: false, }.with_dock_state(
@@ -4550,20 +4600,24 @@ fn update_msg(
         ),
       )
     }
-    JobsRequested =>
+    JobsRequested => {
+      let model = model.record_workspace_section_request(JobsSection)
       (
         @cmd.none,
         { ..model, right_panel_open: true, right_panel_menu_open: false, }.with_dock_state(
           @dock.open_jobs(model.dock_state()),
         ),
       )
-    WorkflowsRequested =>
+    }
+    WorkflowsRequested => {
+      let model = model.record_workspace_section_request(WorkflowsSection)
       (
         @cmd.none,
         { ..model, right_panel_open: true, right_panel_menu_open: false, }.with_dock_state(
           @dock.open_workflows(model.dock_state()),
         ),
       )
+    }
     CloseActiveDockTab => {
       guard model.is_desktop else { return (@cmd.none, model) }
       match model.dock_state().active {

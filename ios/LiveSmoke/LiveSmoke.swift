@@ -50,10 +50,13 @@ final class LiveSmoke: XCTestCase {
         guard chat.waitForExistence(timeout: 8) else { throw XCTSkip("The drawer has no recent conversation.") }
         chat.tap()
         XCTAssertTrue(app.buttons["navigation.close"].waitForNonExistence(timeout: 5))
+        let actions = app.buttons["conversation.actions"]
         XCTAssertTrue(navigation.waitForExistence(timeout: 10))
+        XCTAssertTrue(actions.waitForExistence(timeout: 5))
         app.webViews.firstMatch.pinch(withScale: 1.8, velocity: 2)
         XCTAssertTrue(navigation.isHittable)
-        navigation.press(forDuration: 0.8)
+        XCTAssertTrue(actions.isHittable)
+        actions.tap()
         let export = app.buttons.matching(NSPredicate(format: "label IN %@", ["Export", "Export conversation", "导出", "导出对话"])).firstMatch
         XCTAssertTrue(export.waitForExistence(timeout: 5))
         keepScreenshot(app, name: "Conversation actions")
@@ -64,14 +67,14 @@ final class LiveSmoke: XCTestCase {
         dismiss.tap()
         XCTAssertTrue(navigation.waitForExistence(timeout: 5))
         app.webViews.firstMatch.pinch(withScale: 0.5, velocity: -2)
-        navigation.press(forDuration: 0.8)
-        let showPanel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Show panel", "显示面板"])).firstMatch
-        XCTAssertTrue(showPanel.waitForExistence(timeout: 5))
-        showPanel.tap()
-        let hidePanel = app.webViews.buttons.matching(NSPredicate(format: "label IN %@", ["Hide panel", "隐藏面板"])).firstMatch
-        XCTAssertTrue(hidePanel.waitForExistence(timeout: 5))
-        hidePanel.tap()
-        XCTAssertTrue(hidePanel.waitForNonExistence(timeout: 5))
+        actions.tap()
+        let projectFiles = app.buttons.matching(NSPredicate(format: "label IN %@", ["Project files", "项目文件"])).firstMatch
+        XCTAssertTrue(projectFiles.waitForExistence(timeout: 5))
+        projectFiles.tap()
+        let closeWorkspace = app.buttons["workspace.close"]
+        XCTAssertTrue(closeWorkspace.waitForExistence(timeout: 5))
+        closeWorkspace.tap()
+        XCTAssertTrue(closeWorkspace.waitForNonExistence(timeout: 5))
         XCTAssertTrue(navigation.isHittable)
     }
 

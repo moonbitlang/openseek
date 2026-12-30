@@ -446,7 +446,7 @@ internal fun ChatActionsMenu(actions: List<CatalogTool>, onAction: (String) -> U
                     icon = when (action.id) {
                         "export" -> R.drawable.ic_download
                         "overview" -> R.drawable.ic_grid
-                        "panel" -> R.drawable.ic_sidebar_right
+                        "panel" -> R.drawable.ic_folder_outline
                         else -> null
                     },
                     text = {

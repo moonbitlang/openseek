@@ -4,6 +4,7 @@ priv struct PendingReviewContext {
   owner : @interop.ConversationIdentity
   navigation : Int32
   selection : @mention_context.ReviewChanges
+  workspace_return : WorkspaceReturn?
 }
 
 ///|
@@ -34,19 +35,23 @@ fn open_review_context(
     Some(selection.source.workspace) else {
     return model.notify_notice(dispatch, ReviewSelectionUnavailable)
   }
+  let model = model.record_file_open_origin()
   if model.file_panel.changes
     is @fileeditor.ChangeListReady(refreshing=false, ..) {
     return open_loaded_review_context(dispatch, model, selection)
   }
+  let saved_return = model.workspace_return
   let (command, opened) = open_explorer(dispatch, model, ExplorerChanges)
   (
     command,
     {
       ..opened,
+      workspace_return: saved_return,
       pending_review_context: Some({
         owner,
         navigation: opened.file_panel.file_link_generation,
         selection,
+        workspace_return: saved_return,
       }),
     },
   )
@@ -77,11 +82,17 @@ fn finish_review_context_load(
     is (ChangeListLoading(_) | ChangeListReady(refreshing=true, ..)) else {
     return (@cmd.none, model)
   }
+  let saved_return = pending.workspace_return
   let model = { ..model, pending_review_context: None, }
   if error is Some(message) {
     return model.notify_notice(dispatch, ReviewLoadFailed(message))
   }
-  open_loaded_review_context(dispatch, model, pending.selection)
+  let (cmd, opened) = open_loaded_review_context(
+    dispatch,
+    model,
+    pending.selection,
+  )
+  (cmd, { ..opened, workspace_return: saved_return, })
 }
 
 ///|
@@ -212,7 +223,7 @@ fn open_changed_file(
     is Some(resource) else {
     return (@cmd.none, model)
   }
-  let model = model.begin_editor_navigation()
+  let model = model.record_file_open_origin().begin_editor_navigation()
   let had_active = @dock.active_file(model.dock_state()) is Some(_)
   let dock = if model.dock_state().active is Some(FilePicker) {
     @dock.resolve_pick(model.dock_state(), File(path=resource))
@@ -249,7 +260,7 @@ fn open_historical_file(
 ) -> (@cmd.Cmd, Model) {
   let ctx = file_ctx(model)
   guard editor_checkout_ready(ctx) else { return (@cmd.none, model) }
-  let model = model.begin_editor_navigation()
+  let model = model.record_file_open_origin().begin_editor_navigation()
   let dock = @dock.open_history_diff(model.dock_state(), diff)
   let model = model.with_dock_state(dock)
   let (cmd, panel) = @fileeditor.open_history_diff(

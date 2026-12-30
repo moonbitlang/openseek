@@ -59,6 +59,7 @@
 "Opening MoonBit 365…" = "正在打开 MoonBit 365…";
 "Loading is taking longer than usual. You can wait or retry." = "页面加载较慢，可以继续等待或重试。";
 "Touch and hold for conversation actions." = "长按可使用当前对话的操作。";
+"Conversation actions" = "对话操作";
 "Settings" = "设置";
 "Done" = "完成";
 "Cancel" = "取消";

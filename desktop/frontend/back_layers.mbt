@@ -29,7 +29,7 @@ fn back_layers(model : Model, emit : @cmd.Emit[Msg]) -> Array[@sub.Sub] {
   }
   if model.file_panel_visible() &&
     (model.narrow || @mobile_shell.owns(WorkspacePanel)) {
-    layer_at(Panel(1), "back-right-panel", CloseRightPanel)
+    layer_at(Panel(1), "back-right-panel", NavigateBackRightPanel)
   }
   // Hiding the files panel keeps its highlight, but not the picker on screen.
   if model.file_panel_visible() &&

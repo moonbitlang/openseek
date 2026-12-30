@@ -1677,18 +1677,18 @@ private let pageFixtureHTML = """
             });
             </script>
             """, at: Console.home)
-        let menu = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleMenuButton }.first)
+        let actions = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleChatActionsButton }.first)
         let jump = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? UIButton }
             .first { $0.accessibilityIdentifier == "conversation.jumpLatest" })
         func reachable(_ button: UIButton) -> Bool {
             let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: window)
             return window.hitTest(point, with: nil) === button
         }
-        try await waitUntil(timeout: WebKitTimeout.launch) { reachable(menu) && reachable(jump) }
-        let originalMenu = menu.frame
+        try await waitUntil(timeout: WebKitTimeout.launch) { reachable(actions) && reachable(jump) }
+        let originalActions = actions.frame
         let bar = controller.documentBar
         _ = try await web.evaluateJavaScript("post(f.loadingDocumentToolbar); true")
-        try await waitUntil { !bar.isHidden && !reachable(menu) }
+        try await waitUntil { !bar.isHidden && !reachable(actions) }
         XCTAssertFalse(web.allowsBackForwardNavigationGestures)
         _ = try await web.evaluateJavaScript("post(f.composer); true")
         try await waitUntil { controller.composer.state != nil }
@@ -1697,22 +1697,188 @@ private let pageFixtureHTML = """
         try await waitForPageCondition("document.documentElement.dataset.documentToolbar === 'compact'", in: web)
         controller.view.layoutIfNeeded()
         _ = try await web.evaluateJavaScript("state('documentToolbar',null); true")
-        try await waitUntil { bar.isHidden && reachable(menu) && reachable(jump) }
+        try await waitUntil { bar.isHidden && reachable(actions) && reachable(jump) }
         XCTAssertFalse(controller.composer.isHidden)
-        XCTAssertEqual(menu.frame, originalMenu)
+        XCTAssertEqual(actions.frame, originalActions)
         XCTAssertTrue(web.allowsBackForwardNavigationGestures)
         web.scrollView.setZoomScale(2, animated: false)
         XCTAssertGreaterThan(web.scrollView.zoomScale, 1)
-        XCTAssertTrue(reachable(menu))
-        let export = try XCTUnwrap(menu.menu?.children.compactMap { $0 as? UIAction }.first { $0.identifier.rawValue == "export" })
-        menu.sendAction(export)
+        XCTAssertTrue(reachable(actions))
+        let export = try XCTUnwrap(actions.menu?.children.compactMap { $0 as? UIAction }.first { $0.identifier.rawValue == "export" })
+        actions.sendAction(export)
         try await waitForPageCondition("exportDialog.open", in: web)
-        try await waitUntil { !reachable(jump) && !reachable(menu) }
+        try await waitUntil { !reachable(jump) && !reachable(actions) }
         jump.sendActions(for: .primaryActionTriggered)
         _ = try await web.evaluateJavaScript("exportDialog.close(); showConversation('restored-conversation'); true")
-        try await waitUntil { reachable(jump) && reachable(menu) }
+        try await waitUntil { reachable(jump) && reachable(actions) }
         jump.sendActions(for: .primaryActionTriggered)
         try await waitForPageCondition("jumps === 1 && messages.scrollTop >= messages.scrollHeight - messages.clientHeight - 1", in: web)
+    }
+
+    func testWorkspaceBarSwitchesSectionsAndSuppressesBehindDocumentBar() throws {
+        let bar = ConsoleWorkspaceBar(frame: CGRect(x: 0, y: 0, width: 393, height: ConsoleWorkspaceBar.barHeight))
+        var dispatched: [(String, String)] = []
+        bar.send = { token, id, done in
+            dispatched.append((token, id))
+            done(true)
+        }
+        let filesPayload = Data("""
+            {"token":"ws-1","title":"文件","section":"files",
+             "close":{"id":"close","label":"返回","enabled":true,"kind":"button"},
+             "launcher":[
+               {"id":"files","label":"文件","enabled":true,"kind":"button","selected":true},
+               {"id":"changes","label":"更改","enabled":true,"kind":"button"},
+               {"id":"search","label":"搜索","enabled":true,"kind":"button"},
+               {"id":"github","label":"GitHub","enabled":true,"kind":"button"}
+             ],
+             "content":[],"confirmation":null}
+            """.utf8)
+        let filesPanel = try JSONDecoder().decode(ConsoleWorkspacePanel.self, from: filesPayload)
+        bar.apply(filesPanel, documentBarVisible: false)
+        XCTAssertFalse(bar.isHidden)
+
+        let switcher = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.switcher" })
+        let searchButton = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.search" })
+        let closeButton = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.close" })
+        XCTAssertFalse(switcher.isHidden)
+        XCTAssertFalse(searchButton.isHidden)
+
+        let menuItems = try XCTUnwrap(switcher.menu?.children.compactMap { $0 as? UIAction })
+        XCTAssertEqual(menuItems.map(\.identifier.rawValue), ["files", "changes", "github"])
+        XCTAssertEqual(menuItems.first { $0.identifier.rawValue == "files" }?.state, .on)
+        XCTAssertEqual(menuItems.first { $0.identifier.rawValue == "changes" }?.state, .off)
+
+        searchButton.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(dispatched.last?.0, "ws-1")
+        XCTAssertEqual(dispatched.last?.1, "search")
+
+        let searchPayload = Data("""
+            {"token":"ws-2","title":"搜索","section":"search",
+             "close":{"id":"close","label":"返回","enabled":true,"kind":"button"},
+             "launcher":[
+               {"id":"files","label":"文件","enabled":true,"kind":"button"},
+               {"id":"search","label":"搜索","enabled":true,"kind":"button","selected":true}
+             ],
+             "content":[],"confirmation":null}
+            """.utf8)
+        let searchPanel = try JSONDecoder().decode(ConsoleWorkspacePanel.self, from: searchPayload)
+        bar.apply(searchPanel, documentBarVisible: false)
+        XCTAssertTrue(switcher.isHidden)
+        XCTAssertTrue(searchButton.isHidden)
+        closeButton.sendActions(for: .primaryActionTriggered)
+        XCTAssertEqual(dispatched.last?.0, "ws-2")
+        XCTAssertEqual(dispatched.last?.1, "close")
+
+        bar.setDocumentBarVisible(true)
+        XCTAssertTrue(bar.isHidden)
+    }
+
+    func testPackagedChatOpensWorkspacePanelSwitchesSearchAndReturnsToChat() async throws {
+        let session = "11111111-1111-4111-8111-111111111111"
+        let route = Console.home.appending(path: "session/" + session)
+        let name = "workspace.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(route, forKey: "console.lastPage")
+
+        let controller = ConsoleController(websiteDataStore: .nonPersistent(), pageDefaults: defaults)
+        let web = try SettingsCloudFixture.install(in: controller)
+        web.configuration.userContentController.addUserScript(WKUserScript(source: """
+            const fixtureFetch = window.fetch;
+            window.fetch = async (input, options = {}) => {
+                const request = new Request(input, options);
+                const path = new URL(request.url).pathname;
+                if (path === '/v1/sessions') {
+                    return Response.json({sessions: [{
+                        id: '\(session)', title: 'Workspace chat', updated_at: 1000,
+                        generating: false, archived: false
+                    }]});
+                }
+                if (path === '/v1/sessions/\(session)/messages') {
+                    return Response.json({
+                        generating: false,
+                        messages: [{task_id: '\(session)', kind: 'assistant_message', data: {content: 'Ready'}, created_at: 1000}],
+                        session: {events: [{sequence: 1, ts: 1000, item: {kind: 'assistant', payload: {content: 'Ready'}}}]}
+                    });
+                }
+                if (path === '/v1/sessions/\(session)/events' || path === '/v1/sessions/\(session)/files/events') {
+                    return new Response(new ReadableStream(), {headers: {'Content-Type': 'text/event-stream'}});
+                }
+                if (path === '/v1/sessions/\(session)/files') {
+                    return Response.json({entries: [{name: 'README.md', is_dir: false}]});
+                }
+                if (path === '/v1/sessions/\(session)/files/content') {
+                    return Response.json({kind: 'content', content: '# Hello', absolute: '/README.md', sig: 'sig-1'});
+                }
+                if (path === '/v1/sessions/\(session)/files/index') {
+                    return Response.json({files: ['README.md']});
+                }
+                return fixtureFetch(input, options);
+            };
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.rootViewController = nil; window.isHidden = true; previous?.makeKey() }
+
+        try await waitForFrontend(web, at: route)
+        let actionsButton = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleChatActionsButton }.first)
+        func menuActions() -> [UIAction] {
+            actionsButton.menu?.children.compactMap { $0 as? UIAction } ?? []
+        }
+        try await waitUntil("chat actions menu ready") {
+            !actionsButton.isHidden && !controller.composer.isHidden && menuActions().first?.identifier.rawValue == "panel"
+        }
+        let panelAction = try XCTUnwrap(menuActions().first)
+        XCTAssertEqual(panelAction.title, "Project files")
+        actionsButton.sendAction(panelAction)
+
+        let workspaceBar = controller.workspaceBar
+        let switcher = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.switcher" })
+        let searchButton = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.search" })
+        let closeButton = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.close" })
+
+        try await waitUntil("workspace panel open") {
+            !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden &&
+                actionsButton.isHidden && controller.composer.isHidden
+        }
+        try await waitForPageCondition(
+            "document.querySelector('#workspace-file-tree')?.innerText?.includes('README.md') && !document.querySelector('.explorer-tabs')",
+            in: web, named: "workspace file tree without redundant explorer tab strip")
+
+        _ = try await web.evaluateJavaScript("""
+            document.getElementById('workspace-tree-README.md')?.click();
+            true
+            """)
+        let documentBar = controller.documentBar
+        try await waitUntil("document preview suppresses workspace bar") {
+            !documentBar.isHidden && workspaceBar.isHidden
+        }
+        let closeDocument = try XCTUnwrap(
+            documentBar.subviews.compactMap { $0 as? UIStackView }.first?.arrangedSubviews.first as? UIButton
+        )
+        closeDocument.sendActions(for: .primaryActionTriggered)
+        try await waitUntil("document back returns to workspace files") {
+            documentBar.isHidden && !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden
+        }
+
+        searchButton.sendActions(for: .primaryActionTriggered)
+        try await waitUntil("workspace search mode") {
+            !workspaceBar.isHidden && switcher.isHidden && searchButton.isHidden
+        }
+
+        closeButton.sendActions(for: .primaryActionTriggered)
+        try await waitUntil("return from search to files") {
+            !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden
+        }
+
+        closeButton.sendActions(for: .primaryActionTriggered)
+        try await waitUntil("return from workspace to chat") {
+            workspaceBar.isHidden && !actionsButton.isHidden && !controller.composer.isHidden
+        }
     }
 
     func testSidebarTracksTheDragCapsItsWidthAfterRotationAndKeepsTheDraft() async throws {

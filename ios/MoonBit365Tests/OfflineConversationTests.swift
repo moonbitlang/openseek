@@ -52,7 +52,9 @@ extension XCTestCase {
         _ = try await web.evaluateJavaScript("network.disconnect()")
         let recovery = try await recoveryForm("retry", in: controller)
         let menu = try await visibleMenu(in: controller, window: window)
-        XCTAssertNil(menu.menu, "A failed conversation should only offer navigation and retry")
+        let failedActions = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleChatActionsButton }.first)
+        XCTAssertNil(menu.menu)
+        XCTAssertTrue(failedActions.isHidden, "A failed conversation should only offer navigation and retry")
         let duplicateActions = try await web.evaluateJavaScript("""
             [...document.querySelectorAll('main > .topbar button, .content > .right-panel-toggle')].some(button => {
                 const rect = button.getBoundingClientRect();
@@ -150,13 +152,20 @@ extension XCTestCase {
         }
         try await waitForPageCondition(rendered, in: reopened, named: "cached message after sidebar navigation")
 
-        func exportAction() -> UIAction? {
-            offlineMenu.menu?.children.compactMap { $0 as? UIAction }.first { $0.identifier.rawValue == "export" }
+        let offlineActions = try XCTUnwrap(restored.conversationView.subviews.compactMap { $0 as? ConsoleChatActionsButton }.first)
+        func menuActions() -> [UIAction] {
+            offlineActions.menu?.children.compactMap { $0 as? UIAction } ?? []
         }
-        try await waitUntil("export command", timeout: 5) { exportAction() != nil }
-        let action = try XCTUnwrap(exportAction())
+        try await waitUntil("conversation actions menu", timeout: 5) {
+            !offlineActions.isHidden && menuActions().contains { $0.identifier.rawValue == "export" }
+        }
+        let firstAction = try XCTUnwrap(menuActions().first)
+        XCTAssertEqual(firstAction.identifier.rawValue, "panel")
+        XCTAssertEqual(firstAction.title, "项目文件")
+
+        let action = try XCTUnwrap(menuActions().first { $0.identifier.rawValue == "export" })
         XCTAssertEqual(action.title, "导出")
-        offlineMenu.sendAction(action)
+        offlineActions.sendAction(action)
         try await waitUntil("download action") {
             restored.children.compactMap { ($0 as? UIHostingController<ConsoleToolScreen>)?.rootView.content }
                 .first?.page.items.contains { $0.id == "download" && $0.enabled == true } == true

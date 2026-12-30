@@ -238,7 +238,9 @@ test "native document toolbar retains the single-row header on binary notices" {
   )
   let loading = opened.native_document_toolbar().unwrap()
   assert_true(loading.fields["loading"] is True)
-  assert_true(loading.form.resolve("close", None) is Some(CloseRightPanel))
+  assert_true(
+    loading.form.resolve("close", None) is Some(NavigateBackRightPanel),
+  )
 
   let docs = opened.file_panel.docs.copy()
   docs[path] = { ..docs[path], state: TabBinary, }
@@ -247,5 +249,103 @@ test "native document toolbar retains the single-row header on binary notices" {
   assert_true(toolbar.fields.get("zoom") is None)
   assert_true(toolbar.fields.get("pages") is None)
   assert_true(toolbar.form.resolve("share", None) is Some(ShareFile(_)))
-  assert_true(toolbar.form.resolve("close", None) is Some(CloseRightPanel))
+  assert_true(
+    toolbar.form.resolve("close", None) is Some(NavigateBackRightPanel),
+  )
+}
+
+///|
+test "mobile chat menu puts Project files first while keeping desktop Show panel title" {
+  let cloud_base = integrated_cloud_model()
+  let model = {
+    ..cloud_base,
+    is_desktop: false,
+    locale: SimplifiedChinese,
+    console: {
+      ..cloud_base.console,
+      auth: AuthSignedIn(login="octocat", avatar=""),
+    },
+  }
+  let header = model.native_chat_header().unwrap()
+  let encoded = ToJson::to_json(ChatHeaderMenu::{ token: "tok", header, })
+  guard encoded
+    is {
+      "actions": [
+        { "id": String("panel"), "title": String("项目文件"), .. },
+        ..,
+      ],
+      ..
+    } else {
+    fail("expected panel first with localized Project files title")
+  }
+  assert_eq(model.chat_panel_toggle().title(English), "Show panel")
+}
+
+///|
+test "workspace panel tracks active section selection, domestic GitHub gate, and origin-aware return stack" {
+  let dispatch = test_dispatch()
+  let base = { ..running_model(), narrow: true, }
+  let root = file_ctx(base).root().unwrap()
+  let path = @resource.join_relative(root, Relative("src/main.mbt"))
+
+  // Opening a file directly from chat returns straight to chat on Back.
+  let (_, chat_opened) = open_editor_resource(dispatch, base, path, None)
+  assert_true(chat_opened.right_panel_open)
+  let (_, chat_returned) = update(dispatch, NavigateBackRightPanel, chat_opened)
+  assert_false(chat_returned.right_panel_open)
+
+  // Changes -> Search -> File pops File -> Search -> Changes -> Chat.
+  let (_, changes) = update(
+    dispatch,
+    ExplorerRequested(ExplorerChanges),
+    chat_returned,
+  )
+  let changes_panel = changes.native_workspace_panel().unwrap()
+  assert_eq(changes_panel.fields["section"], Json::string("changes"))
+  assert_true(
+    changes_panel.fields["launcher"] is Array(items) &&
+    items.any(item => item is { "id": String("changes"), "selected": True, .. }),
+  )
+  let domestic_panel = { ..changes, is_desktop: false, domestic_site: true, }
+    .native_workspace_panel()
+    .unwrap()
+  assert_false(
+    domestic_panel.fields["launcher"] is Array(items) &&
+    items.any(item => item is { "id": String("github"), .. }),
+  )
+
+  let (_, search) = update(dispatch, ExplorerRequested(ExplorerSearch), changes)
+  assert_eq(
+    search.native_workspace_panel().unwrap().fields["section"],
+    Json::string("search"),
+  )
+  let (_, from_search_file) = open_editor_resource(dispatch, search, path, None)
+  assert_true(from_search_file.dock_state().active is Some(File(_)))
+
+  let (_, back_to_search) = update(
+    dispatch,
+    NavigateBackRightPanel,
+    from_search_file,
+  )
+  assert_true(
+    back_to_search.right_panel_open &&
+    back_to_search.dock_state().active is Some(FilePicker) &&
+    back_to_search.file_panel.explorer_mode is ExplorerSearch,
+  )
+  let (_, back_to_changes) = update(
+    dispatch,
+    NavigateBackRightPanel,
+    back_to_search,
+  )
+  assert_true(
+    back_to_changes.right_panel_open &&
+    back_to_changes.dock_state().active is Some(FilePicker) &&
+    back_to_changes.file_panel.explorer_mode is ExplorerChanges,
+  )
+  let (_, back_to_chat) = update(
+    dispatch,
+    NavigateBackRightPanel,
+    back_to_changes,
+  )
+  assert_false(back_to_chat.right_panel_open)
 }

@@ -243,6 +243,7 @@ fn request_open_workspace_path(
   let model = if return_to is Some(owner) && owner != active.owner {
     model
   } else {
+    let model = model.record_file_open_origin()
     let dock = model.dock_state_for(@interop.Host(active.owner))
     {
       ..model,
@@ -298,6 +299,7 @@ fn request_open_path(
     let model = if return_to is Some(owner) && owner != active.owner {
       model
     } else {
+      let model = model.record_file_open_origin()
       let dock = model.dock_state_for(@interop.Host(active.owner))
       {
         ..model,
@@ -457,7 +459,7 @@ fn open_editor_resource(
   annotation? : String,
   office_target? : @office_location.Target,
 ) -> (@cmd.Cmd, Model) {
-  let model = model.begin_editor_navigation()
+  let model = model.record_file_open_origin().begin_editor_navigation()
   show_editor_resource(
     dispatch,
     model,

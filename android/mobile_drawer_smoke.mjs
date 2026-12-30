@@ -290,7 +290,7 @@ async function run() {
     el.scrollTop = 0;
   });
   await tap('Conversation actions');
-  await tap('Show panel');
+  await tap('Project files');
   await visible('Files');
   assert.equal((await nativeControls('Jump to latest')).length, 0, 'the file panel covers the transcript');
   back();
