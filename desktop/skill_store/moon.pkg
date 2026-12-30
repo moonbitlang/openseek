@@ -1,5 +1,5 @@
 import {
-  "mizchi/semver",
+  "moonbit-community/semver",
   "openseek_desktop/protocol",
 }
 

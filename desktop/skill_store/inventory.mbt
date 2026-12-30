@@ -17,15 +17,6 @@ fn catalog_index(
 }
 
 ///|
-fn canonical_version(version : String) -> @semver.SemVer? {
-  guard @semver.try_parse(version) is Ok(parsed) &&
-    parsed.to_string() == version else {
-    return None
-  }
-  Some(parsed)
-}
-
-///|
 fn installed_version(item : @protocol.InstalledSkill) -> String? {
   guard item.registry is Some(registry) &&
     item.source.strip_prefix("\{registry.module_name}@") is Some(version) &&
@@ -37,11 +28,13 @@ fn installed_version(item : @protocol.InstalledSkill) -> String? {
 
 ///|
 fn newer_target(version : String, target : String) -> Bool {
-  guard canonical_version(version) is Some(current) &&
-    canonical_version(target) is Some(candidate) else {
-    return false
+  try {
+    let current = @semver.Version::parse(version)
+    let candidate = @semver.Version::parse(target)
+    candidate > current
+  } catch {
+    _ => false
   }
-  candidate.compare(current) > 0
 }
 
 ///|
