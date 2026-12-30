@@ -9,6 +9,7 @@ import {
   "moonbit-community/rabbita/sub",
   "openseek_desktop/commands",
   "openseek_desktop/protocol",
+  "openseek_desktop/frontend/dismiss",
   "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/keyboard_shortcuts",

@@ -65,11 +65,14 @@ pub fn component(
     target~,
     on_close=emit(Close),
     initial_focus_id=DialogId,
-    on_open_sub?,
+    on_open_sub=close => {
+      match on_open_sub {
+        Some(extra) => @sub.batch([shortcuts_subscription(emit), extra(close)])
+        None => shortcuts_subscription(emit)
+      }
+    },
     class="dialog-size-medium dialog-scroll-layout dialog-surface",
-    attrs=@html.Attrs::build()
-      .on_keydown(key => dialog_keydown(emit, key))
-      .on_paste(paste => dialog_paste(emit, paste)),
+    attrs=@html.Attrs::build().tabindex(-1),
     children=(modal, state_val) => {
       state_val.view2(locale, (state, locale) => {
         picker_contents(modal~, locale, emit, state)

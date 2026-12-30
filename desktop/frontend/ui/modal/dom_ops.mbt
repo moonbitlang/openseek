@@ -105,111 +105,12 @@ fn capture_return_focus_cmd(
 }
 
 ///|
-priv struct FocusGuard {
-  mut active : Bool
-  mut disconnect : (() -> Unit)?
-}
-
-///|
-fn FocusGuard::new() -> FocusGuard {
-  { active: true, disconnect: None, }
-}
-
-///|
-fn FocusGuard::stop(self : FocusGuard) -> Unit {
-  self.active = false
-  if self.disconnect is Some(disconnect) {
-    disconnect()
-    self.disconnect = None
-  }
-}
-
-///|
-fn reclaim_dialog_focus(dialog : @dom.HTMLDialogElement) -> Unit {
-  guard dialog.get_is_connected() && dialog.open() else { return }
-  let doc = @dom.document()
-  if doc.get_active_element() is Some(active) {
-    let active_node = active.as_node()
-    let is_body = doc.get_body() is Some(body) &&
-      active_node.is_same_node(body.as_node())
-    let is_root = doc.get_document_element() is Some(root) &&
-      active_node.is_same_node(root.as_node())
-    let is_disabled_inside = dialog.contains(active_node) &&
-      (
-        active.matches(":disabled") ||
-        active.closest("[hidden], [inert]") is Some(_)
-      )
-    guard is_body || is_root || is_disabled_inside else { return }
-  }
-  dialog.focus_with_options(prevent_scroll=true)
-}
-
-///|
-/// Keep focus inside an open modal dialog if an inner focused control is
-/// removed from the DOM, becomes disabled/hidden/inert, or a stacked dialog
-/// above it closes without restoring focus into this dialog.
-/// Inert dialogs below a stacked modal ignore `focus()` per the HTML spec.
-fn observe_modal_focus(dialog : @dom.HTMLDialogElement) -> () -> Unit {
-  let mut pending_frame : Double? = None
-  let mut stopped = false
-  let schedule_reclaim = () => {
-    guard !stopped && pending_frame is None else { return }
-    pending_frame = Some(
-      @dom.window().request_animation_frame(_ => {
-        pending_frame = None
-        if !stopped {
-          reclaim_dialog_focus(dialog)
-        }
-      }),
-    )
-  }
-  let observer = @dom.MutationObserver::new((_, _) => {
-    reclaim_dialog_focus(dialog)
-    schedule_reclaim()
-  })
-  observer.observe(
-    dialog.as_node(),
-    child_list=true,
-    subtree=true,
-    attributes=true,
-    attribute_filter=["disabled", "hidden", "inert"],
-  )
-  let doc_target = @dom.document().as_event_target()
-  let close_listener : (@dom.Event) -> Unit = event => {
-    guard event.target().to_node() is Some(target_node) else { return }
-    guard !dialog.as_node().is_same_node(target_node) else { return }
-    reclaim_dialog_focus(dialog)
-    schedule_reclaim()
-  }
-  doc_target.add_event_listener_with_options(
-    "close",
-    close_listener,
-    capture=true,
-  )
-  () => {
-    stopped = true
-    if pending_frame is Some(id) {
-      @dom.window().cancel_animation_frame(id)
-      pending_frame = None
-    }
-    observer.disconnect()
-    doc_target.remove_event_listener_with_options(
-      "close",
-      close_listener,
-      capture=true,
-    )
-  }
-}
-
-///|
 fn open_modal_cmd(
   content_id~ : String,
   initial_focus_id~ : String?,
-  focus_guard~ : FocusGuard,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      guard focus_guard.active else { return }
       let doc = @dom.document()
       guard doc.get_element_by_id(content_id).to_option() is Some(el) else {
         return
@@ -220,9 +121,6 @@ fn open_modal_cmd(
       }
       if !dialog.open() {
         dialog.show_modal()
-      }
-      if focus_guard.disconnect is None {
-        focus_guard.disconnect = Some(observe_modal_focus(dialog))
       }
       if initial_focus_id is Some(fid) &&
         doc.get_element_by_id(fid).to_option() is Some(target_el) &&
@@ -298,29 +196,6 @@ fn backdrop_event_cmd(
     scheduler => scheduler.add(emit(is_backdrop_event(content_id~, event))),
     kind=@cmd.immediately,
   )
-}
-
-///|
-priv suberror ModalFocusGuardSub {
-  ModalFocusGuardSub(FocusGuard)
-}
-
-///|
-fn on_modal_focus_guard(key~ : String, focus_guard~ : FocusGuard) -> @sub.Sub {
-  @sub.custom_sub(key, Local, ModalFocusGuardSub(focus_guard), (
-    payload,
-    _scheduler,
-  ) => {
-    guard payload is ModalFocusGuardSub(init_guard) else { return None }
-    let mut cur_guard = init_guard
-    Some({
-      unload: _ => cur_guard.stop(),
-      update_tagger: next_payload => {
-        guard next_payload is ModalFocusGuardSub(next_guard) else { return }
-        cur_guard = next_guard
-      },
-    })
-  })
 }
 
 ///|

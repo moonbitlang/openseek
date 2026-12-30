@@ -68,7 +68,6 @@ fn build_dialog_html(
     None => base_attrs
   }
   let dialog_attrs = base_attrs
-    .tabindex(-1)
     .data_set("slot", "modal-content")
     .data_set("state", "open")
     .on_pointerdown(event => {
@@ -174,7 +173,6 @@ pub fn[T : Eq] view(
           closed.map(_ => @html.nothing)
         }
         Some(init_target) => {
-          let focus_guard = FocusGuard::new()
           let (mounted, backdrop_emit) = @rabbita.create_state_with_init(
             init=(_ : @cmd.Emit[BackdropMsg]) => {
               (
@@ -185,7 +183,7 @@ pub fn[T : Eq] view(
                     focus_target~,
                     trigger_id~,
                   ),
-                  open_modal_cmd(content_id=id, initial_focus_id~, focus_guard~),
+                  open_modal_cmd(content_id=id, initial_focus_id~),
                 ]),
               )
             },
@@ -200,7 +198,6 @@ pub fn[T : Eq] view(
                   content_id=id,
                   on_cancel=@cmd.Emit(_ => emit(Cancel)),
                 ),
-                on_modal_focus_guard(key=id + "-focus-guard", focus_guard~),
               ]
               if on_open_sub is Some(extra) {
                 subs.push(extra(on_close))
