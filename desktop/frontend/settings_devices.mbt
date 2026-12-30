@@ -78,23 +78,12 @@ fn SettingsDeviceSummary::connection_label(
   locale : @i18n.Locale,
 ) -> String {
   match self.bridge {
-    Some(Connected) => ssh_text(locale, Connected)
+    Some(Connected) => @ssh.text(locale, Connected)
     Some(HostIncompatible) => @settings.text(locale, DeviceIncompatible)
     _ if !self.online => @settings.text(locale, DeviceOffline)
-    Some(BridgeLost(_)) => ssh_text(locale, Disconnected)
-    _ => ssh_text(locale, Connecting)
+    Some(BridgeLost(_)) => @ssh.text(locale, Disconnected)
+    _ => @ssh.text(locale, Connecting)
   }
-}
-
-///|
-fn settings_device_bridges(
-  devices : Array[Device],
-) -> Map[@interop.ChannelId, BridgeState] {
-  Map::from_array(
-    devices.filter_map(device => {
-      device.state.map(dev => (device.channel, dev.bridge))
-    }),
-  )
 }
 
 ///|

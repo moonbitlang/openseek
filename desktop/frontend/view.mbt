@@ -365,10 +365,7 @@ fn Model::work_sidebar_chat_activation(
 ///|
 fn Model::can_start_work_chat(self : Model, dev : DeviceState) -> Bool {
   dev.bridge is Connected ||
-  (
-    self.is_desktop &&
-    self.ssh_ui.hosts.any(host => dev.channel == Remote(host.id))
-  )
+  (self.is_desktop && @interop.is_native_ssh(dev.channel))
 }
 
 ///|
@@ -495,7 +492,6 @@ fn Model::same_workspace_overview(self : Model, previous : Model) -> Bool {
   guard self.locale == previous.locale &&
     physical_equal(self.devices, previous.devices) &&
     self.is_desktop == previous.is_desktop &&
-    physical_equal(self.ssh_ui.hosts, previous.ssh_ui.hosts) &&
     physical_equal(self.folded_projects, previous.folded_projects) &&
     physical_equal(self.session_search_hosts, previous.session_search_hosts) &&
     self.screen == previous.screen &&
@@ -1985,7 +1981,11 @@ fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] 
 /// while the host's registry is still in flight, and when no project is
 /// attached at all. Attaching one is the only way out, so it is the only
 /// action offered — the sidebar's own shell_text(model.locale, AddProject) opens the same picker.
-fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
+fn onboarding_view(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  ssh_onboarding_html : @html.Html,
+) -> @html.Html {
   let card : Array[@html.Html] = [
     @html.h2(shell_text(model.locale, OpenProject)),
   ]
@@ -2007,16 +2007,7 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     // Until the bridge answers, this page knows nothing about the host's
     // projects. Offering to add one here would be a guess that the very next
     // message contradicts.
-    _ =>
-      if model.focused is Remote(id) &&
-        model.ssh_ui.hosts.any(host => host.id == id) {
-        card.push(@html.p(ssh_connection_status(model, id)))
-        if model.ssh_ui.host_errors.get(id) is Some(error) {
-          card.push(@ui.inline_error(error, announce=Alert, verbatim=true))
-        }
-      } else {
-        card.push(@html.p(shell_text(model.locale, ConnectingDevice)))
-      }
+    _ => card.push(ssh_onboarding_html)
   }
   @html.section(class="onboarding", [
     @html.div(class="onboarding-card gate-card", card),
@@ -2142,7 +2133,7 @@ fn workspace_project_notice(
       Some(Failed(message))
     Some({ bridge: Connected, .. }) =>
       Some(Loading(@settings.text(locale, LoadingDevices)))
-    _ => Some(Loading(ssh_text(locale, Connecting)))
+    _ => Some(Loading(@ssh.text(locale, Connecting)))
   }
 }
 
@@ -2151,6 +2142,7 @@ fn web_topbar(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   column : ChatColumn,
+  ssh_context_html : @html.Html,
 ) -> @html.Html {
   let header = if column is Access(Device(_)) ||
     model.cloud_selected() ||
@@ -2181,7 +2173,7 @@ fn web_topbar(
     }
   }
   if !model.cloud_selected() && @interop.is_native_ssh(model.focused) {
-    header.insert(0, ssh_context(dispatch, model))
+    header.insert(0, ssh_context_html)
   }
   for action in model.chat_header_actions(column) {
     header.push(action.button(model.locale, dispatch))
@@ -2264,12 +2256,17 @@ fn view(
   right_panel_html : @html.Html,
   composer_html : @html.Html,
   sidebar_html : @html.Html,
-  shell_overlays : (@html.Html, @html.Html),
+  shell_overlays : (@html.Html, @html.Html, @html.Html, @html.Html),
   workspace_settings_html : @html.Html,
   native_page? : NativePageLifecycle,
   native_editor~ : Bool = false,
 ) -> @html.Html {
-  let (quick_open_html, selection_actions_html) = shell_overlays
+  let (
+    quick_open_html,
+    selection_actions_html,
+    ssh_context_html,
+    ssh_onboarding_html,
+  ) = shell_overlays
   let column = model.chat_column()
   let notice = model.page_notice(column)
   // The host supplies the cover, welcome screen or unavailable-route actions.
@@ -2430,7 +2427,7 @@ fn view(
             Ready,
           )
         } else {
-          ([onboarding_view(dispatch, model)], Ready)
+          ([onboarding_view(dispatch, model, ssh_onboarding_html)], Ready)
         }
       Transcript(conversation=conv, ..) => {
         let content = [
@@ -2493,7 +2490,7 @@ fn view(
   let page_content = if hosted_header || hosted_access is Some(_) {
     content
   } else {
-    [web_topbar(dispatch, model, column), ..content]
+    [web_topbar(dispatch, model, column, ssh_context_html), ..content]
   }
   let sidebar_toggle_label = if model.sidebar_open() {
     @sidebar_messages.text(model.locale, HideSidebar)
@@ -2590,7 +2587,6 @@ fn view(
       model.locale,
       include_downloads=!model.is_domestic_web(),
     ),
-    ssh_modal(dispatch, model),
     if @mobile_shell.owns(InlineSurfaces) {
       @html.nothing
     } else {

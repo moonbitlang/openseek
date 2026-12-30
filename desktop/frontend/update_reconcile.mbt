@@ -20,8 +20,7 @@ fn Model::covering_tool_overlay(
 ) -> Bool {
   model.project_picker is Some(_) ||
   model.cloud_project_editor is Some(_) ||
-  model.ssh_ui.editor_open ||
-  model.ssh_ui.details is Some(_) ||
+  model.ssh_modal_open ||
   (
     (model.cloud_subagents is Some(_) || model.artifact_followup is Some(_)) &&
     (!web_only || !@mobile_shell.owns(InlineSurfaces))
