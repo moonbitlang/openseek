@@ -1672,13 +1672,7 @@ fn main {
       @project_picker.component(
         locale~,
         emit=emit.map(msg => ProjectPicker(msg)),
-        state=state.map(model => {
-          if @mobile_shell.owns(ProjectPicker) {
-            None
-          } else {
-            model.project_picker
-          }
-        }),
+        state=state.map(model => model.project_picker),
         on_open_sub=close => {
           @dismiss.on_back("project-picker-back", level=TopLayer, _ => close)
         },

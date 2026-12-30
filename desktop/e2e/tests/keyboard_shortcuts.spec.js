@@ -56,3 +56,29 @@ test('Settings opens the keyboard shortcuts dialog above Settings and returns cl
   await expect(shortcuts).toBeHidden();
   await expect(settings).toBeVisible();
 });
+
+test('a modifier key preserves focus after cancelling path editing over Settings', async ({ page }) => {
+  await mockPlatform(page, { platform: 'Win32', userAgentDataPlatform: 'Windows' });
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  await app.installNative();
+  await page.goto('/index.html');
+  await app.projectRow('/workspace', 'local').waitFor();
+
+  await page.keyboard.press('Control+.');
+  await expect(page.locator('#settings-dialog:modal')).toBeVisible();
+  await page.keyboard.press('Control+o');
+  const picker = page.locator('#project-picker-dialog:modal');
+  await expect(picker.locator('#project-picker-confirm')).toBeEnabled();
+  const path = page.locator('#project-picker-path-input');
+  await page.keyboard.press('Control+l');
+  await expect(path).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(path).toHaveCount(0);
+  await expect(picker).toBeVisible();
+
+  // Shift alone must leave the browser's starting point for Shift+Tab intact.
+  const before = await page.evaluateHandle(() => document.activeElement);
+  await page.keyboard.press('Shift');
+  await expect.poll(() => before.evaluate(el => el === document.activeElement)).toBe(true);
+});
