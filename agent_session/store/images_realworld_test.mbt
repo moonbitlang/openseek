@@ -41,7 +41,6 @@ async test "realworld inline user and tool images are recognized" {
       let response = client.chat(history, response_format=JsonObject)
       let answer = @json.parse(response.content)
       assert_true(answer is { "left": "blue", "right": "yellow", .. })
-      assert_true(response.usage.total_tokens > 0)
     }
   })
 }

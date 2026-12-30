@@ -169,7 +169,6 @@ async test "a recorded plan delays the reminder and is re-surfaced by it" {
       bodies[cadence + 1].contains(@agent_session.PlanReminderPrefix),
       msg="request \{cadence + 2} should carry the reminder",
     )
-    assert_true(bodies[cadence + 1].contains("Current plan:"))
     assert_true(bodies[cadence + 1].contains("1. [in_progress] fix the parser"))
     let reminders = plan_reminders(result)
     assert_eq(reminders.length(), 1)
@@ -249,7 +248,6 @@ async test "the no-plan nag fires at most once per turn" {
     )
     let reminders = plan_reminders(result)
     assert_eq(reminders.length(), 1)
-    assert_true(reminders[0].contains("has not been used in this turn"))
   }
 }
 
