@@ -209,7 +209,9 @@ fn Domain::name(self : Domain) -> String {
 
 ///|
 fn Domain::initially_empty(self : Domain) -> Bool {
-  if self is ComposerPickers { return false }
+  if self is ComposerPickers {
+    return false
+  }
   match capabilities_by_domain[self].feature {
     Document | Navigation => false
     _ => true

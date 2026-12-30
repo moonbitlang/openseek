@@ -327,10 +327,7 @@ async test "in-memory provider resolves one level per request" {
   directories["\{root_raw}/src"] = [
     file_stat("\{root_raw}/src/main.mbt", "main.mbt"),
   ]
-  let provider : MemoryTreeProvider = {
-    root_uri: uri(root_raw),
-    directories,
-  }
+  let provider : MemoryTreeProvider = { root_uri: uri(root_raw), directories, }
   match provider.resolve(provider.root()) {
     WorkspaceResolved(stat) => {
       let root = TreeNode::from_stat(stat, expanded=true)

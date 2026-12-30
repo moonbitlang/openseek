@@ -153,7 +153,7 @@ internal fun ConsoleComposer(
             )
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true)) {
-            ComposerContext(panel, session::control, onOpenUrl = onOpenUrl)
+            ComposerContext(controls, editor.token, session::control, onOpenUrl = onOpenUrl)
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.matchParentSize()) {
                     Spacer(Modifier.fillMaxWidth().height(40.dp).background(fadeBrush))

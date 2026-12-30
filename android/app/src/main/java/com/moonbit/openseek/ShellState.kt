@@ -454,7 +454,7 @@ internal class ShellState(
                 chatBanner == null && composer.editor?.covered == false) {
                 val token = data.opt("editorToken") as? String ?: return
                 val id = data.opt("id") as? String ?: return
-                if (token == composer.editor?.token) composerControls.forEditor(token)?.requestPicker(id)
+                if (token == composer.editor?.token) composerControls.requestPicker(id)
             }
             "sidebar" -> if (event == "open" && catalog != null && MobileAccount.decode(data, "account") == account) {
                 openNavigation()

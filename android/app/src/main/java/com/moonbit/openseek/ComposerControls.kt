@@ -50,12 +50,27 @@ import org.json.JSONObject
 internal class ComposerControls {
     private var current by mutableStateOf<ComposerPanel?>(null)
 
-    fun clear() { current = null }
+    var requestedPickerId by mutableStateOf<String?>(null)
+        private set
+
+    fun clear() {
+        current = null
+        requestedPickerId = null
+    }
+
+    fun requestPicker(id: String) {
+        if (current?.canOpenPicker(id) == true) requestedPickerId = id
+    }
+
+    fun consumePicker(id: String) {
+        if (requestedPickerId == id) requestedPickerId = null
+    }
 
     fun forEditor(token: String): ComposerPanel? = current?.takeIf { it.editorToken == token }
 
     fun update(data: JSONObject?) {
         if (data == null) return clear()
+        val previousEditor = current?.editorToken
         current = runCatching {
             val editor = data.id("editorToken")
             val images = if (data.isNull("images")) {
@@ -105,6 +120,9 @@ internal class ComposerControls {
             val (pending, context) = rows.partition { it.id == "reading" || it.id.startsWith("attachment:") }
             ComposerPanel(data.id("token"), editor, images, context, pending, chips, toolbar)
         }.getOrNull()
+        requestedPickerId?.let { id ->
+            if (current?.editorToken != previousEditor || current?.canOpenPicker(id) != true) consumePicker(id)
+        }
     }
 
     private fun control(obj: JSONObject) = SettingsControl(
@@ -133,14 +151,7 @@ internal class ComposerPanel(
 ) {
     val hasAttachments: Boolean get() = chips.isNotEmpty() || pending.isNotEmpty()
 
-    var requestedPicker by mutableStateOf<ToolbarControl.Picker?>(null)
-        private set
-
-    fun requestPicker(id: String) {
-        requestedPicker = toolbar.filterIsInstance<ToolbarControl.Picker>().firstOrNull { it.id == id && it.available }
-    }
-
-    fun consumePicker() { requestedPicker = null }
+    fun canOpenPicker(id: String) = toolbar.any { it is ToolbarControl.Picker && it.id == id && it.available }
 
     sealed interface ToolbarControl {
         val id: String
@@ -197,11 +208,12 @@ internal class ComposerPanel(
 
 @Composable
 internal fun ComposerContext(
-    panel: ComposerPanel?,
+    controls: ComposerControls,
+    editorToken: String,
     onAction: (String, String) -> Unit,
     onOpenUrl: (String) -> Unit = {},
 ) {
-    if (panel == null) return
+    val panel = controls.forEditor(editorToken) ?: return
     val send: (String) -> Unit = { onAction(panel.token, it) }
     if (panel.rows.isNotEmpty()) {
         Column(
@@ -232,7 +244,7 @@ internal fun ComposerContext(
         ) {
             for (control in panel.toolbar) key(control.id) {
                 when (control) {
-                    is ToolbarControl.Picker -> PickerMenu(control, panel, send)
+                    is ToolbarControl.Picker -> PickerMenu(control, controls, send)
                     is ToolbarControl.ToggleButton -> ToolbarPill(
                         control, enabled = control.enabled, danger = control.danger,
                         onClick = { send(control.id) },
@@ -566,16 +578,16 @@ private fun ToolbarPill(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PickerMenu(picker: ToolbarControl.Picker, panel: ComposerPanel, send: (String) -> Unit) {
+private fun PickerMenu(picker: ToolbarControl.Picker, controls: ComposerControls, send: (String) -> Unit) {
     val options = picker.options
     val enabled = picker.available
     var expanded by remember(enabled) { mutableStateOf(false) }
     val anchor = remember { BringIntoViewRequester() }
-    if (panel.requestedPicker === picker) {
-        LaunchedEffect(panel) {
+    if (controls.requestedPickerId == picker.id) {
+        LaunchedEffect(picker.id) {
             anchor.bringIntoView()
             expanded = true
-            panel.consumePicker()
+            controls.consumePicker(picker.id)
         }
     }
     val select: (String) -> Unit = { expanded = false; send(it) }

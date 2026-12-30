@@ -241,8 +241,8 @@ fn Model::quote_replied(
 fn focus_composer(select_placeholder~ : Bool) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
-      if shell_editor_request.val is Some(request) {
-        request(FocusEditor)
+      if shell_editor_requests.val is Some(requests) {
+        (requests.focus)()
       } else if !@mobile_shell.owns(Composer) ||
         @mobile_shell.composer_cloud_only() {
         focus_textarea_selection(MessageInputId, select_placeholder~)

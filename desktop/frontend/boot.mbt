@@ -1274,14 +1274,7 @@ fn main {
     )
     let composer_input = state.map(model => {
       let input = model.composer_input()
-      {
-        ..input,
-        prediction: if mobile {
-          None
-        } else {
-          input.prediction
-        },
-      }
+      { ..input, prediction: if mobile { None } else { input.prediction }, }
     })
     let session_tray_html = state
       .map(model => model.session_tray_editable())

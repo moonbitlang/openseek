@@ -119,12 +119,11 @@ async test "package download reports redirect and final response failures" {
           (request, conn) => {
             let _ = conn.read_all()
             match request.path {
-              "/loop" => {
+              "/loop" =>
                 conn.send_response(302, "Found", extra_headers={
                   "Location": "/loop",
                   "Content-Length": "0",
                 })
-              }
               "/missing" => conn.send_response(302, "Found")
               "/forbidden" =>
                 conn.send_response(302, "Found", extra_headers={
