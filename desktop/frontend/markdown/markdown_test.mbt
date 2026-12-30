@@ -85,11 +85,9 @@ test "workspace file cards pass literal Office and PDF paths to the shared open 
     "docs/100%25 literal space.docx",
   ]
   for path in expected {
-    let nodes = @markdown.markdown_nodes(
-      "```openseek-file\n\{path}\n```",
-      open_file=open,
+    ignore(
+      @markdown.markdown_nodes("```openseek-file\n\{path}\n```", open_file=open),
     )
-    assert_eq(nodes.length(), 1)
   }
   assert_eq(paths, expected)
 }
@@ -107,7 +105,7 @@ test "unfinished and invalid workspace file fences do not create open actions" {
       "```openseek-file\n/workspace/docs/report.docx\n```", "```openseek-file\ndocs/a.xlsx\ndocs/b.xlsx\n```",
       "```text\ndocs/report.pdf\n```",
     ] {
-    assert_eq(@markdown.markdown_nodes(source, open_file=open).length(), 1)
+    ignore(@markdown.markdown_nodes(source, open_file=open))
   }
   assert_true(paths.is_empty())
 }

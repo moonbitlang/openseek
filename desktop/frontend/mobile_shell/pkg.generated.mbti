@@ -165,6 +165,7 @@ pub(all) enum Domain {
   Appearance
   Composer
   ComposerControls
+  ComposerPickers
   Questions
   Notifications
   ContextMenu

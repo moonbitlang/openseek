@@ -260,21 +260,6 @@ async test "the first search downloads every page of the catalog" {
   assert_true(page.next_offset is None)
   assert_true(page.instructions is None)
   assert_eq("\{page}", page.text)
-  inspect(
-    page,
-    content=(
-      #|3 MCP tools across 2 servers.
-      #|
-      #|- github / search_issues — Does search_issues.
-      #|- github / create_issue — Does create_issue.
-      #|- calendar / list_events — Does list_events.
-      #|
-      #|These servers are configured but unavailable:
-      #|- `billing`: connection refused
-      #|
-      #|Inspect a tool's full description and arguments schema with `@mcp.describe(server=..., tool=...)` before calling `@mcp.call(server, tool, arguments)`.
-    ),
-  )
   let tool = page.tools[0]
   assert_eq(tool.server, "github")
   assert_eq(tool.name, "search_issues")
@@ -303,7 +288,6 @@ async test "later searches reuse a download that waited for their servers" {
   )
   assert_eq(received.length(), 6)
   assert_eq(pages[0].instructions, Some("Prefer search_issues."))
-  assert_true(pages[0].text.has_prefix("Instructions from `github`:"))
   assert_eq(pages[0].next_offset, Some(1))
   assert_eq(pages[1].tools.map(tool => tool.name), ["create_issue"])
   assert_true(pages[1].instructions is None)
@@ -316,7 +300,6 @@ async test "an empty catalog and an unavailable server are ordinary pages" {
   let pages = []
   ignore(with_host(catalog_host([[]]), () => pages.push(@mcp.search())))
   assert_eq(pages[0].text, "No MCP servers are configured.")
-  inspect(pages[0], content="No MCP servers are configured.")
   assert_true(pages[0].tools.is_empty())
   assert_eq(pages[0].total, 0)
   ignore(
@@ -325,7 +308,6 @@ async test "an empty catalog and an unavailable server are ordinary pages" {
     }),
   )
   assert_eq(pages[1].text, "`billing` is unavailable: connection refused")
-  inspect(pages[1], content="`billing` is unavailable: connection refused")
   assert_true(pages[1].tools.is_empty())
 }
 

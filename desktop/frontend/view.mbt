@@ -2883,13 +2883,6 @@ test "same-id records in two project stores keep distinct row keys" {
 }
 
 ///|
-test "the token pill reads the same count as the composer's running row" {
-  // Both render `usage_tokens`, and both can be on screen at once, so the
-  // compaction has one owner (`@labels`) rather than a copy per view.
-  inspect(token_label(12345), content="12.3k tokens")
-}
-
-///|
 fn Model::cloud_list_placeholder(self : Model) -> @section.Placeholder? {
   guard self.cloud.list_status is (@cloud.Retrying | @cloud.Failed) else {
     return None

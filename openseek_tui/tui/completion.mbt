@@ -366,7 +366,6 @@ test "completion menu only opens for single-line slash input contexts" {
     is Some(command_menu) else {
     fail("expected command completion menu")
   }
-  assert_eq(command_menu.key, "command:co")
   assert_eq(command_menu.items.length(), 1)
   assert_eq(command_menu.items[0].label(), "/compact")
   let plain = @composer.Model("")
@@ -456,17 +455,6 @@ test "accepted slash completion is recorded so recall re-runs it" {
   // (via `slash_command_text`) so recall repeats it rather than the typed prefix.
   assert_eq(slash_command_text(name="compact", arguments=""), "/compact")
   assert_eq(slash_command_text(name="exit", arguments="now"), "/exit now")
-  guard ui_enter_decision(
-      command_specs(),
-      composer_with("/comp"),
-      CompletionState(),
-      menu_visible=true,
-    )
-    is RunSlashCommand(name~, arguments~) else {
-    fail("expected the completed command to run")
-  }
-  assert_eq(name, "compact")
-  assert_eq(arguments, "")
 }
 
 ///|

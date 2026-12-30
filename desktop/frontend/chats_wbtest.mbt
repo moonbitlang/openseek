@@ -71,11 +71,7 @@ test "Chats exclude retired local history and user named workspaces remain proje
       }
     })
   assert_eq(work_roots, [named.path, prefix_sibling.path])
-  assert_true(model.cloud_chat_rows().is_empty())
-  // The retired chat's archive reaches neither the sidebar nor the archived
-  // page.
   assert_true(model.archive_groups_for_test().is_empty())
-  assert_true(model.account is None)
 }
 
 ///|

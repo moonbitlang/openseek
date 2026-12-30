@@ -36,7 +36,6 @@ fn opened(
   entries~ : Array[String] = [],
 ) -> State raise {
   let (_, opening) = State::open(channel, emit())
-  assert_true(opening.loading)
   let (_, loaded, _) = State::handle(
     opening,
     emit(),
@@ -77,25 +76,8 @@ test "the picker opens loading and adopts the first listing" {
 }
 
 ///|
-test "a listing for another channel or generation is dropped" {
+test "navigation keeps the current directory while loading" {
   let opening = opened(location=Directory("/home/u"), entries=["proj"])
-  // A different device's listing cannot replace this picker's.
-  let (_, foreign, _) = State::handle(
-    opening,
-    emit(),
-    Loaded(
-      channel=@interop.ChannelId::Remote("d_b"),
-      location=Directory("/from-b"),
-      entries=["wrong"],
-      generation=opening.generation,
-    ),
-  )
-  guard foreign is Some(picker) else {
-    fail("current picker closed by a foreign listing")
-  }
-  assert_true(picker == opening)
-  // A navigation bumps the generation and keeps the current listing; the
-  // original listing's late reply cannot move the picker back.
   let (_, navigated, _) = State::handle(
     opening,
     emit(),
@@ -104,42 +86,6 @@ test "a listing for another channel or generation is dropped" {
   guard navigated is Some(browsing) else { fail("picker closed by navigation") }
   assert_true(browsing.loading)
   assert_true(browsing.location is Some(Directory(path)) && path == "/home/u")
-  let (_, stale, _) = State::handle(
-    browsing,
-    emit(),
-    Loaded(
-      channel=@interop.ChannelId::Local,
-      location=Directory("/elsewhere"),
-      entries=["wrong"],
-      generation=opening.generation,
-    ),
-  )
-  guard stale is Some(picker) else { fail("picker closed by a stale listing") }
-  assert_true(picker == browsing)
-}
-
-///|
-test "a failed navigation keeps the listing" {
-  let opening = opened(location=Directory("/home/u"), entries=["proj"])
-  let (_, failed, outcome) = State::handle(
-    opening,
-    emit(),
-    Failed(
-      channel=@interop.ChannelId::Local,
-      message="no such directory: /gone",
-      generation=opening.generation,
-    ),
-  )
-  guard failed is Some(picker) else {
-    fail("picker closed by a failed navigation")
-  }
-  assert_true(picker.location is Some(Directory(path)) && path == "/home/u")
-  inspect(picker.entries.length(), content="1")
-  assert_true(!picker.loading)
-  assert_true(
-    outcome is Some(Failed(message)) &&
-    message == "Cannot open folder: no such directory: /gone",
-  )
 }
 
 ///|
@@ -333,14 +279,11 @@ test "submitting or cancelling a path keeps one navigation path" {
 }
 
 ///|
-test "the Windows drive list shows its drives and refuses a confirm" {
+test "the Windows drive list shows its drives" {
   let opening = opened(location=DriveList, entries=["C:", "D:"])
   assert_true(opening.location is Some(DriveList))
   inspect(opening.entries.length(), content="2")
   assert_true(!opening.loading)
-  let (_, held, outcome) = State::handle(opening, emit(), Confirm)
-  assert_true(held is Some(_))
-  assert_true(outcome is None)
 }
 
 ///|

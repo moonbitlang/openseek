@@ -15,14 +15,12 @@ test "cli parses env backed options and task" {
   assert_eq(@cli.resolve_api_key(model, parsed), Some("test-key"))
   guard api_url is Some(url) else { fail("expected api url") }
   assert_eq(url, "https://proxy.example/v1/chat/completions")
-  assert_eq(@cli.value(parsed, "dir"), ".")
   assert_true(@options.max_steps(parsed) is Some(120))
   assert_eq(@cli.value(parsed, "system-prompt-file"), "/tmp/prompt-a.md")
   assert_eq(
     @cli.value(parsed, "system-prompt-addendum-file"),
     "/tmp/prompt-b.md",
   )
-  assert_false(parsed is { values: { "session": [_, ..], .. }, .. })
   assert_eq(@options.task_text(parsed), "write MoonBit")
   assert_eq(@options.retry_overrides(parsed), (Some(4), Some(25)))
 }

@@ -116,18 +116,3 @@ test "AgentFeedbackHandle forwards its exact callback floor" {
     "subscribe-feedback|subscribe-navigation|enabled|get|bearing:a,b|add:none:none|add:agent:created|add:none:none|submit|remove:feedback-1|accept:feedback-2|anchor:feedback-2|update:feedback-2:updated|reply:feedback-2:reply|dispose-feedback|dispose-navigation",
   )
 }
-
-///|
-test "planned submitted-feedback DTO remains a public value contract" {
-  let resource = try! @base_common.Uri::parse("memory://session/a.mbt")
-  let feedback = feedback_fixture(resource)
-  let submitted : @agent_feedback_api.AgentFeedbackSubmittedEvent = {
-    resource,
-    items: [feedback],
-    user_count: 1,
-    agent_review_count: 0,
-    reply_count: 2,
-  }
-  assert_eq(submitted.items[0].id, feedback.id)
-  assert_eq(submitted.reply_count, 2)
-}

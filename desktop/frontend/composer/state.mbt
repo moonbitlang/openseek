@@ -24,6 +24,7 @@ priv enum CompletionChoice {
   OpenModel(ModelSelect)
   OpenEffort(ReasoningSelect)
   OpenApproval(ApprovalSelect)
+  OpenNativePicker(NativePicker)
   AddMention(Mention, detail~ : String)
 }
 
@@ -35,8 +36,8 @@ fn CompletionChoice::detail(
   match self {
     PrepareCommand(detail) | RunCommand(_, detail~) | AddMention(_, detail~) =>
       detail
-    OpenModel(_) => ui(locale, ModelLabel)
-    OpenEffort(_) => ui(locale, ReasoningEffort)
+    OpenModel(_) | OpenNativePicker(ModelPicker) => ui(locale, ModelLabel)
+    OpenEffort(_) | OpenNativePicker(EffortPicker) => ui(locale, ReasoningEffort)
     OpenApproval(_) => ui(locale, ApprovalMode)
   }
 }
@@ -87,15 +88,19 @@ fn Entry::slash_completion(
   selected? : String,
 ) -> Completion {
   let items = CompletionItem::slash_commands(input.slash_commands)
-  if input.toolbar_commands {
+  if input.toolbar_commands != NoPickers {
     for status in input.presentation.status {
       items.push(
         match self.effective_status(status) {
           ModelStatus(control) if !control.disabled =>
-            { label: "/model", choice: OpenModel(control), }
+            { label: "/model", choice: if input.toolbar_commands is NativePickers {
+                OpenNativePicker(ModelPicker)
+              } else { OpenModel(control) }, }
           ReasoningStatus(control) if !control.disabled =>
-            { label: "/effort", choice: OpenEffort(control), }
-          ApprovalStatus(control) if control.enabled =>
+            { label: "/effort", choice: if input.toolbar_commands is NativePickers {
+                OpenNativePicker(EffortPicker)
+              } else { OpenEffort(control) }, }
+          ApprovalStatus(control) if control.enabled && input.toolbar_commands is DesktopPickers =>
             { label: "/permissions", choice: OpenApproval(control), }
           _ => continue
         },

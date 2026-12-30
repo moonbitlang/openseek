@@ -418,7 +418,13 @@ fn Model::host_composer_input_for(
     // rendered by the composer above the draft rather than persisted into the
     // transcript.
     goal: conv.controls.input(),
-    toolbar_commands: true,
+    toolbar_commands: if @mobile_shell.owns(ComposerPickers) {
+      NativePickers
+    } else if self.mobile || self.native_sidebar {
+      NoPickers
+    } else {
+      DesktopPickers
+    },
     slash_commands: self.openseek_commands(
       editing_queue=conv.queue_edit is Some(_),
     ),
@@ -529,7 +535,7 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     },
     draft: { images: [], task: "", mentions: [], },
     goal: { draft: None, standing: None, pending: None, },
-    toolbar_commands: false,
+    toolbar_commands: NoPickers,
     slash_commands: [],
     shell: @composer.ShellOff,
     history: [],

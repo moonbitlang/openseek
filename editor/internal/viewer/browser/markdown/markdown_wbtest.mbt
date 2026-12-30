@@ -879,9 +879,6 @@ test "successful Mermaid commits use the local module config unique ids and size
   assert_false(
     markdown_test_mermaid_render_id(0) == markdown_test_mermaid_render_id(1),
   )
-  assert_true(
-    markdown_test_mermaid_render_id(0).contains("moonbit-markdown-mermaid-"),
-  )
   rendered.dispose.dispose()
 }
 

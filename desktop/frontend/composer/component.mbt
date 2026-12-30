@@ -774,6 +774,12 @@ fn Entry::accept_completion(
       return ({ ..next, draft: draft.with_mention(mention), }, @cmd.none)
     RunCommand(command, ..) =>
       return (next, action_emit(SlashCommand(identity~, command~)))
+    OpenNativePicker(picker) =>
+      return (next, @cmd.custom_cmd(_ => {
+        if shell_editor_request.val is Some(request) {
+          request(OpenPicker(identity, picker))
+        }
+      }, kind=@cmd.after_render))
     OpenModel(control) => control.picker(locale~, identity, draft, action_emit)
     OpenEffort(control) => control.picker(locale~, identity, action_emit)
     OpenApproval(control) => control.picker(locale~, identity, action_emit)

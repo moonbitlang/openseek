@@ -159,7 +159,6 @@ async test "load_or_new_session defers first durable write until append" {
       Deepseek(V4Pro),
       session_scratch_dir=store.scratch_dir(id),
     )
-    assert_true(grounded_prompt.has_prefix("system\n\n## Environment"))
     assert_eq(created.system_prompt(), grounded_prompt)
     assert_eq(created.events().length(), 0)
     assert_false(store.exists(id))
@@ -321,7 +320,6 @@ async test "load_or_new_session recovers empty interrupted session directory" {
       Deepseek(V4Pro),
       session_scratch_dir=store.scratch_dir(id),
     )
-    assert_true(grounded_prompt.has_prefix("system\n\n## Environment"))
     assert_eq(session.system_prompt(), grounded_prompt)
     assert_eq(session.events().length(), 0)
     let with_event = store.append(

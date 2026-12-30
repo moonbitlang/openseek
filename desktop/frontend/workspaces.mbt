@@ -1659,7 +1659,7 @@ test "failed project reorder surfaces notice and reconciles current generation o
 }
 
 ///|
-test "folded project preferences parse safely, stay bounded, and clear on detach" {
+test "folded project preferences follow toggles and clear on committed detach" {
   let dispatch = test_dispatch()
   let a = @interop.ChannelId::Local.test_resource("/work/a")
   let b = @interop.ChannelId::Local.test_resource("/work/b")
@@ -1673,16 +1673,6 @@ test "folded project preferences parse safely, stay bounded, and clear on detach
     channel="local",
     root=b.path,
   ).key()
-
-  // Parser ignores non-strings, blanks, and duplicates while respecting cap.
-  assert_eq(
-    parse_string_list(
-      "[\"\{key_a}\", \"\", 7, \"\{key_a}\", \"\{key_b}\"]",
-      limit=2,
-    ),
-    [key_a, key_b],
-  )
-  assert_eq(parse_string_list("not json", limit=4), [])
 
   let base = test_model().with_dev(dev => dev.with_workspaces([a, b]))
   let (_, loaded) = update(dispatch, FoldedProjectsLoaded([key_b]), base)

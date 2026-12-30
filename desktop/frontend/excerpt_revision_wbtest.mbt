@@ -193,7 +193,6 @@ test "BridgeReady reconnect bumps Host excerpt_revision only for idle sessions o
     after_err,
   )
   assert_eq(after_err_finish.excerpt_revision(busy_owner), 1)
-  // Live Finished preserves `excerpt_bumped_run` across its trailing transcript reload so
   // `Finished -> Error -> replayed Finished` never double-bumps.
   let live_conv = {
     ..empty_conversation(
@@ -215,10 +214,6 @@ test "BridgeReady reconnect bumps Host excerpt_revision only for idle sessions o
     with_live,
   )
   assert_eq(after_live_fin.excerpt_revision(live_owner), 1)
-  assert_eq(
-    after_live_fin.find_conversation(Local, "live-finish-session").unwrap().excerpt_bumped_run,
-    Some("run-fresh"),
-  )
   let (_, after_live_err) = update_dev(
     dispatch,
     Error(

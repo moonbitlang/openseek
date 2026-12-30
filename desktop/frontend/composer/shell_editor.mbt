@@ -31,7 +31,13 @@ extern "js" fn attachment_file(
   #|}
 
 ///|
-let shell_editor_focus : Ref[(() -> Unit)?] = Ref(None)
+priv enum EditorRequest {
+  FocusEditor
+  OpenPicker(Identity, NativePicker)
+}
+
+///|
+let shell_editor_request : Ref[((EditorRequest) -> Unit)?] = Ref(None)
 
 ///|
 fn native_editor_sink(
@@ -222,14 +228,22 @@ fn native_editor_sink(
       publish()
     },
   )
-  shell_editor_focus.val = Some(() => {
+  shell_editor_request.val = Some(request => {
     guard available(token) &&
       editor is Some(current) &&
       !current.controls.disabled else {
       return
     }
-    @mobile_shell.event(Composer, { "event": "focus", "token": token })
-    |> ignore
+    match request {
+      FocusEditor => ignore(@mobile_shell.event(Composer, { "event": "focus", "token": token }))
+      OpenPicker(identity, picker) if current.controls.identity == identity =>
+        ignore(@mobile_shell.event(ComposerPickers, {
+          "event": "open",
+          "editorToken": token,
+          "id": picker.id(),
+        }))
+      OpenPicker(_, _) => ()
+    }
   })
   {
     present: (next_owner, next) => {
@@ -253,7 +267,7 @@ fn native_editor_sink(
       stop()
       editor = None
       replace_owner()
-      shell_editor_focus.val = None
+      shell_editor_request.val = None
       @mobile_shell.state(Composer, Json::null())
       @mobile_shell.state(ComposerControls, Json::null())
     },

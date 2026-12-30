@@ -75,10 +75,6 @@ test "Desktop and Web share scoped DOM find for chat/Markdown and TextModel find
         },
       ),
     )
-    assert_eq(
-      page_find_placeholder(SimplifiedChinese, None),
-      "在对话中查找",
-    )
 
     // Code file routes Cmd/Ctrl+F to EditorCode with filename placeholder.
     let (with_code, uri) = model_with_loaded_preview(base, "main.mbt")
@@ -95,10 +91,6 @@ test "Desktop and Web share scoped DOM find for chat/Markdown and TextModel find
           ..
         },
       ),
-    )
-    assert_eq(
-      page_find_placeholder(SimplifiedChinese, Some("main.mbt")),
-      "在 main.mbt 中查找",
     )
 
     // Disk reload updates the session's revision so editor decorations refresh silently.

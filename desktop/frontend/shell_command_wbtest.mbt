@@ -755,7 +755,6 @@ test "Cloud command results survive outgoing client-tools wait and settle QueueA
     @cmd.none
   })
   let base = integrated_cloud_model()
-  let owner = base.cloud_identity().unwrap()
   let identity = base.composer_input().identity
   // 1. Outgoing wait when client_tools=true and client_tools_ready=false.
   let waiting = {
@@ -816,5 +815,4 @@ test "Cloud command results survive outgoing client-tools wait and settle QueueA
     promoted_pending,
   )
   assert_eq(settled, [("shell-out", false)])
-  ignore(owner)
 }

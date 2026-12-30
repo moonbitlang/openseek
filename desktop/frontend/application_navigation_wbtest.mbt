@@ -292,7 +292,6 @@ test "blank draft addressing does not turn an explicit visit into replacement" {
     location: Some({ device: Some("local"), target: ChatNew, }),
   }
   assert_true(observed.addresses_blank(navigation))
-  assert_true(observed.addresses_blank(navigation))
   assert_false({ ..observed, user_visit: true, }.addresses_blank(navigation))
   assert_false(
     { ..observed, session_rotated: true, }.addresses_blank(navigation),

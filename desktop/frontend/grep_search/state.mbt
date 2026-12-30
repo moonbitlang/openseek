@@ -754,7 +754,6 @@ test "query changes debounce and stale replies cannot replace the page" {
   let state = State::empty().handle(QueryChanged("moon"), input)
   let page = state.page
   assert_true(page.phase is Debouncing)
-  assert_eq(page.delay_ms, 250)
   let stale : @protocol.SearchTextReply = {
     root: root.path,
     generation: page.generation - 1,

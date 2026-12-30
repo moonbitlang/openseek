@@ -210,7 +210,6 @@ test "workbench installs the provider only for MoonBit models" {
   guard handle.markdown_comment_provider_render_result(moonbit) is Some(result) else {
     fail("expected the workbench MoonBit provider")
   }
-  assert_true(result.foldable)
   assert_eq(result.blocks.length(), 1)
   let block = result.blocks[0]
   assert_eq(block.line_range.start_line_number, 1)

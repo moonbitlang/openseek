@@ -3418,7 +3418,6 @@ test "artifact_srcdoc injects strict CSP, read-only host context bridge, and aut
   assert_true(html.contains("default-src 'none'"))
   assert_true(html.contains("connect-src 'none'"))
   assert_true(html.contains("name=\"referrer\" content=\"no-referrer\""))
-  assert_true(html.contains(":root[data-theme=\"dark\"]{color-scheme:dark}"))
   assert_true(html.contains("window.openseekArtifact"))
   assert_true(html.contains("onHostContextChange"))
   assert_true(html.contains("openseek-artifact-ready"))

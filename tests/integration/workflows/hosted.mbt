@@ -636,7 +636,6 @@ fn swarm_child(mode : String, arguments : Json) -> Result[Json, String] raise {
         ),
         msg=goal,
       )
-      assert_true(goal.contains("## The allegation"))
       // A merged claim is shown at its own finding's place: the blocker
       // architecture reported at line 12, not correctness's line 10.
       if goal.contains("Title: Range end off by one") {

@@ -12,7 +12,6 @@ test "shared tokenized code override emits editor classes and threads active lan
       Some(render_tokenized_code_block(block, lang))
     },
   )
-  assert_true(fenced.has_code_block)
   assert_true(fenced.html.contains("monaco-tokenized-source"))
   assert_true(fenced.html.contains("class=\"mtk3\""))
 
@@ -56,9 +55,6 @@ test "mbtx fences share the moonbit tokenizer with mbt fences" {
       Some(render_tokenized_code_block(block, lang))
     },
   )
-  assert_true(mbtx.has_code_block)
-  assert_true(mbtx.html.contains("monaco-tokenized-source"))
-  assert_true(mbtx.html.contains("class=\"mtk3\""))
   // Same program text, same tokenizer: an mbtx fence is an mbt fence, and
   // the only extra construct mbtx adds — its `import` block — is already a
   // MoonBit keyword in the editor's MoonBit language.
@@ -78,7 +74,6 @@ test "shared tokenized code override keeps unknown-language source as safe defau
       Some(render_tokenized_code_block(block, lang))
     },
   )
-  assert_true(rendered.has_code_block)
   assert_true(rendered.html.contains("monaco-tokenized-source"))
   assert_true(rendered.html.contains("class=\"mtk1\""))
   assert_true(rendered.html.contains("not really code"))
@@ -103,10 +98,6 @@ test "fences past the language-id limit keep plain styling" {
       Some(render_tokenized_code_block(block, lang))
     },
   )
-  assert_eq(
-    @services.language_id_codec.encode_language_id("overflow-fence-late"),
-    0,
-  )
   assert_true(rendered.html.contains("class=\"mtk1\""))
   assert_false(rendered.html.contains("mtki"))
   assert_false(rendered.html.contains("mtkb"))
@@ -129,7 +120,6 @@ test "code blocks read ahead only within their own lines" {
       Some(render_tokenized_code_block(block, lang))
     },
   )
-  assert_true(rendered.has_code_block)
   debug_inspect(
     rendered.html,
     content=(

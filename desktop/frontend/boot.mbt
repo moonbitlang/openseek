@@ -1272,12 +1272,10 @@ fn main {
         },
       ),
     )
-    let desktop_pickers = !mobile && !native_sidebar
     let composer_input = state.map(model => {
       let input = model.composer_input()
       {
         ..input,
-        toolbar_commands: input.toolbar_commands && desktop_pickers,
         prediction: if mobile {
           None
         } else {

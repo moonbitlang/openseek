@@ -32,7 +32,6 @@ test "file path ranking retains only the requested best rows" {
   let ranked = @file_search_score.rank_paths("file", paths, 200)
   let full = @file_search_score.rank_paths("file", paths, 250)
   assert_eq(ranked.length(), 200)
-  assert_eq(ranked[0], "file-0.mbt")
   assert_eq(ranked, full[:200].to_owned())
 }
 

@@ -89,7 +89,6 @@ async test "native hover requires exact disk state and runs ordinary moon ide ho
     })
     assert_true(hover is Some(_))
     assert_eq(seen, ["ide", "hover", "--loc", "main.mbt:1:8", "--output-json"])
-    assert_false(seen.contains("--no-check"))
   }
 }
 

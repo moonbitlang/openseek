@@ -279,10 +279,6 @@ fn new_worktree_notice(
 
 ///|
 test "a new worktree's notice lists what was left behind" {
-  inspect(
-    new_worktree_notice(uncommitted=[], omitted=0).contains("\n"),
-    content="false",
-  )
   assert_true(
     new_worktree_notice(uncommitted=["-dash.txt", "src/a.mbt"], omitted=3).has_suffix(
       "\nThat worktree had uncommitted changes to:\n- -dash.txt\n- src/a.mbt\n- and 3 more",

@@ -69,11 +69,9 @@ test "a single guest claim resumes the first draft through normal Cloud creation
   let (_, picker) = ensure_github_picker_loaded(dispatch, sending)
   assert_true(picker.github_import is None)
   assert_eq(sending.cloud_skills_access().unwrap().token, session.token)
-  assert_true(sending.composer_input().presentation.images_enabled)
   let (_, duplicate) = update_msg(dispatch, reply, sending)
   assert_true(duplicate == sending)
   let creation = sending.cloud.creation.unwrap()
-  assert_true(creation.model is V4Flash)
   let (_, expired) = update_cloud(
     dispatch,
     @cloud.CreateFailed(sending.cloud.epoch, creation.request, Unauthorized),

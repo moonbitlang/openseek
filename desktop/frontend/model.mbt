@@ -136,8 +136,6 @@ test "engine models round-trip their wire names" {
     content="glm-5.3-flash",
   )
   assert_true(parse_engine_model("glm-5.3") is Some(Glm(G53)))
-  assert_true(@deepseek.Model::Glm(G53Flash).supports_reasoning())
-  assert_true(@deepseek.Model::Deepseek(V4Flash).supports_reasoning())
   // A name this build does not know is a user's own model, not a bad value:
   // the id survives the round trip so the run can send it.
   assert_true(

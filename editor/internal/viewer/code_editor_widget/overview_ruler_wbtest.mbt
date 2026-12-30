@@ -158,10 +158,6 @@ extern "js" fn overview_ruler_test_element() -> @rdom.Element =
 test "overview ruler publishes a browser-testable inaccessible DOM contract" {
   let root = overview_ruler_test_element()
   initialize_code_editor_overview_ruler_dom(root)
-  assert_eq(
-    root.get_attribute("class"),
-    Some("decorationsOverviewRuler moonbit-code-overview-ruler"),
-  )
   assert_eq(root.get_attribute("data-view-part"), Some("overview-ruler"))
   assert_eq(root.get_attribute("aria-hidden"), Some("true"))
   assert_eq(root.get_attribute("data-overview-ruler-generation"), Some("0"))

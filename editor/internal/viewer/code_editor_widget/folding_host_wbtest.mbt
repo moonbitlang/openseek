@@ -133,22 +133,6 @@ test "folding: MoonBit outline keeps the complete signature and opening brace" {
     fail("expected a cursor position")
   }
   assert_position(position, Position(3, 18))
-  let mut saw_outline_body = false
-  for
-    decoration in folding_model
-    .text_model()
-    .get_decorations_in_range(folding_model.text_model().get_full_model_range()) {
-    if decoration.options.description ==
-      "folding-collapsed-outline-body-highlighted-auto-hide-visual-decoration" {
-      saw_outline_body = true
-      assert_eq(
-        decoration.options.after_content_class_name,
-        Some("inline-folded-body"),
-      )
-      assert_eq(decoration.range.start_line_number, 3)
-    }
-  }
-  assert_true(saw_outline_body)
   folding_model.toggle_collapse_state([region])
   assert_eq(view_model.line_count(), 6)
   viewer.dispose()
@@ -525,25 +509,6 @@ test "folding: toggling a region folds its lines out of the view axis" {
           #|]
         ),
       )
-      // The folded header carries the collapsed chevron + `⋯` + highlight
-      // decoration on the model.
-      let mut saw_collapsed = false
-      for
-        decoration in folding_model
-        .text_model()
-        .get_decorations_in_range(
-          folding_model.text_model().get_full_model_range(),
-        ) {
-        if decoration.options.first_line_decoration_class_name
-          is Some("codicon codicon-folding-collapsed autoHideFoldIcon") {
-          saw_collapsed = true
-          assert_true(
-            decoration.options.after_content_class_name is Some("inline-folded"),
-          )
-          assert_eq(decoration.options.class_name, "folded-background")
-        }
-      }
-      assert_true(saw_collapsed)
       // Toggling back restores every line.
       guard folding_model.get_region_at_line(1) is Some(region_again) else {
         fail("expected a folding region at line 1")

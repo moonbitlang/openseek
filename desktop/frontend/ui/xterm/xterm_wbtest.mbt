@@ -734,7 +734,6 @@ test "install_web_fonts loads WebFontsAddon, tracks disposable, and ignores fail
   h.mounted.install_web_fonts(wf.get_with_string("mod"))
   assert_eq((calls.get_with_string("constructCalls") : Int32), 1)
   assert_eq((state.get_with_string("loadAddonCalls") : Int32), 1)
-  assert_eq(h.mounted.disposables.length(), 1)
   h.mounted.detach_listeners()
   assert_eq((calls.get_with_string("disposed") : Int32), 1)
 

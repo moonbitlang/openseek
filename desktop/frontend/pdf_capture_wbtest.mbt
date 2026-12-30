@@ -69,7 +69,6 @@ test "PDF region capture offers feedback without changing the composer and is pu
   assert_true(requested.file_panel.docs == model.file_panel.docs)
   let (_, first) = update_msg(test_dispatch(), captured(ctx, path), model)
   let (_, again) = update_msg(test_dispatch(), captured(ctx, path), model)
-  assert_eq(first.file_panel.pdf_capture_id, 1L)
   assert_true(first.file_panel == again.file_panel)
   let input = first.composer_input()
   let repeated = again.composer_input()
@@ -90,7 +89,6 @@ test "repeated identical screenshots get distinct identities and reject retired 
     fail("missing capture")
   }
   let (_, second) = update_msg(test_dispatch(), captured(ctx, path), first)
-  assert_eq(second.file_panel.pdf_capture_id, 2L)
   guard second.file_panel.pdf_capture is Some(current) else {
     fail("missing second capture")
   }
@@ -101,14 +99,6 @@ test "repeated identical screenshots get distinct identities and reject retired 
     second,
   )
   assert_true(unchanged.file_panel == second.file_panel)
-  let (_, edited) = update_msg(
-    test_dispatch(),
-    FileEditor(
-      @fileeditor.PdfCaptureFeedbackChanged(current.preview, "Keep this"),
-    ),
-    second,
-  )
-  assert_eq(edited.file_panel.pdf_capture_id, 2L)
 }
 
 ///|

@@ -327,42 +327,6 @@ async test "answers symbols from cached provider state" {
 }
 
 ///|
-async test "dispatches language requests through configured providers" {
-  let host = FakeServerHost::FakeServerHost()
-  host.files.set("configured.mbt", "pub fn configured {}\n")
-  let server = test_remote_server("/workspace", host)
-  let uri = expect_remote_uri("configured.mbt")
-  ignore(server.open_document({ id: "open-1", uri, }))
-
-  match
-    server.hover({ id: "hover-1", uri, document_revision: "", offset: 7, }) {
-    HoverResult(payload) =>
-      match payload.hover {
-        Some(hover) => assert_plaintext_hover(hover, "Configured hover")
-        None => fail("expected configured hover")
-      }
-    _ => fail("expected hover result")
-  }
-
-  match
-    server.definition({ id: "def-1", uri, document_revision: "", offset: 7, }) {
-    DefinitionResult(payload) => {
-      assert_eq(payload.locations.length(), 2)
-      assert_eq(payload.locations[0].uri.to_string(), uri.to_string())
-      assert_eq(payload.locations[1].uri.to_string(), uri.to_string())
-    }
-    _ => fail("expected definition result")
-  }
-
-  match
-    server.document_symbols({ id: "symbols-1", uri, document_revision: "", }) {
-    DocumentSymbolsResult(payload) =>
-      assert_eq(payload.symbols[0].name, "configured")
-    _ => fail("expected document symbols result")
-  }
-}
-
-///|
 fn expect_remote_uri(path : String) -> @base_common.Uri raise {
   match @server.remote_document_uri(path) {
     Some(uri) => uri

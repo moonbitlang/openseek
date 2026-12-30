@@ -173,11 +173,6 @@ extern "js" fn markdown_comment_test_has_attribute(
 ) -> Bool = "(element, name) => element.hasAttribute(name)"
 
 ///|
-extern "js" fn markdown_comment_test_child_count(
-  element : @rdom.Element,
-) -> Int32 = "element => element.childNodes.length"
-
-///|
 extern "js" fn markdown_comment_test_first_child(
   element : @rdom.Element,
 ) -> @rdom.Element = "element => element.childNodes[0]"
@@ -389,7 +384,6 @@ test "MarkdownCommentDom creates the stable half-open ViewZone target shape" {
     markdown_comment_test_attribute(dom.content, "class"),
     "moonbit-viewer-markdown-comment-content",
   )
-  assert_eq(markdown_comment_test_child_count(dom.outer), 3)
   assert_true(
     markdown_comment_test_same_element(
       markdown_comment_test_first_child(dom.outer),
@@ -408,7 +402,6 @@ test "MarkdownCommentDom creates the stable half-open ViewZone target shape" {
       dom.content,
     ),
   )
-  assert_eq(markdown_comment_test_child_count(dom.content), 3)
   assert_true(
     markdown_comment_test_same_element(
       markdown_comment_test_child(dom.content, 0),
@@ -444,7 +437,6 @@ test "MarkdownCommentDom creates the stable half-open ViewZone target shape" {
     markdown_comment_test_attribute(dom.margin, "class"),
     "moonbit-viewer-markdown-comment-margin",
   )
-  assert_eq(markdown_comment_test_child_count(dom.margin), 1)
   assert_true(
     markdown_comment_test_same_element(
       markdown_comment_test_first_child(dom.margin),

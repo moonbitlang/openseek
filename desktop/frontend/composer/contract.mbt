@@ -299,6 +299,14 @@ pub fn Input::attachment_workspace(self : Input) -> @common.Uri? {
 }
 
 ///|
+#derive(Eq)
+pub(all) enum ToolbarCommands {
+  NoPickers
+  DesktopPickers
+  NativePickers
+}
+
+///|
 /// The complete root-to-composer boundary. It contains canonical external
 /// facts and view-only presentation, never the root application Model or Msg.
 #derive(Eq)
@@ -312,7 +320,7 @@ pub(all) struct Input {
   prediction_source : Int32?
   prediction : @wire.PredictionRecord?
   slash_commands : Array[SlashCommand]
-  toolbar_commands : Bool
+  toolbar_commands : ToolbarCommands
   // Whether a draft beginning with `!` is a shell command, and whether this
   // client can execute it (see `Input::shell_command`).
   shell : ShellAvailability

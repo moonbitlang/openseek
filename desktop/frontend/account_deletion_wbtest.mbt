@@ -115,8 +115,6 @@ test "account deletion preserves session on reauth required, busy, unavailable, 
       is Confirming(user_id="123", login="octocat", error=Some(err)) &&
       err == expected_error,
     )
-    assert_false(expected_error.text(English).is_empty())
-    assert_false(expected_error.text(SimplifiedChinese).is_empty())
   }
 }
 

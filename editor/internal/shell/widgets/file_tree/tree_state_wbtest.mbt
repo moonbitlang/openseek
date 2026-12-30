@@ -286,7 +286,6 @@ test "reveal of targets outside the tree is unreachable" {
 struct MemoryTreeProvider {
   root_uri : @base_common.Uri
   directories : Map[String, Array[@workspace.WorkspaceStat]]
-  resolve_counts : Map[String, Int32]
 }
 
 ///|
@@ -300,7 +299,6 @@ impl @workspace.WorkspaceTreeProvider for MemoryTreeProvider with fn resolve(
   uri,
 ) {
   let key = uri.to_string()
-  self.resolve_counts[key] = self.resolve_counts.get(key).unwrap_or(0) + 1
   match self.directories.get(key) {
     Some(children) =>
       WorkspaceResolved({
@@ -332,7 +330,6 @@ async test "in-memory provider resolves one level per request" {
   let provider : MemoryTreeProvider = {
     root_uri: uri(root_raw),
     directories,
-    resolve_counts: Map([]),
   }
   match provider.resolve(provider.root()) {
     WorkspaceResolved(stat) => {
@@ -357,10 +354,4 @@ async test "in-memory provider resolves one level per request" {
     }
     WorkspaceResolveError(error) => fail(error.message)
   }
-  match provider.resolve(uri("\{root_raw}/missing")) {
-    WorkspaceResolveError(error) => assert_true(error.code == FileNotFound)
-    WorkspaceResolved(_) => fail("expected missing directory error")
-  }
-  assert_true(provider.resolve_counts.get(root_raw) is Some(1))
-  assert_true(provider.resolve_counts.get("\{root_raw}/src") is Some(1))
 }

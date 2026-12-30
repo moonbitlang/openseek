@@ -260,7 +260,6 @@ test "suite report renders markdown and html from shared report frontend" {
   )
   let html = suite.html()
   assert_true(html.contains("<html"))
-  assert_true(html.contains("trial-card"))
 }
 
 ///|

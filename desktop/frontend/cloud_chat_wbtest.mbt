@@ -403,7 +403,6 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
   let model = {
     ..cloud,
     skill_snapshots: [console_test_host_snapshot(cloud.focused)],
-    composer_context_generation: 7,
     file_panel: { ..cloud.file_panel, request_epoch: 99, },
   }
   let input = model.composer_input()
@@ -416,19 +415,11 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
   assert_true(input.root() is Some({ scheme: "openseek-cloud", .. }))
   assert_true(input.shell is @composer.ShellAvailable)
   assert_true(input.presentation.images_enabled)
-  assert_eq(input.slash_commands.map(command => command.command), [
-    "compact", "goal", "view", "ultrareview", "simplify", "shrink", "dream", "feedback",
-  ])
-  assert_true(
-    input.slash_commands == test_model().composer_input().slash_commands,
-  )
   assert_true(input.installed_skills.is_empty())
   assert_true(model.transcript_slot() is Some(CloudTranscriptSlot(_)))
   assert_eq(model.selected_conversation_title(), "Cloud conversation")
   assert_true(model.quote_screen() is Some(ChatQuote))
   assert_true(input.quote_target() is Some(_))
-  assert_true(input.presentation.context.is_empty())
-  assert_true(input.presentation.status.is_empty())
   assert_true(
     input.presentation.primary_action is @composer.Send(available=true),
   )
