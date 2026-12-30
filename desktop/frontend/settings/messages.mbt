@@ -48,6 +48,16 @@ pub(all) enum Message {
   PushNotifications
   PushNotificationsDescription
   PushNotificationsBlocked
+  SystemNotifications
+  TaskNotifications
+  TaskNotificationsDescription
+  SystemNotificationsBlocked
+  NotificationSettings
+  PushAccepted
+  PushFailure
+  PushUnavailable
+  PushLimit
+  PushRateLimited
   SendTestNotification
   TestNotificationSent
   PreferencesReadFailed(String)
@@ -360,6 +370,86 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
       "通知已在瀏覽器設定中被封鎖"
     (Japanese, PushNotificationsBlocked) =>
       "通知はブラウザの設定でブロックされています"
+    (English, SystemNotifications) => "System notifications"
+    (Spanish, SystemNotifications) => "Notificaciones del sistema"
+    (SimplifiedChinese, SystemNotifications) => "系统通知"
+    (TraditionalChinese, SystemNotifications) => "系統通知"
+    (Japanese, SystemNotifications) => "システム通知"
+    (English, TaskNotifications) => "Task notifications"
+    (Spanish, TaskNotifications) => "Notificaciones de tareas"
+    (SimplifiedChinese, TaskNotifications) => "任务通知"
+    (TraditionalChinese, TaskNotifications) => "任務通知"
+    (Japanese, TaskNotifications) => "タスクの通知"
+    (English, TaskNotificationsDescription) =>
+      "Notify me on this device when a task finishes, fails, or needs approval."
+    (Spanish, TaskNotificationsDescription) =>
+      "Avísame en este dispositivo cuando una tarea termine, falle o requiera aprobación."
+    (SimplifiedChinese, TaskNotificationsDescription) =>
+      "任务完成、失败或需要授权时，在此设备上通知我。"
+    (TraditionalChinese, TaskNotificationsDescription) =>
+      "任務完成、失敗或需要授權時，在此裝置上通知我。"
+    (Japanese, TaskNotificationsDescription) =>
+      "タスクの完了時、失敗時、承認が必要なときにこのデバイスに通知します。"
+    (English, SystemNotificationsBlocked) =>
+      "Allow notifications for MoonBit 365 in Settings."
+    (Spanish, SystemNotificationsBlocked) =>
+      "Permite las notificaciones de MoonBit 365 en Ajustes."
+    (SimplifiedChinese, SystemNotificationsBlocked) =>
+      "请在系统设置中允许 MoonBit 365 发送通知。"
+    (TraditionalChinese, SystemNotificationsBlocked) =>
+      "請在系統設定中允許 MoonBit 365 傳送通知。"
+    (Japanese, SystemNotificationsBlocked) =>
+      "設定で MoonBit 365 の通知を許可してください。"
+    (English, NotificationSettings) => "Open notification settings"
+    (Spanish, NotificationSettings) => "Abrir ajustes de notificaciones"
+    (SimplifiedChinese, NotificationSettings) => "前往系统通知设置"
+    (TraditionalChinese, NotificationSettings) => "前往系統通知設定"
+    (Japanese, NotificationSettings) => "通知設定を開く"
+    (English, PushAccepted) => "Apple accepted the test notification."
+    (Spanish, PushAccepted) => "Apple aceptó la notificación de prueba."
+    (SimplifiedChinese, PushAccepted) => "Apple 已接受测试通知。"
+    (TraditionalChinese, PushAccepted) => "Apple 已接受測試通知。"
+    (Japanese, PushAccepted) =>
+      "Apple がテスト通知を受け付けました。"
+    (English, PushFailure) =>
+      "Couldn’t update or test notifications. Try again."
+    (Spanish, PushFailure) =>
+      "No se pudieron actualizar o probar las notificaciones. Inténtalo de nuevo."
+    (SimplifiedChinese, PushFailure) =>
+      "通知设置或测试失败，请重试。"
+    (TraditionalChinese, PushFailure) =>
+      "通知設定或測試失敗，請重試。"
+    (Japanese, PushFailure) =>
+      "通知の設定またはテストに失敗しました。もう一度お試しください。"
+    (English, PushUnavailable) =>
+      "Notifications are unavailable for this build."
+    (Spanish, PushUnavailable) =>
+      "Las notificaciones no están disponibles en esta versión."
+    (SimplifiedChinese, PushUnavailable) =>
+      "当前版本的推送环境尚未启用。"
+    (TraditionalChinese, PushUnavailable) =>
+      "目前版本的推播環境尚未啟用。"
+    (Japanese, PushUnavailable) =>
+      "このビルドでは通知を利用できません。"
+    (English, PushLimit) =>
+      "This account has reached its notification device limit."
+    (Spanish, PushLimit) =>
+      "Esta cuenta alcanzó el límite de dispositivos para notificaciones."
+    (SimplifiedChinese, PushLimit) =>
+      "此账号接收通知的设备数已达上限。"
+    (TraditionalChinese, PushLimit) =>
+      "此帳號接收通知的裝置數已達上限。"
+    (Japanese, PushLimit) =>
+      "このアカウントの通知デバイス数が上限に達しました。"
+    (English, PushRateLimited) => "Too many notifications. Try again later."
+    (Spanish, PushRateLimited) =>
+      "Demasiadas notificaciones. Inténtalo más tarde."
+    (SimplifiedChinese, PushRateLimited) =>
+      "通知过于频繁，请稍后重试。"
+    (TraditionalChinese, PushRateLimited) =>
+      "通知過於頻繁，請稍後重試。"
+    (Japanese, PushRateLimited) =>
+      "通知が多すぎます。しばらくしてからお試しください。"
     (English, SendTestNotification) => "Send test"
     (Spanish, SendTestNotification) => "Enviar prueba"
     (SimplifiedChinese, SendTestNotification) => "发送测试"

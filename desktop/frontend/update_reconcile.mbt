@@ -858,6 +858,11 @@ fn reconcile_update(
   let (preferences_cmd, model) = sync_account_preferences(
     dispatch, previous, model,
   )
+  let (push_cmd, model) = if @mobile_shell.owns(NativePush) {
+    sync_native_push(dispatch, msg, previous, model)
+  } else {
+    (@cmd.none, model)
+  }
   let model = if model.schedules.owner is Some(owner) &&
     owner != model.schedule_owner() {
     {
@@ -923,8 +928,9 @@ fn reconcile_update(
   (
     @cmd.batch([
       switch_cmd, directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd,
-      connectors_cmd, preferences_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd,
-      right_panel_cmd, overview_terminal_jobs_cmd, page_find_cmd, browser_preview_cmd,
+      connectors_cmd, preferences_cmd, push_cmd, notification_badge_cmd, sidebar_cmd,
+      quick_open_cmd, right_panel_cmd, overview_terminal_jobs_cmd, page_find_cmd,
+      browser_preview_cmd,
     ]),
     model,
   )

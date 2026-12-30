@@ -118,6 +118,7 @@ test "transcriptOnly requires the full native UI without optional effects or doc
     is (HostedSurfaces
     | ExportSave
     | ComposerPickers
+    | NativePush
     | DocumentToolbar
     | TranscriptOnly))
   })

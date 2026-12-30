@@ -4,11 +4,32 @@ import WebKit
 @MainActor final class ConsoleNavigation: NSObject, WKScriptMessageHandler, UIGestureRecognizerDelegate {
     private weak var parent: ConsoleController?
     private weak var web: WKWebView?
+    private let push: PushNotifications?
+    private var renderedChat: URL?
+
+    init(push: PushNotifications? = nil) {
+        self.push = push
+        super.init()
+    }
+
+    var visibleChat: URL? {
+        guard conversationExposed, drawer == nil, welcome == nil, parent?.presentedViewController == nil,
+              renderedChat?.path(percentEncoded: true) == web?.url?.path(percentEncoded: true) else { return nil }
+        return renderedChat
+    }
+
+    func sendPush(_ command: MobileCommand) {
+        guard documentActive, let web, Console.isPage(web.url), parent?.awaitingDocumentCommit == false else { return }
+        if case .openPush = command { drawer?.settle(open: false, animated: false) }
+        shell.send(command, web: web)
+    }
+
     private lazy var shell: ConsoleMobileShell = {
         var domains: Set<String> = ["page", "account", "cloudHistory", "sidebar", "workspaces", "appearance",
             "chatHeader", "transcript", "documentToolbar", "skills", "settingsNavigation", "settingsAppearance", "settingsDevices",
             "settingsMCP", "presentation", "settingsGeneral", "settingsEngine", "settingsData", "skillsContent", "schedules",
             "recovery", "transfers", "apiSetup", "deviceDialogs", "projectPicker", "questions", "notifications", "contextMenu"]
+        if push != nil { domains.insert("nativePush") }
         if hostedGlass != nil { domains.insert("hostedSurfaces") }
         if web != nil && parent?.composer.web === web { domains.formUnion(["composer", "composerControls"]) }
         return ConsoleMobileShell(offering: domains)
@@ -155,6 +176,9 @@ import WebKit
     private func receive(_ type: String, domain: String, payload: Any?) {
         guard let page = web?.url, let route = Self.route(type, domain: domain, payload: payload) else { return }
         switch route {
+        case .pushOwner(let owner): push?.bind(owner, navigation: self)
+        case .pushEvent(let owner, let event):
+            if let parent { push?.handle(event, for: owner, in: parent) }
         case .signedOut: parent?.retireAccountIfSignedOut()
         case .focus(let token): parent?.composer.revealEnd(token: token)
         case .backdrop(let token):
@@ -297,12 +321,14 @@ private extension ConsoleNavigation {
 extension ConsoleNavigation {
     private func receivePage(_ rendered: RenderedPage?, at page: URL) {
         guard let rendered else {
+            renderedChat = nil
             showWelcome(false)
             parent?.showLoading(for: page)
             return
         }
         guard rendered.url.path(percentEncoded: true) == page.path(percentEncoded: true) else { return }
         let state = rendered.state
+        renderedChat = state == .chat ? rendered.url : nil
         switch state {
         case .crashed:
             if shell.capabilities.contains("recovery") {
@@ -790,6 +816,8 @@ extension ConsoleNavigation {
     }
 
     func reset() {
+        push?.bind(nil, navigation: self)
+        renderedChat = nil
         documentActive = false
         shell.reset()
         transferToken = nil
@@ -825,6 +853,7 @@ extension ConsoleNavigation {
 
     func showWelcome(_ visible: Bool) {
         guard let parent else { return }
+        if visible { push?.signedOut() }
         if !visible {
             welcome?.willMove(toParent: nil)
             welcome?.view.removeFromSuperview()

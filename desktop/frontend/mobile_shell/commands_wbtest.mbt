@@ -13,6 +13,32 @@ fn[A] sample_action(
 }
 
 ///|
+test "native push requires a signed-in host bridge and scoped commands" {
+  assert_true(negotiate(["page", "nativePush"]) == [Page])
+  assert_true(negotiate(["page", "account", "nativePush"]).contains(NativePush))
+  let fixtures = shell_fixtures()
+  let device = sample_action(fixtures, "pushDevice", native_push)
+  assert_true(
+    device.action is Device(Ready(environment="sandbox", token="01ab")),
+  )
+  assert_true(
+    sample_action(fixtures, "openPush", native_push).action
+    is Open("/cloud/session/c1"),
+  )
+  assert_true(
+    (native_push.decode)("device", {
+      "account": "a",
+      "scope": "1",
+      "status": "ready",
+    })
+    is None,
+  )
+  assert_true(
+    (native_push.decode)("open", { "account": "a", "path": "/cloud" }) is None,
+  )
+}
+
+///|
 test "export save results distinguish an unnamed save from cancellation and failure" {
   let cases : Array[(Json, ExportSaveOutcome)] = [
     (
