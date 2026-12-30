@@ -1,0 +1,22 @@
+import {
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/dom",
+  "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/js",
+  "moonbit-community/rabbita/sub",
+  "moonbit-community/rui",
+  "moonbitlang/core/json",
+  "moonbitlang/editor/base/common",
+  "openseek_desktop/commands",
+  "openseek_desktop/frontend/bridge",
+  "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/icons",
+  "openseek_desktop/frontend/interop",
+  "openseek_desktop/frontend/settings",
+  "openseek_desktop/frontend/ui",
+  "openseek_desktop/frontend/ui/modal",
+  "openseek_desktop/protocol",
+}
+
+supported_targets = "js"

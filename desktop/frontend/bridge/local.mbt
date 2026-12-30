@@ -117,10 +117,6 @@ fn LocalBridgeSub::wire(
   extension_events : @js.Value,
   application_events : @js.Value,
 ) -> Unit {
-  self.subscribe(extension_events, "openseek.ssh.event", event => {
-    guard event_payload(event) is Some(payload) else { return }
-    scheduler.add((self.dispatch)(Ssh(Json(payload))))
-  })
   // Proton needs one listener per notification kind, so the listeners derive
   // directly from the shared catalog.
   for kind_ in @protocol.NotificationKind::all() {
@@ -185,6 +181,62 @@ fn LocalBridgeSub::update_dispatch(
 fn LocalBridgeSub::unload(self : LocalBridgeSub) -> Unit {
   self.active = false
   for unsubscribe in self.unsubscribers {
+    let _ : @js.Value = unsubscribe.apply(([] : FixedArray[@js.Value]))
+  }
+}
+
+///|
+const SshEventsKey = "host-bridge:ssh-events"
+
+///|
+priv struct SshEventsSub {
+  mut dispatch : @cmd.Emit[@protocol.SshEvent]
+  mut unsubscribe : @js.Value?
+}
+
+///|
+fn SshEventsSub::SshEventsSub(
+  dispatch : @cmd.Emit[@protocol.SshEvent],
+) -> SshEventsSub {
+  { dispatch, unsubscribe: None, }
+}
+
+///|
+fn SshEventsSub::install(
+  self : SshEventsSub,
+  scheduler : &@cmd.Scheduler,
+) -> Unit {
+  guard @interop.moonbit_bridge_root() is Some(root) &&
+    @interop.js_prop(root, "events") is Some(extension_events) &&
+    @interop.js_prop(extension_events, "on") is Some(_) else {
+    return
+  }
+  let handler = (event : @js.Value) => {
+    guard event_payload(event) is Some(fields) else { return }
+    let payload : @protocol.SshEvent = @json.from_json(Json(fields)) catch {
+      _ => return
+    }
+    scheduler.add((self.dispatch)(payload))
+  }
+  let unsubscribe : @js.Value = extension_events.apply_with_string("on", [
+    @js.Value::cast_from("openseek.ssh.event"),
+    @js.Value::cast_from(handler),
+  ])
+  self.unsubscribe = Some(unsubscribe)
+}
+
+///|
+fn SshEventsSub::update_dispatch(
+  self : SshEventsSub,
+  dispatch : @cmd.Emit[@protocol.SshEvent],
+) -> Unit {
+  self.dispatch = dispatch
+}
+
+///|
+fn SshEventsSub::unload(self : SshEventsSub) -> Unit {
+  if self.unsubscribe is Some(unsubscribe) {
+    self.unsubscribe = None
     let _ : @js.Value = unsubscribe.apply(([] : FixedArray[@js.Value]))
   }
 }

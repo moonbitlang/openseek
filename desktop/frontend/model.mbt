@@ -1683,7 +1683,7 @@ priv struct Model {
   ]
   cloud : @cloud.State
   chat_navigation_generation : Int32
-  ssh_ui : SshUi
+  ssh_modal_open : Bool
   // All devices known to this page in stable order: the desktop window's Local
   // host and configured SSH hosts, or a browser console's account devices
   // (empty until the roster loads via `apply_roster`). Offline relay devices
@@ -2453,7 +2453,7 @@ priv enum Msg {
   ExternalLinkClicked(String)
   // Open the in-app folder picker against one device's host (browsing starts
   // at that host's home directory), selecting its channel first if needed.
-  Ssh(SshMsg)
+  SshEvent(@ssh.Event)
   PickProject(@interop.ChannelId)
   // The Cmd/Ctrl+O chord: open the folder picker for the focused device. A
   // no-op while the picker is already open, so a repeat chord cannot yank
@@ -3259,7 +3259,7 @@ fn initial_model(
     } else {
       []
     },
-    ssh_ui: SshUi::empty(),
+    ssh_modal_open: false,
     websocket_epoch: 0,
     focused: @interop.ChannelId::Local,
     default_model: Deepseek(V4Flash),

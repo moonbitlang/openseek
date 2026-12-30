@@ -81,6 +81,7 @@ fn settings_dialog_view(
   device : @rabbita.Val[DeviceState?],
   api : @rabbita.Val[ApiSettingsInput],
   locale : @rabbita.Val[@i18n.Locale],
+  ssh : @ssh.Ssh,
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
   let incompatible = device.map(dev => {
@@ -91,7 +92,7 @@ fn settings_dialog_view(
       if incompatible {
         sidebar_tool_host_gate(state, locale, emit)
       } else {
-        settings_component(state, device, api, emit)
+        settings_component(state, device, api, ssh, emit)
       }
     },
     by=incompatible => incompatible.to_string(),

@@ -4,7 +4,6 @@ package "openseek_desktop/frontend/bridge"
 import {
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/sub",
-  "moonbitlang/core/json",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/protocol",
 }
@@ -14,11 +13,12 @@ pub fn local_connection(@cmd.Emit[Event]) -> @sub.Sub
 
 pub fn remote_connection(device_id~ : String, websocket_epoch~ : Int32, reconnect_attempt~ : Int32, dispatch~ : @cmd.Emit[Event], account~ : @protocol.AccountSession?) -> @sub.Sub
 
+pub fn ssh_events(@cmd.Emit[@protocol.SshEvent]) -> @sub.Sub
+
 // Errors
 
 // Types and methods
 pub enum Event {
-  Ssh(@json.Json)
   Notification(channel~ : @interop.ChannelId, notification~ : @protocol.Notification)
   Unavailable(channel~ : @interop.ChannelId, message~ : String)
   ChannelDown(channel~ : @interop.ChannelId, websocket_epoch~ : Int32)
