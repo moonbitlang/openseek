@@ -354,3 +354,43 @@ test "cloud project editor and folder picker project independently without root 
   assert_true(folder_open.cloud_project_dialog_input() is None)
   assert_true(native_dialog_ops(base, folder_open).is_empty())
 }
+
+///|
+test "opening a Cloud conversation clears an active Cloud project editor" {
+  let base = project_model()
+  let (_, open) = update(test_dispatch(), EditCloudProjectName(None), base)
+  let (_, named) = update(
+    test_dispatch(),
+    CloudProjectNameChanged("Notes"),
+    open,
+  )
+  let (_, pending) = update(test_dispatch(), SaveCloudProject, named)
+  let request = pending.cloud.project_request.unwrap()
+  let (_, navigated) = update(
+    test_dispatch(),
+    OpenCloudConversation(account="fixture-user", session="other"),
+    pending,
+  )
+  assert_true(navigated.cloud_project_editor is None)
+  assert_true(navigated.cloud_project_dialog_input() is None)
+  // A delayed save reply after navigating away updates the project catalog
+  // without switching away from the opened Cloud conversation.
+  let saved_id = @workspace_types.ProjectId("notes")
+  let (_, late) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.ProjectReply(
+        3,
+        request,
+        Ok(Saved({ id: saved_id, name: "Notes", })),
+      ),
+    ),
+    navigated,
+  )
+  assert_true(late.cloud_project_editor is None)
+  assert_eq(
+    late.cloud_identity(),
+    Some(@interop.Cloud(account="fixture-user", session="other")),
+  )
+  assert_eq(late.cloud.project_name(saved_id), Some("Notes"))
+}

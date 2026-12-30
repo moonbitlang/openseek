@@ -125,23 +125,47 @@ fn FocusGuard::stop(self : FocusGuard) -> Unit {
 }
 
 ///|
+fn reclaim_dialog_focus(dialog : @dom.HTMLDialogElement) -> Unit {
+  guard dialog.get_is_connected() && dialog.open() else { return }
+  let doc = @dom.document()
+  if doc.get_active_element() is Some(active) {
+    let active_node = active.as_node()
+    let is_body = doc.get_body() is Some(body) &&
+      active_node.is_same_node(body.as_node())
+    let is_root = doc.get_document_element() is Some(root) &&
+      active_node.is_same_node(root.as_node())
+    let is_disabled_inside = dialog.contains(active_node) &&
+      (
+        active.matches(":disabled") ||
+        active.closest("[hidden], [inert]") is Some(_)
+      )
+    guard is_body || is_root || is_disabled_inside else { return }
+  }
+  dialog.focus_with_options(prevent_scroll=true)
+}
+
+///|
 /// Keep focus inside an open modal dialog if an inner focused control is
-/// removed from the DOM or becomes disabled/hidden/inert (browsers reset
-/// `document.activeElement` to `document.body` without firing `blur`).
+/// removed from the DOM, becomes disabled/hidden/inert, or a stacked dialog
+/// above it closes without restoring focus into this dialog.
 /// Inert dialogs below a stacked modal ignore `focus()` per the HTML spec.
 fn observe_modal_focus(dialog : @dom.HTMLDialogElement) -> () -> Unit {
+  let mut pending_frame : Double? = None
+  let mut stopped = false
+  let schedule_reclaim = () => {
+    guard !stopped && pending_frame is None else { return }
+    pending_frame = Some(
+      @dom.window().request_animation_frame(_ => {
+        pending_frame = None
+        if !stopped {
+          reclaim_dialog_focus(dialog)
+        }
+      }),
+    )
+  }
   let observer = @dom.MutationObserver::new((_, _) => {
-    guard dialog.get_is_connected() && dialog.open() else { return }
-    let doc = @dom.document()
-    if doc.get_active_element() is Some(active) {
-      let active_node = active.as_node()
-      let is_body = doc.get_body() is Some(body) &&
-        active_node.is_same_node(body.as_node())
-      let is_root = doc.get_document_element() is Some(root) &&
-        active_node.is_same_node(root.as_node())
-      guard is_body || is_root else { return }
-    }
-    dialog.focus_with_options(prevent_scroll=true)
+    reclaim_dialog_focus(dialog)
+    schedule_reclaim()
   })
   observer.observe(
     dialog.as_node(),
@@ -150,7 +174,31 @@ fn observe_modal_focus(dialog : @dom.HTMLDialogElement) -> () -> Unit {
     attributes=true,
     attribute_filter=["disabled", "hidden", "inert"],
   )
-  () => observer.disconnect()
+  let doc_target = @dom.document().as_event_target()
+  let close_listener : (@dom.Event) -> Unit = event => {
+    guard event.target().to_node() is Some(target_node) else { return }
+    guard !dialog.as_node().is_same_node(target_node) else { return }
+    reclaim_dialog_focus(dialog)
+    schedule_reclaim()
+  }
+  doc_target.add_event_listener_with_options(
+    "close",
+    close_listener,
+    capture=true,
+  )
+  () => {
+    stopped = true
+    if pending_frame is Some(id) {
+      @dom.window().cancel_animation_frame(id)
+      pending_frame = None
+    }
+    observer.disconnect()
+    doc_target.remove_event_listener_with_options(
+      "close",
+      close_listener,
+      capture=true,
+    )
+  }
 }
 
 ///|

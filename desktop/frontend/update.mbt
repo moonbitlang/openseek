@@ -1746,6 +1746,7 @@ fn update_msg(
         loading_conversation: None,
         pending_project_adoption: None,
         project_picker: None,
+        cloud_project_editor: None,
         cloud_new_session_pending: false,
         select_menu: None,
       })
