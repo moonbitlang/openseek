@@ -279,7 +279,6 @@ fn session_changed_msg(
 /// decoded into root messages here alongside connection and window events.
 fn bridge_event(dispatch : @cmd.Emit[Msg], event : @bridge.Event) -> @cmd.Cmd {
   match event {
-    @bridge.Event::Ssh(value) => dispatch(Ssh(Event(value)))
     @bridge.Event::Notification(channel~, notification~) =>
       bridge_notification(dispatch, channel, notification)
     @bridge.Event::Unavailable(channel~, message~) =>

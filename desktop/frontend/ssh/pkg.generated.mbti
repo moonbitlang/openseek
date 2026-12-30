@@ -1,0 +1,84 @@
+// Generated file, DON'T EDIT IT
+package "openseek_desktop/frontend/ssh"
+
+import {
+  "moonbit-community/rabbita",
+  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/sub",
+  "moonbitlang/editor/base/common",
+  "openseek_desktop/frontend/i18n",
+  "openseek_desktop/frontend/interop",
+  "openseek_desktop/protocol",
+}
+
+// Values
+pub fn connection_dot(Bool, connecting? : Bool) -> @html.Html
+
+pub fn context_bar(ssh~ : Ssh, locale~ : @rabbita.Val[@i18n.Locale], focused~ : @rabbita.Val[@interop.ChannelId]) -> @rabbita.Val[@html.Html]
+
+pub fn create(desktop~ : Bool, locale~ : @rabbita.Val[@i18n.Locale], focused~ : @rabbita.Val[@interop.ChannelId], online_hosts~ : @rabbita.Val[Map[String, Bool]], local_ready_gen~ : @rabbita.Val[Int32], connection_request~ : @rabbita.Val[ConnectionRequest?], on_event~ : (Event) -> @cmd.Cmd) -> Ssh
+
+pub fn onboarding_status(ssh~ : Ssh, locale~ : @rabbita.Val[@i18n.Locale], focused~ : @rabbita.Val[@interop.ChannelId], fallback~ : @rabbita.Val[String]) -> @rabbita.Val[@html.Html]
+
+pub fn overlay(ssh~ : Ssh, locale~ : @rabbita.Val[@i18n.Locale], on_open_sub? : (@cmd.Cmd) -> @sub.Sub) -> @rabbita.Val[@html.Html]
+
+pub fn parse_projects(Array[String]) -> Array[@common.Uri]
+
+pub fn save_projects(String, Array[@common.Uri], (String) -> @cmd.Cmd) -> @cmd.Cmd
+
+pub fn settings_section(ssh~ : Ssh, locale~ : @rabbita.Val[@i18n.Locale]) -> @rabbita.Val[@html.Html]
+
+pub fn text(@i18n.Locale, Message) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq)
+type ConnectionPhase
+pub fn ConnectionPhase::text(Self, @i18n.Locale) -> String
+
+#derive(Eq)
+pub(all) struct ConnectionRequest {
+  id : Int32
+  host : String
+}
+
+pub(all) enum Event {
+  ModalOpenChanged(Bool)
+  ProfileRegistered(@protocol.SshProfile)
+  HostRemoved(String)
+  BridgeReady(String)
+  BridgeUnavailable(host~ : String, message~ : String, cancelled~ : Bool)
+  ConnectFailed(String)
+  HostMismatched(String)
+  Notification(channel~ : @interop.ChannelId, notification~ : @protocol.Notification)
+  PickProjectRequested(String)
+  PickProjectCancelled
+}
+
+#derive(Eq)
+pub struct HostStatus {
+  host : @protocol.SshProfile
+  phase : ConnectionPhase?
+  online : Bool
+}
+
+pub(all) enum Message {
+  Connected
+  Disconnected
+  Connecting
+  NoHosts
+  AddHost
+}
+
+type Ssh
+pub fn Ssh::connection_notice(Self, locale~ : @rabbita.Val[@i18n.Locale], channel~ : @rabbita.Val[@interop.ChannelId]) -> @rabbita.Val[String?]
+pub fn Ssh::host_statuses(Self) -> @rabbita.Val[Array[HostStatus]]
+pub fn Ssh::open_add(Self) -> @cmd.Cmd
+pub fn Ssh::open_details(Self, String) -> @cmd.Cmd
+pub fn Ssh::select_host(Self, String) -> @cmd.Cmd
+
+// Type aliases
+
+// Traits
