@@ -64,6 +64,8 @@ priv enum ShellMessage {
   DoneLabel
   DismissLabel
   CancelLabel
+  SaveLabel
+  CreateLabel
   SendLabel
   ArtifactFollowupDefaultTitle
   DeleteChatQuestion
@@ -482,6 +484,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, CancelLabel) => "取消"
     (TraditionalChinese, CancelLabel) => "取消"
     (Japanese, CancelLabel) => "キャンセル"
+    (English, SaveLabel) => "Save"
+    (Spanish, SaveLabel) => "Guardar"
+    (SimplifiedChinese, SaveLabel) => "保存"
+    (TraditionalChinese, SaveLabel) => "儲存"
+    (Japanese, SaveLabel) => "保存"
+    (English, CreateLabel) => "Create"
+    (Spanish, CreateLabel) => "Crear"
+    (SimplifiedChinese, CreateLabel) => "创建"
+    (TraditionalChinese, CreateLabel) => "建立"
+    (Japanese, CreateLabel) => "作成"
     (English, SendLabel) => "Send"
     (Spanish, SendLabel) => "Enviar"
     (SimplifiedChinese, SendLabel) => "发送"

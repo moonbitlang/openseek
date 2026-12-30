@@ -1749,7 +1749,7 @@ fn update_msg(
         cloud_new_session_pending: false,
         select_menu: None,
       })
-      (@cmd.batch([@dialog.close("project-picker-dialog"), command]), next)
+      (command, next)
     }
     Console(SignOutClicked) => sign_out_account(dispatch, model)
     Console(SignOutDone(token~)) => {
@@ -2713,8 +2713,9 @@ fn update_msg(
         },
       )
     }
-    ProjectPicker(Confirm) if model.cloud_project_editor is Some(editor) => {
-      guard editor.can_save(model.cloud) &&
+    SaveCloudProject => {
+      guard model.cloud_project_editor is Some(editor) &&
+        editor.can_save(model.cloud) &&
         model.cloud_account() is Some(account) else {
         return (@cmd.none, model)
       }
@@ -2724,6 +2725,8 @@ fn update_msg(
       }
       update_cloud(dispatch, @cloud.ChangeProject(account, change), model)
     }
+    CloseCloudProjectEditor =>
+      (@cmd.none, { ..model, cloud_project_editor: None, })
     RequestCloudProjectDelete(id) => {
       guard model.cloud_project(id) is Some(project) &&
         model.cloud.project_request is None else {
@@ -3368,9 +3371,6 @@ fn update_msg(
         update(dispatch, PickProject(model.focused), model)
       }
     ProjectPicker(msg) => {
-      if msg is @project_picker.Close && model.cloud_project_editor is Some(_) {
-        return (@cmd.none, { ..model, cloud_project_editor: None, })
-      }
       // SSH closes the native picker while keeping its browse state to resume.
       if msg is @project_picker.Close && model.project_picker is None {
         return (@cmd.none, model)
