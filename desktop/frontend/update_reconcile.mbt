@@ -180,11 +180,6 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
     ),
     ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
     (
-      "project-picker-dialog",
-      previous.cloud_project_editor is Some(_),
-      model.cloud_project_editor is Some(_),
-    ),
-    (
       "api-setup-dialog",
       previous.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
       model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),

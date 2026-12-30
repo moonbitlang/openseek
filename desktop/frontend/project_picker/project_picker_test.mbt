@@ -227,3 +227,26 @@ test "close empties the picker slot" {
   assert_true(closed is None)
   assert_true(outcome is None)
 }
+
+///|
+test "controlled project picker modal component constructs valid Val[Html] for closed and open states" {
+  let locale = @rabbita.Val::constant(@i18n.Locale::English)
+  let closed : @rabbita.Val[@html.Html] = @project_picker.component(
+    locale~,
+    emit=emit(),
+    state=@rabbita.Val::constant(None),
+  )
+  ignore(closed)
+
+  let picker = listed(
+    channel=@interop.ChannelId::Local,
+    location=@project_picker.Location::Directory("/home/u/proj"),
+    entries=["src"],
+  )
+  let folders : @rabbita.Val[@html.Html] = @project_picker.component(
+    locale~,
+    emit=emit(),
+    state=@rabbita.Val::constant(Some(picker)),
+  )
+  ignore(folders)
+}

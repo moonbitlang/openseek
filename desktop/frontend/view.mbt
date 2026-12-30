@@ -2591,11 +2591,6 @@ fn view(
       include_downloads=!model.is_domestic_web(),
     ),
     ssh_modal(dispatch, model),
-    @project_picker.view(
-      locale=model.locale,
-      dispatch.map(msg => ProjectPicker(msg)),
-      project_picker_input(dispatch, model),
-    ),
     if @mobile_shell.owns(InlineSurfaces) {
       @html.nothing
     } else {

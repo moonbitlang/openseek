@@ -35,35 +35,118 @@ fn CloudProjectEditor::can_save(
 }
 
 ///|
-fn project_picker_input(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> @project_picker.Input? {
-  guard model.cloud_project_editor is Some(editor) else {
-    return model.project_picker.map(picker => @project_picker.Folders(picker))
-  }
-  let locale = model.locale
-  Some(
-    @project_picker.Cloud(
-      title=@sidebar_messages.text(
-        locale,
-        if editor.project is Some(_) {
-          RenameProject
-        } else {
-          NewProject
-        },
-      ),
-      label=@sidebar_messages.text(locale, ProjectName),
-      name=editor.name,
-      error=editor.error.map(error => @cloud.Notice::Failure(error).text(locale)),
-      busy=model.cloud.project_request is Some(_),
-      on_input=value => dispatch(CloudProjectNameChanged(value)),
-      confirm_label=if editor.project is Some(_) {
-        tray_text(locale, "Save", "保存", "儲存", "保存", "Guardar")
+#derive(Eq)
+priv struct CloudProjectDialogInput {
+  title : String
+  label : String
+  name : String
+  error : String?
+  busy : Bool
+  confirm_label : String
+  can_confirm : Bool
+}
+
+///|
+fn Model::cloud_project_dialog_input(self : Model) -> CloudProjectDialogInput? {
+  guard self.cloud_project_editor is Some(editor) else { return None }
+  let locale = self.locale
+  Some({
+    title: @sidebar_messages.text(
+      locale,
+      if editor.project is Some(_) {
+        RenameProject
       } else {
-        tray_text(locale, "Create", "创建", "建立", "作成", "Crear")
+        NewProject
       },
-      can_confirm=editor.can_save(model.cloud),
     ),
+    label: @sidebar_messages.text(locale, ProjectName),
+    name: editor.name,
+    error: editor.error.map(error => @cloud.Notice::Failure(error).text(locale)),
+    busy: self.cloud.project_request is Some(_),
+    confirm_label: shell_text(
+      locale,
+      if editor.project is Some(_) {
+        SaveLabel
+      } else {
+        CreateLabel
+      },
+    ),
+    can_confirm: editor.can_save(self.cloud),
+  })
+}
+
+///|
+fn cloud_project_editor_modal(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
+    id=@project_picker.DialogId,
+    target=state.map(Model::cloud_project_dialog_input),
+    on_close=emit(CloseCloudProjectEditor),
+    initial_focus_id="cloud-project-name",
+    on_open_sub=close => {
+      @dismiss.on_back("cloud-project-editor-back", level=TopLayer, _ => close)
+    },
+    class="dialog-size-medium dialog-scroll-layout dialog-surface picker-cloud",
+    children=(modal, input_val) => {
+      input_val.view2(locale, (input, locale) => {
+        @html.fragment([
+          @modal.header([
+            @html.div(class="picker-header-text", [
+              @modal.title(modal~, input.title),
+            ]),
+            @modal.close_button(
+              modal~,
+              aria_label=shell_text(locale, DismissLabel),
+              title=shell_text(locale, DismissLabel),
+              @icons.icon(@icons.icon_close),
+            ),
+          ]),
+          @html.div(class="dialog-scroll-body dialog-content", [
+            @rui.input(
+              id="cloud-project-name",
+              value=input.name,
+              autofocus=true,
+              placeholder=input.label,
+              on_input=value => emit(CloudProjectNameChanged(value)),
+              attrs=@html.Attrs::build()
+                .aria_label(input.label)
+                .data_set("focus-owner", "")
+                .disabled(input.busy)
+                .on_keydown(event => {
+                  if !event.is_composing() && event.key() == "Enter" {
+                    event.prevent_default()
+                    emit(SaveCloudProject)
+                  } else {
+                    @cmd.none
+                  }
+                }),
+            ),
+            if input.error is Some(message) {
+              @ui.inline_error(message, announce=Alert)
+            } else {
+              @html.nothing
+            },
+          ]),
+          @modal.footer(class="picker-footer", [
+            @html.div(class="picker-actions", [
+              @rui.button(
+                variant=Outline,
+                on_click=modal.close(),
+                shell_text(locale, CancelLabel),
+              ),
+              @rui.button(
+                id="project-picker-confirm",
+                disabled=!input.can_confirm,
+                on_click=emit(SaveCloudProject),
+                input.confirm_label,
+              ),
+            ]),
+          ]),
+        ])
+      })
+    },
   )
 }

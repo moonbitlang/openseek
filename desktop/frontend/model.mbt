@@ -2309,6 +2309,8 @@ priv enum Msg {
   NewCloudProjectChat(String, String)
   EditCloudProjectName(@project.Id?)
   CloudProjectNameChanged(String)
+  SaveCloudProject
+  CloseCloudProjectEditor
   RequestCloudProjectDelete(@project.Id)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])

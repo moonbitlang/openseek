@@ -919,14 +919,6 @@ fn main {
           ),
         ]
         subs.append(back_layers(model, emit))
-        // The project picker's Enter/Escape/paste surface, only while its
-        // modal is open — same lifetime rule as the dismissal listeners.
-        subs.push(
-          @project_picker.subscriptions(
-            model.project_picker,
-            emit.map(msg => ProjectPicker(msg)),
-          ),
-        )
         // Click-away dismissal, one listener per menu and only while that menu
         // is open: a document-wide listener should not outlive what it serves.
         if model.git_details_open {
@@ -1676,9 +1668,33 @@ fn main {
         by=open => open.to_string(),
       ),
     )
-    let overlays_tail = shortcuts.map2(page_find_html, (shortcuts, page_find) => {
-      (shortcuts, page_find)
-    })
+    let project_picker_html = memo(
+      @project_picker.component(
+        locale~,
+        emit=emit.map(msg => ProjectPicker(msg)),
+        state=state.map(model => {
+          if @mobile_shell.owns(ProjectPicker) {
+            None
+          } else {
+            model.project_picker
+          }
+        }),
+        on_open_sub=close => {
+          @dismiss.on_back("project-picker-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
+    let cloud_project_editor_html = memo(
+      cloud_project_editor_modal(state, locale, emit),
+    )
+    let overlays_tail = shortcuts.map4(
+      page_find_html,
+      project_picker_html,
+      cloud_project_editor_html,
+      (shortcuts, page_find, project_picker, cloud_project_editor) => {
+        (shortcuts, page_find, project_picker, cloud_project_editor)
+      },
+    )
     shell.view8(
       context_menu,
       subagents,
@@ -1698,12 +1714,12 @@ fn main {
         overlays_tail,
       ) => {
         let (skills, detail) = skills
-        let (shortcuts, page_find) = overlays_tail
+        let (shortcuts, page_find, project_picker, cloud_project_editor) = overlays_tail
         @rui.theme(
           style=["display:contents"],
           @html.fragment([
             shell, menu, subagents, settings, skills, detail, schedules, api_setup,
-            shortcuts, page_find,
+            shortcuts, page_find, project_picker, cloud_project_editor,
           ]),
         )
       },

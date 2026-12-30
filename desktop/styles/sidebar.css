@@ -677,8 +677,17 @@ html[data-project-reordering] :is(.viewer-stack, .viewer-stack *, iframe) {
 
 #project-picker-dialog .picker-footer {
   grid-area: footer;
-  margin: 0 !important;
-  background: transparent !important;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.picker-header-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
 }
 
 .picker-subtitle {

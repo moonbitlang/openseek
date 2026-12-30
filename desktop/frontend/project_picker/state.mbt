@@ -155,17 +155,7 @@ pub fn State::open(
     path_selection: 0,
     generation,
   }
-  (
-    @cmd.batch([
-      if @mobile_shell.owns(ProjectPicker) {
-        @cmd.none
-      } else {
-        @dialog.show("project-picker-dialog")
-      },
-      browse(emit, channel, "", generation~),
-    ]),
-    picker,
-  )
+  (browse(emit, channel, "", generation~), picker)
 }
 
 ///|
@@ -339,7 +329,7 @@ pub fn State::handle(
       )
     }
     CancelPathEdit => (@cmd.none, Some(self), None)
-    Escape => (@dialog.close("project-picker-dialog"), None, None)
+    Escape => (@cmd.none, None, None)
     BeginCreateFolder =>
       if self.can_choose_folder() {
         (@cmd.none, Some({ ..self, new_folder: Some(""), }), None)
@@ -385,15 +375,7 @@ pub fn State::handle(
       // previous directory, not the destination. The Windows drive list is
       // not a directory and cannot be registered.
       if self.location is Some(Directory(path)) && self.can_choose_folder() {
-        (
-          if @mobile_shell.owns(ProjectPicker) {
-            @cmd.none
-          } else {
-            @dialog.close("project-picker-dialog")
-          },
-          None,
-          Some(Picked(self.channel, path)),
-        )
+        (@cmd.none, None, Some(Picked(self.channel, path)))
       } else {
         (@cmd.none, Some(self), None)
       }

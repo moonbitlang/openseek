@@ -393,11 +393,6 @@ fn forget_ssh(
       } else {
         @cmd.none
       },
-      if model.project_picker is Some(picker) && picker.channel() == channel {
-        @dialog.close("project-picker-dialog")
-      } else {
-        @cmd.none
-      },
       ssh_restore_focus(),
     ]),
     next,
@@ -513,7 +508,6 @@ fn update_ssh(
       (
         @cmd.batch([
           ssh_remember_focus(),
-          @dialog.close("project-picker-dialog"),
           @dialog.show("ssh-modal"),
           ssh_focus("ssh-command"),
         ]),
@@ -562,14 +556,7 @@ fn update_ssh(
           error: None,
         },
       }
-      let restore = @cmd.batch([
-        if ui.return_picker is Some(_) {
-          @dialog.show("project-picker-dialog")
-        } else {
-          @cmd.none
-        },
-        ssh_restore_focus(),
-      ])
+      let restore = ssh_restore_focus()
       match pending {
         Some(id) if ui.connecting.contains(id) => {
           let (cmd, model) = update_ssh(dispatch, Disconnect(id), next)
@@ -843,14 +830,7 @@ fn update_ssh(
             details: Some(id),
           },
         })
-        return (
-          @cmd.batch([
-            @dialog.close("project-picker-dialog"),
-            @dialog.show("ssh-modal"),
-            connect,
-          ]),
-          model,
-        )
+        return (@cmd.batch([@dialog.show("ssh-modal"), connect]), model)
       }
       let model = {
         ..model,
@@ -1095,11 +1075,6 @@ fn update_ssh(
                 ui.intents.get(id) == Some(WorkspaceConnect)
               ) {
               @dialog.close("ssh-modal")
-            } else {
-              @cmd.none
-            },
-            if return_to_entry && ui.return_picker is Some(_) {
-              @dialog.show("project-picker-dialog")
             } else {
               @cmd.none
             },
@@ -1878,7 +1853,7 @@ fn ssh_restore_focus() -> @cmd.Cmd {
         element.focus()
       } else if @dom.document()
         .query_selector(
-          ".ssh-context button, #project-picker-dialog .icon-button, .sidebar button",
+          ".ssh-context button, #project-picker-dialog [data-slot=\"modal-close\"], #project-picker-dialog .icon-button, .sidebar button",
         )
         .to_option()
         is Some(element) &&

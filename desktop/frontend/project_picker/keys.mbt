@@ -1,34 +1,31 @@
-// The picker's shortcuts register the browsed directory, edit its path,
-// and navigate pasted paths. Inputs handle their editing keys locally;
-// the native dialog owns Escape dismissal.
+// Keyboard and clipboard shortcuts for the folder picker, mounted only while
+// the modal is open (via `ui/modal`'s `on_open_sub`) and gated by
+// `@dismiss.is_top_modal(DialogId)` so stacked modals (such as SSH or Settings)
+// and menus are never intercepted, while still working if browser focus falls
+// back to `document.body` after a control is disabled or unmounted.
+//
+// Cmd/Ctrl+L opens the local path editor without involving the Host. Bare
+// Enter confirms the current directory unless a focused control inside the
+// dialog (Cancel, a breadcrumb, a folder row, an input) owns Enter. Pasting
+// outside an input/textarea jumps directly to the pasted path.
 
 ///|
 using @cmd {trait Scheduler}
 
 ///|
-/// The picker's document-level capture subscription, active only while a
-/// picker is open — same lifetime rule as the shell's dismissal listeners.
-pub fn subscriptions(state : State?, emit : @cmd.Emit[Msg]) -> @sub.Sub {
-  guard state is Some(_) && !@mobile_shell.owns(ProjectPicker) else {
-    return @sub.none
-  }
-  capture_subscription(emit)
+priv suberror ProjectPickerShortcuts {
+  ProjectPickerShortcuts(@cmd.Emit[Msg])
 }
 
 ///|
-priv suberror ProjectPickerCapture {
-  ProjectPickerCapture(@cmd.Emit[Msg])
-}
-
-///|
-fn project_picker_capture_loader(
+fn project_picker_shortcuts_loader(
   payload : Error,
   scheduler : &Scheduler,
 ) -> @sub.RunningSub? {
   match payload {
-    ProjectPickerCapture(emit) => {
+    ProjectPickerShortcuts(emit) => {
       let mut emit = emit
-      let listeners = add_project_picker_capture(
+      let listeners = add_project_picker_listeners(
         () => scheduler.add(emit(Confirm)),
         () => scheduler.add(emit(EditPath)),
         text => {
@@ -43,7 +40,7 @@ fn project_picker_capture_loader(
       Some({
         unload: _ => listeners(),
         update_tagger: payload => {
-          guard payload is ProjectPickerCapture(next) else { return }
+          guard payload is ProjectPickerShortcuts(next) else { return }
           emit = next
         },
       })
@@ -53,34 +50,25 @@ fn project_picker_capture_loader(
 }
 
 ///|
-fn capture_subscription(emit : @cmd.Emit[Msg]) -> @sub.Sub {
+fn shortcuts_subscription(emit : @cmd.Emit[Msg]) -> @sub.Sub {
   @sub.custom_sub(
-    "project-picker-capture",
+    "project-picker-shortcuts",
     @sub.Scope::Global,
-    ProjectPickerCapture(emit),
-    project_picker_capture_loader,
+    ProjectPickerShortcuts(emit),
+    project_picker_shortcuts_loader,
   )
 }
 
 ///|
-/// One keydown and one paste listener, installed together and removed
-/// together. Cmd/Ctrl+L opens the local path editor without involving the
-/// Host. Enter is only the confirm chord when it arrives bare: a
-/// modifier or a composing IME means the key was meant for something else,
-/// and a focused control inside the modal itself (Cancel, a breadcrumb, a
-/// folder row's buttons) keeps its own Enter — swallowing it there would
-/// turn "activate the focused button" into "add this directory" for
-/// keyboard users. Focus anywhere behind the backdrop still yields to the
-/// picker. The inline new-folder input keeps Enter, Escape, and paste so it can
-/// submit, cancel, and edit normally; every other paste is a direct path jump.
-fn add_project_picker_capture(
+fn add_project_picker_listeners(
   on_confirm : () -> Unit,
   on_edit_path : () -> Unit,
   on_paste : (String) -> Unit,
 ) -> () -> Unit {
   let keydown : @dom.Listener = event => {
+    guard @dismiss.is_top_modal(DialogId) else { return }
     guard event.to_keyboard_event() is Some(key) else { return }
-    if key.is_composing() || key.repeat() {
+    if key.get_default_prevented() || key.is_composing() || key.repeat() {
       return
     }
     let action = if (key.meta_key() || key.ctrl_key()) &&
@@ -107,7 +95,9 @@ fn add_project_picker_capture(
     action()
   }
   let paste : @dom.Listener = event => {
-    if picker_control_target(event, "input, textarea") {
+    guard @dismiss.is_top_modal(DialogId) else { return }
+    if event.get_default_prevented() ||
+      picker_control_target(event, "input, textarea") {
       return
     }
     event.prevent_default()
@@ -117,11 +107,11 @@ fn add_project_picker_capture(
     }
   }
   let target = @dom.document().as_event_target()
-  target.add_event_listener_with_options("keydown", keydown, capture=true)
-  target.add_event_listener_with_options("paste", paste, capture=true)
+  target.add_event_listener("keydown", keydown)
+  target.add_event_listener("paste", paste)
   () => {
-    target.remove_event_listener_with_options("keydown", keydown, capture=true)
-    target.remove_event_listener_with_options("paste", paste, capture=true)
+    target.remove_event_listener("keydown", keydown)
+    target.remove_event_listener("paste", paste)
   }
 }
 
@@ -129,5 +119,5 @@ fn add_project_picker_capture(
 fn picker_control_target(event : @dom.Event, selector : String) -> Bool {
   event.target().to_element() is Some(target) &&
   target.closest(selector) is Some(control) &&
-  control.closest("#project-picker-dialog") is Some(_)
+  control.closest("#\{DialogId}") is Some(_)
 }
