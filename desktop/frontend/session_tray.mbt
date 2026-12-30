@@ -12,7 +12,6 @@ priv enum SessionTrayMsg {
   ChooseLocalEnvironment
   ChooseCloudEnvironment
   ChooseSshEnvironment(String)
-  AddSshHost
   ToggleProjectMenu
   SetProjectQuery(String)
   SetProjectGithubOpen(Bool)
@@ -346,15 +345,7 @@ fn switch_draft_to_host_channel(
     None =>
       match base.device_state(channel) {
         Some(dev) => dev.target_store()
-        None =>
-          if channel is Remote(host_id) {
-            base.ssh_ui.hosts
-            .iter()
-            .find_first(h => h.id == host_id)
-            .bind(h => h.projects.map(parse_ssh_projects).unwrap_or([]).get(0))
-          } else {
-            None
-          }
+        None => None
       }
   }
   match target_workspace {
@@ -369,7 +360,8 @@ fn switch_draft_to_host_channel(
     None => {
       if channel is Remote(host_id) &&
         base.is_desktop &&
-        base.ssh_ui.hosts.any(h => h.id == host_id) &&
+        @interop.is_native_ssh(channel) &&
+        base.device_state(channel) is Some(_) &&
         !base.ssh_online(host_id) {
         let (chat_cmd, next) = update(dispatch, NewChatIn(channel, None), base)
         return (@cmd.batch([route_cmd, chat_cmd]), next)
@@ -516,7 +508,6 @@ fn update_session_tray(
         switch_draft_to_host_channel(dispatch, model, target)
       }
     }
-    AddSshHost => update(dispatch, Ssh(Open), { ..model, select_menu: None, })
     ToggleProjectMenu => {
       let toggled = model.toggle_select_menu(
         TrayProjectMenu(
@@ -687,11 +678,7 @@ fn update_session_tray(
     ImportCloudConversation =>
       update(dispatch, OpenCloudImport, { ..model, select_menu: None, })
     NewProject(channel) =>
-      if model.is_desktop && channel is Remote(id) && !model.ssh_online(id) {
-        update(dispatch, Ssh(Select(channel)), { ..model, select_menu: None, })
-      } else {
-        update(dispatch, PickProject(channel), { ..model, select_menu: None, })
-      }
+      update(dispatch, PickProject(channel), { ..model, select_menu: None, })
     ToggleBranchMenu => {
       let toggled = model.toggle_select_menu(TrayBranchMenu)
       guard toggled.select_menu is Some(TrayBranchMenu) else {
@@ -799,10 +786,7 @@ fn Model::host_device_display_name(
     Local => @source_selector.local_label(self.locale)
     Remote(id) =>
       if self.is_desktop {
-        self.ssh_ui.hosts
-        .iter()
-        .find_first(h => h.id == id)
-        .map_or(id, h => "SSH: " + h.display_label())
+        self.device(channel).map_or(id, d => "SSH: " + d.name)
       } else {
         self.device(channel).map_or(id, d => d.name)
       }
@@ -821,14 +805,6 @@ fn Model::host_projects_for_channel(
     if !list.is_empty() {
       return list
     }
-  }
-  if channel is Remote(id) && self.is_desktop {
-    return self.ssh_ui.hosts
-      .iter()
-      .find_first(h => h.id == id)
-      .bind(h => h.projects.map(parse_ssh_projects))
-      .unwrap_or([])
-      .map(uri => Workspace(uri))
   }
   []
 }
@@ -873,7 +849,7 @@ fn tray_pill(
       @html.span(class="session-tray-pill-icon", @icons.icon(icon)),
       @html.span(class="session-tray-pill-label ellipsis-label", label),
       match status_dot {
-        Some(online) => host_connection_dot(online)
+        Some(online) => @ssh.connection_dot(online)
         None => @html.nothing
       },
       @html.span(
@@ -963,6 +939,8 @@ fn render_tray_environment_popover(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   ssh_open : Bool,
+  ssh_hosts : Array[@ssh.HostStatus],
+  on_add_ssh : @cmd.Cmd,
 ) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
@@ -1085,21 +1063,22 @@ fn render_tray_environment_popover(
         ]),
       ]),
     ]
-    if model.ssh_ui.hosts.is_empty() {
-      ssh_rows.push(@ui.list_message(ssh_text(locale, NoHosts)))
+    if ssh_hosts.is_empty() {
+      ssh_rows.push(@ui.list_message(@ssh.text(locale, NoHosts)))
     } else {
-      for host in model.ssh_ui.hosts {
-        let online = model.ssh_online(host.id)
-        let status_label = match model.ssh_ui.connecting.get(host.id) {
+      for entry in ssh_hosts {
+        let host = entry.host
+        let online = entry.online
+        let status_label = match entry.phase {
           Some(phase) => phase.text(locale)
           None =>
-            ssh_text(locale, if online { Connected } else { Disconnected })
+            @ssh.text(locale, if online { Connected } else { Disconnected })
         }
         ssh_rows.push(
           tray_option(
             title=host.display_label(),
             desc=host.connection_label() + " · " + status_label,
-            leading=host_connection_dot(online),
+            leading=@ssh.connection_dot(online),
             selected=!is_cloud && model.focused == Remote(host.id),
             on_click=emit(ChooseSshEnvironment(host.id)),
           ),
@@ -1109,10 +1088,10 @@ fn render_tray_environment_popover(
     ssh_rows.push(tray_divider())
     ssh_rows.push(
       tray_option(
-        title=ssh_text(locale, AddHost),
+        title=@ssh.text(locale, AddHost),
         leading=tray_icon(@icons.icon_add),
         action_link=true,
-        on_click=emit(AddSshHost),
+        on_click=@cmd.batch([dispatch(CloseSelectMenu), on_add_ssh]),
       ),
     )
     panes.push(
@@ -1471,6 +1450,7 @@ fn render_tray_project_popover(
   query : String,
   github_open : Bool,
   owner_open : Bool,
+  on_select_ssh : (String) -> @cmd.Cmd,
 ) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
@@ -1611,7 +1591,11 @@ fn render_tray_project_popover(
           leading=tray_icon(@icons.icon_add),
           action_link=true,
           on_enter=close_gh_on_hover,
-          on_click=emit(NewProject(model.focused)),
+          on_click=match model.focused {
+            Remote(id) if model.is_desktop && !model.ssh_online(id) =>
+              @cmd.batch([dispatch(CloseSelectMenu), on_select_ssh(id)])
+            channel => emit(NewProject(channel))
+          },
         ),
       )
     }
@@ -1825,6 +1809,9 @@ fn render_tray_branch_popover(
 fn render_editable_session_tray(
   dispatch : @cmd.Emit[Msg],
   model : Model,
+  ssh_hosts~ : Array[@ssh.HostStatus] = [],
+  on_add_ssh~ : @cmd.Cmd = @cmd.none,
+  on_select_ssh~ : (String) -> @cmd.Cmd = _ => @cmd.none,
 ) -> @html.Html {
   let locale = model.locale
   let emit = dispatch.map(m => SessionTray(m))
@@ -1869,7 +1856,9 @@ fn render_editable_session_tray(
   ]
   if model.select_menu is Some(TrayEnvironmentMenu(ssh_open~, ..)) {
     menu1_children.push(
-      render_tray_environment_popover(dispatch, model, ssh_open),
+      render_tray_environment_popover(
+        dispatch, model, ssh_open, ssh_hosts, on_add_ssh,
+      ),
     )
   }
 
@@ -1926,7 +1915,7 @@ fn render_editable_session_tray(
     is Some(TrayProjectMenu(query~, github_open~, owner_open~, ..)) {
     menu2_children.push(
       render_tray_project_popover(
-        dispatch, model, query, github_open, owner_open,
+        dispatch, model, query, github_open, owner_open, on_select_ssh,
       ),
     )
   }

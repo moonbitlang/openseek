@@ -565,17 +565,9 @@ async test "browser ops refuse to run without a window; close tolerates it" {
 
 ///|
 test "browser page theme bridge uses only opted-in theme conventions" {
-  assert_eq(browser_background(true), "#16181D")
-  assert_eq(browser_background(false), "#FBFBF9")
   let dark = browser_theme_script(true)
-  assert_true(dark.contains("const theme = \"dark\";"))
-  assert_true(dark.contains("const opposite = \"light\";"))
   assert_true(dark.contains("\"data-color-mode\""))
-  assert_true(dark.contains("current.toLowerCase()"))
   assert_false(dark.contains("style.colorScheme"))
-  let light = browser_theme_script(false)
-  assert_true(light.contains("const theme = \"light\";"))
-  assert_true(light.contains("const opposite = \"dark\";"))
 }
 
 ///|

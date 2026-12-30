@@ -2,6 +2,7 @@
 package "openseek_desktop/frontend/project_picker"
 
 import {
+  "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
@@ -11,18 +12,13 @@ import {
 }
 
 // Values
-pub fn subscriptions(State?, @cmd.Emit[Msg]) -> @sub.Sub
+pub const DialogId : String = "project-picker-dialog"
 
-pub fn view(locale? : @i18n.Locale, @cmd.Emit[Msg], Input?, location? : @html.Html) -> @html.Html
+pub fn component(locale~ : @rabbita.Val[@i18n.Locale], emit~ : @cmd.Emit[Msg], state~ : @rabbita.Val[State?], on_open_sub? : (@cmd.Cmd) -> @sub.Sub) -> @rabbita.Val[@html.Html]
 
 // Errors
 
 // Types and methods
-pub(all) enum Input {
-  Folders(State)
-  Cloud(title~ : String, name~ : String, label~ : String, error~ : String?, busy~ : Bool, on_input~ : (String) -> @cmd.Cmd, confirm_label~ : String, can_confirm~ : Bool)
-}
-
 #derive(Eq)
 pub(all) enum Location {
   Directory(String)

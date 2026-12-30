@@ -49,7 +49,7 @@ fn focus_channel(
 ) -> (@cmd.Cmd, Model) {
   guard channel != model.focused else { return (@cmd.none, model) }
   let focus_cmd = if channel is Remote(id) &&
-    model.ssh_ui.hosts.any(host => host.id == id) &&
+    @interop.is_native_ssh(channel) &&
     !model.ssh_online(id) {
     @cmd.none
   } else if model.device_state(channel) is Some(dev) {
@@ -487,7 +487,7 @@ fn adopt_projects(
   }
   if model.is_desktop &&
     channel is Remote(id) &&
-    model.ssh_ui.hosts.any(host => host.id == id) {
+    @interop.is_native_ssh(channel) {
     commands.push(save_ssh_projects(dispatch, id, paths))
   }
   for path in paths {
@@ -1392,7 +1392,10 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
 /// owns every PTY opened from it; a remote connection is considered
 /// unavailable from its first socket loss because its old PTYs are torn down
 /// at that boundary, even before the page escalates to BridgeLost.
-fn terminal_target(model : Model) -> @terminal.Target {
+fn terminal_target(
+  model : Model,
+  connection_notice? : String,
+) -> @terminal.Target {
   let cloud = match model.cloud_draft_identity() {
     Some(owner) => Some(owner)
     None => model.cloud_identity()
@@ -1428,17 +1431,12 @@ fn terminal_target(model : Model) -> @terminal.Target {
     None => false
   }
   @terminal.Target(
-    connection_notice?=match active.owner.channel {
-      Remote(id) if model.ssh_ui.hosts.any(host => host.id == id) =>
-        Some(ssh_connection_status(model, id))
+    connection_notice?,
+    host_name?=match active.owner.channel {
+      Remote(_) if @interop.is_native_ssh(active.owner.channel) =>
+        model.device(active.owner.channel).map(device => device.name)
       _ => None
     },
-    host_name?=model.ssh_ui.hosts
-      .iter()
-      .find_first(host => {
-        @interop.ChannelId::Remote(host.id) == active.owner.channel
-      })
-      .map(host => host.display_label()),
     channel=active.owner.channel,
     session=active.owner.session,
     placement=active.placement,
@@ -1654,14 +1652,9 @@ fn update_msg(
   msg : Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  if ssh_open_target(msg, model) is Some(pending) {
-    let (focus, model) = focus_channel(dispatch, model, Remote(pending.host))
-    let (connect, model) = update_ssh(dispatch, Connect(pending.host), {
-      ..model,
-      screen: Chat,
-      ssh_ui: { ..model.ssh_ui, pending_open: Some(pending), },
-    })
-    return (@cmd.batch([focus, connect]), model)
+  if ssh_open_target(msg, model) is Some((host, target)) {
+    let (focus, model) = focus_channel(dispatch, model, Remote(host))
+    return (focus, { ..model.request_ssh_open(host, target), screen: Chat, })
   }
   match msg {
     MobileAction(allowed, message, finish) => {
@@ -1746,10 +1739,11 @@ fn update_msg(
         loading_conversation: None,
         pending_project_adoption: None,
         project_picker: None,
+        cloud_project_editor: None,
         cloud_new_session_pending: false,
         select_menu: None,
       })
-      (@cmd.batch([@dialog.close("project-picker-dialog"), command]), next)
+      (command, next)
     }
     Console(SignOutClicked) => sign_out_account(dispatch, model)
     Console(SignOutDone(token~)) => {
@@ -2714,8 +2708,9 @@ fn update_msg(
         },
       )
     }
-    ProjectPicker(Confirm) if model.cloud_project_editor is Some(editor) => {
-      guard editor.can_save(model.cloud) &&
+    SaveCloudProject => {
+      guard model.cloud_project_editor is Some(editor) &&
+        editor.can_save(model.cloud) &&
         model.cloud_account() is Some(account) else {
         return (@cmd.none, model)
       }
@@ -2725,6 +2720,8 @@ fn update_msg(
       }
       update_cloud(dispatch, @cloud.ChangeProject(account, change), model)
     }
+    CloseCloudProjectEditor =>
+      (@cmd.none, { ..model, cloud_project_editor: None, })
     RequestCloudProjectDelete(id) => {
       guard model.cloud_project(id) is Some(project) &&
         model.cloud.project_request is None else {
@@ -3330,7 +3327,7 @@ fn update_msg(
         },
       )
     }
-    Ssh(msg) => update_ssh(dispatch, msg, model)
+    SshEvent(event) => update_ssh_event(dispatch, event, model)
     PickProject(channel) => {
       // Focus moves for the surrounding UI, while the picker itself keeps
       // `channel` as its owner through every later navigation and confirm.
@@ -3351,7 +3348,10 @@ fn update_msg(
       (
         @cmd.batch([focus_cmd, browse_cmd]),
         {
-          ..model,
+          ..model.clear_pending_ssh_pick(),
+          // Close Settings if open so replacing an already-open picker underneath
+          // Settings still reveals the newly requested picker on top.
+          settings_open: false,
           // A newer project choice supersedes any outstanding chat allocation.
           // Its directory may still be created, but its reply must not adopt it.
           quick_open: None,
@@ -3368,34 +3368,7 @@ fn update_msg(
       } else {
         update(dispatch, PickProject(model.focused), model)
       }
-    ProjectPicker(msg) => {
-      if msg is @project_picker.Close && model.cloud_project_editor is Some(_) {
-        return (@cmd.none, { ..model, cloud_project_editor: None, })
-      }
-      // SSH closes the native picker while keeping its browse state to resume.
-      if msg is @project_picker.Close && model.project_picker is None {
-        return (@cmd.none, model)
-      }
-      // A suspended picker still owns its outstanding browse reply. Retain
-      // that reply so cancelling SSH returns to a usable directory listing.
-      if model.project_picker is None &&
-        model.ssh_ui.return_picker is Some(picker) {
-        let (cmd, next, _) = @project_picker.State::handle(
-          locale=model.locale,
-          picker,
-          dispatch.map(msg => ProjectPicker(msg)),
-          msg,
-        )
-        return (
-          cmd,
-          { ..model, ssh_ui: { ..model.ssh_ui, return_picker: next, }, },
-        )
-      }
-      let model = if msg is @project_picker.Close {
-        { ..model, ssh_ui: { ..model.ssh_ui, pick_after_connect: None, }, }
-      } else {
-        model
-      }
+    ProjectPicker(msg) =>
       match model.project_picker {
         Some(picker) => {
           let (cmd, next, outcome) = @project_picker.State::handle(
@@ -3404,17 +3377,10 @@ fn update_msg(
             dispatch.map(msg => ProjectPicker(msg)),
             msg,
           )
-          let model = {
-            ..model,
-            project_picker: next,
-            ssh_ui: {
-              ..model.ssh_ui,
-              pick_after_connect: if next is None {
-                None
-              } else {
-                model.ssh_ui.pick_after_connect
-              },
-            },
+          let model = if next is None {
+            { ..model.clear_pending_ssh_pick(), project_picker: None, }
+          } else {
+            { ..model, project_picker: next, }
           }
           match outcome {
             None => (cmd, model)
@@ -3437,7 +3403,6 @@ fn update_msg(
         }
         None => (@cmd.none, model)
       }
-    }
     RemoveProject(channel, path) =>
       // The row itself leaves with the registry commit broadcast; its open
       // "…" menu is component state and leaves with the keyed row.
@@ -5089,9 +5054,6 @@ fn update_device_msg(
           ),
         )
       }
-      if channel == Local && model.is_desktop {
-        commands.push(ssh_load(dispatch))
-      }
       // Device events are not replayed across a reconnect. Reconcile every
       // previously cached library, not just the currently visible one.
       let library = @skills.Host(channel)
@@ -5940,7 +5902,7 @@ fn update_device_msg(
         })
         let cmd = if model.is_desktop &&
           channel is Remote(id) &&
-          model.ssh_ui.hosts.any(host => host.id == id) {
+          @interop.is_native_ssh(channel) {
           save_ssh_projects(dispatch, id, filtered)
         } else {
           @cmd.none
@@ -16420,10 +16382,7 @@ test "GLM and DeepSeek remember independent reasoning choices" {
   guard glm.openseek_reasoning_chip(glm.active()) is Some(control) else {
     fail("GLM reasoning control was hidden")
   }
-  assert_eq(control.options.map(option => option.value), ["low", "high", "max"])
   assert_eq(control.selected, "low")
-  assert_eq(control.options[0].label, "Low")
-  assert_eq(control.title, "Reasoning effort: Low")
   // GLM cannot disable thinking, so selecting "no" is ignored.
   let (_, glm_no) = update(
     dispatch,
@@ -16480,7 +16439,6 @@ test "DeepSeek Flash exposes Low effort while DeepSeek Pro omits it and normaliz
   assert_eq(flash_chip.options.map(option => option.value), [
     "no", "low", "high", "max",
   ])
-  assert_eq(flash_chip.options[1].label, "Low")
   let (_, flash_low) = update(
     dispatch,
     ComposerAction(

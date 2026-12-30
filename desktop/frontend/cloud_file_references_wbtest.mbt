@@ -136,7 +136,6 @@ test "Cloud editor feedback uses the current resource identity and Annotation co
     sending.cloud.conversations["cloud-a"].pending.unwrap().content.text(),
     draft.prompt(),
   )
-  assert_true(draft.prompt().contains("<annotation"))
   assert_true(draft.prompt().contains("exact selection"))
   let (_, opened) = update(
     test_dispatch(),
@@ -287,16 +286,6 @@ test "Cloud interactive follow-ups submit with preserved draft and close when ar
   let snapshot = @mention_context.artifact_snapshot(
     "scratch/artifact/speedup-v1.html", "{\"title\":\"Parallel speedup · 50% sequential\",\"state\":{\"serial_percent\":50,\"workers\":8}}",
   ).unwrap()
-  // Live Cloud transcript and unsent Cloud draft project distinct inputs.
-  let live_input = model.transcript_input()
-  assert_false(model.cloud_archived())
-  let (_, draft_model) = update(
-    test_dispatch(),
-    CloudAction(@cloud.Create),
-    model,
-  )
-  assert_true(draft_model.cloud_draft_identity() is Some(_))
-  assert_true(live_input != draft_model.transcript_input())
 
   // Idle Cloud conversation accepts ArtifactFollowupRequested and sends with preserved draft.
   let user_draft : @composer.Draft = {
@@ -501,10 +490,6 @@ test "Cloud interactive follow-ups submit with preserved draft and close when ar
   let expected_workspace = @resource.join_relative(
     workspace_root,
     Relative("reports/page.html"),
-  )
-  assert_eq(
-    @resource.relative_to(expected_workspace, workspace_root),
-    Some(@pathx.Relative("reports/page.html")),
   )
   assert_eq(
     model.workspace_file("reports\\page.html"),

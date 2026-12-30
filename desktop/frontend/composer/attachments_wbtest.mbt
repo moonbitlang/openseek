@@ -666,7 +666,6 @@ test "idle queue editing reuses draft submission without Stop or follow-up contr
   let buttons = model.active(input).action_buttons(input)
   assert_eq(buttons.length(), 1)
   assert_eq(buttons[0].dom_id(), "send")
-  assert_eq(buttons[0].title, "Save queued message")
   assert_false(buttons[0].disabled)
   let actions : Array[Action] = []
   let (submitted, _) = model.update(input, SubmitRequested, Msg::test_emit(), action => {

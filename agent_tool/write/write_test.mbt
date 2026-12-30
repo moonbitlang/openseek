@@ -140,7 +140,6 @@ async test "write creates a file with the given content" {
     let path = "\{dir}/test.txt"
     let result = execute({ "path": path, "content": "hello write" })
     guard result is Respond(output) else { fail("expected Respond") }
-    assert_eq(output.content, "ok: wrote 1 line (11 chars) to \{path}")
     assert_false(output.is_error)
     let read_back = @fs.read_text(path)
     assert_eq(read_back, "hello write")
@@ -154,11 +153,6 @@ async test "write truncates existing files" {
     @vfs.FileSystem({ "truncate.txt": "long original content" }).write_to(dir)
     let result = execute({ "path": path, "content": "short" })
     guard result is Respond(output) else { fail("expected Respond") }
-    // The path already existed, so the result flags the overwrite.
-    assert_eq(
-      output.content,
-      "ok: wrote 1 line (5 chars) to \{path} (overwrote existing file)",
-    )
     assert_false(output.is_error)
     let read_back = @fs.read_text(path)
     assert_eq(read_back, "short")

@@ -71,16 +71,16 @@ test "only the selected project can enable a fresh worktree on a Cloud draft" {
 test "creating an empty Cloud project selects an unsent draft only after success" {
   let base = integrated_cloud_model()
   let (_, open) = update(test_dispatch(), EditCloudProjectName(None), base)
-  let (_, blank) = update(test_dispatch(), ProjectPicker(Confirm), open)
+  let (_, blank) = update(test_dispatch(), SaveCloudProject, open)
   assert_true(blank.cloud.project_request is None)
   let (_, named) = update(
     test_dispatch(),
     CloudProjectNameChanged("Docs"),
     open,
   )
-  let (_, pending) = update(test_dispatch(), ProjectPicker(Confirm), named)
+  let (_, pending) = update(test_dispatch(), SaveCloudProject, named)
   let request = pending.cloud.project_request.unwrap()
-  let (_, duplicate) = update(test_dispatch(), ProjectPicker(Confirm), pending)
+  let (_, duplicate) = update(test_dispatch(), SaveCloudProject, pending)
   assert_eq(duplicate.cloud.project_request, Some(request))
   let id = @workspace_types.ProjectId("docs")
   let reply = CloudAction(
@@ -155,7 +155,7 @@ test "rename preserves the selected chat, its project ID and same-name neighbors
     CloudProjectNameChanged("New name"),
     open,
   )
-  let (_, pending) = update(test_dispatch(), ProjectPicker(Confirm), named)
+  let (_, pending) = update(test_dispatch(), SaveCloudProject, named)
   let request = pending.cloud.project_request.unwrap()
   let (_, failed) = update(
     test_dispatch(),
@@ -167,7 +167,7 @@ test "rename preserves the selected chat, its project ID and same-name neighbors
     is Some({ name: "New name", error: Some(Unreachable), .. }),
   )
   assert_true(failed.cloud.projects == base.cloud.projects)
-  let (_, retry) = update(test_dispatch(), ProjectPicker(Confirm), failed)
+  let (_, retry) = update(test_dispatch(), SaveCloudProject, failed)
   let project = { ..base.cloud.projects[0], name: "New name", }
   let (_, saved) = update(
     test_dispatch(),
@@ -319,4 +319,78 @@ test "one session ID resolves independently on this device, an SSH host and each
   assert_eq(rows.length(), 2)
   assert_eq(rows[0].label, rows[1].label)
   assert_eq(rows[0].title, rows[1].title)
+}
+
+///|
+test "cloud project editor and folder picker project independently without root native_dialog_ops" {
+  let base = integrated_cloud_model()
+  assert_true(base.cloud_project_dialog_input() is None)
+  assert_true(base.project_picker is None)
+
+  let (_, cloud_open) = update(
+    test_dispatch(),
+    EditCloudProjectName(None),
+    base,
+  )
+  assert_true(cloud_open.cloud_project_dialog_input() is Some(_))
+  assert_true(cloud_open.project_picker is None)
+  // ui/modal owns native <dialog> showModal/close for both modals.
+  assert_true(native_dialog_ops(base, cloud_open).is_empty())
+
+  let (_, cloud_closed) = update(
+    test_dispatch(),
+    CloseCloudProjectEditor,
+    cloud_open,
+  )
+  assert_true(cloud_closed.cloud_project_dialog_input() is None)
+  assert_true(native_dialog_ops(cloud_open, cloud_closed).is_empty())
+
+  let (_, folder_open) = update(
+    test_dispatch(),
+    PickProject(@interop.ChannelId::Local),
+    base,
+  )
+  assert_true(folder_open.project_picker is Some(_))
+  assert_true(folder_open.cloud_project_dialog_input() is None)
+  assert_true(native_dialog_ops(base, folder_open).is_empty())
+}
+
+///|
+test "opening a Cloud conversation clears an active Cloud project editor" {
+  let base = project_model()
+  let (_, open) = update(test_dispatch(), EditCloudProjectName(None), base)
+  let (_, named) = update(
+    test_dispatch(),
+    CloudProjectNameChanged("Notes"),
+    open,
+  )
+  let (_, pending) = update(test_dispatch(), SaveCloudProject, named)
+  let request = pending.cloud.project_request.unwrap()
+  let (_, navigated) = update(
+    test_dispatch(),
+    OpenCloudConversation(account="fixture-user", session="other"),
+    pending,
+  )
+  assert_true(navigated.cloud_project_editor is None)
+  assert_true(navigated.cloud_project_dialog_input() is None)
+  // A delayed save reply after navigating away updates the project catalog
+  // without switching away from the opened Cloud conversation.
+  let saved_id = @workspace_types.ProjectId("notes")
+  let (_, late) = update(
+    test_dispatch(),
+    CloudAction(
+      @cloud.ProjectReply(
+        3,
+        request,
+        Ok(Saved({ id: saved_id, name: "Notes", })),
+      ),
+    ),
+    navigated,
+  )
+  assert_true(late.cloud_project_editor is None)
+  assert_eq(
+    late.cloud_identity(),
+    Some(@interop.Cloud(account="fixture-user", session="other")),
+  )
+  assert_eq(late.cloud.project_name(saved_id), Some("Notes"))
 }

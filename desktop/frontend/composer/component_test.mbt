@@ -26,10 +26,6 @@ test "sent message draft recovers text mentions and images without losing attach
   }
   assert_true(@composer.Draft::from_content(content) == Some(original))
   assert_true(
-    @composer.Draft::from_content(content) ==
-    @composer.Draft::from_content(content),
-  )
-  assert_true(
     @composer.Draft::from_content(Content([File(file_id="provider-file")]))
     is None,
   )

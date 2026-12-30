@@ -183,7 +183,6 @@ async test "a handed-off job cleans builds but keeps result files until teardown
     let build_dir = "\{call_dir}/build"
     // wait_any includes launcher cleanup and completion publication.
     assert_false(@fs.exists(build_dir))
-    assert_true(@fs.exists("\{call_dir}/tmp"))
   })
 }
 

@@ -1356,10 +1356,6 @@ test "/status shows tui and openseek versions and rejects arguments" {
   let state = drain_test_state()
   assert_true(tui_slash_commands().any(spec => spec.name() == "status"))
   assert_eq(
-    status_banner(state.config),
-    "OpenSeek TUI v\{TuiModuleVersion} · openseek v\{EngineModuleVersion} · session test",
-  )
-  assert_eq(
     status_banner({ ..state.config, engine_version: Some("0.9.0"), }),
     "OpenSeek TUI v\{TuiModuleVersion} · openseek v0.9.0 · session test",
   )

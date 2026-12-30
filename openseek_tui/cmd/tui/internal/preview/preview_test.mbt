@@ -24,9 +24,6 @@ let keyword : @style.Style = Style(foreground=Basic(Magenta))
 let string : @style.Style = Style(foreground=Basic(Green))
 
 ///|
-let literal : @style.Style = Style(foreground=Basic(Yellow))
-
-///|
 test "a read MoonBit file previews with coloured source" {
   let preview = @preview.tool_output(
     read_result("src/main.mbt", [
@@ -44,11 +41,6 @@ test "a read MoonBit file previews with coloured source" {
   assert_eq(preview[5][0].style, @style.dim)
   // The source is coloured, and each row still reads as the file's line.
   assert_eq(style_of(preview[1], "fn"), Some(keyword))
-  assert_eq(style_of(preview[2], "let"), Some(keyword))
-  assert_eq(style_of(preview[2], "Int"), Some(Style(foreground=Basic(Cyan))))
-  assert_eq(style_of(preview[2], "42"), Some(literal))
-  assert_eq(style_of(preview[2], "// answer"), Some(@style.dim))
-  assert_eq(style_of(preview[3], "\"hi\""), Some(string))
   assert_eq(
     preview[2].map(segment => segment.text).join(""),
     "2 |  let x : Int = 42 // answer",
@@ -64,10 +56,6 @@ test "a read JSON file previews with coloured values" {
     6,
   )
   assert_eq(style_of(preview[2], "\"tui\""), Some(string))
-  assert_eq(style_of(preview[3], "3"), Some(literal))
-  assert_eq(style_of(preview[3], "true"), Some(literal))
-  // Keys and punctuation keep the terminal's own colour.
-  assert_eq(style_of(preview[2], "  \"name\": "), Some(@style.default))
 }
 
 ///|

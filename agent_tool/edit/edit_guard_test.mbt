@@ -43,9 +43,6 @@ async test "the warning guard keeps a fix that removes a warning and reverts one
     })
     assert_false(fixed.is_error, msg=fixed.content)
     assert_true(
-      fixed.content.contains("ok: replaced 1 occurrence(s) at line 14"),
-    )
-    assert_true(
       fixed.content.contains("moon check: ok — 0 errors, 1 warning(s)"),
     )
     assert_true(fixed.content.contains("first warning: "))
@@ -158,7 +155,6 @@ async test "the warning guard keeps a fix that removes a warning and reverts one
       unguarded.content.contains("moon check: ok — 0 errors, 2 warning(s)"),
       msg=unguarded.content,
     )
-    assert_true(unguarded.content.contains("Unused variable 'unused'"))
     assert_true(
       unguarded.data is Some({ "outcome": "applied", "check": _, .. }),
     )

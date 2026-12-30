@@ -246,7 +246,7 @@ pub(all) struct Input {
   prediction_source : Int32?
   prediction : @openseek_protocol.PredictionRecord?
   slash_commands : Array[SlashCommand]
-  toolbar_commands : Bool
+  toolbar_commands : ToolbarCommands
   shell : ShellAvailability
   history : Array[String]
   workspace : Workspace?
@@ -406,6 +406,13 @@ pub(all) enum StatusComponent {
   GitStatus(GitControl)
   WorktreeStatus(WorktreeControl)
   ApprovalStatus(ApprovalSelect)
+}
+
+#derive(Eq)
+pub(all) enum ToolbarCommands {
+  NoPickers
+  DesktopPickers
+  NativePickers
 }
 
 #derive(Eq, @debug.Debug)

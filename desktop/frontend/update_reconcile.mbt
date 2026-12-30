@@ -20,8 +20,7 @@ fn Model::covering_tool_overlay(
 ) -> Bool {
   model.project_picker is Some(_) ||
   model.cloud_project_editor is Some(_) ||
-  model.ssh_ui.editor_open ||
-  model.ssh_ui.details is Some(_) ||
+  model.ssh_modal_open ||
   (
     (model.cloud_subagents is Some(_) || model.artifact_followup is Some(_)) &&
     (!web_only || !@mobile_shell.owns(InlineSurfaces))
@@ -180,11 +179,6 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
     ),
     ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
     (
-      "project-picker-dialog",
-      previous.cloud_project_editor is Some(_),
-      model.cloud_project_editor is Some(_),
-    ),
-    (
       "api-setup-dialog",
       previous.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
       model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
@@ -260,7 +254,7 @@ fn reconcile_cloud_history_view(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  let view : @protocol.CloudHistoryView = if model.minimal_transcript_effective() {
+  let view : @protocol.CloudHistoryView = if model.display.minimal_transcript {
     Minimal
   } else {
     Detail

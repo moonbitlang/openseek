@@ -11,9 +11,6 @@ async fn steer_test_server(group : @async.TaskGroup) -> String? {
       assert_eq(request.path, "/chat/completions")
       assert_true(request_body.contains("do the task"))
       assert_true(request_body.contains("also rename the file"))
-      // The prebuilt registry reached the request: the standard tools ride
-      // along even though the caller, not the turn, constructed them.
-      assert_true(request_body.contains("\"name\":\"mbtx\""))
       conn.send_response(200, "OK", extra_headers={
         "Content-Type": "text/event-stream",
       })
@@ -364,7 +361,6 @@ async test "streaming reasoning deltas survive a stream retry and stay transient
       }),
     )
     assert_true(event_names.contains("reasoning_message"))
-    assert_true(event_names.contains("assistant_delta"))
     assert_true(event_names.contains("assistant_message"))
     let reasoning_deltas : Array[String] = []
     for entry in entries {

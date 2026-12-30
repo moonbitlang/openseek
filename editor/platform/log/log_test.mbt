@@ -17,7 +17,6 @@ test "null logger accepts entries and flushes" {
   let service = @log.LogService(logger=@log.NullLogger())
   service.error("test", "ignored")
   service.flush()
-  assert_true(true)
 }
 
 ///|

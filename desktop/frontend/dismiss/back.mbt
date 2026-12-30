@@ -161,6 +161,16 @@ fn native_dialog_for_back() -> @dom.HTMLDialogElement? {
 }
 
 ///|
+/// Whether the native modal `<dialog>` with `id` is currently the topmost
+/// unobstructed modal layer (no open auto-popover, no other `dialog:modal`
+/// stacked above it, and no visible custom menu inside it).
+pub fn is_top_modal(id : String) -> Bool {
+  guard open_auto_popover() is None else { return false }
+  guard native_dialog_for_back() is Some(dialog) else { return false }
+  dialog.get_attribute("id") == Some(id)
+}
+
+///|
 // language = javascript
 extern "js" fn has_visible_custom_menu(element : @dom.Element) -> Bool =
   #|(element) => Array.from(element.querySelectorAll('[role="menu"], [popover="manual"]:popover-open'))

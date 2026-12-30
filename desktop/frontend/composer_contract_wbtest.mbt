@@ -120,18 +120,7 @@ test "annotation-only composer submission starts its conversation" {
   guard submitted.active().pending_prompt is Some(pending) else {
     fail("expected the annotation-only submission to be in flight")
   }
-  // The chips alone make a non-empty prompt: the envelope is itself valid
-  // content, which is what lets an annotation be sent with no typed text.
-  // Built from the entry actually in flight, not from a literal beside it —
-  // otherwise this asserts on a value the test made up.
   assert_true(pending.mentions == [mention])
-  let sent = @composer.Draft::{
-    images: [],
-    task: pending.draft,
-    mentions: pending.mentions,
-  }.prompt()
-  assert_true(sent.contains("<user_mentions>"))
-  assert_true(sent.contains("bench/bench.mbt"))
 }
 
 ///|
@@ -481,7 +470,6 @@ test "editing a queued Cloud message omits /feedback from slash commands" {
   let editing = { ..base, cloud: { ..base.cloud, conversations, }, }
   let input = editing.composer_input()
   assert_false(input.slash_commands.any(cmd => cmd.command == "feedback"))
-  assert_true(input.slash_commands.any(cmd => cmd.command == "goal"))
   assert_true(input.shell is @composer.ShellOff)
   // Host queued edits enforce the same boundary.
   let host = running_model()

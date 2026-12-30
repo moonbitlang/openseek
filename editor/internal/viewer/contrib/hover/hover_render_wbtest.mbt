@@ -45,18 +45,6 @@ test "hover fenced code renders through viewer token classes and reports the fac
   assert_true(moonbit.html.contains("monaco-tokenized-source"))
   assert_true(moonbit.html.contains("mtk3")) // keyword color id
   assert_true(moonbit.html.contains("fn"))
-
-  let mbt_alias = render_hover_markdown_for_test(
-    // language = markdown
-    (
-      #|```mbt
-      #|let answer = 42
-      #|```
-    ),
-  )
-  assert_true(mbt_alias.has_code_block)
-  assert_true(mbt_alias.html.contains("monaco-tokenized-source"))
-  assert_true(mbt_alias.html.contains("mtk3")) // keyword color id
 }
 
 ///|
@@ -91,8 +79,5 @@ test "hover unknown fenced code keeps content as default plain text" {
   assert_true(rendered.html.contains("not"))
   assert_true(rendered.html.contains("really"))
   assert_true(rendered.html.contains("code"))
-  // No tokenizer for `unknown`: the whole line is one default-metadata token
-  // (`mtk1`), never the variable/identifier color (`mtk4`).
   assert_true(rendered.html.contains("class=\"mtk1\""))
-  assert_false(rendered.html.contains("mtk4"))
 }

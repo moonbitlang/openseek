@@ -31,7 +31,13 @@ extern "js" fn attachment_file(
   #|}
 
 ///|
-let shell_editor_focus : Ref[(() -> Unit)?] = Ref(None)
+priv struct EditorRequests {
+  focus : () -> Unit
+  open_picker : (Identity, NativePicker) -> @cmd.Cmd
+}
+
+///|
+let shell_editor_requests : Ref[EditorRequests?] = Ref(None)
 
 ///|
 fn native_editor_sink(
@@ -222,14 +228,39 @@ fn native_editor_sink(
       publish()
     },
   )
-  shell_editor_focus.val = Some(() => {
-    guard available(token) &&
-      editor is Some(current) &&
-      !current.controls.disabled else {
-      return
-    }
-    @mobile_shell.event(Composer, { "event": "focus", "token": token })
-    |> ignore
+  shell_editor_requests.val = Some({
+    focus: () => {
+      guard available(token) &&
+        editor is Some(current) &&
+        !current.controls.disabled else {
+        return
+      }
+      ignore(
+        @mobile_shell.event(Composer, { "event": "focus", "token": token }),
+      )
+    },
+    open_picker: (identity, picker) => {
+      // Publish the draft without its slash token before opening the picker.
+      let origin = token
+      @cmd.custom_cmd(
+        _ => {
+          guard available(origin) &&
+            editor is Some(current) &&
+            current.controls.identity == identity &&
+            !current.controls.disabled else {
+            return
+          }
+          ignore(
+            @mobile_shell.event(ComposerPickers, {
+              "event": "open",
+              "editorToken": origin,
+              "id": picker.id(),
+            }),
+          )
+        },
+        kind=@cmd.after_render,
+      )
+    },
   })
   {
     present: (next_owner, next) => {
@@ -253,7 +284,7 @@ fn native_editor_sink(
       stop()
       editor = None
       replace_owner()
-      shell_editor_focus.val = None
+      shell_editor_requests.val = None
       @mobile_shell.state(Composer, Json::null())
       @mobile_shell.state(ComposerControls, Json::null())
     },

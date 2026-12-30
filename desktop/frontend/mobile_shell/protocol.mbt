@@ -27,6 +27,7 @@ pub(all) enum Domain {
   Appearance
   Composer
   ComposerControls
+  ComposerPickers
   Questions
   Notifications
   NativePush
@@ -139,6 +140,11 @@ let registry : Array[Capability] = [
     Presentation,
     Composer,
   ]),
+  capability(ComposerPickers, "composerPickers", Effects, [
+    Presentation,
+    Composer,
+    ComposerControls,
+  ]),
   capability(Questions, "questions", Overlay, [Presentation]),
   capability(Notifications, "notifications", Overlay, [Presentation]),
   capability(NativePush, "nativePush", Document, [Account, Page]),
@@ -205,6 +211,9 @@ fn Domain::name(self : Domain) -> String {
 
 ///|
 fn Domain::initially_empty(self : Domain) -> Bool {
+  if self is ComposerPickers {
+    return false
+  }
   match capabilities_by_domain[self].feature {
     Document | Navigation => false
     _ => true

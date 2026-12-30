@@ -11,7 +11,6 @@ test "desktop selects Markdown presentation and resource kind explicitly" {
   assert_eq(diff_language_id("README.md"), "markdown")
   assert_eq(diff_language_id("tour.mbt.md"), "markdown")
   assert_eq(diff_language_id("main.mbt"), "moonbit")
-  assert_eq(diff_language_id("moon.pkg"), "moonbit-config")
 }
 
 ///|

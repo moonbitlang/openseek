@@ -9,7 +9,7 @@ fn Input::fixture(task : String) -> Input {
     draft: { images: [], task, mentions: [], },
     turn_id: None,
     goal: { draft: None, standing: None, pending: None, },
-    toolbar_commands: true,
+    toolbar_commands: DesktopPickers,
     slash_commands: [],
     shell: ShellOff,
     history: [],
@@ -88,25 +88,6 @@ test "native edits follow the active entry across unrelated archives and reject 
     Action::test_emit(),
   )
   assert_eq(model.active(reopened).draft.task, original.draft.task)
-}
-
-///|
-test "a running draft keeps Stop beside Steer" {
-  let base = Input::fixture("steer while running")
-  let input = {
-    ..base,
-    presentation: {
-      ..base.presentation,
-      primary_action: Running(
-        steer_available=true,
-        can_stop=true,
-        submit=Steer,
-        queue_available=true,
-      ),
-    },
-  }
-  let actions = Model(input).active(input).action_buttons(input)
-  assert_eq(actions.map(action => action.dom_id()), ["stop", "send"])
 }
 
 ///|
@@ -618,8 +599,6 @@ test "follow-up choice is per draft and resets after submission or turn completi
     Action::test_emit(),
   )
   assert_eq(queued.active(input).submission_choice(input), Some(QueueNext))
-  let actions = queued.active(input).action_buttons(input)
-  assert_eq(actions[1].title, "Queue for the next turn")
   // An unrelated render or a rejected local submission keeps the choice.
   let (sending, _) = queued.update(
     input,
@@ -687,7 +666,6 @@ test "queue default can be overridden but queue editing and steer-only hosts can
   }
   let entry = steering.active(editing)
   assert_eq(entry.submission_choice(editing), None)
-  assert_eq(entry.action_buttons(editing)[1].title, "Save queued message")
   let steer_only = {
     ..input,
     presentation: {

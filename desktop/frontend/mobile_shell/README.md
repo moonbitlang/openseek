@@ -17,6 +17,7 @@ Source of truth for wire names, dependencies, and schemas:
 - Unclaimed capabilities retain their existing Web path; Web, Desktop, and iOS remain unaffected when newer domains are unoffered.
 - **`transcriptOnly`**: Negotiated only when the host offers the complete required native UI set in [protocol.mbt](protocol.mbt). `exportSave` is negotiated independently.
 - **`documentToolbar`** is optional, including for `transcriptOnly` hosts. Keep the shared file viewer mounted across Office, PDF, text/code, Markdown, diagrams, images, and diffs. It owns rendering, selection, sheet tabs, annotations and password prompts. The host owns navigation, zoom/wrap, and optional search only while it has a valid toolbar snapshot. A snapshot with `loading: true` carries just the file identity, title and close action until the viewer can supply its tools.
+- **`composerPickers`** requires `composerControls`, `composer`, and `presentation`. Its one-shot `open` event carries `editorToken` and an existing picker `id`. Open only an enabled picker in the current visible editor; selections still use the current `composerControls` snapshot.
 - **No `terminal` domain**: Mobile hosts do not support Terminal.
 
 ## 2. Scoping & Lifetime Invariants

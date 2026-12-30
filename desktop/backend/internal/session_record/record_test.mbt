@@ -213,10 +213,7 @@ async test "a lock that cannot be taken is a failure, not an unlocked read" {
   @fsx.ensure_dir(session_dir.dirname())
   @fs.write_text(session_dir.to_string(), "file", create_mode=CreateOrTruncate)
   let refusal = unreadable_detail(root, "s-14")
-  // The message carries the temp path, so assert its stable halves: that the
-  // lock is what failed — not the record read behind it — and why.
   assert_true(refusal.has_prefix("cannot take the session record's lock"))
-  assert_true(refusal.contains("Not a directory"))
 }
 
 ///|

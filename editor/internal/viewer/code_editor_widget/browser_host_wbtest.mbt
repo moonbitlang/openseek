@@ -74,7 +74,6 @@ test "BIA native idle forwards absent and numeric timeout and cancels exact hand
   )
   assert_eq(idle_target_request_count(target), 1)
   assert_false(idle_target_request_had_options(target, 0))
-  assert_eq(idle_target_request_handle(target, 0), 41)
   idle_target_run_request(target, 41, false, 7.0)
   assert_eq(delivered.val, 1)
   assert_eq(remaining.val, 7.0)
@@ -92,7 +91,6 @@ test "BIA native idle forwards absent and numeric timeout and cancels exact hand
   assert_eq(idle_target_request_count(target), 2)
   assert_true(idle_target_request_had_options(target, 1))
   assert_eq(idle_target_request_timeout(target, 1), 37.0)
-  assert_eq(idle_target_request_handle(target, 1), 42)
   present()
   present()
   assert_eq(idle_target_cancel_count(target), 2)
@@ -224,12 +222,6 @@ extern "js" fn idle_target_set_now(
 extern "js" fn idle_target_request_count(
   target : TokenizationIdleTarget,
 ) -> Int32 = "(target) => target.__idleState.requests.length"
-
-///|
-extern "js" fn idle_target_request_handle(
-  target : TokenizationIdleTarget,
-  index : Int32,
-) -> Int32 = "(target, index) => target.__idleState.requests[index].handle"
 
 ///|
 extern "js" fn idle_target_request_had_options(

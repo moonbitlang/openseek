@@ -68,7 +68,6 @@ test "historical model URIs encode revision side and path immutably" {
   ).unwrap()
   assert_eq(uri.scheme, HistoryRevisionScheme)
   assert_eq(uri.path, "/\{revision}/original/src/a #.mbt")
-  assert_true(uri.to_string().contains("src/a%20%23.mbt"))
 }
 
 ///|

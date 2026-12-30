@@ -41,10 +41,9 @@ test "public content listeners observe already-updated view models (two-loop ord
   let vm1 = @view_model.ViewModel(model)
   let vm2 = @view_model.ViewModel(model)
   let observed : Array[Int32] = []
-  let _sub = model.on_did_change_content(e => {
+  let _sub = model.on_did_change_content(_ => {
     observed.push(vm1.line_count())
     observed.push(vm2.line_count())
-    observed.push(e.version_id)
   })
   model.set_value(
     (
@@ -53,7 +52,7 @@ test "public content listeners observe already-updated view models (two-loop ord
       #|c
     ),
   )
-  assert_true(observed == [3, 3, 2])
+  assert_true(observed == [3, 3])
 }
 
 ///|

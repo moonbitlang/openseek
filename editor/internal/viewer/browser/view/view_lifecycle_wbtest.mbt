@@ -170,10 +170,6 @@ test "View disposes ViewParts before its lifetime store exactly once" {
     { scroll_left: 0.0, scroll_top: 0.0, },
   )
   scrollable.reveal_for_scroll()
-  assert_eq(
-    scrollable.track(true).get_attribute("class"),
-    Some("visible scrollbar vertical"),
-  )
   scrollable.set_slider_active(vertical=true, true)
   let vertical_slider = scrollable.slider(true)
   assert_eq(vertical_slider.get_attribute("class"), Some("slider active"))

@@ -7,9 +7,9 @@ import {
   "moonbitlang/openseek_connectors@0.1.0",
   "moonbitlang/openseek_schedules@0.1.0",
   "moonbitlang/openseek_protocol@0.7.0",
-  "mizchi/semver@0.1.2",
   "moonbit-community/fuzzy_match@0.2.6",
   "moonbit-community/proton_contract@0.12.2",
+  "moonbit-community/semver@0.1.0",
 }
 
 readme = "README.md"

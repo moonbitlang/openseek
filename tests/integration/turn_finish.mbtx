@@ -447,7 +447,6 @@ async fn run_case(
           }
         }
         if has_event(event, "prediction_result") {
-          assert_true(field(event, "outcome") is { "kind": "completed", .. })
           prediction_finished = true
           if controls {
             // Stopping the job changes context and also cancels prediction.

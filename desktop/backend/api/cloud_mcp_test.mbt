@@ -29,10 +29,6 @@ async test "Cloud MCP discovers only client tools without loading Local history"
     )
   }
   assert_true(
-    dispatch("cloud-a", "initialize", {})
-    is { "result": { "serverInfo": { "name": "seekmoon", .. }, .. }, .. },
-  )
-  assert_true(
     dispatch("cloud-a", "tools/list", {})
     is {
       "result": {

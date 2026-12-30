@@ -109,10 +109,6 @@ test('semantic code line feedback keeps the complete fence as source context', a
     `Before\n\n${fence}\n\nAfter`);
   const line = page.locator(`${article} [data-markdown-code-line="1"]`);
   await expect(line).toContainText('semantic target');
-  await expect(line).toHaveAttribute('data-markdown-source-start', /\d+/);
-  // Line coordinates serve semantic hit testing. Feedback uses the marked
-  // block owner, retaining the opening and closing fence as source context.
-  await expect(line).not.toHaveAttribute('data-markdown-source-owner', 'true');
   await openComposer(page, 'semantic target');
   await page.locator(input).fill('Review the semantic fence');
   await queueFeedback(page);

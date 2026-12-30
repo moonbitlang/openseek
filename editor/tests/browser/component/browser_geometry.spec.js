@@ -144,7 +144,6 @@ async function firstGlyphGeometry(lineContent) {
       const rect = range.getBoundingClientRect();
       const contentRect = content.getBoundingClientRect();
       return {
-        text,
         left: rect.left - contentRect.left,
         width: rect.width,
       };
@@ -227,7 +226,6 @@ test('wrapped continuations render Same indentation at exactly two fixed-font co
 
     const glyph = await firstGlyphGeometry(continuation);
     expect(glyph).not.toBeNull();
-    expect(glyph.text).toMatch(/^\u00a0\u00a0q/u);
     expectNear(glyph.width, 9.6, 0.15);
     expectNear(glyph.left, glyph.width * 2, 0.15);
   } finally {

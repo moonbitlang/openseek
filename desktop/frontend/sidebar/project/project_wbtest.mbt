@@ -123,20 +123,15 @@ test "inherited persisted fold starts folded when inactive and reveals on activa
 }
 
 ///|
-test "expanded preview_limit persists independently of fold and unfold transitions" {
+test "show more extends the visible preview" {
   let rows = test_conversations(20)
   let initial_visible = preview_visibility(PreviewLimit, rows)
   assert_true(initial_visible(4))
   assert_false(initial_visible(5))
   let expanded = next_preview_limit(PreviewLimit, rows)
   assert_eq(expanded, 12)
-  let folded = Fold::Open.toggle(None)
-  assert_true(folded.is_folded(None))
-  let unfolded = folded.toggle(None)
-  assert_false(unfolded.is_folded(None))
-  // Folding and unfolding never alters the expanded preview limit or visibility.
-  let visible_after_unfold = preview_visibility(expanded, rows)
-  assert_true(visible_after_unfold(11))
-  assert_false(visible_after_unfold(12))
+  let visible = preview_visibility(expanded, rows)
+  assert_true(visible(11))
+  assert_false(visible(12))
   assert_eq(next_preview_limit(expanded, rows), 19)
 }

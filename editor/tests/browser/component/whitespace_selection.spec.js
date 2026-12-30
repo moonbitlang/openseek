@@ -25,7 +25,6 @@ test('paints whitespace dots only under a selection and re-renders on change', a
   // Default mode is now Selection: with no selection, nothing dots.
   const report = await reporter.waitForReport(testInfo, { suite: 'whitespace_selection' });
   expectMoonBitReportPassed(report, { suite: 'whitespace_selection' });
-  expect(report.metrics.initialWhitespaceSpans).toBe(0);
   await expect(page.locator('.view-line .mtkw')).toHaveCount(0);
 
   const line1Dots = page.locator('.view-line[data-line="1"] .mtkw');

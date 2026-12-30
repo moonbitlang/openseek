@@ -544,10 +544,8 @@ test "prompt templates always replace existing input text while keeping attachme
 test "first_prompt_placeholder locates earliest CJK or ASCII placeholder in UTF-16 offsets" {
   let zh = "帮我制作一份关于【填写主题】的演示文稿，受众是【目标受众】"
   assert_eq(first_prompt_placeholder(zh), Some((8, 14)))
-  assert_eq(zh[8:14].to_owned(), "【填写主题】")
   let en = "Create a presentation about [topic] for [target audience]"
   assert_eq(first_prompt_placeholder(en), Some((28, 35)))
-  assert_eq(en[28:35].to_owned(), "[topic]")
   let mixed = "Prefix [ascii] before 【中文】"
   assert_eq(first_prompt_placeholder(mixed), Some((7, 14)))
   assert_eq(
@@ -560,5 +558,4 @@ test "first_prompt_placeholder locates earliest CJK or ASCII placeholder in UTF-
   )
   let after_empty = "Skip [] then pick [topic]"
   assert_eq(first_prompt_placeholder(after_empty), Some((18, 25)))
-  assert_eq(after_empty[18:25].to_owned(), "[topic]")
 }

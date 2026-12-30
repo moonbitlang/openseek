@@ -64,10 +64,12 @@ dialog.dialog-scroll-layout[open] {
 
 .dialog-scroll-layout > [data-slot="modal-header"] {
   grid-area: header / header / header / close;
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  margin-bottom: 0;
   padding-inline-end: var(--space-4);
 }
 
@@ -404,7 +406,27 @@ dialog[data-slot="modal-content"]::backdrop {
 [data-slot="modal-header"] {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 0.375rem;
+  min-height: 2rem;
+  margin-bottom: var(--space-3);
+}
+
+[data-slot="modal-header"]:where(:has(> [data-slot="modal-close"])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+[data-slot="modal-header"]:where(:has(> [data-slot="modal-close"])) > [data-slot="modal-close"] {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+
+[data-slot="modal-header"]:where(:has(> [data-slot="modal-close"])) > [data-slot="modal-description"] {
+  grid-column: 1 / -1;
 }
 
 [data-slot="modal-title"] {
@@ -434,6 +456,9 @@ dialog[data-slot="modal-content"]::backdrop {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;

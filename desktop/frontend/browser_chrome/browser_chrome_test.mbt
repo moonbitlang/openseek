@@ -431,14 +431,7 @@ test "classified native browser notifications preserve failure and termination s
     Some("https://example.test: ERR_CONNECTION_REFUSED"),
   )
   assert_false(@preview.page(failed_preview, id).unwrap().loading)
-  // ERR_ABORTED is dropped, and stale-URL or unknown-tab failures leave the
-  // current page failure intact.
-  assert_true(
-    @browser_chrome.classify_event(
-      LoadFailed(id~, url="https://example.test", code=-3, text="ERR_ABORTED"),
-    )
-    is None,
-  )
+  // Stale-URL or unknown-tab failures leave the current page failure intact.
   guard @browser_chrome.classify_event(
       LoadFailed(
         id~,

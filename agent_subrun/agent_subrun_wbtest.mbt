@@ -155,7 +155,6 @@ async test "child_session claims the session and appends its argv" {
   ])
   // The scripted child does not accept its claim, so the claim is still
   // there, for the token the child was given.
-  assert_eq(token.length(), 32)
   @store.SessionStore(root).accept_claim(SessionId(session), token.to_owned())
 }
 

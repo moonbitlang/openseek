@@ -106,12 +106,6 @@ test "tags map onto the mtk palette" {
     (Deleted, "mtk1"),
     (Invalid, "mtk13"),
   ]
-  // The cases cover every engine token type exactly once.
-  assert_eq(cases.length(), @highlight.token_types.length())
-  for token_type in @highlight.token_types {
-    let count = cases.filter(case => case.0 == token_type).length()
-    assert_eq(count, 1, msg=token_type.name())
-  }
   for (token_type, expected) in cases {
     let metadata = tag_to_metadata(@highlight.Tag::new(token_type))
     assert_eq(

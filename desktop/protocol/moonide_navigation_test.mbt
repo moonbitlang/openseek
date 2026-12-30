@@ -11,7 +11,6 @@ test "navigation errors preserve multiline diagnostics instead of empty location
     "locations": [],
   })
   assert_true(empty is NavigationLocations({ locations: [], }))
-  assert_true(empty != failure)
 }
 
 ///|

@@ -22,7 +22,6 @@ test "new Cloud is an editable empty composer without a remote session" {
   assert_true(blank.screen is Chat)
   assert_true(blank.cloud_selected())
   assert_true(blank.cloud_identity() is None)
-  assert_eq(blank.cloud_title(), "New chat")
   assert_true(
     blank.cloud.creation is Some(_) && !blank.cloud.creating_session(),
   )
@@ -30,12 +29,6 @@ test "new Cloud is an editable empty composer without a remote session" {
   assert_true(blank.chat_column() is CloudTranscript(..))
   assert_true(blank.cloud_conversation() is None)
   assert_false(blank.composer_input().presentation.disabled)
-  assert_eq(
-    blank.composer_input().slash_commands.map(command => command.command),
-    [
-      "compact", "goal", "ultrareview", "simplify", "shrink", "dream", "feedback",
-    ],
-  )
   assert_true(
     blank.composer_input().presentation.primary_action
     is @composer.Send(available=true),

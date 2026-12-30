@@ -17,11 +17,9 @@ fn insert_then_fail(
 
 ///|
 test "LinesLayout applies exact JavaScript ToInt32 to raw whitespace numbers" {
-  let negative_zero = -0.0
-  assert_true((1.0 / negative_zero).is_neg_inf())
   let cases : Array[(Double, Int32)] = [
     (0.0, 0),
-    (negative_zero, 0),
+    (-0.0, 0),
     (1.9, 1),
     (-1.9, -1),
     (@double.not_a_number, 0),

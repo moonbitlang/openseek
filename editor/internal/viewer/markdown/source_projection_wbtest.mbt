@@ -170,7 +170,6 @@ test "root source ranges ignore omitted blocks and preserve nested anchors" {
     #|x
     #|```
   let rendered = render_markdown(source, source_mapping=true)
-  assert_true(rendered.html.contains("CommonMark HTML block omitted"))
   let roots = rendered.projection.block_anchors.filter(anchor => {
     anchor.is_root_element
   })

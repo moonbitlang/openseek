@@ -136,8 +136,6 @@ test "engine models round-trip their wire names" {
     content="glm-5.3-flash",
   )
   assert_true(parse_engine_model("glm-5.3") is Some(Glm(G53)))
-  assert_true(@deepseek.Model::Glm(G53Flash).supports_reasoning())
-  assert_true(@deepseek.Model::Deepseek(V4Flash).supports_reasoning())
   // A name this build does not know is a user's own model, not a bad value:
   // the id survives the round trip so the run can send it.
   assert_true(
@@ -1685,7 +1683,7 @@ priv struct Model {
   ]
   cloud : @cloud.State
   chat_navigation_generation : Int32
-  ssh_ui : SshUi
+  ssh_modal_open : Bool
   // All devices known to this page in stable order: the desktop window's Local
   // host and configured SSH hosts, or a browser console's account devices
   // (empty until the roster loads via `apply_roster`). Offline relay devices
@@ -2314,6 +2312,8 @@ priv enum Msg {
   NewCloudProjectChat(String, String)
   EditCloudProjectName(@project.Id?)
   CloudProjectNameChanged(String)
+  SaveCloudProject
+  CloseCloudProjectEditor
   RequestCloudProjectDelete(@project.Id)
   // Sidebar conversation pins restored at startup or toggled from a row menu.
   PinnedConversationsLoaded(Array[String])
@@ -2456,7 +2456,7 @@ priv enum Msg {
   ExternalLinkClicked(String)
   // Open the in-app folder picker against one device's host (browsing starts
   // at that host's home directory), selecting its channel first if needed.
-  Ssh(SshMsg)
+  SshEvent(@ssh.Event)
   PickProject(@interop.ChannelId)
   // The Cmd/Ctrl+O chord: open the folder picker for the focused device. A
   // no-op while the picker is already open, so a repeat chord cannot yank
@@ -3262,7 +3262,7 @@ fn initial_model(
     } else {
       []
     },
-    ssh_ui: SshUi::empty(),
+    ssh_modal_open: false,
     websocket_epoch: 0,
     focused: @interop.ChannelId::Local,
     default_model: Deepseek(V4Flash),

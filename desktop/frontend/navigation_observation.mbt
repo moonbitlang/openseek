@@ -15,8 +15,7 @@ priv struct NavigationObservation {
 ///|
 fn Msg::is_navigation_visit(self : Msg) -> Bool {
   match self {
-    Ssh(Open)
-    | OpenCloudConversation(..)
+    OpenCloudConversation(..)
     | CloudAction(@cloud.Create)
     | OpenSession(_, _)
     | OpenSessionIn(_, _, _)
@@ -170,10 +169,7 @@ fn observe_navigation(
     session_rotated: message is SessionRotated(_),
     explicit,
     repeat_visit: message
-    is (Ssh(Open)
-    | OpenSession(_, _)
-    | OpenSessionIn(_, _, _)
-    | OpenSessionHere(_)),
+    is (OpenSession(_, _) | OpenSessionIn(_, _, _) | OpenSessionHere(_)),
     retired,
     promotion,
     durable,

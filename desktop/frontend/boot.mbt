@@ -597,7 +597,10 @@ fn SidebarDispatcher::section_action(
 }
 
 ///|
-fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
+fn SidebarDispatcher::actions(
+  self : SidebarDispatcher,
+  on_ssh_details~ : (String) -> @cmd.Cmd = _ => @cmd.none,
+) -> @sidebar.Actions {
   let conversation : @conversation.Actions = {
     open: id => self.conversation_open(id),
     pin: (id, pinned) => self.emit(ConversationPinToggled(id.key(), pinned)),
@@ -618,7 +621,7 @@ fn SidebarDispatcher::actions(self : SidebarDispatcher) -> @sidebar.Actions {
     detach: id => self.project_detach(id),
     host_details: id => {
       match @interop.ChannelId::from_uri_authority(id.channel()) {
-        Some(Remote(host)) => self.emit(Ssh(Details(host)))
+        Some(Remote(host)) => on_ssh_details(host)
         _ => @cmd.none
       }
     },
@@ -919,14 +922,6 @@ fn main {
           ),
         ]
         subs.append(back_layers(model, emit))
-        // The project picker's Enter/Escape/paste surface, only while its
-        // modal is open — same lifetime rule as the dismissal listeners.
-        subs.push(
-          @project_picker.subscriptions(
-            model.project_picker,
-            emit.map(msg => ProjectPicker(msg)),
-          ),
-        )
         // Click-away dismissal, one listener per menu and only while that menu
         // is open: a document-wide listener should not outlive what it serves.
         if model.git_details_open {
@@ -1275,25 +1270,41 @@ fn main {
         },
       ),
     )
-    let desktop_pickers = !mobile && !native_sidebar
     let composer_input = state.map(model => {
       let input = model.composer_input()
-      {
-        ..input,
-        toolbar_commands: input.toolbar_commands && desktop_pickers,
-        prediction: if mobile {
-          None
-        } else {
-          input.prediction
-        },
-      }
+      { ..input, prediction: if mobile { None } else { input.prediction }, }
     })
+    let locale = state.map(model => model.locale)
+    let focused = state.map(model => model.focused)
+    let ssh = @ssh.create(
+      desktop~,
+      locale~,
+      focused~,
+      online_hosts=state.map(Model::ssh_online_hosts),
+      local_ready_gen=state.map(Model::local_ready_generation),
+      connection_request=state.map(Model::ssh_connection_request),
+      on_event=event => {
+        match event {
+          Notification(channel~, notification~) =>
+            bridge_notification(emit, channel, notification)
+          other => emit(SshEvent(other))
+        }
+      },
+    )
     let session_tray_html = state
       .map(model => model.session_tray_editable())
       .switch_by(
         editable => {
           if editable {
-            state.map(model => render_editable_session_tray(emit, model))
+            state.view2(ssh.host_statuses(), (model, ssh_hosts) => {
+              render_editable_session_tray(
+                emit,
+                model,
+                ssh_hosts~,
+                on_add_ssh=ssh.open_add(),
+                on_select_ssh=id => ssh.select_host(id),
+              )
+            })
           } else {
             @rabbita.Val::constant(@html.nothing)
           }
@@ -1502,12 +1513,7 @@ fn main {
       if mobile || native_mobile_shell() {
         @rabbita.Val::constant(@html.nothing)
       } else {
-        terminal_panel_view(
-          controller=terminal_ctrl,
-          state.map(model => model.locale),
-          state,
-          emit,
-        )
+        terminal_panel_view(controller=terminal_ctrl, locale, state, ssh, emit)
       },
     )
     let sidebar_html = memo(
@@ -1521,7 +1527,9 @@ fn main {
           })
         @sidebar.component(
           sidebar_input,
-          SidebarDispatcher::{ emit, }.actions(),
+          SidebarDispatcher::{ emit, }.actions(on_ssh_details=id => {
+            ssh.open_details(id)
+          }),
           auto_hide_scrollbar=desktop && @common.platform_is_win32(),
         )
       },
@@ -1596,10 +1604,28 @@ fn main {
         },
       ),
     )
-    let shell_overlays = quick_open_html.map2(selection_actions_html, (
-      quick_open,
-      selection_actions,
-    ) => (quick_open, selection_actions))
+    let ssh_overlay = memo(
+      @ssh.overlay(ssh~, locale~, on_open_sub=close => {
+        @dismiss.on_back("ssh-modal-back", level=TopLayer, _ => close)
+      }),
+    )
+    let ssh_context_html = memo(@ssh.context_bar(ssh~, locale~, focused~))
+    let ssh_onboarding_html = memo(
+      @ssh.onboarding_status(
+        ssh~,
+        locale~,
+        focused~,
+        fallback=locale.map(l => shell_text(l, ConnectingDevice)),
+      ),
+    )
+    let shell_overlays = quick_open_html.map4(
+      selection_actions_html,
+      ssh_context_html,
+      ssh_onboarding_html,
+      (quick_open, selection_actions, ssh_context, ssh_onboarding) => {
+        (quick_open, selection_actions, ssh_context, ssh_onboarding)
+      },
+    )
     let shell = memo(
       state.view8(
         terminal_html,
@@ -1637,8 +1663,9 @@ fn main {
     )
     let device = focused_device_value(state)
     let api = api_settings_value(state, device)
-    let locale = state.map(model => model.locale)
-    let settings = memo(settings_dialog_view(state, device, api, locale, emit))
+    let settings = memo(
+      settings_dialog_view(state, device, api, locale, ssh, emit),
+    )
     let skills = skills_dialog_views(
       state,
       locale,
@@ -1688,10 +1715,34 @@ fn main {
         by=open => open.to_string(),
       ),
     )
-    let overlays_tail = shortcuts.map2(page_find_html, (shortcuts, page_find) => {
-      (shortcuts, page_find)
-    })
-    shell.view8(
+    let project_picker_html = memo(
+      @project_picker.component(
+        locale~,
+        emit=emit.map(msg => ProjectPicker(msg)),
+        state=state.map(model => {
+          if @mobile_shell.owns(ProjectPicker) {
+            None
+          } else {
+            model.project_picker
+          }
+        }),
+        on_open_sub=close => {
+          @dismiss.on_back("project-picker-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
+    let cloud_project_editor_html = memo(
+      cloud_project_editor_modal(state, locale, emit),
+    )
+    let overlays_tail = shortcuts.map4(
+      page_find_html,
+      project_picker_html,
+      cloud_project_editor_html,
+      (shortcuts, page_find, project_picker, cloud_project_editor) => {
+        (shortcuts, page_find, project_picker, cloud_project_editor)
+      },
+    )
+    shell.view9(
       context_menu,
       subagents,
       settings,
@@ -1699,6 +1750,7 @@ fn main {
       schedules,
       api_setup,
       overlays_tail,
+      ssh_overlay,
       (
         shell,
         menu,
@@ -1708,14 +1760,15 @@ fn main {
         schedules,
         api_setup,
         overlays_tail,
+        ssh_overlay,
       ) => {
         let (skills, detail) = skills
-        let (shortcuts, page_find) = overlays_tail
+        let (shortcuts, page_find, project_picker, cloud_project_editor) = overlays_tail
         @rui.theme(
           style=["display:contents"],
           @html.fragment([
             shell, menu, subagents, settings, skills, detail, schedules, api_setup,
-            shortcuts, page_find,
+            shortcuts, page_find, project_picker, cloud_project_editor, ssh_overlay,
           ]),
         )
       },

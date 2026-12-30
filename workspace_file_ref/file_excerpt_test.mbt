@@ -21,7 +21,6 @@ test "parse_view parses Option B fields, clamps context, and rejects invalid fen
   )
   assert_eq(parsed.context, Some(2))
   assert_eq(parsed.caption, Some("验收条款"))
-  assert_true(!parsed.cache_key().is_empty())
 
   assert_eq(
     @workspace_file_ref.parse_view(

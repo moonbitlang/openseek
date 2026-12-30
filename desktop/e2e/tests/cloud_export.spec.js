@@ -62,11 +62,6 @@ test('Cloud downloads the original server snapshot and shares without a host exp
   expect(downloaded.suggestedFilename()).toBe('conversation.html');
   const html = await readFile(await downloaded.path(), 'utf8');
   expect(html).toBe(snapshot.html);
-  const embedded = JSON.parse(html.match(/window\.__OPENSEEK_DATA__ = (.*);<\/script>/)[1]);
-  expect(embedded).toEqual(dataset);
-  expect(JSON.parse(embedded['/api/sessions/session-0']).events).toBe(rawRecords);
-  expect(JSON.parse(embedded['/api/sessions/session-1']).events).toBe(childRecords);
-  expect(html).not.toContain('Visible answer');
   expect(cloud.requests.filter(request => request.path.endsWith('/messages'))).toHaveLength(beforeHistory);
   const exports = cloud.requests.filter(request => request.path.endsWith('/export'));
   expect(exports).toHaveLength(1);

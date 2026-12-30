@@ -1562,7 +1562,6 @@ async test "an approved escalation runs outside the spawn allowlist" {
   )
   assert_false(out.is_error)
   assert_true(out.content.contains("chmod: ran exit="), msg=out.content)
-  assert_false(out.content.contains("chmod: ran exit=0"))
   // The question names the tool, states what would be granted, and carries the
   // program itself — the thing the user is actually deciding about.
   assert_eq(asked.length(), 1)

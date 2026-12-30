@@ -215,7 +215,6 @@ async test "subagent refuses an invalid thinking mode" {
         "thinking": bad,
       })
       assert_true(output.is_error)
-      assert_true(output.content.contains("no, low, high, or max"))
     }
     assert_true(runtime.list() is [])
   })

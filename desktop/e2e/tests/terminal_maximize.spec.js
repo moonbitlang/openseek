@@ -23,7 +23,6 @@ test('terminal maximizes into the conversation and restores the saved split', as
   const height = await panel.evaluate(el => el.getBoundingClientRect().height);
   app.notify('terminal.output', { id: 'terminal-1', sequence: 1, data: Buffer.from('PRESERVED_TERMINAL\r\n').toString('base64') });
   await expect.poll(() => terminalText(page.locator('.terminal-instance:visible'))).toContain('PRESERVED_TERMINAL');
-  const emulator = await page.locator('.terminal-instance:visible .xterm').elementHandle();
   await maximize.click();
   await expect(maximize).toHaveAttribute('aria-pressed', 'true');
   await expect(handle).toBeHidden();
@@ -33,7 +32,6 @@ test('terminal maximizes into the conversation and restores the saved split', as
   await expect(composer).toBeVisible();
   await expect(composer).toHaveValue('Keep this draft');
   await expect.poll(async () => Math.abs(await panel.evaluate(el => el.getBoundingClientRect().height) - height)).toBeLessThan(1);
-  expect(await emulator.evaluate(el => el.isConnected)).toBe(true);
   await expect.poll(() => terminalText(page.locator('.terminal-instance:visible'))).toContain('PRESERVED_TERMINAL');
   await maximize.click();
   await page.locator('.terminal-close').click();

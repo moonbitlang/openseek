@@ -5,6 +5,7 @@
 ///|
 priv suberror BridgeSubscription {
   LocalBridge(dispatch~ : @cmd.Emit[Event])
+  SshEvents(dispatch~ : @cmd.Emit[@protocol.SshEvent])
   RemoteBridge(
     dispatch~ : @cmd.Emit[Event],
     device_id~ : String,
@@ -20,6 +21,18 @@ pub fn local_connection(dispatch : @cmd.Emit[Event]) -> @sub.Sub {
     LocalBridgeKey,
     @sub.Global,
     LocalBridge(dispatch~),
+    bridge_sub_loader,
+  )
+}
+
+///|
+/// Subscribe directly to native Proton SSH lifecycle events without routing
+/// them through the root application bridge message loop.
+pub fn ssh_events(dispatch : @cmd.Emit[@protocol.SshEvent]) -> @sub.Sub {
+  @sub.custom_sub(
+    SshEventsKey,
+    @sub.Global,
+    SshEvents(dispatch~),
     bridge_sub_loader,
   )
 }
@@ -58,6 +71,19 @@ fn bridge_sub_loader(
         update_tagger: payload => {
           match payload {
             LocalBridge(dispatch=next) => running.update_dispatch(next)
+            _ => ()
+          }
+        },
+      })
+    }
+    SshEvents(dispatch~) => {
+      let running = SshEventsSub(dispatch)
+      running.install(scheduler)
+      Some({
+        unload: _ => running.unload(),
+        update_tagger: payload => {
+          match payload {
+            SshEvents(dispatch=next) => running.update_dispatch(next)
             _ => ()
           }
         },

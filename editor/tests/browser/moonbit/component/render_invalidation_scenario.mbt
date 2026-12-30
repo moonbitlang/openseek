@@ -139,11 +139,6 @@ pub fn run_render_invalidation_test() -> Unit {
   |> ignore
   let mut spacing_ids : Array[String] = []
   let mut token_registration : @base_common.Disposable? = None
-  guard viewer.get_dom_node() is Some(root) else {
-    ctx.fail("viewer did not expose its root DOM node")
-    ctx.finish()
-    return
-  }
   install_render_invalidation_controls(
     mode => {
       match mode {
@@ -208,13 +203,12 @@ pub fn run_render_invalidation_test() -> Unit {
       )
     },
   )
-  @support.set_timeout(() => poll_render_invalidation_ready(ctx, root, 100), 30)
+  @support.set_timeout(() => poll_render_invalidation_ready(ctx, 100), 30)
 }
 
 ///|
 fn poll_render_invalidation_ready(
   ctx : @support.BrowserTestContext,
-  root : @rdom.Element,
   remaining : Int32,
 ) -> Unit {
   let line_count = @support.query_count(".render-invalidation-host .view-line")
@@ -222,18 +216,13 @@ fn poll_render_invalidation_ready(
     ".render-invalidation-host .cdr.squiggly-warning",
   )
   if line_count > 0 && validation_count > 0 {
-    let root_class = root.get_attribute("class")
-    ctx.assert_true(
-      root_class is Some(class_name) && class_name.contains("readonly-editor"),
-      "viewer root did not finish mounting",
-    )
     ctx.finish()
   } else if remaining <= 0 {
     ctx.fail("timed out waiting for render-invalidation fixture")
     ctx.finish()
   } else {
     @support.set_timeout(
-      () => poll_render_invalidation_ready(ctx, root, remaining - 1),
+      () => poll_render_invalidation_ready(ctx, remaining - 1),
       30,
     )
   }

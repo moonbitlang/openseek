@@ -64,6 +64,8 @@ priv enum ShellMessage {
   DoneLabel
   DismissLabel
   CancelLabel
+  SaveLabel
+  CreateLabel
   SendLabel
   ArtifactFollowupDefaultTitle
   DeleteChatQuestion
@@ -76,6 +78,7 @@ priv enum ShellMessage {
   NoDeepSeekKey
   SubmitFeedback
   CompactContext
+  ToggleTranscriptView
   ShellTerminalUnavailable
   ShellNotSupported
   ShellWorktreeFailed
@@ -482,6 +485,16 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
     (SimplifiedChinese, CancelLabel) => "取消"
     (TraditionalChinese, CancelLabel) => "取消"
     (Japanese, CancelLabel) => "キャンセル"
+    (English, SaveLabel) => "Save"
+    (Spanish, SaveLabel) => "Guardar"
+    (SimplifiedChinese, SaveLabel) => "保存"
+    (TraditionalChinese, SaveLabel) => "儲存"
+    (Japanese, SaveLabel) => "保存"
+    (English, CreateLabel) => "Create"
+    (Spanish, CreateLabel) => "Crear"
+    (SimplifiedChinese, CreateLabel) => "创建"
+    (TraditionalChinese, CreateLabel) => "建立"
+    (Japanese, CreateLabel) => "作成"
     (English, SendLabel) => "Send"
     (Spanish, SendLabel) => "Enviar"
     (SimplifiedChinese, SendLabel) => "发送"
@@ -557,6 +570,11 @@ fn shell_text(locale : @i18n.Locale, message : ShellMessage) -> String {
       "附上執行環境。持連結者可查看完整對話。"
     (Japanese, SubmitFeedback) =>
       "実行環境を添付します。リンクを知っている人は全履歴を閲覧できます。"
+    (English, ToggleTranscriptView) => "Toggle conversation view"
+    (Spanish, ToggleTranscriptView) => "Cambiar el modo de visualización"
+    (SimplifiedChinese, ToggleTranscriptView) => "切换显示模式"
+    (TraditionalChinese, ToggleTranscriptView) => "切換顯示模式"
+    (Japanese, ToggleTranscriptView) => "表示モードを切り替える"
     (English, CompactContext) =>
       "Summarize and shrink this conversation's context"
     (Spanish, CompactContext) =>

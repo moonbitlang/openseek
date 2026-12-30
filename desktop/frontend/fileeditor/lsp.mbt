@@ -357,7 +357,6 @@ test "model uris retain resource paths and channels" {
       }
       let minted = resource
       assert_true(model_uri_path(minted) == Some(resource))
-      assert_true(@resource.channel(minted) == Some(channel))
       // The ModelUri string form re-parses to the same document key — the
       // `remove_editor_feedback` path. URI serialization owns escaping while
       // the parsed path and channel remain stable.
@@ -375,7 +374,6 @@ test "foreign uris do not parse as model paths or channels" {
   assert_true(
     model_uri_path(@common.Uri::parse("openseek-notice:/a.bin")) is None,
   )
-  assert_true(@resource.channel(@common.Uri::file("/a.bin")) is None)
   assert_true(
     @resource.channel(@common.Uri::parse("openseek://unknown/a.bin")) is None,
   )

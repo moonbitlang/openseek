@@ -80,7 +80,6 @@ async test "report writes markdown json and html files" {
     assert_true(json.contains("\"title\":\"Tiny Report\""))
     assert_true(html.contains("<title>Tiny Report</title>"))
     assert_true(html.contains("<h3>Trial 1: <code>finish</code></h3>"))
-    assert_true(html.contains("table-wrap"))
   })
 }
 

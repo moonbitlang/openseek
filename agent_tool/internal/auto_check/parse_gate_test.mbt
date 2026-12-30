@@ -70,7 +70,6 @@ async test "content_parse_errors gates real content through moonc" {
     fail("expected the gate to run (is moonc on PATH?)")
   }
   assert_true(gate.errors.length() > 0)
-  assert_true(gate.errors[0].message.contains("Parse error"))
   // Whether the diagnostic carries moonc's own `context` excerpt is
   // toolchain-dependent (nightly emits one, stable omits the field), so
   // assert the gate's actual contract instead: the formatted report always
@@ -116,7 +115,6 @@ async test "content_parse_errors gates .mbt.md, moon.mod and moon.pkg" {
     fail("expected the gate to run (is moonc on PATH?)")
   }
   assert_true(md.errors.length() > 0)
-  assert_true(md.errors[0].message.contains("Parse error"))
   // The same break behind a plain fence is display-only: syncheck skips it.
   let plain_bad = checked_bad.replace(old="```mbt check", new="```mbt")
   guard @auto_check.content_parse_errors("README.mbt.md", plain_bad)

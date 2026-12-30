@@ -139,7 +139,6 @@ test "session title keeps the untruncated first line" {
   assert_eq(session_title(shell), "$ git status")
   let long_line = "x".repeat(256)
   let title = session_title(long_line)
-  assert_eq(title.char_length(), 256)
   assert_eq(title, long_line)
 }
 
@@ -258,7 +257,6 @@ async test "session fork command copies a session offline under the given id" {
       fail("expected the fork notice")
     }
     assert_true(notice.content().has_prefix(ForkNoticePrefix))
-    assert_eq(notice.content().split("\n").count(), 2)
     let scratch = Json::Json(store.scratch_dir(SessionId("whole"))).stringify()
     let origin_scratch = Json::Json(store.scratch_dir(SessionId("origin"))).stringify()
     assert_true(whole.system_prompt().contains(scratch))

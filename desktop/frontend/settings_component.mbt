@@ -43,6 +43,7 @@ fn settings_component(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
   api : @rabbita.Val[ApiSettingsInput],
+  ssh : @ssh.Ssh,
   dispatch : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
   let locale = state.map(model => model.locale)
@@ -58,7 +59,6 @@ fn settings_component(
     .map(flags => {
       available_settings_sections(flags.0, flags.1, flags.2, connectors=flags.3)
     })
-  let bridges = state.map(m => m.devices).map(settings_device_bridges)
   if @mobile_shell.owns(SettingsNavigation) {
     return state
       .map(Model::hosted_settings_section)
@@ -67,7 +67,7 @@ fn settings_component(
           match section {
             Some(section) =>
               settings_section_component(
-                state, device, api, bridges, locale, section, dispatch,
+                state, device, api, ssh, locale, section, dispatch,
               )
             None => @rabbita.Val::constant(@html.nothing)
           }
@@ -83,7 +83,7 @@ fn settings_component(
     dispatch.map(section => OpenSettingsAt(section)),
     section => {
       settings_section_component(
-        state, device, api, bridges, locale, section, dispatch,
+        state, device, api, ssh, locale, section, dispatch,
       )
     },
   )
@@ -94,7 +94,7 @@ fn settings_section_component(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
   api : @rabbita.Val[ApiSettingsInput],
-  bridges : @rabbita.Val[Map[@interop.ChannelId, BridgeState]],
+  ssh : @ssh.Ssh,
   locale : @rabbita.Val[@i18n.Locale],
   section : SettingsSection,
   dispatch : @cmd.Emit[Msg],
@@ -287,11 +287,7 @@ fn settings_section_component(
       })
     }
     Remote => {
-      let ssh = locale.view3(state.map(m => m.ssh_ui), bridges, (
-        locale,
-        ssh,
-        bridges,
-      ) => ssh_settings(dispatch, locale, ssh, bridges))
+      let ssh_section = @ssh.settings_section(ssh~, locale~)
       let remote = locale.view6(
         state.map(m => m.console_url),
         state.map(m => m.remote_access),
@@ -317,7 +313,7 @@ fn settings_section_component(
       )
       state
       .map(m => m.is_desktop)
-      .view4(ssh, remote, devices, (desktop, ssh, remote, devices) => {
+      .view4(ssh_section, remote, devices, (desktop, ssh, remote, devices) => {
         if desktop {
           @html.fragment([ssh, remote])
         } else {

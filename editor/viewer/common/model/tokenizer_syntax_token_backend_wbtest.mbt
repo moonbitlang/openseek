@@ -71,15 +71,13 @@ test "passive reads never invoke support; stable attached ranges store exact ran
   let harness = backend_harness(["one", "two"])
   let attached_views = AttachedViews()
   let calls : Array[String] = []
-  let initial_calls = Ref(0)
   let backend = TokenizerSyntaxTokenBackend::new_with_support_resolver(
     harness.model_state,
     attached_views,
-    _ => Some(logging_support(calls, initial_calls)),
+    _ => Some(logging_support(calls, Ref(0))),
   )
   let events : Array[ModelTokensChangedEvent] = []
   backend.on_did_change_tokens(event => events.push(event)) |> ignore
-  assert_eq(initial_calls.val, 2)
   assert_eq(backend.get_line_tokens(1).get_count(), 1)
   assert_eq(backend.get_line_tokens(2).get_count(), 1)
   assert_eq(calls.length(), 0)

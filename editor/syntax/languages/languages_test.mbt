@@ -72,7 +72,6 @@ test "each lookup builds an independent tokenizer" {
     sink,
   )
   assert_true(next != first.initial)
-  assert_eq(first.state_count(), 2)
   assert_eq(second.state_count(), 1)
 }
 

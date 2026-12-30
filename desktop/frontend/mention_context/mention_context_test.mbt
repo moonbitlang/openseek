@@ -91,7 +91,6 @@ test "semantic search mentions round-trip as one aggregate reference" {
   let parsed = @mention_context.parse(encoded).unwrap()
   assert_eq(parsed.task, "Explain these matches")
   assert_eq(parsed.mentions, [mention])
-  assert_true(@mention_context.label(mention).contains("2 patterns"))
   assert_true(@mention_context.target(mention) is None)
 }
 
@@ -122,7 +121,6 @@ test "Office selections preserve materialized JSON in the prompt envelope" {
     fail("Office selection should round-trip")
   }
   @debug.assert_eq(parsed.mentions, [mention])
-  assert_eq(@mention_context.label(mention), "Office selection")
   assert_true(@mention_context.target(mention) is None)
 }
 

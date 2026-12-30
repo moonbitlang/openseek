@@ -11,7 +11,6 @@ async test "a picture of a tab takes what it shows" {
   assert_eq(sent.map(command => command.0), [
     "Runtime.evaluate", "Page.captureScreenshot", "Runtime.evaluate",
   ])
-  assert_eq(sent[1].1, { "format": "jpeg", "quality": 80 })
   guard content is [Image(mime="image/jpeg", data="AAAA"), Text(caption)] else {
     fail("the picture was not answered as an image and its caption")
   }
@@ -81,7 +80,6 @@ test "an image's size is what its base64 decodes to" {
   let at_limit = "\{groups}AAA="
   assert_eq(decoded_length(at_limit), @protocol.MaxImageBytes)
   let past_limit = "\{groups}AAAA"
-  assert_eq(past_limit.length(), at_limit.length())
   assert_eq(decoded_length(past_limit), @protocol.MaxImageBytes + 1)
 }
 

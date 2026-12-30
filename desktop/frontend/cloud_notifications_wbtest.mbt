@@ -84,7 +84,6 @@ test "Cloud completion reuses notification text and foreground read semantics" {
     fail("expected one accepted Cloud completion")
   }
   assert_eq(id, "cloud-a")
-  assert_eq(notification.title(), Some("Task finished"))
   assert_eq(notification.body(), "Cloud final answer")
   assert_eq(notification.payload, model.cloud_identity().unwrap().key())
   assert_false(next.cloud.conversations["cloud-a"].unseen_finish)

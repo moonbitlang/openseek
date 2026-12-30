@@ -30,7 +30,7 @@ fn main {
     let staged = "\{staged_root}/\{slug}"
     println("Downloading \{reference} -> share/skills/\{slug}")
     @shell.Cmd("moonx", [
-      "moonbit-community/skills@0.2.0", "download", reference, "--extract", staged,
+      "moonbit-community/skills@0.3.0", "download", reference, "--extract", staged,
     ]).run()
     guard @fs.exists("\{staged}/SKILL.md") else {
       fail("Downloaded skill \{reference} is missing SKILL.md")

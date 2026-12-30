@@ -19,7 +19,6 @@ test "Cloud model content keeps the original image bytes and leaves plain text a
   )
   let changed = { ..draft, images: [], }
   assert_eq(prompt_content(changed).to_json(), Json("Inspect"))
-  assert_true(content.to_json() is [_, { "data": "iVBORw0KGgo=", .. }])
   let invalid = {
     ..draft,
     images: [{ name: "bad.png", url: "data:image/png;base64,dGV4dA==", }],

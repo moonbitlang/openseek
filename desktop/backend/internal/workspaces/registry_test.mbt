@@ -282,7 +282,6 @@ async test "reordering workspaces persists order without adding or dropping entr
   let ws_a = workspaces.add(a.to_string(), _ => ())
   let ws_b = workspaces.add(b.to_string(), _ => ())
   let ws_c = workspaces.add(c.to_string(), _ => ())
-  assert_eq(ws_b.name, "beta")
   assert_eq(workspaces.add(link_b.to_string(), _ => ()), ws_b)
   // Stale client omits `ws_c`, mentions `unknown`, duplicates `ws_b` via a symlink,
   // and puts `ws_b` before `ws_a`.

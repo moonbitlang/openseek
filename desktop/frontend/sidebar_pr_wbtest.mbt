@@ -189,11 +189,7 @@ test "session_component_input wires PR badge for conversations" {
 }
 
 ///|
-test "Cloud sidebar PR summaries stay scoped to their owning session and command name" {
-  assert_eq(
-    @commands.github_pull_request_summaries.name(),
-    "github.pull_request_summaries",
-  )
+test "Cloud sidebar PR summaries stay scoped to their owning session" {
   let dispatch = test_dispatch()
   let pr_url = "https://github.com/moonbitlang/openseek/pull/401"
   let base = integrated_cloud_model()

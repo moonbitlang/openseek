@@ -1,5 +1,25 @@
 ///|
-priv enum SshMessage {
+pub(all) enum Message {
+  Connected
+  Disconnected
+  Connecting
+  NoHosts
+  AddHost
+}
+
+///|
+pub fn text(locale : @i18n.Locale, message : Message) -> String {
+  match message {
+    Connected => copy(locale, Connected)
+    Disconnected => copy(locale, Disconnected)
+    Connecting => copy(locale, Connecting)
+    NoHosts => copy(locale, NoHosts)
+    AddHost => copy(locale, AddHost)
+  }
+}
+
+///|
+priv enum Copy {
   Connected
   ConnectionFailed
   Disconnected
@@ -55,7 +75,7 @@ priv enum SshMessage {
 }
 
 ///|
-fn ssh_text(locale : @i18n.Locale, message : SshMessage) -> String {
+fn copy(locale : @i18n.Locale, message : Copy) -> String {
   match (locale, message) {
     (English, Connected) => "Connected"
     (Spanish, Connected) => "Conectado"

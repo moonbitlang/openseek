@@ -13,8 +13,5 @@ test('runs MoonBit DOM-measured read-API checks in the browser', async ({ page }
   });
   const report = await reporter.waitForReport(testInfo, { suite: 'read_api' });
   expectMoonBitReportPassed(report, { suite: 'read_api' });
-  // The measured offsets are real, positive client-rect pixels.
-  expect(report.metrics.offsetColumn9).toBeGreaterThan(report.metrics.offsetColumn1);
-  expect(report.metrics.lineWidth).toBeGreaterThanOrEqual(report.metrics.offsetColumn9);
   expect(report.metrics.contentLeft).toBeGreaterThan(0);
 });

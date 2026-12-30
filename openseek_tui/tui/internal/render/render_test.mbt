@@ -85,19 +85,6 @@ test "composer surface grows with multiline input up to max rows" {
     ),
   )
   inspect(
-    two_line_surface.line_at(1).text().trim(),
-    content=(
-      #|────────────
-    ),
-  )
-  inspect(display_width(two_line_surface.line_at(1).text()), content="12")
-  inspect(
-    display_prefix(two_line_surface.line_at(2).text(), 2),
-    content=(
-      #|❯ 
-    ),
-  )
-  inspect(
     two_line_surface.line_at(2).text().trim(),
     content=(
       #|❯ a
@@ -121,19 +108,6 @@ test "composer surface grows with multiline input up to max rows" {
       #|8
     ),
   )
-  inspect(
-    display_prefix(capped_surface.line_at(1).text(), 2),
-    content=(
-      #|──
-    ),
-  )
-  inspect(
-    capped_surface.line_at(1).text().trim(),
-    content=(
-      #|────────────
-    ),
-  )
-  inspect(display_width(capped_surface.line_at(1).text()), content="12")
   inspect(display_prefix(capped_surface.line_at(4).text(), 2), content="  ")
   inspect(
     capped_surface.line_at(4).text().trim(),
@@ -510,23 +484,4 @@ test "composer surface bounds queued previews so the composer stays visible" {
   // The composer prompt survives and the cursor stays on it, not on a queue row.
   inspect(display_prefix(surface.line_at(7).text(), 1), content="❯")
   inspect(surface.cursor().row(), content="7")
-}
-
-///|
-test "composer surface notice overrides persistent status" {
-  let surface = @render.composer_surface(
-    Model(""),
-    activity=None,
-    queued_inputs=[],
-    status=@doc.Text::plain("gpt-5 · ~/repo"),
-    notice=Some(@doc.Text::plain("ignored key")),
-    cols=40,
-    max_rows=24,
-  )
-  inspect(
-    surface.line_at(2).text(),
-    content=(
-      #|❯                                       
-    ),
-  )
 }

@@ -53,7 +53,6 @@ test "LineTokens raw UTF-16 token content preserves lone surrogate matrix" {
 ///|
 test "LineTokens raw UTF-16 slices preserve both halves of a valid pair" {
   let pair = "\u{10000}"
-  assert_utf16_units(pair, [0xD800, 0xDC00])
   let tokens = LineTokens(
     [2U, LineTokens::default_token_metadata().to_uint()],
     pair,

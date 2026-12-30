@@ -137,11 +137,14 @@ fn reconcile_terminal_lifecycle(
 ///|
 /// Project the active conversation and controlled panel state into the
 /// independent `@terminal.view` component.
-fn Model::terminal_props(self : Model) -> @terminal.Props {
+fn Model::terminal_props(
+  self : Model,
+  connection_notice? : String,
+) -> @terminal.Props {
   @terminal.Props(
     panel=self.terminal_panel,
     panel_op_seq=self.terminal_panel_op_seq,
-    target=terminal_target(self),
+    target=terminal_target(self, connection_notice?),
     dark_mode=self.display.theme.is_dark(self.system_dark),
     font_scale=self.display.app_font_size
       .map(AppFontSize::base_pixels)
@@ -223,13 +226,24 @@ fn terminal_panel_view(
   controller~ : @terminal.Controller,
   locale : @rabbita.Val[@i18n.Locale],
   state : @rabbita.Val[Model],
+  ssh : @ssh.Ssh,
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
   let resize_handle = terminal_resize_handle()
+  let active_channel = state.map(model => {
+    match model.active_checkout() {
+      Some(active) => active.owner.channel
+      None => model.focused
+    }
+  })
+  let ssh_notice = ssh.connection_notice(locale~, channel=active_channel)
+  let props = state.map2(ssh_notice, (model, connection_notice) => {
+    model.terminal_props(connection_notice?)
+  })
   let surface = @terminal.view(
     controller~,
     locale~,
-    props=state.map(Model::terminal_props),
+    props~,
     on_panel_action=action => emit(TerminalPanelAction(action)),
     on_workspace_prepared=key => emit(WorkspacePrepared(key)),
     on_command_not_started=(shell, message) => {

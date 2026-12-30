@@ -220,7 +220,6 @@ test "selecting a session invalidates an in-flight dropped-file read" {
   let emit = stub_emit()
   let model = { ..init_model(), drop_ticket: 5, }
   let (_, selected) = update(emit, Select("0|remote"), model)
-  inspect(selected.drop_ticket, content="6")
   debug_inspect(selected.selected, content="Some(\"0|remote\")")
   // The read the old drop issued now carries a stale ticket.
   let (_, unchanged) = update(

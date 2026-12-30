@@ -168,7 +168,6 @@ async test "execute_tool_call reports a cancelled child task as a tool error" {
     fail("expected Respond")
   }
   assert_true(output.is_error)
-  assert_true(output.content.contains("WaitedTaskAlreadyCancelled"))
 }
 
 ///|

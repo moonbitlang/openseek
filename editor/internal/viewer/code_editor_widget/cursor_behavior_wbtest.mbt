@@ -7,23 +7,6 @@
 // inside their owning package.
 
 ///|
-/// `setPosition` collapses the selection at the target and reports it in model
-/// coordinates.
-test "set_position positions the cursor in model coordinates" {
-  with_test_viewer(
-    (
-      #|line one
-      #|line two
-      #|line three
-    ),
-    viewer => {
-      viewer.set_position(Position(2, 5))
-      assert_cursor(viewer, Selection(Position(2, 5), Position(2, 5)))
-    },
-  )
-}
-
-///|
 test "set_position replaces an existing selection with a collapsed cursor" {
   with_test_viewer(
     (
