@@ -68,6 +68,7 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    webglThrowOnConstruct: false,
   #|    webglThrowOnLoad: false,
   #|    webglLossCallback: null,
+  #|    dimensionsCallbacks: [],
   #|    pendingWriteCallbacks: [],
   #|    pendingFenceCallbacks: [],
   #|    throwOnWrite: false,
@@ -89,6 +90,13 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    write(data, cb) {
   #|      if (state.throwOnWrite) throw new Error("write overflow");
   #|      state.pendingFenceCallbacks.push({ data, cb });
+  #|    },
+  #|    onData() { return { dispose() {} }; },
+  #|    onBinary() { return { dispose() {} }; },
+  #|    onResize() { return { dispose() {} }; },
+  #|    onDimensionsChange(cb) {
+  #|      state.dimensionsCallbacks.push(cb);
+  #|      return { dispose() {} };
   #|    },
   #|    buffer: {
   #|      normal: {
@@ -155,6 +163,9 @@ extern "js" fn make_mock_runtime() -> @js.Value =
   #|    triggerWebglContextLoss() {
   #|      if (state.webglLossCallback) state.webglLossCallback();
   #|    },
+  #|    triggerDimensionsChange() {
+  #|      for (const cb of state.dimensionsCallbacks) cb({});
+  #|    },
   #|    removeWebglAddon() {
   #|      delete globalThis.__openseek_xterm.WebglAddon;
   #|    },
@@ -176,6 +187,7 @@ fn make_test_handle(
     webgl: NotLoaded,
     disposables: [],
     focus_tracker,
+    visible: true,
     unmounted: false,
     disposed: false,
     output_corrupted: false,
@@ -183,7 +195,6 @@ fn make_test_handle(
     active_writes: [],
     deferred_fit: false,
     fit_scheduled: false,
-    needs_initial_fit: true,
   }
   { mounted, }
 }
@@ -357,7 +368,7 @@ test "write_base64 defers fit outside write callbacks, preserves ack order on th
 }
 
 ///|
-test "request_fit keeps needs_initial_fit until proposeDimensions returns a valid grid" {
+test "request_fit skips fitting until proposeDimensions returns a valid grid" {
   let mock = make_mock_runtime()
   defer {
     let _ : @js.Value = mock.apply_with_string("restore", no_args())
@@ -367,14 +378,12 @@ test "request_fit keeps needs_initial_fit until proposeDimensions returns a vali
   let undef : @js.Value = mock.get_with_string("nonexistent")
   state.set_with_string("proposedDimensions", undef)
   assert_false(handle.mounted.request_fit())
-  assert_true(handle.mounted.needs_initial_fit)
   assert_eq((state.get_with_string("fitCalls") : Int32), 0)
   let dims = @js.Object::new()
   dims["cols"] = 80
   dims["rows"] = 24
   state.set_with_string("proposedDimensions", dims.to_value())
   assert_true(handle.mounted.request_fit())
-  assert_false(handle.mounted.needs_initial_fit)
   assert_eq((state.get_with_string("fitCalls") : Int32), 1)
 }
 
@@ -693,4 +702,267 @@ test "detach_listeners disposes WebGL context-loss listener without forcing DOM 
   handle.mounted.dispose_now()
   assert_true(handle.mounted.webgl is Disabled)
   assert_eq((state.get_with_string("disposeCalls") : Int32), 1)
+}
+
+///|
+// language = javascript
+extern "js" fn make_mock_web_fonts_mod(throw_on_construct : Bool) -> @js.Value =
+  #|(throwOnConstruct) => {
+  #|  const calls = { constructCalls: 0, disposed: 0 };
+  #|  class MockWebFontsAddon {
+  #|    constructor() {
+  #|      calls.constructCalls += 1;
+  #|      if (throwOnConstruct) throw new Error("web fonts init failed");
+  #|    }
+  #|    dispose() {
+  #|      calls.disposed += 1;
+  #|    }
+  #|  }
+  #|  return { mod: { WebFontsAddon: MockWebFontsAddon }, calls };
+  #|}
+
+///|
+test "install_web_fonts loads WebFontsAddon, tracks disposable, and ignores failures" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let wf = make_mock_web_fonts_mod(false)
+  let h = make_test_handle(mock)
+  let state : @js.Value = mock.get_with_string("state")
+  let calls : @js.Value = wf.get_with_string("calls")
+  h.mounted.install_web_fonts(wf.get_with_string("mod"))
+  assert_eq((calls.get_with_string("constructCalls") : Int32), 1)
+  assert_eq((state.get_with_string("loadAddonCalls") : Int32), 1)
+  assert_eq(h.mounted.disposables.length(), 1)
+  h.mounted.detach_listeners()
+  assert_eq((calls.get_with_string("disposed") : Int32), 1)
+
+  // Absent addon or constructor failure degrades cleanly.
+  let h2 = make_test_handle(mock)
+  h2.mounted.install_web_fonts(@js.Object::new().to_value())
+  h2.mounted.install_web_fonts(
+    make_mock_web_fonts_mod(true).get_with_string("mod"),
+  )
+  assert_eq(h2.mounted.disposables.length(), 0)
+}
+
+///|
+async test "onDimensionsChange coalesces back-to-back font relayouts into one fit" {
+  let mock = make_mock_runtime()
+  let state : @js.Value = mock.get_with_string("state")
+  let h = make_test_handle(mock)
+  h.mounted.install_listeners(_ => (), (_, _) => (), (_, _) => (), _ => {
+    @cmd.none
+  })
+  // Restore globalThis.__openseek_xterm before yielding to other async tests.
+  let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  // Simulate WebFontsAddon toggling fontFamily fallback -> final synchronously.
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerDimensionsChange",
+    no_args(),
+  )
+  let _ : @js.Value = mock.apply_with_string(
+    "triggerDimensionsChange",
+    no_args(),
+  )
+  assert_eq((state.get_with_string("fitCalls") : Int32), 0)
+  @async.sleep(0)
+  assert_eq((state.get_with_string("fitCalls") : Int32), 1)
+}
+
+///|
+test "OSC 52 policy classifies read queries and gates clipboard writes by target, size, and lifecycle" {
+  assert_true(is_osc52_read_query("c;?"))
+  assert_true(is_osc52_read_query(";?"))
+  assert_true(is_osc52_read_query("pc;?"))
+  assert_true(is_osc52_read_query("c;?;extra"))
+  assert_false(is_osc52_read_query("c;aGVsbG8="))
+  assert_false(is_osc52_read_query("c;??"))
+  assert_false(is_osc52_read_query("?"))
+
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+
+  // Visible active terminal: allow system clipboard targets within size cap.
+  assert_true(
+    handle.mounted.can_write_osc52_clipboard("", "hello", max_chars=5),
+  )
+  assert_true(
+    handle.mounted.can_write_osc52_clipboard("c", "hello", max_chars=5),
+  )
+  assert_true(
+    handle.mounted.can_write_osc52_clipboard("pc", "hello", max_chars=5),
+  )
+  assert_false(
+    handle.mounted.can_write_osc52_clipboard("p", "hello", max_chars=5),
+  )
+  assert_false(
+    handle.mounted.can_write_osc52_clipboard("s0", "hello", max_chars=5),
+  )
+  assert_false(
+    handle.mounted.can_write_osc52_clipboard("c", "hello!", max_chars=5),
+  )
+
+  // Hidden, unmounted, or disposed terminals cannot overwrite the clipboard.
+  handle.mounted.visible = false
+  assert_false(handle.mounted.can_write_osc52_clipboard("c", "hello"))
+  handle.mounted.visible = true
+  handle.mounted.unmounted = true
+  assert_false(handle.mounted.can_write_osc52_clipboard("c", "hello"))
+  handle.mounted.unmounted = false
+  handle.mounted.disposed = true
+  assert_false(handle.mounted.can_write_osc52_clipboard("c", "hello"))
+}
+
+///|
+fn make_mock_mouse_event(
+  button~ : Int32 = 0,
+  meta_key~ : Bool = false,
+  ctrl_key~ : Bool = false,
+  alt_key~ : Bool = false,
+  shift_key~ : Bool = false,
+) -> @js.Value {
+  let ev = @js.Object::new()
+  ev["button"] = button
+  ev["metaKey"] = meta_key
+  ev["ctrlKey"] = ctrl_key
+  ev["altKey"] = alt_key
+  ev["shiftKey"] = shift_key
+  ev.to_value()
+}
+
+///|
+fn make_mock_link_term(
+  mouse_tracking_mode~ : String = "none",
+  selected~ : Bool = false,
+) -> @js.Value {
+  let modes = @js.Object::new()
+  modes["mouseTrackingMode"] = mouse_tracking_mode
+  let term = @js.Object::new()
+  term["modes"] = modes.to_value()
+  term["options"] = @js.Object::new().to_value()
+  term["hasSelection"] = () => selected
+  term.to_value()
+}
+
+///|
+test "is_supported_link_url accepts http, https, and file and rejects unsafe schemes" {
+  assert_true(is_supported_link_url("https://example.com/docs"))
+  assert_true(is_supported_link_url("HTTP://127.0.0.1:8080/"))
+  assert_true(is_supported_link_url("file:///Users/alice/src/main.mbt:228"))
+  assert_true(is_supported_link_url("FILE://localhost/workspace/a.mbt"))
+  assert_true(is_supported_link_url("file:///workspace/中文 路径.mbt"))
+  assert_false(is_supported_link_url(""))
+  assert_false(is_supported_link_url("   "))
+  assert_false(is_supported_link_url("javascript:alert(1)"))
+  assert_false(
+    is_supported_link_url("data:text/html,<script>alert(1)</script>"),
+  )
+  assert_false(is_supported_link_url("mailto:user@example.com"))
+  assert_false(is_supported_link_url("vscode://file/tmp/a.mbt"))
+  assert_false(is_supported_link_url("https://example.com/\nfoo"))
+  assert_false(is_supported_link_url("https://example.com/\u{0}foo"))
+  assert_false(is_supported_link_url("https://example.com/\u{1f}foo"))
+  assert_false(is_supported_link_url("https://example.com/\u{7f}foo"))
+}
+
+///|
+test "should_activate_link enforces Cmd/Ctrl in TUI mouse mode and preserves normal clicks" {
+  let normal_term = make_mock_link_term(mouse_tracking_mode="none")
+  let mouse_term = make_mock_link_term(mouse_tracking_mode="vt200")
+  let selected_term = make_mock_link_term(
+    mouse_tracking_mode="none",
+    selected=true,
+  )
+  let plain_click = make_mock_mouse_event()
+  let right_click = make_mock_mouse_event(button=2)
+  let cmd_click = make_mock_mouse_event(meta_key=true)
+  let ctrl_click = make_mock_mouse_event(ctrl_key=true)
+  let alt_click = make_mock_mouse_event(alt_key=true)
+  let shift_click = make_mock_mouse_event(shift_key=true)
+
+  // Normal shell mode: plain click and Cmd/Ctrl+click work; right-click,
+  // active text selection, macOS Option-click, and non-macOS Shift-click do
+  // not activate links.
+  assert_true(should_activate_link(normal_term, plain_click, is_apple=true))
+  assert_true(should_activate_link(normal_term, plain_click, is_apple=false))
+  assert_true(should_activate_link(normal_term, cmd_click, is_apple=true))
+  assert_true(should_activate_link(normal_term, ctrl_click, is_apple=false))
+  assert_false(should_activate_link(normal_term, right_click, is_apple=true))
+  assert_false(should_activate_link(normal_term, alt_click, is_apple=true))
+  assert_true(should_activate_link(normal_term, alt_click, is_apple=false))
+  assert_true(should_activate_link(normal_term, shift_click, is_apple=true))
+  assert_false(should_activate_link(normal_term, shift_click, is_apple=false))
+  assert_false(should_activate_link(selected_term, plain_click, is_apple=true))
+  assert_false(should_activate_link(selected_term, cmd_click, is_apple=true))
+
+  // TUI mouse-reporting mode: plain clicks go to the TUI; only Cmd+click
+  // (macOS) or Ctrl+click (non-macOS) activates links.
+  assert_false(should_activate_link(mouse_term, plain_click, is_apple=true))
+  assert_false(should_activate_link(mouse_term, plain_click, is_apple=false))
+  assert_true(should_activate_link(mouse_term, cmd_click, is_apple=true))
+  assert_false(should_activate_link(mouse_term, ctrl_click, is_apple=true))
+  assert_true(should_activate_link(mouse_term, ctrl_click, is_apple=false))
+  assert_false(should_activate_link(mouse_term, cmd_click, is_apple=false))
+  assert_false(should_activate_link(mouse_term, alt_click, is_apple=true))
+}
+
+///|
+test "install_link_handlers configures OSC 8 linkHandler with allowNonHttpProtocols and filters activation" {
+  let mock = make_mock_runtime()
+  defer {
+    let _ : @js.Value = mock.apply_with_string("restore", no_args())
+  }
+  let handle = make_test_handle(mock)
+  let modes = @js.Object::new()
+  modes["mouseTrackingMode"] = "none"
+  handle.mounted.term.set_with_string("modes", modes.to_value())
+  let activated : Array[String] = []
+  let empty_module = @js.Object::new().to_value()
+  handle.mounted.install_link_handlers(
+    empty_module,
+    _ => (),
+    url => {
+      activated.push(url)
+      @cmd.none
+    },
+    is_apple=true,
+  )
+  let options : @js.Value = handle.mounted.term.get_with_string("options")
+  guard js_prop(options, "linkHandler") is Some(handler) else {
+    fail("expected linkHandler to be installed on term.options")
+  }
+  assert_true(js_bool(handler, "allowNonHttpProtocols"))
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    make_mock_mouse_event(),
+    @js.Value::cast_from("file:///workspace/src/cc/ast.mbt:228"),
+    @js.Object::new().to_value(),
+  ])
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    make_mock_mouse_event(),
+    @js.Value::cast_from("javascript:alert(1)"),
+    @js.Object::new().to_value(),
+  ])
+  assert_eq(activated, ["file:///workspace/src/cc/ast.mbt:228"])
+
+  // Switch to mouse reporting mode: plain click is ignored, Cmd+click opens.
+  modes["mouseTrackingMode"] = "vt200"
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    make_mock_mouse_event(),
+    @js.Value::cast_from("https://example.com/ignored"),
+    @js.Object::new().to_value(),
+  ])
+  let _ : @js.Value = handler.apply_with_string("activate", [
+    make_mock_mouse_event(meta_key=true),
+    @js.Value::cast_from("https://example.com/opened"),
+    @js.Object::new().to_value(),
+  ])
+  assert_eq(activated, [
+    "file:///workspace/src/cc/ast.mbt:228", "https://example.com/opened",
+  ])
+  handle.mounted.detach_listeners()
 }

@@ -334,6 +334,31 @@ test('selected transcript text can be quoted in a floating reply', async ({ page
   await expect(task).toHaveValue('');
 });
 
+test('submitting before the next render leaves no text for a new conversation', async ({ page }) => {
+  const app = new DesktopBrowserHarness(page);
+  await app.install();
+  await app.goto();
+  const task = page.locator('#task');
+  const prompts = () => app.requests.filter(r => r.method === 'agent.start').map(r => r.params.task);
+  await expect(task).toBeEditable();
+  await task.focus();
+  // Dispatch both events in one turn so a render cannot separate paste and Enter.
+  await task.evaluate(input => {
+    input.value = 'First prompt';
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  await expect.poll(prompts).toEqual(['First prompt']);
+  await expect(task).toHaveValue('');
+
+  await page.keyboard.press(await page.evaluate(() =>
+    navigator.platform.includes('Mac') ? 'Meta+KeyN' : 'Control+KeyN'));
+  await expect(page.locator('.empty-title')).toBeVisible();
+  await task.pressSequentially('Second prompt');
+  await task.press('Enter');
+  await expect.poll(prompts).toEqual(['First prompt', 'Second prompt']);
+});
+
 test('composer sends a turn and stops the accepted run', async ({ page }) => {
   const app = new DesktopBrowserHarness(page);
   await app.install();

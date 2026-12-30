@@ -47,6 +47,13 @@ fn main {
   let root = @fs.realpath(root)
   @fs.mkdir(root + "/bin")
   @fs.mkdir(root + "/workspace")
+  @fs.mkdir(root + "/skills/github", recursive=true)
+  for file in ["SKILL.md", "mcp.json"] {
+    @fs.write_file(
+      root + "/skills/github/" + file,
+      @fs.read_file("desktop/skills/github/" + file),
+    )
+  }
   @fs.write_file(root + "/bin/openseek-app-server", @fs.read_file(executable))
   @fs.chmod(root + "/bin/openseek-app-server", 0o755)
   @fs.write_file(
@@ -112,7 +119,53 @@ fn main {
         // The initialized WebSocket now owns the real service. EOF must not
         // cancel it, and business RPC must still work afterwards.
         writer.close()
-        ignore(request(ws, 2, "workspace.add", { "path": root + "/workspace" }))
+        // A fresh SSH host offers GitHub login without a CLI or credentials.
+        let connectors = request(ws, 20, "connectors.list", {})
+        guard connectors
+          is {
+            "connectors": [
+              {
+                "id": String(id),
+                "name": "github",
+                "auth": "oauth",
+                "connected": false,
+                ..
+              },
+            ],
+            ..
+          } else {
+          fail(connectors.stringify())
+        }
+        let repos = request(ws, 21, "github.import", {
+          "op": "repositories",
+          "page": 1,
+        })
+        guard repos
+          is {
+            "kind": "repositories",
+            "data": {
+              "connector_id": String(connector_id),
+              "connected": false,
+              "authorize_url": String(url),
+              ..
+            },
+            ..
+          } else {
+          fail(repos.stringify())
+        }
+        assert_eq(connector_id, id)
+        assert_true(
+          url.has_prefix(
+            "https://github.com/settings/connections/applications/",
+          ),
+        )
+        let added = request(ws, 2, "workspace.add", {
+          "path": root + "/workspace",
+        })
+        assert_eq(added, {
+          "id": Json(root + "/workspace"),
+          "name": "workspace",
+        })
         ignore(
           request(ws, 3, "settings.set", {
             "provider": "custom",
@@ -151,7 +204,12 @@ fn main {
           } else {
           fail(catalog.stringify())
         }
-        assert_false(projects.contains(Json(group)))
+        assert_true(projects.contains(added))
+        assert_false(
+          projects.any(project => {
+            project is { "id": String(id), .. } && id == group
+          }),
+        )
         let draft = request(ws, 6, "conversation.workspace", {
           "session": independent,
         })

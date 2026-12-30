@@ -19,40 +19,26 @@ fn Model::host_session_artifact_root(
     !session.contains("\\") else {
     return None
   }
-  let (root, prefix) = match conversation.project() {
-    Some(project) =>
-      (
-        project,
-        if conversation.is_archived_read_only() {
-          ".openseek/archived/"
-        } else {
-          ".openseek/"
-        },
-      )
-    None =>
-      (
-        @common.ext_uri.dirname(conversation.store()),
-        if conversation.is_archived_read_only() {
-          "archived/"
-        } else {
-          ""
-        },
-      )
+  let archived = conversation.is_archived_read_only()
+  let (root, prefix) = match
+    (conversation.project(), conversation.standalone_store()) {
+    (Some(project), _) =>
+      (project, if archived { ".openseek/archived/" } else { ".openseek/" })
+    (None, Some(store)) => (store, if archived { "archived/" } else { "" })
+    (None, None) => return None
   }
   let artifacts_dir = @resource.join_relative(
     root,
     Relative("\{prefix}sessions/\{session}/artifacts"),
   )
-  if @resource.relative_to(file, artifacts_dir) is Some(relative) &&
-    !relative.is_root() {
+  if @resource.relative_file_to(file, artifacts_dir) is Some(_) {
     return Some(root)
   }
   let legacy_dir = @resource.join_relative(
     root,
     Relative("\{prefix}sessions/\{session}/scratch/artifact"),
   )
-  if @resource.relative_to(file, legacy_dir) is Some(relative) &&
-    !relative.is_root() {
+  if @resource.relative_file_to(file, legacy_dir) is Some(_) {
     return Some(root)
   }
   None
@@ -80,8 +66,7 @@ fn Model::share_file(
           }
       }
       guard file_root is Some(root) &&
-        @resource.relative_to(file, root) is Some(relative) &&
-        !relative.0.is_empty() else {
+        @resource.relative_file_to(file, root) is Some(relative) else {
         return (@cmd.none, self)
       }
       HostFile(owner.channel, {
@@ -98,12 +83,10 @@ fn Model::share_file(
           @cloud.cloud_origin, account, session,
         )
         is Some(artifact_root) &&
-        @resource.relative_to(file, artifact_root) is Some(relative) &&
-        !relative.0.is_empty() {
+        @resource.relative_file_to(file, artifact_root) is Some(relative) {
         (relative.0, @protocol.CloudFileScope::Artifact)
       } else if ctx.root() is Some(root) &&
-        @resource.relative_to(file, root) is Some(relative) &&
-        !relative.0.is_empty() {
+        @resource.relative_file_to(file, root) is Some(relative) {
         (relative.0, @protocol.CloudFileScope::Workspace)
       } else {
         return (@cmd.none, self)
@@ -169,12 +152,11 @@ fn Model::workspace_file(self : Model, path : String) -> @common.Uri? {
       @resource.join_relative(root, Relative(normalized))
     }
   }
-  if @resource.relative_to(file, root) is Some(relative) && !relative.is_root() {
+  if @resource.relative_file_to(file, root) is Some(_) {
     return Some(file)
   }
   if artifact_root is Some(artifact_root) &&
-    @resource.relative_to(file, artifact_root) is Some(relative) &&
-    !relative.is_root() {
+    @resource.relative_file_to(file, artifact_root) is Some(_) {
     return Some(file)
   }
   if self.host_session_artifact_root(file) is Some(_) {

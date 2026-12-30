@@ -90,6 +90,7 @@ async fn run_case(executable : String, decision~ : String) -> Unit {
                 "description": "Delete notes.txt outside the workspace",
                 "escalated": true,
                 "source": (
+                  // language = mbtx
                   #|---
                   #|import { "moonbitlang/core/async/fs", "moonbitlang/core/env" }
                   #|---

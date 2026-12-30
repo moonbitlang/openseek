@@ -67,6 +67,7 @@ internal fun ConsoleSkillsBarOverlay(
                     onAction = onContentAction,
                     onOpenUrl = onOpenUrl,
                     excludeNavigation = true,
+                    skillsContent = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

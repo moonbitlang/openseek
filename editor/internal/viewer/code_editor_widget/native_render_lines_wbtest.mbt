@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn install_native_render_lines_test_dom() -> Unit =
   #| () => {
   #|   globalThis.__nativeRenderLinesOriginalDocument = globalThis.document;
@@ -29,6 +30,7 @@ extern "js" fn install_native_render_lines_test_dom() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn restore_native_render_lines_test_dom() -> Unit =
   #| () => {
   #|   globalThis.document = globalThis.__nativeRenderLinesOriginalDocument;

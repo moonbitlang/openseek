@@ -162,6 +162,16 @@ pub fn relative_to(uri : @common.Uri, root : @common.Uri) -> @pathx.Relative? {
 }
 
 ///|
+/// Return a relative path only for strict descendants of `root`. This URI
+/// check does not inspect the filesystem or determine the target's type.
+pub fn relative_file_to(
+  uri : @common.Uri,
+  root : @common.Uri,
+) -> @pathx.Relative? {
+  relative_to(uri, root).filter(path => !path.is_root())
+}
+
+///|
 /// The last path component used as a workspace label. A URI root has no
 /// basename, so retain its path spelling instead of substituting authority.
 pub fn label(uri : @common.Uri) -> String {

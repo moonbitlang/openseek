@@ -1,6 +1,7 @@
 ///|
 test "Tree retains ignored documentation alignment outside the visible hunk" {
   let original =
+    // language = moonbit
     #|/// original docs
     #|fn f() -> Int {
     #|  let x0 = 0

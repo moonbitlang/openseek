@@ -196,11 +196,13 @@ fn State::sync_office_selection(self : State, ctx : Ctx) -> State {
     self
   }
   let excel_copy_selection = state.pending_excel_selection(ctx)
-  {
-    ..state,
-    excel_copy_selection,
-    excel_copy_feedback: state.excel_copy_feedback.filter(feedback => {
-      excel_copy_selection == Some(feedback.preview)
-    }),
+  let excel_copy_feedback = state.excel_copy_feedback.filter(feedback => {
+    excel_copy_selection == Some(feedback.preview)
+  })
+  if excel_copy_selection == state.excel_copy_selection &&
+    excel_copy_feedback == state.excel_copy_feedback {
+    state
+  } else {
+    { ..state, excel_copy_selection, excel_copy_feedback, }
   }
 }

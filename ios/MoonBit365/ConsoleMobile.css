@@ -125,50 +125,19 @@ dialog:modal::backdrop { background: rgb(0 0 0 / 50%); }
     color: var(--color-text-secondary); font: -apple-system-body;
 }
 .settings-content :is(button, input, select, [role="switch"]),
-:is(#github-import-dialog, #project-picker-dialog, #schedules-dialog, #api-setup-dialog) :is(button, input, select) {
+:is(#project-picker-dialog, #schedules-dialog, #api-setup-dialog) :is(button, input, select) {
     min-height: var(--mobile-touch-size);
 }
-:is(#github-import-dialog, #project-picker-dialog) .picker-location-bar { flex-wrap: wrap; }
-#github-import-dialog .picker-location-bar:has(.toolbar-filter) {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--mobile-touch-size);
-}
-#github-import-dialog .picker-location-bar:has(.toolbar-filter) > * { min-width: 0; width: 100% !important; }
-#github-import-dialog .toolbar-filter { --rui-control-font-size: 16px; }
-/* The repository grid reserves space for a scrolling list even during authorization. */
-#github-import-dialog[open]:has(.form-section) {
-    display: block; height: fit-content; overflow-y: auto !important;
-}
-#github-import-dialog:has(.form-section) [data-slot="dialog-header"] {
-    min-height: 54px; box-sizing: border-box; padding-inline-end: 60px;
-}
-#github-import-dialog:has(.form-section) > form:has([data-slot="dialog-close"]) {
-    position: absolute !important; inset: 5px 5px auto auto !important; padding: 0; border: none;
-}
-#github-import-dialog:has(.form-section) [data-slot="dialog-close"] { min-width: 44px; }
-#github-import-dialog:has(.form-section) .picker-content > .dialog-content { padding: 8px 16px 0; }
-#github-import-dialog:has(.form-section) .picker-footer { display: none !important; }
-#github-import-dialog .form-section-title,
-#github-import-dialog .form-section:has(.form-row-controls button) .form-section-header,
-#github-import-dialog .form-row:not(.stack):has(button) .form-row-description:not(.danger) { display: none; }
-#github-import-dialog .form-row:not(.stack) {
-    flex-direction: row; align-items: center; min-height: 54px; padding: 5px 0;
-}
-#github-import-dialog .form-row:not(.stack) .form-row-controls { width: auto; }
-#github-import-dialog .form-row:not(.stack) .form-row-status:not(.danger) { display: none; }
-#github-import-dialog .form-row:not(.stack) button {
-    border-radius: 22px !important; background: var(--color-text-primary) !important;
-    color: var(--ios-grouped-canvas) !important;
-}
-:is(#github-import-dialog, #project-picker-dialog) :is(.picker-crumbs, .toolbar-filter, [data-slot="native-select"]) {
+#project-picker-dialog .picker-location-bar { flex-wrap: wrap; }
+#project-picker-dialog .picker-crumbs {
     --rui-input-background: transparent;
 }
-:is(#github-import-dialog, #project-picker-dialog) .picker-row { border-radius: 14px; font: -apple-system-body; }
-:is(#github-import-dialog, #project-picker-dialog) .picker-list-heading {
+#project-picker-dialog .picker-row { border-radius: 14px; font: -apple-system-body; }
+#project-picker-dialog .picker-list-heading {
     background: transparent;
     -webkit-backdrop-filter: var(--ios-blur);
     backdrop-filter: var(--ios-blur);
 }
-#github-import-dialog .picker-row-name { white-space: normal; overflow-wrap: anywhere; padding-block: 6px; }
 :is(#settings-dialog .settings-tab-list, #management-dialog .settings-tab-list, #skills-dialog .skills-toolbar)
     :where([data-slot="tabs-trigger"])[aria-selected="true"] {
     background: var(--ios-glass) !important; box-shadow: inset 0 0 0 1px var(--ios-edge), var(--ios-shadow);
@@ -317,9 +286,6 @@ html[data-ios-transfer-glass="shown"] dialog[data-seekmoon-transfer]:modal {
     html[data-document-toolbar] .content.panel-open > .editor.native-document {
         top: var(--document-toolbar-height);
         background: var(--color-bg-canvas);
-    }
-    html[data-document-toolbar="expanded"] .content.panel-open > .right-panel-toggle {
-        margin-top: var(--document-toolbar-height);
     }
 }
 

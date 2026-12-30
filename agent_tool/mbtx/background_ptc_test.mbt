@@ -26,6 +26,7 @@ async test "default PTC survives background handoff and persists job-owned edit 
         )
         let output = dispatch(definition, {
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
@@ -104,6 +105,7 @@ async test "stopping a background PTC job joins its active tool before reporting
         )
         let output = dispatch(definition, {
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
@@ -143,6 +145,7 @@ async test "explicit PTC opt-out preserves ordinary background execution" {
         let output = dispatch(definition, {
           "ptc": false,
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/core/async", "moonbitlang/core/env", "moonbitlang/core/json" }
             #|---
@@ -203,6 +206,7 @@ async test "background edits after foreground edits validate stale input and kee
         )
         let output = dispatch(background, {
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
@@ -227,6 +231,7 @@ async test "background edits after foreground edits validate stale input and kee
         )
         let output = dispatch(foreground, {
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
@@ -314,6 +319,7 @@ async test "successful process exit with an unfinished RPC is reported as a fail
         )
         let output = dispatch(definition, {
           "source": (
+            // language = mbtx
             #|---
             #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
             #|---
@@ -384,6 +390,7 @@ async test "handoff failure retains completed mutations and interrupts pending c
           ),
           {
             "source": (
+              // language = mbtx
               #|---
               #|import { "moonbitlang/openseek_tools@0.4.2" @tools, "moonbitlang/core/async" }
               #|---

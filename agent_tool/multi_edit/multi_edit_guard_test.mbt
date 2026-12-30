@@ -4,6 +4,7 @@
 /// from multi_edit_test.mbt.
 async fn write_guard_module(dir : String) -> String {
   let source =
+    // language = moonbit
     #|///|
     #|#deprecated("use `len` instead")
     #|pub fn length(xs : Array[Int]) -> Int {

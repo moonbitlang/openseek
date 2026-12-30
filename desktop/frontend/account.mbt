@@ -424,18 +424,13 @@ fn account_loaded(
   } else {
     @cmd.none
   }
-  // The Cloud skills mirror belongs to one account: drop the old one and read
-  // the new one, which the Cloud composer's `$` completion lists.
   let (skills_command, next) = if changed {
-    let next = { ..next, cloud_skills: [], }
-    (
-      next
-      .cloud_skills_access()
-      .map_or(@cmd.none, access => {
-        fetch_cloud_skills(dispatch, access, next.locale)
-      }),
-      next,
-    )
+    let next = next.retain_skill_libraries()
+    match next.cloud_skills_access() {
+      Some(access) => next.warm_skills(dispatch, Cloud(access))
+      None =>
+        (@cmd.custom_cmd(_ => @cloud_client.retain_skills_account(None)), next)
+    }
   } else {
     (@cmd.none, next)
   }

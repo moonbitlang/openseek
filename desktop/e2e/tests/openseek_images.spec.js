@@ -20,7 +20,6 @@ async function select(page) {
   const chooser = page.waitForEvent('filechooser');
   await page.locator('#composer-attach').click();
   await (await chooser).setFiles(image);
-  await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
   await expect(page.locator('.composer .mention-chip').filter({ hasText: 'two-colors.png' })).toBeVisible();
 }
 
@@ -30,7 +29,6 @@ async function paste(page) {
     transfer.items.add(new File([Uint8Array.from(atob(png), c => c.charCodeAt(0))], 'pasted.png', { type: 'image/png' }));
     target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
   }, png);
-  await page.getByRole('button', { name: 'Upload to workspace', exact: true }).click();
   await expect(page.locator('.composer .mention-chip').filter({ hasText: 'pasted.png' })).toBeVisible();
 }
 

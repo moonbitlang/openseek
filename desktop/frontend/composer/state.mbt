@@ -187,8 +187,10 @@ pub fn Draft::with_mention(self : Draft, mention : Mention) -> Draft {
 /// and carries no chips or images is a command — the TUI's `!` mode. The mode
 /// therefore survives navigation and draft recovery with the text, and
 /// deleting the `!` leaves it. Goal editing never is.
-fn Input::shell_command(self : Input, draft : Draft) -> String? {
-  guard self.shell is (ShellAvailable | ShellUnavailable) &&
+fn Input::shell_command(self : Input, entry : Entry, draft? : Draft) -> String? {
+  let draft = draft.unwrap_or(entry.draft)
+  guard entry.attachment_requests.is_empty() &&
+    self.shell is (ShellAvailable | ShellUnavailable) &&
     self.goal.draft is None &&
     draft.mentions.is_empty() &&
     draft.images.is_empty() &&
@@ -357,7 +359,7 @@ fn Input::completion_files(
   }
   (
     @files.Search(self.file_candidates, [], None).rank(trigger.query()),
-    self.file_index.loading(self.root is Some(_)),
+    self.file_index.loading(self.root() is Some(_)),
   )
 }
 
@@ -379,8 +381,12 @@ fn Entry::completion_for(
     SlashCommands(trigger) => Some(self.slash_completion(input, trigger))
     SkillMentions => {
       let items = [
-        for skill in input.installed_skills if skill.enabled &&
-        trigger.matches([skill.name, skill.description]) => {
+        for installation in input.installed_skills if installation.enabled &&
+        trigger.matches([
+          installation.skill.name,
+          installation.skill.description,
+        ]) => {
+          let skill = installation.skill
           CompletionItem::{
             label: "$\{skill.name}",
             choice: AddMention(
@@ -407,7 +413,8 @@ fn Entry::completion_for(
       }
     }
     Symbols => {
-      guard input.root is Some(_) &&
+      let root = input.root()
+      guard root is Some(_) &&
         (self.owner is Host(_) || input.cloud_access is Some(_)) else {
         return None
       }
@@ -420,14 +427,14 @@ fn Entry::completion_for(
         menu: Menu(
           items,
           loading=symbols.owner != Some(self.owner) ||
-            symbols.root != input.root ||
+            symbols.root != root ||
             symbols.query != trigger.query(),
           draft_without_token=trigger.draft_without_token(),
         ),
       })
     }
     Files => {
-      guard input.root is Some(_) else { return None }
+      guard input.root() is Some(_) else { return None }
       let items = files.map(file => CompletionItem::{
         label: file.name,
         choice: AddMention(

@@ -23,14 +23,26 @@ fn @deepseek.Model::label(self : @deepseek.Model) -> String {
 }
 
 ///|
-/// Whether this Desktop model exposes the no/high/max reasoning selector.
-fn @deepseek.Model::supports_reasoning(self : @deepseek.Model) -> Bool {
+/// The OpenSeek reasoning tiers a model exposes in the composer selector.
+/// DeepSeek Flash supports all four tiers; DeepSeek Pro omits `Low`; GLM
+/// cannot disable thinking so its lowest supported tier is `Low`.
+fn @deepseek.Model::supported_thinking_levels(
+  self : @deepseek.Model,
+) -> Array[@protocol.Thinking] {
   match self {
-    Deepseek(_) | Glm(_) => true
+    Deepseek(V4Flash) => [ThinkingOff, ThinkingLow, ThinkingHigh, ThinkingMax]
+    Deepseek(V4Pro) => [ThinkingOff, ThinkingHigh, ThinkingMax]
+    Glm(_) => [ThinkingLow, ThinkingHigh, ThinkingMax]
     // A user entry's own flag decides whether its reasoning control shows;
     // the model alone cannot answer for an endpoint this build never saw.
-    Kimi(_) | Custom(_, ..) => false
+    Kimi(_) | Custom(_, ..) => []
   }
+}
+
+///|
+/// Whether this Desktop model exposes the OpenSeek reasoning selector.
+fn @deepseek.Model::supports_reasoning(self : @deepseek.Model) -> Bool {
+  !self.supported_thinking_levels().is_empty()
 }
 
 ///|
@@ -42,6 +54,9 @@ fn @protocol.Thinking::label(
     (SimplifiedChinese, ThinkingOff) => "关闭"
     (TraditionalChinese, ThinkingOff) => "關閉"
     (Japanese, ThinkingOff) => "オフ"
+    (SimplifiedChinese, ThinkingLow) => "低"
+    (TraditionalChinese, ThinkingLow) => "低"
+    (Japanese, ThinkingLow) => "低"
     (SimplifiedChinese, ThinkingHigh) => "高"
     (TraditionalChinese, ThinkingHigh) => "高"
     (Japanese, ThinkingHigh) => "高"
@@ -50,6 +65,8 @@ fn @protocol.Thinking::label(
     (Japanese, ThinkingMax) => "最大"
     (English, ThinkingOff) => "Off"
     (Spanish, ThinkingOff) => "Desactivado"
+    (English, ThinkingLow) => "Low"
+    (Spanish, ThinkingLow) => "Bajo"
     (English, ThinkingHigh) => "High"
     (Spanish, ThinkingHigh) => "Alto"
     (English, ThinkingMax) => "Max"
@@ -58,23 +75,18 @@ fn @protocol.Thinking::label(
 }
 
 ///|
-/// GLM cannot turn thinking off: the shared lowest wire choice becomes its
-/// `low` effort, so the chip must not promise an unavailable Off state.
-fn @protocol.Thinking::label_for_model(
+/// Normalize a reasoning choice to a tier `model` actually supports:
+/// - GLM cannot disable thinking, so legacy `ThinkingOff` maps to `ThinkingLow`.
+/// - DeepSeek Pro does not expose `ThinkingLow`, so `ThinkingLow` keeps
+///   thinking enabled at `ThinkingHigh`.
+fn @protocol.Thinking::for_model(
   self : @protocol.Thinking,
   model : @deepseek.Model,
-  locale~ : @i18n.Locale = English,
-) -> String {
-  if model is Glm(_) && self is ThinkingOff {
-    match locale {
-      SimplifiedChinese => "低"
-      TraditionalChinese => "低"
-      Japanese => "低"
-      English => "Low"
-      Spanish => "Bajo"
-    }
-  } else {
-    self.label(locale~)
+) -> @protocol.Thinking {
+  match (model, self) {
+    (Glm(_), ThinkingOff) => ThinkingLow
+    (Deepseek(V4Pro), ThinkingLow) => ThinkingHigh
+    (_, thinking) => thinking
   }
 }
 
@@ -86,7 +98,7 @@ fn @deepseek.Model::thinking(
   reasoning : @protocol.Thinking,
 ) -> @protocol.Thinking? {
   if self.supports_reasoning() {
-    Some(reasoning)
+    Some(reasoning.for_model(self))
   } else {
     None
   }
@@ -852,9 +864,6 @@ priv struct Conversation {
   // component until submission.
   mentions : Array[Mention]
   images : Array[@composer.Image]
-  // Unsent non-literal PDF edits accumulated in the preview panel for
-  // Typst-backed PDFs, prepended invisibly to the next submitted prompt.
-  pdf_manual_edits : Array[@mention_context.PdfManualEdit]
   // Whether the component-local composer currently holds unsent writing.
   // Only empty/non-empty transitions update this flag; the text itself stays
   // outside the root Model. It lets each workspace retain its single unsent
@@ -1051,7 +1060,6 @@ priv struct PendingPrompt {
   draft : String
   mentions : Array[Mention]
   images : Array[@composer.Image]
-  pdf_manual_edits : Array[@mention_context.PdfManualEdit]
 }
 
 ///|
@@ -1275,6 +1283,8 @@ priv struct ApprovalMirror {
 #derive(Eq)
 priv struct Workspace {
   uri : @common.Uri
+  name : String
+  missing : Bool
   // This workspace's worktree registry rows, refreshed with the project list
   // and replaced wholesale by `worktree.changed`. `None` until the first
   // authoritative list or broadcast arrives on this connection.
@@ -1289,10 +1299,17 @@ priv struct Workspace {
 ///|
 fn Workspace::Workspace(
   uri : @common.Uri,
+  name? : String,
   worktrees? : WorkspaceWorktrees,
   settings? : WorkspaceSettings,
 ) -> Workspace {
-  { uri, worktrees, settings, }
+  {
+    uri,
+    name: name.unwrap_or_else(() => @resource.label(uri)),
+    missing: false,
+    worktrees,
+    settings,
+  }
 }
 
 ///|
@@ -1301,6 +1318,7 @@ fn Workspace::Workspace(
 /// own host); the multi-device console renders one sidebar group per entry.
 #derive(Eq)
 priv struct DeviceState {
+  connectors : @connectors.State
   questions : @user_questions.Model
   approval_snapshot : ApprovalMirror?
   // The channel this state mirrors.
@@ -1364,7 +1382,7 @@ priv struct DeviceState {
   // A live run named a store before workspace.list could identify it.
   retry_runs_after_catalog : Bool
   // Latest registry broadcast while the host's store metadata is in flight.
-  projects_before_list : (Array[@common.Uri], Result[@common.Uri, String]?)?
+  projects_before_list : (Array[Workspace], Result[@common.Uri, String]?)?
   chat_root : Result[@common.Uri, String]?
   // Host-issued session store identifier. It is never a registered project or a file root.
   conversation_workspace : @common.Uri?
@@ -1442,6 +1460,7 @@ fn empty_device_state(
   online~ : Bool = true,
 ) -> DeviceState {
   {
+    connectors: @connectors.State::empty(),
     channel,
     online,
     bridge: Connecting,
@@ -1910,19 +1929,14 @@ priv struct Model {
   // Destination identities and history; page data stays in its owning state.
   navigation : AppNavigation
   navigation_initial : String?
-  // The Skills page's own state — the registry catalog, the search filter,
-  // in-flight actions, the last failure — which only that page can see.
   schedules : SchedulePage
-  connectors : @connectors.State
   cloud_connectors : @connectors.State
   skills : @skills.State
-  // The focused host's skills library. Root-owned rather than page-owned
-  // because the composer's `$` completion reads the same list, which is why
-  // it refreshes on connect instead of when the Skills page opens.
-  installed_skills : Array[@skills.InstalledItem]
-  // The signed-in account's Cloud skills library, mirrored for the same two
-  // readers: the Skills page and the Cloud composer's `$` completion.
-  cloud_skills : Array[@skills.InstalledItem]
+  // The page and Composer may select different libraries but never own
+  // separate copies of the same library.
+  skill_snapshots : Array[SkillSnapshot]
+  skill_read_generation : Int32
+  skill_reads : Array[SkillRead]
   // Advances only when navigation changes which composer is visible. Local
   // component entries use it to dismiss an old completion menu while keeping
   // each conversation's unsent draft; textarea edits never touch this field or
@@ -1940,6 +1954,8 @@ priv struct Model {
   // request so overlay z-ordering and modal exclusions stay synchronous.
   quick_open : QuickOpenSession?
   quick_open_seq : Int32
+  page_find : PageFindSession?
+  page_find_seq : Int32
   // Every git probe's request number, minted here rather than per conversation
   // because a conversation archived and reopened is a *new* record, so a
   // counter living on it restarts at zero and hands the old checkout's
@@ -1962,6 +1978,9 @@ priv struct Model {
   // `fileeditor` package; this model only carries its state and routes
   // `FileEditor` messages to it.
   file_panel : @fileeditor.State
+  // Advances only when the editor opens or refocuses a resource. A navigation
+  // can instead start a Host lookup or open a browser without showing a file.
+  editor_open_sequence : Int32
   // A saved Changes jump can precede the first Review inventory load.
   pending_review_context : PendingReviewContext?
   // The browser subsystem behind the dock's Browser tabs: per-page address
@@ -2041,23 +2060,21 @@ priv enum AccountLogin {
 }
 
 ///|
-/// Set when the picker's confirm sends `workspace.add`, then settled in two
-/// phases because focusing needs two facts that arrive on two channels in
-/// either order. The add's own reply is the causal answer to *which*
-/// registry row is ours (realpath can respell the picked directory): it
-/// fills `resolved`. The fenced registry snapshots own the sidebar list, so
-/// the focus itself — activate, fresh chat, scroll into view — waits until
-/// a snapshot actually contains the resolved row.
+/// One foreground project choice. Navigation cancels the intent to focus,
+/// not the underlying import or folder registration.
 #derive(Eq)
-priv struct ProjectAdoption {
-  channel : @interop.ChannelId
-  // The exact host path sent to `workspace.add`, used to pair its causal
-  // reply without routing through URI canonicalization.
-  requested : String
-  // Frontend identity for matching the canonical registry snapshot.
-  picked : @common.Uri
-  known : Array[@common.Uri]
-  resolved : @common.Uri?
+priv enum ProjectAdoption {
+  Importing(GithubImportContext)
+  Registering(@interop.ChannelId, requested~ : String)
+  AwaitingCatalog(@interop.ChannelId, @common.Uri)
+}
+
+///|
+fn ProjectAdoption::host(self : ProjectAdoption) -> @interop.ChannelId? {
+  match self {
+    Importing(context) => context.host
+    Registering(channel, ..) | AwaitingCatalog(channel, _) => Some(channel)
+  }
 }
 
 ///|
@@ -2195,6 +2212,8 @@ priv enum Msg {
     target~ : @quick_open.Accepted,
   )
   QuickOpenDismissed(seq~ : Int32)
+  FindRequested
+  ClosePageFind
   // Every custom select shares one popup state. A toggle can switch directly
   // between controls; dismissal is separate and idempotent so a click can
   // close the menu and continue to its original target.
@@ -2245,11 +2264,7 @@ priv enum Msg {
   AccountPreferencesChanged(Bool)
   RetryAccountPreferences
   AccountPreferencesLoaded(Int32, Result[Bool, @cloud_client.Failure])
-  // A Cloud skills library read, fenced by the access it was issued with.
-  CloudSkillsLoaded(
-    @cloud_client.Access,
-    Result[Array[@skills.InstalledItem], String],
-  )
+  SkillsReadDone(Int32, Result[SkillSnapshot, String])
   CloudSkillsExpired(@cloud_client.Access)
   CloudArtifactExpired(@cloud_client.Access)
   WebPush(@web_push.Msg)
@@ -2332,9 +2347,8 @@ priv enum Msg {
   CloseSkills
   InvokeSkillsToolbar(@skills.ToolbarPage, String)
   // Everything the Skills page does with itself once it is open.
-  Connectors(@connectors.Msg)
+  Connectors(ConnectorOwner, @connectors.Msg)
   RefreshConnectors
-  CloudConnectors(Int32, @connectors.Msg)
   Skills(@skills.Msg)
   Send
   UserQuestions(
@@ -2626,6 +2640,7 @@ priv enum Msg {
   // Terminal UI, host notifications, and xterm callbacks share one root-owned
   // state machine.
   ToggleTerminal
+  WorkspacePrepared(@interop.ConversationKey)
   TerminalPanelAction(@terminal.PanelAction)
   TerminalCommand(@terminal.Command)
   TerminalCommandFinished(
@@ -2636,6 +2651,7 @@ priv enum Msg {
   )
   TerminalCommandNotStarted(shell~ : String, message~ : String)
   TerminalInputFailed(message~ : String)
+  TerminalLinkActivated(url~ : String)
   /// Run `!` command `id` in a terminal tab of its conversation's workspace.
   /// `attempt` counts the retries while that checkout is still loading.
   RunShellCommand(
@@ -2711,17 +2727,7 @@ priv enum DeviceMsg {
   // A `settings.balance` reply (or its transport failure, folded into
   // `BalanceFailed`); only the newest request's reply is applied.
   ApiBalanceLoaded(@protocol.ApiBalanceReply, request~ : Int32)
-  // A `skills.installed` reply is channel-scoped just like the invalidation
-  // that prompted it. Only the currently focused host may replace the
-  // page's library mirror.
-  InstalledSkillsLoaded(
-    Array[@skills.InstalledItem],
-    builtin_errors~ : Array[@protocol.BuiltinSkillError],
-  )
-  InstalledSkillsFailed(String)
-  // Another client changed this host's library; the focused client re-reads
-  // it so the Skills page and `$` completion share the new contents.
-  SkillsChanged
+  SkillsChanged(@protocol.SkillChange)
   // The steer RPC failed before its outcome was known. Whether the host took
   // it is unknowable here, so the queue entry ends rather than being guessed
   // at.
@@ -2849,7 +2855,8 @@ priv enum DeviceMsg {
   // generations are required: reconnect rejects a dead socket, while request
   // generation rejects an older reply from the current connection.
   ProjectsLoaded(
-    Array[@common.Uri],
+    Array[Workspace],
+    missing~ : Array[@common.Uri],
     conversation_workspace~ : @common.Uri?,
     chat_root~ : Result[@common.Uri, String]?,
     connection_generation~ : Int32,
@@ -2867,14 +2874,9 @@ priv enum DeviceMsg {
   )
   // The host's canonical post-commit registry broadcast. Every client adopts
   // the same list in durable write order and invalidates older list replies.
-  ProjectsChanged(Array[@common.Uri], chat_root~ : Result[@common.Uri, String]?)
-  // Our own `workspace.add`'s reply: the canonical list right after the
-  // commit, produced under the registry lock. `added` echoes the request's
-  // directory, pairing the reply with the confirm that sent it — a reply
-  // for a superseded confirm must not resolve the current pending. It only
-  // resolves identity and never touches the fenced list state; an empty
-  // list means the reply could not be read as resources.
-  ProjectAddCommitted(added~ : String, paths~ : Array[@common.Uri])
+  ProjectsChanged(Array[Workspace], chat_root~ : Result[@common.Uri, String]?)
+  // Pair the canonical project with the request that registered it.
+  ProjectAddCommitted(requested~ : String, Workspace)
   ProjectFailed(String)
   ProjectReorderFailed(
     message~ : String,
@@ -3134,7 +3136,6 @@ fn empty_conversation(
     task: "",
     images: [],
     mentions: [],
-    pdf_manual_edits: [],
     composer_draft_present: false,
     workflows: [],
     run: NoRun(ended=None),
@@ -3270,7 +3271,7 @@ fn initial_model(
     conversation_approval_modes: [],
     pinned_conversations: [],
     openseek_reasoning: ThinkingHigh,
-    glm_reasoning: ThinkingOff,
+    glm_reasoning: ThinkingLow,
     openai_oauth_reasoning: None,
     max_steps: DefaultMaxSteps,
     cloud_followup_behavior: FollowupSteer,
@@ -3370,20 +3371,23 @@ fn initial_model(
       Some(navigation_initial_path(login_return_to, page_device))
     },
     schedules: SchedulePage::empty(),
-    connectors: @connectors.State::empty(),
     cloud_connectors: @connectors.State::empty(),
     skills: @skills.State::empty(),
-    installed_skills: [],
-    cloud_skills: [],
+    skill_snapshots: [],
+    skill_read_generation: 0,
+    skill_reads: [],
     composer_context_generation: 0,
     select_menu: None,
     composer_entry_changes: [],
     quick_open: None,
     quick_open_seq: 0,
+    page_find: None,
+    page_find_seq: 0,
     git_request_generation: 0,
     git_details_open: false,
     docks: Map([]),
     file_panel: @fileeditor.State::empty(),
+    editor_open_sequence: 0,
     pending_review_context: None,
     preview: @preview.State::empty(),
     browser_chrome: @browser_chrome.State(),
@@ -3628,10 +3632,28 @@ fn DeviceState::with_workspaces(
   self : DeviceState,
   uris : Array[@common.Uri],
 ) -> DeviceState {
-  let workspaces = uris.map(uri => {
-    match self.workspace(uri) {
-      Some(ws) => ws
-      None => Workspace(uri)
+  {
+    ..self,
+    workspaces: uris.map(uri => {
+      self.workspace(uri).unwrap_or_else(() => Workspace(uri))
+    }),
+  }
+}
+
+///|
+fn DeviceState::with_catalog(
+  self : DeviceState,
+  projects : Array[Workspace],
+  missing? : Array[@common.Uri],
+) -> DeviceState {
+  let workspaces = projects.map(project => {
+    let ws = match self.workspace(project.uri) {
+      Some(old) => { ..old, name: project.name, }
+      None => project
+    }
+    match missing {
+      Some(paths) => { ..ws, missing: paths.contains(ws.uri), }
+      None => ws
     }
   })
   { ..self, workspaces, }
@@ -3639,12 +3661,31 @@ fn DeviceState::with_workspaces(
 
 ///|
 /// Keep the selected conversation group or project. A fresh connection
-/// still opens the first registered project when one is available.
+/// still opens the first available project.
 fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
   match self.active_store {
-    Some(project) => Some(project)
-    None => self.workspaces.get(0).map(ws => ws.uri)
+    Some(project) =>
+      if self.project_missing(project) {
+        None
+      } else {
+        Some(project)
+      }
+    None =>
+      self.workspaces.iter().find_first(ws => !ws.missing).map(ws => ws.uri)
   }
+}
+
+///|
+fn DeviceState::project_missing(self : DeviceState, uri : @common.Uri) -> Bool {
+  self.workspace(uri) is Some({ missing: true, .. })
+}
+
+///|
+/// A draft can already be open when the project is deleted in another app.
+fn Model::draft_project_missing(self : Model, conv : Conversation) -> Bool {
+  self.device_state(conv.device) is Some(dev) &&
+  dev.project_missing(conv.store()) &&
+  self.conversation_is_new_chat(conv)
 }
 
 ///|
@@ -3653,12 +3694,13 @@ fn DeviceState::target_store(self : DeviceState) -> @common.Uri? {
 fn DeviceState::draft_store(self : DeviceState) -> @common.Uri? {
   if self.active_store is Some(project) &&
     self.has_session_store(project) &&
+    !self.project_missing(project) &&
     !self.is_chat_workspace(project) {
     return Some(project)
   }
   self.workspaces
   .iter()
-  .find_first(ws => !self.is_chat_workspace(ws.uri))
+  .find_first(ws => !ws.missing && !self.is_chat_workspace(ws.uri))
   .map(ws => ws.uri)
 }
 
@@ -3690,16 +3732,10 @@ fn Model::cloud_skills_access(self : Model) -> @cloud_client.Access? {
 /// accounts are excluded by the current list of authorized libraries.
 fn Model::skills_input(self : Model) -> @skills.Input {
   let choices = self.skills_library_choices()
-  if self.skills.selection() is Some(selected) &&
-    choices.any(choice => choice.value == selected.library) {
-    return {
-      library: selected.library,
-      installed: selected.installed,
-      choices,
-      locale: self.locale,
-    }
-  }
-  let library = if self.cloud_skills_access() is Some(access) &&
+  let library = if self.skills.selection() is Some(selected) &&
+    choices.any(choice => choice.value == selected) {
+    selected
+  } else if self.cloud_skills_access() is Some(access) &&
     (!self.has_host() || self.selected_conversation is Some(CloudSelection(..))) {
     @skills.Cloud(access)
   } else {
@@ -3710,13 +3746,13 @@ fn Model::skills_input(self : Model) -> @skills.Input {
   } else {
     choices.get(0).map(choice => choice.value).unwrap_or(library)
   }
+  let snapshot = self.skill_snapshot(library)
   {
     library,
-    installed: match library {
-      Cloud(_) => self.cloud_skills
-      Host(channel) if channel == self.focused => self.installed_skills
-      Host(_) => []
-    },
+    installed: snapshot.map_or([], s => s.items),
+    available_skills: snapshot.map_or([], s => s.available_skills),
+    catalog_error: snapshot.bind(s => s.catalog_error),
+    refreshing: self.skill_reads.any(read => read.library == library),
     choices,
     locale: self.locale,
   }
@@ -3982,24 +4018,28 @@ fn Model::align_new_chats_with_provider(
 
 ///|
 /// The reasoning `conv`'s next operation runs with: its own when it has one,
-/// otherwise the page's preference for its model's family.
+/// otherwise the page's preference for its model's family, normalized to a tier
+/// supported by `conv.engine_model`.
 fn Model::conversation_reasoning(
   self : Model,
   conv : Conversation,
 ) -> @protocol.Thinking {
-  conv.reasoning.unwrap_or_else(() => self.reasoning_for(conv.engine_model))
+  conv.reasoning
+  .unwrap_or_else(() => self.reasoning_for(conv.engine_model))
+  .for_model(conv.engine_model)
 }
 
 ///|
-/// The reasoning preference for one model family. GLM's `ThinkingOff` wire
-/// value is translated by the engine to its lowest supported effort (`low`).
+/// The reasoning preference for one model family, normalized to a tier
+/// supported by `engine_model`.
 fn Model::reasoning_for(
   self : Model,
   engine_model : @deepseek.Model,
 ) -> @protocol.Thinking {
   match engine_model {
-    Glm(_) => self.glm_reasoning
-    Deepseek(_) | Kimi(_) | Custom(_, ..) => self.openseek_reasoning
+    Glm(_) => self.glm_reasoning.for_model(engine_model)
+    Deepseek(_) | Kimi(_) | Custom(_, ..) =>
+      self.openseek_reasoning.for_model(engine_model)
   }
 }
 
@@ -4795,8 +4835,10 @@ fn Model::conversation_by_pending_steer(
 /// the current task supplies the identity and checkout needed by the host.
 /// Rendering and read acknowledgment must agree on whether it covers a chat.
 fn Model::file_panel_visible(self : Model) -> Bool {
-  (!self.cloud_selected() || file_ctx(self).cloud_files is Some(_)) &&
-  self.right_panel_open
+  guard self.right_panel_open else { return false }
+  guard self.cloud_selected() else { return true }
+  let ctx = file_ctx(self)
+  ctx.cloud_files is Some(_) || ctx.previewing_attachment()
 }
 
 ///|
@@ -4962,6 +5004,13 @@ fn Conversation::store(self : Conversation) -> @common.Uri {
 ///|
 fn Conversation::project(self : Conversation) -> @common.Uri? {
   self.checkout.location.project_id().map(_ => self.store())
+}
+
+///|
+/// Standalone sessions live beside the host's workspaces directory.
+fn Conversation::standalone_store(self : Conversation) -> @common.Uri? {
+  guard self.checkout.location.is_independent() else { return None }
+  Some(@common.ext_uri.dirname(self.store()))
 }
 
 ///|
@@ -5249,7 +5298,6 @@ fn Conversation::restore_submission(
   draft : String,
   submitted_mentions : Array[Mention],
   submitted_images : Array[@composer.Image],
-  submitted_pdf_edits~ : Array[@mention_context.PdfManualEdit] = [],
 ) -> Conversation {
   let task = if self.task.is_empty() {
     draft
@@ -5259,17 +5307,7 @@ fn Conversation::restore_submission(
     draft + "\n\n" + self.task
   }
   let mentions = [..submitted_mentions, ..self.mentions]
-  let pdf_manual_edits = @mention_context.compose_pdf_manual_edits(
-    submitted_pdf_edits,
-    self.pdf_manual_edits,
-  )
-  {
-    ..self,
-    task,
-    mentions,
-    images: [..submitted_images, ..self.images],
-    pdf_manual_edits,
-  }
+  { ..self, task, mentions, images: [..submitted_images, ..self.images], }
 }
 
 ///|
@@ -5286,15 +5324,11 @@ fn Conversation::reject_steer(
     if input.matches_receipt(submission_id, run_id) {
       let pending_steers = self.pending_steers.copy()
       let _ = pending_steers.remove(index)
-      let (submitted_pdf_edits, _) = @mention_context.split_pdf_manual_edits(
-        input.content,
-      )
       return (
         { ..self, pending_steers, }.restore_submission(
           input.draft,
           input.mentions,
           input.images,
-          submitted_pdf_edits~,
         ),
         true,
       )
@@ -5319,12 +5353,7 @@ fn Conversation::reject_pending_prompt(
     {
       ..self.without_provisional_prompt(pending.submission_id),
       pending_prompt: None,
-    }.restore_submission(
-      pending.draft,
-      pending.mentions,
-      pending.images,
-      submitted_pdf_edits=pending.pdf_manual_edits,
-    ),
+    }.restore_submission(pending.draft, pending.mentions, pending.images),
     true,
   )
 }

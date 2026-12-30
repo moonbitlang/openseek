@@ -6,6 +6,7 @@
 }
 
 .transcript {
+  anchor-name: --find-anchor-transcript;
   /* Shell animation, drag-resize, and native titlebar values are unused here.
      Stop their changes from invalidating styles throughout a long conversation. */
   --native-titlebar-left: initial;
@@ -1246,15 +1247,12 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   border: none;
   background: none;
   font: inherit;
-  font-family: var(--font-family-mono);
-  font-size: 0.92em;
   text-align: left;
   cursor: pointer;
   vertical-align: baseline;
 }
 
 .file-link .inline-code {
-  font-size: inherit;
   color: var(--color-accent);
   text-decoration: none;
 }
@@ -1593,7 +1591,7 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
 .msg-content.markdown .chat-excerpt-card .chat-excerpt-body:has(> .excerpt-code) { padding: 8px 0; }
 
 .msg-content.markdown .excerpt-code {
-  font-family: var(--font-family-code, var(--font-family-mono));
+  font-family: var(--font-family-mono);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-relaxed);
   overflow-x: auto;

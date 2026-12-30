@@ -187,7 +187,7 @@ fn Model::quote_replied(
     )
   }
   // A `!` draft is a shell command; a reply appended to it would run as one.
-  guard input.shell_command(entry.draft) is None else {
+  guard input.shell_command(entry) is None else {
     return (self, reply.declined)
   }
   let insertion = match reply.content {

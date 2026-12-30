@@ -473,7 +473,7 @@ async test "scheduled CLI writes bounded-memory logs and settles an independent 
   assert_true(@gitx.is_linked_worktree(runtime.resolve()))
   let directory_notifications : Array[Array[String]] = []
   service.execute(first, on_workspaces=paths => {
-    directory_notifications.push(paths)
+    directory_notifications.push(paths.map(project => project.id.0))
   })
   assert_eq(directory_notifications.length(), 1)
   assert_true(

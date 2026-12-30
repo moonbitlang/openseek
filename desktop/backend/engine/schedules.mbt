@@ -238,7 +238,7 @@ pub async fn Schedules::run(
   self : Schedules,
   on_run_changed~ : (@protocol.ScheduleRun) -> Unit,
   sink~ : EventSink,
-  on_workspaces~ : (Array[String]) -> Unit,
+  on_workspaces~ : (Array[@protocol.Project]) -> Unit,
 ) -> Unit {
   @async.with_task_group(group => {
     for ;; {

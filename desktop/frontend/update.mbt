@@ -53,10 +53,7 @@ fn focus_channel(
     !model.ssh_online(id) {
     @cmd.none
   } else if model.device_state(channel) is Some(dev) {
-    @cmd.batch([
-      fetch_host_settings(dispatch, channel, dev.connection_generation),
-      fetch_installed_skills(dispatch, channel),
-    ])
+    fetch_host_settings(dispatch, channel, dev.connection_generation)
   } else if channel == @interop.ChannelId::Local {
     // Inert Local: a browser console whose required device is unavailable
     // (the desktop window always holds its Local channel, so it never gets
@@ -106,7 +103,6 @@ fn focus_channel(
     selected_conversation: None,
     conversation_load_failure: None,
     loading_conversation: None,
-    installed_skills: [],
     // The old HostConnection is already parked. Preserve the remaining
     // owner/root state until the post-dispatch sync retires its file-index
     // cache and re-roots against the newly focused host.
@@ -119,6 +115,12 @@ fn focus_channel(
   let focused = next
     .receive_default_prompt()
     .align_new_chats_with_provider(channel)
+  let (skills_cmd, focused) = if focused.device_state(channel)
+    is Some({ bridge: Connected, .. }) {
+    focused.warm_skills(dispatch, Host(channel))
+  } else {
+    (@cmd.none, focused)
+  }
   let (balance_cmd, focused) = focused.refresh_api_balance(
     dispatch,
     force=false,
@@ -127,6 +129,7 @@ fn focus_channel(
     @cmd.batch([
       @dialog.close("worktree-archive-dialog"),
       focus_cmd,
+      skills_cmd,
       unwatch_cmd,
       catalogs_cmd,
       balance_cmd,
@@ -414,26 +417,21 @@ fn adopt_projects(
   dispatch : @cmd.Emit[Msg],
   channel : @interop.ChannelId,
   model : Model,
-  paths : Array[@common.Uri],
+  projects : Array[Workspace],
+  missing? : Array[@common.Uri],
   refresh_archived~ : Bool = true,
 ) -> (@cmd.Cmd, Model) {
   guard model.device_state(channel) is Some(dev) else {
     return (@cmd.none, model)
   }
   // Retired standalone chats remain on disk, outside the project catalog.
-  let paths = paths.filter(path => !dev.is_chat_workspace(path))
-  // A pending add whose reply already resolved its registry row waits here
-  // for that row to exist: the snapshot that contains it consumes the
-  // pending and focuses. A snapshot without the row leaves it waiting —
-  // a list read begun before our commit is still current-generation and
-  // must not eat the focus the commit broadcast is about to deliver. An
-  // unresolved pending stays untouched too: a snapshot alone cannot say
-  // which row is ours (another client's commit broadcasts through this
-  // same path), so it must never be guessed from one.
-  let (focus_target, model) = match model.pending_project_adoption {
-    Some(pending) if pending.channel == channel &&
-      pending.resolved is Some(target) &&
-      paths.contains(target) =>
+  let projects = projects.filter(project => !dev.is_chat_workspace(project.uri))
+  let paths = projects.map(project => project.uri)
+  // Only the commit reply can identify our project. A catalog alone
+  // cannot distinguish our add from another client's.
+  let (focus_target, model) = match model.awaited_project(channel) {
+    Some(target) if paths.contains(target) &&
+      !(missing is Some(roots) && roots.contains(target)) =>
       (Some(target), { ..model, pending_project_adoption: None, })
     _ => (None, model)
   }
@@ -531,7 +529,7 @@ fn adopt_projects(
   }
   let (refresh_cmd, next) = request_sessions_refresh(dispatch, channel, {
     ..model.replace_device({
-      ..dev.with_workspaces(paths),
+      ..dev.with_catalog(projects, missing?),
       sessions,
       archived,
       project_catalog: Some(Ok(())),
@@ -863,12 +861,9 @@ fn conversation_relative(
     // workspace-relative interpretation.
     return Some(Relative(path))
   }
-  if model.conversation_root(conv) is Some(root) &&
-    @resource.relative_to(absolute, root) is Some(rest) &&
-    !rest.is_root() {
-    return Some(rest)
-  }
-  None
+  model
+  .conversation_root(conv)
+  .bind(root => @resource.relative_file_to(absolute, root))
 }
 
 ///|
@@ -1217,7 +1212,6 @@ fn apply_engine_event(
               draft: steer.draft,
               mentions: steer.mentions,
               images: steer.images,
-              pdf_manual_edits: [],
             })
           (None, Some(queued)) =>
             next.with_provisional_prompt({
@@ -1225,7 +1219,6 @@ fn apply_engine_event(
               draft: queued.content,
               mentions: [],
               images: queued.images,
-              pdf_manual_edits: [],
             })
           (None, None) => next
         }
@@ -1344,6 +1337,7 @@ fn file_ctx(model : Model) -> @fileeditor.Ctx {
     // stable owner lets an interrupted changed-file review resume after Repair
     // without ever treating the project root as a fallback checkout.
     owner: model.dock_owner(),
+    cloud_scheduled: model.scheduled_cloud_run(),
     cloud_overview_open: device_overview ||
     (
       model.overview_open &&
@@ -1872,6 +1866,7 @@ fn update_msg(
         .unwrap_or(model.openseek_reasoning)
       let glm_reasoning = glm_effort
         .bind(@protocol.Thinking::parse)
+        .map(thinking => thinking.for_model(Glm(G53)))
         .unwrap_or(model.glm_reasoning)
       let openai_oauth_reasoning = match openai_oauth_effort {
         Some(value) if !value.is_blank() =>
@@ -2364,8 +2359,8 @@ fn update_msg(
     }
     AccountPreferencesLoaded(request, result) =>
       account_preferences_loaded(dispatch, model, request, result)
-    CloudSkillsLoaded(access, result) =>
-      cloud_skills_loaded(dispatch, model, access, result)
+    SkillsReadDone(generation, result) =>
+      model.finish_skill_read(dispatch, generation, result)
     CloudSkillsExpired(access) | CloudArtifactExpired(access) =>
       if model.cloud_skills_access() == Some(access) {
         expire_account(dispatch, model)
@@ -2551,73 +2546,28 @@ fn update_msg(
           select_menu: None,
         },
       )
-    CloudConnectors(epoch, msg) => {
-      guard !model.is_domestic_web() &&
-        model.cloud.epoch == epoch &&
-        model.account is Some(account) else {
-        return (@cmd.none, model)
-      }
-      let (cmd, cloud_connectors) = @connectors.update(
-        dispatch.map(msg => CloudConnectors(epoch, msg)),
-        msg,
-        model.cloud_connectors,
-        cloud_token=account.token,
-        // Mobile presents the provider link next to the code. The local
-        // shell.openExternal bridge is only available on the desktop host.
-        open_external=url => {
-          if native_mobile_shell() {
-            @cmd.none
-          } else {
-            open_external_link(dispatch, url)
-          }
-        },
-      )
-      let reload = if model.github_import is Some({ connected: false, .. }) &&
-        msg
-        is Received(
-          _,
-          Some(id),
-          { authorization: None, error: None, connectors, },
-        ) &&
-        connectors.any(row => {
-          row.id == id && row.name == "github" && row.connected
-        }) {
-        dispatch(GithubImport(Refresh))
-      } else {
-        @cmd.none
-      }
-      (@cmd.batch([cmd, reload]), { ..model, cloud_connectors, })
-    }
+    Connectors(owner, msg) => update_connectors(dispatch, model, owner, msg)
     RefreshConnectors =>
       (
         @cmd.batch([
-          if model.is_desktop {
-            dispatch(Connectors(Refresh))
+          if model.is_desktop && model.device_state(Local) is Some(dev) {
+            dispatch(Connectors(dev.connector_owner(), Refresh))
           } else {
             @cmd.none
           },
           if !model.is_domestic_web() && model.account is Some(_) {
-            dispatch(CloudConnectors(model.cloud.epoch, Refresh))
+            dispatch(Connectors(Cloud(model.cloud.epoch), Refresh))
           } else {
             @cmd.none
           },
         ]),
         model,
       )
-    Connectors(msg) => {
-      let (cmd, connectors) = @connectors.update(
-        dispatch.map(msg => Connectors(msg)),
-        msg,
-        model.connectors,
-        open_external=url => open_external_link(dispatch, url),
-      )
-      (cmd, { ..model, connectors, })
-    }
     InvokeSettingsMCP(owner, action) => {
       guard model.native_settings_mcp() == Some(owner) else {
         return (@cmd.none, model)
       }
-      update_msg(dispatch, CloudConnectors(owner.cloud_epoch, action), model)
+      update_msg(dispatch, Connectors(Cloud(owner.cloud_epoch), action), model)
     }
     InvokeSettingsDevice(owner, action) => {
       // A tab switch or a roster update may already be queued ahead of the tap.
@@ -2953,29 +2903,15 @@ fn update_msg(
         model.skills_input(),
       )
       let model = { ..model, skills, }
-      match outcome {
-        // A settled skill operation changed a library the root owns; what
-        // the page shows must come from its source, not a client-side guess.
-        Some(LibraryChanged(library~)) =>
-          (
-            @cmd.batch([
-              page_cmd,
-              if model
-                .skills_library_choices()
-                .any(choice => choice.value == library && choice.available) {
-                fetch_skills_library(dispatch, library, model.locale)
-              } else {
-                @cmd.none
-              },
-            ]),
-            model,
-          )
-        Some(LibrarySelected(_)) => {
-          let (open_cmd, model) = open_skills_library(dispatch, model)
-          (@cmd.batch([page_cmd, open_cmd]), model)
-        }
-        None => (page_cmd, model)
+      let (cmd, model) = match outcome {
+        Some(LibraryChanged(library~, change~)) =>
+          model.apply_skill_change(dispatch, library, change)
+        Some(LibraryRefresh(library)) =>
+          model.read_skills(dispatch, library, refresh=true)
+        Some(LibrarySelected(_)) => open_skills_library(dispatch, model)
+        None => return (page_cmd, model)
       }
+      (@cmd.batch([page_cmd, cmd]), model)
     }
     Send => send_active_conversation(dispatch, model)
     CloudQuestions(account~, session~, task~, msg) => {
@@ -3141,7 +3077,6 @@ fn update_msg(
       }
     }
     NewChatIn(channel, workspace) => {
-      let model = { ..model, cloud_new_session_pending: false, }
       // A workspace owns at most one draft. Re-entering its compose action
       // reuses that workspace's existing draft until a turn begins; only when
       // none exists does it rotate a fresh session id.
@@ -3152,7 +3087,10 @@ fn update_msg(
         Some(project) => Some(project)
         None => dev.draft_store()
       }
-      guard target is Some(project) else { return (@cmd.none, model) }
+      guard target is Some(project) && !dev.project_missing(project) else {
+        return (@cmd.none, model)
+      }
+      let model = { ..model, cloud_new_session_pending: false, }
       if model.workspace_draft(channel, project) is Some(draft) {
         let already_active = model.screen is Chat &&
           !model.cloud_selected() &&
@@ -4070,35 +4008,15 @@ fn update_msg(
       let parsed = @common.Uri::parse(uri) catch {
         _ => return (@cmd.none, model)
       }
-      if model.cloud_selected() {
-        guard model.cloud_identity() is Some(owner) else {
-          return (@cmd.none, model)
-        }
-        let ctx = file_ctx(model)
-        guard ctx.owner == owner &&
-          ctx.cloud_files is Some(_) &&
-          ctx.root() is Some(workspace_root) &&
-          @resource.relative_to(parsed, workspace_root) is Some(relative) &&
-          !relative.is_root() else {
-          return (@cmd.none, model)
-        }
-        return open_cloud_relative(
-          dispatch,
-          model,
-          workspace_root,
-          relative,
-          None,
-        )
-      }
-      guard model.active_checkout() is Some(active) &&
-        active.placement is Some(placement) &&
-        placement.is_ready() &&
-        placement.checkout_root() is Some(workspace_root) &&
-        @resource.relative_to(parsed, workspace_root) is Some(relative) &&
-        !relative.is_root() else {
+      guard model.ready_workspace_root() is Some(root) &&
+        @resource.relative_file_to(parsed, root) is Some(relative) else {
         return (@cmd.none, model)
       }
-      request_open_workspace_path(dispatch, model, relative.0, None)
+      if model.cloud_selected() {
+        open_cloud_relative(dispatch, model, root, relative, None)
+      } else {
+        request_open_workspace_path(dispatch, model, relative.0, None)
+      }
     }
     RevealFile(path) => {
       guard model.active_checkout() is Some(active) &&
@@ -4514,6 +4432,8 @@ fn update_msg(
       (@cmd.batch([cmd, @browser_chrome.focus_address()]), model)
     }
     ExplorerRequested(mode) => open_explorer(dispatch, model, mode)
+    FindRequested => handle_find_requested(model)
+    ClosePageFind => handle_close_page_find(model)
     // The Workflows tab: opened like the explorer inventories, keeping the
     // right panel on screen with its launcher menu closed.
     // A subagent job's transcript opens like any session from the sidebar;
@@ -4693,6 +4613,18 @@ fn update_msg(
           (@cmd.none, model)
         }
       }
+    WorkspacePrepared(key) =>
+      match model.find_conversation(key.channel, key.session) {
+        Some(conv) if conv.checkout.location.is_independent() =>
+          handle_conversation_directory_request(
+            dispatch,
+            model,
+            conv,
+            recreate=false,
+            is_active=model.conversation_is_visible(key.channel, key.session),
+          )
+        _ => (@cmd.none, model)
+      }
     TerminalPanelAction(action) =>
       match action {
         @terminal.ToggleMaximized =>
@@ -4719,6 +4651,7 @@ fn update_msg(
           }
       }
     TerminalInputFailed(message~) => model.notify_error(dispatch, message)
+    TerminalLinkActivated(url~) => open_terminal_link(dispatch, model, url)
     TerminalCommandFinished(shell~, exit_code~, output~, truncated~) =>
       shell_command_finished(
         dispatch, model, shell, exit_code, output, truncated,
@@ -5043,7 +4976,7 @@ fn update_device_msg(
   match msg {
     ConversationDirectoryLoaded(session~, generation~, status) => {
       guard dev.directory_generation == generation &&
-        dev.directory_for(session) is Some(Checking) else {
+        dev.directory_for(session) is Some(Checking | Refreshing(_)) else {
         return (@cmd.none, model)
       }
       (
@@ -5054,32 +4987,6 @@ fn update_device_msg(
         }),
       )
     }
-    InstalledSkillsLoaded(items, builtin_errors~) => {
-      let shown = model.skills_input().library == Host(channel)
-      let model = {
-        ..model,
-        installed_skills: if channel == model.focused {
-          items
-        } else {
-          model.installed_skills
-        },
-        skills: model.skills.with_installed(Host(channel), items),
-      }
-      guard shown else { return (@cmd.none, model) }
-      let (cmd, skills) = model.skills
-        .with_builtin_errors(Host(channel), builtin_errors)
-        .sync_library(dispatch.map(msg => Skills(msg)), model.skills_input())
-      (cmd, { ..model, skills, })
-    }
-    InstalledSkillsFailed(message) =>
-      if model.skills_input().library == Host(channel) {
-        (
-          @cmd.none,
-          { ..model, skills: model.skills.with_library_error(message), },
-        )
-      } else {
-        (@cmd.none, model)
-      }
     // A running sub-run advanced. Two independent readers care: the PARENT's
     // dock lane, and — when the reader is looking at the child itself — the
     // CHILD's transcript. Neither is a precondition for the other. A lane
@@ -5132,17 +5039,15 @@ fn update_device_msg(
       }
       refresh_visible_subrun_child(dispatch, channel, session, model)
     }
-    SkillsChanged =>
-      if channel == model.focused ||
-        (
-          model.skills.selection() is Some({ library: Host(selected), .. }) &&
-          channel == selected
-        ) {
-        (fetch_installed_skills(dispatch, channel), model)
-      } else {
-        // Other devices are read when their library or conversation is opened.
-        (@cmd.none, model)
+    SkillsChanged(payload) => {
+      let library = @skills.Host(channel)
+      let change = @skills.Change::from_notification(payload) catch {
+        @skills.SkillReplyError::SkillReplyError(message) =>
+          return (@cmd.none, model.skill_error(library, message))
       }
+      let skills = model.skills.observe(library, change)
+      { ..model, skills, }.apply_skill_change(dispatch, library, change)
+    }
     BridgeReady => {
       let connection_generation = dev.connection_generation + 1
       let projects_request_generation = dev.projects_request_generation + 1
@@ -5187,14 +5092,18 @@ fn update_device_msg(
       if channel == Local && model.is_desktop {
         commands.push(ssh_load(dispatch))
       }
-      // Both the composer and the independently selected Skills library
-      // refresh their own device after its connection is restored.
-      if channel == model.focused ||
-        (
-          model.skills.selection() is Some({ library: Host(selected), .. }) &&
-          channel == selected
-        ) {
-        commands.push(fetch_installed_skills(dispatch, channel))
+      // Device events are not replayed across a reconnect. Reconcile every
+      // previously cached library, not just the currently visible one.
+      let library = @skills.Host(channel)
+      let model = if channel == model.focused ||
+        model.skills.selection() == Some(library) ||
+        model.skill_snapshot(library) is Some(_) ||
+        model.skill_reads.any(r => r.library == library) {
+        let (cmd, model) = model.warm_skills(dispatch, library, reconnect=true)
+        commands.push(cmd)
+        model
+      } else {
+        model
       }
       if channel == model.focused {
         // Self-update and the relay sign-in are the desktop window's alone
@@ -5240,6 +5149,7 @@ fn update_device_msg(
       let model = model.replace_device({
         ..dev,
         bridge: Connected,
+        connectors: @connectors.State::empty(),
         reconnect_failures: 0,
         reconnect_paused: false,
         connection_generation,
@@ -5920,7 +5830,8 @@ fn update_device_msg(
       (@cmd.batch([loaded_cmd, notice_cmd]), notified)
     }
     ProjectsLoaded(
-      paths,
+      projects,
+      missing~,
       connection_generation~,
       request_generation~,
       chat_root~,
@@ -5930,8 +5841,8 @@ fn update_device_msg(
         request_generation == dev.projects_request_generation else {
         return (@cmd.none, model)
       }
-      let (paths, chat_root) = dev.projects_before_list.unwrap_or(
-        (paths, chat_root),
+      let (projects, chat_root) = dev.projects_before_list.unwrap_or(
+        (projects, chat_root),
       )
       // The registry snapshot is also the authority for what this page may
       // keep open. `adopt_projects` drops conversations from detached
@@ -5947,8 +5858,24 @@ fn update_device_msg(
           retry_runs_after_catalog: false,
           projects_before_list: None,
         }),
-        paths,
+        projects,
+        missing~,
       )
+      // The host may still list a project whose directory disappeared.
+      let (catalog, next) = if next.awaited_project(channel) is Some(target) {
+        let released = { ..next, pending_project_adoption: None, }
+        let (notice, next) = if missing.contains(target) {
+          released.notify_error(
+            dispatch,
+            @sidebar_messages.text(next.locale, ProjectDirectoryMissing),
+          )
+        } else {
+          released.notify_notice(dispatch, ProjectNoLongerListed)
+        }
+        (@cmd.batch([catalog, notice]), next)
+      } else {
+        (catalog, next)
+      }
       if dev.retry_runs_after_catalog {
         // Observe the current runs again. A run that finished while the
         // catalog was in flight must not be revived by replaying Started.
@@ -5968,8 +5895,13 @@ fn update_device_msg(
         request_generation == dev.projects_request_generation else {
         return (@cmd.none, model)
       }
-      // A failed read preserves the last inventory and any independent add
-      // still waiting for its commit. Only mutation failures settle an add.
+      // A failed post-commit read ends the wait. Earlier reads cannot
+      // settle a registration whose own reply has not yet arrived.
+      let model = if model.awaited_project(channel) is Some(_) {
+        { ..model, pending_project_adoption: None, }
+      } else {
+        model
+      }
       model
       .replace_device({
         ..dev,
@@ -5978,7 +5910,7 @@ fn update_device_msg(
       })
       .notify_notice(dispatch, WorkspaceFailure(message))
     }
-    ProjectsChanged(paths, chat_root~) => {
+    ProjectsChanged(projects, chat_root~) => {
       // Only workspace.list identifies the independent store. Keep the latest
       // registry and wait for that reply before restoring any session.
       if dev.project_catalog is None {
@@ -5986,22 +5918,23 @@ fn update_device_msg(
           @cmd.none,
           model.replace_device({
             ..dev,
-            projects_before_list: Some((paths, chat_root)),
+            projects_before_list: Some((projects, chat_root)),
           }),
         )
       }
       // The post-commit broadcast is newer than every list request issued so
       // far. Advance the token before applying it, so an older list reply can
       // never roll any client back after this canonical mutation order.
-      let filtered = paths.filter(path => {
-        !is_chat_workspace(channel, chat_root, path)
+      let visible = projects.filter(project => {
+        !is_chat_workspace(channel, chat_root, project.uri)
       })
+      let filtered = visible.map(project => project.uri)
       if dev.project_catalog is Some(Ok(_)) &&
         dev.chat_root == chat_root &&
         model.pending_project_adoption is None &&
         same_workspace_set(dev.workspace_uris(), filtered) {
         let next = model.replace_device({
-          ..dev.with_workspaces(filtered),
+          ..dev.with_catalog(visible),
           chat_root,
           projects_request_generation: dev.projects_request_generation + 1,
         })
@@ -6019,62 +5952,33 @@ fn update_device_msg(
         chat_root,
         projects_request_generation: dev.projects_request_generation + 1,
       })
-      adopt_projects(dispatch, channel, next, paths)
+      let (cmd, next) = adopt_projects(dispatch, channel, next, projects)
+      // An unrelated broadcast can invalidate the post-commit read before
+      // the target arrives. Replace the fenced read rather than waiting forever.
+      if next.awaited_project(channel) is Some(target) {
+        let (read, next) = open_registered_project(
+          dispatch,
+          next,
+          channel,
+          Workspace(target),
+        )
+        return (@cmd.batch([cmd, read]), next)
+      }
+      (cmd, next)
     }
-    ProjectAddCommitted(added~, paths~) => {
-      // Identity resolution for a pending add-and-focus. This reply is the
-      // canonical list right after our own commit, so the picked directory
-      // is in it — as picked, or under its realpath spelling, in which case
-      // it is the reply's one row we did not already know. Anything else
-      // (concurrent commits landed between our known snapshot and ours) is
-      // not provably ours: stand down rather than guess. `added` pairs the
-      // reply with its confirm: a reply for a directory the pending is not
-      // about answers a superseded confirm and is ignored outright — the
-      // current confirm's own reply is still on its way.
-      guard model.pending_project_adoption is Some(pending) &&
-        pending.channel == channel &&
-        pending.requested == added else {
+    ProjectAddCommitted(requested~, project) => {
+      guard model.pending_project_adoption ==
+        Some(Registering(channel, requested~)) else {
         return (@cmd.none, model)
       }
-      let target = if paths.contains(pending.picked) {
-        Some(pending.picked)
-      } else {
-        match paths.filter(path => !pending.known.contains(path)) {
-          [added] => Some(added)
-          _ => None
-        }
-      }
-      guard target is Some(target) else {
-        return (@cmd.none, { ..model, pending_project_adoption: None, })
-      }
-      if dev.has_workspace(target) {
-        // The commit broadcast beat this reply and the row already exists:
-        // focus it now, the way the row's own ＋ does.
-        let cleared = { ..model, pending_project_adoption: None, }
-        let (focus_cmd, focused) = focus_added_project(
-          dispatch, channel, target, cleared,
-        )
-        (@cmd.batch([focus_cmd, reveal_active_project()]), focused)
-      } else {
-        // The row is not on this page yet; the snapshot that brings it
-        // finishes the focus.
-        (
-          @cmd.none,
-          {
-            ..model,
-            pending_project_adoption: Some({
-              ..pending,
-              resolved: Some(target),
-            }),
-          },
-        )
-      }
+      open_registered_project(dispatch, model, channel, project)
     }
     ProjectFailed(message) => {
       // A failed mutation also settles any confirmed add still waiting to
       // focus its project: nothing was committed on its behalf.
-      let model = if model.pending_project_adoption is Some(pending) &&
-        pending.channel == channel {
+      let model = if model.pending_project_adoption
+        is Some(Registering(host, ..)) &&
+        host == channel {
         { ..model, pending_project_adoption: None, }
       } else {
         model
@@ -7231,7 +7135,6 @@ fn update_device_msg(
           draft: promoted.content,
           mentions: [],
           images: promoted.images,
-          pdf_manual_edits: [],
         })
         {
           ..with_preview,
@@ -8782,7 +8685,6 @@ fn with_pending_prompt(
     draft: text,
     mentions: [],
     images: [],
-    pdf_manual_edits: [],
   }
   { ..conv.with_provisional_prompt(prompt), pending_prompt: Some(prompt), }
 }
@@ -14174,8 +14076,30 @@ test "loaded UI preferences parse their wire names" {
   assert_true(unknown.display.theme is System)
   assert_true(unknown.default_model is Deepseek(V4Flash))
   assert_true(unknown.openseek_reasoning is ThinkingHigh)
-  assert_true(unknown.glm_reasoning is ThinkingOff)
+  assert_true(unknown.glm_reasoning is ThinkingLow)
   assert_true(unknown.default_agent is OpenSeekAgent)
+  // Legacy GLM "no" preference migrates to `ThinkingLow`, and DeepSeek "low"
+  // restores cleanly.
+  let (_, migrated) = update(
+    dispatch,
+    SettingsLoaded(
+      notification_corner=None,
+      tree_layout=None,
+      theme=None,
+      font_size=None,
+      fps_overlay_enabled=false,
+      minimal_transcript=false,
+      model=None,
+      conversation_approvals=None,
+      agent=None,
+      openseek_effort=Some("low"),
+      glm_effort=Some("no"),
+      openai_oauth_effort=None,
+    ),
+    test_model(),
+  )
+  assert_true(migrated.openseek_reasoning is ThinkingLow)
+  assert_true(migrated.glm_reasoning is ThinkingLow)
 }
 
 ///|
@@ -14667,9 +14591,9 @@ test "the GLM provider aligns only a fresh chat to its model family" {
   assert_true(glm.api_provider() is Glm)
   assert_true(glm.default_model is Glm(G53))
   assert_true(glm.active().engine_model is Glm(G53))
-  // GLM's forced-thinking default is the shared low wire value, independent
-  // from the High preference DeepSeek keeps.
-  assert_true(glm.reasoning_for(glm.active().engine_model) is ThinkingOff)
+  // GLM's forced-thinking default is `ThinkingLow`, independent from the High
+  // preference DeepSeek keeps.
+  assert_true(glm.reasoning_for(glm.active().engine_model) is ThinkingLow)
   assert_true(glm.openseek_reasoning is ThinkingHigh)
   // A host snapshot on a later launch performs the same alignment even
   // though the page-local model preference loads before host settings do.
@@ -16496,9 +16420,22 @@ test "GLM and DeepSeek remember independent reasoning choices" {
   guard glm.openseek_reasoning_chip(glm.active()) is Some(control) else {
     fail("GLM reasoning control was hidden")
   }
-  assert_eq(control.selected, "no")
+  assert_eq(control.options.map(option => option.value), ["low", "high", "max"])
+  assert_eq(control.selected, "low")
   assert_eq(control.options[0].label, "Low")
   assert_eq(control.title, "Reasoning effort: Low")
+  // GLM cannot disable thinking, so selecting "no" is ignored.
+  let (_, glm_no) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=glm.composer_input().identity,
+        value="no",
+      ),
+    ),
+    glm,
+  )
+  assert_true(glm_no.glm_reasoning is ThinkingLow)
   // Max is not DeepSeek's default, so the two sides stay distinguishable.
   let (_, glm_max) = update(
     dispatch,
@@ -16528,6 +16465,96 @@ test "GLM and DeepSeek remember independent reasoning choices" {
   )
   assert_true(deepseek_off.openseek_reasoning is ThinkingOff)
   assert_true(deepseek_off.glm_reasoning is ThinkingMax)
+}
+
+///|
+test "DeepSeek Flash exposes Low effort while DeepSeek Pro omits it and normalizes Low to High" {
+  let dispatch = test_dispatch()
+  let flash = test_model().replace_conversation({
+    ..test_conversation(),
+    engine_model: Deepseek(V4Flash),
+  })
+  guard flash.openseek_reasoning_chip(flash.active()) is Some(flash_chip) else {
+    fail("DeepSeek Flash reasoning control was hidden")
+  }
+  assert_eq(flash_chip.options.map(option => option.value), [
+    "no", "low", "high", "max",
+  ])
+  assert_eq(flash_chip.options[1].label, "Low")
+  let (_, flash_low) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=flash.composer_input().identity,
+        value="low",
+      ),
+    ),
+    flash,
+  )
+  assert_true(flash_low.openseek_reasoning is ThinkingLow)
+  assert_true(
+    flash_low.conversation_reasoning(flash_low.active()) is ThinkingLow,
+  )
+  let flash_start = start_payload(
+    "hi",
+    flash_low.active().engine_model,
+    flash_low.conversation_reasoning(flash_low.active()),
+    flash_low.max_steps,
+    flash_low.active().session_id,
+    "sub-1",
+    workspace=@interop.ChannelId::Local.test_project(),
+    approval=ApprovalAsk,
+  )
+  assert_eq(flash_start.thinking, Some(ThinkingLow))
+  // Switching to DeepSeek Pro hides Low and normalizes effective reasoning to
+  // High without discarding the saved Flash Low preference.
+  let (_, pro) = update(
+    dispatch,
+    ModelPicked("openseek:deepseek-v4-pro"),
+    flash_low,
+  )
+  assert_true(pro.openseek_reasoning is ThinkingLow)
+  assert_true(pro.conversation_reasoning(pro.active()) is ThinkingHigh)
+  guard pro.openseek_reasoning_chip(pro.active()) is Some(pro_chip) else {
+    fail("DeepSeek Pro reasoning control was hidden")
+  }
+  assert_eq(pro_chip.options.map(option => option.value), ["no", "high", "max"])
+  assert_eq(pro_chip.selected, "high")
+  let pro_start = start_payload(
+    "hi",
+    pro.active().engine_model,
+    pro.conversation_reasoning(pro.active()),
+    pro.max_steps,
+    pro.active().session_id,
+    "sub-2",
+    workspace=@interop.ChannelId::Local.test_project(),
+    approval=ApprovalAsk,
+  )
+  assert_eq(pro_start.thinking, Some(ThinkingHigh))
+  // Explicitly trying to select Low on DeepSeek Pro is ignored.
+  let (_, pro_low_attempt) = update(
+    dispatch,
+    ComposerAction(
+      @composer.ReasoningSelected(
+        identity=pro.composer_input().identity,
+        value="low",
+      ),
+    ),
+    pro,
+  )
+  assert_true(
+    pro_low_attempt.conversation_reasoning(pro_low_attempt.active())
+    is ThinkingHigh,
+  )
+  // Switching back to Flash restores the saved Low preference.
+  let (_, back_to_flash) = update(
+    dispatch,
+    ModelPicked("openseek:deepseek-flash"),
+    pro_low_attempt,
+  )
+  assert_true(
+    back_to_flash.conversation_reasoning(back_to_flash.active()) is ThinkingLow,
+  )
 }
 
 ///|
@@ -17778,7 +17805,6 @@ test "archiving a pending start discards its composer without ownership" {
       submission_id: "pending-start",
       draft: "original draft",
       mentions: [sent_mention],
-      pdf_manual_edits: [],
     }),
   }
   let model = test_model()
@@ -17974,7 +18000,8 @@ test "BridgeReady replaces archive overrides with fresh-list truth" {
   let (_, adopted) = update_dev(
     dispatch,
     ProjectsLoaded(
-      [@interop.ChannelId::Local.test_project()],
+      [Workspace(@interop.ChannelId::Local.test_project())],
+      missing=[],
       conversation_workspace=None,
       connection_generation=1,
       request_generation=1,
@@ -18302,20 +18329,22 @@ test "an unreadable library becomes the focused page's notice" {
       Device::active({ ..empty_device_state(Remote("d_b")), bridge: Connected, }),
     ],
   }
+  let (_, loading) = paired.read_skills(dispatch, Host(Local))
   let (_, noticed) = update(
     dispatch,
-    FromDevice(Local, InstalledSkillsFailed("library unreadable")),
-    paired,
+    SkillsReadDone(loading.skill_read_generation, Err("library unreadable")),
+    loading,
   )
   assert_true(
     noticed.skills == paired.skills.with_library_error("library unreadable"),
   )
 
   // The page is the focused host's; a background device says nothing on it.
+  let (_, loading) = noticed.read_skills(dispatch, Host(Remote("d_b")))
   let (_, quiet) = update(
     dispatch,
-    FromDevice(Remote("d_b"), InstalledSkillsFailed("other host")),
-    noticed,
+    SkillsReadDone(loading.skill_read_generation, Err("other host")),
+    loading,
   )
   assert_true(quiet.skills == noticed.skills)
 }
@@ -18334,16 +18363,43 @@ test "installed skills replies are scoped to their source device" {
       ),
     ],
     focused: Remote("d_b"),
-    installed_skills: [],
+    skill_snapshots: [],
   }
-  let old_host : Array[@skills.InstalledItem] = [
+  fn loaded(
+    model : Model,
+    channel : @interop.ChannelId,
+    items : Array[@skills.Installation],
+    errors : Array[@protocol.BuiltinSkillError],
+  ) -> Model {
+    let library = @skills.Host(channel)
+    let (_, loading) = model.read_skills(dispatch, library)
+    let (_, model) = update(
+      dispatch,
+      SkillsReadDone(
+        loading.skill_read_generation,
+        Ok({
+          library,
+          items,
+          builtin_errors: errors,
+          available_skills: [],
+          catalog_error: None,
+        }),
+      ),
+      loading,
+    )
+    model
+  }
+  let old_host : Array[@skills.Installation] = [
     {
       id: "old",
-      name: "old",
-      description: "",
-      source: "old/source@1.0.0",
-      registry: Some({ module_name: "old/source", }),
-      builtin: false,
+      skill: {
+        name: "old",
+        description: "",
+        registry: Some({ module_name: "old/source", version: "1.0.0", }),
+      },
+      management: Manageable,
+      market: None,
+      can_update: false,
       enabled: true,
     },
   ]
@@ -18353,53 +18409,34 @@ test "installed skills replies are scoped to their source device" {
       message: "Registry offline",
     },
   ]
-  let (_, ignored) = update(
-    dispatch,
-    FromDevice(Local, InstalledSkillsLoaded(old_host, builtin_errors=errors)),
-    focused,
-  )
-  assert_eq(ignored.installed_skills.length(), 0)
+  let ignored = loaded(focused, Local, old_host, errors)
+  assert_eq(ignored.skill_items(Host(ignored.focused)).length(), 0)
   assert_true(ignored.skills == focused.skills)
-  let new_host : Array[@skills.InstalledItem] = [
+  let new_host : Array[@skills.Installation] = [
     {
       id: "new",
-      name: "new",
-      description: "",
-      source: "new/source@1.0.0",
-      registry: Some({ module_name: "new/source", }),
-      builtin: false,
+      skill: {
+        name: "new",
+        description: "",
+        registry: Some({ module_name: "new/source", version: "1.0.0", }),
+      },
+      management: Manageable,
+      market: None,
+      can_update: false,
       enabled: true,
     },
   ]
-  let (_, applied) = update(
-    dispatch,
-    FromDevice(
-      Remote("d_b"),
-      InstalledSkillsLoaded(new_host, builtin_errors=errors),
-    ),
-    ignored,
-  )
-  assert_eq(applied.installed_skills.length(), 1)
-  assert_eq(applied.installed_skills[0].id, "new")
+  let applied = loaded(ignored, Remote("d_b"), new_host, errors)
+  assert_eq(applied.skill_items(Host(applied.focused)).length(), 1)
+  assert_eq(applied.skill_items(Host(applied.focused))[0].id, "new")
   assert_true(
     applied.skills ==
     ignored.skills.with_builtin_errors(Host(Remote("d_b")), errors),
   )
-  let (_, missing) = update(
-    dispatch,
-    FromDevice(Remote("d_b"), InstalledSkillsLoaded([], builtin_errors=errors)),
-    applied,
-  )
-  assert_eq(missing.installed_skills.length(), 0)
+  let missing = loaded(applied, Remote("d_b"), [], errors)
+  assert_eq(missing.skill_items(Host(missing.focused)).length(), 0)
   assert_true(missing.skills == applied.skills)
-  let (_, recovered) = update(
-    dispatch,
-    FromDevice(
-      Remote("d_b"),
-      InstalledSkillsLoaded(new_host, builtin_errors=[]),
-    ),
-    missing,
-  )
+  let recovered = loaded(missing, Remote("d_b"), new_host, [])
   assert_true(
     recovered.skills ==
     missing.skills.with_builtin_errors(Host(Remote("d_b")), []),
@@ -18436,44 +18473,39 @@ test "file editor context reports the file body actual visibility" {
 }
 
 ///|
-test "only synchronous file-open messages suppress panel reactivation" {
-  let host = test_model()
-  let owner : @interop.ConversationKey = {
-    channel: Local,
-    session: "desktop-test",
-  }
-  let identity : ComposerActionIdentity = {
-    owner: @interop.Host(owner),
-    archive_generation: 0,
-  }
-  assert_false(
-    ComposerAction(
-      @composer.MentionOpened(identity~, mention={
-        ref_: File(path="a.mbt"),
-        range: None,
-      }),
-    ).opens_file_before_panel_reconciliation(host),
+test "Host classification and browser navigation do not count as editor opens" {
+  let host = desktop_model()
+  let dispatch = test_dispatch()
+  let (_, pending) = update(dispatch, OpenFile("a.mbt"), host)
+  assert_false(pending.opened_editor_since(host))
+  assert_false(pending.right_panel_open)
+  let opened = pending.test_resolve_editor("a.mbt")
+  assert_true(opened.right_panel_open)
+  assert_true(opened.opened_editor_since(pending))
+  assert_eq(
+    opened.file_panel.file_link_generation,
+    pending.file_panel.file_link_generation,
   )
-  assert_false(
-    JumpToLocation(path="a.mbt", range=None, annotation=None).opens_file_before_panel_reconciliation(
-      host,
-    ),
+  let (_, browser) = update(
+    dispatch,
+    ExternalLinkClicked("https://example.com"),
+    pending,
   )
-  assert_false(
-    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
-      host,
-    ),
-  )
-  assert_true(
+  assert_true(@dock.active_browser(browser.dock_state()) is Some(_))
+  assert_false(browser.opened_editor_since(pending))
+  let (_, stale) = update(
+    dispatch,
     OpenPathResolved(
-      FileOpenContext::new(owner, 1),
-      Editor({ path: "a.mbt", line: Some(1), column: None, }),
-    ).opens_file_before_panel_reconciliation(host),
+      FileOpenContext::new(
+        file_ctx(pending).owner.host().unwrap(),
+        pending.file_panel.file_link_generation,
+      ),
+      Editor({ path: "a.mbt", line: None, column: None, }),
+    ),
+    browser,
   )
-  // This only starts the asynchronous host lookup. The later OpenPathResolved is
-  // the message that actually opens the document.
-  assert_false(OpenFile("a.mbt").opens_file_before_panel_reconciliation(host))
-  assert_false(ToggleRightPanel.opens_file_before_panel_reconciliation(host))
+  assert_false(stale.opened_editor_since(browser))
+  assert_true(@dock.active_browser(stale.dock_state()) is Some(_))
 }
 
 ///|
@@ -22286,7 +22318,7 @@ test "file context inherits the conversation model and its reasoning family" {
     ..test_model(),
     default_model: Deepseek(V4Pro),
     openseek_reasoning: ThinkingMax,
-    glm_reasoning: ThinkingOff,
+    glm_reasoning: ThinkingLow,
   }
   let conv = test_conversation()
   for engine_model in [@deepseek.Model::Deepseek(V4Flash), Glm(G53)] {
@@ -22295,7 +22327,7 @@ test "file context inherits the conversation model and its reasoning family" {
     assert_eq(
       ctx.thinking,
       if engine_model is Glm(G53) {
-        Some(@protocol.ThinkingOff)
+        Some(@protocol.ThinkingLow)
       } else {
         Some(@protocol.ThinkingMax)
       },

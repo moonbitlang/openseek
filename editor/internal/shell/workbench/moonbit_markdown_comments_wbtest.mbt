@@ -2,6 +2,7 @@
 test "MoonBit Markdown comments prefix a core-shaped block with its item boundary" {
   let blocks = moonbit_markdown_comments_in_snapshot(
     TextSnapshot(
+      // language = moonbit
       (
         #|///|
         #|/// # Sample API
@@ -15,6 +16,7 @@ test "MoonBit Markdown comments prefix a core-shaped block with its item boundar
     {
       line_range: LineRange(1, 5),
       markdown: (
+        // language = markdown
         #|---
         #|
         #|# Sample API
@@ -29,6 +31,7 @@ test "MoonBit Markdown comments prefix a core-shaped block with its item boundar
 test "MoonBit Markdown comments render separators and ignore detached groups" {
   let blocks = moonbit_markdown_comments_in_snapshot(
     TextSnapshot(
+      // language = moonbit
       (
         #|///|
         #|let first = 1
@@ -51,6 +54,7 @@ test "MoonBit Markdown comments render separators and ignore detached groups" {
     {
       line_range: LineRange(4, 5),
       markdown: (
+        // language = markdown
         #|---
         #|
         #|shadow
@@ -60,6 +64,7 @@ test "MoonBit Markdown comments render separators and ignore detached groups" {
     {
       line_range: LineRange(8, 10),
       markdown: (
+        // language = markdown
         #|---
         #|
         #|Valid docs
@@ -68,6 +73,7 @@ test "MoonBit Markdown comments render separators and ignore detached groups" {
     {
       line_range: LineRange(11, 13),
       markdown: (
+        // language = markdown
         #|---
         #|
         #|Second docs
@@ -80,6 +86,7 @@ test "MoonBit Markdown comments render separators and ignore detached groups" {
 test "MoonBit Markdown comments anchor a file header with marker-line text" {
   let blocks = moonbit_markdown_comments_in_snapshot(
     TextSnapshot(
+      // language = moonbit
       (
         #|///| Port of `uri.ts`: the `URI` class.
         #|///
@@ -96,6 +103,7 @@ test "MoonBit Markdown comments anchor a file header with marker-line text" {
     {
       line_range: LineRange(1, 5),
       markdown: (
+        // language = markdown
         #|---
         #|
         #|Port of `uri.ts`: the `URI` class.
@@ -107,6 +115,7 @@ test "MoonBit Markdown comments anchor a file header with marker-line text" {
     {
       line_range: LineRange(5, 8),
       markdown: (
+        // language = markdown
         #|---
         #|
         #|Item docs
@@ -119,6 +128,7 @@ test "MoonBit Markdown comments anchor a file header with marker-line text" {
 test "MoonBit Markdown comments render consecutive undocumented item separators" {
   let blocks = moonbit_markdown_comments_in_snapshot(
     TextSnapshot(
+      // language = moonbit
       (
         #|///|
         #|fn first {}
@@ -157,6 +167,7 @@ test "MoonBit Markdown comments keep an EOF half-open range after CRLF normaliza
     {
       line_range: LineRange(2, 4),
       markdown: (
+        // language = markdown
         #|---
         #|
         #|EOF docs
@@ -177,6 +188,7 @@ test "workbench installs the provider only for MoonBit models" {
     "moonbit",
     1,
     "moonbit-revision",
+    // language = moonbit
     (
       #|///|
       #|/// Registered docs
@@ -205,6 +217,7 @@ test "workbench installs the provider only for MoonBit models" {
   assert_eq(block.line_range.end_line_number_exclusive, 3)
   assert_eq(
     block.markdown,
+    // language = markdown
     (
       #|---
       #|

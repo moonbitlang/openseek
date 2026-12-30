@@ -133,34 +133,6 @@ fn Msg::navigates_conversation(self : Msg, model : Model) -> Bool {
 }
 
 ///|
-/// Host file selections first ask the host to classify the path, so only the
-/// resolved editor reply opens a document during this transition. Cloud file
-/// opens resolve directly into `show_editor_resource` synchronously and must
-/// not trigger a second untagged read during panel reconciliation.
-fn Msg::opens_file_before_panel_reconciliation(
-  self : Msg,
-  model : Model,
-) -> Bool {
-  self is OpenPathResolved(_, Editor(_)) ||
-  (
-    model.cloud_selected() &&
-    self
-    is (OpenFile(_)
-    | OpenWorkspaceFile(_)
-    | CloudSubagentLink(_)
-    | TranscriptLinkOpened(..)
-    | TranscriptLocationOpened(_, ..)
-    | ComposerAction(@composer.MentionOpened(..))
-    | FileEditor(
-      @fileeditor.SearchMatchSelected(..)
-      | @fileeditor.FileSelected(..)
-      | @fileeditor.OpenNavigationLocation(..),
-    )
-    | QuickOpenAccepted(..))
-  )
-}
-
-///|
 priv enum NativeDialogOp {
   Show(String)
   Close(String)
@@ -339,6 +311,12 @@ fn reconcile_skills_dialog(
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  let model = if !physical_equal(previous.devices, model.devices) &&
+    previous.devices.any(device => model.device(device.channel) is None) {
+    model.retain_skill_libraries()
+  } else {
+    model
+  }
   guard previous.skills_dialog_open &&
     model.skills_dialog_open &&
     !(msg is Skills(@skills.SelectLibrary(_))) else {
@@ -346,14 +324,9 @@ fn reconcile_skills_dialog(
   }
   let before = previous.skills_input()
   let after = model.skills_input()
-  if before.library != after.library {
+  if before.library != after.library ||
+    (!before.available() && after.available()) {
     open_skills_library(dispatch, model)
-  } else if !before.available() && after.available() {
-    let (command, skills) = model.skills.opening(
-      dispatch.map(msg => Skills(msg)),
-      after,
-    )
-    (command, { ..model, skills, })
   } else {
     (@cmd.none, model)
   }
@@ -483,6 +456,44 @@ fn reconcile_transient_overlays(
   } else {
     model
   }
+  // Navigation supersedes both the picker and its request to focus a project.
+  // A hover dismissal only ends an unconfirmed lookup.
+  fn left_destination(host : @interop.ChannelId?) -> Bool {
+    model.chat_navigation_generation != previous.chat_navigation_generation ||
+    model.tray_in_cloud() != previous.tray_in_cloud() ||
+    model.focused != previous.focused ||
+    (
+      host is None &&
+      (
+        model.cloud.epoch != previous.cloud.epoch ||
+        model.cloud.draft_destination() != previous.cloud.draft_destination()
+      )
+    )
+  }
+  let model = if model.pending_project_adoption is Some(pending) &&
+    previous.pending_project_adoption == Some(pending) &&
+    left_destination(pending.host()) {
+    { ..model, pending_project_adoption: None, }
+  } else {
+    model
+  }
+  let model = if model.github_import is Some(p) &&
+    (
+      (
+        previous.github_import is Some(old) &&
+        old.context == p.context &&
+        left_destination(p.context.host)
+      ) ||
+      (
+        !p.native_open &&
+        !(model.select_menu is Some(TrayProjectMenu(github_open=true, ..))) &&
+        model.pending_project_adoption != Some(Importing(p.context))
+      )
+    ) {
+    { ..model, github_import: None, }
+  } else {
+    model
+  }
   // On the narrow layout the sidebar is a full-screen drawer, so any
   // navigation that lands somewhere else — switching or creating a
   // conversation, opening Skills or Settings — closes it; centralizing the
@@ -518,7 +529,7 @@ fn reconcile_transient_overlays(
   let model = if model.cloud.epoch != previous.cloud.epoch {
     {
       ..model,
-      github_import: None,
+      github_import: model.github_import.filter(p => p.context.host is Some(_)),
       cloud_project_editor: None,
       cloud_connectors: @connectors.State::empty(),
     }
@@ -594,6 +605,17 @@ fn reconcile_sidebar_and_search(
 }
 
 ///|
+/// show_editor_resource already mounted the viewer and showed the document
+/// or started a tagged read, even for a repeated open of a loading tab.
+/// A plain panel toggle still needs to reactivate the existing document.
+fn Model::opened_editor_since(self : Model, previous : Model) -> Bool {
+  self.editor_open_sequence != previous.editor_open_sequence &&
+  self.file_panel.owner == Some(self.dock_owner()) &&
+  self.file_panel.error is None &&
+  @dock.active_file(self.dock_state()) is Some(_)
+}
+
+///|
 /// Reconcile pending previews, right-panel visibility, GitHub scopes, the file
 /// panel, and dock strip focus/visibility.
 fn reconcile_right_panel_and_github(
@@ -602,28 +624,15 @@ fn reconcile_right_panel_and_github(
   previous : Model,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  let preview_generation = model.file_panel.file_link_generation
   let (preview_open_cmd, model) = model.open_pending_preview(dispatch)
-  let preview_file_opened = model.file_panel.file_link_generation !=
-    preview_generation
+  let file_opened = model.opened_editor_since(previous)
   // Panel visibility is root-owned because it controls both HTML layout and
   // host-backed editor/browser lifecycles. Reconcile every transition once
   // here, no matter which semantic action opened or closed the panel.
   let panel_visibility_changed = model.right_panel_open !=
     previous.right_panel_open
-  // Resolved replies call `show_editor_at` before this reconciliation. A valid
-  // open already mounts the Viewer and either shows the cached document or
-  // starts its generation-tagged read, including when the same TabLoading
-  // document existed before the message. Activating it again here would start
-  // a second untagged read. Failed/out-of-workspace opens retain an error and
-  // still take the generic path so an older active document is restored.
-  let file_opened_with_panel = !previous.right_panel_open &&
-    model.right_panel_open &&
-    (preview_file_opened || msg.opens_file_before_panel_reconciliation(model)) &&
-    model.file_panel.error is None &&
-    @dock.active_file(model.dock_state()) is Some(_)
   let (panel_visibility_cmd, model) = if panel_visibility_changed &&
-    !file_opened_with_panel {
+    !(model.right_panel_open && file_opened) {
     let (command, file_panel) = @fileeditor.panel_toggle_cmds(
       dispatch.map(msg => FileEditor(msg)),
       model.file_panel,
@@ -715,8 +724,7 @@ fn reconcile_right_panel_and_github(
     model.dock_state().tabs != previous.dock_state().tabs ||
     model.dock_owner() != previous.dock_owner() ||
     panel_visibility_changed ||
-    preview_file_opened ||
-    msg.opens_file_before_panel_reconciliation(model) ||
+    file_opened ||
     msg is Dock(TabActivated(_)),
   )
   (
@@ -874,6 +882,27 @@ fn reconcile_update(
   } else {
     model
   }
+  // A disconnected bridge may never answer its outstanding list request.
+  // Retire the switch before a reconnect can deliver an unrelated catalog.
+  let (switch_cmd, model) = if model.pending_project_adoption is Some(pending) &&
+    pending.host() is Some(channel) &&
+    model.device_state(channel) is Some(dev) &&
+    !(dev.bridge is Connected) {
+    let released = { ..model, pending_project_adoption: None, }
+    if pending is AwaitingCatalog(_, _) {
+      released
+      .replace_device({
+        ..dev,
+        projects_request_generation: dev.projects_request_generation + 1,
+      })
+      .notify_notice(dispatch, ProjectSwitchDisconnected)
+    } else {
+      // Registration and checkout failures have their own error replies.
+      (@cmd.none, released)
+    }
+  } else {
+    (@cmd.none, model)
+  }
   let model = reconcile_transient_overlays(msg, previous, model)
   let dialogs_cmd = sync_native_dialogs(previous, model)
   let connectors_cmd = if model.settings_connectors_visible() &&
@@ -898,14 +927,16 @@ fn reconcile_update(
   let (overview_terminal_jobs_cmd, model) = reconcile_overview_terminal_jobs(
     dispatch, msg, previous, model,
   )
+  let (page_find_cmd, model) = reconcile_page_find(previous, model)
   let (browser_preview_cmd, model) = reconcile_browser_and_preview(
     dispatch, model,
   )
   (
     @cmd.batch([
-      directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd, connectors_cmd,
-      preferences_cmd, push_cmd, notification_badge_cmd, sidebar_cmd, quick_open_cmd,
-      right_panel_cmd, overview_terminal_jobs_cmd, browser_preview_cmd,
+      switch_cmd, directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd,
+      connectors_cmd, preferences_cmd, push_cmd, notification_badge_cmd, sidebar_cmd,
+      quick_open_cmd, right_panel_cmd, overview_terminal_jobs_cmd, page_find_cmd,
+      browser_preview_cmd,
     ]),
     model,
   )

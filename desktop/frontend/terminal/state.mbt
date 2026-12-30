@@ -245,7 +245,7 @@ pub fn Target::cloud(
     channel: Cloud(account~, session~, epoch~),
     session,
     placement: if ready {
-      Some(@interop.Scratch(root=None))
+      Some(@interop.Scratch(store=None, root=None))
     } else {
       None
     },
@@ -567,6 +567,9 @@ priv enum Msg {
   InputAccepted(connection~ : Connection)
   /// One tab's emulator re-fit to a new grid size.
   ViewportResized(key~ : String, cols~ : Int32, rows~ : Int32)
+  /// A link inside tab `key` was activated; fenced to the visible active tab
+  /// before invoking `callbacks.on_link`.
+  LinkClicked(key~ : String, url~ : String)
   /// Command tab output snapshot finished and is ready to report to root.
   CommandFinished(
     shell~ : String,

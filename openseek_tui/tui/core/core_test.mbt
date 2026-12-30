@@ -81,6 +81,7 @@ test "transcript tool call renders detail texts without caller-side joining" {
 ///|
 test "transcript response colours Markdown and keeps its text" {
   let content =
+    // language = markdown
     #|# Plan
     #|Read [the docs](https://example.com) and run `moon test`.
     #|

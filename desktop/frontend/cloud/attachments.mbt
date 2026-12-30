@@ -34,7 +34,7 @@ async fn prepare_submission(
 ) -> @composer.Draft {
   let cached = cached.copy()
   let mut draft = draft
-  for source in attachments {
+  for index, source in attachments {
     let prepared = @cloud_client.prepare_attachment(token, session, source)
     let path = match prepared {
       @protocol.WorkspaceAttachment(path~) => path
@@ -54,7 +54,7 @@ async fn prepare_submission(
           }
         }
     }
-    draft = draft.with_mention({ ref_: File(path~), range: None, })
+    draft = draft.with_imported_attachment(index + 1, source, path)
   }
   for image in draft.images {
     let image_data = @wire.Image::from_data_url(image.url) catch {

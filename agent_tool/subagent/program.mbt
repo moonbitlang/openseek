@@ -46,6 +46,7 @@ pub fn program_binding(
             "input": { "type": "object" },
             "label": { "type": "string" },
             "max_steps": { "type": "integer" },
+            "thinking": thinking_schema,
             "worktree": worktree_schema,
             "directory": directory_schema,
           },

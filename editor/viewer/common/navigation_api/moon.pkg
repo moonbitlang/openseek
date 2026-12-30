@@ -7,3 +7,5 @@ import {
 import {
   "moonbitlang/async",
 } for "test"
+
+supported_targets = "+js+native+wasm"

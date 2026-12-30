@@ -65,7 +65,7 @@ pub async fn start_run(
   // global placement critical section and continue concurrently.
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  ensure_run_cwd(manager, config)
+  config.ensure_run_cwd()
   let need_spawn = if slot.live() is Some(live) {
     live.spec_key != engine_fingerprint(config)
   } else {
@@ -158,15 +158,9 @@ pub fn cancel_run(
 }
 
 ///|
-/// Standalone folders are created at first use. Only the explicit recovery
-/// operation may replace a missing one.
-async fn ensure_run_cwd(manager : EngineManager, config : RunConfig) -> Unit {
-  if @session_store.conversation_scope(manager.workspaces) is Some(scope) &&
-    config.session_root == Some(scope.root) {
-    return
-  }
-  if config.cwd is Some(cwd) {
-    @fsx.ensure_dir(cwd) catch {
+async fn RunConfig::ensure_run_cwd(self : RunConfig) -> Unit {
+  if self.cwd is Some(cwd) {
+    @work_dir.ensure_project_root(cwd, self.session_root) catch {
       error =>
         raise EngineError("failed to create working directory \{cwd}: \{error}")
     }
@@ -257,7 +251,7 @@ async fn submit_compaction(
       }
   }
   if replacement is Some(config) {
-    ensure_run_cwd(manager, config)
+    config.ensure_run_cwd()
     request_spawn(manager, claim, config)
     claim.require_current(manager)
   }
@@ -449,7 +443,7 @@ async fn submit_session_command(
       }
   }
   if replacement is Some(config) {
-    ensure_run_cwd(manager, config)
+    config.ensure_run_cwd()
     request_spawn(manager, claim, config)
     claim.require_current(manager)
   }
@@ -870,8 +864,22 @@ async fn follower_snapshot(
 pub async fn list_workspaces(
   manager : EngineManager,
 ) -> @protocol.WorkspacesReply {
+  let catalog = manager.workspaces.catalog()
+  let missing = []
+  for project in catalog {
+    let path = @pathx.Absolute::parse_resource_path(project.id.0)
+    let directory = @fsx.is_dir(path.to_path()) catch {
+      // An inaccessible directory is not evidence of deletion.
+      @os_error.OsError(_, ..) => continue
+      error => raise error
+    }
+    if !directory {
+      missing.push(project.id.0)
+    }
+  }
   Workspaces(
-    manager.workspaces.registered().map(path => path.resource_path()),
+    catalog,
+    missing~,
     chat_root=None,
     conversation_workspace=@session_store.conversation_scope(manager.workspaces).map(scope => {
         scope.workspace.resource_path()
@@ -881,38 +889,51 @@ pub async fn list_workspaces(
 }
 
 ///|
+async test "workspace list distinguishes deleted directories from empty projects and keeps them removable" {
+  let dir = @fs.tmpdir(prefix="openseek-missing-project-")
+  defer @fs.remove(dir, recursive=true)
+  let root = @pathx.Path(dir).resolve()
+  let workspaces = @workspaces.Registry(home=root.to_path())
+  let manager = new_engine_manager("unused", workspaces~)
+  let project = root.join("project")
+  @fsx.ensure_dir(project.to_path())
+  let path = workspaces.add(project.0, _ => ()).id.0
+  @fs.remove(project.0, recursive=true)
+  assert_true(
+    list_workspaces(manager) is Workspaces([p], missing=[m], ..) &&
+    p.id.0 == path &&
+    m == path,
+  )
+  @fsx.ensure_dir(project.to_path())
+  assert_true(list_workspaces(manager) is Workspaces([_], missing=[], ..))
+  @fs.remove(project.0, recursive=true)
+  assert_true(detach_workspace(manager, path, _ => ()) is Workspaces([], ..))
+}
+
+///|
 pub async fn attach_workspace(
   manager : EngineManager,
   path : String,
-  on_committed : (Array[String]) -> Unit,
-) -> @protocol.WorkspacesReply {
+  on_committed : (Array[@protocol.Project]) -> Unit,
+) -> @protocol.WorkspaceAddReply {
   let absolute = @pathx.Absolute::parse_resource_path(path)
-  let paths = manager.workspaces.add(absolute.0, paths => {
-    on_committed(paths.map(path => path.resource_path()))
-  })
-  Workspaces(
-    paths.map(path => path.resource_path()),
-    chat_root=None,
-    conversation_workspace=None,
-  )
+  Added(manager.workspaces.add(absolute.0, on_committed))
 }
 
 ///|
 pub async fn detach_workspace(
   manager : EngineManager,
   path : String,
-  on_committed : (Array[String]) -> Unit,
+  on_committed : (Array[@protocol.Project]) -> Unit,
 ) -> @protocol.WorkspacesReply {
   let absolute = @pathx.Absolute::parse_resource_path(path)
   manager.workspace_lifecycle_lock.acquire()
   defer manager.workspace_lifecycle_lock.release()
   let workspace = manager.workspaces.expanded_path(absolute.0)
   manager.close_engines_for_workspace(workspace)
-  let paths = manager.workspaces.remove(absolute.0, paths => {
-    on_committed(paths.map(path => path.resource_path()))
-  })
   Workspaces(
-    paths.map(path => path.resource_path()),
+    manager.workspaces.remove(absolute.0, on_committed),
+    missing=[],
     chat_root=None,
     conversation_workspace=None,
   )
@@ -922,17 +943,15 @@ pub async fn detach_workspace(
 pub async fn reorder_workspaces(
   manager : EngineManager,
   paths : Array[String],
-  on_committed : (Array[String]) -> Unit,
+  on_committed : (Array[@protocol.Project]) -> Unit,
 ) -> @protocol.WorkspacesReply {
   let raw_paths : Array[String] = []
   for path in paths {
     raw_paths.push(@pathx.Absolute::parse_resource_path(path).0)
   }
-  let updated = manager.workspaces.reorder(raw_paths, ordered => {
-    on_committed(ordered.map(path => path.resource_path()))
-  })
   Workspaces(
-    updated.map(path => path.resource_path()),
+    manager.workspaces.reorder(raw_paths, on_committed),
+    missing=[],
     chat_root=None,
     conversation_workspace=None,
   )
@@ -1915,7 +1934,8 @@ async test "workspace detach drains an idle writer and its follower first" {
     })
     assert_true(committed.val)
     assert_true(
-      detached is Workspaces([], chat_root=None, conversation_workspace=None),
+      detached
+      is Workspaces([], chat_root=None, conversation_workspace=None, ..),
     )
     assert_true(@fsx.exists(exited))
     assert_true(manager.followers.get("s-detach-idle") is None)

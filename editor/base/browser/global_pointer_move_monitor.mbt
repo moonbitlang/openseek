@@ -113,9 +113,10 @@ pub fn GlobalPointerMoveMonitor::start_monitoring(
       }
     }
   }
-  let pointer_up = (_event : @rdom.Event) => self.stop_monitoring(true)
+  let pointer_stop = (_event : @rdom.Event) => self.stop_monitoring(true)
   event_source.add_event_listener("pointermove", pointer_move)
-  event_source.add_event_listener("pointerup", pointer_up)
+  event_source.add_event_listener("pointerup", pointer_stop)
+  event_source.add_event_listener("pointercancel", pointer_stop)
   self.hooks.push(
     @base_common.Disposable::from(() => {
       event_source.remove_event_listener("pointermove", pointer_move)
@@ -123,7 +124,12 @@ pub fn GlobalPointerMoveMonitor::start_monitoring(
   )
   self.hooks.push(
     @base_common.Disposable::from(() => {
-      event_source.remove_event_listener("pointerup", pointer_up)
+      event_source.remove_event_listener("pointerup", pointer_stop)
+    }),
+  )
+  self.hooks.push(
+    @base_common.Disposable::from(() => {
+      event_source.remove_event_listener("pointercancel", pointer_stop)
     }),
   )
 }

@@ -76,19 +76,45 @@ pub fn[A] Form::control(
   action : A,
   enabled~ : Bool = true,
   danger~ : Bool = false,
+  selected~ : Bool = false,
+) -> Json {
+  if enabled {
+    self.actions[id] = action
+  }
+  let kind = if danger { "destructive" } else { "button" }
+  if selected {
+    {
+      "id": id,
+      "label": label,
+      "enabled": enabled,
+      "kind": kind,
+      "selected": true,
+    }
+  } else {
+    { "id": id, "label": label, "enabled": enabled, "kind": kind }
+  }
+}
+
+///|
+pub fn[A] Form::button_item(
+  self : Form[A],
+  id : String,
+  title : String,
+  action : A,
+  enabled~ : Bool = true,
+  danger~ : Bool = false,
+  detail~ : String = "",
 ) -> Json {
   if enabled {
     self.actions[id] = action
   }
   {
+    "kind": "button",
     "id": id,
-    "label": label,
+    "title": title,
+    "detail": detail,
     "enabled": enabled,
-    "kind": if danger {
-      "destructive"
-    } else {
-      "button"
-    },
+    "danger": danger,
   }
 }
 
@@ -102,17 +128,9 @@ pub fn[A] Form::button(
   danger~ : Bool = false,
   detail~ : String = "",
 ) -> Unit {
-  if enabled {
-    self.actions[id] = action
-  }
-  self.items.push({
-    "kind": "button",
-    "id": id,
-    "title": title,
-    "detail": detail,
-    "enabled": enabled,
-    "danger": danger,
-  })
+  self.items.push(
+    self.button_item(id, title, action, enabled~, danger~, detail~),
+  )
 }
 
 ///|

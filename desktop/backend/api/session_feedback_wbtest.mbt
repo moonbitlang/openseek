@@ -24,6 +24,7 @@ async test "feedback uploads metadata and both complete files from one conversat
     records.write_string(event.stringify() + "\n")
   }
   records.write_string(
+    // language = json
     (
       #|{"sequence":81,"ts":81,"item":{"kind":"terminal","payload":{"kind":"finished","message":"~~~openseek-file artifact\nartifact/private.html\n~~~"}}}
       #|

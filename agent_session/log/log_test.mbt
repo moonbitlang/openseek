@@ -214,6 +214,7 @@ test "classify_header separates versions, headers, and non-headers" {
   // The tolerant parser records an unsupported-version first line as a bad
   // line rather than adopting it as the header.
   let parsed = @log.parse_events(
+    // language = json
     (
       #|{"version":2,"id":"demo","system_prompt":"SYS"}
       #|

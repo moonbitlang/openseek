@@ -55,7 +55,10 @@ fn Model::conversation_heading(
     items.push(
       @html.span(class="topbar-workspace", title=workspace.path, [
         icon(icon_folder),
-        @html.span(class="topbar-workspace-label", @resource.label(workspace)),
+        @html.span(
+          class="topbar-workspace-label",
+          self.host_project_label(channel, workspace),
+        ),
         @html.span(
           class="topbar-workspace-separator",
           attrs=@html.Attrs::build().aria_hidden("true"),
@@ -145,7 +148,7 @@ fn Model::chat_header_actions(
 fn Model::chat_panel_toggle(self : Model) -> ChatHeaderAction {
   let open = self.file_panel_visible()
   let cloud = self.cloud_selected()
-  let enabled = !cloud || file_ctx(self).cloud_files is Some(_)
+  let enabled = open || !cloud || file_ctx(self).cloud_files is Some(_)
   let visible = if cloud {
     enabled
   } else {

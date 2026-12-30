@@ -342,13 +342,14 @@ async fn WritableLibrary::stage(
 
 ///|
 /// Make a complete staged entry live. Only the short same-filesystem switch,
-/// its rollback, and the synchronous invalidation callback are cancellation-
+/// its rollback, and the synchronous commit callback are cancellation-
 /// shielded. Downloading, staging, and old-backup cleanup remain cancellable.
 async fn WritableLibrary::activate(
   self : WritableLibrary,
-  id : String,
-  on_committed? : () -> Unit,
+  installed : InstalledSkill,
+  on_committed? : (InstalledSkill) -> Unit,
 ) -> Unit {
+  let id = installed.id
   let target = self.target(id)
   let staging = self.staging(id)
   let backup = self.backup(id)
@@ -379,7 +380,7 @@ async fn WritableLibrary::activate(
       }
     }
     if on_committed is Some(callback) {
-      callback()
+      callback(installed)
     }
   })
   if upgrading {

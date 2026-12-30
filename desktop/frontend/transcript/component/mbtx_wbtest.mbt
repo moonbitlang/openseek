@@ -1,6 +1,7 @@
 ///|
 test "an mbtx call decodes to its program and its arguments" {
   let arguments =
+    // language = json
     #|{"source":"fn main {\n  println(\"hi\")\n}","target":"js","cwd":"sub/dir"}
   guard decode_mbtx_call(arguments) is Some(call) else {
     fail("expected a readable mbtx call")
@@ -8,6 +9,7 @@ test "an mbtx call decodes to its program and its arguments" {
   guard call.program is Source(source) else { fail("expected inline source") }
   assert_eq(
     source,
+    // language = moonbit
     (
       #|fn main {
       #|  println("hi")
@@ -20,6 +22,7 @@ test "an mbtx call decodes to its program and its arguments" {
 ///|
 test "a saved mbtx call displays a Filename variant" {
   guard decode_mbtx_call(
+      // language = json
       (
         #|{"filename":"scripts/check.mbtx","cwd":"subdir"}
       ),
@@ -75,6 +78,7 @@ test "mbtx tabs identify Source, Filename, and Save and run" {
 /// parsed map — otherwise two identical calls could chip in different orders.
 test "mbtx chips keep fixed order and render the historical background flag" {
   let arguments =
+    // language = json
     #|{"zzz":1,"run_in_background":true,"cwd":null,"source":"fn main {  }","warning":"on","target":"wasm","aaa":"x","extra":{"k":1}}
   guard decode_mbtx_call(arguments) is Some(call) else {
     fail("expected a readable mbtx call")

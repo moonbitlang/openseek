@@ -155,6 +155,24 @@ const WebArchives = {
     sha: "0736eb452b084aa89bb831607acef30fec266e19f36597bc4a6cc5d2656472ef",
     path: "node_modules/@xterm/addon-webgl",
   },
+  webFonts: {
+    filename: "addon-web-fonts-0.2.0-beta.215.tgz",
+    url: "https://registry.npmjs.org/@xterm/addon-web-fonts/-/addon-web-fonts-0.2.0-beta.215.tgz",
+    sha: "78c2ac202e7f5a7ac515240e29150f153a7b508c6afa6b4394e6b225ba8c0129",
+    path: "node_modules/@xterm/addon-web-fonts",
+  },
+  clipboard: {
+    filename: "addon-clipboard-0.3.0-beta.303.tgz",
+    url: "https://registry.npmjs.org/@xterm/addon-clipboard/-/addon-clipboard-0.3.0-beta.303.tgz",
+    sha: "5b04b97ef62c7b061449c06f13cef47668a3284f821dae80acc2abe94d906f1e",
+    path: "node_modules/@xterm/addon-clipboard",
+  },
+  unicode11: {
+    filename: "addon-unicode11-0.10.0-beta.301.tgz",
+    url: "https://registry.npmjs.org/@xterm/addon-unicode11/-/addon-unicode11-0.10.0-beta.301.tgz",
+    sha: "5fae11627b59e4188f74fb3683e696ffa0f693a7788e6c126e7d45fdcbe38c23",
+    path: "node_modules/@xterm/addon-unicode11",
+  },
   mermaid: {
     filename: "mermaid-11.16.0.tgz",
     url: "https://registry.npmjs.org/mermaid/-/mermaid-11.16.0.tgz",
@@ -181,7 +199,7 @@ const UiFontArchives = [
   uiFontArchive("@fontsource-variable/google-sans-code", "5.3.3", "0ab4fad60df5202880711c15e9a043c25060a514109b104ab700edcb184c33a4"),
 ];
 
-class Build {
+export class Build {
   constructor(command, argv) {
     this.command = command;
     this.argv = argv;
@@ -222,12 +240,15 @@ class Build {
       options.sign = { type: "string" };
       options.notarize = { type: "string" };
     }
+    if (this.command === "windows") {
+      options.sign = { type: "boolean" };
+    }
     const { values } = parseArgs({ args: this.argv, options, strict: true });
     if (values.help) {
       const suffix = this.command === "macos"
         ? "[--release] [--dev-identity] [--target app|dmg|zip] [--sign IDENTITY] [--notarize PROFILE] [--no-open]"
         : this.command === "windows"
-          ? "[--release] [--dev-identity] [--target app|zip|installer]"
+          ? "[--release] [--dev-identity] [--target app|zip|installer] [--sign]"
           : this.command === "browser" ? "[--release] [--dev-identity] [--staging-dir DIR]"
           : this.command === "linux" ? "[--release] [--dev-identity]" : "";
       console.log(`Usage: moon run ./desktop/package/${this.command} -- ${suffix}`.trim());
@@ -238,8 +259,8 @@ class Build {
       this.webTarget = join(staging, "target");
       this.browserOutput = join(staging, "browser");
     }
-    const targets = values.target ?? (this.command === "macos"
-      ? ["app"] : this.command === "windows" ? ["zip", "installer"] : []);
+    const targets = values.target ?? (this.command === "macos" || this.command === "windows"
+      ? ["app"] : []);
     const allowed = this.command === "macos"
       ? ["app", "dmg", "zip"] : ["app", "zip", "installer"];
     for (const target of targets) {
@@ -249,8 +270,11 @@ class Build {
     }
     if (values.notarize && !values.sign) throw new Error("--notarize requires --sign");
     if (values.notarize && !targets.includes("dmg")) throw new Error("--notarize requires --target dmg");
-    if (values.sign && !targets.some(target => target === "dmg" || target === "zip")) {
+    if (this.command === "macos" && values.sign && !targets.some(target => target === "dmg" || target === "zip")) {
       throw new Error("--sign requires a distribution target (--target dmg or --target zip)");
+    }
+    if (this.command === "windows" && values.sign && !targets.some(target => target === "zip" || target === "installer" || target === "app")) {
+      throw new Error("--sign requires a Windows package target (--target app, --target zip, or --target installer)");
     }
     return { release: values.release ?? false, devIdentity: values["dev-identity"] ?? false,
       targets, sign: values.sign, notarize: values.notarize, open: !values["no-open"] };
@@ -396,7 +420,7 @@ class Build {
     // Build first: this is what resolves the Mooncakes dependencies, and
     // webAssets() stages the Office viewer's PDF runtime from the resolved
     // package. A checkout that has not built yet has no `.mooncakes` tree.
-    await this.commandRun("moon", ["build", "frontend", "--target", "js", ...release], {
+    await this.commandRun("moon", ["build", "frontend", "frontend/pdf_worker", "--target", "js", ...release], {
       cwd: this.desktop,
     });
     await this.webAssets();
@@ -457,12 +481,17 @@ class Build {
     const assets = join(output, "assets");
     await mkdir(assets, { recursive: true });
     await cp(join(this.desktop, "index.html"), join(output, "index.html"));
+    const worker = join(dirname(this.frontendBundle(profile)), "pdf_worker/pdf_worker.js");
+    const workerOutput = join(assets, "pdf-worker.js");
     if (minify) {
       // Keep the compiler's IIFE scope; only minify, never bundle/tree-shake.
       await this.commandRun(this.esbuildBinary, [
         this.frontendBundle(profile), "--minify", "--format=iife", "--platform=browser",
         `--define:globalThis.__SEEKMOON_BROWSER_RELEASE__=${JSON.stringify(process.env.SEEKMOON_BROWSER_RELEASE || "unknown")}`,
         `--outfile=${join(assets, "frontend.js")}`,
+      ]);
+      await this.commandRun(this.esbuildBinary, [
+        worker, "--minify", "--platform=browser", `--outfile=${workerOutput}`,
       ]);
       const wasmOpt = this.requireWasmOpt();
       await this.commandRun(wasmOpt, [
@@ -473,6 +502,7 @@ class Build {
       ]);
     } else {
       await cp(this.frontendBundle(profile), join(assets, "frontend.js"));
+      await cp(worker, workerOutput);
       await cp(this.diagramsBundle(profile), join(assets, "diagrams.wasm"));
     }
     await this.sharedWeb(assets, profile);
@@ -577,16 +607,11 @@ class Build {
     // this clean state, so what the bundle carries is exactly that output.
     await pruneBuildDirs(join(root, "share"));
     await pruneBuildDirs(join(root, "toolchains"));
+    // Keep `bin/openseek.exe` on Windows' default console subsystem: the GUI
+    // host launches it with `CREATE_NO_WINDOW`, giving it a headless console
+    // that all descendant tools inherit without opening console windows.
     if (this.command !== "windows") {
       await chmod(join(root, "bin/openseek"), 0o755);
-    } else {
-      const path = join(root, "bin/openseek.exe");
-      const bytes = Buffer.from(await readFile(path));
-      if (bytes[0] !== 0x4d || bytes[1] !== 0x5a) throw new Error(`${engine} is not a PE executable`);
-      const pe = bytes.readUInt32LE(0x3c);
-      if (bytes.toString("ascii", pe, pe + 4) !== "PE\0\0" || bytes.readUInt16LE(pe + 20) < 70) throw new Error(`${engine} has an invalid PE header`);
-      bytes.writeUInt16LE(2, pe + 24 + 68);
-      await writeFile(path, bytes);
     }
   }
 
@@ -698,7 +723,7 @@ class Build {
       env.PROTON_MACOS_ENTITLEMENTS = join(this.desktop, "package/macos",
         devIdentity ? "MoonBit365Dev.entitlements" : "MoonBit365.entitlements");
     }
-    if (options.sign) env.PROTON_MACOS_SIGNING_IDENTITY = options.sign;
+    if (this.command === "macos" && options.sign) env.PROTON_MACOS_SIGNING_IDENTITY = options.sign;
     if (options.notarize) env.PROTON_NOTARY_PROFILE = options.notarize;
     if (this.command === "macos") env.MACOSX_DEPLOYMENT_TARGET = "12.0";
     if (this.command === "linux") {
@@ -763,9 +788,11 @@ class Build {
   }
 }
 
-try {
-  await new Build(process.argv[2], process.argv.slice(3)).run();
-} catch (error) {
-  console.error(`error: ${error.message}`);
-  process.exitCode = 1;
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await new Build(process.argv[2], process.argv.slice(3)).run();
+  } catch (error) {
+    console.error(`error: ${error.message}`);
+    process.exitCode = 1;
+  }
 }

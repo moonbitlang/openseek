@@ -402,17 +402,7 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
   let cloud = integrated_cloud_model()
   let model = {
     ..cloud,
-    installed_skills: [
-      {
-        id: "host-skill",
-        name: "Host skill",
-        description: "",
-        source: "local",
-        registry: None,
-        builtin: false,
-        enabled: true,
-      },
-    ],
+    skill_snapshots: [console_test_host_snapshot(cloud.focused)],
     composer_context_generation: 7,
     file_panel: { ..cloud.file_panel, request_epoch: 99, },
   }
@@ -422,8 +412,8 @@ test "Cloud uses the existing composer and transcript without a host workspace" 
     is @interop.Cloud(account="fixture-user", session="cloud-a"),
   )
   assert_true(input.file_index is @composer.FileIndexEmpty(epoch=99))
-  assert_eq(input.root, file_ctx(model).root())
-  assert_true(input.root is Some({ scheme: "openseek-cloud", .. }))
+  assert_eq(input.root(), file_ctx(model).root())
+  assert_true(input.root() is Some({ scheme: "openseek-cloud", .. }))
   assert_true(input.shell is @composer.ShellAvailable)
   assert_true(input.presentation.images_enabled)
   assert_eq(input.slash_commands.map(command => command.command), [
@@ -840,17 +830,26 @@ test "managed local Chats start Cloud even when browsing Work" {
 }
 
 ///|
-test "a Cloud Quick Open pick opens its file before panel reconciliation" {
-  let cloud = integrated_cloud_model()
-  assert_true(cloud.cloud_selected())
-  assert_true(
-    QuickOpenAccepted(seq=1, root=None, target={ path: "a.mbt", range: None, }).opens_file_before_panel_reconciliation(
-      cloud,
-    ),
+test "only an accepted current Cloud Quick Open pick opens its file" {
+  let dispatch = test_dispatch()
+  let (_, cloud) = update(
+    dispatch,
+    QuickOpenOpen(@quick_open.Files),
+    integrated_cloud_model(),
   )
-  assert_false(
-    QuickOpenDismissed(seq=1).opens_file_before_panel_reconciliation(cloud),
-  )
+  guard cloud.quick_open is Some(session) else { fail("expected Quick Open") }
+  let seq = session.request.seq
+  let pick = QuickOpenAccepted(seq~, root=cloud.ready_workspace_root(), target={
+    path: "a.mbt",
+    range: None,
+  })
+  let (_, opened) = update(dispatch, pick, cloud)
+  assert_eq(opened.active_workspace_file(), Some(Relative("a.mbt")))
+  assert_true(opened.opened_editor_since(cloud))
+  let (_, dismissed) = update(dispatch, QuickOpenDismissed(seq~), cloud)
+  let (_, stale) = update(dispatch, pick, dismissed)
+  assert_false(stale.opened_editor_since(dismissed))
+  assert_false(stale.right_panel_open)
 }
 
 ///|
@@ -1177,4 +1176,41 @@ test "environment-managed remote access stays connected across desktop account l
   assert_false(settled.account_controls.connecting)
   assert_true(settled.remote_access == Some(env_status))
   assert_eq(settled.remote_access_error, None)
+}
+
+///|
+test "navigation retires the GitHub picker during lookup, import success or failure" {
+  let dispatch = test_dispatch()
+  let cloud = integrated_cloud_model()
+  let (_, draft) = update(dispatch, CloudAction(@cloud.Create), cloud)
+  let picker = { ..GithubPicker::fresh(draft, None), native_open: true, }
+  let project : @protocol.GithubImportReply = Project({
+    id: ProjectId("core"),
+    name: "example/core",
+  })
+  for
+    (request, result) in [
+      (@protocol.GithubImportRequest::Branches("example/core", 1), Ok(project)),
+      (@protocol.Import("example/core", "dev"), Ok(project)),
+      (@protocol.Import("example/core", "dev"), Err(@cloud_client.Unreachable)),
+    ] {
+    let (_, waiting) = picker.load(request, dispatch, draft)
+    let (_, back) = update(
+      dispatch,
+      NotificationLinkOpened("/cloud/session/cloud-a"),
+      waiting,
+    )
+    assert_true(back.pending_project_adoption is None)
+    let (_, after) = update(
+      dispatch,
+      GithubImport(Received(picker.context, request, result)),
+      back,
+    )
+    assert_true(after.cloud_identity() == cloud.cloud_identity())
+    assert_true(after.pending_project_adoption is None)
+    assert_true(after.github_import is None)
+    if result is Err(_) {
+      assert_eq(after.notifications.length(), back.notifications.length() + 1)
+    }
+  }
 }

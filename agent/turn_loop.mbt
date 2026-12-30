@@ -535,6 +535,12 @@ async fn AgentLoop::prepare_step(
     @emit.emit(PlanReminder(content=reminder))
     self.plan_cadence.record_reminder()
   }
+  if (pdf_edit_notice(self.runtime.workspace_root(), session) catch {
+      _ => None
+    })
+    is Some(notice) {
+    session = self.append_runtime_notice(session, notice)
+  }
   self.plan_cadence.record_model_request()
   session
 }

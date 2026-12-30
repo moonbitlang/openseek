@@ -190,7 +190,6 @@ pub(all) struct ReviewState {
 /// `State.docs`. Workspace membership is derived only for project operations;
 /// opening a file never requires a workspace-relative name. Content and Diff
 /// are presentations of this same document, never separate document identities.
-#derive(Eq)
 pub(all) struct Doc {
   name : String
   state : TabState
@@ -202,6 +201,24 @@ pub(all) struct Doc {
   // The file changed on disk while its tab was in the background; reloaded
   // on activation rather than eagerly, so a build storm costs one read.
   stale : Bool
+}
+
+///|
+pub impl Eq for Doc with fn equal(self, other) {
+  if physical_equal(self, other) {
+    return true
+  }
+  let { name, state, review, stale, } = self
+  let {
+    name: other_name,
+    state: other_state,
+    review: other_review,
+    stale: other_stale,
+  } = other
+  stale == other_stale &&
+  name == other_name &&
+  review == other_review &&
+  state == other_state
 }
 
 ///|
@@ -229,7 +246,7 @@ pub struct FileStat {
 /// Every open file observed by this host, regardless of its viewer. A text tab
 /// and several native previews of the same resource share one stat request.
 fn Ctx::observed_files(self : Ctx) -> Array[@common.Uri] {
-  let paths = self.open_files.copy()
+  let paths = self.open_files.filter(path => path.scheme != "openseek-draft")
   for path in self.preview_files {
     if !paths.contains(path) {
       paths.push(path)
@@ -526,9 +543,6 @@ pub(all) struct State {
   pdf_generation : Int32
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
-  pdf_manual_edits_outbox : Array[
-    (@interop.ConversationKey, @mention_context.PdfManualEdit),
-  ]
   // The explorer's Files/Changes/Search selection. The selection survives a
   // conversation switch; checkout-derived inventories do not (see `sync`).
   explorer_mode : ExplorerMode
@@ -541,6 +555,14 @@ pub(all) struct State {
   // document state. Line applies it to its retained models; Token/Tree update
   // the DiffEditor mounted inside every semantic section.
   review_diff_layout : ReviewDiffLayout
+  // Narrow mobile viewports default comparisons to single-column inline rows
+  // until explicitly toggled, without altering the desktop split default.
+  mobile_diff_layout : ReviewDiffLayout?
+  text_zoom : Int32
+  mobile_soft_wrap : Bool
+  text_query : String
+  text_search_index : Int32
+  markdown_section : Int32
   // The requested MoonBit-aware algorithm and filtering policy are desktop
   // preferences. Other file types keep rendering the Line surface while
   // these values remain parked for the next `.mbt` comparison.
@@ -746,11 +768,16 @@ pub fn State::empty() -> State {
     pdf_generation: 0,
     pdf_jobs: Map([]),
     pdf_recovery: Map([]),
-    pdf_manual_edits_outbox: [],
     explorer_mode: ExplorerFiles,
     search: @grep_search.State::empty(),
     github_review: @github_review.State::empty(),
     review_diff_layout: ReviewSideBySide,
+    mobile_diff_layout: None,
+    text_zoom: 100,
+    mobile_soft_wrap: true,
+    text_query: "",
+    text_search_index: 0,
+    markdown_section: 1,
     review_diff_mode: ReviewDiffToken,
     // Token/Tree starts from semantic production changes. Both explicit
     // toggles can restore comments/blank lines or test blocks when needed.
@@ -817,17 +844,6 @@ pub fn State::empty() -> State {
     highlighted: None,
     index: IndexEmpty,
     error: None,
-  }
-}
-
-///|
-pub fn State::take_pdf_manual_edits(
-  self : State,
-) -> (State, Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)]) {
-  if self.pdf_manual_edits_outbox.is_empty() {
-    (self, [])
-  } else {
-    ({ ..self, pdf_manual_edits_outbox: [], }, self.pdf_manual_edits_outbox)
   }
 }
 
@@ -905,11 +921,13 @@ pub fn State::prepare_owner(
     pdf_generation: self.pdf_generation,
     pdf_jobs: self.pdf_jobs,
     pdf_recovery: self.pdf_recovery,
-    pdf_manual_edits_outbox: self.pdf_manual_edits_outbox,
     explorer_mode: self.explorer_mode,
     search: self.search.reset_checkout(),
     github_review: self.github_review,
     review_diff_layout: self.review_diff_layout,
+    mobile_diff_layout: self.mobile_diff_layout,
+    text_zoom: self.text_zoom,
+    mobile_soft_wrap: self.mobile_soft_wrap,
     review_diff_mode: self.review_diff_mode,
     review_diff_ignore_comments: self.review_diff_ignore_comments,
     review_diff_ignore_tests: self.review_diff_ignore_tests,
@@ -971,6 +989,7 @@ pub(all) struct Ctx {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   cloud_files : CloudFiles?
+  cloud_scheduled : Bool
   cloud_overview_open : Bool
   feedback_enabled : Bool
   // The current placement incarnation for filesystem request/reply fencing.
@@ -1035,12 +1054,12 @@ fn Ctx::cloud_file_target(
   self : Ctx,
   path : @common.Uri,
 ) -> (@protocol.CloudFileScope, @pathx.Relative)? {
-  if self.relative(path) is Some(relative) && !relative.is_root() {
+  if self.root() is Some(root) &&
+    @resource.relative_file_to(path, root) is Some(relative) {
     return Some((Workspace, relative))
   }
   if self.cloud_artifact_root() is Some(root) &&
-    @resource.relative_to(path, root) is Some(relative) &&
-    !relative.is_root() {
+    @resource.relative_file_to(path, root) is Some(relative) {
     return Some((Artifact, relative))
   }
   None
@@ -1076,6 +1095,12 @@ fn Ctx::search_input(self : Ctx) -> @grep_search.Input? {
 /// The registered project used by Git and worktree requests.
 fn Ctx::workspace(self : Ctx) -> @common.Uri? {
   self.placement.bind(value => value.project_root())
+}
+
+///|
+/// An in-memory preview has no filesystem or Cloud session of its own.
+pub fn Ctx::previewing_attachment(self : Ctx) -> Bool {
+  self.active_file is Some({ scheme: "openseek-draft", .. })
 }
 
 ///|
@@ -1230,6 +1255,12 @@ pub(all) enum Msg {
   PdfRotatedCounterClockwise
   PdfInvertToggled
   PdfFind(Bool)
+  TextZoomChanged(String)
+  MobileSoftWrapToggled
+  TextSearchChanged(String)
+  TextSearchStepped(Bool)
+  MarkdownSectionChanged(String)
+  ReviewHunkJumped(String)
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
   PdfPasswordCancelled
@@ -1251,6 +1282,12 @@ pub(all) enum Msg {
     generation~ : Int32,
     edit~ : @protocol.EditPdfTextPayload,
   )
+  PdfCloudWrite(
+    path~ : @common.Uri,
+    job~ : PdfJob,
+    page~ : Int32,
+    action~ : PdfCloudAction,
+  )
   PdfTextEditFinished(
     owner~ : @interop.ConversationIdentity,
     epoch~ : Int32,
@@ -1258,7 +1295,7 @@ pub(all) enum Msg {
     sig~ : String,
     generation~ : Int32,
     page~ : Int32,
-    result~ : Result[@protocol.EditPdfTextReply, Failure],
+    result~ : Result[PdfSaved, Failure],
   )
   // Expand or collapse a directory row in the file tree; the first expansion
   // lazily lists the directory through the host.

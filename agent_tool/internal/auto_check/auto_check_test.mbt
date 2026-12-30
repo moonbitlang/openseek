@@ -65,6 +65,7 @@ async test "append_summary runs compact check for MoonBit markdown source" {
     let path = "\{dir}/README.mbt.md"
     @fs.write_text(
       path,
+      // language = markdown
       (
         #|```mbt check
         #|test { let x = missing }
@@ -108,6 +109,7 @@ async test "append_summary preserves module dependency graph failure text" {
     let path = "\{dir}/moon.mod"
     @vfs.FileSystem({
       "moon.mod": (
+        // language = moon_config
         #|name = "tmp/auto_check_deps"
         #|import { "moonbitlang/async" }
         #|
@@ -151,6 +153,7 @@ async test "append_summary surfaces failed pre-build despite zero diagnostics" {
     let path = "\{dir}/moon.pkg"
     @fs.write_text(
       path,
+      // language = moon_config
       (
         #|options(
         #|  "pre-build": [
@@ -187,6 +190,7 @@ async test "check names a failed pre-build without diagnostics" {
     @vfs.FileSystem({
       "moon.mod": "name = \"tmp/auto_check_prebuild_json\"\n",
       "moon.pkg": (
+        // language = moon_config
         #|options(
         #|  "pre-build": [
         #|    {

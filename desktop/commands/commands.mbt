@@ -201,7 +201,7 @@ pub let workspace_list : Command[
 ///|
 pub let workspace_add : Command[
   @protocol.WorkspacePayload,
-  @protocol.WorkspacesReply,
+  @protocol.WorkspaceAddReply,
 ] = Command("workspace.add")
 
 ///|
@@ -521,10 +521,10 @@ pub let moonide_codelens : Command[
 ] = Command("moonide.codelens")
 
 ///|
-pub let skills_catalog : Command[
-  @protocol.EmptyPayload,
-  @protocol.SkillsCatalogReply,
-] = Command("skills.catalog")
+pub let skills_inventory : Command[
+  @protocol.SkillInventoryQuery,
+  @protocol.SkillInventoryReply,
+] = Command("skills.inventory")
 
 ///|
 pub let skills_content : Command[
@@ -539,15 +539,9 @@ pub let skills_installed_content : Command[
 ] = Command("skills.installed_content")
 
 ///|
-pub let skills_installed : Command[
-  @protocol.EmptyPayload,
-  @protocol.InstalledSkillsReply,
-] = Command("skills.installed")
-
-///|
 pub let skills_install : Command[
   @protocol.InstallSkillPayload,
-  @protocol.InstallSkillReply,
+  @protocol.SkillListingReply,
 ] = Command("skills.install")
 
 ///|
@@ -591,6 +585,12 @@ pub let git_pull_request : Command[
   @protocol.GitPullRequestPayload,
   @protocol.GitPullRequestReply,
 ] = Command("git.pull_request")
+
+///|
+pub let github_import : Command[
+  @protocol.GithubImportRequest,
+  @protocol.GithubImportReply,
+] = Command("github.import")
 
 ///|
 pub let github_list : Command[

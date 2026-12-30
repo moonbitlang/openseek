@@ -421,6 +421,23 @@ class MainActivity : ComponentActivity() {
         val showHeader = shell.target == PresentationTarget.None && (currentCatalog != null || actions.isNotEmpty())
         var headerHeight by remember { mutableIntStateOf(0) }
         val webWorkspace = shell.webWorkspace
+        val hasDocumentToolbar = shell.documentToolbar?.takeIf { webWorkspace } != null
+        LaunchedEffect(shell.documentId, hasDocumentToolbar) {
+            val docId = shell.documentId
+            if (!rendererGone && docId != null && ConsoleOrigin.contains(webView.url)) {
+                val quotedId = JSONObject.quote(docId)
+                val script = if (hasDocumentToolbar) {
+                    "if(window.consoleMobileShellV2?.documentId===$quotedId){" +
+                        "cancelAnimationFrame(document.documentElement.clearDocumentToolbar);" +
+                        "document.documentElement.dataset.documentToolbar='compact';}"
+                } else {
+                    "if(window.consoleMobileShellV2?.documentId===$quotedId){" +
+                        "document.documentElement.clearDocumentToolbar=requestAnimationFrame(()=>{" +
+                        "delete document.documentElement.dataset.documentToolbar;});}"
+                }
+                webView.evaluateJavascript(script, null)
+            }
+        }
         val top = when {
             webWorkspace -> workspaceBarHeight
             showHeader -> headerHeight
@@ -534,13 +551,41 @@ class MainActivity : ComponentActivity() {
                     ConsoleOverviewOverlay(it, instance, action, shell::openLink,
                         if (wideLayout) Modifier.align(Alignment.TopEnd).width(360.dp).fillMaxHeight() else Modifier.fillMaxSize())
                 }
-                is PresentationTarget.WorkspacePanel -> shell.workspacePanel?.let {
+                is PresentationTarget.WorkspacePanel -> {
                     val webBar = if (shell.webWorkspace) {
                         val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
                         Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Top))
                             .onSizeChanged { size -> workspaceBarHeight = size.height }
                     } else null
-                    ConsoleWorkspacePanelOverlay(it, instance, edit, action, shell::openLink, webBar, target.webOverlay)
+                    val doc = shell.documentToolbar
+                    if (shell.webWorkspace && doc != null && webBar != null) {
+                        val docToken = doc.token
+                        val docEdit: (String, String) -> Unit = { id, value ->
+                            if (shell.presentation === presentation) shell.documentEdit(docToken, id, value)
+                        }
+                        val docAction: (String) -> Unit = { id ->
+                            if (shell.presentation === presentation) shell.documentPerform(docToken, id)
+                        }
+                        ConsoleDocumentBarOverlay(
+                            state = doc,
+                            editFailures = shell.documentEditFailureCount,
+                            webOverlay = target.webOverlay,
+                            onEdit = docEdit,
+                            onAction = docAction,
+                            contentModifier = webBar,
+                        )
+                        ConsoleDocumentPagingOverlay(
+                            state = doc,
+                            webOverlay = target.webOverlay,
+                            onEdit = docEdit,
+                            onAction = docAction,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    } else {
+                        shell.workspacePanel?.let {
+                            ConsoleWorkspacePanelOverlay(it, instance, edit, action, shell::openLink, webBar, target.webOverlay)
+                        }
+                    }
                     shell.workspaceConfirmation?.let { dialog -> WorkspaceConfirmationDialog(dialog, action) }
                 }
                 is PresentationTarget.InlineSurfaces -> shell.inlineSurface?.let {

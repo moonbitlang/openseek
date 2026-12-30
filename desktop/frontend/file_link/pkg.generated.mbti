@@ -1,0 +1,32 @@
+// Generated file, DON'T EDIT IT
+package "openseek_desktop/frontend/file_link"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/editor/base/common",
+}
+
+// Values
+pub fn parse_position_suffix(String) -> PositionSuffix
+
+pub fn parse_terminal_file_url(String, device_hostname? : String) -> FileUrl?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct FileUrl {
+  path : String
+  range : @common.Range?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PositionSuffix {
+  path : String
+  suffix : String
+  range : @common.Range?
+}
+
+// Type aliases
+
+// Traits

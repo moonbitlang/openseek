@@ -29,25 +29,62 @@ fn Status::view(self : Status) -> @html.Html {
 }
 
 ///|
+fn Row::view(self : Row, emit : @cmd.Emit[Msg]) -> @html.Html {
+  @ui.form_row(
+    self.title,
+    [
+      ..self.statuses.map(Status::view),
+      ..self.controls.map(button => button.view(emit)),
+    ],
+    desc?=self.detail,
+    stack=self.stack,
+  )
+}
+
+///|
+/// The picker supplies only the connector for the selected service.
+pub fn State::connect_view(
+  self : State,
+  emit : @cmd.Emit[Msg],
+  locale : @i18n.Locale,
+  option : (Msg?) -> @html.Html,
+) -> @html.Html {
+  let server = self.rows.get(0)
+  if self.operation is Waiting(active, auth) &&
+    server is Some(row) &&
+    row.id == active {
+    return authorization_row("authorization:" + active, locale, auth).view(emit)
+  }
+  let error = match self.error {
+    Some(_) => self.error
+    None => server.bind(row => row.error)
+  }
+  let action = match (self.operation, server) {
+    (Idle, Some(row)) => Some(Msg::Connect(row.id))
+    (Idle, None) if self.is_empty() || error is Some(_) => Some(Refresh)
+    _ => None
+  }
+  @html.fragment([
+    if error is Some(message) {
+      @ui.inline_error(message, announce=Alert)
+    } else {
+      @html.nothing
+    },
+    option(action),
+  ])
+}
+
+///|
 pub fn view(
   emit : @cmd.Emit[Msg],
   state : State,
   locale : @i18n.Locale,
   cloud~ : Bool = false,
-  disconnected? : String,
 ) -> @html.Html {
-  let form = state.form(locale, cloud~, disconnected?)
+  let form = state.form(locale, cloud~)
   let rows : Map[String, @html.Html] = Map([])
   for row in form.rows {
-    rows[row.id] = @ui.form_row(
-      row.title,
-      [
-        ..row.statuses.map(Status::view),
-        ..row.controls.map(button => button.view(emit)),
-      ],
-      desc?=row.detail,
-      stack=row.stack,
-    )
+    rows[row.id] = row.view(emit)
   }
   @ui.form_section(form.heading, rows, actions=[form.refresh.view(emit)])
 }

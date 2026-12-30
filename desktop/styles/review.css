@@ -972,6 +972,11 @@ button.git-history-file.selected {
   box-shadow: 0 -3px 0 currentColor;
 }
 
+.semantic-review-host :is(.semantic-entry-path, .semantic-entry-label, .diff-notice) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .semantic-review-host .semantic-entry-path {
   display: flex;
   flex: 1 1 auto;

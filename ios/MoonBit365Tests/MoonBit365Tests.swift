@@ -1522,8 +1522,18 @@ private let pageFixtureHTML = """
         let ready = fixture.documentToolbar.data
         XCTAssertEqual(loading.header.file, ready.header.file)
         let toolbar = try XCTUnwrap(ready.tools)
+        XCTAssertEqual(try XCTUnwrap(toolbar.zoom).zoom, 60)
         XCTAssertTrue(try XCTUnwrap(toolbar.paging).previous.disabled)
-        let search = MobileCommand.edit(.documentToolbar, token: ready.header.token, id: toolbar.search.id, value: "Second").wire
+        let noticeJSON = Data("""
+            {"token":"t-notice","file":"file:///archive.bin","version":"notice:binary:archive.bin","title":"archive.bin",
+             "close":{"id":"close","label":"Close","enabled":true,"kind":"button"},
+             "paging":null,"search":null,"extra":[{"id":"ignoreComments","label":"Ignore comments","enabled":true,"kind":"button","selected":true}],"warning":null}
+            """.utf8)
+        let noticeDoc = try JSONDecoder().decode(ConsoleDocument.self, from: noticeJSON)
+        XCTAssertNotNil(noticeDoc.tools)
+        XCTAssertNil(noticeDoc.tools?.zoom)
+        XCTAssertEqual(noticeDoc.tools?.extra.first?.isSelected, true)
+        let search = MobileCommand.edit(.documentToolbar, token: ready.header.token, id: try XCTUnwrap(toolbar.search).id, value: "Second").wire
         XCTAssertEqual(search.domain, "documentToolbar")
         XCTAssertEqual(search.action, "query")
         XCTAssertEqual(search.data["value"] as? String, "Second")

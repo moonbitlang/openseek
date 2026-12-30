@@ -14,6 +14,8 @@ pub fn check_status(Int32) -> Unit raise RequestError
 
 pub let cloud_origin : String
 
+pub async fn commit_files(String, String, Array[@protocol.WorkspaceChange]) -> Array[String]?
+
 pub async fn create_preview(String, String, String) -> String
 
 pub let domestic_site : Bool
@@ -42,15 +44,15 @@ pub async fn read_moonide_source(String, String, String, allow_large? : Bool) ->
 
 pub async fn request(String, String, @http.RequestMethod, token? : String, body? : @json.Json) -> @json.Json
 
-pub async fn skills_catalog(String) -> @protocol.SkillsCatalogReply
+pub fn retain_skills_account(Access?) -> Unit
 
 pub async fn skills_content(String, @protocol.InstallSkillPayload) -> @protocol.SkillContentReply
 
-pub async fn skills_install(String, @protocol.InstallSkillPayload) -> @protocol.InstallSkillReply
-
-pub async fn skills_installed(String) -> @protocol.InstalledSkillsReply
+pub async fn skills_install(Access, @protocol.InstallSkillPayload) -> @protocol.SkillListingReply
 
 pub async fn skills_installed_content(String, String) -> @protocol.SkillContentReply
+
+pub async fn skills_inventory(Access, refresh~ : Bool, locale~ : @i18n.Locale) -> @protocol.SkillInventoryReply
 
 pub async fn skills_set_enabled(String, @protocol.SetSkillEnabledPayload) -> @protocol.SetSkillEnabledReply
 

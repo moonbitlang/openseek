@@ -448,6 +448,15 @@ test("publish makes the release public and latest before the API publishes GitHu
     createHash("sha256").update("built MoonBit365-android.apk").digest("hex"));
   assert.equal(published.platforms.android.size, Buffer.byteLength("built MoonBit365-android.apk"));
   assert.equal(ghCalls(gh, "edit").length, 1);
+
+  // A standalone CN rerun restores public bytes without moving GitHub Latest.
+  const overseas = published;
+  await fs.rm(join(release.dist, ReleaseFiles["windows-x64"]));
+  await release.run("restore", "v0.1.9");
+  t.mock.method(release, "stageBrowser", async () => {});
+  await release.run("publish-cn", "v0.1.9");
+  assert.deepEqual(published, overseas);
+  assert.equal(ghCalls(gh, "edit").length, 1);
 });
 
 test("public Windows channel authenticates the exact manifest and versioned installer", async t => {

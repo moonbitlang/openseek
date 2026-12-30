@@ -151,8 +151,12 @@ pub struct DiffEditorWidget {
   mut disposed : Bool
   // private fields
 }
+pub fn DiffEditorWidget::clear_find(Self) -> Unit
 pub fn DiffEditorWidget::create(@dom.Element, services? : @code_editor_widget.CodeEditorServices, editor_options? : @code_editor_widget.CodeEditorOptions, options? : DiffEditorOptions, &@diff.DocumentDiffProvider) -> Self
 pub fn DiffEditorWidget::dispose(Self) -> Unit
+pub fn DiffEditorWidget::find(Self, String, scroll? : Bool) -> (Int32, Int32)
+pub fn DiffEditorWidget::find_next(Self, backward? : Bool) -> (Int32, Int32)
+pub fn DiffEditorWidget::find_selection_seed(Self) -> String?
 pub fn DiffEditorWidget::focus(Self) -> Unit
 pub fn DiffEditorWidget::get_active_hunk_index(Self) -> Int32?
 pub fn DiffEditorWidget::get_content_height(Self) -> Double

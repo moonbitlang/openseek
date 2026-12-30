@@ -9,7 +9,8 @@ import {
 const largeFixture = 'tests/fixtures/workspace/src/generated_scroll.mbt';
 
 test.beforeAll(async () => {
-  const chunks = [];
+  const wideComment = `// ${'wide_horizontal_scroll_segment_'.repeat(12)}`;
+  const chunks = [wideComment];
   for (let i = 0; i < 2000; i++) {
     chunks.push(`///|\npub fn generated_value_${i}() -> Int {\n  ${i}\n}\n`);
   }
@@ -69,4 +70,53 @@ test('scrolls wheel input through the Monaco delta pipeline at integer positions
   expect(rail.zonesTransform).toBe('');
   expect(rail.widgetsTransform).toBe('');
   expect(rail.cursorsTransform).toBe('');
+});
+
+test('touch-dragging the horizontal scrollbar thumb scrolls continuously and clears active state', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ hasTouch: true });
+  const page = await context.newPage();
+  try {
+    await page.goto('/');
+    await openWorkspaceFile(page, 'src/generated_scroll.mbt', {
+      waitForActiveReveal: false,
+    });
+    await page.locator('.monaco-scrollable-element.editor-scrollable').hover();
+
+    const thumb = page.locator(
+      '.monaco-scrollable-element.editor-scrollable > .scrollbar.horizontal > .slider',
+    );
+    await expect(thumb).toBeVisible();
+    const box = await thumb.boundingBox();
+    expect(box).not.toBeNull();
+
+    const cdp = await context.newCDPSession(page);
+    const startX = Math.round(box.x + Math.min(16, box.width / 2));
+    const startY = Math.round(box.y + box.height / 2);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: startX, y: startY, id: 1 }],
+    });
+    for (let step = 1; step <= 5; step++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: startX + step * 12, y: startY, id: 1 }],
+      });
+    }
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Math.abs(parseFloat(document.querySelector('.lines-content').style.left || '0')),
+        ),
+      )
+      .toBeGreaterThan(20);
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await expect(thumb).not.toHaveClass(/\bactive\b/);
+  } finally {
+    await context.close();
+  }
 });

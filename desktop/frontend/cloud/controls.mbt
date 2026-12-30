@@ -45,7 +45,12 @@ fn control_draft(content : @wire.Content) -> @composer.Draft {
         mentions: parsed.mentions.map(ref_ => { ref_, range: None, }),
         images,
       }
-    None => { task: text, mentions: [], images, }
+    None =>
+      {
+        task: @mention_context.strip_pdf_manual_edits(text),
+        mentions: [],
+        images,
+      }
   }
 }
 
@@ -53,7 +58,7 @@ fn control_draft(content : @wire.Content) -> @composer.Draft {
 fn format_control_text(text : String) -> String {
   match @mention_context.parse(text) {
     Some(parsed) => parsed.display_text()
-    None => text
+    None => @mention_context.strip_pdf_manual_edits(text)
   }
 }
 

@@ -29,6 +29,9 @@ async fn checkout(
   branch : String,
   token : String?,
 ) -> Bool {
+  // Reject NUL before spawning git: wasm process arguments fail with EINVAL
+  // instead of truncating at the first NUL byte like native C strings.
+  guard !branch.contains("\u0000") else { raise InvalidSelection }
   let null_device = if @async.platform is Windows { "NUL" } else { "/dev/null" }
   let env = clone_environment(token, null_device)
   async fn git(
@@ -44,6 +47,7 @@ async fn checkout(
       stdin=Empty,
       stdout~,
       stderr=Discard,
+      no_console_window=true,
       accepted_exit_code=_ => true,
     )
   }

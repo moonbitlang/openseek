@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn install_mock_mobile_location_bridge(
   reply : String,
 ) -> () -> Unit =
@@ -22,6 +23,7 @@ extern "js" fn install_mock_mobile_location_bridge(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn last_mock_mobile_location_call() -> String =
   #| () => {
   #|   const calls = globalThis.__openseekMobileLocation?.calls ?? [];

@@ -70,6 +70,7 @@ priv suberror AppShortcutSubscription {
     files~ : Bool,
     symbols~ : Bool,
     terminal~ : Bool,
+    on_find~ : () -> (Bool, @cmd.Cmd?),
   )
 }
 
@@ -79,15 +80,37 @@ fn app_shortcut_sub_loader(
   scheduler : &Scheduler,
 ) -> @sub.RunningSub? {
   match payload {
-    AppShortcutSubscription(emit, files~, symbols~, terminal~) => {
+    AppShortcutSubscription(emit, files~, symbols~, terminal~, on_find~) => {
       let mut emit = emit
       let mut files = files
       let mut symbols = symbols
+      let mut on_find = on_find
       let target = @dom.document().as_event_target()
       let is_apple = @interop.browser_is_apple()
+      let pointer_listener : @dom.Listener = event => {
+        record_reading_pane_pointer_target(event.target())
+      }
       let listener : @dom.Listener = event => {
         guard event.to_keyboard_event() is Some(keyboard) &&
           app_shortcut_message(keyboard, is_apple) is Some(message) else {
+          return
+        }
+        if message is FindRequested {
+          guard !find_shortcut_blocked_by_focus() &&
+            @dom.document()
+            .query_selector("#workspace-settings-dialog[open]")
+            .to_option()
+            is None else {
+            return
+          }
+          let (intercept, cmd) = on_find()
+          if intercept {
+            event.prevent_default()
+            event.stop_propagation()
+          }
+          if cmd is Some(cmd) {
+            scheduler.add(cmd)
+          }
           return
         }
         if (message is ToggleTerminal && !terminal) ||
@@ -129,9 +152,20 @@ fn app_shortcut_sub_loader(
         }
         scheduler.add(emit(message))
       }
+      target.add_event_listener_with_options(
+        "pointerdown",
+        pointer_listener,
+        capture=true,
+        passive=true,
+      )
       target.add_event_listener_with_options("keydown", listener, capture=true)
       Some({
         unload: _ => {
+          target.remove_event_listener_with_options(
+            "pointerdown",
+            pointer_listener,
+            capture=true,
+          )
           target.remove_event_listener_with_options(
             "keydown",
             listener,
@@ -144,6 +178,7 @@ fn app_shortcut_sub_loader(
               next,
               files=new_files,
               symbols=new_symbols,
+              on_find=new_on_find,
               ..
             ) else {
             return
@@ -151,6 +186,7 @@ fn app_shortcut_sub_loader(
           emit = next
           files = new_files
           symbols = new_symbols
+          on_find = new_on_find
         },
       })
     }
@@ -176,6 +212,7 @@ fn app_shortcut_subscription(emit : @cmd.Emit[Msg], model : Model) -> @sub.Sub {
       files=target is Some(_),
       symbols=target is Some(input) && input.supports(@quick_open.Symbols),
       terminal=model.supports_terminal(),
+      on_find=() => model.shortcut_find_decision(emit),
     ),
     app_shortcut_sub_loader,
   )
@@ -294,6 +331,7 @@ fn app_shortcut_message(keyboard : @dom.KeyboardEvent, is_apple : Bool) -> Msg? 
     ("KeyB", false) => Some(ToggleSidebar)
     ("KeyB", true) => Some(ToggleRightPanel)
     ("KeyJ", false) if is_apple => Some(ToggleTerminal)
+    ("KeyF", false) => Some(FindRequested)
     ("KeyF", true) => Some(ExplorerRequested(ExplorerSearch))
     _ => None
   }
@@ -1372,7 +1410,7 @@ fn main {
     let cloud_office_feedback_input = state
       .map(model => {
         (
-          if model.screen is Chat && model.cloud_identity() is Some(_) {
+          if model.screen is Chat && model.dock_owner() is @interop.Cloud(..) {
             model.file_panel.pending_office_selection(file_ctx(model))
           } else {
             None
@@ -1507,6 +1545,13 @@ fn main {
         },
       ),
     )
+    let page_find_html = memo(
+      page_find_component(
+        state.map(model => model.page_find),
+        state.map(model => model.locale),
+        emit(ClosePageFind),
+      ),
+    )
     let selection_actions_html = memo(
       file_feedback.map2(
         @action_menu.selection_component(
@@ -1551,13 +1596,10 @@ fn main {
         },
       ),
     )
-    let shell_overlays = quick_open_html.map3(
-      selection_actions_html,
-      memo(github_import_dialog(emit, state)),
-      (quick_open, selection_actions, github) => {
-        (quick_open, selection_actions, github)
-      },
-    )
+    let shell_overlays = quick_open_html.map2(selection_actions_html, (
+      quick_open,
+      selection_actions,
+    ) => (quick_open, selection_actions))
     let shell = memo(
       state.view8(
         terminal_html,
@@ -1646,6 +1688,9 @@ fn main {
         by=open => open.to_string(),
       ),
     )
+    let overlays_tail = shortcuts.map2(page_find_html, (shortcuts, page_find) => {
+      (shortcuts, page_find)
+    })
     shell.view8(
       context_menu,
       subagents,
@@ -1653,7 +1698,7 @@ fn main {
       skills,
       schedules,
       api_setup,
-      shortcuts,
+      overlays_tail,
       (
         shell,
         menu,
@@ -1662,14 +1707,15 @@ fn main {
         skills,
         schedules,
         api_setup,
-        shortcuts,
+        overlays_tail,
       ) => {
         let (skills, detail) = skills
+        let (shortcuts, page_find) = overlays_tail
         @rui.theme(
           style=["display:contents"],
           @html.fragment([
             shell, menu, subagents, settings, skills, detail, schedules, api_setup,
-            shortcuts,
+            shortcuts, page_find,
           ]),
         )
       },

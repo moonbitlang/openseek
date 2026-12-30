@@ -1,0 +1,64 @@
+// Generated file, DON'T EDIT IT
+package "openseek_desktop/skill_store"
+
+import {
+  "moonbitlang/core/debug",
+  "openseek_desktop/protocol",
+}
+
+// Values
+pub fn installation(@protocol.SkillListing) -> Installation raise SkillReplyError
+
+pub fn inventory(Array[@protocol.InstalledSkill], Array[@protocol.MarketSkill], Array[@protocol.BuiltinSkillError], String?) -> @protocol.SkillInventory
+
+pub fn listing(@protocol.InstalledSkill, Array[@protocol.MarketSkill]) -> @protocol.SkillListing
+
+pub fn market_skill(@protocol.MarketSkill) -> Skill[RegistryRef]
+
+// Errors
+pub(all) suberror SkillReplyError {
+  SkillReplyError(String)
+}
+
+// Types and methods
+#derive(Eq)
+pub(all) enum Change {
+  Upsert(Installation)
+  Removed(String)
+  EnabledChanged(id~ : String, enabled~ : Bool)
+}
+pub fn Change::apply(Self, Array[Installation]) -> Array[Installation]
+pub fn Change::from_notification(@protocol.SkillChange) -> Self raise SkillReplyError
+pub fn Change::merge(Self, Array[Installation], Array[Skill[RegistryRef]], replay~ : Bool) -> (Array[Installation], Array[Skill[RegistryRef]])
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Installation {
+  id : String
+  skill : Skill[RegistryRef?]
+  enabled : Bool
+  management : @protocol.SkillManagement
+  market : Skill[RegistryRef]?
+  can_update : Bool
+}
+pub fn Installation::identity(Self) -> String?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RegistryRef {
+  module_name : String
+  version : String
+}
+pub fn RegistryRef::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Skill[R] {
+  name : String
+  description : String
+  registry : R
+}
+pub fn Skill::for_display(Self[RegistryRef]) -> Self[RegistryRef?]
+pub fn Skill::matches(Self[RegistryRef?], String) -> Bool
+pub fn Skill::title(Self[RegistryRef?]) -> String
+
+// Type aliases
+
+// Traits

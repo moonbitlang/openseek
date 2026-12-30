@@ -34,7 +34,7 @@ fn GithubPicker::visible_repos(
     (self.owner.is_empty() || self.owner == r.owner) &&
     (query.is_empty() || r.full_name.to_lower().contains(query))
   })
-  if self.selected is Some(repo) &&
+  if self.step.repository() is Some(repo) &&
     !repos.any(r => r.full_name == repo.full_name) {
     repos.push(repo)
   }
@@ -63,7 +63,7 @@ fn GithubPicker::native_form(
     @sidebar_messages.text(locale, ImportGithub),
     shell_text(locale, CancelLabel),
     GithubImport(Close),
-    enabled=!(self.busy is Some(Create(_, _, _))),
+    enabled=!self.importing(),
   )
   form.button(
     "refresh",
@@ -110,17 +110,18 @@ fn GithubPicker::native_form(
         ),
       )
     }
-    if self.selected is Some(repo) {
+    if self.step is Branches(selection) {
+      let repo = selection.repo
       form.text(repo.full_name)
       form.picker(
         "branch",
-        text("Branch", "分支", "分支", "ブランチ", "Rama"),
-        self.branch,
-        self.branches.map(b => (b, b)),
+        github_branch_label(locale),
+        selection.selected,
+        selection.choices.map(b => (b, b)),
         value => GithubImport(Branch(value)),
         enabled=!busy,
       )
-      if self.next_branch_page is Some(_) {
+      if selection.next_page is Some(_) {
         form.button(
           "more",
           text(
@@ -153,9 +154,9 @@ fn GithubPicker::native_form(
     }
   } else if self.authorize is Some(_) {
     connectors
-    .for_server("github")
-    .form(locale, cloud=true, disconnected="github")
-    .native_rows(form, msg => Msg::CloudConnectors(epoch, msg))
+    .filter(row => self.matches_connector(row))
+    .form(locale, cloud=true, disconnected=true)
+    .native_rows(form, msg => Msg::Connectors(Cloud(epoch), msg))
   }
   if self.partial {
     form.text(

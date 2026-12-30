@@ -231,13 +231,14 @@ fn terminal_panel_view(
     locale~,
     props=state.map(Model::terminal_props),
     on_panel_action=action => emit(TerminalPanelAction(action)),
+    on_workspace_prepared=key => emit(WorkspacePrepared(key)),
     on_command_not_started=(shell, message) => {
       emit(TerminalCommandNotStarted(shell~, message~))
     },
     on_command_finished=(shell, exit_code, output, truncated) => {
       emit(TerminalCommandFinished(shell~, exit_code~, output~, truncated~))
     },
-    on_link=url => emit(ExternalLinkClicked(url)),
+    on_link=url => emit(TerminalLinkActivated(url~)),
     on_input_failed=message => emit(TerminalInputFailed(message~)),
   )
   state

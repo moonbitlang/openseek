@@ -34,6 +34,8 @@ pub fn activate(@cmd.Emit[Msg], State, Ctx, @common.Uri) -> (@cmd.Cmd, State)
 
 pub fn activate_history_diff(@cmd.Emit[Msg], State, Ctx, @dock.GitHistoryDiff) -> (@cmd.Cmd, State)
 
+pub fn active_find_surface(State, Ctx) -> (PreviewFindSurface, String)?
+
 pub fn apply_font_size(Double) -> @cmd.Cmd
 
 pub fn apply_language(@i18n.Locale) -> @cmd.Cmd
@@ -54,11 +56,15 @@ pub fn capture_submission_declined_message(@i18n.Locale) -> String
 
 pub fn capture_unavailable_message(@i18n.Locale) -> String
 
+pub fn clear_preview_model_find(restore_focus? : Bool) -> Unit
+
 pub fn close_document(@cmd.Emit[Msg], State, Ctx, @common.Uri, next~ : @common.Uri?, was_active~ : Bool) -> (@cmd.Cmd, State)
 
 pub fn close_history_diff(State, @dock.GitHistoryDiff) -> State
 
 pub fn editor_classes(State, Ctx) -> String
+
+pub fn focus_office_find_input() -> @cmd.Cmd
 
 pub fn forget_cloud_files(State, String, session? : String) -> (State, @cmd.Cmd)
 
@@ -70,11 +76,17 @@ pub fn office_feedback_subscription(@cmd.Emit[Msg], OfficeSelectionPreview, Stri
 
 pub fn open_changed_document(@cmd.Emit[Msg], State, Ctx, ChangedFile, had_active~ : Bool) -> (@cmd.Cmd, State)
 
-pub fn open_file(@cmd.Emit[Msg], State, Ctx, @common.Uri, file_link_generation? : Int32, range~ : @common.Range?, annotation? : String, office_target? : @office_location.Target, had_active~ : Bool) -> (@cmd.Cmd, State)
+pub fn open_file(@cmd.Emit[Msg], State, Ctx, @common.Uri, file_link_generation? : Int32, range~ : @common.Range?, annotation? : String, office_target? : @office_location.Target, attachment? : @protocol.AttachmentSource, had_active~ : Bool) -> (@cmd.Cmd, State)
 
 pub fn open_history_diff(@cmd.Emit[Msg], State, Ctx, @dock.GitHistoryDiff) -> (@cmd.Cmd, State)
 
 pub fn panel_toggle_cmds(@cmd.Emit[Msg], State, Ctx, opening~ : Bool) -> (@cmd.Cmd, State)
+
+pub fn preview_model_find(code_viewer~ : Bool, String, scroll? : Bool) -> (Int32, Int32)
+
+pub fn preview_model_find_next(code_viewer~ : Bool, backward~ : Bool) -> (Int32, Int32)
+
+pub fn preview_selection_seed(PreviewFindSurface) -> String?
 
 pub fn region_feedback_subscription(@cmd.Emit[Msg], RegionFeedbackDraft, batch~ : Bool, (String, Bool) -> @cmd.Cmd) -> @sub.Sub
 
@@ -155,6 +167,7 @@ pub(all) struct Ctx {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   cloud_files : CloudFiles?
+  cloud_scheduled : Bool
   cloud_overview_open : Bool
   feedback_enabled : Bool
   request_epoch : Int32
@@ -173,15 +186,16 @@ pub(all) struct Ctx {
   github : @github.State
 }
 pub fn Ctx::can_preview_html(Self, desktop~ : Bool) -> Bool
+pub fn Ctx::previewing_attachment(Self) -> Bool
 pub fn Ctx::root(Self) -> @common.Uri?
 
-#derive(Eq)
 pub(all) struct Doc {
   name : String
   state : TabState
   review : ReviewState?
   stale : Bool
 }
+pub impl Eq for Doc
 
 #derive(Eq)
 pub struct ExcelCopyFeedback {
@@ -416,6 +430,12 @@ pub(all) enum Msg {
   PdfRotatedCounterClockwise
   PdfInvertToggled
   PdfFind(Bool)
+  TextZoomChanged(String)
+  MobileSoftWrapToggled
+  TextSearchChanged(String)
+  TextSearchStepped(Bool)
+  MarkdownSectionChanged(String)
+  ReviewHunkJumped(String)
   PdfPasswordChanged(String)
   PdfPasswordSubmitted
   PdfPasswordCancelled
@@ -424,7 +444,8 @@ pub(all) enum Msg {
   PdfEditRedoRequested
   PdfTextLinesLoaded(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, result~ : Result[@protocol.InspectPdfTextReply, Failure])
   PdfTextEditCommitted(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, generation~ : Int32, edit~ : @protocol.EditPdfTextPayload)
-  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, result~ : Result[@protocol.EditPdfTextReply, Failure])
+  PdfCloudWrite(path~ : @common.Uri, job~ : PdfJob, page~ : Int32, action~ : PdfCloudAction)
+  PdfTextEditFinished(owner~ : @interop.ConversationIdentity, epoch~ : Int32, path~ : @common.Uri, sig~ : String, generation~ : Int32, page~ : Int32, result~ : Result[PdfSaved, Failure])
   ChangeExtensionToggled(String?)
   ChangeFiltersCleared
   ChangePathFilterChanged(String)
@@ -595,7 +616,11 @@ pub(all) struct PdfCapturePreview {
   capture : @pdf_capture.Capture
 }
 
-#derive(Eq)
+pub(all) enum PdfCloudAction {
+  Prepare(@protocol.PdfWriteRequest)
+  Commit(Bytes, Array[@protocol.PdfEditableLine], @protocol.PdfTypstSync, Array[@protocol.WorkspaceChange])
+}
+
 pub(all) struct PdfDocument {
   bytes : Bytes
   generation : Int32
@@ -612,6 +637,7 @@ pub(all) struct PdfDocument {
   undo_stack : Array[PdfHistoryEntry]
   redo_stack : Array[PdfHistoryEntry]
 }
+pub impl Eq for PdfDocument
 
 #derive(Eq)
 pub(all) struct PdfDraft {
@@ -627,15 +653,13 @@ pub(all) enum PdfEditHistoryKind {
   PdfHistoryRedo
 }
 
-#derive(Eq, @debug.Debug)
+#derive(@debug.Debug)
 pub(all) struct PdfHistoryEntry {
-  page : Int32
+  edit : @protocol.PdfTextChange
   bytes : Bytes
   typst_patches : Array[@protocol.PdfTypstFilePatch]
-  original_text : String
-  edited_text : String
-  fallback_sources : Array[String]
 }
+pub impl Eq for PdfHistoryEntry
 
 #derive(Eq)
 pub(all) struct PdfJob {
@@ -662,6 +686,13 @@ pub(all) struct PdfPendingEdit {
   edit : @protocol.EditPdfTextPayload
 }
 
+pub(all) struct PdfSaved {
+  bytes : Bytes
+  sig : String
+  lines : Array[@protocol.PdfEditableLine]
+  typst_sync : @protocol.PdfTypstSync
+}
+
 #derive(Eq)
 pub(all) enum PdfStatus {
   PdfLoading
@@ -682,6 +713,14 @@ pub(all) enum PdfWriteState {
   Idle
   Saving(Array[PdfPendingEdit], after~ : Array[PdfEditHistoryKind])
   Restoring(PdfEditHistoryKind, after~ : Array[PdfEditHistoryKind])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PreviewFindSurface {
+  CodeViewer(label~ : String, revision~ : String)
+  LineDiffViewer(label~ : String, revision~ : String)
+  PageDom(container_id~ : String, label~ : String, revision~ : String)
+  OfficeToolbar
 }
 
 #derive(Eq)
@@ -835,11 +874,16 @@ pub(all) struct State {
   pdf_generation : Int32
   pdf_jobs : Map[@common.Uri, PdfJob]
   pdf_recovery : Map[@common.Uri, Array[PdfDraft]]
-  pdf_manual_edits_outbox : Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)]
   explorer_mode : ExplorerMode
   search : @grep_search.State
   github_review : @github_review.State
   review_diff_layout : ReviewDiffLayout
+  mobile_diff_layout : ReviewDiffLayout?
+  text_zoom : Int32
+  mobile_soft_wrap : Bool
+  text_query : String
+  text_search_index : Int32
+  markdown_section : Int32
   review_diff_mode : ReviewDiffMode
   review_diff_ignore_comments : Bool
   review_diff_ignore_tests : Bool
@@ -910,6 +954,7 @@ pub fn State::accepts_office_region(Self, Ctx, OfficeRegionRequest) -> Bool
 pub fn State::accepts_pdf_callback(Self, Ctx, @interop.ConversationIdentity, Int32, @common.Uri, String, Int32) -> Bool
 pub fn State::accepts_review_context(Self, @mention_context.ReviewChanges) -> Bool
 pub fn State::accepts_watch(Self, Ctx, @common.Uri, String) -> Bool
+pub fn State::cloud_pdf_write(Self, @cmd.Emit[Msg], Msg, String, String) -> @cmd.Cmd
 pub fn State::dismiss_office_selection(Self, Ctx, OfficeSelectionPreview) -> (@cmd.Cmd, Self)
 pub fn State::document_toolbar(Self, Ctx, @i18n.Locale, @mobile_shell.Form[Msg]) -> Map[String, @json.Json]?
 pub fn State::empty() -> Self
@@ -924,7 +969,6 @@ pub fn State::pending_region_feedback(Self, Ctx) -> RegionFeedbackDraft?
 pub fn State::prepare_owner(Self, @interop.ConversationIdentity, Array[@common.Uri], cloud_epoch? : Int32) -> Self
 pub fn State::retire_watcher(Self, @cmd.Emit[Msg], Ctx) -> (Self, @cmd.Cmd)
 pub fn State::start_office_region(Self, Ctx, @cmd.Emit[Msg]) -> (@cmd.Cmd, Self)
-pub fn State::take_pdf_manual_edits(Self) -> (Self, Array[(@interop.ConversationKey, @mention_context.PdfManualEdit)])
 pub fn State::with_review_context_reveal(Self, @mention_context.ReviewChanges) -> Self
 pub fn State::with_review_navigation_destination(Self, Ctx, ChangedFile, Bool, cross_file? : Bool) -> Self
 

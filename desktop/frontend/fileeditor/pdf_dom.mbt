@@ -1,53 +1,32 @@
 ///|
-// PDF.js reads text with "for await" even on WebKit versions that only
-// expose getReader(). Install the missing iterator before indexing starts.
-extern "js" fn ensure_pdf_stream_iteration() -> Unit =
-  #|() => {
-  #|  const proto = ReadableStream.prototype;
-  #|  if (proto[Symbol.asyncIterator]) return;
-  #|  Object.defineProperty(proto, Symbol.asyncIterator, {
-  #|    configurable: true, writable: true,
-  #|    value: proto.values ?? async function* () {
-  #|      const reader = this.getReader();
-  #|      let done = false;
-  #|      try {
-  #|        while (!done) {
-  #|          const chunk = await reader.read();
-  #|          done = chunk.done;
-  #|          if (!done) yield chunk.value;
-  #|        }
-  #|      } finally {
-  #|        const cancel = !done && reader.cancel();
-  #|        reader.releaseLock();
-  #|        await cancel;
-  #|      }
-  #|    }
-  #|  });
-  #|}
-
-///|
 // Browser APIs missing from the current Rabbita DOM bindings.
+// language = javascript
 extern "js" fn pdf_surface(id : String) -> @js.Nullable[@dom.Element] =
   #|id => typeof document === "object" ? document.getElementById(id) : null
 
 ///|
+// language = javascript
 extern "js" fn pdf_focus(el : @dom.Element) -> Unit =
   #|el => el.focus({preventScroll:true})
 
 ///|
+// language = javascript
 extern "js" fn pdf_remove(el : @dom.Element) -> Unit =
   #|el => el.remove()
 
 ///|
+// language = javascript
 extern "js" fn pdf_value(el : @dom.Element) -> String =
   #|el => el.value
 
 ///|
+// language = javascript
 extern "js" fn pdf_selection(el : @dom.Element) -> FixedArray[Int32] =
   #|el => el.selectionDirection === "backward" ?
   #|  [el.selectionEnd, el.selectionStart] : [el.selectionStart, el.selectionEnd]
 
 ///|
+// language = javascript
 extern "js" fn pdf_select(
   el : @dom.Element,
   start : Int32,
@@ -57,6 +36,7 @@ extern "js" fn pdf_select(
   #|(el,start,end,direction) => el.setSelectionRange(start,end,direction)
 
 ///|
+// language = javascript
 extern "js" fn pdf_word(
   text : String,
   offset : Int32,
@@ -67,10 +47,12 @@ extern "js" fn pdf_word(
   #|}
 
 ///|
+// language = javascript
 extern "js" fn pdf_click_count(event : @dom.MouseEvent) -> Int32 =
   #|ev => ev.detail
 
 ///|
+// language = javascript
 extern "js" fn pdf_key_code(event : @dom.KeyboardEvent) -> Int32 =
   #|ev => ev.keyCode
 

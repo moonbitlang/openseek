@@ -46,6 +46,13 @@ main>.cloud-icp-filing {
   user-select: none;
 }
 
+/* Keep separators from wrapping onto a separate line on narrow screens. */
+@container main-pane (max-width: 400px) {
+  .cloud-icp-filing-sep {
+    display: none;
+  }
+}
+
 .cloud-icp-filing-inner>a {
   border-radius: var(--radius-inline);
   padding: 0 var(--space-2);
@@ -571,12 +578,6 @@ main>.cloud-icp-filing {
 .session-tray-footer-note .github-detail-link:hover {
   color: var(--color-text-primary);
   text-decoration: underline;
-}
-
-.session-tray-connector-box {
-  padding: 6px;
-  min-width: 0;
-  overflow-y: auto;
 }
 
 /* The inline message editor shares the composer's field surface. */
@@ -1406,32 +1407,6 @@ main>.cloud-icp-filing {
 
 .composer-image-notice.error {
   color: var(--color-danger);
-}
-
-.composer-attachment-confirm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-5);
-  border: 1px solid transparent;
-  background: var(--color-control-surface);
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-sm);
-}
-
-.composer-attachment-name {
-  font-weight: var(--font-weight-emphasis);
-  overflow-wrap: anywhere;
-}
-
-.composer-attachment-question {
-  color: var(--color-text-muted);
-}
-
-.composer-attachment-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-5);
 }
 
 /* Selected review changes share the draft's mention tray and anchor to the

@@ -12,9 +12,19 @@ enum ConsoleSettings {
         let id, label: String
         let kind: Kind
         let enabled: Bool
+        let selected: Bool?
+
+        init(id: String, label: String, kind: Kind, enabled: Bool, selected: Bool? = nil) {
+            self.id = id
+            self.label = label
+            self.kind = kind
+            self.enabled = enabled
+            self.selected = selected
+        }
 
         var danger: Bool { kind == .destructive }
         var disabled: Bool { !enabled }
+        var isSelected: Bool { selected == true }
     }
     struct Row: Decodable, Identifiable {
         struct Status: Decodable {

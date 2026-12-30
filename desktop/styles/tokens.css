@@ -32,9 +32,14 @@
   color-scheme: light dark;
 
   /* Typography */
-  --font-family-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    "Liberation Mono", "Courier New", monospace;
-  --font-family-code: "Google Sans Code Variable", var(--font-family-mono);
+  --font-family-mono-system: ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, "Liberation Mono", "Courier New", "Noto Sans SC",
+    "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", monospace;
+  --font-family-mono: "Google Sans Code Variable", "Noto Sans SC Variable",
+    var(--font-family-mono-system);
+  /* xterm's WebFontsAddon eagerly loads every subset of each listed web font.
+     Keep the terminal from fetching all Noto Sans SC subsets on open. */
+  --font-family-terminal: "Google Sans Code Variable", var(--font-family-mono-system);
   --font-family-sans: "Google Sans Flex Variable", "Noto Sans SC Variable", ui-sans-serif,
     system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   /* Keep this root default in sync with DefaultEditorFontSize in
@@ -148,6 +153,15 @@
     var(--dark-danger-border)
   );
   --color-warning: light-dark(var(--light-warning), var(--dark-warning));
+  --color-find-match: light-dark(var(--light-find-match), var(--dark-find-match));
+  --color-find-match-active: light-dark(
+    var(--light-find-match-active),
+    var(--dark-find-match-active)
+  );
+  --color-find-match-border: light-dark(
+    var(--light-find-match-border),
+    var(--dark-find-match-border)
+  );
   --color-pr-merged: light-dark(#8250df, #a371f7);
 
   --color-focus-ring: color-mix(
@@ -217,11 +231,6 @@
   --z-quick-open: 70;
   --z-connection-lost: 80;
   --z-resize-overlay: 90;
-}
-
-.transcript,
-.viewer-stack {
-  --font-family-mono: var(--font-family-code);
 }
 
 /* Keep CSS and the measured code view supplied through ViewerOptions on the

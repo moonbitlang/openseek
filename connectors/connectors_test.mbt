@@ -16,6 +16,7 @@ async test "a late poll or cancel cannot retire the replacement login" {
   )
   @fs.write_text(
     "\{dir}/skills/example/mcp.json",
+    // language = json
     (
       #|{"mcpServers":{"example":{"url":"https://example.com/mcp","oauth":{"grantType":"authorization_code","issuer":"https://example.com"}}}}
     ),

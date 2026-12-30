@@ -6,16 +6,33 @@ fn cloud_skills_test_account(token : String) -> @protocol.AccountSession {
 ///|
 fn cloud_skills_test_item(
   id : String,
-  builtin~ : Bool,
-) -> @skills.InstalledItem {
+  management~ : @protocol.SkillManagement = Manageable,
+) -> @skills.Installation {
   {
     id,
-    name: id,
-    description: "",
-    source: "acme/\{id}@1.0.0",
-    registry: Some({ module_name: "acme/\{id}", }),
+    skill: {
+      name: id,
+      description: "",
+      registry: Some({ module_name: "acme/\{id}", version: "1.0.0", }),
+    },
     enabled: true,
-    builtin,
+    management,
+    market: None,
+    can_update: false,
+  }
+}
+
+///|
+fn test_skill_snapshot(
+  library : @skills.Library,
+  items : Array[@skills.Installation],
+) -> SkillSnapshot {
+  {
+    library,
+    items,
+    available_skills: [],
+    builtin_errors: [],
+    catalog_error: None,
   }
 }
 
@@ -70,7 +87,8 @@ test "the selector selects the Cloud library and reads it" {
     Skills(@skills.SelectLibrary(Cloud(access))),
     model,
   )
-  assert_true(switched.skills.selection() is Some({ library: Cloud(_), .. }))
+  assert_true(switched.skills.selection() == Some(Cloud(access)))
+  assert_true(switched.skill_read_generation > model.skill_read_generation)
   assert_true(switched.skills_input().library is Cloud(_))
   // Selecting the shown library again changes nothing.
   let (_, again) = update(
@@ -78,12 +96,13 @@ test "the selector selects the Cloud library and reads it" {
     Skills(@skills.SelectLibrary(Cloud(access))),
     switched,
   )
-  assert_true(again.skills.selection() is Some({ library: Cloud(_), .. }))
+  assert_true(again.skills.selection() == Some(Cloud(access)))
+  assert_eq(again.skill_read_generation, switched.skill_read_generation)
   assert_true(again.skills == switched.skills)
 }
 
 ///|
-test "Cloud library reads apply only to the account that issued them" {
+test "a failed Cloud refresh keeps the last successful snapshot and reports the error" {
   let dispatch = test_dispatch()
   let model = {
     ..hostless_test_model(),
@@ -91,33 +110,61 @@ test "Cloud library reads apply only to the account that issued them" {
   }
   guard model.cloud_skills_access() is Some(access) else { fail("signed in") }
   let items = [
-    cloud_skills_test_item("typst", builtin=true),
-    cloud_skills_test_item("alpha", builtin=false),
+    cloud_skills_test_item("typst", management=Fixed),
+    cloud_skills_test_item("alpha"),
   ]
+  let library = @skills.Cloud(access)
+  let (_, loading) = model.read_skills(dispatch, library)
   let (_, loaded) = update(
     dispatch,
-    CloudSkillsLoaded(access, Ok(items)),
-    model,
+    SkillsReadDone(
+      loading.skill_read_generation,
+      Ok(test_skill_snapshot(library, items)),
+    ),
+    loading,
   )
-  assert_eq(loaded.cloud_skills.map(item => item.id), ["typst", "alpha"])
-  assert_eq(loaded.skills_input().installed.length(), 2)
-  // A read issued with another token is dropped.
-  let (_, stale) = update(
-    dispatch,
-    CloudSkillsLoaded({ ..access, token: "ts_old", }, Ok([])),
-    loaded,
-  )
-  assert_eq(stale.cloud_skills.length(), 2)
-  // A failure for the shown library becomes the page's notice.
+  assert_true(loaded.skill_items(library) == items)
+  assert_true(loaded.skills_input().installed == items)
+  let (_, refreshing) = loaded.read_skills(dispatch, library)
   let (_, failed) = update(
     dispatch,
-    CloudSkillsLoaded(access, Err("Cloud is unreachable.")),
-    loaded,
+    SkillsReadDone(
+      refreshing.skill_read_generation,
+      Err("Cloud is unreachable."),
+    ),
+    refreshing,
   )
-  assert_eq(failed.cloud_skills.length(), 2)
+  assert_true(failed.skill_items(library) == items)
+  assert_true(failed.skills_input().installed == items)
   assert_true(
     failed.skills == loaded.skills.with_library_error("Cloud is unreachable."),
   )
+}
+
+///|
+test "a Cloud reply cannot overwrite a snapshot read with a newer token" {
+  let dispatch = test_dispatch()
+  let account = cloud_skills_test_account("ts_A")
+  let model = { ..hostless_test_model(), account: Some(account), }
+  guard model.cloud_skills_access() is Some(access) else { fail("signed in") }
+  let (_, loading) = model.read_skills(dispatch, Cloud(access))
+  let next = { ..access, token: "ts_new", }
+  let items = [cloud_skills_test_item("alpha")]
+  let renewed = {
+    ..loading,
+    account: Some({ ..account, token: next.token, }),
+    skill_snapshots: [test_skill_snapshot(Cloud(next), items)],
+  }
+  let (_, stale) = update(
+    dispatch,
+    SkillsReadDone(
+      loading.skill_read_generation,
+      Ok(test_skill_snapshot(Cloud(access), [])),
+    ),
+    renewed,
+  )
+  assert_eq(stale.skill_snapshots.length(), 1)
+  assert_true(stale.skills_input().installed == items)
 }
 
 ///|
@@ -126,21 +173,63 @@ test "an account change drops the previous account's Cloud skills" {
   let model = {
     ..test_model(),
     account: Some(cloud_skills_test_account("ts_A")),
-    cloud_skills: [cloud_skills_test_item("alpha", builtin=false)],
   }
+  guard model.cloud_skills_access() is Some(access) else { fail("signed in") }
+  let snapshot = test_skill_snapshot(Cloud(access), [
+    cloud_skills_test_item("alpha"),
+  ])
+  let model = { ..model, skill_snapshots: [snapshot], }
+  let (_, loading) = model.read_skills(dispatch, snapshot.library)
   let (_, changed) = update(
     dispatch,
     AccountLoaded(
       model.account_epoch,
       Ok(Some(cloud_skills_test_account("ts_B"))),
     ),
-    model,
+    loading,
   )
-  assert_eq(changed.cloud_skills.length(), 0)
+  assert_true(changed.skill_items(snapshot.library).is_empty())
+  guard changed.cloud_skills_access() is Some(next) else { fail("signed in") }
+  let (_, stale) = update(
+    dispatch,
+    SkillsReadDone(loading.skill_read_generation, Ok(snapshot)),
+    changed,
+  )
+  assert_true(stale.skill_items(snapshot.library).is_empty())
+  assert_true(stale.skill_items(Cloud(next)).is_empty())
   let (_, same) = update(
     dispatch,
     AccountLoaded(model.account_epoch, Ok(model.account)),
     model,
   )
-  assert_eq(same.cloud_skills.length(), 1)
+  assert_true(same.skill_items(snapshot.library) == snapshot.items)
+}
+
+///|
+test "Cloud Skills and Composer share a snapshot without committing a pending toggle" {
+  let dispatch = test_dispatch()
+  let model = integrated_cloud_model()
+  guard model.cloud_skills_access() is Some(access) else { fail("signed in") }
+  let library = @skills.Cloud(access)
+  let item = cloud_skills_test_item("alpha")
+  let (_, loading) = model.read_skills(dispatch, library)
+  let (_, loaded) = update(
+    dispatch,
+    SkillsReadDone(
+      loading.skill_read_generation,
+      Ok(test_skill_snapshot(library, [item])),
+    ),
+    loading,
+  )
+  assert_true(loaded.skills_input().installed == [item])
+  assert_true(loaded.composer_input().installed_skills == [item])
+  let (_, pending) = update(
+    dispatch,
+    Skills(@skills.ToggleEnabled(item.id)),
+    loaded,
+  )
+  assert_true(pending.skill_items(library) == [item])
+  assert_true(
+    pending.composer_input().installed_skills == [{ ..item, enabled: false, }],
+  )
 }

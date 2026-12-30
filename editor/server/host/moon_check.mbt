@@ -40,16 +40,9 @@ fn new_native_moon_check_diagnostics(
   new_moon_check_diagnostics(root, publish, () => {
     // `moon check` exits nonzero whenever errors exist, so the exit code is
     // ignored and stdout is parsed unconditionally.
-    Some(
-      @process.run(
-        moon_command,
-        ["check", "--output-json"],
-        stdout=Collect,
-        cwd=normalize_host_path(root.val),
-      ).stdout_text(),
-    ) catch {
-      _ => None
-    }
+    collect_moon_command_output(moon_command, normalize_host_path(root.val), [
+      "check", "--output-json",
+    ]).map(output => output.1)
   })
 }
 

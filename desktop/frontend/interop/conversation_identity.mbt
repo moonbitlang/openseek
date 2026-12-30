@@ -73,7 +73,6 @@ pub fn SessionLocation::worktree_name(self : SessionLocation) -> String? {
 pub(all) enum Destination {
   Independent
   ExistingProject(@workspace.ProjectId)
-  ImportGithub(String, String)
 }
 
 ///|
@@ -97,6 +96,5 @@ pub fn Destination::initial_location(
     Independent => Known(Standalone)
     ExistingProject(id) if fresh => Unresolved(Some(id))
     ExistingProject(id) => Known(Project(id))
-    ImportGithub(_, _) => Unresolved(None)
   }
 }

@@ -1,4 +1,28 @@
 ///|
+/// Office packages are ZIP-based and intentionally classified as generic
+/// binary by the shared text/image policy. The extension is the host's only
+/// format signal here; the viewer performs the structural parse after the
+/// bytes arrive in the JS frontend.
+pub fn office_media_type(path : String) -> String? {
+  let lower = path.to_lower()
+  if lower.has_suffix(".docx") {
+    Some(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+  } else if lower.has_suffix(".pptx") {
+    Some(
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    )
+  } else if lower.has_suffix(".xlsx") {
+    Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+  } else if lower.has_suffix(".pdf") {
+    Some("application/pdf")
+  } else {
+    None
+  }
+}
+
+///|
 pub using @wire {MaxImageBytes}
 
 ///|

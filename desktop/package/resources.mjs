@@ -15,7 +15,7 @@ export async function stageWebAssetTree(source, destination, profile) {
 const ExpectedBuiltinSkills = {
   "moonbitlang-typst": {
     module: "moonbitlang/typst",
-    version: "0.1.18",
+    version: "0.2.0",
     files: ["SKILL.md", ".mooncakes.json"],
   },
   "moonbitlang-office-cli": {

@@ -81,7 +81,7 @@ fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
       self.kind == "none" ||
       (
         self.kind == "workspacePanel" &&
-        self.page == Some("file") &&
+        self.page is Some("file" | "diff") &&
         !self.workspace_overlay
       )
     InlineSurfaces => self.kind == "none" || self.kind == "inlineSurfaces"

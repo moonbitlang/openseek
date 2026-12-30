@@ -328,7 +328,7 @@ fn settings_section_component(
     Connectors =>
       locale.view5(
         state.map(m => m.is_desktop),
-        state.map(m => m.connectors),
+        state.map(m => m.connector_panel(Some(Local))),
         state.map(m => {
           if !m.is_domestic_web() && m.relay_account() is Some(_) {
             Some(m.cloud.epoch)
@@ -339,10 +339,10 @@ fn settings_section_component(
         state.map(m => m.cloud_connectors),
         (locale, desktop, connectors, epoch, cloud_connectors) => {
           @html.fragment([
-            if desktop {
+            if desktop && connectors is Some((owner, state)) {
               @connectors.view(
-                dispatch.map(msg => Connectors(msg)),
-                connectors,
+                dispatch.map(msg => Connectors(owner, msg)),
+                state,
                 locale,
               )
             } else {
@@ -350,7 +350,7 @@ fn settings_section_component(
             },
             if epoch is Some(epoch) {
               @connectors.view(
-                dispatch.map(msg => CloudConnectors(epoch, msg)),
+                dispatch.map(msg => Connectors(Cloud(epoch), msg)),
                 cloud_connectors,
                 locale,
                 cloud=true,

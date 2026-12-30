@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn mobile_shell_fixture() -> String =
   #|() => process.getBuiltinModule('node:fs').readFileSync('mobile_shell/fixtures/protocol.json', 'utf8')
 

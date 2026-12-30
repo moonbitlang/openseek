@@ -3,6 +3,8 @@
 priv enum NoticeMessage {
   SaveSettings(String)
   WorkspaceFailure(String)
+  ProjectNoLongerListed
+  ProjectSwitchDisconnected
   SaveWorkspace(String, String)
   ListWorktrees(String, String)
   ArchiveFailure(String)
@@ -103,6 +105,26 @@ fn notice_text(locale : @i18n.Locale, message : NoticeMessage) -> String {
     (TraditionalChinese, SaveSettings(p0)) => "儲存設定失敗：\{p0}"
     (Japanese, SaveSettings(p0)) =>
       "設定を保存できませんでした：\{p0}"
+    (English, ProjectSwitchDisconnected) =>
+      "Connection lost. Reconnect and select the project again."
+    (SimplifiedChinese, ProjectSwitchDisconnected) =>
+      "连接已断开，请重新连接后再选择项目。"
+    (TraditionalChinese, ProjectSwitchDisconnected) =>
+      "連線已中斷，請重新連線後再選擇專案。"
+    (Japanese, ProjectSwitchDisconnected) =>
+      "接続が切れました。再接続後にプロジェクトを選び直してください。"
+    (Spanish, ProjectSwitchDisconnected) =>
+      "Se perdió la conexión. Vuelve a conectarte y selecciona el proyecto de nuevo."
+    (English, ProjectNoLongerListed) =>
+      "Could not switch projects. The selected project is no longer listed."
+    (SimplifiedChinese, ProjectNoLongerListed) =>
+      "无法切换项目，所选项目已不在项目列表中。"
+    (TraditionalChinese, ProjectNoLongerListed) =>
+      "無法切換專案，所選專案已不在專案清單中。"
+    (Japanese, ProjectNoLongerListed) =>
+      "選択したプロジェクトが一覧にないため、切り替えられませんでした。"
+    (Spanish, ProjectNoLongerListed) =>
+      "No se pudo cambiar de proyecto. El proyecto seleccionado ya no aparece en la lista."
     (English, WorkspaceFailure(p0)) => "Workspace error: \{p0}"
     (Spanish, WorkspaceFailure(p0)) => "Error del espacio de trabajo: \{p0}"
     (SimplifiedChinese, WorkspaceFailure(p0)) => "工作区错误：\{p0}"

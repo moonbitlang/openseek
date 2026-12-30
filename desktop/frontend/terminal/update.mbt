@@ -83,7 +83,7 @@ fn open_new_tab(
     workspace: group,
     workspace_label: workspace_label(target),
     session: target.session,
-    workspace_path: target.placement.bind(placement => placement.project_root()),
+    workspace_path: target.placement.bind(placement => placement.workspace()),
     phase: Waiting,
     size: None,
     command,
@@ -198,21 +198,28 @@ fn begin_open_session(
 }
 
 ///|
-/// The report owed by a command tab that is torn down while its command may
-/// still be running: the command did not exit on its own account, and the
-/// result is what its emulator has been sent so far. `None` for a shell tab
-/// and for a command tab that already reported.
+/// Report a command torn down before it exited on its own account.
+/// Shell tabs and commands that already reported owe no further result.
 fn Tab::abandoned(self : Tab, dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd? {
-  guard self.command is Some(command) &&
-    self.phase is (Waiting | Opening(..) | Running(_)) else {
-    return None
+  guard self.command is Some({ shell, .. }) else { return None }
+  match self.phase {
+    Opening(..) =>
+      // Until Opened identifies the PTY, its output may be buffered in
+      // the router even though this tab's screen is empty.
+      Some(
+        dispatch(
+          CommandFinished(shell~, exit_code=None, output="", truncated=true),
+        ),
+      )
+    Waiting | Running(_) =>
+      Some(report_command(dispatch, self.key, shell, None))
+    Failed(..) | Exited(..) => None
   }
-  Some(report_command(dispatch, self.key, command.shell, None))
 }
 
 ///|
 /// Commands needed to tear down one tab being explicitly closed or retired for
-/// a missing checkout: snapshot an abandoned command, cancel an in-flight open,
+/// a missing checkout: report an abandoned command, cancel an in-flight open,
 /// or close a live session.
 fn Tab::teardown_cmds(self : Tab, dispatch : @cmd.Emit[Msg]) -> Array[@cmd.Cmd] {
   let cmds : Array[@cmd.Cmd] = []
@@ -603,9 +610,8 @@ fn update(
         return (@cmd.none, state)
       }
       let was_shown = input.open && state.shown == Some(key)
-      // A command tab reads its screen before `assoc_by` unmounts the widget;
-      // `report_command` runs in the immediate drain so `ui/xterm` retains the
-      // underlying terminal until the snapshot callback completes.
+      // If teardown needs a snapshot, `report_command` runs before `assoc_by`
+      // unmounts the widget so `ui/xterm` can drain it before disposal.
       let cmds = tab.teardown_cmds(dispatch)
       let (close_cmd, dropped) = drop_tab(callbacks, state, input, key)
       let state = dropped.prune_early_exits()
@@ -786,6 +792,14 @@ fn update(
     CommandNotStarted(shell~, message~) =>
       ((callbacks.on_command_not_started)(shell, message), state)
     InputFailed(message~) => ((callbacks.on_input_failed)(message), state)
+    LinkClicked(key~, url~) =>
+      if input.open &&
+        !state.is_closing_panel(input) &&
+        state.active_tab(input.target).map(tab => tab.key) == Some(key) {
+        ((callbacks.on_link)(url), state)
+      } else {
+        (@cmd.none, state)
+      }
     SessionExited(channel~, transport~, id~, code~) =>
       match state.tab_by_session(channel, id, transport?) {
         Some(tab) =>

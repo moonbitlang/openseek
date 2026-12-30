@@ -324,16 +324,7 @@ fn update_file_editor(
       match owner {
         Host(_) =>
           request_open_workspace_path(dispatch, model, path.path, Some(range))
-        Cloud(..) => {
-          let model = model.begin_editor_navigation()
-          show_editor_resource(
-            dispatch,
-            model,
-            path,
-            Some(range),
-            file_link_generation=model.file_panel.file_link_generation,
-          )
-        }
+        Cloud(..) => open_editor_resource(dispatch, model, path, Some(range))
       }
     }
     @fileeditor.LanguageRequestFailed(owner~, message~, cloud_epoch~) => {
@@ -385,6 +376,21 @@ fn delegate_file_editor_update(
   msg : @fileeditor.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  if msg is @fileeditor.PdfCloudWrite(..) {
+    guard model.account is Some(auth) &&
+      model.cloud.user_id == Some(auth.user.user_id) else {
+      return (@cmd.none, model)
+    }
+    return (
+      model.file_panel.cloud_pdf_write(
+        dispatch.map(next => FileEditor(next)),
+        msg,
+        auth.user.user_id,
+        auth.token,
+      ),
+      model,
+    )
+  }
   if msg
     is (@fileeditor.FileDownloadReady(owner~, auth_epoch~, ..)
     | @fileeditor.FileDownloaded(owner~, auth_epoch~, ..)) {
@@ -427,7 +433,11 @@ fn delegate_file_editor_update(
     model.preview
   }
   let before = model.file_panel
-  let model = { ..model, preview, }
+  let model = if physical_equal(preview, model.preview) {
+    model
+  } else {
+    { ..model, preview, }
+  }
   let ctx = file_ctx(model)
   let (cmd, panel) = @fileeditor.update(
     dispatch.map(msg => FileEditor(msg)),
@@ -435,19 +445,6 @@ fn delegate_file_editor_update(
     before,
     ctx,
   )
-  let (panel, pdf_edits) = panel.take_pdf_manual_edits()
-  let mut model = model
-  for (key, edit) in pdf_edits {
-    if model.find_conversation(key.channel, key.session) is Some(conv) {
-      model = model.replace_conversation({
-        ..conv,
-        pdf_manual_edits: @mention_context.compose_pdf_manual_edit(
-          conv.pdf_manual_edits,
-          edit,
-        ),
-      })
-    }
-  }
   if msg is @fileeditor.FileWatchFailed(message~, ..) {
     let next = { ..model, file_panel: panel, }
     if panel.watch_error is Some(err) &&
@@ -483,7 +480,12 @@ fn delegate_file_editor_update(
   } else {
     model.github
   }
-  let next = { ..model, file_panel: panel, github, }
+  let next = if physical_equal(panel, model.file_panel) &&
+    physical_equal(github, model.github) {
+    model
+  } else {
+    { ..model, file_panel: panel, github, }
+  }
   let next = match msg {
     @fileeditor.WorkspaceInvalidated(
       owner=@interop.Cloud(account~, ..) as owner,
@@ -529,6 +531,13 @@ fn delegate_file_editor_update(
     }
     (@cmd.batch([cmd, reveal_cmd]), next)
   } else {
-    (@cmd.batch([cmd, reveal_cmd]), next)
+    let combined = if physical_equal(reveal_cmd, @cmd.none) {
+      cmd
+    } else if physical_equal(cmd, @cmd.none) {
+      reveal_cmd
+    } else {
+      @cmd.batch([cmd, reveal_cmd])
+    }
+    (combined, next)
   }
 }

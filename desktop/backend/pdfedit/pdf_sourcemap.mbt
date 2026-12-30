@@ -39,8 +39,15 @@ priv struct TypstSourceMap {
 }
 
 ///|
+pub(all) struct WorkspaceFile {
+  path : String
+  sig : String
+  bytes : Bytes
+}
+
+///|
 priv struct ResolvedWorkspaceTypstFile {
-  disk_path : String
+  file : WorkspaceFile
   resource_path : String
   source_file : String
 }
@@ -58,11 +65,10 @@ priv struct MatchedTypstSpanEdit {
 }
 
 ///|
-priv struct PreparedTypstFileWrite {
-  disk_path : String
-  before_bytes : Bytes
+pub struct FileWrite {
+  before : WorkspaceFile
   after_bytes : Bytes
-  patch : @protocol.PdfTypstFilePatch
+  priv patch : @protocol.PdfTypstFilePatch
 }
 
 ///|
@@ -70,31 +76,15 @@ priv enum PreparedTypstSync {
   NoWorkspaceTypst
   FallbackOnly(Array[String])
   ReadyToSync(
-    writes~ : Array[PreparedTypstFileWrite],
+    writes~ : Array[FileWrite],
     sourcemap_bytes~ : Bytes,
     fallback_sources~ : Array[String],
   )
 }
 
 ///|
-fn pdf_hex_nibble(n : Int32) -> Char {
-  if n < 10 {
-    (n + 48).unsafe_to_char()
-  } else {
-    (n - 10 + 97).unsafe_to_char()
-  }
-}
-
-///|
 fn pdf_sha256_hex(bytes : Bytes) -> String {
-  let digest = @crypto.sha256(bytes)
-  let out = StringBuilder()
-  for b in digest {
-    let v = b.to_int()
-    out.write_char(pdf_hex_nibble((v >> 4) & 0x0f))
-    out.write_char(pdf_hex_nibble(v & 0x0f))
-  }
-  out.to_string()
+  @crypto.bytes_to_hex_string(@crypto.sha256(bytes))
 }
 
 ///|
@@ -333,55 +323,49 @@ fn replace_embedded_typst_sourcemap(
 /// Resolve source-map `.typ` paths directly against the PDF's directory (and
 /// the workspace root when different) without recursive directory traversal.
 async fn resolve_workspace_typst_files(
-  pdf_target : String,
+  payload : @protocol.EditPdfTextPayload,
   workspace : String?,
   sm : TypstSourceMap,
+  read : async (String, String) -> WorkspaceFile?,
 ) -> (Map[Int32, ResolvedWorkspaceTypstFile], Array[String]) {
   let by_index : Map[Int32, ResolvedWorkspaceTypstFile] = Map([])
   let fallback_sources : Array[String] = []
-  guard workspace is Some(ws_resource) && !ws_resource.is_blank() else {
+  guard workspace is Some(root) && root.has_prefix("/") else {
     return (by_index, fallback_sources)
   }
-  let ws_parsed = @pathx.Absolute::parse_resource_path(ws_resource) catch {
-    _ => return (by_index, fallback_sources)
+  let prefix = if root.has_suffix("/") { root } else { root + "/" }
+  let directory = match payload.path.strip_prefix(prefix) {
+    Some(pdf) =>
+      match pdf.rev_split_once("/") {
+        Some((dir, _)) => dir.to_owned() + "/"
+        None => ""
+      }
+    None => return (by_index, fallback_sources)
   }
-  let ws_real = @fs.realpath(ws_parsed.to_string()) catch {
-    _ => return (by_index, fallback_sources)
+  let cache : Map[String, WorkspaceFile?] = Map([])
+  // Only fetch sources referenced by this page, once per candidate path.
+  guard sm.pages.get(payload.page - 1) is Some(page) else {
+    return (by_index, fallback_sources)
   }
-  let ws_abs = @pathx.Path(ws_real).resolve() catch {
-    _ => return (by_index, fallback_sources)
+  let indices : Set[Int32] = Set([])
+  for region in page.regions {
+    indices.insert(sm.sources[region.source].file)
   }
-  let pdf_dir = @pathx.Path(pdf_target).dirname().resolve() catch {
-      _ => return (by_index, fallback_sources)
+  for i in indices {
+    let entry = sm.files[i]
+    guard entry.path.has_suffix(".typ") && !entry.path.has_prefix("/") else {
+      continue
     }
-  for i, entry in sm.files {
-    guard @pathx.Path(entry.path).to_relative() is Some(rel) else { continue }
-    let candidates = [pdf_dir.join(rel).normalize()]
-    let from_ws = ws_abs.join(rel).normalize()
-    if from_ws != candidates[0] {
-      candidates.push(from_ws)
-    }
-    for candidate in candidates {
-      let real = @fs.realpath(candidate.to_string()) catch { _ => continue }
-      let abs = @pathx.Path(real).resolve() catch { _ => continue }
-      if !ws_abs.contains(abs) {
-        continue
+    for base in [directory, ""] {
+      let relative = @pathx.Relative(base + entry.path).normalize()
+      guard @pathx.Relative::root().contains(relative) else { continue }
+      let resource_path = prefix + relative.0
+      if !cache.contains(resource_path) {
+        cache[resource_path] = read(root, resource_path)
       }
-      let is_regular = {
-        let handle = @fs.open(real, mode=ReadOnly) catch { _ => continue }
-        defer handle.close()
-        handle.kind() is Regular
-      }
-      if !is_regular {
-        continue
-      }
-      let resource_path = abs.resource_path() catch { _ => continue }
-      let source_file = match
-        (abs.relative_to(root=ws_abs) catch { _ => None }) {
-        Some(rel_to_ws) => rel_to_ws.to_string()
-        None => entry.path
-      }
-      by_index[i] = { disk_path: real, resource_path, source_file, }
+      guard cache[resource_path] is Some(file) else { continue }
+      let source_file = relative.to_string()
+      by_index[i] = { file, resource_path, source_file, }
       if !fallback_sources.contains(source_file) {
         fallback_sources.push(source_file)
       }
@@ -577,50 +561,22 @@ fn match_typst_literal_range(
 }
 
 ///|
-fn find_updated_pdf_block(
-  original : PdfBlock,
-  updated_lines : Array[PdfBlock],
-  expected_page : Int32,
-  new_text : String,
-) -> PdfBlock? {
-  let target_compact = pdf_compact_text(new_text)
-  let mut best : (PdfBlock, Double)? = None
-  let base = original.raw.baseline_origin
-  for b in updated_lines {
-    if b.line.page != expected_page {
-      continue
-    }
-    if pdf_compact_text(b.line.text) != target_compact {
-      continue
-    }
-    let dx = b.raw.baseline_origin.x - base.x
-    let dy = b.raw.baseline_origin.y - base.y
-    let dist = dx * dx + dy * dy
-    if best is Some((_, prev)) && dist >= prev {
-      continue
-    }
-    best = Some((b, dist))
-  }
-  best.map(pair => pair.0)
-}
-
-///|
 /// Plan a direct `.typ` write and embedded source-map update for a saved PDF
 /// replacement. Any unmet safety invariant falls back cleanly without failing
 /// the PDF edit.
 async fn prepare_typst_sync_for_replace(
-  pdf_target : String,
+  read : async (String, String) -> WorkspaceFile?,
   workspace : String?,
   source_doc : @pdf.PdfDocument,
   original : PdfBlock,
   payload : @protocol.EditPdfTextPayload,
-  updated_lines : Array[PdfBlock],
+  updated : Source,
 ) -> PreparedTypstSync {
   guard read_embedded_typst_sourcemap(source_doc) is Some(sm) else {
     return NoWorkspaceTypst
   }
   let (resolved_files, fallback_sources) = resolve_workspace_typst_files(
-    pdf_target, workspace, sm,
+    payload, workspace, sm, read,
   )
   if fallback_sources.is_empty() {
     return NoWorkspaceTypst
@@ -633,10 +589,7 @@ async fn prepare_typst_sync_for_replace(
   // Load and verify SHA-256 of resolved workspace `.typ` files against the source map.
   let loaded_files : Map[Int32, Bytes] = Map([])
   for idx, resolved in resolved_files {
-    let bytes = @fs.read_binary(resolved.disk_path) catch { _ => continue }
-    if bytes.length() > MaxEditorFileBytes {
-      continue
-    }
+    let bytes = resolved.file.bytes
     if pdf_sha256_hex(bytes) == sm.files[idx].sha256 {
       loaded_files[idx] = bytes
     }
@@ -645,12 +598,7 @@ async fn prepare_typst_sync_for_replace(
     return FallbackOnly(fallback_sources)
   }
   let ref_counts = typst_source_ref_counts(sm)
-  let updated_block = find_updated_pdf_block(
-    original,
-    updated_lines,
-    payload.page,
-    combined_after,
-  )
+  let updated_block = updated.find_updated(original, combined_after)
   // Strategy 1: per-span literal matching (preserves untouched sibling styled
   // runs such as `plain *bold* plain` when only one run changes).
   let span_edits : Array[MatchedTypstSpanEdit] = []
@@ -720,7 +668,7 @@ async fn prepare_typst_sync_for_replace(
     list.push(edit)
     edits_by_file[edit.file_index] = list
   }
-  let writes : Array[PreparedTypstFileWrite] = []
+  let writes : Array[FileWrite] = []
   let sm_page = sm.pages[payload.page - 1]
   for file_index, list in edits_by_file {
     guard resolved_files.get(file_index) is Some(resolved) &&
@@ -803,15 +751,11 @@ async fn prepare_typst_sync_for_replace(
     }
     buf.write_bytesview(before_bytes[cursor:])
     let after_bytes = buf.to_bytes()
-    if after_bytes.length() > MaxEditorFileBytes {
-      return FallbackOnly(fallback_sources)
-    }
     let before_sha256 = sm.files[file_index].sha256
     let after_sha256 = pdf_sha256_hex(after_bytes)
     sm.files[file_index].sha256 = after_sha256
     writes.push({
-      disk_path: resolved.disk_path,
-      before_bytes,
+      before: resolved.file,
       after_bytes,
       patch: {
         path: resolved.resource_path,
@@ -823,75 +767,6 @@ async fn prepare_typst_sync_for_replace(
     })
   }
   ReadyToSync(writes~, sourcemap_bytes=sm.encode_bytes(), fallback_sources~)
-}
-
-///|
-async fn write_typst_file_checked(
-  disk_path : String,
-  expected_bytes : Bytes,
-  next_bytes : Bytes,
-) -> Bool {
-  let expected_sha = @crypto.sha256(expected_bytes)
-  let mut ok = true
-  @atomic_file.write_atomic(
-    disk_path,
-    temp_file => {
-      temp_file.write(next_bytes)
-      if !(@async.platform is Windows) {
-        let source = @fs.open(disk_path, mode=ReadOnly)
-        defer source.close()
-        if pdf_copy_permissions(source.fd(), temp_file.fd()) != 0 {
-          raise InvalidRequest("Cannot preserve Typst file permissions.")
-        }
-      }
-    },
-    permission=0o600,
-    replace=true,
-    before_commit=() => {
-      let current = @fs.read_binary(disk_path) catch {
-        err => {
-          ok = false
-          raise InvalidRequest("\{err}")
-        }
-      }
-      if @crypto.sha256(current) != expected_sha {
-        ok = false
-        raise InvalidRequest("concurrent Typst modification")
-      }
-    },
-  ) catch {
-    _ => return false
-  }
-  let written = @fs.read_binary(disk_path) catch { _ => return false }
-  ok && written == next_bytes
-}
-
-///|
-async fn commit_prepared_typst_writes(
-  writes : Array[PreparedTypstFileWrite],
-) -> Array[@protocol.PdfTypstFilePatch]? {
-  let committed : Array[PreparedTypstFileWrite] = []
-  for item in writes {
-    if write_typst_file_checked(
-        item.disk_path,
-        item.before_bytes,
-        item.after_bytes,
-      ) {
-      committed.push(item)
-    } else {
-      for prev in committed {
-        ignore(
-          write_typst_file_checked(
-            prev.disk_path,
-            prev.after_bytes,
-            prev.before_bytes,
-          ),
-        )
-      }
-      return None
-    }
-  }
-  Some(writes.map(w => w.patch))
 }
 
 ///|
@@ -939,55 +814,18 @@ fn replay_typst_patch_bytes(
 async fn restore_workspace_typst_patches(
   workspace : String?,
   restore : @protocol.PdfTypstRestore,
-) -> @protocol.PdfTypstSync {
-  let fallback_sources : Array[String] = []
-  for p in restore.patches {
-    if !fallback_sources.contains(p.source_file) {
-      fallback_sources.push(p.source_file)
-    }
-  }
-  guard workspace is Some(ws_resource) && !ws_resource.is_blank() else {
-    return TypstFallback(source_files=fallback_sources)
-  }
-  let ws_parsed = @pathx.Absolute::parse_resource_path(ws_resource) catch {
-    _ => return TypstFallback(source_files=fallback_sources)
-  }
-  let ws_real = @fs.realpath(ws_parsed.to_string()) catch {
-    _ => return TypstFallback(source_files=fallback_sources)
-  }
-  let ws_abs = @pathx.Path(ws_real).resolve() catch {
-    _ => return TypstFallback(source_files=fallback_sources)
-  }
-  let planned : Array[PreparedTypstFileWrite] = []
+  read : async (String, String) -> WorkspaceFile?,
+) -> Array[FileWrite]? {
+  guard workspace is Some(root) else { return None }
+  let planned = []
   for patch in restore.patches {
-    let parsed = @pathx.Absolute::parse_resource_path(patch.path) catch {
-      _ => return TypstFallback(source_files=fallback_sources)
+    guard patch.path.has_suffix(".typ") &&
+      read(root, patch.path) is Some(before) &&
+      replay_typst_patch_bytes(before.bytes, patch, restore.direction)
+      is Some(after_bytes) else {
+      return None
     }
-    let real = @fs.realpath(parsed.to_string()) catch {
-      _ => return TypstFallback(source_files=fallback_sources)
-    }
-    let abs = @pathx.Path(real).resolve() catch {
-      _ => return TypstFallback(source_files=fallback_sources)
-    }
-    if !ws_abs.contains(abs) {
-      return TypstFallback(source_files=fallback_sources)
-    }
-    let current = @fs.read_binary(real) catch {
-      _ => return TypstFallback(source_files=fallback_sources)
-    }
-    guard replay_typst_patch_bytes(current, patch, restore.direction)
-      is Some(rebuilt) else {
-      return TypstFallback(source_files=fallback_sources)
-    }
-    planned.push({
-      disk_path: real,
-      before_bytes: current,
-      after_bytes: rebuilt,
-      patch,
-    })
+    planned.push(FileWrite::{ before, after_bytes, patch, })
   }
-  match commit_prepared_typst_writes(planned) {
-    Some(patches) => TypstSynced(patches~)
-    None => TypstFallback(source_files=fallback_sources)
-  }
+  Some(planned)
 }

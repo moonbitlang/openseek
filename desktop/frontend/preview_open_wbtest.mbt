@@ -21,20 +21,23 @@ test "preview requests reuse the foreground Local and Cloud file viewers" {
         Relative(path),
       )
       assert_eq(@dock.active_file(opened.dock_state()), Some(expected))
+      assert_true(opened.opened_editor_since(model))
       assert_eq(opened.file_panel.owner, Some(ctx.owner))
       assert_true(opened.file_panel.docs.contains(expected))
       assert_true(opened.right_panel_open)
       assert_true(opened.pending_previews.is_empty())
     }
   }
+  let desktop = desktop_model()
   let (_, html) = update(
     test_dispatch(),
     PreviewOpenRequested(
       Local(session="desktop-test", workspace="/work", path="index.htm"),
     ),
-    desktop_model(),
+    desktop,
   )
   assert_true(@dock.active_browser(html.dock_state()) is Some(_))
+  assert_false(html.opened_editor_since(desktop))
   assert_true(html.right_panel_open)
 }
 

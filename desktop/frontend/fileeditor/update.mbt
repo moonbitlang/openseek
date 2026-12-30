@@ -418,9 +418,12 @@ fn open_document(
   file_link_generation? : Int32,
   range~ : @common.Range?,
   annotation? : String,
+  attachment? : @protocol.AttachmentSource,
   had_active~ : Bool,
 ) -> (@cmd.Cmd, State) {
-  guard ctx.placement_ready() else { return (@cmd.none, state) }
+  guard attachment is Some(_) || ctx.placement_ready() else {
+    return (@cmd.none, state)
+  }
   // A deletion has no working file to read or position a link in. Reuse its
   // review activation so both pending and loaded baselines stay in Diff;
   // reading the missing path would replace TabDeleted with TabReadFailed.
@@ -571,6 +574,7 @@ fn open_document(
     ctx.request_epoch,
     path,
     name,
+    attachment?,
     file_link_generation?=read_generation,
     review_generation?=working_generation,
     range~,
@@ -1138,6 +1142,7 @@ pub fn open_file(
   range~ : @common.Range?,
   annotation? : String,
   office_target? : @office_location.Target,
+  attachment? : @protocol.AttachmentSource,
   had_active~ : Bool,
 ) -> (@cmd.Cmd, State) {
   let (cmd, state) = open_document(
@@ -1146,6 +1151,7 @@ pub fn open_file(
     ctx,
     path,
     name=@resource.label(path),
+    attachment?,
     file_link_generation?,
     range~,
     annotation?,
@@ -1175,7 +1181,8 @@ pub fn activate(
   ctx : Ctx,
   path : @common.Uri,
 ) -> (@cmd.Cmd, State) {
-  guard ctx.placement_ready() && state.docs.get(path) is Some(doc) else {
+  guard (ctx.placement_ready() || path.scheme == "openseek-draft") &&
+    state.docs.get(path) is Some(doc) else {
     return (@cmd.none, state)
   }
   let state = { ..state.invalidate_review_hunk_surface(), highlighted: None, }
@@ -1256,7 +1263,7 @@ pub fn close_document(
   // Closing a tab is useful local state even while placement is parked, but
   // promoting its neighbor must not address the missing checkout. Recovery's
   // sync pass restores whichever surviving tab the dock made active.
-  if !ctx.placement_ready() {
+  if !ctx.placement_ready() && !ctx.previewing_attachment() {
     let state = { ..state, docs, }
     let cmd = if was_active && next is None {
       @cmd.batch([
@@ -2243,7 +2250,6 @@ pub fn sync(
         pdf_generation: state.pdf_generation,
         pdf_jobs: state.pdf_jobs,
         pdf_recovery: state.pdf_recovery,
-        pdf_manual_edits_outbox: state.pdf_manual_edits_outbox,
         excel_copy_generation: state.excel_copy_generation,
         explorer_mode: state.explorer_mode,
         search: state.search.reset_checkout(),
@@ -2377,7 +2383,12 @@ pub fn sync(
       _ => state
     }
   } else {
-    { ..state, placement: state.placement.reconcile(ctx.placement), }
+    let placement = state.placement.reconcile(ctx.placement)
+    if placement == state.placement {
+      state
+    } else {
+      { ..state, placement, }
+    }
   }
   // `clear_viewer` ran when the checkout disappeared. Once the same owner is
   // repaired, put its active tab back on screen and revalidate every cached
@@ -2427,10 +2438,13 @@ pub fn sync(
       restore_cmd,
     )
   } else if checkout_ready {
-    (
-      { ..state, placement: state.placement.reconcile(ctx.placement), },
-      @cmd.none,
-    )
+    let placement = state.placement.reconcile(ctx.placement)
+    let state = if placement == state.placement {
+      state
+    } else {
+      { ..state, placement, }
+    }
+    (state, @cmd.none)
   } else {
     (state, @cmd.none)
   }
@@ -2457,7 +2471,11 @@ pub fn sync(
         )
       None => ctx.owner.host() is Some(_) || explorer_reopened
     })
-  let state = { ..state, explorer_was_visible: explorer_is_visible, }
+  let state = if state.explorer_was_visible == explorer_is_visible {
+    state
+  } else {
+    { ..state, explorer_was_visible: explorer_is_visible, }
+  }
   // The mode selection survives re-rooting, but its inventory does not. Load
   // it when Changes is visible, and refresh a ready snapshot when reopening
   // after its root watch was parked. Failed requests only retry on an explicit
@@ -2509,9 +2527,16 @@ pub fn sync(
     state.docs.get(file)
     is Some({ review: Some({ view_mode: ReviewDiff, .. }), .. })
   })
-  let state = { ..state, review_context, review_context_reveal, }.sync_semantic_review(
-    ctx,
-  )
+  let state = if (
+      physical_equal(state.review_context, review_context) ||
+      state.review_context == review_context
+    ) &&
+    state.review_context_reveal == review_context_reveal {
+    state
+  } else {
+    { ..state, review_context, review_context_reveal, }
+  }
+  let state = state.sync_semantic_review(ctx)
   let (github_review_cmd, state) = sync_github_review(dispatch, state, ctx)
   let (state, package_graph_cmd) = sync_package_graph(dispatch, state, ctx)
   let (navigation_cmd, state) = sync_review_navigation_destination(
@@ -2538,6 +2563,7 @@ pub fn sync(
     github_review_cmd,
     sync_semantic_review_editors(dispatch, state, ctx),
     sync_github_review_widgets(dispatch, state, ctx),
+    sync_mobile_viewer_options(state, ctx),
     navigation_cmd,
     office_navigation_cmd,
   ])
@@ -2650,10 +2676,19 @@ pub fn update(
   } else {
     @cmd.none
   }
-  (
-    @cmd.batch([cmd, restore, restore_changes]),
-    { ..next, tree_focus: focus, change_tree_focus: change_focus, },
-  )
+  let next = if focus == next.tree_focus &&
+    change_focus == next.change_tree_focus {
+    next
+  } else {
+    { ..next, tree_focus: focus, change_tree_focus: change_focus, }
+  }
+  let combined = if physical_equal(restore, @cmd.none) &&
+    physical_equal(restore_changes, @cmd.none) {
+    cmd
+  } else {
+    @cmd.batch([cmd, restore, restore_changes])
+  }
+  (combined, next)
 }
 
 ///|
@@ -2671,7 +2706,17 @@ fn update_inner(
   // `sync` parks the old owner while placement is unresolved or its checkout
   // is missing. Refuse file-editor actions until there is a concrete root to
   // put into their absolute filesystem or root-relative language addresses.
+  let local_preview = match msg {
+    FileLoaded(path~, ..) | FileFailed(path~, ..) =>
+      path.scheme == "openseek-draft"
+    PdfStateChanged(..)
+    | PdfPageChanged(_)
+    | PdfFind(_)
+    | PdfPasswordChanged(_) => ctx.previewing_attachment()
+    _ => false
+  }
   if !ctx.checkout_ready() &&
+    !local_preview &&
     !(msg is (RefreshExternalFiles | PdfTextEditFinished(..))) {
     // The explorer selection is a local panel preference and remains useful
     // while placement is broken; only the host-backed refresh must wait.
@@ -2692,7 +2737,7 @@ fn update_inner(
     DownloadFile(desktop~, path~) =>
       start_download(dispatch, state, ctx, path, desktop~)
     // The application checks the current account before the browser handoff.
-    FileDownloadReady(..) => (@cmd.none, state)
+    FileDownloadReady(..) | PdfCloudWrite(..) => (@cmd.none, state)
     FileDownloaded(owner~, auth_epoch~, generation~, path~, ..) => {
       guard accepts_download(state, ctx, owner, auth_epoch, generation, path) else {
         return (@cmd.none, state)
@@ -2912,8 +2957,16 @@ fn update_inner(
         office_zoom_preference(state, path, document.kind, narrow=ctx.narrow).fit_width else {
         return (@cmd.none, state)
       }
+      let target : OfficeZoomPreference = {
+        fit_width: true,
+        fit_page: false,
+        zoom,
+      }
+      if state.office_zoom_preferences.get(path) == Some(target) {
+        return (@cmd.none, state)
+      }
       let preferences = state.office_zoom_preferences.copy()
-      preferences[path] = { fit_width: true, fit_page: false, zoom, }
+      preferences[path] = target
       (@cmd.none, { ..state, office_zoom_preferences: preferences, })
     }
     OfficeNotesToggled =>
@@ -3035,13 +3088,21 @@ fn update_inner(
       let pdf = active_pdf_document(state, ctx) is Some(_)
       let (min, max) = office_zoom_bounds(pdf)
       let bounded = zoom.clamp(min~, max~)
+      let target : OfficeZoomPreference = {
+        fit_width: false,
+        fit_page: false,
+        zoom: bounded,
+      }
+      if state.office_zoom == bounded &&
+        (match ctx.active_file {
+          Some(path) => state.office_zoom_preferences.get(path) == Some(target)
+          None => true
+        }) {
+        return (@cmd.none, state)
+      }
       let preferences = state.office_zoom_preferences.copy()
       if ctx.active_file is Some(path) {
-        preferences[path] = {
-          fit_width: false,
-          fit_page: false,
-          zoom: bounded,
-        }
+        preferences[path] = target
       }
       let next = {
         ..state,
@@ -3107,7 +3168,7 @@ fn update_inner(
         ..state,
         office_prefer_system_fonts: !state.office_prefer_system_fonts,
       }
-      (refresh_office_visual(next, ctx, dispatch), next)
+      (refresh_office_visual(next, ctx, dispatch, refresh_pages=true), next)
     }
     PullRequestUpdated => {
       let (comments, state) = update_inner(
@@ -3354,14 +3415,106 @@ fn update_inner(
     }
     ToggleReviewDiffLayout => {
       guard full_diff_ready(state, ctx) else { return (@cmd.none, state) }
-      let review_diff_layout = match state.review_diff_layout {
-        ReviewSideBySide => ReviewInline
-        ReviewInline => ReviewSideBySide
+      if ctx.narrow {
+        let next_layout = match state.effective_diff_layout(ctx) {
+          ReviewSideBySide => ReviewInline
+          ReviewInline => ReviewSideBySide
+        }
+        (
+          apply_review_diff_layout(next_layout),
+          { ..state, mobile_diff_layout: Some(next_layout), },
+        )
+      } else {
+        let review_diff_layout = match state.review_diff_layout {
+          ReviewSideBySide => ReviewInline
+          ReviewInline => ReviewSideBySide
+        }
+        (
+          apply_review_diff_layout(review_diff_layout),
+          { ..state, review_diff_layout, },
+        )
       }
+    }
+    TextZoomChanged(raw) => {
+      let zoom = @string.parse_int(raw) catch { _ => return (@cmd.none, state) }
+      let image = ctx.active_file
+        .bind(path => state.docs.get(path))
+        .map_or(false, doc => doc.state is TabImage(..))
+      let (min, max) = text_zoom_bounds(image)
+      let bounded = zoom.clamp(min~, max~)
+      if bounded == state.text_zoom {
+        return (@cmd.none, state)
+      }
+      let next = { ..state, text_zoom: bounded, }
+      (sync_mobile_viewer_options(next, ctx), next)
+    }
+    MobileSoftWrapToggled => {
+      let next = { ..state, mobile_soft_wrap: !state.mobile_soft_wrap, }
+      (sync_mobile_viewer_options(next, ctx), next)
+    }
+    TextSearchChanged(query) => {
+      if query == state.text_query {
+        return (@cmd.none, state)
+      }
+      let next = { ..state, text_query: query, text_search_index: 0, }
+      let cmd = match next.active_searchable_text(ctx) {
+        Some(content) if !query.is_blank() => {
+          let matches = text_search_matches(content, query)
+          apply_text_find_matches(
+            matches,
+            if matches.is_empty() {
+              None
+            } else {
+              Some(0)
+            },
+            reveal=!matches.is_empty(),
+          )
+        }
+        _ => apply_text_find_matches([], None, reveal=false)
+      }
+      (cmd, next)
+    }
+    TextSearchStepped(previous) => {
+      guard state.active_searchable_text(ctx) is Some(content) &&
+        !state.text_query.is_blank() else {
+        return (@cmd.none, state)
+      }
+      let matches = text_search_matches(content, state.text_query)
+      let total = matches.length()
+      guard total > 0 else { return (@cmd.none, state) }
+      let delta = if previous { -1 } else { 1 }
+      let next_index = ((state.text_search_index + delta) % total + total) %
+        total
       (
-        apply_review_diff_layout(review_diff_layout),
-        { ..state, review_diff_layout, },
+        apply_text_find_matches(matches, Some(next_index), reveal=true),
+        { ..state, text_search_index: next_index, },
       )
+    }
+    MarkdownSectionChanged(raw) => {
+      let requested = @string.parse_int(raw) catch {
+        _ => return (@cmd.none, state)
+      }
+      guard ctx.active_file is Some(path) &&
+        state.docs.get(path) is Some({ state: TabLoaded(content~, ..), .. }) else {
+        return (@cmd.none, state)
+      }
+      let headings = markdown_headings(content)
+      guard !headings.is_empty() else { return (@cmd.none, state) }
+      let bounded = requested.clamp(min=1, max=headings.length())
+      let (_, _, line) = headings[bounded - 1]
+      (
+        reveal_markdown_section_line(line),
+        { ..state, markdown_section: bounded, },
+      )
+    }
+    ReviewHunkJumped(raw) => {
+      let requested = @string.parse_int(raw) catch {
+        _ => return (@cmd.none, state)
+      }
+      guard full_diff_ready(state, ctx) && line_diff_ready(state, ctx) else {
+        return (@cmd.none, state)
+      }
+      (jump_to_review_diff_hunk(requested), state)
     }
     ReviewDiffModeSelected(mode) => {
       guard moon_diff_available(state, ctx) else { return (@cmd.none, state) }
@@ -5496,6 +5649,7 @@ fn test_ctx() -> Ctx {
       session: "desktop-test",
     }),
     cloud_files: None,
+    cloud_scheduled: false,
     cloud_overview_open: false,
     feedback_enabled: true,
     request_epoch: 0,

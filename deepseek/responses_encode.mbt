@@ -42,6 +42,7 @@ fn responses_reasoning_effort(
     Some(effort) if !effort.is_blank() => Some(effort.trim().to_owned())
     _ =>
       match thinking {
+        Some(Low) => Some("low")
         Some(High) => Some("high")
         Some(Max) => Some("xhigh")
         Some(No) | None => None

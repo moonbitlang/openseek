@@ -190,6 +190,7 @@ fn valid_cloud_session_id(session : String) -> Bool {
 }
 
 ///|
+// language = javascript
 extern "js" fn same_abort_controller(
   a : @js_async.AbortController,
   b : @js_async.AbortController,
@@ -197,6 +198,7 @@ extern "js" fn same_abort_controller(
   #|(a, b) => a === b
 
 ///|
+// language = javascript
 extern "js" fn ignore_promise(promise : @js_async.Promise[Unit]) -> Unit =
   #|p => { p.catch(() => {}); }
 

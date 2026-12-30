@@ -963,6 +963,7 @@ const YAML_GRACE_MS = 5000
 
 ///|
 let yaml_spec : String =
+  // language = markdown
   #|Implement a YAML parser in MoonBit in this workspace. Public API:
   #|  pub fn parse(source : String) -> Json raise
   #|The root package is ptc_eval/yaml_parser. Replace the provided stub. No external

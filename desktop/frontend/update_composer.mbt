@@ -162,6 +162,23 @@ fn update_composer_action(
   model : Model,
 ) -> (@cmd.Cmd, Model) {
   match action {
+    @composer.DraftSubmitted(..)
+    | @composer.DraftAttachmentsSubmitted(..)
+    | @composer.ShellCommandSubmitted(..)
+    | @composer.SlashCommand(..)
+    | @composer.GoalSubmitted(..) if model.pending_project_adoption is Some(_) =>
+      (@cmd.none, model)
+    @composer.PreviewAttachment(identity~, path~, source~) => {
+      guard model.screen is Chat &&
+        model.dock_owner() == identity.owner &&
+        model.accepts_composer_action(identity) else {
+        return (@cmd.none, model)
+      }
+      guard source is Some(attachment) else {
+        return update_msg(dispatch, Dock(TabClosed(File(path~))), model)
+      }
+      open_editor_resource(dispatch, model, path, None, attachment~)
+    }
     @composer.FeedbackSignIn(identity~, draft~, held~) =>
       handle_composer_feedback_sign_in(dispatch, model, identity, draft, held)
     @composer.FeedbackSubmitted(identity~, request~, message~) =>
@@ -416,6 +433,22 @@ fn update_cloud_composer_action(
           guard @protocol.Thinking::parse(value) is Some(thinking) else {
             return (@cmd.none, model)
           }
+          let cloud_model = match model.cloud.creation {
+            Some(creation) if creation.id == session => creation.model
+            _ =>
+              match
+                model.cloud.sessions
+                .iter()
+                .find_first(item => item.id == session) {
+                Some(item) => item.model
+                None => return (@cmd.none, model)
+              }
+          }
+          guard @deepseek.Deepseek(cloud_model)
+            .supported_thinking_levels()
+            .contains(thinking) else {
+            return (@cmd.none, model)
+          }
           @cloud.SetThinking(thinking)
         }
         _ => return (@cmd.none, model)
@@ -488,7 +521,8 @@ fn update_host_composer_action(
           { ..model, openai_oauth_reasoning: Some(effort), select_menu: None, },
         )
       }
-      guard @protocol.Thinking::parse(value) is Some(reasoning) else {
+      guard @protocol.Thinking::parse(value) is Some(reasoning) &&
+        conv.engine_model.supported_thinking_levels().contains(reasoning) else {
         return (@cmd.none, model)
       }
       // Like the model pick: a new chat's choice is the page preference new
@@ -551,14 +585,14 @@ fn update_host_composer_action(
       } else {
         (@cmd.none, model)
       }
-    @composer.ConversationDirectoryRequested(recreate~, ..) if is_active => {
-      guard model.device_state(conv.device) is Some(dev) &&
-        (dev.directory_for(conv.session_id), recreate)
-        is ((Some(Missing), true) | (Some(Unavailable(_)), false)) else {
-        return (@cmd.none, model)
-      }
-      request_conversation_directory(dispatch, model, conv, recreate~)
-    }
+    @composer.ConversationDirectoryRequested(recreate~, ..) =>
+      handle_conversation_directory_request(
+        dispatch,
+        model,
+        conv,
+        recreate~,
+        is_active~,
+      )
     @composer.WorktreePlacementRetried(..) if is_active => {
       guard model.conversation_placement(conv) is None &&
         conv.project() is Some(project) &&
@@ -663,14 +697,11 @@ fn update_host_composer_action(
         return (@cmd.none, model)
       }
       let item = conv.queued_inputs[index]
-      let (queued_pdf_edits, clean_content) = @mention_context.split_pdf_manual_edits(
-        item.content,
-      )
       let (task, mentions) : (String, Array[@composer.Mention]) = match
-        @mention_context.parse(clean_content) {
+        @mention_context.parse(item.content) {
         Some(parsed) =>
           (parsed.task, parsed.mentions.map(ref_ => { ref_, range: None, }))
-        None => (editable_text(clean_content), [])
+        None => (editable_text(item.content), [])
       }
       (
         @cmd.none,
@@ -679,10 +710,6 @@ fn update_host_composer_action(
           task,
           images: item.images,
           mentions,
-          pdf_manual_edits: @mention_context.compose_pdf_manual_edits(
-            queued_pdf_edits,
-            conv.pdf_manual_edits,
-          ),
           composer_draft_present: true,
           queue_edit: Some(Editing(id~)),
         }),
@@ -734,14 +761,6 @@ fn update_host_composer_action(
       if editing && conv.pending_semantic_submission is Some(_) {
         return (@cmd.none, model)
       }
-      let recovered_pdf_edits = if !editing &&
-        conv.queued_inputs.search_by(item => item.id == id) is Some(index) {
-        @mention_context.split_pdf_manual_edits(
-          conv.queued_inputs[index].content,
-        ).0
-      } else {
-        []
-      }
       (
         queue_openseek(
           locale=model.locale,
@@ -759,14 +778,6 @@ fn update_host_composer_action(
             mentions: [],
             composer_draft_present: false,
             queue_edit: None,
-          })
-        } else if !recovered_pdf_edits.is_empty() {
-          model.replace_conversation({
-            ..conv,
-            pdf_manual_edits: @mention_context.compose_pdf_manual_edits(
-              recovered_pdf_edits,
-              conv.pdf_manual_edits,
-            ),
           })
         } else {
           model
@@ -931,7 +942,8 @@ fn send_active_conversation(
   scroll~ : Bool = true,
   restore_draft~ : Bool = true,
 ) -> (@cmd.Cmd, Model) {
-  guard model.active_conversation() is Some(conv) else {
+  guard model.pending_project_adoption is None &&
+    model.active_conversation() is Some(conv) else {
     return (@cmd.none, model)
   }
   let draft : @composer.Draft = {
@@ -977,6 +989,7 @@ fn Model::can_send_conversation(
   draft : @composer.Draft,
 ) -> Bool {
   guard self.focused == conv.device &&
+    !self.draft_project_missing(conv) &&
     !conv.is_archived_read_only() &&
     !self.scheduled_session_read_only(conv) &&
     conv.pending_semantic_submission is None &&
@@ -1021,12 +1034,7 @@ fn send_conversation_message(
     Some(@composer.QueueNext) => FollowupQueue
     None => model.followup_behavior()
   }
-  let base_task = draft.prompt().trim().to_owned()
-  let task = if clear_draft {
-    @mention_context.prepend_pdf_manual_edits(conv.pdf_manual_edits, base_task)
-  } else {
-    base_task
-  }
+  let task = draft.prompt().trim().to_owned()
   let (restore_text, restore_mentions) = if restore_draft {
     (draft.task, draft.mentions)
   } else {
@@ -1129,7 +1137,6 @@ fn send_running_followup(
       ),
       model.replace_conversation({
         ..conv,
-        pdf_manual_edits: [],
         queue_edit: Some(Saving(id~, run_id~, mentions=conv.mentions.copy())),
       }),
       true,
@@ -1175,7 +1182,6 @@ fn send_running_followup(
       task: "",
       images: [],
       mentions: [],
-      pdf_manual_edits: [],
       composer_draft_present: false,
     }
   } else {
@@ -1203,11 +1209,6 @@ fn start_new_turn(
     draft,
     mentions: draft_mentions.copy(),
     images,
-    pdf_manual_edits: if clear_draft {
-      conv.pdf_manual_edits
-    } else {
-      []
-    },
   }
   let next = {
     ..conv.with_provisional_prompt(prompt),
@@ -1226,11 +1227,6 @@ fn start_new_turn(
       []
     } else {
       conv.mentions
-    },
-    pdf_manual_edits: if clear_draft {
-      []
-    } else {
-      conv.pdf_manual_edits
     },
     composer_draft_present: if clear_draft {
       false

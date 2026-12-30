@@ -1,7 +1,6 @@
 // The boundary between the application root and the Skills page. The page
-// owns its library selection, installed contents, registry catalog, search
-// filter, in-flight actions, and notices. The root supplies source availability
-// and keeps the composer's installed library separate from page selection.
+// owns selection, catalog, filters, actions and notices. The root supplies
+// availability and the installed contents shared with the Composer.
 
 ///|
 /// The skills library the page acts on: a selected device's engine library,
@@ -13,14 +12,6 @@
 pub(all) enum Library {
   Host(@interop.ChannelId)
   Cloud(@cloud_client.Access)
-}
-
-///|
-/// The page's selected library and its most recent installed contents.
-#derive(Eq)
-pub struct LibrarySelection {
-  library : Library
-  installed : Array[InstalledItem]
 }
 
 ///|
@@ -40,7 +31,10 @@ fn Library::key(self : Library) -> String {
 #derive(Eq)
 pub(all) struct Input {
   library : Library
-  installed : Array[InstalledItem]
+  installed : Array[Installation]
+  available_skills : Array[Skill[RegistryRef]]
+  catalog_error : String?
+  refreshing : Bool
   choices : Array[@select.Choice[Library]]
   locale : @i18n.Locale
 }
@@ -60,24 +54,11 @@ fn Input::selector(self : Input) -> @select.Input[Library] {
 }
 
 ///|
-/// Index installed registry coordinates once for catalog filtering.
-/// Hand-written skills have no registry identity and do not enter the set.
-fn Input::installed_registry_skills(self : Input) -> Set[String] {
-  let installed : Set[String] = Set([])
-  for skill in self.installed {
-    if skill.registry is Some(registry) {
-      installed.insert(registry.module_name)
-    }
-  }
-  installed
-}
-
-///|
-/// The page asks the root to read from a library after selecting it or
-/// completing an install, update, or uninstall. Selection stays in page state;
-/// these outcomes route the read through the application's source adapters.
+/// The root owns installed snapshots and routes committed changes to the
+/// matching library even when the user has switched to another page.
 #derive(Eq)
 pub enum Outcome {
-  LibraryChanged(library~ : Library)
+  LibraryChanged(library~ : Library, change~ : Change)
   LibrarySelected(Library)
+  LibraryRefresh(Library)
 }

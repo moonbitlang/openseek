@@ -5,3 +5,5 @@ import {
   "moonbitlang/editor/viewer/common/model",
   "moonbit-community/moondiff/mbtdiff",
 }
+
+supported_targets = "+js+native+wasm"

@@ -16,6 +16,7 @@ fn baselined_goal_session(id : String) -> @agent_session.Session {
 ///|
 fn goal_met_payload() -> String {
   (
+    // language = json
     #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"goal","arguments":"{\"status\":\"met\"}"}}]}}],"usage":{"prompt_tokens":9000,"completion_tokens":1000,"total_tokens":10000}}
   )
 }
@@ -94,6 +95,7 @@ async test "a same-batch met plus finish continues through the gate" {
   @async.with_task_group() <| group => {
     let bodies : Array[String] = []
     let met_then_finish =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"goal","arguments":"{\"status\":\"met\"}"}},{"index":1,"id":"c2","function":{"name":"finish","arguments":"{\"answer\":\"all done\"}"}}]}}],"usage":{"prompt_tokens":9000,"completion_tokens":1000,"total_tokens":10000}}
     guard goal_check_test_server(group, bodies, [
         met_then_finish,
@@ -220,6 +222,7 @@ async test "a replacement goal cancels the pending review before launch" {
     let runtime = @agent_runtime.AgentRuntime()
     let bodies : Array[String] = []
     let met_then_probe =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"goal","arguments":"{\"status\":\"met\"}"}},{"index":1,"id":"c2","function":{"name":"probe","arguments":"{}"}}]}}],"usage":{"prompt_tokens":9000,"completion_tokens":1000,"total_tokens":10000}}
     guard goal_check_test_server(group, bodies, [
         met_then_probe,
@@ -279,6 +282,7 @@ async test "a failed checkpoint neither resurrects the goal nor loses the audit"
   @async.with_task_group() <| group => {
     let bodies : Array[String] = []
     let met_then_finish_pressured =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"goal","arguments":"{\"status\":\"met\"}"}},{"index":1,"id":"c2","function":{"name":"finish","arguments":"{\"answer\":\"all done\"}"}}]}}],"usage":{"prompt_tokens":749000,"completion_tokens":1000,"total_tokens":750000}}
     // goal_check_test_server answers EVERY request with SSE — including the
     // checkpoint's non-streaming summary call, whose junk reply fails it.
@@ -325,6 +329,7 @@ async test "a last-step met still gets its audit durably" {
   @async.with_task_group() <| group => {
     let bodies : Array[String] = []
     let met_then_finish =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"goal","arguments":"{\"status\":\"met\"}"}},{"index":1,"id":"c2","function":{"name":"finish","arguments":"{\"answer\":\"all done\"}"}}]}}],"usage":{"prompt_tokens":9000,"completion_tokens":1000,"total_tokens":10000}}
     guard goal_check_test_server(group, bodies, [met_then_finish]) is Some(url) else {
       return
@@ -370,6 +375,7 @@ async test "a met claim yielding at the ceiling still gets its audit" {
   @async.with_task_group() <| group => {
     let bodies : Array[String] = []
     let met_pressured =
+      // language = json
       #|{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"goal","arguments":"{\"status\":\"met\"}"}}]}}],"usage":{"prompt_tokens":899000,"completion_tokens":1000,"total_tokens":900000}}
     // Two responses: the pressured batch, then SSE junk for the ceiling
     // checkpoint's summary request (failing it exercises the same yield).

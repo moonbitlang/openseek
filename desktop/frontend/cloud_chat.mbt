@@ -998,18 +998,45 @@ fn refresh_on_foreground(
   model : Model,
   now_ms~ : Double,
 ) -> (@cmd.Cmd, Model) {
+  let channel : @interop.ChannelId = if model.is_local_console() {
+    Remote("host")
+  } else {
+    Local
+  }
+  let (projects, model) = if model.device_state(channel) is Some(dev) &&
+    dev.bridge is Connected &&
+    dev.project_catalog is Some(Ok(_)) &&
+    // The switch already requested a full catalog, including missing roots.
+    model.awaited_project(channel) is None &&
+    !dev.workspaces.is_empty() {
+    let generation = dev.projects_request_generation + 1
+    (
+      fetch_projects(
+        dispatch,
+        channel,
+        dev.connection_generation,
+        generation,
+        previous_missing=[ for ws in dev.workspaces if ws.missing => ws.uri ],
+      ),
+      model.replace_device({ ..dev, projects_request_generation: generation, }),
+    )
+  } else {
+    (@cmd.none, model)
+  }
   let reload = if model.github_import is Some({ busy: None, .. }) {
     dispatch(GithubImport(Refresh))
   } else {
     @cmd.none
   }
-  guard model.cloud_account() is Some(_) else { return (reload, model) }
+  guard model.cloud_account() is Some(_) else {
+    return (@cmd.batch([projects, reload]), model)
+  }
   let (refresh, model) = update_cloud(
     dispatch,
     @cloud.ForegroundRefresh(now_ms~),
     model,
   )
-  (@cmd.batch([reload, refresh]), model)
+  (@cmd.batch([projects, reload, refresh]), model)
 }
 
 ///|
@@ -1118,7 +1145,7 @@ fn Model::cloud_composer_input_for(
       editing_queue=conversation.queue_edit is Some(_),
     ),
     history,
-    root,
+    workspace: root.map(dir => @composer.Directory(dir)),
     cloud_access: self.account.map(account => {
       token: account.token,
       epoch: self.cloud.epoch,
@@ -1127,7 +1154,9 @@ fn Model::cloud_composer_input_for(
     file_candidates: self.file_search().candidates,
     open_files: self.live_editor_files(),
     active_file: self.active_workspace_file(),
-    installed_skills: self.cloud_skills,
+    installed_skills: self
+    .cloud_skills_access()
+    .map_or([], access => self.composer_skills(Cloud(access))),
     submission_sequence: conversation.submission_sequence,
     detach_pending_submission: conversation.should_detach_pending_submission(),
     file_index: if self.file_panel.owner == Some(owner) {

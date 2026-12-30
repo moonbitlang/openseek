@@ -194,13 +194,12 @@ fn device_msg(
       )
     SessionChanged(payload) => session_changed_msg(channel, payload)
     WorkspaceChanged(payload) => {
-      let paths : Array[@common.Uri] = []
-      // The wire contract still calls registered projects `workspaces`.
-      for path in payload.workspaces {
-        guard @resource.of_path(channel, path) is Some(resource) else {
+      let projects = []
+      for project in payload.workspaces {
+        guard Workspace::from_project(channel, project) is Some(row) else {
           return None
         }
-        paths.push(resource)
+        projects.push(row)
       }
       let chat_root : Result[@common.Uri, String]? = match payload.chat_root {
         Some(Ready(path)) => {
@@ -212,7 +211,7 @@ fn device_msg(
         Some(Failed(message)) => Some(Err(message))
         None => None
       }
-      Some(ProjectsChanged(paths, chat_root~))
+      Some(ProjectsChanged(projects, chat_root~))
     }
     WorkspaceSettingsChanged(payload) =>
       workspace_settings_changed_msg(channel, payload)
@@ -233,10 +232,7 @@ fn device_msg(
           request_generation=None,
         ),
       )
-    // The payload is intentionally empty: the installed library is the
-    // source of truth, so every client re-reads it instead of applying a
-    // requester-specific install/uninstall guess.
-    SkillsChanged => Some(SkillsChanged)
+    SkillsChanged(change) => Some(SkillsChanged(change))
     _ => None
   }
 }
@@ -355,10 +351,13 @@ fn Model::bridge_subscriptions(
 }
 
 ///|
-test "skill invalidations are device-scoped catalog events" {
+test "skill changes carry the commit and source device" {
   assert_true(
-    notification_msg(Remote("d1"), @protocol.Notification::SkillsChanged)
-    is Some(FromDevice(Remote("d1"), SkillsChanged)),
+    notification_msg(
+      Remote("d1"),
+      @protocol.Notification::SkillsChanged(Removed("alpha")),
+    )
+    is Some(FromDevice(Remote("d1"), SkillsChanged(Removed("alpha")))),
   )
 }
 
@@ -919,7 +918,7 @@ fn start_payload(
     Some(_) => None
     None =>
       match supports_reasoning {
-        Some(true) => Some(reasoning)
+        Some(true) => Some(reasoning.for_model(selected_model))
         Some(false) => None
         None => selected_model.thinking(reasoning)
       }

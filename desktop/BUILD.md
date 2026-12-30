@@ -59,8 +59,10 @@ node desktop/package/build.mjs windows --release --target installer
 node desktop/package/build.mjs windows --release --target zip
 ```
 
-Only the staged engine copy switches to the GUI subsystem. Test the installed
-app and portable ZIP independently, including child processes without a console.
+The window host uses the Windows GUI subsystem while the staged engine remains
+a console executable launched with `CREATE_NO_WINDOW`, so its descendant
+processes inherit a headless console without opening visible console windows.
+Test the installed app and portable ZIP independently.
 
 ## Linux distribution
 
@@ -131,9 +133,15 @@ an update. The signed installer URL in a new release already uses the mirror.
 
 ### Recovery
 
-The publish job stages all five files from the verified draft before making
-it current. A failed transfer resumes within the job. On failure, rerun the
-publish job for the same commit. A new runner starts with fresh checkpoints.
+After publishing overseas, Desktop release passes its version to Desktop
+release CN. The CN job verifies the public GitHub assets and uploads them
+to OSS before switching Shenzhen. If the transfer fails, rerun only the CN
+job or specify the current version, for example
+
+```sh
+gh workflow run desktop-release-cn.yml -R moonbitlang/openseek --ref main -f version=0.2.94
+```
+
 A failed ESA preload is reported separately and leaves OSS available on a
 cache miss. For a rollback, select the same target on both release origins.
 Keep the original signatures, including older manifests with GitHub URLs.

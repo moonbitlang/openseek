@@ -85,6 +85,7 @@ fn file_content_path(
 /// Decode `ReadFileReply` with the JS engine's native UTF-8 and JSON decoders
 /// so multi-megabyte `allow_large=true` artifact payloads do not stall the UI
 /// thread or time out under pure-MoonBit JSON parsing.
+// language = javascript
 extern "js" fn decode_read_file_reply_raw(bytes : Bytes) -> FixedArray[String] =
   #| (bytes) => {
   #|   try {
@@ -124,6 +125,7 @@ priv type RawFileResponse
 /// multi-megabyte `allow_large=true` artifact payloads bypass the small-chunk
 /// coroutine pipe in `@http.request`, enforce an optional wire byte cap before
 /// buffering the whole body, and cancel unread bodies on non-2xx responses.
+// language = javascript
 extern "js" fn fetch_raw_file(
   url : String,
   authorization : String,
@@ -196,18 +198,22 @@ extern "js" fn fetch_raw_file(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn RawFileResponse::status(self : RawFileResponse) -> Int32 =
   #| (r) => r.status
 
 ///|
+// language = javascript
 extern "js" fn RawFileResponse::etag(self : RawFileResponse) -> String =
   #| (r) => r.etag
 
 ///|
+// language = javascript
 extern "js" fn RawFileResponse::bytes(self : RawFileResponse) -> Bytes =
   #| (r) => r.bytes
 
 ///|
+// language = javascript
 extern "js" fn RawFileResponse::oversized(self : RawFileResponse) -> Bool =
   #| (r) => Boolean(r.oversized)
 
@@ -448,4 +454,31 @@ pub async fn download_file(
   }
   check_status(response.code)
   data.binary()
+}
+
+///|
+/// Commit conditional replacements and creations together, returning the new revisions in request order.
+pub async fn commit_files(
+  token : String,
+  session : String,
+  changes : Array[@protocol.WorkspaceChange],
+) -> Array[String]? {
+  let reply = request(
+    cloud_origin,
+    "/v1/sessions/\{@uri.encode_component(session)}/files/commit",
+    Post,
+    token~,
+    body=ToJson::to_json(changes),
+  ) catch {
+    RequestError(Http(404 | 412)) => return None
+    error => raise error
+  }
+  let revisions : Array[String] = @json.from_json(reply) catch {
+    _ => raise RequestError(Malformed)
+  }
+  guard revisions.length() == changes.length() &&
+    revisions.all(sig => !sig.is_empty()) else {
+    raise RequestError(Malformed)
+  }
+  Some(revisions)
 }

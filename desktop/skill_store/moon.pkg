@@ -1,0 +1,8 @@
+import {
+  "mizchi/semver",
+  "openseek_desktop/protocol",
+}
+
+import {
+  "openseek_desktop/protocol",
+} for "test"

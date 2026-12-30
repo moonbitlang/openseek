@@ -90,8 +90,8 @@ import WebKit
             guard let self else { done(false); return }
             sendControl(.documentToolbar, token: token, id: id, value: value, completion: done)
         }
-        parent.documentBar.setLayout = { [weak self] height, expanded in
-            self?.setDocumentLayout(height: height, expanded: expanded)
+        parent.documentBar.setLayout = { [weak self] height in
+            self?.setDocumentLayout(height: height)
         }
         if let container = web.superview {
             let button = ConsoleMenuButton(action: UIAction { [weak self] _ in self?.openNavigation() })
@@ -462,7 +462,7 @@ extension ConsoleNavigation {
 
     // Keep the chat viewport stable. Only the document surface needs room
     // for the native bar, and horizontal drags belong to that surface.
-    private func setDocumentLayout(height: CGFloat, expanded: Bool) {
+    private func setDocumentLayout(height: CGFloat) {
         parent?.updateComposerLayout()
         web?.allowsBackForwardNavigationGestures = height == 0
         layoutControls()
@@ -473,7 +473,7 @@ extension ConsoleNavigation {
             cancelAnimationFrame(root.clearDocumentToolbar);
             if (height > 0) {
                 root.style.setProperty('--document-toolbar-height', height + 'px');
-                root.dataset.documentToolbar = expanded ? 'expanded' : 'compact';
+                root.dataset.documentToolbar = 'compact';
             } else {
                 // The null snapshot precedes the panel's DOM update. Let it
                 // render before restoring the shared controls.
@@ -482,7 +482,7 @@ extension ConsoleNavigation {
                     delete root.dataset.documentToolbar;
                 });
             }
-            """, arguments: ["id": id, "height": height, "expanded": expanded], in: nil, in: .page)
+            """, arguments: ["id": id, "height": height], in: nil, in: .page)
     }
 
     // A web presentation can be a popover or a modal. Only the latter dims

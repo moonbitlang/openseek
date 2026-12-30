@@ -32,8 +32,12 @@ pub fn view_zone(Int32, @dom.Element, after_column? : Int32, after_column_affini
 
 // Types and methods
 type DiffEditor
+pub fn DiffEditor::clear_find(Self) -> Unit
 pub fn DiffEditor::create(@dom.Element, services? : ViewerServices, options? : DiffEditorOptions, provider? : &@diff.DocumentDiffProvider) -> Self
 pub fn DiffEditor::dispose(Self) -> Unit
+pub fn DiffEditor::find(Self, String, scroll? : Bool) -> (Int32, Int32)
+pub fn DiffEditor::find_next(Self, backward? : Bool) -> (Int32, Int32)
+pub fn DiffEditor::find_selection_seed(Self) -> String?
 pub fn DiffEditor::focus(Self) -> Unit
 pub fn DiffEditor::get_active_hunk_index(Self) -> Int32?
 pub fn DiffEditor::get_content_height(Self) -> Double
@@ -178,10 +182,14 @@ pub fn MermaidDiagram::set_dark_mode(Self, Bool) -> Unit
 type Viewer
 pub fn Viewer::add_overlay_widget(Self, @browser.OverlayWidget) -> Unit
 pub fn Viewer::change_view_zones(Self, (@browser.ViewZoneChangeAccessor) -> Unit raise) -> Unit
+pub fn Viewer::clear_find(Self) -> Unit
 pub fn Viewer::create(@dom.Element, services? : ViewerServices, options? : ViewerOptions) -> Self
 pub fn Viewer::create_decorations_collection(Self, decorations? : Array[@model.ModelDeltaDecoration]) -> EditorDecorationsCollection
 pub fn Viewer::delta_decorations(Self, Array[String], Array[@model.ModelDeltaDecoration]) -> Array[String]
 pub fn Viewer::dispose(Self) -> Unit
+pub fn Viewer::find(Self, String, scroll? : Bool) -> (Int32, Int32)
+pub fn Viewer::find_next(Self, backward? : Bool) -> (Int32, Int32)
+pub fn Viewer::find_selection_seed(Self) -> String?
 pub fn Viewer::focus(Self) -> Unit
 pub fn Viewer::fold_top_level(Self) -> Unit
 pub fn Viewer::get_bottom_for_line_number(Self, Int32) -> Double

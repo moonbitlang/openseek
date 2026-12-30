@@ -450,7 +450,7 @@ test "an open panel waits for a reconnected channel before replacing its PTY" {
     connection_notice: None,
     channel: Host(remote),
     session: "reconnect",
-    placement: Some(@interop.Scratch(root=Some(scratch_root))),
+    placement: Some(@interop.Scratch(store=None, root=Some(scratch_root))),
     connected: false,
   }
   let (still_waiting, _) = sync(
@@ -901,10 +901,20 @@ test "a command whose open reply is uncertain reports cancelled instead of resto
 }
 
 ///|
+fn recording_emit(messages : Array[Msg]) -> @cmd.Emit[Msg] {
+  @cmd.Emit(msg => {
+    messages.push(msg)
+    @cmd.none
+  })
+}
+
+///|
 test "only a command tab still running owes a report when torn down" {
-  let (ctx, callbacks, _, emit) = command_fixture("abandoned-command")
+  let (ctx, callbacks, _, _) = command_fixture("abandoned-command")
+  let messages : Array[Msg] = []
+  let emit = recording_emit(messages)
   let input = closed_sync(ctx)
-  let opening = start_command(
+  let waiting = start_command(
     State::empty(),
     emit,
     callbacks,
@@ -912,7 +922,7 @@ test "only a command tab still running owes a report when torn down" {
     "s-1",
     "sleep 9",
   )
-  let tab = opening.tabs[0]
+  let tab = waiting.tabs[0]
   assert_true(tab.abandoned(emit) is Some(_))
   assert_true(
     { ..tab, phase: Running(test_session(ctx.channel, "pty-ab")), }.abandoned(
@@ -920,14 +930,22 @@ test "only a command tab still running owes a report when torn down" {
     )
     is Some(_),
   )
+  // Neither Waiting nor Running should report before taking its snapshot.
+  assert_true(messages.is_empty())
   assert_true({ ..tab, phase: Exited(code=0), }.abandoned(emit) is None)
   assert_true({ ..tab, command: None, }.abandoned(emit) is None)
+  let shell = {
+    ..tab,
+    command: None,
+    phase: Opening(sent_size={ cols: 80, rows: 24, }),
+  }
+  assert_true(shell.abandoned(emit) is None)
   // Closing it retires the tab like any other.
   let (_, closed) = update(
     emit,
     callbacks,
     TabClosed(key=tab.key),
-    opening,
+    waiting,
     input,
   )
   assert_true(closed.tabs.is_empty())
@@ -1089,7 +1107,7 @@ test "pre-open resizes update tab size independently of sent_size" {
 }
 
 ///|
-test "closing Opening tab ignores late OpenFailed and prunes obsolete early exits" {
+test "abandoning an opening command reports truncated output and ignores late OpenFailed" {
   let (ctx, callbacks, rec, emit) = command_fixture("late-open-fail")
   let input = closed_sync(ctx)
   let opening = start_command(
@@ -1122,20 +1140,36 @@ test "closing Opening tab ignores late OpenFailed and prunes obsolete early exit
     input,
   )
   assert_eq(with_early.exited_before_open.length(), 1)
-  // User closes the opening command tab; obsolete early exits are pruned.
-  let (_, closed) = update(emit, callbacks, TabClosed(key~), with_early, input)
-  assert_true(closed.tabs.is_empty())
-  assert_true(closed.exited_before_open.is_empty())
-  // Late OpenFailed must not emit CommandNotStarted.
-  let (_, after_fail) = update(
-    emit,
-    callbacks,
-    OpenFailed(key~, message="late failure", uncertain=false),
-    closed,
-    input,
-  )
-  assert_true(after_fail == closed)
-  assert_true(rec.not_started.is_empty())
+  // Output may already be buffered even without an early exit. Neither
+  // teardown can attribute a PTY (or its exit code) to this tab yet.
+  let cases : Array[(State, Msg)] = [
+    (with_early, TabClosed(key~)),
+    (opening, External(Command::disconnect_host(channel=Local))),
+  ]
+  for (before, action) in cases {
+    let messages : Array[Msg] = []
+    let record = recording_emit(messages)
+    let (_, closed) = update(record, callbacks, action, before, input)
+    assert_true(closed.tabs.is_empty())
+    assert_true(closed.exited_before_open.is_empty())
+    assert_true(
+      messages
+      is [
+        CommandFinished(shell="s-1", exit_code=None, output="", truncated=true),
+      ],
+    )
+    // Late OpenFailed must not restore the draft or report a second result.
+    let (_, after_fail) = update(
+      record,
+      callbacks,
+      OpenFailed(key~, message="late failure", uncertain=false),
+      closed,
+      input,
+    )
+    assert_true(after_fail == closed)
+    assert_true(rec.not_started.is_empty())
+    assert_eq(messages.length(), 1)
+  }
 }
 
 ///|
@@ -1354,8 +1388,8 @@ test "same_workspace matches shared Host projects and distinguishes other groups
     "chat-4",
     @interop.Worktree(project=proj_a, root=wt_a, name="feat"),
   )
-  let scratch1 = local_ctx("s-1", @interop.Scratch(root=None))
-  let scratch2 = local_ctx("s-2", @interop.Scratch(root=None))
+  let scratch1 = local_ctx("s-1", @interop.Scratch(store=None, root=None))
+  let scratch2 = local_ctx("s-2", @interop.Scratch(store=None, root=None))
   let cloud1 = Target::cloud(account="u1", session="c1", ready=true, epoch=1)
   let cloud2 = Target::cloud(account="u1", session="c2", ready=true, epoch=1)
   assert_true(a1.same_workspace(a2))
@@ -1383,7 +1417,7 @@ test "same-frame close and reopen re-focuses active tab via panel_op_seq" {
 
 ///|
 test "Props::sync_props excludes maximized, dark_mode, and font_scale from coordination" {
-  let ctx = local_ctx("sync-props", @interop.Scratch(root=None))
+  let ctx = local_ctx("sync-props", @interop.Scratch(store=None, root=None))
   let base = Props(
     panel={ open: true, maximized: false, },
     panel_op_seq=1,
@@ -1644,4 +1678,59 @@ test "retiring a shown command from workspace A after switching to B preserves B
   )
   assert_eq(focused_b.shown, Some(key_b))
   assert_true(focused_b.focus is Some({ key, .. }) && key == key_b)
+}
+
+///|
+test "LinkClicked is fenced to the visible active tab of the current workspace" {
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (callbacks, rec) = recorded_callbacks()
+  guard @resource.of_path(@interop.ChannelId::Local, "/work/project")
+    is Some(workspace) &&
+    @resource.of_path(@interop.ChannelId::Local, "/work/other")
+    is Some(other_workspace) else {
+    fail("workspace fixtures invalid")
+  }
+  let ctx = local_ctx("link-fence", @interop.WorkspaceRoot(root=workspace))
+  let input = open_sync(ctx, op_seq=1)
+  let (state, _) = sync(emit, State::empty(), input)
+  let first_key = state.tabs[0].key
+  let click_first = LinkClicked(key=first_key, url="https://example.com/docs")
+
+  // Active visible tab forwards to on_link.
+  let (_, _) = update(emit, callbacks, click_first, state, input)
+  assert_eq(rec.links, ["https://example.com/docs"])
+
+  // Opening a second tab makes the first tab inactive; stale clicks drop.
+  let (_, two_tabs) = update(emit, callbacks, NewTerminal, state, input)
+  let (_, _) = update(emit, callbacks, click_first, two_tabs, input)
+  assert_eq(rec.links.length(), 1)
+
+  // Hiding the terminal panel suppresses stale link clicks.
+  let (_, _) = update(emit, callbacks, click_first, state, closed_sync(ctx))
+  assert_eq(rec.links.length(), 1)
+
+  // Closing the last tab suppresses clicks while the panel close is in flight.
+  let closing_state = {
+    ..state,
+    closing_panel: Some({
+      group: state.tabs[0].workspace,
+      op_seq: input.panel_op_seq,
+    }),
+  }
+  let (_, _) = update(emit, callbacks, click_first, closing_state, input)
+  assert_eq(rec.links.length(), 1)
+
+  // Switching to another workspace suppresses clicks from the previous workspace.
+  let other_ctx = local_ctx(
+    "other-session",
+    @interop.WorkspaceRoot(root=other_workspace),
+  )
+  let (_, _) = update(
+    emit,
+    callbacks,
+    click_first,
+    state,
+    open_sync(other_ctx, op_seq=2),
+  )
+  assert_eq(rec.links.length(), 1)
 }

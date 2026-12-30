@@ -1,4 +1,7 @@
 import {
+  "openseek_desktop/backend/uuid",
+  "openseek_desktop/backend/connectors",
+  "moonbitlang/moonbit365_workspace/github/repository",
   "openseek_desktop/backend/internal/fsx",
   "moonbitlang/openseek/atomic_file" @openseek/atomic_file,
   "moonbitlang/moonbit365_workspace/git" @gitx,

@@ -538,6 +538,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
       workspace=None,
       expected_sig=sig1,
       data_base64=@base64.encode(orig_bytes),
+      change=None,
       typst_restore=None,
     ),
     allow_system_fonts=false,
@@ -557,6 +558,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
       workspace=None,
       expected_sig=sig2,
       data_base64=edited_b64,
+      change=None,
       typst_restore=None,
     ),
     allow_system_fonts=false,
@@ -771,9 +773,229 @@ async test "a restore with an evicted digest rejects equal-size replacements pre
       workspace=None,
       expected_sig=sig,
       data_base64=@base64.encode(bytes),
+      change=None,
       typst_restore=None,
     ),
   )
   assert_true(res is PdfTextConflict(..))
   assert_eq(@fs.read_binary(path), newer)
+}
+
+///|
+async test "workspace PDF records follow disk revisions, undo and redo without a Typst source" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-record-")
+  defer @fs.remove(dir, recursive=true)
+  let workspace = Some(@pathx.Path(@fs.realpath(dir)).resolve().resource_path())
+  let original = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  let path = write_pdf_fixture("\{dir}/deck.pdf", original)
+  let record = "\{dir}/\{@pdf_edits.Directory}/\{@pdf_edits.filename("deck.pdf")}"
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+    fail("inspect")
+  }
+  let edit = plain_line_edit_payload(path, sig, lines[0], "Updated title")
+  let request = @protocol.ReplaceText(edit, workspace~)
+  assert_true(@files.edit_pdf_text(request, preview=true) is PdfTextPreview(..))
+  assert_false(@fs.exists(record))
+  guard @files.edit_pdf_text(request)
+    is PdfTextSaved(sig=next, data_base64~, typst_sync=NoTypstSource, ..) else {
+    fail("save")
+  }
+  let saved = read_text_fixture(record)
+  let change : @protocol.PdfTextChange = {
+    page: edit.page,
+    block_id: edit.block_id,
+    original: lines[0].text,
+    updated: "Updated title",
+    typst_sources: [],
+  }
+  let header : @pdf_edits.Header = {
+    pdf: "deck.pdf",
+    sha256: test_sha256_hex(@base64.decode(data_base64)),
+    count: 1,
+  }
+  let rows = saved.split("\n")
+  assert_eq(@json.parse(rows.next().unwrap()), ToJson::to_json(header))
+  let row : @protocol.PdfTextChange = @json.from_json(
+    @json.parse(rows.next().unwrap()),
+  )
+  assert_eq(row, change)
+  guard @files.edit_pdf_text(
+      RestoreSnapshot(
+        path~,
+        workspace~,
+        expected_sig=next,
+        data_base64=@base64.encode(original),
+        typst_restore=None,
+        change=Some({
+          ..change,
+          original: change.updated,
+          updated: change.original,
+        }),
+      ),
+    )
+    is PdfTextSaved(sig=undo, ..) else {
+    fail("undo")
+  }
+  assert_true(
+    @json.parse(read_text_fixture(record)) is { "count": Number(0, ..), .. },
+  )
+  assert_true(
+    @files.edit_pdf_text(
+      RestoreSnapshot(
+        path~,
+        workspace~,
+        expected_sig=undo,
+        data_base64~,
+        typst_restore=None,
+        change=Some(change),
+      ),
+    )
+    is PdfTextSaved(..),
+  )
+  assert_eq(read_text_fixture(record), saved)
+}
+
+///|
+async test "concurrent saves from one PDF revision keep the winning record" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-race-")
+  defer @fs.remove(dir, recursive=true)
+  let workspace = Some(@pathx.Path(@fs.realpath(dir)).resolve().resource_path())
+  let bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  let path = write_pdf_fixture("\{dir}/deck.pdf", bytes)
+  let record = "\{dir}/\{@pdf_edits.Directory}/\{@pdf_edits.filename("deck.pdf")}"
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+    fail("inspect")
+  }
+  let first = plain_line_edit_payload(path, sig, lines[0], "Initial")
+  guard @files.edit_pdf_text(ReplaceText(first, workspace~))
+    is PdfTextSaved(sig=next, lines=fresh, ..) else {
+    fail("save")
+  }
+  let saved = []
+  @async.with_task_group() <| group => {
+    for text in ["Writer A", "Writer B"] {
+      group.spawn_bg(() => {
+        let edit = plain_line_edit_payload(path, next, fresh[2], text)
+        match @files.edit_pdf_text(ReplaceText(edit, workspace~)) {
+          PdfTextSaved(..) => saved.push(text)
+          PdfTextConflict(..) => ()
+          _ => fail("expected save or conflict")
+        }
+      })
+    }
+  }
+  assert_eq(saved.length(), 1)
+  let rows = read_text_fixture(record).split("\n")
+  let header : @pdf_edits.Header = @json.from_json(
+    @json.parse(rows.next().unwrap()),
+  )
+  assert_eq(header.sha256, test_sha256_hex(@fs.read_binary(path)))
+  assert_eq(header.count, 2)
+  ignore(rows.next())
+  let last : @protocol.PdfTextChange = @json.from_json(
+    @json.parse(rows.next().unwrap()),
+  )
+  assert_eq(last.updated, saved[0])
+}
+
+///|
+async test "out-of-workspace PDFs save without recording text in the active project" {
+  let dir = @fs.tmpdir(prefix="openseek-pdf-external-")
+  defer @fs.remove(dir, recursive=true)
+  let project = "\{dir}/project"
+  @fs.mkdir(project)
+  let workspace = Some(
+    @pathx.Path(@fs.realpath(project)).resolve().resource_path(),
+  )
+  let pdf = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  let path = write_pdf_fixture("\{dir}/outside.pdf", pdf)
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+    fail("inspect")
+  }
+  let edit = plain_line_edit_payload(path, sig, lines[0], "External title")
+  assert_true(
+    @files.edit_pdf_text(ReplaceText(edit, workspace~)) is PdfTextSaved(..),
+  )
+  assert_false(@fs.exists("\{project}/.openseek"))
+}
+
+///|
+#cfg(not(platform="windows"))
+async test "PDF saves do not follow links out of the workspace for metadata" {
+  let dir = @fs.tmpdir(prefix="pdf-record-links-")
+  defer @fs.remove(dir, recursive=true)
+  let project = "\{dir}/project"
+  @fs.mkdir(project)
+  let root = @pathx.Path(@fs.realpath(project)).resolve().resource_path()
+  let pdf = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  let outside = write_pdf_fixture("\{dir}/outside.pdf", pdf)
+  @fs.symlink(target=outside, "\{project}/link.pdf")
+  for name in ["link.pdf", "inside.pdf"] {
+    let path = "\{root}/\{name}"
+    if name == "inside.pdf" {
+      ignore(write_pdf_fixture(path, pdf))
+      @fs.symlink(target=dir, "\{project}/.openseek")
+    }
+    guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+      fail("inspect")
+    }
+    let edit = plain_line_edit_payload(path, sig, lines[0], "Updated title")
+    let result = @files.edit_pdf_text(ReplaceText(edit, workspace=Some(root)))
+    if name == "link.pdf" {
+      assert_true(result is PdfTextSaved(..))
+      assert_false(@fs.exists("\{project}/.openseek"))
+    } else {
+      assert_true(result is PdfTextRefused(..))
+      assert_eq(@fs.read_binary(path), pdf)
+      assert_false(@fs.exists("\{dir}/agent-context"))
+    }
+  }
+}
+
+///|
+async test "cancelling a PDF save cannot lose the preceding change on retry" {
+  let dir = @fs.tmpdir(prefix="pdf-cancel-")
+  defer @fs.remove(dir, recursive=true)
+  let workspace = Some(@pathx.Path(@fs.realpath(dir)).resolve().resource_path())
+  let bytes = @fs.read_binary("../e2e/fixtures/office/two-pages.pdf")
+  let path = write_pdf_fixture("\{dir}/deck.pdf", bytes)
+  let record = "\{dir}/\{@pdf_edits.Directory}/\{@pdf_edits.filename("deck.pdf")}"
+  guard @files.inspect_pdf_text({ path, }) is PdfTextLines(sig~, lines~) else {
+    fail("inspect")
+  }
+  let first = plain_line_edit_payload(path, sig, lines[0], "First change")
+  guard @files.edit_pdf_text(ReplaceText(first, workspace~))
+    is PdfTextSaved(sig=next, lines=fresh, ..) else {
+    fail("first save")
+  }
+  let prior = @fs.read_binary(record)
+  let prior_pdf = @fs.read_binary(path)
+  let edit = plain_line_edit_payload(path, next, fresh[2], "Second change")
+  let mut completed = false
+  @async.with_task_group() <| group => {
+    group.spawn_bg(() => {
+      guard @files.edit_pdf_text(ReplaceText(edit, workspace~))
+        is PdfTextSaved(..) else {
+        fail("second save")
+      }
+      completed = true
+    })
+    while !completed && @fs.read_binary(record) == prior {
+      @async.pause()
+    }
+    group.return_immediately()
+  }
+  if completed {
+    assert_true(@fs.read_binary(path) != prior_pdf)
+    assert_true(@fs.read_text(record).contains("Second change"))
+  } else {
+    assert_eq(@fs.read_binary(record), prior)
+    assert_eq(@fs.read_binary(path), prior_pdf)
+    let retry = plain_line_edit_payload(path, next, fresh[2], "Retry")
+    assert_true(
+      @files.edit_pdf_text(ReplaceText(retry, workspace~)) is PdfTextSaved(..),
+    )
+    let log = @fs.read_text(record)
+    assert_true(log.contains("First change") && log.contains("Retry"))
+  }
 }

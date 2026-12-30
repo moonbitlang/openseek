@@ -1,4 +1,5 @@
 ///|
+// language = javascript
 extern "js" fn install_editor_pointer_monitor_test_browser() -> Unit =
   #| () => {
   #|   class TrackingTarget extends EventTarget {
@@ -49,16 +50,19 @@ extern "js" fn install_editor_pointer_monitor_test_browser() -> Unit =
   #| }
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_element() -> @rdom.Element =
   #| () => new globalThis.__EditorPointerMonitorTestElement()
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_document_listener_count(
   event_type : String,
 ) -> Int32 =
   #| (type) => document.listenerCount(type)
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_element_listener_count(
   element : @rdom.Element,
   event_type : String,
@@ -66,23 +70,35 @@ extern "js" fn editor_pointer_monitor_test_element_listener_count(
   #| (element, type) => element.listenerCount(type)
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_capture_calls(
   element : @rdom.Element,
 ) -> Int32 =
   #| (element) => element.captureCalls
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_release_calls(
   element : @rdom.Element,
 ) -> Int32 =
   #| (element) => element.releaseCalls
 
 ///|
+// language = javascript
 extern "js" fn editor_pointer_monitor_test_dispatch_key(key : String) -> Unit =
   #| (key) => {
   #|   const event = new Event("keydown", { cancelable: true });
   #|   Object.defineProperty(event, "key", { value: key });
   #|   document.dispatchEvent(event);
+  #| }
+
+///|
+// language = javascript
+extern "js" fn editor_pointer_monitor_test_dispatch_pointer_cancel(
+  element : @rdom.Element,
+) -> Unit =
+  #| (element) => {
+  #|   element.dispatchEvent(new Event("pointercancel", { bubbles: true }));
   #| }
 
 ///|
@@ -130,9 +146,20 @@ test "GlobalEditorPointerMoveMonitor releases keydown on restart, stop, and disp
   assert_eq(editor_pointer_monitor_test_document_listener_count("keydown"), 0)
 
   monitor.start_monitoring(initial_element, 20, 1, _ => (), _ => stops.val += 1)
+  editor_pointer_monitor_test_dispatch_pointer_cancel(initial_element)
+  assert_eq(stops.val, 3)
+  assert_eq(editor_pointer_monitor_test_document_listener_count("keydown"), 0)
+  assert_eq(
+    editor_pointer_monitor_test_element_listener_count(
+      initial_element, "pointercancel",
+    ),
+    0,
+  )
+
+  monitor.start_monitoring(initial_element, 21, 1, _ => (), _ => stops.val += 1)
   monitor.dispose()
   monitor.dispose()
-  assert_eq(stops.val, 2)
+  assert_eq(stops.val, 3)
   assert_eq(editor_pointer_monitor_test_document_listener_count("keydown"), 0)
   assert_eq(
     editor_pointer_monitor_test_element_listener_count(
@@ -142,7 +169,7 @@ test "GlobalEditorPointerMoveMonitor releases keydown on restart, stop, and disp
   )
 
   // A disposed wrapper is permanently closed and cannot leak a new listener.
-  monitor.start_monitoring(initial_element, 21, 1, _ => (), _ => stops.val += 1)
+  monitor.start_monitoring(initial_element, 22, 1, _ => (), _ => stops.val += 1)
   assert_eq(editor_pointer_monitor_test_document_listener_count("keydown"), 0)
-  assert_eq(editor_pointer_monitor_test_capture_calls(initial_element), 4)
+  assert_eq(editor_pointer_monitor_test_capture_calls(initial_element), 5)
 }

@@ -592,7 +592,6 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
   let cloud_open_msgs : Array[Msg] = [
     OpenFile("scratch/artifact/demo.html"),
     OpenWorkspaceFile(workspace_uri.to_string()),
-    CloudSubagentLink("scratch/artifact/demo.html"),
     TranscriptLinkOpened(slot~, path="scratch/artifact/demo.html"),
     TranscriptLocationOpened(
       slot~,
@@ -623,16 +622,21 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
         cloud_epoch=Some(file_ctx(cloud).cloud_files.unwrap().epoch),
       ),
     ),
-    QuickOpenAccepted(seq=1, root=None, target={
-      path: "scratch/artifact/demo.html",
-      range: None,
-    }),
   ]
   for msg in cloud_open_msgs {
-    assert_true(msg.opens_file_before_panel_reconciliation(cloud))
-    assert_false(msg.opens_file_before_panel_reconciliation(host))
+    let (_, opened) = update(test_dispatch(), msg, cloud)
+    assert_true(opened.opened_editor_since(cloud))
+    assert_true(opened.right_panel_open)
+    assert_true(@dock.active_file(opened.dock_state()) is Some(_))
   }
-  assert_false(ToggleRightPanel.opens_file_before_panel_reconciliation(cloud))
+
+  // The same link only opens a file while its owner's child transcript exists.
+  let subagent_link = CloudSubagentLink("scratch/artifact/demo.html")
+  let (_, ignored) = update(test_dispatch(), subagent_link, cloud)
+  assert_false(ignored.opened_editor_since(cloud))
+  let (_, child) = open_cloud_subagent(test_dispatch(), cloud, "cloud-a-sr-1")
+  let (_, linked) = update(test_dispatch(), subagent_link, child)
+  assert_true(linked.opened_editor_since(child))
 
   // ToggleRightPanel (closed -> open) with an active file tab in TabReadFailed must
   // still run panel_toggle_cmds(opening=true) and retry loading on both Cloud and Host.
@@ -661,6 +665,7 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
     cloud_closed,
   )
   assert_true(cloud_reopened.right_panel_open)
+  assert_false(cloud_reopened.opened_editor_since(cloud_closed))
   assert_true(cloud_reopened.file_panel.docs[workspace_uri].state is TabLoading)
   assert_false(cloud_reopened.file_panel.docs[workspace_uri].stale)
 
@@ -689,6 +694,7 @@ test "Cloud synchronous file opens suppress duplicate panel reconciliation reads
     host_closed,
   )
   assert_true(host_reopened.right_panel_open)
+  assert_false(host_reopened.opened_editor_since(host_closed))
   assert_true(host_reopened.file_panel.docs[host_file].state is TabLoading)
   assert_false(host_reopened.file_panel.docs[host_file].stale)
 }
@@ -812,34 +818,6 @@ test "Cloud workspace surfaces keep scratch/artifact paths in workspace while Ma
     )
     assert_true(ignored.docks == model.docks)
   }
-}
-
-///|
-test "split_editor_position_suffix isolates line and column suffixes before artifact lookup" {
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html:12"),
-    ("artifact/demo.html", ":12"),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html:12:4"),
-    ("artifact/demo.html", ":12:4"),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html#L15"),
-    ("artifact/demo.html", "#L15"),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html"),
-    ("artifact/demo.html", ""),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html:0"),
-    ("artifact/demo.html:0", ""),
-  )
-  assert_eq(
-    split_editor_position_suffix("artifact/demo.html#L0"),
-    ("artifact/demo.html#L0", ""),
-  )
 }
 
 ///|
@@ -998,14 +976,6 @@ test "Cloud OpenFile strips :line[:col] and #Lline suffixes for both session art
     @dock.active_file(after_ws.dock_state()),
     Some(@resource.join_relative(ws_root, Relative("artifact/sub/ws.html"))),
   )
-  assert_eq(
-    parse_editor_position_suffix("artifact/foo.html:10:2"),
-    ("artifact/foo.html", ":10:2", Some(@common.Range(10, 2, 10, 2))),
-  )
-  assert_eq(
-    parse_editor_position_suffix("scratch/artifact/bar.html#L5"),
-    ("scratch/artifact/bar.html", "#L5", Some(@common.Range(5, 1, 5, 1))),
-  )
 }
 
 ///|
@@ -1072,6 +1042,21 @@ test "Local reveal_file_target strips editor and office suffixes and isolates op
     model.reveal_file_target(ws_dir_uri.to_string()),
     Some((worktree_uri, "artifact/sub")),
   )
+}
+
+///|
+test "an unresolved host location does not imply a standalone artifact store" {
+  let conv = test_conversation()
+  let model = test_model().replace_conversation({
+    ..conv,
+    checkout: { ..conv.checkout, location: Unresolved(None), },
+  })
+  let file = @resource.join_relative(
+    @common.ext_uri.dirname(conv.store()),
+    Relative("sessions/\{conv.session_id}/artifacts/preview.pdf"),
+  )
+  assert_eq(model.session_file_target("artifact/preview.pdf"), None)
+  assert_eq(model.host_session_artifact_root(file), None)
 }
 
 ///|

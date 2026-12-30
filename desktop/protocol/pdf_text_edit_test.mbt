@@ -70,6 +70,7 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
           workspace=None,
           expected_sig=edit_req.expected_sig,
           data_base64="JVBERi0xLjQK",
+          change=None,
           typst_restore=None,
         ),
         RestoreSnapshot(
@@ -77,6 +78,13 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
           workspace=Some("/workspace"),
           expected_sig=edit_req.expected_sig,
           data_base64="JVBERi0xLjQK",
+          change=Some({
+            page: 1,
+            block_id: "a",
+            original: "New",
+            updated: "Old",
+            typst_sources: ["report.typ"],
+          }),
           typst_restore=Some({ direction: TypstUndo, patches: [typst_patch], }),
         ),
         RestoreSnapshot(
@@ -84,6 +92,7 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
           workspace=Some("/workspace"),
           expected_sig=edit_req.expected_sig,
           data_base64="JVBERi0xLjQK",
+          change=None,
           typst_restore=Some({ direction: TypstRedo, patches: [typst_patch], }),
         ),
       ] : Array[@protocol.PdfWriteRequest]) {
@@ -183,4 +192,25 @@ test "PDF text inspect and edit protocol payloads and replies round-trip JSON" {
     _ => None
   }
   assert_true(bad_hunk is None)
+}
+
+///|
+test "workspace create requires an explicit null revision on the wire" {
+  let create : @protocol.WorkspaceChange = {
+    path: "nested/record.jsonl",
+    expected_sig: None,
+    data_base64: "",
+  }
+  assert_true(ToJson::to_json(create) is { "expected_sig": Null, .. })
+  let replace = { ..create, expected_sig: Some("v1"), }
+  assert_true(
+    ToJson::to_json(replace) is { "expected_sig": String("v1"), .. },
+    msg=ToJson::to_json(replace).stringify(),
+  )
+  for item in [create, replace] {
+    let copy : @protocol.WorkspaceChange = @json.from_json(
+      ToJson::to_json(item),
+    )
+    assert_eq(copy.expected_sig, item.expected_sig)
+  }
 }

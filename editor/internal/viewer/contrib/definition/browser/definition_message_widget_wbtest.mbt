@@ -3,6 +3,7 @@
 type DefinitionMessageBrowserTestHarness
 
 ///|
+// language = javascript
 extern "js" fn install_definition_message_test_browser() -> DefinitionMessageBrowserTestHarness =
   #| () => {
   #|   const originals = {
@@ -68,6 +69,7 @@ extern "js" fn install_definition_message_test_browser() -> DefinitionMessageBro
   #| }
 
 ///|
+// language = javascript
 extern "js" fn DefinitionMessageBrowserTestHarness::dispose(
   self : DefinitionMessageBrowserTestHarness,
 ) -> Unit =
@@ -84,6 +86,7 @@ extern "js" fn DefinitionMessageBrowserTestHarness::dispose(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn definition_message_test_text_content(
   element : @rdom.Element,
 ) -> String =

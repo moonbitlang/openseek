@@ -467,6 +467,33 @@ pub fn DiffEditor::set_line_action(
 }
 
 ///|
+pub fn DiffEditor::find(
+  self : DiffEditor,
+  query : String,
+  scroll~ : Bool = true,
+) -> (Int32, Int32) {
+  self.widget.find(query, scroll~)
+}
+
+///|
+pub fn DiffEditor::find_next(
+  self : DiffEditor,
+  backward~ : Bool = false,
+) -> (Int32, Int32) {
+  self.widget.find_next(backward~)
+}
+
+///|
+pub fn DiffEditor::clear_find(self : DiffEditor) -> Unit {
+  self.widget.clear_find()
+}
+
+///|
+pub fn DiffEditor::find_selection_seed(self : DiffEditor) -> String? {
+  self.widget.find_selection_seed()
+}
+
+///|
 /// Permit unified layout below the host's minimum usable split width.
 pub fn DiffEditorOptions::with_automatic_inline(
   self : DiffEditorOptions,

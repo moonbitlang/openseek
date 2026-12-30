@@ -25,4 +25,7 @@
   --dark-danger-soft: #2a1b1b;
   --dark-danger-border: #4a2f2f;
   --dark-warning: #e3b341;
+  --dark-find-match: rgb(148 44 48 / 0.34);
+  --dark-find-match-active: rgb(188 54 58 / 0.56);
+  --dark-find-match-border: rgb(224 92 96 / 0.72);
 }

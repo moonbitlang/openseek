@@ -232,6 +232,11 @@ priv enum UiMessage {
   ReorderedDeclarations
   NoSectionChanges
   InvalidSemanticResult
+  WordWrap
+  MarkdownSectionNumber
+  PreviousSection
+  NextSection
+  ChangeNumber
 }
 
 ///|
@@ -1673,5 +1678,30 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
       "語義差異無效，可切至行差異檢視完整檔案。"
     (Japanese, InvalidSemanticResult) =>
       "セマンティック差分が無効です。全体は行差分で確認してください。"
+    (English, WordWrap) => "Word wrap"
+    (Spanish, WordWrap) => "Ajuste de línea"
+    (SimplifiedChinese, WordWrap) => "自动换行"
+    (TraditionalChinese, WordWrap) => "自動換行"
+    (Japanese, WordWrap) => "折り返し"
+    (English, MarkdownSectionNumber) => "Section"
+    (Spanish, MarkdownSectionNumber) => "Sección"
+    (SimplifiedChinese, MarkdownSectionNumber) => "章节"
+    (TraditionalChinese, MarkdownSectionNumber) => "章節"
+    (Japanese, MarkdownSectionNumber) => "セクション"
+    (English, PreviousSection) => "Previous section"
+    (Spanish, PreviousSection) => "Sección anterior"
+    (SimplifiedChinese, PreviousSection) => "上一节"
+    (TraditionalChinese, PreviousSection) => "上一節"
+    (Japanese, PreviousSection) => "前のセクション"
+    (English, NextSection) => "Next section"
+    (Spanish, NextSection) => "Siguiente sección"
+    (SimplifiedChinese, NextSection) => "下一节"
+    (TraditionalChinese, NextSection) => "下一節"
+    (Japanese, NextSection) => "次のセクション"
+    (English, ChangeNumber) => "Change"
+    (Spanish, ChangeNumber) => "Cambio"
+    (SimplifiedChinese, ChangeNumber) => "变更"
+    (TraditionalChinese, ChangeNumber) => "變更"
+    (Japanese, ChangeNumber) => "変更"
   }
 }

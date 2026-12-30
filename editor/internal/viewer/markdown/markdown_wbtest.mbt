@@ -33,6 +33,7 @@ test "code override receives MoonBit DTO, fence language, and active language" {
   let mut observed_source_line = 0
   let mut observed_active = ""
   let rendered = render_markdown(
+    // language = markdown
     (
       #|```mbt extra
       #|let answer = 42

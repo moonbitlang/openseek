@@ -70,13 +70,27 @@ fn Conversation::composer_disabled(self : Conversation) -> Bool {
 /// simply does not place it — so a model with no conversation projects a
 /// dormant composer rather than inventing one to draft against.
 fn Model::composer_input(self : Model) -> @composer.Input {
-  if self.cloud_composer_input() is Some(input) {
-    return input
-  }
-  guard self.active_conversation() is Some(conv) else {
+  let input = if self.cloud_composer_input() is Some(input) {
+    input
+  } else if self.active_conversation() is Some(conv) {
+    self.host_composer_input_for(conv)
+  } else {
     return self.dormant_composer_input()
   }
-  self.host_composer_input_for(conv)
+  // Keep the old draft intact until the chosen project owns the composer.
+  // Background command results still use their own conversation's input.
+  guard self.pending_project_adoption is Some(_) else { return input }
+  {
+    ..input,
+    presentation: {
+      ..input.presentation,
+      disabled: true,
+      primary_action: match input.presentation.primary_action {
+        @composer.Send(..) => @composer.Send(available=false)
+        other => other
+      },
+    },
+  }
 }
 
 ///|
@@ -103,6 +117,7 @@ fn Model::host_composer_input_for(
   // transcript. The record is what the turn writes, not a precondition for
   // starting one, so a reload in flight or a failed one never gates Send.
   let root_ready = self.focused == conv.device &&
+    !self.draft_project_missing(conv) &&
     conv.prompt_ready() &&
     self.bridge_state() is Connected &&
     self.api_ready() &&
@@ -410,10 +425,10 @@ fn Model::host_composer_input_for(
     // Editing a queued message rewrites that message; it never runs one.
     shell: self.composer_shell_availability(conv.queue_edit is None),
     history: conv.sent_prompts(shell=conv.queue_edit is None),
-    root: self.conversation_root(conv),
+    workspace: self.conversation_composer_workspace(conv),
     cloud_access: None,
     staged_attachments: [],
-    installed_skills: self.installed_skills,
+    installed_skills: self.composer_skills(Host(self.focused)),
     context_generation: self.composer_context_generation,
     turn_id: match conv.run {
       Open(run_id~, ..) => Some(run_id)
@@ -518,10 +533,10 @@ fn Model::dormant_composer_input(self : Model) -> @composer.Input {
     slash_commands: [],
     shell: @composer.ShellOff,
     history: [],
-    root: None,
+    workspace: None,
     cloud_access: None,
     staged_attachments: [],
-    installed_skills: self.installed_skills,
+    installed_skills: self.composer_skills(Host(self.focused)),
     context_generation: self.composer_context_generation,
     turn_id: None,
     submission_sequence: self.submission_sequence,
@@ -617,8 +632,8 @@ fn Conversation::sent_prompts(
 ///|
 /// What `/ultrareview [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
-// language = markdown
 const UltrareviewPrompt : String =
+  // language = markdown
   #|Review the changes on this branch with the bundled review swarm.
   #|
   #|1. Use git to find the merge base of HEAD with the default branch.
@@ -630,8 +645,8 @@ const UltrareviewPrompt : String =
 ///|
 /// What `/simplify [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
-// language = markdown
 const SimplifyPrompt : String =
+  // language = markdown
   #|Sweep this repository for safe simplifications with the bundled simplify workflow.
   #|
   #|1. Call `mbtx` with `filename: "@builtin/simplify.mbtx"` and `ptc: true`. For `/simplify --help`, pass `["--help"]` and show the returned usage. A bare `/simplify` takes no args.
@@ -645,8 +660,8 @@ const SimplifyPrompt : String =
 ///|
 /// What `/shrink [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
-// language = markdown
 const ShrinkPrompt : String =
+  // language = markdown
   #|Shrink this repository's public API to a fixed point with the bundled shrink workflow.
   #|
   #|1. Call the `mbtx` tool with `filename: "@builtin/shrink.mbtx"` and `args: ["--", <focus>]`, where the focus is the Focus text below; when it is empty, pass no args. If the repository's AGENTS.md names the targets its checks build (such as native and js), put `--check-target <target>` for each before `--`, and `--check-in <dir>` for each separate workspace it names that imports this one (a directory with its own moon.work).
@@ -658,8 +673,8 @@ const ShrinkPrompt : String =
 ///|
 /// What `/dream [focus]` sends. It ends on `Focus:`, which the text typed
 /// after the command completes.
-// language = markdown
 const DreamPrompt : String =
+  // language = markdown
   #|Consolidate recent OpenSeek sessions into durable project memory and reusable skills with the bundled dream workflow.
   #|
   #|1. Call the `mbtx` tool with `filename: "@builtin/dream.mbtx"` and `args: ["--", <focus>]`, where the focus is the Focus text below; when it is empty, pass no args.

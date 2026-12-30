@@ -14,6 +14,7 @@
 type ReferencesPeekBrowserTestHarness
 
 ///|
+// language = javascript
 extern "js" fn install_references_peek_test_browser() -> ReferencesPeekBrowserTestHarness =
   #| () => {
   #|   const originals = {
@@ -218,6 +219,7 @@ extern "js" fn install_references_peek_test_browser() -> ReferencesPeekBrowserTe
   #| }
 
 ///|
+// language = javascript
 extern "js" fn ReferencesPeekBrowserTestHarness::dispose(
   self : ReferencesPeekBrowserTestHarness,
 ) -> Unit =
@@ -240,6 +242,7 @@ extern "js" fn ReferencesPeekBrowserTestHarness::dispose(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn ReferencesPeekBrowserTestHarness::flush_animation_frames(
   self : ReferencesPeekBrowserTestHarness,
 ) -> Unit =
@@ -251,6 +254,7 @@ extern "js" fn ReferencesPeekBrowserTestHarness::flush_animation_frames(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_text_content(
   element : @rdom.Element,
 ) -> String =
@@ -262,6 +266,7 @@ extern "js" fn references_peek_test_text_content(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_attribute(
   element : @rdom.Element,
   name : String,
@@ -275,6 +280,7 @@ extern "js" fn references_peek_test_has_attribute(
 ) -> Bool = "(element, name) => element.hasAttribute(name)"
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_row(
   tree : @rdom.Element,
   kind : String,
@@ -302,6 +308,7 @@ extern "js" fn references_peek_test_row(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_class_descendant(
   root : @rdom.Element,
   class_name : String,
@@ -322,6 +329,7 @@ extern "js" fn references_peek_test_class_descendant(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_class_count(
   root : @rdom.Element,
   class_name : String,
@@ -340,6 +348,7 @@ extern "js" fn references_peek_test_class_count(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_visible_row_count(
   tree : @rdom.Element,
 ) -> Int32 =
@@ -364,6 +373,7 @@ extern "js" fn references_peek_test_visible_row_count(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_visible_tabstop_count(
   tree : @rdom.Element,
 ) -> Int32 =
@@ -389,6 +399,7 @@ extern "js" fn references_peek_test_visible_tabstop_count(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_listener_count(
   element : @rdom.Element,
   recursive : Bool,
@@ -408,6 +419,7 @@ extern "js" fn references_peek_test_listener_count(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_dispatch(
   element : @rdom.Element,
   event_type : String,
@@ -419,6 +431,7 @@ extern "js" fn references_peek_test_dispatch(
   #| }
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_dispatch_key(
   element : @rdom.Element,
   key : String,
@@ -457,6 +470,7 @@ extern "js" fn references_peek_test_scroll_count(
 ) -> Int32 = "element => element.scrollIntoViewCount"
 
 ///|
+// language = javascript
 extern "js" fn references_peek_test_scroll_options(
   element : @rdom.Element,
 ) -> String =

@@ -44,12 +44,16 @@ const defaultOfficePaths = new Set([
 ]);
 
 export class DesktopBrowserHarness {
+  projects(paths = this.workspaces) {
+    return paths.map(id => ({ id, name: posix.basename(id) || id }));
+  }
+
   constructor(page) {
     this.page = page;
     this.ticketStatus = 200;
     // `HostProtocolRevision` in desktop/protocol; another value is an
     // incompatible host build.
-    this.hostProtocol = 36;
+    this.hostProtocol = 40;
     this.pauseTicket = null;
     this.ticketRequests = [];
     this.issuedTickets = new Map();
@@ -159,17 +163,46 @@ export class DesktopBrowserHarness {
       },
     ];
     this.openAIOAuthModelsAfterRefresh = null;
-    this.builtinSkillErrors = [];
-    this.installedSkills = [
-      {
-        id: 'moonbit',
-        name: 'MoonBit',
-        description: 'Authoritative MoonBit guidance',
-        source: '',
+    this.skillToInstall = {
+      item: {
+        id: 'rabbita',
+        name: 'Rabbita',
+        description: 'Elm-style browser UI',
+        source: 'moonbit-community/rabbita@0.15.4',
+        registry: { module_name: 'moonbit-community/rabbita' },
         enabled: true,
         builtin: false,
       },
-    ];
+      management: 'manage',
+      installed_version: '0.15.4',
+      market: {
+        name: 'rabbita',
+        module_name: 'moonbit-community/rabbita',
+        version: '0.15.4',
+        description: 'Elm-style browser UI',
+        author: 'MoonBit',
+        repository: 'https://github.com/moonbit-community/rabbita',
+      },
+      can_update: false,
+    };
+    this.skillInventory = {
+      installed: [{
+        item: {
+          id: 'moonbit',
+          name: 'MoonBit',
+          description: 'Authoritative MoonBit guidance',
+          source: '',
+          enabled: true,
+          builtin: false,
+        },
+        management: 'manage',
+        market: null,
+        can_update: false,
+      }],
+      available: [this.skillToInstall.market],
+      builtin_errors: [],
+      catalog_error: null,
+    };
     // Review and Git Graph share these immutable commit identities. Keeping
     // the file snapshots beside the graph data makes every fixture response
     // describe one coherent repository instead of isolated RPC examples.
@@ -829,13 +862,13 @@ export class DesktopBrowserHarness {
       case 'agent.runs':
         return { runs: [], settled: [], approvals: [], approval_generation: 0 };
       case 'workspace.list':
-        return { workspaces: [...this.workspaces], chat_root: this.chatRoot };
+        return { workspaces: this.projects(), chat_root: this.chatRoot };
       case 'workspace.add': {
         const path = request.params?.path;
         if (path && !this.workspaces.includes(path)) {
           this.workspaces.push(path);
         }
-        return { workspaces: [...this.workspaces] };
+        return this.projects([path])[0];
       }
       case 'workspace.reorder': {
         const requested = Array.isArray(request.params?.paths)
@@ -854,10 +887,10 @@ export class DesktopBrowserHarness {
         }
         this.workspaces = reordered;
         this.notify('workspace.changed', {
-          workspaces: [...this.workspaces],
+          workspaces: this.projects(),
           chat_root: this.chatRoot,
         });
-        return { workspaces: [...this.workspaces] };
+        return { workspaces: this.projects() };
       }
       case 'jobs.list': {
         const jobs = request.params.scope.session === 'session-1' ? this.jobs : [];
@@ -964,21 +997,8 @@ export class DesktopBrowserHarness {
         }
         if (this.socket) this.notify('openai_auth.changed', this.openAIOAuthStatus);
         return { ...this.openAIOAuthStatus };
-      case 'skills.installed':
-        return { skills: this.installedSkills, builtin_errors: this.builtinSkillErrors };
-      case 'skills.catalog':
-        return {
-          skills: [
-            {
-              name: 'rabbita',
-              module_name: 'moonbit-community/rabbita',
-              version: '0.15.4',
-              description: 'Elm-style browser UI',
-              author: 'MoonBit',
-              repository: 'https://github.com/moonbit-community/rabbita',
-            },
-          ],
-        };
+      case 'skills.inventory':
+        return this.skillInventory;
       case 'skills.content':
         return {
           kind: 'content',
@@ -994,29 +1014,22 @@ export class DesktopBrowserHarness {
           sig: 'installed-fixture',
         };
       case 'skills.install': {
-        const installed = {
-          id: 'rabbita',
-          name: 'Rabbita',
-          description: 'Elm-style browser UI',
-          source: 'moonbit-community/rabbita@0.15.4',
-          registry: { module_name: 'moonbit-community/rabbita' },
-          enabled: true,
-          builtin: false,
-        };
-        if (!this.installedSkills.some(skill => skill.id === installed.id)) {
-          this.installedSkills.push(installed);
-        }
+        const installed = structuredClone(this.skillToInstall);
+        this.skillInventory.available = [];
+        this.skillInventory.installed.push(installed);
         return { installed };
       }
-      case 'skills.uninstall':
-        this.installedSkills = this.installedSkills.filter(
-          skill => skill.id !== request.params?.id,
-        );
+      case 'skills.uninstall': {
+        const index = this.skillInventory.installed.findIndex(({ item }) => item.id === request.params.id);
+        if (index < 0) return { error: 'Skill is no longer installed' };
+        const [removed] = this.skillInventory.installed.splice(index, 1);
+        if (removed.market) this.skillInventory.available.push(removed.market);
         return { removed: true };
+      }
       case 'skills.set_enabled': {
-        const skill = this.installedSkills.find(skill => skill.id === request.params.id);
-        if (!skill) return { error: 'Skill is no longer installed' };
-        skill.enabled = request.params.enabled;
+        const listing = this.skillInventory.installed.find(({ item }) => item.id === request.params.id);
+        if (!listing) return { error: 'Skill is no longer installed' };
+        listing.item.enabled = request.params.enabled;
         return { ok: true };
       }
       case 'agent.command':

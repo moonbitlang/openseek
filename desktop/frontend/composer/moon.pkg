@@ -15,6 +15,7 @@ import {
   "openseek_desktop/frontend/ui/select",
   "openseek_desktop/frontend/symbols",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "moonbitlang/editor/base/common",
   "moonbitlang/editor/viewer/html" @syntax_html,
   "openseek_desktop/frontend/files",

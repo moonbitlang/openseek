@@ -414,19 +414,23 @@ fn Model::host_sidebar_rows(
       .unwrap_or([]),
       row: {
         id,
-        kind: @project.Workspace,
+        kind: if ws.missing {
+          @project.MissingWorkspace
+        } else {
+          @project.Workspace
+        },
         title: match host {
           None => root.path
           Some(host) => host.name + " · " + root.path
         },
-        label: @resource.label(root),
+        label: ws.name,
         host,
         activation: if dev.active_store == Some(root) {
           chat_activation
         } else {
           None
         },
-        can_start: self.can_start_work_chat(dev),
+        can_start: !ws.missing && self.can_start_work_chat(dev),
         managed: true,
         reorderable,
         initial_folded: self.folded_projects.contains(id.key()),
@@ -1993,7 +1997,7 @@ fn onboarding_view(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
     @html.h2(shell_text(model.locale, OpenProject)),
   ]
   match (model.bridge_state(), model.focused_device()) {
-    (Connected, Some(dev)) if dev.workspaces.is_empty() => {
+    (Connected, Some(dev)) if dev.workspaces.all(ws => ws.missing) => {
       card.push(@html.p(shell_text(model.locale, ProjectOnboarding)))
       card.push(
         @rui.button(
@@ -2267,12 +2271,12 @@ fn view(
   right_panel_html : @html.Html,
   composer_html : @html.Html,
   sidebar_html : @html.Html,
-  shell_overlays : (@html.Html, @html.Html, @html.Html),
+  shell_overlays : (@html.Html, @html.Html),
   workspace_settings_html : @html.Html,
   native_page? : NativePageLifecycle,
   native_editor~ : Bool = false,
 ) -> @html.Html {
-  let (quick_open_html, selection_actions_html, github_import_html) = shell_overlays
+  let (quick_open_html, selection_actions_html) = shell_overlays
   let column = model.chat_column()
   let notice = model.page_notice(column)
   // The host supplies the cover, welcome screen or unavailable-route actions.
@@ -2569,7 +2573,6 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
-    github_import_html,
     model.session_import_dialog.view(
       model.locale,
       dispatch.map(msg => SessionImport(msg)),
@@ -2955,6 +2958,11 @@ fn Model::sidebar_tools(self : Model) -> Array[@sidebar.Tool] {
 ///|
 fn cloud_icp_filing_view(model : Model) -> @html.Html {
   guard model.cloud_icp_filing_visible() else { return @html.nothing }
+  let separator = @html.span(
+    class="cloud-icp-filing-sep",
+    attrs=@html.Attrs::build().aria_hidden("true"),
+    "·",
+  )
   @html.div(class="cloud-icp-filing", [
     @html.div(class="cloud-icp-filing-inner", [
       @html.a(
@@ -2964,15 +2972,19 @@ fn cloud_icp_filing_view(model : Model) -> @html.Html {
         escape=true,
         "粤ICP备2026176002号",
       ),
-      @html.span(
-        class="cloud-icp-filing-sep",
-        attrs=@html.Attrs::build().aria_hidden("true"),
-        "·",
-      ),
+      separator,
       @html.a(
         href="mailto:support@moonbitlang.com",
         escape=true,
         "support@moonbitlang.com",
+      ),
+      separator,
+      @html.a(
+        href="/about",
+        target=Blank,
+        rel="noopener noreferrer",
+        escape=true,
+        "关于我们",
       ),
     ]),
   ])

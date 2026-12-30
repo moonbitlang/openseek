@@ -32,6 +32,7 @@ test "jobs API codecs retain identity and reject ambiguous cursors" {
 ///|
 test "selected history target must belong to the list scope" {
   let raw =
+    // language = json
     #|{"scope":{"session":"one","archived":false},"offset":0,"selected":{"scope":{"session":"two","archived":false},"generation":"gen","job_id":"bg-1"}}
   try @json.from_json(@json.parse(raw)) catch {
     _ => ()

@@ -164,8 +164,7 @@ pub fn editor_classes(state : State, ctx : Ctx) -> String {
   if active_office_surface(state, ctx) is Some(_) {
     classes += " office-reading"
   }
-  if @mobile_shell.owns(DocumentToolbar) &&
-    state.toolbar_document(ctx) is Some(_) {
+  if @mobile_shell.owns(DocumentToolbar) && state.toolbar_document_active(ctx) {
     classes += " native-document"
   }
   if state.tree_open {
@@ -429,10 +428,19 @@ pub fn body_view(
       }),
     semantic_review,
   )
+  let stack_attrs = @action_menu.file_context_attrs("file-preview")
+  let stack_attrs = if state.text_zoom != 100 {
+    stack_attrs.style(
+      "--mobile-text-zoom",
+      (state.text_zoom.to_double() / 100.0).to_string(),
+    )
+  } else {
+    stack_attrs
+  }
   @html.div(class="editor-body", [
     @html.div(
       class="viewer-stack",
-      attrs=@action_menu.file_context_attrs("file-preview")
+      attrs=stack_attrs
         .on_keydown(event => {
           if event
             .to_keyboard_event()
@@ -2374,8 +2382,7 @@ pub fn breadcrumb_view(
           }
         }
       } else if ctx.cloud_artifact_root() is Some(artifact_root) &&
-        @resource.relative_to(file, artifact_root) is Some(path) &&
-        !path.is_root() {
+        @resource.relative_file_to(file, artifact_root) is Some(path) {
         crumbs.push(
           @html.span(
             class="crumb crumb-file",
@@ -3368,7 +3375,7 @@ fn review_diff_layout_toggle(
   let ready = full_diff_ready(state, ctx)
   let pending = review_controls_pending(state, ctx)
   let shown_ready = ready || pending
-  let inline = state.review_diff_layout == ReviewInline
+  let inline = state.effective_diff_layout(ctx) == ReviewInline
   @ui.segmented_control(
     variant=Tinted,
     class=if pending {

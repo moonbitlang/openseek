@@ -14,6 +14,7 @@ async test "activating the inspected page preserves a selection arriving before 
           ({ "id": 1, "method": "Page.bringToFront", "params": {} } : Json),
         )
         ws.send_text(
+          // language = json
           (
             #|{"method":"Overlay.inspectNodeRequested","params":{"backendNodeId":42}}
           ),
@@ -52,21 +53,25 @@ async test "typed commands preserve interleaved events and correlate replies" {
             } : Json),
         )
         ws.send_text(
+          // language = json
           (
             #|{"method":"DOM.documentUpdated","params":{}}
           ),
         )
         ws.send_text(
+          // language = json
           (
             #|{"method":"Overlay.inspectNodeRequested","params":{"backendNodeId":42}}
           ),
         )
         ws.send_text(
+          // language = json
           (
             #|{"id":0,"result":{}}
           ),
         )
         ws.send_text(
+          // language = json
           (
             #|{"id":1,"result":{"result":{"type":"number","value":2}}}
           ),
@@ -82,6 +87,7 @@ async test "typed commands preserve interleaved events and correlate replies" {
             } : Json),
         )
         ws.send_text(
+          // language = json
           (
             #|{"id":2,"error":{"code":-32000,"message":"Node is gone","data":{"node":42}}}
           ),

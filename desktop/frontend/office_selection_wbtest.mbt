@@ -280,3 +280,35 @@ test "Office feedback pins its source and retains the annotation" {
   )
   assert_true(stale_apply == accepted)
 }
+
+///|
+test "no-op Office zoom preserves Model and file_panel identity for right_panel Input equality" {
+  let (model, _, _) = office_selection_model()
+  let (_, zoomed) = update(
+    test_dispatch(),
+    FileEditor(@fileeditor.OfficeZoomChanged("125")),
+    model,
+  )
+  let before_input = model.right_panel_input()
+  let zoomed_input = zoomed.right_panel_input()
+  assert_true(before_input != zoomed_input)
+  let (cmd, delegated) = delegate_file_editor_update(
+    test_dispatch(),
+    @fileeditor.OfficeZoomChanged("125"),
+    zoomed,
+  )
+  assert_true(physical_equal(cmd, @cmd.none))
+  assert_true(physical_equal(delegated, zoomed))
+  let (_, repeated) = update(
+    test_dispatch(),
+    FileEditor(@fileeditor.OfficeZoomChanged("125")),
+    zoomed,
+  )
+  assert_true(physical_equal(repeated.file_panel, zoomed.file_panel))
+  assert_true(repeated.right_panel_input() == zoomed_input)
+  // A distinct structurally equal Input copy remains equal by value.
+  let copied_panel = { ..zoomed.file_panel, }
+  let copied_input = { ..zoomed, file_panel: copied_panel, }.right_panel_input()
+  assert_false(physical_equal(copied_panel, zoomed.file_panel))
+  assert_true(copied_input == zoomed_input)
+}

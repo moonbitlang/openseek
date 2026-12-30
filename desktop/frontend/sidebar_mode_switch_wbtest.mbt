@@ -139,7 +139,6 @@ test "cloud projects are identified by account and id, including empty and same-
     model,
   )
   assert_true(draft.cloud.draft_destination() == ExistingProject(second))
-  assert_true(draft.cloud.draft_github_resource() is None)
   let (_, stale) = update(
     test_dispatch(),
     NewCloudProjectChat("other", "p1"),

@@ -81,6 +81,7 @@ test "tight list item source ranges exclude their unselected siblings" {
 ///|
 test "table cell HTML ranges retain markup and UTF-16 source boundaries" {
   let source =
+    // language = markdown
     #|| Name | 中文 |
     #||:---|---:|
     #|| **one** | 😀 *two* |
@@ -117,6 +118,7 @@ test "table cell HTML ranges retain markup and UTF-16 source boundaries" {
 test "projection keeps zero and identical code blocks distinct with full fence info" {
   assert_eq(render_markdown("plain").projection.code_blocks.length(), 0)
   let source =
+    // language = markdown
     #|# Title
     #|
     #|```mbt  check extra
@@ -153,6 +155,7 @@ test "projection keeps zero and identical code blocks distinct with full fence i
 ///|
 test "root source ranges ignore omitted blocks and preserve nested anchors" {
   let source =
+    // language = markdown
     #|first
     #|
     #|<script>unsafe</script>
@@ -197,6 +200,7 @@ test "root source ranges ignore omitted blocks and preserve nested anchors" {
 ///|
 test "UTF-16 boundaries round trip through astral code units before and inside a block" {
   let source =
+    // language = markdown
     #|before 😊
     #|```mbt check
     #|let 😊x = 1
@@ -263,6 +267,7 @@ test "isolated high and low surrogate units keep exact source boundary offsets" 
 ///|
 test "blank code lines empty blocks and unclosed fences retain source facts" {
   let blank_source =
+    // language = markdown
     #|```mbt check
     #|
     #|x
@@ -309,6 +314,7 @@ test "blank code lines empty blocks and unclosed fences retain source facts" {
   assert_eq(empty.code_lines.length(), 0)
 
   let unclosed_source =
+    // language = markdown
     #|```mbt check
     #|
     #|x
@@ -337,6 +343,7 @@ test "blank code lines empty blocks and unclosed fences retain source facts" {
 ///|
 test "blockquote and list fences map only original code text" {
   let source =
+    // language = markdown
     #|> ```mbt check
     #|> quote
     #|> ```
@@ -399,6 +406,7 @@ test "literal tab content and uneven space-indented fences map exact source unit
   }
 
   let uneven_source =
+    // language = markdown
     #|  ```mbt check
     #| value
     #|  ```
@@ -423,6 +431,7 @@ test "literal tab content and uneven space-indented fences map exact source unit
 ///|
 test "source ranges project inside across lines and outside the code block" {
   let source =
+    // language = markdown
     #|before
     #|```mbt check
     #|abc
@@ -465,6 +474,7 @@ test "source ranges project inside across lines and outside the code block" {
 ///|
 test "first EOL and block-end boundaries obey half-open mapping" {
   let source =
+    // language = markdown
     #|```mbt check
     #|abc
     #|```
@@ -513,6 +523,7 @@ test "unrepresentable displayed-source relationships keep static text and disabl
 ///|
 test "TextSnapshot normalization gives CRLF lone-CR and LF one projection space" {
   let lf =
+    // language = markdown
     #|before
     #|```mbt check
     #|one

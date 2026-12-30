@@ -15,10 +15,8 @@ fn open_cloud_file(
   let (target_path, parsed_range) = if office is Some(_) {
     (without_office, None)
   } else {
-    let (base_path, _, parsed_range) = parse_editor_position_suffix(
-      without_office,
-    )
-    (base_path, parsed_range)
+    let parsed = @file_link.parse_position_suffix(without_office)
+    (parsed.path, parsed.range)
   }
   let effective_range = match range {
     Some(_) => range
@@ -112,16 +110,31 @@ fn open_cloud_relative(
   annotation? : String,
   office_target? : @office_location.Target,
 ) -> (@cmd.Cmd, Model) {
-  let model = model.begin_editor_navigation()
-  show_editor_resource(
+  open_editor_resource(
     dispatch,
     model,
     @resource.join_relative(root, path),
     range,
     annotation?,
     office_target?,
-    file_link_generation=model.file_panel.file_link_generation,
   )
+}
+
+///|
+/// Resolve only against the current checkout or signed-in Cloud session.
+/// A Cloud draft has no saved workspace and must never inherit a Host root.
+fn Model::ready_workspace_root(self : Model) -> @common.Uri? {
+  if self.cloud_selected() {
+    let ctx = file_ctx(self)
+    guard self.cloud_identity() == Some(ctx.owner) else { return None }
+    return ctx.root()
+  }
+  guard self.active_checkout() is Some(active) &&
+    active.placement is Some(placement) &&
+    placement.is_ready() else {
+    return None
+  }
+  placement.checkout_root()
 }
 
 ///|
@@ -159,78 +172,14 @@ fn Model::session_file_target(
     self.active_conversation() is Some(conversation) else {
     return None
   }
-  let standalone_store = if conversation.project() is Some(_) {
-    None
-  } else {
-    Some(@common.ext_uri.dirname(conversation.store()))
-  }
   @transcript.file_target(
     conversation.project(),
     None,
     conversation.session_id,
     conversation.is_archived_read_only(),
     path,
-    standalone_store?,
+    standalone_store?=conversation.standalone_store(),
   )
-}
-
-///|
-/// Parse a conventional trailing `:line[:column]` or `#Lline` editor position
-/// suffix into `(base_path, raw_suffix, range)` (1-based line/column matching
-/// the Host opener) so both Local and Cloud artifact/file lookup inspect only
-/// the underlying path while preserving editor navigation.
-fn parse_editor_position_suffix(
-  path : String,
-) -> (String, String, @common.Range?) {
-  fn parse_positive_digits(text : StringView) -> Int32? {
-    guard !text.is_empty() && text.all(ch => ch >= '0' && ch <= '9') else {
-      return None
-    }
-    let parsed = @string.parse_int(text, radix=10) catch { _ => 0 }
-    if parsed > 0 {
-      Some(parsed)
-    } else {
-      None
-    }
-  }
-
-  if path.rev_split_once("#L") is Some((base, line_text)) &&
-    !base.is_empty() &&
-    parse_positive_digits(line_text) is Some(line) {
-    return (
-      base.to_owned(),
-      "#L" + line_text.to_owned(),
-      Some(@common.Range(line, 1, line, 1)),
-    )
-  }
-  guard path.rev_split_once(":") is Some((before_last, last_text)) &&
-    !before_last.is_empty() &&
-    parse_positive_digits(last_text) is Some(last) else {
-    return (path, "", None)
-  }
-  if before_last.rev_split_once(":") is Some((base, line_text)) &&
-    !base.is_empty() &&
-    parse_positive_digits(line_text) is Some(line) {
-    return (
-      base.to_owned(),
-      ":\{line_text}:\{last_text}",
-      Some(@common.Range(line, last, line, last)),
-    )
-  }
-  (
-    before_last.to_owned(),
-    ":\{last_text}",
-    Some(@common.Range(last, 1, last, 1)),
-  )
-}
-
-///|
-/// Split a conventional trailing `:line[:column]` or `#Lline` editor position
-/// suffix so session-artifact resolution inspects only the underlying path
-/// before re-attaching the suffix for the Host opener.
-fn split_editor_position_suffix(path : String) -> (String, String) {
-  let (base, suffix, _) = parse_editor_position_suffix(path)
-  (base, suffix)
 }
 
 ///|
@@ -248,21 +197,19 @@ fn Model::reveal_file_target(
   }
   if path.has_prefix("openseek://") {
     let parsed = @common.Uri::parse(path) catch { _ => return None }
-    return active.placement
-      .bind(placement => placement.checkout_root())
-      .bind(root => {
-        match @resource.relative_to(parsed, root) {
-          Some(relative) if !relative.is_root() => Some((root, relative.0))
-          _ => None
-        }
-      })
+    guard active.placement is Some(placement) &&
+      placement.checkout_root() is Some(root) &&
+      @resource.relative_file_to(parsed, root) is Some(relative) else {
+      return None
+    }
+    return Some((root, relative.0))
   }
   let office = @office_location.parse(path)
   let without_office = office.map(reference => reference.path).unwrap_or(path)
-  let (base_path, _) = if office is Some(_) {
-    (without_office, "")
+  let base_path = if office is Some(_) {
+    without_office
   } else {
-    split_editor_position_suffix(without_office)
+    @file_link.parse_position_suffix(without_office).path
   }
   match self.session_file_target(base_path) {
     Some(target) => Some(target)
@@ -341,7 +288,8 @@ fn request_open_path(
   let (base_path, line_suffix) = if office is Some(_) {
     (without_office, "")
   } else {
-    split_editor_position_suffix(without_office)
+    let parsed = @file_link.parse_position_suffix(without_office)
+    (parsed.path, parsed.suffix)
   }
   if model.session_file_target(base_path) is Some((root, relative)) {
     guard model.active_checkout() is Some(active) else {
@@ -498,11 +446,37 @@ fn show_editor_at(
 }
 
 ///|
+/// Begin a new navigation to an already resolved document. A Host reply
+/// instead goes straight to show_editor_resource with the original generation.
+fn open_editor_resource(
+  dispatch : @cmd.Emit[Msg],
+  model : Model,
+  resource : @common.Uri,
+  range : @common.Range?,
+  attachment? : @protocol.AttachmentSource,
+  annotation? : String,
+  office_target? : @office_location.Target,
+) -> (@cmd.Cmd, Model) {
+  let model = model.begin_editor_navigation()
+  show_editor_resource(
+    dispatch,
+    model,
+    resource,
+    range,
+    attachment?,
+    annotation?,
+    office_target?,
+    file_link_generation=model.file_panel.file_link_generation,
+  )
+}
+
+///|
 fn show_editor_resource(
   dispatch : @cmd.Emit[Msg],
   model : Model,
   resource : @common.Uri,
   range : @common.Range?,
+  attachment? : @protocol.AttachmentSource,
   file_link_generation~ : Int32,
   annotation? : String,
   office_target? : @office_location.Target,
@@ -528,6 +502,7 @@ fn show_editor_resource(
   }
   let model = {
     ..model.with_dock_state_for(owner, dock),
+    editor_open_sequence: model.editor_open_sequence + 1,
     file_panel: panel,
     right_panel_open: true,
     right_panel_menu_open: false,
@@ -543,6 +518,7 @@ fn show_editor_resource(
     range~,
     annotation?,
     office_target?,
+    attachment?,
     had_active~,
   )
   (cmd, { ..model, file_panel: panel, })

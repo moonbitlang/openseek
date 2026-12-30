@@ -290,6 +290,7 @@ async test "mbtx reads a workspace file" {
       create_mode=CreateOrTruncate,
     )
     let source =
+      // language = mbtx
       #|---
       #|import { "moonbitlang/core/async/fs", "moonbitlang/core/async/stdio" }
       #|---

@@ -584,7 +584,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       sig="pdf:1",
       generation=7,
       page=2,
-      result=Ok(PdfTextConflict(current_sig=Some("pdf:external"))),
+      result=Err(PdfEditConflict),
     ),
   )
   assert_eq(conflicted.pdf_write(path), Idle)
@@ -613,7 +613,7 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
       sig~,
       generation~,
       page=2,
-      result=Ok(
+      result=host_pdf_result(
         PdfTextSaved(
           data_base64=@base64.encode(bytes),
           sig=next,
@@ -636,12 +636,15 @@ test "PDF in-place text edit mode transitions, saves atomically, and recovers fr
   assert_eq(sig, "pdf:2")
   assert_eq(after.bytes, new_pdf)
   let expected_entry : PdfHistoryEntry = {
-    page: 2,
+    edit: {
+      page: 2,
+      block_id: sample_line.block_id,
+      original: sample_line.text,
+      updated: updated_line.text,
+      typst_sources: [],
+    },
     bytes: orig_bytes,
     typst_patches: [],
-    original_text: "Second page selection",
-    edited_text: "Second page edited",
-    fallback_sources: [],
   }
   assert_eq(after.undo_stack, [expected_entry])
   assert_eq(after.redo_stack, [])
@@ -798,7 +801,7 @@ test "in-flight and out-of-order watcher FileLoaded or metadata-only sig drift n
       sig="pdf:1",
       generation=7,
       page=1,
-      result=Ok(
+      result=host_pdf_result(
         PdfTextSaved(
           data_base64=@base64.encode(bytes_v2),
           sig="pdf:2",
@@ -914,7 +917,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
       sig~,
       generation~,
       page=1,
-      result=Ok(reply),
+      result=host_pdf_result(reply),
     )
   }
   for
@@ -1014,7 +1017,7 @@ test "background PDF saves survive tab close and stop on a failed or ambiguous w
   assert_eq(
     restoring.pdf_jobs[path].baseline.undo_stack
     .last()
-    .map(e => (e.page, e.bytes)),
+    .map(e => (e.edit.page, e.bytes)),
     Some((1, b"%PDF-2")),
   )
   let (_, again) = update_pdf(
@@ -1186,95 +1189,133 @@ test "pdf stylesheet-ready mounts only the still-current loading generation" {
 }
 
 ///|
-test "TypstFallback PDF edits queue implicit manual edits and emit inverse transitions on undo" {
-  let (state, ctx, path, document) = pdf_fixture()
-  let (_, ready) = apply_pdf_event(
-    state, path, document, "{\"status\":\"ready\",\"pages\":1}",
-  )
-  let (_, editing) = update_pdf(ready, ctx, PdfEditModeToggled)
-  let line = pdf_test_line(
-    1, "p1:s0:o1-1:l0", "Dynamic title", 72.0, 705.5, 220.0, 728.0,
-  )
-  let (_, loaded) = update_pdf(
-    editing,
-    ctx,
-    PdfTextLinesLoaded(
-      owner=ctx.owner,
-      epoch=0,
-      path~,
-      sig="pdf:1",
-      generation=7,
-      result=Ok(PdfTextLines(sig="pdf:1", lines=[line])),
-    ),
-  )
-  let (_, saving) = update_pdf(
-    loaded,
-    ctx,
-    PdfTextEditCommitted(owner=ctx.owner, epoch=0, path~, generation=7, edit={
-      path: path.path,
-      expected_sig: "pdf:1",
+test "PdfDocument equality preserves value semantics while short-circuiting shared bytes" {
+  let shared = Bytes::from_array([b'%', b'P', b'D', b'F'])
+  let copy = Bytes::from_array([b'%', b'P', b'D', b'F'])
+  let other = Bytes::from_array([b'%', b'P', b'D', b'X'])
+  let entry_shared : PdfHistoryEntry = {
+    edit: {
       page: 1,
-      block_id: line.block_id,
-      segments: ["Manual PDF title"],
-    }),
-  )
-  let updated_line = { ..line, text: "Manual PDF title", }
-  let new_pdf = b"%PDF-1.7 fallback-edited"
-  let (_, saved) = update_pdf(
-    saving,
+      block_id: "a",
+      original: "a",
+      updated: "b",
+      typst_sources: [],
+    },
+    bytes: shared,
+    typst_patches: [],
+  }
+  let entry_copy : PdfHistoryEntry = { ..entry_shared, bytes: copy, }
+  let entry_other : PdfHistoryEntry = { ..entry_shared, bytes: other, }
+  let base : PdfDocument = {
+    bytes: shared,
+    generation: 1,
+    status: PdfReady,
+    page: 1,
+    pages: Some(3),
+    rotation: 0,
+    search: None,
+    outline: [],
+    password: "",
+    edit_mode: false,
+    text_lines: PdfTextLinesIdle,
+    known_sigs: ["sig:1"],
+    undo_stack: [entry_shared],
+    redo_stack: [],
+  }
+  let same_ref = { ..base, }
+  let same_value = { ..base, bytes: copy, undo_stack: [entry_copy], }
+  let diff_bytes = { ..base, bytes: other, }
+  let diff_history = { ..base, undo_stack: [entry_other], }
+  let diff_page = { ..base, page: 2, }
+  assert_true(base == same_ref)
+  assert_true(base == same_value)
+  assert_false(base == diff_bytes)
+  assert_false(base == diff_history)
+  assert_false(base == diff_page)
+}
+
+///|
+test "redundant zoom updates short-circuit without reallocating state" {
+  let (state, ctx, path, document) = pdf_fixture()
+  let state = state.with_pdf_document(path, {
+    ..document,
+    status: PdfReady,
+    pages: Some(2),
+  })
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (cmd1, zoomed) = update(emit, OfficeZoomChanged("125"), state, ctx)
+  assert_false(physical_equal(cmd1, @cmd.none))
+  assert_eq(zoomed.office_zoom, 125)
+  // Repeating the same manual zoom is a pure no-op returning the same State ref.
+  let (cmd2, same_zoom) = update(emit, OfficeZoomChanged("125"), zoomed, ctx)
+  assert_true(physical_equal(cmd2, @cmd.none))
+  assert_true(physical_equal(same_zoom, zoomed))
+  // Matching PDF scale event is also a no-op returning the same State ref.
+  let (cmd3, same_scale) = update_pdf(
+    dispatch=emit,
+    zoomed,
     ctx,
-    PdfTextEditFinished(
+    PdfStateChanged(
       owner=ctx.owner,
       epoch=0,
       path~,
       sig="pdf:1",
       generation=7,
-      page=1,
-      result=Ok(
-        PdfTextSaved(
-          data_base64=@base64.encode(new_pdf),
-          sig="pdf:2",
-          lines=[updated_line],
-          typst_sync=TypstFallback(source_files=["report.typ"]),
-        ),
-      ),
+      event="{\"status\":\"scale\",\"zoom\":125}",
     ),
   )
-  let (drained, outbox1) = saved.take_pdf_manual_edits()
-  assert_eq(outbox1.length(), 1)
-  assert_eq(outbox1[0].1, {
-    pdf: "report.pdf",
-    typst_sources: ["report.typ"],
-    page: 1,
-    original: "Dynamic title",
-    updated: "Manual PDF title",
-  })
-  // Undo emits the inverse transition so unsent edits cancel out cleanly.
-  let (_, undoing) = update_pdf(drained, ctx, PdfEditUndoRequested)
-  let (_, undone) = update_pdf(
-    undoing,
+  assert_true(physical_equal(cmd3, @cmd.none))
+  assert_true(physical_equal(same_scale, zoomed))
+  // Resetting to 100% while fit-width is active at 100% must NOT short-circuit:
+  // it must clear fit_width and still emit a visual refresh.
+  let (_, fit_state) = update_pdf(
+    dispatch=emit,
+    state,
     ctx,
-    PdfTextEditFinished(
+    PdfStateChanged(
       owner=ctx.owner,
       epoch=0,
       path~,
-      sig="pdf:2",
-      generation=8,
-      page=1,
-      result=Ok(
-        PdfTextSaved(
-          data_base64=@base64.encode(document.bytes),
-          sig="pdf:3",
-          lines=[line],
-          typst_sync=NoTypstSource,
-        ),
-      ),
+      sig="pdf:1",
+      generation=7,
+      event="{\"status\":\"scale\",\"zoom\":100}",
     ),
   )
-  let (_, outbox2) = undone.take_pdf_manual_edits()
-  assert_eq(outbox2.length(), 1)
-  let composed = @mention_context.compose_pdf_manual_edits([outbox1[0].1], [
-    outbox2[0].1,
-  ])
-  assert_eq(composed, [])
+  assert_true(
+    office_zoom_preference(fit_state, path, @office_viewer.Pdf).fit_width,
+  )
+  let (cmd4, manual_100) = update(
+    emit,
+    OfficeZoomChanged("100"),
+    fit_state,
+    ctx,
+  )
+  assert_false(physical_equal(cmd4, @cmd.none))
+  assert_false(
+    office_zoom_preference(manual_100, path, @office_viewer.Pdf).fit_width,
+  )
+  // Steady-state sync preserves State reference identity so right_panel Input
+  // equality short-circuits without deep-comparing State fields.
+  let (synced1, _) = sync(emit, manual_100, ctx)
+  let (synced2, _) = sync(emit, synced1, ctx)
+  assert_true(physical_equal(synced2, synced1))
+}
+
+///|
+test "OfficeWidthFitted short-circuits when fitted zoom is unchanged" {
+  let (state, ctx, _) = excel_copy_state()
+  let path = ctx.active_file.unwrap()
+  let phone = { ..ctx, narrow: true, }
+  let fit = OfficeWidthFitted(
+    phone.owner,
+    state.surface_epoch(phone.owner),
+    path,
+    60,
+  )
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let (_, fitted) = update(emit, fit, state, phone)
+  assert_eq(fitted.office_zoom_preferences[path].zoom, 60)
+  let (cmd, repeated) = update(emit, fit, fitted, phone)
+  assert_true(physical_equal(cmd, @cmd.none))
+  assert_true(physical_equal(repeated, fitted))
 }

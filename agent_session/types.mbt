@@ -364,6 +364,10 @@ pub const PlanReminderPrefix : String = "[plan reminder]"
 pub const ContextContinuePrefix : String = "[context checkpoint]"
 
 ///|
+/// Model-only reminder to check the workspace for pending PDF edits.
+pub const PdfEditsPrefix : String = "[Workspace PDF edits]"
+
+///|
 /// Wrap one runtime notice exactly as it should be replayed.
 pub fn RuntimeNotice::RuntimeNotice(content : String) -> RuntimeNotice {
   { content, }

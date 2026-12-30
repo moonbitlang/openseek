@@ -84,20 +84,34 @@ async test "host skills endpoints isolate bundled_resources and surface non-dire
     global_skills_dir=user_dir,
     bundled_resources=Disabled,
   )
-  let disabled_ep = endpoints(disabled_state, HostConnection(), manager, () => {
-    ()
+  let catalog = @skills.Catalog(fetch=() => [])
+  let disabled_ep = endpoints(
+    { ..disabled_state, skill_catalog: catalog, },
+    HostConnection(),
+    manager,
+    _ => (),
+  )
+  let list_ep = disabled_ep.filter(ep => ep.name() == "skills.inventory")[0]
+  let query : Json = { "refresh": false }
+  assert_eq(list_ep.invoke(query), {
+    "installed": [],
+    "available": [],
+    "builtin_errors": [],
   })
-  let list_ep = disabled_ep.filter(ep => ep.name() == "skills.installed")[0]
-  assert_eq(list_ep.invoke({}), { "skills": [], "builtin_errors": [] })
   let bundled_state = new_host_state(
     "unused",
     global_skills_dir=user_dir,
     bundled_resources=Bundled(share),
   )
-  let bundled_ep = endpoints(bundled_state, HostConnection(), manager, () => ())
-  let bundled_list = bundled_ep.filter(ep => ep.name() == "skills.installed")[0]
-  guard bundled_list.invoke({})
-    is { "skills": [skill], "builtin_errors": [], .. } else {
+  let bundled_ep = endpoints(
+    { ..bundled_state, skill_catalog: catalog, },
+    HostConnection(),
+    manager,
+    _ => (),
+  )
+  let bundled_list = bundled_ep.filter(ep => ep.name() == "skills.inventory")[0]
+  guard bundled_list.invoke(query)
+    is { "installed": [{ "item": skill, .. }], "builtin_errors": [], .. } else {
     fail("expected one bundled skill")
   }
   assert_true(skill is { "id": "moonbitlang-typst", "builtin": true, .. })
@@ -114,7 +128,7 @@ async test "host skills endpoints isolate bundled_resources and surface non-dire
     global_skills_dir=user_dir,
     bundled_resources=Bundled(bad_share),
   )
-  let bad_ep = endpoints(bad_state, HostConnection(), manager, () => ())
-  let bad_list = bad_ep.filter(ep => ep.name() == "skills.installed")[0]
-  assert_true(bad_list.invoke({}) is { "error": String(_), .. })
+  let bad_ep = endpoints(bad_state, HostConnection(), manager, _ => ())
+  let bad_list = bad_ep.filter(ep => ep.name() == "skills.inventory")[0]
+  assert_true(bad_list.invoke(query) is { "error": String(_), .. })
 }

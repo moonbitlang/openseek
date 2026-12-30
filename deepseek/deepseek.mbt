@@ -148,11 +148,12 @@ pub fn Model::context_window(self : Model) -> Int32 {
 ///|
 /// DeepSeek thinking control for V4 models.
 ///
-/// `No` disables thinking. `High` and `Max` enable thinking and select the
-/// corresponding reasoning effort.
+/// `No` disables thinking. `Low`, `High`, and `Max` enable thinking and select
+/// the corresponding reasoning effort.
 #derive(Eq, Debug)
 pub(all) enum ThinkingMode {
   No
+  Low
   High
   Max
 }
@@ -162,13 +163,14 @@ pub(all) enum ThinkingMode {
 pub impl Show for ThinkingMode with fn to_string(self : ThinkingMode) -> String {
   match self {
     No => "no"
+    Low => "low"
     High => "high"
     Max => "max"
   }
 }
 
 ///|
-/// Parses a thinking mode from its user-facing name (`no`/`high`/`max`),
+/// Parses a thinking mode from its user-facing name (`no`/`low`/`high`/`max`),
 /// raising on anything else.
 ///
 /// The legacy `disabled` and `enabled` names remain accepted as aliases for
@@ -176,9 +178,10 @@ pub impl Show for ThinkingMode with fn to_string(self : ThinkingMode) -> String 
 pub fn ThinkingMode::parse(input : String) -> ThinkingMode raise {
   match input {
     "no" | "disabled" => No
+    "low" => Low
     "high" => High
     "max" | "enabled" => Max
-    other => fail("unknown thinking mode: \{other} (use no, high, or max)")
+    other => fail("unknown thinking mode: \{other} (use no, low, high, or max)")
   }
 }
 

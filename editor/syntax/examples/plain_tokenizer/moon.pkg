@@ -7,3 +7,5 @@ import {
   "bobzhang/codemirror-lang/syntax" @highlight,
   "moonbitlang/editor/syntax",
 } for "test"
+
+supported_targets = "+js+native+wasm"

@@ -140,6 +140,8 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
     #|
     #|Repeated loop item
     #|
+  // The first edit grows past the viewer limit. Subsequent edits must still sync.
+  let typ_initial = typ_initial.pad_end(@files.MaxEditorFileBytes, ' ')
   let typ_path = "\{dir}/deck.typ"
   write_text_fixture(typ_path, typ_initial)
   let initial_pdf = build_typst_mapped_pdf_fixture(typ_initial)
@@ -215,6 +217,8 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
   }
   let typ_after_3 = read_text_fixture(typ_path)
   assert_true(typ_after_3.contains("= Hi\n\nShifted body paragraph synced\n"))
+  let record = "\{dir}/\{@pdf_edits.Directory}/\{@pdf_edits.filename("deck.pdf")}"
+  assert_false(@fs.exists(record))
 
   // 3. Non-literal variable (`#dyn`), multi-region loop item, and unsafe Typst
   // markup characters (`$100`) must all fall back cleanly without modifying `.typ`!
@@ -237,6 +241,13 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
     fail("expected TypstFallback for variable evaluation line")
   }
   assert_eq(fb_var, ["deck.typ"])
+  let rows = read_text_fixture(record).split("\n")
+  ignore(rows.next())
+  let pending : @protocol.PdfTextChange = @json.from_json(
+    @json.parse(rows.next().unwrap()),
+  )
+  assert_eq(pending.typst_sources, fb_var)
+  assert_eq(pending.updated, "Edited variable value")
   assert_eq(read_text_fixture(typ_path), typ_after_3)
   assert_eq(lines4[2].text, "Edited variable value")
 
@@ -292,6 +303,7 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
         workspace=Some(ws_uri),
         expected_sig=sig6,
         data_base64=pdf3_b64,
+        change=None,
         typst_restore=None,
       ),
       allow_system_fonts=false,
@@ -305,6 +317,7 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
         workspace=Some(ws_uri),
         expected_sig=sig7,
         data_base64=pdf1_b64,
+        change=None,
         typst_restore=Some({ direction: TypstUndo, patches: patches3, }),
       ),
       allow_system_fonts=false,
@@ -327,6 +340,7 @@ async test "edit_pdf_text syncs safe Typst literals across consecutive edits and
         workspace=Some(ws_uri),
         expected_sig=sig8,
         data_base64=pdf3_b64,
+        change=None,
         typst_restore=Some({ direction: TypstRedo, patches: patches3, }),
       ),
       allow_system_fonts=false,
