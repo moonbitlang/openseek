@@ -450,6 +450,12 @@ internal class ShellState(
             "composer" -> if (event == "focus" && !drawerOpen && !workspacesOpen &&
                 target == PresentationTarget.None && chatBanner == null && composer.editor?.covered == false &&
                 composer.editor?.token == data.opt("token")) focusToken = composer.editor?.token
+            "composerPickers" -> if (event == "open" && webInteractive && target == PresentationTarget.None &&
+                chatBanner == null && composer.editor?.covered == false) {
+                val token = data.opt("editorToken") as? String ?: return
+                val id = data.opt("id") as? String ?: return
+                if (token == composer.editor?.token) composerControls.forEditor(token)?.requestPicker(id)
+            }
             "sidebar" -> if (event == "open" && catalog != null && MobileAccount.decode(data, "account") == account) {
                 openNavigation()
             }

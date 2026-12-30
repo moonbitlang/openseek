@@ -133,6 +133,16 @@ internal class ComposerPanel(
 ) {
     val hasAttachments: Boolean get() = chips.isNotEmpty() || pending.isNotEmpty()
 
+    var requestedPicker by mutableStateOf<ToolbarControl.Picker?>(null)
+        private set
+
+    fun requestPicker(id: String) {
+        requestedPicker = toolbar.firstOrNull { it.id == id && it is ToolbarControl.Picker && it.available }
+            as? ToolbarControl.Picker
+    }
+
+    fun consumePicker() { requestedPicker = null }
+
     sealed interface ToolbarControl {
         val id: String
         val title: String
@@ -144,7 +154,9 @@ internal class ComposerPanel(
             override val detail: String,
             val enabled: Boolean,
             val options: List<Option>,
-        ) : ToolbarControl
+        ) : ToolbarControl {
+            val available get() = enabled && options.isNotEmpty()
+        }
 
         data class ToggleButton(
             override val id: String,
@@ -221,7 +233,7 @@ internal fun ComposerContext(
         ) {
             for (control in panel.toolbar) key(control.id) {
                 when (control) {
-                    is ToolbarControl.Picker -> PickerMenu(control, send)
+                    is ToolbarControl.Picker -> PickerMenu(control, panel, send)
                     is ToolbarControl.ToggleButton -> ToolbarPill(
                         control, enabled = control.enabled, danger = control.danger,
                         onClick = { send(control.id) },
@@ -553,13 +565,22 @@ private fun ToolbarPill(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PickerMenu(picker: ToolbarControl.Picker, send: (String) -> Unit) {
+private fun PickerMenu(picker: ToolbarControl.Picker, panel: ComposerPanel, send: (String) -> Unit) {
     val options = picker.options
-    val enabled = picker.enabled && options.isNotEmpty()
+    val enabled = picker.available
     var expanded by remember(enabled) { mutableStateOf(false) }
+    val anchor = remember { BringIntoViewRequester() }
+    if (panel.requestedPicker === picker) {
+        LaunchedEffect(panel) {
+            anchor.bringIntoView()
+            expanded = true
+            panel.consumePicker()
+        }
+    }
     val select: (String) -> Unit = { expanded = false; send(it) }
-    Box {
+    Box(Modifier.bringIntoViewRequester(anchor)) {
         ToolbarPill(picker, enabled = enabled, menu = true, onClick = { expanded = true })
         if (options.size > 8) {
             if (expanded) PickerSheet(picker, onDismiss = { expanded = false }, select = select)
