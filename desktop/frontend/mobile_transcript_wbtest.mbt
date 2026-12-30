@@ -1,21 +1,23 @@
 ///|
-/// A phone's titlebar carries no detail toggle, so the narrow layout must
-/// always render the minimal transcript even when the stored preference asks
-/// for the detailed view. The preference itself is preserved for the wide
-/// layout, which is why the effective value is derived rather than rewritten.
-test "the narrow layout renders minimal regardless of the stored preference" {
-  let model = test_model()
-  let detailed = {
-    ..model,
-    narrow: false,
-    display: { ..model.display, minimal_transcript: false, },
+test "/view toggles the conversation preference and Cloud history on any screen" {
+  let dispatch = test_dispatch()
+  for base in [test_model(), integrated_cloud_model()] {
+    let narrow = { ..base, narrow: true, }
+    let (_, minimal) = update(dispatch, MinimalTranscriptChanged(true), narrow)
+    let input = minimal.composer_input()
+    let view = input.slash_commands
+      .iter()
+      .find_first(cmd => cmd.label == "/view")
+      .unwrap()
+    assert_true(view.prompt is None)
+    let toggle = ComposerAction(
+      @composer.SlashCommand(identity=input.identity, command=view.command),
+    )
+    let (_, detailed) = update(dispatch, toggle, minimal)
+    assert_false(detailed.display.minimal_transcript)
+    assert_true(detailed.cloud.history_view is Detail)
+    let (_, restored) = update(dispatch, toggle, { ..detailed, narrow: false, })
+    assert_true(restored.display.minimal_transcript)
+    assert_true(restored.cloud.history_view is Minimal)
   }
-  assert_false(detailed.minimal_transcript_effective())
-  assert_true({ ..detailed, narrow: true, }.minimal_transcript_effective())
-  let minimal = {
-    ..detailed,
-    display: { ..detailed.display, minimal_transcript: true, },
-  }
-  assert_true(minimal.minimal_transcript_effective())
-  assert_true({ ..minimal, narrow: true, }.minimal_transcript_effective())
 }

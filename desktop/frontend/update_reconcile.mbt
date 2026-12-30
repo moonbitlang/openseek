@@ -260,7 +260,7 @@ fn reconcile_cloud_history_view(
   dispatch : @cmd.Emit[Msg],
   model : Model,
 ) -> (@cmd.Cmd, Model) {
-  let view : @protocol.CloudHistoryView = if model.minimal_transcript_effective() {
+  let view : @protocol.CloudHistoryView = if model.display.minimal_transcript {
     Minimal
   } else {
     Detail

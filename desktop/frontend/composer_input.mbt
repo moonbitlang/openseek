@@ -702,6 +702,12 @@ fn Model::openseek_commands(
       prompt: None,
     },
     {
+      label: "/view",
+      detail: shell_text(self.locale, ToggleTranscriptView),
+      command: "view",
+      prompt: None,
+    },
+    {
       label: "/ultrareview",
       detail: shell_text(self.locale, UltraReview),
       command: "ultrareview",

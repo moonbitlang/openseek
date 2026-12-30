@@ -33,7 +33,7 @@ test "new Cloud is an editable empty composer without a remote session" {
   assert_eq(
     blank.composer_input().slash_commands.map(command => command.command),
     [
-      "compact", "goal", "ultrareview", "simplify", "shrink", "dream", "feedback",
+      "compact", "goal", "view", "ultrareview", "simplify", "shrink", "dream", "feedback",
     ],
   )
   assert_true(

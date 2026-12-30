@@ -1961,13 +1961,6 @@ fn session_tooltip(model : Model, conv : Conversation) -> String {
 }
 
 ///|
-/// The narrow layout always renders the minimal transcript. The Settings
-/// preference is preserved for the wide layout.
-fn Model::minimal_transcript_effective(self : Model) -> Bool {
-  self.narrow || self.display.minimal_transcript
-}
-
-///|
 /// The conversation identity and token usage precede the header controls.
 fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] {
   let items = model.conversation_heading(
