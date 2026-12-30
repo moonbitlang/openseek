@@ -31,7 +31,12 @@ async test "concurrent workspaces use their own gh environment through paginatio
     #|fi
   let bin = "\{root}/bin"
   @fs.mkdir(bin)
-  @fs.write_text("\{bin}/gh", script, permission=0o755)
+  // Only cp opens the executable for writing. Concurrent test processes
+  // cannot inherit a writable handle to it and cause ETXTBSY on Linux.
+  let source = "\{root}/gh.sh"
+  @fs.write_text(source, script, permission=0o755)
+  let copy = @process.run("/bin/cp", [source, "\{bin}/gh"], stdin=Empty)
+  assert_eq(copy.exit_code, 0)
   let homes = ["\{root}/a", "\{root}/b"]
   for i, home in homes {
     @fs.mkdir(home)
