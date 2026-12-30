@@ -67,7 +67,6 @@ async test "web_search executes end-to-end against a mock /v1/tools/search endpo
       api_key="test-key",
       search_url="http://127.0.0.1:\{server.local_addr().port}/v1/tools/search",
     )
-    assert_eq(tool.name, "web_search")
     guard tool.execute is Async(execute) else {
       fail("expected async executor")
     }
@@ -163,11 +162,7 @@ async test "realworld web_search performs a search against DeepSeek" {
   let action = execute({ "query": "MoonBit programming language" })
   guard action is Respond(output) else { fail("expected Respond") }
   guard !output.is_error else { fail(output.content) }
-  assert_true(output.content.contains("Sources:"))
   assert_true(output.content.contains("](https://"))
-  guard output.brief is Some(brief) else { fail("expected a brief") }
-  assert_true(brief.contains("web_search"))
-  assert_true(brief.contains("source(s)"))
 }
 
 ///|

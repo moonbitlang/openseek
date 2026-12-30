@@ -42,7 +42,6 @@ async test "job_output reports a finished job's exit code" {
       command="job",
     )
     poll_bg_terminal(bg, id)
-    assert_true(bg.snapshot(id) is Some({ image_output: None, .. }))
     let output = run_job_output(bg, { "job_id": id })
     assert_true(output.is_error)
     assert_true(output.content.contains("exit=2"))

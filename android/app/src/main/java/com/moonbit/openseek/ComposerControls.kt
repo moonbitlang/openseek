@@ -137,8 +137,7 @@ internal class ComposerPanel(
         private set
 
     fun requestPicker(id: String) {
-        requestedPicker = toolbar.firstOrNull { it.id == id && it is ToolbarControl.Picker && it.available }
-            as? ToolbarControl.Picker
+        requestedPicker = toolbar.filterIsInstance<ToolbarControl.Picker>().firstOrNull { it.id == id && it.available }
     }
 
     fun consumePicker() { requestedPicker = null }

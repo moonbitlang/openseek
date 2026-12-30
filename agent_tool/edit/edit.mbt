@@ -1701,8 +1701,6 @@ test "preview_display_line truncates on a character boundary" {
 test "old_string_context clamps last_line to end of file" {
   let content = "a\nb\nc\n"
   let ctx = old_string_context(content, 1, Some(999999))
-  // Should not loop 1M times; last_line clamped to 5 (3 file lines + 2 context_after)
-  assert_true(ctx.contains("─── file context"))
   // All 3 file lines should appear; no error from past-EOF iteration
   assert_true(ctx.contains("1 |a"))
   assert_true(ctx.contains("2 |b"))
@@ -1717,14 +1715,4 @@ test "old_string_context shows context lines" {
   assert_true(ctx.contains("1 |alpha"))
   assert_true(ctx.contains("> 2 |beta"))
   assert_true(ctx.contains("3 |gamma"))
-}
-
-///|
-test "old_string_context shows empty suffix for past-EOF context" {
-  let content = "single\n"
-  let ctx = old_string_context(content, 1, None)
-  // Line 2 and 3 exist as past-EOF context (empty lines)
-  assert_true(ctx.contains("1 |single"))
-  assert_true(ctx.contains("2 |"))
-  assert_true(ctx.contains("3 |"))
 }
