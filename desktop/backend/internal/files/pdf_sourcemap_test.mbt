@@ -154,7 +154,7 @@ async test "edit_pdf_text syncs escaped Typst literals across consecutive edits,
   assert_eq(lines0.length(), 4)
 
   // Grow the source span by more bytes than the visible heading.
-  let title = "Price $100 #tag [draft]"
+  let title = " Price  $100 #tag [draft] "
   let edit1 = plain_line_edit_payload(pdf_uri, sig0, lines0[0], title)
   let saved1 = @files.edit_pdf_text(
     ReplaceText(edit1, workspace=Some(ws_uri)),
@@ -173,10 +173,14 @@ async test "edit_pdf_text syncs escaped Typst literals across consecutive edits,
   assert_eq(patches1[0].source_file, "deck.typ")
   let typ_after_1 = read_text_fixture(typ_path)
   assert_eq(lines1[0].text, title)
-  assert_true(typ_after_1.contains("= Price \\$100 \\#tag \\[draft\\]\n"))
+  assert_true(
+    typ_after_1.contains(
+      "= \\u{20}Price \\u{20}\\$100 \\#tag \\[draft\\]\\u{20}\n",
+    ),
+  )
   assert_true(typ_after_1.contains("Body literal paragraph"))
 
-  let shorter = "file_name\\x"
+  let shorter = "file_name  \\x"
   let edit2 = plain_line_edit_payload(pdf_uri, sig1, lines1[0], shorter)
   guard @files.edit_pdf_text(
       ReplaceText(edit2, workspace=Some(ws_uri)),
@@ -192,7 +196,7 @@ async test "edit_pdf_text syncs escaped Typst literals across consecutive edits,
   }
   assert_eq(patches2.length(), 1)
   let typ_after_2 = read_text_fixture(typ_path)
-  assert_true(typ_after_2.contains("= file\\_name\\\\x\n"))
+  assert_true(typ_after_2.contains("= file\\_name \\u{20}\\\\x\n"))
 
   guard @files.edit_pdf_text(
       RestoreSnapshot(
@@ -250,7 +254,7 @@ async test "edit_pdf_text syncs escaped Typst literals across consecutive edits,
   let typ_after_3 = read_text_fixture(typ_path)
   assert_true(
     typ_after_3.contains(
-      "= file\\_name\\\\x\n\nShifted body paragraph synced\n",
+      "= file\\_name \\u{20}\\\\x\n\nShifted body paragraph synced\n",
     ),
   )
   let record = "\{dir}/\{@pdf_edits.Directory}/\{@pdf_edits.filename("deck.pdf")}"

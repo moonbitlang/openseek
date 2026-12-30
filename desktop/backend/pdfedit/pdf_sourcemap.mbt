@@ -403,7 +403,7 @@ fn typst_markup_special(c : Char) -> Bool {
 
 ///|
 /// Decode only the literal escapes we write. Other backslash sequences
-/// may be Typst syntax, such as a line break or a Unicode escape.
+/// may be Typst syntax, such as a line break or another Unicode escape.
 fn unescape_typst_literal(source : String) -> String? {
   if !source.contains("\\") {
     return Some(source)
@@ -412,10 +412,16 @@ fn unescape_typst_literal(source : String) -> String? {
   let chars = source.iter()
   while chars.next() is Some(c) {
     if c == '\\' {
-      guard chars.next() is Some(next) && typst_markup_special(next) else {
-        return None
+      match chars.next() {
+        Some('u') => {
+          for ch in "{20}" {
+            guard chars.next() == Some(ch) else { return None }
+          }
+          out.write_char(' ')
+        }
+        Some(next) if typst_markup_special(next) => out.write_char(next)
+        _ => return None
       }
-      out.write_char(next)
     } else {
       out.write_char(c)
     }
@@ -456,11 +462,22 @@ fn escape_typst_literal(text : String, at_line_start~ : Bool) -> String? {
     }
   }
   let out = StringBuilder()
-  for c in text {
+  // Typst collapses ordinary spaces. Keep only the first space between words.
+  let body = text.trim_end(chars=" ")
+  let mut after_space = true
+  for c in body {
+    if c == ' ' && after_space {
+      out.write_string("\\u{20}")
+      continue
+    }
+    after_space = c == ' '
     if typst_markup_special(c) {
       out.write_char('\\')
     }
     out.write_char(c)
+  }
+  for _ in body.length()..<text.length() {
+    out.write_string("\\u{20}")
   }
   Some(out.to_string())
 }
