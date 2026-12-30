@@ -1035,15 +1035,15 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (TraditionalChinese, TranscriptView) => "對話顯示"
     (Japanese, TranscriptView) => "会話の表示"
     (English, TranscriptViewDescription) =>
-      "Tool and step detail shown in chat (narrow screens use Minimal)."
+      "Tool and step detail shown in chat."
     (Spanish, TranscriptViewDescription) =>
-      "Detalle de herramientas y pasos en el chat (pantallas estrechas usan Mínima)."
+      "Detalle de herramientas y pasos en el chat."
     (SimplifiedChinese, TranscriptViewDescription) =>
-      "对话中的工具与步骤详细程度（窄屏固定精简）。"
+      "对话中的工具与步骤详细程度。"
     (TraditionalChinese, TranscriptViewDescription) =>
-      "對話中的工具與步驟詳細程度（窄螢幕固定精簡）。"
+      "對話中的工具與步驟詳細程度。"
     (Japanese, TranscriptViewDescription) =>
-      "会話内のツール・ステップ詳細度（狭い画面は常に簡易）。"
+      "会話内のツール・ステップ詳細度。"
     (English, SidebarLayout) => "Sidebar layout"
     (Spanish, SidebarLayout) => "Diseño de la barra lateral"
     (SimplifiedChinese, SidebarLayout) => "侧边栏布局"

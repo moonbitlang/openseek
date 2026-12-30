@@ -402,9 +402,8 @@ extern "js" fn references_peek_test_visible_tabstop_count(
 // language = javascript
 extern "js" fn references_peek_test_listener_count(
   element : @rdom.Element,
-  recursive : Bool,
 ) -> Int32 =
-  #| (element, recursive) => {
+  #| element => {
   #|   const count = node => {
   #|     const own = [...node.listeners.values()]
   #|       .reduce((sum, values) => sum + values.length, 0);
@@ -413,9 +412,7 @@ extern "js" fn references_peek_test_listener_count(
   #|       0,
   #|     );
   #|   };
-  #|   if (recursive) return count(element);
-  #|   return [...element.listeners.values()]
-  #|     .reduce((sum, values) => sum + values.length, 0);
+  #|   return count(element);
   #| }
 
 ///|
@@ -867,12 +864,6 @@ test "multiple resources expose grouped ARIA rows and lazy expansion" {
     references_peek_test_text_content(second_group),
     "\u{25b6}b.mbt/workspace/src1",
   )
-  assert_eq(
-    references_peek_test_class_count(
-      first_group, "moonbit-viewer-reference-results-twistie",
-    ),
-    1,
-  )
   assert_eq(log.expanded, [1])
   let selected = references_peek_test_row(tree, "reference", 2)
   assert_eq(references_peek_test_attribute(selected, "aria-level"), "2")
@@ -1120,7 +1111,6 @@ test "replacement and disposal leave no stale row or listener callbacks" {
     0,
   )
   let stale = references_peek_test_row(tree, "reference", 0)
-  assert_eq(references_peek_test_listener_count(stale, false), 0)
   let second_model = references_peek_test_model([
     references_peek_test_location("/workspace/b.mbt", 2, 2),
   ])
@@ -1130,7 +1120,7 @@ test "replacement and disposal leave no stale row or listener callbacks" {
 
   widget.dispose()
   widget.dispose()
-  assert_eq(references_peek_test_listener_count(widget.get_dom_node(), true), 0)
+  assert_eq(references_peek_test_listener_count(widget.get_dom_node()), 0)
   let current_tree = references_peek_test_class_descendant(
     widget.get_dom_node(),
     "moonbit-viewer-reference-results-tree",

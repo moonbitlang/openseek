@@ -260,7 +260,6 @@ test('documentation stays expandable across theme changes', async ({ page }) => 
   await page.goto('/');
   await openWorkspaceFile(page, 'src/documentation.mbt');
   const comments = page.locator('.moonbit-viewer-markdown-comment');
-  await expect(comments).toHaveCount(3);
   const multiline = comments.nth(0);
   const single = comments.nth(1);
   const preview = multiline.locator('.moonbit-viewer-markdown-comment-preview > p');

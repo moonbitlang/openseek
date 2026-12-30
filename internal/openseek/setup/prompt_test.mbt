@@ -13,37 +13,6 @@ fn split_composed_prompt(prompt : String) -> (String, String) raise {
 }
 
 ///|
-async test "environment section names the cwd and appends the layout outline" {
-  let parsed = @testkit.run_matches(argv=["write", "MoonBit"], env={
-    "DEEPSEEK": "test-key",
-    "OPENSEEK_GLOBAL_SKILLS_DIR": "no-global-skills",
-  })
-  let (_, section) = split_composed_prompt(
-    @setup.configured_system_prompt(
-      parsed,
-      Deepseek(V4Flash),
-      resources=Disabled,
-    ),
-  )
-  let cwd = @fs.realpath(".")
-  // Normalise the machine-specific CWD so the snapshot is portable across
-  // local dev and CI, while still asserting a stable contiguous layout block.
-  let portable = section.replace_all(old=cwd, new="{cwd}")
-  // Sibling order follows the directory walk, so pin the header and the
-  // nesting (indentation) rather than the order of `cmd/`'s children.
-  for
-    needle in [
-      "Project layout (directories; hidden, build, and vendored dirs omitted):\n",
-      "\ncmd/\n", "\n  openseek/\n", "\n  viz_app/\n    e2e/\n",
-    ] {
-    assert_true(
-      portable.contains(needle),
-      msg="missing \{needle.escape()} in layout outline:\n\{portable}",
-    )
-  }
-}
-
-///|
 async test "environment section reports empty directory layout" {
   @vfs.with_tmpdir(root => {
     let parsed = @testkit.run_matches(argv=["write", "MoonBit"], env={

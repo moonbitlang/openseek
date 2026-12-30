@@ -114,7 +114,12 @@ test "document toolbar is optional and scoped to the displayed file" {
 ///|
 test "transcriptOnly requires the full native UI without optional effects or document controls" {
   let required = domains.filter(d => {
-    !(d is (HostedSurfaces | ExportSave | DocumentToolbar | TranscriptOnly))
+    !(d
+    is (HostedSurfaces
+    | ExportSave
+    | ComposerPickers
+    | DocumentToolbar
+    | TranscriptOnly))
   })
   fn accepted(offer : Array[Domain]) -> Array[Domain] {
     negotiate(FixedArray::makei(offer.length(), i => offer[i].name()))
@@ -160,7 +165,7 @@ test "the shared examples cover the pre-Phase D state domains" {
   }
   // Command-only capabilities and rendering modes have no state schema.
   let state_domains = domains.filter(domain => {
-    !(domain is (ExportSave | TranscriptOnly)) &&
+    !(domain is (ExportSave | ComposerPickers | TranscriptOnly)) &&
     !phase_d_domains.any(entry => entry.0 == domain)
   })
   for domain in state_domains {

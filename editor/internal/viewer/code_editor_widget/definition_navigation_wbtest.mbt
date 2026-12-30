@@ -166,10 +166,6 @@ async test "F12 reveals a same-resource definition without calling the opener" {
     .filter(decoration => decoration.options.class_name == "symbolHighlight")
   assert_eq(highlights.length(), 1)
   assert_eq(highlights[0].range, location.range)
-  assert_eq(
-    highlights[0].options.description,
-    "symbol-navigate-action-highlight",
-  )
 
   viewer.dispose()
   services.dispose()

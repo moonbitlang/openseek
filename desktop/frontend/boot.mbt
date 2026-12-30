@@ -1272,18 +1272,9 @@ fn main {
         },
       ),
     )
-    let desktop_pickers = !mobile && !native_sidebar
     let composer_input = state.map(model => {
       let input = model.composer_input()
-      {
-        ..input,
-        toolbar_commands: input.toolbar_commands && desktop_pickers,
-        prediction: if mobile {
-          None
-        } else {
-          input.prediction
-        },
-      }
+      { ..input, prediction: if mobile { None } else { input.prediction }, }
     })
     let session_tray_html = state
       .map(model => model.session_tray_editable())

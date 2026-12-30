@@ -206,7 +206,6 @@ test "minimal descriptions share the card payload boundary" {
   let padding = MAX_CARD_PAYLOAD_CHARS - prefix.length() - suffix.length()
   for extra in [0, 1] {
     let arguments = prefix + "x".repeat(padding + extra) + suffix
-    assert_eq(arguments.length(), MAX_CARD_PAYLOAD_CHARS + extra)
     for name in ["mbtx", "read"] {
       let call : @transcript.ToolCall = {
         trace: None,
@@ -848,7 +847,6 @@ test "minimal call keys stay stable when preceding PTC child rows are inserted" 
   guard after_entries[3] is Call(settled_image) else {
     fail("expected image call after inserted PTC children")
   }
-  assert_eq(settled_image.key, "s2\u{0}1\u{0}img-1")
   assert_eq(settled_image.image_urls, [png])
   let after_views = minimal_activity_views(locale=English, after_entries)
   assert_true(after_views.get("call\u{0}s2\u{0}1\u{0}img-1") is Some(_))

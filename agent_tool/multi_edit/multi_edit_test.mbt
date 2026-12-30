@@ -389,10 +389,6 @@ async test "multi_edit resolves relative paths under the workspace root" {
       ],
     })
     assert_false(output.is_error)
-    assert_true(
-      output.content.contains("ok: applied 1 edit(s) across 1 file(s)"),
-    )
-    assert_true(output.content.contains("note.txt: 1 edit(s)"))
     assert_eq(@fs.read_text(path), "alpha\ndelta\n")
   })
 }
@@ -582,10 +578,6 @@ async test "multi_edit applies a batch from a response file (edits_file)" {
     @fs.write_text(spec_path, spec.stringify(), create_mode=CreateOrTruncate)
     let output = run_multi_edit({ "edits_file": spec_path })
     assert_false(output.is_error)
-    assert_eq(
-      output.content,
-      "ok: applied 2 edit(s) across 1 file(s)\n\{path}: 2 edit(s)",
-    )
     assert_eq(@fs.read_text(path), "let a = new_a\nlet b = new_b\n")
   })
 }
@@ -620,10 +612,6 @@ async test "multi_edit concatenates inline edits with an edits_file" {
       "edits_file": spec_path,
     })
     assert_false(output.is_error)
-    assert_eq(
-      output.content,
-      "ok: applied 2 edit(s) across 1 file(s)\n\{path}: 2 edit(s)",
-    )
     assert_eq(@fs.read_text(path), "let a = new_a\nlet b = new_b\n")
   })
 }

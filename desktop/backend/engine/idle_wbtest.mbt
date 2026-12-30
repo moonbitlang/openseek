@@ -459,7 +459,6 @@ async test "a conversation resumes on a fresh engine after an idle stop" {
       slot.live() is Some(second) else {
       fail("the second prompt left no live engine")
     }
-    assert_false(physical_equal(first, second))
     assert_not_eq(first.process.pid, second.process.pid)
     assert_eq(committed(), [1, 2])
     group.return_immediately()

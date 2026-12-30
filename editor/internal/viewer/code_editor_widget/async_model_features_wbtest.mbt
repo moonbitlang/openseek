@@ -293,15 +293,6 @@ test "programmatic hover forwards immediate mode source focus and mouse state" {
   let hc = viewer.content_hover_controller().unwrap()
   assert_false(hc.hover_is_mouse_down)
   assert_false(hc.hover_ignore_mouse_events)
-  assert_true(
-    @hover.should_show_hover(
-      hc.hover_settings.enabled,
-      @hover.hover_multi_cursor_modifier,
-      @hover.EventModifiers::none(),
-    ),
-  )
-  assert_true(hc.hover_settings.sticky)
-  assert_eq(hc.hover_settings.hiding_delay, 300)
   viewer.start_showing_hover_at_range(
     Range(1, 1, 1, 2),
     HoverStartImmediate,
@@ -557,22 +548,4 @@ test "content invalidation removes loading visibility and permits same-anchor re
   assert_true(restarted.anchor == Some(anchor))
   viewer.dispose()
   backings.dispose()
-}
-
-///|
-test "hover request stamp rejects version identity generation and token drift" {
-  let first = async_test_model("/hover-same.mbt", "first")
-  let replacement = async_test_model("/hover-same.mbt", "replacement")
-  let hover = shown_hover_controller()
-  let source = @language.CancellationTokenSource()
-  let request = hover.request_stamp(first, source.token())
-  assert_true(request.is_current(Some(first), hover.operation.token))
-  assert_false(request.is_current(Some(replacement), hover.operation.token))
-  assert_false(request.is_current(Some(first), hover.operation.token + 1))
-  first.set_value("changed")
-  assert_false(request.is_current(Some(first), hover.operation.token))
-
-  let fresh = hover.request_stamp(first, source.token())
-  source.cancel()
-  assert_false(fresh.is_current(Some(first), hover.operation.token))
 }

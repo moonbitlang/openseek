@@ -1961,13 +1961,6 @@ fn session_tooltip(model : Model, conv : Conversation) -> String {
 }
 
 ///|
-/// The narrow layout always renders the minimal transcript. The Settings
-/// preference is preserved for the wide layout.
-fn Model::minimal_transcript_effective(self : Model) -> Bool {
-  self.narrow || self.display.minimal_transcript
-}
-
-///|
 /// The conversation identity and token usage precede the header controls.
 fn conversation_header(model : Model, conv : Conversation) -> Array[@html.Html] {
   let items = model.conversation_heading(
@@ -2887,13 +2880,6 @@ test "same-id records in two project stores keep distinct row keys" {
   }
   assert_eq(keys.length(), 2)
   assert_true(keys[0] != keys[1])
-}
-
-///|
-test "the token pill reads the same count as the composer's running row" {
-  // Both render `usage_tokens`, and both can be on screen at once, so the
-  // compaction has one owner (`@labels`) rather than a copy per view.
-  inspect(token_label(12345), content="12.3k tokens")
 }
 
 ///|

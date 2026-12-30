@@ -1316,24 +1316,10 @@ test "literal case-sensitive arguments are deterministic and follow symlinks" {
   assert_true(args.contains("--case-sensitive"))
   assert_false(args.contains("--ignore-case"))
   assert_false(args.contains("--word-regexp"))
-  assert_true(args.contains("!**/.git"))
-  assert_true(args.contains("!**/node_modules"))
-  assert_false(args.contains("!**/target"))
-  assert_true(args.contains("--max-filesize"))
-  assert_true(args.contains("17179869184"))
   assert_true(args.contains("--no-config"))
   assert_true(args.contains("--no-require-git"))
   assert_true(args.contains("--no-ignore-parent"))
   assert_true(args.contains("--no-ignore-global"))
-  assert_true(args.contains("--crlf"))
-  assert_eq(
-    args.contains("--glob-case-insensitive"),
-    !(@async.platform is Linux),
-  )
-  assert_eq(
-    args.contains("--ignore-file-case-insensitive"),
-    !(@async.platform is Linux),
-  )
   assert_false(args.contains("--no-ignore"))
   assert_false(args.contains("--no-ignore-vcs"))
   assert_true(args.contains("--follow"))

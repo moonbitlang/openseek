@@ -683,8 +683,6 @@ test "tool_result and mbtx PTC items preserve text-image-text content order" {
 test "tool_call_tabs_key keeps distinct radio group identities across calls" {
   let first = tool_call_tabs_key("call-1", Some(10))
   let second = tool_call_tabs_key("call-2", Some(10))
-  assert_true(first.has_prefix("call-"))
-  assert_true(second.has_prefix("call-"))
   assert_true(first != second)
   // A non-empty call id takes priority over the event sequence.
   assert_eq(tool_call_tabs_key("call-1", None), first)

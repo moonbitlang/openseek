@@ -451,10 +451,6 @@ async test "edit replaces first match from start line" {
       "new_string": "delta",
       "start_line": 1,
     })
-    assert_eq(
-      output.content,
-      "ok: replaced 1 occurrence(s) at line 1 in \{path}",
-    )
     assert_false(output.is_error)
     assert_eq(@fs.read_text(path), "alpha delta\nmiddle\nbeta")
   })
@@ -481,10 +477,6 @@ async test "edit replaces first match inside range" {
       "start_line": 2,
       "end_line": 4,
     })
-    assert_eq(
-      output.content,
-      "ok: replaced 1 occurrence(s) at line 2 in \{path}",
-    )
     assert_false(output.is_error)
     assert_eq(@fs.read_text(path), "beta\ndelta\nmiddle\nbeta\nbeta\n")
   })

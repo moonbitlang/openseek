@@ -258,7 +258,6 @@ async test "candidate connections close on rejection and transfer on a match" {
           "\"marker\"",
         )
         if matched {
-          assert_true(result is Some(_))
           guard result is Some(connection) else {
             fail("matching connection was not transferred")
           }

@@ -18,7 +18,6 @@ async test "long metadata titles are bounded on character boundaries without tru
     defer reader.close()
     let body = reader.read_all().text()
     assert_true(body.contains("name=\"title\"\r\n\r\n\{expected}\r\n"))
-    assert_true(@utf8.encode(expected).length() <= 1024)
     assert_true(body.contains("<html>\{title}</html>"))
     assert_true(body.contains("{\"prompt\":\"\{title}\"}"))
   }

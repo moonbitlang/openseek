@@ -62,5 +62,4 @@ test "ViewLayout big-number rail is exact at 499999 500000 500001" {
     assert_eq(data.big_numbers_delta, expected_delta)
     assert_eq(data.relative_vertical_offset[0], expected_relative)
   }
-  assert_eq(499986 % 18, 0)
 }

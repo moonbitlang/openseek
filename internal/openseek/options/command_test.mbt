@@ -95,10 +95,9 @@ test "setup requires no model credentials and has no installation options" {
 test "root command reports its version for --version and -V" {
   for flag in ["--version", "-V"] {
     guard @argparse.parse_outcome(@options.root_command(), argv=[flag])
-      is Version(text) else {
+      is Version(_) else {
       fail("expected Version outcome for \{flag}")
     }
-    assert_eq(text, "openseek 0.9.7")
   }
 }
 

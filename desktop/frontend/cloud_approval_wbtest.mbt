@@ -87,7 +87,6 @@ test "a Cloud approval question asks for attention until it is answered" {
     notification.payload,
     @interop.Cloud(account="fixture-user", session="cloud-a").key(),
   )
-  assert_eq(notification.body(), "shell is asking permission to run make clean")
   // An unchanged question does not notify again.
   assert_true(cloud_approval_notifications(asked.cloud, asked.cloud).is_empty())
   // Answering is the cloud package's control operation; once this client

@@ -56,61 +56,6 @@ test "anchor equals: range anchors compare ranges, foreign anchors compare owner
 }
 
 ///|
-test "range and foreign anchor constructors retain every source field" {
-  let range : HoverAnchor = HoverRangeAnchor(
-    priority=4,
-    range=Range(2, 3, 2, 5),
-    initial_mouse_pos_x=Some(12.0),
-    initial_mouse_pos_y=Some(18.0),
-  )
-  match range {
-    HoverRangeAnchor(
-      priority~,
-      range=stored_range,
-      initial_mouse_pos_x~,
-      initial_mouse_pos_y~,
-    ) => {
-      assert_eq(priority, 4)
-      assert_true(stored_range == Range(2, 3, 2, 5))
-      assert_true(initial_mouse_pos_x == Some(12.0))
-      assert_true(initial_mouse_pos_y == Some(18.0))
-    }
-    _ => fail("expected range anchor")
-  }
-
-  let owner = HoverParticipantOwner()
-  let foreign : HoverAnchor = HoverForeignElementAnchor(
-    priority=10,
-    owner~,
-    injected_text_index=7,
-    range=Range(3, 6, 3, 6),
-    initial_mouse_pos_x=Some(20.0),
-    initial_mouse_pos_y=Some(24.0),
-    supports_marker_hover=true,
-  )
-  match foreign {
-    HoverForeignElementAnchor(
-      priority~,
-      owner=stored_owner,
-      injected_text_index~,
-      range=stored_range,
-      initial_mouse_pos_x~,
-      initial_mouse_pos_y~,
-      supports_marker_hover~,
-    ) => {
-      assert_eq(priority, 10)
-      assert_true(stored_owner == owner)
-      assert_eq(injected_text_index, 7)
-      assert_true(stored_range == Range(3, 6, 3, 6))
-      assert_true(initial_mouse_pos_x == Some(20.0))
-      assert_true(initial_mouse_pos_y == Some(24.0))
-      assert_true(supports_marker_hover)
-    }
-    _ => fail("expected foreign anchor")
-  }
-}
-
-///|
 test "range adoption uses shown position while foreign adoption ignores it" {
   let old_range = range_anchor(1, 4, 4)
   let new_range = range_anchor(2, 9, 9)

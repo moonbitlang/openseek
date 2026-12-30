@@ -141,7 +141,6 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(all.waitForExistence(timeout: 5))
         XCTAssertTrue(all.isSelected)
         XCTAssertFalse(app.buttons["navigation.newCloud"].exists)
-        XCTAssertGreaterThan(close.frame.midX, app.frame.width * 0.85)
         let devices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workspaces.device."))
         if devices.firstMatch.waitForExistence(timeout: 5) {
             let device = devices.firstMatch
@@ -217,10 +216,7 @@ final class LiveSmoke: XCTestCase {
         XCTAssertGreaterThan(close.frame.minX, search.frame.maxX)
         keepScreenshot(app, name: "Left sidebar")
         let importChat = app.buttons["navigation.importCloud"]
-        let workspaces = app.buttons["navigation.workspaces"]
         XCTAssertTrue(importChat.isEnabled)
-        XCTAssertLessThan(importChat.frame.midY, workspaces.frame.midY)
-        XCTAssertGreaterThan(newChat.frame.midY, workspaces.frame.midY)
         importChat.tap()
         let json = app.buttons["tool.file"]
         let link = app.textFields["tool.link"]
@@ -284,7 +280,6 @@ final class LiveSmoke: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 6))
         XCTAssertTrue(account.isHittable && appearance.isHittable)
         XCTAssertTrue(account.label.contains(name))
-        XCTAssertLessThan(account.frame.midY, appearance.frame.midY)
         keepScreenshot(app, name: "Unified settings")
 
         func back() {

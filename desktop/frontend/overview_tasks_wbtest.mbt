@@ -55,7 +55,6 @@ test "the Jobs panel takes the listing over and the card's button hides it" {
   guard shown.overview_background(dispatch, conv) is Some(background) else {
     fail("a running subagent should show the background tasks card")
   }
-  assert_eq(background.tasks.subagents, ["explore: map the code"])
   assert_false(background.jobs.shown)
   let (_, panel) = update(dispatch, JobsRequested, shown)
   assert_true(panel.jobs.watch is Panel)

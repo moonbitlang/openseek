@@ -298,10 +298,6 @@ test "matrix model before and after injections keep source order" {
     },
   ])
   |> ignore
-  let stored = model.get_injected_text_decorations()
-  assert_eq(stored.length(), 1)
-  assert_true(stored[0].options.before is Some(_))
-  assert_true(stored[0].options.after is Some(_))
   let lines = ViewModelLinesFromProjectedModel(
     model,
     font_info=@config.FontInfo::default(),

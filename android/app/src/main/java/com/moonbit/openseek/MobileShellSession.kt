@@ -234,7 +234,7 @@ internal class MobileShellSession(
             "appearance", "page", "account", "cloudHistory", "sidebar", "workspaces", "presentation",
             "skills", "skillsContent", "schedules", "transfers", "apiSetup", "deviceDialogs", "projectPicker",
             "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
-            "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
+            "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls", "composerPickers",
             "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
             "workspacePanel", "inlineSurfaces", "documentToolbar", "transcriptOnly",
         )

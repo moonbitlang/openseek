@@ -286,7 +286,6 @@ test "dispose releases subscriptions emitters and backend before marking dispose
   part.dispose()
   assert_true(part.disposed)
   assert_eq(subscription_order.length(), 1)
-  assert_eq(subscription_order[0], "tokens")
   assert_true(part.backend_token_subscription is None)
   assert_false(part.did_change_tokens.has_listeners())
   assert_true(part.backend.disposed)

@@ -73,6 +73,21 @@ fn Entry::native_controls(
 }
 
 ///|
+#derive(Eq)
+priv enum NativePicker {
+  ModelPicker
+  EffortPicker
+}
+
+///|
+fn NativePicker::id(self : NativePicker) -> String {
+  match self {
+    ModelPicker => "model"
+    EffortPicker => "reasoning"
+  }
+}
+
+///|
 fn native_action(action : Action) -> Msg {
   NativeAction(_ => action)
 }
@@ -200,7 +215,7 @@ fn NativeControls::form(self : NativeControls) -> @mobile_shell.Form[Msg] {
       ModelStatus(control) =>
         native_picker(
           form,
-          "model",
+          ModelPicker.id(),
           ui(locale, ModelLabel),
           control.selected,
           control.groups.map(group => group.select_group()),
@@ -213,7 +228,7 @@ fn NativeControls::form(self : NativeControls) -> @mobile_shell.Form[Msg] {
       ReasoningStatus(control) =>
         native_picker(
           form,
-          "reasoning",
+          EffortPicker.id(),
           ui(locale, ReasoningEffort),
           control.selected,
           control.groups(locale),

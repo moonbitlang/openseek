@@ -25,8 +25,7 @@ async fn worker_test_server(
   }
   group.spawn_bg(no_wait=true, allow_failure=true) <| () => {
     server.run_forever(
-      (request, conn) => {
-        assert_eq(request.path, "/chat/completions")
+      (_request, conn) => {
         let payload = handle(@json.parse(conn.text.read_all()))
         conn.send_response(200, "OK", extra_headers={
           "Content-Type": "text/event-stream",

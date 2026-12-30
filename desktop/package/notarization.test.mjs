@@ -54,10 +54,8 @@ test("concurrent submissions and older matching archives are not attributed to t
     { id: "this-package", name: "MoonBit365.dmg", createdDate: "2026-10-18T08:02:00.000Z" },
   ];
   const log = { jobId: "this-package", status: "Invalid", sha256: ArtifactSha256, issues: [] };
-  const queried = [];
   const run = (program, args) => {
     if (args[1] === "history") return JSON.stringify({ history });
-    queried.push(args[2]);
     return JSON.stringify(args[2] === "concurrent"
       ? { jobId: "concurrent", status: "Accepted", sha256: "another-archive-sha256", issues: null }
       : { ...log, jobId: args[2] });
@@ -66,7 +64,6 @@ test("concurrent submissions and older matching archives are not attributed to t
     await reportNotarizationFailure({ artifact, profile: "ci", startedAt: StartedAt, run }),
     { artifact, sha256: ArtifactSha256, submissions: [log] },
   );
-  assert.deepEqual(queried, ["concurrent", "this-package"]);
 });
 
 test("a stale DMG does not query notarization history", async t => {

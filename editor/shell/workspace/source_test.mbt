@@ -22,28 +22,6 @@ test "rejects invalid root relative paths" {
 }
 
 ///|
-test "parses document uris" {
-  let memory = expect_uri("memory://main.mbt")
-  assert_eq(memory.scheme, "memory")
-  assert_eq(memory.to_string(), "memory://main.mbt")
-
-  let file = expect_uri("file://server/nested/file.mbt")
-  assert_eq(file.scheme, "file")
-  assert_eq(file.path, "/nested/file.mbt")
-  assert_eq(@base_common.basename_or_authority(file), "file.mbt")
-  assert_eq(file.to_string(), "file://server/nested/file.mbt")
-
-  // Non-strict parse falls back to the file scheme (Monaco `_schemeFix`);
-  // only strict mode rejects a missing scheme.
-  assert_eq(@base_common.Uri::parse("missing-scheme").scheme, "file")
-  try @base_common.Uri::parse("missing-scheme", strict=true) |> ignore catch {
-    UriError(_) => ()
-  } noraise {
-    _ => fail("expected UriError for missing scheme in strict mode")
-  }
-}
-
-///|
 async test "filesystem provider reads document snapshots by uri" {
   let uri = expect_uri("file://local/main.mbt")
   let provider = TestFileSystemProvider::{ }

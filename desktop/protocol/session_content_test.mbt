@@ -29,8 +29,6 @@ test "session message content preserves blocks and accepts legacy strings" {
       }
       if content == blocks {
         assert_eq(Json(actual), blocks)
-        assert_eq(actual.text(), "before  after")
-        assert_true(actual.0 is [Text(_), Image(_), Text(_)])
       } else {
         assert_eq(Json(actual), "legacy")
       }

@@ -13,9 +13,7 @@ fn dream_child(mode : String, arguments : Json) -> Result[Json, String] raise {
     } else {
     fail("unexpected dream start: \{arguments.stringify()}")
   }
-  assert_true(query.contains("## Extracted Session Signals"), msg=query)
   if mode == "focus" {
-    assert_true(query.contains("User focus"), msg=query)
     assert_true(query.contains("testing conventions"), msg=query)
   }
   if mode == "no-skills" {

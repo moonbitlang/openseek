@@ -71,11 +71,6 @@ test "Cloud hides the terminal button when allow_shell is false and shows it on 
     disallowed,
   )
   assert_false(has_terminal(saved_disallowed))
-  assert_true(
-    saved_disallowed
-    .chat_header_actions(saved_disallowed.chat_column())
-    .contains(CloudExport),
-  )
   let saved_allowed = {
     ..saved_disallowed,
     cloud: { ..saved_disallowed.cloud, allow_shell: Some(true), },

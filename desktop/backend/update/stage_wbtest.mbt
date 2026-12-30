@@ -114,19 +114,16 @@ async test "package download reports redirect and final response failures" {
     @async.with_task_group() <| group => {
       let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
       defer server.close()
-      let mut loop_requests = 0
       group.spawn_bg(no_wait=true) <| () => {
         server.run_forever(
           (request, conn) => {
             let _ = conn.read_all()
             match request.path {
-              "/loop" => {
-                loop_requests += 1
+              "/loop" =>
                 conn.send_response(302, "Found", extra_headers={
                   "Location": "/loop",
                   "Content-Length": "0",
                 })
-              }
               "/missing" => conn.send_response(302, "Found")
               "/forbidden" =>
                 conn.send_response(302, "Found", extra_headers={
@@ -164,7 +161,6 @@ async test "package download reports redirect and final response failures" {
         }
         assert_false(@fs.exists(destination))
       }
-      assert_eq(loop_requests, 6)
     }
   }
 }

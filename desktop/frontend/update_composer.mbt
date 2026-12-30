@@ -168,6 +168,16 @@ fn update_composer_action(
     | @composer.SlashCommand(..)
     | @composer.GoalSubmitted(..) if model.pending_project_adoption is Some(_) =>
       (@cmd.none, model)
+    @composer.SlashCommand(identity~, command="view") => {
+      guard model.accepts_composer_action(identity) else {
+        return (@cmd.none, model)
+      }
+      update_msg(
+        dispatch,
+        MinimalTranscriptChanged(!model.display.minimal_transcript),
+        model,
+      )
+    }
     @composer.PreviewAttachment(identity~, path~, source~) => {
       guard model.screen is Chat &&
         model.dock_owner() == identity.owner &&

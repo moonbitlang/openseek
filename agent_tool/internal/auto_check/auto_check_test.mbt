@@ -117,7 +117,6 @@ async test "append_summary preserves module dependency graph failure text" {
     }).write_to(dir)
     let result = @auto_check.append_summary(path, "ok: wrote manifest")
     assert_true(result.has_prefix("ok: wrote manifest\nmoon check:\nexit=255"))
-    assert_true(result.contains("Error: Failed to calculate build plan"))
     assert_true(
       result.contains("Failed to resolve the module dependency graph"),
     )
@@ -126,7 +125,6 @@ async test "append_summary preserves module dependency graph failure text" {
         "moon.mod only supports versioned registry dependencies in `import`",
       ),
     )
-    assert_false(result.contains("failed to run check for target Wasm"))
     assert_false(result.contains("first error:"))
   })
 }

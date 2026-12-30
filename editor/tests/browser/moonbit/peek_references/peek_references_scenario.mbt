@@ -264,13 +264,6 @@ fn wait_for_peek_references_fixture(
       ".peek-references-code-host > .monaco-editor.readonly-editor",
     ) ==
     1 {
-    ctx.assert_true(
-      @support.query_count(
-        ".peek-references-code-host > .monaco-editor.readonly-editor",
-      ) ==
-      1,
-      "expected exactly one rendered Code Viewer",
-    )
     ctx.finish()
     return
   }

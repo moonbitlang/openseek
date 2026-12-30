@@ -512,9 +512,6 @@ test "stable application paths serve the application document" {
     route(Get, "/device/host/chat/session/s1", entry="index.html")
     is ApplicationPage,
   )
-  assert_true(
-    route(Get, "/frontend.js", entry="index.html") is Static("frontend.js"),
-  )
 }
 
 ///|

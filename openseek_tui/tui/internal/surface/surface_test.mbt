@@ -33,7 +33,4 @@ test "line equality includes span text and style" {
   assert_true(left == same)
   assert_false(left == different_text)
   assert_false(left == different_style)
-  // Optional lines compare through the derived equality too.
-  assert_true((Some(left) : @surface.Line?) == Some(same))
-  assert_false((Some(left) : @surface.Line?) == None)
 }

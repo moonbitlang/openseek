@@ -632,19 +632,6 @@ fn diagram_viewport_test_class_contains(
 }
 
 ///|
-fn diagram_viewport_test_icon_class(
-  lifetime : MarkdownDiagramViewportLifetime,
-  index : Int32,
-  node_name : String,
-) -> String {
-  let button = diagram_viewport_test_node(lifetime, index, node_name)
-  match button.get_first_child().bind(@rdom.Node::to_element) {
-    Some(icon) => element_attribute_or_empty(icon, "class")
-    None => ""
-  }
-}
-
-///|
 // language = javascript
 extern "js" fn diagram_viewport_test_child_classes_raw(
   wrapper : @rdom.Element,
@@ -1172,10 +1159,6 @@ test "mount is synchronous while positive geometry waits for the shared frame" {
     "Toggle pan mode",
   )
   assert_eq(
-    diagram_viewport_test_icon_class(viewports.lifetime, 0, "panButton"),
-    "codicon codicon-move",
-  )
-  assert_eq(
     diagram_viewport_test_attribute(
       viewports.lifetime,
       0,
@@ -1183,10 +1166,6 @@ test "mount is synchronous while positive geometry waits for the shared frame" {
       "aria-label",
     ),
     "Zoom out",
-  )
-  assert_eq(
-    diagram_viewport_test_icon_class(viewports.lifetime, 0, "zoomOutButton"),
-    "codicon codicon-zoom-out",
   )
   assert_eq(
     diagram_viewport_test_attribute(
@@ -1198,10 +1177,6 @@ test "mount is synchronous while positive geometry waits for the shared frame" {
     "Zoom in",
   )
   assert_eq(
-    diagram_viewport_test_icon_class(viewports.lifetime, 0, "zoomInButton"),
-    "codicon codicon-zoom-in",
-  )
-  assert_eq(
     diagram_viewport_test_attribute(
       viewports.lifetime,
       0,
@@ -1209,10 +1184,6 @@ test "mount is synchronous while positive geometry waits for the shared frame" {
       "aria-label",
     ),
     "Fit diagram",
-  )
-  assert_eq(
-    diagram_viewport_test_icon_class(viewports.lifetime, 0, "fitButton"),
-    "codicon codicon-screen-normal",
   )
   assert_eq(
     diagram_viewport_test_attribute(

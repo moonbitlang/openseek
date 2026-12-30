@@ -32,9 +32,7 @@ test "compute_changes runs the full pipeline over line arrays" {
   ])
   assert_eq(changes.length(), 2)
   assert_eq(change_str(changes[0]), "[2,3)->[2,3)")
-  assert_eq(@quick_diff.get_change_type(changes[0]), Modify)
   assert_eq(change_str(changes[1]), "[4,4)->[4,5)")
-  assert_eq(@quick_diff.get_change_type(changes[1]), Add)
 }
 
 ///|

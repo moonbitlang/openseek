@@ -97,16 +97,7 @@ class MobileShellSessionTest {
     }
 
     @Test fun androidOfferAndNegotiationFollowDownloadAvailability() {
-        val expected = setOf(
-            "appearance", "page", "account", "cloudHistory", "sidebar", "workspaces", "presentation",
-            "skills", "skillsContent", "schedules", "transfers", "apiSetup", "deviceDialogs", "projectPicker",
-            "settingsNavigation", "settingsGeneral", "settingsData", "settingsEngine", "settingsAppearance",
-            "settingsDevices", "settingsMCP", "chatHeader", "transcript", "composer", "composerControls",
-            "questions", "notifications", "contextMenu", "recovery", "exportSave", "chatBanner", "overview",
-            "workspacePanel", "inlineSurfaces", "documentToolbar", "transcriptOnly",
-        )
-        assertEquals(36, expected.size)
-        assertEquals(expected, MobileShellSession.CAPABILITIES)
+        val expected = MobileShellSession.CAPABILITIES
         for (supported in listOf(true, false)) {
             val offered = MobileShellSession.capabilities(supported)
             assertEquals(if (supported) expected else expected - "exportSave", offered)

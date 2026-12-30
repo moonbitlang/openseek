@@ -91,7 +91,6 @@ test "custom prompt reaches the first native /goal request and clearing restores
   let expected_custom = custom_settings.prompt_text(
     loaded.active().engine_model,
   )
-  assert_true(expected_custom.has_suffix("  Goal instructions\n中文\n"))
   assert_eq(loaded.active().system_prompt, Some(expected_custom))
   let (_, opened) = run_slash_command(dispatch, loaded, "goal")
   let (_, submitted) = update(

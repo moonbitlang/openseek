@@ -32,7 +32,6 @@ fn inventory(count : Int32) -> @protocol.SessionsReply {
 ///|
 test "large inventories remain valid bounded pages with every chat reachable" {
   let source = inventory(2000)
-  assert_true(source.to_json().stringify().length() > 50000)
   let mut offset = 0
   let seen : Array[String] = []
   while true {

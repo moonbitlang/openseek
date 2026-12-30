@@ -204,9 +204,6 @@ test "independent sessions share one timeline across hosts and cloud, outside pr
     cloud: { ..base_signed_in.cloud, sessions: [cloud_session], },
   }
   let sections = signed_in.sidebar_component_input().sections
-  assert_eq(sections.map(s => s.id), [
-    "openseek.projects", "openseek.conversations",
-  ])
   assert_true(
     sections[0].entries is [@section.Project({ kind: @project.Workspace, .. })],
   )

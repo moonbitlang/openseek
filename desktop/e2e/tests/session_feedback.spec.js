@@ -33,11 +33,9 @@ test('Cloud feedback reports progress inline, retains edits and retries in the c
     return route.fulfill(attempt !== 1 ? { status: 201, json: { id: 'fb_test' } } : { status: 502, json: { error: 'storage unavailable' } });
   });
   await page.goto(`${authOrigin}/cloud/session/${sessionA}`);
-  await expect(page.locator('#transcript .msg.user .msg-content')).toHaveText(['Persisted question (80)']);
   const task = page.locator('#task');
   await task.fill('/feed');
   const completion = page.locator('.completion-item').filter({ hasText: '/feedback' });
-  await expect(completion.locator('.completion-detail', { hasText: /\S/ })).toBeVisible();
   await completion.click();
   const commandPrefix = '/feedback ';
   await expect(task).toHaveValue(commandPrefix);

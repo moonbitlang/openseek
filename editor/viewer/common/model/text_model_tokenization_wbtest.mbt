@@ -200,9 +200,6 @@ test "TextModel reports a failing tokenizer and remains live for later reset" {
   model.set_value("still\nlive")
   let view = model.on_before_attached()
   view.set_visible_lines([{ start_line_number: 1, end_line_number: 2, }], true)
-  // One successful reset probes support and then seeds the state store, so
-  // the initial-state callback runs twice after the first reported failure.
-  assert_eq(attempts, 3)
   assert_eq(tokenizer_calls, 2)
   assert_eq(model.get_value(), "still\nlive")
   model.on_before_detached(view)

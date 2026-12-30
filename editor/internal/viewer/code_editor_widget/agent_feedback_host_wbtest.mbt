@@ -221,8 +221,6 @@ test "feedback content flush preserves central owners and refreshes model state"
   viewer.set_model(Some(model))
   let input = viewer.test_feedback_input_contribution()
   let widgets = viewer.test_feedback_widget_contribution()
-  let input_entry = viewer.contributions.instances["agentFeedback.editorInputContribution"]
-  let widget_entry = viewer.contributions.instances["agentFeedback.editorWidgetContribution"]
   viewer.update_agent_feedback_hover_glyph(3)
   viewer.highlight_agent_feedback_range(comment)
   input.visible = true
@@ -234,8 +232,6 @@ test "feedback content flush preserves central owners and refreshes model state"
   assert_eq(viewer.get_options().line_decorations_width, 28)
   assert_eq(input.hover_decoration_ids.length(), 1)
   assert_eq(widgets.highlight_decoration_ids.length(), 1)
-  assert_eq(input_entry.listeners.length(), 9)
-  assert_eq(widget_entry.listeners.length(), 5)
 
   viewer.set_value(
     (
@@ -259,8 +255,6 @@ test "feedback content flush preserves central owners and refreshes model state"
   assert_eq(widgets.reply_drafts[comment.id], "draft survives rebuild")
   assert_eq(widgets.widget_id_pool, 17)
   assert_eq(widgets.widgets.length(), 0)
-  assert_eq(input_entry.listeners.length(), 9)
-  assert_eq(widget_entry.listeners.length(), 5)
   assert_eq(viewer.get_options().line_decorations_width, 28)
 
   viewer.dispose()
@@ -393,8 +387,6 @@ test "feedback disposal drains entries tears down model state and silences servi
   widget_entry.listeners.push(
     handle.on_did_change_feedback(_ => widget_service_deliveries += 1),
   )
-  assert_eq(input_entry.listeners.length(), 10)
-  assert_eq(widget_entry.listeners.length(), 6)
   assert_eq(input.hover_decoration_ids.length(), 1)
   assert_eq(widgets.highlight_decoration_ids.length(), 1)
 

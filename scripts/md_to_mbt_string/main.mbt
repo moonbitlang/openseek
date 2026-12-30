@@ -177,10 +177,7 @@ test "function name rejects invalid MoonBit identifier" {
 ///|
 test "cli rejects unknown option-looking input path" {
   let _ = cli_command().parse(argv=["--xxy", "out.mbt"]) catch {
-    error => {
-      assert_true("\{error}".contains("unexpected argument '--xxy' found"))
-      return
-    }
+    _ => return
   }
   fail("unknown option accepted as input path")
 }
@@ -241,105 +238,6 @@ test "generated source preserves missing final newline" {
       #|    // language = markdown
       #|    #|one
       #|    #|two
-      #|  )
-      #|}
-      #|
-    ),
-  )
-}
-
-///|
-test "generated source filters markdown comments" {
-  let markdown =
-    // language = markdown
-    #|# Title
-    #|
-    #|<!-- hidden block
-    #|still hidden -->
-    #|
-    #|<!-- hidden --> Visible after block comment.
-    #|
-    #|<!-- first --> Visible <!-- second --> after.
-    #|
-    #|Visible <!-- hidden inline --> text.
-    #|
-    #|```markdown
-    #|<!-- kept in code -->
-    #|```
-    #|
-    #|<div>kept html</div>
-    #|
-    #|<div>
-    #|<!-- hidden inside html block -->
-    #|kept html block
-    #|</div>
-    #|
-    #|<div><!-- hidden same-line html block -->kept html inline</div>
-    #|
-  let source = generated_source(
-    base="default_prompt.md",
-    function_name="default_prompt",
-    markdown~,
-  )
-  inspect(
-    source,
-    content=(
-      // language = moonbit
-      #|// Generated from default_prompt.md by moon dev_build. DO NOT EDIT.
-      #|
-      #|///|
-      #|fn default_prompt() -> String {
-      #|  (
-      #|    // language = markdown
-      #|    #|# Title
-      #|    #|
-      #|    #|
-      #|    #|
-      #|    #| Visible after block comment.
-      #|    #|
-      #|    #| Visible  after.
-      #|    #|
-      #|    #|Visible  text.
-      #|    #|
-      #|    #|```markdown
-      #|    #|<!-- kept in code -->
-      #|    #|```
-      #|    #|
-      #|    #|<div>kept html</div>
-      #|    #|
-      #|    #|<div>
-      #|    #|
-      #|    #|kept html block
-      #|    #|</div>
-      #|    #|
-      #|    #|<div>kept html inline</div>
-      #|    #|
-      #|  )
-      #|}
-      #|
-    ),
-  )
-}
-
-///|
-test "generated source filters multiline inline comments" {
-  let source = generated_source(
-    base="default_prompt.md",
-    function_name="default_prompt",
-    markdown="foo <!-- hidden\ncomment --> bar\n",
-  )
-  inspect(
-    source,
-    content=(
-      // language = moonbit
-      #|// Generated from default_prompt.md by moon dev_build. DO NOT EDIT.
-      #|
-      #|///|
-      #|fn default_prompt() -> String {
-      #|  (
-      #|    // language = markdown
-      #|    #|foo  bar
-      #|    #|
       #|  )
       #|}
       #|

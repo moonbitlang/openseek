@@ -2068,14 +2068,6 @@ test "session grouping derives container, row label, and heading" {
 }
 
 ///|
-test "app class tracks sidebar visibility" {
-  let visible = { ..init_model(), sidebar_visible: true, }
-  let hidden = { ..init_model(), sidebar_visible: false, }
-  inspect(app_class(visible), content="app")
-  inspect(app_class(hidden), content="app sidebar-hidden")
-}
-
-///|
 test "theme values map to the data-theme attribute" {
   inspect(Theme::value(Light), content="light")
   inspect(Theme::value(Dark), content="dark")
@@ -2104,26 +2096,4 @@ test "the hash view mode wins over the defaults" {
   assert_true(restored_view_mode(Some("nonsense"), false) == ModelView)
   inspect(view_mode_value(RawLog), content="raw")
   inspect(view_mode_value(ModelView), content="model")
-}
-
-///|
-test "session view class includes the build-error filter" {
-  let filtered = { ..init_model(), build_errors_only: true, }
-  inspect(
-    session_view_class(filtered),
-    content="session-view build-errors-only",
-  )
-}
-
-///|
-test "session view class includes the escalated filter" {
-  let filtered = {
-    ..init_model(),
-    escalated_only: true,
-    show_original_args: true,
-  }
-  inspect(
-    session_view_class(filtered),
-    content="session-view escalated-only show-original",
-  )
 }

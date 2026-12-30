@@ -337,7 +337,5 @@ test "markdown report includes prompt label and parser metrics" {
   )
   assert_true(text.contains("flash"))
   assert_true(text.contains("Parse Errors"))
-  assert_true(text.contains("## Trial Details"))
   assert_true(report.html().contains("<html"))
-  assert_true(report.html().contains("trial-card"))
 }

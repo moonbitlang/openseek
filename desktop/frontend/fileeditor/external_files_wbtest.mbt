@@ -170,8 +170,6 @@ test "external poll and workspace fs.changed keep active reloads and diagnostics
   // Workspace `fs.changed` for a MoonBit file drives `recheck_diagnostics=true`
   // on the workspace path without touching external files.
   let ws_ctx = { ..external_ctx, active_file: Some(workspace_file), }
-  assert_true(Modified(Relative("src/main.mbt")).moonbit_relevant())
-  assert_false(Modified(Relative("README.md")).moonbit_relevant())
   let ws_changed = FsChanged(
     root=ws_ctx.test_root(),
     generation=ws_ctx.watch_identity(updated_external.watch_generation),

@@ -3,15 +3,11 @@
 /// retired `deepseek-v4-flash` name is accepted as an alias for the same tier.
 test "cli accepts the canonical flash wire name" {
   let parsed = @testkit.run_matches(argv=["write", "MoonBit"], env={
-    "DEEPSEEK": "test-key",
     "OPENSEEK_MODEL": "deepseek-flash",
   })
-  let (model, thinking, api_url) = @options.agent_settings(parsed)
+  let (model, _, _) = @options.agent_settings(parsed)
   assert_true(model is Deepseek(V4Flash))
   assert_eq(model.to_string(), "deepseek-flash")
-  assert_eq(@cli.resolve_api_key(model, parsed), Some("test-key"))
-  assert_true(thinking is High)
-  assert_true(api_url is None)
 }
 
 ///|

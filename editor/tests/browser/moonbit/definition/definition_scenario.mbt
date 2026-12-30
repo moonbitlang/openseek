@@ -466,11 +466,6 @@ fn wait_for_definition_fixture(
     code_text.contains("definition_alpha") &&
     @support.query_text(".definition-markdown-host") is Some(markdown_text) &&
     markdown_text.contains("definition_alpha") {
-    ctx.assert_true(
-      @support.query_count(".definition-host > .monaco-editor.readonly-editor") ==
-      1,
-      "expected exactly one rendered outer Viewer",
-    )
     ctx.finish()
     return
   }

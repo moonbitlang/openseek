@@ -102,6 +102,7 @@ fn Foreground::visible(self : Foreground, domain : Domain) -> Bool {
     Recovery
     | Composer
     | ComposerControls
+    | ComposerPickers
     | ChatHeader
     | ChatBanner
     | Sidebar

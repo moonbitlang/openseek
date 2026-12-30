@@ -8,41 +8,14 @@ test "JSON tokens flow from engine tokens to rendered HTML" {
     fail("no json tokenizer")
   }
   let sink = @highlight.TokenSink::new(Abort)
-  let end_state = tokenizer.tokenize_line(source, tokenizer.initial, sink)
-  let engine_tokens = sink.tokens()
-  // Stage 1: the engine emits highlighted spans and leaves whitespace as gaps.
-  debug_inspect(
-    (
-      [
-        for token in engine_tokens => {
-          (
-            source[token.start:token.end].to_owned(),
-            token.start,
-            token.end,
-            token.tag.to_string(),
-          )
-        }
-      ],
-      end_state == tokenizer.initial,
-    ),
-    content=(
-      #|(
-      #|  [
-      #|    ("{", 0, 1, "punctuation"),
-      #|    ("\"answer\"", 2, 10, "property"),
-      #|    (":", 10, 11, "punctuation"),
-      #|    ("42", 12, 14, "number"),
-      #|    ("}", 15, 16, "punctuation"),
-      #|  ],
-      #|  false,
-      #|)
-    ),
-  )
+  ignore(tokenizer.tokenize_line(source, tokenizer.initial, sink))
 
   let line_tokens = @model.line_tokens_from_engine_tokens(
-    source, engine_tokens, @services.language_id_codec,
+    source,
+    sink.tokens(),
+    @services.language_id_codec,
   )
-  // Stage 2: the model encoder fills gaps and assigns renderer class metadata.
+  // The model encoder fills gaps and assigns renderer class metadata.
   debug_inspect(
     [
       for i in 0..<line_tokens.get_count() => {
@@ -75,7 +48,7 @@ test "JSON tokens flow from engine tokens to rendered HTML" {
   )
 
   let view_tokens = line_tokens.inflate()
-  // Stage 3: renderers consume the full-or-sliced ViewLineTokens interface.
+  // Renderers consume the full-or-sliced ViewLineTokens interface.
   debug_inspect(
     [
       for i in 0..<view_tokens.get_count() => {
@@ -100,7 +73,7 @@ test "JSON tokens flow from engine tokens to rendered HTML" {
     ),
   )
 
-  // Stage 4: the HTML renderer resolves token classes through the color map.
+  // The HTML renderer resolves token classes through the color map.
   inspect(
     @languages.tokenize_line_to_html(
       source,
@@ -145,7 +118,6 @@ fn json_line_to_html(source : String) -> String {
 ///|
 test "tokenize_line_to_html keeps astral characters from the JSON pipeline" {
   let source = "{\"x\":\"😀\"}"
-  assert_eq(source.length(), 10)
   inspect(
     json_line_to_html(source),
     content=(

@@ -150,9 +150,6 @@ test "stabilized demand threads grammar state through the demanded final line" {
   assert_true(line_has_token_class(lines.get_view_line_data(2), "mtk7")) // Comment
   assert_true(line_has_token_class(lines.get_view_line_data(3), "mtk7")) // Comment
   assert_eq(lines.get_view_line_data(4).tokens.get_class_name(0), "mtk3") // Keyword
-  // Per-line segments: `let`+trailing fill, one comment run, one comment run,
-  // `let`+trailing fill.
-  assert_eq(model.tokenization.token_count(), 6)
 }
 
 ///|

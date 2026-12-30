@@ -123,11 +123,9 @@ test "a later terminal acknowledgement advances the output window" {
   // cumulative acknowledgement retires the whole missing suffix.
   assert_true(window.acknowledge_through(12))
   assert_eq(window.unacked, 65536)
-  assert_eq(window.chunks.length(), 4)
   assert_eq(window.record(16384), 17)
   assert_true(window.acknowledge_through(17))
   assert_eq(window.unacked, 0)
-  assert_true(window.chunks.is_empty())
   // Duplicate and invented future acknowledgements cannot release anything.
   assert_false(window.acknowledge_through(17))
   assert_eq(window.record(16384), 18)

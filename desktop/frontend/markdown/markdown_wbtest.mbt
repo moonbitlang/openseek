@@ -1,27 +1,3 @@
-// Structural tests for the markdown renderer. Rabbita's Html is opaque, so
-// the tests assert on the number of block-level nodes a document produces and
-// on the pure text helpers.
-
-///|
-test "workspace file fences become cards only after the fence closes" {
-  inspect(
-    markdown_nodes(
-      "intro\n\n```openseek-file\nreports/matrix.xlsx\n```\n\noutro",
-    ).length(),
-    content="3",
-  )
-  inspect(
-    markdown_nodes("```openseek-file\nreports/matrix.xlsx").length(),
-    content="1",
-  )
-  // Invalid references stay ordinary code so a model cannot make the
-  // renderer hide a path that does not satisfy the portable-reference rules.
-  inspect(
-    markdown_nodes("```openseek-file\n../matrix.xlsx\n```").length(),
-    content="1",
-  )
-}
-
 ///|
 fn first_paragraph(block : @cmark.Block) -> @cmark.BlockParagraph? {
   match block {

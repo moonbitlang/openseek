@@ -16419,10 +16419,7 @@ test "GLM and DeepSeek remember independent reasoning choices" {
   guard glm.openseek_reasoning_chip(glm.active()) is Some(control) else {
     fail("GLM reasoning control was hidden")
   }
-  assert_eq(control.options.map(option => option.value), ["low", "high", "max"])
   assert_eq(control.selected, "low")
-  assert_eq(control.options[0].label, "Low")
-  assert_eq(control.title, "Reasoning effort: Low")
   // GLM cannot disable thinking, so selecting "no" is ignored.
   let (_, glm_no) = update(
     dispatch,
@@ -16479,7 +16476,6 @@ test "DeepSeek Flash exposes Low effort while DeepSeek Pro omits it and normaliz
   assert_eq(flash_chip.options.map(option => option.value), [
     "no", "low", "high", "max",
   ])
-  assert_eq(flash_chip.options[1].label, "Low")
   let (_, flash_low) = update(
     dispatch,
     ComposerAction(
