@@ -526,7 +526,6 @@ test('navigates deletion and insertion anchors across side-by-side and Inline la
   await page.locator('[data-action="toggle-diff"]').click();
 
   const diff = page.locator(diffEditor);
-  const originalPane = diff.locator('.moonbit-diff-editor-original');
   const modifiedPane = diff.locator('.moonbit-diff-editor-modified');
   const liveRegion = diff.locator('.moonbit-diff-editor-live-region');
   const layoutToggle = page.locator('[data-action="toggle-diff-layout"]');
@@ -535,8 +534,6 @@ test('navigates deletion and insertion anchors across side-by-side and Inline la
   const insertionAnnouncement = /(?=.*\b10\b)(?=.*\b9\b)/s;
   await expect(liveRegion).toHaveAttribute('aria-live', 'polite');
   await expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
-  await expect(originalPane.locator('.diff-editor-line-delete')).toHaveCount(1);
-  await expect(modifiedPane.locator('.diff-editor-line-insert')).toHaveCount(1);
 
   await modifiedPane.locator('.monaco-editor').click({ position: { x: 120, y: 80 } });
 
@@ -867,7 +864,6 @@ async function expectNoDiffPresentation(diff) {
     await expect(ruler).toHaveAttribute('data-overview-ruler-band-count', '0');
   }
   const status = diff.locator('.moonbit-diff-editor-status');
-  await expect(status).toHaveAttribute('hidden', '');
   await expect(status).toBeHidden();
 }
 

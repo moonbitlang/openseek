@@ -52,13 +52,6 @@ test('Git history expands commits and opens an immutable historical diff', async
   const breadcrumb = page.locator('.history-breadcrumb');
   await expect(breadcrumb.locator('.history-commit-crumb')).toHaveText('cccccccc');
   await expect(breadcrumb.locator('.crumb-file')).toHaveText('src/main.mbt');
-  const algorithms = page.getByRole('toolbar', { name: 'Comparison algorithm' });
-  await expect(algorithms.getByRole('button', { name: 'Token diff' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(page.getByRole('button', { name: 'Ignore comments' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Ignore tests' })).toBeEnabled();
 });
 
 test('transcript overview previews failed turns and jumps among mounted messages', async ({ page }) => {

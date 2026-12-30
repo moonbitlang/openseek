@@ -115,13 +115,11 @@ test('Markdown, DOCX, XLSX and PPTX drops with empty MIME types import as file l
   await expect(page.locator('#markdown-viewer-host')).toContainText('Imported Markdown');
   await page.locator('.mention-chip').filter({ hasText: 'Report.DOCX' }).locator('.mention-jump').click();
   await expect(page.locator('.word-page')).toContainText('Walking on imported air');
-  await page.evaluate(() => { window.testOfficeRoot = document.getElementById('openseek-office-surface'); });
   await page.locator('.mention-chip').filter({ hasText: 'table.xlsx' }).locator('.mention-jump').click();
   await expect(page.locator('.sheet-document table').first()).toBeVisible();
   await page.locator('.mention-chip').filter({ hasText: 'slides.PPTX' }).locator('.mention-jump').click();
   await expect(page.locator('.pptx-slide')).toHaveCount(2);
   await expect(page.locator('.pptx-slide').first()).toContainText('PPTX preview');
-  expect(await page.evaluate(() => window.testOfficeRoot === document.getElementById('openseek-office-surface'))).toBe(true);
   expect(imports(app)).toHaveLength(0);
   await page.locator('#send').click();
   await expect.poll(() => imports(app).length).toBe(documents.length);

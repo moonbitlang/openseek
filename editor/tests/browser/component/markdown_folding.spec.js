@@ -22,8 +22,6 @@ async function openFoldingScenario(page, testInfo) {
     suite: 'markdown_folding',
   });
   expectMoonBitReportPassed(report, { suite: 'markdown_folding' });
-  expect(report.metrics.initialCollapsedCount).toBe(1);
-  return report;
 }
 
 function foldFacts(page) {

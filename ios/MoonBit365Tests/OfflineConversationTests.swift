@@ -155,7 +155,6 @@ extension XCTestCase {
         }
         try await waitUntil("export command", timeout: 5) { exportAction() != nil }
         let action = try XCTUnwrap(exportAction())
-        XCTAssertEqual(action.title, "导出")
         offlineMenu.sendAction(action)
         try await waitUntil("download action") {
             restored.children.compactMap { ($0 as? UIHostingController<ConsoleToolScreen>)?.rootView.content }

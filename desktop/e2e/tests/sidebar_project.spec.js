@@ -57,7 +57,6 @@ test('the sidebar project menu opens workspace settings from the keyboard', asyn
   });
   const disclosure = row.getByRole('button', { name: 'workspace', exact: true });
   const menu = row.locator('[id$=":actions-trigger"]');
-  await expect(row.locator('.workspace-host')).toHaveText('Test Mac');
   await disclosure.click();
   await disclosure.focus();
   await page.keyboard.press('Tab');

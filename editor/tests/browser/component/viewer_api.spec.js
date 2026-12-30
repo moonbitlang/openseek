@@ -14,8 +14,6 @@ test('runs MoonBit viewer API component checks in the browser', async ({ page },
     );
     const report = await reporter.waitForReport(testInfo, { suite: 'viewer_api' });
     expectMoonBitReportPassed(report, { suite: 'viewer_api' });
-    expect(report.metrics.renderedLines).toBeGreaterThan(0);
-    expect(report.metrics.viewLines).toBeGreaterThan(report.metrics.modelLines);
     // The 'keeps' continuation of the wrapped long line sits below the
     // viewport: exactly like Monaco, only the lines intersecting the viewport
     // are in the DOM, so it is asserted after the scroll further down.

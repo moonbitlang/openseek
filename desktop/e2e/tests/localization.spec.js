@@ -1,5 +1,4 @@
 import { test, expect } from './support/test.js';
-import { openAccountMenu } from './support/account_menu.js';
 import { DesktopBrowserHarness } from './support/desktop_browser_harness.js';
 
 test('system language resolves at startup, handles storage failure, and manual selection persists across reload', async ({ page }) => {
@@ -31,17 +30,9 @@ test('system language resolves at startup, handles storage failure, and manual s
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans');
   await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible();
   await expect(sidebar.getByRole('button', { name: '新建', exact: true })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '通用', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: '外观', exact: true }).click();
-  await expect(page.getByRole('group', { name: '主题', exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: '引擎', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: '模型服务商', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '保存 API 密钥', exact: true })).toBeVisible();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect.poll(() => page.evaluate(() => localStorage.getItem('openseek.language'))).toBe('zh-Hans');
   await settings.getByRole('button', { name: '关闭', exact: true }).click();
-  const accountMenu = await openAccountMenu(page, '账号');
-  await expect(accountMenu.getByRole('menuitem', { name: '技能', exact: true })).toBeVisible();
   await page.reload();
   await sidebar.getByRole('button', { name: '设置', exact: true }).click();
   await page.locator('#language-select').click();

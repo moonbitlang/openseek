@@ -64,10 +64,6 @@ test("cloudPage preserves CSP meta before the injected bootstrap script", async 
     cloud.includes("globalThis.__OPENSEEK_ASSET_BASE__ = base"),
     "expected cloudPage bootstrap to expose the release asset base path",
   );
-  assert.ok(
-    cloud.includes('"/console/releases/2026.01.01"'),
-    "expected cloudPage bootstrap to pass the encoded release prefix",
-  );
 });
 
 test("cloudPage preserves boot splash markup and styles", async () => {

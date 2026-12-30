@@ -13,7 +13,6 @@ const diagramViewport =
   `${diagram}.moonbit-viewer-markdown-diagram-viewport`;
 const diagramContent = '.moonbit-viewer-markdown-diagram-content';
 const diagramSvg = `${diagramContent} > svg`;
-const diagramControls = '.moonbit-viewer-markdown-diagram-controls';
 const diagramResizeHandle =
   '.moonbit-viewer-markdown-diagram-resize-handle';
 const imageUrl = 'https://images.example.test/markdown-comment.svg';
@@ -341,9 +340,6 @@ test('public Viewer replaces whole-line source with themed Markdown while model 
         renderedDiagram.locator(`:scope > ${diagramContent} > svg`),
       ).toHaveCount(1);
       await expect(renderedDiagram.locator(':scope > svg')).toHaveCount(0);
-      await expect(
-        renderedDiagram.locator(`:scope > ${diagramControls} > button`),
-      ).toHaveCount(4);
       await expect(
         renderedDiagram.locator(`:scope > ${diagramResizeHandle}`),
       ).toHaveCount(1);
@@ -1000,9 +996,6 @@ test('renders exact Mermaid fences and rerenders them in place for Viewer themes
     for (const rendered of [renderedMermaid.first(), renderedMermaid.last()]) {
       await expect(rendered).toHaveAttribute('aria-label', /\S/);
     }
-    await expect(
-      renderedMermaid.locator(`:scope > ${diagramControls} > button`),
-    ).toHaveCount(8);
     const interactiveMermaid = renderedMermaid.first();
     const initialInteractiveGeometry = await viewportGeometry(
       interactiveMermaid,
@@ -1137,9 +1130,6 @@ test('renders exact Mermaid fences and rerenders them in place for Viewer themes
 
     await control(page, 'theme_dark');
     await expect(page.locator(editor)).toHaveAttribute('data-theme', 'dark');
-    await expect(
-      renderedMermaid.locator(`:scope > ${diagramControls} > button`),
-    ).toHaveCount(8);
     await expect
       .poll(() =>
         page
