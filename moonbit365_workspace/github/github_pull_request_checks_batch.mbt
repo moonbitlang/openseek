@@ -33,12 +33,10 @@ const PullRequestChecksFragment : String =
 ///|
 /// Callers pass canonical PR URLs. Provider errors belong to the affected
 /// PRs so one unavailable repository does not interrupt unrelated watches.
-/// When supplied, `env` is the complete workspace environment for gh, including
-/// its executable search path and credentials. Omit it to use the host login.
+/// Batch and paginated requests use the host's gh executable and login.
 pub async fn pull_request_checks_batch(
   cwd : String,
   urls : Array[String],
-  env? : Map[String, String],
 ) -> Map[String, PullRequestCheckSnapshot] {
   let results : Map[String, PullRequestCheckSnapshot] = Map([])
   let batches : Map[String, Array[(String, GithubReviewIdentity)]] = Map([])
@@ -51,10 +49,7 @@ pub async fn pull_request_checks_batch(
     }
     batches.get_or_init(identity.host, () => []).push((url, identity))
   }
-  let env = env.map(env => env.copy())
-  let environment = env.unwrap_or_else(@sys.get_env_vars)
-  sanitize_environment(environment)
-  guard resolve_gh(env?) is Some(gh) else {
+  guard resolve_gh() is Some(gh) else {
     for url in urls {
       results[url] = ChecksUnavailable(
         "Install GitHub CLI (gh) and sign in to monitor pull request checks.",
@@ -62,6 +57,7 @@ pub async fn pull_request_checks_batch(
     }
     return results
   }
+  let environment = git_environment()
   let queries : @async.Semaphore = Semaphore(4)
   @async.with_task_group(group => {
     for host, targets in batches {
@@ -158,7 +154,11 @@ async fn read_pull_request_checks_batch(
     results[url] = match (errors.get(key), data.get(key)) {
       (Some(error), _) => ChecksUnavailable(error)
       (None, Some({ "pullRequest": pr, .. })) =>
-        decode_pull_request_check_snapshot(cwd, pr, identity, gh, env) catch {
+        decode_pull_request_check_snapshot(pr, () => {
+          read_pull_request_fields(
+            cwd, identity, "state,headRefOid,statusCheckRollup", gh, env,
+          )
+        }) catch {
           error => ChecksUnavailable("\{error}")
         }
       _ => ChecksUnavailable("GitHub omitted the pull request.")
@@ -168,11 +168,8 @@ async fn read_pull_request_checks_batch(
 
 ///|
 async fn decode_pull_request_check_snapshot(
-  cwd : String,
   pr : Json,
-  identity : GithubReviewIdentity,
-  gh : @path.Path,
-  env : Map[String, String],
+  read_all : async () -> Json,
 ) -> PullRequestCheckSnapshot {
   if pr is { "state": String("CLOSED" | "MERGED"), .. } {
     return ChecksClosed
@@ -199,7 +196,7 @@ async fn decode_pull_request_check_snapshot(
   match rollup {
     Null => ChecksOpen(head~, checks=ChecksWaiting(retrying=false))
     { "contexts": { "pageInfo": { "hasNextPage": True, .. }, .. }, .. } =>
-      pull_request_checks_paginated(cwd, identity, gh, env)
+      decode_paginated_pull_request_checks(read_all())
     {
       "contexts": {
         "pageInfo": { "hasNextPage": False, .. },
