@@ -20,7 +20,10 @@ test "native push serializes token and locale changes and ignores replies from a
     Reply(request, Ok(204)),
   )
   let push = resync.account_controls.native_push
-  assert_true(push.phase is Sending(Register, Ready(token="02", ..), Japanese))
+  assert_true(
+    push.phase
+    is Sending(op=Register, device=Ready(token="02", ..), locale=Japanese, ..),
+  )
   assert_eq(push.request, request + 1)
   let (_, renewed) = sync_native_push(dispatch, Init, resync, {
     ..resync,
@@ -29,7 +32,8 @@ test "native push serializes token and locale changes and ignores replies from a
   let renewal = renewed.account_controls.native_push
   assert_true(renewal.request > push.request)
   assert_true(
-    renewal.phase is Sending(Register, Ready(token="02", ..), Japanese),
+    renewal.phase
+    is Sending(op=Register, device=Ready(token="02", ..), locale=Japanese, ..),
   )
   let (_, signed_out) = sync_native_push(dispatch, Init, resync, {
     ..resync,
@@ -42,6 +46,47 @@ test "native push serializes token and locale changes and ignores replies from a
   )
   assert_true(late.account_controls.native_push.device is Off)
   assert_true(late.account_controls.native_push.phase is Idle)
+}
+
+///|
+test "a failed locale update keeps the confirmed device removable" {
+  let dispatch = test_dispatch()
+  let (_, pending) = update_native_push(
+    dispatch,
+    mobile_model("device-a"),
+    Device(Ready(environment="production", token="aa")),
+  )
+  let ack = NativePushMsg::Reply(
+    pending.account_controls.native_push.request,
+    Ok(204),
+  )
+  let (_, on) = update_native_push(dispatch, pending, ack)
+  let (_, renewing) = sync_native_push(dispatch, Init, on, {
+    ..on,
+    locale: Japanese,
+  })
+  let request = renewing.account_controls.native_push.request
+  assert_true(request > on.account_controls.native_push.request)
+  // Changing the locale while the first PUT is in flight must produce
+  // the same renewal once the initial binding is confirmed.
+  let (_, queued) = update_native_push(
+    dispatch,
+    { ..pending, locale: Japanese, },
+    ack,
+  )
+  assert_true(
+    queued.account_controls.native_push == renewing.account_controls.native_push,
+  )
+  for result in [Ok(429), Ok(503), Err(())] {
+    let (_, failed) = update_native_push(
+      dispatch,
+      renewing,
+      Reply(request, result),
+    )
+    let form = @mobile_shell.Form::new()
+    failed.account_controls.native_push.settings(form, English)
+    assert_true(form.resolve("push", None) is Some(NativePush(Request(Remove))))
+  }
 }
 
 ///|
@@ -76,14 +121,16 @@ test "native push requires registration before test and successful removal befor
   let pending = next(next(failed_device, Device(Registering)), device)
   assert_true(controls(pending).resolve("test", None) is None)
   let unavailable = finish(pending, 404)
-  guard controls(unavailable).resolve("push", None) is Some(NativePush(retry)) else {
-    fail("the toggle must allow retrying registration")
-  }
-  let retrying = next(unavailable, retry)
+  // The host clears its pending opt-in on failure. Re-enter it before the
+  // next PUT so foreground refresh doesn't report the device as off.
   assert_true(
-    retrying.account_controls.native_push.phase is Sending(Register, _, _),
+    controls(unavailable).resolve("push", None) is Some(NativePush(Enable)),
   )
-  let on = finish(retrying, 204)
+  let retrying = next(next(unavailable, Device(Registering)), device)
+  assert_true(
+    retrying.account_controls.native_push.phase is Sending(op=Register, ..),
+  )
+  let on = finish(next(retrying, device), 204)
   assert_true(on.native_notifications() is None)
   assert_true(finish(next(on, Request(Test)), 401).account is None)
   assert_true(
@@ -93,9 +140,7 @@ test "native push requires registration before test and successful removal befor
   assert_true(tested.account_controls.native_push.phase is Registered)
   let gone = finish(next(on, Request(Test)), 410)
   assert_true(controls(gone).resolve("test", None) is None)
-  assert_true(
-    controls(gone).resolve("push", None) is Some(NativePush(Request(Register))),
-  )
+  assert_true(controls(gone).resolve("push", None) is Some(NativePush(Enable)))
   let failed = finish(next(on, Request(Remove)), 502)
   assert_true(
     controls(failed).resolve("push", None) is Some(NativePush(Request(Remove))),

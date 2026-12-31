@@ -91,7 +91,12 @@ priv enum PushOperation {
 #derive(Eq)
 priv enum PushPhase {
   Idle
-  Sending(PushOperation, @mobile_shell.PushDevice, @i18n.Locale)
+  Sending(
+    op~ : PushOperation,
+    device~ : @mobile_shell.PushDevice,
+    locale~ : @i18n.Locale,
+    registered~ : Bool,
+  )
   Registered
 }
 
@@ -165,9 +170,7 @@ fn sync_native_push(
     }
     return (@cmd.none, reset)
   }
-  if previous.locale != model.locale &&
-    push.device is Ready(..) &&
-    !(push.phase is Sending(_, _, _)) {
+  if previous.locale != model.locale && push.phase is Registered {
     return update_native_push(dispatch, model, Request(Register))
   }
   if push.device is Off && submitted_task(msg, previous, model) {
@@ -199,7 +202,7 @@ fn update_native_push(
     Enable => (model.push_event("enable"), model)
     Settings => (model.push_event("settings"), model)
     Device(device) => {
-      if push.phase is Sending(_, _, _) {
+      if push.phase is Sending(..) {
         return (@cmd.none, model.with_push({ ..push, device, }))
       }
       if device == push.device && push.phase is Registered {
@@ -218,11 +221,16 @@ fn update_native_push(
     }
     Request(op) => {
       guard push.device is Ready(environment~, token~) &&
-        !(push.phase is Sending(_, _, _)) else {
+        !(push.phase is Sending(..)) else {
         return (@cmd.none, model)
       }
       let request = push.request + 1
-      let phase = PushPhase::Sending(op, push.device, model.locale)
+      let phase = PushPhase::Sending(
+        op~,
+        device=push.device,
+        locale=model.locale,
+        registered=push.phase is Registered,
+      )
       let command = @cmd.attempt(
         (result : Result[Int32, Error]) => {
           dispatch(NativePush(Reply(request, result.map_err(_ => ()))))
@@ -232,7 +240,9 @@ fn update_native_push(
       (command, model.with_push({ ..push, request, phase, }))
     }
     Reply(request, result) => {
-      guard request == push.request && push.phase is Sending(op, sent, locale) else {
+      guard request == push.request &&
+        push.phase
+        is Sending(op~, device=sent, locale~, registered=was_registered) else {
         return (@cmd.none, model)
       }
       if result is Ok(401) {
@@ -244,9 +254,7 @@ fn update_native_push(
           model.with_push(NativePushState::initial(request~)),
         )
       }
-      // Serialize writes: changes during a request resync the latest device
-      // and locale once, so a slow PUT cannot overwrite a newer preference.
-      if sent != push.device || locale != model.locale {
+      if sent != push.device {
         return update_native_push(
           dispatch,
           model.with_push({ ..push, phase: Idle, }),
@@ -254,7 +262,7 @@ fn update_native_push(
         )
       }
       let registered = model.with_push({ ..push, phase: Registered, })
-      match (op, result) {
+      let (cmd, next) = match (op, result) {
         (Register, Ok(204)) => (model.push_event("enabled"), registered)
         (Test, Ok(202)) =>
           registered.notify(
@@ -262,11 +270,12 @@ fn update_native_push(
             Push(@settings.text(model.locale, PushAccepted)),
           )
         _ => {
-          // A failed test or removal normally leaves the subscription intact.
-          let next = match (op, result) {
-            (Register, _) | (Test, Ok(404 | 410)) =>
-              model.with_push({ ..push, phase: Idle, })
-            _ => registered
+          // A failed locale update does not revoke the existing binding.
+          let next = if !was_registered ||
+            (op is Test && result is Ok(404 | 410)) {
+            model.with_push({ ..push, phase: Idle, })
+          } else {
+            registered
           }
           let message : @settings.Message = match (op, result) {
             (Register, Ok(404)) => PushUnavailable
@@ -278,12 +287,20 @@ fn update_native_push(
             dispatch,
             Push(@settings.text(model.locale, message)),
           )
-          if op is Register {
+          if op is Register && !was_registered {
             (@cmd.batch([model.push_event("registrationFailed"), notify]), next)
           } else {
             (notify, next)
           }
         }
+      }
+      // Settle the current binding before sending a newer locale for it.
+      if locale != model.locale &&
+        next.account_controls.native_push.phase is Registered {
+        let (sync, next) = update_native_push(dispatch, next, Request(Register))
+        (@cmd.batch([cmd, sync]), next)
+      } else {
+        (cmd, next)
       }
     }
   }

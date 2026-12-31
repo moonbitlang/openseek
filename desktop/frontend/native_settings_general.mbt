@@ -209,12 +209,12 @@ fn NativePushState::settings(
     @settings.text(locale, key)
   }
   form.section(text(SystemNotifications))
-  let busy = self.device is Registering || self.phase is Sending(_, _, _)
+  let busy = self.device is Registering || self.phase is Sending(..)
   let registered = self.phase is Registered ||
-    self.phase is Sending(Test | Remove, _, _)
+    self.phase is Sending(registered=true, ..)
   let action : NativePushMsg = match self.device {
     Blocked => Settings
-    Ready(..) => Request(if registered { Remove } else { Register })
+    Ready(..) if registered => Request(Remove)
     _ => Enable
   }
   form.toggle(
