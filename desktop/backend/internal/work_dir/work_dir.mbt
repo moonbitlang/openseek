@@ -165,19 +165,6 @@ pub async fn Workspace::prepare(self : Workspace) -> @pathx.Absolute {
 }
 
 ///|
-/// Engine admission historically creates a registered project root when it
-/// is absent. Never mkdir a checkout or standalone folder from a cached path.
-pub async fn ensure_project_root(
-  cwd : @pathx.Path,
-  store : @pathx.Absolute?,
-) -> Unit {
-  if cwd.to_absolute() is Some(dir) &&
-    store == Some(@workspaces.store_root(dir)) {
-    @fsx.ensure_dir(cwd)
-  }
-}
-
-///|
 /// The directory a conversation's engine runs in — the base for resolving a
 /// relative transcript path to open. `None` when the id is unsafe, no home
 /// directory is known, or a bound checkout is missing. A pure function of the

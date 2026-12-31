@@ -262,3 +262,67 @@ async test "export and import roundtrip restores canonical artifact/<name> and l
     "<svg>legacy</svg>",
   )
 }
+
+///|
+async test "import refuses a deleted project directory without recreating it" {
+  let dir = @fs.tmpdir(prefix="openseek-import-missing-")
+  defer @fs.remove(dir, recursive=true)
+  let root = @pathx.Path(dir).resolve()
+  let workspaces = @workspaces.Registry(home=root.join("home").to_path())
+  let source_project = root.join("source")
+  let target_project = root.join("target")
+  @fsx.ensure_dir(source_project.to_path())
+  @fsx.ensure_dir(target_project.to_path())
+  let source_workspace = workspaces.add(source_project.0, _ => ()).id.0
+  let target_id = workspaces.add(target_project.0, _ => ()).id.0
+  let target_workspace = if workspaces.registered() is [_, registered, ..] &&
+    registered.0 is [drive, ':', ..] &&
+    target_id is ['/', _, ':', .. rest] {
+    "/\{drive}:\{rest}"
+  } else {
+    target_id
+  }
+  let store = @store.SessionStore(
+    @workspaces.store_root(source_project).to_string(),
+  )
+  let source_id : @agent_session.SessionId = SessionId("import-src")
+  store.create(
+    @agent_session.Session(source_id, system_prompt="system")
+    .append(User(UserMessage(Content([Text("hello")]))))
+    .append(Terminal(Finished("hi"))),
+  )
+  let manager = new_engine_manager("unused", workspaces~)
+  manager.pump = Serving(sessions=Map([]))
+  let exported = ConversationExport::capture(
+    manager,
+    {
+      session: "import-src",
+      workspace: source_workspace,
+      title: "Exported",
+      archived: false,
+    },
+    "<script src=\"/viz_app.js\"></script>",
+    "",
+  )
+  @fs.remove(target_project.0, recursive=true)
+  let mut created = false
+  let outcome = Ok(
+    import_session(
+      manager,
+      {
+        source: JsonFile(text=exported.json),
+        workspace: target_workspace,
+        worktree_of: None,
+      },
+      on_created=_ => created = true,
+      on_worktree_changed=(_, _) => (),
+    ),
+  ) catch {
+    error => Err(error)
+  }
+  assert_true(
+    outcome is Err(EngineError(message)) && message.contains("does not exist"),
+  )
+  assert_false(created)
+  assert_false(@fs.exists(target_project.0))
+}

@@ -13,6 +13,17 @@ pub async fn import_session(
     workspaces=manager.workspaces,
   )
   let workspace = scope.workspace
+  if !scope.standalone {
+    let exists = @fsx.is_dir(workspace.to_path()) catch {
+      error =>
+        raise EngineError(
+          "could not inspect workspace directory \{workspace}: \{error}",
+        )
+    }
+    guard exists else {
+      raise EngineError("workspace directory \{workspace} does not exist")
+    }
+  }
   let root = scope.root
   let store = @store.SessionStore(root.to_string())
   let session_id = records[0].session.id().value()

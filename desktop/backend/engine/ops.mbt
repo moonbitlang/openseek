@@ -65,7 +65,7 @@ pub async fn start_run(
   // global placement critical section and continue concurrently.
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  config.ensure_run_cwd()
+  config.require_run_cwd()
   let need_spawn = if slot.live() is Some(live) {
     live.spec_key != engine_fingerprint(config)
   } else {
@@ -158,11 +158,16 @@ pub fn cancel_run(
 }
 
 ///|
-async fn RunConfig::ensure_run_cwd(self : RunConfig) -> Unit {
+async fn RunConfig::require_run_cwd(self : RunConfig) -> Unit {
   if self.cwd is Some(cwd) {
-    @work_dir.ensure_project_root(cwd, self.session_root) catch {
+    let exists = @fsx.is_dir(cwd) catch {
       error =>
-        raise EngineError("failed to create working directory \{cwd}: \{error}")
+        raise EngineError(
+          "could not inspect working directory \{cwd}: \{error}",
+        )
+    }
+    guard exists else {
+      raise EngineError("working directory \{cwd} does not exist")
     }
   }
 }
@@ -251,7 +256,7 @@ async fn submit_compaction(
       }
   }
   if replacement is Some(config) {
-    config.ensure_run_cwd()
+    config.require_run_cwd()
     request_spawn(manager, claim, config)
     claim.require_current(manager)
   }
@@ -443,7 +448,7 @@ async fn submit_session_command(
       }
   }
   if replacement is Some(config) {
-    config.ensure_run_cwd()
+    config.require_run_cwd()
     request_spawn(manager, claim, config)
     claim.require_current(manager)
   }
@@ -908,6 +913,61 @@ async test "workspace list distinguishes deleted directories from empty projects
   assert_true(list_workspaces(manager) is Workspaces([_], missing=[], ..))
   @fs.remove(project.0, recursive=true)
   assert_true(detach_workspace(manager, path, _ => ()) is Workspaces([], ..))
+}
+
+///|
+async test "start refuses a deleted project directory without recreating it" {
+  let dir = @fs.tmpdir(prefix="openseek-missing-start-")
+  defer @fs.remove(dir, recursive=true)
+  let root = @pathx.Path(dir).resolve()
+  let workspaces = @workspaces.Registry(home=root.join("home").to_path())
+  let runtime = root.join("runtime").to_path()
+  @fsx.ensure_dir(runtime)
+  let manager = new_engine_manager("unused", runtime_dir=runtime, workspaces~)
+  manager.pump = Serving(sessions=Map([]))
+  ignore(
+    update_settings(manager, {
+      provider: Some("custom"),
+      providers: Some({
+        "custom": {
+          api_url: Some("https://example.invalid/chat/completions"),
+          api_key: None,
+        },
+      }),
+    }),
+  )
+  let project = root.join("project")
+  @fsx.ensure_dir(project.to_path())
+  let id = workspaces.add(project.0, _ => ()).id.0
+  let workspace = if workspaces.registered() is [registered, ..] &&
+    registered.0 is [drive, ':', ..] &&
+    id is ['/', _, ':', .. rest] {
+    "/\{drive}:\{rest}"
+  } else {
+    id
+  }
+  @fs.remove(project.0, recursive=true)
+  let outcome = Ok(
+    start_run(EventSink(_ => ()), manager, {
+      system_prompt: None,
+      images: [],
+      task: "hello",
+      submission_id: None,
+      model: None,
+      thinking: None,
+      reasoning_effort: None,
+      approval: None,
+      max_steps: None,
+      session: "s-missing-project",
+      workspace,
+    }),
+  ) catch {
+    error => Err(error)
+  }
+  assert_true(
+    outcome is Err(EngineError(message)) && message.contains("does not exist"),
+  )
+  assert_false(@fs.exists(project.0))
 }
 
 ///|
