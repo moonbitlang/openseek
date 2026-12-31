@@ -146,11 +146,6 @@ priv enum NativeDialogOp {
 fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
   let dialogs : Array[(String, Bool, Bool)] = [
     (
-      "settings-dialog",
-      previous.web_settings_dialog_open(),
-      model.web_settings_dialog_open(),
-    ),
-    (
       "skills-dialog",
       !@mobile_shell.owns(Skills) && previous.skills_dialog_open,
       !@mobile_shell.owns(Skills) && model.skills_dialog_open,
@@ -165,24 +160,7 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       !@mobile_shell.owns(Skills) && previous.skills_detail_dialog_open(),
       !@mobile_shell.owns(Skills) && model.skills_detail_dialog_open(),
     ),
-    (
-      "remove-device-dialog",
-      previous.console.device_removal is Confirming(_) &&
-      !@mobile_shell.owns(DeviceDialogs),
-      model.console.device_removal is Confirming(_) &&
-      !@mobile_shell.owns(DeviceDialogs),
-    ),
-    (
-      "delete-account-dialog",
-      previous.web_delete_account_open(),
-      model.web_delete_account_open(),
-    ),
     ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
-    (
-      "api-setup-dialog",
-      previous.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
-      model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
-    ),
     (
       CloudSubagentsDialog,
       !@mobile_shell.owns(InlineSurfaces) && previous.cloud_subagents is Some(_),

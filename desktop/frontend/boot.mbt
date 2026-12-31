@@ -1666,6 +1666,13 @@ fn main {
     let settings = memo(
       settings_dialog_view(state, device, api, locale, ssh, emit),
     )
+    let remove_device = memo(remove_device_dialog_modal(state, locale, emit))
+    let delete_account = memo(delete_account_dialog_modal(state, locale, emit))
+    let settings_overlays = settings.map3(remove_device, delete_account, (
+      settings,
+      remove_device,
+      delete_account,
+    ) => (settings, remove_device, delete_account))
     let skills = skills_dialog_views(
       state,
       locale,
@@ -1694,27 +1701,7 @@ fn main {
         },
       ),
     )
-    let api_setup = memo(
-      state
-      .map(model => model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup))
-      .switch_by(
-        open => {
-          if open {
-            let provider_select = api_provider_select(
-              api,
-              emit,
-              id="setup-api-provider-select",
-            )
-            api.view2(provider_select, (input, provider_select) => {
-              api_setup_modal(emit, Some(input), provider_select)
-            })
-          } else {
-            @rabbita.Val::constant(api_setup_modal(emit, None, @html.nothing))
-          }
-        },
-        by=open => open.to_string(),
-      ),
-    )
+    let api_setup = memo(api_setup_dialog_modal(state, api, emit))
     let project_picker_html = memo(
       @project_picker.component(
         locale~,
@@ -1739,7 +1726,7 @@ fn main {
     shell.view9(
       context_menu,
       subagents,
-      settings,
+      settings_overlays,
       skills,
       schedules,
       api_setup,
@@ -1749,20 +1736,22 @@ fn main {
         shell,
         menu,
         subagents,
-        settings,
+        settings_overlays,
         skills,
         schedules,
         api_setup,
         overlays_tail,
         ssh_overlay,
       ) => {
+        let (settings, remove_device, delete_account) = settings_overlays
         let (skills, detail) = skills
         let (shortcuts, page_find, project_picker, cloud_project_editor) = overlays_tail
         @rui.theme(
           style=["display:contents"],
           @html.fragment([
-            shell, menu, subagents, settings, skills, detail, schedules, api_setup,
-            shortcuts, page_find, project_picker, cloud_project_editor, ssh_overlay,
+            shell, menu, subagents, settings, remove_device, delete_account, skills,
+            detail, schedules, api_setup, shortcuts, page_find, project_picker, cloud_project_editor,
+            ssh_overlay,
           ]),
         )
       },

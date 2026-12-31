@@ -186,27 +186,49 @@ test "expanding the right panel on narrow closes only the drawer and keeps deskt
 
 ///|
 test "native_dialog_ops closes outgoing dialogs before showing replacements and preserves nesting" {
+  let base = test_model()
+  let skills_open = { ..base, skills_dialog_open: true, }
+  let schedules_open = { ..base, schedules_dialog_open: true, }
+  assert_true(
+    native_dialog_ops(skills_open, schedules_open)
+    is [Close("skills-dialog"), Show("schedules-dialog")],
+  )
+  let nested = {
+    ..skills_open,
+    delete_confirm: Open(CloudDelete(account="a", session="s1", title="Chat")),
+  }
+  assert_true(
+    native_dialog_ops(nested, base)
+    is [Close("delete-chat-dialog"), Close("skills-dialog")],
+  )
+  assert_true(
+    native_dialog_ops(base, nested)
+    is [Show("skills-dialog"), Show("delete-chat-dialog")],
+  )
+}
+
+///|
+test "native_dialog_ops excludes ui/modal-managed settings and api-setup dialogs" {
   let dispatch = test_dispatch()
   let open_setup = { ..test_model(), api_setup: Open, }
   let (_, settings) = update(dispatch, OpenSetup, open_setup)
-  assert_true(
-    native_dialog_ops(open_setup, settings)
-    is [Close("api-setup-dialog"), Show("settings-dialog")],
-  )
-  let confirming = {
+  assert_true(native_dialog_ops(open_setup, settings).is_empty())
+  let confirming_device = {
     ..settings,
     console: {
       ..settings.console,
       device_removal: Confirming(id="dev-1", name="Remote Box"),
     },
   }
-  let (_, closed_all) = update(dispatch, NewChat, confirming)
-  assert_true(
-    native_dialog_ops(confirming, closed_all)
-    is [Close("remove-device-dialog"), Close("settings-dialog")],
-  )
-  assert_true(
-    native_dialog_ops(closed_all, confirming)
-    is [Show("settings-dialog"), Show("remove-device-dialog")],
-  )
+  assert_true(native_dialog_ops(settings, confirming_device).is_empty())
+  let confirming_delete = {
+    ..settings,
+    account_controls: {
+      ..settings.account_controls,
+      deletion: Confirming(user_id="u1", login="octocat", error=None),
+    },
+  }
+  assert_true(native_dialog_ops(settings, confirming_delete).is_empty())
+  let (_, closed_all) = update(dispatch, NewChat, confirming_device)
+  assert_true(native_dialog_ops(confirming_device, closed_all).is_empty())
 }

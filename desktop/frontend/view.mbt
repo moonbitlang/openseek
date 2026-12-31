@@ -2554,8 +2554,6 @@ fn view(
         terminal_html,
       ],
     ),
-    remove_device_dialog(dispatch, model),
-    delete_account_dialog(dispatch, model),
     delete_modal(
       locale=model.locale,
       dispatch,
@@ -2705,51 +2703,79 @@ fn ApiSettingsInput::custom_ready(model : ApiSettingsInput) -> Bool {
 }
 
 ///|
-fn api_setup_modal(
+fn Model::web_api_setup_open(self : Model) -> Bool {
+  self.api_setup.is_open() && !@mobile_shell.owns(ApiSetup)
+}
+
+///|
+fn api_setup_modal_contents(
+  modal~ : @modal.Modal,
   dispatch : @cmd.Emit[Msg],
-  input : ApiSettingsInput?,
+  model : ApiSettingsInput,
   provider_select : @html.Html,
 ) -> @html.Html {
-  @rui.dialog(
+  let title = model.setup_title()
+  let custom_ready = model.custom_ready()
+  @html.fragment([
+    @modal.header(@modal.title(modal~, title)),
+    @html.div(
+      class="setup-modal-form",
+      api_settings_rows(
+        dispatch,
+        model,
+        provider_select,
+        secondary_variant=Outline,
+      ),
+    ),
+    @modal.footer([
+      if custom_ready {
+        @rui.button(
+          variant=Default,
+          disabled=model.saving || model.custom_model is Some(_),
+          on_click=dispatch(FinishApiSetup),
+          shell_text(model.locale, DoneLabel),
+        )
+      } else {
+        @rui.button(
+          variant=Outline,
+          on_click=modal.close(),
+          shell_text(model.locale, NotNow),
+        )
+      },
+    ]),
+  ])
+}
+
+///|
+fn api_setup_dialog_modal(
+  state : @rabbita.Val[Model],
+  api : @rabbita.Val[ApiSettingsInput],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
     id="api-setup-dialog",
+    target=state.map(model => {
+      if model.web_api_setup_open() {
+        Some(())
+      } else {
+        None
+      }
+    }),
+    on_close=emit(DismissApiSetup),
+    on_open_sub=close => {
+      @dismiss.on_back("api-setup-dialog-back", level=TopLayer, _ => close)
+    },
     class="setup-modal dialog-size-medium",
-    show_close=false,
-    on_close=_ => dispatch(DismissApiSetup),
-    attrs=@html.Attrs::build().aria_labelledby("api-setup-title"),
-    input
-    .map(model => {
-      let title = model.setup_title()
-      let custom_ready = model.custom_ready()
-      [
-        @rui.dialog_header(@rui.dialog_title(id="api-setup-title", title)),
-        @html.div(
-          class="setup-modal-form",
-          api_settings_rows(
-            dispatch,
-            model,
-            provider_select,
-            secondary_variant=Outline,
-          ),
-        ),
-        @rui.dialog_footer([
-          if custom_ready {
-            @rui.button(
-              variant=Default,
-              disabled=model.saving || model.custom_model is Some(_),
-              on_click=dispatch(FinishApiSetup),
-              shell_text(model.locale, DoneLabel),
-            )
-          } else {
-            @rui.button(
-              variant=Outline,
-              on_click=@dialog.close("api-setup-dialog"),
-              shell_text(model.locale, NotNow),
-            )
-          },
-        ]),
-      ]
-    })
-    .unwrap_or([]),
+    children=(modal, _) => {
+      let provider_select = api_provider_select(
+        api,
+        emit,
+        id="setup-api-provider-select",
+      )
+      api.view2(provider_select, (input, provider_select) => {
+        api_setup_modal_contents(modal~, emit, input, provider_select)
+      })
+    },
   )
 }
 

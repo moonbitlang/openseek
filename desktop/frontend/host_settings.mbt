@@ -443,8 +443,8 @@ fn followup_behavior_patch(
 
 ///|
 /// Follow-ups once a status is `channel`'s mirror: for the focused host,
-/// refresh the balance or quota query. Native `<dialog>` state for the
-/// API-setup modal is reconciled from `Model::api_setup` in `sync_native_dialogs`.
+/// refresh the balance or quota query. The API-setup modal mounts directly
+/// from `Model::api_setup` via `ui/modal`.
 fn Model::settled(
   self : Model,
   dispatch : @cmd.Emit[Msg],

@@ -1,74 +1,136 @@
 ///|
-fn remove_device_dialog(dispatch : @cmd.Emit[Msg], model : Model) -> @html.Html {
-  let cancel = dispatch(Console(CancelRemoveDevice))
-  let title = @settings.text(model.locale, RemoveDevice)
-  @ui.confirmation_dialog(
+fn Model::web_remove_device_target(self : Model) -> String? {
+  if @mobile_shell.owns(DeviceDialogs) {
+    return None
+  }
+  match self.console.device_removal {
+    Confirming(name~, ..) => Some(name)
+    _ => None
+  }
+}
+
+///|
+fn remove_device_dialog_modal(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
     id="remove-device-dialog",
-    cancel_label=@settings.text(model.locale, Cancel),
-    confirm_label=title,
-    destructive=true,
-    on_cancel=cancel,
-    subject=@html.div(
-      match model.console.device_removal {
-        Confirming(name~, ..) => name
-        _ => ""
-      },
-    ),
-    Some({
-      title,
-      message: @settings.text(model.locale, RemoveDeviceWarning),
-      cancel: Run(cancel),
-      confirm: dispatch(Console(ConfirmRemoveDevice)),
-    }),
+    target=state.map(Model::web_remove_device_target),
+    on_close=emit(Console(CancelRemoveDevice)),
+    on_open_sub=close => {
+      @dismiss.on_back("remove-device-dialog-back", level=TopLayer, _ => close)
+    },
+    class="dialog-size-small confirmation-dialog",
+    children=(modal, name_val) => {
+      name_val.view2(locale, (name, locale) => {
+        let title = @settings.text(locale, RemoveDevice)
+        @html.fragment([
+          @modal.header(@modal.title(modal~, title)),
+          @html.div(name),
+          @html.div(@settings.text(locale, RemoveDeviceWarning)),
+          @modal.footer([
+            @rui.button(
+              variant=Outline,
+              on_click=modal.close(),
+              @settings.text(locale, Cancel),
+            ),
+            @rui.button(
+              variant=Destructive,
+              on_click=emit(Console(ConfirmRemoveDevice)),
+              title,
+            ),
+          ]),
+        ])
+      })
+    },
   )
 }
 
 ///|
-fn delete_account_dialog(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> @html.Html {
-  let locale = model.locale
-  let (login, error, deleting, cancel) = match model.account_controls.deletion {
-    Idle => (None, None, false, @cmd.none)
-    Confirming(login~, error~, ..) =>
-      (Some(login), error, false, dispatch(AccountDeletion(Cancel)))
-    Deleting(login~, ..) => (Some(login), None, true, @cmd.none)
+#derive(Eq)
+priv struct DeleteAccountDialogInput {
+  login : String
+  error : AccountDeleteError?
+  deleting : Bool
+}
+
+///|
+fn Model::web_delete_account_input(self : Model) -> DeleteAccountDialogInput? {
+  guard self.web_delete_account_open() else { return None }
+  match self.account_controls.deletion {
+    Idle => None
+    Confirming(login~, error~, ..) => Some({ login, error, deleting: false, })
+    Deleting(login~, ..) => Some({ login, error: None, deleting: true, })
   }
-  @ui.confirmation_dialog(
+}
+
+///|
+fn delete_account_dialog_modal(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  let target = state.map(Model::web_delete_account_input)
+  let dismissible = target.map(opt => {
+    match opt {
+      Some(input) => !input.deleting
+      None => true
+    }
+  })
+  @modal.view(
     id="delete-account-dialog",
-    cancel_label=@settings.text(locale, Cancel),
-    confirm_label=@settings.text(
-      locale,
-      if deleting {
-        DeletingAccount
-      } else {
-        DeleteAccount
-      },
-    ),
-    destructive=true,
-    cancel_disabled=deleting,
-    confirm_disabled=deleting,
-    on_cancel=cancel,
-    message_class="form-row-description",
-    subject=if login is Some(name) && !name.is_empty() {
-      @html.div(class="form-row-title", name)
-    } else {
-      @html.nothing
+    target~,
+    on_close=emit(AccountDeletion(Cancel)),
+    close_on_escape=dismissible,
+    close_on_backdrop=dismissible,
+    on_open_sub=close => {
+      @dismiss.on_back("delete-account-dialog-back", level=TopLayer, _ => close)
     },
-    error=if error is Some(failure) {
-      @ui.inline_error(failure.text(locale), announce=Alert)
-    } else {
-      @html.nothing
-    },
-    if login is None {
-      None
-    } else {
-      Some({
-        title: @settings.text(locale, DeleteAccount),
-        message: @settings.text(locale, DeleteAccountWarning),
-        cancel: Run(cancel),
-        confirm: dispatch(AccountDeletion(Confirm)),
+    class="dialog-size-small confirmation-dialog",
+    children=(modal, input_val) => {
+      input_val.view2(locale, (input, locale) => {
+        @html.fragment([
+          @modal.header(
+            @modal.title(modal~, @settings.text(locale, DeleteAccount)),
+          ),
+          if !input.login.is_empty() {
+            @html.div(class="form-row-title", input.login)
+          } else {
+            @html.nothing
+          },
+          @html.div(
+            class="form-row-description",
+            @settings.text(locale, DeleteAccountWarning),
+          ),
+          if input.error is Some(failure) {
+            @ui.inline_error(failure.text(locale), announce=Alert)
+          } else {
+            @html.nothing
+          },
+          @modal.footer([
+            @rui.button(
+              variant=Outline,
+              disabled=input.deleting,
+              on_click=modal.close(),
+              @settings.text(locale, Cancel),
+            ),
+            @rui.button(
+              variant=Destructive,
+              disabled=input.deleting,
+              on_click=emit(AccountDeletion(Confirm)),
+              @settings.text(
+                locale,
+                if input.deleting {
+                  DeletingAccount
+                } else {
+                  DeleteAccount
+                },
+              ),
+            ),
+          ]),
+        ])
       })
     },
   )

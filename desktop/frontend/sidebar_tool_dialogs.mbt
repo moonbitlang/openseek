@@ -76,6 +76,47 @@ fn Model::settings_connectors_visible(self : Model) -> Bool {
 }
 
 ///|
+#derive(Eq)
+priv enum SettingsSurface {
+  Closed
+  Hosted
+  Modal
+}
+
+///|
+fn Model::settings_surface(self : Model) -> SettingsSurface {
+  let incompatible = self.host_incompatible()
+  if incompatible && @mobile_shell.owns(Recovery) {
+    return Closed
+  }
+  if @mobile_shell.owns(SettingsNavigation) && !incompatible {
+    return if self.web_settings_dialog_open() ||
+      self.hosted_settings_section() is Some(_) {
+      Hosted
+    } else {
+      Closed
+    }
+  }
+  if self.web_settings_dialog_open() {
+    Modal
+  } else {
+    Closed
+  }
+}
+
+///|
+/// While a nested modal (delete confirmation, device removal, account
+/// deletion, keyboard shortcuts, or SSH) is stacked above Settings, Settings
+/// itself must not dismiss on Escape or backdrop gestures.
+fn Model::settings_modal_dismissible(self : Model) -> Bool {
+  !(self.delete_confirm is Open(_)) &&
+  self.web_remove_device_target() is None &&
+  !self.web_delete_account_open() &&
+  !self.keyboard_shortcuts_open &&
+  !self.ssh_modal_open
+}
+
+///|
 fn settings_dialog_view(
   state : @rabbita.Val[Model],
   device : @rabbita.Val[DeviceState?],
@@ -84,87 +125,73 @@ fn settings_dialog_view(
   ssh : @ssh.Ssh,
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
+  let surface = state.map(Model::settings_surface)
   let incompatible = device.map(dev => {
     dev is Some({ bridge: HostIncompatible, .. })
   })
-  let page = incompatible.switch_by(
-    incompatible => {
-      if incompatible {
-        sidebar_tool_host_gate(state, locale, emit)
-      } else {
-        settings_component(state, device, api, ssh, emit)
-      }
+  let dismissible = state.map(Model::settings_modal_dismissible)
+  let modal = @modal.view(
+    id="settings-dialog",
+    target=surface.map(s => if s is Modal { Some(()) } else { None }),
+    on_close=emit(CloseSettings),
+    close_on_escape=dismissible,
+    close_on_backdrop=dismissible,
+    on_open_sub=close => {
+      @dismiss.on_back("settings-dialog-back", level=TopLayer, _ => close)
     },
-    by=incompatible => incompatible.to_string(),
-  )
-  page.view5(
-    locale,
-    incompatible,
-    state.map(model => model.delete_confirm is Open(_)),
-    state.map(model => {
-      model.web_settings_dialog_open() ||
-      model.hosted_settings_section() is Some(_)
-    }),
-    (content, locale, incompatible, deleting, open) => {
-      if incompatible && @mobile_shell.owns(Recovery) {
-        return @html.nothing
-      }
-      if @mobile_shell.owns(SettingsNavigation) && !incompatible {
-        return if open {
-          hosted_tool_body(@settings.text(locale, Settings), content)
-        } else {
-          @html.nothing
-        }
-      }
-      @ui.management_dialog(
-        id="settings-dialog",
-        title=Some(@settings.text(locale, Settings)),
-        size=Large,
-        scroll=if incompatible { ScrollableBody } else { IndependentPanes },
-        close_label=shell_text(locale, DismissLabel),
-        // A model-driven dismissal removes this handler before closing the
-        // dialog. If the event arrives after a reopen, the dialog is open again.
-        on_close?=if open {
-          Some(
-            @cmd.Emit(_ => {
-              if @dom.document()
-                .get_element_by_id("settings-dialog")
-                .to_option()
-                is Some(node) &&
-                node.to_html_dialog_element() is Some(dialog) &&
-                !dialog.open() {
-                emit(CloseSettings)
-              } else {
-                @cmd.none
-              }
-            }),
-          )
-        } else {
-          None
-        },
-        attrs=@html.Attrs::build().on_submit(event => {
-          // Route the web close button through the same transition as
-          // native Close, before the browser can hide the dialog itself.
-          if !event.get_default_prevented() &&
-            event.target().to_element() is Some(form) &&
-            form.get_attribute("method") == Some("dialog") {
-            event.prevent_default()
-            emit(CloseSettings)
+    class="dialog-scroll-layout dialog-size-large dialog-surface",
+    children=(modal, _) => {
+      let page = incompatible.switch_by(
+        incompatible => {
+          if incompatible {
+            sidebar_tool_host_gate(state, locale, emit)
           } else {
-            @cmd.none
+            settings_component(state, device, api, ssh, emit)
           }
-        }),
-        on_cancel=emit(
-          if deleting {
-            CancelDeleteSession
-          } else {
-            CloseSettings
-          },
-        ),
-        content,
+        },
+        by=incompatible => incompatible.to_string(),
       )
+      page.view3(locale, incompatible, (content, locale, incompatible) => {
+        @html.fragment([
+          @modal.header([
+            @modal.title(modal~, @settings.text(locale, Settings)),
+            @modal.close_button(
+              modal~,
+              aria_label=shell_text(locale, DismissLabel),
+              title=shell_text(locale, DismissLabel),
+              @icons.icon(@icons.icon_close),
+            ),
+          ]),
+          @html.div(
+            class=if incompatible {
+              "dialog-scroll-body dialog-content"
+            } else {
+              "dialog-scroll-body dialog-pane-container"
+            },
+            content,
+          ),
+        ])
+      })
     },
   )
+  let hosted = surface
+    .map(s => s is Hosted)
+    .switch_by(
+      is_hosted => {
+        if is_hosted {
+          settings_component(state, device, api, ssh, emit).view2(locale, (
+            content,
+            locale,
+          ) => hosted_tool_body(@settings.text(locale, Settings), content))
+        } else {
+          @rabbita.Val::constant(@html.nothing)
+        }
+      },
+      by=is_hosted => is_hosted.to_string(),
+    )
+  modal.map2(hosted, (modal_html, hosted_html) => {
+    @html.fragment([modal_html, hosted_html])
+  })
 }
 
 ///|
