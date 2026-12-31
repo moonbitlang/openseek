@@ -1451,6 +1451,7 @@ async fn add_moonbit_path_for_native_engine(
     source~,
   )
   toolchain.apply_to_env(env)
+  @moonbit.apply_bundled_git_fallback(env, config.engine, source~)
   if @xlog.debug() is Some(event) {
     event
     ..write_object_begin()

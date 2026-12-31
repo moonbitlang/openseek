@@ -141,19 +141,22 @@ pub async fn apply_login_shell_env(executable : String) -> Unit {
 
 ///|
 /// Build the command an interactive terminal runs after its shell startup
-/// files have loaded, putting bin_dirs first on that session's path in the
-/// supplied order. One command carries the whole prefix so the terminal does
-/// not echo a separate environment update for every packaged tool directory.
-/// The command is shell-specific because changing the already-running desktop
-/// process cannot update a live prompt. Unknown shells return None instead of
-/// receiving syntax they may reject. A carriage return matches xterm's Enter
-/// key and works for both PTYs and Windows ConPTY.
+/// files have loaded, putting `bin_dirs` first on that session's path in the
+/// supplied order and restoring any `fallback_dirs` at the tail without
+/// duplicating them (so a profile that rebuilds `Path` or appends user tools
+/// keeps user tools ahead of bundled fallbacks). One command carries the whole
+/// update so the terminal does not echo a separate environment update for every
+/// packaged tool directory. The command is shell-specific because changing the
+/// already-running desktop process cannot update a live prompt. Unknown shells
+/// return None instead of receiving syntax they may reject. A carriage return
+/// matches xterm's Enter key and works for both PTYs and Windows ConPTY.
 pub fn path_prepend_command(
   shell_command : String,
   bin_dirs : Array[String],
+  fallback_dirs~ : Array[String] = [],
   windows~ : Bool,
 ) -> String? {
-  if bin_dirs.is_empty() {
+  if bin_dirs.is_empty() && fallback_dirs.is_empty() {
     return None
   }
   let shell = shell_command.to_lower()
@@ -163,41 +166,77 @@ pub fn path_prepend_command(
   }
   if shell_name is ("pwsh" | "pwsh.exe" | "powershell" | "powershell.exe") {
     let separator = if windows { ";" } else { ":" }
-    let quoted = (bin_dirs.join(separator) + separator).replace_all(
-      old="'",
-      new="''",
-    )
     // Environment names are case-sensitive outside Windows, where executable
     // lookup reads PATH rather than the separate Path variable.
     let path_name = if windows { "Path" } else { "PATH" }
-    return Some("$env:\{path_name} = '\{quoted}' + $env:\{path_name}\r")
+    if fallback_dirs.is_empty() {
+      let quoted = (bin_dirs.join(separator) + separator).replace_all(
+        old="'",
+        new="''",
+      )
+      return Some("$env:\{path_name} = '\{quoted}' + $env:\{path_name}\r")
+    }
+    let ps_quote = (dir : String) => "'\{dir.replace_all(old="'", new="''")}'"
+    let cmp = if windows { "-ine" } else { "-ne" }
+    let filter = [
+      for dir in fallback_dirs => "$_ \{cmp} \{ps_quote(dir)}"
+    ].join(" -and ")
+    let fallback_items = [
+      for dir in fallback_dirs => ps_quote(dir)
+    ].join(", ")
+    let kept = "@($env:\{path_name} -split '\{separator}' | Where-Object { $_ -and \{filter} })"
+    let combined = if bin_dirs.is_empty() {
+      "(\{kept} + @(\{fallback_items}))"
+    } else {
+      let prefix_items = [ for dir in bin_dirs => ps_quote(dir) ].join(", ")
+      "(@(\{prefix_items}) + \{kept} + @(\{fallback_items}))"
+    }
+    return Some("$env:\{path_name} = \{combined} -join '\{separator}'\r")
   }
   if windows {
     if shell_name is ("cmd" | "cmd.exe") {
-      return Some("set \"Path=\{bin_dirs.join(";")};%Path%\"\r")
+      if fallback_dirs.is_empty() {
+        return Some("set \"Path=\{bin_dirs.join(";")};%Path%\"\r")
+      }
+      let prefix = if bin_dirs.is_empty() {
+        ""
+      } else {
+        "\{bin_dirs.join(";")};"
+      }
+      if fallback_dirs.length() == 1 {
+        let fb = fallback_dirs[0]
+        return Some("set \"Path=\{prefix}%Path:;\{fb}=%;\{fb}\"\r")
+      }
+      return Some("set \"Path=\{prefix}%Path%;\{fallback_dirs.join(";")}\"\r")
     }
     return None
   }
   if shell_name == "fish" {
-    let quoted_dirs = [
-      for bin_dir in bin_dirs => {
-        let quoted = bin_dir
-          .replace_all(old="\\", new="\\\\")
-          .replace_all(old="'", new="\\'")
-        "'\{quoted}'"
-      }
-    ]
-    return Some("set -gx PATH \{quoted_dirs.join(" ")} $PATH\r")
+    let fish_quote = (dir : String) => {
+      let quoted = dir
+        .replace_all(old="\\", new="\\\\")
+        .replace_all(old="'", new="\\'")
+      "'\{quoted}'"
+    }
+    let parts : Array[String] = [ for dir in bin_dirs => fish_quote(dir) ]
+    parts.push("$PATH")
+    for dir in fallback_dirs {
+      parts.push(fish_quote(dir))
+    }
+    return Some("set -gx PATH \{parts.join(" ")}\r")
   }
-  let quoted_dirs = [
-    for bin_dir in bin_dirs => "'\{bin_dir.replace_all(old="'", new="'\\''")}'"
-  ]
+  let sh_quote = (dir : String) => "'\{dir.replace_all(old="'", new="'\\''")}'"
+  let parts : Array[String] = [ for dir in bin_dirs => sh_quote(dir) ]
+  parts.push("\"$PATH\"")
+  for dir in fallback_dirs {
+    parts.push(sh_quote(dir))
+  }
   if shell_name is ("csh" | "tcsh") {
-    return Some("setenv PATH \{quoted_dirs.join(":")}:\"$PATH\"\r")
+    return Some("setenv PATH \{parts.join(":")}\r")
   }
   if shell_name
     is ("sh" | "bash" | "zsh" | "dash" | "ash" | "ksh" | "mksh" | "yash") {
-    return Some("export PATH=\{quoted_dirs.join(":")}:\"$PATH\"\r")
+    return Some("export PATH=\{parts.join(":")}\r")
   }
   None
 }

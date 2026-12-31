@@ -33,3 +33,15 @@ pub async fn HostState::sync_bundled_share(self : HostState) -> Unit {
     .write_object_end()
   }
 }
+
+///|
+/// Append the bundled Windows MinGit `cmd` directory to the host process's
+/// `Path` as a fallback so host-side Git operations, worktrees, integrated
+/// terminals, and child processes work on machines without a system Git
+/// install while preserving precedence for any existing user Git.
+pub async fn HostState::apply_bundled_git_fallback(self : HostState) -> Unit {
+  @moonbit.apply_process_bundled_git_fallback(
+    self.engine,
+    source=self.resources.moonbit,
+  )
+}

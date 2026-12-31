@@ -12,6 +12,7 @@ pub async fn ApiState::start_services(
   self : ApiState,
   group : @async.TaskGroup,
 ) -> Unit {
+  self.host.apply_bundled_git_fallback()
   prepare_workspaces(self.manager)
   self.host.sync_bundled_share()
   self.connectors.attach(group)
