@@ -2411,13 +2411,13 @@ fn emit_on_behalf(
 /// A ServeEngine handle for tests, with every bookkeeping field at its spawn
 /// default. Adding a field to ServeEngine updates this one site instead of
 /// every test that needs a handle.
-#cfg(not(platform="windows"))
 fn test_serve_engine(
   session : String,
   writer : @process.WriteToProcess,
   process : @process.Process,
   sink : EventSink,
   phase~ : EnginePhase,
+  spec_key~ : String = "test",
   session_root? : @pathx.Absolute,
   follower? : SessionFollower,
   condemned~ : Bool = false,
@@ -2427,7 +2427,7 @@ fn test_serve_engine(
   {
     session_key: session,
     session_root,
-    spec_key: "test",
+    spec_key,
     id,
     engine_name: "openseek",
     model: "test",

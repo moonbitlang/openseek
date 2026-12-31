@@ -84,9 +84,6 @@ async fn fork_session_in(
     workspaces=manager.workspaces,
   )
   let workspace = scope.workspace
-  if !scope.standalone {
-    require_workspace_dir(workspace)
-  }
   let root = scope.root
   let store = @store.SessionStore(root.to_string())
   // A side chat joins its conversation's family, which another host
@@ -95,7 +92,7 @@ async fn fork_session_in(
   // holding it until the side chat exists means the move either takes the
   // side chat along or finds its conversation gone here first.
   let shared = if side_chat || scope.standalone {
-    Some(lock_archived_store(root))
+    Some(lock_archived_store(root, workspace~))
   } else {
     None
   }
@@ -394,41 +391,6 @@ async test "fork validates its request before spawning and releases its reader l
     error => raise error
   }
   assert_eq(invalid, Some("invalid session fork boundary"))
-}
-
-///|
-async test "fork refuses a deleted project directory without recreating it" {
-  let dir = @fs.tmpdir(prefix="openseek-fork-missing-")
-  defer @fs.remove(dir, recursive=true)
-  let root = @pathx.Path(dir).resolve()
-  let workspaces = @workspaces.Registry(home=root.join("home").to_path())
-  let project = root.join("project")
-  let workspace = attach_project_for_missing_test(workspaces, project)
-  let manager = new_engine_manager("unused", workspaces~)
-  @fs.remove(project.0, recursive=true)
-  for side_chat in [(None : Bool?), Some(true)] {
-    let mut created = false
-    let error = @test.expect_error_async(() => {
-      fork_session(
-        manager,
-        {
-          session: "source",
-          workspace,
-          through: 1,
-          model: "deepseek-flash",
-          source_title: "Source",
-          side_chat,
-        },
-        on_created=_ => created = true,
-        on_worktree_changed=(_, _) => (),
-      )
-    })
-    assert_true(
-      error is EngineError(message) && message.contains("does not exist"),
-    )
-    assert_false(created)
-    assert_false(@fs.exists(project.0))
-  }
 }
 
 ///|

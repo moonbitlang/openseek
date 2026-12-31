@@ -264,50 +264,56 @@ async test "export and import roundtrip restores canonical artifact/<name> and l
 }
 
 ///|
-async test "import refuses a deleted project directory without recreating it" {
-  let dir = @fs.tmpdir(prefix="openseek-import-missing-")
+async test "fork and import refuse a deleted project directory before creating records" {
+  let dir = @fs.tmpdir(prefix="openseek-placement-")
   defer @fs.remove(dir, recursive=true)
-  let root = @pathx.Path(dir).resolve()
-  let workspaces = @workspaces.Registry(home=root.join("home").to_path())
-  let project = root.join("target")
-  let workspace = attach_project_for_missing_test(workspaces, project)
-  let manager = new_engine_actor("unused", workspaces~).manager()
-  let session = @agent_session.Session(
-    SessionId("import-src"),
-    system_prompt="system",
-  ).append(User(UserMessage(Content([Text("hello")]))))
-  let events = StringBuilder()
-  events.write_string(
-    "{\"version\":1,\"id\":\"import-src\",\"system_prompt\":\"system\"}\n",
-  )
-  for event in session.events() {
-    events.write_string(ToJson::to_json(event).stringify() + "\n")
+  let (manager, workspace) = missing_project_fixture(dir)
+  let project = @pathx.Absolute::parse_resource_path(workspace)
+  @fs.remove(project.0)
+  let mut created = false
+  for side_chat in [(None : Bool?), Some(true)] {
+    let error = @test.expect_error_async(() => {
+      fork_session(
+        manager,
+        {
+          session: "source",
+          workspace,
+          through: 1,
+          model: "deepseek-flash",
+          source_title: "Source",
+          side_chat,
+        },
+        on_created=_ => created = true,
+        on_worktree_changed=(_, _) => (),
+      )
+    })
+    assert_true(
+      error is (EngineError(_) | @worktree.WorktreeError::WorktreeError(_)),
+    )
+    assert_false(created)
+    assert_false(@fs.exists(project.0))
   }
-  let exported = @viz_export.StandaloneExport("", "").json([
+  let text = @viz_export.StandaloneExport("", "").json([
     Session(
-      key="session-0",
-      id="import-src",
+      key="s",
+      id="source",
       root="/source/.openseek",
       root_label="source",
       is_marker=true,
       last_active=None,
       first_prompt="Exported",
-      events=events.to_string(),
+      events="{\"version\":1,\"id\":\"source\",\"system_prompt\":\"\"}\n",
     ),
   ])
-  @fs.remove(project.0, recursive=true)
-  let mut created = false
   let error = @test.expect_error_async(() => {
     import_session(
       manager,
-      { source: JsonFile(text=exported), workspace, worktree_of: None, },
+      { source: JsonFile(text~), workspace, worktree_of: None, },
       on_created=_ => created = true,
       on_worktree_changed=(_, _) => (),
     )
   })
-  assert_true(
-    error is EngineError(message) && message.contains("does not exist"),
-  )
+  assert_true(error is @worktree.WorktreeError::WorktreeError(_))
   assert_false(created)
   assert_false(@fs.exists(project.0))
 }

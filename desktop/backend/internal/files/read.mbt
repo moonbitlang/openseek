@@ -35,21 +35,10 @@ pub async fn materialize_semantic_selection(
     raise InvalidRequest("semantic selection is too large to materialize")
   }
   let root = @pathx.Absolute::parse_resource_path(payload.root)
-  let root_exists = @fsx.is_dir(root.to_path()) catch {
-    error =>
-      raise InvalidRequest("could not inspect workspace root \{root}: \{error}")
-  }
-  guard root_exists else {
-    raise InvalidRequest("workspace root \{root} does not exist")
-  }
   let relative_dir = ".openseek/agent-context/semantic-search"
   let dir = root.join(relative_dir)
-  @fs.mkdir(dir.to_string(), recursive=true) catch {
-    // `recursive=true` only creates missing parents; an existing artifact
-    // directory is the normal steady state. A file squatting on this path
-    // surfaces as the write below failing.
-    @os_error.OsError(AlreadyExists, ..) => ()
-    error => raise error
+  @fsx.ensure_dir(dir.to_path(), workspace=root) catch {
+    error => raise InvalidRequest("could not create \{dir}: \{error}")
   }
   let header : Json = {
     "version": Json(1),
@@ -209,7 +198,7 @@ async test "semantic selection materialization rejects path-shaped ids" {
 ///|
 async test "semantic selection materialization never replaces an old snapshot" {
   let dir = @fs.tmpdir(prefix="openseek-semantic-selection-retry-")
-  defer @fs.remove(dir, recursive=true)
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
   let root = @pathx.Path(@fs.realpath(dir))
     .to_absolute()
     .unwrap()
@@ -251,33 +240,13 @@ async test "semantic selection materialization never replaces an old snapshot" {
   assert_eq(@fs.read_text(first_path), first_content)
   let second_path = @pathx.Path(dir).join(second.path).to_string()
   assert_true(@fs.read_text(second_path).contains("inspect(second)"))
-}
-
-///|
-async test "semantic selection materialization refuses a deleted workspace root without recreating it" {
-  let dir = @fs.tmpdir(prefix="openseek-semantic-selection-missing-")
-  defer @fs.remove(dir, recursive=true)
-  let project = @pathx.Path(@fs.realpath(dir))
-    .to_absolute()
-    .unwrap()
-    .join("project")
-  @fsx.ensure_dir(project.to_path())
-  let root = project.to_uri_path().unwrap()
-  @fs.remove(project.0, recursive=true)
+  // Retrying the same selection after the checkout is gone must not restore it.
+  @fs.remove(dir, recursive=true)
   let error = @test.expect_error_async(() => {
-    materialize_semantic_selection({
-      root,
-      artifact_id: "semantic-search-missing",
-      patterns: [],
-      include_glob: "",
-      exclude_glob: "",
-      matches: [],
-    })
+    materialize_semantic_selection(payload)
   })
-  assert_true(
-    error is InvalidRequest(message) && message.contains("does not exist"),
-  )
-  assert_false(@fs.exists(project.0))
+  assert_true(error is InvalidRequest(_))
+  assert_false(@fs.exists(dir))
 }
 
 ///|

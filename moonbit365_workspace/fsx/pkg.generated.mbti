@@ -6,7 +6,7 @@ import {
 }
 
 // Values
-pub async fn ensure_dir(@pathx.Path) -> Unit
+pub async fn ensure_dir(@pathx.Path, workspace? : @pathx.Absolute) -> Unit
 
 pub async fn exists(@pathx.Path) -> Bool
 
@@ -20,7 +20,7 @@ pub async fn write_text(@pathx.Path, String) -> Unit
 
 // Types and methods
 type FileLock
-pub async fn FileLock::acquire(@pathx.Path) -> Self
+pub async fn FileLock::acquire(@pathx.Path, workspace? : @pathx.Absolute) -> Self
 pub fn FileLock::release(Self) -> Unit
 
 // Type aliases

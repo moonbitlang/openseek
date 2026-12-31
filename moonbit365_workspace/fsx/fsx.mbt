@@ -33,7 +33,28 @@ pub async fn is_dir(path : @pathx.Path) -> Bool {
 }
 
 ///|
-pub async fn ensure_dir(path : @pathx.Path) -> Unit {
+/// A host owns its metadata, never the workspace containing it. For paths
+/// inside a workspace, create one child at a time so even a concurrent
+/// rename cannot cause mkdir to recreate the workspace. External stores
+/// (including host state outside a checkout) keep recursive creation.
+pub async fn ensure_dir(
+  path : @pathx.Path,
+  workspace? : @pathx.Absolute,
+) -> Unit {
+  if workspace is Some(root) &&
+    path.to_absolute() is Some(dir) &&
+    dir.relative_to(root~) is Some(relative) {
+    if relative.is_root() {
+      guard is_dir(path) else { fail("\{path} is not a directory") }
+      return
+    }
+    let mut parent = root
+    for part in relative.0.split("/") {
+      parent = parent.join(part.to_owned())
+      @fs.mkdir(parent.0, allow_existing=true)
+    }
+    return
+  }
   @fs.mkdir(path.to_string(), recursive=true) catch {
     @os_error.OsError(AlreadyExists, ..) => ()
     error => raise error
