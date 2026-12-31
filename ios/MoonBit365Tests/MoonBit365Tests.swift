@@ -1740,7 +1740,7 @@ private let pageFixtureHTML = """
 
         let switcher = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.switcher" })
         let searchButton = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.search" })
-        let searchField = try XCTUnwrap(bar.subviews.compactMap { $0 as? UISearchTextField }.first { $0.accessibilityIdentifier == "workspace.searchField" })
+        let searchField = try XCTUnwrap(bar.subviews.compactMap { $0 as? UITextField }.first { $0.accessibilityIdentifier == "workspace.searchField" })
         let closeButton = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.close" })
         XCTAssertFalse(switcher.isHidden)
         XCTAssertFalse(searchButton.isHidden)
@@ -1865,7 +1865,7 @@ private let pageFixtureHTML = """
         let workspaceBar = controller.workspaceBar
         let switcher = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.switcher" })
         let searchButton = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.search" })
-        let searchField = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UISearchTextField }.first { $0.accessibilityIdentifier == "workspace.searchField" })
+        let searchField = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UITextField }.first { $0.accessibilityIdentifier == "workspace.searchField" })
         let closeButton = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.close" })
 
         func nativeWorkspaceBody() -> ConsoleWorkspaceBody? {

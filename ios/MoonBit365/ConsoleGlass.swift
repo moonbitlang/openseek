@@ -20,13 +20,40 @@ extension UIButton.Configuration {
         return config
     }
 
-    static func consolePlainIcon(_ systemName: String, pointSize: CGFloat = 16, weight: UIImage.SymbolWeight = .semibold) -> Self {
+    static func consolePlainIcon(_ systemName: String, pointSize: CGFloat = 15, weight: UIImage.SymbolWeight = .semibold) -> Self {
         let symbol = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
         var config = Self.plain()
         config.baseForegroundColor = .label
         config.contentInsets = .zero
         config.image = UIImage(systemName: systemName, withConfiguration: symbol)
         return config
+    }
+}
+
+extension UITextField {
+    static func makeConsoleSearchField(accessibilityIdentifier: String) -> UITextField {
+        let field = UITextField()
+        field.accessibilityIdentifier = accessibilityIdentifier
+        field.borderStyle = .none
+        field.backgroundColor = .clear
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.textColor = .label
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.returnKeyType = .search
+        field.clearButtonMode = .whileEditing
+
+        let iconConfig = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        let iconView = UIImageView(image: UIImage(systemName: "magnifyingglass", withConfiguration: iconConfig))
+        iconView.tintColor = .secondaryLabel
+        iconView.contentMode = .center
+        let leftContainer = UIView(frame: CGRect(x: 0, y: 0, width: 32, height: 36))
+        iconView.frame = CGRect(x: 6, y: 0, width: 22, height: 36)
+        leftContainer.addSubview(iconView)
+        field.leftView = leftContainer
+        field.leftViewMode = .always
+        return field
     }
 }
 

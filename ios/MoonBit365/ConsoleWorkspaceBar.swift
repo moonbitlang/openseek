@@ -103,14 +103,14 @@ struct ConsoleWorkspacePanel: Decodable {
     private let trailingBackdrop = ConsoleChatHeaderBackdrop()
     private let searchButton = UIButton(type: .system)
     private let searchBackdrop = ConsoleChatHeaderBackdrop()
-    private let searchField = UISearchTextField()
+    private let searchField = UITextField.makeConsoleSearchField(accessibilityIdentifier: "workspace.searchField")
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isHidden = true
         backgroundColor = .systemGroupedBackground
 
-        let backSymbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        let backSymbol = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
         backButton.configuration = .consoleIcon(UIImage(systemName: "chevron.backward", withConfiguration: backSymbol))
         backButton.accessibilityIdentifier = "workspace.close"
         backButton.translatesAutoresizingMaskIntoConstraints = false
@@ -131,7 +131,7 @@ struct ConsoleWorkspacePanel: Decodable {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
         trailingBackdrop.translatesAutoresizingMaskIntoConstraints = false
-        searchButton.configuration = .consolePlainIcon("magnifyingglass", pointSize: 16, weight: .medium)
+        searchButton.configuration = .consolePlainIcon("magnifyingglass", pointSize: 15, weight: .medium)
         searchButton.accessibilityIdentifier = "workspace.search"
         searchButton.translatesAutoresizingMaskIntoConstraints = false
         searchButton.addAction(UIAction { [weak self] _ in
@@ -140,13 +140,6 @@ struct ConsoleWorkspacePanel: Decodable {
         }, for: .primaryActionTriggered)
 
         searchBackdrop.translatesAutoresizingMaskIntoConstraints = false
-        searchField.accessibilityIdentifier = "workspace.searchField"
-        searchField.borderStyle = .none
-        searchField.backgroundColor = .clear
-        searchField.autocorrectionType = .no
-        searchField.autocapitalizationType = .none
-        searchField.returnKeyType = .search
-        searchField.clearButtonMode = .whileEditing
         searchField.delegate = self
         searchField.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
         searchField.translatesAutoresizingMaskIntoConstraints = false

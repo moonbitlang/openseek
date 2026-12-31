@@ -105,20 +105,21 @@ struct ConsoleDocument: Decodable {
         stack.translatesAutoresizingMaskIntoConstraints = false
         backdrop.contentView.addSubview(stack)
 
-        previousButton.setImage(UIImage(systemName: "chevron.left"), for: .normal)
+        let chevronConfig = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        previousButton.setImage(UIImage(systemName: "chevron.left", withConfiguration: chevronConfig), for: .normal)
         previousButton.tintColor = .label
         previousButton.addAction(UIAction { [weak self] _ in
             if let id = self?.paging?.previous.id { self?.onStep?(id) }
         }, for: .primaryActionTriggered)
 
         pageButton.tintColor = .label
-        pageButton.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
-        pageButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)
+        pageButton.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
+        pageButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         pageButton.addAction(UIAction { [weak self] _ in
             if let page = self?.paging { self?.onJump?(page) }
         }, for: .primaryActionTriggered)
 
-        nextButton.setImage(UIImage(systemName: "chevron.right"), for: .normal)
+        nextButton.setImage(UIImage(systemName: "chevron.right", withConfiguration: chevronConfig), for: .normal)
         nextButton.tintColor = .label
         nextButton.addAction(UIAction { [weak self] _ in
             if let id = self?.paging?.next.id { self?.onStep?(id) }
@@ -194,7 +195,7 @@ struct ConsoleDocument: Decodable {
     private let moreButton = UIButton(type: .system)
     private let loadingIndicator = UIActivityIndicatorView(style: .medium)
     private let searchBackdrop = ConsoleChatHeaderBackdrop()
-    private let field = UISearchTextField()
+    private let field = UITextField.makeConsoleSearchField(accessibilityIdentifier: "document.searchField")
     private let count = UILabel()
     private let stepBackdrop = ConsoleChatHeaderBackdrop()
     private let previousMatchButton = UIButton(type: .system)
@@ -216,7 +217,7 @@ struct ConsoleDocument: Decodable {
             backgroundColor = .systemBackground
         }
 
-        let backSymbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        let backSymbol = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
         closeButton.configuration = .consoleIcon(UIImage(systemName: "chevron.backward", withConfiguration: backSymbol))
         closeButton.accessibilityIdentifier = "document.close"
         closeButton.addAction(UIAction { [weak self] _ in
@@ -231,7 +232,7 @@ struct ConsoleDocument: Decodable {
         title.lineBreakMode = .byTruncatingMiddle
         title.accessibilityTraits = .header
 
-        searchButton.configuration = .consolePlainIcon("magnifyingglass", pointSize: 16, weight: .medium)
+        searchButton.configuration = .consolePlainIcon("magnifyingglass", pointSize: 15, weight: .medium)
         searchButton.accessibilityIdentifier = "document.search"
         searchButton.addAction(UIAction { [weak self] _ in
             self?.show(.searching)
@@ -243,13 +244,6 @@ struct ConsoleDocument: Decodable {
 
         loadingIndicator.hidesWhenStopped = true
 
-        field.accessibilityIdentifier = "document.searchField"
-        field.borderStyle = .none
-        field.backgroundColor = .clear
-        field.autocorrectionType = .no
-        field.autocapitalizationType = .none
-        field.returnKeyType = .search
-        field.clearButtonMode = .whileEditing
         field.delegate = self
         field.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
 
@@ -274,7 +268,7 @@ struct ConsoleDocument: Decodable {
             self.queue.enqueue(id)
         }, for: .primaryActionTriggered)
 
-        let doneSymbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        let doneSymbol = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
         doneSearchButton.configuration = .consoleIcon(UIImage(systemName: "checkmark", withConfiguration: doneSymbol))
         doneSearchButton.accessibilityIdentifier = "document.searchDone"
         doneSearchButton.accessibilityLabel = String(localized: "Done")
