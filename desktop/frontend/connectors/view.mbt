@@ -56,7 +56,7 @@ pub fn State::connect_view(
     return authorization_row("authorization:" + active, locale, auth).view(emit)
   }
   let error = match self.error {
-    Some(_) => self.error
+    Some(failure) => Some(failure.text(locale))
     None => server.bind(row => row.error)
   }
   let action = match (self.operation, server) {

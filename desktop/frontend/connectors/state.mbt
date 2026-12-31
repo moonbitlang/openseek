@@ -2,7 +2,7 @@
 #derive(Eq)
 priv enum Operation {
   Idle
-  Loading
+  Loading(cloud~ : Bool)
   Starting(String)
   Waiting(String, @protocol.ConnectorAuthorization)
   Changing(String)
@@ -15,7 +15,7 @@ struct State {
   loaded : Bool
   operation : Operation
   epoch : Int32
-  error : String?
+  error : @cloud_client.Failure?
 }
 
 ///|
@@ -36,6 +36,7 @@ pub(all) enum Msg {
   Disconnect(String)
   Cancel
   Poll(Int32, String, String)
+  Failed(Int32, @cloud_client.Failure)
   Received(Int32, String?, @protocol.ConnectorReply)
 }
 
@@ -95,30 +96,49 @@ fn[P : ToJson] Target::send(
   payload : P,
   id? : String,
 ) -> @cmd.Cmd {
-  @cmd.perform(reply => emit(Received(epoch, id, reply)), () => {
-    try {
+  @cmd.attempt(
+    (result : Result[@protocol.ConnectorReply, Error]) => {
+      match result {
+        Ok(reply) => emit(Received(epoch, id, reply))
+        Err(@cloud_client.RequestError(error)) => emit(Failed(epoch, error))
+        Err(error) =>
+          emit(Failed(epoch, RemoteMessage(@interop.bridge_error_text(error))))
+      }
+    },
+    () => {
       match self {
         Host(channel) => @interop.bridge_request(channel, command, payload)
-        Cloud(token) =>
-          @json.from_json(
+        Cloud(token) => {
+          async fn fetch() -> Json {
             @cloud_client.request(
               @cloud_client.cloud_origin,
               "/v1/me/connectors/" + path,
               Post,
               token~,
               body=payload.to_json(),
-            ),
-          )
-      }
-    } catch {
-      error =>
-        {
-          connectors: [],
-          authorization: None,
-          error: Some(@interop.bridge_error_text(error)),
+            )
+          }
+          let data = if id is None {
+            @async.with_timeout(
+              15_000,
+              fetch,
+              error=@cloud_client.RequestError(Unreachable),
+            )
+          } else {
+            fetch()
+          }
+          @json.from_json(data)
         }
-    }
-  })
+      }
+    },
+  )
+}
+
+///|
+// Starting an action advances the epoch, superseding the background list.
+fn State::can_change(self : State) -> Bool {
+  self.operation is Idle ||
+  (self.operation is Loading(cloud=true) && !self.rows.is_empty())
 }
 
 ///|
@@ -137,11 +157,16 @@ pub fn update(
       let epoch = state.epoch + 1
       (
         request(emit, List, epoch, target~),
-        { ..state, epoch, operation: Loading, error: None, },
+        {
+          ..state,
+          epoch,
+          operation: Loading(cloud=target is Cloud(_)),
+          error: None,
+        },
       )
     }
     Connect(id) | Disconnect(id) => {
-      guard state.operation is Idle else { return (@cmd.none, state) }
+      guard state.can_change() else { return (@cmd.none, state) }
       let epoch = state.epoch + 1
       let (operation, progress) : (Request, Operation) = if msg is Connect(_) {
         (Connect(id), Starting(id))
@@ -169,10 +194,17 @@ pub fn update(
       }
       (request(emit, Poll(id, attempt), epoch, target~), state)
     }
+    Failed(epoch, error) => {
+      guard epoch == state.epoch else { return (@cmd.none, state) }
+      (@cmd.none, { ..state, operation: Idle, error: Some(error), })
+    }
     Received(epoch, id, reply) => {
       guard epoch == state.epoch else { return (@cmd.none, state) }
       if reply.error is Some(error) {
-        return (@cmd.none, { ..state, operation: Idle, error: Some(error), })
+        return (
+          @cmd.none,
+          { ..state, operation: Idle, error: Some(RemoteMessage(error)), },
+        )
       }
       let rows = @vector.from_array(reply.connectors)
       if reply.authorization is Some(authorization) && id is Some(id) {
