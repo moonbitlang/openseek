@@ -239,6 +239,48 @@ test "a declined schedule change keeps the draft and explains why" {
 }
 
 ///|
+test "native schedule navigation cancels the draft before dismissing the list" {
+  let dispatch = test_dispatch()
+  let (_, list) = update(dispatch, OpenSchedules, integrated_cloud_model())
+  fn controls(model : Model) {
+    model.schedules.native_form(model.locale, [], model.schedule_selector())
+  }
+  let (_, editor) = update(
+    dispatch,
+    controls(list).resolve("new", None).unwrap(),
+    list,
+  )
+  let form = controls(editor)
+  assert_true(form.resolve("save", None) is Some(SchedulePage(Save(false))))
+  assert_true(form.resolve("saveRun", None) is Some(SchedulePage(Save(true))))
+  let (_, once) = update(
+    dispatch,
+    form.resolve("timing:once", None).unwrap(),
+    editor,
+  )
+  assert_true(once.schedules.form is Some({ once: true, .. }))
+  let (_, repeat) = update(
+    dispatch,
+    controls(once).resolve("timing:every", None).unwrap(),
+    once,
+  )
+  assert_true(repeat.schedules.form is Some({ once: false, .. }))
+  let (_, cancelled) = update(
+    dispatch,
+    controls(repeat).resolve("close", None).unwrap(),
+    repeat,
+  )
+  assert_true(cancelled.schedules_dialog_open)
+  assert_true(cancelled.schedules.form is None)
+  let (_, closed) = update(
+    dispatch,
+    controls(cancelled).resolve("close", None).unwrap(),
+    cancelled,
+  )
+  assert_false(closed.schedules_dialog_open)
+}
+
+///|
 test "schedule location follows the picker across refreshes without changing the conversation" {
   let dispatch = test_dispatch()
   let base = integrated_cloud_model()

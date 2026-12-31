@@ -33,6 +33,7 @@ internal fun ConsoleTopBar(
     trailing: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
+    titleContent: (@Composable () -> Unit)? = null,
     belowTitle: @Composable () -> Unit = {},
 ) {
     Surface(
@@ -51,7 +52,7 @@ internal fun ConsoleTopBar(
                 content = {
                     Row { leading() }
                     Row { trailing() }
-                    Text(
+                    if (titleContent != null) titleContent() else Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,

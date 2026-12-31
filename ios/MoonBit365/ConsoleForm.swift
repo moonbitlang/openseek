@@ -96,7 +96,7 @@ struct ConsoleOptionMenu: View {
     var more: ConsoleToolPage.Item?
     private var selected: ConsoleSettingsAppearance.Option? { options.first(where: \.selected) }
 
-    private var picker: some View {
+    var picker: some View {
         Picker(selection: Binding(get: { selected?.id },
                                   set: { if let id = $0 { select(id) } })) {
             ForEach(options) { option in

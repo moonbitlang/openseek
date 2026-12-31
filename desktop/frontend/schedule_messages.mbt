@@ -29,13 +29,20 @@ priv enum UiMessage {
   ScheduleLabel
   EveryLabel
   OnceIn
+  RepeatLabel
+  OnceOnly
+  IntervalLabel
+  DelayLabel
   MinutesLabel
   TimeoutMinutes
+  TimeoutLabel
   ModelLabel
   ModelDescription
   ModelPlaceholder
   DetailsSection
   ExecutionSection
+  ExecutionTime
+  AdvancedSettings
   SchedulesSection
   BackLabel
   NamePlaceholder
@@ -44,6 +51,8 @@ priv enum UiMessage {
   SaveSchedule
   CancelLabel
   EmptySchedules
+  NoSchedules
+  ScheduleHint
   OnceLabel
   NextLabel
   CreditPauseStatus
@@ -238,6 +247,26 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, OnceIn) => "延迟执行一次"
     (TraditionalChinese, OnceIn) => "延遲執行一次"
     (Japanese, OnceIn) => "指定時間後に一度実行"
+    (English, RepeatLabel) => "Repeat"
+    (Spanish, RepeatLabel) => "Repetir"
+    (SimplifiedChinese, RepeatLabel) => "重复执行"
+    (TraditionalChinese, RepeatLabel) => "重複執行"
+    (Japanese, RepeatLabel) => "繰り返し"
+    (English, OnceOnly) => "Once"
+    (Spanish, OnceOnly) => "Una vez"
+    (SimplifiedChinese, OnceOnly) => "仅执行一次"
+    (TraditionalChinese, OnceOnly) => "僅執行一次"
+    (Japanese, OnceOnly) => "1 回のみ"
+    (English, IntervalLabel) => "Interval"
+    (Spanish, IntervalLabel) => "Intervalo"
+    (SimplifiedChinese, IntervalLabel) => "执行间隔"
+    (TraditionalChinese, IntervalLabel) => "執行間隔"
+    (Japanese, IntervalLabel) => "実行間隔"
+    (English, DelayLabel) => "Delay"
+    (Spanish, DelayLabel) => "Retraso"
+    (SimplifiedChinese, DelayLabel) => "延迟时间"
+    (TraditionalChinese, DelayLabel) => "延遲時間"
+    (Japanese, DelayLabel) => "実行までの時間"
     (English, MinutesLabel) => "Minutes"
     (Spanish, MinutesLabel) => "Minutos"
     (SimplifiedChinese, MinutesLabel) => "分钟"
@@ -248,6 +277,11 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, TimeoutMinutes) => "超时时间（分钟）"
     (TraditionalChinese, TimeoutMinutes) => "逾時時間（分鐘）"
     (Japanese, TimeoutMinutes) => "タイムアウト（分）"
+    (English, TimeoutLabel) => "Timeout"
+    (Spanish, TimeoutLabel) => "Tiempo límite"
+    (SimplifiedChinese, TimeoutLabel) => "超时"
+    (TraditionalChinese, TimeoutLabel) => "逾時"
+    (Japanese, TimeoutLabel) => "タイムアウト"
     (English, ModelLabel) => "Model"
     (Spanish, ModelLabel) => "Modelo"
     (SimplifiedChinese, ModelLabel) => "模型"
@@ -277,6 +311,16 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, ExecutionSection) => "计划与限制"
     (TraditionalChinese, ExecutionSection) => "計劃與限制"
     (Japanese, ExecutionSection) => "スケジュールと制限"
+    (English, ExecutionTime) => "Timing"
+    (Spanish, ExecutionTime) => "Cuándo ejecutar"
+    (SimplifiedChinese, ExecutionTime) => "执行时间"
+    (TraditionalChinese, ExecutionTime) => "執行時間"
+    (Japanese, ExecutionTime) => "実行タイミング"
+    (English, AdvancedSettings) => "Advanced settings"
+    (Spanish, AdvancedSettings) => "Ajustes avanzados"
+    (SimplifiedChinese, AdvancedSettings) => "高级设置"
+    (TraditionalChinese, AdvancedSettings) => "進階設定"
+    (Japanese, AdvancedSettings) => "詳細設定"
     (English, SchedulesSection) => "Schedules"
     (Spanish, SchedulesSection) => "Programaciones"
     (SimplifiedChinese, SchedulesSection) => "定时计划"
@@ -317,6 +361,21 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (SimplifiedChinese, CancelLabel) => "取消"
     (TraditionalChinese, CancelLabel) => "取消"
     (Japanese, CancelLabel) => "キャンセル"
+    (English, NoSchedules) => "No schedules yet"
+    (Spanish, NoSchedules) => "Aún no hay programaciones"
+    (SimplifiedChinese, NoSchedules) => "还没有定时计划"
+    (TraditionalChinese, NoSchedules) => "還沒有定時計劃"
+    (Japanese, NoSchedules) => "スケジュールはまだありません"
+    (English, ScheduleHint) =>
+      "Run a task once after a delay or repeat it at a regular interval."
+    (Spanish, ScheduleHint) =>
+      "Ejecuta una tarea una sola vez o a intervalos regulares."
+    (SimplifiedChinese, ScheduleHint) =>
+      "可以让任务定期执行，或只执行一次。"
+    (TraditionalChinese, ScheduleHint) =>
+      "可以讓任務定期執行，或只執行一次。"
+    (Japanese, ScheduleHint) =>
+      "タスクを定期的に、または一度だけ実行できます。"
     (English, EmptySchedules) =>
       "No schedules yet. Create one to run tasks later or on a schedule."
     (Spanish, EmptySchedules) =>
