@@ -1273,8 +1273,73 @@
    diffs with the shared Office/PDF native toolbar experience). Never render a
    file-tree or TOC sidebar while viewing a document on mobile. */
 :root[data-seekmoon-mobile-shell~="workspacePanel"] :is(.editor-tabsbar, .explorer-tabs),
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .workspace-search > :is(.search-query-row, .search-code-patterns, .search-pattern-repair-status, .search-details, .search-toolbar),
+:root[data-seekmoon-mobile-shell~="workspacePanel"] :is(.review-changes-section > .review-section-header, .git-graph-resize-handle, .git-graph-section),
+:root[data-seekmoon-mobile-shell~="workspacePanel"] :is(.editor-resize-handle, .tree-resize-handle),
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .editor:not(.native-document).tree-open .viewer-stack,
 html[data-document-toolbar] .editor.native-document :is(.moonbit-viewer-markdown-toc, .file-tree-pane) {
   display: none !important;
+}
+
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .editor:not(.native-document) .file-tree-pane {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  border: 0 !important;
+}
+
+:root[data-seekmoon-mobile-shell~="workspacePanel"] :is(#review-git-layout, .review-changes-section) {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+:root[data-seekmoon-mobile-shell~="workspacePanel"] #review-changes-body {
+  display: block !important;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .file-tree.search-inventory {
+  overflow-y: auto;
+}
+
+:root[data-seekmoon-mobile-shell~="workspacePanel"] :is(.workspace-search, .workspace-search .search-results) {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .mobile-search-files {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--color-border-subtle);
+  padding-bottom: var(--space-2);
+}
+
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .mobile-search-files + .workspace-search:has(.search-empty:not(.error)) {
+  display: none;
+}
+
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .mobile-search-file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--space-2) var(--space-5);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .mobile-search-file-row:active,
+:root[data-seekmoon-mobile-shell~="workspacePanel"] .mobile-search-file-row:hover {
+  background: var(--color-hover-subtle);
 }
 
 html[data-document-toolbar] .editor.native-document.tree-open .viewer-stack {

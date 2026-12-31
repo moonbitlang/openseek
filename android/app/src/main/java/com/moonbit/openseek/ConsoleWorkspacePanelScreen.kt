@@ -4,6 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,11 +14,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.json.JSONException
@@ -34,6 +47,13 @@ internal data class WorkspaceTab(
     val active: Boolean, val closeable: Boolean, val closeAction: String?,
 )
 
+internal data class WorkspaceSearch(
+    val id: String,
+    val placeholder: String,
+    val value: String,
+    val submit: FormControl,
+)
+
 internal data class WorkspaceConfirmation(val title: String, val message: String, val actions: List<FormControl>)
 
 internal data class WorkspacePanelState(
@@ -41,6 +61,8 @@ internal data class WorkspacePanelState(
     val tabs: List<WorkspaceTab>, val launcher: List<FormControl>, val contentForm: FormPage?,
     val confirmation: WorkspaceConfirmation?,
     val section: WorkspaceTabKind? = null,
+    val badge: String? = null,
+    val search: WorkspaceSearch? = null,
 ) {
     val activeSection: WorkspaceTabKind
         get() = section
@@ -55,6 +77,15 @@ internal data class WorkspacePanelState(
             val token = id("token")
             val content = getJSONArray("content")
             val section = if (has("section")) nullableText("section")?.let(WorkspaceTabKind::decode) else null
+            val badge = if (has("badge")) nullableText("badge")?.takeIf { it.isNotEmpty() } else null
+            val search = if (has("search")) optionalObject("search")?.let { s ->
+                WorkspaceSearch(
+                    id = s.id(),
+                    placeholder = s.text("placeholder"),
+                    value = s.text("value"),
+                    submit = s.getJSONObject("submit").overlayControl(),
+                )
+            } else null
             WorkspacePanelState(
                 token = token, title = text("title"), close = getJSONObject("close").overlayControl(),
                 tabs = objects("tabs") { tab ->
@@ -71,6 +102,8 @@ internal data class WorkspacePanelState(
                     WorkspaceConfirmation(dialog.text("title"), dialog.text("message"), dialog.objects("actions") { it.overlayControl() })
                 },
                 section = section,
+                badge = badge,
+                search = search,
             )
         }
     }
@@ -96,6 +129,7 @@ internal inline fun <T> decodeSurfaceSnapshot(data: JSONObject?, decode: JSONObj
 internal fun ConsoleWorkspacePanelOverlay(
     state: WorkspacePanelState,
     instanceKey: String,
+    editFailures: Int = 0,
     onEdit: (id: String, value: String) -> Unit,
     onAction: (id: String) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -105,7 +139,10 @@ internal fun ConsoleWorkspacePanelOverlay(
     val toolbar: @Composable () -> Unit = {
         ConsoleWorkspaceTopBar(
             state = state,
+            instanceKey = instanceKey,
+            editFailures = editFailures,
             controlsEnabled = !webOverlay,
+            onEdit = onEdit,
             onAction = onAction,
             contentModifier = webBarModifier
                 ?: Modifier.windowInsetsPadding(
@@ -131,16 +168,52 @@ internal fun ConsoleWorkspacePanelOverlay(
 @Composable
 private fun ConsoleWorkspaceTopBar(
     state: WorkspacePanelState,
+    instanceKey: String,
+    editFailures: Int,
     controlsEnabled: Boolean,
+    onEdit: (String, String) -> Unit,
     onAction: (String) -> Unit,
     contentModifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val active = state.activeSection
     val isSearch = active == WorkspaceTabKind.SEARCH
+    val search = state.search
     val sections = remember(state.launcher) { state.launcher.filter { it.id != "search" } }
     val searchControl = remember(state.launcher) { state.launcher.firstOrNull { it.id == "search" } }
     val displayTitle = state.title.ifEmpty { stringResource(R.string.workspace_panel) }
+    val currentOnEdit by rememberUpdatedState(onEdit)
+    val currentOnAction by rememberUpdatedState(onAction)
+    val focusManager = LocalFocusManager.current
+    val searchFocusRequester = remember { FocusRequester() }
+    var searchValue by remember(instanceKey) {
+        val initial = search?.value.orEmpty()
+        mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
+    }
+    var lastSentSearch by remember(instanceKey) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(editFailures) {
+        if (editFailures > 0) {
+            lastSentSearch = null
+            val remote = search?.value.orEmpty()
+            searchValue = TextFieldValue(remote, TextRange(remote.length))
+        }
+    }
+
+    LaunchedEffect(search?.value) {
+        val remote = search?.value ?: return@LaunchedEffect
+        if (lastSentSearch != null && lastSentSearch != remote) return@LaunchedEffect
+        lastSentSearch = null
+        if (searchValue.text != remote) {
+            searchValue = searchValue.copy(text = remote, selection = TextRange(remote.length))
+        }
+    }
+
+    LaunchedEffect(isSearch, search != null) {
+        if (isSearch && search != null && controlsEnabled) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
 
     Surface(
         color = ConsoleTheme.colors.groupedBackground,
@@ -152,60 +225,163 @@ private fun ConsoleWorkspaceTopBar(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 .then(contentModifier),
         ) {
-            Layout(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 4.dp),
-                content = {
-                    Row {
-                        ConsoleBarButton(
-                            icon = R.drawable.ic_arrow_back,
-                            description = state.close.label.ifEmpty { stringResource(R.string.back) },
-                            onClick = { onAction(state.close.id) },
-                            enabled = controlsEnabled && state.close.enabled,
-                        )
-                    }
-                    Row {
-                        if (!isSearch && searchControl != null) {
-                            ConsoleBarButton(
-                                icon = R.drawable.ic_search,
-                                description = searchControl.label,
-                                onClick = { onAction(searchControl.id) },
-                                enabled = controlsEnabled && searchControl.enabled,
+            // Strictly single-row 48dp header: section switcher swaps in-place with workspace search.
+            if (isSearch && search != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(start = 4.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ConsoleBarButton(
+                        icon = R.drawable.ic_arrow_back,
+                        description = state.close.label.ifEmpty { stringResource(R.string.back) },
+                        onClick = { currentOnAction(state.close.id) },
+                        enabled = controlsEnabled && state.close.enabled,
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.surfaceContainerHigh,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 12.dp, end = if (searchValue.text.isNotEmpty()) 4.dp else 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_search),
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
                             )
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (searchValue.text.isEmpty() && search.placeholder.isNotEmpty()) {
+                                    Text(
+                                        text = search.placeholder,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchValue,
+                                    onValueChange = { next ->
+                                        val changed = next.text != searchValue.text
+                                        searchValue = next
+                                        if (changed) {
+                                            lastSentSearch = next.text
+                                            currentOnEdit(search.id, next.text)
+                                        }
+                                    },
+                                    enabled = controlsEnabled,
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                                    cursorBrush = SolidColor(colors.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onSearch = {
+                                            if (search.submit.enabled) currentOnAction(search.submit.id)
+                                            focusManager.clearFocus()
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(searchFocusRequester)
+                                        .semantics { contentDescription = search.placeholder },
+                                )
+                            }
+                            if (controlsEnabled && searchValue.text.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button) {
+                                            searchValue = TextFieldValue()
+                                            lastSentSearch = ""
+                                            currentOnEdit(search.id, "")
+                                            runCatching { searchFocusRequester.requestFocus() }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_close),
+                                        contentDescription = stringResource(R.string.clear_search),
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
                         }
                     }
-                    if (isSearch || sections.isEmpty()) {
-                        Text(
-                            text = displayTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        WorkspaceSectionSwitcher(
-                            title = displayTitle,
-                            active = active,
-                            controls = sections,
-                            enabled = controlsEnabled,
-                            onAction = onAction,
-                        )
+                }
+            } else {
+                Layout(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 4.dp),
+                    content = {
+                        Row {
+                            ConsoleBarButton(
+                                icon = R.drawable.ic_arrow_back,
+                                description = state.close.label.ifEmpty { stringResource(R.string.back) },
+                                onClick = { currentOnAction(state.close.id) },
+                                enabled = controlsEnabled && state.close.enabled,
+                            )
+                        }
+                        Row {
+                            if (!isSearch && searchControl != null) {
+                                ConsoleBarButton(
+                                    icon = R.drawable.ic_search,
+                                    description = searchControl.label,
+                                    onClick = { currentOnAction(searchControl.id) },
+                                    enabled = controlsEnabled && searchControl.enabled,
+                                )
+                            }
+                        }
+                        if (isSearch || sections.isEmpty()) {
+                            Text(
+                                text = displayTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            WorkspaceSectionSwitcher(
+                                title = displayTitle,
+                                badge = state.badge,
+                                active = active,
+                                controls = sections,
+                                enabled = controlsEnabled,
+                                onAction = currentOnAction,
+                            )
+                        }
+                    },
+                ) { children, constraints ->
+                    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                    val start = children[0].measure(loose)
+                    val end = children[1].measure(loose)
+                    val width = constraints.maxWidth
+                    val inset = maxOf(start.width, end.width) + 4.dp.roundToPx()
+                    val center = children[2].measure(loose.copy(maxWidth = (width - 2 * inset).coerceAtLeast(0)))
+                    val height = maxOf(constraints.minHeight, start.height, end.height, center.height)
+                    layout(width, height) {
+                        start.placeRelative(0, (height - start.height) / 2)
+                        end.placeRelative(width - end.width, (height - end.height) / 2)
+                        center.placeRelative((width - center.width) / 2, (height - center.height) / 2)
                     }
-                },
-            ) { children, constraints ->
-                val loose = constraints.copy(minWidth = 0, minHeight = 0)
-                val start = children[0].measure(loose)
-                val end = children[1].measure(loose)
-                val width = constraints.maxWidth
-                val inset = maxOf(start.width, end.width) + 4.dp.roundToPx()
-                val center = children[2].measure(loose.copy(maxWidth = (width - 2 * inset).coerceAtLeast(0)))
-                val height = maxOf(constraints.minHeight, start.height, end.height, center.height)
-                layout(width, height) {
-                    start.placeRelative(0, (height - start.height) / 2)
-                    end.placeRelative(width - end.width, (height - end.height) / 2)
-                    center.placeRelative((width - center.width) / 2, (height - center.height) / 2)
                 }
             }
             HorizontalDivider(color = colors.outlineVariant)
@@ -214,8 +390,28 @@ private fun ConsoleWorkspaceTopBar(
 }
 
 @Composable
+private fun WorkspaceBadgePill(text: String) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.primary,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+    }
+}
+
+@Composable
 private fun WorkspaceSectionSwitcher(
     title: String,
+    badge: String?,
     active: WorkspaceTabKind,
     controls: List<FormControl>,
     enabled: Boolean,
@@ -223,6 +419,7 @@ private fun WorkspaceSectionSwitcher(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val activeId = active.name.lowercase()
+    val displayBadge = badge ?: controls.firstOrNull { it.selected || it.id == activeId }?.badge
     Box {
         Row(
             modifier = Modifier
@@ -231,7 +428,7 @@ private fun WorkspaceSectionSwitcher(
                 .heightIn(min = 40.dp)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Text(
                 text = title,
@@ -241,6 +438,9 @@ private fun WorkspaceSectionSwitcher(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
+            if (!displayBadge.isNullOrEmpty()) {
+                WorkspaceBadgePill(displayBadge)
+            }
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
@@ -251,6 +451,7 @@ private fun WorkspaceSectionSwitcher(
         ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             for (control in controls) {
                 val isSelected = control.selected || control.id == activeId
+                val itemBadge = control.badge
                 ConsoleMenuItem(
                     text = {
                         Text(
@@ -267,14 +468,24 @@ private fun WorkspaceSectionSwitcher(
                         "workflows" -> R.drawable.ic_grid
                         else -> null
                     },
-                    trailingIcon = if (isSelected) {
+                    trailingIcon = if (!itemBadge.isNullOrEmpty() || isSelected) {
                         {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_check),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (!itemBadge.isNullOrEmpty()) {
+                                    WorkspaceBadgePill(itemBadge)
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_check),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
                         }
                     } else null,
                     onClick = {

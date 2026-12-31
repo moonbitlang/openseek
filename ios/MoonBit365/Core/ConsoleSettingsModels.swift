@@ -13,13 +13,22 @@ enum ConsoleSettings {
         let kind: Kind
         let enabled: Bool
         let selected: Bool?
+        let badge: String?
 
-        init(id: String, label: String, kind: Kind, enabled: Bool, selected: Bool? = nil) {
+        init(
+            id: String,
+            label: String,
+            kind: Kind,
+            enabled: Bool,
+            selected: Bool? = nil,
+            badge: String? = nil
+        ) {
             self.id = id
             self.label = label
             self.kind = kind
             self.enabled = enabled
             self.selected = selected
+            self.badge = badge
         }
 
         var danger: Bool { kind == .destructive }

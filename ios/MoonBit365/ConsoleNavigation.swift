@@ -22,6 +22,8 @@ import WebKit
         presentation?.kind == Presentation.Kind.none
     }
     private var menuButton: UIButton?
+    private var chatHeaderBackdrop: ConsoleChatHeaderBackdrop?
+    private var chatWorkspaceButton: ConsoleChatWorkspaceButton?
     private var chatActionsButton: ConsoleChatActionsButton?
     private var chatHeader: ChatHeaderMenu?
     private var workspacePanel: ConsoleWorkspacePanel?
@@ -82,9 +84,9 @@ import WebKit
             self?.parent?.workspaceBar.setDocumentBarVisible(self?.parent?.documentBar.isHidden == false)
             self?.syncToolbarWebLayout()
         }
-        parent.workspaceBar.send = { [weak self] token, id, done in
+        parent.workspaceBar.send = { [weak self] token, id, value, done in
             guard let self else { done(false); return }
-            sendControl(.workspacePanel, token: token, id: id, completion: done)
+            sendControl(.workspacePanel, token: token, id: id, value: value, completion: done)
         }
         parent.workspaceBar.onVisibilityChanged = { [weak self] in
             self?.syncToolbarWebLayout()
@@ -93,6 +95,20 @@ import WebKit
             let button = ConsoleMenuButton(action: UIAction { [weak self] _ in self?.openNavigation() })
             container.addSubview(button)
             menuButton = button
+            let headerBackdrop = ConsoleChatHeaderBackdrop()
+            container.addSubview(headerBackdrop)
+            chatHeaderBackdrop = headerBackdrop
+            let workspaceButton = ConsoleChatWorkspaceButton(action: UIAction { [weak self] _ in
+                guard let self, let menu = self.chatHeader,
+                      let panel = menu.actions.first(where: { $0.id == "panel" }),
+                      self.drawer == nil, self.conversationExposed,
+                      self.chatWorkspaceButton?.isHidden == false,
+                      self.parent?.awaitingDocumentCommit == false,
+                      let web = self.web, Console.isPage(web.url) else { return }
+                self.sendControl(.chatHeader, token: menu.token, id: panel.id)
+            })
+            container.addSubview(workspaceButton)
+            chatWorkspaceButton = workspaceButton
             let actionsButton = ConsoleChatActionsButton()
             container.addSubview(actionsButton)
             chatActionsButton = actionsButton
@@ -162,6 +178,8 @@ import WebKit
         notifications?.overrideUserInterfaceStyle = style
         contextMenu?.overrideUserInterfaceStyle = style
         menuButton?.overrideUserInterfaceStyle = style
+        chatHeaderBackdrop?.overrideUserInterfaceStyle = style
+        chatWorkspaceButton?.overrideUserInterfaceStyle = style
         chatActionsButton?.overrideUserInterfaceStyle = style
         skillsBar?.overrideUserInterfaceStyle = style
         toolScreen?.overrideUserInterfaceStyle = style
@@ -466,13 +484,35 @@ extension ConsoleNavigation {
         }
         edge.isEnabled = showChat && model != nil && welcome == nil
         menuButton?.isHidden = model == nil || welcome != nil || !showChat
-        chatActionsButton?.isHidden = chatHeader?.actions.isEmpty != false || welcome != nil || !showChat
+        let hasActions = chatHeader?.actions.isEmpty == false && welcome == nil && showChat
+        let panelAction = chatHeader?.actions.first { $0.id == "panel" }
+        let hasWorkspace = hasActions && panelAction != nil
+        chatHeaderBackdrop?.isHidden = !hasActions
+        chatHeaderBackdrop?.showsDivider = hasWorkspace
+        chatWorkspaceButton?.isHidden = !hasWorkspace
+        if let panelAction {
+            chatWorkspaceButton?.accessibilityLabel = panelAction.title
+        }
+        chatActionsButton?.isHidden = !hasActions
         let size = ConsoleNavigator.headerButtonSize
         let frame = CGRect(x: 12, y: ConsoleNavigator.headerTopInset, width: size, height: size)
         menuButton?.frame = web.convert(frame, to: menuButton?.superview)
-        let actionsX = max(12 + size + 8, web.bounds.width - 12 - size)
-        let actionsFrame = CGRect(x: actionsX, y: ConsoleNavigator.headerTopInset, width: size, height: size)
-        chatActionsButton?.frame = web.convert(actionsFrame, to: chatActionsButton?.superview)
+        if hasWorkspace {
+            let slotWidth = size - 2
+            let capsuleWidth = slotWidth * 2
+            let capsuleX = max(12 + size + 8, web.bounds.width - 12 - capsuleWidth)
+            let capsuleFrame = CGRect(x: capsuleX, y: ConsoleNavigator.headerTopInset, width: capsuleWidth, height: size)
+            let workspaceFrame = CGRect(x: capsuleX, y: ConsoleNavigator.headerTopInset, width: slotWidth, height: size)
+            let actionsFrame = CGRect(x: capsuleX + slotWidth, y: ConsoleNavigator.headerTopInset, width: slotWidth, height: size)
+            chatHeaderBackdrop?.frame = web.convert(capsuleFrame, to: chatHeaderBackdrop?.superview)
+            chatWorkspaceButton?.frame = web.convert(workspaceFrame, to: chatWorkspaceButton?.superview)
+            chatActionsButton?.frame = web.convert(actionsFrame, to: chatActionsButton?.superview)
+        } else {
+            let actionsX = max(12 + size + 8, web.bounds.width - 12 - size)
+            let actionsFrame = CGRect(x: actionsX, y: ConsoleNavigator.headerTopInset, width: size, height: size)
+            chatHeaderBackdrop?.frame = web.convert(actionsFrame, to: chatHeaderBackdrop?.superview)
+            chatActionsButton?.frame = web.convert(actionsFrame, to: chatActionsButton?.superview)
+        }
     }
 
     // Keep the chat viewport stable. Only the workspace and document surfaces need

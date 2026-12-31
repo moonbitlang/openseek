@@ -315,9 +315,15 @@ test "workspace panel tracks active section selection, domestic GitHub gate, and
   )
 
   let (_, search) = update(dispatch, ExplorerRequested(ExplorerSearch), changes)
-  assert_eq(
-    search.native_workspace_panel().unwrap().fields["section"],
-    Json::string("search"),
+  let search_panel = search.native_workspace_panel().unwrap()
+  assert_eq(search_panel.fields["section"], Json::string("search"))
+  assert_true(
+    search_panel.fields["search"]
+    is { "id": String("searchQuery"), "placeholder": String(_), .. },
+  )
+  assert_true(
+    search_panel.form.resolve("searchQuery", Some("touch-action"))
+    is Some(FileEditor(Search(_))),
   )
   let (_, from_search_file) = open_editor_resource(dispatch, search, path, None)
   assert_true(from_search_file.dock_state().active is Some(File(_)))

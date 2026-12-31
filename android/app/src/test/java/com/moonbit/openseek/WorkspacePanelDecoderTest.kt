@@ -68,18 +68,48 @@ class WorkspacePanelDecoderTest {
 
     @Test fun decodesActiveSectionAndSelectedLauncherControls() {
         val state = requireNotNull(WorkspacePanelState.decode(JSONObject("""{
-            "token":"w2","presentationId":"panel-2","title":"Changes","section":"changes","close":$close,
+            "token":"w2","presentationId":"panel-2","title":"Changes","section":"changes","badge":"3","close":$close,
             "tabs":[],
             "launcher":[
                 {"id":"files","label":"Files","enabled":true,"kind":"button"},
-                {"id":"changes","label":"Changes","enabled":true,"kind":"button","selected":true},
+                {"id":"changes","label":"Changes","enabled":true,"kind":"button","selected":true,"badge":"3"},
                 {"id":"search","label":"Search","enabled":true,"kind":"button"}
             ],
+            "search":null,
             "content":[],"confirmation":null
         }""")))
         assertEquals(WorkspaceTabKind.CHANGES, state.section)
         assertEquals(WorkspaceTabKind.CHANGES, state.activeSection)
+        assertEquals("3", state.badge)
+        assertEquals("3", state.launcher[1].badge)
+        assertNull(state.search)
         assertEquals(listOf(false, true, false), state.launcher.map { it.selected })
+
+        val searchState = requireNotNull(WorkspacePanelState.decode(JSONObject("""{
+            "token":"w3","presentationId":"panel-2","title":"Search","section":"search","close":$close,
+            "tabs":[],
+            "launcher":[
+                {"id":"files","label":"Files","enabled":true,"kind":"button"},
+                {"id":"search","label":"Search","enabled":true,"kind":"button","selected":true}
+            ],
+            "search":{
+                "id":"searchQuery",
+                "placeholder":"Search files or code…",
+                "value":"ConsoleWorkspace",
+                "submit":${button("searchSubmit", "Search")}
+            },
+            "content":[],"confirmation":null
+        }""")))
+        assertEquals(WorkspaceTabKind.SEARCH, searchState.activeSection)
+        assertEquals(
+            WorkspaceSearch(
+                id = "searchQuery",
+                placeholder = "Search files or code…",
+                value = "ConsoleWorkspace",
+                submit = FormControl("searchSubmit", "Search", true, false),
+            ),
+            searchState.search,
+        )
     }
 
     private fun inline(kind: String, fields: String) = InlineSurfaceState.decode(JSONObject("""{

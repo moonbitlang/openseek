@@ -583,7 +583,16 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         shell.workspacePanel?.let {
-                            ConsoleWorkspacePanelOverlay(it, instance, edit, action, shell::openLink, webBar, target.webOverlay)
+                            ConsoleWorkspacePanelOverlay(
+                                state = it,
+                                instanceKey = instance,
+                                editFailures = shell.editFailureCount,
+                                onEdit = edit,
+                                onAction = action,
+                                onOpenUrl = shell::openLink,
+                                webBarModifier = webBar,
+                                webOverlay = target.webOverlay,
+                            )
                         }
                     }
                     shell.workspaceConfirmation?.let { dialog -> WorkspaceConfirmationDialog(dialog, action) }

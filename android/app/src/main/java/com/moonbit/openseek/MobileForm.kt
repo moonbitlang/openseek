@@ -8,6 +8,7 @@ internal data class FormControl(
     val enabled: Boolean,
     val danger: Boolean,
     val selected: Boolean = false,
+    val badge: String? = null,
 )
 internal data class FormOption(val id: String, val label: String, val selected: Boolean)
 internal enum class FormFieldInput { TEXT, SEARCH, NUMBER, URL, MULTILINE, PASSWORD }

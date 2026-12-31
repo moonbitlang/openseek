@@ -77,22 +77,25 @@ pub fn[A] Form::control(
   enabled~ : Bool = true,
   danger~ : Bool = false,
   selected~ : Bool = false,
+  badge~ : String = "",
 ) -> Json {
   if enabled {
     self.actions[id] = action
   }
   let kind = if danger { "destructive" } else { "button" }
-  if selected {
-    {
-      "id": id,
-      "label": label,
-      "enabled": enabled,
-      "kind": kind,
-      "selected": true,
-    }
-  } else {
-    { "id": id, "label": label, "enabled": enabled, "kind": kind }
+  let fields : Map[String, Json] = {
+    "id": Json::string(id),
+    "label": Json::string(label),
+    "enabled": Json::boolean(enabled),
+    "kind": Json::string(kind),
   }
+  if selected {
+    fields["selected"] = Json::boolean(true)
+  }
+  if !badge.is_empty() {
+    fields["badge"] = Json::string(badge)
+  }
+  Json::object(fields)
 }
 
 ///|

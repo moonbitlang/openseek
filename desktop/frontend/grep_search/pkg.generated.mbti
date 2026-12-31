@@ -107,6 +107,7 @@ pub fn State::empty() -> Self
 pub fn State::explorer_view(locale? : @i18n.Locale, Self, Input, @cmd.Emit[Msg], (String, @common.Range) -> @cmd.Cmd) -> @html.Html
 pub fn State::handle(Self, Msg, Input) -> Self
 pub fn State::park(Self) -> Self
+pub fn State::query(Self) -> String
 pub fn State::reset_checkout(Self, text_only? : Bool) -> Self
 pub fn State::selected_semantic_reference(Self, String) -> @mention_context.SemanticSearchReference?
 pub fn State::subscription(Self, Input, @cmd.Emit[Msg]) -> @sub.Sub

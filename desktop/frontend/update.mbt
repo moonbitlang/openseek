@@ -907,7 +907,13 @@ fn open_explorer(
   )
   // Opening the picker hides the focused launcher. Hand focus to the panel
   // first; inventory-specific commands can then focus their own input.
-  (@cmd.batch([focus_dock_after_render(), cmd]), { ..next, file_panel, })
+  let focus_cmd = if mode is ExplorerSearch &&
+    @mobile_shell.owns(WorkspacePanel) {
+    @cmd.none
+  } else {
+    focus_dock_after_render()
+  }
+  (@cmd.batch([focus_cmd, cmd]), { ..next, file_panel, })
 }
 
 ///|

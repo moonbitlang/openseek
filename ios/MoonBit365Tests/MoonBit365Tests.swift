@@ -1717,9 +1717,9 @@ private let pageFixtureHTML = """
 
     func testWorkspaceBarSwitchesSectionsAndSuppressesBehindDocumentBar() throws {
         let bar = ConsoleWorkspaceBar(frame: CGRect(x: 0, y: 0, width: 393, height: ConsoleWorkspaceBar.barHeight))
-        var dispatched: [(String, String)] = []
-        bar.send = { token, id, done in
-            dispatched.append((token, id))
+        var dispatched: [(String, String, String?)] = []
+        bar.send = { token, id, value, done in
+            dispatched.append((token, id, value))
             done(true)
         }
         let filesPayload = Data("""
@@ -1727,10 +1727,11 @@ private let pageFixtureHTML = """
              "close":{"id":"close","label":"返回","enabled":true,"kind":"button"},
              "launcher":[
                {"id":"files","label":"文件","enabled":true,"kind":"button","selected":true},
-               {"id":"changes","label":"更改","enabled":true,"kind":"button"},
+               {"id":"changes","label":"更改","enabled":true,"kind":"button","badge":"3"},
                {"id":"search","label":"搜索","enabled":true,"kind":"button"},
                {"id":"github","label":"GitHub","enabled":true,"kind":"button"}
              ],
+             "search":null,
              "content":[],"confirmation":null}
             """.utf8)
         let filesPanel = try JSONDecoder().decode(ConsoleWorkspacePanel.self, from: filesPayload)
@@ -1739,18 +1740,22 @@ private let pageFixtureHTML = """
 
         let switcher = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.switcher" })
         let searchButton = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.search" })
+        let searchField = try XCTUnwrap(bar.subviews.compactMap { $0 as? UISearchTextField }.first { $0.accessibilityIdentifier == "workspace.searchField" })
         let closeButton = try XCTUnwrap(bar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.close" })
         XCTAssertFalse(switcher.isHidden)
         XCTAssertFalse(searchButton.isHidden)
+        XCTAssertTrue(searchField.isHidden)
 
         let menuItems = try XCTUnwrap(switcher.menu?.children.compactMap { $0 as? UIAction })
         XCTAssertEqual(menuItems.map(\.identifier.rawValue), ["files", "changes", "github"])
         XCTAssertEqual(menuItems.first { $0.identifier.rawValue == "files" }?.state, .on)
         XCTAssertEqual(menuItems.first { $0.identifier.rawValue == "changes" }?.state, .off)
+        XCTAssertEqual(menuItems.first { $0.identifier.rawValue == "changes" }?.title, "更改 (3)")
 
         searchButton.sendActions(for: .primaryActionTriggered)
         XCTAssertEqual(dispatched.last?.0, "ws-1")
         XCTAssertEqual(dispatched.last?.1, "search")
+        XCTAssertNil(dispatched.last?.2)
 
         let searchPayload = Data("""
             {"token":"ws-2","title":"搜索","section":"search",
@@ -1759,12 +1764,32 @@ private let pageFixtureHTML = """
                {"id":"files","label":"文件","enabled":true,"kind":"button"},
                {"id":"search","label":"搜索","enabled":true,"kind":"button","selected":true}
              ],
+             "search":{
+               "id":"searchQuery",
+               "placeholder":"搜索工作区文件名或代码…",
+               "value":"",
+               "submit":{"id":"searchSubmit","label":"搜索","enabled":true,"kind":"button"}
+             },
              "content":[],"confirmation":null}
             """.utf8)
         let searchPanel = try JSONDecoder().decode(ConsoleWorkspacePanel.self, from: searchPayload)
         bar.apply(searchPanel, documentBarVisible: false)
         XCTAssertTrue(switcher.isHidden)
         XCTAssertTrue(searchButton.isHidden)
+        XCTAssertFalse(searchField.isHidden)
+        XCTAssertEqual(searchField.placeholder, "搜索工作区文件名或代码…")
+
+        searchField.text = "README"
+        searchField.sendActions(for: .editingChanged)
+        XCTAssertEqual(dispatched.last?.0, "ws-2")
+        XCTAssertEqual(dispatched.last?.1, "searchQuery")
+        XCTAssertEqual(dispatched.last?.2, "README")
+
+        _ = bar.textFieldShouldReturn(searchField)
+        XCTAssertEqual(dispatched.last?.0, "ws-2")
+        XCTAssertEqual(dispatched.last?.1, "searchSubmit")
+        XCTAssertNil(dispatched.last?.2)
+
         closeButton.sendActions(for: .primaryActionTriggered)
         XCTAssertEqual(dispatched.last?.0, "ws-2")
         XCTAssertEqual(dispatched.last?.1, "close")
@@ -1825,25 +1850,27 @@ private let pageFixtureHTML = """
         defer { window.rootViewController = nil; window.isHidden = true; previous?.makeKey() }
 
         try await waitForFrontend(web, at: route)
+        let workspaceQuickButton = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleChatWorkspaceButton }.first)
         let actionsButton = try XCTUnwrap(controller.conversationView.subviews.compactMap { $0 as? ConsoleChatActionsButton }.first)
         func menuActions() -> [UIAction] {
             actionsButton.menu?.children.compactMap { $0 as? UIAction } ?? []
         }
-        try await waitUntil("chat actions menu ready") {
-            !actionsButton.isHidden && !controller.composer.isHidden && menuActions().first?.identifier.rawValue == "panel"
+        try await waitUntil("chat header workspace button and actions menu ready") {
+            !workspaceQuickButton.isHidden && !actionsButton.isHidden && !controller.composer.isHidden &&
+                menuActions().first?.identifier.rawValue == "panel"
         }
-        let panelAction = try XCTUnwrap(menuActions().first)
-        XCTAssertEqual(panelAction.title, "Project files")
-        actionsButton.sendAction(panelAction)
+        XCTAssertEqual(workspaceQuickButton.accessibilityLabel, "Project files")
+        workspaceQuickButton.sendActions(for: .primaryActionTriggered)
 
         let workspaceBar = controller.workspaceBar
         let switcher = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.switcher" })
         let searchButton = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.search" })
+        let searchField = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UISearchTextField }.first { $0.accessibilityIdentifier == "workspace.searchField" })
         let closeButton = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.close" })
 
         try await waitUntil("workspace panel open") {
-            !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden &&
-                actionsButton.isHidden && controller.composer.isHidden
+            !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden && searchField.isHidden &&
+                workspaceQuickButton.isHidden && actionsButton.isHidden && controller.composer.isHidden
         }
         try await waitForPageCondition(
             "document.querySelector('#workspace-file-tree')?.innerText?.includes('README.md') && !document.querySelector('.explorer-tabs')",
@@ -1866,18 +1893,21 @@ private let pageFixtureHTML = """
         }
 
         searchButton.sendActions(for: .primaryActionTriggered)
-        try await waitUntil("workspace search mode") {
-            !workspaceBar.isHidden && switcher.isHidden && searchButton.isHidden
+        try await waitUntil("workspace search mode shows inline search field") {
+            !workspaceBar.isHidden && switcher.isHidden && searchButton.isHidden && !searchField.isHidden
         }
+        try await waitForPageCondition(
+            "getComputedStyle(document.querySelector('.workspace-search .search-query-row')).display === 'none'",
+            in: web, named: "desktop multi-row search form hidden under native workspace search bar")
 
         closeButton.sendActions(for: .primaryActionTriggered)
         try await waitUntil("return from search to files") {
-            !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden
+            !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden && searchField.isHidden
         }
 
         closeButton.sendActions(for: .primaryActionTriggered)
         try await waitUntil("return from workspace to chat") {
-            workspaceBar.isHidden && !actionsButton.isHidden && !controller.composer.isHidden
+            workspaceBar.isHidden && !workspaceQuickButton.isHidden && !actionsButton.isHidden && !controller.composer.isHidden
         }
     }
 

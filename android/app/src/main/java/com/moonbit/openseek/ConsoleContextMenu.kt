@@ -29,6 +29,7 @@ internal fun JSONObject.overlayControl() = FormControl(
         else -> error("Unknown overlay control")
     },
     selected = if (has("selected") && !isNull("selected")) bool("selected") else false,
+    badge = if (has("badge") && !isNull("badge")) text("badge").takeIf { it.isNotEmpty() } else null,
 )
 
 internal data class ContextMenuPanel(

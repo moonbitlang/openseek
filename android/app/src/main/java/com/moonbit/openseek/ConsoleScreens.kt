@@ -346,6 +346,7 @@ internal fun ChatTopBar(
     onAction: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val panelAction = actions.firstOrNull { it.id == "panel" }
     Surface(
         color = backgroundColor,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -376,13 +377,22 @@ internal fun ChatTopBar(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
+                    textAlign = if (panelAction != null) TextAlign.Start else TextAlign.Center,
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 8.dp),
                 )
             } else {
                 Spacer(Modifier.weight(1f))
+            }
+            if (panelAction != null) {
+                IconButton(onClick = { onAction(panelAction.id) }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_folder_outline),
+                        contentDescription = stringResource(R.string.workspace_panel),
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
             }
             if (actions.isNotEmpty()) {
                 ChatActionsMenu(actions = actions, onAction = onAction)

@@ -39,11 +39,75 @@ final class ConsoleMenuButton: UIButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 }
 
+final class ConsoleChatHeaderBackdrop: UIVisualEffectView {
+    private let divider = UIView()
+
+    var showsDivider = false {
+        didSet { divider.isHidden = !showsDivider }
+    }
+
+    init() {
+        if #available(iOS 26.0, *) {
+            super.init(effect: UIGlassEffect(style: .regular))
+            cornerConfiguration = .capsule()
+        } else {
+            super.init(effect: UIBlurEffect(style: .systemChromeMaterial))
+            clipsToBounds = true
+            layer.borderWidth = 0.5
+            layer.borderColor = UIColor.separator.cgColor
+        }
+        isUserInteractionEnabled = false
+        isHidden = true
+        divider.backgroundColor = UIColor.separator.withAlphaComponent(0.45)
+        divider.isHidden = true
+        contentView.addSubview(divider)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if #unavailable(iOS 26.0) {
+            layer.cornerRadius = bounds.height / 2
+        }
+        let pixel = 1 / max(traitCollection.displayScale, 1)
+        let dividerHeight: CGFloat = 18
+        divider.frame = CGRect(
+            x: floor(bounds.midX),
+            y: (bounds.height - dividerHeight) / 2,
+            width: pixel,
+            height: dividerHeight
+        )
+    }
+}
+
+final class ConsoleChatWorkspaceButton: UIButton {
+    init(action: UIAction) {
+        super.init(frame: .zero)
+        let symbol = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        var config = UIButton.Configuration.plain()
+        config.baseForegroundColor = .label
+        config.contentInsets = .zero
+        config.image = UIImage(systemName: "folder", withConfiguration: symbol)
+        configuration = config
+        accessibilityIdentifier = "conversation.workspace"
+        accessibilityLabel = String(localized: "Workspace")
+        isHidden = true
+        addAction(action, for: .primaryActionTriggered)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+}
+
 final class ConsoleChatActionsButton: UIButton {
     init() {
         super.init(frame: .zero)
         let symbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        configuration = .consoleIcon(UIImage(systemName: "ellipsis", withConfiguration: symbol))
+        var config = UIButton.Configuration.plain()
+        config.baseForegroundColor = .label
+        config.contentInsets = .zero
+        config.image = UIImage(systemName: "ellipsis", withConfiguration: symbol)
+        configuration = config
         accessibilityIdentifier = "conversation.actions"
         accessibilityLabel = String(localized: "Conversation actions")
         showsMenuAsPrimaryAction = true

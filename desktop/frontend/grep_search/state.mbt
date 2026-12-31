@@ -38,6 +38,11 @@ fn fresh_page() -> Page {
 }
 
 ///|
+pub fn State::query(self : State) -> String {
+  self.page.text.query
+}
+
+///|
 /// Retire every query/result derived from the outgoing checkout. The monotonic
 /// generation deliberately survives the reset so an A -> B -> A transition
 /// cannot make an old reply current again, while the armed Search mode and its
@@ -152,7 +157,7 @@ pub fn State::handle(self : State, msg : Msg, input : Input) -> State {
   match msg {
     QueryChanged(query) =>
       self.schedule(
-        { ..page, text: { ..page.text, query, }, },
+        { ..page, mode: Text, text: { ..page.text, query, }, },
         input,
         immediate=false,
       )

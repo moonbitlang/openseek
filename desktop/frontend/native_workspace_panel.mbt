@@ -353,6 +353,17 @@ test "native job output caps UTF-8 bytes without splitting supplementary charact
 }
 
 ///|
+fn native_workspace_search_placeholder(locale : @i18n.Locale) -> String {
+  match locale {
+    English => "Search files or code…"
+    Spanish => "Buscar archivos o código…"
+    SimplifiedChinese => "搜索工作区文件名或代码…"
+    TraditionalChinese => "搜尋工作區檔案或程式碼…"
+    Japanese => "ファイル名またはコードを検索…"
+  }
+}
+
+///|
 fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
   guard self.file_panel_visible() else { return None }
   let locale = self.locale
@@ -388,6 +399,11 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
       "closeAction": close,
     })
   }
+  let changes_badge = match self.file_panel.changes {
+    ChangeListReady(repository=true, files~, ..) if !files.is_empty() =>
+      Some(files.length().to_string())
+    _ => None
+  }
   let launcher : Array[Json] = []
   for
     (kind, action) in [
@@ -412,8 +428,33 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
         workspace_label(locale, kind),
         action,
         selected=active_kind == kind,
+        badge=if kind == "changes" { changes_badge.unwrap_or("") } else { "" },
       ),
     )
+  }
+  let search : Json = if active_kind == "search" &&
+    file_ctx(self).root() is Some(_) {
+    form.register_edit("searchQuery", query => {
+      FileEditor(Search(@grep_search.QueryChanged(query)))
+    })
+    let submit = form.control(
+      "searchSubmit",
+      workspace_label(locale, "search"),
+      FileEditor(Search(@grep_search.Submit)),
+    )
+    {
+      "id": "searchQuery",
+      "placeholder": native_workspace_search_placeholder(locale),
+      "value": self.file_panel.search.query(),
+      "submit": submit,
+    }
+  } else {
+    Json::null()
+  }
+  let badge = if active_kind == "changes" && changes_badge is Some(count) {
+    Json::string(count)
+  } else {
+    Json::null()
   }
   match dock.active {
     Some(Github) => native_github(form, self.github, locale)
@@ -439,6 +480,8 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
     fields: {
       "title": Json::string(title),
       "section": Json::string(active_kind),
+      "badge": badge,
+      "search": search,
       "close": close,
       "tabs": Json::array(tabs),
       "launcher": Json::array(launcher),

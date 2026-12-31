@@ -3778,13 +3778,23 @@ fn update_inner(
       match mode {
         ExplorerFiles => (search_highlight_cmd, selected)
         ExplorerSearch =>
-          (
-            @cmd.batch([
-              search_highlight_cmd,
-              @grep_search.focus_query_after_render(),
-            ]),
-            selected,
-          )
+          if @mobile_shell.owns(WorkspacePanel) {
+            let (index_cmd, selected) = update(
+              dispatch,
+              EnsureFileIndex,
+              selected,
+              ctx,
+            )
+            (@cmd.batch([search_highlight_cmd, index_cmd]), selected)
+          } else {
+            (
+              @cmd.batch([
+                search_highlight_cmd,
+                @grep_search.focus_query_after_render(),
+              ]),
+              selected,
+            )
+          }
         ExplorerChanges => {
           let (changes_cmd, selected) = if already_selected ||
             selected.changes is ChangeListIdle ||
