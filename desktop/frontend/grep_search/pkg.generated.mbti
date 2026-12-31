@@ -35,6 +35,24 @@ pub(all) struct Input {
 pub fn Input::Input(model~ : String, thinking~ : @protocol.Thinking?, owner~ : @interop.ConversationKey, root~ : @common.Uri?) -> Self
 pub fn Input::cloud(owner~ : @interop.ConversationIdentity, access~ : @cloud_client.Access, root~ : @common.Uri) -> Self
 
+#derive(Eq)
+pub struct MobileSearchHit {
+  path : String
+  line : Int32
+  snippet : String
+  range : @common.Range
+}
+
+#derive(Eq)
+pub struct MobileSearchSnapshot {
+  query : String
+  loading : Bool
+  error : String?
+  match_count : Int32
+  file_count : Int32
+  hits : Array[MobileSearchHit]
+}
+
 #derive(Eq, @debug.Debug)
 type Mode
 
@@ -106,6 +124,7 @@ pub fn State::editor_highlights(Self, String) -> EditorHighlights?
 pub fn State::empty() -> Self
 pub fn State::explorer_view(locale? : @i18n.Locale, Self, Input, @cmd.Emit[Msg], (String, @common.Range) -> @cmd.Cmd) -> @html.Html
 pub fn State::handle(Self, Msg, Input) -> Self
+pub fn State::mobile_snapshot(Self, locale? : @i18n.Locale) -> MobileSearchSnapshot
 pub fn State::park(Self) -> Self
 pub fn State::query(Self) -> String
 pub fn State::reset_checkout(Self, text_only? : Bool) -> Self

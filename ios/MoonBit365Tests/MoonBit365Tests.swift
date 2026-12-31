@@ -1868,37 +1868,34 @@ private let pageFixtureHTML = """
         let searchField = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UISearchTextField }.first { $0.accessibilityIdentifier == "workspace.searchField" })
         let closeButton = try XCTUnwrap(workspaceBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "workspace.close" })
 
-        try await waitUntil("workspace panel open") {
-            !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden && searchField.isHidden &&
-                workspaceQuickButton.isHidden && actionsButton.isHidden && controller.composer.isHidden
+        func nativeWorkspaceBody() -> ConsoleWorkspaceBody? {
+            controller.children.compactMap { ($0 as? UIHostingController<ConsoleWorkspaceBody>)?.rootView }.first
         }
-        try await waitForPageCondition(
-            "document.querySelector('#workspace-file-tree')?.innerText?.includes('README.md') && !document.querySelector('.explorer-tabs')",
-            in: web, named: "workspace file tree without redundant explorer tab strip")
-
-        _ = try await web.evaluateJavaScript("""
-            document.getElementById('workspace-tree-README.md')?.click();
-            true
-            """)
+        try await waitUntil("workspace panel open with native file list") {
+            !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden && searchField.isHidden &&
+                workspaceQuickButton.isHidden && actionsButton.isHidden && controller.composer.isHidden &&
+                nativeWorkspaceBody()?.list?.groups.first?.rows.contains(where: { $0.title == "README.md" }) == true
+        }
+        let readmeRow = try XCTUnwrap(nativeWorkspaceBody()?.list?.groups.first?.rows.first { $0.title == "README.md" })
+        nativeWorkspaceBody()?.perform(readmeRow.id)
         let documentBar = controller.documentBar
-        try await waitUntil("document preview suppresses workspace bar") {
-            !documentBar.isHidden && workspaceBar.isHidden
+        try await waitUntil("document preview suppresses workspace bar and native list") {
+            !documentBar.isHidden && workspaceBar.isHidden && nativeWorkspaceBody() == nil
         }
         let closeDocument = try XCTUnwrap(
             documentBar.subviews.compactMap { $0 as? UIStackView }.first?.arrangedSubviews.first as? UIButton
         )
         closeDocument.sendActions(for: .primaryActionTriggered)
-        try await waitUntil("document back returns to workspace files") {
-            documentBar.isHidden && !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden
+        try await waitUntil("document back returns to native workspace files") {
+            documentBar.isHidden && !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden &&
+                nativeWorkspaceBody()?.list?.groups.first?.rows.contains(where: { $0.title == "README.md" }) == true
         }
 
         searchButton.sendActions(for: .primaryActionTriggered)
-        try await waitUntil("workspace search mode shows inline search field") {
-            !workspaceBar.isHidden && switcher.isHidden && searchButton.isHidden && !searchField.isHidden
+        try await waitUntil("workspace search mode shows inline search field and native search body") {
+            !workspaceBar.isHidden && switcher.isHidden && searchButton.isHidden && !searchField.isHidden &&
+                nativeWorkspaceBody()?.list != nil
         }
-        try await waitForPageCondition(
-            "getComputedStyle(document.querySelector('.workspace-search .search-query-row')).display === 'none'",
-            in: web, named: "desktop multi-row search form hidden under native workspace search bar")
 
         closeButton.sendActions(for: .primaryActionTriggered)
         try await waitUntil("return from search to files") {

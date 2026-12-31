@@ -943,6 +943,78 @@ fn page_view(
 }
 
 ///|
+#derive(Eq)
+pub struct MobileSearchHit {
+  path : String
+  line : Int32
+  snippet : String
+  range : @common.Range
+}
+
+///|
+#derive(Eq)
+pub struct MobileSearchSnapshot {
+  query : String
+  loading : Bool
+  error : String?
+  match_count : Int32
+  file_count : Int32
+  hits : Array[MobileSearchHit]
+}
+
+///|
+pub fn State::mobile_snapshot(
+  self : State,
+  locale~ : @i18n.Locale = English,
+) -> MobileSearchSnapshot {
+  let page = self.page
+  let loading = page.phase is Debouncing || page.phase is Loading
+  let error = match page.phase {
+    Failed(message~, ..) => Some(message.text(locale))
+    _ => None
+  }
+  let summary = page.result_summary()
+  let hits : Array[MobileSearchHit] = []
+  for item in page.result_items() {
+    if hits.length() >= 80 {
+      break
+    }
+    let mut added_for_item = false
+    for line in item.preview {
+      if hits.length() >= 80 {
+        break
+      }
+      if !line.highlight_slices(item.ranges).is_empty() {
+        hits.push({
+          path: item.path,
+          line: line.line,
+          snippet: line.text.trim().to_owned(),
+          range: item.target_for_line(line.line),
+        })
+        added_for_item = true
+      }
+    }
+    if !added_for_item && !item.preview.is_empty() && hits.length() < 80 {
+      let first = item.preview[0]
+      hits.push({
+        path: item.path,
+        line: first.line,
+        snippet: first.text.trim().to_owned(),
+        range: item.target_for_line(first.line),
+      })
+    }
+  }
+  {
+    query: page.text.query,
+    loading,
+    error,
+    match_count: summary.match_count,
+    file_count: page.active_file_count(),
+    hits,
+  }
+}
+
+///|
 /// Search is composed into the file explorer beside its Files and Changes
 /// inventories. Fileeditor supplies the one active checkout projection.
 pub fn State::explorer_view(

@@ -76,6 +76,27 @@ class WorkspacePanelDecoderTest {
                 {"id":"search","label":"Search","enabled":true,"kind":"button"}
             ],
             "search":null,
+            "list":{
+                "loading":false,
+                "empty":null,
+                "error":null,
+                "groups":[{
+                    "title":null,
+                    "rows":[{
+                        "id":"ws:0",
+                        "title":"update.mbt",
+                        "detail":"desktop/frontend",
+                        "monoDetail":true,
+                        "icon":"code",
+                        "indent":0,
+                        "badge":"M",
+                        "badgeTone":"modified",
+                        "disclosure":"chevron",
+                        "loading":false,
+                        "enabled":true
+                    }]
+                }]
+            },
             "content":[],"confirmation":null
         }""")))
         assertEquals(WorkspaceTabKind.CHANGES, state.section)
@@ -83,6 +104,8 @@ class WorkspacePanelDecoderTest {
         assertEquals("3", state.badge)
         assertEquals("3", state.launcher[1].badge)
         assertNull(state.search)
+        assertEquals(1, requireNotNull(state.list).groups.single().rows.size)
+        assertEquals("update.mbt", requireNotNull(state.list).groups.single().rows.single().title)
         assertEquals(listOf(false, true, false), state.launcher.map { it.selected })
 
         val searchState = requireNotNull(WorkspacePanelState.decode(JSONObject("""{

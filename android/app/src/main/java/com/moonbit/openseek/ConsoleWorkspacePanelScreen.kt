@@ -2,8 +2,11 @@ package com.moonbit.openseek
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,10 +15,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
@@ -23,22 +28,78 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.json.JSONException
 import org.json.JSONObject
 
 internal enum class WorkspaceTabKind(val webContent: Boolean) {
-    FILES(true), CHANGES(true), SEARCH(true), GITHUB(false), JOBS(false), WORKFLOWS(false), FILE(true), DIFF(true);
+    FILES(false), CHANGES(false), SEARCH(false), GITHUB(false), JOBS(false), WORKFLOWS(false), FILE(true), DIFF(true);
 
     companion object {
         fun decode(kind: String) = requireNotNull(entries.find { it.name.lowercase() == kind })
+    }
+}
+
+internal data class WorkspaceListRow(
+    val id: String,
+    val title: String,
+    val detail: String?,
+    val monoDetail: Boolean,
+    val icon: String,
+    val indent: Int,
+    val badge: String?,
+    val badgeTone: String?,
+    val disclosure: String,
+    val loading: Boolean,
+    val enabled: Boolean,
+)
+
+internal data class WorkspaceListGroup(
+    val title: String?,
+    val rows: List<WorkspaceListRow>,
+)
+
+internal data class WorkspaceList(
+    val loading: Boolean,
+    val empty: String?,
+    val error: String?,
+    val groups: List<WorkspaceListGroup>,
+) {
+    companion object {
+        fun decode(obj: JSONObject): WorkspaceList = WorkspaceList(
+            loading = obj.bool("loading"),
+            empty = if (obj.has("empty")) obj.nullableText("empty") else null,
+            error = if (obj.has("error")) obj.nullableText("error") else null,
+            groups = obj.objects("groups") { group ->
+                WorkspaceListGroup(
+                    title = if (group.has("title")) group.nullableText("title") else null,
+                    rows = group.objects("rows") { row ->
+                        WorkspaceListRow(
+                            id = row.id(),
+                            title = row.text("title"),
+                            detail = if (row.has("detail")) row.nullableText("detail") else null,
+                            monoDetail = row.has("monoDetail") && !row.isNull("monoDetail") && row.bool("monoDetail"),
+                            icon = row.text("icon"),
+                            indent = (row.get("indent") as Number).toInt(),
+                            badge = if (row.has("badge")) row.nullableText("badge") else null,
+                            badgeTone = if (row.has("badgeTone")) row.nullableText("badgeTone") else null,
+                            disclosure = row.text("disclosure"),
+                            loading = row.bool("loading"),
+                            enabled = row.bool("enabled"),
+                        )
+                    },
+                )
+            },
+        )
     }
 }
 
@@ -63,6 +124,7 @@ internal data class WorkspacePanelState(
     val section: WorkspaceTabKind? = null,
     val badge: String? = null,
     val search: WorkspaceSearch? = null,
+    val list: WorkspaceList? = null,
 ) {
     val activeSection: WorkspaceTabKind
         get() = section
@@ -86,6 +148,7 @@ internal data class WorkspacePanelState(
                     submit = s.getJSONObject("submit").overlayControl(),
                 )
             } else null
+            val list = if (has("list")) optionalObject("list")?.let(WorkspaceList::decode) else null
             WorkspacePanelState(
                 token = token, title = text("title"), close = getJSONObject("close").overlayControl(),
                 tabs = objects("tabs") { tab ->
@@ -104,6 +167,7 @@ internal data class WorkspacePanelState(
                 section = section,
                 badge = badge,
                 search = search,
+                list = list,
             )
         }
     }
@@ -153,15 +217,222 @@ internal fun ConsoleWorkspacePanelOverlay(
     if (webBarModifier != null) {
         toolbar()
     } else {
-        Scaffold(topBar = toolbar, containerColor = MaterialTheme.colorScheme.background) { padding ->
+        Scaffold(topBar = toolbar, containerColor = ConsoleTheme.colors.groupedBackground) { padding ->
             val body = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+            val list = state.list
             val form = state.contentForm
-            if (form != null) {
-                ConsoleToolForm(form, instanceKey, onEdit, onAction, onOpenUrl, body, excludeNavigation = true)
-            } else Box(body, contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.no_items), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            when {
+                list != null -> ConsoleWorkspaceListBody(
+                    list = list,
+                    controlsEnabled = !webOverlay,
+                    onAction = onAction,
+                    modifier = body,
+                )
+                form != null -> ConsoleToolForm(form, instanceKey, onEdit, onAction, onOpenUrl, body, excludeNavigation = true)
+                else -> Box(body, contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.no_items), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun ConsoleWorkspaceListBody(
+    list: WorkspaceList,
+    controlsEnabled: Boolean,
+    onAction: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
+    Column(modifier) {
+        if (!list.error.isNullOrEmpty()) {
+            FormBanner(list.error, error = true)
+        }
+        when {
+            list.groups.isNotEmpty() -> {
+                if (list.loading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    list.groups.forEachIndexed { groupIndex, group ->
+                        if (!group.title.isNullOrEmpty()) {
+                            item(key = "group-title:$groupIndex") {
+                                Text(
+                                    text = group.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(
+                                            start = 12.dp,
+                                            top = if (groupIndex == 0) 4.dp else 16.dp,
+                                            bottom = 8.dp,
+                                        )
+                                        .semantics { heading() },
+                                )
+                            }
+                        }
+                        itemsIndexed(
+                            items = group.rows,
+                            key = { _, row -> "row:$groupIndex:${row.id}" },
+                        ) { rowIndex, row ->
+                            val first = rowIndex == 0
+                            val last = rowIndex == group.rows.lastIndex
+                            val corner = MaterialTheme.shapes.large.topStart
+                            val top = if (first) corner else CornerSize(0.dp)
+                            val bottom = if (last) corner else CornerSize(0.dp)
+                            val indentDp = (row.indent.coerceIn(0, 6) * 16).dp
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = ConsoleTheme.colors.cardSurface,
+                                contentColor = colors.onSurface,
+                                shape = MaterialTheme.shapes.large.copy(top, top, bottom, bottom),
+                            ) {
+                                Column {
+                                    WorkspaceListRowItem(
+                                        row = row,
+                                        controlsEnabled = controlsEnabled,
+                                        indentDp = indentDp,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onAction(row.id)
+                                        },
+                                    )
+                                    if (!last) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 52.dp + indentDp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            list.loading -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                }
+            }
+            else -> {
+                Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = list.empty ?: stringResource(R.string.no_items),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceListRowItem(
+    row: WorkspaceListRow,
+    controlsEnabled: Boolean,
+    indentDp: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isFolder = row.icon == "folder" || row.icon == "folderOpen"
+    val iconRes = when (row.icon) {
+        "folderOpen" -> R.drawable.ic_folder
+        "folder" -> R.drawable.ic_folder_outline
+        "code" -> R.drawable.ic_file_code
+        "slides" -> R.drawable.ic_file_slides
+        "image" -> R.drawable.ic_file_image
+        "refresh" -> R.drawable.ic_refresh
+        else -> R.drawable.ic_file_text
+    }
+    val iconTint = if (isFolder) colors.primary else colors.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (row.enabled) 1f else 0.38f)
+            .clickable(enabled = controlsEnabled && row.enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(start = 16.dp + indentDp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(21.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = row.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (isFolder) FontWeight.Medium else FontWeight.Normal,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!row.detail.isNullOrEmpty()) {
+                Text(
+                    text = row.detail,
+                    style = if (row.monoDetail) {
+                        MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                    } else {
+                        MaterialTheme.typography.bodySmall
+                    },
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!row.badge.isNullOrEmpty()) {
+            WorkspaceRowStatusBadge(text = row.badge, tone = row.badgeTone)
+        }
+        when {
+            row.loading -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            row.disclosure == "expanded" -> Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(18.dp).rotate(90f),
+            )
+            row.disclosure == "collapsed" || row.disclosure == "chevron" -> Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceRowStatusBadge(text: String, tone: String?) {
+    val colors = MaterialTheme.colorScheme
+    val (bg, fg) = when (tone) {
+        "added" -> Color(0x1F1E8E3E) to Color(0xFF1E8E3E)
+        "deleted" -> colors.errorContainer to colors.error
+        "modified" -> colors.secondaryContainer to colors.primary
+        else -> colors.surfaceContainerHigh to colors.onSurfaceVariant
+    }
+    Surface(shape = CircleShape, color = bg, contentColor = fg) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+        )
     }
 }
 

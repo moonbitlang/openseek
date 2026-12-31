@@ -960,6 +960,7 @@ pub fn State::document_toolbar(Self, Ctx, @i18n.Locale, @mobile_shell.Form[Msg])
 pub fn State::empty() -> Self
 pub fn State::has_pinned_office_selection(Self, Ctx) -> Bool
 pub fn State::is_pdf_text_editing(Self, Ctx) -> Bool
+pub fn State::mobile_workspace_list(Self, Ctx, locale? : @i18n.Locale, (String, String, Msg, Bool) -> Unit) -> @json.Json
 pub fn State::offer_office_selection(Self, Ctx, String) -> Result[Self, String]
 pub fn State::overview_changes(Self, @i18n.Locale) -> @conversation_overview.Changes?
 pub fn State::pending_office_region(Self, Ctx) -> OfficeRegionDraft?

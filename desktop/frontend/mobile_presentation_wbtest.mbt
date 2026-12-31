@@ -354,4 +354,55 @@ test "workspace panel tracks active section selection, domestic GitHub gate, and
     back_to_changes,
   )
   assert_false(back_to_chat.right_panel_open)
+
+  // Changes list emits native grouped rows with status badges and resolves taps.
+  let with_changes = {
+    ..changes,
+    file_panel: {
+      ..changes.file_panel,
+      changes: ChangeListReady(
+        repository=true,
+        files=[
+          {
+            path: Relative("desktop/frontend/update.mbt"),
+            original_path: None,
+            index_status: " ",
+            worktree_status: "M",
+            kind: ChangeModified,
+          },
+        ],
+        refreshing=false,
+        refresh_again=false,
+      ),
+    },
+  }
+  let ready_changes = with_changes.native_workspace_panel().unwrap()
+  assert_eq(ready_changes.fields["badge"], Json::string("1"))
+  guard ready_changes.fields["list"]
+    is {
+      "loading": False,
+      "groups": [
+        {
+          "rows": [
+            {
+              "id": String(row_id),
+              "title": String("update.mbt"),
+              "detail": String("desktop/frontend"),
+              "icon": String("code"),
+              "badge": String("M"),
+              "badgeTone": String("modified"),
+              ..
+            },
+          ],
+          ..
+        },
+      ],
+      ..
+    } else {
+    fail("expected native changes list group and row")
+  }
+  assert_true(
+    ready_changes.form.resolve(row_id, None)
+    is Some(FileEditor(ChangedFileSelected(_))),
+  )
 }

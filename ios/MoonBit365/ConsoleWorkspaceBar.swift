@@ -7,13 +7,35 @@ struct ConsoleWorkspacePanel: Decodable {
         let id, placeholder, value: String
         let submit: Control
     }
+    struct WorkspaceList: Decodable, Equatable {
+        struct Row: Decodable, Equatable, Identifiable {
+            let id, title: String
+            let detail: String?
+            let monoDetail: Bool
+            let icon: String
+            let indent: Int
+            let badge: String?
+            let badgeTone: String?
+            let disclosure: String
+            let loading: Bool
+            let enabled: Bool
+        }
+        struct Group: Decodable, Equatable {
+            let title: String?
+            let rows: [Row]
+        }
+        let loading: Bool
+        let empty: String?
+        let error: String?
+        let groups: [Group]
+    }
     struct Confirmation: Decodable, Equatable {
         let title, message: String
         let actions: [Control]
     }
 
     private enum CodingKeys: String, CodingKey {
-        case token, title, section, badge, close, launcher, search, content, confirmation
+        case token, title, section, badge, close, launcher, search, list, content, confirmation
     }
 
     let token, title: String
@@ -22,6 +44,7 @@ struct ConsoleWorkspacePanel: Decodable {
     let close: Control
     let launcher: [Control]
     let search: Search?
+    let list: WorkspaceList?
     let contentPage: ConsoleToolPage?
     let confirmation: Confirmation?
 
@@ -36,6 +59,7 @@ struct ConsoleWorkspacePanel: Decodable {
         close = try container.decode(Control.self, forKey: .close)
         launcher = try container.decode([Control].self, forKey: .launcher)
         search = try container.decodeIfPresent(Search.self, forKey: .search)
+        list = try container.decodeIfPresent(WorkspaceList.self, forKey: .list)
         let items = try container.decode([ConsoleToolPage.Item].self, forKey: .content)
         contentPage = items.isEmpty ? nil : ConsoleToolPage(token: decodedToken, items: items)
         confirmation = try container.decodeIfPresent(Confirmation.self, forKey: .confirmation)
@@ -47,8 +71,8 @@ struct ConsoleWorkspacePanel: Decodable {
 
     static func rendersNativeBody(for page: String?) -> Bool {
         switch page {
-        case "github", "jobs", "workflows": true
-        default: false
+        case "file", "diff": false
+        default: true
         }
     }
 }
@@ -81,7 +105,7 @@ struct ConsoleWorkspacePanel: Decodable {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isHidden = true
-        backgroundColor = .systemBackground
+        backgroundColor = .systemGroupedBackground
 
         backButton.setImage(UIImage(systemName: "chevron.backward"), for: .normal)
         backButton.tintColor = .label
@@ -340,18 +364,181 @@ struct ConsoleWorkspacePanel: Decodable {
 }
 
 struct ConsoleWorkspaceBody: View {
+    let list: ConsoleWorkspacePanel.WorkspaceList?
     let content: ConsoleToolForm?
+    let perform: (String) -> Void
 
     var body: some View {
-        Group {
-            if let content {
-                content
-            } else {
-                Text("None")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+        if let list {
+            workspaceListView(list)
+        } else if let content {
+            content
+        } else {
+            Text("None")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         }
-        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private func workspaceListView(_ list: ConsoleWorkspacePanel.WorkspaceList) -> some View {
+        let groupedBackground = Color(uiColor: .systemGroupedBackground)
+        if !list.groups.isEmpty {
+            ConsoleForm(background: groupedBackground, spacing: 18) {
+                if let error = list.error, !error.isEmpty {
+                    errorBanner(error)
+                }
+                ForEach(Array(list.groups.enumerated()), id: \.offset) { _, group in
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let title = group.title, !title.isEmpty {
+                            Text(verbatim: title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 12)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, row in
+                                if index > 0 {
+                                    let indent = CGFloat(min(max(row.indent, 0), 6)) * 16
+                                    Divider().padding(.leading, 52 + indent)
+                                }
+                                workspaceRowButton(row)
+                            }
+                        }
+                        .consoleGroup()
+                    }
+                }
+            }
+        } else if list.loading {
+            VStack(spacing: 12) {
+                if let error = list.error, !error.isEmpty {
+                    errorBanner(error).padding(.horizontal, 16)
+                }
+                ProgressView()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(groupedBackground.ignoresSafeArea())
+        } else {
+            VStack(spacing: 12) {
+                if let error = list.error, !error.isEmpty {
+                    errorBanner(error).padding(.horizontal, 16)
+                }
+                if let empty = list.empty, !empty.isEmpty {
+                    Text(verbatim: empty)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                } else if list.error == nil {
+                    Text("None")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(groupedBackground.ignoresSafeArea())
+        }
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        Label {
+            Text(verbatim: message).textSelection(.enabled)
+        } icon: {
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .consoleGlass(in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func workspaceRowButton(_ row: ConsoleWorkspacePanel.WorkspaceList.Row) -> some View {
+        let isFolder = row.icon == "folder" || row.icon == "folderOpen"
+        let indent = CGFloat(min(max(row.indent, 0), 6)) * 16
+        return Button {
+            perform(row.id)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: Self.rowSymbol(row.icon))
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(isFolder ? Color.accentColor : Color.secondary)
+                    .frame(width: 20, alignment: .center)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: row.title)
+                        .font(isFolder ? .body.weight(.medium) : .body)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let detail = row.detail, !detail.isEmpty {
+                        Text(verbatim: detail)
+                            .font(row.monoDetail ? .caption.monospaced() : .caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                if let badge = row.badge, !badge.isEmpty {
+                    statusBadge(badge, tone: row.badgeTone)
+                }
+
+                if row.loading {
+                    ProgressView().controlSize(.small)
+                } else if row.disclosure == "expanded" {
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                } else if row.disclosure == "collapsed" || row.disclosure == "chevron" {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.leading, 20 + indent)
+            .padding(.trailing, 18)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!row.enabled)
+        .opacity(row.enabled ? 1 : 0.4)
+        .accessibilityIdentifier("workspace.row." + row.id)
+    }
+
+    private func statusBadge(_ text: String, tone: String?) -> some View {
+        let (bg, fg): (Color, Color) = switch tone {
+        case "added": (Color.green.opacity(0.15), .green)
+        case "deleted": (Color.red.opacity(0.15), .red)
+        case "modified": (Color.accentColor.opacity(0.15), .accentColor)
+        default: (Color(uiColor: .tertiarySystemFill), .secondary)
+        }
+        return Text(verbatim: text)
+            .font(.caption2.monospaced().weight(.semibold))
+            .foregroundStyle(fg)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(bg, in: Capsule())
+    }
+
+    private static func rowSymbol(_ icon: String) -> String {
+        switch icon {
+        case "folderOpen": "folder.fill"
+        case "folder": "folder"
+        case "pdf": "doc.richtext"
+        case "slides": "rectangle.on.rectangle"
+        case "sheet": "tablecells"
+        case "word": "doc.text"
+        case "image": "photo"
+        case "markdown": "doc.plaintext"
+        case "code": "chevron.left.forwardslash.chevron.right"
+        case "refresh": "arrow.clockwise"
+        default: "doc"
+        }
     }
 }

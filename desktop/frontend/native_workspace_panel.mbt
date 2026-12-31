@@ -456,6 +456,16 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
   } else {
     Json::null()
   }
+  let list : Json = match dock.active {
+    Some(FilePicker) =>
+      self.file_panel.mobile_workspace_list(file_ctx(self), locale~, (
+        id,
+        label,
+        msg,
+        enabled,
+      ) => ignore(form.control(id, label, FileEditor(msg), enabled~)))
+    _ => Json::null()
+  }
   match dock.active {
     Some(Github) => native_github(form, self.github, locale)
     Some(Jobs) => native_jobs(form, self.jobs, locale)
@@ -482,6 +492,7 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
       "section": Json::string(active_kind),
       "badge": badge,
       "search": search,
+      "list": list,
       "close": close,
       "tabs": Json::array(tabs),
       "launcher": Json::array(launcher),

@@ -66,8 +66,7 @@ extern "js" fn observe_overlay(
 
 ///|
 pub fn is_file_workspace(kind : String, page : String?) -> Bool {
-  kind == "workspacePanel" &&
-  page is Some("files" | "search" | "changes" | "file" | "diff")
+  kind == "workspacePanel" && page is Some("file" | "diff")
 }
 
 ///|

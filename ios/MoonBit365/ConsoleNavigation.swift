@@ -572,7 +572,9 @@ extension ConsoleNavigation {
     private func updateWebBacking() {
         guard let web else { return }
         let traits = web.traitCollection
-        if presentation?.kind == .settings || webDialogID == "session-import-dialog" {
+        if presentation?.kind == .settings ||
+            (presentation?.kind == .workspacePanel && ConsoleWorkspacePanel.rendersNativeBody(for: presentation?.page)) ||
+            webDialogID == "session-import-dialog" {
             parent?.presentationCanvas = UIColor.systemGroupedBackground.resolvedColor(with: traits)
         } else if webDialogID != nil {
             // Matches the 50% black backdrop in ConsoleMobile.css.
@@ -639,15 +641,16 @@ extension ConsoleNavigation {
         showWorkspaceConfirmation()
     }
 
-    private func workspaceToolForm() -> ConsoleToolForm? {
-        guard let panel = workspacePanel, let page = panel.contentPage, let scope = presentation?.presentationId else {
-            return nil
-        }
+    private func configureWorkspaceQueue(scope: String) {
         workspaceQueue.submit = { [weak self] id, value, done in
             guard let self, self.presentation?.presentationId == scope,
                   let activeToken = self.workspacePanel?.token else { done(false); return }
             self.sendControl(.workspacePanel, token: activeToken, id: id, value: value, completion: done)
         }
+    }
+
+    private func workspaceToolForm(panel: ConsoleWorkspacePanel, scope: String) -> ConsoleToolForm? {
+        guard let page = panel.contentPage else { return nil }
         return ConsoleToolForm(page: page, domain: .workspacePanel, perform: { [weak self] id in
             guard let self, self.workspacePanel?.token == panel.token else { return }
             self.workspaceQueue.enqueue(id)
@@ -669,12 +672,22 @@ extension ConsoleNavigation {
     private func showWorkspaceBody() {
         guard let parent, let web,
               presentation?.kind == .workspacePanel,
+              let scope = presentation?.presentationId,
               ConsoleWorkspacePanel.rendersNativeBody(for: presentation?.page),
-              workspacePanel != nil else {
+              let panel = workspacePanel else {
             hideWorkspaceBody()
             return
         }
-        let body = ConsoleWorkspaceBody(content: workspaceToolForm())
+        configureWorkspaceQueue(scope: scope)
+        let body = ConsoleWorkspaceBody(
+            list: panel.list,
+            content: workspaceToolForm(panel: panel, scope: scope),
+            perform: { [weak self] id in
+                guard let self, self.workspacePanel?.token == panel.token else { return }
+                self.parent?.workspaceBar.endEditing(true)
+                self.workspaceQueue.enqueue(id)
+            }
+        )
         if let workspaceBody {
             workspaceBody.rootView = body
             return
