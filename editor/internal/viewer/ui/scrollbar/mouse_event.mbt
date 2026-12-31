@@ -39,3 +39,12 @@ pub fn StandardWheelEvent::delta_x(self : StandardWheelEvent) -> Double {
 pub fn StandardWheelEvent::delta_y(self : StandardWheelEvent) -> Double {
   self.delta_y
 }
+
+///|
+/// Whether a pointer event comes from a hover-capable mouse cursor (`"mouse"`,
+/// or synthetic `MouseEvent` mocks without `pointerType`). Touch and pen taps
+/// must not latch `ScrollableElementDom.mouse_is_over`, because mobile WebViews
+/// do not emit a matching leave event when the finger lifts.
+// language = javascript
+pub extern "js" fn is_mouse_hover_pointer_event(event : @rdom.Event) -> Bool =
+  #| (event) => (event?.pointerType ?? "mouse") === "mouse"

@@ -40,7 +40,11 @@ test "CodeLens defaults and optional font overrides are immutable non-layout opt
 ///|
 test "viewer options derive soft wrap columns from measured glyphs" {
   let options = CodeEditorOptions(soft_wrap=true, tab_size=4)
-  assert_eq(options.soft_wrap_column_for_content_width(72.0, 7.2), 10)
+  // 88px content box reserves 16px `.view-line-content` right padding -> 72px / 7.2px = 10 columns.
+  assert_eq(options.soft_wrap_column_for_content_width(88.0, 7.2), 10)
+  // 72px content box wraps at 7 columns (7 * 7.2 + 16 = 66.4 <= 72) rather than overflowing at 10.
+  assert_eq(options.soft_wrap_column_for_content_width(72.0, 7.2), 7)
+  assert_eq(options.soft_wrap_column_for_content_width(10.0, 7.2), 1)
   let view_model_options = options.view_model_options(
     10,
     font_info=@config.FontInfo::default(),

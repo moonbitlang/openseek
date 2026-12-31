@@ -406,6 +406,13 @@ fn CodeEditorOptions::bare_font_info(
 }
 
 ///|
+/// Product-fixed `.view-line-content` CSS right padding (`view_lines.css`).
+/// `RenderedViewLine::get_width` reads `offsetWidth` including this padding, so
+/// soft wrapping must reserve it to keep wrapped lines inside `content_width`
+/// and clear of the vertical scrollbar rail.
+let view_line_content_right_padding : Double = 16.0
+
+///|
 /// Computes the soft-wrap column that fits the measured content width, or zero
 /// when wrapping is disabled or measurement is not ready.
 fn CodeEditorOptions::soft_wrap_column_for_content_width(
@@ -416,7 +423,10 @@ fn CodeEditorOptions::soft_wrap_column_for_content_width(
   if !self.soft_wrap || content_width <= 0.0 || char_width <= 0.0 {
     0
   } else {
-    (1).max((content_width / char_width).to_int())
+    let usable_width = (content_width - view_line_content_right_padding).max(
+      0.0,
+    )
+    (1).max((usable_width / char_width).to_int())
   }
 }
 

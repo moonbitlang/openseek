@@ -239,3 +239,104 @@ test "DragScrolling disposal cancels and disables its pending animation frame" {
   // return before any ViewModel/layout/render/dispatch seam above is touched.
   scrollbar_input_test_run_raf_history()
 }
+
+///|
+// language = javascript
+extern "js" fn dispatch_test_pointer_event(
+  target : @rdom.Element,
+  event_type : String,
+  pointer_type : String,
+) -> Unit =
+  #| (target, eventType, pointerType) => {
+  #|   const event = new MouseEvent(eventType);
+  #|   event.pointerType = pointerType;
+  #|   target.dispatchEvent(event);
+  #| }
+
+///|
+test "scrollbar hover listeners ignore touch pointers so idle fade-out is not latched" {
+  install_scrollbar_input_test_browser()
+  let root = scrollbar_input_test_element()
+  let editor_scrollable = @scrollbar.ScrollableElementDom("editor")
+  editor_scrollable.update_from_model(
+    {
+      width: 100.0,
+      scroll_width: 1000.0,
+      height: 100.0,
+      scroll_height: 1000.0,
+    },
+    { scroll_left: 0.0, scroll_top: 0.0, },
+  )
+  let helper : PointerHandlerHelper = {
+    view_dom_node: root,
+    lines_content_dom_node: scrollbar_input_test_element(),
+    view_lines_dom_node: scrollbar_input_test_element(),
+    focus_text_area: () => (),
+    get_last_render_data: () => abort("unused"),
+    render_now: () => (),
+    should_suppress_mouse_down_on_view_zone: _ => false,
+    get_position_from_dom_info: (_element, _offset) => None,
+    visible_range_for_position: (_line, _column) => None,
+    get_line_width: _ => 0.0,
+    view_model: () => abort("unused"),
+    get_layout_info: () => abort("unused"),
+    get_font_info: () => abort("unused"),
+    get_current_selection: () => None,
+    dispatch_mouse: _ => (),
+    before_mouse_down_selection: (_event, _target) => false,
+    emit_mouse_down: (_event, _target) => (),
+    emit_mouse_up: (_event, _target) => (),
+    emit_mouse_move: (_event, _target) => (),
+    emit_context_menu: (_event, _target) => (),
+    emit_mouse_drag: (_event, _target) => (),
+    emit_mouse_leave: _ => (),
+    overflow_guard: scrollbar_input_test_element(),
+    editor_scrollable,
+    hover_scrollable: () => None,
+    view_layout: () => None,
+    schedule_render: () => (),
+  }
+  let handler = MouseHandler(helper)
+  handler.hook_scrollable_scrollbar_input(
+    editor_scrollable,
+    EditorScrollableElement,
+  )
+
+  // Touch pointer events and compatibility mouseover must never latch hover.
+  dispatch_test_pointer_event(
+    editor_scrollable.wrapper(),
+    "pointerover",
+    "touch",
+  )
+  dispatch_test_pointer_event(
+    editor_scrollable.wrapper(),
+    "pointermove",
+    "touch",
+  )
+  dispatch_test_pointer_event(editor_scrollable.wrapper(), "mouseover", "mouse")
+  assert_eq(
+    editor_scrollable.track(true).get_attribute("class"),
+    Some("invisible scrollbar vertical"),
+  )
+
+  // Real mouse hover still reveals and leaves cleanly.
+  dispatch_test_pointer_event(
+    editor_scrollable.wrapper(),
+    "pointerover",
+    "mouse",
+  )
+  assert_eq(
+    editor_scrollable.track(true).get_attribute("class"),
+    Some("visible scrollbar vertical"),
+  )
+  dispatch_test_pointer_event(
+    editor_scrollable.wrapper(),
+    "pointerleave",
+    "mouse",
+  )
+  assert_eq(
+    editor_scrollable.track(true).get_attribute("class"),
+    Some("invisible scrollbar vertical fade"),
+  )
+  handler.dispose()
+}

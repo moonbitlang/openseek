@@ -32,14 +32,25 @@ pub fn MouseHandler::hook_scrollable_scrollbar_input(
   scrollable : @scrollbar.ScrollableElementDom,
   owner : @scrollbar.ScrollableElementOwner,
 ) -> Unit {
-  self.add_dom_listener(scrollable.wrapper(), "mouseover", _ => {
-    scrollable.mouse_entered()
+  self.add_dom_listener(scrollable.wrapper(), "pointerover", event => {
+    if @scrollbar.is_mouse_hover_pointer_event(event) {
+      scrollable.mouse_entered()
+    }
   })
-  self.add_dom_listener(scrollable.wrapper(), "mousemove", _ => {
-    scrollable.mouse_entered()
+  self.add_dom_listener(scrollable.wrapper(), "pointermove", event => {
+    if @scrollbar.is_mouse_hover_pointer_event(event) {
+      scrollable.mouse_entered()
+    }
   })
-  self.add_dom_listener(scrollable.wrapper(), "mouseleave", _ => {
-    scrollable.mouse_left()
+  self.add_dom_listener(scrollable.wrapper(), "pointerleave", event => {
+    if @scrollbar.is_mouse_hover_pointer_event(event) {
+      scrollable.mouse_left()
+    }
+  })
+  self.add_dom_listener(scrollable.wrapper(), "pointerdown", event => {
+    if !@scrollbar.is_mouse_hover_pointer_event(event) {
+      scrollable.mouse_left()
+    }
   })
   let hook_slider = (vertical : Bool) => {
     let slider = scrollable.slider(vertical)

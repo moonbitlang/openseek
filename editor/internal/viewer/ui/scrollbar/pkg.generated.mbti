@@ -12,6 +12,8 @@ pub fn drag_coord(@dom.MouseEvent, Bool) -> Double
 
 pub fn global_mouse_wheel_classifier() -> MouseWheelClassifier
 
+pub fn is_mouse_hover_pointer_event(@dom.Event) -> Bool
+
 pub fn mouse_wheel_scroll_deltas(StandardWheelEvent, alt_key? : Bool, shift_key? : Bool, mouse_wheel_scroll_sensitivity? : Double, fast_scroll_sensitivity? : Double, scroll_predominant_axis? : Bool) -> (Double, Double)
 
 // Errors

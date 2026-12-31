@@ -83,14 +83,25 @@ pub fn NativeScrollableElementInput::dispose(
 fn NativeScrollableElementInput::install_listeners(
   self : NativeScrollableElementInput,
 ) -> Unit {
-  self.listen(self.scrollable.wrapper, "mouseover", _ => {
-    self.scrollable.mouse_entered()
+  self.listen(self.scrollable.wrapper, "pointerover", event => {
+    if is_mouse_hover_pointer_event(event) {
+      self.scrollable.mouse_entered()
+    }
   })
-  self.listen(self.scrollable.wrapper, "mousemove", _ => {
-    self.scrollable.mouse_entered()
+  self.listen(self.scrollable.wrapper, "pointermove", event => {
+    if is_mouse_hover_pointer_event(event) {
+      self.scrollable.mouse_entered()
+    }
   })
-  self.listen(self.scrollable.wrapper, "mouseleave", _ => {
-    self.scrollable.mouse_left()
+  self.listen(self.scrollable.wrapper, "pointerleave", event => {
+    if is_mouse_hover_pointer_event(event) {
+      self.scrollable.mouse_left()
+    }
+  })
+  self.listen(self.scrollable.wrapper, "pointerdown", event => {
+    if !is_mouse_hover_pointer_event(event) {
+      self.scrollable.mouse_left()
+    }
   })
   self.listen(self.scrollable.content, "scroll", _ => {
     if !self.disposed {
