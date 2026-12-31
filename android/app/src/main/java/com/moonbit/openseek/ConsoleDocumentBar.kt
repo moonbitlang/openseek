@@ -613,11 +613,12 @@ private enum class DocumentExtraGroup { VIEW, SEMANTIC, REVIEW, FILE }
 private fun documentExtraGroup(id: String): DocumentExtraGroup = when (id) {
     "modeLine", "modeToken", "modeTree", "ignoreComments", "ignoreTests" -> DocumentExtraGroup.SEMANTIC
     "githubComments", "githubRefresh", "markHunk", "markFile" -> DocumentExtraGroup.REVIEW
-    "preview", "share", "download" -> DocumentExtraGroup.FILE
+    "browseFiles", "preview", "share", "download" -> DocumentExtraGroup.FILE
     else -> DocumentExtraGroup.VIEW
 }
 
 private fun documentExtraIcon(id: String): Int? = when (id) {
+    "browseFiles" -> R.drawable.ic_folder_outline
     "share" -> R.drawable.ic_share
     "download" -> R.drawable.ic_download
     "preview" -> R.drawable.ic_open_in_new

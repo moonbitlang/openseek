@@ -4480,12 +4480,34 @@ fn update_msg(
       )
       (@cmd.batch([cmd, @browser_chrome.focus_address()]), model)
     }
-    ExplorerRequested(mode) =>
-      open_explorer(
-        dispatch,
-        model.record_workspace_section_request(ExplorerSection(mode)),
-        mode,
+    ExplorerRequested(mode) => {
+      let next_model = model.record_workspace_section_request(
+        ExplorerSection(mode),
       )
+      if mode is ExplorerFiles && @mobile_shell.owns(WorkspacePanel) {
+        let active_rel = match model.dock_state().active {
+          Some(File(path~)) => model.workspace_relative(path)
+          Some(GitDiff(diff~)) => Some(diff.path)
+          _ => None
+        }
+        if active_rel is Some(rel) {
+          let parts = [..rel.0.split("/")]
+          if parts.length() > 1 {
+            let parent = parts[:parts.length() - 1]
+              .map(part => part.to_owned())
+              .join("/")
+            if !parent.is_empty() {
+              return reveal_local_directory(
+                dispatch,
+                next_model,
+                @pathx.Relative(parent),
+              )
+            }
+          }
+        }
+      }
+      open_explorer(dispatch, next_model, mode)
+    }
     FindRequested => handle_find_requested(model)
     ClosePageFind => handle_close_page_find(model)
     // The Workflows tab: opened like the explorer inventories, keeping the

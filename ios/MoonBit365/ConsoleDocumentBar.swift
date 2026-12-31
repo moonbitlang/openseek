@@ -328,13 +328,14 @@ struct ConsoleDocument: Decodable {
         switch id {
         case "modeLine", "modeToken", "modeTree", "ignoreComments", "ignoreTests": .semantic
         case "githubComments", "githubRefresh", "markHunk", "markFile": .review
-        case "preview", "share", "download": .file
+        case "browseFiles", "preview", "share", "download": .file
         default: .view
         }
     }
 
     private static func extraSymbol(_ id: String) -> String? {
         switch id {
+        case "browseFiles": "folder"
         case "share": "square.and.arrow.up"
         case "download": "arrow.down.circle"
         case "preview": "safari"
