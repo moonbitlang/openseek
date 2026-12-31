@@ -212,6 +212,49 @@ async fn request_spawn(
 }
 
 ///|
+/// Ensure a session command or compaction has a live engine whose working
+/// directory still exists. Mid-turn and queued-compaction requests stay on the
+/// current process without resolving new endpoint settings; idle or absent
+/// engines validate `cwd` and spawn or replace as needed.
+async fn prepare_session_command_engine(
+  manager : EngineManager,
+  slot : SessionSlot,
+  claim : PendingClaim,
+  settings : @protocol.SessionCommandSettings,
+  mcp_config? : McpConfig,
+) -> ServeEngine {
+  let (config_to_check, replacement) = match slot.live() {
+    None => {
+      let config = session_command_config(manager, settings, mcp_config?)
+      (Some(config), Some(config))
+    }
+    Some(live) =>
+      match live.phase {
+        Idle(..) => {
+          let config = session_command_config(manager, settings, mcp_config?)
+          if live.spec_key != engine_fingerprint(config) {
+            (Some(config), Some(config))
+          } else {
+            (Some(config), None)
+          }
+        }
+        Running(..) | Compacting(..) => (None, None)
+      }
+  }
+  if config_to_check is Some(config) {
+    config.require_run_cwd()
+    if replacement is Some(_) {
+      request_spawn(manager, claim, config)
+    }
+    claim.require_current(manager)
+  }
+  guard slot.live() is Some(live) else {
+    raise EngineError("engine failed to start")
+  }
+  live
+}
+
+///|
 /// Ask a conversation's serve engine to compact its history: summarize the
 /// turns so far into a checkpoint and drop the raw events behind it, shrinking
 /// the context the next prompt carries. Addressed by session id, not run id —
@@ -247,40 +290,13 @@ async fn submit_compaction(
   defer claim.release(manager)
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  // A changed model, reasoning choice, or endpoint replaces an idle engine
-  // before the compaction. During a turn the compact command must stay behind
-  // that turn on its current process; do not resolve new endpoint settings in
-  // that active path, because they do not configure the process accepting the
-  // queued command. The next start applies the new fingerprint after both
-  // settle.
-  let (config_to_check, replacement) = match slot.live() {
-    None => {
-      let config = session_command_config(manager, payload, mcp_config?)
-      (Some(config), Some(config))
-    }
-    Some(live) =>
-      match live.phase {
-        Idle(..) => {
-          let config = session_command_config(manager, payload, mcp_config?)
-          if live.spec_key != engine_fingerprint(config) {
-            (Some(config), Some(config))
-          } else {
-            (Some(config), None)
-          }
-        }
-        Running(..) | Compacting(..) => (None, None)
-      }
-  }
-  if config_to_check is Some(config) {
-    config.require_run_cwd()
-    if replacement is Some(_) {
-      request_spawn(manager, claim, config)
-    }
-    claim.require_current(manager)
-  }
-  guard slot.live() is Some(live) else {
-    raise EngineError("engine failed to start")
-  }
+  let live = prepare_session_command_engine(
+    manager,
+    slot,
+    claim,
+    payload,
+    mcp_config?,
+  )
   // Deciding the phase this command implies is also how it is admitted, so
   // there is exactly one place that classifies the current phase instead of
   // the two matching ones a lock-then-revalidate shape needed.
@@ -445,39 +461,13 @@ async fn submit_session_command(
   defer claim.release(manager)
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  // A goal sent while idle observes the selected engine settings immediately.
-  // Mid-turn and queued-compaction goals stay on the current process because
-  // replacing it would destroy the operation they are ordered behind. New
-  // endpoint settings are therefore not resolved in that active path; the
-  // next idle start applies their fingerprint.
-  let (config_to_check, replacement) = match slot.live() {
-    None => {
-      let config = session_command_config(manager, settings, mcp_config?)
-      (Some(config), Some(config))
-    }
-    Some(live) =>
-      match live.phase {
-        Idle(..) => {
-          let config = session_command_config(manager, settings, mcp_config?)
-          if live.spec_key != engine_fingerprint(config) {
-            (Some(config), Some(config))
-          } else {
-            (Some(config), None)
-          }
-        }
-        Running(..) | Compacting(..) => (None, None)
-      }
-  }
-  if config_to_check is Some(config) {
-    config.require_run_cwd()
-    if replacement is Some(_) {
-      request_spawn(manager, claim, config)
-    }
-    claim.require_current(manager)
-  }
-  guard slot.live() is Some(live) else {
-    raise EngineError("engine failed to start")
-  }
+  let live = prepare_session_command_engine(
+    manager,
+    slot,
+    claim,
+    settings,
+    mcp_config?,
+  )
   // Session commands have no chatting lifecycle to report an unwritten
   // command. Confirm the writer handoff, never infer native completion from it.
   let ack : @async.Queue[EngineError?] = Queue(kind=Blocking(1))

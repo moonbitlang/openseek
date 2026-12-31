@@ -269,46 +269,38 @@ async test "import refuses a deleted project directory without recreating it" {
   defer @fs.remove(dir, recursive=true)
   let root = @pathx.Path(dir).resolve()
   let workspaces = @workspaces.Registry(home=root.join("home").to_path())
-  let source_project = root.join("source")
-  let target_project = root.join("target")
-  let source_workspace = attach_project_for_missing_test(
-    workspaces, source_project,
+  let project = root.join("target")
+  let workspace = attach_project_for_missing_test(workspaces, project)
+  let manager = new_engine_actor("unused", workspaces~).manager()
+  let session = @agent_session.Session(
+    SessionId("import-src"),
+    system_prompt="system",
+  ).append(User(UserMessage(Content([Text("hello")]))))
+  let events = StringBuilder()
+  events.write_string(
+    "{\"version\":1,\"id\":\"import-src\",\"system_prompt\":\"system\"}\n",
   )
-  let target_workspace = attach_project_for_missing_test(
-    workspaces, target_project,
-  )
-  let store = @store.SessionStore(
-    @workspaces.store_root(source_project).to_string(),
-  )
-  let source_id : @agent_session.SessionId = SessionId("import-src")
-  store.create(
-    @agent_session.Session(source_id, system_prompt="system")
-    .append(User(UserMessage(Content([Text("hello")]))))
-    .append(Terminal(Finished("hi"))),
-  )
-  let manager = new_engine_manager("unused", workspaces~)
-  manager.pump = Serving(sessions=Map([]))
-  let exported = ConversationExport::capture(
-    manager,
-    {
-      session: "import-src",
-      workspace: source_workspace,
-      title: "Exported",
-      archived: false,
-    },
-    "<script src=\"/viz_app.js\"></script>",
-    "",
-  )
-  @fs.remove(target_project.0, recursive=true)
+  for event in session.events() {
+    events.write_string(ToJson::to_json(event).stringify() + "\n")
+  }
+  let exported = @viz_export.StandaloneExport("", "").json([
+    Session(
+      key="session-0",
+      id="import-src",
+      root="/source/.openseek",
+      root_label="source",
+      is_marker=true,
+      last_active=None,
+      first_prompt="Exported",
+      events=events.to_string(),
+    ),
+  ])
+  @fs.remove(project.0, recursive=true)
   let mut created = false
   let outcome = Ok(
     import_session(
       manager,
-      {
-        source: JsonFile(text=exported.json),
-        workspace: target_workspace,
-        worktree_of: None,
-      },
+      { source: JsonFile(text=exported), workspace, worktree_of: None, },
       on_created=_ => created = true,
       on_worktree_changed=(_, _) => (),
     ),
@@ -319,5 +311,5 @@ async test "import refuses a deleted project directory without recreating it" {
     outcome is Err(EngineError(message)) && message.contains("does not exist"),
   )
   assert_false(created)
-  assert_false(@fs.exists(target_project.0))
+  assert_false(@fs.exists(project.0))
 }
