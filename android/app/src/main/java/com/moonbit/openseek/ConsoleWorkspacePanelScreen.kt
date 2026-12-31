@@ -22,7 +22,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -208,10 +207,7 @@ internal fun ConsoleWorkspacePanelOverlay(
             controlsEnabled = !webOverlay,
             onEdit = onEdit,
             onAction = onAction,
-            contentModifier = webBarModifier
-                ?: Modifier.windowInsetsPadding(
-                    WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top),
-                ),
+            contentModifier = webBarModifier ?: Modifier,
         )
     }
     if (webBarModifier != null) {
@@ -486,177 +482,95 @@ private fun ConsoleWorkspaceTopBar(
         }
     }
 
-    Surface(
-        color = ConsoleTheme.colors.groupedBackground,
-        contentColor = colors.onSurface,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .then(contentModifier),
-        ) {
-            // Strictly single-row 48dp header: section switcher swaps in-place with workspace search.
-            if (isSearch && search != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .padding(start = 4.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    ConsoleBarButton(
-                        icon = R.drawable.ic_arrow_back,
-                        description = state.close.label.ifEmpty { stringResource(R.string.back) },
-                        onClick = { currentOnAction(state.close.id) },
-                        enabled = controlsEnabled && state.close.enabled,
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = colors.surfaceContainerHigh,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 12.dp, end = if (searchValue.text.isNotEmpty()) 4.dp else 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_search),
-                                contentDescription = null,
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                if (searchValue.text.isEmpty() && search.placeholder.isNotEmpty()) {
-                                    Text(
-                                        text = search.placeholder,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = searchValue,
-                                    onValueChange = { next ->
-                                        val changed = next.text != searchValue.text
-                                        searchValue = next
-                                        if (changed) {
-                                            lastSentSearch = next.text
-                                            currentOnEdit(search.id, next.text)
-                                        }
-                                    },
-                                    enabled = controlsEnabled,
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
-                                    cursorBrush = SolidColor(colors.primary),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(
-                                        onSearch = {
-                                            if (search.submit.enabled) currentOnAction(search.submit.id)
-                                            focusManager.clearFocus()
-                                        },
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(searchFocusRequester)
-                                        .semantics { contentDescription = search.placeholder },
-                                )
-                            }
-                            if (controlsEnabled && searchValue.text.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .clickable(role = Role.Button) {
-                                            searchValue = TextFieldValue()
-                                            lastSentSearch = ""
-                                            currentOnEdit(search.id, "")
-                                            runCatching { searchFocusRequester.requestFocus() }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_close),
-                                        contentDescription = stringResource(R.string.clear_search),
-                                        tint = colors.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                }
-                            }
-                        }
+    if (isSearch && search != null) {
+        ConsoleTopBarRow(contentModifier = contentModifier) {
+            ConsoleBarButton(
+                icon = R.drawable.ic_arrow_back,
+                description = state.close.label.ifEmpty { stringResource(R.string.back) },
+                onClick = { currentOnAction(state.close.id) },
+                enabled = controlsEnabled && state.close.enabled,
+            )
+            ConsoleSearchField(
+                placeholder = if (searchValue.text.isEmpty()) search.placeholder else "",
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                onClear = if (controlsEnabled && searchValue.text.isNotEmpty()) {
+                    {
+                        searchValue = TextFieldValue()
+                        lastSentSearch = ""
+                        currentOnEdit(search.id, "")
+                        runCatching { searchFocusRequester.requestFocus() }
                     }
-                }
-            } else {
-                Layout(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 4.dp),
-                    content = {
-                        Row {
-                            ConsoleBarButton(
-                                icon = R.drawable.ic_arrow_back,
-                                description = state.close.label.ifEmpty { stringResource(R.string.back) },
-                                onClick = { currentOnAction(state.close.id) },
-                                enabled = controlsEnabled && state.close.enabled,
-                            )
-                        }
-                        Row {
-                            if (!isSearch && searchControl != null) {
-                                ConsoleBarButton(
-                                    icon = R.drawable.ic_search,
-                                    description = searchControl.label,
-                                    onClick = { currentOnAction(searchControl.id) },
-                                    enabled = controlsEnabled && searchControl.enabled,
-                                )
-                            }
-                        }
-                        if (isSearch || sections.isEmpty()) {
-                            Text(
-                                text = displayTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        } else {
-                            WorkspaceSectionSwitcher(
-                                title = displayTitle,
-                                badge = state.badge,
-                                active = active,
-                                controls = sections,
-                                enabled = controlsEnabled,
-                                onAction = currentOnAction,
-                            )
+                } else null,
+            ) { inputModifier ->
+                BasicTextField(
+                    value = searchValue,
+                    onValueChange = { next ->
+                        val changed = next.text != searchValue.text
+                        searchValue = next
+                        if (changed) {
+                            lastSentSearch = next.text
+                            currentOnEdit(search.id, next.text)
                         }
                     },
-                ) { children, constraints ->
-                    val loose = constraints.copy(minWidth = 0, minHeight = 0)
-                    val start = children[0].measure(loose)
-                    val end = children[1].measure(loose)
-                    val width = constraints.maxWidth
-                    val inset = maxOf(start.width, end.width) + 4.dp.roundToPx()
-                    val center = children[2].measure(loose.copy(maxWidth = (width - 2 * inset).coerceAtLeast(0)))
-                    val height = maxOf(constraints.minHeight, start.height, end.height, center.height)
-                    layout(width, height) {
-                        start.placeRelative(0, (height - start.height) / 2)
-                        end.placeRelative(width - end.width, (height - end.height) / 2)
-                        center.placeRelative((width - center.width) / 2, (height - center.height) / 2)
-                    }
-                }
+                    enabled = controlsEnabled,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                    cursorBrush = SolidColor(colors.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            if (search.submit.enabled) currentOnAction(search.submit.id)
+                            focusManager.clearFocus()
+                        },
+                    ),
+                    modifier = inputModifier
+                        .focusRequester(searchFocusRequester)
+                        .semantics { contentDescription = search.placeholder },
+                )
             }
-            HorizontalDivider(color = colors.outlineVariant)
         }
+    } else {
+        ConsoleTopBar(
+            contentModifier = contentModifier,
+            leading = {
+                ConsoleBarButton(
+                    icon = R.drawable.ic_arrow_back,
+                    description = state.close.label.ifEmpty { stringResource(R.string.back) },
+                    onClick = { currentOnAction(state.close.id) },
+                    enabled = controlsEnabled && state.close.enabled,
+                )
+            },
+            trailing = {
+                if (!isSearch && searchControl != null) {
+                    ConsoleBarButton(
+                        icon = R.drawable.ic_search,
+                        description = searchControl.label,
+                        onClick = { currentOnAction(searchControl.id) },
+                        enabled = controlsEnabled && searchControl.enabled,
+                    )
+                }
+            },
+            center = {
+                if (isSearch || sections.isEmpty()) {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    WorkspaceSectionSwitcher(
+                        title = displayTitle,
+                        badge = state.badge,
+                        active = active,
+                        controls = sections,
+                        enabled = controlsEnabled,
+                        onAction = currentOnAction,
+                    )
+                }
+            },
+        )
     }
 }
 

@@ -150,11 +150,13 @@ struct ConsoleDocument: Decodable {
     }
 }
 
-/// Single-row native header above the shared document surface. Search swaps in
-/// place within the same 46pt row so opening the keyboard never shifts layout.
+/// Single-row 56pt native Liquid Glass header above the shared document surface.
+/// Search swaps in place within the same 56pt row so opening the keyboard never shifts layout.
 @MainActor final class ConsoleDocumentBar: UIView, UITextFieldDelegate {
     typealias Control = ConsoleDocument.Control
-    static let barHeight: CGFloat = 46
+    static let barHeight: CGFloat = 56
+    private static let horizontalInset: CGFloat = 16
+    private static let controlHeight: CGFloat = 44
 
     var send: ((String, String, String?, @escaping (Bool) -> Void) -> Void)?
     var setLayout: ((CGFloat) -> Void)?
@@ -170,12 +172,19 @@ struct ConsoleDocument: Decodable {
     private weak var prompt: UIAlertController?
     private var document: ConsoleDocument?
     private let queue = ConsoleFormQueue()
-    private let heading = UIStackView()
-    private let separator = UIView()
+    private let closeButton = UIButton(type: .system)
     private let title = UILabel()
+    private let trailingBackdrop = ConsoleChatHeaderBackdrop()
+    private let searchButton = UIButton(type: .system)
+    private let moreButton = UIButton(type: .system)
+    private let loadingIndicator = UIActivityIndicatorView(style: .medium)
+    private let searchBackdrop = ConsoleChatHeaderBackdrop()
     private let field = UISearchTextField()
     private let count = UILabel()
-    private let moreButton = UIButton(type: .system)
+    private let stepBackdrop = ConsoleChatHeaderBackdrop()
+    private let previousMatchButton = UIButton(type: .system)
+    private let nextMatchButton = UIButton(type: .system)
+    private let doneSearchButton = UIButton(type: .system)
     private enum Mode { case reading, searching }
     private var mode = Mode.reading
 
@@ -186,32 +195,85 @@ struct ConsoleDocument: Decodable {
     override init(frame: CGRect) {
         super.init(frame: frame)
         isHidden = true
-        backgroundColor = .systemBackground
+        if #available(iOS 26.0, *) {
+            backgroundColor = .clear
+        } else {
+            backgroundColor = .systemBackground
+        }
+
+        let backSymbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        closeButton.configuration = .consoleIcon(UIImage(systemName: "chevron.backward", withConfiguration: backSymbol))
+        closeButton.accessibilityIdentifier = "document.close"
+        closeButton.addAction(UIAction { [weak self] _ in
+            guard let self, let id = self.document?.header.close.id else { return }
+            self.queue.enqueue(id)
+        }, for: .primaryActionTriggered)
+
         title.font = .preferredFont(forTextStyle: .headline)
         title.adjustsFontForContentSizeCategory = true
+        title.textColor = .label
+        title.textAlignment = .center
         title.lineBreakMode = .byTruncatingMiddle
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         title.accessibilityTraits = .header
-        count.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        count.textColor = .secondaryLabel
-        count.adjustsFontSizeToFitWidth = true
-        count.minimumScaleFactor = 0.7
+
+        searchButton.configuration = .consolePlainIcon("magnifyingglass", pointSize: 16, weight: .medium)
+        searchButton.accessibilityIdentifier = "document.search"
+        searchButton.addAction(UIAction { [weak self] _ in
+            self?.show(.searching)
+        }, for: .primaryActionTriggered)
+
+        moreButton.configuration = .consolePlainIcon("ellipsis", pointSize: 16, weight: .semibold)
+        moreButton.accessibilityIdentifier = "document.more"
+        moreButton.showsMenuAsPrimaryAction = true
+
+        loadingIndicator.hidesWhenStopped = true
+
+        field.accessibilityIdentifier = "document.searchField"
+        field.borderStyle = .none
+        field.backgroundColor = .clear
         field.autocorrectionType = .no
         field.autocapitalizationType = .none
         field.returnKeyType = .search
+        field.clearButtonMode = .whileEditing
         field.delegate = self
         field.addTarget(self, action: #selector(searchChanged), for: .editingChanged)
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        moreButton.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
-        moreButton.tintColor = .label
-        moreButton.showsMenuAsPrimaryAction = true
-        moreButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        moreButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        heading.alignment = .center
-        addSubview(heading)
-        separator.backgroundColor = .separator
-        addSubview(separator)
+
+        count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        count.textColor = .secondaryLabel
+        count.textAlignment = .right
+        count.adjustsFontSizeToFitWidth = true
+        count.minimumScaleFactor = 0.75
+
+        stepBackdrop.showsDivider = true
+        previousMatchButton.configuration = .consolePlainIcon("chevron.up", pointSize: 15, weight: .semibold)
+        previousMatchButton.accessibilityIdentifier = "document.searchPrevious"
+        previousMatchButton.addAction(UIAction { [weak self] _ in
+            guard let self, let id = self.document?.tools?.search?.previous.id else { return }
+            self.queue.enqueue(id)
+        }, for: .primaryActionTriggered)
+
+        nextMatchButton.configuration = .consolePlainIcon("chevron.down", pointSize: 15, weight: .semibold)
+        nextMatchButton.accessibilityIdentifier = "document.searchNext"
+        nextMatchButton.addAction(UIAction { [weak self] _ in
+            guard let self, let id = self.document?.tools?.search?.next.id else { return }
+            self.queue.enqueue(id)
+        }, for: .primaryActionTriggered)
+
+        let doneSymbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        doneSearchButton.configuration = .consoleIcon(UIImage(systemName: "checkmark", withConfiguration: doneSymbol))
+        doneSearchButton.accessibilityIdentifier = "document.searchDone"
+        doneSearchButton.accessibilityLabel = String(localized: "Done")
+        doneSearchButton.addAction(UIAction { [weak self] _ in
+            self?.show(.reading)
+        }, for: .primaryActionTriggered)
+
+        for view in [
+            closeButton, title, trailingBackdrop, searchButton, moreButton, loadingIndicator,
+            searchBackdrop, field, count, stepBackdrop, previousMatchButton, nextMatchButton, doneSearchButton
+        ] {
+            addSubview(view)
+        }
+
         pagingBar.onStep = { [weak self] id in self?.queue.enqueue(id) }
         pagingBar.onJump = { [weak self] page in self?.jump(page) }
         queue.submit = { [weak self] id, value, done in
@@ -229,9 +291,77 @@ struct ConsoleDocument: Decodable {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let pixel = 1 / max(traitCollection.displayScale, 1)
-        heading.frame = CGRect(x: 6, y: 0, width: bounds.width - 12, height: Self.barHeight)
-        separator.frame = CGRect(x: 0, y: bounds.height - pixel, width: bounds.width, height: pixel)
+        let inset = Self.horizontalInset
+        let size = Self.controlHeight
+        let topY = (Self.barHeight - size) / 2
+        let width = bounds.width
+
+        if mode == .searching, document?.tools?.search != nil {
+            let doneX = max(inset, width - inset - size)
+            doneSearchButton.frame = CGRect(x: doneX, y: topY, width: size, height: size)
+
+            let slotWidth: CGFloat = 40
+            let stepWidth = slotWidth * 2
+            let stepX = max(inset, doneX - 8 - stepWidth)
+            stepBackdrop.frame = CGRect(x: stepX, y: topY, width: stepWidth, height: size)
+            previousMatchButton.frame = CGRect(x: stepX, y: topY, width: slotWidth, height: size)
+            nextMatchButton.frame = CGRect(x: stepX + slotWidth, y: topY, width: slotWidth, height: size)
+
+            let searchWidth = max(0, stepX - 8 - inset)
+            searchBackdrop.frame = CGRect(x: inset, y: topY, width: searchWidth, height: size)
+            let countText = count.text ?? ""
+            let countWidth: CGFloat = countText.isEmpty ? 0 : min(52, ceil(count.sizeThatFits(CGSize(width: 80, height: size)).width) + 4)
+            count.frame = CGRect(
+                x: inset + max(0, searchWidth - 12 - countWidth),
+                y: topY,
+                width: countWidth,
+                height: size
+            )
+            let fieldTrailing = countWidth > 0 ? countWidth + 14 : 6
+            field.frame = CGRect(
+                x: inset + 6,
+                y: topY + (size - 36) / 2,
+                width: max(0, searchWidth - 6 - fieldTrailing),
+                height: 36
+            )
+            return
+        }
+
+        closeButton.frame = CGRect(x: inset, y: topY, width: size, height: size)
+        var trailingMinX = width - inset
+
+        if !loadingIndicator.isHidden {
+            let slotX = max(closeButton.frame.maxX + 8, width - inset - size)
+            loadingIndicator.frame = CGRect(x: slotX, y: topY, width: size, height: size)
+            trailingMinX = slotX
+        } else if !searchButton.isHidden && !moreButton.isHidden {
+            let slotWidth = size - 2
+            let capsuleWidth = slotWidth * 2
+            let capsuleX = max(closeButton.frame.maxX + 8, width - inset - capsuleWidth)
+            trailingBackdrop.frame = CGRect(x: capsuleX, y: topY, width: capsuleWidth, height: size)
+            searchButton.frame = CGRect(x: capsuleX, y: topY, width: slotWidth, height: size)
+            moreButton.frame = CGRect(x: capsuleX + slotWidth, y: topY, width: slotWidth, height: size)
+            trailingMinX = capsuleX
+        } else if !searchButton.isHidden {
+            let buttonX = max(closeButton.frame.maxX + 8, width - inset - size)
+            trailingBackdrop.frame = CGRect(x: buttonX, y: topY, width: size, height: size)
+            searchButton.frame = CGRect(x: buttonX, y: topY, width: size, height: size)
+            trailingMinX = buttonX
+        } else if !moreButton.isHidden {
+            let buttonX = max(closeButton.frame.maxX + 8, width - inset - size)
+            trailingBackdrop.frame = CGRect(x: buttonX, y: topY, width: size, height: size)
+            moreButton.frame = CGRect(x: buttonX, y: topY, width: size, height: size)
+            trailingMinX = buttonX
+        }
+
+        let minTitleX = closeButton.frame.maxX + 10
+        let maxTitleX = max(minTitleX, trailingMinX - 10)
+        let availableWidth = max(0, maxTitleX - minTitleX)
+        let naturalWidth = ceil(title.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: Self.barHeight)).width)
+        let clampedWidth = min(naturalWidth, availableWidth)
+        let idealX = floor((width - clampedWidth) / 2)
+        let finalX = min(max(idealX, minTitleX), max(minTitleX, maxTitleX - clampedWidth))
+        title.frame = CGRect(x: finalX, y: 0, width: clampedWidth, height: Self.barHeight)
     }
 
     func apply(_ next: ConsoleDocument?) {
@@ -271,35 +401,6 @@ struct ConsoleDocument: Decodable {
         mode = nextMode
         refresh(document)
         if nextMode == .searching { field.becomeFirstResponder() }
-    }
-
-    private func button(_ symbol: String?, _ label: String, tap: @escaping (ConsoleDocumentBar) -> Void) -> UIButton {
-        let button = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in
-            if let self { tap(self) }
-        })
-        button.accessibilityLabel = label
-        if let symbol { button.setImage(UIImage(systemName: symbol), for: .normal) }
-        button.tintColor = .label
-        button.isEnabled = isInteractive
-        if symbol == nil {
-            button.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 14, weight: .medium)
-            button.titleLabel?.adjustsFontSizeToFitWidth = true
-            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        } else {
-            button.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        }
-        button.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        return button
-    }
-
-    private func action(_ control: Control, _ symbol: String?, selected: Bool = false) -> UIButton {
-        let item = button(symbol, control.label) { $0.queue.enqueue(control.id) }
-        item.isEnabled = isInteractive && control.enabled
-        if selected {
-            item.tintColor = .systemBlue
-            item.accessibilityTraits.insert(.selected)
-        }
-        return item
     }
 
     private func jump(_ page: ConsoleDocument.Paging) {
@@ -457,71 +558,113 @@ struct ConsoleDocument: Decodable {
     }
 
     private func refresh(_ state: ConsoleDocument?) {
-        let keepMore = state?.tools != nil && mode != .searching &&
-            (state?.tools?.zoom != nil || state?.tools?.extra.isEmpty == false || state?.tools?.warning != nil)
-        // Keep the active text field or presented menu anchor mounted across token updates.
-        for view in heading.arrangedSubviews {
-            if view === field && mode == .searching { continue }
-            if view === moreButton && keepMore { continue }
-            view.removeFromSuperview()
-        }
         guard let state else {
             pagingBar.apply(nil, interactive: isInteractive)
-            return
-        }
-        guard let doc = state.tools else {
-            pagingBar.apply(nil, interactive: isInteractive)
-            title.text = state.header.title
-            heading.addArrangedSubview(action(state.header.close, "chevron.backward"))
-            heading.addArrangedSubview(title)
-            let progress = UIActivityIndicatorView(style: .medium)
-            progress.startAnimating()
-            let slot = UIView()
-            progress.translatesAutoresizingMaskIntoConstraints = false
-            slot.addSubview(progress)
-            NSLayoutConstraint.activate([
-                slot.widthAnchor.constraint(equalToConstant: 44),
-                slot.heightAnchor.constraint(equalToConstant: 44),
-                progress.centerXAnchor.constraint(equalTo: slot.centerXAnchor),
-                progress.centerYAnchor.constraint(equalTo: slot.centerYAnchor)
-            ])
-            heading.addArrangedSubview(slot)
+            loadingIndicator.stopAnimating()
+            trailingBackdrop.isHidden = true
+            searchBackdrop.isHidden = true
+            field.isHidden = true
+            count.isHidden = true
+            stepBackdrop.isHidden = true
+            previousMatchButton.isHidden = true
+            nextMatchButton.isHidden = true
+            doneSearchButton.isHidden = true
             return
         }
 
+        closeButton.accessibilityLabel = state.header.close.label
+        closeButton.isEnabled = isInteractive && state.header.close.enabled
+        title.text = state.header.title
+
+        guard let doc = state.tools else {
+            pagingBar.apply(nil, interactive: isInteractive)
+            closeButton.isHidden = false
+            title.isHidden = false
+            trailingBackdrop.isHidden = true
+            searchButton.isHidden = true
+            moreButton.isHidden = true
+            moreButton.menu = nil
+            searchBackdrop.isHidden = true
+            field.isHidden = true
+            count.isHidden = true
+            stepBackdrop.isHidden = true
+            previousMatchButton.isHidden = true
+            nextMatchButton.isHidden = true
+            doneSearchButton.isHidden = true
+            loadingIndicator.startAnimating()
+            setNeedsLayout()
+            return
+        }
+
+        loadingIndicator.stopAnimating()
         pagingBar.apply(doc.paging, interactive: isInteractive)
 
         if mode == .searching, let search = doc.search {
+            closeButton.isHidden = true
+            title.isHidden = true
+            trailingBackdrop.isHidden = true
+            searchButton.isHidden = true
+            moreButton.isHidden = true
+
+            searchBackdrop.isHidden = false
+            field.isHidden = false
             field.placeholder = search.label
+            field.accessibilityLabel = search.label
             field.isEnabled = isInteractive
-            if field.superview == nil { heading.insertArrangedSubview(field, at: 0) }
+
             count.text = search.count
-            heading.setCustomSpacing(6, after: field)
-            heading.addArrangedSubview(count)
-            heading.addArrangedSubview(action(search.previous, "chevron.up"))
-            heading.addArrangedSubview(action(search.next, "chevron.down"))
-            heading.addArrangedSubview(button("checkmark", String(localized: "Done")) { $0.show(.reading) })
-        } else {
-            title.text = state.header.title
-            heading.insertArrangedSubview(action(state.header.close, "chevron.backward"), at: 0)
-            heading.insertArrangedSubview(title, at: 1)
-            var insertIndex = 2
-            if let search = doc.search {
-                heading.insertArrangedSubview(
-                    button("magnifyingglass", search.label) { $0.show(.searching) },
-                    at: insertIndex
-                )
-                insertIndex += 1
-            }
-            if keepMore {
-                moreButton.accessibilityLabel = String(localized: "More")
-                moreButton.isEnabled = isInteractive
-                moreButton.menu = menu(doc, token: state.header.token)
-                if moreButton.superview == nil {
-                    heading.addArrangedSubview(moreButton)
-                }
-            }
+            count.isHidden = search.count.isEmpty
+
+            stepBackdrop.isHidden = false
+            previousMatchButton.isHidden = false
+            previousMatchButton.accessibilityLabel = search.previous.label
+            previousMatchButton.isEnabled = isInteractive && search.previous.enabled
+
+            nextMatchButton.isHidden = false
+            nextMatchButton.accessibilityLabel = search.next.label
+            nextMatchButton.isEnabled = isInteractive && search.next.enabled
+
+            doneSearchButton.isHidden = false
+            doneSearchButton.isEnabled = isInteractive
+            setNeedsLayout()
+            return
         }
+
+        searchBackdrop.isHidden = true
+        field.isHidden = true
+        count.isHidden = true
+        stepBackdrop.isHidden = true
+        previousMatchButton.isHidden = true
+        nextMatchButton.isHidden = true
+        doneSearchButton.isHidden = true
+
+        closeButton.isHidden = false
+        title.isHidden = false
+
+        let hasSearch = doc.search != nil
+        let hasMore = doc.zoom != nil || !doc.extra.isEmpty || doc.warning != nil
+
+        if let search = doc.search {
+            searchButton.isHidden = false
+            searchButton.accessibilityLabel = search.label
+            searchButton.isEnabled = isInteractive
+        } else {
+            searchButton.isHidden = true
+        }
+
+        if hasMore {
+            moreButton.isHidden = false
+            moreButton.accessibilityLabel = String(localized: "More")
+            moreButton.isEnabled = isInteractive
+            moreButton.menu = menu(doc, token: state.header.token)
+        } else {
+            moreButton.isHidden = true
+            moreButton.menu = nil
+        }
+
+        trailingBackdrop.isHidden = !hasSearch && !hasMore
+        trailingBackdrop.showsDivider = hasSearch && hasMore
+        setNeedsLayout()
     }
 
     @objc private func searchChanged() {

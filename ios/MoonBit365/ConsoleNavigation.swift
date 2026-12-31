@@ -495,28 +495,30 @@ extension ConsoleNavigation {
         }
         chatActionsButton?.isHidden = !hasActions
         let size = ConsoleNavigator.headerButtonSize
-        let frame = CGRect(x: 12, y: ConsoleNavigator.headerTopInset, width: size, height: size)
+        let inset: CGFloat = 16
+        let topY = (ConsoleDocumentBar.barHeight - size) / 2
+        let frame = CGRect(x: inset, y: topY, width: size, height: size)
         menuButton?.frame = web.convert(frame, to: menuButton?.superview)
         if hasWorkspace {
             let slotWidth = size - 2
             let capsuleWidth = slotWidth * 2
-            let capsuleX = max(12 + size + 8, web.bounds.width - 12 - capsuleWidth)
-            let capsuleFrame = CGRect(x: capsuleX, y: ConsoleNavigator.headerTopInset, width: capsuleWidth, height: size)
-            let workspaceFrame = CGRect(x: capsuleX, y: ConsoleNavigator.headerTopInset, width: slotWidth, height: size)
-            let actionsFrame = CGRect(x: capsuleX + slotWidth, y: ConsoleNavigator.headerTopInset, width: slotWidth, height: size)
+            let capsuleX = max(inset + size + 8, web.bounds.width - inset - capsuleWidth)
+            let capsuleFrame = CGRect(x: capsuleX, y: topY, width: capsuleWidth, height: size)
+            let workspaceFrame = CGRect(x: capsuleX, y: topY, width: slotWidth, height: size)
+            let actionsFrame = CGRect(x: capsuleX + slotWidth, y: topY, width: slotWidth, height: size)
             chatHeaderBackdrop?.frame = web.convert(capsuleFrame, to: chatHeaderBackdrop?.superview)
             chatWorkspaceButton?.frame = web.convert(workspaceFrame, to: chatWorkspaceButton?.superview)
             chatActionsButton?.frame = web.convert(actionsFrame, to: chatActionsButton?.superview)
         } else {
-            let actionsX = max(12 + size + 8, web.bounds.width - 12 - size)
-            let actionsFrame = CGRect(x: actionsX, y: ConsoleNavigator.headerTopInset, width: size, height: size)
+            let actionsX = max(inset + size + 8, web.bounds.width - inset - size)
+            let actionsFrame = CGRect(x: actionsX, y: topY, width: size, height: size)
             chatHeaderBackdrop?.frame = web.convert(actionsFrame, to: chatHeaderBackdrop?.superview)
             chatActionsButton?.frame = web.convert(actionsFrame, to: chatActionsButton?.superview)
         }
     }
 
     // Keep the chat viewport stable. Only the workspace and document surfaces need
-    // room for the native 46pt bar, and horizontal drags belong to those surfaces.
+    // room for the native 56pt bar, and horizontal drags belong to those surfaces.
     private func syncToolbarWebLayout() {
         parent?.updateComposerLayout()
         let docHeight = parent?.documentBar.isHidden == false ? ConsoleDocumentBar.barHeight : 0

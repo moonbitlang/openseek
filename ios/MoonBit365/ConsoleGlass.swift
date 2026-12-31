@@ -19,6 +19,15 @@ extension UIButton.Configuration {
         config.image = image
         return config
     }
+
+    static func consolePlainIcon(_ systemName: String, pointSize: CGFloat = 16, weight: UIImage.SymbolWeight = .semibold) -> Self {
+        let symbol = UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+        var config = Self.plain()
+        config.baseForegroundColor = .label
+        config.contentInsets = .zero
+        config.image = UIImage(systemName: systemName, withConfiguration: symbol)
+        return config
+    }
 }
 
 final class ConsoleMenuButton: UIButton {

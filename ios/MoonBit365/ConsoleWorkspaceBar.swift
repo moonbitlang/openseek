@@ -77,10 +77,12 @@ struct ConsoleWorkspacePanel: Decodable {
     }
 }
 
-/// Single-row 46pt native workspace header matching `ConsoleDocumentBar`.
+/// Single-row 56pt native Liquid Glass workspace header matching `ConsoleSkillsBar` and `ConsoleDocumentBar`.
 @MainActor final class ConsoleWorkspaceBar: UIView, UITextFieldDelegate {
     typealias Control = ConsoleWorkspacePanel.Control
     static let barHeight: CGFloat = ConsoleDocumentBar.barHeight
+    private static let horizontalInset: CGFloat = 16
+    private static let controlHeight: CGFloat = 44
 
     var send: ((String, String, String?, @escaping (Bool) -> Void) -> Void)?
     var onVisibilityChanged: (() -> Void)?
@@ -98,17 +100,18 @@ struct ConsoleWorkspacePanel: Decodable {
     private let backButton = UIButton(type: .system)
     private let switcherButton = UIButton(type: .system)
     private let titleLabel = UILabel()
+    private let trailingBackdrop = ConsoleChatHeaderBackdrop()
     private let searchButton = UIButton(type: .system)
+    private let searchBackdrop = ConsoleChatHeaderBackdrop()
     private let searchField = UISearchTextField()
-    private let separator = UIView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isHidden = true
         backgroundColor = .systemGroupedBackground
 
-        backButton.setImage(UIImage(systemName: "chevron.backward"), for: .normal)
-        backButton.tintColor = .label
+        let backSymbol = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        backButton.configuration = .consoleIcon(UIImage(systemName: "chevron.backward", withConfiguration: backSymbol))
         backButton.accessibilityIdentifier = "workspace.close"
         backButton.translatesAutoresizingMaskIntoConstraints = false
         backButton.addAction(UIAction { [weak self] _ in
@@ -139,8 +142,8 @@ struct ConsoleWorkspacePanel: Decodable {
         titleLabel.accessibilityTraits = .header
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        searchButton.setImage(UIImage(systemName: "magnifyingglass"), for: .normal)
-        searchButton.tintColor = .label
+        trailingBackdrop.translatesAutoresizingMaskIntoConstraints = false
+        searchButton.configuration = .consolePlainIcon("magnifyingglass", pointSize: 16, weight: .medium)
         searchButton.accessibilityIdentifier = "workspace.search"
         searchButton.translatesAutoresizingMaskIntoConstraints = false
         searchButton.addAction(UIAction { [weak self] _ in
@@ -148,7 +151,10 @@ struct ConsoleWorkspacePanel: Decodable {
             self.queue.enqueue(search.id)
         }, for: .primaryActionTriggered)
 
+        searchBackdrop.translatesAutoresizingMaskIntoConstraints = false
         searchField.accessibilityIdentifier = "workspace.searchField"
+        searchField.borderStyle = .none
+        searchField.backgroundColor = .clear
         searchField.autocorrectionType = .no
         searchField.autocapitalizationType = .none
         searchField.returnKeyType = .search
@@ -158,45 +164,46 @@ struct ConsoleWorkspacePanel: Decodable {
         searchField.translatesAutoresizingMaskIntoConstraints = false
         searchField.isHidden = true
 
-        separator.backgroundColor = .separator
-        separator.translatesAutoresizingMaskIntoConstraints = false
-
-        for subview in [backButton, switcherButton, titleLabel, searchButton, searchField, separator] {
+        for subview in [backButton, switcherButton, titleLabel, trailingBackdrop, searchButton, searchBackdrop, searchField] {
             addSubview(subview)
         }
 
-        let pixel = 1 / max(UIScreen.main.scale, 1)
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: Self.barHeight),
-            backButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            backButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.horizontalInset),
             backButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            backButton.widthAnchor.constraint(equalToConstant: 44),
-            backButton.heightAnchor.constraint(equalToConstant: 44),
+            backButton.widthAnchor.constraint(equalToConstant: Self.controlHeight),
+            backButton.heightAnchor.constraint(equalToConstant: Self.controlHeight),
 
-            searchButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            searchButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            searchButton.widthAnchor.constraint(equalToConstant: 44),
-            searchButton.heightAnchor.constraint(equalToConstant: 44),
+            trailingBackdrop.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.horizontalInset),
+            trailingBackdrop.centerYAnchor.constraint(equalTo: centerYAnchor),
+            trailingBackdrop.widthAnchor.constraint(equalToConstant: Self.controlHeight),
+            trailingBackdrop.heightAnchor.constraint(equalToConstant: Self.controlHeight),
 
-            searchField.leadingAnchor.constraint(equalTo: backButton.trailingAnchor, constant: 2),
-            searchField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            searchField.centerYAnchor.constraint(equalTo: centerYAnchor),
-            searchField.heightAnchor.constraint(equalToConstant: 34),
+            searchButton.leadingAnchor.constraint(equalTo: trailingBackdrop.leadingAnchor),
+            searchButton.trailingAnchor.constraint(equalTo: trailingBackdrop.trailingAnchor),
+            searchButton.topAnchor.constraint(equalTo: trailingBackdrop.topAnchor),
+            searchButton.bottomAnchor.constraint(equalTo: trailingBackdrop.bottomAnchor),
+
+            searchBackdrop.leadingAnchor.constraint(equalTo: backButton.trailingAnchor, constant: 8),
+            searchBackdrop.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.horizontalInset),
+            searchBackdrop.centerYAnchor.constraint(equalTo: centerYAnchor),
+            searchBackdrop.heightAnchor.constraint(equalToConstant: Self.controlHeight),
+
+            searchField.leadingAnchor.constraint(equalTo: searchBackdrop.leadingAnchor, constant: 6),
+            searchField.trailingAnchor.constraint(equalTo: searchBackdrop.trailingAnchor, constant: -6),
+            searchField.centerYAnchor.constraint(equalTo: searchBackdrop.centerYAnchor),
+            searchField.heightAnchor.constraint(equalToConstant: 36),
 
             switcherButton.centerXAnchor.constraint(equalTo: centerXAnchor),
             switcherButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            switcherButton.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 4),
-            switcherButton.trailingAnchor.constraint(lessThanOrEqualTo: searchButton.leadingAnchor, constant: -4),
+            switcherButton.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 6),
+            switcherButton.trailingAnchor.constraint(lessThanOrEqualTo: trailingBackdrop.leadingAnchor, constant: -6),
 
             titleLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 8),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: searchButton.leadingAnchor, constant: -8),
-
-            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
-            separator.bottomAnchor.constraint(equalTo: bottomAnchor),
-            separator.heightAnchor.constraint(equalToConstant: pixel)
+            titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 10),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingBackdrop.leadingAnchor, constant: -10)
         ])
 
         queue.submit = { [weak self] id, value, done in
@@ -256,7 +263,9 @@ struct ConsoleWorkspacePanel: Decodable {
     private func refresh() {
         guard let panel else {
             switcherButton.menu = nil
+            searchBackdrop.isHidden = true
             searchField.isHidden = true
+            trailingBackdrop.isHidden = true
             return
         }
         let active = panel.activeSection
@@ -269,6 +278,7 @@ struct ConsoleWorkspacePanel: Decodable {
         backButton.isEnabled = isInteractive && panel.close.enabled
 
         if let inlineSearch {
+            searchBackdrop.isHidden = false
             searchField.isHidden = false
             searchField.placeholder = inlineSearch.placeholder
             searchField.accessibilityLabel = inlineSearch.placeholder
@@ -276,11 +286,13 @@ struct ConsoleWorkspacePanel: Decodable {
             titleLabel.isHidden = true
             switcherButton.isHidden = true
             switcherButton.menu = nil
+            trailingBackdrop.isHidden = true
             searchButton.isHidden = true
             searchButton.isEnabled = false
             return
         }
 
+        searchBackdrop.isHidden = true
         searchField.isHidden = true
         let displayTitle = panel.title
         let activeBadge = panel.badge ?? sections.first(where: { $0.isSelected || $0.id == active })?.badge
@@ -329,10 +341,12 @@ struct ConsoleWorkspacePanel: Decodable {
         }
 
         if let searchControl, !isSearch {
+            trailingBackdrop.isHidden = false
             searchButton.isHidden = false
             searchButton.accessibilityLabel = searchControl.label
             searchButton.isEnabled = isInteractive && searchControl.enabled
         } else {
+            trailingBackdrop.isHidden = true
             searchButton.isHidden = true
             searchButton.isEnabled = false
         }

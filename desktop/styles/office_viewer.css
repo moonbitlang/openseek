@@ -149,6 +149,10 @@ html[data-document-toolbar] .native-document .office-presentation-layout {
   grid-template-columns: minmax(0, 1fr) !important;
 }
 
+html[data-document-toolbar] .native-document .office-presentation-layout > :is(.office-viewer-surface, .office-notes-drawer) {
+  grid-column: 1 !important;
+}
+
 .office-viewer-surface {
   position: relative;
   min-height: 100%;

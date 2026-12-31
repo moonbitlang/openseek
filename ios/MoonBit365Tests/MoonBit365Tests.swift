@@ -1883,7 +1883,7 @@ private let pageFixtureHTML = """
             !documentBar.isHidden && workspaceBar.isHidden && nativeWorkspaceBody() == nil
         }
         let closeDocument = try XCTUnwrap(
-            documentBar.subviews.compactMap { $0 as? UIStackView }.first?.arrangedSubviews.first as? UIButton
+            documentBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "document.close" }
         )
         closeDocument.sendActions(for: .primaryActionTriggered)
         try await waitUntil("document back returns to native workspace files") {
@@ -1897,10 +1897,11 @@ private let pageFixtureHTML = """
         try await waitUntil("reopened document preview") {
             !documentBar.isHidden && workspaceBar.isHidden && nativeWorkspaceBody() == nil
         }
+        let moreButton = try XCTUnwrap(
+            documentBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "document.more" }
+        )
         func documentMenuActions() -> [UIAction] {
-            let heading = documentBar.subviews.compactMap { $0 as? UIStackView }.first
-            let more = heading?.arrangedSubviews.compactMap { $0 as? UIButton }.last
-            return more?.menu?.children.flatMap { element -> [UIAction] in
+            moreButton.menu?.children.flatMap { element -> [UIAction] in
                 if let action = element as? UIAction { return [action] }
                 if let submenu = element as? UIMenu {
                     return submenu.children.compactMap { $0 as? UIAction }
@@ -1912,7 +1913,6 @@ private let pageFixtureHTML = """
             documentMenuActions().contains { $0.title == "Browse files" }
         }
         let browseFilesAction = try XCTUnwrap(documentMenuActions().first { $0.title == "Browse files" })
-        let moreButton = try XCTUnwrap(documentBar.subviews.compactMap { $0 as? UIStackView }.first?.arrangedSubviews.compactMap { $0 as? UIButton }.last)
         moreButton.sendAction(browseFilesAction)
         try await waitUntil("Browse files jumps directly from document preview to native workspace files") {
             documentBar.isHidden && !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden &&

@@ -553,9 +553,7 @@ class MainActivity : ComponentActivity() {
                 }
                 is PresentationTarget.WorkspacePanel -> {
                     val webBar = if (shell.webWorkspace) {
-                        val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                        Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Top))
-                            .onSizeChanged { size -> workspaceBarHeight = size.height }
+                        Modifier.onSizeChanged { size -> workspaceBarHeight = size.height }
                     } else null
                     val doc = shell.documentToolbar
                     if (shell.webWorkspace && doc != null && webBar != null) {
