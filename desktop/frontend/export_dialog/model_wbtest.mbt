@@ -653,3 +653,58 @@ test "remote share 401 expiry requires sign-in while upload-grant HTTP 403 stays
   assert_true(retried.generation > failed_403.generation)
   assert_true(retried.content is Some({ operation: Sharing(Preparing), .. }))
 }
+
+///|
+test "controlled export and file-share modal components construct valid Val[Html] across open, hidden-pending, and allow_share=false states" {
+  let emit : @cmd.Emit[Msg] = @cmd.Emit(_ => @cmd.none)
+  let locale = @rabbita.Val::constant(@i18n.Locale::English)
+  let closed : @rabbita.Val[@html.Html] = component(
+    locale~,
+    emit~,
+    state=@rabbita.Val::constant(Model()),
+  )
+  ignore(closed)
+
+  let (_, opened_export) = Model().open({
+    session: "a",
+    workspace: "/workspace",
+    title: "Conversation A",
+    archived: false,
+  })
+  let open_export : @rabbita.Val[@html.Html] = component(
+    locale~,
+    emit~,
+    state=@rabbita.Val::constant(opened_export),
+    allow_share=@rabbita.Val::constant(false),
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(open_export)
+
+  let (_, opened_file) = Model(id_prefix="file-share").open_file(
+    HostFile(@interop.Local, {
+      max_bytes: None,
+      root: Some("/workspace"),
+      path: "report.bin",
+    }),
+  )
+  let (_, pending_file) = opened_file.advance(emit, Share)
+  let (_, hidden_pending) = pending_file.advance(emit, Close)
+  assert_false(hidden_pending.is_open())
+  assert_true(hidden_pending.file_pending())
+  let open_file_view : @rabbita.Val[@html.Html] = component(
+    id_prefix="file-share",
+    locale~,
+    emit~,
+    state=@rabbita.Val::constant(pending_file),
+    allow_share=@rabbita.Val::constant(true),
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(open_file_view)
+  let hidden_file_view : @rabbita.Val[@html.Html] = component(
+    id_prefix="file-share",
+    locale~,
+    emit~,
+    state=@rabbita.Val::constant(hidden_pending),
+  )
+  ignore(hidden_file_view)
+}

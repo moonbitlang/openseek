@@ -1,30 +1,29 @@
 ///|
-/// Register the owning component's dialog before opening it so UIKit can
-/// capture the unobscured backdrop. The browser still owns focus and dismissal.
-pub fn show_transfer(id : String) -> @cmd.Cmd {
-  if owns(Transfers) {
-    return @cmd.none
+/// Register the owning component's dialog before `showModal()` opens it so
+/// UIKit can capture the unobscured backdrop. The browser still owns focus and
+/// dismissal.
+pub fn prepare_transfer_dialog(dialog : @dom.HTMLDialogElement) -> Unit {
+  if !owns(Transfers) && hosted_layout.val is Some(layout) {
+    layout.open(dialog)
   }
-  guard hosted_layout.val is Some(layout) else { return @dialog.show(id) }
-  let register = @cmd.custom_cmd(
-    _ => {
-      if @dom.document().get_element_by_id(id).to_option() is Some(node) &&
-        node.to_html_dialog_element() is Some(dialog) {
-        layout.open(dialog)
-      }
-    },
-    kind=@cmd.after_render,
-  )
-  @cmd.batch([register, @dialog.show(id)])
 }
 
 ///|
-pub fn close_transfer(id : String) -> @cmd.Cmd {
-  if owns(Transfers) {
-    @cmd.none
-  } else {
-    @dialog.close(id)
-  }
+priv suberror HostedTransferSub {
+  HostedTransferSub
+}
+
+///|
+/// Schedule a hosted-surface layout refresh when an open transfer modal
+/// unmounts, even if it unmounts without firing a native `close` event.
+pub fn hosted_transfer_subscription(key : String) -> @sub.Sub {
+  @sub.custom_sub(key, Local, HostedTransferSub, (payload, _) => {
+    guard payload is HostedTransferSub else { return None }
+    Some({
+      unload: _ => if hosted_layout.val is Some(layout) { layout.schedule() },
+      update_tagger: _ => (),
+    })
+  })
 }
 
 ///|

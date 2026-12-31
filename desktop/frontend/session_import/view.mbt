@@ -183,72 +183,105 @@ pub fn Model::native_form(
 }
 
 ///|
-pub fn Model::view(
-  self : Model,
-  locale : @i18n.Locale,
+fn dialog_contents(
+  modal~ : @modal.Modal,
+  locale~ : @i18n.Locale,
+  model : Model,
   emit : @cmd.Emit[Msg],
-  allow_share~ : Bool = true,
+  allow_share~ : Bool,
 ) -> @html.Html {
-  if @mobile_shell.owns(Transfers) {
-    return @html.nothing
-  }
-  let children = if self.content is Some(content) {
-    let busy = content.operation.busy()
-    let (description, destination) = content.description(locale)
-    let actions : Array[@html.Html] = [
-      @rui.button(
-        variant=Outline,
-        disabled=busy,
-        on_click=emit(PickFile),
-        file_label(locale),
+  guard model.content is Some(content) else { return @html.nothing }
+  let busy = content.operation.busy()
+  let (description, destination) = content.description(locale)
+  let actions : Array[@html.Html] = [
+    @rui.button(
+      variant=Outline,
+      disabled=busy,
+      on_click=emit(PickFile),
+      file_label(locale),
+    ),
+  ]
+  if allow_share {
+    actions.push(
+      @rui.input(
+        value=content.link,
+        placeholder=link_label(locale),
+        on_input=emit.map(value => LinkChanged(value)),
+        attrs=@html.Attrs::build()
+          .aria_label(link_label(locale))
+          .data_set("focus-owner", "true"),
       ),
-    ]
-    if allow_share {
-      actions.push(
-        @rui.input(
-          value=content.link,
-          placeholder=link_label(locale),
-          on_input=emit.map(value => LinkChanged(value)),
-          attrs=@html.Attrs::build()
-            .aria_label(link_label(locale))
-            .data_set("focus-owner", "true"),
-        ),
-      )
-      actions.push(
-        @rui.button(
-          disabled=busy || content.link.is_blank(),
-          on_click=emit(ImportLink),
-          import_label(locale),
-        ),
-      )
-    }
-    [
-      @rui.dialog_header([
-        @rui.dialog_title(id="session-import-title", title(locale)),
-      ]),
-      @html.div([
-        @rui.dialog_description(description),
-        destination.map_or(@html.nothing, path => {
-          @html.p(class="session-import-destination", path)
-        }),
-        @html.div(class="session-import-actions", actions),
-        @html.div(
-          class="session-import-status",
-          attrs=@html.Attrs::build().role("status"),
-          content.status(locale),
-        ),
-      ]),
-    ]
-  } else {
-    []
+    )
+    actions.push(
+      @rui.button(
+        disabled=busy || content.link.is_blank(),
+        on_click=emit(ImportLink),
+        import_label(locale),
+      ),
+    )
   }
-  @rui.dialog(
+  @html.fragment([
+    @modal.header([
+      @modal.title(modal~, title(locale)),
+      @modal.close_button(
+        modal~,
+        aria_label=close_label(locale),
+        title=close_label(locale),
+        @icons.icon(@icons.icon_close),
+      ),
+    ]),
+    @html.div([
+      @modal.description(modal~, description),
+      destination.map_or(@html.nothing, path => {
+        @html.p(class="session-import-destination", path)
+      }),
+      @html.div(class="session-import-actions", actions),
+      @html.div(
+        class="session-import-status",
+        attrs=@html.Attrs::build().role("status"),
+        content.status(locale),
+      ),
+    ]),
+  ])
+}
+
+///|
+/// Controlled top-layer conversation import modal mounted via `ui/modal` only
+/// while `state` is open and the mobile shell does not own `Transfers`.
+pub fn component(
+  locale~ : @rabbita.Val[@i18n.Locale],
+  emit~ : @cmd.Emit[Msg],
+  state~ : @rabbita.Val[Model],
+  allow_share~ : @rabbita.Val[Bool] = @rabbita.Val::constant(true),
+  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
+) -> @rabbita.Val[@html.Html] {
+  let target : @rabbita.Val[Model?] = state.map(model => {
+    if @mobile_shell.owns(Transfers) || !model.is_open() {
+      None
+    } else {
+      Some(model)
+    }
+  })
+  @modal.view(
     id=DialogId,
-    class="dialog-size-medium",
-    close_label=close_label(locale),
-    on_close=_ => emit(Close),
-    on_cancel=emit(Close),
-    attrs=@html.Attrs::build().aria_labelledby("session-import-title"),
-    children,
+    target~,
+    on_close=emit(Close),
+    aria_describedby="\{DialogId}-description",
+    before_open=@mobile_shell.prepare_transfer_dialog,
+    on_open_sub=close => {
+      let transfer_sub = @mobile_shell.hosted_transfer_subscription(
+        "\{DialogId}-hosted-transfer",
+      )
+      match on_open_sub {
+        Some(extra) => @sub.batch([transfer_sub, extra(close)])
+        None => transfer_sub
+      }
+    },
+    class="dialog-size-medium dialog-surface",
+    children=(modal, model_val) => {
+      model_val.view3(locale, allow_share, (model, locale, allow_share) => {
+        dialog_contents(modal~, locale~, model, emit, allow_share~)
+      })
+    },
   )
 }

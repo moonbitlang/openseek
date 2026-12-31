@@ -229,9 +229,9 @@ dialog#session-import-dialog[open] {
     background: var(--ios-grouped-canvas) !important; box-shadow: none; overflow-y: auto;
     -webkit-backdrop-filter: none; backdrop-filter: none; font: -apple-system-body;
 }
-#session-import-dialog [data-slot="dialog-header"] { min-height: 44px; justify-content: center; }
-#session-import-title { text-align: center; font: -apple-system-headline; }
-#session-import-dialog [data-slot="dialog-close"] {
+#session-import-dialog :is([data-slot="dialog-header"], [data-slot="modal-header"]) { min-height: 44px; justify-content: center; }
+:is(#session-import-title, #session-import-dialog [data-slot="modal-title"]) { text-align: center; font: -apple-system-headline; }
+#session-import-dialog :is([data-slot="dialog-close"], [data-slot="modal-close"]) {
     min-width: 44px; min-height: 44px; border-radius: 50% !important; background: var(--ios-glass) !important;
     color: var(--color-text-primary) !important; box-shadow: var(--ios-shadow);
 }

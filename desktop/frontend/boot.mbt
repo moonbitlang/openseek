@@ -1728,12 +1728,58 @@ fn main {
     let cloud_project_editor_html = memo(
       cloud_project_editor_modal(state, locale, emit),
     )
+    let allow_share = state.map(model => !model.is_domestic_web())
+    let session_import_html = memo(
+      @session_import.component(
+        locale~,
+        emit=emit.map(msg => SessionImport(msg)),
+        state=state.map(model => model.session_import_dialog),
+        allow_share~,
+        on_open_sub=close => {
+          @dismiss.on_back("session-import-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
+    let export_dialog_html = memo(
+      @export_dialog.component(
+        locale~,
+        emit=emit.map(msg => ExportDialog(msg)),
+        state=state.map(model => model.export_dialog),
+        allow_share~,
+        on_open_sub=close => {
+          @dismiss.on_back("conversation-export-back", level=TopLayer, _ =>
+            close)
+        },
+      ),
+    )
+    let file_share_dialog_html = memo(
+      @export_dialog.component(
+        id_prefix="file-share",
+        locale~,
+        emit=emit.map(msg => FileShareDialog(msg)),
+        state=state.map(model => model.file_share_dialog),
+        allow_share~,
+        on_open_sub=close => {
+          @dismiss.on_back("file-share-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
+    let transfer_dialogs_html = session_import_html.map3(
+      export_dialog_html,
+      file_share_dialog_html,
+      (session_import, export_dialog, file_share_dialog) => {
+        @html.fragment([session_import, export_dialog, file_share_dialog])
+      },
+    )
     let overlays_tail = shortcuts.map4(
       page_find_html,
       project_picker_html,
-      cloud_project_editor_html,
-      (shortcuts, page_find, project_picker, cloud_project_editor) => {
-        (shortcuts, page_find, project_picker, cloud_project_editor)
+      cloud_project_editor_html.map2(transfer_dialogs_html, (
+        cloud_project_editor,
+        transfer_dialogs,
+      ) => (cloud_project_editor, transfer_dialogs)),
+      (shortcuts, page_find, project_picker, tail) => {
+        (shortcuts, page_find, project_picker, tail.0, tail.1)
       },
     )
     shell.view9(
@@ -1757,12 +1803,19 @@ fn main {
         ssh_overlay,
       ) => {
         let (skills, detail) = skills
-        let (shortcuts, page_find, project_picker, cloud_project_editor) = overlays_tail
+        let (
+          shortcuts,
+          page_find,
+          project_picker,
+          cloud_project_editor,
+          transfer_dialogs,
+        ) = overlays_tail
         @rui.theme(
           style=["display:contents"],
           @html.fragment([
             shell, menu, subagents, settings, skills, detail, schedules, api_setup,
-            shortcuts, page_find, project_picker, cloud_project_editor, ssh_overlay,
+            shortcuts, page_find, project_picker, cloud_project_editor, transfer_dialogs,
+            ssh_overlay,
           ]),
         )
       },

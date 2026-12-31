@@ -92,7 +92,7 @@ test('export downloads locally without publishing, then share publishes once and
   await share.click();
   await expect(dialog.getByRole('progressbar')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
-  await expect(dialog.locator('[data-slot="dialog-footer"] button:enabled')).toHaveCount(0);
+  await expect(dialog.locator('[data-slot="modal-footer"] button:enabled')).toHaveCount(0);
   finish();
   const link = dialog.getByRole('textbox');
   await expect(link).toHaveValue(app.shareReply.url);
@@ -173,7 +173,7 @@ test('Local file share reuses account authority and stays pending across dismiss
   await expect(conversation).toBeHidden();
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
-  await expect(dialog.locator('[data-slot="dialog-footer"]').getByRole('button')).toBeDisabled();
+  await expect(dialog.locator('[data-slot="modal-footer"]').getByRole('button')).toBeDisabled();
   expect(app.count('fs.share_file')).toBe(1);
   finish(); app.pendingShare = null;
   await expect(dialog.getByRole('textbox', { name: 'Share link' })).toHaveValue(app.shareReply.url);

@@ -2,7 +2,8 @@
 package "openseek_desktop/frontend/mobile_shell"
 
 import {
-  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/dom",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
@@ -15,8 +16,6 @@ pub let api_setup : Endpoint[Control]
 pub let chat_banner : Endpoint[Control]
 
 pub let chat_header : Endpoint[Control]
-
-pub fn close_transfer(String) -> @cmd.Cmd
 
 pub let cloud_history : Endpoint[HistoryCommand]
 
@@ -38,6 +37,8 @@ pub fn event(Domain, @json.Json) -> EventDelivery
 
 pub let export_save : Endpoint[ExportSaveCommand]
 
+pub fn hosted_transfer_subscription(String) -> @sub.Sub
+
 pub let inline_surfaces : Endpoint[InlineSurfaceCommand]
 
 pub fn is_file_workspace(String, String?) -> Bool
@@ -53,6 +54,8 @@ pub fn observe_web_overlay((Bool) -> Unit) -> () -> Unit
 pub let overview : Endpoint[Control]
 
 pub fn owns(Domain) -> Bool
+
+pub fn prepare_transfer_dialog(@dom.HTMLDialogElement) -> Unit
 
 pub fn present(String, String?, Int32, transcript_visible~ : Bool, workspace_overlay? : Bool) -> Unit
 
@@ -83,8 +86,6 @@ pub let settings_general : Endpoint[Control]
 pub let settings_mcp : Endpoint[Control]
 
 pub let settings_navigation : Endpoint[Control]
-
-pub fn show_transfer(String) -> @cmd.Cmd
 
 pub let sidebar : Endpoint[SidebarCommand]
 

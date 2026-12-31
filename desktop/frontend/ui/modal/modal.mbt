@@ -137,6 +137,7 @@ pub fn[T : Eq] view(
   aria_describedby? : String,
   close_on_escape~ : @rabbita.Val[Bool] = @rabbita.Val::constant(true),
   close_on_backdrop~ : @rabbita.Val[Bool] = @rabbita.Val::constant(true),
+  before_open? : (@dom.HTMLDialogElement) -> Unit,
   on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
   class? : String,
   style~ : Array[String] = [],
@@ -183,7 +184,7 @@ pub fn[T : Eq] view(
                     focus_target~,
                     trigger_id~,
                   ),
-                  open_modal_cmd(content_id=id, initial_focus_id~),
+                  open_modal_cmd(content_id=id, initial_focus_id~, before_open~),
                 ]),
               )
             },

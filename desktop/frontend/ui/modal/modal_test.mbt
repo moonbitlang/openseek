@@ -4,6 +4,7 @@ test "controlled modal view and subparts construct valid Val[Html]" {
     id="settings-dialog",
     target=@rabbita.Val::constant((None : Unit?)),
     on_close=@cmd.none,
+    before_open=_dialog => (),
     on_open_sub=_close => @sub.none,
     class="dialog-size-medium",
     children=(m, _target) => {

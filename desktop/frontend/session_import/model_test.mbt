@@ -140,3 +140,34 @@ fn host_target() -> @session_import.HostTarget {
 fn target() -> @session_import.Target {
   Host(host_target())
 }
+
+///|
+test "controlled session import modal component constructs valid Val[Html] for closed, open, and allow_share=false states" {
+  let emit : @cmd.Emit[@session_import.Msg] = @cmd.Emit(_ => @cmd.none)
+  let locale = @rabbita.Val::constant(@i18n.Locale::English)
+  let closed : @rabbita.Val[@html.Html] = @session_import.component(
+    locale~,
+    emit~,
+    state=@rabbita.Val::constant(@session_import.Model()),
+  )
+  ignore(closed)
+
+  let (_, opened_host) = @session_import.Model().open(target())
+  let open_host : @rabbita.Val[@html.Html] = @session_import.component(
+    locale~,
+    emit~,
+    state=@rabbita.Val::constant(opened_host),
+    allow_share=@rabbita.Val::constant(true),
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(open_host)
+
+  let (_, opened_cloud) = @session_import.Model().open(Cloud(account="user-1"))
+  let open_domestic : @rabbita.Val[@html.Html] = @session_import.component(
+    locale~,
+    emit~,
+    state=@rabbita.Val::constant(opened_cloud),
+    allow_share=@rabbita.Val::constant(false),
+  )
+  ignore(open_domestic)
+}

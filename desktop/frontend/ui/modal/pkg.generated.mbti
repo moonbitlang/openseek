@@ -4,6 +4,7 @@ package "openseek_desktop/frontend/ui/modal"
 import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/dom",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/sub",
 }
@@ -19,7 +20,7 @@ pub fn[C : @html.IsChildren] header(class? : String, style? : Array[String], att
 
 pub fn[C : @html.IsChildren] title(modal~ : Modal, class? : String, style? : Array[String], attrs? : @html.Attrs, C) -> @html.Html
 
-pub fn[T : Eq] view(id~ : String, target~ : @rabbita.Val[T?], on_close~ : @cmd.Cmd, trigger_id? : String, initial_focus_id? : String, restore_focus? : Bool, aria_label? : @rabbita.Val[String], aria_labelledby? : String, aria_describedby? : String, close_on_escape? : @rabbita.Val[Bool], close_on_backdrop? : @rabbita.Val[Bool], on_open_sub? : (@cmd.Cmd) -> @sub.Sub, class? : String, style? : Array[String], attrs? : @html.Attrs, children~ : (Modal, @rabbita.Val[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
+pub fn[T : Eq] view(id~ : String, target~ : @rabbita.Val[T?], on_close~ : @cmd.Cmd, trigger_id? : String, initial_focus_id? : String, restore_focus? : Bool, aria_label? : @rabbita.Val[String], aria_labelledby? : String, aria_describedby? : String, close_on_escape? : @rabbita.Val[Bool], close_on_backdrop? : @rabbita.Val[Bool], before_open? : (@dom.HTMLDialogElement) -> Unit, on_open_sub? : (@cmd.Cmd) -> @sub.Sub, class? : String, style? : Array[String], attrs? : @html.Attrs, children~ : (Modal, @rabbita.Val[T]) -> @rabbita.Val[@html.Html]) -> @rabbita.Val[@html.Html]
 
 // Errors
 

@@ -1,5 +1,5 @@
 ///|
-const DialogId = "session-import-dialog"
+pub const DialogId : String = "session-import-dialog"
 
 ///|
 #derive(Eq)
@@ -67,7 +67,7 @@ pub fn Model::is_open(self : Model) -> Bool {
 ///|
 pub fn Model::open(self : Model, target : Target) -> (@cmd.Cmd, Model) {
   (
-    @mobile_shell.show_transfer(DialogId),
+    @cmd.none,
     {
       generation: self.generation + 1,
       content: Some({ target, link: "", operation: Ready, }),
@@ -103,8 +103,7 @@ pub fn Model::update(
   }
   let generation = self.generation + 1
   match msg {
-    Close =>
-      (@mobile_shell.close_transfer(DialogId), { ..self, content: None, }, None)
+    Close => (@cmd.none, { ..self, content: None, }, None)
     ImportFile(text) if !content.operation.busy() =>
       self.import_source(emit, @protocol.JsonFile(text~), account~)
     LinkChanged(link) if allow_share =>
@@ -142,11 +141,7 @@ pub fn Model::update(
     Imported(_, reply) if content.operation is Importing =>
       match reply {
         Ok(reply) =>
-          (
-            @mobile_shell.close_transfer(DialogId),
-            { ..self, content: None, },
-            Some((content.target, reply)),
-          )
+          (@cmd.none, { ..self, content: None, }, Some((content.target, reply)))
         Err(message) =>
           (
             @cmd.none,

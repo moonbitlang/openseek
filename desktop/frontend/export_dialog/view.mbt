@@ -1,229 +1,257 @@
 ///|
-/// A dismissed file share can still own an upload. Only the visible form
-/// needs a browser dialog in a native presentation.
-pub fn Model::view(
-  locale~ : @i18n.Locale = English,
-  self : Model,
+fn dialog_contents(
+  modal~ : @modal.Modal,
+  locale~ : @i18n.Locale,
+  model : Model,
   emit : @cmd.Emit[Msg],
-  allow_share~ : Bool = true,
+  allow_share~ : Bool,
 ) -> @html.Html {
-  let hosted = @mobile_shell.owns(Presentation)
-  if @mobile_shell.owns(Transfers) || (hosted && !self.is_open()) {
-    return @html.nothing
-  }
-  let id = "\{self.id_prefix}-dialog"
-  // Let the browser restore focus before on_close retires the hosted form.
-  let close = if hosted { @dialog.close(id) } else { emit(Close) }
-  let children = if self.content is Some(content) {
-    let file = content.source is File(_)
-    let busy = content.operation.busy()
-    let header = @rui.dialog_header([
-      @rui.dialog_title(
-        id="\{self.id_prefix}-title",
-        ui(locale, if file { ShareFile } else { ExportConversation }),
-      ),
-    ])
-    let actions = @rui.dialog_footer([
+  guard model.content is Some(content) else { return @html.nothing }
+  let file = content.source is File(_)
+  let busy = content.operation.busy()
+  let close_label = ui(locale, if file { CloseLabel } else { CloseDialog })
+  let header = @modal.header([
+    @modal.title(
+      modal~,
+      ui(locale, if file { ShareFile } else { ExportConversation }),
+    ),
+    @modal.close_button(
+      modal~,
+      aria_label=close_label,
+      title=close_label,
+      @icons.icon(@icons.icon_close),
+    ),
+  ])
+  let actions = @modal.footer([
+    if file {
+      @html.nothing
+    } else {
+      @rui.button(
+        variant=Outline,
+        disabled=busy,
+        on_click=emit(Download),
+        if content.operation is Downloading {
+          ui(locale, SavingLabel)
+        } else {
+          ui(locale, DownloadLabel)
+        },
+      )
+    },
+    if allow_share {
+      @rui.button(
+        disabled=busy || content.publication is Some(_),
+        on_click=emit(Share),
+        if content.operation is Sharing(_) {
+          ui(locale, SharingLabel)
+        } else {
+          ui(locale, ShareLabel)
+        },
+      )
+    } else {
+      @html.nothing
+    },
+  ])
+  let status = match content.operation {
+    Ready => @html.nothing
+    Downloading => @html.span(ui(locale, ChooseSavePath))
+    Sharing(progress) =>
       if file {
-        @html.nothing
+        @html.span(ui(locale, SharingLabel))
       } else {
+        share_progress_view(locale, progress)
+      }
+    SigningIn =>
+      @html.div(class="account-sign-in", [
+        @html.span(ui(locale, CompleteBrowserSignIn)),
         @rui.button(
           variant=Outline,
-          disabled=busy,
-          on_click=emit(Download),
-          if content.operation is Downloading {
-            ui(locale, SavingLabel)
-          } else {
-            ui(locale, DownloadLabel)
-          },
-        )
-      },
-      if allow_share {
-        @rui.button(
-          disabled=busy || content.publication is Some(_),
-          on_click=emit(Share),
-          if content.operation is Sharing(_) {
-            ui(locale, SharingLabel)
-          } else {
-            ui(locale, ShareLabel)
-          },
-        )
-      } else {
-        @html.nothing
-      },
-    ])
-    let status = match content.operation {
-      Ready => @html.nothing
-      Downloading => @html.span(ui(locale, ChooseSavePath))
-      Sharing(progress) =>
-        if file {
-          @html.span(ui(locale, SharingLabel))
-        } else {
-          share_progress_view(locale, progress)
-        }
-      SigningIn =>
-        @html.div(class="account-sign-in", [
-          @html.span(ui(locale, CompleteBrowserSignIn)),
-          @rui.button(variant=Outline, on_click=close, ui(locale, CancelSignIn)),
-        ])
-      SignInRequired =>
-        @html.div([
-          @html.p(
-            ui(
-              locale,
-              if file {
-                FileSignInDescription
-              } else {
-                SignInDescription
-              },
-            ),
-          ),
-          @rui.button(on_click=emit(SignIn), ui(locale, SignInLabel)),
-        ])
-      SignInFailed(failure) =>
-        @html.div([
-          @ui.inline_error(
-            announce=Inherit,
+          on_click=modal.close(),
+          ui(locale, CancelSignIn),
+        ),
+      ])
+    SignInRequired =>
+      @html.div([
+        @html.p(
+          ui(
+            locale,
             if file {
-              failure.text(locale)
+              FileSignInDescription
             } else {
-              dynamic_text(locale, DSignInFailure(failure.text(locale)))
+              SignInDescription
             },
           ),
-          @rui.button(on_click=emit(SignIn), ui(locale, RetrySignIn)),
-        ])
-      Failed(failure) =>
-        @ui.inline_error(failure.text(locale), announce=Inherit)
-      Saved(path~, opened~) => @html.div(saved_label(locale, path, opened))
-    }
-    let publication = if content.publication is Some({ url, copy, }) {
-      [
-        @html.div(
-          class="export-status",
-          attrs=@html.Attrs::build().aria_live("polite"),
-          @html.div([
-            @html.div(class="export-link-row", [
-              @rui.input(
-                value=url,
-                read_only=true,
-                attrs=@html.Attrs::build().aria_label(ui(locale, ShareLink)),
+        ),
+        @rui.button(on_click=emit(SignIn), ui(locale, SignInLabel)),
+      ])
+    SignInFailed(failure) =>
+      @html.div([
+        @ui.inline_error(
+          announce=Inherit,
+          if file {
+            failure.text(locale)
+          } else {
+            dynamic_text(locale, DSignInFailure(failure.text(locale)))
+          },
+        ),
+        @rui.button(on_click=emit(SignIn), ui(locale, RetrySignIn)),
+      ])
+    Failed(failure) => @ui.inline_error(failure.text(locale), announce=Inherit)
+    Saved(path~, opened~) => @html.div(saved_label(locale, path, opened))
+  }
+  let publication = if content.publication is Some({ url, copy, }) {
+    [
+      @html.div(
+        class="export-status",
+        attrs=@html.Attrs::build().aria_live("polite"),
+        @html.div([
+          @html.div(class="export-link-row", [
+            @rui.input(
+              value=url,
+              read_only=true,
+              attrs=@html.Attrs::build().aria_label(ui(locale, ShareLink)),
+            ),
+            @rui.button(
+              variant=Outline,
+              size=Icon,
+              class=if copy is Copied { "export-copy-success" } else { "" },
+              title=ui(locale, CopyClipboard),
+              // Keep success feedback in the icon; the accessible name
+              // also reports it without adding visible status text.
+              attrs=@html.Attrs::build().aria_label(
+                if copy is Copied {
+                  ui(locale, LinkCopied)
+                } else {
+                  ui(locale, CopyShareLink)
+                },
               ),
-              @rui.button(
-                variant=Outline,
-                size=Icon,
-                class=if copy is Copied { "export-copy-success" } else { "" },
-                title=ui(locale, CopyClipboard),
-                // Keep success feedback in the icon; the accessible name
-                // also reports it without adding visible status text.
-                attrs=@html.Attrs::build().aria_label(
-                  if copy is Copied {
-                    ui(locale, LinkCopied)
-                  } else {
-                    ui(locale, CopyShareLink)
-                  },
+              on_click=@clipboard.copy(
+                Text(url),
+                copied=emit(
+                  ClipboardFinished(generation=model.generation, Ok(())),
                 ),
-                on_click=@clipboard.copy(
-                  Text(url),
-                  copied=emit(
-                    ClipboardFinished(generation=self.generation, Ok(())),
-                  ),
-                  failed=message => {
-                    emit(
-                      ClipboardFinished(
-                        generation=self.generation,
-                        Err(message),
-                      ),
-                    )
-                  },
-                ),
-                @icons.icon(
-                  if copy is Copied {
-                    @icons.icon_check
-                  } else {
-                    @icons.icon_copy
-                  },
-                ),
+                failed=message => {
+                  emit(
+                    ClipboardFinished(generation=model.generation, Err(message)),
+                  )
+                },
               ),
-              if file {
-                @ui.button_link(
-                  variant=Secondary,
-                  href=url,
-                  target=Blank,
-                  rel="noopener noreferrer",
-                  escape=true,
-                  title=ui(locale, OpenShareLink),
-                  attrs=@html.Attrs::build().aria_label(
-                    ui(locale, OpenShareLink),
-                  ),
-                  @icons.icon_link_external(),
-                )
-              } else {
-                @html.nothing
-              },
-            ]),
-            match copy {
-              Available | Copied => @html.nothing
-              Failed(_) =>
-                @ui.inline_error(ui(locale, CannotCopy), announce=Inherit)
+              @icons.icon(
+                if copy is Copied {
+                  @icons.icon_check
+                } else {
+                  @icons.icon_copy
+                },
+              ),
+            ),
+            if file {
+              @ui.button_link(
+                variant=Secondary,
+                href=url,
+                target=Blank,
+                rel="noopener noreferrer",
+                escape=true,
+                title=ui(locale, OpenShareLink),
+                attrs=@html.Attrs::build().aria_label(ui(locale, OpenShareLink)),
+                @icons.icon_link_external(),
+              )
+            } else {
+              @html.nothing
             },
           ]),
-        ),
-      ]
-    } else {
-      []
-    }
-    [
-      header,
-      @html.div(
-        [
-          ..match content.source {
-            File(source) =>
-              [@rui.dialog_description(file_source_display_path(source))]
-            _ => []
+          match copy {
+            Available | Copied => @html.nothing
+            Failed(_) =>
+              @ui.inline_error(ui(locale, CannotCopy), announce=Inherit)
           },
-          @rui.dialog_description(
-            id="\{self.id_prefix}-description",
-            ui(
-              locale,
-              if file {
-                FileShareDescription
-              } else if allow_share {
-                ExportDescription
-              } else {
-                ExportDownloadDescription
-              },
-            ),
-          ),
-          @html.div(
-            class="export-status",
-            attrs=@html.Attrs::build().aria_live("polite"),
-            status,
-          ),
-          ..publication,
-        ],
+        ]),
       ),
-      actions,
     ]
   } else {
     []
   }
-  @rui.dialog(
-    id~,
-    class="dialog-size-medium",
-    close_label=ui(
-      locale,
-      if self.content is Some({ source: File(_), .. }) {
-        CloseLabel
-      } else {
-        CloseDialog
-      },
+  @html.fragment([
+    header,
+    @html.div(
+      [
+        ..match content.source {
+          File(source) =>
+            [
+              @html.p(
+                attrs=@html.Attrs::build().data_set("slot", "modal-description"),
+                file_source_display_path(source),
+              ),
+            ]
+          _ => []
+        },
+        @modal.description(
+          modal~,
+          ui(
+            locale,
+            if file {
+              FileShareDescription
+            } else if allow_share {
+              ExportDescription
+            } else {
+              ExportDownloadDescription
+            },
+          ),
+        ),
+        @html.div(
+          class="export-status",
+          attrs=@html.Attrs::build().aria_live("polite"),
+          status,
+        ),
+        ..publication,
+      ],
     ),
-    on_close=_ => emit(Close),
-    on_cancel=close,
-    attrs=@html.Attrs::build()
-      .aria_labelledby("\{self.id_prefix}-title")
-      .aria_describedby("\{self.id_prefix}-description"),
-    children,
+    actions,
+  ])
+}
+
+///|
+/// Controlled top-layer export / file-share modal mounted via `ui/modal` only
+/// while `state` is open and the mobile shell does not own `Transfers`.
+///
+/// A dismissed file share can still own an in-flight upload (`visible == false`
+/// while `content` remains `Some(_)`); `target` gates on `is_open()` so the
+/// dialog unmounts cleanly on dismiss and remounts if reopened.
+pub fn component(
+  id_prefix~ : String = "conversation-export",
+  locale~ : @rabbita.Val[@i18n.Locale],
+  emit~ : @cmd.Emit[Msg],
+  state~ : @rabbita.Val[Model],
+  allow_share~ : @rabbita.Val[Bool] = @rabbita.Val::constant(true),
+  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
+) -> @rabbita.Val[@html.Html] {
+  let dialog_id = "\{id_prefix}-dialog"
+  let target : @rabbita.Val[Model?] = state.map(model => {
+    if @mobile_shell.owns(Transfers) || !model.is_open() {
+      None
+    } else {
+      Some(model)
+    }
+  })
+  @modal.view(
+    id=dialog_id,
+    target~,
+    on_close=emit(Close),
+    aria_describedby="\{dialog_id}-description",
+    before_open=@mobile_shell.prepare_transfer_dialog,
+    on_open_sub=close => {
+      let transfer_sub = @mobile_shell.hosted_transfer_subscription(
+        "\{dialog_id}-hosted-transfer",
+      )
+      match on_open_sub {
+        Some(extra) => @sub.batch([transfer_sub, extra(close)])
+        None => transfer_sub
+      }
+    },
+    class="dialog-size-medium dialog-surface",
+    children=(modal, model_val) => {
+      model_val.view3(locale, allow_share, (model, locale, allow_share) => {
+        dialog_contents(modal~, locale~, model, emit, allow_share~)
+      })
+    },
   )
 }
 

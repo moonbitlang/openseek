@@ -1,7 +1,6 @@
 import {
   "moonbit-community/rabbita/dom",
-  "moonbit-community/rabbita/dialog",
-  "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/core/json",
   "moonbit-community/rabbita/js",
   "openseek_desktop/frontend/internal/uuid/browser" @uuid,

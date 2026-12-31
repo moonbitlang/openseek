@@ -119,7 +119,7 @@ pub fn Model::open(
   channel~ : @interop.ChannelId = Local,
 ) -> (@cmd.Cmd, Model) {
   (
-    @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
+    @cmd.none,
     {
       ..self.next_generation(),
       visible: true,
@@ -169,11 +169,10 @@ pub fn Model::update(
     Close => {
       // A browser sign-in this dialog started must not outlive it: the host
       // refuses a second auth.connect while one is still waiting.
-      let close = @mobile_shell.close_transfer("\{self.id_prefix}-dialog")
       let cmd = if desktop && content.operation is SigningIn {
-        @cmd.batch([close, cancel_sign_in()])
+        cancel_sign_in()
       } else {
-        close
+        @cmd.none
       }
       if self.file_pending() {
         (cmd, { ..self, visible: false, })
@@ -278,7 +277,7 @@ pub fn Model::is_open(self : Model) -> Bool {
 ///|
 pub fn Model::open_cloud(self : Model, session~ : String) -> (@cmd.Cmd, Model) {
   (
-    @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
+    @cmd.none,
     {
       ..self.next_generation(),
       visible: true,
@@ -304,10 +303,7 @@ pub fn Model::account_changed(
     self.content is Some({ source: Host(_, _), operation: SignInRequired, .. }) {
     (@cmd.none, self.next_generation())
   } else if result is Ok(_) {
-    (
-      @mobile_shell.close_transfer("\{self.id_prefix}-dialog"),
-      { ..self.next_generation(), visible: false, content: None, },
-    )
+    (@cmd.none, { ..self.next_generation(), visible: false, content: None, })
   } else {
     (@cmd.none, self)
   }
@@ -327,10 +323,7 @@ fn Model::file_pending(self : Model) -> Bool {
 
 ///|
 fn Model::reopen(self : Model) -> (@cmd.Cmd, Model) {
-  (
-    @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
-    { ..self, visible: true, },
-  )
+  (@cmd.none, { ..self, visible: true, })
 }
 
 ///|
@@ -344,7 +337,7 @@ pub fn Model::open_file(self : Model, source : FileSource) -> (@cmd.Cmd, Model) 
     return self.reopen()
   }
   (
-    @mobile_shell.show_transfer("\{self.id_prefix}-dialog"),
+    @cmd.none,
     {
       ..self.next_generation(),
       visible: true,

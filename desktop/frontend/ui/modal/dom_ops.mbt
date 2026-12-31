@@ -108,6 +108,7 @@ fn capture_return_focus_cmd(
 fn open_modal_cmd(
   content_id~ : String,
   initial_focus_id~ : String?,
+  before_open~ : ((@dom.HTMLDialogElement) -> Unit)?,
 ) -> @cmd.Cmd {
   @cmd.custom_cmd(
     _ => {
@@ -120,6 +121,9 @@ fn open_modal_cmd(
         return
       }
       if !dialog.open() {
+        if before_open is Some(hook) {
+          hook(dialog)
+        }
         dialog.show_modal()
       }
       if initial_focus_id is Some(fid) &&

@@ -2563,21 +2563,6 @@ fn view(
       model.cloud,
     ),
     workspace_settings_html,
-    model.session_import_dialog.view(
-      model.locale,
-      dispatch.map(msg => SessionImport(msg)),
-      allow_share=!model.is_domestic_web(),
-    ),
-    model.export_dialog.view(
-      locale=model.locale,
-      dispatch.map(msg => ExportDialog(msg)),
-      allow_share=!model.is_domestic_web(),
-    ),
-    model.file_share_dialog.view(
-      locale=model.locale,
-      dispatch.map(msg => FileShareDialog(msg)),
-      allow_share=!model.is_domestic_web(),
-    ),
     if model.show_app_downloads() {
       model.downloads.dialog(model.locale)
     } else {
