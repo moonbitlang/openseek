@@ -42,7 +42,7 @@ Source of truth for wire names, dependencies, and schemas:
   - `contextMenu`: executes at most one action; write to clipboard only after the `copy` command completes; send `cancel` on dismissal.
   - `exportSave`: `saveResult` settles a pending export `requestId` exactly once (`saved` with optional `displayName`, `cancelled`, or `failed` with nonblank `reason`) on the originating document.
   - `inlineSurfaces`: `openMedia` is a one-shot event (`{ src, alt }`); `quote` is a tokenless command carrying nonblank `data.text`.
-- **Native push**: MoonBit emits `offer` after a local submission succeeds, `enable` and `settings` on explicit user actions, and `disabled` after the relay confirms removal. The host owns permission and the per-account choice. Its `device` command reports `off`, `registering`, `blocked`, `failed` or `ready` with `environment` and the hex `deviceToken`. MoonBit owns relay requests. The host sends `open` once for a validated notification path, including over a settings panel.
+- **Native push**: MoonBit emits `offer` after a local submission succeeds and `enable` or `settings` on explicit user actions. The host owns permission and the per-account choice. Its `device` command reports `off`, `registering`, `blocked`, `failed` or `ready` with `environment` and the hex `deviceToken`. MoonBit reports relay registration with `enabled` or `registrationFailed` and confirms removal with `disabled`. Persist a new opt-in only on `enabled`. The host sends `open` once for a validated notification path, including over a settings panel.
 
 ## 4. Adding a Capability
 

@@ -1,3 +1,4 @@
+import OSLog
 import UIKit
 import UserNotifications
 
@@ -9,6 +10,7 @@ import UserNotifications
     private var permissionCheck: Task<Void, Never>?
     private var registrationTimeout: Task<Void, Never>?
     private var authorized = false
+    private var enabling = false
     private weak var offer: UIAlertController?
 
     override convenience init() { self.init(session: PushSession(defaults: .standard)) }
@@ -40,6 +42,7 @@ import UserNotifications
 
     private func cancelPendingWork() {
         authorized = false
+        enabling = false
         permissionCheck?.cancel()
         cancelRegistration()
         offer?.dismiss(animated: false)
@@ -63,12 +66,16 @@ import UserNotifications
             offer = alert
             controller.present(alert, animated: true)
         case .enable: enable(source)
-        case .settings:
-            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-                UIApplication.shared.open(url)
-            }
+        case .settings: openSettings()
+        case .enabled:
+            // Persist a new subscription only after the relay accepts the token.
+            enabling = false
+            session[source.account] = true
+        case .registrationFailed:
+            enabling = false
         case .disabled:
             // The relay has already acknowledged DELETE for this session.
+            enabling = false
             session[source.account] = false
             center.removeAllDeliveredNotifications()
             refresh()
@@ -76,14 +83,21 @@ import UserNotifications
     }
 
     private func enable(_ source: PushOwner) {
-        session[source.account] = true
+        enabling = true
+        if session[source.account] == nil { session[source.account] = false }
         refresh(requestPermission: true)
+    }
+
+    private func openSettings() {
+        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
     }
 
     func refresh(requestPermission: Bool = false) {
         guard let owner else { return }
         permissionCheck?.cancel()
-        guard session[owner.account] == true else {
+        guard enabling || session[owner.account] == true else {
             authorized = false
             report(.off)
             return
@@ -92,6 +106,7 @@ import UserNotifications
         permissionCheck = Task {
             var settings = await center.notificationSettings()
             guard !Task.isCancelled else { return }
+            let alreadyDenied = settings.authorizationStatus == .denied
             if requestPermission && settings.authorizationStatus == .notDetermined {
                 do { _ = try await center.requestAuthorization(options: [.alert, .sound]) }
                 catch {
@@ -104,10 +119,11 @@ import UserNotifications
             authorized = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
             guard authorized else {
                 report(settings.authorizationStatus == .denied ? .blocked : .failed)
+                if requestPermission && alreadyDenied { openSettings() }
                 return
             }
             guard registrationTimeout == nil else { return }
-            // Without connectivity iOS may defer both callbacks. Keep Retry available.
+            // Without connectivity iOS may defer both callbacks. Release the switch for another attempt.
             registrationTimeout = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(20)) } catch { return }
                 self?.report(.failed)
@@ -123,18 +139,22 @@ import UserNotifications
 
     private func report(_ device: PushDevice) {
         cancelRegistration()
+        if device == .failed { enabling = false }
         guard let owner else { return }
         navigation?.sendPush(.pushDevice(owner, device))
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
-        guard authorized, let owner, session[owner.account] == true else { return }
+        guard authorized, let owner, enabling || session[owner.account] == true else { return }
         let entitlement = Bundle.main.object(forInfoDictionaryKey: "APSEnvironment") as? String
         report(PushDevice(token: token, entitlement: entitlement))
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
-        if registrationTimeout != nil { report(.failed) }
+        guard registrationTimeout != nil else { return }
+        let failure = error as NSError
+        Logger().error("APNs registration failed: \(failure.domain, privacy: .public) \(failure.code)")
+        report(.failed)
     }
 
     private func openPending() {

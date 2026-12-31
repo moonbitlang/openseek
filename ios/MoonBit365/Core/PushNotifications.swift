@@ -6,7 +6,7 @@ struct PushOwner: Decodable, Equatable {
 }
 
 enum PushEvent: String {
-    case offer, enable, settings, disabled
+    case offer, enable, settings, enabled, registrationFailed, disabled
 }
 
 enum PushDevice: Equatable {

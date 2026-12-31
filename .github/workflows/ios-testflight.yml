@@ -14,7 +14,7 @@ on:
         required: false
         type: string
       upload:
-        description: Upload to App Store Connect / TestFlight (uncheck to stop after verifying the unsigned archive)
+        description: Upload to App Store Connect / TestFlight (uncheck to stop after verifying the local archive)
         required: false
         default: true
         type: boolean
@@ -147,6 +147,15 @@ jobs:
           compression_tool -decode -a lzfse -i "$app/Console.webarchive.lzfse" | plutil -lint -
           test -f "$app/PrivacyInfo.xcprivacy"
 
+          # The unsigned archive has no entitlements for exportArchive to
+          # carry into the distribution signature. Stage them locally first.
+          aps="$(plutil -extract APSEnvironment raw "$app/Info.plist")"
+          test "$aps" = production
+          entitlements="$RUNNER_TEMP/MoonBit365.entitlements"
+          plutil -replace aps-environment -string "$aps" -o "$entitlements" ios/MoonBit365.entitlements
+          codesign --sign - --entitlements "$entitlements" "$app"
+          test "$(codesign -d --xml --entitlements - "$app" | plutil -extract aps-environment raw -)" = "$aps"
+
           python3 - "$app/Info.plist" "$IOS_BUNDLE_ID" "$EXPECTED_VERSION" "$EXPECTED_BUILD" <<'PY'
           import plistlib, sys
           plist_path, bundle_id, version, build = sys.argv[1:5]
@@ -199,6 +208,6 @@ jobs:
             if [[ "${{ inputs.upload }}" == "true" ]]; then
               echo "- **Status**: Uploaded to App Store Connect (TestFlight processing typically takes 5–15 minutes)."
             else
-              echo "- **Status**: Dry run succeeded. Lint and Swift unit tests passed. Unsigned archive verified."
+              echo "- **Status**: Dry run succeeded. Lint and Swift unit tests passed. Archive and local APNs entitlement verified."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
