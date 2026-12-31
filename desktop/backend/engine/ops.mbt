@@ -158,6 +158,19 @@ pub fn cancel_run(
 }
 
 ///|
+async fn require_workspace_dir(workspace : @pathx.Absolute) -> Unit {
+  let exists = @fsx.is_dir(workspace.to_path()) catch {
+    error =>
+      raise EngineError(
+        "could not inspect workspace directory \{workspace}: \{error}",
+      )
+  }
+  guard exists else {
+    raise EngineError("workspace directory \{workspace} does not exist")
+  }
+}
+
+///|
 async fn RunConfig::require_run_cwd(self : RunConfig) -> Unit {
   if self.cwd is Some(cwd) {
     let exists = @fsx.is_dir(cwd) catch {
@@ -240,24 +253,29 @@ async fn submit_compaction(
   // that active path, because they do not configure the process accepting the
   // queued command. The next start applies the new fingerprint after both
   // settle.
-  let replacement = match slot.live() {
-    None => Some(session_command_config(manager, payload, mcp_config?))
+  let (config_to_check, replacement) = match slot.live() {
+    None => {
+      let config = session_command_config(manager, payload, mcp_config?)
+      (Some(config), Some(config))
+    }
     Some(live) =>
       match live.phase {
         Idle(..) => {
           let config = session_command_config(manager, payload, mcp_config?)
           if live.spec_key != engine_fingerprint(config) {
-            Some(config)
+            (Some(config), Some(config))
           } else {
-            None
+            (Some(config), None)
           }
         }
-        Running(..) | Compacting(..) => None
+        Running(..) | Compacting(..) => (None, None)
       }
   }
-  if replacement is Some(config) {
+  if config_to_check is Some(config) {
     config.require_run_cwd()
-    request_spawn(manager, claim, config)
+    if replacement is Some(_) {
+      request_spawn(manager, claim, config)
+    }
     claim.require_current(manager)
   }
   guard slot.live() is Some(live) else {
@@ -432,24 +450,29 @@ async fn submit_session_command(
   // replacing it would destroy the operation they are ordered behind. New
   // endpoint settings are therefore not resolved in that active path; the
   // next idle start applies their fingerprint.
-  let replacement = match slot.live() {
-    None => Some(session_command_config(manager, settings, mcp_config?))
+  let (config_to_check, replacement) = match slot.live() {
+    None => {
+      let config = session_command_config(manager, settings, mcp_config?)
+      (Some(config), Some(config))
+    }
     Some(live) =>
       match live.phase {
         Idle(..) => {
           let config = session_command_config(manager, settings, mcp_config?)
           if live.spec_key != engine_fingerprint(config) {
-            Some(config)
+            (Some(config), Some(config))
           } else {
-            None
+            (Some(config), None)
           }
         }
-        Running(..) | Compacting(..) => None
+        Running(..) | Compacting(..) => (None, None)
       }
   }
-  if replacement is Some(config) {
+  if config_to_check is Some(config) {
     config.require_run_cwd()
-    request_spawn(manager, claim, config)
+    if replacement is Some(_) {
+      request_spawn(manager, claim, config)
+    }
     claim.require_current(manager)
   }
   guard slot.live() is Some(live) else {
@@ -916,7 +939,27 @@ async test "workspace list distinguishes deleted directories from empty projects
 }
 
 ///|
-async test "start refuses a deleted project directory without recreating it" {
+/// Register `project` and return a resource path that still matches its stored
+/// entry in `workspaces.json` after the directory is deleted. On Windows,
+/// `workspaces.add` persists `@fs.realpath` (uppercase drive letter) while
+/// `Project.id` uses `to_uri_path` (lowercase drive letter); see #3666.
+async fn attach_project_for_missing_test(
+  workspaces : @workspaces.Registry,
+  project : @pathx.Absolute,
+) -> String {
+  @fsx.ensure_dir(project.to_path())
+  let id = workspaces.add(project.0, _ => ()).id.0
+  let registered = workspaces.registered()
+  let last = registered[registered.length() - 1]
+  if last.0 is [drive, ':', ..] && id is ['/', _, ':', .. rest] {
+    "/\{drive}:\{rest}"
+  } else {
+    id
+  }
+}
+
+///|
+async test "start and session commands refuse a deleted project directory without recreating it" {
   let dir = @fs.tmpdir(prefix="openseek-missing-start-")
   defer @fs.remove(dir, recursive=true)
   let root = @pathx.Path(dir).resolve()
@@ -937,17 +980,9 @@ async test "start refuses a deleted project directory without recreating it" {
     }),
   )
   let project = root.join("project")
-  @fsx.ensure_dir(project.to_path())
-  let id = workspaces.add(project.0, _ => ()).id.0
-  let workspace = if workspaces.registered() is [registered, ..] &&
-    registered.0 is [drive, ':', ..] &&
-    id is ['/', _, ':', .. rest] {
-    "/\{drive}:\{rest}"
-  } else {
-    id
-  }
+  let workspace = attach_project_for_missing_test(workspaces, project)
   @fs.remove(project.0, recursive=true)
-  let outcome = Ok(
+  let start_outcome = Ok(
     start_run(EventSink(_ => ()), manager, {
       system_prompt: None,
       images: [],
@@ -965,9 +1000,36 @@ async test "start refuses a deleted project directory without recreating it" {
     error => Err(error)
   }
   assert_true(
-    outcome is Err(EngineError(message)) && message.contains("does not exist"),
+    start_outcome is Err(EngineError(message)) &&
+    message.contains("does not exist"),
   )
   assert_false(@fs.exists(project.0))
+  let command_settings : @protocol.SessionCommandSettings = {
+    system_prompt: None,
+    session: "s-missing-project",
+    model: None,
+    thinking: None,
+    reasoning_effort: None,
+    approval: None,
+    max_steps: None,
+    workspace,
+  }
+  for command in [(Compact : @wire.Command), GoalSet(text="ship", auto=false)] {
+    let command_outcome = Ok(
+      session_command(EventSink(_ => ()), manager, {
+        command,
+        run_id: None,
+        settings: command_settings,
+      }),
+    ) catch {
+      error => Err(error)
+    }
+    assert_true(
+      command_outcome is Err(EngineError(message)) &&
+      message.contains("does not exist"),
+    )
+    assert_false(@fs.exists(project.0))
+  }
 }
 
 ///|

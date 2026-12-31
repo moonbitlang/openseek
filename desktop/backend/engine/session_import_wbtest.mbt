@@ -271,17 +271,12 @@ async test "import refuses a deleted project directory without recreating it" {
   let workspaces = @workspaces.Registry(home=root.join("home").to_path())
   let source_project = root.join("source")
   let target_project = root.join("target")
-  @fsx.ensure_dir(source_project.to_path())
-  @fsx.ensure_dir(target_project.to_path())
-  let source_workspace = workspaces.add(source_project.0, _ => ()).id.0
-  let target_id = workspaces.add(target_project.0, _ => ()).id.0
-  let target_workspace = if workspaces.registered() is [_, registered, ..] &&
-    registered.0 is [drive, ':', ..] &&
-    target_id is ['/', _, ':', .. rest] {
-    "/\{drive}:\{rest}"
-  } else {
-    target_id
-  }
+  let source_workspace = attach_project_for_missing_test(
+    workspaces, source_project,
+  )
+  let target_workspace = attach_project_for_missing_test(
+    workspaces, target_project,
+  )
   let store = @store.SessionStore(
     @workspaces.store_root(source_project).to_string(),
   )

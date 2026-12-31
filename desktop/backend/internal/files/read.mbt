@@ -35,6 +35,13 @@ pub async fn materialize_semantic_selection(
     raise InvalidRequest("semantic selection is too large to materialize")
   }
   let root = @pathx.Absolute::parse_resource_path(payload.root)
+  let root_exists = @fsx.is_dir(root.to_path()) catch {
+    error =>
+      raise InvalidRequest("could not inspect workspace root \{root}: \{error}")
+  }
+  guard root_exists else {
+    raise InvalidRequest("workspace root \{root} does not exist")
+  }
   let relative_dir = ".openseek/agent-context/semantic-search"
   let dir = root.join(relative_dir)
   @fs.mkdir(dir.to_string(), recursive=true) catch {
@@ -244,6 +251,36 @@ async test "semantic selection materialization never replaces an old snapshot" {
   assert_eq(@fs.read_text(first_path), first_content)
   let second_path = @pathx.Path(dir).join(second.path).to_string()
   assert_true(@fs.read_text(second_path).contains("inspect(second)"))
+}
+
+///|
+async test "semantic selection materialization refuses a deleted workspace root without recreating it" {
+  let dir = @fs.tmpdir(prefix="openseek-semantic-selection-missing-")
+  defer @fs.remove(dir, recursive=true)
+  let project = @pathx.Path(@fs.realpath(dir))
+    .to_absolute()
+    .unwrap()
+    .join("project")
+  @fsx.ensure_dir(project.to_path())
+  let root = project.to_uri_path().unwrap()
+  @fs.remove(project.0, recursive=true)
+  let outcome = Ok(
+    materialize_semantic_selection({
+      root,
+      artifact_id: "semantic-search-missing",
+      patterns: [],
+      include_glob: "",
+      exclude_glob: "",
+      matches: [],
+    }),
+  ) catch {
+    error => Err(error)
+  }
+  assert_true(
+    outcome is Err(InvalidRequest(message)) &&
+    message.contains("does not exist"),
+  )
+  assert_false(@fs.exists(project.0))
 }
 
 ///|
