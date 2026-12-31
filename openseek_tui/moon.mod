@@ -1,10 +1,10 @@
 name = "moonbitlang/openseek_tui"
 
-version = "0.9.7"
+version = "0.9.8"
 
 import {
   "moonbitlang/jsonl@0.2.1",
-  "moonbitlang/openseek@0.9.7",
+  "moonbitlang/openseek@0.9.8",
   "moonbitlang/openseek_protocol@0.7.0",
   "moonbit-community/displaytext@0.1.7",
   "moonbit-community/tty@0.8.0",

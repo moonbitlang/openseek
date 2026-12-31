@@ -345,7 +345,7 @@ fn parse_config(
 /// version this module imports in `moon.mod` (`engine_version_wbtest.mbt` keeps
 /// them in step), so the spawned engine speaks exactly the `serve` protocol and
 /// session format the UI was compiled against.
-const EngineModuleVersion : String = "0.9.7"
+const EngineModuleVersion : String = "0.9.8"
 
 ///|
 /// This `moonbitlang/openseek_tui` module's own version. It moves in lockstep
