@@ -51,7 +51,7 @@
   display: flex;
   align-items: flex-end;
   gap: 0.5em;
-  font: var(--ui-font-size, 13px) / 1.5 var(--ui-font-family, system-ui, sans-serif);
+  font: var(--ui-font-size, 13px) / 1.5 var(--font-family-sans, system-ui, sans-serif);
   white-space: normal;
   animation: agentFeedbackInputAppear 0.15s ease-out;
 }
@@ -183,6 +183,7 @@
   border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, #454545));
   border-radius: 6px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  font-family: var(--font-family-sans, system-ui, sans-serif);
   font-size: calc(var(--ui-font-size, 13px) * 12 / 13);
   line-height: 1.4;
   opacity: 0;
@@ -412,7 +413,7 @@
 
 .agent-feedback-widget-text code,
 .agent-feedback-widget-reply-text code {
-  font-family: var(--monaco-monospace-font, monospace);
+  font-family: var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
   font-size: 0.85em;
   padding: 0.125em 0.25em;
   border-radius: 2px;
@@ -503,6 +504,7 @@
   flex: 1;
   padding: 0.25em 1em;
   width: auto;
+  font-family: inherit;
   font-size: 0.9em;
   line-height: 1.6;
   border: none;

@@ -35,6 +35,7 @@
   place-items: center;
   padding: 0 24px;
   color: var(--vscode-foreground);
+  font-family: var(--font-family-sans, system-ui, sans-serif);
   font-size: 14px;
 }
 

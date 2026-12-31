@@ -15,7 +15,7 @@ body {
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: var(--vscode-editor-background);
   color: var(--vscode-foreground);
-  font-family: var(--ui-font-family);
+  font-family: var(--font-family-sans);
 }
 
 .editor-main {
@@ -256,7 +256,7 @@ body {
 .repo-picker-path {
   padding: 6px 12px;
   border-bottom: 1px solid var(--vscode-sideBar-border);
-  font-family: var(--editor-font-family, monospace);
+  font-family: var(--font-family-mono, monospace);
   font-size: 12px;
   opacity: 0.85;
   overflow-wrap: anywhere;

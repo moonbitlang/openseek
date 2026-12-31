@@ -66,7 +66,6 @@
   --space-7: calc(1rem * 24 / var(--type-ref));
 
   /* Also inherited by editor UI mounted in a body-level overlay. */
-  --ui-font-family: var(--font-family-sans);
   --ui-font-size: var(--font-size-sm);
   --font-weight-regular: 400;
   --font-weight-heading: 500;
@@ -240,10 +239,7 @@
 .editor-shell,
 .moonbit-source,
 .composer-approval-body {
-  --editor-font-family: var(--font-family-mono);
   --editor-line-height: var(--line-height-relaxed);
-  --monaco-monospace-font: var(--font-family-mono);
-  --ui-font-family: var(--font-family-sans);
 }
 
 .editor-shell {

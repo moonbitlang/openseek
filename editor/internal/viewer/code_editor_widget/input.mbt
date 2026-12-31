@@ -224,9 +224,10 @@ fn CodeEditorWidget::refresh_font_info(self : CodeEditorWidget) -> Unit {
 
 ///|
 /// Monaco `applyFontInfo` on the editor root (`view.ts`). The stylesheets
-/// consume the font through the `--editor-*` custom properties
-/// (`view_lines.css` / `margin.css` / `theme.css`), so those are refreshed
-/// alongside the inline font style.
+/// consume the runtime font through `--moonbit-viewer-font-family` (kept
+/// distinct from the host's `--font-family-mono` token so passing
+/// `var(--font-family-mono)` in `ViewerOptions` cannot form a CSS custom
+/// property cycle) alongside the `--editor-*` size custom properties.
 fn CodeEditorWidget::apply_font_info_to_view(
   self : CodeEditorWidget,
   view : @view.View,
@@ -235,7 +236,7 @@ fn CodeEditorWidget::apply_font_info_to_view(
   @browser_config.apply_font_info(view.root, bare)
   @base_browser.set_style_property(
     view.root,
-    "--editor-font-family",
+    "--moonbit-viewer-font-family",
     bare.get_massaged_font_family(),
   )
   @base_browser.set_style_property(

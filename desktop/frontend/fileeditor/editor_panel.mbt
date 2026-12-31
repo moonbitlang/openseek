@@ -57,8 +57,10 @@ const HistoryRevisionScheme = "openseek-git-history"
 const DiagnosticsOwner = "moon-lsp"
 
 ///|
-// Match the --font-family-mono stack for the viewer's glyph measurements.
-const DefaultEditorFontFamily = "\"Google Sans Code Variable\", \"Noto Sans SC Variable\", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace"
+/// Fallback when `--font-family-mono` is unavailable (headless tests or before
+/// stylesheets apply). Live mounts read `--font-family-mono` from `:root` so
+/// `desktop/styles/tokens.css` stays the single source of truth.
+const DefaultEditorFontFamily = "monospace"
 
 ///|
 /// Startup fallback before `apply_app_font_size` supplies the actual CSS size.
@@ -149,9 +151,9 @@ priv struct ViewerHost {
   // Imperative canvas/Markdown renderers must receive theme changes through
   // their options API; CSS data attributes alone cannot repaint their pixels.
   mut theme : String
-  // Desired family survives before the Viewer mounts, so startup settings and
-  // a later first file open cannot race back to the editor package default.
-  font_family : String
+  // Desired family survives before the Viewer mounts, and is resolved from
+  // `:root`'s `--font-family-mono` token once the document is available.
+  mut font_family : String
   // Desired size has the same pre-mount lifetime as the family. The Viewer
   // consumes pixels as a Double and re-measures whenever this value changes.
   mut font_size : Double
@@ -423,6 +425,24 @@ fn diff_language_id(name : String) -> String {
 }
 
 ///|
+fn resolved_editor_font_family() -> String {
+  match @dom.document().get_document_element() {
+    Some(root) => {
+      let mono_font = @dom.window()
+        .get_computed_style(root)
+        .get_property_value("--font-family-mono")
+        .trim()
+      if mono_font.is_empty() {
+        DefaultEditorFontFamily
+      } else {
+        mono_font.to_owned()
+      }
+    }
+    None => DefaultEditorFontFamily
+  }
+}
+
+///|
 /// Create the viewer in its host element after the next paint, once (the
 /// tokenizers and hover provider register with it). A no-op if already
 /// mounted or the host element is not in the DOM yet.
@@ -434,6 +454,13 @@ fn diff_language_id(name : String) -> String {
 fn request_viewer_mount(dispatch : @cmd.Emit[Msg]) -> @cmd.Cmd {
   @cmd.custom_cmd(
     scheduler => {
+      if viewer_state.viewer is None || viewer_state.diff_editor is None {
+        let resolved = resolved_editor_font_family()
+        if resolved != viewer_state.font_family {
+          viewer_state.font_family = resolved
+          refresh_diff_pane_options()
+        }
+      }
       if viewer_state.viewer is None &&
         @dom.document().get_element_by_id(ViewerHostId).to_option()
         is Some(host) {

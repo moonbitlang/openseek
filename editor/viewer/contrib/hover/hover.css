@@ -45,7 +45,7 @@
   border: 1px solid var(--vscode-editorHoverWidget-border);
   border-radius: var(--vscode-cornerRadius-large);
   box-shadow: 0 2px 8px var(--vscode-shadow-hover);
-  font: var(--editor-font-size) / 1.5 var(--ui-font-family);
+  font: var(--editor-font-size) / 1.5 var(--font-family-sans, system-ui, sans-serif);
 }
 
 .monaco-resizable-hover > .monaco-hover {
@@ -163,7 +163,7 @@
   padding: 0 0.4em;
   border-radius: 3px;
   background: var(--vscode-textCodeBlock-background);
-  font-family: var(--monaco-monospace-font);
+  font-family: var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
 }
 
 .monaco-hover .markdown-hover .hover-contents .moonbit-viewer-markdown-diagram {
@@ -182,7 +182,7 @@
  * applies only to inline `code` above. The font-family stands in for Monaco's
  * `applyFontInfo` on the code element (`editorMarkdownCodeBlockRenderer.ts`). */
 .monaco-tokenized-source {
-  font-family: var(--monaco-monospace-font);
+  font-family: var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
   white-space: var(--vscode-hover-sourceWhiteSpace, pre-wrap);
 }
 

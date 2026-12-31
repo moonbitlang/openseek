@@ -162,12 +162,11 @@
   --vscode-token-invalid: #f44747;
 
   /* VS Code editor defaults on macOS: 12px Menlo, 1.5x line height. */
-  --editor-font-family: Menlo, Monaco, "Courier New", monospace;
-  --monaco-monospace-font: var(--editor-font-family);
+  --font-family-mono: Menlo, Monaco, "Courier New", monospace;
   --editor-font-size: 12px;
   /* Keep in sync with `editor_line_height` in viewer/view.mbt. */
   --editor-line-height: 18px;
-  --ui-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Ubuntu",
+  --font-family-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Ubuntu",
     "Droid Sans", sans-serif;
   --ui-font-size: 13px;
 }
@@ -276,5 +275,4 @@
   --vscode-token-string-escape: #ee0000;
   --vscode-token-regexp: #811f3f;
   --vscode-token-invalid: #cd3131;
-  --monaco-monospace-font: var(--editor-font-family);
 }

@@ -237,17 +237,12 @@
   --vscode-token-regexp: #df8585;
   --vscode-token-invalid: #ff7272;
 
-  /* VS Code editor defaults on macOS: 12px Menlo, 1.5x line height. The app
-     stylesheet loads after this one and rebinds the fonts to the app tokens
-     (tokens.css `.editor-shell` block); these serve any host that loads the
-     viewer without the app stylesheet. */
-  --editor-font-family: Menlo, Monaco, "Courier New", monospace;
-  --monaco-monospace-font: var(--editor-font-family);
+  /* Standalone size defaults when the viewer loads without app tokens.
+     Font families inherit `--font-family-mono` and `--font-family-sans` from
+     `:root` in `styles/tokens.css`, with CSS fallbacks in the viewer rules. */
   --editor-font-size: 12px;
   /* Keep in sync with the viewer's editor line height. */
   --editor-line-height: 18px;
-  --ui-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Ubuntu",
-    "Droid Sans", sans-serif;
   --ui-font-size: 13px;
 }
 
