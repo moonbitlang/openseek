@@ -1786,6 +1786,18 @@ private let pageFixtureHTML = """
             return window.hitTest(point, with: nil) === button
         }
         try await waitUntil(timeout: WebKitTimeout.launch) { reachable(menu) && reachable(jump) }
+        let original = UIInterfaceOrientationMask(rawValue: 1 << scene.effectiveGeometry.interfaceOrientation.rawValue)
+        defer { scene.requestGeometryUpdate(.iOS(interfaceOrientations: original)) }
+        for orientation: UIInterfaceOrientationMask in [.landscapeRight, .portrait] {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientation))
+            try await waitUntil("Both chat buttons are reachable in \(orientation == .portrait ? "portrait" : "landscape")") {
+                let portrait = window.bounds.height > window.bounds.width
+                let viewport = web.convert(web.bounds, to: window).intersection(window.safeAreaLayoutGuide.layoutFrame)
+                return portrait == (orientation == .portrait) && [menu, jump].allSatisfy {
+                    viewport.contains($0.convert($0.bounds, to: window)) && reachable($0)
+                }
+            }
+        }
         let originalMenu = menu.frame
         let bar = controller.documentBar
         _ = try await web.evaluateJavaScript("post(f.loadingDocumentToolbar); true")
