@@ -94,6 +94,8 @@ test('blank Cloud keeps selected files and images in memory until first Send, th
   expect(content).toContain('Inspect the attachments');
   await expect(page.locator('.composer .mention-chip')).toHaveCount(0);
   await expect(page.locator('#transcript .mention-chip').filter({ hasText: 'notes.md' })).toBeVisible();
+  // The prompt is accepted before the harness finishes publishing into this page.
+  await expect.poll(() => cloud.completedPromptStreams).toBe(1);
   await page.reload(); await cloud.open(sessionC);
   await expect(page.locator('#transcript .mention-chip').filter({ hasText: 'two-colors.png' })).toBeVisible();
   expect(cloud.imports.every(upload => /^Bearer ts_fixture-/.test(upload.headers.authorization))).toBe(true);
