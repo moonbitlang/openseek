@@ -95,60 +95,60 @@ fn ui(locale : @i18n.Locale, message : UiMessage) -> String {
     (TraditionalChinese, CardSlidesTitle) => "簡報"
     (Japanese, CardSlidesTitle) => "スライド作成"
     (English, CardSlidesPrompt) =>
-      "Create a presentation about [topic] for [target audience], around [10] slides, focusing on [key points]"
+      "I'd like to create a slide presentation. Help me clarify and refine the topic, audience, and rough structure first."
     (Spanish, CardSlidesPrompt) =>
-      "Crea una presentación sobre [tema] para [audiencia objetivo], de unas [10] diapositivas, centrada en [puntos clave]"
+      "Quiero crear una presentación. Ayúdame primero a definir y perfilar el tema, la audiencia y la estructura general."
     (SimplifiedChinese, CardSlidesPrompt) =>
-      "帮我制作一份关于【填写主题】的演示文稿，受众是【目标受众】，约【10】页，重点包含【核心要点】"
+      "我想制作一份演示文稿，先帮我梳理和细化一下主题、受众与大致结构吧。"
     (TraditionalChinese, CardSlidesPrompt) =>
-      "幫我製作一份關於【填寫主題】的簡報，受眾是【目標受眾】，約【10】頁，重點包含【核心要點】"
+      "我想製作一份簡報，先幫我梳理和細化一下主題、受眾與大致結構吧。"
     (Japanese, CardSlidesPrompt) =>
-      "【テーマ】についてのプレゼン資料を作成してください。対象は【対象読者】、約【10】枚で、重点は【主なポイント】です"
+      "プレゼン資料を作成したいです。まずはテーマや対象読者、全体の構成を一緒に整理してください。"
     (English, CardGame3dTitle) => "Build a 3D Game"
     (Spanish, CardGame3dTitle) => "Crear juego 3D"
     (SimplifiedChinese, CardGame3dTitle) => "3D 游戏"
     (TraditionalChinese, CardGame3dTitle) => "3D 遊戲"
     (Japanese, CardGame3dTitle) => "3D ゲーム作成"
     (English, CardGame3dPrompt) =>
-      "Build a 3D game with the theme [game theme] and core gameplay centered on [gameplay mechanics]"
+      "I'd like to build a 3D game. Help me shape the theme, camera perspective, and core gameplay first."
     (Spanish, CardGame3dPrompt) =>
-      "Crea un juego 3D con la temática [tema del juego] y cuya jugabilidad principal sea [mecánica de juego]"
+      "Quiero crear un juego 3D. Ayúdame primero a concretar la temática, la vista de cámara y la mecánica principal."
     (SimplifiedChinese, CardGame3dPrompt) =>
-      "帮我制作一个 3D 游戏，主题是【游戏主题】，主要玩法是【游戏玩法】"
+      "我想制作一个 3D 游戏，先引导我细化一下游戏主题、视角与核心玩法吧。"
     (TraditionalChinese, CardGame3dPrompt) =>
-      "幫我製作一個 3D 遊戲，主題是【遊戲主題】，主要玩法是【遊戲玩法】"
+      "我想製作一個 3D 遊戲，先引導我細化一下遊戲主題、視角與核心玩法吧。"
     (Japanese, CardGame3dPrompt) =>
-      "テーマは【ゲームのテーマ】、主な遊び方は【ゲームシステム】の 3D ゲームを作ってください"
+      "3Dゲームを作りたいです。まずはテーマや視点、コアとなる遊び方を一緒に整理してください。"
     (English, CardReportTitle) => "Analyze Spreadsheet"
     (Spanish, CardReportTitle) => "Analizar hoja de cálculo"
     (SimplifiedChinese, CardReportTitle) => "分析报表"
     (TraditionalChinese, CardReportTitle) => "分析報表"
     (Japanese, CardReportTitle) => "レポート分析"
     (English, CardReportPrompt) =>
-      "Analyze the attached Excel / CSV file, highlight key insights, and present an interactive chart report"
+      "I'd like to analyze a spreadsheet and build an interactive visual report. Guide me on sharing the data and narrowing down the key questions first."
     (Spanish, CardReportPrompt) =>
-      "Analiza el archivo Excel / CSV adjunto, extrae las conclusiones clave y genera un informe con gráficos interactivos"
+      "Quiero analizar una hoja de cálculo y crear un informe visual interactivo. Guíame primero para compartir los datos y definir las preguntas clave."
     (SimplifiedChinese, CardReportPrompt) =>
-      "帮我分析附件中的 Excel / CSV 表格，提炼关键洞察并给我一个交互式图表作为汇报"
+      "我想分析一份数据表格并生成交互式可视化汇报，先引导我提供数据并明确分析重点吧。"
     (TraditionalChinese, CardReportPrompt) =>
-      "幫我分析附件中的 Excel / CSV 表格，提煉關鍵洞察並給我一個互動式圖表作為匯報"
+      "我想分析一份數據表格並生成互動式視覺化匯報，先引導我提供數據並明確分析重點吧。"
     (Japanese, CardReportPrompt) =>
-      "添付の Excel / CSV ファイルを分析し、重要なインサイトをまとめてインタラクティブなグラフで報告してください"
+      "データ表を分析してインタラクティブな可視化レポートを作りたいです。まずはデータの共有方法と分析の重点を整理させてください。"
     (English, CardLearnTitle) => "Learn Interactively"
     (Spanish, CardLearnTitle) => "Aprender un tema"
     (SimplifiedChinese, CardLearnTitle) => "学习知识"
     (TraditionalChinese, CardLearnTitle) => "學習知識"
     (Japanese, CardLearnTitle) => "知識を学ぶ"
     (English, CardLearnPrompt) =>
-      "Teach me about [topic or concept] using intuitive interactive visuals"
+      "I'd like to learn a topic through intuitive interactive visuals. Ask me what I want to explore and my current background first."
     (Spanish, CardLearnPrompt) =>
-      "Enséñame sobre [tema o concepto] mediante contenido visual e interactivo"
+      "Quiero aprender un tema mediante contenido visual e interactivo. Pregúntame primero qué quiero explorar y qué conocimientos previos tengo."
     (SimplifiedChinese, CardLearnPrompt) =>
-      "用直观的交互式内容教我关于【知识点或主题】的知识"
+      "我想通过直观的交互式内容学习一个知识点，先问问我想学什么以及目前的了解程度吧。"
     (TraditionalChinese, CardLearnPrompt) =>
-      "用直觀的互動式內容教我關於【知識點或主題】的知識"
+      "我想透過直觀的互動式內容學習一個知識點，先問問我想學什麼以及目前的了解程度吧。"
     (Japanese, CardLearnPrompt) =>
-      "直感的なインタラクティブコンテンツを使って【学びたいトピック】について教えてください"
+      "直感的なインタラクティブコンテンツで知識を学びたいです。まずは学びたいテーマと現在の理解度を聞いてください。"
     (English, JumpLatest) => "Jump to latest"
     (Spanish, JumpLatest) => "Ir al final"
     (SimplifiedChinese, JumpLatest) => "跳至最新消息"

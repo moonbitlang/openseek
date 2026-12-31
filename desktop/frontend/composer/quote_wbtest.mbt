@@ -559,3 +559,89 @@ test "first_prompt_placeholder locates earliest CJK or ASCII placeholder in UTF-
   let after_empty = "Skip [] then pick [topic]"
   assert_eq(first_prompt_placeholder(after_empty), Some((18, 25)))
 }
+
+///|
+test "auto-sent starter prompts submit immediately on empty text while preserving existing typed drafts" {
+  let base = Input::fixture("")
+  let input = {
+    ..base,
+    shell: ShellAvailable,
+    presentation: { ..base.presentation, images_enabled: true, },
+  }
+  let image : Image = { name: "table.png", url: "data:image/png;base64,image", }
+  let starter = "我想制作一份演示文稿，先帮我梳理和细化一下主题、受众与大致结构吧。"
+  // 1. Empty draft text (even with attached images/mentions) submits immediately.
+  let with_attachment = Model(input).with_entry({
+    ..Entry(input),
+    draft: { ..input.draft, images: [image], },
+  })
+  let (sent, _) = with_attachment.update(
+    input,
+    QuoteReplied({
+      identity: input.identity,
+      content: PromptTemplate(starter),
+      images: [],
+      send: true,
+      accepted: @cmd.none,
+      declined: @cmd.none,
+    }),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  assert_true(
+    sent.active(input).pending_submission
+    is Some(PromptSubmission({ task, images: [sent_img], .. }, ..)) &&
+    task == starter &&
+    sent_img == image,
+  )
+
+  // 2. Existing non-empty user typing is combined into the draft without auto-submitting.
+  let typed = Model(input).with_entry({
+    ..Entry(input),
+    draft: {
+      ..input.draft,
+      task: "新能源汽车出海趋势",
+      images: [image],
+    },
+  })
+  let (combined, _) = typed.update(
+    input,
+    QuoteReplied({
+      identity: input.identity,
+      content: PromptTemplate(starter),
+      images: [],
+      send: true,
+      accepted: @cmd.none,
+      declined: @cmd.none,
+    }),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  assert_true(combined.active(input).pending_submission is None)
+  assert_eq(
+    combined.active(input).draft.task,
+    "新能源汽车出海趋势\n\n" + starter,
+  )
+  assert_eq(combined.active(input).draft.images, [image])
+
+  // 3. A `!` shell command draft is left untouched.
+  let shell_draft = Model(input).with_entry({
+    ..Entry(input),
+    draft: { ..input.draft, task: "!git status", },
+  })
+  let (untouched, _) = shell_draft.update(
+    input,
+    QuoteReplied({
+      identity: input.identity,
+      content: PromptTemplate(starter),
+      images: [],
+      send: true,
+      accepted: @cmd.none,
+      declined: @cmd.none,
+    }),
+    Msg::test_emit(),
+    Action::test_emit(),
+  )
+  assert_true(untouched.active(input).pending_submission is None)
+  assert_eq(untouched.active(input).draft.task, "!git status")
+}

@@ -156,6 +156,28 @@ fn Model::quote_replied(
     if trimmed.is_empty() {
       return (self, reply.declined)
     }
+    let existing = entry.draft.task.trim().to_owned()
+    if reply.send && !existing.is_empty() {
+      guard input.shell_command(entry) is None else {
+        return (self, reply.declined)
+      }
+      let (model, changed) = self.commit_entry_change(
+        entry,
+        {
+          ..entry,
+          draft: {
+            ..entry.draft,
+            task: "\{existing}\n\n\{trimmed}",
+            images: [..entry.draft.images, ..reply.images],
+          },
+          completion: None,
+          history_back: None,
+        },
+        @cmd.none,
+        action_emit,
+      )
+      return (model, @cmd.batch([changed, reply.accepted, focus_message_end()]))
+    }
     let (model, changed) = self.commit_entry_change(
       entry,
       {
@@ -176,15 +198,17 @@ fn Model::quote_replied(
     } else {
       (model, @cmd.none)
     }
-    return (
-      model,
-      @cmd.batch([
-        changed,
-        submitted,
-        reply.accepted,
-        focus_composer(select_placeholder=true),
-      ]),
-    )
+    let focus = if reply.send &&
+      model.active(input).pending_submission is Some(_) {
+      if @mobile_shell.owns(Composer) && !@mobile_shell.composer_cloud_only() {
+        @cmd.none
+      } else {
+        focus_message_end()
+      }
+    } else {
+      focus_composer(select_placeholder=true)
+    }
+    return (model, @cmd.batch([changed, submitted, reply.accepted, focus]))
   }
   // A `!` draft is a shell command; a reply appended to it would run as one.
   guard input.shell_command(entry) is None else {
