@@ -22,6 +22,16 @@ pub fn Failure::text(self : Failure, locale : @i18n.Locale) -> String {
       "この会話はすでに生成中です。履歴を読み込み中…"
     (Spanish, Busy) =>
       "Esta conversación ya está generando una respuesta. Cargando su historial…"
+    (English, WorktreeUnavailable) =>
+      "Worktree unavailable. Reopen the conversation to retry."
+    (SimplifiedChinese, WorktreeUnavailable) =>
+      "工作树不可用，请重新打开对话重试。"
+    (TraditionalChinese, WorktreeUnavailable) =>
+      "工作樹無法使用，請重新開啟對話再試。"
+    (Japanese, WorktreeUnavailable) =>
+      "ワークツリーを利用できません。会話を開き直してください。"
+    (Spanish, WorktreeUnavailable) =>
+      "El árbol de trabajo no está disponible. Vuelve a abrir la conversación."
     (English, WorktreeCreationFailed) =>
       "Couldn’t create the worktree. Check the project’s Git status and try again."
     (SimplifiedChinese, WorktreeCreationFailed) =>

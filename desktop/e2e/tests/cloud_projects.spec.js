@@ -106,6 +106,26 @@ test('a failed worktree creation keeps the draft and retries the same creation b
   await expect(project(page, 'repo').locator(cloud.row(sessionC))).toBeVisible();
 });
 
+test('a missing Cloud worktree must be rebuilt before sending the draft in the original session', async ({ page }) => {
+  const cloud = new CloudHarness(page);
+  cloud.projects = [{ id: 'repo', name: 'Core' }];
+  cloud.sessionSettings.set(sessionA, { project_id: 'repo', worktree_id: 'wt-1' });
+  cloud.worktrees.set('repo', [{ name: 'wt-1', base: 'abc', sessions: [sessionA], path: '/repo/.worktrees/wt-1', present: false }]);
+  await cloud.install();
+  await cloud.goto();
+  await cloud.open();
+  const rebuild = page.locator('#conversation-rebuild-worktree');
+  await expect(rebuild).toBeVisible();
+  const task = page.locator('#task');
+  await task.fill('Continue the migration');
+  await expect(page.locator('#send')).toBeDisabled();
+  await rebuild.click();
+  await expect(rebuild).toHaveCount(0);
+  await task.press('Enter');
+  const operations = () => cloud.requests.filter(r => r.method === 'POST' && /\/(worktree|commands)$/.test(r.path)).map(r => r.path);
+  await expect.poll(operations).toEqual([`/v1/sessions/${sessionA}/worktree`, `/v1/sessions/${sessionA}/commands`]);
+});
+
 test('project deletion needs confirmation and targets only the selected project ID', async ({ page }) => {
   const cloud = new CloudHarness(page);
   cloud.projects = [{ id: 'one', name: 'Core' }, { id: 'two', name: 'Core' }];

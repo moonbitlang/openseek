@@ -916,7 +916,7 @@ test "Cloud chat list refreshes on foreground return with timestamp cooldown and
   // best-effort refresh so Deleted still opens a replacement draft cleanly.
   let (_, deleting) = update(
     dispatch,
-    CloudAction(@cloud.Delete("cloud-a")),
+    CloudAction(@cloud.Delete("cloud-a", Confirm(None))),
     settled,
   )
   let delete_req = deleting.cloud.deletions["cloud-a"]

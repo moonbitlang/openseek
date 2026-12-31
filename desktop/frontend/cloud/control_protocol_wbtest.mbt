@@ -636,9 +636,75 @@ async test "Cloud control HTTP and SSE preserve operation and ownership contract
   check_control_failures()
   check_control_state_requests()
   check_approval_mode_requests()
+  check_worktree_requests()
   check_jobs_instance_not_running()
   check_jobs_snapshot_before_http_202()
   check_job_stop_result_ignores_unrelated_request_id()
+}
+
+///|
+async fn check_worktree_requests() -> Unit {
+  let missing = mock_control_http(409, "worktree unavailable", (_, _, _, _) => {
+    ()
+  })
+  defer missing()
+  let blocked = try {
+    @cloud_client.prepare_attachment(
+      "fixture",
+      "session",
+      @protocol.AttachmentBytes(name="notes.md", data_base64="AA=="),
+    )
+    |> ignore
+    false
+  } catch {
+    @cloud_client.RequestError(WorktreeUnavailable) => true
+    error => raise error
+  }
+  assert_true(blocked)
+  let checkout : @protocol.CheckoutRemoval = {
+    worktree: "wt-1",
+    dirty_paths: ["draft"],
+    dirty_path_count: 1,
+  }
+  let preview = mock_control_http(
+    200,
+    Json({ "checkout": checkout }).stringify(),
+    (_, _, _, _) => (),
+  )
+  defer preview()
+  assert_true(check_delete("fixture", "session") == Some(checkout))
+  let conflict = mock_control_http(409, checkout.to_json().stringify(), (
+    _,
+    _,
+    _,
+    _,
+  ) => ())
+  defer conflict()
+  let archive = try {
+    edit_session("fixture", "session", Archive(true))
+    None
+  } catch {
+    ArchiveConflict(refusal) => Some(refusal.dirty_paths)
+    error => raise error
+  }
+  assert_true(archive == Some(["draft"]))
+  let deletion = try {
+    delete_session("fixture", "session", None)
+    None
+  } catch {
+    DeleteConflict(found) => Some(found)
+    error => raise error
+  }
+  assert_true(deletion == Some(checkout))
+  let urls = []
+  let restored = mock_control_http(204, "", (url, _, _, _) => urls.push(url))
+  defer restored()
+  edit_session("fixture", "session", Archive(true), force=true)
+  delete_session("fixture", "session", Some(checkout))
+  assert_eq(urls, [
+    cloud_origin + "/v1/sessions/session?force=true",
+    cloud_origin + "/v1/sessions/session?worktree=wt-1&force=true",
+  ])
 }
 
 ///|

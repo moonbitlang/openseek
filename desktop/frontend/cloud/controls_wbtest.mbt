@@ -46,7 +46,11 @@ fn controls_fixture() -> State {
 }
 
 ///|
-fn controls_submit(state : State, choice : @composer.FollowupChoice) -> State {
+fn controls_submit(
+  state : State,
+  choice : @composer.FollowupChoice,
+  attachments~ : Array[@protocol.AttachmentSource] = [],
+) -> State {
   let owner : @interop.ConversationIdentity = Cloud(
     account="account",
     session="session",
@@ -55,12 +59,44 @@ fn controls_submit(state : State, choice : @composer.FollowupChoice) -> State {
     identity={ owner, archive_generation: 0, },
     draft={ task: "Follow up", mentions: [], images: [], },
     choice~,
-    attachments=[],
+    attachments~,
   )
   let emit : @cmd.Emit[Msg] = _ => @cmd.none
   state
   .update_control(ControlAction(owner, action), emit, Some("token"))
   .unwrap().0
+}
+
+///|
+test "running chats without a checkout accept stop but no new input" {
+  let base = controls_fixture()
+  let blocked = {
+    ..base,
+    sessions: [
+      {
+        ..base.sessions[0],
+        location: Known(
+          Worktree(@workspace.ProjectId("p"), @workspace.WorktreeId("wt")),
+        ),
+      },
+    ],
+  }
+  for choice in [@composer.SteerNow, @composer.QueueNext] {
+    assert_true(
+      controls_submit(blocked, choice).conversations["session"].control_inputs.is_empty(),
+    )
+  }
+  let owner = @interop.Cloud(account="account", session="session")
+  let stopped = metadata_update(
+    blocked,
+    ControlAction(
+      owner,
+      @composer.StopRequested(identity={ owner, archive_generation: 0, }),
+    ),
+  )
+  assert_true(
+    stopped.conversations["session"].control_inputs is [{ operation: Stop, .. }],
+  )
 }
 
 ///|
@@ -92,7 +128,7 @@ test "Cloud stop acceptance keeps running until the authoritative terminal event
   let conversation = accepted.conversations["session"]
   assert_true(conversation.generating)
   assert_true(
-    conversation.control_primary_action(@composer.Steer)
+    conversation.control_primary_action(@composer.Steer, ready=true)
     is @composer.Running(can_stop=false, steer_available=false, ..),
   )
   let finished = conversation.control_receipt({
@@ -184,6 +220,7 @@ test "Cloud dropped queued steer restores its complete editable content" {
       {
         task_id: "task",
         key: "queued",
+        phase: Dispatched,
         operation: QueueSteer(id="queued"),
         draft: Some(draft),
         source: None,
@@ -220,7 +257,7 @@ test "Cloud paused queue permits edit and withdrawal but not addition or steerin
   }
   let state = state.replace("session", conversation)
   assert_true(
-    conversation.control_context()
+    conversation.control_context(ready=true)
     is [
       @composer.QueuedInputPanel(
         enabled=true,
@@ -257,7 +294,10 @@ test "Cloud paused queue permits edit and withdrawal but not addition or steerin
   )
   assert_eq(editing.conversations["session"].queue_edit, Some("queue"))
   assert_true(
-    editing.conversations["session"].control_primary_action(@composer.Steer)
+    editing.conversations["session"].control_primary_action(
+      @composer.Steer,
+      ready=true,
+    )
     is @composer.SaveQueuedInput(available=true),
   )
   let draft : @composer.Draft = {
@@ -275,7 +315,10 @@ test "Cloud paused queue permits edit and withdrawal but not addition or steerin
     content.text() == draft.task,
   )
   assert_true(
-    saving.conversations["session"].control_primary_action(@composer.Steer)
+    saving.conversations["session"].control_primary_action(
+      @composer.Steer,
+      ready=true,
+    )
     is @composer.SaveQueuedInput(available=false),
   )
   let accepted = saving
@@ -420,29 +463,24 @@ test "Cloud old-task receipts settle their input without acknowledging a new dra
 
 ///|
 test "Cloud failed input preparation is definite and preserves the editable source" {
-  let state = controls_submit(controls_fixture(), @composer.SteerNow)
+  let state = controls_submit(controls_fixture(), @composer.SteerNow, attachments=[
+    @protocol.AttachmentBytes(name="a", data_base64="YQ=="),
+  ])
   let id = state.conversations["session"].control_inputs[0].key
-  let emit : @cmd.Emit[Msg] = _ => @cmd.none
-  let (failed, _) = state
-    .update_control(
-      ControlPreparationFailed(1, "session", "task", id, InvalidImage),
-      emit,
-      Some("token"),
-    )
-    .unwrap()
+  let failed = metadata_update(
+    state,
+    InputPrepared(1, "session", Followup("task", id), Err(InvalidImage)),
+  )
   assert_eq(failed.conversations["session"].control_inputs.length(), 0)
   assert_eq(failed.conversations["session"].submission_sequence, 0)
   assert_true(
     failed.conversations["session"].notice
     is Some(Notice::Failure(Failure::InvalidImage)),
   )
-  let (expired, _) = state
-    .update_control(
-      ControlPreparationFailed(1, "session", "task", id, Unauthorized),
-      emit,
-      Some("token"),
-    )
-    .unwrap()
+  let expired = metadata_update(
+    state,
+    InputPrepared(1, "session", Followup("task", id), Err(Unauthorized)),
+  )
   assert_true(expired.needs_sign_in)
 }
 
@@ -484,11 +522,11 @@ test "Cloud disconnected control snapshots retain a read-only queue" {
   }
   let conversation = { ..conversation, stream: None, control: Some(control), }
   assert_true(
-    conversation.control_primary_action(@composer.Steer)
+    conversation.control_primary_action(@composer.Steer, ready=true)
     is @composer.Send(available=false),
   )
   assert_true(
-    conversation.control_context()
+    conversation.control_context(ready=true)
     is [
       @composer.QueuedInputPanel(enabled=false, items=[{ id: "retained", .. }]),
     ],
@@ -553,7 +591,7 @@ fn approval_answer(
 
 ///|
 fn approval_card(conversation : Conversation) -> @composer.ApprovalNotice? {
-  match conversation.control_context() {
+  match conversation.control_context(ready=true) {
     [@composer.ApprovalRequest(notice), ..] => Some(notice)
     _ => None
   }
@@ -591,7 +629,8 @@ test "Cloud approval cards come from the control snapshot ahead of other notices
   )
   // The queued follow-up still shows, after the question the turn waits on.
   assert_true(
-    conversation.control_context() is [_, @composer.QueuedInputPanel(..), ..],
+    conversation.control_context(ready=true)
+    is [_, @composer.QueuedInputPanel(..), ..],
   )
   // Settling the question in the snapshot removes the card.
   let settled = approval_snapshot(asked, 4, None)
@@ -780,4 +819,25 @@ test "partial or older Cloud control snapshots cannot revive or lose questions" 
       "session",
     ),
   )
+}
+
+///|
+test "matching queue text does not settle an attachment edit during preparation" {
+  let state = controls_fixture()
+  let draft : @composer.Draft = { task: "unchanged", images: [], mentions: [], }
+  let content = prompt_content(draft)
+  let (editing, _) = state.begin_control(
+    "session",
+    "task",
+    QueueEdit(id="q", content~),
+    _ => @cmd.none,
+    "token",
+    draft~,
+    attachments=[@protocol.AttachmentBytes(name="a", data_base64="YQ==")],
+  )
+  let chat = editing.conversations["session"]
+  let snapshot = { ..chat.control.unwrap(), queue: [{ id: "q", content, }], }
+  let waiting = chat.control_snapshot(Some("task"), snapshot)
+  assert_eq(waiting.submission_sequence, 0)
+  assert_true(waiting.control_inputs is [{ acknowledged: false, .. }])
 }

@@ -186,14 +186,18 @@ fn update_cloud(
   message : @cloud.Msg,
   model : Model,
 ) -> (@cmd.Cmd, Model) {
+  if message is @cloud.TerminalFailed(epoch, shell, error) {
+    guard epoch == model.cloud.epoch else { return (@cmd.none, model) }
+    return match shell {
+      Some(shell) =>
+        cloud_shell_not_started(dispatch, model, shell.id, CloudFailure(error))
+      None => model.notify_cloud_error(dispatch, error)
+    }
+  }
   if message is @cloud.TerminalReady(epoch, session, shell) {
-    let valid = epoch == model.cloud.epoch &&
+    guard epoch == model.cloud.epoch &&
       model.cloud.user_id is Some(account) &&
-      model.cloud_account() == Some(account) &&
-      model.cloud.conversations.contains(session) &&
-      model.cloud.can_compose(session) &&
-      !model.cloud.retired.contains(session)
-    guard valid && model.cloud.user_id is Some(account) else {
+      model.cloud_terminal_ready(account, session) else {
       return match shell {
         Some(shell) =>
           cloud_shell_not_started(dispatch, model, shell.id, ShellUnavailable)
@@ -207,10 +211,7 @@ fn update_cloud(
     // Only open an interactive terminal when this session is still in the
     // foreground; leaving the draft before creation completes allocates no
     // hidden background tab.
-    guard model.screen is Chat &&
-      model.cloud_identity() == Some(owner) &&
-      model.terminal_target_for(owner) is Some(target) &&
-      target.readiness() is @terminal.Ready else {
+    guard model.screen is Chat && model.cloud_identity() == Some(owner) else {
       return (@cmd.none, model)
     }
     return (@cmd.none, model.open_terminal_panel())
@@ -225,7 +226,7 @@ fn update_cloud(
     return (@cmd.none, model)
   }
   let before = model.cloud
-  let (cloud, command, selected) = @cloud.update(
+  let (cloud, command, action) = @cloud.update(
     before,
     message,
     dispatch.map(message => CloudAction(message)),
@@ -233,6 +234,12 @@ fn update_cloud(
     navigation=model.chat_navigation_generation,
     client_tools=model.has_cloud_client_tools(),
     client_id=model.cloud_client_id,
+    visible?=model
+      .cloud_identity()
+      .filter(owner => {
+        owner is Cloud(account~, ..) && before.user_id == Some(account)
+      })
+      .map(owner => owner.session()),
   )
   let completion = if model.account.map(account => account.user.user_id) ==
     before.user_id {
@@ -260,11 +267,8 @@ fn update_cloud(
   }
   let switched = before.user_id is Some(_) && before.user_id != cloud.user_id
   let retirements = model.composer_entry_changes.copy()
-  let created = match message {
-    @cloud.Created(epoch, request, session) if epoch == before.epoch &&
-      before.creation is Some(creation) &&
-      creation.request == request &&
-      cloud.creation is None => Some(session)
+  let created = match action {
+    Some(SessionCreated(session, ..)) => Some(session)
     _ => None
   }
   if created is Some(session) &&
@@ -323,29 +327,12 @@ fn update_cloud(
       removed.contains(session)
     _ => false
   }
-  let archived_selection = match message {
-    @cloud.Edited(epoch, id, request) =>
-      model.screen is Chat &&
-      model.cloud_draft_identity() is None &&
-      epoch == before.epoch &&
-      before.metadata_saves.get(id)
-      is Some(
-        {
-          request: pending,
-          edit: @cloud.Archive(true),
-          navigation: generation,
-          ..
-        },
-      ) &&
-      pending == request &&
-      generation == model.chat_navigation_generation &&
-      !cloud.metadata_saves.contains(id) &&
-      cloud.is_archived(id) &&
-      model.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
-      cloud.user_id == Some(account) &&
-      session == id
-    _ => false
-  }
+  let archived_selection = action is Some(SessionArchived(id)) &&
+    model.screen is Chat &&
+    model.cloud_draft_identity() is None &&
+    model.cloud_identity() is Some(@interop.Cloud(account~, session~)) &&
+    cloud.user_id == Some(account) &&
+    session == id
   let mut file_panel = model.file_panel
   let docks = model.docks.copy()
   let pending_previews = model.pending_previews.copy()
@@ -489,8 +476,9 @@ fn update_cloud(
         Some(account) ||
         cloud.project_name(project.id) != Some(project.name) =>
         model.delete_confirm.close()
-      Open(CloudDelete(account~, session~, ..)) if cloud.user_id !=
-        Some(account) ||
+      Open(ChatDelete({ record: CloudChat(account, session), .. })) if before.epoch !=
+        cloud.epoch ||
+        cloud.user_id != Some(account) ||
         cloud.retired.contains(session) => model.delete_confirm.close()
       other => other
     },
@@ -530,6 +518,7 @@ fn update_cloud(
       model.selected_conversation
     },
   }
+  let next = next.cloud_confirmations(action, before.epoch != cloud.epoch)
   // Streams may finish while another conversation is on screen. Retire that
   // session's file cache at the same transition as a foreground completion.
   let mut file_panel = next.file_panel
@@ -831,23 +820,6 @@ fn update_cloud(
   } else {
     next
   }
-  if message is @cloud.CreateFailed(epoch, request, failure) &&
-    epoch == before.epoch &&
-    before.creation is Some(creation) &&
-    creation.request == request &&
-    before.conversations.get(creation.id)
-    is Some({ outgoing: Some({ input: @cloud.Terminal(shell), .. }), .. }) {
-    if shell is Some(shell) {
-      return cloud_shell_not_started(
-        dispatch,
-        next,
-        shell.id,
-        CloudFailure(failure),
-      )
-    }
-    let (report, next) = next.notify_cloud_error(dispatch, failure)
-    return (@cmd.batch([command, ..file_commands, report]), next)
-  }
   // Earlier turns arrive from the network or from cached pages rejoining the
   // window; either way the visible turn must stay in place.
   let preserve_scroll = if model.transcript_slot()
@@ -912,13 +884,14 @@ fn update_cloud(
     let (open, next) = update_cloud(dispatch, @cloud.Create, next)
     return (@cmd.batch([command, open]), next)
   }
-  if selected is Some(session) && next.cloud.user_id is Some(account) {
+  if action is Some(SessionCreated(session, select=true)) &&
+    next.cloud.user_id is Some(account) {
     let (open, next) = update_msg(
       dispatch,
       OpenCloudConversation(account~, session~),
       next,
     )
-    let next = if !next.native_sidebar && created == Some(session) {
+    let next = if !next.native_sidebar {
       let id = @conversation.Id(
         source=@conversation.CloudLive,
         channel=account,
@@ -1072,9 +1045,9 @@ fn Model::cloud_composer_input_for(
     !self.cloud.retired.contains(session)
   }
   guard owner_allowed else { return None }
-  let root = if is_draft {
-    None
-  } else if self.account is Some(_) {
+  let access = self.cloud_workspace_access(account, session)
+  let ready = is_draft || access is Some(_)
+  let root = if access is Some(_) {
     @resource.cloud_root(@cloud.cloud_origin, account, session)
   } else {
     None
@@ -1129,7 +1102,7 @@ fn Model::cloud_composer_input_for(
       },
     ),
     shell: self.composer_shell_availability(
-      self.account is Some(_) && conversation.queue_edit is None,
+      self.account is Some(_) && conversation.queue_edit is None && ready,
     ),
     prediction: if conversation.shell_commands.is_empty() {
       conversation.prediction
@@ -1146,10 +1119,7 @@ fn Model::cloud_composer_input_for(
     ),
     history,
     workspace: root.map(dir => @composer.Directory(dir)),
-    cloud_access: self.account.map(account => {
-      token: account.token,
-      epoch: self.cloud.epoch,
-    }),
+    cloud_access: access,
     staged_attachments: conversation.initial_attachments,
     file_candidates: self.file_search().candidates,
     open_files: self.live_editor_files(),
@@ -1167,7 +1137,10 @@ fn Model::cloud_composer_input_for(
     presentation: {
       images_enabled: true,
       context: {
-        let context = conversation.control_context()
+        let context = conversation.control_context(ready~)
+        if self.worktree_recovery(owner) is Some(notice) {
+          context.push(@composer.MissingWorktreeNoticeComponent(notice))
+        }
         if !conversation.shell_commands.is_empty() {
           context.push(
             @composer.ShellCommandsRunning(
@@ -1226,12 +1199,40 @@ fn Model::cloud_composer_input_for(
           } else {
             @composer.Steer
           },
+          ready~,
         )
       } else {
         @composer.Send(available=self.cloud.can_send(owner.session()))
       },
     },
   })
+}
+
+///|
+/// Draft ownership survives a missing checkout. Only consumers of the
+/// working directory need a live grant for the current account.
+fn Model::cloud_workspace_access(
+  self : Model,
+  account : String,
+  session : String,
+) -> @cloud_client.Access? {
+  guard self.cloud.checkout_ready(session) else { return None }
+  self.cloud_session_access(account, session)
+}
+
+///|
+fn Model::cloud_session_access(
+  self : Model,
+  account : String,
+  session : String,
+) -> @cloud_client.Access? {
+  guard self.cloud.user_id == Some(account) &&
+    self.account is Some(credentials) &&
+    credentials.user.user_id == account &&
+    !self.cloud.retired.contains(session) else {
+    return None
+  }
+  Some({ token: credentials.token, epoch: self.cloud.epoch, })
 }
 
 ///|

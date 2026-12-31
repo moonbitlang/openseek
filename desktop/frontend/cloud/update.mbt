@@ -311,6 +311,21 @@ pub fn State::creating_session(self : State) -> Bool {
 
 ///|
 pub fn State::can_delete(self : State, id : String) -> Bool {
+  self.session_idle(id)
+}
+
+///|
+fn Conversation::engine_idle(self : Conversation) -> Bool {
+  !self.sending &&
+  self.outgoing is None &&
+  !self.generating &&
+  !self.controls.is_compacting() &&
+  !self.controls.is_compact_queued()
+}
+
+///|
+fn State::session_idle(self : State, id : String) -> Bool {
+  !self.repairing(id) &&
   self.sessions.any(session => {
     session.id == id && !session.scheduled && !session.generating
   }) &&
@@ -320,9 +335,7 @@ pub fn State::can_delete(self : State, id : String) -> Bool {
   self.conversations
   .get(id)
   .map_or(true, conversation => {
-    !conversation.sending &&
-    conversation.outgoing is None &&
-    !conversation.generating
+    conversation.engine_idle() && conversation.shell_commands.is_empty()
   })
 }
 
@@ -339,7 +352,7 @@ pub fn State::can_edit(self : State, id : String, edit : SessionEdit) -> Bool {
   }
   match edit {
     Rename(_) => !session.archived
-    Archive(archived) => session.archived != archived && self.can_delete(id)
+    Archive(archived) => session.archived != archived && self.session_idle(id)
     SetApproval(mode) =>
       session.approval != mode && self.can_choose_settings(id)
     SetModel(model) => session.model != model && self.can_choose_settings(id)
@@ -365,15 +378,7 @@ pub fn State::can_choose_settings(self : State, id : String) -> Bool {
       !session.generating
     })
   ) &&
-  self.conversations
-  .get(id)
-  .map_or(true, conversation => {
-    !conversation.sending &&
-    conversation.outgoing is None &&
-    !conversation.generating &&
-    !conversation.controls.is_compacting() &&
-    !conversation.controls.is_compact_queued()
-  })
+  self.conversations.get(id).map_or(true, Conversation::engine_idle)
 }
 
 ///|
@@ -415,11 +420,7 @@ pub fn State::can_send(self : State, id : String) -> Bool {
     { edit: Archive(true) | SetApproval(_) | SetModel(_) | SetThinking(_), .. },
   )) &&
   !conversation.loading &&
-  !conversation.sending &&
-  conversation.outgoing is None &&
-  !conversation.generating &&
-  !conversation.controls.is_compacting() &&
-  !conversation.controls.is_compact_queued() &&
+  conversation.engine_idle() &&
   conversation.watch_status == Watching &&
   (self.is_draft(id) || conversation.last_seq is Some(_)) &&
   !conversation.history_required
@@ -461,8 +462,17 @@ fn State::forget_sessions(self : State, ids : Array[String]) -> State {
 }
 
 ///|
-/// The optional result is a completed creation's navigation intent. The root
-/// owns selection; opening and background responses never select a page.
+/// Only accepted replies may trigger navigation or a destructive prompt.
+/// The page owns the UI and never has to validate HTTP request IDs.
+#derive(Eq)
+pub(all) enum PageAction {
+  SessionCreated(String, select~ : Bool)
+  SessionArchived(String)
+  ConfirmArchive(String, @protocol.ArchiveNeedsForceReply)
+  ConfirmDelete(String, @protocol.CheckoutRemoval?)
+}
+
+///|
 pub fn update(
   state : State,
   msg : Msg,
@@ -471,8 +481,36 @@ pub fn update(
   navigation~ : Int32,
   client_tools~ : Bool = false,
   client_id? : String,
-) -> (State, @cmd.Cmd, String?) {
-  let state = { ..state, client_tools, client_id, }
+  visible? : String,
+) -> (State, @cmd.Cmd, PageAction?) {
+  let (next, command, action) = reduce(
+    { ..state, client_tools, client_id, },
+    msg,
+    emit,
+    token,
+    navigation,
+    visible,
+  )
+  // Only a registry replacement can release or retire waiting input. HTTP
+  // callbacks and the worktree registry never dispatch user commands.
+  if state.epoch == next.epoch &&
+    !physical_equal(state.worktrees, next.worktrees) &&
+    token is Some(token) {
+    let (next, pending) = next.reconcile_inputs(state, token, emit)
+    return (next, @cmd.batch([command, pending]), action)
+  }
+  (next, command, action)
+}
+
+///|
+fn reduce(
+  state : State,
+  msg : Msg,
+  emit : @cmd.Emit[Msg],
+  token : String?,
+  navigation : Int32,
+  visible : String?,
+) -> (State, @cmd.Cmd, PageAction?) {
   // A boundary observed while this read was in flight may be missing from it.
   // Settle the read first so its records are not discarded, then read again.
   let follow_up = match msg {
@@ -498,7 +536,7 @@ pub fn update(
   if state.update_control(msg, emit, token) is Some((next, command)) {
     return (next, command, None)
   }
-  let (next, command, select) = match msg {
+  let (next, command, action) = match msg {
     ClientToolsReady(epoch, id, ready) => {
       guard epoch == state.epoch &&
         state.conversations.get(id) is Some(conversation) else {
@@ -508,7 +546,7 @@ pub fn update(
         ..conversation,
         client_tools_ready: ready,
       })
-      let (next, command) = if ready && conversation.last_seq is Some(_) {
+      let (next, command) = if ready {
         next.send_pending(id, token, emit)
       } else {
         (next, @cmd.none)
@@ -531,8 +569,8 @@ pub fn update(
           Set([])
         },
         history_view: state.history_view,
-        client_tools,
-        client_id,
+        client_tools: state.client_tools,
+        client_id: state.client_id,
         user_id,
         epoch: state.epoch + 1,
         sequence: state.sequence,
@@ -630,7 +668,7 @@ pub fn update(
         } else {
           next.cache_titles(token, state.sessions)
         }
-        return (next, save, None)
+        return next.refresh_checkout(visible, token, emit, save)
       }
       // A missing row neither deletes a conversation nor restores an archive.
       let unlisted_archives = state.known_archives()
@@ -666,23 +704,19 @@ pub fn update(
         }
       }
       history.push(next.cache_titles(token, sessions))
-      (
-        {
-          ..next,
-          sessions,
-          unlisted_archives,
-          allow_shell: if allow_shell is None {
-            state.allow_shell
-          } else {
-            allow_shell
-          },
-          list_etag,
-          cached_sessions: [],
-          cached_catalog_pending: false,
+      {
+        ..next,
+        sessions,
+        unlisted_archives,
+        allow_shell: if allow_shell is None {
+          state.allow_shell
+        } else {
+          allow_shell
         },
-        @cmd.batch(history),
-        None,
-      )
+        list_etag,
+        cached_sessions: [],
+        cached_catalog_pending: false,
+      }.refresh_checkout(visible, token, emit, @cmd.batch(history))
     }
     ListFailed(epoch, request, error) => {
       guard epoch == state.epoch && request == state.list_request else {
@@ -883,7 +917,7 @@ pub fn update(
       )
       (next, command, None)
     }
-    TerminalReady(_, _, _) => (state, @cmd.none, None)
+    TerminalReady(_, _, _) | TerminalFailed(_, _, _) => (state, @cmd.none, None)
     Created(epoch, request, id) => {
       guard epoch == state.epoch &&
         state.creation is Some(creation) &&
@@ -922,20 +956,15 @@ pub fn update(
         conversations,
         creation: None,
       }.list(token, emit)
-      let (next, terminal) = if conversation.outgoing
-        is Some({ input: Terminal(_), .. }) {
-        next.send_pending(id, token, emit)
+      let (next, start) = if creation.worktree.wants_fresh() {
+        next.load_checkout(id, token, emit)
       } else {
-        (next, @cmd.none)
+        next.send_pending(id, token, emit)
       }
       (
         next,
-        @cmd.batch([command, terminal]),
-        if creation.navigation == navigation {
-          Some(id)
-        } else {
-          None
-        },
+        @cmd.batch([command, start]),
+        Some(SessionCreated(id, select=creation.navigation == navigation)),
       )
     }
     CreateFailed(epoch, request, error) => {
@@ -946,30 +975,19 @@ pub fn update(
         conversation.outgoing is Some(submission) else {
         return (state, @cmd.none, None)
       }
-      let controls = match submission.input {
-        Native(command) =>
-          conversation.controls.delivered(
-            command,
-            submission.request.to_string(),
-            @engine_session.Rejected,
-          )
-        Prompt(..) | Terminal(_) => conversation.controls
-      }
-      let next = { ..state, needs_sign_in: error is Unauthorized, }.replace(
+      let (next, command) = state.reject_outgoing(
         creation.id,
-        {
-          ..conversation,
-          outgoing: None,
-          controls,
-          notice: match submission.input {
-            Prompt(..) | Native(_) => Some(Notice::Failure(error))
-            Terminal(_) => None
-          },
-        },
+        submission,
+        error,
+        emit,
       )
-      (next, @cmd.none, None)
+      ({ ..next, needs_sign_in: error is Unauthorized, }, command, None)
     }
-    Edit(account~, session=id, edit~) => {
+    Edit(account~, session=id, ..) | DiscardAndArchive(account~, session=id) => {
+      let edit = match msg {
+        Edit(edit~, ..) => edit
+        _ => Archive(true)
+      }
       if state.creation is Some(creation) && creation.id == id {
         guard state.user_id == Some(account) &&
           token is Some(_) &&
@@ -1010,15 +1028,32 @@ pub fn update(
         { ..state, sequence: request, metadata_saves, notice: None, },
         run(emit, () => {
           try {
-            edit_session(token, id, edit)
+            edit_session(token, id, edit, force=msg is DiscardAndArchive(..))
             Edited(state.epoch, id, request)
           } catch {
+            ArchiveConflict(refusal) =>
+              ArchiveRefused(state.epoch, id, request, refusal)
             @cloud_client.RequestError(error) =>
               EditFailed(state.epoch, id, request, error)
             _ => EditFailed(state.epoch, id, request, Unreachable)
           }
         }),
         None,
+      )
+    }
+    ArchiveRefused(epoch, id, request, refusal) => {
+      guard epoch == state.epoch &&
+        state.metadata_saves.get(id)
+        is Some({ request: pending, edit: Archive(true), .. }) &&
+        pending == request else {
+        return (state, @cmd.none, None)
+      }
+      let metadata_saves = state.metadata_saves.copy()
+      metadata_saves.remove(id)
+      (
+        { ..state, metadata_saves, },
+        @cmd.none,
+        Some(ConfirmArchive(id, refusal)),
       )
     }
     Edited(epoch, id, request) => {
@@ -1073,7 +1108,13 @@ pub fn update(
       } else {
         @cmd.none
       }
-      (next, @cmd.batch([history, titles, command]), None)
+      let action = if save.edit is Archive(true) &&
+        save.navigation == navigation {
+        Some(PageAction::SessionArchived(id))
+      } else {
+        None
+      }
+      (next, @cmd.batch([history, titles, command]), action)
     }
     EditFailed(epoch, id, request, error) => {
       guard epoch == state.epoch &&
@@ -1107,7 +1148,7 @@ pub fn update(
       }
       (next, command, None)
     }
-    Delete(id) => {
+    Delete(id, deletion) => {
       guard state.can_delete(id) && token is Some(token) else {
         return (state, @cmd.none, None)
       }
@@ -1137,9 +1178,17 @@ pub fn update(
         },
         run(emit, () => {
           try {
-            delete_session(token, id)
-            Deleted(state.epoch, id, request)
+            match deletion {
+              Confirm(checkout) => {
+                delete_session(token, id, checkout)
+                Deleted(state.epoch, id, request)
+              }
+              Preview =>
+                DeleteChecked(state.epoch, id, request, check_delete(token, id))
+            }
           } catch {
+            DeleteConflict(checkout) =>
+              DeleteChecked(state.epoch, id, request, Some(checkout))
             @cloud_client.RequestError(error) =>
               DeleteFailed(state.epoch, id, request, error)
             _ => DeleteFailed(state.epoch, id, request, Unreachable)
@@ -1147,6 +1196,14 @@ pub fn update(
         }),
         None,
       )
+    }
+    DeleteChecked(epoch, id, request, checkout) => {
+      guard epoch == state.epoch && state.deletions.get(id) == Some(request) else {
+        return (state, @cmd.none, None)
+      }
+      let deletions = state.deletions.copy()
+      deletions.remove(id)
+      ({ ..state, deletions, }, @cmd.none, Some(ConfirmDelete(id, checkout)))
     }
     DeletedInAnotherTab(epoch, id) => {
       guard epoch == state.epoch && !state.retired.contains(id) else {
@@ -1383,15 +1440,22 @@ pub fn update(
       }
       (next, command, None)
     }
-    ControlPreparationFailed(_, _, _, _, _)
-    | CommandFinished(_, _, _, _, _)
+    CommandFinished(_, _, _, _, _)
     | CommandFailed(_, _, _, _, _)
     | ControlAction(_, _)
-    | ControlPrepared(_, _, _, _, _, _)
-    | ControlAttachmentStored(_, _, _, _, _, _)
     | ControlFinished(_, _, _, _, _)
     | ControlChecked(_, _, _, _)
     | ControlFailed(_, _, _, _, _) => (state, @cmd.none, None)
+    RepairWorktree(id) => {
+      let (next, command) = state.load_checkout(id, token, emit, reason=Repair)
+      (next, command, None)
+    }
+    CheckoutLoaded(epoch, request, result) => {
+      let (next, command) = state.checkout_loaded(
+        epoch, request, result, token, emit,
+      )
+      (next, command, None)
+    }
     Open(id) => {
       guard token is Some(_) && !state.retired.contains(id) else {
         return (state, @cmd.none, None)
@@ -1443,7 +1507,8 @@ pub fn update(
       } else {
         next.load(id, token, emit, pending=Reuse)
       }
-      (next, command, None)
+      let (next, checkout) = next.load_checkout(id, token, emit)
+      (next, @cmd.batch([command, checkout]), None)
     }
     HistoryCacheSlow(epoch, id, request)
     | CachedHistoryLoaded(epoch, id, request, _) => {
@@ -1968,8 +2033,12 @@ pub fn update(
       let next = state.replace(id, {
         ..conversation.clear_progress(),
         sending: false,
-        notice: Some(Notice::Failure(error)),
-        pending: if error is Busy {
+        notice: if error is WorktreeUnavailable {
+          None
+        } else {
+          Some(Notice::Failure(error))
+        },
+        pending: if error is (Busy | WorktreeUnavailable) {
           None
         } else {
           conversation.pending
@@ -1980,50 +2049,18 @@ pub fn update(
       } else {
         next.load(id, token, emit)
       }
+      if error is WorktreeUnavailable {
+        let (next, check) = next.load_checkout(id, token, emit, reason=Refused)
+        return (next, @cmd.batch([command, check]), None)
+      }
       (next, command, None)
     }
-    AttachmentStored(epoch, id, request, source, path) => {
-      guard epoch == state.epoch &&
-        state.conversations.get(id) is Some(conversation) &&
-        conversation.send_request == request &&
-        conversation.sending else {
+    InputPrepared(epoch, id, target, result) => {
+      guard epoch == state.epoch && token is Some(token) else {
         return (state, @cmd.none, None)
       }
-      (
-        state.replace(id, {
-          ..conversation,
-          uploads: [..conversation.uploads, { source, path, }],
-        }),
-        @cmd.none,
-        None,
-      )
-    }
-    MessagePrepared(epoch, id, request, draft, content) => {
-      guard epoch == state.epoch &&
-        state.conversations.get(id) is Some(conversation) &&
-        conversation.send_request == request &&
-        conversation.sending &&
-        conversation.pending is Some(pending) else {
-        return (state, @cmd.none, None)
-      }
-      (
-        state.replace(id, {
-          ..conversation,
-          pending: Some({ ..pending, content, }),
-          initial_submission: if !pending.preserves_draft() {
-            conversation.initial_submission.map(_ => draft)
-          } else {
-            conversation.initial_submission
-          },
-          initial_attachments: if !pending.preserves_draft() {
-            []
-          } else {
-            conversation.initial_attachments
-          },
-        }),
-        @cmd.none,
-        None,
-      )
+      let (next, command) = state.finish_input(id, target, result, token, emit)
+      (next, command, None)
     }
   }
   // Switching representations reloads the turns already on screen, once the
@@ -2055,10 +2092,10 @@ pub fn update(
     next.conversations.get(id) is Some(conversation) &&
     !conversation.history_reading &&
     !next.needs_sign_in else {
-    return (next, command, select)
+    return (next, command, action)
   }
   let (next, history) = next.load(id, token, emit)
-  (next, @cmd.batch([command, history]), select)
+  (next, @cmd.batch([command, history]), action)
 }
 
 ///|
@@ -2092,7 +2129,7 @@ fn State::submit(
   emit : @cmd.Emit[Msg],
   token? : String,
   navigation~ : Int32,
-) -> (State, @cmd.Cmd, String?) {
+) -> (State, @cmd.Cmd, PageAction?) {
   let state = self
   guard owner is @interop.Cloud(account~, session=id) &&
     state.user_id == Some(account) &&

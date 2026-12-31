@@ -405,9 +405,9 @@ fn Model::host_composer_input_for(
       }
     None => context.push(@composer.WorktreePlacementNotice)
     Some(@interop.MissingWorktree(..)) =>
-      context.push(
-        @composer.MissingWorktreeNoticeComponent({ conversation_noun: "chat", }),
-      )
+      if self.worktree_recovery(identity.owner) is Some(notice) {
+        context.push(@composer.MissingWorktreeNoticeComponent(notice))
+      }
     Some(_) => ()
   }
   let file_index = self.composer_file_index()

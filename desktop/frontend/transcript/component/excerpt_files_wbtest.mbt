@@ -6,6 +6,7 @@ test "excerpt store deduplicates reads across cards, handles retry/401, oversize
     focused: None,
     cloud_account: Some("user-1"),
     cloud_access: Some(access),
+    cloud_workspace: Some(0),
     active_session: "session-excerpt-1",
     archived: false,
   }
@@ -254,6 +255,7 @@ test "excerpt_revision revalidates visible excerpts without flicker and replaces
     focused: None,
     cloud_account: Some("user-1"),
     cloud_access: Some(access),
+    cloud_workspace: Some(0),
     active_session: "session-rev-1",
     archived: false,
     excerpt_revision: 0,

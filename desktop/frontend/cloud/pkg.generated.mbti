@@ -8,7 +8,6 @@ import {
   "moonbitlang/async/http",
   "moonbitlang/core/json",
   "moonbitlang/core/set",
-  "moonbitlang/moonbit365_workspace/types",
   "moonbitlang/openseek/deepseek",
   "moonbitlang/openseek_protocol",
   "openseek_desktop/frontend/cloud_client",
@@ -28,7 +27,7 @@ pub let cloud_origin : String
 
 pub fn command_result_settlements(State, State, Msg) -> Array[(@interop.ConversationIdentity, String, Bool)]
 
-pub fn decode_project(@json.Json) -> @types.Project raise @cloud_client.RequestError
+pub fn decode_project(@json.Json) -> @moonbitlang/moonbit365_workspace/types.Project raise @cloud_client.RequestError
 
 pub async fn export_snapshot(String, String) -> @protocol.SessionSnapshot
 
@@ -48,7 +47,7 @@ pub async fn submit_feedback(String, String, @protocol.FeedbackMetadata) -> @pro
 
 pub fn subscriptions(State, String?, String?, @cmd.Emit[Msg]) -> @sub.Sub
 
-pub fn update(State, Msg, @cmd.Emit[Msg], token? : String, navigation~ : Int32, client_tools? : Bool, client_id? : String) -> (State, @cmd.Cmd, String?)
+pub fn update(State, Msg, @cmd.Emit[Msg], token? : String, navigation~ : Int32, client_tools? : Bool, client_id? : String, visible? : String) -> (State, @cmd.Cmd, PageAction?)
 
 // Errors
 
@@ -95,6 +94,7 @@ pub impl @json.FromJson for ControlApproval
 
 #derive(Eq)
 pub struct ControlInput {
+  phase : InputPhase
   task_id : String
   key : String
   operation : ControlOperation
@@ -194,13 +194,13 @@ pub(all) struct Conversation {
   submission_sequence : Int32
   initial_submission : @composer.Draft?
   initial_attachments : Array[@protocol.AttachmentSource]
-  uploads : Array[UploadedAttachment]
   shell_commands : Array[@composer.ShellCommand]
   pending : Submission?
   admitted_prompts : Array[AdmittedPrompt]
   admitted_steers : Array[AdmittedSteer]
   client_tools_ready : Bool
   outgoing : PendingCommand?
+  checkout_version : Int32
   stream : StreamLease?
   questions : @user_questions.Model
   control : ControlState?
@@ -223,8 +223,8 @@ pub(all) struct Conversation {
 }
 pub fn Conversation::awaits_approval(Self) -> Bool
 pub fn Conversation::can_load_older_history(Self) -> Bool
-pub fn Conversation::control_context(Self) -> Array[@composer.ContextComponent]
-pub fn Conversation::control_primary_action(Self, @composer.RunningSubmit) -> @composer.PrimaryAction
+pub fn Conversation::control_context(Self, ready~ : Bool) -> Array[@composer.ContextComponent]
+pub fn Conversation::control_primary_action(Self, @composer.RunningSubmit, ready~ : Bool) -> @composer.PrimaryAction
 pub fn Conversation::extends_history_backward(Self, Self) -> Bool
 pub fn Conversation::is_sending_prompt(Self) -> Bool
 pub fn Conversation::items(Self, @i18n.Locale) -> Array[@transcript.TranscriptItem]
@@ -287,6 +287,9 @@ pub struct HistoryWindow {
 }
 
 #derive(Eq)
+type InputPhase
+
+#derive(Eq)
 pub struct JobConnection {
   token : String
   session : String
@@ -315,19 +318,25 @@ pub(all) enum Msg {
   ChangeProject(String, ProjectChange)
   ProjectReply(Int32, Int32, Result[ProjectOutcome, @cloud_client.Failure])
   Open(String)
-  Delete(String)
+  RepairWorktree(String)
+  CheckoutLoaded(Int32, Int32, Result[Array[@interop.WorktreeRow], @cloud_client.Failure])
+  DeleteChecked(Int32, String, Int32, @moonbitlang/moonbit365_workspace/worktree/types.CheckoutRemoval?)
+  Delete(String, @interop.SessionDeletion)
   Deleted(Int32, String, Int32)
   DeletedInAnotherTab(Int32, String)
   DeleteFailed(Int32, String, Int32, @cloud_client.Failure)
   Edit(account~ : String, session~ : String, edit~ : SessionEdit)
+  DiscardAndArchive(account~ : String, session~ : String)
+  ArchiveRefused(Int32, String, Int32, @moonbitlang/moonbit365_workspace/worktree/types.ArchiveNeedsForceReply)
   Edited(Int32, String, Int32)
   EditFailed(Int32, String, Int32, @cloud_client.Failure)
   Submit(@interop.ConversationIdentity, @composer.Draft)
   TerminalRequested(@interop.ConversationIdentity, @composer.ShellCommand?)
   TerminalReady(Int32, String, @composer.ShellCommand?)
+  TerminalFailed(Int32, @composer.ShellCommand?, @cloud_client.Failure)
   SubmitAttachments(@interop.ConversationIdentity, @composer.Draft, Array[@protocol.AttachmentSource])
-  Listed(Int32, Int32, Array[Session], projects~ : Array[@types.Project], allow_shell~ : Bool?, etag~ : String?, at_ms~ : Double)
-  ListUnchanged(Int32, Int32, projects~ : Array[@types.Project], at_ms~ : Double)
+  Listed(Int32, Int32, Array[Session], projects~ : Array[@moonbitlang/moonbit365_workspace/types.Project], allow_shell~ : Bool?, etag~ : String?, at_ms~ : Double)
+  ListUnchanged(Int32, Int32, projects~ : Array[@moonbitlang/moonbit365_workspace/types.Project], at_ms~ : Double)
   CachedCatalog(Int32, Array[@protocol.CloudHistoryCacheEntry])
   ListFailed(Int32, Int32, @cloud_client.Failure)
   Created(Int32, Int32, String)
@@ -348,18 +357,14 @@ pub(all) enum Msg {
   ControlAction(@interop.ConversationIdentity, @composer.Action)
   CommandFinished(Int32, String, String, @openseek_protocol.Command, ControlResult)
   CommandFailed(Int32, String, String, @openseek_protocol.Command, @cloud_client.Failure)
-  ControlAttachmentStored(Int32, String, String, String, @protocol.AttachmentSource, String)
-  ControlPrepared(Int32, String, String, String, @composer.Draft, @openseek_protocol.Content)
   ControlChecked(Int32, String, String, ControlSnapshot)
   ControlFinished(Int32, String, String, String, ControlResult)
   ControlFailed(Int32, String, String, String, @cloud_client.Failure)
-  ControlPreparationFailed(Int32, String, String, String, @cloud_client.Failure)
   StreamEvent(Int32, String, Int32, Event)
   SendAccepted(Int32, String, Int32)
   SendFailed(Int32, String, Int32, @cloud_client.Failure)
-  AttachmentStored(Int32, String, Int32, @protocol.AttachmentSource, String)
-  MessagePrepared(Int32, String, Int32, @composer.Draft, @openseek_protocol.Content)
   Poll(Int32, String, Int32)
+  InputPrepared(Int32, String, SubmissionTarget, Result[@openseek_protocol.Content, @cloud_client.Failure])
 }
 
 #derive(Eq)
@@ -376,6 +381,14 @@ pub(all) enum Notice {
 pub fn Notice::text(Self, @i18n.Locale) -> String
 
 #derive(Eq)
+pub(all) enum PageAction {
+  SessionCreated(String, select~ : Bool)
+  SessionArchived(String)
+  ConfirmArchive(String, @moonbitlang/moonbit365_workspace/worktree/types.ArchiveNeedsForceReply)
+  ConfirmDelete(String, @moonbitlang/moonbit365_workspace/worktree/types.CheckoutRemoval?)
+}
+
+#derive(Eq)
 pub struct PendingAssistant {
   task : String
   history_request : Int32?
@@ -390,13 +403,13 @@ pub struct PendingCommand {
 
 pub(all) enum ProjectChange {
   CreateProject(String)
-  RenameProject(@types.ProjectId, String)
-  DeleteProject(@types.ProjectId)
+  RenameProject(@moonbitlang/moonbit365_workspace/types.ProjectId, String)
+  DeleteProject(@moonbitlang/moonbit365_workspace/types.ProjectId)
 }
 
 pub(all) enum ProjectOutcome {
-  Saved(@types.Project)
-  Removed(@types.ProjectId, Array[String])
+  Saved(@moonbitlang/moonbit365_workspace/types.Project)
+  Removed(@moonbitlang/moonbit365_workspace/types.ProjectId, Array[String])
 }
 
 #derive(Eq)
@@ -457,7 +470,7 @@ pub(all) struct State {
   user_id : String?
   epoch : Int32
   needs_sign_in : Bool
-  projects : Array[@types.Project]
+  projects : Array[@moonbitlang/moonbit365_workspace/types.Project]
   project_request : Int32?
   sessions : Array[Session]
   unlisted_archives : @set.Set[String]
@@ -471,17 +484,22 @@ pub(all) struct State {
   allow_shell : Bool?
   list_status : SessionListStatus
   deletions : Map[String, Int32]
+  worktrees : Map[@moonbitlang/moonbit365_workspace/types.ProjectId, @interop.WorkspaceWorktrees]
+  worktree_requests : Map[Int32, (@moonbitlang/moonbit365_workspace/types.ProjectId, WorktreeRequest)]
   metadata_saves : Map[String, MetadataSave]
   retired : Array[String]
   creation : Creation?
   notice : Notice?
 }
+pub fn State::bound_worktree(Self, String) -> String?
 pub fn State::can_choose_settings(Self, String) -> Bool
 pub fn State::can_compose(Self, String) -> Bool
 pub fn State::can_delete(Self, String) -> Bool
 pub fn State::can_edit(Self, String, SessionEdit) -> Bool
 pub fn State::can_launch(Self, String) -> Bool
 pub fn State::can_send(Self, String) -> Bool
+pub fn State::checkout_missing(Self, String) -> Bool
+pub fn State::checkout_ready(Self, String) -> Bool
 pub fn State::creating_session(Self) -> Bool
 pub fn State::draft_destination(Self) -> @interop.Destination
 pub fn State::draft_identity(Self) -> @interop.ConversationIdentity?
@@ -490,12 +508,13 @@ pub fn State::empty() -> Self
 pub fn State::is_archived(Self, String) -> Bool
 pub fn State::is_scheduled(Self, String) -> Bool
 pub fn State::mark_read(Self, String) -> Self
-pub fn State::project_name(Self, @types.ProjectId) -> String?
+pub fn State::project_name(Self, @moonbitlang/moonbit365_workspace/types.ProjectId) -> String?
 pub fn State::replace(Self, String, Conversation) -> Self
 pub fn State::session_github_resource(Self, String) -> (String, String)?
 pub fn State::sidebar_sessions(Self) -> Array[Session]
 pub fn State::switch_history_view(Self, @protocol.CloudHistoryView, String?, Int32, String?, @cmd.Emit[Msg]) -> (Self, @cmd.Cmd)
-pub fn State::with_project(Self, @types.Project) -> Self
+pub fn State::with_project(Self, @moonbitlang/moonbit365_workspace/types.Project) -> Self
+pub fn State::workspace_version(Self, String) -> Int32?
 
 #derive(Eq)
 pub struct SteerReceipt {
@@ -521,6 +540,7 @@ pub struct StreamLease {
 
 #derive(Eq)
 pub struct Submission {
+  phase : InputPhase
   content : @openseek_protocol.Content
   preview : @composer.Draft
   known_tasks : Array[String]
@@ -530,9 +550,9 @@ pub struct Submission {
 }
 
 #derive(Eq)
-pub struct UploadedAttachment {
-  source : @protocol.AttachmentSource
-  path : String
+pub enum SubmissionTarget {
+  Turn(Int32)
+  Followup(String, String)
 }
 
 #derive(Eq)
@@ -546,6 +566,12 @@ pub(all) enum WatchStatus {
   Watching
   Reconnecting
   Disconnected
+}
+
+#derive(Eq)
+pub enum WorktreeRequest {
+  List(String, blocking~ : Bool)
+  Restore(String, String)
 }
 
 // Type aliases

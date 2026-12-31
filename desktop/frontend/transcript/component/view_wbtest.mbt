@@ -7,7 +7,7 @@ fn stream_keys(input : Input) -> Array[String] {
 test "a Cloud transcript cannot read an absolute image from the local host" {
   let access : @cloud_client.Access = { token: "tok", epoch: 1, }
   let owner : ImageOwner = {
-    origin: CloudOrigin(account="acct-1", epoch=1),
+    origin: CloudOrigin(account="acct-1", epoch=1, workspace=Some(0)),
     session: "cloud",
     archived: false,
   }
@@ -44,6 +44,7 @@ test "Cloud transcript image reads notify cloud_unauthorized and reset on epoch 
     source=OpenSeek,
     cloud_account="acct-1",
     cloud_access=access1,
+    cloud_workspace=0,
     active_session="sess-1",
     root=None,
     items=[],
@@ -120,6 +121,7 @@ test "transient Cloud image failures stay retryable with bounded backoff and rec
     source=OpenSeek,
     cloud_account="acct-1",
     cloud_access=access,
+    cloud_workspace=0,
     active_session="sess-1",
     root=None,
     items=[],

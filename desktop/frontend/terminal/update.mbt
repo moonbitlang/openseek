@@ -387,6 +387,13 @@ fn State::retire_session(
   let commands : Array[@cmd.Cmd] = []
   for tab in self.tabs {
     if tab.workspace.channel() == channel && tab.session == session {
+      // A Cloud inventory refresh is not a stop request. One-shot commands
+      // retire on exit and keep recovery disabled while they run.
+      if channel is Cloud(..) &&
+        tab.command is Some(_) &&
+        tab.phase is (Opening(..) | Running(_) | Exited(_)) {
+        continue
+      }
       retired.push(tab.key)
       for cmd in tab.teardown_cmds(dispatch) {
         commands.push(cmd)
@@ -565,11 +572,7 @@ fn update(
         DisconnectCloudAccount(account~, epoch~) =>
           disconnect_cloud_account(dispatch, state, account, epoch)
         RetireSession(channel~, session~) => {
-          let (cmds, next) = state.retire_session(
-            dispatch,
-            Host(channel),
-            session,
-          )
+          let (cmds, next) = state.retire_session(dispatch, channel, session)
           (@cmd.batch(cmds), next)
         }
       }

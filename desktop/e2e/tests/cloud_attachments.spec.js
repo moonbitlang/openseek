@@ -68,6 +68,38 @@ test('an existing Cloud session previews local data without uploading or creatin
   expect(JSON.parse(messages(cloud)[0].body).command.content).toContain('.openseek/attachments/fixture-1/notes.md');
 });
 
+for (const rebuild of [false, true]) {
+  const failure = rebuild ? 'a checkout rebuild' : 'a failed send';
+  test(`retry after ${failure} imports the original attachment again`, async ({ page }) => {
+    const cloud = new AttachmentHarness(page);
+    const tree = { name: 'wt-1', base: 'abc', sessions: [sessionA], path: '/repo/.worktrees/wt-1', present: true };
+    cloud.projects = [{ id: 'repo', name: 'Docs' }];
+    cloud.sessionSettings.set(sessionA, { project_id: 'repo', worktree_id: tree.name });
+    cloud.worktrees.set('repo', [tree]);
+    const accept = cloud.promptCommand.bind(cloud);
+    cloud.promptCommand = async (route, json) => {
+      cloud.promptCommand = accept;
+      if (!rebuild) return json({}, 503);
+      tree.present = false;
+      return json({ error: 'worktree_unavailable' }, 409);
+    };
+    await cloud.install(); await cloud.goto(); await cloud.open(sessionA);
+    await select(page, [markdown]);
+    const send = page.locator('#send');
+    await send.click();
+    await expect.poll(() => messages(cloud).length).toBe(1);
+    if (rebuild) await page.locator('#conversation-rebuild-worktree').click();
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect.poll(() => messages(cloud).length).toBe(2);
+    expect(cloud.imports).toHaveLength(2);
+    expect(cloud.imports[1].source).toEqual(cloud.imports[0].source);
+    const retry = JSON.parse(messages(cloud)[1].body).command.content;
+    expect(retry).toContain('.openseek/attachments/fixture-2/notes.md');
+    expect(retry).not.toContain('.openseek/attachments/fixture-1/notes.md');
+  });
+}
+
 test('blank Cloud keeps selected files and images in memory until first Send, then sends workspace file links', async ({ page }) => {
   const cloud = new AttachmentHarness(page);
   await cloud.install(); await cloud.goto(); await cloud.create();

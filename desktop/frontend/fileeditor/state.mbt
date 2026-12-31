@@ -494,6 +494,7 @@ fn ReconciledPlacement::identity(
 pub(all) struct State {
   owner : @interop.ConversationIdentity?
   cloud_epoch : Int32?
+  cloud_artifact_epoch : Int32?
   // Settled documents for Cloud strips parked by conversation switches.
   // Resource URIs bind origin/account/session/path; no credentials or renderers.
   cloud_documents : Map[@interop.ConversationIdentity, Map[@common.Uri, Doc]]
@@ -737,6 +738,7 @@ pub fn State::empty() -> State {
   {
     owner: None,
     cloud_epoch: None,
+    cloud_artifact_epoch: None,
     cloud_documents: Map([]),
     placement: PlacementUnknown,
     tree_open: false,
@@ -906,6 +908,7 @@ pub fn State::prepare_owner(
     ..State::empty(),
     owner: Some(owner),
     cloud_epoch,
+    cloud_artifact_epoch: cloud_epoch,
     cloud_documents,
     tree_open: self.tree_open,
     office_zoom: self.office_zoom,
@@ -989,6 +992,7 @@ pub(all) struct Ctx {
   thinking : @protocol.Thinking?
   owner : @interop.ConversationIdentity
   cloud_files : CloudFiles?
+  cloud_artifacts : CloudFiles?
   cloud_scheduled : Bool
   cloud_overview_open : Bool
   feedback_enabled : Bool
@@ -1038,14 +1042,39 @@ pub fn Ctx::root(self : Ctx) -> @common.Uri? {
 
 ///|
 /// The separate read-only root for session-scoped Cloud artifacts.
-fn Ctx::cloud_artifact_root(self : Ctx) -> @common.Uri? {
+pub fn Ctx::cloud_artifact_root(self : Ctx) -> @common.Uri? {
   match self.owner {
     Host(_) => None
     Cloud(account~, session~) =>
-      self.cloud_files.bind(_ => {
+      self.cloud_artifacts.bind(_ => {
         @resource.cloud_artifact_root(@cloud.cloud_origin, account, session)
       })
   }
+}
+
+///|
+fn Ctx::is_artifact(self : Ctx, path : @common.Uri) -> Bool {
+  self.cloud_artifact_root() is Some(root) &&
+  @resource.relative_file_to(path, root) is Some(_)
+}
+
+///|
+fn Ctx::file_access(self : Ctx, path : @common.Uri) -> CloudFiles? {
+  if self.is_artifact(path) {
+    self.cloud_artifacts
+  } else {
+    self.cloud_files
+  }
+}
+
+///|
+fn Ctx::independent_preview(self : Ctx, path : @common.Uri) -> Bool {
+  path.scheme == "openseek-draft" || self.is_artifact(path)
+}
+
+///|
+pub fn Ctx::has_independent_preview(self : Ctx) -> Bool {
+  self.active_file is Some(path) && self.independent_preview(path)
 }
 
 ///|

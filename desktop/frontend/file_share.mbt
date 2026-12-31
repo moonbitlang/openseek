@@ -113,12 +113,7 @@ fn Model::workspace_file(self : Model, path : String) -> @common.Uri? {
     return Some(@resource.join_relative(root, Relative(relative)))
   }
   let ctx = file_ctx(self)
-  guard ctx.root() is Some(root) else { return None }
-  let artifact_root = match ctx.owner {
-    Cloud(account~, session~) =>
-      @resource.cloud_artifact_root(@cloud.cloud_origin, account, session)
-    Host(_) => None
-  }
+  let artifact_root = ctx.cloud_artifact_root()
   let file = if path.contains("://") {
     @common.Uri::parse(path) catch {
       _ => return None
@@ -144,6 +139,7 @@ fn Model::workspace_file(self : Model, path : String) -> @common.Uri? {
       guard artifact_root is Some(artifact_root) else { return None }
       @resource.join_relative(artifact_root, Relative(relative))
     } else {
+      guard ctx.root() is Some(root) else { return None }
       let normalized = if ctx.owner is @interop.Cloud(..) {
         reference.normalized_path()
       } else {
@@ -152,7 +148,8 @@ fn Model::workspace_file(self : Model, path : String) -> @common.Uri? {
       @resource.join_relative(root, Relative(normalized))
     }
   }
-  if @resource.relative_file_to(file, root) is Some(_) {
+  if ctx.root() is Some(root) &&
+    @resource.relative_file_to(file, root) is Some(_) {
     return Some(file)
   }
   if artifact_root is Some(artifact_root) &&

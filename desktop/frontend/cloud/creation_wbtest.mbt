@@ -96,7 +96,8 @@ test "rechecking a failed worktree request never retries in the project root" {
     WorktreeAvailability(1, first.sequence, Ok(true)),
   )
   let fresh = metadata_update(ready, ChooseWorktree(true))
-  let send = TerminalRequested(fresh.draft_identity().unwrap(), None)
+  let shell : @composer.ShellCommand = { id: "shell", command: "pwd", }
+  let send = TerminalRequested(fresh.draft_identity().unwrap(), Some(shell))
   let pending = metadata_update(fresh, send)
   let failed = metadata_update(
     pending,
@@ -122,6 +123,34 @@ test "rechecking a failed worktree request never retries in the project root" {
   let row = created.sessions[0]
   assert_true(row.location.project_id() == Some(@workspace.ProjectId("proj")))
   assert_true(row.location is Unresolved(_))
+  assert_false(created.can_launch("created"))
+  assert_true(created.conversations["created"].outgoing is Some(_))
+  let events : Array[Msg] = []
+  let (blocked, _, _) = update(
+    created,
+    CheckoutLoaded(1, created.sequence, Err(Unreachable)),
+    msg => {
+      events.push(msg)
+      @cmd.none
+    },
+    token="fixture",
+    navigation=0,
+  )
+  assert_true(blocked.conversations["created"].outgoing is None)
+  assert_true(
+    events is [TerminalFailed(1, Some(failed_shell), WorktreeUnavailable)] &&
+    failed_shell == shell,
+  )
+  let ready = metadata_update(
+    created,
+    CheckoutLoaded(
+      1,
+      created.sequence,
+      Ok([{ name: "wt-1", path: None, present: true, sessions: ["created"], }]),
+    ),
+  )
+  assert_true(ready.can_launch("created"))
+  assert_true(ready.conversations["created"].outgoing is None)
   assert_eq(
     ToJson::to_json(resent.creation.unwrap()),
     ToJson::to_json(fresh.creation.unwrap()),
@@ -252,7 +281,7 @@ test "terminal startup shares session creation without sending an engine command
     token="fixture",
     navigation=0,
   )
-  assert_eq(selected, Some("new-session"))
+  assert_true(selected is Some(SessionCreated("new-session", select=true)))
   assert_true(created.conversations["new-session"].outgoing is None)
   assert_false(created.conversations["new-session"].sending)
   assert_false(created.conversations["new-session"].generating)

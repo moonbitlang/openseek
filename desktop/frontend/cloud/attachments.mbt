@@ -1,12 +1,4 @@
 ///|
-/// Keep completed imports only while an unacknowledged submission can retry.
-#derive(Eq)
-pub struct UploadedAttachment {
-  source : @protocol.AttachmentSource
-  path : String
-}
-
-///|
 fn prompt_content(draft : @composer.Draft) -> @wire.Content raise RequestError {
   let parts : Array[@wire.ContentPart] = [Text(draft.prompt())]
   for image in draft.images {
@@ -22,37 +14,102 @@ fn prompt_content(draft : @composer.Draft) -> @wire.Content raise RequestError {
 }
 
 ///|
-/// Persist the original image bytes before sending the immutable model input.
-/// A failed send can reuse imports whose replies reached this client.
+#derive(Eq)
+enum InputPhase {
+  Preparing(@composer.Draft, Array[@protocol.AttachmentSource])
+  Prepared(@wire.Content)
+  Dispatched
+}
+
+///|
+fn InputPhase::new(
+  draft : @composer.Draft,
+  attachments : Array[@protocol.AttachmentSource],
+) -> InputPhase {
+  if attachments.is_empty() &&
+    draft.images.is_empty() &&
+    !draft.mentions.any(m => {
+      m.ref_ is @mention_context.SemanticSearch(r) && !r.is_inlineable()
+    }) {
+    Dispatched
+  } else {
+    Preparing(draft, attachments)
+  }
+}
+
+///|
+/// The subscription lives exactly as long as the unsent input. Dropping the
+/// input stops the next request even if an earlier upload finishes late.
+fn upload(
+  epoch : Int32,
+  session : String,
+  target : SubmissionTarget,
+  draft : @composer.Draft,
+  attachments : Array[@protocol.AttachmentSource],
+  token : String,
+  emit : @cmd.Emit[Msg],
+) -> @sub.Sub {
+  let key = match target {
+    Turn(n) => "turn-\{n}"
+    Followup(_, id) => id
+  }
+  @sub.custom_sub(
+    "cloud-files-\{epoch}:\{session}:\{key}",
+    Local,
+    Observation,
+    (_, scheduler) => {
+      let mut active = true
+      @js.Promise::from_async(() => {
+        let result = try {
+          let prepared = prepare_submission(
+            token,
+            session,
+            draft,
+            attachments,
+            () => {
+              if !active {
+                raise @cloud_client.RequestError(WorktreeUnavailable)
+              }
+            },
+          )
+          Ok(prompt_content(prepared))
+        } catch {
+          @cloud_client.RequestError(error) => Err(error)
+          _ => Err(Unreachable)
+        }
+        if active {
+          scheduler.add(emit(InputPrepared(epoch, session, target, result)))
+        }
+      })
+      |> ignore
+      Some({ unload: _ => active = false, update_tagger: _ => (), })
+    },
+  )
+}
+
+///|
 async fn prepare_submission(
   token : String,
   session : String,
   draft : @composer.Draft,
   attachments : Array[@protocol.AttachmentSource],
-  cached : Array[UploadedAttachment],
-  stored : (@protocol.AttachmentSource, String) -> Unit,
+  check : () -> Unit raise RequestError,
 ) -> @composer.Draft {
-  let cached = cached.copy()
   let mut draft = draft
   for index, source in attachments {
-    let prepared = @cloud_client.prepare_attachment(token, session, source)
-    let path = match prepared {
+    check()
+    let path = match @cloud_client.prepare_attachment(token, session, source) {
       @protocol.WorkspaceAttachment(path~) => path
       @protocol.AttachmentRefused(_) =>
         raise @cloud_client.RequestError(Malformed)
-      @protocol.AttachmentUploadRequired(..) | @protocol.AttachmentImage(..) =>
-        match cached.iter().find_first(upload => upload.source == source) {
-          Some(upload) => upload.path
-          None => {
-            guard @cloud_client.import_attachment(token, session, source)
-              is @protocol.ImportedAttachment(path~) else {
-              raise @cloud_client.RequestError(Malformed)
-            }
-            cached.push({ source, path, })
-            stored(source, path)
-            path
-          }
+      @protocol.AttachmentUploadRequired(..) | @protocol.AttachmentImage(..) => {
+        check()
+        guard @cloud_client.import_attachment(token, session, source)
+          is @protocol.ImportedAttachment(path~) else {
+          raise @cloud_client.RequestError(Malformed)
         }
+        path
+      }
     }
     draft = draft.with_imported_attachment(index + 1, source, path)
   }
@@ -64,15 +121,11 @@ async fn prepare_submission(
       name=image.name,
       data_base64=@base64.encode(image_data.bytes),
     )
-    if cached.any(upload => upload.source == source) {
-      continue
-    }
+    check()
     guard @cloud_client.import_attachment(token, session, source)
-      is @protocol.ImportedAttachment(path~) else {
+      is @protocol.ImportedAttachment(..) else {
       raise @cloud_client.RequestError(Malformed)
     }
-    cached.push({ source, path, })
-    stored(source, path)
   }
   // Reuse the same inline limits and immutable artifact envelope as Local.
   // Materialization belongs to this submitted snapshot, not the live selection.
@@ -80,6 +133,7 @@ async fn prepare_submission(
   for mention in draft.mentions {
     if mention.ref_ is @mention_context.SemanticSearch(reference) &&
       !reference.is_inlineable() {
+      check()
       let reply = @cloud_client.materialize_semantic_selection(
         token,
         session,

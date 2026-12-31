@@ -235,9 +235,8 @@ fn native_cloud_history_subscription(
             ConversationPinToggled(history_key(account, session), value)
           Rename(title) =>
             CloudAction(@cloud.Edit(account~, session~, edit=Rename(title)))
-          Archive(value) =>
-            CloudAction(@cloud.Edit(account~, session~, edit=Archive(value)))
-          Delete => CloudAction(@cloud.Delete(session))
+          Archive(value) => SetArchived(Cloud(account~, session~), value)
+          Delete => DeleteCloudSession(account~, session~, confirmed=true)
         }
         scheduler.add(
           emit(

@@ -196,7 +196,7 @@ fn show_tab_impl(
         clear_document(),
         read_file(
           dispatch,
-          cloud?=ctx.cloud_files,
+          cloud?=ctx.file_access(path),
           ctx.owner,
           ctx.request_epoch,
           path,
@@ -284,7 +284,7 @@ fn show_tab_impl(
       show,
       read_file(
         dispatch,
-        cloud?=ctx.cloud_files,
+        cloud?=ctx.file_access(path),
         ctx.owner,
         ctx.request_epoch,
         path,
@@ -380,7 +380,7 @@ fn show_activated_tab(
       ),
       read_file(
         dispatch,
-        cloud?=ctx.cloud_files,
+        cloud?=ctx.file_access(path),
         ctx.owner,
         ctx.request_epoch,
         path,
@@ -421,7 +421,7 @@ fn open_document(
   attachment? : @protocol.AttachmentSource,
   had_active~ : Bool,
 ) -> (@cmd.Cmd, State) {
-  guard attachment is Some(_) || ctx.placement_ready() else {
+  guard attachment is Some(_) || ctx.placement_ready() || ctx.is_artifact(path) else {
     return (@cmd.none, state)
   }
   // A deletion has no working file to read or position a link in. Reuse its
@@ -569,7 +569,7 @@ fn open_document(
   }
   let read = read_file(
     dispatch,
-    cloud?=ctx.cloud_files,
+    cloud?=ctx.file_access(path),
     ctx.owner,
     ctx.request_epoch,
     path,
@@ -769,7 +769,7 @@ pub fn open_changed_document(
     cmds.push(
       read_file(
         dispatch,
-        cloud?=ctx.cloud_files,
+        cloud?=ctx.file_access(path),
         ctx.owner,
         ctx.request_epoch,
         path,
@@ -928,7 +928,7 @@ fn reconcile_reviews_after_changes(
           cmds.push(
             read_file(
               dispatch,
-              cloud?=ctx.cloud_files,
+              cloud?=ctx.file_access(path),
               ctx.owner,
               ctx.request_epoch,
               path,
@@ -1084,7 +1084,7 @@ fn reconcile_reviews_after_changes(
           cmds.push(
             read_file(
               dispatch,
-              cloud?=ctx.cloud_files,
+              cloud?=ctx.file_access(path),
               ctx.owner,
               ctx.request_epoch,
               path,
@@ -1181,7 +1181,7 @@ pub fn activate(
   ctx : Ctx,
   path : @common.Uri,
 ) -> (@cmd.Cmd, State) {
-  guard (ctx.placement_ready() || path.scheme == "openseek-draft") &&
+  guard (ctx.placement_ready() || ctx.independent_preview(path)) &&
     state.docs.get(path) is Some(doc) else {
     return (@cmd.none, state)
   }
@@ -1263,7 +1263,7 @@ pub fn close_document(
   // Closing a tab is useful local state even while placement is parked, but
   // promoting its neighbor must not address the missing checkout. Recovery's
   // sync pass restores whichever surviving tab the dock made active.
-  if !ctx.placement_ready() && !ctx.previewing_attachment() {
+  if !ctx.placement_ready() && !ctx.has_independent_preview() {
     let state = { ..state, docs, }
     let cmd = if was_active && next is None {
       @cmd.batch([
@@ -2086,9 +2086,11 @@ pub fn sync(
   // checkout — another client unbound its worktree while this connection was
   // down — reroots instead of restoring the previous checkout's documents.
   let cloud_epoch = ctx.cloud_files.map(files => files.epoch)
+  let cloud_artifact_epoch = ctx.cloud_artifacts.map(files => files.epoch)
   let placement_identity_changed = same_owner &&
     (
       state.cloud_epoch != cloud_epoch ||
+      state.cloud_artifact_epoch != cloud_artifact_epoch ||
       (match (state.placement.identity(), ctx.placement) {
         (Some(previous), Some(current)) => !previous.same_identity(current)
         (None, _) | (Some(_), None) => false
@@ -2153,10 +2155,14 @@ pub fn sync(
     let (docs, cloud_documents) = if owner_changed {
       state.switch_documents(ctx.owner, ctx.open_files)
     } else {
-      // A credential/placement change retires content, even for the same URI.
-      let empty = { ..state, owner: None, cloud_documents: Map([]), }
-      let (docs, _) = empty.switch_documents(ctx.owner, ctx.open_files)
-      (docs, state.cloud_documents)
+      // Losing a checkout does not invalidate the session's own documents.
+      let retained = if ctx.cloud_artifacts is Some(access) &&
+        state.cloud_artifact_epoch == Some(access.epoch) {
+        state.docs.filter((path, _) => ctx.independent_preview(path))
+      } else {
+        Map([])
+      }
+      { ..state, docs: retained, }.switch_documents(ctx.owner, ctx.open_files)
     }
     // Parked Cloud tabs retain text, but requests from their previous visit
     // must not settle a restored review, including an A → B → A switch.
@@ -2200,7 +2206,7 @@ pub fn sync(
       cmds.push(
         read_file(
           dispatch,
-          cloud?=ctx.cloud_files,
+          cloud?=ctx.file_access(path),
           ctx.owner,
           ctx.request_epoch,
           path,
@@ -2230,6 +2236,7 @@ pub fn sync(
         github_review: state.github_review,
         owner: Some(ctx.owner),
         cloud_epoch,
+        cloud_artifact_epoch,
         cloud_surface_epoch: state.cloud_surface_epoch + 1,
         download_generation: state.download_generation,
         cloud_documents,
@@ -2305,7 +2312,6 @@ pub fn sync(
   // tab click; PDF bytes get a fresh runtime generation, never a parked loader.
   let (state, reroot_cmd) = if (!same_owner || placement_identity_changed) &&
     ctx.owner is @interop.Cloud(..) &&
-    checkout_ready &&
     ctx.panel_open &&
     ctx.active_file is Some(path) {
     let (show, state) = activate(dispatch, state, ctx, path)
@@ -2706,17 +2712,20 @@ fn update_inner(
   // `sync` parks the old owner while placement is unresolved or its checkout
   // is missing. Refuse file-editor actions until there is a concrete root to
   // put into their absolute filesystem or root-relative language addresses.
-  let local_preview = match msg {
+  let independent_preview = match msg {
     FileLoaded(path~, ..) | FileFailed(path~, ..) =>
-      path.scheme == "openseek-draft"
+      ctx.independent_preview(path)
+    DownloadFile(path~, ..)
+    | FileDownloaded(path~, ..)
+    | PreviewLargeFile(path~, ..) => ctx.is_artifact(path)
     PdfStateChanged(..)
     | PdfPageChanged(_)
     | PdfFind(_)
-    | PdfPasswordChanged(_) => ctx.previewing_attachment()
+    | PdfPasswordChanged(_) => ctx.has_independent_preview()
     _ => false
   }
   if !ctx.checkout_ready() &&
-    !local_preview &&
+    !independent_preview &&
     !(msg is (RefreshExternalFiles | PdfTextEditFinished(..))) {
     // The explorer selection is a local panel preference and remains useful
     // while placement is broken; only the host-backed refresh must wait.
@@ -2781,7 +2790,7 @@ fn update_inner(
             doc.name,
             range~,
             annotation?,
-            cloud?=ctx.cloud_files,
+            cloud?=ctx.file_access(path),
             allow_large=true,
             file_link_generation=generation,
           ),
@@ -5425,7 +5434,7 @@ fn update_inner(
               cmds.push(
                 read_file(
                   dispatch,
-                  cloud?=ctx.cloud_files,
+                  cloud?=ctx.file_access(stat.path),
                   owner,
                   state.request_epoch,
                   stat.path,
@@ -5649,6 +5658,7 @@ fn test_ctx() -> Ctx {
       session: "desktop-test",
     }),
     cloud_files: None,
+    cloud_artifacts: None,
     cloud_scheduled: false,
     cloud_overview_open: false,
     feedback_enabled: true,

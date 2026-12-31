@@ -4,6 +4,7 @@ pub(all) enum Failure {
   Unauthorized
   Busy
   WorktreeCreationFailed
+  WorktreeUnavailable
   Http(Int32)
   Unreachable
   Malformed

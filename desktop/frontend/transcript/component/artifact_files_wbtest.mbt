@@ -160,15 +160,31 @@ test "Cloud artifact owners exclude Bearer tokens, fence ABA archive/unarchive a
     focused: None,
     cloud_account: Some("user-1"),
     cloud_access: Some(access),
+    cloud_workspace: Some(0),
     active_session: "session-cloud-1",
     archived: false,
   }
   let owner = live.artifact_owner()
-  assert_true(owner.origin is CloudOrigin(account="user-1", epoch=3))
+  assert_true(
+    owner.origin is CloudOrigin(account="user-1", epoch=3, workspace=Some(0)),
+  )
   assert_true(owner.followup_enabled)
   assert_false(owner.key().contains(secret_token))
   assert_true(owner.key().contains("user-1"))
   assert_true(owner.key().contains("session-cloud-1"))
+  let missing = { ..live, cloud_workspace: None, }
+  let origin = missing.artifact_owner().origin
+  assert_true(origin.cloud_target("docs/diagram.png") is None)
+  assert_true(
+    origin.cloud_target("scratch/artifact/plot.png")
+    is Some(("plot.png", Artifact)),
+  )
+  assert_true(
+    owner.origin.cloud_target("docs/diagram.png")
+    is Some(("docs/diagram.png", Workspace)),
+  )
+  let rebuilt = { ..live, cloud_workspace: Some(1), }
+  assert_true(rebuilt.image_owner() != live.image_owner())
 
   let archived = { ..live, archived: true, }
   let archived_owner = archived.artifact_owner()
@@ -349,6 +365,7 @@ test "Cloud artifact reads enforce 8 MiB UTF-8 cap, retry via Model::update, and
     focused: None,
     cloud_account: Some("user-1"),
     cloud_access: Some(access),
+    cloud_workspace: Some(0),
     active_session: "session-cloud-1",
   }
   let owner = input.artifact_owner()

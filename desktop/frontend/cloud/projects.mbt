@@ -96,9 +96,15 @@ fn State::remove_project(
     sessions.insert(draft.id)
   }
   let next = self.forget_sessions(sessions.to_array())
+  let worktrees = next.worktrees.copy()
+  worktrees.remove(id)
   (
     {
       ..next,
+      worktrees,
+      worktree_requests: next.worktree_requests.filter((_, request) => {
+        request.0 != id
+      }),
       projects: self.projects.filter(p => p.id != id),
       creation,
       cached_catalog_pending: false,

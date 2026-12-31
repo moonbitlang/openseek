@@ -409,25 +409,7 @@ fn SidebarDispatcher::conversation_archive(
   self : SidebarDispatcher,
   id : @conversation.Id,
 ) -> @cmd.Cmd {
-  if id.source() is @conversation.CloudLive {
-    return self.emit(
-      CloudAction(
-        @cloud.Edit(
-          account=id.channel(),
-          session=id.conversation(),
-          edit=Archive(true),
-        ),
-      ),
-    )
-  }
-  guard @interop.ChannelId::from_uri_authority(id.channel()) is Some(channel) else {
-    return self.unroutable("archive", "channel \{id.channel()}")
-  }
-  match id.source() {
-    @conversation.OpenSeekLive =>
-      self.emit(ArchiveSession(channel, id.conversation()))
-    source => self.unroutable("archive", "\{Repr(source)}@\{id.channel()}")
-  }
+  self.emit(conversation_archive_message(id, true))
 }
 
 ///|
@@ -435,31 +417,27 @@ fn SidebarDispatcher::conversation_restore(
   self : SidebarDispatcher,
   id : @conversation.Id,
 ) -> @cmd.Cmd {
-  self.emit(conversation_restore_message(id))
+  self.emit(conversation_archive_message(id, false))
 }
 
 ///|
-fn conversation_restore_message(id : @conversation.Id) -> Msg {
-  if id.source() is @conversation.CloudArchived {
-    return CloudAction(
-      @cloud.Edit(
-        account=id.channel(),
-        session=id.conversation(),
-        edit=Archive(false),
-      ),
-    )
-  }
-  guard @interop.ChannelId::from_uri_authority(id.channel()) is Some(channel) else {
-    return HostActionFailed(
-      "Sidebar restore has no route for channel \{id.channel()}",
-    )
-  }
-  match id.source() {
-    @conversation.OpenSeekArchived =>
-      UnarchiveSession(channel, id.conversation())
-    source =>
+fn conversation_archive_message(id : @conversation.Id, archived : Bool) -> Msg {
+  let session = id.conversation()
+  match (id.source(), archived) {
+    (@conversation.CloudLive, true) | (@conversation.CloudArchived, false) =>
+      SetArchived(Cloud(account=id.channel(), session~), archived)
+    (@conversation.OpenSeekLive, true)
+    | (@conversation.OpenSeekArchived, false) =>
+      match @interop.ChannelId::from_uri_authority(id.channel()) {
+        Some(channel) => SetArchived(Host({ channel, session, }), archived)
+        None =>
+          HostActionFailed(
+            "Sidebar archive has no route for channel \{id.channel()}",
+          )
+      }
+    _ =>
       HostActionFailed(
-        "Sidebar restore has no route for \{Repr(source)}@\{id.channel()}",
+        "Sidebar archive has no route for \{Repr(id.source())}@\{id.channel()}",
       )
   }
 }
@@ -475,7 +453,11 @@ fn SidebarDispatcher::conversation_delete(
 ///|
 fn conversation_delete_message(id : @conversation.Id) -> Msg {
   if id.source() is (@conversation.CloudLive | @conversation.CloudArchived) {
-    return DeleteCloudSession(account=id.channel(), session=id.conversation())
+    return DeleteCloudSession(
+      account=id.channel(),
+      session=id.conversation(),
+      confirmed=false,
+    )
   }
   let record = match id.source() {
     @conversation.OpenSeekLive => Some(LiveRecord)

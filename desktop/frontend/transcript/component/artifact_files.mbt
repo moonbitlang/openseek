@@ -18,7 +18,7 @@ priv enum ArtifactOrigin {
   )
   // Keep credentials out of ArtifactOwner so Bearer tokens can never reach
   // DOM attributes (`data-artifact-owner`, `data-artifact-loaded`) or keys.
-  CloudOrigin(account~ : String, epoch~ : Int32)
+  CloudOrigin(account~ : String, epoch~ : Int32, workspace~ : Int32?)
   NoOrigin
 }
 
@@ -43,8 +43,8 @@ pub(all) enum ArtifactInteraction {
 }
 
 ///|
-fn Input::artifact_owner(self : Input) -> ArtifactOwner {
-  let origin = match (self.focused, self.cloud_account, self.cloud_access) {
+fn Input::file_origin(self : Input) -> ArtifactOrigin {
+  match (self.focused, self.cloud_account, self.cloud_access) {
     (Some(channel), _, _) =>
       HostOrigin(
         channel~,
@@ -53,11 +53,37 @@ fn Input::artifact_owner(self : Input) -> ArtifactOwner {
         checkout=self.root,
       )
     (None, Some(account), Some(access)) =>
-      CloudOrigin(account~, epoch=access.epoch)
+      CloudOrigin(account~, epoch=access.epoch, workspace=self.cloud_workspace)
     _ => NoOrigin
   }
+}
+
+///|
+/// Session artifacts survive checkout loss. Ordinary paths require a current directory.
+fn ArtifactOrigin::cloud_target(
+  self : ArtifactOrigin,
+  reference : String,
+) -> (String, @protocol.CloudFileScope)? {
+  guard self is CloudOrigin(workspace~, ..) &&
+    @workspace_file_ref.parse(
+      @workspace_file_ref.FenceLanguage,
+      reference,
+      closed=true,
+    )
+    is Some(file) else {
+    return None
+  }
+  match file.artifact_path() {
+    Some(path) => Some((path, Artifact))
+    None if workspace is Some(_) => Some((file.normalized_path(), Workspace))
+    None => None
+  }
+}
+
+///|
+fn Input::artifact_owner(self : Input) -> ArtifactOwner {
   {
-    origin,
+    origin: self.file_origin(),
     session: self.active_session,
     archived: self.archived,
     followup_enabled: self.source is OpenSeek && !self.archived,
@@ -65,36 +91,41 @@ fn Input::artifact_owner(self : Input) -> ArtifactOwner {
 }
 
 ///|
-fn ArtifactOwner::key(self : ArtifactOwner) -> String {
-  match self.origin {
+fn ArtifactOrigin::key(
+  self : ArtifactOrigin,
+  session : String,
+  archived : Bool,
+  followup? : Bool,
+) -> String {
+  let fields : Array[String] = match self {
     HostOrigin(channel~, workspace~, standalone_store~, checkout~) =>
-      Json([
+      [
         "host",
         channel.uri_authority(),
-        workspace.map(workspace => workspace.to_string()).unwrap_or(""),
-        standalone_store.map(store => store.to_string()).unwrap_or(""),
-        checkout.map(root => root.to_string()).unwrap_or(""),
-        self.session,
-        self.archived.to_string(),
-        self.followup_enabled.to_string(),
-      ]).stringify()
-    CloudOrigin(account~, epoch~) =>
-      Json([
+        workspace.map_or("", uri => uri.to_string()),
+        standalone_store.map_or("", uri => uri.to_string()),
+        checkout.map_or("", uri => uri.to_string()),
+      ]
+    CloudOrigin(account~, epoch~, workspace~) =>
+      [
         "cloud",
         account,
         epoch.to_string(),
-        self.session,
-        self.archived.to_string(),
-        self.followup_enabled.to_string(),
-      ]).stringify()
-    NoOrigin =>
-      Json([
-        "none",
-        self.session,
-        self.archived.to_string(),
-        self.followup_enabled.to_string(),
-      ]).stringify()
+        workspace.map_or("", version => version.to_string()),
+      ]
+    NoOrigin => ["none"]
   }
+  fields.push(session)
+  fields.push(archived.to_string())
+  if followup is Some(enabled) {
+    fields.push(enabled.to_string())
+  }
+  Json(fields).stringify()
+}
+
+///|
+fn ArtifactOwner::key(self : ArtifactOwner) -> String {
+  self.origin.key(self.session, self.archived, followup=self.followup_enabled)
 }
 
 ///|
@@ -453,17 +484,8 @@ fn start_transcript_file_read(
       guard cloud_access is Some(access) &&
         access.epoch == epoch &&
         valid_cloud_session_id(owner.session) &&
-        @workspace_file_ref.parse(
-          @workspace_file_ref.FenceLanguage,
-          reference,
-          closed=true,
-        )
-        is Some(file) else {
+        owner.origin.cloud_target(reference) is Some((path, scope)) else {
         return Err(Unavailable)
-      }
-      let (path, scope) = match file.artifact_path() {
-        Some(relative) => (relative, @protocol.CloudFileScope::Artifact)
-        None => (file.normalized_path(), @protocol.CloudFileScope::Workspace)
       }
       Ok(
         @cmd.custom_cmd(scheduler => {

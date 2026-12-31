@@ -358,6 +358,7 @@ fn ApprovalSelect::picker(
 /// commands; the composer keeps the wording and control geometry identical.
 #derive(Eq)
 pub(all) struct MissingWorktreeNotice {
+  enabled : Bool
   conversation_noun : String
 }
 
@@ -372,8 +373,10 @@ fn MissingWorktreeNotice::render(
   @html.div(class="composer-context-row composer-notice error", [
     @html.span(class="composer-notice-text", ui(locale, MissingWorktreeHint)),
     @html.button(
+      id="conversation-rebuild-worktree",
       class="composer-notice-btn",
       type_="button",
+      disabled=!self.enabled,
       title=ui(locale, RebuildWorktreeHint),
       on_click=action_emit(MissingWorktreeRebuildRequested(identity~)),
       ui(locale, RebuildLabel),
@@ -381,6 +384,7 @@ fn MissingWorktreeNotice::render(
     @html.button(
       class="composer-notice-btn",
       type_="button",
+      disabled=!self.enabled,
       title=dynamic_text(
         locale,
         DArchiveMissing(self.conversation_noun.to_string()),

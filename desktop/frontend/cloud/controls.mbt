@@ -3,6 +3,7 @@
 /// Queue contents themselves always come from the control snapshot.
 #derive(Eq)
 pub struct ControlInput {
+  phase : InputPhase
   task_id : String
   key : String
   operation : ControlOperation
@@ -90,6 +91,7 @@ fn ControlInput::submission_id(self : ControlInput) -> String {
 pub fn Conversation::control_primary_action(
   self : Conversation,
   default_submit : @composer.RunningSubmit,
+  ready~ : Bool,
 ) -> @composer.PrimaryAction {
   guard self.control is Some(control) &&
     self.watch_status == Watching &&
@@ -102,7 +104,7 @@ pub fn Conversation::control_primary_action(
   })
   if self.queue_edit is Some(_) && control.status == Idle {
     return @composer.SaveQueuedInput(
-      available=control.paused && self.task is Some(_) && !pending,
+      available=ready && control.paused && self.task is Some(_) && !pending,
     )
   }
   guard control.active_task_id is Some(_) else {
@@ -113,14 +115,14 @@ pub fn Conversation::control_primary_action(
       Some(input.task_id) == control.active_task_id && input.operation is Stop
     })
   @composer.Running(
-    steer_available=!stopping && !pending,
+    steer_available=ready && !stopping && !pending,
     can_stop=!stopping,
     submit=if self.queue_edit is Some(_) {
       @composer.SaveQueue
     } else {
       default_submit
     },
-    queue_available=!stopping && !pending,
+    queue_available=ready && !stopping && !pending,
   )
 }
 
@@ -154,6 +156,7 @@ pub fn Conversation::published_approval(
 ///|
 pub fn Conversation::control_context(
   self : Conversation,
+  ready~ : Bool,
 ) -> Array[@composer.ContextComponent] {
   let context : Array[@composer.ContextComponent] = []
   // First, because it is the only notice the turn waits on: a tool is
@@ -196,7 +199,8 @@ pub fn Conversation::control_context(
       content: format_control_text(item.content.text()),
       state: @composer.Queued(
         editing=self.queue_edit == Some(item.id),
-        steer_available=control.status == Running &&
+        steer_available=ready &&
+          control.status == Running &&
           control.active_task_id is Some(_),
         interactive=enabled &&
           !self.control_inputs.any(input => {
@@ -229,6 +233,7 @@ fn Conversation::acknowledge_control(
 ) -> Conversation {
   guard self.control_inputs.iter().find_first(input => input.key == id)
     is Some(input) &&
+    input.phase is Dispatched &&
     !input.acknowledged else {
     return self
   }
@@ -346,6 +351,7 @@ fn Conversation::control_receipt(
       next.control_inputs
       .iter()
       .find_first(input => {
+        input.phase is Dispatched &&
         input.submission_id() == id &&
         input.task_id == previous &&
         input.operation is QueueAdd(..)
@@ -387,7 +393,11 @@ fn Conversation::steer_receipt(
   guard id is Some(id) &&
     self.control_inputs
     .iter()
-    .find_first(input => input.submission_id() == id && input.task_id == task)
+    .find_first(input => {
+      input.phase is Dispatched &&
+      input.submission_id() == id &&
+      input.task_id == task
+    })
     is Some(input) else {
     return self
   }
@@ -434,7 +444,7 @@ fn Conversation::control_snapshot(
     }),
   }
   for input in self.control_inputs {
-    if Some(input.task_id) != task {
+    if !(input.phase is Dispatched) || Some(input.task_id) != task {
       continue
     }
     if data.steers
@@ -506,6 +516,12 @@ fn State::begin_control(
   draft? : @composer.Draft,
   attachments~ : Array[@protocol.AttachmentSource] = [],
 ) -> (State, @cmd.Cmd) {
+  // QueueSteer carries the original draft for display only. Its content
+  // is already on the server, so only a new draft needs preparation.
+  let new_draft = draft.filter(_ => !(operation is QueueSteer(..)))
+  if draft is Some(_) && !self.checkout_ready(session) {
+    return (self, @cmd.none)
+  }
   let conversation = self.conversations[session]
   let key = match operation {
     Steer(submission_id~, ..) => submission_id
@@ -513,6 +529,9 @@ fn State::begin_control(
     _ => @uuid.mint()
   }
   let input : ControlInput = {
+    phase: new_draft.map_or(Dispatched, draft => {
+      InputPhase::new(draft, attachments)
+    }),
     task_id,
     key,
     operation,
@@ -527,125 +546,52 @@ fn State::begin_control(
   let next = self.replace(session, {
     ..conversation,
     control_inputs: [..conversation.control_inputs, input],
-    initial_attachments: if input.draft is Some(_) &&
-      !(input.operation is QueueSteer(..)) {
+    initial_attachments: if new_draft is Some(_) {
       input.attachments
     } else {
       conversation.initial_attachments
     },
     notice: None,
   })
-  let command = @cmd.custom_cmd(scheduler => {
-    @js.Promise::from_async(() => {
-      let result : Msg = try {
-        let operation = match (input.operation, input.draft) {
-          (Steer(..) | QueueAdd(..) | QueueEdit(..), Some(draft)) => {
-            let prepared = prepare_submission(
-              token,
-              session,
-              draft,
-              input.attachments,
-              conversation.uploads,
-              (source, path) => {
-                scheduler.add(
-                  emit(
-                    ControlAttachmentStored(
-                      self.epoch,
-                      session,
-                      input.task_id,
-                      input.key,
-                      source,
-                      path,
-                    ),
-                  ),
-                )
-              },
-            )
-            let content = prompt_content(prepared)
-            scheduler.add(
-              emit(
-                ControlPrepared(
-                  self.epoch,
-                  session,
-                  input.task_id,
-                  input.key,
-                  prepared,
-                  content,
-                ),
-              ),
-            )
-            match input.operation {
-              Steer(..) => Steer(submission_id=input.key, content~)
-              QueueAdd(..) => QueueAdd(id=input.key, content~)
-              QueueEdit(id~, ..) => QueueEdit(id~, content~)
-              _ => input.operation
-            }
-          }
-          _ => input.operation
-        }
-        ControlFinished(
-          self.epoch,
-          session,
-          input.task_id,
-          input.key,
-          control(
-            token,
-            session,
-            input.task_id,
-            operation,
-            client_id?=self.client_id,
-          ),
-        ) catch {
-          @cloud_client.RequestError(failure) =>
-            ControlFailed(
-              self.epoch,
-              session,
-              input.task_id,
-              input.key,
-              failure,
-            )
-          _ =>
-            ControlFailed(
-              self.epoch,
-              session,
-              input.task_id,
-              input.key,
-              Unreachable,
-            )
-        }
-      } catch {
-        @cloud_client.RequestError(failure) =>
-          ControlPreparationFailed(
-            self.epoch,
-            session,
-            input.task_id,
-            input.key,
-            failure,
-          )
-        _ =>
-          ControlPreparationFailed(
-            self.epoch,
-            session,
-            input.task_id,
-            input.key,
-            Unreachable,
-          )
-      }
-      scheduler.add(emit(result))
-    })
-    |> ignore
+  if !(input.phase is Dispatched) {
+    return (next, @cmd.none)
+  }
+  (next, next.deliver_control(session, input, token, emit))
+}
+
+///|
+fn State::deliver_control(
+  self : State,
+  session : String,
+  input : ControlInput,
+  token : String,
+  emit : @cmd.Emit[Msg],
+) -> @cmd.Cmd {
+  run(emit, () => {
+    let task = input.task_id
+    let id = input.key
+    try {
+      let reply = control(
+        token,
+        session,
+        task,
+        input.operation,
+        client_id?=self.client_id,
+      )
+      ControlFinished(self.epoch, session, task, id, reply)
+    } catch {
+      @cloud_client.RequestError(error) =>
+        ControlFailed(self.epoch, session, task, id, error)
+      _ => ControlFailed(self.epoch, session, task, id, Unreachable)
+    }
   })
-  (next, command)
 }
 
 ///|
 fn control_target(message : Msg) -> (Int32, String, String, String)? {
   match message {
-    ControlAttachmentStored(epoch, session, task, id, _, _)
-    | ControlPrepared(epoch, session, task, id, _, _)
-    | ControlFinished(epoch, session, task, id, _)
-    | ControlFailed(epoch, session, task, id, _)
-    | ControlPreparationFailed(epoch, session, task, id, _) =>
+    ControlFinished(epoch, session, task, id, _)
+    | ControlFailed(epoch, session, task, id, _) =>
       Some((epoch, session, task, id))
     _ => None
   }
@@ -721,32 +667,6 @@ fn State::update_control(
       )
     }
     let changed = match message {
-      ControlAttachmentStored(_, _, _, _, source, path) =>
-        {
-          ..conversation,
-          uploads: if conversation.uploads.any(upload => upload.source == source) {
-            conversation.uploads
-          } else {
-            [..conversation.uploads, { source, path, }]
-          },
-        }
-      ControlPrepared(_, _, _, _, _, content) =>
-        {
-          ..conversation,
-          control_inputs: conversation.control_inputs.map(input => {
-            if input.key == id {
-              let operation = match input.operation {
-                Steer(..) => Steer(submission_id=id, content~)
-                QueueAdd(..) => QueueAdd(id~, content~)
-                QueueEdit(id=target, ..) => QueueEdit(id=target, content~)
-                operation => operation
-              }
-              { ..input, operation, }
-            } else {
-              input
-            }
-          }),
-        }
       ControlFinished(_, _, _, _, Accepted) => {
         let next = conversation.acknowledge_control(id)
         let input = next.control_inputs
@@ -764,10 +684,7 @@ fn State::update_control(
       }
       ControlFinished(_, _, _, _, Rejected(reason)) =>
         conversation.reject_control(id, Some(ControlRejected(reason)))
-      ControlPreparationFailed(_, _, _, _, failure) =>
-        conversation.reject_control(id, Some(Notice::Failure(failure)))
-      ControlFailed(_, _, _, _, failure) if failure
-        is (Unauthorized | Http(400 | 404)) =>
+      ControlFailed(_, _, _, _, failure) if delivery_rejected(failure) =>
         conversation.reject_control(id, Some(Notice::Failure(failure)))
       ControlFailed(_, _, _, _, failure) =>
         {
@@ -784,7 +701,7 @@ fn State::update_control(
       _ => conversation
     }
     let command = if message is ControlFailed(_, _, _, _, failure) &&
-      !(failure is (Unauthorized | Http(400 | 404))) &&
+      !delivery_rejected(failure) &&
       token is Some(token) {
       @cmd.custom_cmd(scheduler => {
         @js.Promise::from_async(() => {
@@ -804,8 +721,9 @@ fn State::update_control(
     }
     let state = self.replace(session, changed)
     let state = match message {
-      ControlFailed(_, _, _, _, Unauthorized)
-      | ControlPreparationFailed(_, _, _, _, Unauthorized) =>
+      ControlFailed(_, _, _, _, WorktreeUnavailable) =>
+        return Some(state.load_checkout(session, token, emit, reason=Refused))
+      ControlFailed(_, _, _, _, Unauthorized) =>
         { ..state, needs_sign_in: true, }
       _ => state
     }

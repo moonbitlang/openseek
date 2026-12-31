@@ -2,10 +2,14 @@
 fn delete_cloud(model : Model, session : String) -> Model {
   let (_, staged) = update(
     test_dispatch(),
-    DeleteCloudSession(account="fixture-user", session~),
+    DeleteCloudSession(account="fixture-user", session~, confirmed=false),
     model,
   )
-  let (_, pending) = update(test_dispatch(), ConfirmDeleteSession, staged)
+  let (_, pending) = update(
+    test_dispatch(),
+    ConfirmDeleteSession(staged.delete_confirm),
+    staged,
+  )
   pending
 }
 
@@ -14,11 +18,16 @@ test "Cloud delete captures its title and uses the shared confirmation" {
   let model = integrated_cloud_model()
   let (_, staged) = update(
     test_dispatch(),
-    DeleteCloudSession(account="fixture-user", session="cloud-a"),
+    DeleteCloudSession(
+      account="fixture-user",
+      session="cloud-a",
+      confirmed=false,
+    ),
     model,
   )
   assert_true(
-    staged.delete_confirm is Open(CloudDelete(title="Cloud conversation", ..)),
+    staged.delete_confirm
+    is Open(ChatDelete({ title: "Cloud conversation", .. })),
   )
   let (_, cancelled) = update(test_dispatch(), CancelDeleteSession, staged)
   assert_true(cancelled.delete_confirm is Closed(_))

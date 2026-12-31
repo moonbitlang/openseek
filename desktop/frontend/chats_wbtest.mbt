@@ -446,7 +446,7 @@ test "removing a project keeps independent history, archives and their deletion 
     ),
     detached,
   )
-  guard opened.delete_confirm is Open(HostDelete(confirm)) else {
+  guard opened.delete_confirm is Open(ChatDelete(confirm)) else {
     fail("expected confirmation")
   }
   assert_false(confirm.project)
@@ -462,7 +462,7 @@ test "removing a project keeps independent history, archives and their deletion 
     ),
     model.with_dev(dev => { ..dev, conversation_workspace: None, }),
   )
-  guard legacy.delete_confirm is Open(HostDelete(warning)) else {
+  guard legacy.delete_confirm is Open(ChatDelete(warning)) else {
     fail("expected confirmation for an older host")
   }
   assert_eq(warning.message(), confirm.message())

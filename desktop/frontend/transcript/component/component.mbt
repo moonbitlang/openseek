@@ -56,6 +56,7 @@ struct Input {
   focused : @interop.ChannelId?
   cloud_account : String?
   cloud_access : @cloud_client.Access?
+  cloud_workspace : Int32?
   active_session : String
   archived : Bool
   can_fork : Bool
@@ -103,6 +104,7 @@ pub fn Input::Input(
   focused? : @interop.ChannelId,
   cloud_account? : String,
   cloud_access? : @cloud_client.Access,
+  cloud_workspace? : Int32,
   identity? : String,
   active_session~ : String,
   archived~ : Bool = false,
@@ -134,6 +136,7 @@ pub fn Input::Input(
     focused,
     cloud_account,
     cloud_access,
+    cloud_workspace,
     active_session,
     archived,
     can_fork,

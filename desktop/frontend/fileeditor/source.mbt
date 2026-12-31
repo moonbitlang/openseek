@@ -69,7 +69,7 @@ fn State::accepts_surface_epoch(
   (match owner {
     Host(_) => true
     Cloud(..) =>
-      ctx.previewing_attachment() ||
+      ctx.has_independent_preview() ||
       (ctx.cloud_files is Some(files) && self.cloud_epoch == Some(files.epoch))
   })
 }
@@ -185,11 +185,11 @@ async fn read_source(
 /// Only the currently displayed Cloud size notice can authorize one read.
 fn State::large_preview_file(self : State, ctx : Ctx) -> (@common.Uri, Doc)? {
   guard ctx.owner is @interop.Cloud(..) &&
-    ctx.cloud_files is Some(_) &&
     ctx.panel_open &&
     self.owner == Some(ctx.owner) &&
     ctx.active_history_diff is None &&
     ctx.active_file is Some(path) &&
+    ctx.file_access(path) is Some(_) &&
     self.docs.get(path)
     is Some({ state: TabOversized, review: None, stale: false, .. } as doc) else {
     return None

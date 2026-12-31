@@ -86,7 +86,7 @@ test "inference saves update only the selected option after confirmation" {
 }
 
 ///|
-test "busy or compacting sessions refuse all engine option edits" {
+test "busy or compacting sessions reject lifecycle and engine option changes" {
   let initial = deletion_state()
   let conversation = initial.conversations["a"]
   for
@@ -110,6 +110,8 @@ test "busy or compacting sessions refuse all engine option edits" {
         ),
       }),
     ] {
+    assert_false(running.can_delete("a"))
+    assert_false(running.can_edit("a", Archive(true)))
     for
       edit in [SetApproval("review"), SetModel(V4Pro), SetThinking(ThinkingOff)] {
       assert_false(running.can_choose_settings("a"))
