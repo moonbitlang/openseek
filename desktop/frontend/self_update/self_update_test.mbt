@@ -379,3 +379,29 @@ test "Windows keeps a prepared restart retryable when Proton owns the quit" {
   assert_true(reopened.sidebar_enabled())
   assert_true(reopened_effect is Some(NotifyError(_)))
 }
+
+///|
+test "confirm_restart_modal builds controlled modal views for idle and confirming states" {
+  let locale = @rabbita.Val::constant(@i18n.Locale::English)
+  let dispatch : @cmd.Emit[@self_update.Msg] = Emit(_ => @cmd.none)
+  let idle = @self_update.confirm_restart_modal(
+    state=@rabbita.Val::constant(@self_update.State()),
+    locale~,
+    dispatch~,
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(idle)
+  let (asked, _) = step(
+    stage_release(version="0.2.0"),
+    ActionClicked,
+    any_conversation_busy=true,
+  )
+  assert_true(asked.confirming_restart())
+  let confirming = @self_update.confirm_restart_modal(
+    state=@rabbita.Val::constant(asked),
+    locale~,
+    dispatch~,
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(confirming)
+}

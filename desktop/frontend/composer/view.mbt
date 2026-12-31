@@ -848,13 +848,13 @@ fn StatusComponent::render(
 
 ///|
 /// A destructive confirmation for archiving a conversation with a
-/// dirty worktree. The owner supplies commands, while this value owns the
-/// complete path preview and the explicit data-loss warning.
+/// dirty worktree. This value owns the complete path preview and the
+/// explicit data-loss warning; `worktree_archive_dialog` wires the owner's
+/// cancel and confirm commands.
+#derive(Eq)
 pub(all) struct WorktreeArchiveDialog {
   refusal : @protocol.ArchiveNeedsForceReply
   conversation_noun : String
-  cancel : @cmd.Cmd
-  confirm : @cmd.Cmd
 }
 
 ///|
@@ -873,25 +873,47 @@ pub fn dirty_paths_preview(
 
 ///|
 pub fn worktree_archive_dialog(
-  locale~ : @i18n.Locale = English,
+  locale~ : @rabbita.Val[@i18n.Locale],
   id~ : String,
-  prompt : WorktreeArchiveDialog?,
-) -> @html.Html {
-  @ui.confirmation_dialog(
+  prompt~ : @rabbita.Val[WorktreeArchiveDialog?],
+  on_cancel~ : @cmd.Cmd,
+  on_confirm~ : @cmd.Cmd,
+  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
     id~,
-    cancel_label=ui(locale, KeepWorking),
-    confirm_label=ui(locale, DiscardAndArchive),
-    destructive=true,
-    on_close=_ => prompt.map(prompt => prompt.cancel).unwrap_or(@cmd.none),
-    prompt.map(self => @ui.Confirmation::{
-      title: dynamic_text(
-        locale,
-        DArchiveQuestion(self.conversation_noun.to_string()),
-      ),
-      message: self.message(locale~),
-      cancel: SubmitDialog,
-      confirm: self.confirm,
-    }),
+    target=prompt,
+    on_close=on_cancel,
+    on_open_sub?,
+    class="dialog-size-small confirmation-dialog",
+    children=(modal, prompt_val) => {
+      prompt_val.view2(locale, (prompt, locale) => {
+        @html.fragment([
+          @modal.header(
+            @modal.title(
+              modal~,
+              dynamic_text(
+                locale,
+                DArchiveQuestion(prompt.conversation_noun.to_string()),
+              ),
+            ),
+          ),
+          @html.div(prompt.message(locale~)),
+          @modal.footer([
+            @rui.button(
+              variant=Outline,
+              on_click=modal.close(),
+              ui(locale, KeepWorking),
+            ),
+            @rui.button(
+              variant=Destructive,
+              on_click=on_confirm,
+              ui(locale, DiscardAndArchive),
+            ),
+          ]),
+        ])
+      })
+    },
   )
 }
 

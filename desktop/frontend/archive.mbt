@@ -518,34 +518,66 @@ fn delete_prompt(
 }
 
 ///|
+#derive(Eq)
+priv struct DeleteDialogInput {
+  title : String
+  message : String
+  confirm_enabled : Bool
+}
+
+///|
+fn Model::delete_dialog_input(self : Model) -> DeleteDialogInput? {
+  guard self.web_delete_open() else { return None }
+  let (message, confirm_enabled) = delete_prompt(
+    self.locale,
+    self.delete_confirm,
+    self.cloud,
+  )
+  let title = if self.delete_confirm is Open(CloudProjectDelete(..)) {
+    @sidebar_messages.text(self.locale, DeleteProject)
+  } else {
+    shell_text(self.locale, DeleteChatQuestion)
+  }
+  Some({ title, message, confirm_enabled, })
+}
+
+///|
 /// Permanent deletion requires a second, explicit click.
-fn delete_modal(
-  locale~ : @i18n.Locale = English,
-  dispatch : @cmd.Emit[Msg],
-  confirm : DeleteDialogState,
-  cloud : @cloud.State,
-) -> @html.Html {
-  let (message, enabled) = delete_prompt(locale, confirm, cloud)
-  let cancel = dispatch(CancelDeleteSession)
-  @ui.confirmation_dialog(
+fn delete_confirm_modal(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
     id="delete-chat-dialog",
-    cancel_label=shell_text(locale, CancelLabel),
-    confirm_label=shell_text(locale, DeletePermanently),
-    confirm_id="delete-chat-confirm",
-    destructive=true,
-    confirm_disabled=!enabled,
-    on_cancel=cancel,
-    Some({
-      title: if confirm
-        is (Open(CloudProjectDelete(..)) | Closed(CloudProjectDelete(..))) {
-        @sidebar_messages.text(locale, DeleteProject)
-      } else {
-        shell_text(locale, DeleteChatQuestion)
-      },
-      message,
-      cancel: Run(cancel),
-      confirm: dispatch(ConfirmDeleteSession),
-    }),
+    target=state.map(Model::delete_dialog_input),
+    on_close=emit(CancelDeleteSession),
+    on_open_sub=close => {
+      @dismiss.on_back("delete-chat-back", level=TopLayer, _ => close)
+    },
+    class="dialog-size-small confirmation-dialog",
+    children=(modal, input_val) => {
+      input_val.view2(locale, (input, locale) => {
+        @html.fragment([
+          @modal.header(@modal.title(modal~, input.title)),
+          @html.div(input.message),
+          @modal.footer([
+            @rui.button(
+              variant=Outline,
+              on_click=modal.close(),
+              shell_text(locale, CancelLabel),
+            ),
+            @rui.button(
+              id="delete-chat-confirm",
+              variant=Destructive,
+              disabled=!input.confirm_enabled,
+              on_click=emit(ConfirmDeleteSession),
+              shell_text(locale, DeletePermanently),
+            ),
+          ]),
+        ])
+      })
+    },
   )
 }
 

@@ -1979,8 +1979,6 @@ test "a dirty archive stages the discard dialog and confirm retries forced" {
   let warning = @composer.WorktreeArchiveDialog::{
     refusal: confirm.refusal,
     conversation_noun: "chat",
-    cancel: @cmd.none,
-    confirm: @cmd.none,
   }.message()
   assert_false(warning.contains("wt-1"))
   assert_true(warning.contains("desktop/lepus"))

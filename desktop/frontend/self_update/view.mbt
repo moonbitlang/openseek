@@ -106,26 +106,44 @@ pub fn State::settings_controls(
 /// conversations off: restarting tears the engine processes down mid-run.
 /// The backdrop and the Cancel button both keep the current version running,
 /// with the downloaded release parked for later.
-pub fn State::confirm_restart_modal(
-  self : State,
-  dispatch : @cmd.Emit[Msg],
-  locale~ : @i18n.Locale = English,
-) -> @html.Html {
-  @ui.confirmation_dialog(
+pub fn confirm_restart_modal(
+  state~ : @rabbita.Val[State],
+  locale~ : @rabbita.Val[@i18n.Locale],
+  dispatch~ : @cmd.Emit[Msg],
+  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
     id=RestartDialogId,
-    cancel_label=text(locale, KeepWorking),
-    confirm_label=text(locale, RestartNow),
-    destructive=false,
-    on_close=_ => dispatch(CancelRestart),
-    if self is ConfirmingRestart(version~) {
-      Some({
-        title: text(locale, RestartQuestion(version)),
-        message: text(locale, InterruptForUpdate),
-        cancel: Run(@dialog.close(RestartDialogId)),
-        confirm: dispatch(ConfirmRestart),
+    target=state.map(state => {
+      match state {
+        ConfirmingRestart(version~) => Some(version)
+        _ => None
+      }
+    }),
+    on_close=dispatch(CancelRestart),
+    on_open_sub?,
+    class="dialog-size-small confirmation-dialog",
+    children=(modal, version_val) => {
+      version_val.view2(locale, (version, locale) => {
+        @html.fragment([
+          @modal.header(
+            @modal.title(modal~, text(locale, RestartQuestion(version))),
+          ),
+          @html.div(text(locale, InterruptForUpdate)),
+          @modal.footer([
+            @rui.button(
+              variant=Outline,
+              on_click=modal.close(),
+              text(locale, KeepWorking),
+            ),
+            @rui.button(
+              variant=Default,
+              on_click=dispatch(ConfirmRestart),
+              text(locale, RestartNow),
+            ),
+          ]),
+        ])
       })
-    } else {
-      None
     },
   )
 }

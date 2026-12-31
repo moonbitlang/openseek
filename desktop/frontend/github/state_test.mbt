@@ -254,3 +254,43 @@ test "dirty checkout waits for a choice and current PR selection uses shared sta
   assert_true(done.review_pending)
   assert_true(done.checkout is None)
 }
+
+///|
+test "checkout_dialog builds controlled modal views for idle, checkout, and update confirmations" {
+  let locale = @rabbita.Val::constant(@i18n.Locale::English)
+  let idle = @github.checkout_dialog(
+    locale~,
+    state=@rabbita.Val::constant(@github.State::empty()),
+    emit=emit(),
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(idle)
+  let pr = reply(7)
+  let pending = step(active_state(), Checkout(pr.repository_url, pr.items[0]))
+  let confirming_checkout = step(
+    pending,
+    CheckedOut(pending.checkout_epoch, Ok(CheckoutNeedsConfirmation)),
+  )
+  let checkout_modal = @github.checkout_dialog(
+    locale~,
+    state=@rabbita.Val::constant(confirming_checkout),
+    emit=emit(),
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(checkout_modal)
+  let update_pending = step(
+    { ..@github.State::empty(), scope: Some(owner()), },
+    UpdatePullRequest("https://github.com/owner/repo/pull/9"),
+  )
+  let confirming_update = step(
+    update_pending,
+    CheckedOut(update_pending.checkout_epoch, Ok(CheckoutNeedsConfirmation)),
+  )
+  let update_modal = @github.checkout_dialog(
+    locale~,
+    state=@rabbita.Val::constant(confirming_update),
+    emit=emit(),
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(update_modal)
+}

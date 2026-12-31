@@ -126,14 +126,7 @@ fn focus_channel(
     force=false,
   )
   (
-    @cmd.batch([
-      @dialog.close("worktree-archive-dialog"),
-      focus_cmd,
-      skills_cmd,
-      unwatch_cmd,
-      catalogs_cmd,
-      balance_cmd,
-    ]),
+    @cmd.batch([focus_cmd, skills_cmd, unwatch_cmd, catalogs_cmd, balance_cmd]),
     focused,
   )
 }

@@ -22,6 +22,7 @@ import {
   "openseek_desktop/frontend/dismiss",
   "openseek_desktop/frontend/icons",
   "openseek_desktop/frontend/ui",
+  "openseek_desktop/frontend/ui/modal",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/crash_page",
   "openseek_desktop/frontend/mobile_shell",

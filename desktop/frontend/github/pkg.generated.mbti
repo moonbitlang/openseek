@@ -2,8 +2,10 @@
 package "openseek_desktop/frontend/github"
 
 import {
+  "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/core/json",
   "moonbitlang/moonbit365_workspace/github/types",
   "openseek_desktop/commands",
@@ -12,11 +14,13 @@ import {
 }
 
 // Values
+pub const CheckoutDialogId : String = "github-checkout-dialog"
+
 pub fn avatar_view(String?) -> @html.Html
 
 pub fn body_view(String, String, class? : String) -> @html.Html
 
-pub fn checkout_dialog(locale~ : @i18n.Locale, State, @cmd.Emit[Msg]) -> @html.Html
+pub fn checkout_dialog(locale~ : @rabbita.Val[@i18n.Locale], state~ : @rabbita.Val[State], emit~ : @cmd.Emit[Msg], on_open_sub? : (@cmd.Cmd) -> @sub.Sub) -> @rabbita.Val[@html.Html]
 
 pub fn checkout_notification(locale~ : @i18n.Locale, State, @cmd.Emit[Msg]) -> @html.Html
 

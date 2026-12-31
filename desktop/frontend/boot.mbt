@@ -1190,15 +1190,6 @@ fn main {
         },
       ),
     )
-    let subagents = memo(
-      if inline {
-        @rabbita.Val::constant(@html.nothing)
-      } else {
-        state
-        .map(model => (model.locale, model.cloud_subagents))
-        .map(input => cloud_subagents_dialog(emit, input.0, input.1))
-      },
-    )
     let transcript_actions = (source : TranscriptSlot) => {
       let slot = source.key()
       (
@@ -1728,12 +1719,94 @@ fn main {
     let cloud_project_editor_html = memo(
       cloud_project_editor_modal(state, locale, emit),
     )
-    let overlays_tail = shortcuts.map4(
+    let subagents = memo(
+      if inline {
+        @rabbita.Val::constant(@html.nothing)
+      } else {
+        cloud_subagents_modal(state, locale, emit)
+      },
+    )
+    let delete_confirm_html = memo(delete_confirm_modal(state, locale, emit))
+    let archive_confirm_html = memo(
+      @composer.worktree_archive_dialog(
+        locale~,
+        id="chat-worktree-archive-dialog",
+        prompt=state.map(model => {
+          model.archive_confirm.map(confirm => @composer.WorktreeArchiveDialog::{
+            refusal: confirm.refusal,
+            conversation_noun: "chat",
+          })
+        }),
+        on_cancel=emit(CancelArchiveDiscard),
+        on_confirm=emit(ConfirmArchiveDiscard),
+        on_open_sub=close => {
+          @dismiss.on_back("worktree-archive-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
+    let artifact_followup_html = memo(
+      if inline {
+        @rabbita.Val::constant(@html.nothing)
+      } else {
+        artifact_followup_modal(state, locale, emit)
+      },
+    )
+    let restart_confirm_html = memo(
+      @self_update.confirm_restart_modal(
+        state=state.map(model => model.self_update),
+        locale~,
+        dispatch=emit.map(m => SelfUpdate(m)),
+        on_open_sub=close => {
+          @dismiss.on_back("update-restart-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
+    let github_checkout_html = memo(
+      if workspace {
+        @rabbita.Val::constant(@html.nothing)
+      } else {
+        @github.checkout_dialog(
+          locale~,
+          state=state.map(model => model.github),
+          emit=emit.map(msg => Github(msg)),
+          on_open_sub=close => {
+            @dismiss.on_back("github-checkout-back", level=TopLayer, _ => close)
+          },
+        )
+      },
+    )
+    let confirm_modals = delete_confirm_html.view5(
+      archive_confirm_html,
+      artifact_followup_html,
+      restart_confirm_html,
+      github_checkout_html,
+      (
+        delete_confirm,
+        archive_confirm,
+        artifact_followup,
+        restart_confirm,
+        github_checkout,
+      ) => {
+        @html.fragment([
+          delete_confirm, archive_confirm, artifact_followup, restart_confirm, github_checkout,
+        ])
+      },
+    )
+    let overlays_tail = shortcuts.view5(
       page_find_html,
       project_picker_html,
       cloud_project_editor_html,
-      (shortcuts, page_find, project_picker, cloud_project_editor) => {
-        (shortcuts, page_find, project_picker, cloud_project_editor)
+      confirm_modals,
+      (
+        shortcuts,
+        page_find,
+        project_picker,
+        cloud_project_editor,
+        confirm_modals,
+      ) => {
+        @html.fragment([
+          shortcuts, page_find, project_picker, cloud_project_editor, confirm_modals,
+        ])
       },
     )
     shell.view9(
@@ -1757,12 +1830,11 @@ fn main {
         ssh_overlay,
       ) => {
         let (skills, detail) = skills
-        let (shortcuts, page_find, project_picker, cloud_project_editor) = overlays_tail
         @rui.theme(
           style=["display:contents"],
           @html.fragment([
             shell, menu, subagents, settings, skills, detail, schedules, api_setup,
-            shortcuts, page_find, project_picker, cloud_project_editor, ssh_overlay,
+            overlays_tail, ssh_overlay,
           ]),
         )
       },

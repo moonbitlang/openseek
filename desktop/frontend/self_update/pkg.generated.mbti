@@ -2,8 +2,10 @@
 package "openseek_desktop/frontend/self_update"
 
 import {
+  "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/protocol",
@@ -13,6 +15,8 @@ import {
 pub const RestartDialogId : String = "update-restart-dialog"
 
 pub fn check_for_updates(@cmd.Emit[Msg], explicit~ : Bool) -> @cmd.Cmd
+
+pub fn confirm_restart_modal(state~ : @rabbita.Val[State], locale~ : @rabbita.Val[@i18n.Locale], dispatch~ : @cmd.Emit[Msg], on_open_sub? : (@cmd.Cmd) -> @sub.Sub) -> @rabbita.Val[@html.Html]
 
 // Errors
 
@@ -39,7 +43,6 @@ pub(all) enum Msg {
 #derive(Eq, @debug.Debug)
 type State
 pub fn State::State() -> Self
-pub fn State::confirm_restart_modal(Self, @cmd.Emit[Msg], locale? : @i18n.Locale) -> @html.Html
 pub fn State::confirming_restart(Self) -> Bool
 pub fn State::settings_controls(Self, @cmd.Emit[Msg], locale? : @i18n.Locale) -> Array[@html.Html]
 pub fn State::sidebar_enabled(Self) -> Bool

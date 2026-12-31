@@ -153,60 +153,74 @@ fn confirm_artifact_followup(
 }
 
 ///|
-fn artifact_followup_dialog(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-) -> @html.Html {
-  @rui.dialog(
-    id="artifact-followup-dialog",
-    class="dialog-size-small",
-    show_close=false,
-    on_close=_ => dispatch(ArtifactFollowupDismissed),
-    attrs=@html.Attrs::build().aria_labelledby("artifact-followup-title"),
-    model.artifact_followup
-    .map(followup => artifact_followup_contents(dispatch, model, followup))
-    .unwrap_or([]),
-  )
+#derive(Eq)
+priv struct ArtifactFollowupDialogInput {
+  followup : ArtifactFollowup
+  can_send : Bool
 }
 
 ///|
-fn artifact_followup_contents(
-  dispatch : @cmd.Emit[Msg],
-  model : Model,
-  followup : ArtifactFollowup,
-) -> Array[@html.Html] {
-  let locale = model.locale
-  let title = if followup.title.is_empty() {
-    shell_text(locale, ArtifactFollowupDefaultTitle)
-  } else {
-    followup.title
-  }
-  [
-    @rui.dialog_header(@rui.dialog_title(id="artifact-followup-title", title)),
-    @html.div(class="artifact-followup-prompt", followup.prompt),
-    match followup.snapshot {
-      Some(snapshot) =>
-        @html.details(class="artifact-followup-details", [
-          @html.summary(class="artifact-followup-summary", snapshot.title),
-          @html.pre(
-            class="artifact-followup-pre",
-            snapshot.state.stringify(indent=2),
-          ),
-        ])
-      None => @html.nothing
+fn Model::artifact_followup_dialog_input(
+  self : Model,
+) -> ArtifactFollowupDialogInput? {
+  guard !@mobile_shell.owns(InlineSurfaces) else { return None }
+  self.artifact_followup.map(followup => {
+    followup,
+    can_send: self.artifact_followup_matches(followup) is Some(_),
+  })
+}
+
+///|
+fn artifact_followup_modal(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
+    id="artifact-followup-dialog",
+    target=state.map(Model::artifact_followup_dialog_input),
+    on_close=emit(ArtifactFollowupDismissed),
+    on_open_sub=close => {
+      @dismiss.on_back("artifact-followup-back", level=TopLayer, _ => close)
     },
-    @rui.dialog_footer([
-      @rui.button(
-        variant=Outline,
-        on_click=@dialog.close("artifact-followup-dialog"),
-        shell_text(locale, CancelLabel),
-      ),
-      @rui.button(
-        variant=Default,
-        on_click=dispatch(ArtifactFollowupConfirmed),
-        disabled=model.artifact_followup_matches(followup) is None,
-        shell_text(locale, SendLabel),
-      ),
-    ]),
-  ]
+    class="dialog-size-small",
+    children=(modal, input_val) => {
+      input_val.view2(locale, (input, locale) => {
+        let followup = input.followup
+        let title = if followup.title.is_empty() {
+          shell_text(locale, ArtifactFollowupDefaultTitle)
+        } else {
+          followup.title
+        }
+        @html.fragment([
+          @modal.header(@modal.title(modal~, title)),
+          @html.div(class="artifact-followup-prompt", followup.prompt),
+          match followup.snapshot {
+            Some(snapshot) =>
+              @html.details(class="artifact-followup-details", [
+                @html.summary(class="artifact-followup-summary", snapshot.title),
+                @html.pre(
+                  class="artifact-followup-pre",
+                  snapshot.state.stringify(indent=2),
+                ),
+              ])
+            None => @html.nothing
+          },
+          @modal.footer([
+            @rui.button(
+              variant=Outline,
+              on_click=modal.close(),
+              shell_text(locale, CancelLabel),
+            ),
+            @rui.button(
+              variant=Default,
+              on_click=emit(ArtifactFollowupConfirmed),
+              disabled=!input.can_send,
+              shell_text(locale, SendLabel),
+            ),
+          ]),
+        ])
+      })
+    },
+  )
 }

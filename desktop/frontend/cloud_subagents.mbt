@@ -88,57 +88,71 @@ fn open_cloud_subagent(
 }
 
 ///|
-fn cloud_subagents_dialog(
-  dispatch : @cmd.Emit[Msg],
-  locale : @i18n.Locale,
-  page : CloudSubagents?,
-) -> @html.Html {
-  let body : Array[@html.Html] = []
-  let title = if page is Some(page) {
-    match page.content {
-      None => body.push(@html.p(shell_text(locale, LoadingConversation)))
-      Some(Err(error)) => {
-        body.push(@html.p(error.text(locale)))
-        body.push(
-          @rui.button(
-            variant=Outline,
-            on_click=dispatch(OpenCloudTranscriptChild(page.owner, page.child)),
-            shell_text(locale, RetryLabel),
-          ),
-        )
-      }
-      Some(Ok(items)) =>
-        if items.is_empty() {
-          body.push(@html.p(shell_text(locale, EmptySubagentTranscript)))
-        } else {
-          body.push(
-            @transcript_component.saved_items_view(
-              locale,
-              items,
-              path => dispatch(CloudSubagentLink(path)),
-              preview=page.preview,
-              toggle=index => dispatch(CloudSubagentMarkdown(index)),
-            ),
-          )
-        }
-    }
-    Some(
-      shell_text(locale, SubagentTranscripts) +
-      " · " +
-      @transcript.subrun_label(page.child).unwrap_or(page.child),
-    )
-  } else {
-    None
-  }
-  @ui.management_dialog(
+fn cloud_subagents_modal(
+  state : @rabbita.Val[Model],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
     id=CloudSubagentsDialog,
-    title~,
-    title_id="cloud-subagents-title",
-    size=Large,
-    scroll=ScrollableBody,
-    close_label=shell_text(locale, DismissLabel),
-    on_close=_ => dispatch(CloseCloudSubagents),
-    on_cancel=dispatch(CloseCloudSubagents),
-    body,
+    target=state.map(model => {
+      if @mobile_shell.owns(InlineSurfaces) {
+        None
+      } else {
+        model.cloud_subagents
+      }
+    }),
+    on_close=emit(CloseCloudSubagents),
+    on_open_sub=close => {
+      @dismiss.on_back("cloud-subagents-back", level=TopLayer, _ => close)
+    },
+    class="dialog-scroll-layout dialog-size-large dialog-surface",
+    children=(modal, page_val) => {
+      page_val.view2(locale, (page, locale) => {
+        let body : Array[@html.Html] = []
+        match page.content {
+          None => body.push(@html.p(shell_text(locale, LoadingConversation)))
+          Some(Err(error)) => {
+            body.push(@html.p(error.text(locale)))
+            body.push(
+              @rui.button(
+                variant=Outline,
+                on_click=emit(OpenCloudTranscriptChild(page.owner, page.child)),
+                shell_text(locale, RetryLabel),
+              ),
+            )
+          }
+          Some(Ok(items)) =>
+            if items.is_empty() {
+              body.push(@html.p(shell_text(locale, EmptySubagentTranscript)))
+            } else {
+              body.push(
+                @transcript_component.saved_items_view(
+                  locale,
+                  items,
+                  path => emit(CloudSubagentLink(path)),
+                  preview=page.preview,
+                  toggle=index => emit(CloudSubagentMarkdown(index)),
+                ),
+              )
+            }
+        }
+        let title = shell_text(locale, SubagentTranscripts) +
+          " · " +
+          @transcript.subrun_label(page.child).unwrap_or(page.child)
+        @html.fragment([
+          @modal.header([
+            @modal.title(modal~, title),
+            @modal.close_button(
+              modal~,
+              aria_label=shell_text(locale, DismissLabel),
+              title=shell_text(locale, DismissLabel),
+              @icons.icon(@icons.icon_close),
+            ),
+          ]),
+          @html.div(class="dialog-scroll-body dialog-content", body),
+        ])
+      })
+    },
   )
 }

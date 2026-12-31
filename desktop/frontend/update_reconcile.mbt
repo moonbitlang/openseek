@@ -177,32 +177,10 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       previous.web_delete_account_open(),
       model.web_delete_account_open(),
     ),
-    ("delete-chat-dialog", previous.web_delete_open(), model.web_delete_open()),
     (
       "api-setup-dialog",
       previous.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
       model.api_setup.is_open() && !@mobile_shell.owns(ApiSetup),
-    ),
-    (
-      CloudSubagentsDialog,
-      !@mobile_shell.owns(InlineSurfaces) && previous.cloud_subagents is Some(_),
-      !@mobile_shell.owns(InlineSurfaces) && model.cloud_subagents is Some(_),
-    ),
-    (
-      "artifact-followup-dialog",
-      !@mobile_shell.owns(InlineSurfaces) &&
-      previous.artifact_followup is Some(_),
-      !@mobile_shell.owns(InlineSurfaces) && model.artifact_followup is Some(_),
-    ),
-    (
-      "chat-worktree-archive-dialog",
-      previous.archive_confirm is Some(_),
-      model.archive_confirm is Some(_),
-    ),
-    (
-      @self_update.RestartDialogId,
-      previous.self_update.confirming_restart(),
-      model.self_update.confirming_restart(),
     ),
   ]
   let ops : Array[NativeDialogOp] = []

@@ -38,3 +38,35 @@ test "sent message draft recovers text mentions and images without losing attach
   assert_eq(image_only.task, "")
   assert_eq(image_only.images.length(), 1)
 }
+
+///|
+test "worktree archive dialog builds controlled modal views for closed and open prompts" {
+  let locale = @rabbita.Val::constant(@i18n.Locale::English)
+  let closed = @composer.worktree_archive_dialog(
+    locale~,
+    id="chat-worktree-archive-dialog",
+    prompt=@rabbita.Val::constant(None),
+    on_cancel=@cmd.none,
+    on_confirm=@cmd.none,
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(closed)
+  let open = @composer.worktree_archive_dialog(
+    locale~,
+    id="chat-worktree-archive-dialog",
+    prompt=@rabbita.Val::constant(
+      Some({
+        refusal: {
+          worktree: "wt-1",
+          dirty_paths: ["src/main.mbt"],
+          dirty_path_count: 2,
+        },
+        conversation_noun: "chat",
+      }),
+    ),
+    on_cancel=@cmd.none,
+    on_confirm=@cmd.none,
+    on_open_sub=_ => @sub.none,
+  )
+  ignore(open)
+}

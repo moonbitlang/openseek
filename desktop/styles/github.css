@@ -830,6 +830,7 @@ summary.github-checks-summary::-webkit-details-marker {
 
 .github-checkout-choices {
   flex-direction: column;
+  align-items: stretch;
 }
 
 .github-checkout-discard {

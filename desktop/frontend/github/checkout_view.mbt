@@ -128,68 +128,92 @@ pub fn Checkout::native_confirmation(
 }
 
 ///|
+pub const CheckoutDialogId : String = "github-checkout-dialog"
+
+///|
+#derive(Eq)
+priv struct CheckoutConfirmTarget {
+  number : Int32
+  updating : Bool
+}
+
+///|
 pub fn checkout_dialog(
-  locale~ : @i18n.Locale,
-  state : State,
-  emit : @cmd.Emit[Msg],
-) -> @html.Html {
-  let checkout = state.checkout.filter(checkout => checkout.phase is Confirming)
-  @rui.dialog(
-    id="github-checkout-dialog",
-    class="dialog-size-small",
-    show_close=false,
-    on_close=_ => emit(CheckoutDialogClosed),
-    attrs=@html.Attrs::build().aria_label(
-      match checkout {
-        Some({ number, updating: true, .. }) =>
-          ui(locale, UncommittedBeforeUpdate(number))
-        Some({ number, .. }) => ui(locale, UncommittedBeforeCheckout(number))
-        None => ui(locale, UncommittedChanges)
-      },
-    ),
-    if checkout is Some({ number, updating, .. }) {
-      [
-        @rui.dialog_header(@rui.dialog_title(ui(locale, UncommittedChanges))),
-        @html.div(
-          ui(
-            locale,
-            if updating {
-              BeforeUpdate(number)
-            } else {
-              BeforeCheckout(number)
-            },
-          ),
-        ),
-        @rui.dialog_footer(class="github-checkout-choices", [
-          @rui.button(
-            variant=Default,
-            on_click=emit(ConfirmCheckout(Stash)),
-            ui(locale, StashChanges),
-          ),
-          @rui.button(
-            variant=Outline,
-            class="github-checkout-discard",
-            on_click=emit(ConfirmCheckout(Discard)),
-            ui(locale, DiscardChanges),
-          ),
-          @rui.button(
-            variant=Outline,
-            on_click=emit(ConfirmCheckout(Carry)),
-            if updating {
-              ui(locale, UpdateAnyway)
-            } else {
-              ui(locale, CheckoutAnyway)
-            },
-          ),
-          @rui.button(
-            variant=Outline,
-            on_click=@dialog.close("github-checkout-dialog"),
-            ui(locale, CancelLabel),
-          ),
-        ]),
-      ]
+  locale~ : @rabbita.Val[@i18n.Locale],
+  state~ : @rabbita.Val[State],
+  emit~ : @cmd.Emit[Msg],
+  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
+) -> @rabbita.Val[@html.Html] {
+  let target : @rabbita.Val[CheckoutConfirmTarget?] = state.map(state => {
+    if @mobile_shell.owns(WorkspacePanel) {
+      None
     } else {
-      []
+      match state.checkout {
+        Some({ number, updating, phase: Confirming, .. }) =>
+          Some({ number, updating, })
+        _ => None
+      }
+    }
+  })
+  let aria_label = target.map2(locale, (checkout, locale) => {
+    match checkout {
+      Some({ number, updating: true, }) =>
+        ui(locale, UncommittedBeforeUpdate(number))
+      Some({ number, updating: false, }) =>
+        ui(locale, UncommittedBeforeCheckout(number))
+      None => ui(locale, UncommittedChanges)
+    }
+  })
+  @modal.view(
+    id=CheckoutDialogId,
+    target~,
+    on_close=emit(CheckoutDialogClosed),
+    aria_label~,
+    on_open_sub?,
+    class="dialog-size-small",
+    children=(modal, confirm_val) => {
+      confirm_val.view2(locale, (confirm, locale) => {
+        @html.fragment([
+          @modal.header(@modal.title(modal~, ui(locale, UncommittedChanges))),
+          @html.div(
+            ui(
+              locale,
+              if confirm.updating {
+                BeforeUpdate(confirm.number)
+              } else {
+                BeforeCheckout(confirm.number)
+              },
+            ),
+          ),
+          @modal.footer(class="github-checkout-choices", [
+            @rui.button(
+              variant=Default,
+              on_click=emit(ConfirmCheckout(Stash)),
+              ui(locale, StashChanges),
+            ),
+            @rui.button(
+              variant=Outline,
+              class="github-checkout-discard",
+              on_click=emit(ConfirmCheckout(Discard)),
+              ui(locale, DiscardChanges),
+            ),
+            @rui.button(
+              variant=Outline,
+              on_click=emit(ConfirmCheckout(Carry)),
+              if confirm.updating {
+                ui(locale, UpdateAnyway)
+              } else {
+                ui(locale, CheckoutAnyway)
+              },
+            ),
+            @rui.button(
+              variant=Outline,
+              on_click=modal.close(),
+              ui(locale, CancelLabel),
+            ),
+          ]),
+        ])
+      })
     },
   )
 }

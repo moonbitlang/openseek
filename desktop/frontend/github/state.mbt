@@ -252,13 +252,6 @@ pub fn reconcile(
   } else {
     (@cmd.none, next)
   }
-  let panel_cmd = if owner_changed &&
-    !@mobile_shell.owns(WorkspacePanel) &&
-    state.checkout is Some({ phase: Confirming, .. }) {
-    @cmd.batch([@dialog.close("github-checkout-dialog"), panel_cmd])
-  } else {
-    panel_cmd
-  }
   if next.checkout_busy() || review_busy {
     // Preserve the known PR during confirmation, but retire earlier reads.
     return (
@@ -365,12 +358,7 @@ pub fn update(
         !(changes is Ask) else {
         return (@cmd.none, state)
       }
-      let (request, next) = request_checkout(emit, state, checkout, changes)
-      if @mobile_shell.owns(WorkspacePanel) {
-        (request, next)
-      } else {
-        (@cmd.batch([@dialog.close("github-checkout-dialog"), request]), next)
-      }
+      request_checkout(emit, state, checkout, changes)
     }
     CheckoutDialogClosed if !(state.checkout is Some({ phase: Confirming, .. })) =>
       (@cmd.none, state)
@@ -419,11 +407,7 @@ pub fn update(
         Err(error) => Failed(error, None)
       }
       let state = { ..state, checkout: Some({ ..checkout, phase, }), }
-      if phase is Failed(_, _) || @mobile_shell.owns(WorkspacePanel) {
-        (@cmd.none, state)
-      } else {
-        (@dialog.show("github-checkout-dialog"), state)
-      }
+      (@cmd.none, state)
     }
     CloseDetail =>
       (

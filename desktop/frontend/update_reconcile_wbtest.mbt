@@ -210,3 +210,116 @@ test "native_dialog_ops closes outgoing dialogs before showing replacements and 
     is [Show("settings-dialog"), Show("remove-device-dialog")],
   )
 }
+
+///|
+test "migrated confirmation and detail modals do not emit native_dialog_ops" {
+  let dispatch = test_dispatch()
+  let base = test_model()
+  // 1. delete_confirm (including stacked on top of settings-dialog)
+  let settings = { ..base, settings_open: true, }
+  let delete_open = {
+    ..settings,
+    delete_confirm: Open(
+      CloudDelete(account="fixture-user", session="cloud-a", title="Cloud chat"),
+    ),
+  }
+  assert_true(delete_open.web_delete_open())
+  assert_true(delete_open.delete_dialog_input() is Some(_))
+  assert_true(native_dialog_ops(settings, delete_open).is_empty())
+  let delete_closed = {
+    ..delete_open,
+    delete_confirm: delete_open.delete_confirm.close(),
+  }
+  assert_false(delete_closed.web_delete_open())
+  assert_true(delete_closed.delete_dialog_input() is None)
+  assert_true(native_dialog_ops(delete_open, delete_closed).is_empty())
+  // 2. archive_confirm
+  let archive_open = {
+    ..base,
+    archive_confirm: Some({
+      channel: Local,
+      session: "desktop-test",
+      refusal: {
+        worktree: "wt-1",
+        dirty_paths: ["src/main.mbt"],
+        dirty_path_count: 1,
+      },
+    }),
+  }
+  assert_true(covering_overlay(archive_open))
+  assert_true(native_dialog_ops(base, archive_open).is_empty())
+  assert_true(native_dialog_ops(archive_open, base).is_empty())
+  // 3. cloud_subagents
+  let subagents_open = {
+    ..base,
+    cloud_subagents: Some({
+      owner: Cloud(account="fixture-user", session="cloud-a"),
+      epoch: 1,
+      child: "cloud-a-sr-1",
+      content: None,
+      preview: None,
+    }),
+  }
+  assert_true(covering_overlay(subagents_open))
+  assert_true(native_dialog_ops(base, subagents_open).is_empty())
+  assert_true(native_dialog_ops(subagents_open, base).is_empty())
+  // 4. artifact_followup
+  let slot = base.transcript_slot().map(slot => slot.key()).unwrap_or("")
+  let (_, followup_open) = update(
+    dispatch,
+    ArtifactFollowupRequested(
+      slot~,
+      prompt="Follow up",
+      title="Artifact",
+      snapshot=None,
+    ),
+    base,
+  )
+  assert_true(
+    followup_open.artifact_followup_dialog_input()
+    is Some({ can_send: true, .. }),
+  )
+  assert_true(native_dialog_ops(base, followup_open).is_empty())
+  let (_, followup_closed) = update(
+    dispatch,
+    ArtifactFollowupDismissed,
+    followup_open,
+  )
+  assert_true(followup_closed.artifact_followup_dialog_input() is None)
+  assert_true(native_dialog_ops(followup_open, followup_closed).is_empty())
+  // 5. self_update restart confirm
+  let (_, downloaded) = update(
+    dispatch,
+    SelfUpdate(
+      CheckFinished(
+        result=Available(
+          version="0.2.0",
+          installable=true,
+          unavailable_reason=None,
+        ),
+        explicit=false,
+      ),
+    ),
+    base,
+  )
+  let (_, staged) = update(
+    dispatch,
+    SelfUpdate(Downloaded(version="0.2.0")),
+    downloaded,
+  )
+  let busy = staged.replace_conversation({
+    ..staged.active(),
+    run: Starting(submission_id="sub-1"),
+  })
+  let (_, restart_open) = update(dispatch, SelfUpdate(ActionClicked), busy)
+  assert_true(restart_open.self_update.confirming_restart())
+  assert_true(covering_overlay(restart_open))
+  assert_true(native_dialog_ops(busy, restart_open).is_empty())
+  let (_, restart_closed) = update(
+    dispatch,
+    SelfUpdate(CancelRestart),
+    restart_open,
+  )
+  assert_false(restart_closed.self_update.confirming_restart())
+  assert_true(native_dialog_ops(restart_open, restart_closed).is_empty())
+}

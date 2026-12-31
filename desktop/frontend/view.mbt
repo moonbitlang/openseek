@@ -2556,12 +2556,6 @@ fn view(
     ),
     remove_device_dialog(dispatch, model),
     delete_account_dialog(dispatch, model),
-    delete_modal(
-      locale=model.locale,
-      dispatch,
-      model.delete_confirm,
-      model.cloud,
-    ),
     workspace_settings_html,
     model.session_import_dialog.view(
       model.locale,
@@ -2587,34 +2581,6 @@ fn view(
       model.locale,
       include_downloads=!model.is_domestic_web(),
     ),
-    if @mobile_shell.owns(InlineSurfaces) {
-      @html.nothing
-    } else {
-      artifact_followup_dialog(dispatch, model)
-    },
-    model.self_update.confirm_restart_modal(
-      dispatch.map(m => SelfUpdate(m)),
-      locale=model.locale,
-    ),
-    @composer.worktree_archive_dialog(
-      locale=model.locale,
-      id="chat-worktree-archive-dialog",
-      model.archive_confirm.map(confirm => @composer.WorktreeArchiveDialog::{
-        refusal: confirm.refusal,
-        conversation_noun: "chat",
-        cancel: dispatch(CancelArchiveDiscard),
-        confirm: dispatch(ConfirmArchiveDiscard),
-      }),
-    ),
-    if @mobile_shell.owns(WorkspacePanel) {
-      @html.nothing
-    } else {
-      @github.checkout_dialog(
-        locale=model.locale,
-        model.github,
-        dispatch.map(msg => Github(msg)),
-      )
-    },
     quick_open_html,
     selection_actions_html,
   ]
