@@ -98,7 +98,14 @@ import WebKit
         }
         if let container = web.superview {
             let button = ConsoleMenuButton(action: UIAction { [weak self] _ in self?.openNavigation() })
+            button.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.leftAnchor.constraint(equalTo: web.leftAnchor, constant: 12),
+                button.topAnchor.constraint(equalTo: web.topAnchor, constant: ConsoleNavigator.headerTopInset),
+                button.widthAnchor.constraint(equalToConstant: ConsoleNavigator.headerButtonSize),
+                button.heightAnchor.constraint(equalTo: button.widthAnchor)
+            ])
             menuButton = button
             jump = ConsoleTranscriptButton(web: web, container: container) { [weak self] token in
                 guard let self, conversationExposed, jump?.action?.token == token,
@@ -475,11 +482,9 @@ extension ConsoleNavigation {
     }
 
     func layoutControls() {
-        guard let web else { return }
         let showChat = conversationExposed && parent?.documentBar.isHidden == true
         hostedGlass?.layout()
         jump?.covered = !showChat || welcome != nil || drawer != nil || parent?.awaitingDocumentCommit != false
-        jump?.layout()
         if let skillsBar, let parent {
             let frame = parent.view.safeAreaLayoutGuide.layoutFrame
             skillsBar.view.frame = skillsBar.rootView.content != nil ? parent.view.bounds :
@@ -497,9 +502,6 @@ extension ConsoleNavigation {
         let actionsOnly = model == nil && chatHeader?.actions.isEmpty == false
         menuButton?.showsMenuAsPrimaryAction = actionsOnly
         menuButton?.isHidden = (model == nil && !actionsOnly) || welcome != nil || !showChat
-        let size = ConsoleNavigator.headerButtonSize
-        let frame = CGRect(x: 12, y: ConsoleNavigator.headerTopInset, width: size, height: size)
-        menuButton?.frame = web.convert(frame, to: menuButton?.superview)
     }
 
     // Keep the chat viewport stable. Only the document surface needs room

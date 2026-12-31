@@ -1,23 +1,32 @@
 import UIKit
-import WebKit
 
 @MainActor final class ConsoleTranscriptButton {
     struct Action: Decodable { let token, label: String }
 
     private let button = UIButton(type: .system)
-    private weak var web: WKWebView?
     private let send: (String) -> Void
-    var action: Action? { didSet { button.accessibilityLabel = action?.label; layout() } }
-    var covered = false
+    var action: Action? {
+        didSet {
+            button.accessibilityLabel = action?.label
+            updateVisibility()
+        }
+    }
+    var covered = false { didSet { updateVisibility() } }
 
-    init(web: WKWebView, container: UIView, send: @escaping (String) -> Void) {
-        self.web = web
+    init(web: UIView, container: UIView, send: @escaping (String) -> Void) {
         self.send = send
         button.configuration = .consoleIcon(UIImage(systemName: "arrow.down"))
         button.accessibilityIdentifier = "conversation.jumpLatest"
         button.isHidden = true
         button.addAction(UIAction { [weak self] _ in self?.jump() }, for: .primaryActionTriggered)
+        button.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.centerXAnchor.constraint(equalTo: web.centerXAnchor),
+            button.bottomAnchor.constraint(equalTo: web.bottomAnchor, constant: -12),
+            button.widthAnchor.constraint(equalToConstant: 44),
+            button.heightAnchor.constraint(equalTo: button.widthAnchor)
+        ])
     }
 
     var style: UIUserInterfaceStyle {
@@ -25,11 +34,8 @@ import WebKit
         set { button.overrideUserInterfaceStyle = newValue }
     }
 
-    func layout() {
-        guard let web, action != nil, !covered else { button.isHidden = true; return }
-        let rect = CGRect(x: web.bounds.midX - 22, y: web.bounds.maxY - 56, width: 44, height: 44)
-        button.frame = web.convert(rect, to: button.superview)
-        button.isHidden = false
+    private func updateVisibility() {
+        button.isHidden = covered || action == nil
     }
 
     private func jump() {
