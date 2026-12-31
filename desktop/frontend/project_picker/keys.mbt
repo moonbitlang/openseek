@@ -66,7 +66,6 @@ fn add_project_picker_listeners(
   on_paste : (String) -> Unit,
 ) -> () -> Unit {
   let keydown : @dom.Listener = event => {
-    guard @dismiss.is_top_modal(DialogId) else { return }
     guard event.to_keyboard_event() is Some(key) else { return }
     if key.get_default_prevented() || key.is_composing() || key.repeat() {
       return
@@ -90,16 +89,19 @@ fn add_project_picker_listeners(
         _ => return
       }
     }
+    // With stacked dialogs and focus on the body, finding the top modal
+    // can focus it. Only check matched shortcuts so Tab keeps its starting point.
+    guard @dismiss.is_top_modal(DialogId) else { return }
     event.prevent_default()
     event.stop_propagation()
     action()
   }
   let paste : @dom.Listener = event => {
-    guard @dismiss.is_top_modal(DialogId) else { return }
     if event.get_default_prevented() ||
       picker_control_target(event, "input, textarea") {
       return
     }
+    guard @dismiss.is_top_modal(DialogId) else { return }
     event.prevent_default()
     event.stop_propagation()
     if clipboard_text(event).to_option() is Some(text) {

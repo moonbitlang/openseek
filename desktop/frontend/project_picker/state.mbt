@@ -15,9 +15,8 @@
 /// so neither a superseded navigation nor a closed picker from another
 /// device can replace the current listing.
 ///
-/// Opaque outside this package: the shell holds the value but cannot read
-/// into it — every transition goes through `open`, `handle`, `view`, or
-/// `subscriptions`.
+/// The shell creates the state with `open`, updates it through `handle`,
+/// and passes it to `component` for rendering.
 #derive(Eq)
 struct State {
   channel : @interop.ChannelId

@@ -769,8 +769,7 @@ test "opening a stored session joins its project and loaded worktree" {
 test "the two full-screen pickers never share the screen" {
   let dispatch = test_dispatch()
   let base = { ..test_model(), is_desktop: true, }
-  // The picker's capture-phase keys would claim Enter and Escape from a
-  // palette that is painted on top of it, so opening one retires the other.
+  // Opening the project picker dismisses Quick Open.
   let (_, searching) = update(
     dispatch,
     QuickOpenOpen(@quick_open.Symbols),
@@ -784,8 +783,7 @@ test "the two full-screen pickers never share the screen" {
   )
   assert_true(browsing.project_picker is Some(_))
   assert_false(browsing.quick_open_open())
-  // The exclusion runs the other way as a refusal instead: the browse position
-  // is worth more than a query the user can retype.
+  // A Quick Open request during a browse preserves the picker's position.
   let (_, still_browsing) = update(
     dispatch,
     QuickOpenOpen(@quick_open.Files),

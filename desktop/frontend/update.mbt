@@ -3336,11 +3336,6 @@ fn update_msg(
         return (@cmd.none, model)
       }
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
-      // Retire Quick Open first. The picker's capture-phase keys claim Enter
-      // and Escape for the browse session, so a palette left standing would
-      // paint over the picker while every keystroke went to the picker behind
-      // it. The palette holds nothing worth preserving — unlike the picker's
-      // own browse position, which is why it refuses to reopen over itself.
       let (browse_cmd, picker) = @project_picker.State::open(
         channel,
         dispatch.map(msg => ProjectPicker(msg)),
@@ -3352,8 +3347,7 @@ fn update_msg(
           // Close Settings if open so replacing an already-open picker underneath
           // Settings still reveals the newly requested picker on top.
           settings_open: false,
-          // A newer project choice supersedes any outstanding chat allocation.
-          // Its directory may still be created, but its reply must not adopt it.
+          // Quick Open and the folder picker are mutually exclusive.
           quick_open: None,
           project_picker: Some(picker),
         },
