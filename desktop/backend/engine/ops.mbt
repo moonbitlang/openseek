@@ -972,7 +972,7 @@ async test "start and session commands refuse a deleted project directory withou
   let project = root.join("project")
   let workspace = attach_project_for_missing_test(workspaces, project)
   @fs.remove(project.0, recursive=true)
-  let start_outcome = Ok(
+  let start_error = @test.expect_error_async(() => {
     start_run(EventSink(_ => ()), manager, {
       system_prompt: None,
       images: [],
@@ -985,13 +985,10 @@ async test "start and session commands refuse a deleted project directory withou
       max_steps: None,
       session: "s-missing-project",
       workspace,
-    }),
-  ) catch {
-    error => Err(error)
-  }
+    })
+  })
   assert_true(
-    start_outcome is Err(EngineError(message)) &&
-    message.contains("does not exist"),
+    start_error is EngineError(message) && message.contains("does not exist"),
   )
   assert_false(@fs.exists(project.0))
   let command_settings : @protocol.SessionCommandSettings = {
@@ -1005,17 +1002,15 @@ async test "start and session commands refuse a deleted project directory withou
     workspace,
   }
   for command in [(Compact : @wire.Command), GoalSet(text="ship", auto=false)] {
-    let command_outcome = Ok(
+    let command_error = @test.expect_error_async(() => {
       session_command(EventSink(_ => ()), manager, {
         command,
         run_id: None,
         settings: command_settings,
-      }),
-    ) catch {
-      error => Err(error)
-    }
+      })
+    })
     assert_true(
-      command_outcome is Err(EngineError(message)) &&
+      command_error is EngineError(message) &&
       message.contains("does not exist"),
     )
     assert_false(@fs.exists(project.0))

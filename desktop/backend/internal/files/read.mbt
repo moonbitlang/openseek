@@ -264,7 +264,7 @@ async test "semantic selection materialization refuses a deleted workspace root 
   @fsx.ensure_dir(project.to_path())
   let root = project.to_uri_path().unwrap()
   @fs.remove(project.0, recursive=true)
-  let outcome = Ok(
+  let error = @test.expect_error_async(() => {
     materialize_semantic_selection({
       root,
       artifact_id: "semantic-search-missing",
@@ -272,13 +272,10 @@ async test "semantic selection materialization refuses a deleted workspace root 
       include_glob: "",
       exclude_glob: "",
       matches: [],
-    }),
-  ) catch {
-    error => Err(error)
-  }
+    })
+  })
   assert_true(
-    outcome is Err(InvalidRequest(message)) &&
-    message.contains("does not exist"),
+    error is InvalidRequest(message) && message.contains("does not exist"),
   )
   assert_false(@fs.exists(project.0))
 }

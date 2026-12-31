@@ -408,7 +408,7 @@ async test "fork refuses a deleted project directory without recreating it" {
   @fs.remove(project.0, recursive=true)
   for side_chat in [(None : Bool?), Some(true)] {
     let mut created = false
-    let outcome = Ok(
+    let error = @test.expect_error_async(() => {
       fork_session(
         manager,
         {
@@ -421,12 +421,10 @@ async test "fork refuses a deleted project directory without recreating it" {
         },
         on_created=_ => created = true,
         on_worktree_changed=(_, _) => (),
-      ),
-    ) catch {
-      error => Err(error)
-    }
+      )
+    })
     assert_true(
-      outcome is Err(EngineError(message)) && message.contains("does not exist"),
+      error is EngineError(message) && message.contains("does not exist"),
     )
     assert_false(created)
     assert_false(@fs.exists(project.0))

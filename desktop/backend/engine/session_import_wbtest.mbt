@@ -297,18 +297,16 @@ async test "import refuses a deleted project directory without recreating it" {
   ])
   @fs.remove(project.0, recursive=true)
   let mut created = false
-  let outcome = Ok(
+  let error = @test.expect_error_async(() => {
     import_session(
       manager,
       { source: JsonFile(text=exported), workspace, worktree_of: None, },
       on_created=_ => created = true,
       on_worktree_changed=(_, _) => (),
-    ),
-  ) catch {
-    error => Err(error)
-  }
+    )
+  })
   assert_true(
-    outcome is Err(EngineError(message)) && message.contains("does not exist"),
+    error is EngineError(message) && message.contains("does not exist"),
   )
   assert_false(created)
   assert_false(@fs.exists(project.0))

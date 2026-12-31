@@ -249,18 +249,15 @@ async test "workspace settings refuse a deleted project directory without recrea
   @fsx.ensure_dir(project.to_path())
   @fs.remove(project.0, recursive=true)
   let mut committed = false
-  let outcome = Ok(
+  let error = @test.expect_error_async(() => {
     update_registered_settings(
       project,
       _ => committed = true,
       worktree_mode=true,
-    ),
-  ) catch {
-    error => Err(error)
-  }
+    )
+  })
   assert_true(
-    outcome is Err(WorkspaceError(message)) &&
-    message.contains("is not a directory"),
+    error is WorkspaceError(message) && message.contains("is not a directory"),
   )
   assert_false(committed)
   assert_false(@fs.exists(project.0))
