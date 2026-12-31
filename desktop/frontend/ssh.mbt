@@ -308,17 +308,6 @@ fn update_ssh_event(
 }
 
 ///|
-/// The host channel currently in the user's foreground for SSH reconnect
-/// authentication prompts: an open project picker takes precedence over the
-/// underlying conversation focus without mutating `model.focused`.
-fn Model::ssh_foreground_channel(self : Model) -> @interop.ChannelId {
-  match self.project_picker {
-    Some(req) => req.channel
-    None => self.focused
-  }
-}
-
-///|
 fn Model::ssh_online(self : Model, id : String) -> Bool {
   self.device_state(Remote(id)) is Some({ bridge: Connected, .. })
 }

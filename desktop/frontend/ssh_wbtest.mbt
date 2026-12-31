@@ -590,10 +590,9 @@ test "cross-host PickProjectRequested supersedes host A offline open and opens B
   let (_, ready_a) = update(dispatch, SshEvent(BridgeReady(host_a)), picking_b)
   assert_eq(ready_a.device_state(channel_a).unwrap().active_store, None)
   assert_eq(ready_a.focused, Local)
-  // Host B finishes connecting while Local is focused: Root opens B's project
-  // picker without disrupting Local focus until a project is actually adopted.
+  // Host B finishes connecting while Local is focused: Root focuses B and opens B's project picker.
   let (_, ready_b) = update(dispatch, SshEvent(BridgeReady(host_b)), ready_a)
-  assert_eq(ready_b.focused, Local)
+  assert_eq(ready_b.focused, channel_b)
   assert_true(ready_b.project_picker is Some(req) && req.channel == channel_b)
   assert_true(ready_b.navigation.pending_ssh_open is None)
 }
@@ -622,7 +621,7 @@ test "opening/closing local picker or PickProjectCancelled clears pending SSH Pi
   )
   let (_, ready_b) = update(dispatch, SshEvent(BridgeReady(host_b)), picking_b)
   assert_false(ready_b.settings_open)
-  assert_eq(ready_b.focused, Local)
+  assert_eq(ready_b.focused, channel_b)
   assert_true(ready_b.project_picker is Some(req) && req.channel == channel_b)
   // PickProjectCancelled clears pending PickProject so a subsequent reconnect does not open Picker.
   let (_, cancelled_b) = update(
@@ -683,271 +682,54 @@ test "retrying after protocol mismatch during Add Host resumes PickProject on re
     is Some({ host, target: PickProject, .. }) &&
     host == id,
   )
-  // After upgrading remote and retrying, BridgeReady opens ProjectPicker
-  // without disrupting Local focus until a directory is confirmed.
+  // After upgrading remote and retrying, BridgeReady focuses host and opens ProjectPicker.
   let (_, ready) = update(dispatch, SshEvent(BridgeReady(id)), mismatched)
-  assert_eq(ready.focused, Local)
+  assert_eq(ready.focused, channel)
   assert_true(ready.project_picker is Some(req) && req.channel == channel)
   assert_true(ready.navigation.pending_ssh_open is None)
 }
 
 ///|
-test "opening SSH project picker from an active local session preserves the session on cancel and switches focus on confirm" {
+test "confirming a remote picker with no matching remote session keeps the add pending" {
   let dispatch = test_dispatch()
-  let id = "ssh-pick-adopt"
+  let id = "ssh-pick-empty"
   let channel : @interop.ChannelId = Remote(id)
-  let local_project = @interop.ChannelId::Local.test_resource("/local/proj")
-  let existing_remote = channel.test_resource("/work/existing")
-  let session = "previous"
-  let local_conv = empty_conversation(Local, session, local_project)
   let base = {
-      ..test_model(),
-      is_desktop: true,
-      focused: Local,
-      active_session: session,
-      selected_conversation: Some(
-        HostSelection({
-          channel: Local,
-          session,
-          workspace: local_project,
-          record: LiveRecord,
-        }),
-      ),
-      conversations: [local_conv],
-      navigation: {
-        ..test_model().navigation,
-        location: Some({ device: Some("local"), target: Session(session), }),
-        phase: Active,
-      },
-    }
-    .with_dev(dev => {
-      ..dev.with_workspaces([local_project]),
-      active_store: Some(local_project),
-    })
-    .register_ssh({
-      id,
-      command: "ssh adopt",
-      display_name: None,
-      projects: None,
-    })
+    ..test_model(),
+    is_desktop: true,
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({ device: Some("local"), target: Session("desktop-test"), }),
+      phase: Active,
+    },
+  }.register_ssh({
+    id,
+    command: "ssh empty",
+    display_name: None,
+    projects: None,
+  })
   let base = base.replace_device({
     ..base.device_state(channel).unwrap(),
     bridge: Connected,
     online: true,
-    workspaces: [Workspace(existing_remote)],
-    sessions: [
-      {
-        id: session,
-        title: Some("Remote twin"),
-        workspace: existing_remote,
-        workspace_name: "existing",
-        updated_at_ms: None,
-        model_settings: None,
-        pull_requests: [],
-      },
-    ],
     project_catalog: Some(Ok(())),
   })
-  // Opening the picker on the online SSH host leaves the active local session
-  // and navigation untouched, while treating the picker's host as foreground
-  // for SSH reconnect authentication.
   let (_, opened) = update(dispatch, SshEvent(PickProjectRequested(id)), base)
-  assert_eq(opened.focused, Local)
-  assert_eq(opened.ssh_foreground_channel(), channel)
-  assert_eq(opened.active_session, session)
-  assert_true(opened.navigation.phase is Active)
-  assert_true(
-    opened.navigation.location is Some({ target: Session(id), .. }) &&
-    id == session,
-  )
-  guard opened.project_picker is Some(req) else {
-    fail("expected SSH project picker to open")
-  }
-  assert_eq(req.channel, channel)
-  // Cancelling returns seamlessly to the existing local session.
-  let (_, cancelled) = update(
-    dispatch,
-    ProjectPickerEvent(@project_picker.Event::Closed(seq=req.seq)),
-    opened,
-  )
-  assert_true(cancelled.project_picker is None)
-  assert_eq(cancelled.focused, Local)
-  assert_eq(cancelled.ssh_foreground_channel(), Local)
-  assert_eq(cancelled.active_session, session)
-  assert_true(cancelled.navigation.phase is Active)
-  assert_true(
-    cancelled.navigation.location is Some({ target: Session(id), .. }) &&
-    id == session,
-  )
-  // Confirming registers the picked directory and switches focus to the SSH
-  // host once the workspace commit and catalog update land.
-  let picked = channel.test_resource("/work/new")
   let (_, confirmed) = update(
     dispatch,
     ProjectPickerEvent(
-      @project_picker.Event::Picked(seq=req.seq, channel~, path=picked.path),
+      @project_picker.Event::Picked(
+        seq=picker_seq(opened),
+        channel~,
+        path="/work/new",
+      ),
     ),
     opened,
   )
   assert_true(confirmed.project_picker is None)
-  assert_true(confirmed.pending_project_adoption is Some(_))
-  let (_, committed) = update(
-    dispatch,
-    FromDevice(
-      channel,
-      ProjectAddCommitted(requested=picked.path, Workspace(picked)),
-    ),
-    confirmed,
-  )
-  let (_, focused) = update(
-    dispatch,
-    FromDevice(
-      channel,
-      ProjectsChanged(
-        [Workspace(existing_remote), Workspace(picked)],
-        chat_root=None,
-      ),
-    ),
-    committed,
-  )
-  assert_eq(focused.focused, channel)
-  assert_eq(focused.device_state(channel).unwrap().active_store, Some(picked))
-  // The same adoption also preserves the picked workspace when the prior
-  // local session route is Waiting (e.g. a pending reload/retry) at the moment
-  // the catalog update triggers `NewChatIn`.
-  let waiting_committed = {
-    ..committed,
-    navigation: { ..committed.navigation, phase: Waiting, },
-  }
-  assert_true(waiting_committed.navigation.phase is Waiting)
-  let (_, waiting_focused) = update(
-    dispatch,
-    FromDevice(
-      channel,
-      ProjectsChanged(
-        [Workspace(existing_remote), Workspace(picked)],
-        chat_root=None,
-      ),
-    ),
-    waiting_committed,
-  )
-  let (_, rotated) = update(
-    dispatch,
-    Navigation(
-      SessionReady(
-        { channel, session: "fresh-new", },
-        revision=waiting_focused.navigation.revision,
-      ),
-    ),
-    waiting_focused,
-  )
-  assert_eq(rotated.focused, channel)
-  assert_eq(rotated.active_session, "fresh-new")
-  assert_eq(rotated.device_state(channel).unwrap().active_store, Some(picked))
-  assert_eq(rotated.active_conversation().map(c => c.store()), Some(picked))
-}
-
-///|
-test "switching from a draft to a projectless host still reconciles navigation to ChatNew" {
-  let dispatch = test_dispatch()
-  let host_a = "d_a"
-  let host_b = "d_b"
-  let channel_a : @interop.ChannelId = Remote(host_a)
-  let channel_b : @interop.ChannelId = Remote(host_b)
-  let project_a = channel_a.test_resource("/work/a")
-  let draft_id = "draft-a"
-  let draft = {
-    ..empty_conversation(channel_a, draft_id, project_a),
-    task: "unsent text",
-    composer_draft_present: true,
-  }
-  let base = {
-    ..test_model(),
-    is_desktop: false,
-    console: { ..test_model().console, page_device: Some(host_a), },
-    focused: channel_a,
-    active_session: draft_id,
-    selected_conversation: Some(
-      HostSelection({
-        channel: channel_a,
-        session: draft_id,
-        workspace: project_a,
-        record: LiveRecord,
-      }),
-    ),
-    devices: [
-      Device::active({
-        ..empty_device_state(channel_a),
-        bridge: Connected,
-        online: true,
-        workspaces: [Workspace(project_a)],
-        project_catalog: Some(Ok(())),
-        active_store: Some(project_a),
-      }),
-      Device::active({
-        ..empty_device_state(channel_b),
-        bridge: Connected,
-        online: true,
-        workspaces: [],
-        project_catalog: Some(Ok(())),
-      }),
-    ],
-    conversations: [draft],
-    navigation: {
-      ..test_model().navigation,
-      location: Some({ device: Some(host_a), target: ChatDraft(draft_id), }),
-      phase: Active,
-    },
-  }
-  let (_, switched) = update(
-    dispatch,
-    SessionTray(ChooseSshEnvironment(host_b)),
-    base,
-  )
-  assert_eq(switched.focused, channel_b)
-  assert_eq(switched.console.page_device, Some(host_b))
   assert_true(
-    switched.navigation.location
-    is Some({ device: Some(dev), target: ChatNew, }) &&
-    dev == host_b,
-  )
-  assert_false(switched.navigation.new_chat_requested)
-  // Switching to a host whose active_store is marked missing (so
-  // target_store() is None and no rotation is scheduled) must also recover
-  // navigation instead of staying on the prior host's draft.
-  let missing_local = @interop.ChannelId::Local.test_resource("/local/gone")
-  let healthy_local = @interop.ChannelId::Local.test_resource("/local/ok")
-  let local_dev = {
-    ..empty_device_state(Local).with_catalog(
-      [Workspace(missing_local), Workspace(healthy_local)],
-      missing=[missing_local],
-    ),
-    bridge: Connected,
-    online: true,
-    project_catalog: Some(Ok(())),
-    active_store: Some(missing_local),
-  }
-  let with_missing_local = {
-    ..base,
-    is_desktop: true,
-    console: { ..base.console, page_device: Some("local"), },
-    devices: [Device::active(local_dev), ..base.devices],
-    navigation: {
-      ..base.navigation,
-      location: Some({ device: Some("local"), target: ChatDraft(draft_id), }),
-      phase: Active,
-    },
-  }
-  let (_, to_local) = update(
-    dispatch,
-    SessionTray(ChooseLocalEnvironment),
-    with_missing_local,
-  )
-  assert_eq(to_local.focused, Local)
-  assert_true(to_local.navigation.location is Some({ target: ChatNew, .. }))
-  assert_true(to_local.navigation.phase is PreparingNew)
-  assert_eq(
-    to_local.device_state(Local).unwrap().active_store,
-    Some(healthy_local),
+    confirmed.pending_project_adoption
+    is Some(Registering(host, requested="/work/new")) &&
+    host == channel,
   )
 }

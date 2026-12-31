@@ -1279,7 +1279,7 @@ fn main {
     let ssh = @ssh.create(
       desktop~,
       locale~,
-      focused=state.map(Model::ssh_foreground_channel),
+      focused~,
       online_hosts=state.map(Model::ssh_online_hosts),
       local_ready_gen=state.map(Model::local_ready_generation),
       connection_request=state.map(Model::ssh_connection_request),

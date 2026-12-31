@@ -549,11 +549,8 @@ fn adopt_projects(
   if refresh_archived {
     commands.push(archived_cmd)
   }
-  if focus_target is None &&
-    (
-      model.cloud_identity() is Some(_) ||
-      model.cloud_draft_identity() is Some(_)
-    ) {
+  if model.cloud_identity() is Some(_) ||
+    model.cloud_draft_identity() is Some(_) {
     return (@cmd.batch(commands), next)
   }
   if selected_detached {
@@ -3332,16 +3329,16 @@ fn update_msg(
     }
     SshEvent(event) => update_ssh_event(dispatch, event, model)
     PickProject(channel) => {
-      // The picker owns `channel` independently for browsing, folder creation,
-      // and project adoption; do not switch `focused` or clear the active
-      // conversation until a confirmed add actually focuses the new project.
+      // Focus moves for the surrounding UI, while the picker itself keeps
+      // `channel` as its owner through every later navigation and confirm.
       guard model.cloud_project_editor is None &&
         model.device_state(channel) is Some(_) else {
         return (@cmd.none, model)
       }
+      let (focus_cmd, model) = focus_channel(dispatch, model, channel)
       let seq = model.project_picker_seq + 1
       (
-        @cmd.none,
+        focus_cmd,
         {
           ..model.clear_pending_ssh_pick(),
           // Close Settings if open so replacing an already-open picker underneath

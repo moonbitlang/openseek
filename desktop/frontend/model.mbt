@@ -2458,7 +2458,7 @@ priv enum Msg {
   ExternalLinkClicked(String)
   SshEvent(@ssh.Event)
   // Open the in-app folder picker against one device's host (browsing starts
-  // at that host's home directory) without disturbing the active conversation.
+  // at that host's home directory), selecting its channel first if needed.
   PickProject(@interop.ChannelId)
   // The Cmd/Ctrl+O chord: open the folder picker for the focused device. A
   // no-op while the picker is already open, so a repeat chord cannot yank
