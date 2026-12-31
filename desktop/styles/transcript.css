@@ -511,7 +511,7 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   appearance: none;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: var(--space-3);
   min-width: 0;
   padding: 0.45rem 0.9rem;
@@ -523,6 +523,7 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-control);
   line-height: 1.25;
+  text-align: left;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
@@ -592,15 +593,6 @@ html[data-seekmoon-mobile-platform="android"] .transcript>.stream>.empty:only-ch
 @container empty-chat (width < 44rem) {
   .prompt-pills {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .prompt-pill {
-    justify-content: flex-start;
-  }
-
-  .prompt-pill-label {
-    flex: 1 1 auto;
-    text-align: center;
   }
 }
 
