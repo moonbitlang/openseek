@@ -371,6 +371,7 @@ fn Model::native_workspace_launcher(
   include_search~ : Bool = true,
 ) -> (Array[Json], String?) {
   let locale = self.locale
+  let has_root = file_ctx(self).root() is Some(_)
   let changes_badge = match self.file_panel.changes {
     ChangeListReady(repository=true, files~, ..) if !files.is_empty() =>
       Some(files.length().to_string())
@@ -386,7 +387,7 @@ fn Model::native_workspace_launcher(
       ("jobs", JobsRequested),
       ("workflows", WorkflowsRequested),
     ] {
-    if kind == "search" && !include_search {
+    if kind == "search" && (!include_search || !has_root) {
       continue
     }
     if kind == "github" && self.is_domestic_web() {

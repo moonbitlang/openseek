@@ -78,6 +78,46 @@ priv suberror NativeSurfaceUpdate {
 }
 
 ///|
+let pending_presentation_paint : Ref[Bool] = Ref(false)
+
+///|
+let deferred_surface_refreshes : Array[() -> Unit] = []
+
+///|
+fn flush_deferred_surface_refreshes() -> Unit {
+  while !deferred_surface_refreshes.is_empty() {
+    if deferred_surface_refreshes.pop() is Some(run) {
+      run()
+    }
+  }
+}
+
+///|
+// language = javascript
+extern "js" fn after_animation_frames(
+  frames : Int32,
+  done : () -> Unit,
+) -> () -> Unit =
+  #|(frames, done) => {
+  #|  if (frames <= 0 || typeof requestAnimationFrame !== 'function') {
+  #|    done();
+  #|    return () => {};
+  #|  }
+  #|  let handle = 0;
+  #|  let remaining = frames;
+  #|  const step = () => {
+  #|    handle = 0;
+  #|    remaining -= 1;
+  #|    if (remaining <= 0) done();
+  #|    else handle = requestAnimationFrame(step);
+  #|  };
+  #|  handle = requestAnimationFrame(step);
+  #|  return () => {
+  #|    if (handle) cancelAnimationFrame(handle);
+  #|  };
+  #|}
+
+///|
 /// Keep the same token for unchanged foreground controls, but not across owners.
 fn Model::surface_subscription(
   self : Model,
@@ -92,7 +132,25 @@ fn Model::surface_subscription(
     let mut current = initial
     let mut visible = false
     let mut active : (String, NativeSurface)? = None
+    let mut deferred_replace = false
+    let mut queued_refresh = false
     fn refresh(replace : Bool) {
+      if visible && pending_presentation_paint.val {
+        deferred_replace = deferred_replace || replace
+        if !queued_refresh {
+          queued_refresh = true
+          deferred_surface_refreshes.push(() => {
+            queued_refresh = false
+            if visible && !pending_presentation_paint.val {
+              let pending_replace = deferred_replace
+              deferred_replace = false
+              refresh(pending_replace)
+            }
+          })
+        }
+        return
+      }
+      deferred_replace = false
       let next = if visible { project(current) } else { None }
       guard next is Some(surface) else {
         if active is Some(_) {
@@ -185,8 +243,16 @@ fn Model::mobile_presentation_subscription(
       guard payload is MobilePresentationUpdate(initial) else { return None }
       let mut current = initial
       let mut covered = false
-      fn publish() {
-        // File dialogs block commands via allows() without replacing the viewer.
+      let mut cancel_paint : (() -> Unit)? = None
+      let mut committed : (String, String?, Int32, Bool)? = None
+      fn clear_pending_paint() {
+        if cancel_paint is Some(cancel) {
+          cancel_paint = None
+          cancel()
+        }
+        pending_presentation_paint.val = false
+      }
+      fn target_layer() -> (String, String?, Int32, Bool) {
         let workspace_overlay = covered &&
           @mobile_shell.is_file_workspace(current.kind, current.page)
         let (kind, page) = if covered && !workspace_overlay {
@@ -194,25 +260,67 @@ fn Model::mobile_presentation_subscription(
         } else {
           (current.kind, current.page)
         }
+        (kind, page, current.account_epoch, workspace_overlay)
+      }
+      fn publish() {
+        clear_pending_paint()
+        let (kind, page, account_epoch, workspace_overlay) = target_layer()
+        committed = Some((kind, page, account_epoch, workspace_overlay))
         @mobile_shell.present(
           kind,
           page,
-          current.account_epoch,
+          account_epoch,
           transcript_visible=current.transcript_visible,
           workspace_overlay~,
         )
+        flush_deferred_surface_refreshes()
+      }
+      fn schedule_publish() {
+        let next_layer = target_layer()
+        let (kind, page, account_epoch, workspace_overlay) = next_layer
+        // Keep a covering native workspace list on screen until Rabbita patches
+        // the file surface and the editor flushes its next animation frame (3
+        // rAFs); from Chat, wait 1 rAF so the native toolbar swaps on the same
+        // compositor frame as the WebView body.
+        let paint_frames : Int32 = match committed {
+          Some((prev_kind, prev_page, prev_epoch, _)) if prev_epoch ==
+            account_epoch &&
+            !covered &&
+            !workspace_overlay &&
+            !@mobile_shell.is_file_workspace(prev_kind, prev_page) &&
+            @mobile_shell.is_file_workspace(kind, page) =>
+            if prev_kind == "workspacePanel" {
+              3
+            } else if prev_kind == "none" {
+              1
+            } else {
+              0
+            }
+          _ => 0
+        }
+        if paint_frames > 0 {
+          clear_pending_paint()
+          pending_presentation_paint.val = true
+          cancel_paint = Some(after_animation_frames(paint_frames, publish))
+        } else {
+          publish()
+        }
       }
       let stop = @mobile_shell.observe_web_overlay(next => {
         covered = next
-        publish()
+        schedule_publish()
       })
       publish()
       Some({
-        unload: _ => stop(),
+        unload: _ => {
+          clear_pending_paint()
+          flush_deferred_surface_refreshes()
+          stop()
+        },
         update_tagger: payload => {
           if payload is MobilePresentationUpdate(next) && next != current {
             current = next
-            publish()
+            schedule_publish()
           }
         },
       })

@@ -439,7 +439,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         val top = when {
-            webWorkspace -> workspaceBarHeight
+            webWorkspace -> if (workspaceBarHeight > 0) workspaceBarHeight else with(density) { 56.dp.roundToPx() }
             showHeader -> headerHeight
             else -> 0
         }

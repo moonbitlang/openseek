@@ -72,30 +72,44 @@ internal fun ConsoleTopBar(
         contentModifier = contentModifier,
         belowTitle = belowTitle,
     ) {
-        Layout(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
-            content = {
-                Row(verticalAlignment = Alignment.CenterVertically) { leading() }
-                Row(verticalAlignment = Alignment.CenterVertically) { trailing() }
-                center()
-            },
-        ) { children, constraints ->
-            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-            val start = children[0].measure(loose)
-            val end = children[1].measure(loose)
-            val width = constraints.maxWidth
-            val gap = 4.dp.roundToPx()
-            val minStart = start.width + gap
-            val maxEnd = (width - end.width - gap).coerceAtLeast(minStart)
-            val label = children[2].measure(loose.copy(maxWidth = (maxEnd - minStart).coerceAtLeast(0)))
-            val height = maxOf(constraints.minHeight, start.height, end.height, label.height)
-            layout(width, height) {
-                start.placeRelative(0, (height - start.height) / 2)
-                end.placeRelative(width - end.width, (height - end.height) / 2)
-                val idealX = (width - label.width) / 2
-                val clampedX = idealX.coerceIn(minStart, (maxEnd - label.width).coerceAtLeast(minStart))
-                label.placeRelative(clampedX, (height - label.height) / 2)
-            }
+        ConsoleCenteredBarLayout(
+            leading = leading,
+            trailing = trailing,
+            center = center,
+        )
+    }
+}
+
+@Composable
+internal fun ConsoleCenteredBarLayout(
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+    center: @Composable () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Row(verticalAlignment = Alignment.CenterVertically) { leading() }
+            Row(verticalAlignment = Alignment.CenterVertically) { trailing() }
+            center()
+        },
+    ) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val start = children[0].measure(loose)
+        val end = children[1].measure(loose)
+        val width = constraints.maxWidth
+        val gap = 4.dp.roundToPx()
+        val minStart = start.width + gap
+        val maxEnd = (width - end.width - gap).coerceAtLeast(minStart)
+        val label = children[2].measure(loose.copy(maxWidth = (maxEnd - minStart).coerceAtLeast(0)))
+        val height = maxOf(constraints.minHeight, start.height, end.height, label.height)
+        layout(width, height) {
+            start.placeRelative(0, (height - start.height) / 2)
+            end.placeRelative(width - end.width, (height - end.height) / 2)
+            val idealX = (width - label.width) / 2
+            val clampedX = idealX.coerceIn(minStart, (maxEnd - label.width).coerceAtLeast(minStart))
+            label.placeRelative(clampedX, (height - label.height) / 2)
         }
     }
 }

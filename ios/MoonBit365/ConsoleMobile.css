@@ -284,7 +284,7 @@ html[data-ios-transfer-glass="shown"] dialog[data-seekmoon-transfer]:modal {
     html[data-ios-file-glass] .content.panel-open > main { visibility: hidden; }
     .content > .editor.native-document { transition: none; }
     html[data-document-toolbar] .content.panel-open > .editor.native-document {
-        top: var(--document-toolbar-height);
+        top: var(--document-toolbar-height, 56px);
         background: var(--color-bg-canvas);
     }
 }
@@ -294,7 +294,7 @@ html[data-ios-transfer-glass="shown"] dialog[data-seekmoon-transfer]:modal {
 }
 :root[data-seekmoon-mobile-shell~="workspacePanel"] .content > .editor {
     position: fixed;
-    inset: var(--workspace-toolbar-height, var(--document-toolbar-height, 0px)) 0 0 0;
+    inset: var(--workspace-toolbar-height, var(--document-toolbar-height, 56px)) 0 0 0;
     z-index: var(--z-editor-overlay);
     border-left: 0;
     background: var(--color-bg-canvas);

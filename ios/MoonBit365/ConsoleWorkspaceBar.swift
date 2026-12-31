@@ -3,6 +3,9 @@ import UIKit
 
 struct ConsoleWorkspacePanel: Decodable {
     typealias Control = ConsoleSettings.Control
+    enum Section: String, Decodable, Equatable {
+        case files, changes, search, github, jobs, workflows, file, diff
+    }
     struct Search: Decodable, Equatable {
         let id, placeholder, value: String
         let submit: Control
@@ -39,7 +42,7 @@ struct ConsoleWorkspacePanel: Decodable {
     }
 
     let token, title: String
-    let section: String?
+    let section: Section?
     let badge: String?
     let close: Control
     let launcher: [Control]
@@ -53,7 +56,7 @@ struct ConsoleWorkspacePanel: Decodable {
         let decodedToken = try container.decode(String.self, forKey: .token)
         token = decodedToken
         title = try container.decode(String.self, forKey: .title)
-        section = try container.decodeIfPresent(String.self, forKey: .section)
+        section = try container.decodeIfPresent(Section.self, forKey: .section)
         let rawBadge = try container.decodeIfPresent(String.self, forKey: .badge)
         badge = rawBadge?.isEmpty == true ? nil : rawBadge
         close = try container.decode(Control.self, forKey: .close)
@@ -66,13 +69,13 @@ struct ConsoleWorkspacePanel: Decodable {
     }
 
     var activeSection: String {
-        section ?? launcher.first(where: \.isSelected)?.id ?? "files"
+        section?.rawValue ?? launcher.first(where: \.isSelected)?.id ?? "files"
     }
 
     static func rendersNativeBody(for page: String?) -> Bool {
         switch page {
-        case "file", "diff": false
-        default: true
+        case "files", "changes", "search", "github", "jobs", "workflows": true
+        default: false
         }
     }
 }
@@ -200,6 +203,20 @@ struct ConsoleWorkspacePanel: Decodable {
 
     override var intrinsicContentSize: CGSize {
         CGSize(width: UIView.noIntrinsicMetric, height: isHidden ? 0 : Self.barHeight)
+    }
+
+    func resetQueue() {
+        queue.reset()
+        searchField.resignFirstResponder()
+    }
+
+    func perform(_ id: String) {
+        searchField.resignFirstResponder()
+        queue.enqueue(id)
+    }
+
+    func edit(_ id: String, value: String) {
+        queue.enqueue(id, value: value)
     }
 
     func apply(_ next: ConsoleWorkspacePanel?, documentBarVisible: Bool) {

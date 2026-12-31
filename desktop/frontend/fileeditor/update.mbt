@@ -1734,6 +1734,9 @@ fn changes_live(state : State, ctx : Ctx) -> Bool {
   if changes_visible(state, ctx) {
     return true
   }
+  if @mobile_shell.owns(WorkspacePanel) && ctx.panel_open {
+    return true
+  }
   for _, doc in state.docs {
     if doc.review is Some(_) {
       return true

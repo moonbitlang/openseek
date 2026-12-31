@@ -28,7 +28,6 @@ import WebKit
     private var chatHeader: ChatHeaderMenu?
     private var workspacePanel: ConsoleWorkspacePanel?
     private var workspaceBody: UIHostingController<ConsoleWorkspaceBody>?
-    private var workspaceQueue = ConsoleFormQueue()
     private weak var workspaceConfirmationAlert: UIAlertController?
     private var presentedConfirmation: (token: String, dialog: ConsoleWorkspacePanel.Confirmation)?
     private var hostedGlass: ConsoleHostedGlass?
@@ -259,7 +258,7 @@ private extension ConsoleNavigation {
     func clearPresentationControls() {
         parent?.documentBar.apply(nil)
         workspacePanel = nil
-        workspaceQueue = ConsoleFormQueue()
+        parent?.workspaceBar.resetQueue()
         parent?.workspaceBar.apply(nil, documentBarVisible: false)
         hideWorkspaceBody()
         dismissWorkspaceConfirmation()
@@ -497,21 +496,25 @@ extension ConsoleNavigation {
         let size = ConsoleNavigator.headerButtonSize
         let inset: CGFloat = 16
         let topY = (ConsoleDocumentBar.barHeight - size) / 2
-        let frame = CGRect(x: inset, y: topY, width: size, height: size)
+        let rtl = web.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func mirror(_ rect: CGRect) -> CGRect {
+            rtl ? CGRect(x: web.bounds.width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height) : rect
+        }
+        let frame = mirror(CGRect(x: inset, y: topY, width: size, height: size))
         menuButton?.frame = web.convert(frame, to: menuButton?.superview)
         if hasWorkspace {
-            let slotWidth = size - 2
+            let slotWidth = size
             let capsuleWidth = slotWidth * 2
             let capsuleX = max(inset + size + 8, web.bounds.width - inset - capsuleWidth)
-            let capsuleFrame = CGRect(x: capsuleX, y: topY, width: capsuleWidth, height: size)
-            let workspaceFrame = CGRect(x: capsuleX, y: topY, width: slotWidth, height: size)
-            let actionsFrame = CGRect(x: capsuleX + slotWidth, y: topY, width: slotWidth, height: size)
+            let capsuleFrame = mirror(CGRect(x: capsuleX, y: topY, width: capsuleWidth, height: size))
+            let workspaceFrame = mirror(CGRect(x: capsuleX, y: topY, width: slotWidth, height: size))
+            let actionsFrame = mirror(CGRect(x: capsuleX + slotWidth, y: topY, width: slotWidth, height: size))
             chatHeaderBackdrop?.frame = web.convert(capsuleFrame, to: chatHeaderBackdrop?.superview)
             chatWorkspaceButton?.frame = web.convert(workspaceFrame, to: chatWorkspaceButton?.superview)
             chatActionsButton?.frame = web.convert(actionsFrame, to: chatActionsButton?.superview)
         } else {
             let actionsX = max(inset + size + 8, web.bounds.width - inset - size)
-            let actionsFrame = CGRect(x: actionsX, y: topY, width: size, height: size)
+            let actionsFrame = mirror(CGRect(x: actionsX, y: topY, width: size, height: size))
             chatHeaderBackdrop?.frame = web.convert(actionsFrame, to: chatHeaderBackdrop?.superview)
             chatActionsButton?.frame = web.convert(actionsFrame, to: chatActionsButton?.superview)
         }
@@ -603,7 +606,6 @@ extension ConsoleNavigation {
         case "panel": UIImage(systemName: "folder")
         case "overview": UIImage(systemName: "clock")
         case "export": UIImage(systemName: "square.and.arrow.up")
-        case "terminal": UIImage(systemName: "terminal")
         default: nil
         }
     }
@@ -635,7 +637,7 @@ extension ConsoleNavigation {
     private func setWorkspacePanel(_ next: ConsoleWorkspacePanel?) {
         workspacePanel = next
         if next == nil {
-            workspaceQueue = ConsoleFormQueue()
+            parent?.workspaceBar.resetQueue()
         }
         parent?.workspaceBar.isInteractive = presentation?.isWebOverlay != true && next?.confirmation == nil
         parent?.workspaceBar.apply(next, documentBarVisible: parent?.documentBar.isHidden == false)
@@ -643,22 +645,14 @@ extension ConsoleNavigation {
         showWorkspaceConfirmation()
     }
 
-    private func configureWorkspaceQueue(scope: String) {
-        workspaceQueue.submit = { [weak self] id, value, done in
-            guard let self, self.presentation?.presentationId == scope,
-                  let activeToken = self.workspacePanel?.token else { done(false); return }
-            self.sendControl(.workspacePanel, token: activeToken, id: id, value: value, completion: done)
-        }
-    }
-
     private func workspaceToolForm(panel: ConsoleWorkspacePanel, scope: String) -> ConsoleToolForm? {
         guard let page = panel.contentPage else { return nil }
         return ConsoleToolForm(page: page, domain: .workspacePanel, perform: { [weak self] id in
-            guard let self, self.workspacePanel?.token == panel.token else { return }
-            self.workspaceQueue.enqueue(id)
+            guard let self, self.presentation?.presentationId == scope, self.workspacePanel != nil else { return }
+            self.parent?.workspaceBar.perform(id)
         }, edit: { [weak self] id, value in
-            guard let self, self.presentation?.presentationId == scope else { return }
-            self.workspaceQueue.enqueue(id, value: value)
+            guard let self, self.presentation?.presentationId == scope, self.workspacePanel != nil else { return }
+            self.parent?.workspaceBar.edit(id, value: value)
         })
     }
 
@@ -680,14 +674,12 @@ extension ConsoleNavigation {
             hideWorkspaceBody()
             return
         }
-        configureWorkspaceQueue(scope: scope)
         let body = ConsoleWorkspaceBody(
             list: panel.list,
             content: workspaceToolForm(panel: panel, scope: scope),
             perform: { [weak self] id in
-                guard let self, self.workspacePanel?.token == panel.token else { return }
-                self.parent?.workspaceBar.endEditing(true)
-                self.workspaceQueue.enqueue(id)
+                guard let self, self.presentation?.presentationId == scope, self.workspacePanel != nil else { return }
+                self.parent?.workspaceBar.perform(id)
             }
         )
         if let workspaceBody {

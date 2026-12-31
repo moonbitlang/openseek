@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -395,10 +394,10 @@ private fun WorkspaceListRowItem(
         when {
             row.loading -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
             row.disclosure == "expanded" -> Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
+                painter = painterResource(R.drawable.ic_chevron_down),
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,
-                modifier = Modifier.size(18.dp).rotate(90f),
+                modifier = Modifier.size(18.dp),
             )
             row.disclosure == "collapsed" || row.disclosure == "chevron" -> Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
@@ -413,8 +412,9 @@ private fun WorkspaceListRowItem(
 @Composable
 private fun WorkspaceRowStatusBadge(text: String, tone: String?) {
     val colors = MaterialTheme.colorScheme
+    val success = ConsoleTheme.colors.success
     val (bg, fg) = when (tone) {
-        "added" -> Color(0x1F1E8E3E) to Color(0xFF1E8E3E)
+        "added" -> success.copy(alpha = 0.15f) to success
         "deleted" -> colors.errorContainer to colors.error
         "modified" -> colors.secondaryContainer to colors.primary
         else -> colors.surfaceContainerHigh to colors.onSurfaceVariant
@@ -611,7 +611,7 @@ internal fun WorkspaceSectionSwitcher(
             modifier = Modifier
                 .clip(CircleShape)
                 .clickable(enabled = enabled, role = Role.Button) { expanded = true }
-                .heightIn(min = 40.dp)
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -628,10 +628,10 @@ internal fun WorkspaceSectionSwitcher(
                 WorkspaceBadgePill(displayBadge)
             }
             Icon(
-                painter = painterResource(R.drawable.ic_chevron_right),
+                painter = painterResource(R.drawable.ic_chevron_down),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp).rotate(90f),
+                modifier = Modifier.size(16.dp),
             )
         }
         ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }) {

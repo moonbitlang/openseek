@@ -130,26 +130,37 @@
   font-display: block;
 }
 
-/* A host sets this only after mounting the native single-row document bar.
-   Keep the document, PDF recovery UI, and Excel cell-copy strip mounted while
-   hiding every desktop tab strip, breadcrumb row, duplicate toolbar, and
-   sidebars (thumbnail/outline/slide rails). */
-html[data-document-toolbar] .panel-open:has(> .editor.native-document)
+/* A host sets `data-document-toolbar` after mounting the native single-row
+   document bar; `workspacePanel` hosts also match synchronously from page
+   boot so opening a file never flashes desktop chrome during async bridge
+   round-trips. Keep the document, PDF recovery UI, and Excel cell-copy strip
+   mounted while hiding every desktop tab strip, breadcrumb row, duplicate
+   toolbar, and sidebars (thumbnail/outline/slide rails). */
+:is(html[data-document-toolbar], :root[data-seekmoon-mobile-shell~="workspacePanel"])
+  .panel-open:has(> .editor.native-document)
   :is(.editor-tabsbar, .right-panel-toggle, .office-render-warning, .office-font-substitutions),
-html[data-document-toolbar] .native-document :is(.office-page-rail, .office-slide-rail),
-html[data-document-toolbar] .native-document .viewer-breadcrumb:not(:has(.pdf-unsaved-text, .excel-copy-controls, .github-review-status)),
-html[data-document-toolbar] .native-document .viewer-breadcrumb > :not(.pdf-unsaved-text, .office-command-row, .github-review-status),
-html[data-document-toolbar] .native-document .office-command-row:not(:has(.excel-copy-controls)),
-html[data-document-toolbar] .native-document .office-command-row > .pdf-viewer-toolbar,
-html[data-document-toolbar] .native-document .office-viewer-toolbar > :not(.excel-copy-controls) {
+:is(html[data-document-toolbar], :root[data-seekmoon-mobile-shell~="workspacePanel"])
+  .native-document :is(.office-page-rail, .office-slide-rail),
+:is(html[data-document-toolbar], :root[data-seekmoon-mobile-shell~="workspacePanel"])
+  .native-document .viewer-breadcrumb:not(:has(.pdf-unsaved-text, .excel-copy-controls, .github-review-status)),
+:is(html[data-document-toolbar], :root[data-seekmoon-mobile-shell~="workspacePanel"])
+  .native-document .viewer-breadcrumb > :not(.pdf-unsaved-text, .office-command-row, .github-review-status),
+:is(html[data-document-toolbar], :root[data-seekmoon-mobile-shell~="workspacePanel"])
+  .native-document .office-command-row:not(:has(.excel-copy-controls)),
+:is(html[data-document-toolbar], :root[data-seekmoon-mobile-shell~="workspacePanel"])
+  .native-document .office-command-row > .pdf-viewer-toolbar,
+:is(html[data-document-toolbar], :root[data-seekmoon-mobile-shell~="workspacePanel"])
+  .native-document .office-viewer-toolbar > :not(.excel-copy-controls) {
   display: none !important;
 }
 
-html[data-document-toolbar] .native-document .office-presentation-layout {
+:is(html[data-document-toolbar], :root[data-seekmoon-mobile-shell~="workspacePanel"])
+  .native-document .office-presentation-layout {
   grid-template-columns: minmax(0, 1fr) !important;
 }
 
-html[data-document-toolbar] .native-document .office-presentation-layout > :is(.office-viewer-surface, .office-notes-drawer) {
+:is(html[data-document-toolbar], :root[data-seekmoon-mobile-shell~="workspacePanel"])
+  .native-document .office-presentation-layout > :is(.office-viewer-surface, .office-notes-drawer) {
   grid-column: 1 !important;
 }
 

@@ -116,7 +116,11 @@ fn NativeChatHeader::subscription(
       unload: _ => {
         token = None
         stop()
-        publish(Json::null())
+        if pending_presentation_paint.val {
+          deferred_surface_refreshes.push(() => publish(Json::null()))
+        } else {
+          publish(Json::null())
+        }
       },
       update_tagger: payload => {
         if payload is NativeChatHeaderSub(next) && next != current {

@@ -1796,6 +1796,13 @@ private let pageFixtureHTML = """
 
         bar.setDocumentBarVisible(true)
         XCTAssertTrue(bar.isHidden)
+        XCTAssertFalse(ConsoleWorkspacePanel.rendersNativeBody(for: "terminal"))
+        let invalidPayload = Data("""
+            {"token":"ws-bad","title":"Terminal","section":"terminal",
+             "close":{"id":"close","label":"Close","enabled":true,"kind":"button"},
+             "launcher":[],"search":null,"content":[],"confirmation":null}
+            """.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(ConsoleWorkspacePanel.self, from: invalidPayload))
     }
 
     func testPackagedChatOpensWorkspacePanelSwitchesSearchAndReturnsToChat() async throws {

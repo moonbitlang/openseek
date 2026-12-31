@@ -583,9 +583,19 @@ fn viewer_notice(
             TabLoading => ui(locale, LoadingFile)
             TabLoaded(..) | TabOffice(..) | TabImage(..) => ""
           }
-        None => ""
+        None =>
+          if @mobile_shell.owns(WorkspacePanel) {
+            ui(locale, LoadingFile)
+          } else {
+            ""
+          }
       }
-    None => ui(locale, PickerPrompt(state.explorer_mode))
+    None =>
+      if @mobile_shell.owns(WorkspacePanel) {
+        ""
+      } else {
+        ui(locale, PickerPrompt(state.explorer_mode))
+      }
   }
   let content = [@html.span(text)]
   let preview = state.large_preview_file(ctx)
@@ -697,24 +707,15 @@ fn tree_pane(
         ]
       ExplorerSearch =>
         match ctx.search_input() {
-          Some(input) => {
-            let content_view = state.search.explorer_view(
-              locale~,
-              input,
-              dispatch.map(msg => Search(msg)),
-              (path, range) => dispatch(SearchMatchSelected(path~, range~)),
-            )
-            if @mobile_shell.owns(WorkspacePanel) {
-              let file_matches = mobile_search_file_matches(
+          Some(input) =>
+            [
+              state.search.explorer_view(
                 locale~,
-                dispatch,
-                state,
-              )
-              [file_matches, content_view]
-            } else {
-              [content_view]
-            }
-          }
+                input,
+                dispatch.map(msg => Search(msg)),
+                (path, range) => dispatch(SearchMatchSelected(path~, range~)),
+              ),
+            ]
           None => []
         }
     }
@@ -800,95 +801,6 @@ fn tree_pane(
         },
         visible_error.unwrap_or(""),
       ),
-    ],
-  )
-}
-
-///|
-fn mobile_search_candidate_files(state : State) -> Array[@pathx.Relative] {
-  match state.index {
-    IndexReady(files~, ..) => files
-    _ => {
-      let seen : Map[String, Bool] = Map([])
-      let collected : Array[@pathx.Relative] = []
-      for _, entries in state.children {
-        for entry in entries {
-          if !entry.is_dir && !seen.contains(entry.path.0) {
-            seen[entry.path.0] = true
-            collected.push(entry.path)
-          }
-        }
-      }
-      collected
-    }
-  }
-}
-
-///|
-fn mobile_file_split(path : String) -> (String, String) {
-  match [..path.split("/")] {
-    [] => (path, "")
-    [last] => (last.to_owned(), "")
-    [.. parents, last] =>
-      (last.to_owned(), parents.map(p => p.to_owned()).join("/"))
-  }
-}
-
-///|
-fn mobile_search_file_matches(
-  locale~ : @i18n.Locale,
-  dispatch : @cmd.Emit[Msg],
-  state : State,
-) -> @html.Html {
-  let needle = state.search.query().trim().to_owned().to_lower()
-  guard !needle.is_empty() else { return @html.nothing }
-  let prefix_hits : Array[(@pathx.Relative, String, String)] = []
-  let other_hits : Array[(@pathx.Relative, String, String)] = []
-  for rel in mobile_search_candidate_files(state) {
-    let lower_path = rel.0.to_lower()
-    if lower_path.contains(needle) {
-      let (name, parent) = mobile_file_split(rel.0)
-      if name.to_lower().has_prefix(needle) {
-        prefix_hits.push((rel, name, parent))
-      } else {
-        other_hits.push((rel, name, parent))
-      }
-    }
-  }
-  let matches : Array[(@pathx.Relative, String, String)] = []
-  for item in prefix_hits {
-    if matches.length() >= 30 {
-      break
-    }
-    matches.push(item)
-  }
-  for item in other_hits {
-    if matches.length() >= 30 {
-      break
-    }
-    matches.push(item)
-  }
-  guard !matches.is_empty() else { return @html.nothing }
-  @html.div(
-    class="mobile-search-files",
-    [
-      @html.div(class="search-summary", ui(locale, FilesLabel)),
-      ..matches.map(item => {
-        let (rel, name, parent) = item
-        @html.button(
-          class="mobile-search-file-row",
-          on_click=dispatch(FileSelected(path=rel, name~)),
-          [
-            workspace_file_icon(name, class="tree-entry-icon"),
-            @html.span(class="search-file-name", name),
-            if parent.is_empty() {
-              @html.nothing
-            } else {
-              @html.span(class="search-file-parent", parent)
-            },
-          ],
-        )
-      }),
     ],
   )
 }

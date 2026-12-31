@@ -304,66 +304,71 @@ struct ConsoleDocument: Decodable {
         let size = Self.controlHeight
         let topY = (Self.barHeight - size) / 2
         let width = bounds.width
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func mirror(_ rect: CGRect) -> CGRect {
+            rtl ? CGRect(x: width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height) : rect
+        }
 
         if mode == .searching, document?.tools?.search != nil {
             let doneX = max(inset, width - inset - size)
-            doneSearchButton.frame = CGRect(x: doneX, y: topY, width: size, height: size)
+            doneSearchButton.frame = mirror(CGRect(x: doneX, y: topY, width: size, height: size))
 
-            let slotWidth: CGFloat = 40
+            let slotWidth = size
             let stepWidth = slotWidth * 2
             let stepX = max(inset, doneX - 8 - stepWidth)
-            stepBackdrop.frame = CGRect(x: stepX, y: topY, width: stepWidth, height: size)
-            previousMatchButton.frame = CGRect(x: stepX, y: topY, width: slotWidth, height: size)
-            nextMatchButton.frame = CGRect(x: stepX + slotWidth, y: topY, width: slotWidth, height: size)
+            stepBackdrop.frame = mirror(CGRect(x: stepX, y: topY, width: stepWidth, height: size))
+            previousMatchButton.frame = mirror(CGRect(x: stepX, y: topY, width: slotWidth, height: size))
+            nextMatchButton.frame = mirror(CGRect(x: stepX + slotWidth, y: topY, width: slotWidth, height: size))
 
             let searchWidth = max(0, stepX - 8 - inset)
-            searchBackdrop.frame = CGRect(x: inset, y: topY, width: searchWidth, height: size)
+            searchBackdrop.frame = mirror(CGRect(x: inset, y: topY, width: searchWidth, height: size))
             let countText = count.text ?? ""
             let countWidth: CGFloat = countText.isEmpty ? 0 : min(52, ceil(count.sizeThatFits(CGSize(width: 80, height: size)).width) + 4)
-            count.frame = CGRect(
+            count.frame = mirror(CGRect(
                 x: inset + max(0, searchWidth - 12 - countWidth),
                 y: topY,
                 width: countWidth,
                 height: size
-            )
+            ))
             let fieldTrailing = countWidth > 0 ? countWidth + 14 : 6
-            field.frame = CGRect(
+            field.frame = mirror(CGRect(
                 x: inset + 6,
                 y: topY + (size - 36) / 2,
                 width: max(0, searchWidth - 6 - fieldTrailing),
                 height: 36
-            )
+            ))
             return
         }
 
-        closeButton.frame = CGRect(x: inset, y: topY, width: size, height: size)
+        let closeLogical = CGRect(x: inset, y: topY, width: size, height: size)
+        closeButton.frame = mirror(closeLogical)
         var trailingMinX = width - inset
 
         if !loadingIndicator.isHidden {
-            let slotX = max(closeButton.frame.maxX + 8, width - inset - size)
-            loadingIndicator.frame = CGRect(x: slotX, y: topY, width: size, height: size)
+            let slotX = max(closeLogical.maxX + 8, width - inset - size)
+            loadingIndicator.frame = mirror(CGRect(x: slotX, y: topY, width: size, height: size))
             trailingMinX = slotX
         } else if !searchButton.isHidden && !moreButton.isHidden {
-            let slotWidth = size - 2
+            let slotWidth = size
             let capsuleWidth = slotWidth * 2
-            let capsuleX = max(closeButton.frame.maxX + 8, width - inset - capsuleWidth)
-            trailingBackdrop.frame = CGRect(x: capsuleX, y: topY, width: capsuleWidth, height: size)
-            searchButton.frame = CGRect(x: capsuleX, y: topY, width: slotWidth, height: size)
-            moreButton.frame = CGRect(x: capsuleX + slotWidth, y: topY, width: slotWidth, height: size)
+            let capsuleX = max(closeLogical.maxX + 8, width - inset - capsuleWidth)
+            trailingBackdrop.frame = mirror(CGRect(x: capsuleX, y: topY, width: capsuleWidth, height: size))
+            searchButton.frame = mirror(CGRect(x: capsuleX, y: topY, width: slotWidth, height: size))
+            moreButton.frame = mirror(CGRect(x: capsuleX + slotWidth, y: topY, width: slotWidth, height: size))
             trailingMinX = capsuleX
         } else if !searchButton.isHidden {
-            let buttonX = max(closeButton.frame.maxX + 8, width - inset - size)
-            trailingBackdrop.frame = CGRect(x: buttonX, y: topY, width: size, height: size)
-            searchButton.frame = CGRect(x: buttonX, y: topY, width: size, height: size)
+            let buttonX = max(closeLogical.maxX + 8, width - inset - size)
+            trailingBackdrop.frame = mirror(CGRect(x: buttonX, y: topY, width: size, height: size))
+            searchButton.frame = mirror(CGRect(x: buttonX, y: topY, width: size, height: size))
             trailingMinX = buttonX
         } else if !moreButton.isHidden {
-            let buttonX = max(closeButton.frame.maxX + 8, width - inset - size)
-            trailingBackdrop.frame = CGRect(x: buttonX, y: topY, width: size, height: size)
-            moreButton.frame = CGRect(x: buttonX, y: topY, width: size, height: size)
+            let buttonX = max(closeLogical.maxX + 8, width - inset - size)
+            trailingBackdrop.frame = mirror(CGRect(x: buttonX, y: topY, width: size, height: size))
+            moreButton.frame = mirror(CGRect(x: buttonX, y: topY, width: size, height: size))
             trailingMinX = buttonX
         }
 
-        let minTitleX = closeButton.frame.maxX + 10
+        let minTitleX = closeLogical.maxX + 10
         let maxTitleX = max(minTitleX, trailingMinX - 10)
         let availableWidth = max(0, maxTitleX - minTitleX)
         if !switcherButton.isHidden {
@@ -371,13 +376,13 @@ struct ConsoleDocument: Decodable {
             let clampedWidth = min(naturalWidth, availableWidth)
             let idealX = floor((width - clampedWidth) / 2)
             let finalX = min(max(idealX, minTitleX), max(minTitleX, maxTitleX - clampedWidth))
-            switcherButton.frame = CGRect(x: finalX, y: topY, width: clampedWidth, height: size)
+            switcherButton.frame = mirror(CGRect(x: finalX, y: topY, width: clampedWidth, height: size))
         } else {
             let naturalWidth = ceil(title.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: Self.barHeight)).width)
             let clampedWidth = min(naturalWidth, availableWidth)
             let idealX = floor((width - clampedWidth) / 2)
             let finalX = min(max(idealX, minTitleX), max(minTitleX, maxTitleX - clampedWidth))
-            title.frame = CGRect(x: finalX, y: 0, width: clampedWidth, height: Self.barHeight)
+            title.frame = mirror(CGRect(x: finalX, y: 0, width: clampedWidth, height: Self.barHeight))
         }
     }
 

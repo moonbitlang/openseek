@@ -1,4 +1,34 @@
 ///|
+fn mobile_search_candidate_files(state : State) -> Array[@pathx.Relative] {
+  match state.index {
+    IndexReady(files~, ..) => files
+    _ => {
+      let seen : Map[String, Bool] = Map([])
+      let collected : Array[@pathx.Relative] = []
+      for _, entries in state.children {
+        for entry in entries {
+          if !entry.is_dir && !seen.contains(entry.path.0) {
+            seen[entry.path.0] = true
+            collected.push(entry.path)
+          }
+        }
+      }
+      collected
+    }
+  }
+}
+
+///|
+fn mobile_file_split(path : String) -> (String, String) {
+  match [..path.split("/")] {
+    [] => (path, "")
+    [last] => (last.to_owned(), "")
+    [.. parents, last] =>
+      (last.to_owned(), parents.map(p => p.to_owned()).join("/"))
+  }
+}
+
+///|
 fn mobile_list_text(
   locale : @i18n.Locale,
   en : String,
