@@ -794,87 +794,58 @@ test "the two full-screen pickers never share the screen" {
 }
 
 ///|
-test "a picker message with no picker open is dropped" {
+test "a picker event with no picker open is dropped" {
   let dispatch = test_dispatch()
   let (_, next) = update(
     dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Loaded(
-        channel=Local,
-        location=@project_picker.Location::Directory("/home/u"),
-        entries=[],
-        generation=1,
-      ),
+    ProjectPickerEvent(
+      @project_picker.Event::Picked(seq=1, channel=Local, path="/home/u"),
     ),
     test_model(),
   )
   assert_true(next.project_picker is None)
+  assert_true(next.pending_project_adoption is None)
 }
 
 ///|
-/// Test-only: the request fence currently expected by an open picker.
-fn picker_generation(model : Model) -> Int32 raise {
-  guard model.project_picker is Some(picker) else {
+/// Test-only: the active request sequence currently owned by an open picker.
+fn picker_seq(model : Model) -> Int32 raise {
+  guard model.project_picker is Some(req) else {
     fail("expected an open project picker")
   }
-  picker.request_generation()
+  req.seq
 }
 
 ///|
-test "a failed navigation keeps the listing and pops a toast" {
+test "a failed picker event keeps the open request and pops a toast" {
   let dispatch = test_dispatch()
   let (_, opened) = update(
     dispatch,
     PickProject(@interop.ChannelId::Local),
     test_model(),
   )
-  let (_, loaded) = update(
+  let seq = picker_seq(opened)
+  let (_, failed) = update(
     dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Loaded(
-        channel=Local,
-        location=@project_picker.Location::Directory("/home/u"),
-        entries=["proj"],
-        generation=picker_generation(opened),
+    ProjectPickerEvent(
+      @project_picker.Event::Failed(
+        seq~,
+        message="Cannot open folder: no such directory: /gone",
       ),
     ),
     opened,
   )
-  let (_, failed) = update(
-    dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Failed(
-        channel=Local,
-        message="no such directory: /gone",
-        generation=picker_generation(loaded),
-      ),
-    ),
-    loaded,
-  )
-  guard failed.project_picker is Some(picker) else {
-    fail("picker closed by a failed navigation")
-  }
-  guard loaded.project_picker is Some(before) else {
-    fail("listing never landed")
-  }
-  // A failed navigation keeps the shown listing; the toast carries the
-  // message.
-  assert_true(picker == before)
+  assert_true(failed.project_picker == opened.project_picker)
   inspect(failed.notifications.length(), content="1")
   inspect(
     failed.notifications[0].message.text(English),
     content="Cannot open folder: no such directory: /gone",
   )
-  // A failure answering a superseded navigation stays silent: its toast
-  // would describe a browse the user has already replaced.
+  // A failure from a superseded picker sequence stays silent.
   let (_, stale) = update(
     dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Failed(
-        channel=Local,
-        message="stale",
-        generation=picker_generation(failed) + 1,
-      ),
+    ProjectPickerEvent(
+      @project_picker.Event::Failed(seq=seq + 1, message="stale"),
     ),
     failed,
   )
@@ -889,33 +860,30 @@ test "confirming registers the browsed directory and closes the picker" {
     PickProject(@interop.ChannelId::Local),
     test_model(),
   )
-  let (_, loaded) = update(
+  let seq = picker_seq(opened)
+  // A picked event for another channel or stale seq is ignored.
+  let (_, wrong_channel) = update(
     dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Loaded(
-        channel=Local,
-        location=@project_picker.Location::Directory("/home/u/proj"),
-        entries=[],
-        generation=picker_generation(opened),
+    ProjectPickerEvent(
+      @project_picker.Event::Picked(
+        seq~,
+        channel=Remote("other"),
+        path="/home/u/proj",
       ),
     ),
     opened,
   )
+  assert_true(wrong_channel.project_picker == opened.project_picker)
+  assert_true(wrong_channel.pending_project_adoption is None)
   let (_, confirmed) = update(
     dispatch,
-    ProjectPicker(@project_picker.Msg::Confirm),
-    loaded,
+    ProjectPickerEvent(
+      @project_picker.Event::Picked(seq~, channel=Local, path="/home/u/proj"),
+    ),
+    opened,
   )
   assert_true(confirmed.project_picker is None)
   inspect(confirmed.dev().projects_request_generation, content="0")
-  // Confirming before anything was browsed has nothing to register and
-  // keeps the picker open.
-  let (_, early) = update(
-    dispatch,
-    ProjectPicker(@project_picker.Msg::Confirm),
-    opened,
-  )
-  assert_true(early.project_picker is Some(_))
 }
 
 ///|
@@ -984,30 +952,19 @@ test "a workspace failure pops a toast" {
 test "the add-project chord opens the picker once and never restarts it" {
   let dispatch = test_dispatch()
   let (_, opened) = update(dispatch, AddProjectRequested, test_model())
-  guard opened.project_picker is Some(_) else {
+  guard opened.project_picker is Some(first_req) else {
     fail("chord did not open the picker")
   }
-  let (_, loaded) = update(
-    dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Loaded(
-        channel=Local,
-        location=@project_picker.Location::Directory("/home/u"),
-        entries=["proj"],
-        generation=picker_generation(opened),
-      ),
-    ),
-    opened,
-  )
   // The chord while the picker shows is a no-op: reopening would restart
   // browsing at the home directory underneath the user.
-  let (_, repeated) = update(dispatch, AddProjectRequested, loaded)
-  assert_true(repeated.project_picker == loaded.project_picker)
+  let (_, repeated) = update(dispatch, AddProjectRequested, opened)
+  assert_true(repeated.project_picker == Some(first_req))
+  assert_eq(repeated.project_picker_seq, opened.project_picker_seq)
 }
 
 ///|
-/// Test-only: open the picker on Local, land one listing at `picked`, and
-/// confirm it — the state every adoption scenario starts from.
+/// Test-only: open the picker on Local and confirm `picked` — the state every
+/// adoption scenario starts from.
 fn confirmed_add(
   dispatch : @cmd.Emit[Msg],
   picked : @common.Uri,
@@ -1019,22 +976,16 @@ fn confirmed_add(
     PickProject(@interop.ChannelId::Local),
     test_model(),
   )
-  let (_, loaded) = update(
+  let (_, confirmed) = update(
     dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Loaded(
+    ProjectPickerEvent(
+      @project_picker.Event::Picked(
+        seq=picker_seq(opened),
         channel=Local,
-        location=@project_picker.Location::Directory(requested),
-        entries=[],
-        generation=picker_generation(opened),
+        path=requested,
       ),
     ),
     opened,
-  )
-  let (_, confirmed) = update(
-    dispatch,
-    ProjectPicker(@project_picker.Msg::Confirm),
-    loaded,
   )
   assert_true(confirmed.project_picker is None)
   confirmed
@@ -1280,22 +1231,16 @@ test "a superseded confirm's reply cannot resolve the newer pending" {
     PickProject(@interop.ChannelId::Local),
     confirmed_first,
   )
-  let (_, listed) = update(
+  let (_, confirmed_second) = update(
     dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Loaded(
+    ProjectPickerEvent(
+      @project_picker.Event::Picked(
+        seq=picker_seq(reopened),
         channel=Local,
-        location=@project_picker.Location::Directory(second.path),
-        entries=[],
-        generation=picker_generation(reopened),
+        path=second.path,
       ),
     ),
     reopened,
-  )
-  let (_, confirmed_second) = update(
-    dispatch,
-    ProjectPicker(@project_picker.Msg::Confirm),
-    listed,
   )
   // The first add's reply answers a confirm the user has moved past: it
   // must neither resolve nor clear the second's pending.
@@ -1359,22 +1304,16 @@ test "a resolved add wins over the detach fallback in one snapshot" {
     PickProject(@interop.ChannelId::Local),
     model,
   )
-  let (_, listed) = update(
+  let (_, confirmed) = update(
     dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Loaded(
+    ProjectPickerEvent(
+      @project_picker.Event::Picked(
+        seq=picker_seq(opened),
         channel=Local,
-        location=@project_picker.Location::Directory(picked.path),
-        entries=[],
-        generation=picker_generation(opened),
+        path=picked.path,
       ),
     ),
     opened,
-  )
-  let (_, confirmed) = update(
-    dispatch,
-    ProjectPicker(@project_picker.Msg::Confirm),
-    listed,
   )
   let (_, resolved) = update_dev(
     dispatch,
@@ -1395,40 +1334,46 @@ test "a resolved add wins over the detach fallback in one snapshot" {
 }
 
 ///|
-test "confirm waits for an in-flight navigation" {
+test "stale picker events cannot close or mutate a reopened picker" {
   let dispatch = test_dispatch()
-  let picked = @interop.ChannelId::Local.test_resource("/home/u")
-  let (_, opened) = update(
+  let (_, first) = update(
     dispatch,
     PickProject(@interop.ChannelId::Local),
     test_model(),
   )
-  let (_, loaded) = update(
+  let first_seq = picker_seq(first)
+  let (_, second) = update(
     dispatch,
-    ProjectPicker(
-      @project_picker.Msg::Loaded(
+    PickProject(@interop.ChannelId::Local),
+    first,
+  )
+  let second_seq = picker_seq(second)
+  assert_true(second_seq != first_seq)
+  let (_, after_stale_close) = update(
+    dispatch,
+    ProjectPickerEvent(@project_picker.Event::Closed(seq=first_seq)),
+    second,
+  )
+  assert_true(after_stale_close.project_picker == second.project_picker)
+  let (_, after_stale_pick) = update(
+    dispatch,
+    ProjectPickerEvent(
+      @project_picker.Event::Picked(
+        seq=first_seq,
         channel=Local,
-        location=@project_picker.Location::Directory(picked.path),
-        entries=[],
-        generation=picker_generation(opened),
+        path="/home/u/stale",
       ),
     ),
-    opened,
+    second,
   )
-  // A paste (or folder click) starts a navigation: the shown listing is
-  // stale, so Enter right now must not attach the previous directory.
-  let (_, navigating) = update(
+  assert_true(after_stale_pick.project_picker == second.project_picker)
+  assert_true(after_stale_pick.pending_project_adoption is None)
+  let (_, closed) = update(
     dispatch,
-    ProjectPicker(@project_picker.Msg::Navigate("/home/u/proj")),
-    loaded,
+    ProjectPickerEvent(@project_picker.Event::Closed(seq=second_seq)),
+    second,
   )
-  let (_, held) = update(
-    dispatch,
-    ProjectPicker(@project_picker.Msg::Confirm),
-    navigating,
-  )
-  assert_true(held.project_picker is Some(_))
-  assert_true(held.pending_project_adoption is None)
+  assert_true(closed.project_picker is None)
 }
 
 ///|

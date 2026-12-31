@@ -175,7 +175,7 @@ test "typing a separator after an exact child navigates immediately" {
   assert_eq(navigating.path_draft, Some("/Users/dii/git/"))
 
   let git = "/Users/dii/git"
-  let cancelled = updated(navigating, Escape)
+  let cancelled = updated(navigating, CancelPathEdit)
   assert_false(cancelled.loading)
   assert_eq(cancelled.path_draft, None)
   assert_true(cancelled.generation != navigating.generation)
@@ -358,5 +358,291 @@ test "a failed folder create keeps its name editable" {
   assert_true(
     outcome is Some(Failed(message)) &&
     message == "Cannot create folder: already exists",
+  )
+}
+
+///|
+test "native folder selection only offers confirmed paths and loaded children" {
+  let picker = opened(location=Directory("/C:/code"), entries=["lib"])
+  let form = picker.native_form(English, Some("Cannot open folder"))
+  assert_true(form.resolve("folder:/C:/", None) is Some(Navigate("/C:/")))
+  assert_true(
+    form.resolve("open:/C:/code/lib", None) is Some(Navigate("/C:/code/lib")),
+  )
+  assert_true(form.resolve("open:/missing", None) is None)
+  assert_true(form.resolve("confirm", None) is Some(Confirm))
+  let (_, browsing, _) = picker.handle(emit(), Navigate("/C:/code/lib"))
+  assert_true(
+    browsing.unwrap().native_form(English, None).resolve("confirm", None)
+    is None,
+  )
+  let (_, editing, _) = picker.handle(emit(), EditPath)
+  let path = editing.unwrap().native_form(English, None)
+  assert_true(
+    path.resolve("path", Some("/other")) is Some(PathChanged("/other")),
+  )
+  assert_true(path.resolve("confirm", None) is None)
+  let (_, creating, _) = picker.handle(emit(), BeginCreateFolder)
+  let create = creating.unwrap().native_form(English, None)
+  assert_true(create.resolve("create", None) is None)
+  assert_true(
+    create.resolve("name", Some("new")) is Some(NewFolderNameChanged("new")),
+  )
+}
+
+///|
+test "a picker refuses to confirm before any listing" {
+  let (_, opening) = State::open(@interop.ChannelId::Local, emit())
+  let (_, held, outcome) = State::handle(opening, emit(), Confirm)
+  assert_true(held is Some(_))
+  assert_true(outcome is None)
+}
+
+///|
+test "confirm picks the browsed directory and closes the picker" {
+  let home = "/home/u/proj"
+  let picker = opened(location=Directory(home))
+  let (_, closed, outcome) = State::handle(picker, emit(), Confirm)
+  assert_true(closed is None)
+  assert_true(
+    outcome is Some(Picked(channel, path)) &&
+    channel == @interop.ChannelId::Local &&
+    path == home,
+  )
+}
+
+///|
+test "a listing for another channel is dropped" {
+  let picker = opened(location=Directory("/home/u"), entries=["proj"])
+  let (_, foreign, outcome) = State::handle(
+    picker,
+    emit(),
+    Loaded(
+      channel=@interop.ChannelId::Remote("d_b"),
+      location=Directory("/from-b"),
+      entries=["wrong"],
+      generation=picker.generation,
+    ),
+  )
+  assert_true(outcome is None)
+  guard foreign is Some(state) else {
+    fail("current picker closed by a foreign listing")
+  }
+  assert_true(state == picker)
+}
+
+///|
+test "a stale listing leaves the picker untouched" {
+  let picker = opened(location=Directory("/home/u"), entries=["proj"])
+  let (_, browsing, _) = State::handle(picker, emit(), Navigate("/home/u/proj"))
+  guard browsing is Some(navigating) else {
+    fail("picker closed by navigation")
+  }
+  let (_, stale, outcome) = State::handle(
+    navigating,
+    emit(),
+    Loaded(
+      channel=@interop.ChannelId::Local,
+      location=Directory("/elsewhere"),
+      entries=["wrong"],
+      generation=picker.generation,
+    ),
+  )
+  assert_true(outcome is None)
+  guard stale is Some(state) else { fail("picker closed by a stale listing") }
+  assert_true(state == navigating)
+}
+
+///|
+test "a failed navigation reports the failure and keeps the picker" {
+  let picker = opened(location=Directory("/home/u"), entries=["proj"])
+  let (_, kept, outcome) = State::handle(
+    picker,
+    emit(),
+    Failed(
+      channel=@interop.ChannelId::Local,
+      message="no such directory: /gone",
+      generation=picker.generation,
+    ),
+  )
+  guard kept is Some(state) else {
+    fail("picker closed by a failed navigation")
+  }
+  assert_true(state == picker)
+  assert_true(
+    outcome is Some(Failed(message)) &&
+    message == "Cannot open folder: no such directory: /gone",
+  )
+  let (_, stale, outcome) = State::handle(
+    picker,
+    emit(),
+    Failed(
+      channel=@interop.ChannelId::Local,
+      message="stale",
+      generation=picker.generation + 99,
+    ),
+  )
+  guard stale is Some(state) else { fail("picker closed by a stale failure") }
+  assert_true(state == picker)
+  assert_true(outcome is None)
+}
+
+///|
+test "the Windows drive list refuses a confirm" {
+  let picker = opened(location=DriveList, entries=["C:", "D:"])
+  let (_, held, outcome) = State::handle(picker, emit(), Confirm)
+  assert_true(held is Some(_))
+  assert_true(outcome is None)
+}
+
+///|
+test "close empties the picker slot" {
+  let picker = opened(location=DriveList)
+  let (_, closed, outcome) = State::handle(picker, emit(), Close)
+  assert_true(closed is None)
+  assert_true(outcome is None)
+}
+
+///|
+test "component request sync fences superseded runs and external close stays silent" {
+  let comp_emit : @cmd.Emit[ComponentMsg] = @cmd.Emit(_ => @cmd.none)
+  let bridge = NativeBridge::new()
+  let events : Array[Event] = []
+  let on_event = event => {
+    events.push(event)
+    @cmd.none
+  }
+  let req1 : OpenRequest = { seq: 1, channel: @interop.ChannelId::Local, }
+  let input1 : ComponentInput = {
+    request: Some(req1),
+    locale: English,
+    notice: None,
+  }
+  let (s1, _) = step_component(
+    None,
+    input1,
+    SyncRequest(Some(req1)),
+    comp_emit,
+    on_event,
+    bridge,
+  )
+  guard s1 is Some(first) else { fail("SyncRequest did not open picker") }
+  assert_eq(first.seq, 1)
+  // Repeated sync for the same request is a no-op.
+  let (s1_repeat, _) = step_component(
+    s1,
+    input1,
+    SyncRequest(Some(req1)),
+    comp_emit,
+    on_event,
+    bridge,
+  )
+  assert_true(s1_repeat == s1)
+  // Superseding with a new seq opens a fresh session with a new generation.
+  let req2 : OpenRequest = {
+    seq: 2,
+    channel: @interop.ChannelId::Remote("ssh-b"),
+  }
+  let input2 : ComponentInput = {
+    request: Some(req2),
+    locale: English,
+    notice: None,
+  }
+  let (s2, _) = step_component(
+    s1,
+    input2,
+    SyncRequest(Some(req2)),
+    comp_emit,
+    on_event,
+    bridge,
+  )
+  guard s2 is Some(second) else {
+    fail("superseding SyncRequest closed picker")
+  }
+  assert_eq(second.seq, 2)
+  assert_true(second.generation != first.generation)
+  // Stale reply from run 1 is ignored on run 2.
+  let (after_stale, _) = step_component(
+    s2,
+    input2,
+    Picker(
+      Loaded(
+        channel=@interop.ChannelId::Local,
+        location=Directory("/old"),
+        entries=[],
+        generation=first.generation,
+      ),
+    ),
+    comp_emit,
+    on_event,
+    bridge,
+  )
+  assert_true(after_stale == s2)
+  // A Picker message arriving after external request cleared is ignored.
+  let closed_input : ComponentInput = {
+    request: None,
+    locale: English,
+    notice: None,
+  }
+  let (fenced, _) = step_component(
+    s2,
+    closed_input,
+    Picker(Close),
+    comp_emit,
+    on_event,
+    bridge,
+  )
+  assert_true(fenced == s2)
+  assert_true(events.is_empty())
+  // External SyncRequest(None) clears state without emitting Closed.
+  let (cleared, _) = step_component(
+    s2,
+    closed_input,
+    SyncRequest(None),
+    comp_emit,
+    on_event,
+    bridge,
+  )
+  assert_true(cleared is None)
+  assert_true(events.is_empty())
+  // Confirming on an active run closes state and emits Picked with matching seq.
+  let (s2_loaded, _) = step_component(
+    s2,
+    input2,
+    Picker(
+      Loaded(
+        channel=req2.channel,
+        location=Directory("/srv/app"),
+        entries=[],
+        generation=second.generation,
+      ),
+    ),
+    comp_emit,
+    on_event,
+    bridge,
+  )
+  // Native notice/locale refreshes keep picker state and generation untouched.
+  let (s2_refreshed, _) = step_component(
+    s2_loaded,
+    { ..input2, locale: SimplifiedChinese, notice: Some("err"), },
+    RefreshNative,
+    comp_emit,
+    on_event,
+    bridge,
+  )
+  assert_true(s2_refreshed == s2_loaded)
+  assert_true(events.is_empty())
+  let (s2_confirmed, _) = step_component(
+    s2_loaded,
+    input2,
+    Picker(Confirm),
+    comp_emit,
+    on_event,
+    bridge,
+  )
+  assert_true(s2_confirmed is None)
+  assert_eq(events.length(), 1)
+  assert_true(
+    events[0] is Picked(seq=2, channel=Remote("ssh-b"), path="/srv/app"),
   )
 }

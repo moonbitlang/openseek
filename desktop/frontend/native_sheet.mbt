@@ -1,7 +1,6 @@
 ///|
 #derive(Eq)
 priv enum NativeSheet {
-  Project(@project_picker.State, String?)
   Github(GithubPicker, @connectors.State, Int32)
   Import(@session_import.Model, allow_share~ : Bool)
   Export(@export_dialog.Model, file~ : Bool, allow_share~ : Bool)
@@ -12,14 +11,6 @@ priv enum NativeSheet {
 
 ///|
 fn Model::native_sheet(self : Model) -> NativeSheet? {
-  if @mobile_shell.owns(ProjectPicker) && self.project_picker is Some(picker) {
-    return Some(
-      Project(
-        picker,
-        self.notifications.last().map(note => note.message.text(self.locale)),
-      ),
-    )
-  }
   if @mobile_shell.owns(Transfers) {
     if self.github_import is Some(picker) && picker.native_open {
       return Some(Github(picker, self.cloud_connectors, self.cloud.epoch))
@@ -66,7 +57,6 @@ fn Model::native_sheet(self : Model) -> NativeSheet? {
 fn NativeSheet::presentation(self : NativeSheet) -> (String, String?) {
   match self {
     Github(_, _, _) => ("transfers", Some("github"))
-    Project(_, _) => ("projectPicker", None)
     Import(_, ..) => ("transfers", Some("import"))
     Export(_, file~, ..) =>
       ("transfers", Some(if file { "file" } else { "export" }))
@@ -84,7 +74,6 @@ fn NativeSheet::endpoint(
     Github(_, _, _) | Import(_, ..) | Export(_, ..) =>
       ("native-transfers", @mobile_shell.transfers)
     Setup(_) => ("native-api-setup", @mobile_shell.api_setup)
-    Project(_, _) => ("native-project-picker", @mobile_shell.project_picker)
     AddDevice(_) | RemoveDevice(_, _) =>
       ("native-device-dialogs", @mobile_shell.device_dialogs)
   }
@@ -97,8 +86,6 @@ fn NativeSheet::form(
 ) -> @mobile_shell.Form[Msg] {
   let form : @mobile_shell.Form[Msg] = @mobile_shell.Form::new()
   match self {
-    Project(picker, notice) =>
-      return picker.native_form(locale, notice).map(msg => ProjectPicker(msg))
     Github(picker, connectors, epoch) =>
       return picker.native_form(locale, connectors, epoch)
     Import(page, allow_share~) =>

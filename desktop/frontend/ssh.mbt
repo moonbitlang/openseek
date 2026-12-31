@@ -207,9 +207,7 @@ fn forget_ssh(
     ..model.clear_pending_ssh_open(id),
     devices: model.devices.filter(dev => dev.channel != channel),
     conversations: model.conversations.filter(conv => conv.device != channel),
-    project_picker: model.project_picker.filter(picker => {
-      picker.channel() != channel
-    }),
+    project_picker: model.project_picker.filter(req => req.channel != channel),
     pending_project_adoption: model.pending_project_adoption.filter(pending => {
       pending.host() != Some(channel)
     }),
@@ -306,6 +304,17 @@ fn update_ssh_event(
       }
     }
     PickProjectCancelled => (@cmd.none, model.clear_pending_ssh_pick())
+  }
+}
+
+///|
+/// The host channel currently in the user's foreground for SSH reconnect
+/// authentication prompts: an open project picker takes precedence over the
+/// underlying conversation focus without mutating `model.focused`.
+fn Model::ssh_foreground_channel(self : Model) -> @interop.ChannelId {
+  match self.project_picker {
+    Some(req) => req.channel
+    None => self.focused
   }
 }
 

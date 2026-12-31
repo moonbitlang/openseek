@@ -15,7 +15,10 @@ fn Model::mobile_presentation(
   let inline = @mobile_shell.owns(InlineSurfaces)
   let workspace = @mobile_shell.owns(WorkspacePanel) &&
     self.file_panel_visible()
-  let (kind, page) = if self.native_sheet() is Some(sheet) {
+  let (kind, page) = if @mobile_shell.owns(ProjectPicker) &&
+    self.project_picker is Some(_) {
+    ("projectPicker", None)
+  } else if self.native_sheet() is Some(sheet) {
     sheet.presentation()
   } else if !self.native_toolbar_uncovered() {
     ("web", None)
