@@ -18,7 +18,7 @@ authorization URL.
 
 The `moonbitlang/moonbit365_workspace/github/types` package contains the shared data types and their JSON codecs for native, Wasm and JS callers.
 
-For concurrent workspaces with separate logins, pass a complete child environment to `pull_request_checks_batch(cwd, urls, env~)`. Its `PATH` selects the `gh` executable, and `HOME` or `GH_CONFIG_DIR` selects its configuration. Batch and paginated lookups use the same environment. Omit `env` to use the host's normal executable discovery and login.
+Both batch and paginated lookups in `pull_request_checks_batch(cwd, urls)` use the host process's `gh` executable and login. To use a separate login, run the query in a process with its own `HOME` or `GH_CONFIG_DIR`.
 
 The host supplies Git and `gh` and manages authentication. The package uses the current `gh` login. Callers own session lookup, review drafts, polling and notifications.
 
