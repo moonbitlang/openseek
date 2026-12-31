@@ -68,10 +68,10 @@ pub(all) enum Msg {
 pub const ManifestPath : String = "/desktop/releases/latest.json"
 
 ///|
-const DialogId : String = "download-dialog"
+pub const DialogId : String = "download-dialog"
 
 ///|
-const AddDeviceDialogId : String = "add-device-dialog"
+pub const AddDeviceDialogId : String = "add-device-dialog"
 
 ///|
 /// The public release page is available to both installed and browser clients.
@@ -88,8 +88,14 @@ pub fn Model::load(fetch : @cmd.Cmd) -> (@cmd.Cmd, Model) {
 }
 
 ///|
+/// Ensure the release manifest is loaded when opening a downloads dialog:
+/// reuse a loaded or in-flight manifest, and fetch or retry one that is idle
+/// or could not be read so at most one request is ever in flight.
 pub fn Model::open(self : Model, fetch : @cmd.Cmd) -> (@cmd.Cmd, Model) {
-  self.open_dialog(DialogId, fetch)
+  match self {
+    Ready(..) | Loading => (@cmd.none, self)
+    Idle | Unavailable => (fetch, Loading)
+  }
 }
 
 ///|
@@ -99,28 +105,9 @@ pub fn Model::open_add_device(
   include_downloads~ : Bool,
 ) -> (@cmd.Cmd, Model) {
   if !include_downloads {
-    return (@dialog.show(AddDeviceDialogId), self)
+    return (@cmd.none, self)
   }
-  self.open_dialog(AddDeviceDialogId, fetch)
-}
-
-///|
-/// Either dialog reuses a loaded or loading manifest and retries one that
-/// never loaded or could not be read, so at most one fetch is ever in flight.
-fn Model::open_dialog(
-  self : Model,
-  id : String,
-  fetch : @cmd.Cmd,
-) -> (@cmd.Cmd, Model) {
-  let show = if id == AddDeviceDialogId && @mobile_shell.owns(DeviceDialogs) {
-    @cmd.none
-  } else {
-    @dialog.show(id)
-  }
-  match self {
-    Ready(..) | Loading => (show, self)
-    Idle | Unavailable => (@cmd.batch([show, fetch]), Loading)
-  }
+  self.open(fetch)
 }
 
 ///|

@@ -1728,12 +1728,51 @@ fn main {
     let cloud_project_editor_html = memo(
       cloud_project_editor_modal(state, locale, emit),
     )
-    let overlays_tail = shortcuts.map4(
+    let downloads_model = state.map(model => model.downloads)
+    let downloads_html = memo(
+      @downloads.dialog_component(
+        open=state.map(model => {
+          model.show_app_downloads() && model.downloads_open
+        }),
+        model=downloads_model,
+        locale~,
+        on_close=emit(CloseDownloads),
+        on_open_sub=close => {
+          @dismiss.on_back("downloads-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
+    let add_device_html = memo(
+      @downloads.add_device_component(
+        open=state.map(model => model.adding_device),
+        model=downloads_model,
+        locale~,
+        include_downloads=state.map(model => !model.is_domestic_web()),
+        on_close=emit(CloseAddDevice),
+        on_open_sub=close => {
+          @dismiss.on_back("add-device-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
+    let downloads_overlays = downloads_html.map2(add_device_html, (
+      downloads,
+      add_device,
+    ) => (downloads, add_device))
+    let overlays_tail = shortcuts.map5(
       page_find_html,
       project_picker_html,
       cloud_project_editor_html,
-      (shortcuts, page_find, project_picker, cloud_project_editor) => {
-        (shortcuts, page_find, project_picker, cloud_project_editor)
+      downloads_overlays,
+      (
+        shortcuts,
+        page_find,
+        project_picker,
+        cloud_project_editor,
+        downloads_overlays,
+      ) => {
+        (
+          shortcuts, page_find, project_picker, cloud_project_editor, downloads_overlays,
+        )
       },
     )
     shell.view9(
@@ -1757,12 +1796,19 @@ fn main {
         ssh_overlay,
       ) => {
         let (skills, detail) = skills
-        let (shortcuts, page_find, project_picker, cloud_project_editor) = overlays_tail
+        let (
+          shortcuts,
+          page_find,
+          project_picker,
+          cloud_project_editor,
+          (downloads, add_device),
+        ) = overlays_tail
         @rui.theme(
           style=["display:contents"],
           @html.fragment([
             shell, menu, subagents, settings, skills, detail, schedules, api_setup,
-            shortcuts, page_find, project_picker, cloud_project_editor, ssh_overlay,
+            shortcuts, page_find, project_picker, cloud_project_editor, downloads,
+            add_device, ssh_overlay,
           ]),
         )
       },

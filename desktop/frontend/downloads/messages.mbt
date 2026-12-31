@@ -2,6 +2,7 @@
 
 ///|
 priv enum Message {
+  CloseLabel
   Checking
   NotPublished
   NoTargets
@@ -16,6 +17,11 @@ priv enum Message {
 ///|
 fn text(locale : @i18n.Locale, message : Message) -> String {
   match (locale, message) {
+    (English, CloseLabel) => "Close"
+    (Spanish, CloseLabel) => "Cerrar"
+    (SimplifiedChinese, CloseLabel) => "关闭"
+    (TraditionalChinese, CloseLabel) => "關閉"
+    (Japanese, CloseLabel) => "閉じる"
     (English, Checking) => "Checking the latest release…"
     (Spanish, Checking) => "Buscando la última versión…"
     (SimplifiedChinese, Checking) => "正在获取最新版本…"

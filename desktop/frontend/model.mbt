@@ -1918,6 +1918,7 @@ priv struct Model {
   settings_open : Bool
   settings_overview : Bool
   adding_device : Bool
+  downloads_open : Bool
   settings_section : SettingsSection
   archived_chats_query : String
   skills_dialog_open : Bool
@@ -2447,6 +2448,7 @@ priv enum Msg {
   ExportDialog(@export_dialog.Msg)
   FileShareDialog(@export_dialog.Msg)
   OpenDownloads
+  CloseDownloads
   OpenAddDevice
   CloseAddDevice
   Downloads(@downloads.Msg)
@@ -3358,6 +3360,7 @@ fn initial_model(
     settings_open: false,
     settings_overview: false,
     adding_device: false,
+    downloads_open: false,
     settings_section: General,
     archived_chats_query: "",
     skills_dialog_open: false,

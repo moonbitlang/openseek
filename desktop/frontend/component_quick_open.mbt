@@ -50,6 +50,8 @@ fn Model::quick_open_target(self : Model) -> @quick_open.Scope? {
     self.archive_confirm is None &&
     !(self.delete_confirm is Open(_)) &&
     !self.keyboard_shortcuts_open &&
+    !self.downloads_open &&
+    !self.adding_device &&
     !self.self_update.confirming_restart() &&
     (self.cloud_selected() || !(self.bridge_state() is BridgeLost(_))) else {
     return None

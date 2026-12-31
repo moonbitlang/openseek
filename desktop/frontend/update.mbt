@@ -2852,21 +2852,15 @@ fn update_msg(
     OpenDownloads => {
       guard model.show_app_downloads() else { return (@cmd.none, model) }
       let (cmd, downloads) = model.downloads.open(fetch_downloads(dispatch))
-      (cmd, { ..model, downloads, })
+      (cmd, { ..model, downloads, downloads_open: true, })
     }
+    CloseDownloads => (@cmd.none, { ..model, downloads_open: false, })
     OpenAddDevice => {
       let (cmd, downloads) = model.downloads.open_add_device(
         fetch_downloads(dispatch),
         include_downloads=!model.is_domestic_web(),
       )
-      (
-        cmd,
-        {
-          ..model,
-          downloads,
-          adding_device: @mobile_shell.owns(DeviceDialogs),
-        },
-      )
+      (cmd, { ..model, downloads, adding_device: true, })
     }
     CloseAddDevice => (@cmd.none, { ..model, adding_device: false, })
     Downloads(msg) =>

@@ -47,6 +47,7 @@ fn Model::close_sidebar_tool_dialogs(self : Model) -> Model {
     settings_open: false,
     settings_overview: false,
     adding_device: false,
+    downloads_open: false,
     skills_dialog_open: false,
     schedules_dialog_open: false,
     keyboard_shortcuts_open: false,

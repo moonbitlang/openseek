@@ -89,67 +89,105 @@ fn format_download_size(size : Int64) -> String {
 }
 
 ///|
-/// Mounted once at a stable position; `open` shows it modally, and the
-/// browser owns Escape, outside-click dismissal and focus restoration.
-pub fn Model::dialog(
-  self : Model,
-  locale : @i18n.Locale,
+/// Controlled top-layer Download Apps modal mounted via `ui/modal` only while
+/// `open` is `true`.
+pub fn dialog_component(
+  open~ : @rabbita.Val[Bool],
+  model~ : @rabbita.Val[Model],
+  locale~ : @rabbita.Val[@i18n.Locale],
+  on_close~ : @cmd.Cmd,
   include_android~ : Bool = true,
-) -> @html.Html {
-  @rui.dialog(
+  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
     id=DialogId,
+    target=open.map(open => if open { Some(()) } else { None }),
+    on_close~,
+    on_open_sub?,
     class="dialog-size-small",
-    attrs=@html.Attrs::build().aria_labelledby(DialogId + "-title"),
-    [
-      @rui.dialog_header([
-        @rui.dialog_title(
-          id=DialogId + "-title",
-          @sidebar_messages.text(locale, DownloadApps),
-        ),
-      ]),
-      self.list(locale, include_android~),
-    ],
+    children=(modal, _) => {
+      model.view2(locale, (downloads, locale) => {
+        @html.fragment([
+          @modal.header([
+            @modal.title(modal~, @sidebar_messages.text(locale, DownloadApps)),
+            @modal.close_button(
+              modal~,
+              aria_label=text(locale, CloseLabel),
+              title=text(locale, CloseLabel),
+              @icons.icon(@icons.icon_close),
+            ),
+          ]),
+          downloads.list(locale, include_android~),
+        ])
+      })
+    },
   )
 }
 
 ///|
-/// The steps that add a computer as a device, from its installer to the
-/// setting that lists it here. Mounted and shown like `dialog`.
-pub fn Model::add_device_dialog(
-  self : Model,
-  locale : @i18n.Locale,
-  include_downloads~ : Bool,
-) -> @html.Html {
-  @rui.dialog(
+/// Controlled top-layer Add Device modal showing the steps that add a computer
+/// as a device, mounted via `ui/modal` only while `open` is `true` and the
+/// mobile shell does not own `DeviceDialogs`.
+pub fn add_device_component(
+  open~ : @rabbita.Val[Bool],
+  model~ : @rabbita.Val[Model],
+  locale~ : @rabbita.Val[@i18n.Locale],
+  include_downloads~ : @rabbita.Val[Bool],
+  on_close~ : @cmd.Cmd,
+  on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
+) -> @rabbita.Val[@html.Html] {
+  let target : @rabbita.Val[Unit?] = open.map(open => {
+    if open && !@mobile_shell.owns(DeviceDialogs) {
+      Some(())
+    } else {
+      None
+    }
+  })
+  @modal.view(
     id=AddDeviceDialogId,
+    target~,
+    on_close~,
+    on_open_sub?,
     class="dialog-size-small",
-    attrs=@html.Attrs::build().aria_labelledby(AddDeviceDialogId + "-title"),
-    [
-      @rui.dialog_header([
-        @rui.dialog_title(
-          id=AddDeviceDialogId + "-title",
-          @sidebar_messages.text(locale, AddDevice),
-        ),
-      ]),
-      // Its numbers are drawn in CSS; WebKit drops the list role without them.
-      @html.ol(
-        class="add-device-steps",
-        attrs=@html.Attrs::build().role("list"),
-        [
-          @html.li([
-            @html.p(text(locale, InstallStep)),
-            if include_downloads {
-              self.targets_list(locale, target => target.os.hosts_device())
-            } else {
-              @html.nothing
-            },
+    children=(modal, _) => {
+      model.view3(locale, include_downloads, (
+        downloads,
+        locale,
+        include_downloads,
+      ) => {
+        @html.fragment([
+          @modal.header([
+            @modal.title(modal~, @sidebar_messages.text(locale, AddDevice)),
+            @modal.close_button(
+              modal~,
+              aria_label=text(locale, CloseLabel),
+              title=text(locale, CloseLabel),
+              @icons.icon(@icons.icon_close),
+            ),
           ]),
-          @html.li(@html.p(text(locale, SignInStep))),
-          @html.li(@html.p(text(locale, RemoteControlStep))),
-          @html.li(@html.p(text(locale, ListedWhileRunning))),
-        ],
-      ),
-    ],
+          // Its numbers are drawn in CSS; WebKit drops the list role without them.
+          @html.ol(
+            class="add-device-steps",
+            attrs=@html.Attrs::build().role("list"),
+            [
+              @html.li([
+                @html.p(text(locale, InstallStep)),
+                if include_downloads {
+                  downloads.targets_list(locale, target => {
+                    target.os.hosts_device()
+                  })
+                } else {
+                  @html.nothing
+                },
+              ]),
+              @html.li(@html.p(text(locale, SignInStep))),
+              @html.li(@html.p(text(locale, RemoteControlStep))),
+              @html.li(@html.p(text(locale, ListedWhileRunning))),
+            ],
+          ),
+        ])
+      })
+    },
   )
 }
 

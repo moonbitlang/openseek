@@ -2,17 +2,27 @@
 package "openseek_desktop/frontend/downloads"
 
 import {
+  "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
   "moonbit-community/rabbita/html",
+  "moonbit-community/rabbita/sub",
   "moonbitlang/core/debug",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/mobile_shell",
 }
 
 // Values
+pub const AddDeviceDialogId : String = "add-device-dialog"
+
+pub const DialogId : String = "download-dialog"
+
 pub const ManifestPath : String = "/desktop/releases/latest.json"
 
 pub const ReleasesUrl : String = "https://github.com/moonbitlang/openseek/releases/latest"
+
+pub fn add_device_component(open~ : @rabbita.Val[Bool], model~ : @rabbita.Val[Model], locale~ : @rabbita.Val[@i18n.Locale], include_downloads~ : @rabbita.Val[Bool], on_close~ : @cmd.Cmd, on_open_sub? : (@cmd.Cmd) -> @sub.Sub) -> @rabbita.Val[@html.Html]
+
+pub fn dialog_component(open~ : @rabbita.Val[Bool], model~ : @rabbita.Val[Model], locale~ : @rabbita.Val[@i18n.Locale], on_close~ : @cmd.Cmd, include_android? : Bool, on_open_sub? : (@cmd.Cmd) -> @sub.Sub) -> @rabbita.Val[@html.Html]
 
 // Errors
 
@@ -25,8 +35,6 @@ pub enum Model {
   Unavailable
 }
 pub fn Model::Model() -> Self
-pub fn Model::add_device_dialog(Self, @i18n.Locale, include_downloads~ : Bool) -> @html.Html
-pub fn Model::dialog(Self, @i18n.Locale, include_android? : Bool) -> @html.Html
 pub fn Model::list(Self, @i18n.Locale, include_android? : Bool) -> @html.Html
 pub fn Model::load(@cmd.Cmd) -> (@cmd.Cmd, Self)
 pub fn[A] Model::native_steps(Self, @i18n.Locale, @mobile_shell.Form[A]) -> Unit

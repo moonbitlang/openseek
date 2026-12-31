@@ -31,6 +31,7 @@ fn Model::covering_tool_overlay(
   model.keyboard_shortcuts_open ||
   model.workspace_settings_dialog is Some(_) ||
   model.adding_device ||
+  model.downloads_open ||
   model.archive_confirm is Some(_) ||
   model.web_delete_open() ||
   model.web_delete_account_open() ||
@@ -405,6 +406,9 @@ fn reconcile_transient_overlays(
   let model = {
     ..model,
     keyboard_shortcuts_open: model.keyboard_shortcuts_open &&
+    !(model.is_desktop && model.bridge_state() is BridgeLost(_)),
+    downloads_open: model.downloads_open && model.show_app_downloads(),
+    adding_device: model.adding_device &&
     !(model.is_desktop && model.bridge_state() is BridgeLost(_)),
     workspace_settings_dialog: model.workspace_settings_dialog.filter(dialog => {
       !(model.is_desktop && model.bridge_state() is BridgeLost(_)) &&

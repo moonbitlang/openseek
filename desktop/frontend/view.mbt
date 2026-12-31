@@ -2578,15 +2578,6 @@ fn view(
       dispatch.map(msg => FileShareDialog(msg)),
       allow_share=!model.is_domestic_web(),
     ),
-    if model.show_app_downloads() {
-      model.downloads.dialog(model.locale)
-    } else {
-      @html.nothing
-    },
-    model.downloads.add_device_dialog(
-      model.locale,
-      include_downloads=!model.is_domestic_web(),
-    ),
     if @mobile_shell.owns(InlineSurfaces) {
       @html.nothing
     } else {

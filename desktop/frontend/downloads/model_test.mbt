@@ -65,3 +65,39 @@ test "visible_targets can exclude the Android APK entry" {
     [MacOS, Windows],
   )
 }
+
+///|
+test "open_add_device skips manifest fetch when downloads are excluded" {
+  let idle = @downloads.Model()
+  let (_, skipped) = idle.open_add_device(@cmd.none, include_downloads=false)
+  assert_true(skipped is Idle)
+  let (_, started) = idle.open_add_device(@cmd.none, include_downloads=true)
+  assert_true(started is Loading)
+  let failed = @downloads.Model::update(FetchFailed)
+  let (_, still_failed) = failed.open_add_device(
+    @cmd.none,
+    include_downloads=false,
+  )
+  assert_true(still_failed is Unavailable)
+  let (_, retried) = failed.open_add_device(@cmd.none, include_downloads=true)
+  assert_true(retried is Loading)
+}
+
+///|
+test "modal components preserve dialog IDs and mount lazily via ui/modal" {
+  assert_eq(@downloads.DialogId, "download-dialog")
+  assert_eq(@downloads.AddDeviceDialogId, "add-device-dialog")
+  let _downloads_modal = @downloads.dialog_component(
+    open=@rabbita.Val::constant(false),
+    model=@rabbita.Val::constant(@downloads.Model()),
+    locale=@rabbita.Val::constant(English),
+    on_close=@cmd.none,
+  )
+  let _add_device_modal = @downloads.add_device_component(
+    open=@rabbita.Val::constant(false),
+    model=@rabbita.Val::constant(@downloads.Model()),
+    locale=@rabbita.Val::constant(English),
+    include_downloads=@rabbita.Val::constant(true),
+    on_close=@cmd.none,
+  )
+}
