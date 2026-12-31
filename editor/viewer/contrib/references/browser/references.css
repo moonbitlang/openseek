@@ -238,7 +238,7 @@
 
 .moonbit-viewer-reference-results-snippet {
   flex: 1;
-  font-family: var(--font-family-mono, monospace);
+  font-family: var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
 }
 
 .moonbit-viewer-reference-results-snippet-before,

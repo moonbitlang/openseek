@@ -31,7 +31,7 @@
   padding: 0 16px 0 0;
   color: var(--vscode-editor-foreground);
   font: var(--editor-font-size) / var(--editor-line-height)
-    var(--font-family-mono, monospace);
+    var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
   white-space: pre;
   cursor: text;
 }

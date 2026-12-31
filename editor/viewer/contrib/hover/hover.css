@@ -163,7 +163,7 @@
   padding: 0 0.4em;
   border-radius: 3px;
   background: var(--vscode-textCodeBlock-background);
-  font-family: var(--font-family-mono, monospace);
+  font-family: var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
 }
 
 .monaco-hover .markdown-hover .hover-contents .moonbit-viewer-markdown-diagram {
@@ -182,7 +182,7 @@
  * applies only to inline `code` above. The font-family stands in for Monaco's
  * `applyFontInfo` on the code element (`editorMarkdownCodeBlockRenderer.ts`). */
 .monaco-tokenized-source {
-  font-family: var(--font-family-mono, monospace);
+  font-family: var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
   white-space: var(--vscode-hover-sourceWhiteSpace, pre-wrap);
 }
 

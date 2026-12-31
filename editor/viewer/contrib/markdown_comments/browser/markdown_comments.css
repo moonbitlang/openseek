@@ -138,7 +138,7 @@
   min-width: 28px;
   max-height: 100%;
   padding: 0 4px;
-  font-family: var(--font-family-mono, monospace);
+  font-family: var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
   font-size: 11px;
 }
 
@@ -352,7 +352,7 @@
 .moonbit-viewer-markdown-comment-content code,
 .moonbit-viewer-markdown-comment-content pre,
 .moonbit-viewer-markdown-comment-content .monaco-tokenized-source {
-  font-family: var(--font-family-mono, monospace);
+  font-family: var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
 }
 
 .moonbit-viewer-markdown-comment-content :not(pre) > code {

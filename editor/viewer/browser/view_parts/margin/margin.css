@@ -38,7 +38,7 @@
   box-sizing: border-box;
   cursor: default;
   color: var(--vscode-editorLineNumber-foreground);
-  font: var(--editor-font-size) / var(--editor-line-height) var(--font-family-mono, monospace);
+  font: var(--editor-font-size) / var(--editor-line-height) var(--moonbit-viewer-font-family, var(--font-family-mono, monospace));
   user-select: none;
 }
 
