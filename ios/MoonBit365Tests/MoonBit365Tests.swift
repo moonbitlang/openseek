@@ -954,7 +954,7 @@ private let pageFixtureHTML = """
         bar.rootView.perform("installed")
         try await waitUntil { bar.rootView.page.list?.tabs.contains { $0.id == "installed" && $0.selected && $0.count == 1 } == true }
         func installed() -> ConsoleToolPage.Item? {
-            toolbar()?.rootView.content?.page.items.first { $0.kind == .button && $0.title == "typst" }
+            toolbar()?.rootView.content?.page.items.first { $0.kind == .skillCard }?.preview
         }
         try await waitUntil { installed() != nil && chat.accessibilityElementsHidden }
         let list = try XCTUnwrap(toolbar()?.rootView.content)
@@ -1679,6 +1679,61 @@ private let pageFixtureHTML = """
         try await waitUntil { access()?.authorization == nil && access()?.connect?.enabled == true }
     }
 
+    func testFullScreenHandoffKeepsChatCoveredUntilWebContentIsVisible() async throws {
+        let fixture = String(decoding: try shellFixture(), as: UTF8.self)
+        let controller = testConsole()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await waitForWelcome(controller)
+        let web = try XCTUnwrap(controller.composer.web)
+        let chat = controller.conversationView
+        func receivesTouches(_ view: UIView) -> Bool {
+            let point = CGPoint(x: window.bounds.midX, y: window.bounds.midY)
+            return window.hitTest(point, with: nil)?.isDescendant(of: view) == true
+        }
+        controller.loadLocalHTML("""
+            <script>
+            const f = \(fixture);
+            const post = m => webkit.messageHandlers.consoleMobileShellV2.postMessage(m);
+            const show = (kind, presentationId, page) =>
+                post({...f.conversation, data:{...f.conversation.data, kind, presentationId, page}});
+            function settings(page) {
+                show('settings', page, page);
+                post({...f.settingsNavigation, data:{...f.settingsNavigation.data,presentationId:page,page}});
+            }
+            window.consoleMobileShellV2 = {documentId:f.hello.documentId};
+            addEventListener('load', () => {
+                post({...f.hello, capabilities:['page','account','presentation','schedules','settingsNavigation','settingsGeneral']});
+                post(f.account);
+                post({...f.page, data:{state:'chat',href:location.href}});
+                show('schedules', 'schedules', 'list');
+                post(f.schedules);
+            });
+            </script>
+            """, at: Console.home)
+        try await waitUntil(timeout: WebKitTimeout.launch) { self.toolForm(in: controller) != nil }
+        // Delay the form and replay a stale list while only the new toolbar is available.
+        _ = try await web.evaluateJavaScript("settings('general'); post(f.schedules); true")
+        func settings() -> UIHostingController<ConsoleSettingsScreen>? {
+            controller.children.compactMap { $0 as? UIHostingController<ConsoleSettingsScreen> }.first
+        }
+        try await waitUntil { settings() != nil }
+        XCTAssertNil(toolForm(in: controller))
+        XCTAssertTrue(chat.accessibilityElementsHidden)
+        XCTAssertFalse(receivesTouches(chat))
+        _ = try await web.evaluateJavaScript("post(f.settingsGeneral); true")
+        try await waitUntil { settings()?.rootView.nativeForm != nil }
+        XCTAssertTrue(receivesTouches(try XCTUnwrap(settings()?.view)))
+        // This shell only supplies a toolbar for Remote. Its web body must be reachable.
+        _ = try await web.evaluateJavaScript("settings('remote'); true")
+        try await waitUntil { settings()?.rootView.navigation.page == "remote" && receivesTouches(web) }
+        _ = try await web.evaluateJavaScript("post(f.conversation); true")
+        try await waitUntil { settings() == nil && !chat.accessibilityElementsHidden && receivesTouches(web) }
+    }
+
     func testZoomedNativeChatMenuAndJumpRespectTheTopPresentation() async throws {
         let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "protocol", withExtension: "json"))
         let fixture = try String(contentsOf: url, encoding: .utf8)
@@ -1773,7 +1828,7 @@ private let pageFixtureHTML = """
         let catalog = ConsoleCatalog(notice: nil, account: "123", identity: .init(login: "", avatar: nil), actions: [], scope: "7")
         let closed = expectation(description: "Sidebar closed")
         let model = NavigationModel(catalog, cloudChats: [], workspaces: remote, workspaceAction: { _ in }, openCloudChat: { _ in }, refreshDevices: { _ in })
-        let drawer = SidebarDrawer(model: model, conversation: web, perform: { _ in }) { closed.fulfill() }
+        let drawer = SidebarDrawer(model: model, page: web, perform: { _ in }) { closed.fulfill() }
         drawer.view.frame = CGRect(x: 0, y: 0, width: 400, height: 874)
         drawer.view.layoutIfNeeded()
         let surface = try XCTUnwrap(drawer.view.subviews.first { $0.accessibilityIdentifier == "navigation.surface" })

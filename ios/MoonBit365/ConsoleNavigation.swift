@@ -60,7 +60,10 @@ import WebKit
     private var question: QuestionSession?
     private var notifications: UIHostingController<ConsoleNotifications>?
     private var contextMenu: UIAlertController?
-    private var toolCoversPage: Bool {
+    private var pageCover: UIView? {
+        didSet { oldValue?.removeFromSuperview() }
+    }
+    private var hasFullScreenContent: Bool {
         settings?.rootView.showsWebContent == false || skillsBar?.rootView.content != nil || toolScreen != nil
     }
     private var welcome: UIHostingController<WelcomeScreen>?
@@ -220,6 +223,7 @@ import WebKit
             else { pendingWorkspaces = state }
         case .presentation(let next):
             if presentation?.presentationId != next?.presentationId {
+                coverPage(until: next)
                 clearPresentationControls()
             }
             presentation = next
@@ -238,6 +242,37 @@ import WebKit
 
 // All controls below are retired together on a presentation change or reset.
 private extension ConsoleNavigation {
+    // Presentation and body arrive separately. Retire the old commands immediately,
+    // but keep their last rendered frame over the chat until the new body is ready.
+    func coverPage(until next: Presentation?) {
+        guard let next, next.accountScope == presentation?.accountScope,
+              let domain = next.contentDomain, shell.capabilities.contains(domain.rawValue),
+              // General is web-hosted when there is no account to manage.
+              domain != .settingsGeneral || accountID != nil || !shell.capabilities.contains("account"),
+              let page = parent?.pageView else {
+            pageCover = nil
+            return
+        }
+        guard hasFullScreenContent else { return }
+        let cover = UIView(frame: page.bounds)
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.backgroundColor = pageCanvas ?? .systemBackground
+        cover.accessibilityElementsHidden = true
+        if let snapshot = page.snapshotView(afterScreenUpdates: false) {
+            snapshot.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.addSubview(snapshot)
+        }
+        page.addSubview(cover)
+        pageCover = cover
+    }
+
+    func updatePageCoverage() {
+        let covered = hasFullScreenContent
+        if covered { pageCover = nil }
+        parent?.conversationView.accessibilityElementsHidden =
+            covered || pageCover != nil || drawer != nil || welcome != nil
+    }
+
     func clearPresentationControls() {
         parent?.documentBar.apply(nil)
         hideRecovery()
@@ -273,33 +308,37 @@ private extension ConsoleNavigation {
         case "skills":
             skills = Self.decode(ConsoleSkillsBar.Page.self, payload)
             showSkillsBar(currentSkills)
-        case "skillsContent" where presentation?.kind == .skills:
-            setTool(.skillsContent, payload)
-            showSkillsBar(currentSkills)
-        case "schedules", "transfers", "apiSetup", "deviceDialogs", "projectPicker":
-            guard presentation?.kind.rawValue == domain, let control = MobileCommand.Control(rawValue: domain) else { return }
-            setTool(control, payload)
-            showToolScreen()
         case "settingsNavigation":
             settingsNavigation = Self.decode(ConsoleSettingsNavigation.self, payload)
             showSettings()
-        case "settingsGeneral" where presentation?.page == "general",
-             "settingsData" where presentation?.page == "data",
-             "settingsEngine" where presentation?.page == "engine":
-            guard let control = MobileCommand.Control(rawValue: domain) else { return }
+        default:
+            guard let control = presentation?.contentDomain, domain == control.rawValue else { return }
+            receiveContent(control, payload)
+        }
+        updatePageCoverage()
+    }
+
+    func receiveContent(_ control: MobileCommand.Control, _ payload: Any?) {
+        switch control {
+        case .skillsContent:
+            setTool(control, payload)
+            showSkillsBar(currentSkills)
+        case .settingsGeneral, .settingsData, .settingsEngine:
             setTool(control, payload)
             settingsForm = tool.map { .tool($0.domain, $0.form) }
             showSettings()
-        case "settingsAppearance" where presentation?.page == "appearance":
+        case .settingsAppearance:
             settingsForm = Self.decode(ConsoleSettingsAppearance.self, payload).map(ConsoleSettingsForm.appearance)
             showSettings()
-        case "settingsDevices" where presentation?.page == "remote":
+        case .settingsDevices:
             settingsForm = Self.decode(ConsoleSettingsDevices.self, payload).map(ConsoleSettingsForm.devices)
             showSettings()
-        case "settingsMCP" where presentation?.page == "connectors":
+        case .settingsMCP:
             settingsForm = Self.decode(ConsoleSettingsMCP.self, payload).map(ConsoleSettingsForm.mcp)
             showSettings()
-        default: break
+        default:
+            setTool(control, payload)
+            showToolScreen()
         }
     }
 
@@ -308,6 +347,7 @@ private extension ConsoleNavigation {
         showToolScreen()
         showSkillsBar(currentSkills)
         showSettings()
+        updatePageCoverage()
         layoutControls()
     }
 
@@ -351,6 +391,8 @@ extension ConsoleNavigation {
 
     private func setAccount(_ id: String?, scope: String?) {
         guard accountID != id || accountScope != scope else { return }
+        pageCover = nil
+        updatePageCoverage()
         shell.cancelRequests(in: ["cloudHistory", "sidebar", "workspaces"])
         accountID = id
         accountScope = scope
@@ -713,7 +755,6 @@ extension ConsoleNavigation {
 
     private func showToolScreen() {
         guard let parent else { return }
-        defer { parent.conversationView.accessibilityElementsHidden = toolCoversPage || drawer != nil || welcome != nil }
         guard let tool, tool.domain.rawValue == presentation?.kind.rawValue else {
             toolScreen?.willMove(toParent: nil)
             toolScreen?.view.removeFromSuperview()
@@ -729,14 +770,13 @@ extension ConsoleNavigation {
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         host.view.accessibilityViewIsModal = true
         host.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
-        parent.view.insertSubview(host.view, aboveSubview: parent.conversationView)
+        parent.pageView.addSubview(host.view)
         host.didMove(toParent: parent)
         toolScreen = host
     }
 
     private func showSkillsBar(_ page: ConsoleSkillsBar.Page?) {
         guard let parent else { return }
-        defer { parent.conversationView.accessibilityElementsHidden = toolCoversPage || drawer != nil || welcome != nil }
         guard let page else {
             guard let skillsBar else { return }
             skillsBar.willMove(toParent: nil)
@@ -756,7 +796,7 @@ extension ConsoleNavigation {
             let host = UIHostingController(rootView: bar)
             host.view.backgroundColor = .clear
             parent.addChild(host)
-            parent.view.insertSubview(host.view, aboveSubview: parent.conversationView)
+            parent.pageView.addSubview(host.view)
             host.didMove(toParent: parent)
             skillsBar = host
         }
@@ -776,7 +816,6 @@ extension ConsoleNavigation {
             settings.removeFromParent()
             settingsViewport.removeFromSuperview()
             self.settings = nil
-            parent.conversationView.accessibilityElementsHidden = toolCoversPage || drawer != nil || welcome != nil
             return
         }
         let target = settingsForm?.target
@@ -798,7 +837,7 @@ extension ConsoleNavigation {
             host.view.backgroundColor = .clear
             parent.addChild(host)
             settingsViewport.clipsToBounds = true
-            parent.view.insertSubview(settingsViewport, aboveSubview: parent.conversationView)
+            parent.pageView.addSubview(settingsViewport)
             settingsViewport.addSubview(host.view)
             host.didMove(toParent: parent)
             settings = host
@@ -806,7 +845,6 @@ extension ConsoleNavigation {
         }
         layoutControls()
         settings?.view.accessibilityViewIsModal = !screen.showsWebContent
-        parent.conversationView.accessibilityElementsHidden = !screen.showsWebContent || drawer != nil || welcome != nil
         settings?.overrideUserInterfaceStyle = web?.overrideUserInterfaceStyle ?? .unspecified
     }
 
@@ -830,6 +868,7 @@ extension ConsoleNavigation {
         setHistory(nil)
         pendingWorkspaces = nil
         presentation = nil
+        pageCover = nil
         clearPresentationControls()
         workspaces = .waiting
         hostedGlass?.update(nil)
@@ -859,7 +898,7 @@ extension ConsoleNavigation {
             welcome?.view.removeFromSuperview()
             welcome?.removeFromParent()
             welcome = nil
-            parent.conversationView.accessibilityElementsHidden = drawer != nil || toolCoversPage
+            updatePageCoverage()
         } else if welcome == nil {
             drawer?.settle(open: false, animated: false)
             let host = UIHostingController(rootView: WelcomeScreen { [weak parent] method in parent?.beginSignIn(method: method) })
@@ -955,7 +994,7 @@ extension ConsoleNavigation {
         guard let parent, let web, let model, parent.presentedViewController == nil,
               drawer == nil, welcome == nil, conversationExposed else { return nil }
         parent.view.endEditing(true)
-        let host = SidebarDrawer(model: model, conversation: parent.conversationView, perform: { [weak self, weak model] action in
+        let host = SidebarDrawer(model: model, page: parent.pageView, perform: { [weak self, weak model] action in
             guard let self, let model, self.model === model else { return }
             self.perform(.sidebar(model.catalog.account, action))
         }) { [weak self] in
@@ -965,8 +1004,8 @@ extension ConsoleNavigation {
             drawer.removeFromParent()
             self.drawer = nil
             self.placeArchiveNotice()
-            self.parent?.conversationView.accessibilityElementsHidden = self.welcome != nil || self.toolCoversPage
-            let target: UIView? = self.settings?.view ?? self.skillsBar?.view ??
+            self.updatePageCoverage()
+            let target: UIView? = self.toolScreen?.view ?? self.settings?.view ?? self.skillsBar?.view ??
                 (self.menuButton?.isHidden == false ? self.menuButton : web)
             UIAccessibility.post(notification: .screenChanged, argument: target)
         }
@@ -1010,7 +1049,6 @@ extension ConsoleNavigation {
             closesDrawer = source != nil && shortcut != .retry
         }
         acting = true
-        if closesDrawer { source?.holdConversation() }
         Task {
             defer { acting = false }
             guard self.model === model else { return }
@@ -1023,7 +1061,6 @@ extension ConsoleNavigation {
             if handled {
                 if closesDrawer { source?.settle(open: false) }
             } else if let drawer, drawer.presentedViewController == nil {
-                drawer.releaseConversation()
                 let alert = UIAlertController(title: String(localized: "This item is no longer available."), message: nil, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
                 drawer.present(alert, animated: true)

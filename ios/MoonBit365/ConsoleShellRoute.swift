@@ -19,6 +19,27 @@ extension ConsoleNavigation {
         let kind: Kind
         let page: String?
         let presentationId: String
+        let accountScope: String?
+
+        // A negotiated toolbar alone can still leave the body to WebKit.
+        var contentDomain: MobileCommand.Control? {
+            switch kind {
+            case .none, .web: nil
+            case .skills: .skillsContent
+            case .settings:
+                switch page {
+                case "overview": .settingsNavigation
+                case "general": .settingsGeneral
+                case "data": .settingsData
+                case "engine": .settingsEngine
+                case "appearance": .settingsAppearance
+                case "remote": .settingsDevices
+                case "connectors": .settingsMCP
+                default: nil
+                }
+            default: MobileCommand.Control(rawValue: kind.rawValue)
+            }
+        }
     }
 
     struct Appearance: Decodable {
