@@ -10,7 +10,7 @@ import {
   "moonbitlang/openseek_protocol@0.7.0",
   "moonbit-community/rabbita@0.19.0",
   "moonbit-community/office-viewer@0.3.6",
-  "moonbitlang/editor@0.5.0",
+  "moonbitlang/editor@0.6.0",
   "bobzhang/codemirror-lang@0.3.2",
   "moonbitlang/workflow@0.11.1",
   "Yoorkin/multipart@0.2.2",
