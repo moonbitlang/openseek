@@ -7,6 +7,8 @@ import WebKit
     private let navigation: ConsoleNavigation
     private let locationBridge: ConsoleLocation
     private let web: WKWebView
+    // The drawer moves the whole page, including any native destination over the chat.
+    let pageView = UIView()
     let conversationView = UIView()
     let documentBar = ConsoleDocumentBar()
     private var canvasObservation: NSKeyValueObservation?
@@ -94,8 +96,11 @@ import WebKit
         #if DEBUG
         web.isInspectable = true
         #endif
+        pageView.frame = view.bounds
+        pageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(pageView)
         conversationView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(conversationView)
+        pageView.addSubview(conversationView)
         web.translatesAutoresizingMaskIntoConstraints = false
         conversationView.addSubview(web)
         documentBar.translatesAutoresizingMaskIntoConstraints = false
@@ -126,10 +131,10 @@ import WebKit
         let restingBottom = inputViewport.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         restingBottom.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            conversationView.topAnchor.constraint(equalTo: view.topAnchor),
-            conversationView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            conversationView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            conversationView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            conversationView.topAnchor.constraint(equalTo: pageView.topAnchor),
+            conversationView.leadingAnchor.constraint(equalTo: pageView.leadingAnchor),
+            conversationView.trailingAnchor.constraint(equalTo: pageView.trailingAnchor),
+            conversationView.bottomAnchor.constraint(equalTo: pageView.bottomAnchor),
             documentBar.topAnchor.constraint(equalTo: conversationView.safeAreaLayoutGuide.topAnchor),
             documentBar.leadingAnchor.constraint(equalTo: web.leadingAnchor),
             documentBar.trailingAnchor.constraint(equalTo: web.trailingAnchor),

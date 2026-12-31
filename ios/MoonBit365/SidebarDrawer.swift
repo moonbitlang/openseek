@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Keeps the live conversation visible to the right as the sidebar slides in.
+/// Moves the current page with the sidebar so only one destination is visible.
 @MainActor final class SidebarDrawer: UIViewController, UIGestureRecognizerDelegate {
     private let model: NavigationModel
     private let perform: (ConsoleCatalog.Action) -> Void
@@ -8,14 +8,13 @@ import SwiftUI
         model: model, perform: perform, openWorkspaces: { [weak self] in self?.showWorkspaces() }))
     private var workspaces: UIHostingController<RemoteWorkspaces>?
     private let surface: UIView
-    private weak var conversation: UIView?
-    private var heldConversation: UIView?
+    private weak var page: UIView?
     private let backdrop = UIButton(type: .custom)
     private var onDismiss: (() -> Void)?
     private var progress: CGFloat = 0
     private var closing = false
 
-    init(model: NavigationModel, conversation: UIView, perform: @escaping (ConsoleCatalog.Action) -> Void,
+    init(model: NavigationModel, page: UIView, perform: @escaping (ConsoleCatalog.Action) -> Void,
          onDismiss: @escaping () -> Void) {
         self.model = model
         self.perform = perform
@@ -29,7 +28,7 @@ import SwiftUI
             surface = UIView()
             surface.backgroundColor = .systemBackground
         }
-        self.conversation = conversation
+        self.page = page
         self.onDismiss = onDismiss
         super.init(nibName: nil, bundle: nil)
     }
@@ -76,6 +75,7 @@ import SwiftUI
         host.didMove(toParent: self)
         surface.isHidden = true
         backdrop.isHidden = true
+        apply(progress)
         UIAccessibility.post(notification: .screenChanged, argument: host.view)
     }
 
@@ -102,35 +102,15 @@ import SwiftUI
         apply(openingDistance / width)
     }
 
-    func holdConversation() {
-        guard workspaces == nil, heldConversation == nil,
-              let snapshot = conversation?.snapshotView(afterScreenUpdates: false) else { return }
-        snapshot.frame = view.bounds
-        snapshot.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        snapshot.isUserInteractionEnabled = false
-        snapshot.accessibilityElementsHidden = true
-        view.insertSubview(snapshot, belowSubview: backdrop)
-        heldConversation = snapshot
-        apply(progress)
-    }
-
-    func releaseConversation() {
-        heldConversation?.removeFromSuperview()
-        heldConversation = nil
-    }
-
     private func apply(_ value: CGFloat) {
         progress = min(1, max(0, value))
         let offset = progress * width
         surface.transform = CGAffineTransform(translationX: offset - width, y: 0)
-        let translation = CGAffineTransform(translationX: offset, y: 0)
-        conversation?.transform = translation
-        heldConversation?.transform = translation
+        page?.transform = CGAffineTransform(translationX: offset, y: 0)
         // The exposed chat, including its menu icon, is one large dismiss target.
         backdrop.frame = CGRect(x: offset, y: 0, width: view.bounds.width - offset, height: view.bounds.height)
         backdrop.alpha = progress * 0.24
-        heldConversation?.alpha = progress
-        workspaces?.view.alpha = progress
+        workspaces?.view.transform = CGAffineTransform(translationX: (progress - 1) * view.bounds.width, y: 0)
     }
 
     func settle(open: Bool, animated: Bool = true) {
