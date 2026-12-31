@@ -87,8 +87,8 @@ pub fn StandaloneExport::StandaloneExport(
 ///
 /// Session text is stored under the same request paths used by the live
 /// visualizer. Every `<` in that data is escaped before it enters an inline
-/// script, and literal script-close tags in the bundle are neutralized, so
-/// conversation text and compiled code cannot terminate their script blocks.
+/// script. The bundle escapes HTML comment openers and script closing tags
+/// so the browser recognizes the intended end of each script.
 pub fn StandaloneExport::render(
   self : StandaloneExport,
   sessions : Array[Session],
@@ -105,7 +105,7 @@ pub fn StandaloneExport::render_json(
 ) -> String raise {
   // Escape HTML script-data transitions while preserving the decoded JSON text.
   let blob = json.replace_all(old="<", new="\\u003c")
-  let bundle = self.escape_script_close(self.bundle_js)
+  let bundle = self.escape_inline_script(self.bundle_js)
   let scripts = "<script>window.__OPENSEEK_DATA__ = \{blob};</script>\n<script>\n\{bundle}\n</script>"
   let marker = "<script src=\"/viz_app.js\"></script>"
   match self.shell_html.split_once(marker) {
@@ -143,8 +143,9 @@ pub fn StandaloneExport::json(
 }
 
 ///|
-/// Neutralize case-insensitive HTML script-close tags in the compiled bundle.
-fn StandaloneExport::escape_script_close(
+/// A literal <!-- followed by <script> puts the HTML parser in the double
+/// escaped state, where it consumes the closing tag as script text.
+fn StandaloneExport::escape_inline_script(
   self : StandaloneExport,
   javascript : String,
 ) -> String {
@@ -152,7 +153,10 @@ fn StandaloneExport::escape_script_close(
   let builder = StringBuilder()
   let mut index = 0
   while index < chars.length() {
-    if chars[index] == '<' && self.is_script_close_tail(chars, index + 1) {
+    if chars[index] == '<' && chars[index + 1:] is ['!', '-', '-', ..] {
+      builder <+ "\\x3c!--"
+      index += 4
+    } else if chars[index] == '<' && self.is_script_close_tail(chars, index + 1) {
       builder <+ "<\\/"
       index += 2
     } else {
