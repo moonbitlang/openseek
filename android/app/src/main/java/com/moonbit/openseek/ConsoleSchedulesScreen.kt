@@ -1,9 +1,12 @@
 package com.moonbit.openseek
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.BasicTextField
@@ -87,7 +90,7 @@ internal fun ConsoleSchedulesOverlay(
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize().imePadding()) {
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
             for (notice in page.notices) FormBanner(notice.title, notice.error)
             val rows = page.items.filterNot {
                 it == source || it is FormItem.Navigation || it == refresh || it is FormItem.Notice
@@ -96,7 +99,7 @@ internal fun ConsoleSchedulesOverlay(
                 ScheduleEditor(page, rows, onEdit, onAction)
             } else {
                 val create = actions.firstOrNull { it.id == "new" } ?: return@Column
-                ScheduleList(create, rows - create, onAction)
+                Box(Modifier.imePadding()) { ScheduleList(create, rows - create, onAction) }
             }
         }
     }
@@ -191,6 +194,7 @@ private fun NewScheduleButton(create: FormItem.Button, onAction: (String) -> Uni
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScheduleEditor(
     page: FormPage, rows: List<FormItem>, onEdit: (String, String) -> Unit, onAction: (String) -> Unit,
@@ -198,14 +202,14 @@ private fun ScheduleEditor(
     val drafts = rememberFormDrafts(page)
     var expanded by remember { mutableStateOf(false) }
     val groups = scheduleGroups(rows.filterNot { it is FormItem.Button })
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Let the footer scroll with the fields when the keyboard takes up the available height.
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            ScheduleFields(groups, drafts, expanded, { expanded = !expanded }, onEdit, onAction)
-            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        // The full editor with a working directory needs about 620 dp before the IME opens.
+        val compact = maxHeight < 620.dp
+        val spacing = if (compact) 8.dp else 16.dp
+        // Keep both actions in view unless pinning them would crowd the focused field.
+        val scrollActions = WindowInsets.isImeVisible || maxHeight < 320.dp
+        val actions = @Composable {
+            Column(Modifier.padding(vertical = spacing), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (action in rows.filterIsInstance<FormItem.Button>()) {
                     val button = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     if (action.id == "save") {
@@ -216,25 +220,37 @@ private fun ScheduleEditor(
                 }
             }
         }
+        Column(Modifier.fillMaxSize().imePadding()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = spacing)) {
+                ScheduleFields(groups, drafts, compact, expanded, { expanded = !expanded }, onEdit, onAction)
+                if (scrollActions) actions()
+            }
+            if (!scrollActions) actions()
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ScheduleFields(
-    groups: List<ScheduleGroup>, drafts: Map<String, FieldDraft>, expanded: Boolean, toggle: () -> Unit,
+    groups: List<ScheduleGroup>, drafts: Map<String, FieldDraft>, compact: Boolean, expanded: Boolean, toggle: () -> Unit,
     onEdit: (String, String) -> Unit, onAction: (String) -> Unit,
 ) {
+    val advancedCard = remember { BringIntoViewRequester() }
+    LaunchedEffect(expanded) {
+        if (expanded) advancedCard.bringIntoView()
+    }
     Column(
         Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
     ) {
         for (group in groups) {
             val advanced = group.rows.any { it is FormItem.Field && it.id == "timeout" }
-            if (!advanced && group.title != null) {
+            if (!compact && !advanced && group.title != null) {
                 Text(group.title, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            ConsoleGroupCard {
+            ConsoleGroupCard(if (advanced) Modifier.bringIntoViewRequester(advancedCard) else Modifier) {
                 if (advanced) {
                     val summary = group.rows.filterIsInstance<FormItem.Field>().joinToString(" · ") {
                         val value = drafts.getValue(it.id).value.text
@@ -243,7 +259,7 @@ private fun ScheduleFields(
                     }
                     Row(
                         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = toggle)
-                            .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                            .heightIn(min = if (compact) 48.dp else 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(group.title.orEmpty(), style = MaterialTheme.typography.bodyLarge)
@@ -258,7 +274,7 @@ private fun ScheduleFields(
                     if (advanced || index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
                     when (row) {
                         is FormItem.Picker -> if (row.id == "timing") ScheduleTiming(row, onAction) else FormPicker(row, onAction)
-                        is FormItem.Field -> key(row.id) { ScheduleField(row, drafts.getValue(row.id), onEdit) }
+                        is FormItem.Field -> key(row.id) { ScheduleField(row, drafts.getValue(row.id), compact, onEdit) }
                         else -> Unit
                     }
                 }
@@ -281,7 +297,7 @@ private fun ScheduleTiming(picker: FormItem.Picker, onAction: (String) -> Unit) 
 }
 
 @Composable
-private fun ScheduleField(field: FormItem.Field, draft: FieldDraft, onEdit: (String, String) -> Unit) {
+private fun ScheduleField(field: FormItem.Field, draft: FieldDraft, compact: Boolean, onEdit: (String, String) -> Unit) {
     val multiline = field.input == FormFieldInput.MULTILINE
     val number = field.input == FormFieldInput.NUMBER
     val colors = MaterialTheme.colorScheme
@@ -292,7 +308,7 @@ private fun ScheduleField(field: FormItem.Field, draft: FieldDraft, onEdit: (Str
     val input = @Composable { modifier: Modifier ->
         BasicTextField(
             value = draft.value, onValueChange = { draft.change(it, field, onEdit) },
-            enabled = field.enabled, singleLine = !multiline, minLines = if (multiline) 3 else 1,
+            enabled = field.enabled, singleLine = !multiline, minLines = if (multiline && !compact) 3 else 1,
             maxLines = if (multiline) 8 else 1, textStyle = style,
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text),
@@ -306,15 +322,18 @@ private fun ScheduleField(field: FormItem.Field, draft: FieldDraft, onEdit: (Str
         )
     }
     if (multiline) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             label()
-            input(Modifier.fillMaxWidth())
+            input(Modifier.fillMaxWidth().heightIn(min = 48.dp))
         }
     } else {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             label()
-            input(Modifier.weight(1f).heightIn(min = 52.dp))
+            input(Modifier.weight(1f).heightIn(min = if (compact) 48.dp else 52.dp))
             if (number) Text(field.detail)
         }
     }
