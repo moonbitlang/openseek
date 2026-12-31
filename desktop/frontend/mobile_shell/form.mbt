@@ -141,6 +141,7 @@ pub fn[A] Form::toggle(
   on : Bool,
   action : A,
   enabled~ : Bool = true,
+  pending~ : Bool = false,
   detail~ : String = "",
 ) -> Unit {
   if enabled {
@@ -153,6 +154,7 @@ pub fn[A] Form::toggle(
     "detail": detail,
     "enabled": enabled,
     "on": on,
+    "pending": pending,
   })
 }
 

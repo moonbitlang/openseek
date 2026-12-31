@@ -119,7 +119,7 @@ pub fn State::form(
   cloud~ : Bool = false,
   disconnected~ : Bool = false,
 ) -> Form {
-  let idle = self.operation is Idle
+  let can_change = self.can_change()
   let rows = []
   if self.error is Some(error) {
     rows.push(
@@ -127,18 +127,18 @@ pub fn State::form(
         "error",
         text(
           locale,
-          en="Authorization failed",
-          es="Error de autorización",
-          zh="授权失败",
-          tw="授權失敗",
-          ja="認証に失敗しました",
+          en="MCP request failed",
+          es="Error en la solicitud de MCP",
+          zh="MCP 请求失败",
+          tw="MCP 請求失敗",
+          ja="MCP リクエストに失敗しました",
         ),
-        statuses=[Error(error)],
+        statuses=[Error(error.text(locale))],
         stack=true,
       ),
     )
   }
-  if self.operation is Loading {
+  if self.operation is Loading(..) && !can_change {
     rows.push(
       row(
         "loading",
@@ -236,7 +236,7 @@ pub fn State::form(
             ja="接続",
           )
         },
-        enabled: idle,
+        enabled: can_change,
       })
       if reconnect {
         controls.push({
@@ -249,7 +249,7 @@ pub fn State::form(
             tw="中斷授權",
             ja="認証を解除",
           ),
-          enabled: idle,
+          enabled: can_change,
         })
       }
     } else if server.error is None {
@@ -346,7 +346,7 @@ pub fn State::form(
         tw="重新整理",
         ja="更新",
       ),
-      enabled: idle,
+      enabled: self.operation is Idle,
     },
   }
 }

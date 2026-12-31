@@ -92,8 +92,7 @@ priv enum PushOperation {
 priv enum PushPhase {
   Idle
   Sending(PushOperation, @mobile_shell.PushDevice, @i18n.Locale)
-  Registered(tested~ : Bool)
-  PushFailed(PushOperation, Int32?)
+  Registered
 }
 
 ///|
@@ -187,6 +186,15 @@ fn update_native_push(
     return (@cmd.none, model)
   }
   let push = model.account_controls.native_push
+  // A quick retry can finish before the previous error would expire.
+  let model = if msg is Device(Registering) || msg is Request(_) {
+    {
+      ..model,
+      notifications: model.notifications.filter(t => !(t.message is Push(_))),
+    }
+  } else {
+    model
+  }
   match msg {
     Enable => (model.push_event("enable"), model)
     Settings => (model.push_event("settings"), model)
@@ -194,14 +202,18 @@ fn update_native_push(
       if push.phase is Sending(_, _, _) {
         return (@cmd.none, model.with_push({ ..push, device, }))
       }
-      if device == push.device && push.phase is Registered(..) {
+      if device == push.device && push.phase is Registered {
         return (@cmd.none, model)
       }
       let next = model.with_push({ ..push, device, phase: Idle, })
-      if device is Ready(..) {
-        update_native_push(dispatch, next, Request(Register))
-      } else {
-        (@cmd.none, next)
+      match device {
+        Ready(..) => update_native_push(dispatch, next, Request(Register))
+        Failed =>
+          next.notify(
+            dispatch,
+            Push(@settings.text(model.locale, PushRegistrationFailed)),
+          )
+        _ => (@cmd.none, next)
       }
     }
     Request(op) => {
@@ -241,12 +253,38 @@ fn update_native_push(
           Device(push.device),
         )
       }
-      let phase : PushPhase = match (op, result) {
-        (Register, Ok(204)) => Registered(tested=false)
-        (Test, Ok(202)) => Registered(tested=true)
-        _ => PushFailed(op, result.to_option())
+      let registered = model.with_push({ ..push, phase: Registered, })
+      match (op, result) {
+        (Register, Ok(204)) => (model.push_event("enabled"), registered)
+        (Test, Ok(202)) =>
+          registered.notify(
+            dispatch,
+            Push(@settings.text(model.locale, PushAccepted)),
+          )
+        _ => {
+          // A failed test or removal normally leaves the subscription intact.
+          let next = match (op, result) {
+            (Register, _) | (Test, Ok(404 | 410)) =>
+              model.with_push({ ..push, phase: Idle, })
+            _ => registered
+          }
+          let message : @settings.Message = match (op, result) {
+            (Register, Ok(404)) => PushUnavailable
+            (Register, Ok(409)) => PushLimit
+            (_, Ok(429)) => PushRateLimited
+            _ => PushFailure
+          }
+          let (notify, next) = next.notify(
+            dispatch,
+            Push(@settings.text(model.locale, message)),
+          )
+          if op is Register {
+            (@cmd.batch([model.push_event("registrationFailed"), notify]), next)
+          } else {
+            (notify, next)
+          }
+        }
       }
-      (@cmd.none, model.with_push({ ..push, phase, }))
     }
   }
 }

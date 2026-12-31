@@ -20,6 +20,7 @@ priv struct Notification {
 #derive(Eq)
 priv enum NotificationMessage {
   Raw(String)
+  Push(String)
   FileFailure(@fileeditor.Failure)
   Notice(NoticeMessage)
   CloudFailure(@cloud_client.Failure)
@@ -33,7 +34,7 @@ fn NotificationMessage::text(
   locale : @i18n.Locale,
 ) -> String {
   match self {
-    Raw(message) => message
+    Raw(message) | Push(message) => message
     FileFailure(failure) => failure.text(locale)
     Notice(message) => notice_text(locale, message)
     CloudFailure(failure) => failure.text(locale)

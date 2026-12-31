@@ -59,9 +59,7 @@ pub(all) enum Message {
   PushNotificationsBlocked
   SystemNotifications
   TaskNotifications
-  TaskNotificationsDescription
-  SystemNotificationsBlocked
-  NotificationSettings
+  PushRegistrationFailed
   PushAccepted
   PushFailure
   PushUnavailable

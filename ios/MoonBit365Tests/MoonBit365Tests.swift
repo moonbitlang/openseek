@@ -1134,6 +1134,26 @@ private let pageFixtureHTML = """
         try await assertRouteRestored("/cloud/session/a%2Fb")
     }
 
+    func testTaskNotificationChoiceFollowsRelayAcknowledgementsForTheCurrentAccount() {
+        let session = PushSession(defaults: pageDefaults)
+        let owner = PushOwner(account: "123", scope: "1")
+        let push = PushNotifications(session: session)
+        let navigation = ConsoleNavigation(push: push)
+        let controller = UIViewController()
+        push.bind(owner, navigation: navigation)
+        defer { push.bind(nil, navigation: navigation) }
+
+        push.handle(.enable, for: owner, in: controller)
+        XCTAssertNotEqual(session[owner.account], true)
+        push.handle(.registrationFailed, for: owner, in: controller)
+        push.handle(.enabled, for: PushOwner(account: owner.account, scope: "old"), in: controller)
+        XCTAssertNotEqual(session[owner.account], true)
+        push.handle(.enabled, for: owner, in: controller)
+        XCTAssertEqual(session[owner.account], true)
+        push.handle(.disabled, for: owner, in: controller)
+        XCTAssertEqual(session[owner.account], false)
+    }
+
     func testColdNotificationOpensItsConversationAfterThePackagedConsoleRestoresSignIn() async throws {
         let id = "00000000-0000-4000-8000-000000000001"
         let path = "/cloud/session/" + id

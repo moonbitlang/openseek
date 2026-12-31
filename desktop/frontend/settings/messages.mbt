@@ -50,9 +50,7 @@ pub(all) enum Message {
   PushNotificationsBlocked
   SystemNotifications
   TaskNotifications
-  TaskNotificationsDescription
-  SystemNotificationsBlocked
-  NotificationSettings
+  PushRegistrationFailed
   PushAccepted
   PushFailure
   PushUnavailable
@@ -380,31 +378,16 @@ pub fn text(locale : @i18n.Locale, message : Message) -> String {
     (SimplifiedChinese, TaskNotifications) => "任务通知"
     (TraditionalChinese, TaskNotifications) => "任務通知"
     (Japanese, TaskNotifications) => "タスクの通知"
-    (English, TaskNotificationsDescription) =>
-      "Notify me on this device when a task finishes, fails, or needs approval."
-    (Spanish, TaskNotificationsDescription) =>
-      "Avísame en este dispositivo cuando una tarea termine, falle o requiera aprobación."
-    (SimplifiedChinese, TaskNotificationsDescription) =>
-      "任务完成、失败或需要授权时，在此设备上通知我。"
-    (TraditionalChinese, TaskNotificationsDescription) =>
-      "任務完成、失敗或需要授權時，在此裝置上通知我。"
-    (Japanese, TaskNotificationsDescription) =>
-      "タスクの完了時、失敗時、承認が必要なときにこのデバイスに通知します。"
-    (English, SystemNotificationsBlocked) =>
-      "Allow notifications for MoonBit 365 in Settings."
-    (Spanish, SystemNotificationsBlocked) =>
-      "Permite las notificaciones de MoonBit 365 en Ajustes."
-    (SimplifiedChinese, SystemNotificationsBlocked) =>
-      "请在系统设置中允许 MoonBit 365 发送通知。"
-    (TraditionalChinese, SystemNotificationsBlocked) =>
-      "請在系統設定中允許 MoonBit 365 傳送通知。"
-    (Japanese, SystemNotificationsBlocked) =>
-      "設定で MoonBit 365 の通知を許可してください。"
-    (English, NotificationSettings) => "Open notification settings"
-    (Spanish, NotificationSettings) => "Abrir ajustes de notificaciones"
-    (SimplifiedChinese, NotificationSettings) => "前往系统通知设置"
-    (TraditionalChinese, NotificationSettings) => "前往系統通知設定"
-    (Japanese, NotificationSettings) => "通知設定を開く"
+    (English, PushRegistrationFailed) =>
+      "Couldn’t register with Apple. Turn notifications on again to retry."
+    (Spanish, PushRegistrationFailed) =>
+      "No se pudo completar el registro con Apple. Vuelve a activar las notificaciones."
+    (SimplifiedChinese, PushRegistrationFailed) =>
+      "无法向 Apple 注册通知，请重新打开开关再试。"
+    (TraditionalChinese, PushRegistrationFailed) =>
+      "無法向 Apple 註冊通知，請重新開啟開關再試。"
+    (Japanese, PushRegistrationFailed) =>
+      "Apple に通知を登録できませんでした。もう一度通知をオンにしてください。"
     (English, PushAccepted) => "Apple accepted the test notification."
     (Spanish, PushAccepted) => "Apple aceptó la notificación de prueba."
     (SimplifiedChinese, PushAccepted) => "Apple 已接受测试通知。"

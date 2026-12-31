@@ -2,12 +2,13 @@
 fn step(
   state : @connectors.State,
   msg : @connectors.Msg,
+  target~ : @connectors.Target = Host(Local),
 ) -> @connectors.State raise {
   let emit = @cmd.Emit(_ => @cmd.none)
-  let (_, first) = @connectors.update(emit, msg, state, target=Host(Local), open_external=_ => {
+  let (_, first) = @connectors.update(emit, msg, state, target~, open_external=_ => {
     @cmd.none
   })
-  let (_, second) = @connectors.update(emit, msg, state, target=Host(Local), open_external=_ => {
+  let (_, second) = @connectors.update(emit, msg, state, target~, open_external=_ => {
     @cmd.none
   })
   assert_true(first == second)
@@ -44,6 +45,51 @@ test "filtering by connector id leaves same-named servers available in settings"
   assert_true(
     loaded.form(English, cloud=true).resolve("connect:github")
     is Some(Send(Connect("github"))),
+  )
+}
+
+///|
+test "a refresh cannot lock a cached connector or overwrite a newer action" {
+  let github : @protocol.ConnectorInfo = {
+    id: "cloud:7",
+    name: "github",
+    skill: "github",
+    source: "github",
+    auth: "oauth",
+    connected: true,
+    error: None,
+  }
+  let initial = step(@connectors.State::empty(), Refresh)
+  let ready = step(
+    initial,
+    Received(1, None, {
+      connectors: [github],
+      error: None,
+      authorization: None,
+    }),
+  )
+  let loading = step(ready, Refresh, target=Cloud("fixture"))
+  let form = loading.form(English, cloud=true)
+  assert_true(form.resolve("refresh") is None)
+  assert_true(
+    form.resolve("disconnect:cloud:7") is Some(Send(Disconnect("cloud:7"))),
+  )
+  let changing = step(loading, Disconnect(github.id), target=Cloud("fixture"))
+  assert_false(changing == loading)
+  assert_true(step(changing, Failed(2, Unreachable)) == changing)
+  let failed = step(loading, Failed(2, Unreachable))
+  assert_true(
+    failed.form(English, cloud=true).resolve("refresh") is Some(Send(Refresh)),
+  )
+  assert_true(
+    failed.form(English, cloud=true).resolve("connect:cloud:7") is Some(_),
+  )
+  let retry = step(failed, Refresh)
+  assert_true(
+    step(
+      retry,
+      Received(3, None, { connectors: [], error: None, authorization: None, }),
+    ).is_empty(),
   )
 }
 

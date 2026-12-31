@@ -59,32 +59,43 @@ test "native push requires registration before test and successful removal befor
     form
   }
   let base = mobile_model("device-a")
-  let registering = controls(next(base, Device(Registering)))
+  let attempt = next(base, Device(Registering))
+  let registering = controls(attempt)
   assert_true(registering.resolve("push", None) is None)
   assert_true(registering.resolve("test", None) is None)
-  let denied = controls(next(base, Device(Blocked)))
+  let failed_device = next(attempt, Device(Failed))
+  assert_true(failed_device.native_notifications() is Some(_))
   assert_true(
-    denied.resolve("notificationSettings", None) is Some(NativePush(Settings)),
+    controls(failed_device).resolve("push", None) is Some(NativePush(Enable)),
   )
-  assert_true(denied.resolve("push", None) is None)
+  let denied = controls(next(base, Device(Blocked)))
+  assert_true(denied.resolve("push", None) is Some(NativePush(Settings)))
   let device = NativePushMsg::Device(
     Ready(environment="production", token="aa"),
   )
-  let pending = next(base, device)
+  let pending = next(next(failed_device, Device(Registering)), device)
   assert_true(controls(pending).resolve("test", None) is None)
   let unavailable = finish(pending, 404)
-  assert_true(controls(unavailable).resolve("retryPush", None) is Some(_))
-  let on = finish(next(unavailable, device), 204)
+  guard controls(unavailable).resolve("push", None) is Some(NativePush(retry)) else {
+    fail("the toggle must allow retrying registration")
+  }
+  let retrying = next(unavailable, retry)
+  assert_true(
+    retrying.account_controls.native_push.phase is Sending(Register, _, _),
+  )
+  let on = finish(retrying, 204)
+  assert_true(on.native_notifications() is None)
   assert_true(finish(next(on, Request(Test)), 401).account is None)
   assert_true(
     controls(on).resolve("test", None) is Some(NativePush(Request(Test))),
   )
   let tested = finish(next(on, Request(Test)), 202)
-  assert_true(
-    tested.account_controls.native_push.phase is Registered(tested=true),
-  )
+  assert_true(tested.account_controls.native_push.phase is Registered)
   let gone = finish(next(on, Request(Test)), 410)
   assert_true(controls(gone).resolve("test", None) is None)
+  assert_true(
+    controls(gone).resolve("push", None) is Some(NativePush(Request(Register))),
+  )
   let failed = finish(next(on, Request(Remove)), 502)
   assert_true(
     controls(failed).resolve("push", None) is Some(NativePush(Request(Remove))),

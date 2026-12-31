@@ -6,6 +6,7 @@ import {
   "moonbit-community/rabbita/html",
   "moonbitlang/core/json",
   "moonbitlang/openseek_connectors/types",
+  "openseek_desktop/frontend/cloud_client",
   "openseek_desktop/frontend/i18n",
   "openseek_desktop/frontend/interop",
   "openseek_desktop/frontend/mobile_shell",
@@ -35,6 +36,7 @@ pub(all) enum Msg {
   Disconnect(String)
   Cancel
   Poll(Int32, String, String)
+  Failed(Int32, @cloud_client.Failure)
   Received(Int32, String?, @types.ConnectorReply)
 }
 

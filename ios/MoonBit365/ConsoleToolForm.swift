@@ -425,7 +425,10 @@ struct ConsoleToolForm: View {
 
     private func toggle(_ item: ConsoleToolPage.Item, id: String) -> some View {
         Toggle(isOn: Binding(get: { item.on == true }, set: { _ in submit(id) })) {
-            Text(verbatim: item.title)
+            HStack {
+                Text(verbatim: item.title)
+                if item.pending == true { ProgressView() }
+            }
         }
         .frame(minHeight: 44)
         .accessibilityIdentifier("tool." + id)
