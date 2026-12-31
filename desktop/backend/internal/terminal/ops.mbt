@@ -49,6 +49,10 @@ pub async fn TerminalState::open(
     @sys.get_env_var("SHELL").unwrap_or("/bin/sh")
   }
   let path_entries = [toolchain.bin_dir.to_string()]
+  let fallback_entries = match @moonbit.bundled_git_cmd_dir(engine, source~) {
+    Some(cmd_dir) => [cmd_dir.to_string()]
+    None => []
+  }
   // A `!` command is the session's only process: no login shell starts, so
   // there is no prompt to activate and the path rides the command's own argv.
   if payload.command is Some(command) {
@@ -56,13 +60,20 @@ pub async fn TerminalState::open(
       cwd=root.to_string(),
       cols=payload.cols,
       rows=payload.rows,
-      command=command_argv(command, path_entries, shell=shell_command, windows~),
+      command=command_argv(
+        command,
+        path_entries,
+        fallback_dirs=fallback_entries,
+        shell=shell_command,
+        windows~,
+      ),
     )
     return { id, }
   }
   let activation_command = @shellenv.path_prepend_command(
     shell_command,
     path_entries,
+    fallback_dirs=fallback_entries,
     windows~,
   )
   let id = self.spawn(
@@ -95,13 +106,19 @@ pub async fn TerminalState::open(
 fn command_argv(
   command : String,
   path_entries : Array[String],
+  fallback_dirs~ : Array[String] = [],
   shell~ : String,
   windows~ : Bool,
 ) -> Array[String] {
   // `path_prepend_command` ends its line the way a typed line ends; inside a
   // script the line ends with a separator instead.
   let activation = (interpreter : String, separator : String) => {
-    @shellenv.path_prepend_command(interpreter, path_entries, windows~)
+    @shellenv.path_prepend_command(
+      interpreter,
+      path_entries,
+      fallback_dirs~,
+      windows~,
+    )
     .map(line => "\{line.trim_end(chars="\r")}\{separator}")
     .unwrap_or("")
   }
@@ -159,6 +176,21 @@ test "a ! command runs under the user's shell with the toolchain first on PATH" 
   assert_true(
     script.has_suffix(
       ";dir\nif(-not $?){if($LASTEXITCODE){exit $LASTEXITCODE};exit 1}",
+    ),
+  )
+  guard command_argv(
+      "git status",
+      ["C:\\app\\bin"],
+      fallback_dirs=["C:\\app\\git\\cmd"],
+      shell="cmd.exe",
+      windows=true,
+    )
+    is ["powershell.exe", "-NoProfile", "-Command", fallback_script] else {
+    fail("expected a powershell invocation with fallback")
+  }
+  assert_true(
+    fallback_script.has_prefix(
+      "$env:Path = (@('C:\\app\\bin') + @($env:Path -split ';' | Where-Object { $_ -and $_ -ine 'C:\\app\\git\\cmd' }) + @('C:\\app\\git\\cmd')) -join ';';",
     ),
   )
 }

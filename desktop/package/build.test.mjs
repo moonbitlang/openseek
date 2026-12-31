@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { Build, Hosts, parseGitVersion } from "./build.mjs";
+import { Build, Hosts, minGitSourceOffer, parseGitVersion } from "./build.mjs";
 
 test("windows defaults to the unpacked app target", () => {
   assert.deepEqual(new Build("windows", []).parse().targets, ["app"]);
@@ -28,7 +28,7 @@ test("macos defaults to the unpacked app target", () => {
   assert.deepEqual(new Build("macos", ["--release"]).parse().targets, ["app"]);
 });
 
-test("windows bundles a verified MinGit archive while other platforms do not", () => {
+test("windows bundles a verified MinGit archive and GPL source offer while other platforms do not", () => {
   assert.equal(Hosts.darwin.git, undefined);
   assert.equal(Hosts.linux.git, undefined);
   const git = Hosts.win32.git;
@@ -38,14 +38,17 @@ test("windows bundles a verified MinGit archive while other platforms do not", (
   assert.match(git.filename, /^MinGit-.*-64-bit\.zip$/);
   assert.equal(parseGitVersion("git version 2.56.1.windows.2\r\n"), "2.56.1.windows.2");
   assert.equal(parseGitVersion("unexpected output"), null);
+  const offer = minGitSourceOffer(git);
+  assert.match(offer, new RegExp(git.sha));
+  assert.match(offer, new RegExp(git.tag.replaceAll(".", "\\.")));
+  assert.match(offer, /GPLv2 Section 3\(b\)/);
+  assert.match(offer, /three \(3\) years/);
+  assert.match(offer, /support@moonbitlang\.com/);
 });
 
-test("windows signing targets MoonBit365 binaries without re-signing bundled MinGit", async () => {
+test("windows signing covers the full seekmoon resource tree including MinGit dependencies", async () => {
   const config = JSON.parse(
     await readFile(new URL("../proton.project.json", import.meta.url), "utf8"),
   );
-  assert.deepEqual(config.platforms.windows.package.sign.binaries, [
-    "seekmoon/bin/**",
-    "seekmoon/toolchains/moonbit/**",
-  ]);
+  assert.deepEqual(config.platforms.windows.package.sign.binaries, ["seekmoon/**"]);
 });

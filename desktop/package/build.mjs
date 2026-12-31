@@ -31,9 +31,11 @@ export const Hosts = {
     // (required by `moon` to fetch/update the Mooncakes registry index).
     git: {
       version: "2.56.1.windows.2",
+      tag: "v2.56.1.windows.2",
       filename: "MinGit-2.56.1.2-64-bit.zip",
       url: "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
       sha: "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28",
+      sourceContact: "support@moonbitlang.com",
     },
   },
 };
@@ -41,6 +43,36 @@ export const Hosts = {
 export function parseGitVersion(output) {
   const match = output.trim().match(/^git version\s+(\S+)/);
   return match ? match[1] : null;
+}
+
+export function minGitSourceOffer(git) {
+  return [
+    "Corresponding Source Code Offer for Bundled MinGit (GPLv2 Section 3(b))",
+    "",
+    "This MoonBit 365 Windows distribution bundles an unmodified copy of",
+    `Git for Windows MinGit (${git.filename}, version ${git.version}).`,
+    `Archive SHA-256: ${git.sha}`,
+    "",
+    "Git and accompanying GNU/MSYS2 components in this directory are licensed",
+    "under the GNU General Public License, version 2 (and other open-source",
+    "licenses). See LICENSE.txt in this directory for the full license texts.",
+    "",
+    "Upstream corresponding source repositories and build scripts:",
+    `- Git for Windows release tag: https://github.com/git-for-windows/git/releases/tag/${git.tag}`,
+    "- Git for Windows build scripts: https://github.com/git-for-windows/build-extra",
+    "- Git for Windows SDK packages: https://github.com/git-for-windows/git-sdk-64",
+    "",
+    "Written Offer (GPLv2 Section 3(b)):",
+    "For a period of at least three (3) years from the date you received this",
+    "distribution, MoonBit will provide to any third party, upon request, a",
+    "complete machine-readable copy of the corresponding source code for the",
+    "GPL-covered components bundled in this directory, at no charge electronically",
+    "or for a charge no more than the cost of physically performing source",
+    "distribution.",
+    "",
+    `To request the corresponding source code, contact: ${git.sourceContact}`,
+    "",
+  ].join("\n");
 }
 
 const EsbuildVersion = "0.28.1";
@@ -617,6 +649,7 @@ export class Build {
       await rm(archive, { force: true });
       throw new Error(`downloaded MinGit ${actual ?? "<unknown>"}, expected ${git.version}`);
     }
+    await writeFile(join(seed, "SOURCE-OFFER.txt"), minGitSourceOffer(git));
     return seed;
   }
 

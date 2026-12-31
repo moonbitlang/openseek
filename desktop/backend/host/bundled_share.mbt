@@ -40,5 +40,8 @@ pub async fn HostState::sync_bundled_share(self : HostState) -> Unit {
 /// terminals, and child processes work on machines without a system Git
 /// install while preserving precedence for any existing user Git.
 pub async fn HostState::apply_bundled_git_fallback(self : HostState) -> Unit {
-  @moonbit.apply_process_bundled_git_fallback(self.engine)
+  @moonbit.apply_process_bundled_git_fallback(
+    self.engine,
+    source=self.resources.moonbit,
+  )
 }

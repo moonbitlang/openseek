@@ -27,7 +27,7 @@ pub async fn MoonxProvider::resolve(
     source=self.source,
   )
   toolchain.apply_to_env(env)
-  apply_bundled_git_fallback(env, self.engine)
+  apply_bundled_git_fallback(env, self.engine, source=self.source)
   { command: toolchain.moonx().to_string(), environment: env, }
 }
 

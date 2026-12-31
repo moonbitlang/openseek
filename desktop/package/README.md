@@ -27,8 +27,8 @@ its platform-specific parent. Resolve installed files from
 
 - `bin/` holds the engine; `toolchains/` holds the platform MoonBit seed (and
   on Windows, a verified MinGit archive under `toolchains/git/windows-x64`
-  carrying its upstream `LICENSE.txt`). Preserve executable permissions and
-  platform suffixes. Stage licenses with each tool.
+  carrying its upstream `LICENSE.txt` and `SOURCE-OFFER.txt`). Preserve
+  executable permissions and platform suffixes. Stage licenses with each tool.
 - `share/` supplies resources shared with the CLI and TUI. The host syncs it
   to `~/.openseek/share` under `~/.openseek/share.lock` and skips matching
   `.hash` values. The engine checks `OPENSEEK_RESOURCES_DIR` before that copy.
@@ -41,9 +41,8 @@ Use the resolved Office Viewer package for both compilation and runtime
 assets. Ship the fonts, PDF runtime, and required copyright, modification,
 license, and source notices in both browser and native builds.
 
-Proton signs every Mach-O under `seekmoon/**` on macOS, and signs
-`seekmoon/bin/**` and `seekmoon/toolchains/moonbit/**` on Windows (leaving
-upstream-signed MinGit binaries under `seekmoon/toolchains/git/**` untouched).
+Proton signs every Mach-O under `seekmoon/**` on macOS, and signs every PE
+binary under `seekmoon/**` on Windows (including unsigned MinGit runtime DLLs).
 Keep new executables inside that signing tree. Remove stray `_build` output from
 staged shared sources before signing, but retain the toolchain's own bundles.
 

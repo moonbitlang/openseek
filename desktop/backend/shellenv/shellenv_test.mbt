@@ -62,3 +62,33 @@ test "path activation leaves unknown shells untouched" {
   )
   assert_eq(@shellenv.path_prepend_command("/bin/zsh", [], windows=false), None)
 }
+
+///|
+test "windows path activation restores fallback dirs at the tail without duplicating" {
+  let moon_bin = ["C:\\Users\\Moon User\\toolchain\\bin"]
+  let git_cmd = [
+    "C:\\Program Files\\MoonBit365\\Resources\\seekmoon\\toolchains\\git\\windows-x64\\cmd",
+  ]
+  assert_eq(
+    @shellenv.path_prepend_command(
+      "C:\\Windows\\System32\\cmd.exe",
+      moon_bin,
+      fallback_dirs=git_cmd,
+      windows=true,
+    ),
+    Some(
+      "set \"Path=C:\\Users\\Moon User\\toolchain\\bin;%Path:;C:\\Program Files\\MoonBit365\\Resources\\seekmoon\\toolchains\\git\\windows-x64\\cmd=%;C:\\Program Files\\MoonBit365\\Resources\\seekmoon\\toolchains\\git\\windows-x64\\cmd\"\r",
+    ),
+  )
+  assert_eq(
+    @shellenv.path_prepend_command(
+      "C:/Program Files/PowerShell/pwsh.exe",
+      moon_bin,
+      fallback_dirs=git_cmd,
+      windows=true,
+    ),
+    Some(
+      "$env:Path = (@('C:\\Users\\Moon User\\toolchain\\bin') + @($env:Path -split ';' | Where-Object { $_ -and $_ -ine 'C:\\Program Files\\MoonBit365\\Resources\\seekmoon\\toolchains\\git\\windows-x64\\cmd' }) + @('C:\\Program Files\\MoonBit365\\Resources\\seekmoon\\toolchains\\git\\windows-x64\\cmd')) -join ';'\r",
+    ),
+  )
+}
