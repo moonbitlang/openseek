@@ -1666,7 +1666,7 @@ fn main {
     let settings = memo(
       settings_dialog_view(state, device, api, locale, ssh, emit),
     )
-    let skills = skills_dialog_views(
+    let (skills_list, skills_detail) = skills_dialog_views(
       state,
       locale,
       emit,
@@ -1676,11 +1676,10 @@ fn main {
         @rabbita.Val::constant(false)
       },
     )
-    let skills = @rabbita.Val::map2(
-      memo(skills.map(pair => pair.0)),
-      memo(skills.map(pair => pair.1)),
-      (list, detail) => (list, detail),
-    )
+    let skills = @rabbita.Val::map2(memo(skills_list), memo(skills_detail), (
+      list,
+      detail,
+    ) => (list, detail))
     let schedules = memo(schedules_dialog_view(state, locale, emit))
     let shortcuts = memo(
       @keyboard_shortcuts.component(

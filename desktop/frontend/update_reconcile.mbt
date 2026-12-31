@@ -151,19 +151,9 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       model.web_settings_dialog_open(),
     ),
     (
-      "skills-dialog",
-      !@mobile_shell.owns(Skills) && previous.skills_dialog_open,
-      !@mobile_shell.owns(Skills) && model.skills_dialog_open,
-    ),
-    (
       "schedules-dialog",
       previous.schedules_dialog_open && !previous.native_schedules(),
       model.schedules_dialog_open && !model.native_schedules(),
-    ),
-    (
-      "skill-detail-dialog",
-      !@mobile_shell.owns(Skills) && previous.skills_detail_dialog_open(),
-      !@mobile_shell.owns(Skills) && model.skills_detail_dialog_open(),
     ),
     (
       "remove-device-dialog",
@@ -234,18 +224,6 @@ fn sync_native_dialogs(previous : Model, model : Model) -> @cmd.Cmd {
       Close(id) => @dialog.close(id)
     }
   })
-  let skills_open = !@mobile_shell.owns(Skills) &&
-    model.skills_detail_dialog_open()
-  let skills_was_open = !@mobile_shell.owns(Skills) &&
-    previous.skills_detail_dialog_open()
-  if skills_open || skills_was_open {
-    commands.push(
-      sync_skills_diagrams(
-        open=skills_open,
-        dark_mode=model.display.theme.is_dark(model.system_dark),
-      ),
-    )
-  }
   @cmd.batch(commands)
 }
 
@@ -899,6 +877,7 @@ fn reconcile_update(
   }
   let model = reconcile_transient_overlays(msg, previous, model)
   let dialogs_cmd = sync_native_dialogs(previous, model)
+  let skills_diagrams_cmd = reconcile_skills_diagrams(previous, model)
   let connectors_cmd = if model.settings_connectors_visible() &&
     (
       !previous.settings_connectors_visible() ||
@@ -928,8 +907,8 @@ fn reconcile_update(
   (
     @cmd.batch([
       switch_cmd, directory_cmd, history_view_cmd, navigation_cmd, skills_cmd, dialogs_cmd,
-      connectors_cmd, preferences_cmd, push_cmd, notification_badge_cmd, sidebar_cmd,
-      quick_open_cmd, right_panel_cmd, overview_terminal_jobs_cmd, page_find_cmd,
+      skills_diagrams_cmd, connectors_cmd, preferences_cmd, push_cmd, notification_badge_cmd,
+      sidebar_cmd, quick_open_cmd, right_panel_cmd, overview_terminal_jobs_cmd, page_find_cmd,
       browser_preview_cmd,
     ]),
     model,

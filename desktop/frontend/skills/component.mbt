@@ -1,14 +1,14 @@
 ///|
-/// Build the persistent Skills list and detail views. They react to Skills
-/// state, library input, and locale; the shell owns native dialog visibility
-/// and routes the library reads requested by the page.
-pub fn component(
+/// Build the Skills list view with its library selector, status filter, and
+/// installed-skill action menus. Intended to be mounted lazily while the
+/// Skills surface is open.
+pub fn list_component(
   input : @rabbita.Val[Input],
   state : @rabbita.Val[State],
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
   native_toolbar~ : @rabbita.Val[Bool] = @rabbita.Val::constant(false),
-) -> @rabbita.Val[(@html.Html, @html.Html)] {
+) -> @rabbita.Val[@html.Html] {
   let localized = state.map3(input, locale, (state, input, locale) => {
     (state, input, locale)
   })
@@ -19,16 +19,38 @@ pub fn component(
     emit.map(library => SelectLibrary(library)),
   )
   let filter = filter_select(locale, state, emit)
-  let list = list_component(localized, selector, filter, emit, native_toolbar~)
-  let detail = localized.map(localized => {
-    let (state, input, locale) = localized
+  list_page_component(localized, selector, filter, emit, native_toolbar~)
+}
+
+///|
+/// Render the Skills detail preview body for the active library.
+pub fn detail_view(
+  locale~ : @i18n.Locale = English,
+  state : State,
+  input : Input,
+) -> @html.Html {
+  detail_page(locale~, state, input)
+}
+
+///|
+/// Build the Skills list and detail views together for surfaces that swap
+/// between list and detail inside one container (such as mobile hosted tools).
+pub fn component(
+  input : @rabbita.Val[Input],
+  state : @rabbita.Val[State],
+  locale : @rabbita.Val[@i18n.Locale],
+  emit : @cmd.Emit[Msg],
+  native_toolbar~ : @rabbita.Val[Bool] = @rabbita.Val::constant(false),
+) -> @rabbita.Val[(@html.Html, @html.Html)] {
+  let list = list_component(input, state, locale, emit, native_toolbar~)
+  let detail = state.map3(input, locale, (state, input, locale) => {
     detail_page(locale~, state, input)
   })
   list.map2(detail, (list, detail) => (list, detail))
 }
 
 ///|
-fn list_component(
+fn list_page_component(
   localized : @rabbita.Val[(State, Input, @i18n.Locale)],
   selector : @rabbita.Val[@html.Html],
   filter : @rabbita.Val[@html.Html],

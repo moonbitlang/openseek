@@ -71,18 +71,18 @@
   background: var(--color-bg-canvas) !important;
 }
 
-:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) [data-slot="dialog-header"] {
+:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) :is([data-slot="dialog-header"], [data-slot="modal-header"]) {
   min-height: 56px;
   padding: 6px 16px !important;
   box-sizing: border-box;
 }
 
-:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) [data-slot="dialog-title"] {
+:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) :is([data-slot="dialog-title"], [data-slot="modal-title"]) {
   font-size: 20px !important;
   font-weight: 600 !important;
 }
 
-:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) [data-slot="dialog-close"] {
+:is(#settings-dialog, #skills-dialog, #management-dialog, #skill-detail-dialog) :is([data-slot="dialog-close"], [data-slot="modal-close"]) {
   min-width: var(--mobile-touch-size);
   min-height: var(--mobile-touch-size);
   align-self: center;

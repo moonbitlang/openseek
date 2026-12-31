@@ -21,9 +21,13 @@ pub fn component(@rabbita.Val[Input], @rabbita.Val[State], @rabbita.Val[@i18n.Lo
 
 pub fn detail_title(@i18n.Locale) -> String
 
+pub fn detail_view(locale? : @i18n.Locale, State, Input) -> @html.Html
+
 pub fn installation(@protocol.SkillListing) -> @skill_store.Installation raise @skill_store.SkillReplyError
 
 pub async fn inventory(Library, refresh~ : Bool, locale~ : @i18n.Locale) -> @protocol.SkillInventory
+
+pub fn list_component(@rabbita.Val[Input], @rabbita.Val[State], @rabbita.Val[@i18n.Locale], @cmd.Emit[Msg], native_toolbar? : @rabbita.Val[Bool]) -> @rabbita.Val[@html.Html]
 
 pub fn market_skill(@protocol.MarketSkill) -> @skill_store.Skill[@skill_store.RegistryRef]
 

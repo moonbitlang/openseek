@@ -173,58 +173,94 @@ fn skills_dialog_views(
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
   native_toolbar~ : @rabbita.Val[Bool],
-) -> @rabbita.Val[(@html.Html, @html.Html)] {
+) -> (@rabbita.Val[@html.Html], @rabbita.Val[@html.Html]) {
   if @mobile_shell.owns(SkillsContent) {
-    return @rabbita.Val::constant((@html.nothing, @html.nothing))
+    return (
+      @rabbita.Val::constant(@html.nothing),
+      @rabbita.Val::constant(@html.nothing),
+    )
   }
-  let pages = @skills.component(
-    state.map(Model::skills_input),
-    state.map(model => model.skills),
-    locale,
-    emit.map(msg => Skills(msg)),
-    native_toolbar~,
-  )
+  let skills_input = state.map(Model::skills_input)
+  let skills_state = state.map(model => model.skills)
+  let skills_emit = emit.map(msg => Skills(msg))
   if @mobile_shell.owns(Skills) {
-    return pages.map3(
-      locale,
-      state.map(model => {
-        (model.skills_dialog_open, model.skills_detail_dialog_open())
-      }),
-      (pages, locale, visible) => {
-        let (open, detail) = visible
-        if !open {
-          return (@html.nothing, @html.nothing)
-        }
-        let label = @sidebar_messages.text(locale, Skills)
-        (
-          hosted_tool_body(
-            label,
-            if detail {
-              pages.1
-            } else {
-              pages.0
-            },
-            skills_list=!detail,
-          ),
-          @html.nothing,
-        )
-      },
-    )
+    let hosted = state
+      .map(model => model.skills_dialog_open)
+      .switch_by(
+        open => {
+          if !open {
+            return @rabbita.Val::constant(@html.nothing)
+          }
+          let pages = @skills.component(
+            skills_input,
+            skills_state,
+            locale,
+            skills_emit,
+            native_toolbar~,
+          )
+          pages.view3(locale, state.map(Model::skills_detail_dialog_open), (
+            pages,
+            locale,
+            detail,
+          ) => {
+            let label = @sidebar_messages.text(locale, Skills)
+            hosted_tool_body(
+              label,
+              if detail {
+                pages.1
+              } else {
+                pages.0
+              },
+              skills_list=!detail,
+            )
+          })
+        },
+        by=open => open.to_string(),
+      )
+    return (hosted, @rabbita.Val::constant(@html.nothing))
   }
-  pages.map2(locale, (pages, locale) => {
-    let (list, detail) = pages
-    let dialog = @ui.management_dialog(
-      id="skills-dialog",
-      title=Some(@sidebar_messages.text(locale, Skills)),
-      size=Large,
-      scroll=IndependentPanes,
-      close_label=shell_text(locale, DismissLabel),
-      on_close=@cmd.Emit(_ => emit(CloseSkills)),
-      on_cancel=emit(CloseSkills),
-      list,
-    )
-    (dialog, skills_detail_dialog_view(emit, locale, detail))
-  })
+  let list_dialog = @modal.view(
+    id="skills-dialog",
+    target=state.map(model => {
+      if model.skills_dialog_open {
+        Some(())
+      } else {
+        None
+      }
+    }),
+    on_close=emit(CloseSkills),
+    on_open_sub=close => {
+      @dismiss.on_back("skills-dialog-back", level=TopLayer, _ => close)
+    },
+    class="dialog-scroll-layout dialog-size-large dialog-surface",
+    children=(modal, _) => {
+      let list = @skills.list_component(
+        skills_input,
+        skills_state,
+        locale,
+        skills_emit,
+        native_toolbar~,
+      )
+      list.view2(locale, (content, locale) => {
+        @html.fragment([
+          @modal.header([
+            @modal.title(modal~, @sidebar_messages.text(locale, Skills)),
+            @modal.close_button(
+              modal~,
+              aria_label=shell_text(locale, DismissLabel),
+              title=shell_text(locale, DismissLabel),
+              @icons.icon(@icons.icon_close),
+            ),
+          ]),
+          @html.div(class="dialog-scroll-body dialog-pane-container", content),
+        ])
+      })
+    },
+  )
+  let detail_dialog = skills_detail_dialog_modal(
+    state, skills_input, skills_state, locale, emit,
+  )
+  (list_dialog, detail_dialog)
 }
 
 ///|

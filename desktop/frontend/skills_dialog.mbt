@@ -32,6 +32,25 @@ fn sync_skills_diagrams(open~ : Bool, dark_mode~ : Bool) -> @cmd.Cmd {
 }
 
 ///|
+fn should_sync_skills_diagrams(previous : Model, model : Model) -> Bool {
+  !@mobile_shell.owns(TranscriptOnly) &&
+  !@mobile_shell.owns(Skills) &&
+  (model.skills_detail_dialog_open() || previous.skills_detail_dialog_open())
+}
+
+///|
+fn reconcile_skills_diagrams(previous : Model, model : Model) -> @cmd.Cmd {
+  if should_sync_skills_diagrams(previous, model) {
+    sync_skills_diagrams(
+      open=model.skills_detail_dialog_open(),
+      dark_mode=model.display.theme.is_dark(model.system_dark),
+    )
+  } else {
+    @cmd.none
+  }
+}
+
+///|
 fn Model::skills_detail_dialog_open(self : Model) -> Bool {
   self.skills_dialog_open &&
   self.skills.detail_open(self.skills_input().library) &&
@@ -39,37 +58,48 @@ fn Model::skills_detail_dialog_open(self : Model) -> Bool {
 }
 
 ///|
-fn skills_detail_dialog_view(
+fn skills_detail_dialog_modal(
+  state : @rabbita.Val[Model],
+  skills_input : @rabbita.Val[@skills.Input],
+  skills_state : @rabbita.Val[@skills.State],
+  locale : @rabbita.Val[@i18n.Locale],
   dispatch : @cmd.Emit[Msg],
-  locale : @i18n.Locale,
-  content : @html.Html,
-) -> @html.Html {
-  @ui.management_dialog(
+) -> @rabbita.Val[@html.Html] {
+  @modal.view(
     id="skill-detail-dialog",
-    title=Some(@skills.detail_title(locale)),
-    size=Medium,
-    scroll=ScrollableBody,
-    close_label=shell_text(locale, DismissLabel),
-    on_close=_ => {
-      @cmd.batch([
-        dispatch(Skills(@skills.BackToList)),
-        @cmd.custom_cmd(_ => {
-          // Native close restores a surviving card. A filter or uninstall can
-          // remove that button while the detail is open.
-          let doc = @dom.document()
-          if doc.query_selector(".skills-page .skill-summary:focus").to_option()
-            is None &&
-            doc
-            .query_selector("#skills-dialog:modal #skills-search")
-            .to_option()
-            is Some(element) &&
-            element.to_html_element() is Some(search) {
-            search.focus()
-          }
-        }),
-      ])
+    target=state.map(model => {
+      if model.skills_detail_dialog_open() {
+        Some(())
+      } else {
+        None
+      }
+    }),
+    on_close=dispatch(Skills(@skills.BackToList)),
+    // Fall back to the Skills search input when the originating `.skill-summary`
+    // card is removed (e.g. via filter or uninstall) while detail is open.
+    trigger_id="skills-search",
+    on_open_sub=close => {
+      @dismiss.on_back("skill-detail-dialog-back", level=TopLayer, _ => close)
     },
-    on_cancel=dispatch(Skills(@skills.BackToList)),
-    content,
+    class="dialog-scroll-layout dialog-size-medium dialog-surface",
+    children=(modal, _) => {
+      skills_state.view3(skills_input, locale, (skills, input, locale) => {
+        @html.fragment([
+          @modal.header([
+            @modal.title(modal~, @skills.detail_title(locale)),
+            @modal.close_button(
+              modal~,
+              aria_label=shell_text(locale, DismissLabel),
+              title=shell_text(locale, DismissLabel),
+              @icons.icon(@icons.icon_close),
+            ),
+          ]),
+          @html.div(
+            class="dialog-scroll-body dialog-content",
+            @skills.detail_view(locale~, skills, input),
+          ),
+        ])
+      })
+    },
   )
 }
