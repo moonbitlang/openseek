@@ -75,7 +75,10 @@ fn reconcile_navigation(
   // Lifecycle fallback may retire a selection deleted elsewhere; navigation
   // keeps the requested identity and renders its unavailable state instead of
   // another chat. This page's own delete already replaced its entry above.
-  if next.navigation.phase is Active &&
+  let rotating_new_chat = next.navigation.new_chat_requested &&
+    next.focused_device().bind(dev => dev.target_store()) is Some(_)
+  if !rotating_new_chat &&
+    next.navigation.phase is Active &&
     next.navigation.location is Some(location) {
     match location.target {
       Session(id) | ChatDraft(id) =>
@@ -86,7 +89,11 @@ fn reconcile_navigation(
       _ => ()
     }
   }
-  let (activate, next) = activate_navigation(dispatch, next)
+  let (activate, next) = if rotating_new_chat {
+    (@cmd.none, next)
+  } else {
+    activate_navigation(dispatch, next)
+  }
   commands.push(activate)
   let host_project = next.host_selection().map(selection => selection.workspace)
   let next = if host_project is Some(project) &&
