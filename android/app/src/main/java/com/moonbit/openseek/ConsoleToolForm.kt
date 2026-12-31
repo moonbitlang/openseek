@@ -84,17 +84,7 @@ internal fun ConsoleToolForm(
             if (skillsContent) skillDetailRows(visible) else visible
         }
         // Drafts and the SAF launcher must outlive individual lazy list rows.
-        val drafts = mutableMapOf<String, FieldDraft>()
-        val failure = LocalFormEditFailure.current
-        for (field in rows.filterIsInstance<FormItem.Field>()) key(field.id, field.input) {
-            val draft = remember { FieldDraft(field, failure) }
-            LaunchedEffect(page.token, field, failure) {
-                // Wait for the IME, not for focus loss. A newer snapshot cancels this wait.
-                snapshotFlow { draft.value.composition }.first { it == null }
-                draft.reconcile(field, failure)
-            }
-            drafts[field.id] = draft
-        }
+        val drafts = rememberFormDrafts(page)
         var fileError by remember { mutableStateOf<String?>(null) }
         val pick = fileImportHandler ?: if (rows.any { it is FormItem.FileImport }) {
             rememberScopedJsonFilePicker(
@@ -225,7 +215,7 @@ private fun FormCardRow(rows: List<FormItem>, index: Int, content: @Composable (
 }
 
 @Composable
-private fun FormLabel(
+internal fun FormLabel(
     title: String, detail: String, modifier: Modifier = Modifier, error: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -237,7 +227,7 @@ private fun FormLabel(
 }
 
 @Composable
-private fun FormActionRow(
+internal fun FormActionRow(
     title: String,
     detail: String = "",
     enabled: Boolean = true,
@@ -270,7 +260,23 @@ private fun FormToggle(item: FormItem.Toggle, onAction: (String) -> Unit) {
     }
 }
 
-private class FieldDraft(field: FormItem.Field, private var failure: Int) {
+@Composable
+internal fun rememberFormDrafts(page: FormPage): Map<String, FieldDraft> {
+    val drafts = mutableMapOf<String, FieldDraft>()
+    val failure = LocalFormEditFailure.current
+    for (field in page.items.filterIsInstance<FormItem.Field>()) key(field.id, field.input) {
+        val draft = remember { FieldDraft(field, failure) }
+        LaunchedEffect(page.token, field, failure) {
+            // Wait for the IME, not for focus loss. A newer snapshot cancels this wait.
+            snapshotFlow { draft.value.composition }.first { it == null }
+            draft.reconcile(field, failure)
+        }
+        drafts[field.id] = draft
+    }
+    return drafts
+}
+
+internal class FieldDraft(field: FormItem.Field, private var failure: Int) {
     var value by mutableStateOf(TextFieldValue(field.value.orEmpty()))
         private set
     private var lastSentValue: String? = null
@@ -346,7 +352,14 @@ private fun FormField(item: FormItem.Field, draft: FieldDraft, onEdit: (String, 
 }
 
 @Composable
-private fun FormPicker(item: FormItem.Picker, onAction: (String) -> Unit) {
+internal fun FormPicker(
+    item: FormItem.Picker,
+    onAction: (String) -> Unit,
+    anchor: @Composable (selection: String, enabled: Boolean, open: () -> Unit) -> Unit = { selection, enabled, open ->
+        FormActionRow(item.title, listOf(selection, item.detail).filter { it.isNotEmpty() }.joinToString("\n"),
+            enabled, icon = R.drawable.ic_unfold_more, onClick = open)
+    },
+) {
     val enabled = item.enabled && item.options.isNotEmpty()
     var expanded by remember(item.id, enabled) { mutableStateOf(false) }
     val selection = item.options.firstOrNull { it.selected }?.label ?: stringResource(R.string.select_option)
@@ -355,8 +368,7 @@ private fun FormPicker(item: FormItem.Picker, onAction: (String) -> Unit) {
         onAction(option.id)
     }
     Box {
-        FormActionRow(item.title, listOf(selection, item.detail).filter { it.isNotEmpty() }.joinToString("\n"),
-            enabled, icon = R.drawable.ic_unfold_more) { expanded = true }
+        anchor(selection, enabled) { expanded = true }
         if (item.options.size <= 6) {
             ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                 for (option in item.options) ConsoleMenuItem(

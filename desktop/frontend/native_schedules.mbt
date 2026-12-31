@@ -10,24 +10,30 @@ fn SchedulePage::native_form(
     ui(locale, key)
   }
   let enabled = !self.changing()
-  form.navigation(
-    text(ScheduledTasks),
-    shell_text(locale, DismissLabel),
-    CloseSchedules,
-  )
+  if self.form is Some(draft) {
+    form.navigation(
+      text(if draft.id is Some(_) { EditSchedule } else { NewSchedule }),
+      text(CancelLabel),
+      SchedulePage(CloseForm),
+    )
+  } else {
+    form.navigation(
+      text(ScheduledTasks),
+      shell_text(locale, DismissLabel),
+      CloseSchedules,
+    )
+  }
   selector.picker(form, "source", owner => SchedulePage(SelectSource(owner)))
   if self.error is Some(error) {
-    form.text(error, error=true)
+    form.items.push({ "kind": "notice", "title": error, "error": true })
   }
   if self.form is Some(draft) {
-    form.section(
-      text(if draft.id is Some(_) { EditSchedule } else { NewSchedule }),
-    )
     form.field(
       "name",
       text(NameLabel),
       draft.name,
       value => SchedulePage(Field(Name(value))),
+      detail=text(NamePlaceholder),
       enabled~,
     )
     if self.owner is Some(Device(_)) {
@@ -46,11 +52,12 @@ fn SchedulePage::native_form(
       draft.task,
       value => SchedulePage(Field(Task(value))),
       input="multiline",
+      detail=text(TaskPlaceholder),
       enabled~,
     )
-    form.section(text(ExecutionSection))
+    form.section(text(ExecutionTime))
     draft
-    .timing_input(locale)
+    .timing_input(locale, compact=true)
     .picker(
       form,
       "timing",
@@ -59,18 +66,21 @@ fn SchedulePage::native_form(
     )
     form.field(
       "minutes",
-      text(MinutesLabel),
+      text(if draft.once { DelayLabel } else { IntervalLabel }),
       draft.minutes,
       value => SchedulePage(Field(Minutes(value))),
       input="number",
+      detail=text(MinutesLabel),
       enabled~,
     )
+    form.section(text(AdvancedSettings))
     form.field(
       "timeout",
-      text(TimeoutMinutes),
+      text(TimeoutLabel),
       draft.timeout,
       value => SchedulePage(Field(Timeout(value))),
       input="number",
+      detail=text(MinutesLabel),
       enabled~,
     )
     form.field(
@@ -78,16 +88,21 @@ fn SchedulePage::native_form(
       text(ModelLabel),
       draft.model,
       value => SchedulePage(Field(Model(value))),
-      detail=text(ModelDescription),
+      detail=text(ModelPlaceholder),
       enabled~,
     )
     form.button("save", text(SaveSchedule), SchedulePage(Save(false)), enabled~)
     form.button("saveRun", text(SaveRunNow), SchedulePage(Save(true)), enabled~)
-    form.button("cancel", text(CancelLabel), SchedulePage(CloseForm))
     return form
   }
   form.button("refresh", text(RefreshLabel), SchedulePage(Poll))
-  form.button("new", text(NewSchedule), SchedulePage(New), enabled~)
+  form.button(
+    "new",
+    text(NewSchedule),
+    SchedulePage(New),
+    detail=text(SchedulesSection),
+    enabled~,
+  )
   let runs = self.snapshot.runs
   let running = runs.filter(run => run.status is Running)
   if !running.is_empty() {
@@ -98,7 +113,7 @@ fn SchedulePage::native_form(
   }
   let entries = self.snapshot.entries
   if entries.is_empty() {
-    form.text(text(EmptySchedules))
+    form.text(text(NoSchedules), detail=text(ScheduleHint))
   }
   let now = schedule_client_now()
   for entry in entries {

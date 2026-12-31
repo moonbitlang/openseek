@@ -13,7 +13,6 @@ internal fun ConsoleProjectPickerOverlay(
 ) {
     ConsoleNavigableToolForm(
         title = page.navigation?.title ?: stringResource(R.string.choose_project),
-        showBack = false,
         page = page,
         instanceKey = instanceKey,
         onEdit = onEdit,

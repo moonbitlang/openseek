@@ -68,6 +68,7 @@ fn ScheduleForm::workspace_input(
 fn ScheduleForm::timing_input(
   self : ScheduleForm,
   locale : @i18n.Locale,
+  compact~ : Bool = false,
 ) -> @select.Input[Bool] {
   {
     label: ui(locale, ScheduleLabel),
@@ -76,10 +77,15 @@ fn ScheduleForm::timing_input(
       {
         value: false,
         key: "every",
-        label: ui(locale, EveryLabel),
+        label: ui(locale, if compact { RepeatLabel } else { EveryLabel }),
         available: true,
       },
-      { value: true, key: "once", label: ui(locale, OnceIn), available: true, },
+      {
+        value: true,
+        key: "once",
+        label: ui(locale, if compact { OnceOnly } else { OnceIn }),
+        available: true,
+      },
     ],
   }
 }

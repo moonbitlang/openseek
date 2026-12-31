@@ -43,6 +43,9 @@ struct ConsoleToolPage: Decodable {
         var clearFilters: Item?
         var filters: [Item] = []
         var repositoryActions: [Item] = []
+        var scheduleSource: Item?
+        var newSchedule: Item?
+        var scheduleSaves: [Item] = []
         var groups: [Group] = []
         var skills: [Item] = []
     }
@@ -55,6 +58,10 @@ struct ConsoleToolPage: Decodable {
             switch item.kind {
             case .navigation, .archive, .notice: continue
             case .button where item.id == refreshID: continue
+            case .picker where domain == .schedules && item.id == "source": layout.scheduleSource = item
+            case .button where domain == .schedules && item.id == "new": layout.newSchedule = item
+            case .button where domain == .schedules && (item.id == "save" || item.id == "saveRun"):
+                layout.scheduleSaves.append(item)
             case .skillCard: layout.skills.append(item)
             case .section: groups.append(Group(title: item.title))
             default:
@@ -246,7 +253,7 @@ struct ConsoleToolForm: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var pinsActions: Bool { verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize }
 
-    private func rows(_ items: [ConsoleToolPage.Item], repository: String? = nil) -> some View {
+    func rows(_ items: [ConsoleToolPage.Item], repository: String? = nil) -> some View {
         ForEach(Array(items.enumerated()), id: \.offset) { _, item in
             row(item, repository: repository)
                 .id(item.id)
@@ -624,15 +631,18 @@ struct ConsoleSearchField: View {
     }
 }
 
-private struct ConsoleToolField: View {
+struct ConsoleToolField: View {
     let item: ConsoleToolPage.Item
+    let grouped: Bool
     let endEditing: () -> Void
     let edit: (String) -> Void
     @State private var draft: String
     @FocusState private var focused: Bool
 
-    init(item: ConsoleToolPage.Item, endEditing: @escaping () -> Void, edit: @escaping (String) -> Void) {
+    init(item: ConsoleToolPage.Item, grouped: Bool = false, endEditing: @escaping () -> Void = {},
+         edit: @escaping (String) -> Void) {
         self.item = item
+        self.grouped = grouped
         self.endEditing = endEditing
         self.edit = edit
         _draft = State(initialValue: item.value ?? "")
@@ -644,11 +654,27 @@ private struct ConsoleToolField: View {
             edit($0)
         })
         VStack(alignment: .leading, spacing: 5) {
-            if item.input != "search" && item.id != "link" && !draft.isEmpty {
+            if !grouped && item.input != "search" && item.id != "link" && !draft.isEmpty {
                 Text(verbatim: item.title).font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
             }
             Group {
-                if item.input == "search" {
+                if grouped {
+                    let multiline = item.input == "multiline"
+                    let number = item.input == "number"
+                    let layout = multiline ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                        : AnyLayout(HStackLayout(spacing: 8))
+                    layout {
+                        Text(verbatim: item.title).layoutPriority(1)
+                        TextField(item.title, text: text, prompt: number ? nil : Text(verbatim: item.detail ?? "").foregroundColor(.secondary),
+                                  axis: multiline ? .vertical : .horizontal)
+                            .keyboardType(number ? .numberPad : .default)
+                            .lineLimit(multiline ? 3...12 : 1...1)
+                            .multilineTextAlignment(multiline ? .leading : .trailing)
+                            .accessibilityLabel(Text(verbatim: item.title))
+                        if number { Text(verbatim: item.detail ?? "") }
+                    }
+                    .consoleSettingRow()
+                } else if item.input == "search" {
                     ConsoleSearchField(label: item.title, text: text)
                 } else if item.id == "link" {
                     HStack(spacing: 12) {
@@ -812,16 +838,33 @@ struct ConsoleToolScreen: View {
 
     var body: some View {
         let header = content.page.items.first
+        let schedule = content.domain == .schedules ? content.page.layout(for: .schedules) : nil
         return NavigationStack {
-            content
+            Group {
+                if let schedule, schedule.scheduleSource != nil {
+                    ConsoleSchedules(content: content, layout: schedule)
+                        .id(schedule.newSchedule != nil)
+                } else {
+                    content
+                }
+            }
                 .navigationTitle(Text(verbatim: header?.title ?? ""))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         if let close = header?.close {
                             Button { content.perform(close.id) } label: {
-                                Label { Text(verbatim: close.label) } icon: { Image(systemName: "xmark") }
+                                if schedule?.scheduleSaves.isEmpty == false {
+                                    Text(verbatim: close.label)
+                                } else {
+                                    Label { Text(verbatim: close.label) } icon: { Image(systemName: "xmark") }
+                                }
                             }.disabled(close.disabled).accessibilityIdentifier("tool.close")
+                        }
+                    }
+                    if let source = schedule?.scheduleSource {
+                        ToolbarItem(placement: .principal) {
+                            ScheduleTitle(title: header?.title ?? "", source: source, perform: content.perform)
                         }
                     }
                     if let access = content.page.githubAccess, !access.links.isEmpty {
