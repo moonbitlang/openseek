@@ -156,11 +156,6 @@ fn native_dialog_ops(previous : Model, model : Model) -> Array[NativeDialogOp] {
       !@mobile_shell.owns(Skills) && model.skills_dialog_open,
     ),
     (
-      "schedules-dialog",
-      previous.schedules_dialog_open && !previous.native_schedules(),
-      model.schedules_dialog_open && !model.native_schedules(),
-    ),
-    (
       "skill-detail-dialog",
       !@mobile_shell.owns(Skills) && previous.skills_detail_dialog_open(),
       !@mobile_shell.owns(Skills) && model.skills_detail_dialog_open(),

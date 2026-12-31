@@ -260,8 +260,16 @@ fn[T] Model::source_choices(
 }
 
 ///|
+const SchedulesDialogId : String = "schedules-dialog"
+
+///|
 fn Model::schedules_host_incompatible(self : Model) -> Bool {
   self.schedule_device() is Some({ bridge: HostIncompatible, .. })
+}
+
+///|
+fn Model::web_schedules_dialog_open(self : Model) -> Bool {
+  self.schedules_dialog_open && !self.native_schedules()
 }
 
 ///|
@@ -270,51 +278,73 @@ fn schedules_dialog_view(
   locale : @rabbita.Val[@i18n.Locale],
   emit : @cmd.Emit[Msg],
 ) -> @rabbita.Val[@html.Html] {
-  let incompatible = state.map(model => model.schedules_host_incompatible())
-  let page = incompatible.switch_by(
-    incompatible => {
-      if incompatible {
-        sidebar_tool_host_gate(state, locale, emit)
-      } else if @mobile_shell.owns(Schedules) {
-        @rabbita.Val::constant(@html.nothing)
-      } else {
-        schedules_page(emit, state, locale)
-      }
-    },
-    by=incompatible => incompatible.to_string(),
-  )
-  let selector = @select.component(
-    state.map(model => {
-      if model.schedules_dialog_open && !model.native_schedules() {
-        Some(model.schedule_selector())
+  @modal.view(
+    id=SchedulesDialogId,
+    target=state.map(model => {
+      if model.web_schedules_dialog_open() {
+        Some(())
       } else {
         None
       }
     }),
-    id="schedules-source-trigger",
-    class="schedules-source-select",
-    emit.map(source => SchedulePage(SelectSource(source))),
+    on_close=emit(CloseSchedules),
+    on_open_sub=close => {
+      @dismiss.on_back("schedules-dialog-back", level=TopLayer, _ => close)
+    },
+    class="dialog-scroll-layout dialog-size-medium dialog-surface schedules-dialog",
+    children=(modal, _) => {
+      let incompatible = state.map(Model::schedules_host_incompatible)
+      let page = incompatible.switch_by(
+        incompatible => {
+          if incompatible {
+            sidebar_tool_host_gate(state, locale, emit)
+          } else if @mobile_shell.owns(Schedules) {
+            @rabbita.Val::constant(@html.nothing)
+          } else {
+            schedules_page(emit, state, locale)
+          }
+        },
+        by=incompatible => incompatible.to_string(),
+      )
+      let selector = @select.component(
+        state.map(model => {
+          if model.web_schedules_dialog_open() {
+            Some(model.schedule_selector())
+          } else {
+            None
+          }
+        }),
+        id="schedules-source-trigger",
+        class="schedules-source-select",
+        emit.map(source => SchedulePage(SelectSource(source))),
+      )
+      page.view4(locale, incompatible, selector, (
+        content,
+        locale,
+        incompatible,
+        selector,
+      ) => {
+        let body_class = if incompatible {
+          "dialog-scroll-body dialog-content"
+        } else {
+          "dialog-scroll-body dialog-pane-container"
+        }
+        @html.fragment([
+          @modal.header([
+            @html.div(class="schedules-heading", [
+              @modal.title(modal~, ui(locale, ScheduledTasks)),
+              selector,
+            ]),
+            @modal.close_button(
+              modal~,
+              aria_label=shell_text(locale, DismissLabel),
+              title=shell_text(locale, DismissLabel),
+              @icons.icon(@icons.icon_close),
+            ),
+          ]),
+          @html.div(class=body_class, content),
+        ])
+      })
+    },
   )
-  page.view4(locale, incompatible, selector, (
-    content,
-    locale,
-    incompatible,
-    selector,
-  ) => {
-    if incompatible && @mobile_shell.owns(Recovery) {
-      return @html.nothing
-    }
-    @ui.management_dialog(
-      id="schedules-dialog",
-      title=Some(ui(locale, ScheduledTasks)),
-      size=Medium,
-      class="dialog-surface schedules-dialog",
-      scroll=if incompatible { ScrollableBody } else { IndependentPanes },
-      heading=title => @html.div(class="schedules-heading", [title, selector]),
-      close_label=shell_text(locale, DismissLabel),
-      on_close=_ => emit(CloseSchedules),
-      on_cancel=emit(CloseSchedules),
-      content,
-    )
-  })
 }

@@ -21,7 +21,7 @@ fn Model::mobile_presentation(
     ("web", None)
   } else if self.native_incompatible_tool() {
     ("none", None)
-  } else if (self.schedules_dialog_open && !self.native_schedules()) ||
+  } else if self.web_schedules_dialog_open() ||
     self.right_panel_menu_open ||
     self.git_details_open {
     ("web", None)

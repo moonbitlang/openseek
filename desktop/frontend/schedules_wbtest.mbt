@@ -479,3 +479,50 @@ test "automatic workspace directory and save-and-run-now defaults work without s
   let (_, editing) = update_schedules(dispatch, Edit("auto-plan"), saved)
   assert_eq(editing.schedules.form.map(form => form.workspace), Some(None))
 }
+
+///|
+test "schedules modal opens and closes via ui/modal without root native_dialog_ops" {
+  let dispatch = test_dispatch()
+  let base = test_model()
+  assert_false(base.schedules_dialog_open)
+  assert_false(base.web_schedules_dialog_open())
+  assert_false(covering_overlay(base))
+  assert_false(base.wants_schedule_updates())
+
+  let (_, opened) = update(dispatch, OpenSchedules, base)
+  assert_true(opened.schedules_dialog_open)
+  assert_true(opened.web_schedules_dialog_open())
+  assert_true(covering_overlay(opened))
+  assert_true(opened.wants_schedule_updates())
+  // ui/modal owns native <dialog> showModal/close; root reconciliation must not
+  // emit duplicate native_dialog_ops for the schedules modal.
+  assert_true(native_dialog_ops(base, opened).is_empty())
+
+  // Host incompatibility gate stays active inside the web schedules modal.
+  let incompatible = opened.with_dev(dev => { ..dev, bridge: HostIncompatible, })
+  assert_true(incompatible.schedules_host_incompatible())
+  assert_true(incompatible.web_schedules_dialog_open())
+  assert_true(native_dialog_ops(opened, incompatible).is_empty())
+
+  let (_, closed) = update(dispatch, CloseSchedules, opened)
+  assert_false(closed.schedules_dialog_open)
+  assert_false(closed.web_schedules_dialog_open())
+  assert_false(covering_overlay(closed))
+  assert_false(closed.wants_schedule_updates())
+  assert_true(native_dialog_ops(opened, closed).is_empty())
+
+  // Switching between schedules and settings only emits root dialog ops for
+  // settings-dialog, never for schedules-dialog.
+  let (_, settings_open) = update(dispatch, OpenSetup, opened)
+  assert_false(settings_open.schedules_dialog_open)
+  assert_true(settings_open.settings_open)
+  assert_true(
+    native_dialog_ops(opened, settings_open) is [Show("settings-dialog")],
+  )
+  let (_, reopened) = update(dispatch, OpenSchedules, settings_open)
+  assert_true(reopened.schedules_dialog_open)
+  assert_false(reopened.settings_open)
+  assert_true(
+    native_dialog_ops(settings_open, reopened) is [Close("settings-dialog")],
+  )
+}
