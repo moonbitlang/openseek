@@ -48,6 +48,27 @@ async test "an exclusive lock makes the next holder wait for the release" {
 }
 
 ///|
+async test "locks may create nested metadata but never their workspace" {
+  let dir = @fs.tmpdir(prefix="openseek-lock-")
+  defer @fs.remove(dir, recursive=true)
+  let root = @pathx.Path(dir).resolve()
+  let workspace = root.join("project")
+  let file = workspace.join("meta/nested/data").to_path()
+  @fs.mkdir(workspace.0)
+  @fsx.FileLock::acquire(file, workspace~).release()
+  @fs.rename(workspace.0, root.join("moved").0)
+  try {
+    @fsx.FileLock::acquire(file, workspace~).release()
+    fail("acquired a lock under a missing project")
+  } catch {
+    @os_error.OsError(NotFound, ..) => ()
+    error => raise error
+  }
+  @fsx.FileLock::acquire(root.join("external/meta/data").to_path(), workspace~).release()
+  assert_false(@fs.exists(workspace.0))
+}
+
+///|
 /// A released lock must leave nothing behind that keeps the next acquire out
 /// — the failure this catches is `release` closing the descriptor without
 /// unlocking, which only shows up on the second acquire.

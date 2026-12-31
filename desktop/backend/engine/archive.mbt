@@ -1183,8 +1183,12 @@ fn checked_session_id(raw : String) -> String raise EngineError {
 /// archive, unarchive, delete and side-chat fork serialize on it.
 async fn lock_archived_store(
   root : @pathx.Absolute,
+  workspace? : @pathx.Absolute,
 ) -> @fsx.FileLock raise EngineError {
-  @fsx.FileLock::acquire(@session_store.archived_root(root).to_path()) catch {
+  @fsx.FileLock::acquire(
+    @session_store.archived_root(root).to_path(),
+    workspace?,
+  ) catch {
     error => raise EngineError("could not lock the archived store: \{error}")
   }
 }

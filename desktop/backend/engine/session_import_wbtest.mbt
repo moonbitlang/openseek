@@ -262,3 +262,58 @@ async test "export and import roundtrip restores canonical artifact/<name> and l
     "<svg>legacy</svg>",
   )
 }
+
+///|
+async test "fork and import refuse a deleted project directory before creating records" {
+  let dir = @fs.tmpdir(prefix="openseek-placement-")
+  defer @fs.remove(dir, recursive=true)
+  let (manager, workspace) = missing_project_fixture(dir)
+  let project = @pathx.Absolute::parse_resource_path(workspace)
+  @fs.remove(project.0)
+  let mut created = false
+  for side_chat in [(None : Bool?), Some(true)] {
+    let error = @test.expect_error_async(() => {
+      fork_session(
+        manager,
+        {
+          session: "source",
+          workspace,
+          through: 1,
+          model: "deepseek-flash",
+          source_title: "Source",
+          side_chat,
+        },
+        on_created=_ => created = true,
+        on_worktree_changed=(_, _) => (),
+      )
+    })
+    assert_true(
+      error is (EngineError(_) | @worktree.WorktreeError::WorktreeError(_)),
+    )
+    assert_false(created)
+    assert_false(@fs.exists(project.0))
+  }
+  let text = @viz_export.StandaloneExport("", "").json([
+    Session(
+      key="s",
+      id="source",
+      root="/source/.openseek",
+      root_label="source",
+      is_marker=true,
+      last_active=None,
+      first_prompt="Exported",
+      events="{\"version\":1,\"id\":\"source\",\"system_prompt\":\"\"}\n",
+    ),
+  ])
+  let error = @test.expect_error_async(() => {
+    import_session(
+      manager,
+      { source: JsonFile(text~), workspace, worktree_of: None, },
+      on_created=_ => created = true,
+      on_worktree_changed=(_, _) => (),
+    )
+  })
+  assert_true(error is @worktree.WorktreeError::WorktreeError(_))
+  assert_false(created)
+  assert_false(@fs.exists(project.0))
+}

@@ -91,7 +91,7 @@ async fn write_settings(
   fields : Map[String, Json],
 ) -> Unit {
   let store = store_root(workspace)
-  @fsx.ensure_dir(store.to_path()) catch {
+  @fsx.ensure_dir(store.to_path(), workspace~) catch {
     error => raise WorkspaceError("could not create \{store}: \{error}")
   }
   @fsx.write_text(
@@ -199,6 +199,7 @@ test "workspace settings tolerate malformed input" {
 ///|
 async test "workspace settings survive a write/read round trip independently" {
   let dir = @fs.tmpdir(prefix="openseek-workspace-settings-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
   guard @pathx.Path(dir).to_absolute() is Some(workspace) else {
     fail("expected an absolute temporary workspace path")
   }
@@ -232,7 +233,17 @@ async test "workspace settings survive a write/read round trip independently" {
     sibling_payload.submodule_checkout_timeout_seconds,
     DefaultSubmoduleCheckoutTimeoutSeconds,
   )
-  @fs.remove(dir, recursive=true) catch {
-    _ => ()
-  }
+  // A later edit must not recreate a deleted workspace or announce a commit.
+  @fs.remove(dir, recursive=true)
+  let mut committed = false
+  let error = @test.expect_error_async(() => {
+    update_registered_settings(
+      workspace,
+      _ => committed = true,
+      worktree_mode=false,
+    )
+  })
+  assert_true(error is WorkspaceError(_))
+  assert_false(committed)
+  assert_false(@fs.exists(dir))
 }

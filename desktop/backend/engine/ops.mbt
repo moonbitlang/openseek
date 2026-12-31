@@ -65,19 +65,7 @@ pub async fn start_run(
   // global placement critical section and continue concurrently.
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  config.ensure_run_cwd()
-  let need_spawn = if slot.live() is Some(live) {
-    live.spec_key != engine_fingerprint(config)
-  } else {
-    true
-  }
-  if need_spawn {
-    request_spawn(manager, claim, config)
-  }
-  claim.require_current(manager)
-  guard slot.live() is Some(live) else {
-    raise EngineError("engine failed to start")
-  }
+  let live = prepare_engine(manager, slot, claim, config)
   // The cwd/spawn waits above are suspension points: a compaction accepted
   // during one of them holds the engine now, and the Running transition
   // below would silently clobber it. Re-check on the engine this run will
@@ -158,13 +146,33 @@ pub fn cancel_run(
 }
 
 ///|
-async fn RunConfig::ensure_run_cwd(self : RunConfig) -> Unit {
-  if self.cwd is Some(cwd) {
-    @work_dir.ensure_project_root(cwd, self.session_root) catch {
+/// A matching fingerprint says which engine to reuse, but its cwd may have
+/// disappeared since the last turn. Check it before either reuse or spawn.
+async fn prepare_engine(
+  manager : EngineManager,
+  slot : SessionSlot,
+  claim : PendingClaim,
+  config : RunConfig,
+) -> ServeEngine {
+  if config.cwd is Some(cwd) {
+    let exists = @fsx.is_dir(cwd) catch {
       error =>
-        raise EngineError("failed to create working directory \{cwd}: \{error}")
+        raise EngineError(
+          "could not inspect working directory \{cwd}: \{error}",
+        )
     }
+    guard exists else { raise EngineError("\{cwd} is not a directory") }
   }
+  claim.require_current(manager)
+  if slot.live() is Some(live) && live.spec_key == engine_fingerprint(config) {
+    return live
+  }
+  request_spawn(manager, claim, config)
+  claim.require_current(manager)
+  guard slot.live() is Some(live) else {
+    raise EngineError("engine failed to start")
+  }
+  live
 }
 
 ///|
@@ -191,6 +199,23 @@ async fn request_spawn(
   // The shield resumes normally even if cancellation arrived while waiting.
   // Observe that pending cancellation before the caller can proceed.
   @async.pause()
+}
+
+///|
+/// Commands queued behind active work must stay on its process. Resolve
+/// new endpoint settings only when we can actually apply them.
+async fn prepare_session_command_engine(
+  manager : EngineManager,
+  slot : SessionSlot,
+  claim : PendingClaim,
+  settings : @protocol.SessionCommandSettings,
+  mcp_config? : McpConfig,
+) -> ServeEngine {
+  if slot.live() is Some(live) && !(live.phase is Idle(..)) {
+    return live
+  }
+  let config = session_command_config(manager, settings, mcp_config?)
+  prepare_engine(manager, slot, claim, config)
 }
 
 ///|
@@ -229,35 +254,13 @@ async fn submit_compaction(
   defer claim.release(manager)
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  // A changed model, reasoning choice, or endpoint replaces an idle engine
-  // before the compaction. During a turn the compact command must stay behind
-  // that turn on its current process; do not resolve new endpoint settings in
-  // that active path, because they do not configure the process accepting the
-  // queued command. The next start applies the new fingerprint after both
-  // settle.
-  let replacement = match slot.live() {
-    None => Some(session_command_config(manager, payload, mcp_config?))
-    Some(live) =>
-      match live.phase {
-        Idle(..) => {
-          let config = session_command_config(manager, payload, mcp_config?)
-          if live.spec_key != engine_fingerprint(config) {
-            Some(config)
-          } else {
-            None
-          }
-        }
-        Running(..) | Compacting(..) => None
-      }
-  }
-  if replacement is Some(config) {
-    config.ensure_run_cwd()
-    request_spawn(manager, claim, config)
-    claim.require_current(manager)
-  }
-  guard slot.live() is Some(live) else {
-    raise EngineError("engine failed to start")
-  }
+  let live = prepare_session_command_engine(
+    manager,
+    slot,
+    claim,
+    payload,
+    mcp_config?,
+  )
   // Deciding the phase this command implies is also how it is admitted, so
   // there is exactly one place that classifies the current phase instead of
   // the two matching ones a lock-then-revalidate shape needed.
@@ -422,34 +425,13 @@ async fn submit_session_command(
   defer claim.release(manager)
   placement_locked = false
   manager.workspace_lifecycle_lock.release()
-  // A goal sent while idle observes the selected engine settings immediately.
-  // Mid-turn and queued-compaction goals stay on the current process because
-  // replacing it would destroy the operation they are ordered behind. New
-  // endpoint settings are therefore not resolved in that active path; the
-  // next idle start applies their fingerprint.
-  let replacement = match slot.live() {
-    None => Some(session_command_config(manager, settings, mcp_config?))
-    Some(live) =>
-      match live.phase {
-        Idle(..) => {
-          let config = session_command_config(manager, settings, mcp_config?)
-          if live.spec_key != engine_fingerprint(config) {
-            Some(config)
-          } else {
-            None
-          }
-        }
-        Running(..) | Compacting(..) => None
-      }
-  }
-  if replacement is Some(config) {
-    config.ensure_run_cwd()
-    request_spawn(manager, claim, config)
-    claim.require_current(manager)
-  }
-  guard slot.live() is Some(live) else {
-    raise EngineError("engine failed to start")
-  }
+  let live = prepare_session_command_engine(
+    manager,
+    slot,
+    claim,
+    settings,
+    mcp_config?,
+  )
   // Session commands have no chatting lifecycle to report an unwritten
   // command. Confirm the writer handoff, never infer native completion from it.
   let ack : @async.Queue[EngineError?] = Queue(kind=Blocking(1))
@@ -911,6 +893,85 @@ async test "workspace list distinguishes deleted directories from empty projects
 }
 
 ///|
+async fn missing_project_fixture(dir : String) -> (EngineManager, String) {
+  let root = @pathx.Path(@fs.realpath(dir))
+  let workspaces = @workspaces.Registry(home=root.join("home"))
+  let path = attach_run_workspace(workspaces, root)
+  // Keep the registered drive letter after realpath stops working (#3666).
+  let workspace = if path is [_, ':', ..] {
+    "/" + path.replace_all(old="\\", new="/")
+  } else {
+    path
+  }
+  (new_engine_manager("unused", runtime_dir=root, workspaces~), workspace)
+}
+
+///|
+async test "start and session commands reject a deleted project directory even on idle engine reuse" {
+  ambient_env_test_lock.acquire()
+  defer ambient_env_test_lock.release()
+  let dir = @fs.tmpdir(prefix="openseek-cwd-")
+  defer @fs.remove(dir, recursive=true)
+  let (manager, workspace) = missing_project_fixture(dir)
+  configure_custom_provider(manager)
+  let sessions : Map[String, SessionSlot] = Map([])
+  manager.pump = Serving(sessions~)
+  manager.commands.close() // An unexpected spawn must fail without waiting for an ack.
+  let sink = EventSink(_ => ())
+  let settings : @protocol.SessionCommandSettings = @json.from_json({
+    "session": "chat",
+    "workspace": workspace,
+  })
+  let config = session_command_config(manager, settings)
+  let project = @pathx.Absolute::parse_resource_path(workspace)
+  @fs.remove(project.0)
+  async fn check_commands() -> Unit {
+    let commands : Array[@wire.Command] = [
+      Prompt(content=Content([Text("hello")]), submission_id=None),
+      Compact,
+      GoalSet(text="ship", auto=false),
+    ]
+    for command in commands {
+      let error = @test.expect_error_async(() => {
+        session_command(sink, manager, { command, settings, run_id: None, })
+      })
+      assert_true(
+        error is EngineError(message) && message.contains("not a directory"),
+      )
+      assert_false(@fs.exists(project.0))
+    }
+  }
+  check_commands()
+  @async.with_task_group(group => {
+    // A real process supplies the handle. No command may reach its writer.
+    let process = @process.spawn(
+      group,
+      "sort",
+      [],
+      stdin=FeedFromParent,
+      no_console_window=true,
+    )
+    defer process.stdin.close()
+    let idle = test_serve_engine(
+      settings.session,
+      process.stdin,
+      process,
+      sink,
+      phase=Idle(last_run=None),
+      spec_key=engine_fingerprint(config),
+      session_root?=config.session_root,
+    )
+    idle.commands.close()
+    slot_for(sessions, settings.session).engine = Some(idle)
+    assert_eq(
+      engine_fingerprint(session_command_config(manager, settings)),
+      idle.spec_key,
+    )
+    check_commands()
+  })
+}
+
+///|
 pub async fn attach_workspace(
   manager : EngineManager,
   path : String,
@@ -1025,7 +1086,6 @@ async fn attach_run_workspace(
 ///|
 /// Point the manager at a stub custom endpoint. Every run test needs a
 /// configured provider before `start_run` will spawn a child.
-#cfg(not(platform="windows"))
 async fn configure_custom_provider(manager : EngineManager) -> Unit {
   ignore(
     update_settings(manager, {

@@ -12,8 +12,6 @@ pub async fn attached_workspace_dir(@pathx.Absolute, workspaces? : @workspaces.R
 
 pub async fn authorize_host_workspace(String, String) -> Unit
 
-pub async fn ensure_project_root(@pathx.Path, @pathx.Absolute?) -> Unit
-
 pub fn open_target(@pathx.Absolute?, @pathx.Path) -> @pathx.Path
 
 pub async fn resolve_host_workspace_authorization(String, String) -> @pathx.Absolute?

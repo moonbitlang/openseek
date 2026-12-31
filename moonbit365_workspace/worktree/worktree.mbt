@@ -49,7 +49,10 @@ async fn Registry::lock_worktrees_file(
   registry : Registry,
   workspace : @pathx.Absolute,
 ) -> @fsx.FileLock {
-  @fsx.FileLock::acquire(registry.worktrees_file(workspace).to_path()) catch {
+  @fsx.FileLock::acquire(
+    registry.worktrees_file(workspace).to_path(),
+    workspace~,
+  ) catch {
     error => raise WorktreeError("could not lock the worktree list: \{error}")
   }
 }
@@ -223,10 +226,6 @@ async fn Registry::write_worktrees(
   workspace : @pathx.Absolute,
   entries : Array[WorktreeEntry],
 ) -> Unit {
-  let store = (registry.metadata_dir)(workspace)
-  @fsx.ensure_dir(store.to_path()) catch {
-    error => raise WorktreeError("could not create \{store}: \{error}")
-  }
   let payload : Json = { "worktrees": Json(entries) }
   // A registry update may remove only one conversation's placement while
   // retaining every unrelated row. The save builds the whole replacement

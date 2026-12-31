@@ -92,7 +92,7 @@ async fn fork_session_in(
   // holding it until the side chat exists means the move either takes the
   // side chat along or finds its conversation gone here first.
   let shared = if side_chat || scope.standalone {
-    Some(lock_archived_store(root))
+    Some(lock_archived_store(root, workspace~))
   } else {
     None
   }

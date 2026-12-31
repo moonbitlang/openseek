@@ -41,12 +41,13 @@ struct FileLock {
 
 ///|
 /// Take the advisory lock guarding `path`, waiting for whichever process
-/// holds it. Blocking is the point: a mutation that gave up here would be the
-/// lost update the lock exists to prevent.
-pub async fn FileLock::acquire(path : @pathx.Path) -> FileLock {
-  // The lock precedes the data file: a first-run registry write creates the
-  // directory itself, and there is nothing to open a lock in until it exists.
-  ensure_dir(path.dirname())
+/// holds it. A first write may need the lock directory before the data
+/// file exists. Never create the workspace itself to acquire a lock.
+pub async fn FileLock::acquire(
+  path : @pathx.Path,
+  workspace? : @pathx.Absolute,
+) -> FileLock {
+  ensure_dir(path.dirname(), workspace?)
   let file = open_lock_file(lock_file(path).to_string())
   // A wait interrupted by cancellation leaves the descriptor ours to close;
   // leaking it would also leak the lock for as long as the process lives.
