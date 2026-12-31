@@ -6,6 +6,12 @@ import {
 }
 
 // Values
+pub async fn apply_bundled_git_fallback(Map[String, String], String) -> Unit
+
+pub async fn apply_process_bundled_git_fallback(String) -> Unit
+
+pub async fn bundled_git_cmd_dir(String) -> @pathx.Absolute?
+
 pub async fn bundled_source(platform~ : String, seed_dir~ : String, host_platform~ : String) -> ToolchainSource?
 
 pub async fn resolve_toolchain(String, runtime_dir? : @pathx.Path, source? : ToolchainSource) -> ResolvedToolchain

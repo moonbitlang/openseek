@@ -50,3 +50,23 @@ test "an empty block gains an uppercase PATH" {
   assert_eq(@env.prepend_path_entry(env, "/toolchain/bin"), "/toolchain/bin")
   assert_eq(env.get("PATH"), Some("/toolchain/bin"))
 }
+
+///|
+test "appending places a fallback bin dir after existing entries without duplicating" {
+  assert_eq(@env.append_to_path_env("/git/cmd", None), "/git/cmd")
+  assert_eq(@env.append_to_path_env("/git/cmd", Some("")), "/git/cmd")
+  let joined = @env.append_to_path_env("/git/cmd", Some("/usr/bin"))
+  assert_eq(joined, "/usr/bin\{@env.path_sep}/git/cmd")
+  assert_eq(@env.append_to_path_env("/git/cmd", Some(joined)), joined)
+}
+
+///|
+test "append_path_entry preserves Windows Path spelling and drops duplicates" {
+  let env = { "Path": "/usr/bin" }
+  let expected = "/usr/bin\{@env.path_sep}/git/cmd"
+  assert_eq(@env.append_path_entry(env, "/git/cmd"), expected)
+  assert_eq(@env.append_path_entry(env, "/git/cmd"), expected)
+  assert_eq(env.get("Path"), Some(expected))
+  assert_eq(env.get("PATH"), None)
+  assert_eq(env.length(), 1)
+}

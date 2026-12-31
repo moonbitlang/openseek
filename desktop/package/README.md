@@ -25,8 +25,10 @@ separate search executable.
 its platform-specific parent. Resolve installed files from
 `@proton.resource_dir()`, never from the working directory or a system copy.
 
-- `bin/` holds the engine; `toolchains/` holds the platform seed. Preserve
-  executable permissions and platform suffixes. Stage licenses with each tool.
+- `bin/` holds the engine; `toolchains/` holds the platform MoonBit seed (and
+  on Windows, a verified MinGit archive under `toolchains/git/windows-x64`
+  carrying its upstream `LICENSE.txt`). Preserve executable permissions and
+  platform suffixes. Stage licenses with each tool.
 - `share/` supplies resources shared with the CLI and TUI. The host syncs it
   to `~/.openseek/share` under `~/.openseek/share.lock` and skips matching
   `.hash` values. The engine checks `OPENSEEK_RESOURCES_DIR` before that copy.
@@ -39,14 +41,19 @@ Use the resolved Office Viewer package for both compilation and runtime
 assets. Ship the fonts, PDF runtime, and required copyright, modification,
 license, and source notices in both browser and native builds.
 
-Proton signs every Mach-O under `seekmoon/**`. Keep new executables inside
-that signing tree. Remove stray `_build` output from staged shared sources
-before signing, but retain the toolchain's own bundles.
+Proton signs every Mach-O under `seekmoon/**` on macOS, and signs
+`seekmoon/bin/**` and `seekmoon/toolchains/moonbit/**` on Windows (leaving
+upstream-signed MinGit binaries under `seekmoon/toolchains/git/**` untouched).
+Keep new executables inside that signing tree. Remove stray `_build` output from
+staged shared sources before signing, but retain the toolchain's own bundles.
 
 ## Preserve command lookup
 
 Prepend the bundled MoonBit bin directory, then the packaged command bin,
-to the login-shell `PATH`. Restore that order after terminal shell startup.
+to the login-shell `PATH`. On Windows, append the bundled MinGit `cmd/`
+directory to `Path` as a fallback so an existing system Git installation keeps
+precedence while hosts without Git can still fetch Mooncakes registry indices
+and run Git commands. Restore that order after terminal shell startup.
 Check the host, engine, integrated terminals, and children started with
 `inherit_env=false`. On Windows, do not create competing `Path` and `PATH`
 entries.

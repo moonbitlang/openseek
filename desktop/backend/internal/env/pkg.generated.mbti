@@ -2,6 +2,12 @@
 package "openseek_desktop/backend/internal/env"
 
 // Values
+pub fn append_path_entry(Map[String, String], String) -> String
+
+pub fn append_process_path_entry(String) -> Bool
+
+pub fn append_to_path_env(String, String?) -> String
+
 pub fn get(String) -> String?
 
 pub let path_sep : String

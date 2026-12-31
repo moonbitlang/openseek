@@ -27,7 +27,10 @@
     "windows": {
       "package": {
         "sign": {
-          "binaries": ["seekmoon/**"]
+          "binaries": [
+            "seekmoon/bin/**",
+            "seekmoon/toolchains/moonbit/**"
+          ]
         }
       }
     }

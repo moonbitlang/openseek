@@ -12,7 +12,7 @@ import { OfficeFontFiles, resolveOfficeFontSource } from "./office_fonts.mjs";
 import { OfficePdfArchive, stageOfficePdfAssets } from "./office_pdf.mjs";
 import { reportNotarizationFailure } from "./notarization.mjs";
 
-const Hosts = {
+export const Hosts = {
   darwin: {
     command: "macos", platform: "macos-arm64", moonbit: "darwin-aarch64",
     esbuild: { package: "darwin-arm64", binary: "bin/esbuild",
@@ -27,8 +27,21 @@ const Hosts = {
     command: "windows", platform: "windows-x64", moonbit: "windows-x86_64",
     esbuild: { package: "win32-x64", binary: "esbuild.exe",
       sha: "5c5d62da7572b57ddc1fa3caedc36c1218b5d8d02ce9c7ee70e3339fce4453c4" },
+    // Bundled MinGit fallback for Windows hosts without a system Git install
+    // (required by `moon` to fetch/update the Mooncakes registry index).
+    git: {
+      version: "2.56.1.windows.2",
+      filename: "MinGit-2.56.1.2-64-bit.zip",
+      url: "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
+      sha: "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28",
+    },
   },
 };
+
+export function parseGitVersion(output) {
+  const match = output.trim().match(/^git version\s+(\S+)/);
+  return match ? match[1] : null;
+}
 
 const EsbuildVersion = "0.28.1";
 // Binaryen 116 introduced final WasmGC binary opcodes and --enable-strings.
@@ -581,7 +594,30 @@ export class Build {
       join(seed, ".openseek-moonbit-seed-version"),
       `${version}\n`,
     );
-    return { seed };
+    const gitSeed = this.host.git ? await this.vendorGit(this.host.git) : null;
+    return { seed, gitSeed };
+  }
+
+  async vendorGit(git) {
+    const cache = join(this.desktop, "target/git/cache");
+    const archive = join(cache, git.filename);
+    await this.download(git.url, archive, git.sha);
+    const seed = join(this.desktop, `target/git/${this.host.platform}/seed`);
+    await rm(seed, { recursive: true, force: true });
+    await mkdir(seed, { recursive: true });
+    await this.commandRun("tar", ["-xf", archive, "-C", seed]);
+    const executable = join(seed, "cmd/git.exe");
+    const license = join(seed, "LICENSE.txt");
+    if (!existsSync(executable) || !existsSync(license)) {
+      await rm(archive, { force: true });
+      throw new Error(`extracted MinGit archive is missing cmd/git.exe or LICENSE.txt`);
+    }
+    const actual = parseGitVersion(await this.commandOutput(executable, ["--version"]));
+    if (actual !== git.version) {
+      await rm(archive, { force: true });
+      throw new Error(`downloaded MinGit ${actual ?? "<unknown>"}, expected ${git.version}`);
+    }
+    return seed;
   }
 
   async stage(profile, engine, vendors) {
@@ -598,6 +634,9 @@ export class Build {
     // Stage the share/ seed synced to ~/.openseek/share on startup.
     await stageDesktopShare(join(this.repo, "share"), join(this.repo, "LICENSE"), join(root, "share"));
     await cp(vendors.seed, join(root, `toolchains/moonbit/${this.host.platform}`), { recursive: true, dereference: true });
+    if (vendors.gitSeed) {
+      await cp(vendors.gitSeed, join(root, `toolchains/git/${this.host.platform}`), { recursive: true, dereference: true });
+    }
     // Build output anywhere in the staged tree poisons the finished bundle: a
     // later step writes into it and the signature seal no longer matches. The
     // copy filter above cannot be relied on for this, and removing the seeded
