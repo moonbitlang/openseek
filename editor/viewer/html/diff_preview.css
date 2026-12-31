@@ -12,7 +12,7 @@
   padding: 10px 0;
   color: var(--vscode-editor-foreground);
   background: var(--vscode-editor-background);
-  font-family: var(--editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: var(--editor-font-size, 13px);
   line-height: var(--editor-line-height, 21px);
   tab-size: 4;

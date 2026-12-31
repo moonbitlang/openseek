@@ -412,7 +412,7 @@ fn CodeEditorWidget::render_code_lens_row(
 /// workbench UI font from `.monaco-editor` rather than the code font. The
 /// Viewer has no workbench root font, so it names the host's UI font token,
 /// falling back to VS Code's workbench stack.
-const CODE_LENS_DEFAULT_FONT_FAMILY : String = "var(--ui-font-family, -apple-system, BlinkMacSystemFont, \"Segoe WPC\", \"Segoe UI\", system-ui, \"Ubuntu\", \"Droid Sans\", sans-serif)"
+const CODE_LENS_DEFAULT_FONT_FAMILY : String = "var(--font-family-sans, -apple-system, BlinkMacSystemFont, \"Segoe WPC\", \"Segoe UI\", system-ui, \"Ubuntu\", \"Droid Sans\", sans-serif)"
 
 ///|
 /// `_getLayoutInfo` (`codelensController.ts`): the default size is 90% of the

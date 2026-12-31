@@ -94,7 +94,7 @@
 }
 
 .moonbit-viewer-markdown-content code {
-  font-family: var(--markdown-code-font, var(--editor-font-family, monospace));
+  font-family: var(--font-family-mono, monospace);
   font-size: var(--markdown-inline-code-size, var(--editor-font-size, 13px));
   line-height: var(--markdown-code-line-height, var(--editor-line-height, 20px));
 }

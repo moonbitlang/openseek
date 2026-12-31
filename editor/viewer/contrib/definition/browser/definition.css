@@ -56,6 +56,7 @@
   box-sizing: border-box;
   max-width: min(420px, calc(100vw - 24px));
   padding: 2px 4px;
+  font-family: var(--font-family-sans, system-ui, sans-serif);
   color: var(--vscode-editorHoverWidget-foreground, inherit);
   background-color: var(--vscode-editorHoverWidget-background, #252526);
   border: 1px solid var(--vscode-inputValidation-infoBorder, #007acc);

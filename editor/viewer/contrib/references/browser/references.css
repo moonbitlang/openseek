@@ -1,6 +1,7 @@
 /* Shared Peek Definition/References shell and reference-results tree. */
 
 .moonbit-viewer-references-peek {
+  font-family: var(--font-family-sans, system-ui, sans-serif);
   font-size: var(--ui-font-size, 13px);
   display: flex;
   flex-direction: column;
@@ -237,6 +238,7 @@
 
 .moonbit-viewer-reference-results-snippet {
   flex: 1;
+  font-family: var(--font-family-mono, monospace);
 }
 
 .moonbit-viewer-reference-results-snippet-before,

@@ -49,7 +49,7 @@ Load `viewer/html/diff_preview.css`, the editor token stylesheet
 `viewer/browser/view_parts/view_lines/tokens.css`, and supply editor theme
 variables (the reference host uses `.editor-shell` from its theme stylesheet).
 `--vscode-editor-background` must be opaque. Font family, size and line height
-can be supplied through `--editor-font-family`, `--editor-font-size`, and
+can be supplied through `--font-family-mono`, `--editor-font-size`, and
 `--editor-line-height`.
 
 The component owns one native horizontal scroll region. Lines never wrap;
