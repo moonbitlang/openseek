@@ -30,7 +30,7 @@ The [relay](https://github.com/moonbitlang/openseek-api/blob/main/docs/apns.md) 
 Check both environments on an iPhone.
 
 1. Submit a task. Dismiss the first invitation and confirm later submissions leave the choice in **Settings → General → Task notifications**. Enable there, deny permission and tap the switch again to open iOS Settings. Allow alerts and return to the app. If registration fails, tap the same switch to retry.
-2. Send a test notification. Check delivery separately from Apple's acceptance. Finish a Cloud or desktop task and trigger a desktop approval request. Only the foreground conversation already on screen should suppress its banner.
+2. Finish a Cloud or desktop task and trigger a desktop approval request. Check that the alerts arrive on the phone. Only the foreground conversation already on screen should suppress its banner.
 3. Tap an alert with the app in the background and again after a cold launch. Verify the correct conversation opens. Change language, disable notifications and check sign-out and account switching on the same phone.
 
 ## Validation

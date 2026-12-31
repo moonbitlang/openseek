@@ -58,6 +58,7 @@ struct ConsoleToolPage: Decodable {
             switch item.kind {
             case .navigation, .archive, .notice: continue
             case .button where item.id == refreshID: continue
+            case .button where domain == .settingsGeneral && item.id == "test": continue
             case .picker where domain == .schedules && item.id == "source": layout.scheduleSource = item
             case .button where domain == .schedules && item.id == "new": layout.newSchedule = item
             case .button where domain == .schedules && (item.id == "save" || item.id == "saveRun"):
