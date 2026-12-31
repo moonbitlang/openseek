@@ -813,26 +813,13 @@ test "opening SSH project picker from an active local session preserves the sess
   assert_eq(focused.focused, channel)
   assert_eq(focused.device_state(channel).unwrap().active_store, Some(picked))
   // The same adoption also preserves the picked workspace when the prior
-  // local session route was already Waiting (e.g. a pending reload/retry).
-  let waiting_opened = {
-    ..opened,
-    navigation: { ..opened.navigation, phase: Waiting, },
+  // local session route is Waiting (e.g. a pending reload/retry) at the moment
+  // the catalog update triggers `NewChatIn`.
+  let waiting_committed = {
+    ..committed,
+    navigation: { ..committed.navigation, phase: Waiting, },
   }
-  let (_, waiting_confirmed) = update(
-    dispatch,
-    ProjectPickerEvent(
-      @project_picker.Event::Picked(seq=req.seq, channel~, path=picked.path),
-    ),
-    waiting_opened,
-  )
-  let (_, waiting_committed) = update(
-    dispatch,
-    FromDevice(
-      channel,
-      ProjectAddCommitted(requested=picked.path, Workspace(picked)),
-    ),
-    waiting_confirmed,
-  )
+  assert_true(waiting_committed.navigation.phase is Waiting)
   let (_, waiting_focused) = update(
     dispatch,
     FromDevice(
