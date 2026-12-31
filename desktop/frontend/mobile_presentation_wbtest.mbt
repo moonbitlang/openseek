@@ -288,9 +288,31 @@ test "workspace panel tracks active section selection, domestic GitHub gate, and
   let root = file_ctx(base).root().unwrap()
   let path = @resource.join_relative(root, Relative("src/main.mbt"))
 
-  // Opening a file directly from chat returns straight to chat on Back.
+  // Opening a file directly from chat returns straight to chat on Back,
+  // while the document toolbar's title switcher still offers direct workspace navigation.
   let (_, chat_opened) = open_editor_resource(dispatch, base, path, None)
   assert_true(chat_opened.right_panel_open)
+  let doc_toolbar = chat_opened
+    .native_document_toolbar_with(workspace_switcher=true)
+    .unwrap()
+  assert_true(
+    doc_toolbar.fields["launcher"] is Array(items) &&
+    items.any(item => item is { "id": String("files"), .. }) &&
+    items.any(item => item is { "id": String("changes"), .. }) &&
+    !items.any(item => item is { "selected": True, .. }) &&
+    !items.any(item => item is { "id": String("search"), .. }),
+  )
+  assert_true(
+    doc_toolbar.form.resolve("files", None)
+    is Some(ExplorerRequested(ExplorerFiles)),
+  )
+  assert_true(doc_toolbar.form.resolve("browseFiles", None) is None)
+  assert_true(
+    chat_opened.native_document_toolbar_with(workspace_switcher=false).unwrap().fields.get(
+      "launcher",
+    )
+    is None,
+  )
   let (_, chat_returned) = update(dispatch, NavigateBackRightPanel, chat_opened)
   assert_false(chat_returned.right_panel_open)
 

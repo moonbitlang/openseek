@@ -364,6 +364,53 @@ fn native_workspace_search_placeholder(locale : @i18n.Locale) -> String {
 }
 
 ///|
+fn Model::native_workspace_launcher(
+  self : Model,
+  form : @mobile_shell.Form[Msg],
+  active_kind~ : String,
+  include_search~ : Bool = true,
+) -> (Array[Json], String?) {
+  let locale = self.locale
+  let changes_badge = match self.file_panel.changes {
+    ChangeListReady(repository=true, files~, ..) if !files.is_empty() =>
+      Some(files.length().to_string())
+    _ => None
+  }
+  let launcher : Array[Json] = []
+  for
+    (kind, action) in [
+      ("files", Msg::ExplorerRequested(ExplorerFiles)),
+      ("changes", ExplorerRequested(ExplorerChanges)),
+      ("search", ExplorerRequested(ExplorerSearch)),
+      ("github", GithubRequested),
+      ("jobs", JobsRequested),
+      ("workflows", WorkflowsRequested),
+    ] {
+    if kind == "search" && !include_search {
+      continue
+    }
+    if kind == "github" && self.is_domestic_web() {
+      continue
+    }
+    if kind == "jobs" &&
+      self.cloud_selected() &&
+      !(self.jobs.owner is Some(Cloud(_, _))) {
+      continue
+    }
+    launcher.push(
+      form.control(
+        kind,
+        workspace_label(locale, kind),
+        action,
+        selected=active_kind == kind,
+        badge=if kind == "changes" { changes_badge.unwrap_or("") } else { "" },
+      ),
+    )
+  }
+  (launcher, changes_badge)
+}
+
+///|
 fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
   guard self.file_panel_visible() else { return None }
   let locale = self.locale
@@ -399,39 +446,10 @@ fn Model::native_workspace_panel(self : Model) -> NativeSurface? {
       "closeAction": close,
     })
   }
-  let changes_badge = match self.file_panel.changes {
-    ChangeListReady(repository=true, files~, ..) if !files.is_empty() =>
-      Some(files.length().to_string())
-    _ => None
-  }
-  let launcher : Array[Json] = []
-  for
-    (kind, action) in [
-      ("files", Msg::ExplorerRequested(ExplorerFiles)),
-      ("changes", ExplorerRequested(ExplorerChanges)),
-      ("search", ExplorerRequested(ExplorerSearch)),
-      ("github", GithubRequested),
-      ("jobs", JobsRequested),
-      ("workflows", WorkflowsRequested),
-    ] {
-    if kind == "github" && self.is_domestic_web() {
-      continue
-    }
-    if kind == "jobs" &&
-      self.cloud_selected() &&
-      !(self.jobs.owner is Some(Cloud(_, _))) {
-      continue
-    }
-    launcher.push(
-      form.control(
-        kind,
-        workspace_label(locale, kind),
-        action,
-        selected=active_kind == kind,
-        badge=if kind == "changes" { changes_badge.unwrap_or("") } else { "" },
-      ),
-    )
-  }
+  let (launcher, changes_badge) = self.native_workspace_launcher(
+    form,
+    active_kind~,
+  )
   let search : Json = if active_kind == "search" &&
     file_ctx(self).root() is Some(_) {
     form.register_edit("searchQuery", query => {

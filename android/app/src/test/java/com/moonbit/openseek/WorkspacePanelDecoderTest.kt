@@ -177,11 +177,16 @@ class WorkspacePanelDecoderTest {
         assertEquals("t0", loading.token)
         assertEquals("moonbit-intro.typ", loading.title)
         assertEquals(true, loading.loading)
+        assertEquals(emptyList<FormControl>(), loading.launcher)
         assertNull(loading.tools)
 
         val ready = requireNotNull(ConsoleDocumentState.decode(JSONObject("""{
             "presentationId":"p1","token":"t1","file":"file:///moonbit-intro.typ",
             "version":"text:v1","title":"moonbit-intro.typ","close":$close,
+            "launcher":[
+                ${button("files", "Files")},
+                {"id":"changes","label":"Changes","enabled":true,"kind":"button","badge":"2"}
+            ],
             "zoomOut":${button("zoomOut", "Zoom out")},"zoomIn":${button("zoomIn", "Zoom in")},
             "reset":${button("reset", "100%")},"fit":${button("fit", "Fit width")},
             "zoom":100,"fitWidth":true,"paging":null,
@@ -196,6 +201,13 @@ class WorkspacePanelDecoderTest {
         assertEquals(100, zoom.zoom)
         assertEquals(true, zoom.fitWidth)
         assertEquals("1 / 2", requireNotNull(tools.search).count)
+        assertEquals(
+            listOf(
+                FormControl("files", "Files", true, false),
+                FormControl("changes", "Changes", true, false, badge = "2"),
+            ),
+            ready.launcher,
+        )
         assertEquals(listOf(FormControl("ignoreComments", "Ignore comments", true, false, selected = true)), tools.extra)
 
         val imageOnly = requireNotNull(ConsoleDocumentState.decode(JSONObject("""{

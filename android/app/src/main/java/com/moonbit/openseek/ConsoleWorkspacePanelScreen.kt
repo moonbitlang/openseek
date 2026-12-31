@@ -563,7 +563,7 @@ private fun ConsoleWorkspaceTopBar(
                     WorkspaceSectionSwitcher(
                         title = displayTitle,
                         badge = state.badge,
-                        active = active,
+                        activeId = active.name.lowercase(),
                         controls = sections,
                         enabled = controlsEnabled,
                         onAction = currentOnAction,
@@ -594,17 +594,18 @@ private fun WorkspaceBadgePill(text: String) {
 }
 
 @Composable
-private fun WorkspaceSectionSwitcher(
+internal fun WorkspaceSectionSwitcher(
     title: String,
     badge: String?,
-    active: WorkspaceTabKind,
+    activeId: String?,
     controls: List<FormControl>,
     enabled: Boolean,
     onAction: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val activeId = active.name.lowercase()
-    val displayBadge = badge ?: controls.firstOrNull { it.selected || it.id == activeId }?.badge
+    val displayBadge = badge ?: activeId?.let { id ->
+        controls.firstOrNull { it.selected || it.id == id }?.badge
+    }
     Box {
         Row(
             modifier = Modifier
@@ -635,7 +636,7 @@ private fun WorkspaceSectionSwitcher(
         }
         ConsoleDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             for (control in controls) {
-                val isSelected = control.selected || control.id == activeId
+                val isSelected = control.selected || (activeId != null && control.id == activeId)
                 val itemBadge = control.badge
                 ConsoleMenuItem(
                     text = {

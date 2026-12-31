@@ -1,5 +1,15 @@
 ///|
 fn Model::native_document_toolbar(self : Model) -> NativeSurface? {
+  self.native_document_toolbar_with(
+    workspace_switcher=@mobile_shell.owns(WorkspacePanel),
+  )
+}
+
+///|
+fn Model::native_document_toolbar_with(
+  self : Model,
+  workspace_switcher~ : Bool,
+) -> NativeSurface? {
   guard self.file_panel_visible() &&
     self.dock_state().active is Some(File(_) | GitDiff(_)) else {
     return None
@@ -11,25 +21,17 @@ fn Model::native_document_toolbar(self : Model) -> NativeSurface? {
     return None
   }
   let form = actions.map(action => Msg::FileEditor(action))
+  if workspace_switcher {
+    let (launcher, _) = self.native_workspace_launcher(
+      form,
+      active_kind=self.workspace_tab_kind(self.dock_state().active),
+      include_search=false,
+    )
+    fields["launcher"] = Json::array(launcher)
+  }
   if !(fields.get("loading") is Some(True)) &&
     fields.get("extra") is Some(Array(extra)) {
     let updated = extra.copy()
-    if @mobile_shell.owns(WorkspacePanel) && ctx.root() is Some(_) {
-      updated.push(
-        form.control(
-          "browseFiles",
-          tray_text(
-            self.locale,
-            "Browse files",
-            "查看文件列表",
-            "查看檔案列表",
-            "ファイル一覧を表示",
-            "Ver archivos",
-          ),
-          ExplorerRequested(ExplorerFiles),
-        ),
-      )
-    }
     if self.dock_state().active is Some(File(path~)) {
       let target = path.to_string()
       let valid_target = self.workspace_file(target) == Some(path) &&

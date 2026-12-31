@@ -98,7 +98,7 @@ struct ConsoleWorkspacePanel: Decodable {
     private var suppressedByDocumentBar = false
     private let queue = ConsoleFormQueue()
     private let backButton = UIButton(type: .system)
-    private let switcherButton = UIButton(type: .system)
+    private let switcherButton = ConsoleWorkspaceBar.makeSectionSwitcherButton(accessibilityIdentifier: "workspace.switcher")
     private let titleLabel = UILabel()
     private let trailingBackdrop = ConsoleChatHeaderBackdrop()
     private let searchButton = UIButton(type: .system)
@@ -120,18 +120,6 @@ struct ConsoleWorkspacePanel: Decodable {
             self.queue.enqueue(id)
         }, for: .primaryActionTriggered)
 
-        var switcherConfig = UIButton.Configuration.plain()
-        switcherConfig.baseForegroundColor = .label
-        switcherConfig.imagePlacement = .trailing
-        switcherConfig.imagePadding = 5
-        switcherConfig.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
-        switcherConfig.image = UIImage(
-            systemName: "chevron.down",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-        )
-        switcherButton.configuration = switcherConfig
-        switcherButton.showsMenuAsPrimaryAction = true
-        switcherButton.accessibilityIdentifier = "workspace.switcher"
         switcherButton.translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel.font = .preferredFont(forTextStyle: .headline)
@@ -319,23 +307,9 @@ struct ConsoleWorkspacePanel: Decodable {
             displayTitle
         }
         if !sections.isEmpty && !isSearch {
-            let actions = sections.map { item in
-                let itemTitle = if let badge = item.badge, !badge.isEmpty {
-                    "\(item.label) (\(badge))"
-                } else {
-                    item.label
-                }
-                return UIAction(
-                    title: itemTitle,
-                    image: Self.sectionSymbol(item.id),
-                    identifier: UIAction.Identifier(item.id),
-                    attributes: item.enabled ? [] : [.disabled],
-                    state: (item.isSelected || item.id == active) ? .on : .off
-                ) { [weak self] _ in
-                    self?.queue.enqueue(item.id)
-                }
+            switcherButton.menu = Self.sectionMenu(sections: sections, activeSection: active) { [weak self] id in
+                self?.queue.enqueue(id)
             }
-            switcherButton.menu = UIMenu(children: actions)
         } else {
             switcherButton.menu = nil
         }
@@ -363,6 +337,49 @@ struct ConsoleWorkspacePanel: Decodable {
             queue.enqueue(submit.id)
         }
         return true
+    }
+
+    static func makeSectionSwitcherButton(accessibilityIdentifier: String) -> UIButton {
+        let button = UIButton(type: .system)
+        var config = UIButton.Configuration.plain()
+        config.baseForegroundColor = .label
+        config.titleLineBreakMode = .byTruncatingMiddle
+        config.imagePlacement = .trailing
+        config.imagePadding = 5
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        config.image = UIImage(
+            systemName: "chevron.down",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+        )
+        button.configuration = config
+        button.showsMenuAsPrimaryAction = true
+        button.accessibilityIdentifier = accessibilityIdentifier
+        return button
+    }
+
+    static func sectionMenu(
+        sections: [Control],
+        activeSection: String?,
+        enqueue: @escaping (String) -> Void
+    ) -> UIMenu {
+        let actions = sections.map { item in
+            let itemTitle = if let badge = item.badge, !badge.isEmpty {
+                "\(item.label) (\(badge))"
+            } else {
+                item.label
+            }
+            let isSelected = item.isSelected || (activeSection != nil && item.id == activeSection)
+            return UIAction(
+                title: itemTitle,
+                image: sectionSymbol(item.id),
+                identifier: UIAction.Identifier(item.id),
+                attributes: item.enabled ? [] : [.disabled],
+                state: isSelected ? .on : .off
+            ) { _ in
+                enqueue(item.id)
+            }
+        }
+        return UIMenu(children: actions)
     }
 
     private static func sectionSymbol(_ id: String) -> UIImage? {

@@ -32,6 +32,7 @@ internal data class ConsoleDocumentState(
     val close: FormControl,
     val loading: Boolean,
     val tools: Tools?,
+    val launcher: List<FormControl> = emptyList(),
 ) {
     data class Paging(
         val id: String,
@@ -76,6 +77,9 @@ internal data class ConsoleDocumentState(
             val title = text("title")
             val close = getJSONObject("close").overlayControl()
             val loading = has("loading") && !isNull("loading") && bool("loading")
+            val launcher = if (has("launcher") && !isNull("launcher")) {
+                objects("launcher") { it.overlayControl() }
+            } else emptyList()
             val tools = if (loading) null else Tools(
                 version = text("version"),
                 zoom = if (has("zoomOut") && !isNull("zoomOut")) Zoom(
@@ -116,6 +120,7 @@ internal data class ConsoleDocumentState(
                 close = close,
                 loading = loading,
                 tools = tools,
+                launcher = launcher,
             )
         }
     }
@@ -267,8 +272,8 @@ internal fun ConsoleDocumentBarOverlay(
             )
         }
     } else {
+        val sections = remember(state.launcher) { state.launcher.filter { it.id != "search" } }
         ConsoleTopBar(
-            title = state.title,
             contentModifier = contentModifier,
             leading = {
                 ConsoleBarButton(
@@ -277,6 +282,26 @@ internal fun ConsoleDocumentBarOverlay(
                     onClick = { onAction(state.close.id) },
                     enabled = controlsEnabled && state.close.enabled,
                 )
+            },
+            center = {
+                if (sections.isEmpty()) {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    WorkspaceSectionSwitcher(
+                        title = state.title,
+                        badge = null,
+                        activeId = null,
+                        controls = sections,
+                        enabled = controlsEnabled,
+                        onAction = onAction,
+                    )
+                }
             },
             trailing = {
                 if (tools == null) {
@@ -591,12 +616,11 @@ private enum class DocumentExtraGroup { VIEW, SEMANTIC, REVIEW, FILE }
 private fun documentExtraGroup(id: String): DocumentExtraGroup = when (id) {
     "modeLine", "modeToken", "modeTree", "ignoreComments", "ignoreTests" -> DocumentExtraGroup.SEMANTIC
     "githubComments", "githubRefresh", "markHunk", "markFile" -> DocumentExtraGroup.REVIEW
-    "browseFiles", "preview", "share", "download" -> DocumentExtraGroup.FILE
+    "preview", "share", "download" -> DocumentExtraGroup.FILE
     else -> DocumentExtraGroup.VIEW
 }
 
 private fun documentExtraIcon(id: String): Int? = when (id) {
-    "browseFiles" -> R.drawable.ic_folder_outline
     "share" -> R.drawable.ic_share
     "download" -> R.drawable.ic_download
     "preview" -> R.drawable.ic_open_in_new

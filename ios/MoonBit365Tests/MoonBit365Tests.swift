@@ -1891,16 +1891,22 @@ private let pageFixtureHTML = """
                 nativeWorkspaceBody()?.list?.groups.first?.rows.contains(where: { $0.title == "README.md" }) == true
         }
 
-        // Also test jumping directly to Browse files from the document's `⋯` menu.
+        // Also test jumping directly to Files from the document's centered title switcher (`README.md ⌄`).
         let reopenRow = try XCTUnwrap(nativeWorkspaceBody()?.list?.groups.first?.rows.first { $0.title == "README.md" })
         nativeWorkspaceBody()?.perform(reopenRow.id)
         try await waitUntil("reopened document preview") {
             !documentBar.isHidden && workspaceBar.isHidden && nativeWorkspaceBody() == nil
         }
+        let docSwitcher = try XCTUnwrap(
+            documentBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "document.switcher" }
+        )
         let moreButton = try XCTUnwrap(
             documentBar.subviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "document.more" }
         )
-        func documentMenuActions() -> [UIAction] {
+        func documentSwitcherActions() -> [UIAction] {
+            docSwitcher.menu?.children.compactMap { $0 as? UIAction } ?? []
+        }
+        func documentMoreActions() -> [UIAction] {
             moreButton.menu?.children.flatMap { element -> [UIAction] in
                 if let action = element as? UIAction { return [action] }
                 if let submenu = element as? UIMenu {
@@ -1909,12 +1915,14 @@ private let pageFixtureHTML = """
                 return []
             } ?? []
         }
-        try await waitUntil("document more menu includes Browse files") {
-            documentMenuActions().contains { $0.title == "Browse files" }
+        try await waitUntil("document centered title switcher offers workspace sections while more menu stays document-only") {
+            !docSwitcher.isHidden &&
+                documentSwitcherActions().contains { $0.identifier.rawValue == "files" } &&
+                !documentMoreActions().contains { $0.title == "Browse files" }
         }
-        let browseFilesAction = try XCTUnwrap(documentMenuActions().first { $0.title == "Browse files" })
-        moreButton.sendAction(browseFilesAction)
-        try await waitUntil("Browse files jumps directly from document preview to native workspace files") {
+        let filesAction = try XCTUnwrap(documentSwitcherActions().first { $0.identifier.rawValue == "files" })
+        docSwitcher.sendAction(filesAction)
+        try await waitUntil("document title switcher jumps directly to native workspace files") {
             documentBar.isHidden && !workspaceBar.isHidden && !switcher.isHidden && !searchButton.isHidden &&
                 nativeWorkspaceBody()?.list?.groups.first?.rows.contains(where: { $0.title == "README.md" }) == true
         }

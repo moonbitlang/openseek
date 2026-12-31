@@ -17,9 +17,23 @@ struct ConsoleDocument: Decodable {
         let fitWidth: Bool
     }
     struct Header: Decodable {
+        private enum CodingKeys: String, CodingKey {
+            case token, file, title, close, loading, launcher
+        }
         let token, file, title: String
         let close: Control
         let loading: Bool?
+        let launcher: [Control]
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            token = try container.decode(String.self, forKey: .token)
+            file = try container.decode(String.self, forKey: .file)
+            title = try container.decode(String.self, forKey: .title)
+            close = try container.decode(Control.self, forKey: .close)
+            loading = try container.decodeIfPresent(Bool.self, forKey: .loading)
+            launcher = try container.decodeIfPresent([Control].self, forKey: .launcher) ?? []
+        }
     }
     struct Tools: Decodable {
         private enum CodingKeys: String, CodingKey {
@@ -173,6 +187,7 @@ struct ConsoleDocument: Decodable {
     private var document: ConsoleDocument?
     private let queue = ConsoleFormQueue()
     private let closeButton = UIButton(type: .system)
+    private let switcherButton = ConsoleWorkspaceBar.makeSectionSwitcherButton(accessibilityIdentifier: "document.switcher")
     private let title = UILabel()
     private let trailingBackdrop = ConsoleChatHeaderBackdrop()
     private let searchButton = UIButton(type: .system)
@@ -268,7 +283,7 @@ struct ConsoleDocument: Decodable {
         }, for: .primaryActionTriggered)
 
         for view in [
-            closeButton, title, trailingBackdrop, searchButton, moreButton, loadingIndicator,
+            closeButton, switcherButton, title, trailingBackdrop, searchButton, moreButton, loadingIndicator,
             searchBackdrop, field, count, stepBackdrop, previousMatchButton, nextMatchButton, doneSearchButton
         ] {
             addSubview(view)
@@ -357,11 +372,19 @@ struct ConsoleDocument: Decodable {
         let minTitleX = closeButton.frame.maxX + 10
         let maxTitleX = max(minTitleX, trailingMinX - 10)
         let availableWidth = max(0, maxTitleX - minTitleX)
-        let naturalWidth = ceil(title.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: Self.barHeight)).width)
-        let clampedWidth = min(naturalWidth, availableWidth)
-        let idealX = floor((width - clampedWidth) / 2)
-        let finalX = min(max(idealX, minTitleX), max(minTitleX, maxTitleX - clampedWidth))
-        title.frame = CGRect(x: finalX, y: 0, width: clampedWidth, height: Self.barHeight)
+        if !switcherButton.isHidden {
+            let naturalWidth = ceil(switcherButton.sizeThatFits(CGSize(width: availableWidth, height: size)).width)
+            let clampedWidth = min(naturalWidth, availableWidth)
+            let idealX = floor((width - clampedWidth) / 2)
+            let finalX = min(max(idealX, minTitleX), max(minTitleX, maxTitleX - clampedWidth))
+            switcherButton.frame = CGRect(x: finalX, y: topY, width: clampedWidth, height: size)
+        } else {
+            let naturalWidth = ceil(title.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: Self.barHeight)).width)
+            let clampedWidth = min(naturalWidth, availableWidth)
+            let idealX = floor((width - clampedWidth) / 2)
+            let finalX = min(max(idealX, minTitleX), max(minTitleX, maxTitleX - clampedWidth))
+            title.frame = CGRect(x: finalX, y: 0, width: clampedWidth, height: Self.barHeight)
+        }
     }
 
     func apply(_ next: ConsoleDocument?) {
@@ -429,14 +452,13 @@ struct ConsoleDocument: Decodable {
         switch id {
         case "modeLine", "modeToken", "modeTree", "ignoreComments", "ignoreTests": .semantic
         case "githubComments", "githubRefresh", "markHunk", "markFile": .review
-        case "browseFiles", "preview", "share", "download": .file
+        case "preview", "share", "download": .file
         default: .view
         }
     }
 
     private static func extraSymbol(_ id: String) -> String? {
         switch id {
-        case "browseFiles": "folder"
         case "share": "square.and.arrow.up"
         case "download": "arrow.down.circle"
         case "preview": "safari"
@@ -557,10 +579,38 @@ struct ConsoleDocument: Decodable {
         return UIMenu(children: sections)
     }
 
+    private func applyCenteredHeader(_ header: ConsoleDocument.Header) {
+        let sections = header.launcher.filter { $0.id != "search" }
+        title.text = header.title
+        if sections.isEmpty {
+            switcherButton.isHidden = true
+            switcherButton.menu = nil
+            title.isHidden = false
+            return
+        }
+        title.isHidden = true
+        switcherButton.isHidden = false
+        switcherButton.isEnabled = isInteractive
+        switcherButton.accessibilityLabel = header.title
+        if var config = switcherButton.configuration {
+            var attributed = AttributedString(header.title)
+            attributed.font = .preferredFont(forTextStyle: .headline)
+            config.attributedTitle = attributed
+            switcherButton.configuration = config
+        }
+        let token = header.token
+        switcherButton.menu = ConsoleWorkspaceBar.sectionMenu(sections: sections, activeSection: nil) { [weak self] id in
+            guard self?.document?.header.token == token else { return }
+            self?.queue.enqueue(id)
+        }
+    }
+
     private func refresh(_ state: ConsoleDocument?) {
         guard let state else {
             pagingBar.apply(nil, interactive: isInteractive)
             loadingIndicator.stopAnimating()
+            switcherButton.menu = nil
+            switcherButton.isHidden = true
             trailingBackdrop.isHidden = true
             searchBackdrop.isHidden = true
             field.isHidden = true
@@ -574,12 +624,11 @@ struct ConsoleDocument: Decodable {
 
         closeButton.accessibilityLabel = state.header.close.label
         closeButton.isEnabled = isInteractive && state.header.close.enabled
-        title.text = state.header.title
 
         guard let doc = state.tools else {
             pagingBar.apply(nil, interactive: isInteractive)
             closeButton.isHidden = false
-            title.isHidden = false
+            applyCenteredHeader(state.header)
             trailingBackdrop.isHidden = true
             searchButton.isHidden = true
             moreButton.isHidden = true
@@ -601,6 +650,7 @@ struct ConsoleDocument: Decodable {
 
         if mode == .searching, let search = doc.search {
             closeButton.isHidden = true
+            switcherButton.isHidden = true
             title.isHidden = true
             trailingBackdrop.isHidden = true
             searchButton.isHidden = true
@@ -639,7 +689,7 @@ struct ConsoleDocument: Decodable {
         doneSearchButton.isHidden = true
 
         closeButton.isHidden = false
-        title.isHidden = false
+        applyCenteredHeader(state.header)
 
         let hasSearch = doc.search != nil
         let hasMore = doc.zoom != nil || !doc.extra.isEmpty || doc.warning != nil
