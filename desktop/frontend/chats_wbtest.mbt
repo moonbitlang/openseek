@@ -285,6 +285,38 @@ test "project broadcasts cannot supersede the host's independent conversation st
 }
 
 ///|
+test "startup and New default to independent conversations until a project is chosen" {
+  let dispatch = test_dispatch()
+  let channel = @interop.ChannelId::Local
+  let group = channel.test_resource("/host/conversation/workspaces")
+  let project = channel.test_project()
+  let empty = { ..test_model(), active_session: "", conversations: [], }
+  let ready = empty.with_dev(dev => {
+    ..dev,
+    conversation_workspace: Some(group),
+  })
+  let (_, requested) = update(dispatch, NewChatRequested, ready)
+  assert_eq(requested.dev().active_store, Some(group))
+  let (_, started) = update(
+    dispatch,
+    SessionRotated({ channel, session: "startup", }),
+    ready,
+  )
+  assert_true(started.current_destination(cloud=false) is Some(Independent))
+  let (_, reused) = update(dispatch, NewChatRequested, started)
+  assert_eq(reused.active_session, "startup")
+  let (_, chosen) = update(dispatch, NewChatIn(channel, Some(project)), reused)
+  let (_, draft) = update(
+    dispatch,
+    SessionRotated({ channel, session: "project", }),
+    chosen,
+  )
+  let (_, inherited) = update(dispatch, NewChatRequested, draft)
+  assert_eq(inherited.active().store(), project)
+  assert_eq(inherited.active_session, "project")
+}
+
+///|
 test "independent conversations address their host group but only open their own folder" {
   let dispatch = test_dispatch()
   let channel = @interop.ChannelId::Local

@@ -637,7 +637,7 @@ fn adopt_projects(
   // open its first blank conversation once the workspace catalog arrives.
   if channel == next.focused &&
     next.active_conversation() is None &&
-    !paths.is_empty() {
+    (dev.conversation_workspace is Some(_) || !paths.is_empty()) {
     commands.push(rotate_session(dispatch, channel, next.navigation.revision))
   }
   (@cmd.batch(commands), next)
