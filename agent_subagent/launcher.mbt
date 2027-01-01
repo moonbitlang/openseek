@@ -469,7 +469,7 @@ pub async fn Launcher::start(
 /// What a child left in its result file: `None` when it left none.
 priv enum Left {
   /// A result answering this child's request.
-  Answered(@protocol.RunResult)
+  Answered(@protocol.RunResult, unaccounted~ : String?)
   /// A readable result, but for another request: not this child's account.
   Foreign
   /// A result file that could not be read, with the reason.
@@ -482,12 +482,30 @@ async fn read_result(path : String, request_id : String) -> Left? {
     @os_error.OsError(NotFound, ..) => return None
     error => return Some(Unreadable("\{error}"))
   }
-  let result = @protocol.parse_run_result(@json.parse(text)) catch {
+  let (json, result) = try {
+    let json = @json.parse(text)
+    (json, @protocol.parse_run_result(json))
+  } catch {
     error => return Some(Unreadable("\{error}"))
   }
   Some(
     if result.request_id is Some(id) && id == request_id {
-      Answered(result)
+      let unaccounted = match json {
+        {
+          "usage_coverage": {
+            "attempts": Number(n, ..),
+            "reported": Number(k, ..),
+            ..
+          },
+          ..
+        } if k >= 0 &&
+          k < n &&
+          k.to_int().to_double() == k &&
+          n.to_int().to_double() == n =>
+          Some("only \{k.to_int()} of \{n.to_int()} attempts reported usage")
+        _ => None
+      }
+      Answered(result, unaccounted~)
     } else {
       Foreign
     },
@@ -507,7 +525,7 @@ async fn Launcher::settle(
 ) -> Unit {
   let left = read_result(result_file, child.session)
   let (accepted, rejected) : (Json?, String?) = match left {
-    Some(Answered({ status: Completed(output~), .. })) =>
+    Some(Answered({ status: Completed(output~), .. }, ..)) =>
       match validate(output) {
         Ok(report) => (Some(report), None)
         Err(problem) => (None, Some(problem))
@@ -528,14 +546,15 @@ async fn Launcher::settle(
       (_, Exited(code)) =>
         match (left, rejected) {
           (_, Some(problem)) => Failed("report rejected: \{problem}")
-          (Some(Answered({ status: NoReport, .. })), _) => NoReport
-          (Some(Answered({ status: MaxStepsExhausted, .. })), _) => MaxSteps
-          (Some(Answered({ status: ContextYield(..), .. })), _) => ContextYield
-          (Some(Answered({ status: Aborted(reason~), .. })), _)
-          | (Some(Answered({ status: Interrupted(reason~), .. })), _)
-          | (Some(Answered({ status: Failed(reason~), .. })), _) =>
+          (Some(Answered({ status: NoReport, .. }, ..)), _) => NoReport
+          (Some(Answered({ status: MaxStepsExhausted, .. }, ..)), _) => MaxSteps
+          (Some(Answered({ status: ContextYield(..), .. }, ..)), _) =>
+            ContextYield
+          (Some(Answered({ status: Aborted(reason~), .. }, ..)), _)
+          | (Some(Answered({ status: Interrupted(reason~), .. }, ..)), _)
+          | (Some(Answered({ status: Failed(reason~), .. }, ..)), _) =>
             Failed(reason)
-          (Some(Answered({ status: Completed(..), .. })), None) =>
+          (Some(Answered({ status: Completed(..), .. }, ..)), None) =>
             Failed("report rejected")
           (Some(Foreign), _) =>
             Failed("exited with code \{code} with a result for another request")
@@ -547,16 +566,25 @@ async fn Launcher::settle(
   )
   child.usage = Some(
     match left {
-      Some(Answered({ usage: Some(usage), steps, .. })) =>
+      Some(Answered({ usage: Some(usage), steps, .. }, unaccounted~)) =>
         Known(
           steps~,
           prompt_tokens=usage.prompt_tokens,
           completion_tokens=usage.completion_tokens,
           cost_usd=None,
           source=Result,
-          unaccounted=None,
+          unaccounted=if unaccounted is None &&
+            usage.total_tokens > usage.prompt_tokens + usage.completion_tokens {
+            Some(
+              "\{usage.total_tokens} tokens reported without a complete input/output breakdown",
+            )
+          } else {
+            unaccounted
+          },
         )
-      Some(Answered(_)) => Unavailable("the child never reached its turn")
+      Some(Answered({ steps: Some(_), .. }, ..)) =>
+        Unavailable("the child recorded no token usage reports")
+      Some(Answered(_, ..)) => Unavailable("the child never reached its turn")
       Some(Foreign) => Unavailable("the child's result was for another request")
       Some(Unreadable(_)) | None => Unavailable("the child left no result")
     },

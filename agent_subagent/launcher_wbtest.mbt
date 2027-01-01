@@ -3,6 +3,7 @@ async fn settle_result(
   status : @protocol.RunStatus?,
   request_id~ : String = "s",
   usage? : @protocol.Usage,
+  usage_coverage? : Json,
   code~ : Int32 = 0,
   validate~ : (Json) -> Result[Json, String] = report => Ok(report),
 ) -> (Child, Json?) {
@@ -38,9 +39,13 @@ async fn settle_result(
         status,
         session: None,
         usage,
-        steps: None,
+        steps: usage_coverage.map(_ => 1),
       }
-      @fs.write_text(result_file, result.to_json().stringify())
+      let json = result.to_json()
+      if json is Object(fields) && usage_coverage is Some(coverage) {
+        fields["usage_coverage"] = coverage
+      }
+      @fs.write_text(result_file, json.stringify())
     }
     launcher.settle(child, Exited(code), result_file~, validate~)
     report = launcher.report(child.session)
@@ -55,6 +60,31 @@ let result_usage : @protocol.Usage = {
   total_tokens: 3,
   prompt_cache_hit_tokens: 0,
   prompt_cache_miss_tokens: 1,
+}
+
+///|
+async test "partial and absent token reports are not complete or unstarted runs" {
+  let status : @protocol.RunStatus = Completed(output={ "answer": "ok" })
+  let (partial, _) = settle_result(Some(status), usage=result_usage, usage_coverage={
+    "attempts": 2,
+    "reported": 1,
+  })
+  assert_true(partial.usage is Some(Known(unaccounted=Some(_), ..)))
+  let (unsplit, _) = settle_result(Some(status), usage={
+    ..result_usage,
+    prompt_tokens: 0,
+    completion_tokens: 0,
+    prompt_cache_miss_tokens: 0,
+  })
+  assert_true(unsplit.usage is Some(Known(unaccounted=Some(_), ..)))
+  let (missing, _) = settle_result(Some(status), usage_coverage={
+    "attempts": 1,
+    "reported": 0,
+  })
+  assert_true(
+    missing.usage
+    is Some(Unavailable("the child recorded no token usage reports")),
+  )
 }
 
 ///|

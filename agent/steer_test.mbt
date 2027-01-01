@@ -273,7 +273,7 @@ async fn reasoning_log_test_server(
         // The first attempt dies after visible output; the agent's retry
         // boundary must keep that fragment transient.
         conn.text.write(
-          "data: {\"choices\":[{\"delta\":{\"content\":\"discarded\"}}]}\n\n",
+          "data: {\"choices\":[{\"delta\":{\"content\":\"discarded\"}}],\"usage\":{\"prompt_tokens\":173,\"completion_tokens\":9,\"total_tokens\":182}}\n\n",
         )
         return
       }
@@ -327,12 +327,33 @@ async test "streaming reasoning deltas survive a stream retry and stay transient
     }
     assert_eq(message.content(), "done")
     assert_eq(message.reasoning_content(), Some("stream-retry:reasoning-proof"))
+    assert_eq(message.usage().map(u => u.total_tokens), Some(8))
+    assert_true(
+      events[1].failed_attempts() is [Some({ total_tokens: 182, .. })],
+    )
     guard events[2].item() is Terminal(Finished("done")) else {
       fail("expected a completed one-step turn")
     }
     // The events this turn reported, read back off the protocol sink.
     let entries = drain_emitted()
     let event_names = entries.map(log_event)
+    assert_eq(
+      entries
+      .filter(entry => {
+        entry
+        is {
+          "event": String("usage"),
+          "usage": {
+            "prompt_tokens": Number(173, ..),
+            "total_tokens": Number(182, ..),
+            ..
+          },
+          ..
+        }
+      })
+      .length(),
+      1,
+    )
     // The first connection cannot finish, so two hits prove the agent opted
     // into the retry. Its "discarded" delta went out live, yet the three
     // durable events above show it never became a session item. The sink is

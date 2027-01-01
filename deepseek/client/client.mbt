@@ -468,6 +468,9 @@ async fn[T] Client::with_retries(
 /// In Chat Completions, `insufficient_system_resource` uses the existing
 /// retry budget and stream replay policy. Length limits, content filters
 /// and aborts are final.
+/// `on_attempt_usage` receives the last valid usage snapshot once per HTTP
+/// attempt, even on error, before a retry. `None` means no report, not zero.
+/// The returned response still describes only the successful attempt.
 /// Non-2xx HTTP responses raise `HttpError`. Streaming failures include
 /// request progress in the Failure message after retries stop. Cancellation
 /// propagates unchanged.
@@ -480,6 +483,7 @@ pub async fn Client::chat(
   response_format? : @deepseek.ResponseFormat,
   max_tokens? : Int32,
   stream? : StreamHandler,
+  on_attempt_usage~ : (@deepseek.Usage?) -> Unit = _ => (),
 ) -> @deepseek.ChatResponse {
   if max_tokens is Some(limit) && limit <= 0 {
     fail("max_tokens must be positive")
@@ -494,6 +498,7 @@ pub async fn Client::chat(
         tools~,
         response_format?,
         stream?,
+        on_attempt_usage~,
       )
     StaticApiKey(key) => key
   }
@@ -524,13 +529,22 @@ pub async fn Client::chat(
   try {
     match stream {
       None =>
-        self.with_retries(() => self.chat_attempt(payload, api_key~), _ => false)
+        self.with_retries(
+          () => self.chat_attempt(payload, api_key~, on_attempt_usage~),
+          _ => false,
+        )
       Some(stream) => {
         let progress = RequestProgress()
         self.with_retries(
           () => {
             progress.begin_attempt()
-            self.chat_stream_attempt(payload, api_key~, progress, stream)
+            self.chat_stream_attempt(
+              payload,
+              api_key~,
+              progress,
+              stream,
+              on_attempt_usage~,
+            )
           },
           error => {
             progress.streamed() &&
@@ -610,7 +624,10 @@ async fn Client::chat_attempt(
   self : Client,
   body : Bytes,
   api_key~ : String,
+  on_attempt_usage~ : (@deepseek.Usage?) -> Unit,
 ) -> @deepseek.ChatResponse {
+  let usage = AttemptUsage::{ latest: None, }
+  defer on_attempt_usage(usage.latest)
   let (resp, data) = @http.post(
     self.api_url,
     body,
@@ -618,6 +635,7 @@ async fn Client::chat_attempt(
   )
   let text = data.text()
   guard resp.code >= 200 && resp.code < 300 else {
+    usage.observe_error(text)
     raise HttpStatusError(resp.code, text)
   }
   // A 2xx body that fails to parse or decode is a final verdict, not a
@@ -625,6 +643,9 @@ async fn Client::chat_attempt(
   // would duplicate it for the same bad payload.
   let json = @json.parse(text) catch {
     error => fail("DeepSeek response is not JSON: \{error}; body: \{text}")
+  }
+  if json is { "usage": raw, .. } {
+    usage.observe(raw)
   }
   let response : @deepseek.ChatResponse = @json.from_json(json) catch {
     error => fail("DeepSeek response decode error: \{error}; body: \{text}")
@@ -640,7 +661,10 @@ async fn Client::chat_stream_attempt(
   api_key~ : String,
   progress : RequestProgress,
   stream : StreamHandler,
+  on_attempt_usage~ : (@deepseek.Usage?) -> Unit,
 ) -> @deepseek.ChatResponse {
+  let usage = AttemptUsage::{ latest: None, }
+  defer on_attempt_usage(usage.latest)
   let client = @http.post_stream(
     self.api_url,
     headers=self.request_headers(api_key~, stream=true),
@@ -662,6 +686,7 @@ async fn Client::chat_stream_attempt(
   guard resp.code >= 200 && resp.code < 300 else {
     progress.phase = ResponseBody
     let text = client.read_all().text()
+    usage.observe_error(text)
     raise HttpStatusError(resp.code, text)
   }
   // The stream reader finalizes malformed SSE payloads at its parse site
@@ -671,6 +696,7 @@ async fn Client::chat_stream_attempt(
   read_chat_stream(
     client,
     progress,
+    usage,
     idle_timeout_ms=self.idle_timeout_ms,
     on_content_delta=stream.on_content_delta,
     on_reasoning_delta=stream.on_reasoning_delta,
@@ -794,7 +820,10 @@ async fn Client::responses_stream_attempt(
   progress : RequestProgress,
   output_emitted : Ref[Bool],
   stream : StreamHandler,
+  on_attempt_usage~ : (@deepseek.Usage?) -> Unit,
 ) -> @deepseek.ChatResponse {
+  let usage = AttemptUsage::{ latest: None, }
+  defer on_attempt_usage(usage.latest)
   let client = @http.post_stream(
     self.api_url,
     headers=responses_request_headers(creds, config),
@@ -812,11 +841,13 @@ async fn Client::responses_stream_attempt(
   guard resp.code >= 200 && resp.code < 300 else {
     progress.phase = ResponseBody
     let text = client.read_all().text()
+    usage.observe_error(text, responses=true)
     raise HttpStatusError(resp.code, text)
   }
   read_responses_stream(
     client,
     progress,
+    usage,
     output_emitted~,
     idle_timeout_ms=self.idle_timeout_ms,
     on_content_delta=stream.on_content_delta,
@@ -834,6 +865,7 @@ async fn Client::chat_openai_oauth(
   tools~ : Array[@deepseek.ToolDefinition],
   response_format? : @deepseek.ResponseFormat,
   stream? : StreamHandler,
+  on_attempt_usage~ : (@deepseek.Usage?) -> Unit,
 ) -> @deepseek.ChatResponse {
   if supports_images == Some(false) &&
     messages.any(message => {
@@ -887,7 +919,13 @@ async fn Client::chat_openai_oauth(
         config~,
       )
       self.responses_stream_attempt(
-        body, creds, config, progress, output_emitted, effective_stream,
+        body,
+        creds,
+        config,
+        progress,
+        output_emitted,
+        effective_stream,
+        on_attempt_usage~,
       ) catch {
         HttpStatusError(401, _) => {
           progress.phase = Connect
@@ -900,7 +938,13 @@ async fn Client::chat_openai_oauth(
             failed_access_token=creds.access_token,
           )
           self.responses_stream_attempt(
-            body, refreshed, config, progress, output_emitted, effective_stream,
+            body,
+            refreshed,
+            config,
+            progress,
+            output_emitted,
+            effective_stream,
+            on_attempt_usage~,
           )
         }
         err => raise err

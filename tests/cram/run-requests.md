@@ -235,18 +235,19 @@ error: an API key is required for deepseek-flash: pass --api-key
 
 The model endpoint is a closed local port, so the run is still retrying when
 the parent closes stdin after a second. The run is cancelled and its result
-says `interrupted`, with the usage it recorded (none).
+says `interrupted`. No provider reported usage. The exact number of attempts
+depends on how far the client got before cancellation.
 
 ```mooncram
 $ sh <<'EOF'
 > d=$(mktemp -d)
 > (printf '{"version":1,"request_id":"r-9","input":{"task":"say hi"}}\n'; sleep 1) | env DEEPSEEK=test-key OPENSEEK_RETRY_ATTEMPTS=20 OPENSEEK_RETRY_BACKOFF_MS=500 openseek.exe run --input-format json --cancel-on-stdin-eof --no-session --dir "$d/ws" --api-url http://127.0.0.1:9/chat/completions --result-file "$d/result.json" > /dev/null 2>&1
 > echo "exit $?"
-> cat "$d/result.json"
+> sed -E 's/"attempts":[0-9]+/"attempts":N/' "$d/result.json"
 > rm -rf "$d"
 > EOF
 exit 1
-{"version":1,"request_id":"r-9","status":"interrupted","reason":"cancelled","usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":0},"steps":0}
+{"version":1,"request_id":"r-9","status":"interrupted","reason":"cancelled","steps":0,"usage_coverage":{"attempts":N,"reported":0}}
 ```
 
 ## One Delegated General Run per Workspace

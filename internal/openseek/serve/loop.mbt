@@ -191,10 +191,12 @@ async fn run_serve(
     // Callers hold records from validation through the durable write.
     async fn append_locked(
       item : @agent_session.SessionItem,
+      source : @agent_session.Session,
     ) -> @agent_session.Session {
+      let current = session.with_pending_usage_from(source)
       session = match writer {
-        Some(writer) => writer.append(session, item)
-        None => session.append(item)
+        Some(writer) => writer.append(current, item)
+        None => current.append(item)
       }
       session
     }
@@ -206,11 +208,12 @@ async fn run_serve(
       false
     }
     async fn append_session_item(
+      source : @agent_session.Session,
       item : @agent_session.SessionItem,
     ) -> @agent_session.Session {
       records.acquire()
       defer records.release()
-      let next = append_locked(item)
+      let next = append_locked(item, source)
       if item is User(message) && !has_user_message {
         has_user_message = true
         ignore(steps.try_put(TitleRequested(message.content())))
@@ -235,7 +238,7 @@ async fn run_serve(
         session: session.id().value(),
         questions: payload.questions,
       }
-      let recorded = append_locked(QuestionRequested(request))
+      let recorded = append_locked(QuestionRequested(request), session)
       @emit.emit(QuestionSnapshot(recorded.questions(question_turn).snapshot()))
       request.id
     }
@@ -419,7 +422,7 @@ async fn run_serve(
     ) -> Unit noraise {
       ignore(
         @compact.compact_session(
-          append_item=append_session_item,
+          append_item=item => append_session_item(session, item),
           current,
           client~,
         ),
@@ -436,7 +439,7 @@ async fn run_serve(
       item : @agent_session.SessionItem,
       what : String,
     ) -> Bool {
-      ignore(append_session_item(item)) catch {
+      ignore(append_session_item(session, item)) catch {
         error => {
           @emit.emit(SessionError(error="failed to append \{what}: \{error}"))
           return false
@@ -581,7 +584,7 @@ async fn run_serve(
               submission_id?,
               on_goal_met?,
               question_inputs?=mcp_service.map(service => service.begin_turn()),
-              append_item=(_, item) => append_session_item(item),
+              append_item=append_session_item,
               max_steps?,
               max_context_continuations?,
               tools~,
@@ -828,7 +831,7 @@ async fn run_serve(
             }
             Ok(fresh) => {
               if fresh {
-                ignore(append_locked(QuestionResolved(answer))) catch {
+                ignore(append_locked(QuestionResolved(answer), session)) catch {
                   error => {
                     @emit.emit(
                       QuestionAnswerRejected(
