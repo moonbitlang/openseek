@@ -8,10 +8,13 @@
 /// Every scripted child starts with `child_preamble`: it reads the request,
 /// keeps the result path (`$1`, from `{result_file}`) as `$RESULT` and the
 /// request id as `$id`, and `result FIELDS` writes a result answering it.
+/// Keep each script in one process. A descendant surviving cancellation
+/// can hold an inherited pipe open and delay another child's stdin EOF.
 let child_preamble : String =
   #|read line
   #|RESULT=$1
-  #|id=$(printf '%s' "$line" | sed -e 's/.*"request_id":"\([^"]*\)".*/\1/')
+  #|id=${line#*\"request_id\":\"}
+  #|id=${id%%\"*}
   #|result() { printf '{"version":1,"request_id":"%s",%s}' "$id" "$1" > "$RESULT"; }
   #|
 
@@ -132,15 +135,15 @@ async test "a garbled report is Failed, never rendered" {
 /// EOF with its report inside the grace window still counts as Captured.
 async test "a report arriving in the cancel grace window still captures" {
   let script =
-    #|read _ignored
+    #|if read _ignored; then exit 1; fi
     #|result '"status":"completed","output":{"answer":"flushed on eof"}'
   guard can_spawn_sh() else {
     println("skipped: cannot spawn sh")
     return
   }
   let result = run_script(script, wall_deadline_ms=300)
-  assert_true(result.value() is Some("flushed on eof"))
   debug_inspect(result.terminal(), content="Captured")
+  assert_eq(result.value(), Some("flushed on eof"))
 }
 
 ///|
@@ -211,7 +214,7 @@ async test "a timed-out run still closes its bracket" {
     return
   }
   let script =
-    #|sleep 60
+    #|exec sleep 60
   let events : Array[@protocol.Event] = []
   let result = run_script(
     script,
@@ -240,7 +243,7 @@ async test "external cancellation closes the bracket before re-raising" {
     return
   }
   let script =
-    #|sleep 60
+    #|exec sleep 60
   let events : Array[@protocol.Event] = []
   @async.with_task_group() <| group => {
     let task = group.spawn(() => {
