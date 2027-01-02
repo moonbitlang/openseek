@@ -402,7 +402,8 @@ test "matrix line-end injection suppresses zero-width clip and resumes next line
 }
 
 ///|
-test "panic matrix injected offsets require options" {
+#panic
+test "matrix injected offsets require options" {
   let context : InjectedTextInlineDecorationsComputerContext = {
     get_injection_options: fn(_line) { None },
     get_injection_offsets: fn(_line) { Some([0]) },
@@ -416,7 +417,8 @@ test "panic matrix injected offsets require options" {
 }
 
 ///|
-test "panic matrix injected offsets cannot outnumber options" {
+#panic
+test "matrix injected offsets cannot outnumber options" {
   let context : InjectedTextInlineDecorationsComputerContext = {
     get_injection_options: fn(_line) {
       Some([ResolvedInjectedTextOptions(content="x", inline_class_name="x")])

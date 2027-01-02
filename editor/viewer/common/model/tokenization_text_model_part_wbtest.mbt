@@ -241,7 +241,8 @@ test "registry changes reset the part and fire on_did_change_tokens" {
 }
 
 ///|
-test "panic get_line_tokens rejects line zero" {
+#panic
+test "get_line_tokens rejects line zero" {
   let part = part_from_lines(["one"], "invalid-line-zero")
   ignore(part.get_line_tokens(0))
 }
@@ -301,14 +302,16 @@ test "assert_not_disposed continues on the live branch" {
 }
 
 ///|
-test "panic assert_not_disposed rejects a disposed part" {
+#panic
+test "assert_not_disposed rejects a disposed part" {
   let part = part_from_lines(["one"], "part-disposed-guard")
   part.dispose()
   part.assert_not_disposed()
 }
 
 ///|
-test "panic token_count rejects guarded work after disposal" {
+#panic
+test "token_count rejects guarded work after disposal" {
   let part = part_from_lines(["one"], "part-disposed-token-count")
   part.dispose()
   ignore(part.token_count())

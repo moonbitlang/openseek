@@ -458,7 +458,8 @@ test "addWidget reads layout before handle getters in source constructor order" 
 }
 
 ///|
-test "panic setWidgetPosition rejects an unknown widget id" {
+#panic
+test "setWidgetPosition rejects an unknown widget id" {
   install_content_widgets_test_browser()
   let document = @rdom.document()
   let widgets = ContentWidgets::ContentWidgets(

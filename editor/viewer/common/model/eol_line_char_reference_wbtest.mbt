@@ -44,16 +44,19 @@ test "getLineCharCode piece-end successor returns ordinary content" {
 }
 
 ///|
-test "panic getLineCharCode true-empty terminal EOF" {
+#panic
+test "getLineCharCode true-empty terminal EOF" {
   ignore(TextSnapshot("").get_line_char_code(1, 0))
 }
 
 ///|
-test "panic getLineCharCode nonempty terminal EOF" {
+#panic
+test "getLineCharCode nonempty terminal EOF" {
   ignore(TextSnapshot("LINE").get_line_char_code(1, 4))
 }
 
 ///|
-test "panic getLineCharCode trailing-empty terminal EOF" {
+#panic
+test "getLineCharCode trailing-empty terminal EOF" {
   ignore(TextSnapshot("LINE\n").get_line_char_code(2, 0))
 }
