@@ -20,6 +20,7 @@ import {
   "moonbitlang/openseek/internal/openseek/execution",
   "moonbitlang/jsonl",
   "moonbitlang/openseek/internal/openseek/options",
+  "moonbitlang/openseek/internal/openseek/serve_acp",
   "moonbitlang/openseek_protocol" @protocol,
   "moonbitlang/openseek/internal/openseek/setup",
   "moonbitlang/async/stdio",

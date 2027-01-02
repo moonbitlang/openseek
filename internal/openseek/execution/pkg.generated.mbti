@@ -15,7 +15,7 @@ import {
 }
 
 // Values
-pub fn approval_channel(ApprovalPolicy, ApprovalDesk, reviewer~ : ApprovalReviewer) -> @agent_runtime.ApprovalChannel?
+pub fn approval_channel(ApprovalPolicy, ApprovalDesk, reviewer? : ApprovalReviewer) -> @agent_runtime.ApprovalChannel?
 
 pub fn approval_intent(@agent_session.Session) -> Array[String]
 

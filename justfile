@@ -50,7 +50,7 @@ tui *args:
     moonrun {{ justfile_directory() }}/_build/wasm/debug/build/moonbitlang/openseek_tui/openseek_tui.wasm -- --engine {{ justfile_directory() }}/_build/wasm/debug/build/moonbitlang/openseek/openseek.wasm {{ args }}
 
 # Run workspace MoonBit tests plus the offline OpenSeek CLI documentation tests.
-test: test-moon test-cram test-app-server test-resources test-turn-finish test-subagents test-workflows
+test: test-moon test-cram test-app-server test-resources test-turn-finish test-acp-agent test-subagents test-workflows
 
 # Run the offline CLI documentation tests (Git Bash on Windows).
 test-cram:
@@ -70,6 +70,11 @@ test-resources:
 test-turn-finish:
     moon build . --target native
     moon run tests/integration/turn_finish.mbtx _build/native/debug/build/moonbitlang/openseek/openseek.exe
+
+# `serve --agent` over ACP with a scripted agent.
+test-acp-agent:
+    moon build . --target native
+    moon run tests/integration/acp_agent.mbtx _build/native/debug/build/moonbitlang/openseek/openseek.exe
 
 # Real CLI subagents (parent and real children) with an offline scripted model.
 test-subagents:

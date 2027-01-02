@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "moonbitlang/openseek/internal/openseek/serve_acp"
+
+import {
+  "moonbitlang/core/argparse",
+}
+
+// Values
+pub async fn run(@argparse.Matches, agent~ : String, workspace_root~ : String) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

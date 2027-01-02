@@ -103,6 +103,8 @@ struct Client {
   // requests, enabled when `inbound_capacity > 0`. Closed with `clear=true` on
   // `Client::close()`.
   inbound : @async.Queue[Message]?
+  // Peer messages put on `inbound` so far; see `inbound_count`.
+  mut inbound_count : Int64
   // Closed once in `Client::close()` to wake every `wait_closed()` caller.
   closed_signal : @async.Queue[Unit]
 }
@@ -131,6 +133,7 @@ pub fn[T : Transport] Client::Client(
     closed: false,
     io: None,
     inbound,
+    inbound_count: 0L,
     closed_signal: Queue(kind=Unbounded),
   }
 }
@@ -205,6 +208,30 @@ pub async fn Client::recv(self : Client) -> Message? {
       None
     }
   }
+}
+
+///|
+/// How many peer messages have been made available to `recv` so far.
+///
+/// A reply goes straight to its waiting `request`, so it can overtake
+/// notifications the peer sent before it. A caller for which that order
+/// matters reads this count when the reply arrives and finishes that many
+/// received messages first.
+pub fn Client::inbound_count(self : Client) -> Int64 {
+  self.inbound_count
+}
+
+///|
+async fn Client::deliver(
+  self : Client,
+  queue : @async.Queue[Message],
+  message : Message,
+) -> Unit {
+  queue.put(message) catch {
+    // Closed: the client is shutting down and nobody will receive this.
+    _ => return
+  }
+  self.inbound_count += 1
 }
 
 ///|
@@ -389,9 +416,7 @@ async fn Client::dispatch(self : Client, message : Json) -> Unit {
       if request.method_ == "ping" {
         self.try_enqueue(build_success_reply(request.id, Json::empty_object()))
       } else if self.inbound is Some(queue) {
-        queue.put(Request(request)) catch {
-          _ => ()
-        }
+        self.deliver(queue, Request(request))
       } else {
         self.try_enqueue(
           build_error_reply(request.id, MethodNotFound, "Method not found"),
@@ -399,9 +424,7 @@ async fn Client::dispatch(self : Client, message : Json) -> Unit {
       }
     IncomingNotification(notification) =>
       if self.inbound is Some(queue) {
-        queue.put(Notification(notification)) catch {
-          _ => ()
-        }
+        self.deliver(queue, Notification(notification))
       }
     Unknown => ()
   }

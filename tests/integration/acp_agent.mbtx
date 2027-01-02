@@ -1,0 +1,223 @@
+---
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+---
+
+// `openseek serve --agent` against a scripted agent, for what a real one does
+// not do on demand: replies that overtake updates, grants wider than one
+// action, two questions at once, and dying in the middle of a turn.
+
+///|
+/// Speaks just enough ACP. The prompt's text selects the scenario, and the
+/// request ids are echoed back from each line.
+const FakeAgent : String =
+  #|#!/bin/sh
+  #|say() { printf '%s\n' "$1"; }
+  #|update() { say '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"remote-1","update":'"$1"'}}'; }
+  #|chunk() { update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"'"$1"'"}}'; }
+  #|reply() { say '{"jsonrpc":"2.0","id":'"$id"',"result":'"$1"'}'; }
+  #|ask() { say '{"jsonrpc":"2.0","id":"'"$1"'","method":"session/request_permission","params":{"sessionId":"remote-1","toolCall":{"toolCallId":"'"$1"'","title":"'"$1"'","kind":"execute"},"options":'"$2"'}}'; }
+  #|once='[{"optionId":"yes","name":"Yes","kind":"allow_once"},{"optionId":"no","name":"No","kind":"reject_once"}]'
+  #|wide='[{"optionId":"turn","name":"Turn","kind":"allow_once"},{"optionId":"strict","name":"Strict","kind":"allow_once"},{"optionId":"no","name":"No","kind":"reject_once"}]'
+  #|modes='{"sessionId":"remote-1","modes":{"currentModeId":"auto","availableModes":[{"id":"auto"},{"id":"default"}]}}'
+  #|while IFS= read -r line; do
+  #|  printf '%s\n' "$line" >> "$FAKE_LOG"
+  #|  id=${line#*\"id\":}; id=${id%%[,\}]*}
+  #|  case "$line" in
+  #|    *'"method":"initialize"'*) reply '{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}' ;;
+  #|    *'"method":"session/new"'*|*'"method":"session/resume"'*) reply "$modes" ;;
+  #|    *'"method":"session/set_mode"'*) [ -e "$FAKE_LOG.stall" ] && sleep 100; reply '{}' ;;
+  #|    *'"method":"session/prompt"'*)
+  #|      case "$line" in
+  #|        *burst*) i=0; while [ $i -lt 400 ]; do chunk x; i=$((i+1)); done; reply '{"stopReason":"end_turn"}' ;;
+  #|        *wide*) prompt=$id; ask w "$wide"; IFS= read -r a; printf '%s\n' "$a" >> "$FAKE_LOG"
+  #|          case "$a" in *'"no"'*) chunk refused ;; *) chunk granted ;; esac; id=$prompt; reply '{"stopReason":"end_turn"}' ;;
+  #|        *pair*) prompt=$id; ask p1 "$once"; ask p2 "$once"; IFS= read -r a; IFS= read -r b
+  #|          case "$a$b" in *'"yes"'*'"yes"'*) chunk both ;; esac; id=$prompt; reply '{"stopReason":"end_turn"}' ;;
+  #|        *orphan*) ask o1 "$once"; sleep 0.3; exit 3 ;;
+  #|        *crash*) chunk partial; exit 3 ;;
+  #|      esac ;;
+  #|  esac
+  #|done
+
+///|
+priv struct Engine {
+  process : @process.Process
+}
+
+///|
+async fn Engine::send(self : Engine, command : Json) -> Unit {
+  self.process.stdin.text.write("\{command.stringify()}\n")
+}
+
+///|
+/// Run one prompt, allowing every permission question.
+async fn Engine::turn(self : Engine, text : String) -> Array[Json] {
+  self.send({ "command": "prompt", "content": text })
+  self.until_end(answer=true)
+}
+
+///|
+/// The events up to and including the one that ends the turn. With `answer`,
+/// permission questions are allowed; without, they stay open.
+async fn Engine::until_end(self : Engine, answer~ : Bool) -> Array[Json] {
+  let events : Array[Json] = []
+  while self.process.stdout.text.read_until("\n") is Some(line) {
+    let event = @json.parse(line)
+    events.push(event)
+    match event {
+      { "event": "approval_requested", "id": String(id), .. } if answer =>
+        self.send({ "command": "approval", "id": id, "allow": true })
+      {
+        "event": String(
+          "agent_finished"
+          | "agent_aborted"
+          | "turn_failed"
+          | "agent_setup_failed"
+        ),
+        ..
+      } => return events
+      _ => ()
+    }
+  }
+  fail("the engine exited during a turn")
+}
+
+///|
+fn names(events : Array[Json]) -> Array[String] {
+  events.filter_map(event => {
+    if event is { "event": String(name), .. } {
+      Some(name)
+    } else {
+      None
+    }
+  })
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  guard args is [.., exe] else { fail("usage: acp_agent.mbtx <openseek>") }
+  if @async.platform is Windows {
+    println("skipped: the scripted agent is a POSIX shell script")
+    return
+  }
+  let exe = @fs.realpath(exe)
+  let lab = @fs.tmpdir(prefix="openseek-acp-")
+  defer @fs.remove(lab, recursive=true)
+  let bin = "\{lab}/bin"
+  @fs.mkdir(bin)
+  @fs.write_text("\{bin}/agy", FakeAgent, create_mode=CreateNew)
+  guard @process.run("chmod", ["+x", "\{bin}/agy"]).exit_code == 0 else {
+    fail("chmod failed")
+  }
+  let path = @env.get_env_var("PATH").unwrap_or("")
+  let log = "\{lab}/agent.log"
+  fn serve(extra : Array[String]) -> Array[String] {
+    [
+      "serve",
+      "--session=s1",
+      "--session-root=\{lab}/store",
+      "--dir",
+      lab,
+      "--approval",
+      "ask",
+      ..extra,
+    ]
+  }
+
+  @async.with_task_group(group => {
+    async fn start() -> Engine {
+      let process = @process.spawn(
+        group,
+        exe,
+        serve(["--agent=agy"]),
+        extra_env={ "PATH": "\{bin}:\{path}", "FAKE_LOG": log },
+        stdin=FeedFromParent,
+        stdout=Collect,
+        no_wait=true,
+      )
+      { process, }
+    }
+
+    let engine = start()
+    @async.with_timeout(30000, () => {
+      // The reply follows 400 updates at once; none may be missing.
+      let burst = engine.turn("burst")
+      guard burst.last() is Some({ "answer": String(answer), .. }) else {
+        fail("burst did not finish: \{names(burst).join(", ")}")
+      }
+      assert_eq(answer.length(), 400)
+      // A turn-long grant is refused without asking.
+      let wide = engine.turn("wide")
+      assert_false(names(wide).contains("approval_requested"))
+      assert_true(wide.last() is Some({ "answer": "refused", .. }))
+      // Two questions at once reach the controller one after the other.
+      let pair = engine.turn("pair")
+      assert_eq(names(pair).filter(name => name.has_prefix("approval_")), [
+        "approval_requested", "approval_resolved", "approval_requested", "approval_resolved",
+      ])
+      assert_true(pair.last() is Some({ "answer": "both", .. }))
+      // A dead agent fails the turn, and the next prompt reconnects.
+      let crash = engine.turn("crash")
+      assert_true(crash.last() is Some({ "event": "turn_failed", .. }))
+      // Dying with a question open retires it, and the next turn can ask.
+      engine.send({ "command": "prompt", "content": "orphan" })
+      assert_eq(
+        names(engine.until_end(answer=false)).filter(name => {
+          name.has_prefix("approval_") || name == "turn_failed"
+        }),
+        ["approval_requested", "approval_resolved", "turn_failed"],
+      )
+      // An agent that stalls while it is set up can still be cancelled.
+      @fs.write_text("\{log}.stall", "", create_mode=CreateNew)
+      engine.send({ "command": "prompt", "content": "burst" })
+      @async.sleep(500)
+      engine.send({ "command": "cancel" })
+      assert_true(
+        engine.until_end(answer=false).last()
+        is Some({ "event": "agent_aborted", .. }),
+      )
+      // So can one that has not started: the cancel is right behind the prompt.
+      engine.send({ "command": "prompt", "content": "burst" })
+      engine.send({ "command": "cancel" })
+      assert_true(
+        engine.until_end(answer=false).last()
+        is Some({ "event": "agent_aborted", .. }),
+      )
+      @fs.remove("\{log}.stall")
+      let again = engine.turn("pair")
+      assert_true(again.last() is Some({ "answer": "both", .. }))
+    })
+    engine.process.stdin.close()
+    @async.with_timeout(10000, () => {
+      assert_eq(engine.process.wait(), 0)
+    })
+    group.return_immediately()
+  })
+  let seen = @fs.read_text(log)
+  assert_true(seen.contains("\"modeId\":\"default\""))
+  assert_true(
+    seen.contains("session/resume") && seen.contains("\"sessionId\":\"remote-1\""),
+  )
+  // Nobody else may continue this session.
+  for extra in [([] : Array[String]), ["--agent=codex"]] {
+    let refused = @process.run(
+      exe,
+      serve(extra),
+      extra_env={ "OPENSEEK_API_KEY": "unused", "DEEPSEEK": "unused" },
+      stdin=Empty,
+      stdout=Collect,
+      stderr=Collect,
+      accepted_exit_code=_ => true,
+    )
+    assert_true(refused.exit_code != 0)
+    assert_true(refused.stderr_text().contains("belongs to agy"))
+  }
+  println("acp agent: ok")
+}

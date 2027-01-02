@@ -164,10 +164,11 @@ pub fn ApprovalDesk::withdraw_all(self : ApprovalDesk) -> Unit {
 /// argument advertised and every use of it dead on arrival.
 ///
 /// `reviewer` answers under `Review`; the other policies never call it.
+/// Without one, `Review` escalates every question.
 pub fn approval_channel(
   policy : ApprovalPolicy,
   desk : ApprovalDesk,
-  reviewer~ : ApprovalReviewer,
+  reviewer? : ApprovalReviewer,
 ) -> @agent_runtime.ApprovalChannel? {
   match policy {
     Never => None
@@ -190,7 +191,11 @@ pub fn approval_channel(
     Review(ask_on_escalate~) =>
       Some(
         ApprovalChannel(ask => {
-          match (reviewer.0)(ask) {
+          let verdict = match reviewer {
+            Some(reviewer) => (reviewer.0)(ask)
+            None => Escalate
+          }
+          match verdict {
             Allow => AllowedOnce
             Deny => Rejected
             Escalate => if ask_on_escalate { desk.ask(ask) } else { Rejected }
