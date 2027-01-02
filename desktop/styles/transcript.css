@@ -1841,6 +1841,8 @@ button.workspace-file-card:focus-visible {
 }
 
 .activity-row {
+  --activity-gap: var(--space-4);
+  --activity-indent: calc(var(--icon-md) + var(--activity-gap));
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1851,7 +1853,7 @@ button.workspace-file-card:focus-visible {
 .transcript-summary-row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: var(--activity-gap, var(--space-4));
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
@@ -1883,8 +1885,8 @@ summary.transcript-summary-row::-webkit-details-marker {
   z-index: 1;
   top: 1.5em;
   bottom: 0;
-  left: -5px;
-  width: 12px;
+  left: 0;
+  width: var(--icon-md);
   cursor: pointer;
 }
 
@@ -1918,7 +1920,7 @@ details[open]>.transcript-summary-row>.transcript-disclosure,
 
 /* Reserve the disclosure marker's width even when the step has no thought fold. */
 .activity-heading {
-  padding-left: calc(var(--icon-md) + 10px);
+  padding-left: var(--activity-indent);
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
@@ -1928,11 +1930,27 @@ details[open]>.transcript-summary-row>.transcript-disclosure,
   font-size: var(--font-size-xs);
 }
 
+.activity-body,
+.activity-work {
+  position: relative;
+  padding-left: var(--activity-indent);
+}
+
+.activity-body::before,
+.activity-work::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: var(--icon-md);
+  background: linear-gradient(var(--color-border), var(--color-border)) center / 2px 100% no-repeat;
+  pointer-events: none;
+}
+
 .activity-body {
   display: grid;
   gap: 14px;
-  padding: 12px 0 4px 16px;
-  border-left: 2px solid var(--color-border);
+  padding-block: 12px 4px;
 }
 
 .summary-card-label {
@@ -1984,8 +2002,7 @@ details[open]>.transcript-summary-row>.transcript-disclosure,
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
-  padding: 2px 0 2px 16px;
-  border-left: 2px solid var(--color-border);
+  padding-block: 2px;
 }
 
 .tool-exchange {
