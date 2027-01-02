@@ -28,93 +28,23 @@ fn base64url_encode(bytes : Bytes) -> String {
 ///|
 /// Decode unpadded or padded URL-safe Base64 into raw bytes.
 fn base64url_decode(input : StringView) -> Bytes raise OAuthError {
-  let standard = StringBuilder()
-  for ch in input {
-    standard.write_char(
-      match ch {
-        '-' => '+'
-        '_' => '/'
-        ch => ch
-      },
-    )
-  }
-  let rem = input.length() % 4
-  if rem == 2 {
-    standard.write_string("==")
-  } else if rem == 3 {
-    standard.write_char('=')
-  } else if rem == 1 {
-    raise OAuthError("invalid base64url length in JWT payload")
-  }
-  @base64.decode(standard.to_string()) catch {
+  @base64.decode(input, url_safe=true) catch {
     _ => raise OAuthError("failed to decode base64url JWT payload")
   }
-}
-
-///|
-/// Percent-encode one query or form component according to RFC 3986 unreserved rules.
-fn form_encode_component(text : String) -> String {
-  let out = StringBuilder()
-  for b in @utf8.encode(text) {
-    match b {
-      b'A'..<=b'Z' | b'a'..<=b'z' | b'0'..<=b'9' | b'-' | b'.' | b'_' | b'~' =>
-        out.write_char(b.to_int().unsafe_to_char())
-      _ => {
-        let hex = b.to_int().to_string(radix=16).to_upper().pad_start(2, '0')
-        out.write_string("%\{hex}")
-      }
-    }
-  }
-  out.to_string()
 }
 
 ///|
 /// Encode key/value pairs as `application/x-www-form-urlencoded`.
 fn encode_form(fields : Array[(String, String)]) -> String {
   fields
-  .map(pair => {
-    "\{form_encode_component(pair.0)}=\{form_encode_component(pair.1)}"
-  })
+  .map(pair => "\{@percent.encode(pair.0)}=\{@percent.encode(pair.1)}")
   .join("&")
-}
-
-///|
-fn hex_nibble(ch : Char) -> Int32? {
-  match ch {
-    '0'..<='9' => Some(ch.to_int() - '0'.to_int())
-    'a'..<='f' => Some(ch.to_int() - 'a'.to_int() + 10)
-    'A'..<='F' => Some(ch.to_int() - 'A'.to_int() + 10)
-    _ => None
-  }
 }
 
 ///|
 /// Decode percent-encoded (and `+`-space) query string values.
 fn decode_query_value(text : StringView) -> String {
-  let chars = text.iter().collect()
-  let bytes : Array[Byte] = []
-  let mut i = 0
-  while i < chars.length() {
-    let ch = chars[i]
-    if ch == '+' {
-      bytes.push(b' ')
-      i += 1
-    } else if ch == '%' &&
-      i + 2 < chars.length() &&
-      hex_nibble(chars[i + 1]) is Some(hi) &&
-      hex_nibble(chars[i + 2]) is Some(lo) {
-      bytes.push(((hi << 4) | lo).to_byte())
-      i += 3
-    } else {
-      for b in @utf8.encode(ch.to_string()) {
-        bytes.push(b)
-      }
-      i += 1
-    }
-  }
-  @utf8.decode(Bytes::from_array(bytes)) catch {
-    _ => text.to_owned()
-  }
+  @percent.decode_lossy(text.replace_all(old="+", new=" "))
 }
 
 ///|

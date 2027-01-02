@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/percent",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
