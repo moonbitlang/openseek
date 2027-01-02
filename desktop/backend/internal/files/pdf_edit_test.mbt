@@ -1,4 +1,12 @@
 ///|
+#cfg(all(target="native", not(platform="windows")))
+const PreservesUnixPermissions : Bool = true
+
+///|
+#cfg(not(all(target="native", not(platform="windows"))))
+const PreservesUnixPermissions : Bool = false
+
+///|
 async fn write_pdf_fixture(file : String, bytes : Bytes) -> String {
   @fs.write_binary(file, bytes, create_mode=CreateOrTruncate)
   @pathx.Path(@fs.realpath(file)).resolve().resource_path()
@@ -498,7 +506,7 @@ async test "edit_pdf_text preserves per-span rich typography across wrapped para
     fail("expected PdfTextSaved for rich paragraph edit")
   }
   async fn check_mode(expected : Int32) -> Unit {
-    if @async.platform is Windows {
+    if !PreservesUnixPermissions {
       return
     }
     let result = @processx.collect_output_no_stdin("node", [
