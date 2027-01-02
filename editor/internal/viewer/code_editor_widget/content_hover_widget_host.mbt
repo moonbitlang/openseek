@@ -29,14 +29,59 @@ fn CodeEditorWidget::sync_content_hover_widget(self : CodeEditorWidget) -> Unit 
   match widget_view {
     Some(view) =>
       match self.ensure_content_hover_widget() {
-        Some(widget) => widget.show(self.rendered_content_hover(view))
+        Some(widget) => {
+          widget.show(self.rendered_content_hover(view))
+          if state.outer_scroll is None {
+            state.outer_scroll = Some(self.listen_for_outer_scroll(widget))
+          }
+        }
         None => ()
       }
-    None =>
+    None => {
+      state.stop_outer_scroll_listener()
       match state.widget {
         Some(widget) => widget.hide()
         None => ()
       }
+    }
+  }
+}
+
+///|
+fn CodeEditorWidget::listen_for_outer_scroll(
+  self : CodeEditorWidget,
+  widget : @hover_browser.ContentHoverWidget,
+) -> @base_common.Disposable {
+  // A scrolled ancestor moves the anchor without an editor scroll
+  // event. Scrolls inside the tooltip must leave it open.
+  let document = @rdom.document().as_event_target()
+  let on_scroll : @rdom.Listener = event => {
+    let target = event.target()
+    if target.to_document() is Some(_) ||
+      (
+        target.to_element() is Some(element) &&
+        element.contains(widget.wrapper.as_node())
+      ) {
+      self.hide_content_hover()
+    }
+  }
+  document.add_event_listener_with_options("scroll", on_scroll, capture=true)
+  @base_common.Disposable::from(() => {
+    document.remove_event_listener_with_options(
+      "scroll",
+      on_scroll,
+      capture=true,
+    )
+  })
+}
+
+///|
+fn ContentHoverContributionState::stop_outer_scroll_listener(
+  self : ContentHoverContributionState,
+) -> Unit {
+  if self.outer_scroll is Some(listener) {
+    listener.dispose()
+    self.outer_scroll = None
   }
 }
 

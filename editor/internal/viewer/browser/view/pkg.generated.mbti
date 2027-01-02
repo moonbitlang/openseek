@@ -27,7 +27,7 @@ pub fn empty_editor_class_name(show_unused? : Bool, show_deprecated? : Bool) -> 
 
 // Types and methods
 type ContentWidgetHandle
-pub fn ContentWidgetHandle::ContentWidgetHandle(() -> String, () -> @dom.Element, () -> ContentWidgetPosition?, allow_editor_overflow? : Bool, after_render? : (ContentWidgetPositionPreference?) -> Unit raise) -> Self
+pub fn ContentWidgetHandle::ContentWidgetHandle(() -> String, () -> @dom.Element, () -> ContentWidgetPosition?, allow_editor_overflow? : Bool, fixed_overflow? : Bool, after_render? : (ContentWidgetPositionPreference?) -> Unit raise) -> Self
 
 pub(all) struct ContentWidgetPosition {
   position : @common.Position?

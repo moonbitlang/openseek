@@ -196,9 +196,9 @@ widgets remain in `internal/viewer/contrib/hover/browser`.
 
 Supplied widget nodes remain raw Rabbita elements, so style writes do not
 claim Monaco `FastDomNode`'s per-property cache. Lifecycle equality and dirty
-gates still preserve source write order and values. External overflow hosting,
-fixed overflow widgets, and the editor-level `allowOverflow` option remain
-explicit seams. The generic affinity handoff is complete; hover's
+gates still preserve source write order and values. Content hovers use fixed
+positioning to avoid clipping by diff panes. External overflow hosting and
+the editor-level `allowOverflow` option remain explicit seams. The generic affinity handoff is complete; hover's
 `shouldAppearBeforeContent` producer is a separate deferred seam.
 
 ## Content and margin overlays
