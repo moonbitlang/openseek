@@ -1,5 +1,5 @@
 ///|
-pub fn State::native_form(
+fn State::native_form(
   self : State,
   locale : @i18n.Locale,
   notice : String?,
@@ -100,4 +100,107 @@ pub fn State::native_form(
     form.button("open:" + target, name.to_string(), Navigate(target), enabled~)
   }
   form
+}
+
+///|
+#derive(Eq)
+priv struct NativePickerView {
+  picker : State
+  locale : @i18n.Locale
+  notice : String?
+}
+
+///|
+priv struct NativeSnapshot {
+  token : String
+  form : @mobile_shell.Form[Msg]
+}
+
+///|
+priv struct NativeBridge {
+  mut active_token : String?
+  mut pending_token : String?
+}
+
+///|
+fn NativeBridge::new() -> NativeBridge {
+  { active_token: None, pending_token: None, }
+}
+
+///|
+priv suberror NativePickerUpdate {
+  NativePickerUpdate(NativePickerView)
+}
+
+///|
+fn native_picker_subscription(
+  view : NativePickerView,
+  bridge : NativeBridge,
+  emit : @cmd.Emit[ComponentMsg],
+) -> @sub.Sub {
+  let endpoint = @mobile_shell.project_picker
+  let domain = endpoint.domain
+  @crash_page.until_crash("native-project-picker", NativePickerUpdate(view), (
+    payload,
+    scheduler,
+  ) => {
+    guard payload is NativePickerUpdate(initial) else { return None }
+    let mut current = initial
+    let mut active : NativeSnapshot? = None
+    fn replace(next : NativeSnapshot?) {
+      if active is Some(previous) &&
+        bridge.pending_token == Some(previous.token) {
+        bridge.pending_token = None
+      }
+      active = next
+      bridge.active_token = next.map(snapshot => snapshot.token)
+    }
+    fn hide() {
+      if active is Some(_) {
+        replace(None)
+        @mobile_shell.state(domain, Json::null())
+      }
+    }
+    fn show() {
+      let token = @repo_uuid.mint()
+      let form = current.picker.native_form(current.locale, current.notice)
+      let data : Json = {
+        "token": Json::string(token),
+        "items": Json::array(form.items),
+      }
+      replace(Some({ token, form, }))
+      @mobile_shell.state(domain, data)
+    }
+    fn perform(
+      control : @mobile_shell.Control,
+      finish : (@mobile_shell.Outcome) -> Unit,
+    ) -> Bool {
+      let { token: received, id, value, } = control
+      guard bridge.pending_token is None &&
+        active is Some(snapshot) &&
+        snapshot.token == received &&
+        snapshot.form.resolve(id, value) is Some(msg) else {
+        return false
+      }
+      bridge.pending_token = Some(received)
+      scheduler.add(emit(NativeControl(token=received, msg~, finish~)))
+      true
+    }
+    let visible = shown => if shown { show() } else { hide() }
+    let stop = endpoint.bind(perform, on_visibility=visible)
+    Some({
+      unload: _ => {
+        stop()
+        hide()
+      },
+      update_tagger: payload => {
+        if payload is NativePickerUpdate(next) && next != current {
+          current = next
+          if active is Some(_) {
+            show()
+          }
+        }
+      },
+    })
+  })
 }

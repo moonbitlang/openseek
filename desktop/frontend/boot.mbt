@@ -1489,14 +1489,30 @@ fn main {
     let file_feedback = pdf_feedback.map2(cloud_office_feedback, (_, _) => {
       @html.nothing
     })
+    let project_picker_html = memo(
+      @project_picker.component(
+        request=state.map(model => model.project_picker),
+        locale~,
+        notice=state.map(model => {
+          model.notifications
+          .last()
+          .map(note => note.message.text(model.locale))
+        }),
+        on_event=event => emit(ProjectPickerEvent(event)),
+        on_open_sub=close => {
+          @dismiss.on_back("project-picker-back", level=TopLayer, _ => close)
+        },
+      ),
+    )
     if @mobile_shell.owns(TranscriptOnly) {
-      return state.view6(
+      return state.view7(
         transcript_html,
         right_panel_html,
         composer_html,
         context_menu,
         file_feedback,
-        (model, transcript, files, composer, menu, feedback) => {
+        project_picker_html,
+        (model, transcript, files, composer, menu, feedback, project_picker) => {
           @rui.theme(
             style=["display:contents"],
             @html.fragment([
@@ -1504,6 +1520,7 @@ fn main {
               composer,
               menu,
               feedback,
+              project_picker,
             ]),
           )
         },
@@ -1713,16 +1730,6 @@ fn main {
           }
         },
         by=open => open.to_string(),
-      ),
-    )
-    let project_picker_html = memo(
-      @project_picker.component(
-        locale~,
-        emit=emit.map(msg => ProjectPicker(msg)),
-        state=state.map(model => model.project_picker),
-        on_open_sub=close => {
-          @dismiss.on_back("project-picker-back", level=TopLayer, _ => close)
-        },
       ),
     )
     let cloud_project_editor_html = memo(

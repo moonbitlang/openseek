@@ -1910,8 +1910,10 @@ priv struct Model {
   // those still running in the background, and those visited and kept for an
   // instant switch back. Copy-on-write, like the transcript arrays.
   conversations : Array[Conversation]
-  // The in-app folder picker behind "Add a project"; None while closed.
-  project_picker : @project_picker.State?
+  // Controlled open request for the in-app folder picker behind "Add a
+  // project"; None while closed.
+  project_picker : @project_picker.OpenRequest?
+  project_picker_seq : Int32
   // A confirmed add waiting for its registry snapshot; None otherwise.
   pending_project_adoption : ProjectAdoption?
   screen : Screen
@@ -2454,17 +2456,16 @@ priv enum Msg {
   // capture listener emits this for both Rabbita transcript links and the
   // editor hover's foreign DOM; browser pages keep native new-tab behavior.
   ExternalLinkClicked(String)
+  SshEvent(@ssh.Event)
   // Open the in-app folder picker against one device's host (browsing starts
   // at that host's home directory), selecting its channel first if needed.
-  SshEvent(@ssh.Event)
   PickProject(@interop.ChannelId)
   // The Cmd/Ctrl+O chord: open the folder picker for the focused device. A
   // no-op while the picker is already open, so a repeat chord cannot yank
   // the listing back to the home directory mid-navigation.
   AddProjectRequested
-  // One picker-package message: navigation, a listing reply, a failure, or
-  // a confirm/close. The shell intercepts the confirm's picked directory.
-  ProjectPicker(@project_picker.Msg)
+  // Upward event emitted by the self-contained folder picker component.
+  ProjectPickerEvent(@project_picker.Event)
   // Detach a project from one device: only the registry entry goes
   // away — the directory and the sessions inside it stay, so re-adding
   // restores them.
@@ -3344,6 +3345,7 @@ fn initial_model(
     transcript_scroll: @sorted_map.SortedMap::empty(),
     conversations: [],
     project_picker: None,
+    project_picker_seq: 0,
     pending_project_adoption: None,
     archive_confirm: None,
     delete_confirm: Empty,

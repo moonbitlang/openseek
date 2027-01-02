@@ -141,33 +141,19 @@ test "disconnect cancels a pending SSH project switch before the reconnect catal
 }
 
 ///|
-test "SSH modal stacks above project picker while preserving live browse replies" {
+test "SSH modal stacks above project picker while preserving the open request" {
   let dispatch = test_dispatch()
   let (_, picker) = update(dispatch, PickProject(Local), {
     ..test_model(),
     is_desktop: true,
   })
-  let picker_state = picker.project_picker.unwrap()
-  let loaded = ProjectPicker(
-    @project_picker.Loaded(
-      channel=Local,
-      location=Directory("/work"),
-      entries=["demo"],
-      generation=picker_state.request_generation(),
-    ),
-  )
-  let (_, expected) = update(dispatch, loaded, picker)
+  assert_true(picker.project_picker is Some(_))
   let (_, opened) = update(dispatch, SshEvent(ModalOpenChanged(true)), picker)
-  assert_true(opened.project_picker is Some(_))
+  assert_true(opened.project_picker == picker.project_picker)
   assert_true(opened.ssh_modal_open)
   assert_true(opened.covering_tool_overlay())
-  let (_, received) = update(dispatch, loaded, opened)
-  let (_, closed) = update(
-    dispatch,
-    SshEvent(ModalOpenChanged(false)),
-    received,
-  )
-  assert_true(closed.project_picker == expected.project_picker)
+  let (_, closed) = update(dispatch, SshEvent(ModalOpenChanged(false)), opened)
+  assert_true(closed.project_picker == picker.project_picker)
   assert_false(closed.ssh_modal_open)
 }
 
@@ -607,9 +593,7 @@ test "cross-host PickProjectRequested supersedes host A offline open and opens B
   // Host B finishes connecting while Local is focused: Root focuses B and opens B's project picker.
   let (_, ready_b) = update(dispatch, SshEvent(BridgeReady(host_b)), ready_a)
   assert_eq(ready_b.focused, channel_b)
-  assert_true(
-    ready_b.project_picker is Some(picker) && picker.channel() == channel_b,
-  )
+  assert_true(ready_b.project_picker is Some(req) && req.channel == channel_b)
   assert_true(ready_b.navigation.pending_ssh_open is None)
 }
 
@@ -638,9 +622,7 @@ test "opening/closing local picker or PickProjectCancelled clears pending SSH Pi
   let (_, ready_b) = update(dispatch, SshEvent(BridgeReady(host_b)), picking_b)
   assert_false(ready_b.settings_open)
   assert_eq(ready_b.focused, channel_b)
-  assert_true(
-    ready_b.project_picker is Some(picker) && picker.channel() == channel_b,
-  )
+  assert_true(ready_b.project_picker is Some(req) && req.channel == channel_b)
   // PickProjectCancelled clears pending PickProject so a subsequent reconnect does not open Picker.
   let (_, cancelled_b) = update(
     dispatch,
@@ -653,7 +635,11 @@ test "opening/closing local picker or PickProjectCancelled clears pending SSH Pi
   assert_true(reopened_local.navigation.pending_ssh_open is None)
   let (_, closed_local) = update(
     dispatch,
-    ProjectPicker(@project_picker.Close),
+    ProjectPickerEvent(
+      @project_picker.Event::Closed(
+        seq=reopened_local.project_picker.unwrap().seq,
+      ),
+    ),
     reopened_local,
   )
   assert_true(closed_local.project_picker is None)
@@ -699,8 +685,51 @@ test "retrying after protocol mismatch during Add Host resumes PickProject on re
   // After upgrading remote and retrying, BridgeReady focuses host and opens ProjectPicker.
   let (_, ready) = update(dispatch, SshEvent(BridgeReady(id)), mismatched)
   assert_eq(ready.focused, channel)
-  assert_true(
-    ready.project_picker is Some(picker) && picker.channel() == channel,
-  )
+  assert_true(ready.project_picker is Some(req) && req.channel == channel)
   assert_true(ready.navigation.pending_ssh_open is None)
+}
+
+///|
+test "confirming a remote picker with no matching remote session keeps the add pending" {
+  let dispatch = test_dispatch()
+  let id = "ssh-pick-empty"
+  let channel : @interop.ChannelId = Remote(id)
+  let base = {
+    ..test_model(),
+    is_desktop: true,
+    navigation: {
+      ..AppNavigation::empty(),
+      location: Some({ device: Some("local"), target: Session("desktop-test"), }),
+      phase: Active,
+    },
+  }.register_ssh({
+    id,
+    command: "ssh empty",
+    display_name: None,
+    projects: None,
+  })
+  let base = base.replace_device({
+    ..base.device_state(channel).unwrap(),
+    bridge: Connected,
+    online: true,
+    project_catalog: Some(Ok(())),
+  })
+  let (_, opened) = update(dispatch, SshEvent(PickProjectRequested(id)), base)
+  let (_, confirmed) = update(
+    dispatch,
+    ProjectPickerEvent(
+      @project_picker.Event::Picked(
+        seq=picker_seq(opened),
+        channel~,
+        path="/work/new",
+      ),
+    ),
+    opened,
+  )
+  assert_true(confirmed.project_picker is None)
+  assert_true(
+    confirmed.pending_project_adoption
+    is Some(Registering(host, requested="/work/new")) &&
+    host == channel,
+  )
 }

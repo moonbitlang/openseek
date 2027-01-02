@@ -1,24 +1,40 @@
-// The in-app folder picker's own state machine, owned by the shell like
-// Quick Open: the root model holds one `State?`, and every picker
-// transition (open, navigate, listing replies, confirm, close) happens
-// here. The shell decides when the picker may open at all and what a
-// confirmed directory does — this package only reports the picked location
-// back, the way the palette reports an accepted row.
+// The in-app folder picker's self-contained state machine. The root shell
+// drives open/close declaratively via `OpenRequest?` and reacts to upward
+// `Event` notifications (`Picked`, `Failed`, `Closed`). Everything inside a
+// session (browsing, path editing, folder creation, stale-reply fencing, and
+// native mobile form synchronization) stays private to this package.
 
 ///|
-/// The in-app folder picker's state: the host location currently shown and
-/// the rows inside it — a directory's subdirectories, or the Windows drive
-/// list's drives. `loading` marks a browse or folder creation in flight; a
-/// failed operation pops a toast while the previous listing stays usable.
-/// `channel` owns every browse and the eventual project mutation;
-/// `generation` numbers that picker's latest request. Both ride on replies,
-/// so neither a superseded navigation nor a closed picker from another
-/// device can replace the current listing.
-///
-/// The shell creates the state with `open`, updates it through `handle`,
-/// and passes it to `component` for rendering.
+/// Declarative open request owned by the root shell. Incrementing `seq` opens
+/// a fresh session (even on the same channel) and fences late events from
+/// earlier runs.
 #derive(Eq)
-struct State {
+pub(all) struct OpenRequest {
+  seq : Int32
+  channel : @interop.ChannelId
+}
+
+///|
+/// Upward domain events emitted by the picker component to the root shell.
+pub(all) enum Event {
+  Picked(seq~ : Int32, channel~ : @interop.ChannelId, path~ : String)
+  Failed(seq~ : Int32, message~ : String)
+  Closed(seq~ : Int32)
+}
+
+///|
+/// The in-app folder picker's internal state: the host location currently
+/// shown and the rows inside it — a directory's subdirectories, or the Windows
+/// drive list's drives. `loading` marks a browse or folder creation in flight;
+/// a failed operation pops a toast while the previous listing stays usable.
+/// `seq` identifies the active `OpenRequest`; `channel` owns every browse and
+/// the eventual project mutation; `generation` numbers that picker's latest
+/// request. Both `channel` and `generation` ride on replies, so neither a
+/// superseded navigation nor a closed picker from another device can replace
+/// the current listing.
+#derive(Eq)
+priv struct State {
+  seq : Int32
   channel : @interop.ChannelId
   // The last location the host successfully listed. `None` only while the
   // initial home listing is in flight.
@@ -37,15 +53,11 @@ struct State {
 }
 
 ///|
-/// The fence expected by the current host reply. Exposed with the otherwise
-/// opaque state so black-box adapters can drive the state machine directly.
-pub fn State::request_generation(self : State) -> Int32 {
-  self.generation
-}
-
-///|
-pub fn State::channel(self : State) -> @interop.ChannelId {
-  self.channel
+fn State::matches_request(self : State, request : OpenRequest?) -> Bool {
+  match request {
+    Some(req) => self.seq == req.seq && self.channel == req.channel
+    None => false
+  }
 }
 
 ///|
@@ -62,14 +74,13 @@ fn State::can_choose_folder(self : State) -> Bool {
 /// Windows-only virtual level above the drive roots. Keeping the host path
 /// here avoids conflating distinct POSIX paths through URI canonicalization.
 #derive(Eq)
-pub(all) enum Location {
+priv enum Location {
   Directory(String)
   DriveList
 }
 
 ///|
-#derive(Eq)
-pub(all) enum Msg {
+priv enum Msg {
   // Browse into a directory: a subdirectory row, a breadcrumb ancestor, or
   // a path pasted while the picker is open.
   Navigate(String)
@@ -94,8 +105,6 @@ pub(all) enum Msg {
   CompletePath
   SubmitPath
   CancelPathEdit
-  // Keyboard Escape cancels an active path edit; otherwise it closes.
-  Escape
   // Open, edit, cancel, and submit the inline new-folder composer. Creation
   // enters the new directory by delivering the same `Loaded` reply as browse.
   BeginCreateFolder
@@ -108,10 +117,8 @@ pub(all) enum Msg {
 }
 
 ///|
-/// What the shell must do about a handled message: register a confirmed
-/// directory on its owning device, or surface a request failure as a
-/// toast. Everything else stays inside the package.
-pub enum Outcome {
+/// What the component wrapper must report upward after a handled message.
+priv enum Outcome {
   Picked(@interop.ChannelId, String)
   Failed(String)
 }
@@ -139,12 +146,14 @@ fn State::resume_path_edit_after_render(self : State) -> @cmd.Cmd {
 ///|
 /// Open a fresh picker against one device's host, browsing from that host's
 /// home directory.
-pub fn State::open(
+fn State::open(
+  seq~ : Int32 = 0,
   channel : @interop.ChannelId,
   emit : @cmd.Emit[Msg],
 ) -> (@cmd.Cmd, State) {
   let generation = fresh_request_generation()
   let picker : State = {
+    seq,
     channel,
     location: None,
     entries: [],
@@ -161,7 +170,7 @@ pub fn State::open(
 /// Fold one picker message into the state. A `Some` outcome is a directory
 /// the user registered (the picker has already closed itself) or a
 /// navigation failure the shell should surface as a toast.
-pub fn State::handle(
+fn State::handle(
   locale~ : @i18n.Locale = English,
   self : State,
   emit : @cmd.Emit[Msg],
@@ -310,7 +319,7 @@ pub fn State::handle(
         }
         _ => (@cmd.none, Some(self), None)
       }
-    CancelPathEdit | Escape if self.path_draft is Some(_) => {
+    CancelPathEdit if self.path_draft is Some(_) => {
       // Separator completion may have started a browse while the editor is
       // still visible. Cancelling must also fence that request; otherwise its
       // late reply would move the picker after the edit was discarded.
@@ -328,7 +337,6 @@ pub fn State::handle(
       )
     }
     CancelPathEdit => (@cmd.none, Some(self), None)
-    Escape => (@cmd.none, None, None)
     BeginCreateFolder =>
       if self.can_choose_folder() {
         (@cmd.none, Some({ ..self, new_folder: Some(""), }), None)

@@ -207,9 +207,7 @@ fn forget_ssh(
     ..model.clear_pending_ssh_open(id),
     devices: model.devices.filter(dev => dev.channel != channel),
     conversations: model.conversations.filter(conv => conv.device != channel),
-    project_picker: model.project_picker.filter(picker => {
-      picker.channel() != channel
-    }),
+    project_picker: model.project_picker.filter(req => req.channel != channel),
     pending_project_adoption: model.pending_project_adoption.filter(pending => {
       pending.host() != Some(channel)
     }),

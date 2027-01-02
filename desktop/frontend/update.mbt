@@ -3336,12 +3336,9 @@ fn update_msg(
         return (@cmd.none, model)
       }
       let (focus_cmd, model) = focus_channel(dispatch, model, channel)
-      let (browse_cmd, picker) = @project_picker.State::open(
-        channel,
-        dispatch.map(msg => ProjectPicker(msg)),
-      )
+      let seq = model.project_picker_seq + 1
       (
-        @cmd.batch([focus_cmd, browse_cmd]),
+        focus_cmd,
         {
           ..model.clear_pending_ssh_pick(),
           // Close Settings if open so replacing an already-open picker underneath
@@ -3349,7 +3346,8 @@ fn update_msg(
           settings_open: false,
           // Quick Open and the folder picker are mutually exclusive.
           quick_open: None,
-          project_picker: Some(picker),
+          project_picker: Some({ seq, channel, }),
+          project_picker_seq: seq,
         },
       )
     }
@@ -3362,40 +3360,29 @@ fn update_msg(
       } else {
         update(dispatch, PickProject(model.focused), model)
       }
-    ProjectPicker(msg) =>
-      match model.project_picker {
-        Some(picker) => {
-          let (cmd, next, outcome) = @project_picker.State::handle(
-            locale=model.locale,
-            picker,
-            dispatch.map(msg => ProjectPicker(msg)),
-            msg,
-          )
-          let model = if next is None {
-            { ..model.clear_pending_ssh_pick(), project_picker: None, }
-          } else {
-            { ..model, project_picker: next, }
+    ProjectPickerEvent(event) =>
+      match (model.project_picker, event) {
+        // Confirm registers the directory the host last listed — always
+        // something it confirmed exists — never raw pasted text; a paste
+        // navigates (and validates) first. The pending adoption later
+        // focuses the project the add committed.
+        (Some(active), Picked(seq~, channel~, path~)) if active.seq == seq &&
+          active.channel == channel => {
+          let model = {
+            ..model.clear_pending_ssh_pick(),
+            project_picker: None,
           }
-          match outcome {
-            None => (cmd, model)
-            // A failed browse or create leaves the previous listing usable.
-            Some(@project_picker.Outcome::Failed(message)) => {
-              let (toast, model) = model.notify_error(dispatch, message)
-              (@cmd.batch([cmd, toast]), model)
-            }
-            // Confirm registers the directory the host last listed — always
-            // something it confirmed exists — never raw pasted text; a paste
-            // navigates (and validates) first. The pending adoption later
-            // focuses the project the add committed.
-            Some(@project_picker.Outcome::Picked(channel, path)) => {
-              let (add_cmd, next) = adopt_picked_directory(
-                dispatch, channel, path, model,
-              )
-              (@cmd.batch([cmd, add_cmd]), next)
-            }
-          }
+          adopt_picked_directory(dispatch, channel, path, model)
         }
-        None => (@cmd.none, model)
+        // A failed browse or create leaves the previous listing usable.
+        (Some(active), Failed(seq~, message~)) if active.seq == seq =>
+          model.notify_error(dispatch, message)
+        (Some(active), Closed(seq~)) if active.seq == seq =>
+          (
+            @cmd.none,
+            { ..model.clear_pending_ssh_pick(), project_picker: None, },
+          )
+        _ => (@cmd.none, model)
       }
     RemoveProject(channel, path) =>
       // The row itself leaves with the registry commit broadcast; its open
@@ -21865,7 +21852,9 @@ test "full-screen modals hide the native view and closing restores it" {
   // Closing the modal re-measures; the next measurement re-places the view.
   let (_, closed) = update(
     dispatch,
-    ProjectPicker(@project_picker.Msg::Close),
+    ProjectPickerEvent(
+      @project_picker.Event::Closed(seq=covered.project_picker.unwrap().seq),
+    ),
     covered,
   )
   let (_, restored) = update(dispatch, Browser(PaneMeasured(rect~)), closed)

@@ -23,8 +23,7 @@ fn Msg::is_navigation_visit(self : Msg) -> Bool {
     | OpenArchivedSession(_, ..)
     | NotificationClicked(..)
     | QuickOpenAccepted(..)
-    | SchedulePage(_)
-    | ProjectPicker(_) => true
+    | SchedulePage(_) => true
     _ => false
   }
 }
@@ -121,8 +120,15 @@ fn observe_navigation(
     | GithubImport(_)) &&
     (next.cloud_identity() is Some(_) || next.cloud_draft_identity() is Some(_)) &&
     next.selected_conversation != previous.selected_conversation
-  let explicit = message.is_navigation_visit() ||
+  // Browse replies now stay inside the picker. Record a host switch when
+  // the picker opens, before a confirmation starts project adoption.
+  let user_visit = message.is_navigation_visit() ||
     cloud_opened ||
+    (
+      next.project_picker_seq != previous.project_picker_seq &&
+      next.focused != previous.focused
+    )
+  let explicit = user_visit ||
     fork_opened ||
     message is (NewChat | NewChatIn(_, _) | NewChatRequested) ||
     (message is SessionRotated(_) && previous.navigation.new_chat_requested)
@@ -165,7 +171,7 @@ fn observe_navigation(
   }
   {
     location: next.navigation_location(),
-    user_visit: message.is_navigation_visit() || cloud_opened,
+    user_visit,
     session_rotated: message is SessionRotated(_),
     explicit,
     repeat_visit: message

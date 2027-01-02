@@ -44,6 +44,9 @@ fn Model::native_schedules(self : Model) -> Bool {
 
 ///|
 fn Model::native_tool_page(self : Model) -> NativeToolPage? {
+  if @mobile_shell.owns(ProjectPicker) && self.project_picker is Some(_) {
+    return None
+  }
   let content : NativeToolContent = if self.native_sheet() is Some(sheet) {
     Sheet(sheet)
   } else if !self.native_toolbar_uncovered() {

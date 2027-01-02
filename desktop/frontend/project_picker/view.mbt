@@ -44,41 +44,231 @@ fn scroll_path_row(id : String) -> Unit {
 }
 
 ///|
-/// Controlled top-layer host folder picker modal mounted via `ui/modal` only
-/// while `state` is `Some(_)` and the mobile shell does not own
-/// `ProjectPicker`.
+#derive(Eq)
+priv struct ComponentInput {
+  request : OpenRequest?
+  locale : @i18n.Locale
+  notice : String?
+}
+
+///|
+priv enum ComponentMsg {
+  SyncRequest(OpenRequest?)
+  RefreshNative
+  Picker(Msg)
+  NativeControl(
+    token~ : String,
+    msg~ : Msg,
+    finish~ : (@mobile_shell.Outcome) -> Unit,
+  )
+}
+
+///|
+fn step_picker(
+  picker : State,
+  locale : @i18n.Locale,
+  msg : Msg,
+  emit : @cmd.Emit[ComponentMsg],
+  on_event : (Event) -> @cmd.Cmd,
+) -> (State?, @cmd.Cmd) {
+  let picker_emit = emit.map(m => Picker(m))
+  let (cmd, next, outcome) = picker.handle(locale~, picker_emit, msg)
+  let event_cmd = match outcome {
+    Some(Picked(channel, path)) =>
+      on_event(Picked(seq=picker.seq, channel~, path~))
+    Some(Failed(message)) => on_event(Failed(seq=picker.seq, message~))
+    None =>
+      if next is None {
+        on_event(Closed(seq=picker.seq))
+      } else {
+        @cmd.none
+      }
+  }
+  (next, @cmd.batch([cmd, event_cmd]))
+}
+
+///|
+fn step_component(
+  state : State?,
+  input : ComponentInput,
+  msg : ComponentMsg,
+  emit : @cmd.Emit[ComponentMsg],
+  on_event : (Event) -> @cmd.Cmd,
+  native_bridge : NativeBridge,
+) -> (State?, @cmd.Cmd) {
+  let picker_emit = emit.map(m => Picker(m))
+  match msg {
+    SyncRequest(None) => (None, @cmd.none)
+    SyncRequest(Some(req)) =>
+      if state is Some(picker) && picker.matches_request(Some(req)) {
+        (state, @cmd.none)
+      } else {
+        let (browse_cmd, opened) = State::open(
+          seq=req.seq,
+          req.channel,
+          picker_emit,
+        )
+        (Some(opened), browse_cmd)
+      }
+    RefreshNative => (state, @cmd.none)
+    Picker(msg) => {
+      guard state is Some(picker) && picker.matches_request(input.request) else {
+        return (state, @cmd.none)
+      }
+      step_picker(picker, input.locale, msg, emit, on_event)
+    }
+    NativeControl(token~, msg~, finish~) => {
+      guard native_bridge.active_token == Some(token) &&
+        @mobile_shell.allows(ProjectPicker) &&
+        state is Some(picker) &&
+        picker.matches_request(input.request) else {
+        if native_bridge.pending_token == Some(token) {
+          native_bridge.pending_token = None
+        }
+        return (state, @cmd.custom_cmd(_ => finish(Rejected)))
+      }
+      let (next, cmd) = step_picker(picker, input.locale, msg, emit, on_event)
+      let complete = @cmd.custom_cmd(_ => {
+        if native_bridge.pending_token == Some(token) {
+          native_bridge.pending_token = None
+        }
+        finish(Completed)
+      })
+      (next, @cmd.batch([cmd, complete]))
+    }
+  }
+}
+
+///|
+/// Self-contained host folder picker component mounted via `ui/modal` on
+/// desktop/Web and `@mobile_shell.project_picker` on native mobile shells.
+///
+/// Must be mounted unconditionally once at the application root so the
+/// declarative `request` driver stays active across open/close cycles.
 pub fn component(
+  request~ : @rabbita.Val[OpenRequest?],
   locale~ : @rabbita.Val[@i18n.Locale],
-  emit~ : @cmd.Emit[Msg],
-  state~ : @rabbita.Val[State?],
+  notice~ : @rabbita.Val[String?],
+  on_event~ : (Event) -> @cmd.Cmd,
   on_open_sub? : (@cmd.Cmd) -> @sub.Sub,
 ) -> @rabbita.Val[@html.Html] {
-  let target : @rabbita.Val[State?] = state.map(picker => {
+  let native_bridge = NativeBridge::new()
+  let input : @rabbita.Val[ComponentInput] = request.map3(locale, notice, (
+    request,
+    locale,
+    notice,
+  ) => { request, locale, notice, })
+  let (state, emit) = @rabbita.create_state_with_input(
+    input~,
+    init=(emit, initial) => {
+      match initial.request {
+        Some(req) => {
+          let (browse_cmd, opened) = State::open(
+            seq=req.seq,
+            req.channel,
+            emit.map(m => Picker(m)),
+          )
+          (Some(opened), browse_cmd)
+        }
+        None => (None, @cmd.none)
+      }
+    },
+    update=(current, current_input, msg, emit) => {
+      step_component(current, current_input, msg, emit, on_event, native_bridge)
+    },
+    subscriptions=(current, current_input, emit) => {
+      if @mobile_shell.owns(ProjectPicker) &&
+        current is Some(picker) &&
+        picker.matches_request(current_input.request) {
+        native_picker_subscription(
+          {
+            picker,
+            locale: current_input.locale,
+            notice: current_input.notice,
+          },
+          native_bridge,
+          emit,
+        )
+      } else {
+        @sub.none
+      }
+    },
+  )
+  let request_driver = request.switch_by(
+    by=req => {
+      match req {
+        Some({ seq, .. }) => seq.to_string()
+        None => ""
+      }
+    },
+    req => {
+      let (sig, _) = @rabbita.create_state_with_init(
+        init=_ => ((), emit(SyncRequest(req))),
+        update=(s, _ : Unit, _) => (s, @cmd.none),
+      )
+      sig
+    },
+  )
+  // `create_state_with_input` refreshes `subscriptions` only when the store
+  // handles a message, not on reactive `input` updates. Drive a no-op refresh
+  // whenever `locale` or `notice` changes so the native mobile sheet stays in
+  // sync without reopening or restarting browse.
+  let native_refresh_driver = if @mobile_shell.owns(ProjectPicker) {
+    locale
+    .map2(notice, (locale, notice) => (locale, notice))
+    .switch_by(
+      by=pair => {
+        let (locale, notice) = pair
+        let notice_key = match notice {
+          Some(text) => "1:\{text}"
+          None => "0"
+        }
+        "\{locale.tag()}:\{notice_key}"
+      },
+      _ => {
+        let (sig, _) = @rabbita.create_state_with_init(
+          init=_ => ((), emit(RefreshNative)),
+          update=(s, _ : Unit, _) => (s, @cmd.none),
+        )
+        sig
+      },
+    )
+  } else {
+    @rabbita.Val::constant(())
+  }
+  let effects = request_driver.map2(native_refresh_driver, (_, _) => ())
+  let picker_emit = emit.map(m => Picker(m))
+  let target : @rabbita.Val[State?] = state.map2(request, (picker, req) => {
     if @mobile_shell.owns(ProjectPicker) {
       None
     } else {
-      picker
+      match picker {
+        Some(picker) if picker.matches_request(req) => Some(picker)
+        _ => None
+      }
     }
   })
-  @modal.view(
+  let modal_html = @modal.view(
     id=DialogId,
     target~,
-    on_close=emit(Close),
+    on_close=picker_emit(Close),
     initial_focus_id=DialogId,
     on_open_sub=close => {
       match on_open_sub {
-        Some(extra) => @sub.batch([shortcuts_subscription(emit), extra(close)])
-        None => shortcuts_subscription(emit)
+        Some(extra) =>
+          @sub.batch([shortcuts_subscription(picker_emit), extra(close)])
+        None => shortcuts_subscription(picker_emit)
       }
     },
     class="dialog-size-medium dialog-scroll-layout dialog-surface",
     attrs=@html.Attrs::build().tabindex(-1),
     children=(modal, state_val) => {
       state_val.view2(locale, (state, locale) => {
-        picker_contents(modal~, locale, emit, state)
+        picker_contents(modal~, locale, picker_emit, state)
       })
     },
   )
+  modal_html.map2(effects, (html, _) => html)
 }
 
 ///|
